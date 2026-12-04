@@ -7,7 +7,10 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from provide.uterm.transport_close import TransportConnectInfo
 
 
 class ConnectionTransport(ABC):
@@ -73,3 +76,12 @@ class ConnectionTransport(ABC):
         Returns:
             True if connected, False otherwise.
         """
+
+    def connect_info(self) -> TransportConnectInfo | None:
+        """Describe where the current connection landed, from its opening handshake.
+
+        Returns:
+            ``None`` for transports whose handshake reports nothing (the
+            default) and while not connected.
+        """
+        return None

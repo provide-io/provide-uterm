@@ -21,7 +21,13 @@ except ImportError as _e:
     ) from _e
 
 from provide.telemetry import get_logger
-from provide.uterm.transport_close import CloseInitiator, TransportClose, TransportClosedError, close_from_exception
+from provide.uterm.transport_close import (
+    CloseInitiator,
+    TransportClose,
+    TransportClosedError,
+    TransportConnectInfo,
+    close_from_exception,
+)
 
 from provide.uterm.transports.base import ConnectionTransport
 
@@ -157,6 +163,19 @@ class WebSocketTransport(ConnectionTransport):
             # it is NOT swallowed here and cancellation propagates correctly.
             await self.disconnect()
             raise TransportClosedError("WebSocket receive error", close_from_exception(exc)) from exc
+
+    def connect_info(self) -> TransportConnectInfo | None:
+        """The ``cf-ray`` of the current connection's upgrade (HTTP 101) response.
+
+        Read from ``ClientConnection.response``, which websockets sets during the
+        opening handshake. ``None`` while not connected.
+        """
+        if self._ws is None:
+            return None
+        response = self._ws.response
+        if response is None:
+            return TransportConnectInfo()
+        return TransportConnectInfo.from_headers(response.headers)
 
     def is_connected(self) -> bool:
         """Check if connection is active.

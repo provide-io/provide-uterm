@@ -40,6 +40,7 @@ from provide.uterm.transport_close import (
     CloseInitiator,
     TransportClose,
     TransportClosedError,
+    TransportConnectInfo,
     close_from_exception,
 )
 
@@ -187,9 +188,19 @@ class TransportSession:
         """
         raise NotImplementedError("subclasses must implement _connect_transport")
 
+    def _transport_connect_info(self) -> TransportConnectInfo | None:
+        """Read what the just-opened transport reported about its connection.
+
+        The base reports nothing, so a session over a transport without a
+        handshake to describe (or a duck-typed test fake) keeps ``None``.
+        Subclasses whose transport has one override this.
+        """
+        return None
+
     async def connect(self) -> None:
         """Open the transport connection and start the background reader."""
         await self._connect_transport()
+        self._connect_info = self._transport_connect_info()
         self._close_info = None
         self._connected = True
         self._terminal_frame_closed = False
@@ -276,6 +287,7 @@ class TransportSession:
 
     # Class-level so a session constructed without __init__ still answers.
     _close_info: TransportClose | None = None
+    _connect_info: TransportConnectInfo | None = None
 
     def is_connected(self) -> bool:
         """Return ``True`` if the session is connected."""
@@ -289,6 +301,15 @@ class TransportSession:
         by :meth:`close` when this side closes before the transport reports one.
         """
         return self._close_info
+
+    @property
+    def connect_info(self) -> TransportConnectInfo | None:
+        """Where the latest successful connection landed, or ``None`` before one.
+
+        Updated on every successful :meth:`connect` (so a reconnect replaces
+        it); a failed connect and :meth:`close` leave the previous value.
+        """
+        return self._connect_info
 
     def screen_change_seq(self) -> int:
         """Return a monotonic counter that increments on each screen update.

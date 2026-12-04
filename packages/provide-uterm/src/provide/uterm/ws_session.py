@@ -24,12 +24,15 @@ Example::
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from provide.uterm.transport_session import TransportSession
 from provide.uterm.transports.ws_transport import WebSocketTransport
 
 from provide.uterm.defaults import TerminalDefaults
+
+if TYPE_CHECKING:
+    from provide.uterm.transport_close import TransportConnectInfo
 
 
 async def connect_ws(
@@ -160,3 +163,7 @@ class WebSocketSession(TransportSession):
             close_timeout=self._close_timeout,
             **extra,
         )
+
+    def _transport_connect_info(self) -> TransportConnectInfo | None:
+        """The upgrade response's ``cf-ray`` and colo, as the transport read them."""
+        return self._transport.connect_info()

@@ -24,7 +24,8 @@ async def test_public_opening_deadline_reaches_client(monkeypatch, factory, budg
     async def receive():
         await asyncio.Event().wait()
 
-    peer = SimpleNamespace(state=State.OPEN, recv=AsyncMock(side_effect=receive), close=AsyncMock())
+    # A websockets ClientConnection always carries the upgrade response; None = no headers.
+    peer = SimpleNamespace(state=State.OPEN, recv=AsyncMock(side_effect=receive), close=AsyncMock(), response=None)
     opening = AsyncMock(return_value=peer)
     monkeypatch.setattr("websockets.connect", opening)
     session = None

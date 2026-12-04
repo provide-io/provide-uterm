@@ -15,7 +15,7 @@ import contextlib
 import random
 from typing import Any
 
-from provide.uterm.transport_close import CloseInitiator, TransportClose, TransportClosedError
+from provide.uterm.transport_close import CloseInitiator, TransportClose, TransportClosedError, TransportConnectInfo
 
 from provide.uterm.transports.base import ConnectionTransport
 
@@ -81,3 +81,6 @@ class ChaosTransport(ConnectionTransport):
 
     def is_connected(self) -> bool:
         return self._inner.is_connected()
+
+    def connect_info(self) -> TransportConnectInfo | None:
+        return self._inner.connect_info()
