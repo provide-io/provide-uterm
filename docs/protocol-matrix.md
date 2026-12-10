@@ -322,7 +322,8 @@ so read and type into the terminal.
 | `0x02` | stdin | Raw bytes the program read | shim | Counted for analysis | Counted for analysis |
 | `0x03` | connect | Peer address, UTF-8 | shim | Logged for analysis (last 100) | Logged for analysis (last 100) |
 | `0x04` | stats | Shim writer counters, ASCII `key=value` | shim | Reported in analysis | Ignored |
-| `0x05` | geometry | `>HH` cols, rows; each 1-1000 | pty owner (supervisor); never the shim, which cannot see a resize | `CaptureConnector` resizes as `reconfigure` does (re-emulates output since the last clear), and `poll_messages` returns a `snapshot`, which the runtime sends to the hub | `pty.CaptureConnector` takes the size and returns a `snapshot`; `CaptureTransport` turns it into `TransportSession.Resize` (the session's emulator rebuilt at the new size from output since the last clear), and the worker bridge sends the hub a `snapshot` unasked |
+| `0x05` | geometry | `>HH` cols, rows; each 1-1000 | pty owner (supervisor); the LD_PRELOAD shim too, from `TIOCGWINSZ` on connect and at most once per 250 ms on the write path, when the size changed | `CaptureConnector` resizes as `reconfigure` does (re-emulates output since the last clear), and `poll_messages` returns a `snapshot`, which the runtime sends to the hub | `pty.CaptureConnector` takes the size and returns a `snapshot`; `CaptureTransport` turns it into `TransportSession.Resize` (the session's emulator rebuilt at the new size from output since the last clear), and the worker bridge sends the hub a `snapshot` unasked |
+| `0x06` | input | UTF-8 absolute path; the producer's keystroke-socket path. Empty payload withdraws | A producer that can deliver keystrokes (a supervisor); never the shim, which has no keystroke socket to name | `CaptureConnector.poll_messages` validates the path convention (`.sock` → `.stdin.sock`), the peer (`SO_PEERCRED` pid must be the login's pid or a descendant, walking `/proc` parent links), then sets `stdin_socket_path` in place, closing any open writer. An admin-set path in the config wins over an announcement | `pty.CaptureConnector.PollMessages` mirrors the Python logic: convention check, peer-pid check, `stdinSocketPath` set in place. `configStdinSocketPath` field tracks the config-set path so an admin PATCH wins |
 
 - A reader ignores a channel it does not know, so a producer can send a newer
   channel to an older connector unconditionally.
@@ -352,6 +353,24 @@ so read and type into the terminal.
 - `capture_geometry_frame` in `spec/behavior_vectors.json` (generated from the
   Python reference) holds the Python and Go connectors and the TypeScript reader
   to one reading of each frame.
+- `capture_input_frame` in `spec/behavior_vectors.json` holds `parse_input_path`
+  (the parser) to the same shapes across ports: accepted absolute path, root-only,
+  empty (withdraw), relative (rejected), non-UTF-8 (rejected), over-max-len
+  (rejected). The connector's convention check and peer-pid check are tested
+  separately; the vectors test the parser only.
+- The input channel's path convention keeps the path out of a producer's
+  choosing: the connector accepts only the capture socket's path with `.sock`
+  replaced by `.stdin.sock` (Black Betty's `remote_input_socket_from_capture_socket`).
+  A future relaxed rule (any socket in the capture directory) needs no wire change.
+- The peer check (`SO_PEERCRED` pid must be the login's pid or a descendant,
+  walking `/proc/<pid>/stat` parent links, at most 64 steps) is Linux-only.
+  On macOS (no `SO_PEERCRED`), `0x06` is refused with
+  `capture_input_refused reason=peer_unverifiable`; an admin-set
+  `stdin_socket_path` still works there.
+- An empty `0x06` payload withdraws the path: the connector clears
+  `stdin_socket_path` and closes any open writer, as `reconfigure` does when
+  `stdin_socket_path` is cleared. A producer announces the path on every
+  connect, so the first `0x06` wins and subsequent ones are idempotent.
 - C# has no capture connector.
 
 ### Capture sessions across a restart
@@ -458,6 +477,71 @@ waited on.
   that is not a socket is left for the bind to refuse.
 - Go's session create ignores `auto_start`, so a Go PAM capture session (kept
   or not) runs once a client starts it, as before.
+
+## Login record (adoption)
+
+When uterm restarts, a live SSH login is still alive but uterm's in-memory
+session registry is gone. `restore_capture_sessions` re-creates sessions uterm
+persisted itself; the adoption scan covers logins uterm never heard of — the
+ones that opened while uterm was down.
+
+### The login record file
+
+In `mode=capture`, before notifying, `pam_uterm` writes the open event's JSON
+line (the same bytes, `start_ticks` and `ssh_auth_info` included) to:
+
+```
+<cap_dir>/uterm-cap-<pid>.login
+```
+
+Created as root with `O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC`, mode `0640`, its
+group inherited from the setgid capture directory. A file already at that path
+(a pid reused after a crash) is unlinked first. `pam_sm_close_session` unlinks
+it. Records live in `/run` and vanish at reboot.
+
+The `<pid>` is the PAM process's pid (the process that ran PAM). The JSON line
+is the same one sent to the notify socket — same fields, same escaping, same
+newline terminator.
+
+### The startup scan
+
+At startup, after `restore_capture_sessions` and before sessions auto-start,
+uterm lists `uterm-cap-*.login` in the capture directory
+(`pam.capture_socket_dir`, else the notify socket's directory) when
+`pam.mode = "capture"`. Each record is trusted no further than a PAM event,
+and less than a file uterm wrote itself:
+
+1. `lstat`: a regular file, owned by uid 0, not group- or world-writable, at
+   most 16 KiB. A capture-group member can create files in the directory but
+   cannot create one owned by root.
+2. Parsed as a `PamEvent` with `event: open`, `mode: capture`; its
+   `capture_socket` must be exactly `<dir>/uterm-cap-<pid>.sock` for the pid in
+   its name and must be confined to the capture directory.
+3. Its `start_ticks` must be present and equal what `/proc/<pid>/stat` reports
+   now. No start ticks, no adoption: a random-tag id cannot be proven.
+4. Its id (`pam-<user>-capture-<pid>-<start_ticks>`) must not already be in the
+   registry. A session `persist_capture` restored is left as restored, with its
+   screen, owner and recording.
+
+A record that passes is handled as PAM's open would have been: the same
+`_on_open` path, so the session is created with decision 1's owner (the hook is
+called with `adopted: true`). A record that fails is logged once at debug (a
+dead login's leftover is normal after an sshd crash) or at warning (wrong
+owner, wrong shape, socket not confined) and left alone: uterm cannot remove a
+root-owned file from a sticky directory, and should not.
+
+The scan runs once, at startup. Adoption does not require `persist_capture`:
+without it, adoption alone re-creates every live login's session after a
+restart, without its screen. The `sessions.capture.adopt` feature in
+`/api/health` advertises it is in effect.
+
+### Who reconnects
+
+An adopted session binds the capture socket; a producer has to connect to it.
+A supervisor retries until it can. The shim connects once, at process start, so
+a shim-captured login that opened while uterm was down stays uncaptured:
+adoption makes its session, and the session shows nothing until the login ends.
+That is unchanged from today — the shim has no reconnect logic (C9).
 
 ## Health checks
 

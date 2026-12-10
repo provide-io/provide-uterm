@@ -69,6 +69,13 @@ PREVIOUS_OWNER_FEATURE = "sessions.previous.owner"
 # Other sockets are not covered: a pty session's injected capture socket stays
 # owner-only in its own private directory.
 CAPTURE_SOCKET_MODE_FEATURE = "capture.socket_mode"
+# ``sessions.capture.owner.pam_user``: the PAM user is the capture session's
+# owner (``pam.capture_owner = "pam_user"``, the default). Listed when PAM is
+# in capture mode.
+# ``sessions.capture.owner.hook``: uterm asks a configured URL who owns the
+# login (``pam.capture_owner = "hook"``). Listed when PAM is in capture mode.
+CAPTURE_OWNER_PAM_USER_FEATURE = "sessions.capture.owner.pam_user"
+CAPTURE_OWNER_HOOK_FEATURE = "sessions.capture.owner.hook"
 
 
 def server_features(config: object) -> list[str]:
@@ -82,6 +89,24 @@ def server_features(config: object) -> list[str]:
     pam = getattr(config, "pam", None)
     if pam is not None and pam.capture_socket_mode == OWNER_AND_GROUP_CAPTURE_SOCKET_MODE:
         features.append(CAPTURE_SOCKET_MODE_FEATURE)
+    if pam is not None and getattr(pam, "mode", None) == "capture":
+        owner = getattr(pam, "capture_owner", "pam_user")
+        if owner == "pam_user":
+            features.append(CAPTURE_OWNER_PAM_USER_FEATURE)
+        elif owner == "hook":
+            features.append(CAPTURE_OWNER_HOOK_FEATURE)
+        # The 0x06 input channel: a producer that can deliver keystrokes (a
+        # supervisor) announces its keystroke-socket path, and the connector
+        # sets stdin_socket_path in place. A client that reads this feature
+        # knows the session's input path may arrive via 0x06 (not just an
+        # admin PATCH); without it, the client assumes input is admin-set only.
+        features.append("capture.input")
+        # Login adoption: at startup, uterm scans login records pam_uterm left
+        # and adopts logins it never heard of (a login that opened while uterm
+        # was down). A client that reads this feature (Black Betty's
+        # keeps_capture_sessions) skips its own restore loop; without it, the
+        # client re-POSTs every live binding after a restart.
+        features.append("sessions.capture.adopt")
     return features
 
 

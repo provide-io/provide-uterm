@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"unicode/utf8"
 
 	ptel "github.com/provide-io/provide-telemetry/go"
 )
@@ -32,9 +33,15 @@ const (
 	// line. The Go connector does not report them; it ignores the channel.
 	ChannelStats = 0x04
 	// ChannelGeometry is the terminal's size, from whoever owns the pty (a
-	// supervisor), as >HH: cols, rows. The LD_PRELOAD shim never sends it: it
-	// cannot see a resize.
+	// supervisor), as >HH: cols, rows. The LD_PRELOAD shim sends it too — from
+	// TIOCGWINSZ, on connect and at most once per 250 ms on the write path,
+	// when the size changed.
 	ChannelGeometry = 0x05
+	// ChannelInput is the producer's keystroke-socket path, as a UTF-8 absolute
+	// path. An empty payload withdraws the path. Sent only by a producer that
+	// can deliver keystrokes (a supervisor) — never the LD_PRELOAD shim. A
+	// reader that predates it ignores it, as it does any channel it does not know.
+	ChannelInput = 0x06
 )
 
 // geometryPayloadSize, geometryMin and geometryMax bound a geometry payload:
@@ -44,6 +51,10 @@ const (
 	geometryPayloadSize = 4
 	geometryMin         = 1
 	geometryMax         = 1000
+	// inputMaxLen bounds a keystroke-socket path payload. Real paths are at
+	// most the Unix socket address limit; 4096 matches the spec's over-length
+	// vector. Port of capture.py INPUT_MAX_LEN.
+	inputMaxLen = 4096
 )
 
 // ParseGeometry reads (cols, rows) from a geometry payload. ok is false for
@@ -60,6 +71,33 @@ func ParseGeometry(payload []byte) (cols, rows int, ok bool) {
 		return 0, 0, false
 	}
 	return cols, rows, true
+}
+
+// ParseInputPath reads the keystroke-socket path from an input payload. Port of
+// capture.parse_input_path.
+//
+// An empty payload withdraws the path (path is "", ok is true). A non-empty
+// payload is a UTF-8 absolute path. Non-UTF-8, a path over inputMaxLen, or a
+// path that is not absolute returns ok=false — the caller ignores the frame.
+//
+// The returned path is NOT validated against the capture-socket convention
+// (.sock → .stdin.sock); that is the connector's job, since it depends on the
+// capture socket the session was created with.
+func ParseInputPath(payload []byte) (path string, ok bool) {
+	if len(payload) > inputMaxLen {
+		return "", false
+	}
+	if len(payload) == 0 {
+		return "", true
+	}
+	path = string(payload)
+	if !utf8.ValidString(path) {
+		return "", false
+	}
+	if !strings.HasPrefix(path, "/") {
+		return "", false
+	}
+	return path, true
 }
 
 const (
@@ -135,6 +173,11 @@ func captureBindUmask(mode int) int {
 type CaptureFrame struct {
 	Channel int
 	Data    []byte
+	// PeerPid is the connecting producer's pid, from SO_PEERCRED on the
+	// capture socket. 0 means "unverifiable" (platform without SO_PEERCRED,
+	// e.g. macOS, or the getsockopt failed). The 0x06 input channel uses it
+	// for its peer check; other channels ignore it.
+	PeerPid int
 }
 
 // CaptureSocket is a Unix-domain socket server that receives length-prefixed
@@ -242,7 +285,8 @@ func (s *CaptureSocket) acceptLoop(ln net.Listener) {
 		go func() {
 			defer s.wg.Done()
 			defer s.removeConn(conn)
-			s.handleConn(conn)
+			pid, _ := peerPID(conn)
+			s.handleConn(conn, pid)
 		}()
 	}
 }
@@ -257,7 +301,11 @@ func (s *CaptureSocket) removeConn(conn net.Conn) {
 // handleConn reads framed data from r until EOF or a framing violation. It is
 // separated from the net.Conn so the framing logic is unit-testable with any
 // io.Reader. Port of CaptureSocket._handle_connection's read loop.
-func (s *CaptureSocket) handleConn(r io.Reader) {
+//
+// peerPid is the connecting producer's pid (from SO_PEERCRED), or 0 when
+// unavailable (macOS). It is recorded on each CaptureFrame for the 0x06 input
+// channel's peer check.
+func (s *CaptureSocket) handleConn(r io.Reader, peerPid int) {
 	header := make([]byte, headerSize)
 	for {
 		if _, err := io.ReadFull(r, header); err != nil {
@@ -277,7 +325,7 @@ func (s *CaptureSocket) handleConn(r io.Reader) {
 		if _, err := io.ReadFull(r, data); err != nil {
 			return
 		}
-		s.enqueue(CaptureFrame{Channel: channel, Data: data})
+		s.enqueue(CaptureFrame{Channel: channel, Data: data, PeerPid: peerPid})
 	}
 }
 

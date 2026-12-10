@@ -27,7 +27,8 @@ CHANNEL_CONNECT = 0x03
 # failed to deliver, which is otherwise invisible from this side.
 CHANNEL_STATS = 0x04
 # The terminal's size, from whoever owns the pty (a supervisor), as >HH: cols,
-# rows. The LD_PRELOAD shim never sends it: it cannot see a resize. A reader
+# rows. The LD_PRELOAD shim sends it too — from TIOCGWINSZ, on connect and at
+# most once per 250 ms on the write path, when the size changed. A reader
 # that predates it ignores it, as it does any channel it does not know, so a
 # producer can send it unconditionally.
 CHANNEL_GEOMETRY = 0x05
@@ -36,6 +37,17 @@ GEOMETRY = struct.Struct(">HH")
 # the emulator would allocate a screen for must not be the producer's choice.
 GEOMETRY_MIN = 1
 GEOMETRY_MAX = 1000
+# The producer's keystroke socket, as a UTF-8 absolute path. An empty payload
+# withdraws the path (closes the keystroke writer, as reconfigure does when
+# stdin_socket_path is cleared). Sent only by a producer that can deliver
+# keystrokes (a supervisor) — never the LD_PRELOAD shim, which has no keystroke
+# socket to name. A reader that predates it ignores it, as it does any channel
+# it does not know, so a producer may send it unconditionally.
+CHANNEL_INPUT = 0x06
+# Upper bound on a keystroke-socket path. Real paths are at most the Unix
+# socket address limit (108 bytes on Linux, 104 on macOS); 4096 is generous and
+# matches the spec's over-length vector. Past this the frame is malformed.
+INPUT_MAX_LEN = 4096
 
 
 def parse_geometry(payload: bytes) -> tuple[int, int] | None:
@@ -52,6 +64,32 @@ def parse_geometry(payload: bytes) -> tuple[int, int] | None:
     if not (GEOMETRY_MIN <= cols <= GEOMETRY_MAX and GEOMETRY_MIN <= rows <= GEOMETRY_MAX):
         return None
     return cols, rows
+
+
+def parse_input_path(payload: bytes) -> str | None:
+    """The keystroke-socket path from an input payload, or None for malformed.
+
+    An empty payload withdraws the path (returns ``""``); a non-empty payload is
+    a UTF-8 absolute path. Non-UTF-8, a path over ``INPUT_MAX_LEN``, or a path
+    that is not absolute returns None — the caller ignores the frame, since the
+    frame's own length kept the stream in step and only this one is untrustworthy.
+
+    The path the function returns is **not** validated against the capture-socket
+    convention (``.sock`` → ``.stdin.sock``); that is the connector's job, since
+    it depends on the capture socket the session was created with.
+    """
+
+    if len(payload) > INPUT_MAX_LEN:
+        return None
+    if len(payload) == 0:
+        return ""
+    try:
+        path = payload.decode("utf-8")
+    except UnicodeDecodeError:
+        return None
+    if not path.startswith("/"):
+        return None
+    return path
 
 
 _HEADER = struct.Struct(">BI")  # channel (1B) + length (4B big-endian)
@@ -140,6 +178,12 @@ def _clear_stale_socket(path: str) -> None:
 class CaptureFrame:
     channel: int
     data: bytes
+    # The connecting producer's pid, from SO_PEERCRED on the capture socket.
+    # None on platforms without SO_PEERCRED (macOS) or when the getsockopt
+    # fails. Used by the 0x06 input channel's peer check (the producer must
+    # be the login's pid or a descendant); None means "unverifiable", which
+    # 0x06 refuses. Other channels ignore it.
+    peer_pid: int | None = None
 
 
 class CaptureSocket:
@@ -244,8 +288,36 @@ class CaptureSocket:
             self._queue.put_nowait(frame)
             logger.warning("capture_backpressure_drop_oldest", maxsize=self._queue.maxsize)
 
+    def _peer_pid(self, writer: asyncio.StreamWriter) -> int | None:
+        """Return the connecting producer's pid via SO_PEERCRED, or None.
+
+        None means "unverifiable" — either the platform lacks SO_PEERCRED
+        (macOS) or the getsockopt failed. The 0x06 input channel refuses a
+        frame whose peer_pid is None (capture_input_refused reason=peer_unverifiable).
+        Other channels ignore it.
+        """
+        import socket as _socket
+        import struct as _struct
+
+        so_peercred = getattr(_socket, "SO_PEERCRED", None)
+        if so_peercred is None:
+            return None
+        get_extra_info = getattr(writer, "get_extra_info", None)
+        if get_extra_info is None:
+            return None
+        sock = get_extra_info("socket")
+        if sock is None:
+            return None
+        try:
+            raw = sock.getsockopt(_socket.SOL_SOCKET, so_peercred, _struct.calcsize("3i"))
+            pid, _uid, _gid = _struct.unpack("3i", raw)
+            return int(pid)
+        except Exception:
+            return None
+
     async def _handle_connection(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         self._connections.add(writer)
+        peer_pid = self._peer_pid(writer)
         try:
             while True:
                 header_bytes = await reader.readexactly(_HEADER.size)
@@ -257,7 +329,7 @@ class CaptureSocket:
                     logger.warning("capture_frame_too_large", length=length, cap=_MAX_FRAME_BYTES)
                     break
                 data = await reader.readexactly(length)
-                self._enqueue(CaptureFrame(channel=channel, data=data))
+                self._enqueue(CaptureFrame(channel=channel, data=data, peer_pid=peer_pid))
         except (asyncio.IncompleteReadError, ConnectionResetError):
             # The capture client disconnected (EOF mid-frame or reset); the finally block drops it.
             pass
