@@ -66,6 +66,10 @@ class RecordingTransport:
     def is_connected(self) -> bool:
         return True
 
+    def connect_info(self) -> None:
+        """Its handshake reports nothing, as the base transport's default."""
+        return
+
 
 def _plain(value: Any) -> Any:
     """Whatever will round-trip through JSON, named rather than repr'd."""
