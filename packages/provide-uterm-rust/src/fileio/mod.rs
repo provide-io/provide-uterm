@@ -5,7 +5,7 @@
 //! palettes. Port of `provide.uterm.file_io` / the Go `fileio` package.
 
 use std::fs::{self, File, Metadata, OpenOptions};
-use std::io;
+use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -17,6 +17,11 @@ pub const DEFAULT_FILE_MODE: u32 = 0o600;
 /// Default mode of the directory holding recording sinks.
 pub const DEFAULT_DIR_MODE: u32 = 0o700;
 
+/// Largest `.ans` or text file the loaders read.
+pub const MAX_TEXT_FILE_BYTES: usize = 16 * 1024 * 1024;
+/// Largest palette file the loader reads.
+pub const MAX_PALETTE_FILE_BYTES: usize = 64 * 1024;
+
 /// Errors from the file helpers.
 #[derive(Debug, thiserror::Error)]
 pub enum FileIoError {
@@ -26,6 +31,18 @@ pub enum FileIoError {
     /// The recording sink is a fifo, device or other non-regular file.
     #[error("refusing to open non-regular recording sink: {0}")]
     NotRegular(PathBuf),
+    /// A file to load is not a regular file.
+    #[error("not a regular file: {0}")]
+    NotAFile(PathBuf),
+    /// The content is larger than the loader accepts.
+    #[error("content exceeds {0} bytes")]
+    TooLarge(usize),
+    /// A text file is not valid UTF-8.
+    #[error("text is not valid UTF-8")]
+    Utf8,
+    /// A file or directory mode has bits outside `0o777`.
+    #[error("mode {0:o} is not a permission mode")]
+    InvalidMode(u32),
     /// The palette file is not a JSON list of 16 entries.
     #[error("palette map must be a JSON list of 16 integers")]
     PaletteShape,
@@ -58,7 +75,9 @@ fn open_sink(path: &Path, mode: u32) -> io::Result<File> {
         .append(true)
         .create(true)
         .mode(mode)
-        .custom_flags(libc::O_NOFOLLOW)
+        // O_NONBLOCK makes a planted fifo fail instead of hanging the open; it
+        // has no effect on the regular files that are accepted.
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)
 }
 
@@ -113,29 +132,89 @@ fn open_checked(
 ///
 /// A pre-existing loose file or directory is re-tightened, the file through
 /// its open descriptor. Non-regular targets are refused.
+///
+/// # Errors
+///
+/// [`FileIoError`] if the target is a symlink or not a regular file, or on any
+/// I/O failure.
 pub fn secure_open_append(path: impl AsRef<Path>) -> Result<File, FileIoError> {
     secure_open_append_mode(path, DEFAULT_FILE_MODE, DEFAULT_DIR_MODE)
 }
 
 /// [`secure_open_append`] with explicit file and directory modes.
+///
+/// # Errors
+///
+/// As [`secure_open_append`], and [`FileIoError::InvalidMode`] for a mode with
+/// bits outside `0o777`.
 pub fn secure_open_append_mode(
     path: impl AsRef<Path>,
     mode: u32,
     dir_mode: u32,
 ) -> Result<File, FileIoError> {
+    if let Some(bad) = [mode, dir_mode].into_iter().find(|&m| m > 0o777) {
+        return Err(FileIoError::InvalidMode(bad));
+    }
     open_checked(path.as_ref(), mode, dir_mode, File::metadata, chmod_file)
 }
 
-/// Loads a `.ans` file (BBS ANSI art) as latin-1: each byte becomes the code
-/// point of the same value.
-pub fn load_ans(path: impl AsRef<Path>) -> Result<String, FileIoError> {
-    Ok(fs::read(path)?.into_iter().map(char::from).collect())
+#[cfg(unix)]
+fn open_source(path: &Path) -> io::Result<File> {
+    use std::os::unix::fs::OpenOptionsExt;
+    // O_NONBLOCK: opening a fifo must not wait for a writer.
+    OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)
 }
 
-/// Loads a UTF-8 text file with universal newlines (`\r\n` and `\r` become
-/// `\n`), as Python's `Path.read_text` does. Invalid UTF-8 is an error.
-pub fn load_txt(path: impl AsRef<Path>) -> Result<String, FileIoError> {
-    let text = fs::read_to_string(path)?;
+#[cfg(not(unix))]
+fn open_source(path: &Path) -> io::Result<File> {
+    File::open(path)
+}
+
+fn check_size(data: &[u8], max: usize) -> Result<(), FileIoError> {
+    if data.len() > max {
+        return Err(FileIoError::TooLarge(max));
+    }
+    Ok(())
+}
+
+/// Reads a regular file of at most `max` bytes.
+fn read_bounded(path: &Path, max: usize) -> Result<Vec<u8>, FileIoError> {
+    let file = open_source(path)?;
+    if !file.metadata()?.is_file() {
+        return Err(FileIoError::NotAFile(path.to_owned()));
+    }
+    let mut data = Vec::new();
+    // One byte past the cap tells an oversized file from one that just fits.
+    let limit = u64::try_from(max).unwrap_or(u64::MAX).saturating_add(1);
+    file.take(limit).read_to_end(&mut data)?;
+    check_size(&data, max)?;
+    Ok(data)
+}
+
+/// Decodes `.ans` content as latin-1: each byte becomes the code point of the
+/// same value.
+///
+/// # Errors
+///
+/// [`FileIoError::TooLarge`] beyond [`MAX_TEXT_FILE_BYTES`].
+pub fn parse_ans(data: &[u8]) -> Result<String, FileIoError> {
+    check_size(data, MAX_TEXT_FILE_BYTES)?;
+    Ok(data.iter().copied().map(char::from).collect())
+}
+
+/// Decodes UTF-8 text with universal newlines (`\r\n` and `\r` become `\n`),
+/// as Python's `Path.read_text` does.
+///
+/// # Errors
+///
+/// [`FileIoError::TooLarge`] beyond [`MAX_TEXT_FILE_BYTES`], or
+/// [`FileIoError::Utf8`].
+pub fn parse_txt(data: &[u8]) -> Result<String, FileIoError> {
+    check_size(data, MAX_TEXT_FILE_BYTES)?;
+    let text = std::str::from_utf8(data).map_err(|_| FileIoError::Utf8)?;
     Ok(text.replace("\r\n", "\n").replace('\r', "\n"))
 }
 
@@ -150,14 +229,15 @@ fn palette_value(value: &Value) -> Option<u8> {
     }
 }
 
-/// Loads a JSON 256-color palette of 16 integers in 0..=255. `None` returns
-/// [`DEFAULT_PALETTE`].
-pub fn load_palette(path: Option<&Path>) -> Result<[u8; 16], FileIoError> {
-    let Some(path) = path else {
-        return Ok(DEFAULT_PALETTE);
-    };
-    let data: Value =
-        serde_json::from_slice(&fs::read(path)?).map_err(|_| FileIoError::PaletteShape)?;
+/// Parses a JSON 256-color palette of 16 integers in 0..=255.
+///
+/// # Errors
+///
+/// [`FileIoError::TooLarge`] beyond [`MAX_PALETTE_FILE_BYTES`],
+/// [`FileIoError::PaletteShape`] or [`FileIoError::PaletteValue`].
+pub fn parse_palette(data: &[u8]) -> Result<[u8; 16], FileIoError> {
+    check_size(data, MAX_PALETTE_FILE_BYTES)?;
+    let data: Value = serde_json::from_slice(data).map_err(|_| FileIoError::PaletteShape)?;
     let entries: &[Value; 16] = data
         .as_array()
         .and_then(|a| a.as_slice().try_into().ok())
@@ -167,6 +247,37 @@ pub fn load_palette(path: Option<&Path>) -> Result<[u8; 16], FileIoError> {
         *slot = palette_value(value).ok_or(FileIoError::PaletteValue)?;
     }
     Ok(palette)
+}
+
+/// Loads a `.ans` file (BBS ANSI art). See [`parse_ans`].
+///
+/// # Errors
+///
+/// [`FileIoError`] if the file cannot be read or is too large.
+pub fn load_ans(path: impl AsRef<Path>) -> Result<String, FileIoError> {
+    parse_ans(&read_bounded(path.as_ref(), MAX_TEXT_FILE_BYTES)?)
+}
+
+/// Loads a UTF-8 text file. See [`parse_txt`].
+///
+/// # Errors
+///
+/// [`FileIoError`] if the file cannot be read, is too large or is not UTF-8.
+pub fn load_txt(path: impl AsRef<Path>) -> Result<String, FileIoError> {
+    parse_txt(&read_bounded(path.as_ref(), MAX_TEXT_FILE_BYTES)?)
+}
+
+/// Loads a palette file (see [`parse_palette`]). `None` returns
+/// [`DEFAULT_PALETTE`].
+///
+/// # Errors
+///
+/// [`FileIoError`] if the file cannot be read or is not a palette.
+pub fn load_palette(path: Option<&Path>) -> Result<[u8; 16], FileIoError> {
+    match path {
+        None => Ok(DEFAULT_PALETTE),
+        Some(path) => parse_palette(&read_bounded(path, MAX_PALETTE_FILE_BYTES)?),
+    }
 }
 
 #[cfg(test)]

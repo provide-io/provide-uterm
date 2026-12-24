@@ -9,6 +9,11 @@ use super::dialects::{
     handle_brace_tokens, handle_extended_tokens, handle_pipe_codes, handle_tilde_codes,
 };
 
+/// Most dialects that may be registered at once, built-ins included.
+pub const MAX_DIALECTS: usize = 64;
+/// Longest dialect name.
+pub const MAX_DIALECT_NAME_BYTES: usize = 64;
+
 type Handler = Arc<dyn Fn(&str) -> String + Send + Sync>;
 type Builtin = (&'static str, fn(&str) -> String);
 
@@ -18,6 +23,12 @@ pub enum DialectError {
     /// The name is already taken.
     #[error("color dialect {0:?} is already registered")]
     AlreadyRegistered(String),
+    /// The name is empty or longer than [`MAX_DIALECT_NAME_BYTES`].
+    #[error("color dialect name must be 1..={MAX_DIALECT_NAME_BYTES} bytes")]
+    InvalidName,
+    /// [`MAX_DIALECTS`] are already registered.
+    #[error("no more than {MAX_DIALECTS} color dialects may be registered")]
+    TooMany,
     /// No dialect has this name.
     #[error("color dialect {0:?} is not registered")]
     NotRegistered(String),
@@ -40,19 +51,33 @@ static REGISTRY: LazyLock<RwLock<Vec<(String, Handler)>>> = LazyLock::new(|| {
 });
 
 /// Registers a color token dialect. Handlers run in registration order.
+///
+/// # Errors
+///
+/// [`DialectError`] if the name is invalid or taken, or the registry is full.
 pub fn register_color_dialect(
     name: &str,
     handler: impl Fn(&str) -> String + Send + Sync + 'static,
 ) -> Result<(), DialectError> {
+    if name.is_empty() || name.len() > MAX_DIALECT_NAME_BYTES {
+        return Err(DialectError::InvalidName);
+    }
     let mut registry = REGISTRY.write().unwrap_or_else(PoisonError::into_inner);
     if registry.iter().any(|(n, _)| n == name) {
         return Err(DialectError::AlreadyRegistered(name.to_owned()));
+    }
+    if registry.len() >= MAX_DIALECTS {
+        return Err(DialectError::TooMany);
     }
     registry.push((name.to_owned(), Arc::new(handler)));
     Ok(())
 }
 
 /// Removes a previously registered dialect.
+///
+/// # Errors
+///
+/// [`DialectError::NotRegistered`] if no dialect has this name.
 pub fn unregister_color_dialect(name: &str) -> Result<(), DialectError> {
     let mut registry = REGISTRY.write().unwrap_or_else(PoisonError::into_inner);
     let index = registry
@@ -64,12 +89,14 @@ pub fn unregister_color_dialect(name: &str) -> Result<(), DialectError> {
 }
 
 /// The names of all registered dialects, in call order.
+#[must_use]
 pub fn registered_dialects() -> Vec<String> {
     let registry = REGISTRY.read().unwrap_or_else(PoisonError::into_inner);
     registry.iter().map(|(n, _)| n.clone()).collect()
 }
 
 /// Converts all registered BBS color token formats to ANSI escapes.
+#[must_use]
 pub fn normalize_colors(text: &str) -> String {
     // Handlers run outside the lock, so one may itself use the registry.
     let handlers: Vec<Handler> = {
@@ -80,6 +107,7 @@ pub fn normalize_colors(text: &str) -> String {
 }
 
 /// Alias for [`normalize_colors`].
+#[must_use]
 pub fn preview_ansi(text: &str) -> String {
     normalize_colors(text)
 }

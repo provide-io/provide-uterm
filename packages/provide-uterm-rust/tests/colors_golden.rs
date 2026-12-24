@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Replays the CPython corpus `colors_golden.json`.
+//! Replays the `CPython` corpus `colors_golden.json`.
+
+// Reason: a test asserts by panicking, in its helpers as in its test functions.
+#![allow(clippy::expect_used)]
 
 use provide_uterm::colors::*;
 use serde_json::Value;

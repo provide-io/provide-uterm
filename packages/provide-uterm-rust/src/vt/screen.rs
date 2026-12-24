@@ -3,11 +3,13 @@
 
 //! The screen: state, accessors, modes, margins, charsets and reports.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
 
 use super::charsets::Charset;
-use super::{cell_width, Char, Cursor, Margins, DECAWM, DECCOLM, DECOM, DECSCNM, DECTCEM};
+use super::{
+    cell_width, Char, Cursor, Margins, DECAWM, DECCOLM, DECOM, DECSCNM, DECTCEM, MAX_DIMENSION,
+};
 
 /// A callback receiving text from a [`Screen`].
 pub type TextSink = Box<dyn FnMut(&str) + Send>;
@@ -57,7 +59,7 @@ pub struct Screen {
     pub(super) g1_charset: Charset,
     pub(super) tabstops: BTreeSet<i64>,
     pub(super) cursor: Cursor,
-    pub(super) savepoints: Vec<Savepoint>,
+    pub(super) savepoints: VecDeque<Savepoint>,
     /// The width DECCOLM replaced.
     pub(super) saved_columns: Option<i64>,
     /// Records a charset designation since the last reset: G1 powers on as DEC
@@ -80,13 +82,15 @@ impl fmt::Debug for Screen {
 }
 
 impl Screen {
-    /// Creates a screen with the given dimensions in its initial state.
+    /// Creates a screen in its initial state. Each dimension is clamped to
+    /// 1..=[`MAX_DIMENSION`].
+    #[must_use]
     pub fn new(columns: i64, lines: i64) -> Self {
         let mut screen = Self {
             write_process_input: None,
             scrolled_off: None,
-            columns,
-            lines,
+            columns: clamp_dimension(columns),
+            lines: clamp_dimension(lines),
             buffer: BTreeMap::new(),
             mode: BTreeSet::new(),
             margins: None,
@@ -97,7 +101,7 @@ impl Screen {
             g1_charset: Charset::Vt100,
             tabstops: BTreeSet::new(),
             cursor: Cursor::default(),
-            savepoints: Vec::new(),
+            savepoints: VecDeque::new(),
             saved_columns: None,
             designated: false,
         };
@@ -106,65 +110,77 @@ impl Screen {
     }
 
     /// The current number of columns.
+    #[must_use]
     pub fn columns(&self) -> i64 {
         self.columns
     }
 
     /// The current number of lines.
+    #[must_use]
     pub fn lines(&self) -> i64 {
         self.lines
     }
 
     /// The current cursor state.
+    #[must_use]
     pub fn cursor(&self) -> &Cursor {
         &self.cursor
     }
 
     /// The terminal title set via OSC.
+    #[must_use]
     pub fn title(&self) -> &str {
         &self.title
     }
 
     /// The icon name set via OSC.
+    #[must_use]
     pub fn icon_name(&self) -> &str {
         &self.icon_name
     }
 
     /// The DECSTBM scrolling region, if one is set.
+    #[must_use]
     pub fn margins(&self) -> Option<Margins> {
         self.margins
     }
 
     /// The currently set terminal modes, ascending. Private (DEC) modes appear
     /// shifted left by 5, as in pyte.
+    #[must_use]
     pub fn modes(&self) -> Vec<i64> {
         self.mode.iter().copied().collect()
     }
 
     /// Whether `mode` is set. Private (DEC) modes are shifted left by 5, as
     /// [`modes`](Screen::modes) reports them.
+    #[must_use]
     pub fn has_mode(&self, mode: i64) -> bool {
         self.mode.contains(&mode)
     }
 
     /// The designators of the G0 and G1 sets (`B`, `0`, `U` or `V`) and
     /// whether G1 is shifted in.
+    #[must_use]
     pub fn charsets(&self) -> (&'static str, &'static str, bool) {
         (self.g0_charset.code(), self.g1_charset.code(), self.shifted)
     }
 
     /// Whether the stream has designated a character set since the last reset.
+    #[must_use]
     pub fn charsets_designated(&self) -> bool {
         self.designated
     }
 
     /// The current tab stop columns, ascending.
+    #[must_use]
     pub fn tab_stops(&self) -> Vec<i64> {
         self.tabstops.iter().copied().collect()
     }
 
     /// The character unset cells render as: a space with default colors,
     /// reversed while DECSCNM screen-wide reverse video is on.
+    #[must_use]
     pub fn default_char(&self) -> Char {
         Char {
             reverse: self.has_mode(DECSCNM),
@@ -179,6 +195,7 @@ impl Screen {
 
     /// The rendered cell at 0-based (y, x): the stored cell, or the default
     /// character when unset. Never materializes a line.
+    #[must_use]
     pub fn at(&self, y: i64, x: i64) -> Char {
         self.buffer
             .get(&y)
@@ -188,6 +205,7 @@ impl Screen {
     }
 
     /// A read-only view of the sparse cell buffer.
+    #[must_use]
     pub fn buffer(&self) -> BufferView<'_> {
         BufferView { screen: self }
     }
@@ -242,10 +260,18 @@ impl Screen {
 
     /// Changes the screen size. Extra lines are clipped from the top, extra
     /// columns from the right; margins are reset to the full screen. 0 keeps
-    /// the corresponding current dimension.
+    /// the corresponding current dimension; others are clamped to
+    /// 1..=[`MAX_DIMENSION`].
+    ///
+    /// As in pyte, shrinking does not move the cursor, which may be left
+    /// outside the screen until it is next addressed or moved.
     pub fn resize(&mut self, lines: i64, columns: i64) {
-        let lines = if lines == 0 { self.lines } else { lines };
-        let columns = if columns == 0 { self.columns } else { columns };
+        let sized = |new, current| match new {
+            0 => current,
+            _ => clamp_dimension(new),
+        };
+        let lines = sized(lines, self.lines);
+        let columns = sized(columns, self.columns);
         if lines == self.lines && columns == self.columns {
             return;
         }
@@ -451,10 +477,19 @@ impl Screen {
     }
 }
 
-/// Mode codes as the mode set stores them.
+/// A dimension a screen can take.
+fn clamp_dimension(n: i64) -> i64 {
+    n.clamp(1, MAX_DIMENSION)
+}
+
+/// Mode codes as the mode set stores them: private ones shifted left by 5, by
+/// a multiplication that cannot wrap onto another mode.
 fn stored_modes(private: bool, modes: &[i64]) -> Vec<i64> {
-    let shift = if private { 5 } else { 0 };
-    modes.iter().map(|mode| mode << shift).collect()
+    let factor = if private { 1 << 5 } else { 1 };
+    modes
+        .iter()
+        .map(|mode| mode.saturating_mul(factor))
+        .collect()
 }
 
 /// Read access to a screen's sparse cell matrix.
@@ -465,18 +500,21 @@ pub struct BufferView<'a> {
 
 impl BufferView<'_> {
     /// The rendered cell at 0-based (y, x).
+    #[must_use]
     pub fn at(&self, y: i64, x: i64) -> Char {
         self.screen.at(y, x)
     }
 
     /// The row indices that have explicitly stored cells or were materialized
     /// by screen operations, ascending.
+    #[must_use]
     pub fn rows(&self) -> Vec<i64> {
         self.screen.buffer.keys().copied().collect()
     }
 
     /// The column indices explicitly stored in row `y`, ascending; empty when
     /// the row is not stored. Cells not listed render as the default.
+    #[must_use]
     pub fn stored_columns(&self, y: i64) -> Vec<i64> {
         self.screen
             .buffer

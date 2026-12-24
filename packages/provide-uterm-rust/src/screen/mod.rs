@@ -14,7 +14,9 @@ mod utf8;
 
 pub use cp437::{decode_cp437, encode_cp437};
 pub use extract::{
-    extract_key_value_pairs, extract_menu_options, extract_numbered_list, MenuOption, NumberedItem,
+    extract_key_value_pairs, extract_menu_options, extract_numbered_list, ExtractError, MenuOption,
+    NumberedItem, BACKTRACK_LIMIT, MAX_KEY_VALUE_PATTERNS, MAX_PATTERN_BYTES,
+    MAX_SCRAPE_INPUT_BYTES,
 };
 pub use text::{
     clean_screen_for_display, extract_action_tags, normalize_terminal_text,

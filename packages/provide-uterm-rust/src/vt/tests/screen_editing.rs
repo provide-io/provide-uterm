@@ -222,13 +222,17 @@ fn index_hands_the_top_row_to_scrolled_off() {
     assert_eq!(got.lock().unwrap().len(), 1, "lower region");
 }
 
-/// Go's `int` would need a 64-bit count to misbehave here; the port saturates.
+/// Go's `int` would wrap at these; the port saturates, and takes a negative
+/// count for the default of 1.
 #[test]
 fn extreme_counts_do_not_overflow() {
     let mut s = feed_new("ABC\r");
     s.cursor_down(i64::MAX);
     s.cursor_forward(i64::MAX);
     want_cursor(&s, 79, 23);
+    s.cursor_up(i64::MIN);
+    s.cursor_back(i64::MIN);
+    want_cursor(&s, 78, 22);
     s.cursor_up(i64::MAX);
     s.cursor_back(i64::MAX);
     want_cursor(&s, 0, 0);
@@ -238,4 +242,14 @@ fn extreme_counts_do_not_overflow() {
     s.insert_lines(i64::MAX);
     s.delete_lines(i64::MAX);
     want_line(&mut s, 0, "");
+}
+
+/// A cell stops taking marks once full, rather than renormalizing an ever
+/// longer text for each.
+#[test]
+fn marks_on_one_cell_are_bounded() {
+    let mut s = feed_new(&format!("x{}y", "\u{316}".repeat(100_000)));
+    assert_eq!(s.at(0, 0).data, format!("x{}", "\u{316}".repeat(128)));
+    assert_eq!(s.display()[0].chars().count(), 80 + 128);
+    assert_eq!(s.at(0, 1).data, "y");
 }

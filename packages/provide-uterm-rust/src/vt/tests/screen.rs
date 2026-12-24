@@ -7,7 +7,7 @@
 use std::sync::{Arc, Mutex};
 
 use super::{feed, feed_new, feed_sized, want_cursor, want_line};
-use crate::vt::{Margins, Screen, Stream, DECAWM, DECOM, DECSCNM, DECTCEM, IRM};
+use crate::vt::{Margins, Screen, Stream, DECAWM, DECOM, DECSCNM, DECTCEM, IRM, MAX_DIMENSION};
 
 /// A fresh 80x24 screen fed `data` with charset selection honored.
 fn feed_charsets(data: &str) -> Screen {
@@ -220,4 +220,31 @@ fn bell_is_a_noop() {
     want_line(&mut s, 0, "ab");
     s.bell();
     want_cursor(&s, 2, 0);
+}
+
+/// Sizes no terminal has are clamped; 0 still means "keep" to a resize.
+#[test]
+fn dimensions_are_clamped() {
+    for (n, want) in [(i64::MIN, 1), (0, 1), (1, 1), (i64::MAX, MAX_DIMENSION)] {
+        let s = Screen::new(n, n);
+        assert_eq!((s.columns(), s.lines()), (want, want), "new({n})");
+        assert_eq!((s.cursor().x, s.cursor().y), (0, 0));
+    }
+    let mut s = Screen::new(10, 5);
+    s.resize(-1, i64::MAX);
+    assert_eq!((s.columns(), s.lines()), (MAX_DIMENSION, 1));
+    s.resize(0, 0);
+    assert_eq!((s.columns(), s.lines()), (MAX_DIMENSION, 1));
+}
+
+/// A full savepoint stack forgets its oldest entries, not its newest.
+#[test]
+fn savepoints_are_bounded() {
+    let mut s = feed_new(&format!("\x1b[9;9H{}", "\x1b7".repeat(5_000)));
+    feed(&mut s, "\x1b[3;3H\x1b7\x1b[H\x1b8");
+    want_cursor(&s, 2, 2);
+    feed(&mut s, &"\x1b8".repeat(1023));
+    want_cursor(&s, 8, 8);
+    feed(&mut s, "\x1b8"); // Empty: home.
+    want_cursor(&s, 0, 0);
 }
