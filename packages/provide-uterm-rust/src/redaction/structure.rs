@@ -9,6 +9,10 @@ use serde_json::Value;
 /// three levels deep; the cap bounds the recursion on a hostile frame.
 pub const REDACT_MAX_DEPTH: usize = 32;
 
+/// Highest depth cap a caller may ask for; larger requests are clamped, which
+/// only redacts more.
+pub const MAX_CONFIGURABLE_DEPTH: usize = 128;
+
 /// Replaces a container at or past the depth cap. The subtree goes whole: an
 /// unwalked subtree is an unredacted one.
 pub const DEPTH_LIMIT_MARKER: &str = "[NESTED_REDACTED]";
@@ -61,6 +65,7 @@ pub fn key_segments(key: &str) -> Vec<String> {
 /// Whether `key` names a credential field: some segment is a credential word or
 /// two adjacent ones form a pair (`api_key`), unless the last segment says the
 /// field only describes a credential (`token_count`).
+#[must_use]
 pub fn is_sensitive_key(key: &str) -> bool {
     let segments = key_segments(key);
     match segments.last() {
@@ -92,12 +97,16 @@ pub struct StructureOptions {
 /// A redacted copy of a JSON value: strings go through `redact` at any depth,
 /// containers at the depth cap become [`DEPTH_LIMIT_MARKER`], and everything
 /// else is unchanged.
+#[must_use]
 pub fn redact_structure(
     value: &Value,
     redact: &dyn Fn(&str) -> String,
     options: StructureOptions,
 ) -> Value {
-    let max_depth = options.max_depth.unwrap_or(REDACT_MAX_DEPTH);
+    let max_depth = options
+        .max_depth
+        .unwrap_or(REDACT_MAX_DEPTH)
+        .min(MAX_CONFIGURABLE_DEPTH);
     walk(value, redact, options.key_aware, max_depth)
 }
 

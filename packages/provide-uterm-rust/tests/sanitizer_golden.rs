@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Replays the CPython sanitizer corpus committed by the TypeScript port.
+//! Replays the `CPython` sanitizer corpus committed by the `TypeScript` port.
+
+// Helpers outside `#[test]` functions assert by panicking, as tests do.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use provide_uterm::sanitizer::{prepare_keystrokes, sanitize_keystrokes, unescape_keys};
 use serde_json::Value;
@@ -16,7 +19,7 @@ fn text<'a>(case: &'a Value, key: &str) -> &'a str {
 }
 
 fn max_bytes(case: &Value) -> usize {
-    case["max_bytes"].as_u64().expect("max_bytes") as usize
+    usize::try_from(case["max_bytes"].as_u64().expect("max_bytes")).expect("usize")
 }
 
 #[test]

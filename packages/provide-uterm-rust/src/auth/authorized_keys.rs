@@ -7,9 +7,12 @@ use std::path::PathBuf;
 
 use async_trait::async_trait;
 use serde_json::{Map, Value};
+use subtle::ConstantTimeEq;
+use tokio::io::AsyncReadExt;
 
 use super::{
     fingerprint_from_openssh_blob, AuthError, ResolvedIdentity, SshKeyResolver, KEY_PREFIXES,
+    MAX_KEYS_FILE_BYTES, MAX_KEY_BYTES,
 };
 
 /// Resolves identities against a file in `authorized_keys` format. Recognised
@@ -31,11 +34,18 @@ impl AuthorizedKeysFileResolver {
     /// Parse the file, skipping malformed lines: one bad entry should not lock
     /// everybody out. A missing file yields no entries.
     async fn load_entries(&self) -> Result<Vec<AuthorizedKeyEntry>, AuthError> {
-        let text = match tokio::fs::read_to_string(&self.path).await {
-            Ok(text) => text,
+        let file = match tokio::fs::File::open(&self.path).await {
+            Ok(file) => file,
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(err) => return Err(err.into()),
         };
+        let mut text = String::new();
+        file.take(MAX_KEYS_FILE_BYTES + 1)
+            .read_to_string(&mut text)
+            .await?;
+        if text.len() as u64 > MAX_KEYS_FILE_BYTES {
+            return Err(AuthError::TooLarge);
+        }
         let line_break = |c| {
             matches!(
                 c,
@@ -64,7 +74,7 @@ impl SshKeyResolver for AuthorizedKeysFileResolver {
             .load_entries()
             .await?
             .into_iter()
-            .find(|entry| entry.fingerprint == fingerprint)
+            .find(|entry| bool::from(entry.fingerprint.as_bytes().ct_eq(fingerprint.as_bytes())))
             .map(|entry| ResolvedIdentity {
                 subject: entry.subject,
                 claims: entry.claims,
@@ -94,7 +104,8 @@ fn is_space(c: char) -> bool {
 fn split_word(text: &str) -> (&str, &str) {
     let text = text.trim_start_matches(is_space);
     let end = text.find(is_space).unwrap_or(text.len());
-    (&text[..end], text[end..].trim_start_matches(is_space))
+    let (word, rest) = text.split_at_checked(end).unwrap_or((text, ""));
+    (word, rest.trim_start_matches(is_space))
 }
 
 /// Parse one non-empty, non-comment line:
@@ -103,11 +114,15 @@ fn split_word(text: &str) -> (&str, &str) {
 /// # Errors
 /// [`AuthError`] when the key type and payload are missing or unreadable.
 pub fn parse_authorized_keys_line(line: &str) -> Result<AuthorizedKeyEntry, AuthError> {
+    if line.len() > MAX_KEY_BYTES {
+        return Err(AuthError::TooLarge);
+    }
     let end = find_first_token_end(line);
-    let (options, rest) = if KEY_PREFIXES.iter().any(|p| line[..end].starts_with(p)) {
+    let (first, tail) = line.split_at_checked(end).unwrap_or((line, ""));
+    let (options, rest) = if KEY_PREFIXES.iter().any(|p| first.starts_with(p)) {
         ("", line)
     } else {
-        (&line[..end], line[end..].trim_start_matches(is_space))
+        (first, tail.trim_start_matches(is_space))
     };
     let (keytype, rest) = split_word(rest);
     let (payload, comment) = split_word(rest);

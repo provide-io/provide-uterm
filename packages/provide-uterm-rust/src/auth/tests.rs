@@ -33,7 +33,7 @@ fn fingerprints_text_and_binary_forms() {
     let spaced = format!("  {TEST_KEY} alice@laptop\n");
     assert_eq!(fingerprint(spaced.as_bytes()).expect("spaced"), TEST_FP);
     let binary = KEY_BASE64
-        .decode(&TEST_KEY["ssh-ed25519 ".len()..])
+        .decode(TEST_KEY.trim_start_matches("ssh-ed25519 "))
         .expect("payload");
     assert_eq!(fingerprint(&binary).expect("binary"), TEST_FP);
 }
@@ -48,6 +48,23 @@ fn fingerprint_errors() {
         assert!(matches!(fingerprint(bad), Err(AuthError::InvalidBase64(_))));
     }
     assert!(fingerprint(b"  ").is_ok());
+}
+
+#[tokio::test]
+async fn size_caps() {
+    let big = vec![b'a'; MAX_KEY_BYTES + 1];
+    assert!(matches!(fingerprint(&big), Err(AuthError::TooLarge)));
+    let line = "a".repeat(MAX_KEY_BYTES + 1);
+    let parsed = parse_authorized_keys_line(&line);
+    assert!(matches!(parsed, Err(AuthError::TooLarge)));
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("authorized_keys");
+    let file = std::fs::File::create(&path).expect("create");
+    file.set_len(MAX_KEYS_FILE_BYTES + 1).expect("grow");
+    let got = AuthorizedKeysFileResolver::new(path)
+        .resolve(TEST_FP, b"", "")
+        .await;
+    assert!(matches!(got, Err(AuthError::TooLarge)));
 }
 
 #[tokio::test]

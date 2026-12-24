@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Replays the CPython line-editor corpus committed by the TypeScript port.
+//! Replays the `CPython` line-editor corpus committed by the `TypeScript` port.
+
+// Helpers outside `#[test]` functions assert by panicking, as tests do.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::sync::{Arc, Mutex};
 
@@ -33,10 +36,11 @@ fn replays_python_corpus() {
             Ok(())
         });
         let mut editor = LineEditor::new(
-            case["max_length"].as_u64().unwrap() as usize,
+            usize::try_from(case["max_length"].as_u64().unwrap()).unwrap(),
             case["password_mode"].as_bool().unwrap(),
             Some(write),
-        );
+        )
+        .unwrap();
         for (input, step) in case["chars"]
             .as_array()
             .unwrap()
@@ -63,7 +67,7 @@ fn replays_python_corpus() {
             );
         }
     }
-    let mut silent = LineEditor::new(80, false, None);
+    let mut silent = LineEditor::new(80, false, None).unwrap();
     for c in "ab".chars() {
         silent.process_char(c).unwrap();
     }

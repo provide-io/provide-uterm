@@ -4,13 +4,23 @@
 //! Unit tests ported from the Go `session` package, on tokio's paused clock.
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::json;
 
 use super::*;
+
+trait Guard<T> {
+    fn guard(&self) -> MutexGuard<'_, T>;
+}
+
+impl<T> Guard<T> for Mutex<T> {
+    fn guard(&self) -> MutexGuard<'_, T> {
+        self.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
 
 /// A scriptable session: snapshots are consumed one per call, the last repeats.
 struct Fake {
@@ -41,7 +51,7 @@ impl Fake {
     }
 
     fn next(&self) -> Snapshot {
-        let mut queue = self.snapshots.lock().unwrap();
+        let mut queue = self.snapshots.guard();
         if queue.len() > 1 {
             queue.remove(0)
         } else {
@@ -50,7 +60,7 @@ impl Fake {
     }
 
     async fn pause(&self, timeout: Duration) -> Result<(), BoxError> {
-        self.waits.lock().unwrap().push(timeout);
+        self.waits.guard().push(timeout);
         if self.wait_fails {
             return Err("wait".into());
         }
@@ -59,7 +69,7 @@ impl Fake {
     }
 
     fn record(&self, data: &str) -> Result<(), BoxError> {
-        self.sent.lock().unwrap().push(data.to_owned());
+        self.sent.guard().push(data.to_owned());
         if self.send_fails {
             return Err("send".into());
         }
@@ -67,7 +77,7 @@ impl Fake {
     }
 
     fn sent(&self) -> Vec<String> {
-        self.sent.lock().unwrap().clone()
+        self.sent.guard().clone()
     }
 }
 
@@ -187,7 +197,7 @@ async fn not_idle_waits_then_grace_accepts() {
     };
     assert!(wait(&fake, options).await.unwrap().is_idle);
     assert_eq!(reasons, [RejectReason::NotIdle]);
-    assert_eq!(fake.waits.lock().unwrap()[0], Duration::from_millis(50));
+    assert_eq!(fake.waits.guard()[0], Duration::from_millis(50));
 
     // Never idle: accepted once 0.8 of the timeout has passed.
     let fake = Fake::new(vec![prompt("p", false)]);
@@ -197,7 +207,7 @@ async fn not_idle_waits_then_grace_accepts() {
         ..WaitOptions::default()
     };
     assert!(!wait(&fake, options).await.unwrap().is_idle);
-    assert_eq!(fake.waits.lock().unwrap().len(), 8);
+    assert_eq!(fake.waits.guard().len(), 8);
 
     let fake = Fake::new(vec![prompt("p", false)]);
     let options = WaitOptions {
@@ -351,7 +361,7 @@ async fn expect_without_expectation_and_timeouts() {
         .unwrap();
     assert!(!got.matched() && !got.timed_out);
     assert_eq!(got.screen, "b");
-    assert_eq!(fake.waits.lock().unwrap().len(), 1);
+    assert_eq!(fake.waits.guard().len(), 1);
 
     // Unchanged screen, then a screen that keeps changing past the deadline.
     for changed in [false, true] {

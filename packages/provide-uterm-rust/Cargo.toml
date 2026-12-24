@@ -39,7 +39,7 @@ serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order
 sha2 = "0.10"
 subtle = "2"
 thiserror = "2"
-tokio = { version = "1", features = ["fs", "time"] }
+tokio = { version = "1", features = ["fs", "io-util", "time"] }
 unicode-width = "0.2"
 
 # O_NOFOLLOW for the recording sink (fileio).

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Unit tests ported from Go `redaction` and the `StreamRedactor` cases of Go
-//! `hub`. Where RE2 made Go differ, the expectation is CPython's (recorded with
+//! `hub`. Where `RE2` made Go differ, the expectation is `CPython`'s (recorded with
 //! `uv run python` against `provide.uterm.server.bridge.hub.redaction`).
 
 use serde_json::{json, Value};
@@ -14,7 +14,7 @@ fn rules(list: &[(&str, &str)]) -> StreamRedactor {
         .iter()
         .map(|(p, r)| RedactionRule::new(*p, *r))
         .collect();
-    StreamRedactor::new(&rules)
+    StreamRedactor::new(&rules).expect("within limits")
 }
 
 fn secret() -> Redactor {
@@ -71,7 +71,7 @@ fn make_redactor_cases() {
 
 #[test]
 fn stream_engine_matches_python() {
-    let none = StreamRedactor::new(&[]);
+    let none = StreamRedactor::new(&[]).expect("empty");
     assert_eq!(none.redact("AKIAIOSFODNN7EXAMPLE"), "AKIAIOSFODNN7EXAMPLE"); // pragma: allowlist secret
     let lookaround = rules(&[(r"foo(?=bar)baz", "X"), (r"(?<=a)b", "Y")]);
     assert_eq!(lookaround.redact("foobarbaz ab"), "foobarbaz aY");
@@ -252,4 +252,25 @@ fn segments() {
     for (key, want) in cases {
         assert_eq!(key_segments(key), *want, "{key}");
     }
+}
+
+#[test]
+fn limits_are_enforced() {
+    let long = "a".repeat(MAX_PATTERN_BYTES + 1);
+    let many = vec!["a"; MAX_RULES + 1];
+    assert!(matches!(
+        make_redactor(&[&long]),
+        Err(RedactionError::PatternTooLong)
+    ));
+    assert!(matches!(
+        make_redactor(&many),
+        Err(RedactionError::TooManyRules)
+    ));
+    let oversized = StreamRedactor::new(&[RedactionRule::new(long, "X")]);
+    assert!(matches!(oversized, Err(RedactionError::PatternTooLong)));
+    let crowd = vec![RedactionRule::new("a", "X"); MAX_RULES + 1];
+    assert!(matches!(
+        StreamRedactor::new(&crowd),
+        Err(RedactionError::TooManyRules)
+    ));
 }

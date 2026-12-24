@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Replays the CPython `expect` and `io` corpora of the TypeScript port.
+//! Replays the `CPython` `expect` and `io` corpora of the `TypeScript` port.
+
+// Helpers outside `#[test]` functions assert by panicking, as tests do.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::sync::Mutex;
 use std::time::Duration;

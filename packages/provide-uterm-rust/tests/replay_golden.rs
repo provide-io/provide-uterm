@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Replays the CPython replay corpus committed by the TypeScript port.
+//! Replays the `CPython` replay corpus committed by the `TypeScript` port.
+
+// Helpers outside `#[test]` functions assert by panicking, as tests do.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::cell::RefCell;
 use std::path::Path;
@@ -66,7 +69,7 @@ fn playback_and_raw_stream() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|b| b.as_u64().unwrap() as u8)
+        .map(|b| u8::try_from(b.as_u64().unwrap()).unwrap())
         .collect();
     assert_eq!(std::fs::read(&raw).unwrap(), want);
 

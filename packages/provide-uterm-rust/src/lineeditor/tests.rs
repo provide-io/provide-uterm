@@ -23,7 +23,7 @@ impl Recorder {
             rec.out.lock().unwrap().push_str(text);
             Ok(())
         });
-        LineEditor::new(max_length, password_mode, Some(write))
+        LineEditor::new(max_length, password_mode, Some(write)).expect("max length")
     }
 
     fn take(&self) -> String {
@@ -37,7 +37,7 @@ fn type_str(editor: &mut LineEditor, text: &str) -> Option<String> {
 }
 
 fn silent() -> LineEditor {
-    LineEditor::new(80, false, None)
+    LineEditor::new(80, false, None).expect("max length")
 }
 
 #[test]
@@ -51,9 +51,9 @@ fn type_and_enter() {
 
 #[test]
 fn newline_completes_and_zero_selects_default() {
-    let mut e = LineEditor::new(0, false, None);
+    let mut e = LineEditor::new(0, false, None).expect("max length");
     assert_eq!(type_str(&mut e, "ok\n").as_deref(), Some("ok"));
-    assert_eq!(e.max_length, 80);
+    assert_eq!(e.max_length(), 80);
 }
 
 #[test]
@@ -208,8 +208,8 @@ fn password_mode_masks() {
 #[test]
 fn setters_and_reset() {
     let mut e = silent();
-    e.max_length = 2;
-    e.password_mode = true; // pragma: allowlist secret
+    e.set_max_length(2).expect("max length");
+    e.set_password_mode(true);
     type_str(&mut e, "abc");
     assert_eq!(e.buffer(), "ab");
     e.reset();
@@ -237,4 +237,14 @@ fn unicode_characters() {
     assert_eq!(e.buffer(), "é→");
     type_str(&mut e, "\x7f");
     assert_eq!(e.buffer(), "é");
+}
+
+#[test]
+fn max_length_is_bounded() {
+    let too_long = MAX_LINE_LENGTH + 1;
+    let got = LineEditor::new(too_long, false, None).err();
+    assert_eq!(got, Some(InvalidMaxLength(too_long)));
+    let mut e = silent();
+    assert!(e.set_max_length(too_long).is_err());
+    assert_eq!(e.max_length(), 80);
 }

@@ -175,6 +175,26 @@ impl Write for FailWriter {
 }
 
 #[test]
+fn delays_and_line_lengths_are_bounded() {
+    let dir = TempDir::new().expect("tempdir");
+    let log = write_log(
+        &dir,
+        &[
+            r#"{"event":"read","ts":0,"data":{"screen":"a"}}"#,
+            r#"{"event":"read","ts":1e300,"data":{"screen":"b"}}"#,
+        ],
+    );
+    let (options, slept, _) = quiet();
+    run(&log, options);
+    assert_eq!(*slept.borrow(), [MAX_FRAME_DELAY]);
+
+    let file = File::create(&log).expect("create");
+    file.set_len(MAX_LINE_BYTES + 1).expect("grow");
+    let got = replay_log(&log, &mut Vec::new(), quiet().0);
+    assert!(matches!(got, Err(ReplayError::TooLarge { line: 1 })));
+}
+
+#[test]
 fn missing_file_and_write_errors() {
     let dir = TempDir::new().expect("tempdir");
     let missing = dir.path().join("missing");

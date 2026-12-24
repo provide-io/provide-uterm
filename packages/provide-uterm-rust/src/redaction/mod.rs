@@ -6,7 +6,7 @@
 //! [`StreamRedactor`] and its [`default_rules`] from
 //! `provide.uterm.server.bridge.hub` (which the Go port keeps in `hub`).
 //!
-//! Patterns are read with CPython `re` semantics; see [`PyPattern`].
+//! Patterns are read with `CPython` `re` semantics; see [`PyPattern`].
 
 mod defaults;
 mod pattern;
@@ -20,8 +20,14 @@ pub use pattern::PyPattern;
 pub use stream::{RedactionRule, StreamRedactor, DEFAULT_REPLACEMENT};
 pub use structure::{
     is_sensitive_key, key_segments, redact_structure, StructureOptions, DEPTH_LIMIT_MARKER,
-    REDACT_MAX_DEPTH, SENSITIVE_KEY_MARKER,
+    MAX_CONFIGURABLE_DEPTH, REDACT_MAX_DEPTH, SENSITIVE_KEY_MARKER,
 };
+
+/// Longest pattern accepted.
+pub const MAX_PATTERN_BYTES: usize = 4096;
+
+/// Most rules (or patterns) one redactor may hold.
+pub const MAX_RULES: usize = 256;
 
 /// A redaction failure.
 #[derive(Debug, Error)]
@@ -29,6 +35,12 @@ pub enum RedactionError {
     /// A pattern did not compile (Python raises `re.error`).
     #[error("invalid redaction pattern: {0}")]
     Pattern(#[from] Box<fancy_regex::Error>),
+    /// A pattern over [`MAX_PATTERN_BYTES`].
+    #[error("redaction pattern is too long")]
+    PatternTooLong,
+    /// More than [`MAX_RULES`] rules.
+    #[error("too many redaction rules")]
+    TooManyRules,
 }
 
 /// Rewrites text, replacing sensitive spans.
@@ -38,8 +50,11 @@ pub type Redactor = Box<dyn Fn(&str) -> String + Send + Sync>;
 /// no patterns the redactor is the identity function.
 ///
 /// # Errors
-/// [`RedactionError::Pattern`] when a pattern does not compile.
+/// [`RedactionError`] when a pattern does not compile or a limit is exceeded.
 pub fn make_redactor<S: AsRef<str>>(patterns: &[S]) -> Result<Redactor, RedactionError> {
+    if patterns.len() > MAX_RULES {
+        return Err(RedactionError::TooManyRules);
+    }
     let compiled = patterns
         .iter()
         .map(|p| PyPattern::new(p.as_ref()))
@@ -52,6 +67,7 @@ pub fn make_redactor<S: AsRef<str>>(patterns: &[S]) -> Result<Redactor, Redactio
 }
 
 /// Apply `redactor` to `text`, preserving it when none is configured.
+#[must_use]
 pub fn redact_text(text: &str, redactor: Option<&Redactor>) -> String {
     match redactor {
         Some(redact) => redact(text),

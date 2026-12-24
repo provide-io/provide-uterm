@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! CPython `re` semantics on top of `fancy-regex`.
+//! `CPython` `re` semantics on top of `fancy-regex`.
 //!
 //! The differences that change what gets redacted are closed here:
 //!
@@ -18,7 +18,7 @@ use std::sync::LazyLock;
 
 use fancy_regex::{Regex, RegexBuilder};
 
-use super::RedactionError;
+use super::{RedactionError, MAX_PATTERN_BYTES};
 
 /// Ceiling on backtracking steps for patterns that need the backtracking
 /// engine (look-around, back-references). Well above what a bounded pattern
@@ -30,7 +30,7 @@ static RUST_WORD: LazyLock<Option<regex::Regex>> =
 static PYTHON_ALNUM: LazyLock<Option<regex::Regex>> =
     LazyLock::new(|| regex::Regex::new(r"\A[\p{L}\p{N}]\z").ok());
 
-/// A compiled pattern that matches as CPython's `re` would.
+/// A compiled pattern that matches as `CPython`'s `re` would.
 #[derive(Debug)]
 pub struct PyPattern {
     regex: Regex,
@@ -47,6 +47,9 @@ impl PyPattern {
     }
 
     pub(super) fn with_limit(pattern: &str, limit: usize) -> Result<Self, RedactionError> {
+        if pattern.len() > MAX_PATTERN_BYTES {
+            return Err(RedactionError::PatternTooLong);
+        }
         let regex = RegexBuilder::new(&translate(pattern))
             .backtrack_limit(limit)
             .build()
@@ -58,15 +61,7 @@ impl PyPattern {
         })
     }
 
-    /// The text to match against: same byte offsets as `text`.
-    pub(super) fn haystack<'t>(&self, text: &'t str) -> Cow<'t, str> {
-        if !self.needs_shadow || text.chars().all(|c| stand_in(c).is_none()) {
-            return Cow::Borrowed(text);
-        }
-        Cow::Owned(text.chars().map(|c| stand_in(c).unwrap_or(c)).collect())
-    }
-
-    /// First match at or after byte `pos` of a [`Self::haystack`].
+    /// First match at or after byte `pos` of a haystack.
     pub(super) fn find_from(
         &self,
         haystack: &str,
@@ -81,23 +76,45 @@ impl PyPattern {
 
     /// The first matched text in `text` (`re.search(...).group(0)`), or `None`
     /// when there is no match or the engine gives up.
+    #[must_use]
     pub fn find<'t>(&self, text: &'t str) -> Option<&'t str> {
-        let haystack = self.haystack(text);
+        let haystack = if self.needs_shadow {
+            shadow(text)
+        } else {
+            Cow::Borrowed(text)
+        };
         let (start, end) = self.find_from(&haystack, 0).ok().flatten()?;
         text.get(start..end)
     }
 
     /// `re.sub` with a literal replacement. If the engine gives up, everything
     /// not yet examined is replaced rather than let through.
+    #[must_use]
     pub fn replace_all(&self, text: &str, replacement: &str) -> String {
-        substitute(std::slice::from_ref(&(self, replacement)), text)
+        substitute(&[(self, replacement)], text)
     }
+}
+
+/// The text to match against: same byte offsets as `text`.
+fn shadow(text: &str) -> Cow<'_, str> {
+    if text.chars().all(|c| stand_in(c).is_none()) {
+        return Cow::Borrowed(text);
+    }
+    Cow::Owned(text.chars().map(|c| stand_in(c).unwrap_or(c)).collect())
+}
+
+/// `text[from..to]`, both being match boundaries of a same-length haystack.
+fn span(text: &str, from: usize, to: usize) -> &str {
+    text.get(from..to).unwrap_or_default()
 }
 
 /// One left-to-right pass of the alternation of `rules`: the earliest match
 /// wins, ties going to the rule listed first, as in Python's `(a)|(b)`.
 pub(super) fn substitute(rules: &[(&PyPattern, &str)], text: &str) -> String {
-    let haystacks: Vec<Cow<'_, str>> = rules.iter().map(|(p, _)| p.haystack(text)).collect();
+    let shadowed = rules
+        .iter()
+        .any(|(p, _)| p.needs_shadow)
+        .then(|| shadow(text));
     // Per rule: `None` = not searched, `Some(None)` = no further match.
     let mut next: Vec<Option<Option<(usize, usize)>>> = vec![None; rules.len()];
     let mut out = String::with_capacity(text.len());
@@ -110,9 +127,13 @@ pub(super) fn substitute(rules: &[(&PyPattern, &str)], text: &str) -> String {
                 Some(found) => found.is_some_and(|(start, _)| start < pos),
             };
             if stale {
-                let Ok(found) = pattern.find_from(&haystacks[i], pos) else {
+                let haystack = match &shadowed {
+                    Some(shadowed) if pattern.needs_shadow => shadowed,
+                    _ => text,
+                };
+                let Ok(found) = pattern.find_from(haystack, pos) else {
                     // Fail closed: an unexamined tail is an unredacted one.
-                    out.push_str(&text[copied..pos]);
+                    out.push_str(span(text, copied, pos));
                     out.push_str(replacement);
                     return out;
                 };
@@ -127,19 +148,19 @@ pub(super) fn substitute(rules: &[(&PyPattern, &str)], text: &str) -> String {
         let Some((start, end, rule)) = best else {
             break;
         };
-        out.push_str(&text[copied..start]);
+        out.push_str(span(text, copied, start));
         out.push_str(rules[rule].1);
         copied = end;
         pos = end;
         if end == start {
             // An empty match: step one character so the search moves on.
-            match text[end..].chars().next() {
+            match span(text, end, text.len()).chars().next() {
                 Some(c) => pos = end + c.len_utf8(),
                 None => break,
             }
         }
     }
-    out.push_str(&text[copied..]);
+    out.push_str(span(text, copied, text.len()));
     out
 }
 
@@ -173,7 +194,7 @@ fn translate(pattern: &str) -> String {
         pattern.split("(?").skip(1).any(|group| {
             group
                 .chars()
-                .take_while(|c| c.is_ascii_alphabetic())
+                .take_while(char::is_ascii_alphabetic)
                 .any(|c| c == letter)
         })
     };

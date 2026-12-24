@@ -10,6 +10,8 @@
 //! sequences, so the editor does not need to know the screen column where input
 //! began.
 
+use std::fmt::Write as _;
+
 use thiserror::Error;
 
 #[cfg(test)]
@@ -17,6 +19,14 @@ mod tests;
 
 /// Python's `max_length=80` default.
 pub const DEFAULT_MAX_LENGTH: usize = 80;
+
+/// Largest configurable line length.
+pub const MAX_LINE_LENGTH: usize = 64 * 1024;
+
+/// A maximum line length above [`MAX_LINE_LENGTH`].
+#[derive(Debug, Error, PartialEq, Eq)]
+#[error("max_length {0} exceeds {MAX_LINE_LENGTH}")]
+pub struct InvalidMaxLength(pub usize);
 
 /// The error type a [`WriteFn`] may return.
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
@@ -38,38 +48,68 @@ pub struct WriteError {
 
 /// A stateful line editor for terminal sessions.
 pub struct LineEditor {
-    /// Maximum number of characters to accept.
-    pub max_length: usize,
-    /// Echo asterisks instead of the typed characters.
-    pub password_mode: bool,
-    /// Receives all output (echoes and cursor movement). `None` is silent.
-    pub on_write: Option<WriteFn>,
+    max_length: usize,
+    password_mode: bool,
+    on_write: Option<WriteFn>, // None: silent
     buffer: Vec<char>,
     cursor_pos: usize, // 0 = before the first character
 }
 
 impl LineEditor {
-    /// A new editor. `max_length == 0` selects [`DEFAULT_MAX_LENGTH`].
-    pub fn new(max_length: usize, password_mode: bool, on_write: Option<WriteFn>) -> Self {
-        Self {
-            max_length: if max_length == 0 {
-                DEFAULT_MAX_LENGTH
-            } else {
-                max_length
-            },
+    /// A new editor. `max_length == 0` selects [`DEFAULT_MAX_LENGTH`];
+    /// `on_write` receives all output (echoes and cursor movement).
+    ///
+    /// # Errors
+    /// [`InvalidMaxLength`] above [`MAX_LINE_LENGTH`].
+    pub fn new(
+        max_length: usize,
+        password_mode: bool,
+        on_write: Option<WriteFn>,
+    ) -> Result<Self, InvalidMaxLength> {
+        let mut editor = Self {
+            max_length: DEFAULT_MAX_LENGTH,
             password_mode,
             on_write,
             buffer: Vec::new(),
             cursor_pos: 0,
+        };
+        if max_length != 0 {
+            editor.set_max_length(max_length)?;
         }
+        Ok(editor)
+    }
+
+    /// The maximum number of characters accepted.
+    #[must_use]
+    pub fn max_length(&self) -> usize {
+        self.max_length
+    }
+
+    /// Change the maximum line length.
+    ///
+    /// # Errors
+    /// [`InvalidMaxLength`] above [`MAX_LINE_LENGTH`].
+    pub fn set_max_length(&mut self, max_length: usize) -> Result<(), InvalidMaxLength> {
+        if max_length > MAX_LINE_LENGTH {
+            return Err(InvalidMaxLength(max_length));
+        }
+        self.max_length = max_length;
+        Ok(())
+    }
+
+    /// Enable or disable password masking.
+    pub fn set_password_mode(&mut self, enabled: bool) {
+        self.password_mode = enabled;
     }
 
     /// The current buffer contents.
+    #[must_use]
     pub fn buffer(&self) -> String {
         self.buffer.iter().collect()
     }
 
     /// The cursor's index into the buffer, in characters.
+    #[must_use]
     pub fn cursor_pos(&self) -> usize {
         self.cursor_pos
     }
@@ -188,7 +228,8 @@ impl LineEditor {
         let remaining = &self.buffer[pos..];
         let mut seq = format!("\x1b[{deleted}D{}\x1b[K", self.display(remaining));
         if !remaining.is_empty() {
-            seq.push_str(&format!("\x1b[{}D", remaining.len()));
+            // Writing to a String cannot fail.
+            let _ = write!(seq, "\x1b[{}D", remaining.len());
         }
         seq
     }

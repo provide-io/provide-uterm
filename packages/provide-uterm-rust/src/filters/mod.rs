@@ -27,6 +27,14 @@ pub const SE: u8 = 240;
 /// The ANSI escape byte.
 pub const ESC: u8 = 0x1B;
 
+/// Longest sub-negotiation or CSI sequence consumed before giving up, so a
+/// peer that never terminates one cannot hold the consumer indefinitely.
+pub const MAX_SEQUENCE_BYTES: usize = 64 * 1024;
+
+fn too_long() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "control sequence too long")
+}
+
 /// One byte, `None` at end of input (Python's empty-read early return).
 fn read_byte<R: Read + ?Sized>(reader: &mut R) -> io::Result<Option<u8>> {
     let mut buf = [0u8; 1];
@@ -45,18 +53,22 @@ fn read_byte<R: Read + ?Sized>(reader: &mut R) -> io::Result<Option<u8>> {
 /// option), sub-negotiation (`SB ... IAC SE`) and escaped `IAC IAC`.
 ///
 /// # Errors
-/// Any read error other than end of input.
+/// Any read error other than end of input, or `InvalidData` past
+/// [`MAX_SEQUENCE_BYTES`].
 pub fn consume_iac<R: Read + ?Sized>(reader: &mut R) -> io::Result<()> {
     match read_byte(reader)? {
         Some(WILL | WONT | DO | DONT) => {
             read_byte(reader)?; // option byte
         }
         Some(SB) => {
-            while let Some(byte) = read_byte(reader)? {
-                if byte == IAC && matches!(read_byte(reader)?, None | Some(SE)) {
-                    break;
+            for _ in 0..MAX_SEQUENCE_BYTES {
+                match read_byte(reader)? {
+                    None => return Ok(()),
+                    Some(IAC) if matches!(read_byte(reader)?, None | Some(SE)) => return Ok(()),
+                    Some(_) => {}
                 }
             }
+            return Err(too_long());
         }
         // End of input, IAC IAC or other: nothing more to consume.
         _ => {}
@@ -69,15 +81,18 @@ pub fn consume_iac<R: Read + ?Sized>(reader: &mut R) -> io::Result<()> {
 /// two-character `ESC letter` combos.
 ///
 /// # Errors
-/// Any read error other than end of input.
+/// Any read error other than end of input, or `InvalidData` past
+/// [`MAX_SEQUENCE_BYTES`].
 pub fn consume_escape<R: Read + ?Sized>(reader: &mut R) -> io::Result<()> {
     match read_byte(reader)? {
         Some(b'[') => {
-            while let Some(byte) = read_byte(reader)? {
-                if (0x40..=0x7E).contains(&byte) {
-                    break; // final byte
+            for _ in 0..MAX_SEQUENCE_BYTES {
+                match read_byte(reader)? {
+                    None | Some(0x40..=0x7E) => return Ok(()), // final byte
+                    Some(_) => {}
                 }
             }
+            return Err(too_long());
         }
         Some(b'O') => {
             read_byte(reader)?;
@@ -156,6 +171,16 @@ mod tests {
         for input in [&b""[..], b"[", b"[;", b"O"] {
             assert!(rest(|r| consume_escape(r), input).is_empty());
         }
+    }
+
+    #[test]
+    fn endless_sequences_are_refused() {
+        let mut csi = io::Read::chain(&b"["[..], io::repeat(b';'));
+        let err = consume_escape(&mut csi).expect_err("endless CSI");
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        let mut sb = io::Read::chain(&[SB][..], io::repeat(0));
+        let err = consume_iac(&mut sb).expect_err("endless SB");
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
     }
 
     #[test]

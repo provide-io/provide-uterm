@@ -1,8 +1,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Replays the CPython redaction corpora: `make_redactor` and `StreamRedactor`
-//! from the TypeScript port, and the default-rule parity cases from Go `hub`.
+//! Replays the `CPython` redaction corpora: `make_redactor` and `StreamRedactor`
+//! from the `TypeScript` port, and the default-rule parity cases from Go `hub`.
+
+// Helpers outside `#[test]` functions assert by panicking, as tests do.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use provide_uterm::redaction::{
     default_rules, make_redactor, redact_text, RedactionRule, StreamRedactor,
@@ -69,7 +72,7 @@ fn stream_redactor_corpus() {
         ("uniform", rules(&doc["uniform_rules"])),
         ("empty", Vec::new()),
     ] {
-        let redactor = StreamRedactor::new(&set);
+        let redactor = StreamRedactor::new(&set).unwrap();
         for case in list(&doc[cases]) {
             assert_eq!(
                 redactor.redact(text(&case["input"])),
@@ -85,7 +88,7 @@ fn stream_redactor_corpus() {
 #[test]
 fn default_rules_parity_corpus() {
     let doc = load(PARITY);
-    let redactor = StreamRedactor::new(&default_rules());
+    let redactor = StreamRedactor::new(&default_rules()).unwrap();
     let cases = list(&doc["cases"]);
     assert_eq!(cases.len(), 14);
     for case in cases {

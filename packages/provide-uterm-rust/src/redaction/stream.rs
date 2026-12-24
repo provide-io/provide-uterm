@@ -5,6 +5,7 @@
 //! `provide.uterm.server.bridge.hub.redaction.StreamRedactor`.
 
 use super::pattern::{substitute, PyPattern};
+use super::{RedactionError, MAX_RULES};
 
 /// The reference model's default replacement.
 pub const DEFAULT_REPLACEMENT: &str = "[REDACTED]";
@@ -38,16 +39,27 @@ pub struct StreamRedactor {
 impl StreamRedactor {
     /// Compile `rules`. A rule whose pattern does not compile is skipped, as
     /// the reference skips one `re` rejects.
-    pub fn new(rules: &[RedactionRule]) -> Self {
-        Self {
-            rules: rules
-                .iter()
-                .filter_map(|r| Some((PyPattern::new(&r.pattern).ok()?, r.replacement.clone())))
-                .collect(),
+    ///
+    /// # Errors
+    /// [`RedactionError::TooManyRules`] or [`RedactionError::PatternTooLong`]:
+    /// dropping an oversized rule would silently stop redacting.
+    pub fn new(rules: &[RedactionRule]) -> Result<Self, RedactionError> {
+        if rules.len() > MAX_RULES {
+            return Err(RedactionError::TooManyRules);
         }
+        let mut compiled = Vec::with_capacity(rules.len());
+        for rule in rules {
+            match PyPattern::new(&rule.pattern) {
+                Ok(pattern) => compiled.push((pattern, rule.replacement.clone())),
+                Err(RedactionError::Pattern(_)) => {}
+                Err(err) => return Err(err),
+            }
+        }
+        Ok(Self { rules: compiled })
     }
 
     /// Redact `data`.
+    #[must_use]
     pub fn redact(&self, data: &str) -> String {
         let rules: Vec<(&PyPattern, &str)> =
             self.rules.iter().map(|(p, r)| (p, r.as_str())).collect();

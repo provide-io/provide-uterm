@@ -1,9 +1,12 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! `BLAKE2b` digest parity and the invite lifecycle against the CPython corpora:
+//! `BLAKE2b` digest parity and the invite lifecycle against the `CPython` corpora:
 //! the Go port's `token_hash_golden.json` and the `TypeScript` port's
 //! `tokenhash_golden.json` and `tunnelinvites_golden.json`.
+
+// Helpers outside `#[test]` functions assert by panicking, as tests do.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use provide_uterm::tunnel::*;
 use serde_json::{json, Value};

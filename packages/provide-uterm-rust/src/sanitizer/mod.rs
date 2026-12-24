@@ -57,6 +57,7 @@ fn allowed(c: char) -> bool {
 /// Filter non-printable characters while preserving terminal input controls,
 /// then truncate to `max_bytes`. The allowed set is pure ASCII, so the byte cut
 /// can never split a character.
+#[must_use]
 pub fn sanitize_keystrokes(keys: &str, max_bytes: usize) -> String {
     let mut filtered: String = keys.chars().filter(|&c| allowed(c)).collect();
     filtered.truncate(max_bytes);
@@ -64,6 +65,7 @@ pub fn sanitize_keystrokes(keys: &str, max_bytes: usize) -> String {
 }
 
 /// Unescape then sanitize keystrokes.
+#[must_use]
 pub fn prepare_keystrokes(raw: &str, max_bytes: usize) -> String {
     sanitize_keystrokes(&unescape_keys(raw), max_bytes)
 }

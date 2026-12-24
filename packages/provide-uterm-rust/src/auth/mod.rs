@@ -38,6 +38,12 @@ const KEY_BASE64: GeneralPurpose = GeneralPurpose::new(
     GeneralPurposeConfig::new().with_decode_allow_trailing_bits(true),
 );
 
+/// Largest public key or `authorized_keys` line accepted.
+pub const MAX_KEY_BYTES: usize = 64 * 1024;
+
+/// Largest `authorized_keys` file read.
+pub const MAX_KEYS_FILE_BYTES: u64 = 16 * 1024 * 1024;
+
 const KEY_PREFIXES: [&str; 4] = ["ssh-", "ecdsa-", "sk-ssh-", "sk-ecdsa-"];
 
 /// An authentication-resolver failure.
@@ -52,6 +58,9 @@ pub enum AuthError {
     /// An `authorized_keys` line with no key type and payload.
     #[error("missing key payload")]
     MissingPayload,
+    /// A key or `authorized_keys` file over its size cap.
+    #[error("public key input too large")]
+    TooLarge,
     /// The `authorized_keys` file exists but cannot be read as UTF-8 text.
     #[error("cannot read authorized_keys: {0}")]
     Io(#[from] std::io::Error),
@@ -98,6 +107,8 @@ impl SshKeyResolver for NullResolver {
     }
 }
 
+// `&u8` because that is the signature `split` and `position` call.
+#[allow(clippy::trivially_copy_pass_by_ref)]
 fn is_ascii_space(byte: &u8) -> bool {
     matches!(byte, b'\t'..=b'\r' | b' ')
 }
@@ -105,10 +116,13 @@ fn is_ascii_space(byte: &u8) -> bool {
 /// The SSH wire-format bytes of `blob`: decoded from the OpenSSH text form, or
 /// the (stripped) input when it is already binary.
 fn binary_pubkey(blob: &[u8]) -> Result<Vec<u8>, AuthError> {
+    if blob.len() > MAX_KEY_BYTES {
+        return Err(AuthError::TooLarge);
+    }
     let start = blob.iter().position(|b| !is_ascii_space(b));
     let end = blob.iter().rposition(|b| !is_ascii_space(b));
     let stripped = match (start, end) {
-        (Some(start), Some(end)) => &blob[start..=end],
+        (Some(start), Some(end)) => blob.get(start..=end).unwrap_or_default(),
         _ => &[],
     };
     if !KEY_PREFIXES

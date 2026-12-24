@@ -5,7 +5,7 @@
 //! `provide.uterm.replay` (Go package `replay`).
 
 use std::fs::File;
-use std::io::{self, BufRead, BufReader, Write};
+use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::Path;
 use std::time::Duration;
 
@@ -18,6 +18,15 @@ use thiserror::Error;
 mod tests;
 
 const CLEAR_SCREEN: &str = "\x1b[2J\x1b[H";
+/// Longest log line accepted (the Go port's scanner limit).
+pub const MAX_LINE_BYTES: u64 = 16 * 1024 * 1024;
+
+/// Largest raw stream [`rebuild_raw_stream`] will assemble.
+pub const MAX_RAW_STREAM_BYTES: usize = 256 * 1024 * 1024;
+
+/// Longest pause between two frames, whatever the timestamps say.
+pub const MAX_FRAME_DELAY: Duration = Duration::from_secs(60 * 60);
+
 const STEP_PROMPT: &str = "-- next --";
 const DEFAULT_EVENTS: [&str; 2] = ["read", "screen"];
 
@@ -41,6 +50,12 @@ pub enum ReplayError {
         /// 1-based line number.
         line: usize,
     },
+    /// A line or the rebuilt stream is over its size cap.
+    #[error("log line {line} exceeds the size limit")]
+    TooLarge {
+        /// 1-based line number.
+        line: usize,
+    },
     /// A read event carries bytes that are not base64.
     #[error("log line {line} has invalid raw_bytes_b64")]
     Base64 {
@@ -49,15 +64,29 @@ pub enum ReplayError {
     },
 }
 
+/// The next line of at most [`MAX_LINE_BYTES`], or `None` at end of file.
+fn read_line(reader: &mut impl BufRead, line: usize) -> Result<Option<String>, ReplayError> {
+    let mut text = String::new();
+    let read = reader.take(MAX_LINE_BYTES + 1).read_line(&mut text)?;
+    if read as u64 > MAX_LINE_BYTES {
+        return Err(ReplayError::TooLarge { line });
+    }
+    Ok((read > 0).then_some(text))
+}
+
 /// The non-blank lines of a log with their 1-based numbers.
-fn log_lines(path: &Path) -> io::Result<impl Iterator<Item = io::Result<(usize, String)>>> {
-    Ok(BufReader::new(File::open(path)?)
-        .lines()
-        .enumerate()
-        .filter_map(|(i, line)| match line {
-            Ok(line) if line.trim().is_empty() => None,
-            line => Some(line.map(|line| (i + 1, line))),
-        }))
+fn log_lines(
+    path: &Path,
+) -> io::Result<impl Iterator<Item = Result<(usize, String), ReplayError>>> {
+    let mut reader = BufReader::new(File::open(path)?);
+    let mut number = 0;
+    Ok(std::iter::from_fn(move || {
+        number += 1;
+        read_line(&mut reader, number)
+            .transpose()
+            .map(|r| r.map(|text| (number, text)))
+    })
+    .filter(|entry| !matches!(entry, Ok((_, text)) if text.trim().is_empty())))
 }
 
 fn object(value: &Value, line: usize) -> Result<&Map<String, Value>, ReplayError> {
@@ -95,11 +124,15 @@ pub fn rebuild_raw_stream(
         };
         match raw {
             Value::Null => {}
-            Value::String(raw) => out.extend(
-                STANDARD
+            Value::String(raw) => {
+                let bytes = STANDARD
                     .decode(raw)
-                    .map_err(|_| ReplayError::Base64 { line })?,
-            ),
+                    .map_err(|_| ReplayError::Base64 { line })?;
+                if out.len().saturating_add(bytes.len()) > MAX_RAW_STREAM_BYTES {
+                    return Err(ReplayError::TooLarge { line });
+                }
+                out.extend(bytes);
+            }
             _ => return Err(ReplayError::Base64 { line }),
         }
     }
@@ -199,7 +232,8 @@ pub fn replay_log(
         if let (Some(last), Some(ts), false) = (last_ts, ts, options.step) {
             let delta = (ts - last) / speed;
             if delta > 0.0 {
-                (options.sleep)(Duration::try_from_secs_f64(delta).unwrap_or(Duration::MAX));
+                let delay = Duration::try_from_secs_f64(delta).unwrap_or(MAX_FRAME_DELAY);
+                (options.sleep)(delay.min(MAX_FRAME_DELAY));
             }
         }
         write!(out, "{CLEAR_SCREEN}{}", screen.as_str().unwrap_or_default())?;

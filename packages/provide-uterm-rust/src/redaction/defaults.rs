@@ -8,10 +8,11 @@ use super::RedactionRule;
 
 /// The canonical default rules: anchored credential formats first, the broad
 /// generic shapes last.
+#[must_use]
 pub fn default_rules() -> Vec<RedactionRule> {
     [
         (
-            r#"\b(?:AKIA|ASIA|AROA|AIDA|AGPA|ANPA|ANVA|ASCA)[0-9A-Z]{16}\b"#,
+            r"\b(?:AKIA|ASIA|AROA|AIDA|AGPA|ANPA|ANVA|ASCA)[0-9A-Z]{16}\b",
             "[AWS_ACCESS_KEY_REDACTED]",
         ),
         (
@@ -19,23 +20,23 @@ pub fn default_rules() -> Vec<RedactionRule> {
             "[AWS_SECRET_REDACTED]",
         ),
         (
-            r#"\bgh[opusr]_[A-Za-z0-9_]{36,251}\b"#,
+            r"\bgh[opusr]_[A-Za-z0-9_]{36,251}\b",
             "[GITHUB_TOKEN_REDACTED]",
         ),
         (
-            r#"\bxox[abeprs]-(?:[0-9]+-){2,}[A-Za-z0-9-]{20,}\b"#,
+            r"\bxox[abeprs]-(?:[0-9]+-){2,}[A-Za-z0-9-]{20,}\b",
             "[SLACK_TOKEN_REDACTED]",
         ),
         (
-            r#"\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b"#,
+            r"\beyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b",
             "[JWT_REDACTED]",
         ),
         (
-            r#"-----BEGIN (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----[\s\S]+?-----END (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----"#,
+            r"-----BEGIN (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----[\s\S]+?-----END (?:RSA |DSA |EC |OPENSSH |PGP )?PRIVATE KEY-----",
             "[PRIVATE_KEY_REDACTED]",
         ),
         (
-            r#"(?i:\bauthorization\s*:\s*bearer\s+([A-Za-z0-9._\-+/=]+))"#,
+            r"(?i:\bauthorization\s*:\s*bearer\s+([A-Za-z0-9._\-+/=]+))",
             "Authorization: Bearer [REDACTED]",
         ),
         (
