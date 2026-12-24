@@ -27,10 +27,19 @@ public static class TerminalDefaults
     public const int SshRemotePort = 22;
     public const int WsPingInterval = 20;
     public const int WsPingTimeout = 20;
+    /// <summary>TCP/TLS/HTTP opening deadline (seconds).</summary>
+    public const double WsOpenTimeout = 10.0;
     public const int WsCloseTimeout = 10;
     public const int ReconnectMaxRetries = 5;
     public const double ReconnectBaseBackoffS = 0.5;
     public const double ReconnectMaxBackoffS = 30.0;
+    /// <summary>
+    /// Window (seconds) that coalesces change-driven snapshot pushes, so a burst
+    /// of output does not put one rendered screen on the wire per chunk.
+    /// </summary>
+    public const double SnapshotPushDebounceS = 0.1;
+    /// <summary>Most characters a hub retains per terminal event.</summary>
+    public const int MaxEventDataChars = 8192;
 
     /// <summary>Default resume-token file path (~/.uterm/session_token).</summary>
     public static string TokenFile()
