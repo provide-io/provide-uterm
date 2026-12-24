@@ -20,3 +20,38 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 provide-uterm = { path = ".." }
+
+[[bin]]
+name = "channels_hello"
+path = "fuzz_targets/channels_hello.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "controlchannel_decode"
+path = "fuzz_targets/controlchannel_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ctrlmsg_builders"
+path = "fuzz_targets/ctrlmsg_builders.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "frames_decode"
+path = "fuzz_targets/frames_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pycompat_json"
+path = "fuzz_targets/pycompat_json.rs"
+test = false
+doc = false
+bench = false
