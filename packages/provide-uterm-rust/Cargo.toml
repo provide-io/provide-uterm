@@ -15,7 +15,7 @@ keywords = ["terminal", "websocket", "pty", "session", "xterm"]
 categories = ["command-line-utilities", "network-programming", "emulators"]
 # Differential goldens are shared with the Go port (one corpus, no drift) and
 # read from ../provide-uterm-go at test time, so tests are not shipped.
-exclude = ["tests/", "ci/", "target/"]
+exclude = ["tests/", "ci/", "fuzz/", "target/", ".cargo/"]
 
 [lib]
 name = "provide_uterm"
@@ -38,11 +38,45 @@ thiserror = "2"
 unicode-width = "0.2"
 
 [dev-dependencies]
+proptest = "1"
 tempfile = "3"
 
+# Integer overflow is a bug on every profile: a length taken off the wire must
+# never wrap silently in a release build.
+[profile.release]
+overflow-checks = true
+
 [lints.rust]
-unsafe_code = "deny"
-missing_docs = "warn"
+unsafe_code = "forbid"
+missing_docs = "deny"
+unused_must_use = "deny"
+unreachable_pub = "warn"
+rust_2018_idioms = { level = "deny", priority = -1 }
 
 [lints.clippy]
 all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+# Restriction lints chosen deliberately: library code must not panic on a
+# fallible path, print to the process streams, or leave debris behind.
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unreachable = "deny"
+dbg_macro = "deny"
+print_stdout = "deny"
+print_stderr = "deny"
+exit = "deny"
+mem_forget = "deny"
+get_unwrap = "deny"
+string_slice = "deny"
+unwrap_in_result = "deny"
+lossy_float_literal = "deny"
+rc_mutex = "deny"
+# Pedantic lints that argue with a faithful port rather than with a defect:
+# names mirror the Go port's package map, and its function shapes.
+module_name_repetitions = "allow"
+too_many_lines = "allow"
+similar_names = "allow"
+struct_excessive_bools = "allow"

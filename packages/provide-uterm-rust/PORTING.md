@@ -70,3 +70,47 @@ so the crate reads as one port rather than as many.
 - No hardcoded ports or URLs outside `defaults`.
 - Known accepted deviations carry over from the Go port: builders omit
   explicit-null fields; an absent optional is `None`.
+
+## Hardening rules
+
+The lint levels in `Cargo.toml` (`[lints]`) and `clippy.toml` are the floor:
+`clippy::all` + `clippy::pedantic` denied, `unsafe` forbidden, and no
+`unwrap`/`expect`/`panic!`/`todo!`/`unreachable!`/indexing-by-`str`-slice in
+library code. Do not sprinkle `#[allow]`: a targeted `#[allow(clippy::x)]`
+needs a one-line reason comment beside it.
+
+- **No panic on untrusted input.** Anything that parses bytes, text, JSON,
+  TOML, frames, tokens or user-supplied patterns returns a `Result` or a
+  total value. Use `get()`/`split_at_checked`/iterators rather than indexing
+  on lengths taken from input; use `checked_*`/`saturating_*` arithmetic on
+  wire-derived numbers.
+- **Validate parameters at the boundary.** Public constructors and functions
+  reject out-of-range values (sizes, counts, timeouts, ids, enum strings) with
+  a typed error, the same way the Go port does; newtypes or enums rather than
+  bare strings/ints where the Go port constrains a value. Every limit the
+  reference enforces (max frame size, max line length, max sessions) is
+  enforced here, with the constant in `defaults` or at the top of the module.
+- **Bound everything.** Buffers, queues, recursion depth, regex input, decode
+  sizes and retry loops have explicit caps. `regex` (linear time) is the
+  default for patterns that can meet untrusted text; a `fancy-regex` pattern
+  on untrusted input needs a backtrack limit.
+- **Secrets.** Compare MACs, tokens and digests in constant time (`subtle` or
+  the `hmac` crate's `verify_slice`). Never log a secret, token or key; types
+  that hold one do not derive `Debug` with the value visible. Randomness for
+  ids/tokens comes from the OS CSPRNG (`rand::rngs::OsRng` / `getrandom`).
+- **Property tests.** Every codec, parser, builder and state machine gets
+  `proptest` properties beside its unit tests: round-trip (`decode(encode(x))
+  == x`), no-panic on arbitrary bytes, chunking-invariance for incremental
+  decoders (any split of the input yields the same output), idempotence and
+  bounds where they apply.
+- **Fuzzing.** Each untrusted-input surface gets a `cargo fuzz` target under
+  `fuzz/fuzz_targets/` (one file per target, named `<module>_<surface>.rs`);
+  the shared differential fuzz corpora in `conformance/fuzz/*.json` are
+  replayed as ordinary tests by the modules they cover.
+- **Supply chain.** Dependencies are crates.io-only, license-checked and
+  advisory-checked (`deny.toml`, `make deny audit machete`). Add a dependency
+  only when it is maintained and widely used; disable default features you do
+  not need.
+- **The gate.** `make quality-gate` = fmt-check, clippy, tests, rustdoc
+  (`-D warnings`), coverage floor, cargo-deny, cargo-audit, cargo-machete.
+  `make fuzz-smoke` and `make mutation-gate` run separately.
