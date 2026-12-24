@@ -27,10 +27,12 @@ public static class AnsiConstants
         244, 196, 46, 226, 39, 201, 87, 231, // 12: bright blue (51 is cyan)
     ];
 
+    // Base red, blue and magenta are lifted to WCAG AA contrast (4.5:1) on the
+    // #0a0a0a terminal background.
     public static readonly RgbColor[] DefaultRgb =
     [
-        new(0, 0, 0), new(215, 0, 0), new(0, 175, 0), new(215, 175, 0),
-        new(0, 95, 255), new(175, 0, 175), new(0, 175, 175), new(208, 208, 208),
+        new(0, 0, 0), new(235, 77, 77), new(0, 175, 0), new(215, 175, 0),
+        new(64, 128, 255), new(224, 48, 224), new(0, 175, 175), new(208, 208, 208),
         new(128, 128, 128), new(255, 0, 0), new(0, 255, 0), new(255, 255, 0),
         new(0, 175, 255), new(255, 0, 255), new(95, 255, 255), new(255, 255, 255),
     ];
