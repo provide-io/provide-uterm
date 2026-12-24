@@ -27,6 +27,13 @@ const OSC_C1: char = '\u{9d}';
 /// The largest value a CSI parameter takes.
 const MAX_PARAM: i64 = 9999;
 
+/// The most parameters one CSI sequence collects; further ones are dropped.
+const MAX_PARAMS: usize = 4096;
+
+/// The longest OSC parameter collected, in bytes, up to one character over;
+/// the rest is dropped, so an unterminated sequence cannot grow without end.
+const MAX_OSC_BYTES: usize = 64 * 1024;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum State {
     Ground,
@@ -85,6 +92,7 @@ fn is_basic(c: char) -> bool {
 
 impl Stream {
     /// Creates a stream at ground state, in UTF-8 mode.
+    #[must_use]
     pub fn new() -> Self {
         Self {
             use_utf8: true,
@@ -106,18 +114,22 @@ impl Stream {
     /// observable, because a draw stops at an unprintable character.
     pub fn feed(&mut self, screen: &mut Screen, data: &str) {
         let mut rest = data;
-        while let Some(c) = rest.chars().next() {
+        while !rest.is_empty() {
             if self.taking_plain_text {
                 let end = rest.find(is_special).unwrap_or(rest.len());
-                if end > 0 {
-                    screen.draw(&rest[..end]);
-                    rest = &rest[end..];
-                } else {
+                let (plain, tail) = rest.split_at_checked(end).unwrap_or((rest, ""));
+                if plain.is_empty() {
                     self.taking_plain_text = false;
+                } else {
+                    screen.draw(plain);
+                    rest = tail;
                 }
             } else {
-                self.taking_plain_text = self.send(screen, c);
-                rest = &rest[c.len_utf8()..];
+                let mut chars = rest.chars();
+                if let Some(c) = chars.next() {
+                    self.taking_plain_text = self.send(screen, c);
+                }
+                rest = chars.as_str();
             }
         }
     }
@@ -211,7 +223,9 @@ impl Stream {
             }
             '$' => self.state = State::CsiDollar,
             _ => {
-                self.csi_params.push(self.csi_current.min(MAX_PARAM));
+                if self.csi_params.len() < MAX_PARAMS {
+                    self.csi_params.push(self.csi_current.min(MAX_PARAM));
+                }
                 if c == ';' {
                     self.csi_current = 0;
                 } else {
@@ -242,15 +256,22 @@ impl Stream {
             if c == '\\' {
                 self.osc_dispatch(screen);
             } else {
-                self.osc_param.push(ESC);
-                self.osc_param.push(c);
+                self.collect_osc(ESC);
+                self.collect_osc(c);
             }
             return;
         }
         match c {
             ESC => self.osc_esc = true,
             ST_C1 | BEL => self.osc_dispatch(screen),
-            _ => self.osc_param.push(c),
+            _ => self.collect_osc(c),
+        }
+    }
+
+    /// Adds a character to the OSC parameter, unless it is full.
+    fn collect_osc(&mut self, c: char) {
+        if self.osc_param.len() < MAX_OSC_BYTES {
+            self.osc_param.push(c);
         }
     }
 

@@ -131,3 +131,16 @@ fn control_character_ends_csi_as_an_unknown_final() {
     want_line(&mut feed_new("ab\x1b[5\x00X"), 0, "abX");
     want_line(&mut feed_new("ab\x1b[5\x1bX"), 0, "abX");
 }
+
+/// What an unterminated or endless sequence collects is bounded.
+#[test]
+fn collection_is_bounded() {
+    let s = feed_new(&format!("\x1b]2;{}\x07A", "é".repeat(200_000)));
+    assert_eq!(s.title().chars().count(), 32_768);
+    assert_eq!(s.at(0, 0).data, "A", "the terminator is still seen");
+
+    // Parameters within the limit apply, further ones do not.
+    let bold = |zeros| format!("\x1b[{}1m", "0;".repeat(zeros));
+    assert!(feed_new(&bold(4095)).cursor().attrs.bold);
+    assert!(!feed_new(&bold(4096)).cursor().attrs.bold);
+}

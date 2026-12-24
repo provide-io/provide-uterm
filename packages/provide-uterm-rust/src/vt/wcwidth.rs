@@ -46,6 +46,7 @@ pub(super) fn combining_class(point: u32) -> i64 {
 /// cells it takes: [`Screen::display`](super::Screen::display) skips the cell
 /// after one of width 2, and a second cell holding marks starts with one of
 /// width 0. Empty text has no first character and reports 1.
+#[must_use]
 pub fn cell_width(text: &str) -> i64 {
     text.chars().next().map_or(1, |c| point_width(u32::from(c)))
 }
