@@ -33,7 +33,7 @@ from provide.uterm.auth import ResolvedIdentity
 from provide.uterm.control_channel_builders import make_identity
 from provide.uterm.deckmux._identity import parse_identity_frame, presence_from_identity
 from provide.uterm.deckmux._names import generate_color, generate_initials, generate_name
-from provide.uterm.deckmux._presence import UserPresence
+from provide.uterm.deckmux._presence import UserPresence, _validate_presence_dict
 from provide.uterm.deckmux._protocol import (
     encode_keys_display,
     make_control_transfer,
@@ -138,6 +138,31 @@ def wire_identity(version: str, claims: str, signed_version: str) -> dict[str, A
     }
 
 
+# selection/pin values around the 2048-byte cap, which is measured on
+# json.dumps with its default ", " and ": " separators and ASCII escaping.
+PRESENCE_DICTS: list[dict[str, Any]] = [
+    {"a": "x" * 2039},
+    {"a": "x" * 2040},
+    {"a": [1] * 680},
+    {"a": [1] * 681},
+    {"a": "\u00e9" * 339},
+    {"a": "\u00e9" * 341},
+    {"a": "<" * 2039},
+    {"a": [{"b": i, "c": []} for i in range(98)]},
+    {},
+]
+
+
+def presence_dict(value: dict[str, Any]) -> dict[str, Any]:
+    """One value as wire text, its measured size, and whether it is accepted."""
+    try:
+        _validate_presence_dict("pin", value)
+        accepted = True
+    except ValueError:
+        accepted = False
+    return {"raw": json.dumps(value), "size": len(json.dumps(value)), "accepted": accepted}
+
+
 def build() -> dict[str, Any]:
     sync_users = [
         UserPresence(user_id="sre:alice", name="Alice", color="#e74c3c", role="operator", initials="AL"),
@@ -163,6 +188,7 @@ def build() -> dict[str, Any]:
             }
             for conn_id in NAME_IDS
         ],
+        "presence_dicts": [presence_dict(value) for value in PRESENCE_DICTS],
         "presence_from_identity": [
             {
                 **case,

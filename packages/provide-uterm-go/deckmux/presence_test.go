@@ -399,3 +399,30 @@ func TestValidatePresenceDictNil(t *testing.T) {
 		t.Errorf("nil should pass: %v", err)
 	}
 }
+
+func TestValidatePresenceDictUnencodable(t *testing.T) {
+	if err := validatePresenceDict("pin", map[string]any{"f": func() {}}); err == nil {
+		t.Error("a value that cannot be broadcast must be rejected")
+	}
+}
+
+// TestGoldenPresenceDictSize pins the selection/pin cap to the size Python
+// measures: spaced separators and ASCII escapes, with no HTML escaping.
+func TestGoldenPresenceDictSize(t *testing.T) {
+	var cases []struct {
+		Raw      string `json:"raw"`
+		Size     int    `json:"size"`
+		Accepted bool   `json:"accepted"`
+	}
+	goldenCase(t, "presence_dicts", &cases)
+	if len(cases) == 0 {
+		t.Fatal("no presence_dicts golden")
+	}
+	for _, c := range cases {
+		var value map[string]any
+		decodeUseNumber(t, c.Raw, &value)
+		if got := validatePresenceDict("pin", value) == nil; got != c.Accepted {
+			t.Errorf("%.40s... (%d bytes in Python): accepted = %v, want %v", c.Raw, c.Size, got, c.Accepted)
+		}
+	}
+}

@@ -6,10 +6,13 @@
 package deckmux
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/ctrlmsg"
 )
 
 // Caps for the untrusted selection/pin dicts a browser ships in a presence
@@ -336,15 +339,53 @@ func validatePresenceDict(field string, value any) error {
 	if len(m) > maxPresenceDictKeys {
 		return fmt.Errorf("invalid presence %s: too many keys (%d > %d)", field, len(m), maxPresenceDictKeys)
 	}
-	// Deviation from Python (json.dumps default separators include spaces):
-	// Go's compact json.Marshal yields a slightly smaller byte count, so the
-	// exact 2048-byte boundary differs by inter-element whitespace only. No
-	// caller probes that boundary.
-	encoded, err := json.Marshal(m)
-	if err == nil && len(encoded) > maxPresenceDictBytes {
-		return fmt.Errorf("invalid presence %s: too large (%d > %d bytes)", field, len(encoded), maxPresenceDictBytes)
+	return checkPresenceSize(field, value)
+}
+
+// checkPresenceSize applies the byte cap to one untrusted value.
+func checkPresenceSize(field string, value any) error {
+	size, err := pythonJSONSize(value)
+	if err != nil {
+		return fmt.Errorf("invalid presence %s: %w", field, err)
+	}
+	if size > maxPresenceDictBytes {
+		return fmt.Errorf("invalid presence %s: too large (%d > %d bytes)", field, size, maxPresenceDictBytes)
 	}
 	return nil
+}
+
+// pythonJSONSize returns len(json.dumps(v)): the canonical encoding plus the
+// space its default separators put after each "," and ":".
+func pythonJSONSize(v any) (int, error) {
+	// Round-trip first, so values built in Go reduce to the decoded JSON types.
+	raw, err := json.Marshal(v)
+	if err != nil {
+		return 0, err
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var decoded any
+	_ = dec.Decode(&decoded) // json.Marshal output always decodes
+	text, _ := ctrlmsg.CanonicalJSON(decoded)
+	return len(text) + countSeparators(decoded), nil
+}
+
+// countSeparators counts the "," and ":" that structure v's JSON encoding.
+func countSeparators(v any) int {
+	n := 0
+	switch x := v.(type) {
+	case map[string]any:
+		n = max(0, 2*len(x)-1)
+		for _, item := range x {
+			n += countSeparators(item)
+		}
+	case []any:
+		n = max(0, len(x)-1)
+		for _, item := range x {
+			n += countSeparators(item)
+		}
+	}
+	return n
 }
 
 // asDict coerces a validated selection/pin value to map[string]any (nil for a
