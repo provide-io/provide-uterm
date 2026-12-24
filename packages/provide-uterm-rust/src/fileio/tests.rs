@@ -73,6 +73,32 @@ mod sink {
     }
 
     #[test]
+    fn refuses_fifo_without_reader_instead_of_hanging() {
+        let dir = temp();
+        let fifo = dir.path().join("pipe.jsonl");
+        let status = Command::new("mkfifo").arg(&fifo).status().expect("mkfifo");
+        assert!(status.success());
+        assert!(secure_open_append(&fifo).is_err());
+        for err in [
+            load_ans(&fifo).map(drop),
+            load_txt(&fifo).map(drop),
+            load_palette(Some(&fifo)).map(drop),
+        ] {
+            assert!(matches!(err, Err(FileIoError::NotAFile(_))), "{err:?}");
+        }
+    }
+
+    #[test]
+    fn refuses_dangling_symlink_without_creating_the_target() {
+        let dir = temp();
+        let target = dir.path().join("target");
+        let link = dir.path().join("link.jsonl");
+        symlink(&target, &link).expect("symlink");
+        assert!(secure_open_append(&link).is_err());
+        assert!(!target.exists());
+    }
+
+    #[test]
     fn refuses_non_regular() {
         let dir = temp();
         let fifo = dir.path().join("pipe.jsonl");
@@ -170,4 +196,45 @@ fn palette_errors() {
     }
     let missing = load_palette(Some(&dir.path().join("missing.json")));
     assert!(matches!(missing, Err(FileIoError::Io(_))));
+}
+
+#[test]
+fn rejects_modes_outside_the_permission_bits() {
+    let dir = temp();
+    let path = dir.path().join("s");
+    for (mode, dir_mode) in [(0o4600, 0o700), (0o600, 0o1700)] {
+        let err = secure_open_append_mode(&path, mode, dir_mode).expect_err("mode");
+        assert!(matches!(err, FileIoError::InvalidMode(_)), "{err}");
+    }
+    assert!(!path.exists());
+}
+
+#[test]
+fn loaders_are_size_capped() {
+    let dir = temp();
+    let path = dir.path().join("big");
+    let file = File::create(&path).expect("create");
+    let max = u64::try_from(MAX_TEXT_FILE_BYTES).expect("u64");
+    file.set_len(max).expect("grow");
+    assert_eq!(load_ans(&path).expect("at cap").len(), MAX_TEXT_FILE_BYTES);
+    file.set_len(max + 1).expect("grow");
+    for err in [
+        load_ans(&path).map(drop),
+        load_txt(&path).map(drop),
+        load_palette(Some(&path)).map(drop),
+    ] {
+        assert!(matches!(err, Err(FileIoError::TooLarge(_))), "{err:?}");
+    }
+    let big = vec![b' '; MAX_TEXT_FILE_BYTES + 1];
+    assert!(matches!(parse_ans(&big), Err(FileIoError::TooLarge(_))));
+    assert!(matches!(parse_txt(&big), Err(FileIoError::TooLarge(_))));
+    let big = vec![b' '; MAX_PALETTE_FILE_BYTES + 1];
+    assert!(matches!(parse_palette(&big), Err(FileIoError::TooLarge(_))));
+}
+
+#[test]
+fn deeply_nested_palette_is_an_error() {
+    let nested = "[".repeat(10_000);
+    let err = parse_palette(nested.as_bytes()).expect_err("nested");
+    assert!(matches!(err, FileIoError::PaletteShape), "{err}");
 }
