@@ -171,6 +171,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "recording_jsonl"
+path = "fuzz_targets/recording_jsonl.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "screen_extract"
 path = "fuzz_targets/screen_extract.rs"
 test = false
