@@ -160,3 +160,24 @@ func TestNormalizeDigits(t *testing.T) {
 		}
 	}
 }
+
+// TestUpgradeToTruecolorBaseRGB pins the palette entries that resolve through
+// DefaultRGB. Expected values are provide.uterm.ansi.upgrade_to_truecolor with
+// palette=list(range(16)); base red, blue and magenta carry the WCAG AA lift.
+func TestUpgradeToTruecolorBaseRGB(t *testing.T) {
+	identity := make([]int, 16)
+	for i := range identity {
+		identity[i] = i
+	}
+	for in, want := range map[string]string{
+		"\x1b[31m": "\x1b[38;2;235;77;77m",
+		"\x1b[34m": "\x1b[38;2;64;128;255m",
+		"\x1b[35m": "\x1b[38;2;224;48;224m",
+		"\x1b[91m": "\x1b[38;2;255;0;0m",
+		"\x1b[94m": "\x1b[38;2;0;175;255m",
+	} {
+		if got := UpgradeToTruecolor(in, identity); got != want {
+			t.Errorf("UpgradeToTruecolor(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

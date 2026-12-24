@@ -41,14 +41,15 @@ var DefaultPalette = []int{
 }
 
 // DefaultRGB holds direct RGB values for the 16 base BBS colors
-// (truecolor output).
+// (truecolor output). Base red, blue and magenta are lifted to WCAG AA contrast
+// (4.5:1) on the #0a0a0a terminal background.
 var DefaultRGB = []RGB{
 	{0, 0, 0},       // black
-	{215, 0, 0},     // red
+	{235, 77, 77},   // red
 	{0, 175, 0},     // green
 	{215, 175, 0},   // yellow/brown
-	{0, 95, 255},    // blue
-	{175, 0, 175},   // magenta
+	{64, 128, 255},  // blue
+	{224, 48, 224},  // magenta
 	{0, 175, 175},   // cyan
 	{208, 208, 208}, // white
 	{128, 128, 128}, // bright black / gray
