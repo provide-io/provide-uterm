@@ -20,6 +20,7 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 provide-uterm = { path = ".." }
+serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
 
 [[bin]]
 name = "annotation_pattern"
@@ -31,6 +32,34 @@ bench = false
 [[bin]]
 name = "annotation_text"
 path = "fuzz_targets/annotation_text.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "detection_kv"
+path = "fuzz_targets/detection_kv.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "detection_pattern"
+path = "fuzz_targets/detection_pattern.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "detection_rules"
+path = "fuzz_targets/detection_rules.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "detection_snapshot"
+path = "fuzz_targets/detection_snapshot.rs"
 test = false
 doc = false
 bench = false
