@@ -14,6 +14,10 @@ set -euo pipefail
 seconds="${1:-20}"
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
+# cargo-fuzz defaults to x86_64 on some hosts (Apple Silicon among them), so
+# the host triple is named explicitly rather than assumed.
+host="$(rustc -vV | sed -n 's/^host: //p')"
+
 targets="$(cargo +nightly fuzz list)"
 if [[ -z "${targets}" ]]; then
   echo "FAIL: no fuzz targets are registered under fuzz/." >&2
@@ -22,6 +26,6 @@ fi
 
 for target in ${targets}; do
   echo "fuzz-smoke: ${target} (${seconds}s)"
-  cargo +nightly fuzz run "${target}" -- -max_total_time="${seconds}" -rss_limit_mb=2048
+  cargo +nightly fuzz run --target "${host}" "${target}" -- -max_total_time="${seconds}" -rss_limit_mb=2048
 done
 echo "fuzz-smoke: every target survived ${seconds}s."
