@@ -16,8 +16,9 @@ var (
 	// sgrRE matches an SGR escape sequence with a possibly-empty
 	// semicolon-separated parameter list.
 	sgrRE = regexp.MustCompile(`\x1b\[([0-9;]*)m`)
-	// tokenRE matches legacy BBS palette tokens {P#}/{T#}.
-	tokenRE = regexp.MustCompile(`\{([PT])(\d{1,3})\}`)
+	// tokenRE matches legacy BBS palette tokens {P#}/{T#}; see extTokenRE
+	// for the digit class.
+	tokenRE = regexp.MustCompile(`\{([PT])(\p{Nd}{1,3})\}`)
 )
 
 // normalizeDigits mirrors Python's str(int(p)) for a non-empty ASCII digit
@@ -98,7 +99,7 @@ func convertSGR256(match string, palette []int) string {
 func convertTokens256(text string, palette []int) string {
 	return tokenRE.ReplaceAllStringFunc(text, func(m string) string {
 		kind := m[1]
-		raw, _ := strconv.Atoi(m[2 : len(m)-1])
+		raw := tokenNumber(m[2 : len(m)-1])
 		color := palette[raw%16]
 		prefix := "B"
 		if kind == 'P' {
@@ -124,7 +125,7 @@ func convertSGRTC(match string, rgbPalette []RGB) string {
 func convertTokensTC(text string, rgbPalette []RGB) string {
 	return tokenRE.ReplaceAllStringFunc(text, func(m string) string {
 		kind := m[1]
-		raw, _ := strconv.Atoi(m[2 : len(m)-1])
+		raw := tokenNumber(m[2 : len(m)-1])
 		c := rgbPalette[raw%16]
 		rgb := strconv.Itoa(c.R) + ";" + strconv.Itoa(c.G) + ";" + strconv.Itoa(c.B)
 		if kind == 'P' {
