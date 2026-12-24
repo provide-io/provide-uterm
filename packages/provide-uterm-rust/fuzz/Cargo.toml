@@ -2,7 +2,24 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 # cargo-fuzz harness for the Rust port. Its own workspace so the nightly-only
-# libFuzzer build never leaks into the published crate. One
+# libFuzzer build never leaks into the published crate. One binary per target
+# in fuzz_targets/, named <module>_<surface>, listed alphabetically below.
+
+[package]
+name = "provide-uterm-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "AGPL-3.0-or-later"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+provide-uterm = { path = ".." }
 
 [[bin]]
 name = "ansi_normalize"
