@@ -8,11 +8,12 @@
 package fileio
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 	"unicode/utf8"
@@ -108,6 +109,20 @@ func LoadTxt(path string) (string, error) {
 	return universalNewlines.Replace(string(raw)), nil
 }
 
+// paletteValue reads one palette entry from its JSON literal. The literal, not
+// a decoded float64, is what tells the integer 1 from the float 1.0, which
+// Python rejects. Booleans count because Python's bool is an int.
+func paletteValue(literal string) (int, bool) {
+	switch literal {
+	case "true":
+		return 1, true
+	case "false":
+		return 0, true
+	}
+	n, err := strconv.Atoi(literal)
+	return n, err == nil && n >= 0 && n <= 255
+}
+
 // LoadPalette loads a JSON 256-color palette (list of 16 ints 0-255). An
 // empty path returns a copy of ansi.DefaultPalette.
 func LoadPalette(path string) ([]int, error) {
@@ -120,17 +135,17 @@ func LoadPalette(path string) ([]int, error) {
 	if err != nil {
 		return nil, err
 	}
-	var data []any
+	var data []json.RawMessage
 	if err := json.Unmarshal(raw, &data); err != nil || len(data) != 16 {
 		return nil, fmt.Errorf("palette map must be a JSON list of 16 integers")
 	}
 	out := make([]int, 0, 16)
 	for _, v := range data {
-		f, ok := v.(float64)
-		if !ok || f != math.Trunc(f) || f < 0 || f > 255 {
+		n, ok := paletteValue(string(bytes.TrimSpace(v)))
+		if !ok {
 			return nil, fmt.Errorf("palette map values must be integers in 0..255")
 		}
-		out = append(out, int(f))
+		out = append(out, n)
 	}
 	return out, nil
 }

@@ -251,3 +251,27 @@ func TestLoadTxtRejectsInvalidUTF8(t *testing.T) {
 		}
 	}
 }
+
+// TestLoadPaletteIntegerLiterals pins which JSON spellings count as an integer.
+// Expected values are provide.uterm.file_io.load_palette: json.loads yields an
+// int for "-0", a float for "1.0" and "1e0", and Python's bool is an int.
+func TestLoadPaletteIntegerLiterals(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pal.json")
+	const rest = " , 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]"
+	for literal, want := range map[string]int{"true": 1, "false": 0, "-0": 0, "255": 255} {
+		if err := os.WriteFile(path, []byte("[ "+literal+rest), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := LoadPalette(path); err != nil || got[0] != want {
+			t.Errorf("entry %s = %v, %v, want %d", literal, got, err, want)
+		}
+	}
+	for _, literal := range []string{"1.0", "-0.0", "1e0", "256", "-1", "null", `"1"`, "99999999999999999999999"} {
+		if err := os.WriteFile(path, []byte("[ "+literal+rest), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := LoadPalette(path); err == nil {
+			t.Errorf("entry %s = %v, want an error", literal, got)
+		}
+	}
+}
