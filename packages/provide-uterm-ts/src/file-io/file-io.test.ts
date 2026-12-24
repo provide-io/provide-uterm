@@ -19,7 +19,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { DEFAULT_PALETTE } from "../ansi/index.ts";
+import { DEFAULT_PALETTE, upgradeTo256 } from "../ansi/index.ts";
 import { loadAns, loadPalette, loadTxt, secureCreate, secureOpenAppend } from "./index.ts";
 
 let workDir: string;
@@ -231,11 +231,39 @@ describe("loadPalette", () => {
   it("rejects a non-integer or out-of-range entry", () => {
     const target = join(workDir, "palette.json");
     const base = Array.from({ length: 16 }, () => 0);
-    for (const bad of [1.5, -1, 256, "1", null, true]) {
+    for (const bad of [1.5, -1, 256, "1", null]) {
       writeFileSync(target, JSON.stringify([bad, ...base.slice(1)]));
       expect(() => loadPalette(target)).toThrow("palette map values must be integers in 0..255");
     }
   });
+
+  // provide.uterm.file_io.load_palette on the same text: json.loads yields an
+  // int for "-0", a float for "1.0" and "1e0", and Python's bool is an int.
+  const REST = ", 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]";
+
+  it.each([
+    ["true", 1],
+    ["false", 0],
+    ["-0", 0],
+    ["255", 255],
+  ])("reads the entry %s as %d", (literal, expected) => {
+    const target = join(workDir, "palette.json");
+    writeFileSync(target, `[ ${literal} ${REST}`);
+    const palette = loadPalette(target);
+    expect(palette[0]).toBe(expected);
+    // The entry goes into an escape as a number. The reference keeps the bool
+    // and renders "38;5;True" there, which no terminal reads.
+    expect(upgradeTo256("\x1b[30m", palette)).toBe(`\x1b[38;5;${expected}m`);
+  });
+
+  it.each(["1.0", "-0.0", "1e0", "256", "-1", "null", '"1"', "99999999999999999999999"])(
+    "refuses the entry %s",
+    (literal) => {
+      const target = join(workDir, "palette.json");
+      writeFileSync(target, `[ ${literal} ${REST}`);
+      expect(() => loadPalette(target)).toThrow("palette map values must be integers in 0..255");
+    },
+  );
 
   it("accepts the range boundaries", () => {
     const target = join(workDir, "palette.json");

@@ -25,6 +25,7 @@ import {
 } from "node:fs";
 import { dirname } from "node:path";
 import { DEFAULT_PALETTE } from "../ansi/index.ts";
+import { pyJsonLoads } from "../pycompat/index.ts";
 
 /** Permission options for the secure-open helpers. */
 export interface SecureCreateOptions {
@@ -137,19 +138,21 @@ export function loadPalette(path: string | null): number[] {
   if (path === null) {
     return [...DEFAULT_PALETTE];
   }
-  const data: unknown = JSON.parse(readFileSync(path, "utf-8"));
+  const data: unknown = pyJsonLoads(loadTxt(path));
   if (!Array.isArray(data) || data.length !== 16) {
     throw new Error("palette map must be a JSON list of 16 integers");
   }
   const out: number[] = [];
   for (const value of data) {
-    // A boolean is an int in Python, but the reference's isinstance check
-    // admits it; refusing it here is the stricter and safer reading, and no
-    // real palette carries one.
-    if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 255) {
+    // Python's bool is an int, so the reference takes one; stored as the
+    // number it equals, since these go into escape sequences.
+    const entry = typeof value === "boolean" ? Number(value) : value;
+    // `pyJsonLoads` leaves a plain number only for an int or a fraction, so
+    // 1.0 is refused here as the float it is.
+    if (typeof entry !== "number" || !Number.isInteger(entry) || entry < 0 || entry > 255) {
       throw new Error("palette map values must be integers in 0..255");
     }
-    out.push(value);
+    out.push(entry);
   }
   return out;
 }
