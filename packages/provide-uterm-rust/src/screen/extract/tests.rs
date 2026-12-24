@@ -7,6 +7,7 @@ use super::*;
 
 fn menu(input: &str, pattern: Option<&str>) -> Vec<(String, String)> {
     extract_menu_options(input, pattern)
+        .expect("within bounds")
         .into_iter()
         .map(|o| (o.key, o.description))
         .collect()
@@ -14,6 +15,7 @@ fn menu(input: &str, pattern: Option<&str>) -> Vec<(String, String)> {
 
 fn numbered(input: &str, pattern: Option<&str>) -> Vec<(String, String)> {
     extract_numbered_list(input, pattern)
+        .expect("within bounds")
         .into_iter()
         .map(|o| (o.number, o.description))
         .collect()
@@ -140,9 +142,7 @@ fn numbered_custom() {
 #[test]
 fn key_values() {
     let get = |screen, patterns: &[(&str, &str)]| {
-        extract_key_value_pairs(screen, patterns)
-            .into_iter()
-            .collect::<Vec<_>>()
+        extract_key_value_pairs(screen, patterns).expect("within bounds")
     };
     assert_eq!(
         get(
@@ -181,4 +181,70 @@ fn key_values() {
         owned(&[("valid", "100")])
     );
     assert!(get("Credits: 100", &[("credits", "Credits")]).is_empty());
+}
+
+#[test]
+fn key_values_keep_the_given_order() {
+    let patterns = [("z", r"z=(\d)"), ("a", r"a=(\d)"), ("z", r"y=(\d)")];
+    let got = extract_key_value_pairs("a=1 z=2 y=3", &patterns).expect("within bounds");
+    assert_eq!(got, owned(&[("z", "3"), ("a", "1")]));
+}
+
+#[test]
+fn bounds_are_typed_errors() {
+    let big = "x".repeat(MAX_SCRAPE_INPUT_BYTES + 1);
+    let too_large = ExtractError::InputTooLarge(big.len());
+    assert_eq!(extract_menu_options(&big, None), Err(too_large.clone()));
+    assert_eq!(extract_numbered_list(&big, None), Err(too_large.clone()));
+    assert_eq!(extract_key_value_pairs(&big, &[]), Err(too_large));
+
+    let pattern = "a".repeat(MAX_PATTERN_BYTES + 1);
+    let too_long = ExtractError::PatternTooLarge(pattern.len());
+    assert_eq!(
+        extract_menu_options("a", Some(&pattern)),
+        Err(too_long.clone())
+    );
+    assert_eq!(
+        extract_numbered_list("a", Some(&pattern)),
+        Err(too_long.clone())
+    );
+    assert_eq!(
+        extract_key_value_pairs("a", &[("f", &pattern)]),
+        Err(too_long)
+    );
+
+    let many = vec![("f", "(a)"); MAX_KEY_VALUE_PATTERNS + 1];
+    assert_eq!(
+        extract_key_value_pairs("a", &many),
+        Err(ExtractError::TooManyPatterns(many.len()))
+    );
+}
+
+#[test]
+fn catastrophic_backtracking_is_cut_off() {
+    // The back-reference forces the backtracking engine.
+    let pattern = r"(a|a)*\1(b)";
+    let input = "a".repeat(64);
+    let limited = |r: Result<_, ExtractError>| matches!(r, Err(ExtractError::MatchLimit(_)));
+    assert!(limited(
+        extract_menu_options(&input, Some(pattern)).map(drop)
+    ));
+    assert!(limited(
+        extract_numbered_list(&input, Some(pattern)).map(drop)
+    ));
+    assert!(limited(
+        extract_key_value_pairs(&input, &[("f", pattern)]).map(drop)
+    ));
+}
+
+/// A marker followed by a long run of blanks was cubic in the length of the
+/// run; these finish only if the scan is linear.
+#[test]
+fn default_menu_scan_is_linear() {
+    let blanks = " ".repeat(200_000);
+    assert!(menu(&format!("<A>{blanks}x\ny"), None).is_empty());
+    assert_eq!(menu(&format!("<A>{blanks}x"), None), owned(&[("A", "x")]));
+    assert!(menu(&format!("<A>{blanks}"), None).is_empty());
+    assert!(menu(&format!("<A> x{blanks}y\nz"), None).is_empty());
+    assert!(menu(&"<A> ".repeat(50_000), None).is_empty());
 }

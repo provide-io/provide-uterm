@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! CP437 (DOS OEM) codec, matching CPython's `cp437` codec exactly.
+//! CP437 (DOS OEM) codec, matching `CPython`'s `cp437` codec exactly.
 
 /// Byte to code point. The mapping is bijective.
 #[rustfmt::skip]
@@ -41,22 +41,24 @@ const DECODE: [char; 256] = [
 ];
 
 /// Decodes CP437 bytes (`bytes.decode("cp437")`).
+#[must_use]
 pub fn decode_cp437(data: &[u8]) -> String {
     data.iter().map(|&b| DECODE[usize::from(b)]).collect()
 }
 
 fn encode_char(c: char) -> u8 {
-    if c.is_ascii() {
-        return c as u8;
+    if let Some(ascii) = u8::try_from(c).ok().filter(u8::is_ascii) {
+        return ascii;
     }
-    DECODE[128..]
-        .iter()
-        .position(|&d| d == c)
-        .map_or(b'?', |i| 128 + i as u8)
+    (128..=u8::MAX)
+        .zip(DECODE.iter().skip(128))
+        .find_map(|(byte, &d)| (d == c).then_some(byte))
+        .unwrap_or(b'?')
 }
 
 /// Encodes text as CP437; unrepresentable characters become `?`
 /// (`str.encode("cp437", errors="replace")`).
+#[must_use]
 pub fn encode_cp437(text: &str) -> Vec<u8> {
     text.chars().map(encode_char).collect()
 }
@@ -103,8 +105,8 @@ mod tests {
         let decoded = decode_cp437(&all);
         let chars: Vec<char> = decoded.chars().collect();
         assert_eq!(chars.len(), 256);
-        for (i, c) in chars.iter().take(128).enumerate() {
-            assert_eq!(u32::from(*c), i as u32);
+        for (i, c) in (0u32..128).zip(chars.iter()) {
+            assert_eq!(u32::from(*c), i);
         }
         let unique: std::collections::HashSet<&char> = chars.iter().collect();
         assert_eq!(unique.len(), 256);

@@ -25,6 +25,7 @@ fn decode_into(mut data: &[u8], out: &mut String) -> usize {
 }
 
 /// Decodes a complete message, like `bytes.decode("utf-8", "replace")`.
+#[must_use]
 pub fn decode_utf8(data: &[u8]) -> String {
     String::from_utf8_lossy(data).into_owned()
 }
@@ -78,7 +79,7 @@ mod tests {
         assert_eq!(decode_utf8(b"\xe2\x82\xac"), "€");
     }
 
-    /// `bytes.decode("utf-8", errors="replace")` results from CPython.
+    /// `bytes.decode("utf-8", errors="replace")` results from `CPython`.
     const VECTORS: &[(&[u8], &str)] = &[
         (b"\xe2\x82x", "\u{fffd}x"),
         (b"\xe0\x80", "\u{fffd}\u{fffd}"),

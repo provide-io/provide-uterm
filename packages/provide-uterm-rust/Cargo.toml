@@ -41,12 +41,14 @@ subtle = "2"
 thiserror = "2"
 tokio = { version = "1", features = ["fs", "io-util", "time"] }
 unicode-width = "0.2"
+uuid = { version = "1", features = ["v4"] }
 
 # O_NOFOLLOW for the recording sink (fileio).
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [dev-dependencies]
+flate2 = "1"
 proptest = "1"
 tempfile = "3"
 tokio = { version = "1", features = ["macros", "rt", "test-util"] }

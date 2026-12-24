@@ -8,11 +8,9 @@ use std::sync::LazyLock;
 use regex::Regex;
 
 /// Compiles a pattern that is a literal in this crate.
+#[allow(clippy::expect_used)] // Reason: only literal patterns, each exercised by tests.
 pub(super) fn static_regex(pattern: &str) -> Regex {
-    match Regex::new(pattern) {
-        Ok(re) => re,
-        Err(err) => unreachable!("invalid built-in pattern {pattern}: {err}"),
-    }
+    Regex::new(pattern).expect("built-in pattern compiles")
 }
 
 /// Python's `\s` / `str.isspace`: Unicode white space plus U+001C-U+001F.
@@ -44,14 +42,14 @@ pub(super) fn py_split_lines(s: &str) -> Vec<&str> {
         ) {
             continue;
         }
-        lines.push(&s[start..i]);
+        lines.extend(s.get(start..i));
         start = i + c.len_utf8();
         if c == '\r' && chars.next_if(|&(_, n)| n == '\n').is_some() {
             start += 1;
         }
     }
     if start < s.len() {
-        lines.push(&s[start..]);
+        lines.extend(s.get(start..));
     }
     lines
 }
