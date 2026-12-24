@@ -12,10 +12,9 @@ use super::{rgb_to_16_index, rgb_to_256, ColorMode};
 /// The SGR escape pattern: `ESC [`, a possibly-empty parameter list, `m`.
 pub const SGR_PATTERN: &str = r"\x1b\[([0-9;]*)m";
 
-static SGR: LazyLock<Regex> = LazyLock::new(|| match Regex::new(SGR_PATTERN) {
-    Ok(re) => re,
-    Err(err) => unreachable!("invalid SGR pattern: {err}"),
-});
+#[allow(clippy::expect_used)] // Reason: the pattern is a constant, exercised by tests.
+static SGR: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(SGR_PATTERN).expect("SGR pattern compiles"));
 
 const FG_16: [u8; 16] = [
     30, 34, 32, 36, 31, 35, 33, 37, 90, 94, 92, 96, 91, 95, 93, 97,
@@ -52,6 +51,7 @@ fn truecolor_run(parts: &[&str]) -> Option<(bool, i64, i64, i64)> {
 ///
 /// [`ColorMode::Mode256`] maps to the xterm-256 cube; every other mode maps
 /// to the base 16 colors.
+#[must_use]
 pub fn rewrite_params(params: &str, mode: ColorMode) -> String {
     let parts: Vec<&str> = params.split(';').collect();
     let mut out: Vec<String> = Vec::with_capacity(parts.len());
@@ -81,11 +81,13 @@ fn downgrade(text: &str, mode: ColorMode) -> String {
 }
 
 /// Downgrades truecolor SGR sequences in `text` to xterm-256 codes.
+#[must_use]
 pub fn downgrade_to_256(text: &str) -> String {
     downgrade(text, ColorMode::Mode256)
 }
 
 /// Downgrades truecolor SGR sequences in `text` to base 16-color codes.
+#[must_use]
 pub fn downgrade_to_16(text: &str) -> String {
     downgrade(text, ColorMode::Mode16)
 }

@@ -148,7 +148,9 @@ fn emit_color_exact() {
     assert_eq!(emit_color('+', 'z'), "");
 }
 
-/// The per-dialect sections of the CPython corpus; the handlers are private,
+type Section = (&'static str, fn(&str) -> String);
+
+/// The sections for each dialect of the `CPython` corpus; the handlers are private,
 /// so they are replayed here rather than in `tests/`.
 #[test]
 fn per_dialect_golden_records() {
@@ -158,7 +160,6 @@ fn per_dialect_golden_records() {
     );
     let raw = std::fs::read_to_string(GOLDEN).expect(GOLDEN);
     let golden: serde_json::Value = serde_json::from_str(&raw).expect(GOLDEN);
-    type Section = (&'static str, fn(&str) -> String);
     let sections: [Section; 4] = [
         ("extended_tokens", handle_extended_tokens),
         ("tilde_codes", handle_tilde_codes),

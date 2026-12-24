@@ -1,8 +1,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Replays the CPython corpus `screen_golden.json` and the `screen` sections
+//! Replays the `CPython` corpus `screen_golden.json` and the `screen` sections
 //! of the Go conformance vectors.
+
+// Reason: a test asserts by panicking, in its helpers as in its test functions.
+#![allow(clippy::expect_used)]
 
 use base64::Engine as _;
 use provide_uterm::screen::*;
@@ -67,6 +70,7 @@ fn extraction_records() {
     let g = load(GOLDEN);
     for r in records(&g, "menu_options") {
         let got: Vec<[String; 2]> = extract_menu_options(text(&r["screen"]), r["pattern"].as_str())
+            .expect("within bounds")
             .into_iter()
             .map(|o| [o.key, o.description])
             .collect();
@@ -75,6 +79,7 @@ fn extraction_records() {
     for r in records(&g, "numbered_list") {
         let got: Vec<[String; 2]> =
             extract_numbered_list(text(&r["screen"]), r["pattern"].as_str())
+                .expect("within bounds")
                 .into_iter()
                 .map(|o| [o.number, o.description])
                 .collect();
@@ -87,8 +92,16 @@ fn extraction_records() {
             .iter()
             .map(|(k, v)| (k.as_str(), text(v)))
             .collect();
-        let got = extract_key_value_pairs(text(&r["screen"]), &patterns);
-        assert_eq!(r["out"], json!(got), "{r}");
+        let got = extract_key_value_pairs(text(&r["screen"]), &patterns).expect("within bounds");
+        // serde_json keeps the recorded object's order, which is Python's.
+        let want: Vec<(&str, &str)> = r["out"]
+            .as_object()
+            .expect("out")
+            .iter()
+            .map(|(k, v)| (k.as_str(), text(v)))
+            .collect();
+        let got: Vec<(&str, &str)> = got.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        assert_eq!(got, want, "{r}");
     }
 }
 

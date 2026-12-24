@@ -48,15 +48,12 @@ pub const DEFAULT_MAX_SCREEN_LINES: i64 = 30;
 ///
 /// Strip `complete` now and prepend `carry` to the next chunk. The reference
 /// counts code points; the carried grammar is ASCII only, so bytes agree.
+#[must_use]
 pub fn split_incomplete_escape(text: &str, max_carry: usize) -> (&str, &str) {
-    match text.rfind(ESC) {
-        Some(start)
-            if text.len() - start <= max_carry && INCOMPLETE_ESCAPE.is_match(&text[start..]) =>
-        {
-            text.split_at(start)
-        }
-        _ => (text, ""),
-    }
+    text.rfind(ESC)
+        .and_then(|start| text.split_at_checked(start))
+        .filter(|(_, tail)| tail.len() <= max_carry && INCOMPLETE_ESCAPE.is_match(tail))
+        .unwrap_or((text, ""))
 }
 
 /// Matches `\d{1,3}(?:;\d{1,3})*m` at `chars[start]`, returning the index of
@@ -102,6 +99,7 @@ fn strip_fragments(
 
 /// Removes ANSI escape sequences and isolated bare SGR fragments (`1;31m`),
 /// and normalizes line endings.
+#[must_use]
 pub fn normalize_terminal_text(text: &str) -> String {
     let cleaned = text.replace("\r\n", "\n").replace('\r', "\n");
     let cleaned = ANSI_ESCAPE.replace_all(&cleaned, "");
@@ -120,12 +118,14 @@ pub fn normalize_terminal_text(text: &str) -> String {
 }
 
 /// Removes ANSI escape codes from text.
+#[must_use]
 pub fn strip_ansi(text: &str) -> String {
     normalize_terminal_text(text)
 }
 
 /// Angle-bracket action tags such as `<Move>`, deduplicated without regard to
 /// case, keeping first-seen casing. `max_tags` below 1 counts as 1.
+#[must_use]
 pub fn extract_action_tags(text: &str, max_tags: i64) -> Vec<String> {
     let max_tags = usize::try_from(max_tags.max(1)).unwrap_or(usize::MAX);
     let mut seen = HashSet::new();
@@ -140,6 +140,7 @@ pub fn extract_action_tags(text: &str, max_tags: i64) -> Vec<String> {
 
 /// Screen lines without padding lines (blank lines starting with 80 spaces),
 /// at most `max_lines` of them (but never fewer than one, as in Python).
+#[must_use]
 pub fn clean_screen_for_display(screen: &str, max_lines: i64) -> Vec<String> {
     let max_lines = usize::try_from(max_lines.max(1)).unwrap_or(usize::MAX);
     let padding = " ".repeat(80);

@@ -44,6 +44,27 @@ fn register_unregister_and_errors() {
 }
 
 #[test]
+fn names_and_count_are_bounded() {
+    let _guard = lock();
+    for bad in [String::new(), "n".repeat(MAX_DIALECT_NAME_BYTES + 1)] {
+        let got = register_color_dialect(&bad, str::to_owned);
+        assert_eq!(got, Err(DialectError::InvalidName));
+    }
+    let names: Vec<String> = (BUILTINS.len()..MAX_DIALECTS)
+        .map(|i| format!("filler{i}"))
+        .collect();
+    for name in &names {
+        register_color_dialect(name, str::to_owned).expect("room");
+    }
+    let got = register_color_dialect("one_too_many", str::to_owned);
+    for name in &names {
+        unregister_color_dialect(name).expect("cleanup");
+    }
+    assert_eq!(got, Err(DialectError::TooMany));
+    assert_eq!(registered_dialects(), BUILTINS);
+}
+
+#[test]
 fn dialects_chain_in_order() {
     let _guard = lock();
     register_color_dialect("upper_x", |s| s.replace("@@x", "@@X")).expect("register");
