@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/ansi"
 )
@@ -101,6 +102,36 @@ func TestSecureOpenAppendRefusesNonRegular(t *testing.T) {
 	defer func() { _ = syscall.Close(rfd) }()
 	if _, err := SecureOpenAppend(fifo); err == nil {
 		t.Fatal("expected error for non-regular sink")
+	}
+}
+
+// TestSecureOpenAppendReaderlessFifoDoesNotBlock: a plain write-only open of a
+// fifo waits for a reader, so one planted at a recording path would hang the
+// caller before the regular-file check could refuse it.
+func TestSecureOpenAppendReaderlessFifoDoesNotBlock(t *testing.T) {
+	fifo := filepath.Join(t.TempDir(), "pipe.jsonl")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		f, err := SecureOpenAppend(fifo)
+		if err == nil {
+			_ = f.Close()
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("expected a fifo to be refused")
+		}
+	case <-time.After(5 * time.Second):
+		// Release the blocked goroutine before failing.
+		if rfd, err := syscall.Open(fifo, syscall.O_RDONLY|syscall.O_NONBLOCK, 0); err == nil {
+			defer func() { _ = syscall.Close(rfd) }()
+		}
+		t.Fatal("SecureOpenAppend blocked on a fifo with no reader")
 	}
 }
 

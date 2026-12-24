@@ -42,6 +42,8 @@ func ensureOwnerOnlyDir(directory string, mode os.FileMode) error {
 //     would keep its mode; fchmod on the just-opened fd re-tightens it to
 //     0600 with no TOCTOU race (it targets the fd, not the path).
 //   - A regular-file check rejects a fifo/device pre-created at the path.
+//   - O_NONBLOCK keeps the open of a fifo with no reader from waiting for one;
+//     it fails with ENXIO instead. It has no effect on a regular file.
 func SecureOpenAppend(path string) (*os.File, error) {
 	return SecureOpenAppendMode(path, 0o600, 0o700)
 }
@@ -52,7 +54,7 @@ func SecureOpenAppendMode(path string, mode, dirMode os.FileMode) (*os.File, err
 	if err := ensureOwnerOnlyDir(filepath.Dir(path), dirMode); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND|syscall.O_NOFOLLOW, mode)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, mode)
 	if err != nil {
 		return nil, err
 	}
