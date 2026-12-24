@@ -27,6 +27,10 @@ func TestUpgradeTo256Exact(t *testing.T) {
 		{"bright bg white code107", "\x1b[107m", "\x1b[48;5;231m"},
 		{"bright fg 90 range", "\x1b[91mtext", "\x1b[38;5;196mtext"},
 		{"bright bg 100 range", "\x1b[101mtext", "\x1b[48;5;196mtext"},
+		// provide.uterm.ansi.DEFAULT_PALETTE[12] is 39, not the cyan 51.
+		{"bright fg blue code94", "\x1b[94m", "\x1b[38;5;39m"},
+		{"bright bg blue code104", "\x1b[104m", "\x1b[48;5;39m"},
+		{"P12 token", "{P12}", "{F39}"},
 		{"code29 not mapped", "\x1b[29m", "\x1b[29m"},
 		{"code39 not mapped", "\x1b[39m", "\x1b[39m"},
 		{"code89 not mapped", "\x1b[89m", "\x1b[89m"},

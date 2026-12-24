@@ -34,7 +34,7 @@ var DefaultPalette = []int{
 	196, // bright red
 	46,  // bright green
 	226, // bright yellow
-	51,  // bright blue
+	39,  // bright blue (51 is cyan)
 	201, // bright magenta
 	87,  // bright cyan
 	231, // bright white
