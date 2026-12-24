@@ -60,6 +60,8 @@ fn names_and_initials() {
     assert_eq!(title_word("red"), "Red");
 }
 
+// Exact values are the contract: both sides round the same binary value.
+#[allow(clippy::float_cmp)]
 #[test]
 fn edge_ranges() {
     for (top, visible, total, want) in [
@@ -106,6 +108,22 @@ fn message_constants() {
     assert_eq!(MSG_QUEUED_INPUT, "queued_input");
     assert_eq!(MSG_CONTROL_REQUEST, "control_request");
     assert_eq!(MSG_AUTO_TRANSFER_WARNING, "auto_transfer_warning");
+    for (reason, want) in [
+        (TransferReason::Handover, "handover"),
+        (TransferReason::AutoIdle, "auto_idle"),
+        (TransferReason::AdminTakeover, "admin_takeover"),
+        (TransferReason::LeaseExpired, "lease_expired"),
+    ] {
+        assert_eq!(reason.as_str(), want);
+    }
+    for (text, want) in [
+        ("", "display"),
+        ("display", "display"),
+        ("replay", "replay"),
+    ] {
+        assert_eq!(text.parse::<QueueMode>().expect("mode").as_str(), want);
+    }
+    assert!("bogus".parse::<QueueMode>().is_err());
 }
 
 #[test]

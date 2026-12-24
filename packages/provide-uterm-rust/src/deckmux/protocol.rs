@@ -5,7 +5,9 @@
 
 use serde_json::{Map, Value};
 
-/// A DeckMux wire message: an ordered JSON object.
+use super::DeckMuxError;
+
+/// A `DeckMux` wire message: an ordered JSON object.
 pub type Message = Map<String, Value>;
 
 /// One user's presence changed.
@@ -23,19 +25,65 @@ pub const MSG_CONTROL_REQUEST: &str = "control_request";
 /// The owner is about to lose control for being idle.
 pub const MSG_AUTO_TRANSFER_WARNING: &str = "auto_transfer_warning";
 
-/// Transfer reason: handed over.
-pub const REASON_HANDOVER: &str = "handover";
-/// Transfer reason: the owner was idle.
-pub const REASON_AUTO_IDLE: &str = "auto_idle";
-/// Transfer reason: an admin took control.
-pub const REASON_ADMIN_TAKEOVER: &str = "admin_takeover";
-/// Transfer reason: the lease expired.
-pub const REASON_LEASE_EXPIRED: &str = "lease_expired";
+/// Why input control changed hands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TransferReason {
+    /// Handed over.
+    Handover,
+    /// The owner was idle.
+    AutoIdle,
+    /// An admin took control.
+    AdminTakeover,
+    /// The lease expired.
+    LeaseExpired,
+}
 
-/// Queue mode: show queued keys without replaying them.
-pub const QUEUE_MODE_DISPLAY: &str = "display";
-/// Queue mode: replay queued keys on transfer.
-pub const QUEUE_MODE_REPLAY: &str = "replay";
+impl TransferReason {
+    /// The wire string.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Handover => "handover",
+            Self::AutoIdle => "auto_idle",
+            Self::AdminTakeover => "admin_takeover",
+            Self::LeaseExpired => "lease_expired",
+        }
+    }
+}
+
+/// What happens to a non-owner's queued keys on transfer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum QueueMode {
+    /// Show queued keys without replaying them.
+    #[default]
+    Display,
+    /// Replay queued keys on transfer.
+    Replay,
+}
+
+impl QueueMode {
+    /// The wire string.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Display => "display",
+            Self::Replay => "replay",
+        }
+    }
+}
+
+impl std::str::FromStr for QueueMode {
+    type Err = DeckMuxError;
+
+    /// `display`, `replay`, or empty for the default.
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "" | "display" => Ok(Self::Display),
+            "replay" => Ok(Self::Replay),
+            other => Err(DeckMuxError::UnknownQueueMode(other.to_owned())),
+        }
+    }
+}
 
 /// Display glyph for a raw keystroke sequence.
 fn key_symbol(keys: &[char]) -> Option<char> {
@@ -44,9 +92,9 @@ fn key_symbol(keys: &[char]) -> Option<char> {
         ['\x1b', '[', 'B'] => '↓',
         ['\x1b', '[', 'C'] => '→',
         ['\x1b', '[', 'D'] => '←',
-        ['\r'] | ['\n'] => '↵',
+        ['\r' | '\n'] => '↵',
         ['\t'] => '⇥',
-        ['\x7f'] | ['\x08'] => '⌫',
+        ['\x7f' | '\x08'] => '⌫',
         ['\x1b'] => '⎋',
         _ => return None,
     })
@@ -54,6 +102,7 @@ fn key_symbol(keys: &[char]) -> Option<char> {
 
 /// Convert raw keystrokes to display symbols: known sequences become glyphs,
 /// printable characters pass through and other controls are dropped.
+#[must_use]
 pub fn encode_keys_display(raw_keys: &str) -> String {
     let chars: Vec<char> = raw_keys.chars().collect();
     let mut out = String::new();
@@ -95,6 +144,7 @@ const PRESENCE_UPDATE_OPTIONAL: [&str; 8] = [
 ];
 
 /// Build a `presence_update`, copying only the allow-listed optional fields.
+#[must_use]
 pub fn make_presence_update(
     user_id: &str,
     name: &str,
@@ -118,6 +168,7 @@ pub fn make_presence_update(
 }
 
 /// Build a `presence_sync`.
+#[must_use]
 pub fn make_presence_sync(users: Vec<Message>, config: Message) -> Message {
     object([
         ("type", MSG_PRESENCE_SYNC.into()),
@@ -130,6 +181,7 @@ pub fn make_presence_sync(users: Vec<Message>, config: Message) -> Message {
 }
 
 /// Build a `presence_leave`.
+#[must_use]
 pub fn make_presence_leave(user_id: &str) -> Message {
     object([
         ("type", MSG_PRESENCE_LEAVE.into()),
@@ -138,17 +190,18 @@ pub fn make_presence_leave(user_id: &str) -> Message {
 }
 
 /// Build a `control_transfer`.
+#[must_use]
 pub fn make_control_transfer(
     from_user: &str,
     to_user: &str,
-    reason: &str,
+    reason: TransferReason,
     queued_keys: &str,
 ) -> Message {
     object([
         ("type", MSG_CONTROL_TRANSFER.into()),
         ("from_user_id", from_user.into()),
         ("to_user_id", to_user.into()),
-        ("reason", reason.into()),
+        ("reason", reason.as_str().into()),
         ("queued_keys", queued_keys.into()),
     ])
 }

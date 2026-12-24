@@ -4,12 +4,13 @@
 //! Per-session presence state (Python `_presence.py`).
 
 use std::collections::HashSet;
+use std::fmt;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
 
-use super::canonical::{dumps_object, DEFAULT};
+use super::canonical::{dumps_value, DEFAULT};
 use super::protocol::{make_presence_sync, object, Message};
 use super::{lock, DeckMuxError};
 
@@ -25,11 +26,22 @@ pub(super) fn now() -> f64 {
         .map_or(0.0, |d| d.as_secs_f64())
 }
 
+/// Browser-supplied fields stored verbatim; each is held to the same size cap
+/// as `selection` and `pin`, since all are re-broadcast to every viewer.
+const VERBATIM_FIELDS: [&str; 6] = [
+    "scroll_line",
+    "scroll_range",
+    "total_lines",
+    "typing",
+    "cols",
+    "rows",
+];
+
 /// Ephemeral presence state for one user in a session.
 ///
 /// The viewport and typing fields hold the browser's JSON values verbatim, as
 /// Python does, so that they are re-broadcast unchanged.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct UserPresence {
     /// Stable user id.
     pub user_id: String,
@@ -65,8 +77,22 @@ pub struct UserPresence {
     pub is_owner: bool,
 }
 
+/// Queued keystrokes may be passwords, so they are never printed.
+impl fmt::Debug for UserPresence {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("UserPresence")
+            .field("user_id", &self.user_id)
+            .field("name", &self.name)
+            .field("role", &self.role)
+            .field("is_owner", &self.is_owner)
+            .field("last_activity_at", &self.last_activity_at)
+            .finish_non_exhaustive()
+    }
+}
+
 impl UserPresence {
     /// A presence with default viewport state, active now.
+    #[must_use]
     pub fn new(user_id: &str, name: &str, color: &str, role: &str) -> Self {
         Self {
             user_id: user_id.to_owned(),
@@ -89,11 +115,13 @@ impl UserPresence {
     }
 
     /// Whether the user has been idle longer than `threshold_s`.
+    #[must_use]
     pub fn is_idle(&self, threshold_s: f64) -> bool {
         now() - self.last_activity_at > threshold_s
     }
 
     /// The wire object for JSON transport.
+    #[must_use]
     pub fn to_dict(&self) -> Message {
         let dict = |v: &Option<Map<String, Value>>| v.clone().map_or(Value::Null, Value::Object);
         object([
@@ -127,7 +155,7 @@ impl UserPresence {
             "typing" => self.typing = value.clone(),
             "selection" => self.selection = value.as_object().cloned(),
             "pin" => self.pin = value.as_object().cloned(),
-            "queued_keys" => self.queued_keys = text(),
+            "queued_keys" => text().as_str().clone_into(&mut self.queued_keys),
             "initials" => self.initials = text(),
             "name" => self.name = text(),
             "color" => self.color = text(),
@@ -163,32 +191,38 @@ fn is_known_field(key: &str) -> bool {
     )
 }
 
+fn reject(field: &str, reason: String) -> Result<(), DeckMuxError> {
+    Err(DeckMuxError::InvalidPresence {
+        field: field.to_owned(),
+        reason,
+    })
+}
+
+/// Check the encoded size of an untrusted value.
+fn validate_size(field: &str, value: &Value) -> Result<(), DeckMuxError> {
+    if dumps_value(value, DEFAULT, MAX_PRESENCE_DICT_BYTES).is_none() {
+        return reject(
+            field,
+            format!("too large (> {MAX_PRESENCE_DICT_BYTES} bytes)"),
+        );
+    }
+    Ok(())
+}
+
 /// Check an untrusted `selection`/`pin` value; null clears the field.
 fn validate_presence_dict(field: &str, value: &Value) -> Result<(), DeckMuxError> {
-    let reject = |reason: String| {
-        Err(DeckMuxError::InvalidPresence {
-            field: field.to_owned(),
-            reason,
-        })
-    };
     let map = match value {
         Value::Null => return Ok(()),
         Value::Object(map) => map,
-        _ => return reject("must be a dict or None".to_owned()),
+        _ => return reject(field, "must be a dict or None".to_owned()),
     };
     if map.len() > MAX_PRESENCE_DICT_KEYS {
-        return reject(format!(
-            "too many keys ({} > {MAX_PRESENCE_DICT_KEYS})",
-            map.len()
-        ));
+        return reject(
+            field,
+            format!("too many keys ({} > {MAX_PRESENCE_DICT_KEYS})", map.len()),
+        );
     }
-    let size = dumps_object(map, DEFAULT).len();
-    if size > MAX_PRESENCE_DICT_BYTES {
-        return reject(format!(
-            "too large ({size} > {MAX_PRESENCE_DICT_BYTES} bytes)"
-        ));
-    }
-    Ok(())
+    validate_size(field, value)
 }
 
 /// Per-session presence registry, iterated in insertion order.
@@ -199,6 +233,7 @@ pub struct PresenceStore {
 
 impl PresenceStore {
     /// An empty store.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -213,7 +248,7 @@ impl PresenceStore {
         initials: &str,
     ) -> UserPresence {
         let mut presence = UserPresence::new(user_id, name, color, role);
-        presence.initials = initials.to_owned();
+        initials.clone_into(&mut presence.initials);
         let mut users = lock(&self.users);
         match users.iter_mut().find(|(id, _)| id == user_id) {
             Some(entry) => entry.1 = presence.clone(),
@@ -224,6 +259,9 @@ impl PresenceStore {
 
     /// Apply `fields` to a user; `Ok(None)` when the user is absent. Every
     /// field is validated first, so a rejected value changes nothing.
+    ///
+    /// # Errors
+    /// [`DeckMuxError::UnknownField`] or [`DeckMuxError::InvalidPresence`].
     pub fn update(
         &self,
         user_id: &str,
@@ -239,6 +277,8 @@ impl PresenceStore {
             }
             if key == "selection" || key == "pin" {
                 validate_presence_dict(key, value)?;
+            } else if VERBATIM_FIELDS.contains(&key.as_str()) {
+                validate_size(key, value)?;
             }
         }
         for (key, value) in fields {
@@ -256,6 +296,7 @@ impl PresenceStore {
     }
 
     /// A copy of one user's presence.
+    #[must_use]
     pub fn get(&self, user_id: &str) -> Option<UserPresence> {
         lock(&self.users)
             .iter()
@@ -264,11 +305,13 @@ impl PresenceStore {
     }
 
     /// Copies of all users.
+    #[must_use]
     pub fn get_all(&self) -> Vec<UserPresence> {
         lock(&self.users).iter().map(|(_, p)| p.clone()).collect()
     }
 
     /// The current owner, if any.
+    #[must_use]
     pub fn get_owner(&self) -> Option<UserPresence> {
         lock(&self.users)
             .iter()
@@ -304,12 +347,14 @@ impl PresenceStore {
     }
 
     /// A `presence_sync` naming every current user.
+    #[must_use]
     pub fn get_sync_payload(&self, config: Message) -> Message {
         let users = lock(&self.users).iter().map(|(_, p)| p.to_dict()).collect();
         make_presence_sync(users, config)
     }
 
     /// The colors currently in use.
+    #[must_use]
     pub fn taken_colors(&self) -> HashSet<String> {
         lock(&self.users)
             .iter()
@@ -318,6 +363,7 @@ impl PresenceStore {
     }
 
     /// Number of users.
+    #[must_use]
     pub fn count(&self) -> usize {
         lock(&self.users).len()
     }

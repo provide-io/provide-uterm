@@ -11,16 +11,19 @@ use serde_json::{Map, Value};
 use super::names::{generate_color, generate_initials, generate_name};
 use super::presence::PresenceStore;
 use super::protocol::{
-    make_control_transfer, make_presence_leave, object, Message, MSG_CONTROL_REQUEST,
-    MSG_PRESENCE_UPDATE, MSG_QUEUED_INPUT, QUEUE_MODE_DISPLAY, REASON_HANDOVER,
+    make_control_transfer, make_presence_leave, object, Message, QueueMode, TransferReason,
+    MSG_CONTROL_REQUEST, MSG_PRESENCE_UPDATE, MSG_QUEUED_INPUT,
 };
 use super::transfer::TransferManager;
 use super::{lock, DeckMuxError};
 
-/// The one capability DeckMux needs from its host: deliver a message to every
+/// The one capability `DeckMux` needs from its host: deliver a message to every
 /// browser watching a worker.
 pub trait Broadcaster: Send + Sync {
     /// Deliver `msg`; report a failure as [`DeckMuxError::Broadcast`].
+    ///
+    /// # Errors
+    /// Whatever prevented delivery.
     fn broadcast(&self, worker_id: &str, msg: &Message) -> Result<(), DeckMuxError>;
 }
 
@@ -98,6 +101,7 @@ pub struct DeckMuxPresence {
 
 impl DeckMuxPresence {
     /// A service broadcasting through `hub`.
+    #[must_use]
     pub fn new(hub: Arc<dyn Broadcaster>) -> Self {
         Self {
             hub,
@@ -107,6 +111,7 @@ impl DeckMuxPresence {
     }
 
     /// The presence store for a worker, created if needed.
+    #[must_use]
     pub fn get_presence_store(&self, worker_id: &str) -> Arc<PresenceStore> {
         Arc::clone(
             lock(&self.presence_stores)
@@ -117,6 +122,7 @@ impl DeckMuxPresence {
 
     /// The transfer manager for a worker. `config` (`auto_transfer_idle_s`,
     /// `keystroke_queue`) applies only when it is created.
+    #[must_use]
     pub fn get_transfer_manager(
         &self,
         worker_id: &str,
@@ -126,16 +132,22 @@ impl DeckMuxPresence {
         let manager = managers.entry(worker_id.to_owned()).or_insert_with(|| {
             let get = |key: &str| config.and_then(|c| c.get(key));
             let idle = get("auto_transfer_idle_s").map_or(30.0, |v| v.as_f64().unwrap_or(0.0));
+            // As in Python, anything but "replay" behaves as display.
             let mode = get("keystroke_queue")
                 .and_then(Value::as_str)
-                .unwrap_or(QUEUE_MODE_DISPLAY);
-            Arc::new(TransferManager::new(idle, mode))
+                .and_then(|s| s.parse().ok())
+                .unwrap_or_default();
+            // JSON numbers are finite or unrepresentable (read as 0).
+            Arc::new(TransferManager::unchecked(idle, mode))
         });
         Arc::clone(manager)
     }
 
     /// Register a connecting browser and return the `presence_sync` for it,
     /// which is also broadcast when others are already present.
+    ///
+    /// # Errors
+    /// The hub's [`DeckMuxError::Broadcast`].
     pub fn on_browser_connect(
         &self,
         worker_id: &str,
@@ -162,7 +174,7 @@ impl DeckMuxPresence {
 
         let config = object([
             ("auto_transfer_idle_s", 30.into()),
-            ("keystroke_queue", QUEUE_MODE_DISPLAY.into()),
+            ("keystroke_queue", QueueMode::Display.as_str().into()),
         ]);
         let result = store.get_sync_payload(config);
         if store.count() > 1 {
@@ -173,6 +185,9 @@ impl DeckMuxPresence {
 
     /// Remove a disconnecting browser, broadcasting `presence_leave` if it
     /// was present.
+    ///
+    /// # Errors
+    /// The hub's [`DeckMuxError::Broadcast`].
     pub fn on_browser_disconnect(
         &self,
         worker_id: &str,
@@ -188,7 +203,10 @@ impl DeckMuxPresence {
         Ok(())
     }
 
-    /// Route a DeckMux message from a browser; unknown types are ignored.
+    /// Route a `DeckMux` message from a browser; unknown types are ignored.
+    ///
+    /// # Errors
+    /// The hub's [`DeckMuxError::Broadcast`].
     pub fn handle_message(
         &self,
         worker_id: &str,
@@ -264,12 +282,12 @@ impl DeckMuxPresence {
                 store.set_owner(user_id);
                 let msg = self
                     .get_transfer_manager(worker_id, None)
-                    .build_transfer_message("", user_id, REASON_HANDOVER);
+                    .build_transfer_message("", user_id, TransferReason::Handover);
                 self.hub.broadcast(worker_id, &msg)
             }
             Some(owner) if owner.user_id == user_id => {
                 store.clear_owner();
-                let msg = make_control_transfer(user_id, "", REASON_HANDOVER, "");
+                let msg = make_control_transfer(user_id, "", TransferReason::Handover, "");
                 self.hub.broadcast(worker_id, &msg)
             }
             // Another user owns: ignore.

@@ -167,11 +167,14 @@ fn canonical_json() {
         (json!({"v": "del\x7f"}), r#"{"v":"del\u007f"}"#),
     ];
     for (input, want) in cases {
-        assert_eq!(dumps_object(&obj(input), COMPACT_SORTED), want);
+        assert_eq!(
+            dumps_object(&obj(input), COMPACT_SORTED, 4096).as_deref(),
+            Some(want)
+        );
     }
     assert_eq!(
-        dumps_object(&obj(json!({"b": [1, 2], "a": {}})), DEFAULT),
-        r#"{"b": [1, 2], "a": {}}"#
+        dumps_object(&obj(json!({"b": [1, 2], "a": {}})), DEFAULT, 4096).as_deref(),
+        Some(r#"{"b": [1, 2], "a": {}}"#)
     );
 }
 
@@ -200,8 +203,8 @@ fn canonical_numbers() {
     ] {
         let value: Value = serde_json::from_str(&format!(r#"{{"v":{text}}}"#)).expect("json");
         assert_eq!(
-            dumps_object(&obj(value), COMPACT_SORTED),
-            format!(r#"{{"v":{want}}}"#),
+            dumps_object(&obj(value), COMPACT_SORTED, 4096),
+            Some(format!(r#"{{"v":{want}}}"#)),
             "{text}"
         );
     }
@@ -257,4 +260,42 @@ fn subject_names_and_claim_stripping() {
     let p = presence_from_identity(&id, "c", &none, "");
     assert_eq!(p.name, "x");
     assert_eq!(p.color, generate_color("c", &none));
+}
+
+#[test]
+fn oversized_and_deep_claims_are_refused() {
+    let mut deep = json!(1);
+    for _ in 0..40 {
+        deep = json!([deep]);
+    }
+    let frame = json!({"type": "identity", "version": 1, "subject": "x", "claims": {"d": deep}});
+    assert_eq!(parse(frame), None);
+    let big = "x".repeat(crate::deckmux::MAX_CLAIMS_BYTES);
+    let frame = json!({"type": "identity", "version": 1, "subject": "x", "claims": {"b": big}});
+    assert_eq!(parse(frame), None);
+}
+
+#[test]
+fn debug_hides_claim_values() {
+    let shown = format!("{:?}", identity("x", json!({"token": "hunter2"})));
+    assert!(
+        shown.contains("token") && !shown.contains("hunter2"),
+        "{shown}"
+    );
+}
+
+/// A property of the wire protocol, shared with Python: the signed string does
+/// not escape `:`, so fields can be re-cut under one signature. Recorded from
+/// `make_identity` / `parse_identity_frame` in `CPython`.
+#[test]
+fn colon_joined_signature_is_ambiguous_as_in_python() {
+    let mut mac = <hmac::Hmac<sha2::Sha256> as hmac::Mac>::new_from_slice(b"k").expect("key");
+    hmac::Mac::update(&mut mac, b"1:sre:alice:fp:ssh:{}");
+    let signature = hex::encode(hmac::Mac::finalize(mac).into_bytes());
+    let frame = obj(json!({
+        "type": "identity", "version": 1, "subject": "sre", "fingerprint": "alice",
+        "transport": "fp:ssh", "claims": {}, "signature": signature,
+    }));
+    let got = parse_identity_frame(&frame, Some(b"k")).expect("verifies");
+    assert_eq!(got.subject, "sre");
 }

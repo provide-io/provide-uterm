@@ -3,23 +3,32 @@
 
 use serde_json::json;
 
-use crate::deckmux::{TransferManager, MAX_QUEUE_LENGTH};
+use crate::deckmux::{
+    DeckMuxError, QueueMode, TransferManager, TransferReason, MAX_QUEUED_USERS, MAX_QUEUE_LENGTH,
+};
 
 fn manager(idle: f64) -> TransferManager {
-    TransferManager::new(idle, "")
+    TransferManager::new(idle, QueueMode::Display).expect("finite")
 }
 
 fn queued() -> Vec<String> {
     vec!["u2".to_owned()]
 }
 
+// Exact values are the contract: both sides round the same binary value.
+#[allow(clippy::float_cmp)]
 #[test]
 fn properties() {
     assert!(manager(30.0).auto_transfer_enabled());
     assert!(!manager(0.0).auto_transfer_enabled());
     assert!(!manager(-1.0).auto_transfer_enabled());
-    assert_eq!(manager(30.0).queue_mode(), "display");
-    assert_eq!(TransferManager::new(30.0, "replay").queue_mode(), "replay");
+    assert_eq!(manager(30.0).queue_mode(), QueueMode::Display);
+    assert_eq!(
+        TransferManager::new(30.0, QueueMode::Replay)
+            .expect("finite")
+            .queue_mode(),
+        QueueMode::Replay
+    );
     assert_eq!(manager(30.0).auto_idle_s(), 30.0);
     assert!(!manager(30.0).warning_sent());
 }
@@ -91,9 +100,9 @@ fn warning_latch() {
 
 #[test]
 fn transfer_message() {
-    let display = TransferManager::new(30.0, "display");
+    let display = manager(30.0);
     display.queue_keystroke("u2", "ls\r");
-    let msg = display.build_transfer_message("u1", "u2", "handover");
+    let msg = display.build_transfer_message("u1", "u2", TransferReason::Handover);
     assert_eq!(
         serde_json::Value::Object(msg),
         json!({"type": "control_transfer", "from_user_id": "u1", "to_user_id": "u2",
@@ -101,14 +110,17 @@ fn transfer_message() {
     );
     assert_eq!(display.get_queue_display("u2"), "");
 
-    let replay = TransferManager::new(30.0, "replay");
+    let replay = TransferManager::new(30.0, QueueMode::Replay).expect("finite");
     replay.queue_keystroke("u2", "ls\r");
-    let msg = replay.build_transfer_message("u1", "u2", "auto_idle");
+    let msg = replay.build_transfer_message("u1", "u2", TransferReason::AutoIdle);
     assert_eq!(msg["queued_keys"], "ls\r");
     assert_eq!(replay.flush_queue("u2"), "");
 
-    for tm in [manager(30.0), TransferManager::new(30.0, "replay")] {
-        let msg = tm.build_transfer_message("u1", "u2", "lease_expired");
+    for tm in [
+        manager(30.0),
+        TransferManager::new(30.0, QueueMode::Replay).expect("finite"),
+    ] {
+        let msg = tm.build_transfer_message("u1", "u2", TransferReason::LeaseExpired);
         assert_eq!(msg["queued_keys"], "");
     }
 }
@@ -125,9 +137,29 @@ fn concurrent_manager() {
                     tm.queue_keystroke(&id, "a");
                     tm.get_queue_display(&id);
                     tm.check_auto_transfer(f64::from(i % 40), &queued());
-                    tm.build_transfer_message("a", &id, "handover");
+                    tm.build_transfer_message("a", &id, TransferReason::Handover);
                 }
             });
         }
     });
+}
+
+#[test]
+fn non_finite_threshold_is_rejected() {
+    for idle in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let got = TransferManager::new(idle, QueueMode::Display).map(|_| ());
+        assert_eq!(got, Err(DeckMuxError::InvalidIdleThreshold));
+    }
+}
+
+#[test]
+fn queued_users_are_capped_and_hidden_from_debug() {
+    let tm = manager(30.0);
+    tm.queue_keystroke("first", "hunter2");
+    assert!(!format!("{tm:?}").contains("hunter2"));
+    for i in 0..MAX_QUEUED_USERS {
+        tm.queue_keystroke(&i.to_string(), "a");
+    }
+    assert_eq!(tm.flush_queue("first"), "");
+    assert_eq!(tm.flush_queue("0"), "a");
 }

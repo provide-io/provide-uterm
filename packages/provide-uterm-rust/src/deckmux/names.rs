@@ -4,6 +4,7 @@
 //! Deterministic display name, color and initials (Python `_names.py`).
 
 use std::collections::HashSet;
+use std::hash::BuildHasher;
 
 use sha2::{Digest, Sha256};
 
@@ -43,6 +44,7 @@ pub(super) fn modulo(bytes: &[u8], m: usize) -> usize {
 }
 
 /// A deterministic two-word display name, such as `Red Fox`.
+#[must_use]
 pub fn generate_name(connection_id: &str) -> String {
     let h = digest(connection_id);
     let adjective = ADJECTIVES[modulo(&h, ADJECTIVES.len())];
@@ -53,7 +55,8 @@ pub fn generate_name(connection_id: &str) -> String {
 
 /// A deterministic color hex, skipping colors in `taken`; when all are taken
 /// the hash-based default is returned.
-pub fn generate_color(connection_id: &str, taken: &HashSet<String>) -> String {
+#[must_use]
+pub fn generate_color<S: BuildHasher>(connection_id: &str, taken: &HashSet<String, S>) -> String {
     let base = modulo(&digest(connection_id), COLORS.len());
     (0..COLORS.len())
         .map(|offset| COLORS[(base + offset) % COLORS.len()])
@@ -64,6 +67,7 @@ pub fn generate_color(connection_id: &str, taken: &HashSet<String>) -> String {
 
 /// Two-character initials: the first letters of the first two words, else the
 /// first two characters, upper-cased.
+#[must_use]
 pub fn generate_initials(name: &str) -> String {
     let mut words = name.split(is_py_space).filter(|w| !w.is_empty());
     let initials: String = match (words.next(), words.next()) {

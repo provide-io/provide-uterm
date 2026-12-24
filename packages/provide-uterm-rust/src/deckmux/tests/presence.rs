@@ -241,12 +241,39 @@ fn concurrent_store() {
                     let fields = obj(json!({"scroll_line": i, "typing": i % 2 == 0}));
                     store.update(&id, &fields).expect("ok");
                     store.set_owner(&id);
-                    store.get_owner();
-                    store.get_sync_payload(obj(json!({"k": 1})));
-                    store.taken_colors();
+                    let _ = store.get_owner();
+                    let _ = store.get_sync_payload(obj(json!({"k": 1})));
+                    let _ = store.taken_colors();
                 }
             });
         }
     });
     assert_eq!(store.count(), 4);
+}
+
+#[test]
+fn oversized_verbatim_values_are_rejected() {
+    let store = store_with(&["u1"]);
+    let big = "x".repeat(MAX_PRESENCE_DICT_BYTES);
+    for field in [
+        "scroll_line",
+        "scroll_range",
+        "total_lines",
+        "typing",
+        "cols",
+        "rows",
+    ] {
+        assert!(
+            rejection(&store, json!({ field: big })).contains("too large"),
+            "{field}"
+        );
+    }
+    assert_eq!(store.get("u1").expect("u1").cols, json!(0));
+}
+
+#[test]
+fn debug_hides_queued_keys() {
+    let store = store_with(&["u1"]);
+    let user = update(&store, json!({"queued_keys": "hunter2"})).expect("ok");
+    assert!(!format!("{user:?} {store:?}").contains("hunter2"));
 }

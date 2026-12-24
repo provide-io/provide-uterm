@@ -6,6 +6,7 @@
 mod identity;
 mod presence;
 mod primitives;
+mod properties;
 mod service;
 mod transfer;
 
@@ -15,5 +16,8 @@ use super::protocol::Message;
 
 /// A JSON object literal as a [`Message`].
 fn obj(value: Value) -> Message {
-    value.as_object().cloned().expect("object literal")
+    let serde_json::Value::Object(map) = value else {
+        panic!("object literal");
+    };
+    map
 }

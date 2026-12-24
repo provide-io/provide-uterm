@@ -3,68 +3,112 @@
 
 //! Control transfer and the non-owner keystroke queue (Python `_transfer.py`).
 
-use std::collections::HashMap;
+use std::fmt;
 use std::sync::Mutex;
 
-use super::lock;
 use super::protocol::{
-    encode_keys_display, make_control_transfer, Message, QUEUE_MODE_DISPLAY, QUEUE_MODE_REPLAY,
+    encode_keys_display, make_control_transfer, Message, QueueMode, TransferReason,
 };
+use super::{lock, DeckMuxError};
 
 /// Cap, in characters, on each user's raw keystroke buffer.
 pub const MAX_QUEUE_LENGTH: usize = 256;
 
-#[derive(Debug, Default)]
+/// Cap on users with a queue; the oldest queue is dropped to admit another.
+/// Queues outlive connections, so without a cap reconnects would accumulate.
+pub const MAX_QUEUED_USERS: usize = 1024;
+
+#[derive(Default)]
 struct State {
-    queues: HashMap<String, String>,
+    /// `(user id, raw keys)`, oldest first.
+    queues: Vec<(String, String)>,
     warning_sent: bool,
+}
+
+impl State {
+    fn position(&self, user_id: &str) -> Option<usize> {
+        self.queues.iter().position(|(id, _)| id == user_id)
+    }
+}
+
+/// Queued keystrokes may be passwords, so they are never printed.
+impl fmt::Debug for State {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("State")
+            .field("queued_users", &self.queues.len())
+            .field("warning_sent", &self.warning_sent)
+            .finish()
+    }
 }
 
 /// Computes transfer decisions and payloads; it does not own the input lease.
 #[derive(Debug)]
 pub struct TransferManager {
     auto_idle_s: f64,
-    queue_mode: String,
+    queue_mode: QueueMode,
     state: Mutex<State>,
 }
 
 impl TransferManager {
-    /// `auto_idle_s <= 0` disables auto-transfer; an empty `queue_mode` means
-    /// display.
-    pub fn new(auto_idle_s: f64, queue_mode: &str) -> Self {
-        let queue_mode = if queue_mode.is_empty() {
-            QUEUE_MODE_DISPLAY
-        } else {
-            queue_mode
-        };
+    /// `auto_idle_s <= 0` disables auto-transfer.
+    ///
+    /// # Errors
+    /// [`DeckMuxError::InvalidIdleThreshold`] when `auto_idle_s` is not finite.
+    pub fn new(auto_idle_s: f64, queue_mode: QueueMode) -> Result<Self, DeckMuxError> {
+        if !auto_idle_s.is_finite() {
+            return Err(DeckMuxError::InvalidIdleThreshold);
+        }
+        Ok(Self::unchecked(auto_idle_s, queue_mode))
+    }
+
+    /// For callers that already hold a finite threshold.
+    pub(super) fn unchecked(auto_idle_s: f64, queue_mode: QueueMode) -> Self {
         Self {
             auto_idle_s,
-            queue_mode: queue_mode.to_owned(),
+            queue_mode,
             state: Mutex::default(),
         }
     }
 
     /// Whether idle owners lose control automatically.
+    #[must_use]
     pub fn auto_transfer_enabled(&self) -> bool {
         self.auto_idle_s > 0.0
     }
 
     /// The configured idle threshold in seconds.
+    #[must_use]
     pub fn auto_idle_s(&self) -> f64 {
         self.auto_idle_s
     }
 
     /// The keystroke queue mode.
-    pub fn queue_mode(&self) -> &str {
-        &self.queue_mode
+    #[must_use]
+    pub fn queue_mode(&self) -> QueueMode {
+        self.queue_mode
     }
 
     /// Buffer keystrokes, keeping the last [`MAX_QUEUE_LENGTH`] characters,
     /// and return the display string.
     pub fn queue_keystroke(&self, user_id: &str, raw_keys: &str) -> String {
+        // Never copy more of the input than can be kept.
+        let start = raw_keys
+            .char_indices()
+            .rev()
+            .nth(MAX_QUEUE_LENGTH - 1)
+            .map_or(0, |(i, _)| i);
+        let tail = raw_keys.get(start..).unwrap_or(raw_keys);
+
         let mut state = lock(&self.state);
-        let buffer = state.queues.entry(user_id.to_owned()).or_default();
-        buffer.push_str(raw_keys);
+        let index = state.position(user_id).unwrap_or_else(|| {
+            if state.queues.len() >= MAX_QUEUED_USERS {
+                state.queues.remove(0);
+            }
+            state.queues.push((user_id.to_owned(), String::new()));
+            state.queues.len() - 1
+        });
+        let buffer = &mut state.queues[index].1;
+        buffer.push_str(tail);
         let excess = buffer.chars().count().saturating_sub(MAX_QUEUE_LENGTH);
         if let Some((cut, _)) = buffer.char_indices().nth(excess) {
             buffer.drain(..cut);
@@ -74,20 +118,24 @@ impl TransferManager {
 
     /// Remove and return a user's raw buffer.
     pub fn flush_queue(&self, user_id: &str) -> String {
-        lock(&self.state).queues.remove(user_id).unwrap_or_default()
+        let mut state = lock(&self.state);
+        state
+            .position(user_id)
+            .map(|i| state.queues.remove(i).1)
+            .unwrap_or_default()
     }
 
     /// Drop a user's buffer.
     pub fn clear_queue(&self, user_id: &str) {
-        lock(&self.state).queues.remove(user_id);
+        self.flush_queue(user_id);
     }
 
     /// The display form of a user's buffer.
     pub fn get_queue_display(&self, user_id: &str) -> String {
-        lock(&self.state)
-            .queues
-            .get(user_id)
-            .map(|raw| encode_keys_display(raw))
+        let state = lock(&self.state);
+        state
+            .position(user_id)
+            .map(|i| encode_keys_display(&state.queues[i].1))
             .unwrap_or_default()
     }
 
@@ -117,9 +165,14 @@ impl TransferManager {
 
     /// Build a `control_transfer`, draining the target's queue: replay mode
     /// sends the raw keys, display mode the display form.
-    pub fn build_transfer_message(&self, from_user: &str, to_user: &str, reason: &str) -> Message {
+    pub fn build_transfer_message(
+        &self,
+        from_user: &str,
+        to_user: &str,
+        reason: TransferReason,
+    ) -> Message {
         let raw = self.flush_queue(to_user);
-        let queued = if self.queue_mode == QUEUE_MODE_REPLAY {
+        let queued = if self.queue_mode == QueueMode::Replay {
             raw
         } else {
             encode_keys_display(&raw)

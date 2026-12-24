@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! CPython-compatible `json.dumps` (`ensure_ascii=True`), for the identity
+//! `CPython`-compatible `json.dumps` (`ensure_ascii=True`), for the identity
 //! HMAC canonical string and the presence size cap.
 //!
-//! Private to DeckMux; to be folded into `pycompat`.
+//! Private to `DeckMux`; to be folded into `pycompat`.
 
 use std::fmt::Write as _;
 
@@ -32,50 +32,106 @@ pub(super) const DEFAULT: Style = Style {
     sort_keys: false,
 };
 
-/// Serialize an object the way CPython would.
-pub(super) fn dumps_object(map: &serde_json::Map<String, Value>, style: Style) -> String {
-    let mut out = String::new();
-    write_object(&mut out, map, style);
-    out
+/// Containers nested deeper than this are refused: the reference decoder's
+/// control-frame depth limit.
+pub(super) const MAX_DEPTH: usize = 32;
+
+/// Serialize an object the way `CPython` would. `None` when it nests deeper
+/// than [`MAX_DEPTH`] or the output would exceed `max_bytes`.
+pub(super) fn dumps_object(
+    map: &serde_json::Map<String, Value>,
+    style: Style,
+    max_bytes: usize,
+) -> Option<String> {
+    let mut writer = Writer::new(style, max_bytes);
+    writer.object(map, 1)?;
+    writer.finish()
 }
 
-fn write_value(out: &mut String, value: &Value, style: Style) {
-    match value {
-        Value::Null => out.push_str("null"),
-        Value::Bool(true) => out.push_str("true"),
-        Value::Bool(false) => out.push_str("false"),
-        Value::Number(n) => out.push_str(&number_repr(n)),
-        Value::String(s) => write_string(out, s),
-        Value::Array(items) => {
-            out.push('[');
-            for (i, item) in items.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(style.item);
+/// [`dumps_object`] for any value.
+pub(super) fn dumps_value(value: &Value, style: Style, max_bytes: usize) -> Option<String> {
+    let mut writer = Writer::new(style, max_bytes);
+    writer.value(value, 0)?;
+    writer.finish()
+}
+
+struct Writer {
+    out: String,
+    style: Style,
+    max_bytes: usize,
+}
+
+impl Writer {
+    fn new(style: Style, max_bytes: usize) -> Self {
+        Self {
+            out: String::new(),
+            style,
+            max_bytes,
+        }
+    }
+
+    fn finish(self) -> Option<String> {
+        (self.out.len() <= self.max_bytes).then_some(self.out)
+    }
+
+    fn value(&mut self, value: &Value, depth: usize) -> Option<()> {
+        // Stop early so an oversized value is never expanded in full.
+        if self.out.len() > self.max_bytes {
+            return None;
+        }
+        match value {
+            Value::Null => self.out.push_str("null"),
+            Value::Bool(true) => self.out.push_str("true"),
+            Value::Bool(false) => self.out.push_str("false"),
+            Value::Number(n) => self.out.push_str(&number_repr(n)),
+            Value::String(s) => self.string(s)?,
+            Value::Array(items) => {
+                if depth >= MAX_DEPTH {
+                    return None;
                 }
-                write_value(out, item, style);
+                self.out.push('[');
+                for (i, item) in items.iter().enumerate() {
+                    if i > 0 {
+                        self.out.push_str(self.style.item);
+                    }
+                    self.value(item, depth + 1)?;
+                }
+                self.out.push(']');
             }
-            out.push(']');
+            Value::Object(map) => self.object(map, depth + 1)?,
         }
-        Value::Object(map) => write_object(out, map, style),
+        Some(())
     }
-}
 
-fn write_object(out: &mut String, map: &serde_json::Map<String, Value>, style: Style) {
-    let mut entries: Vec<(&String, &Value)> = map.iter().collect();
-    if style.sort_keys {
-        // UTF-8 byte order is code-point order, which is Python's str order.
-        entries.sort_by(|a, b| a.0.cmp(b.0));
-    }
-    out.push('{');
-    for (i, (key, value)) in entries.into_iter().enumerate() {
-        if i > 0 {
-            out.push_str(style.item);
+    fn object(&mut self, map: &serde_json::Map<String, Value>, depth: usize) -> Option<()> {
+        if depth > MAX_DEPTH {
+            return None;
         }
-        write_string(out, key);
-        out.push_str(style.key);
-        write_value(out, value, style);
+        let mut entries: Vec<(&String, &Value)> = map.iter().collect();
+        if self.style.sort_keys {
+            // UTF-8 byte order is code-point order, which is Python's str order.
+            entries.sort_by(|a, b| a.0.cmp(b.0));
+        }
+        self.out.push('{');
+        for (i, (key, value)) in entries.into_iter().enumerate() {
+            if i > 0 {
+                self.out.push_str(self.style.item);
+            }
+            self.string(key)?;
+            self.out.push_str(self.style.key);
+            self.value(value, depth)?;
+        }
+        self.out.push('}');
+        Some(())
     }
-    out.push('}');
+
+    fn string(&mut self, s: &str) -> Option<()> {
+        if s.len() > self.max_bytes {
+            return None;
+        }
+        write_string(&mut self.out, s);
+        Some(())
+    }
 }
 
 fn write_string(out: &mut String, s: &str) {
@@ -115,7 +171,7 @@ pub(super) fn number_repr(n: &Number) -> String {
     }
 }
 
-/// CPython `float.__repr__` as `json.dumps` emits it.
+/// `CPython` `float.__repr__` as `json.dumps` emits it.
 pub(super) fn float_repr(f: f64) -> String {
     if f.is_nan() {
         return "NaN".to_owned();
@@ -147,7 +203,8 @@ pub(super) fn float_repr(f: f64) -> String {
     }
     // Below 1e16 a double's spacing keeps the point inside or right after the
     // digits, so the decimal places follow from the digit count.
-    let decimals = usize::try_from(digits as i32 - 1 - exp).unwrap_or(0);
+    let digits = i64::try_from(digits).unwrap_or(i64::MAX);
+    let decimals = usize::try_from(digits - 1 - i64::from(exp)).unwrap_or(0);
     let fixed = format!("{f:.decimals$}");
     if fixed.contains('.') {
         fixed

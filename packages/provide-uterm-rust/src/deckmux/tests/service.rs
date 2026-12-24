@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use serde_json::{json, Value};
 
@@ -9,7 +9,7 @@ use super::obj;
 use crate::deckmux::protocol::Message;
 use crate::deckmux::{
     identity_as_principal, AnonConn, Broadcaster, Conn, DeckMuxError, DeckMuxPresence, Principal,
-    ResolvedIdentity,
+    QueueMode, ResolvedIdentity,
 };
 
 #[derive(Default)]
@@ -23,7 +23,7 @@ struct FakeHub(Mutex<Calls>);
 
 impl Broadcaster for FakeHub {
     fn broadcast(&self, worker_id: &str, msg: &Message) -> Result<(), DeckMuxError> {
-        let mut calls = self.0.lock().expect("lock");
+        let mut calls = self.calls();
         calls.sent.push((worker_id.to_owned(), msg.clone()));
         if std::mem::take(&mut calls.fail_next) {
             return Err(DeckMuxError::Broadcast("boom".into()));
@@ -33,8 +33,11 @@ impl Broadcaster for FakeHub {
 }
 
 impl FakeHub {
+    fn calls(&self) -> MutexGuard<'_, Calls> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
     fn count(&self) -> usize {
-        self.0.lock().expect("lock").sent.len()
+        self.calls().sent.len()
     }
     fn last(&self) -> (String, Message) {
         self.0
@@ -46,10 +49,10 @@ impl FakeHub {
             .clone()
     }
     fn reset(&self) {
-        self.0.lock().expect("lock").sent.clear();
+        self.calls().sent.clear();
     }
     fn fail_next(&self) {
-        self.0.lock().expect("lock").fail_next = true;
+        self.calls().fail_next = true;
     }
 }
 
@@ -67,7 +70,7 @@ impl Principal for Named {
 struct SubjectOnly;
 
 impl Principal for SubjectOnly {
-    fn subject_id(&self) -> &str {
+    fn subject_id(&self) -> &'static str {
         "svc-456"
     }
 }
@@ -349,7 +352,7 @@ fn unknown_message_and_cleanup() {
     connect(&d, &ws, "operator");
     send(&d, &ws, json!({"type": "unknown_msg"})).expect("ignored");
     assert_eq!(hub.count(), 0);
-    d.get_transfer_manager("w1", None);
+    let _ = d.get_transfer_manager("w1", None);
     assert_eq!(d.has_state("w1"), (true, true));
     d.cleanup("w1");
     assert_eq!(d.has_state("w1"), (false, false));
@@ -363,13 +366,13 @@ fn managers_and_stores_are_memoized() {
     let manager = d.get_transfer_manager("w1", Some(&config));
     assert_eq!(
         (manager.auto_idle_s(), manager.queue_mode()),
-        (45.0, "replay")
+        (45.0, QueueMode::Replay)
     );
     assert!(Arc::ptr_eq(&manager, &d.get_transfer_manager("w1", None)));
     let default = d.get_transfer_manager("w2", Some(&obj(json!({}))));
     assert_eq!(
         (default.auto_idle_s(), default.queue_mode()),
-        (30.0, "display")
+        (30.0, QueueMode::Display)
     );
     assert!(Arc::ptr_eq(
         &d.get_presence_store("w1"),

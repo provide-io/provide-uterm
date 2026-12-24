@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! DeckMux collaborative presence (Go `deckmux`, Python `provide.uterm.deckmux`).
+//! `DeckMux` collaborative presence (Go `deckmux`, Python `provide.uterm.deckmux`).
 //!
-//! DeckMux tracks the ephemeral, per-session presence of every browser watching
+//! `DeckMux` tracks the ephemeral, per-session presence of every browser watching
 //! a shared terminal, arbitrates which participant holds the input "control"
 //! lease, buffers non-owner keystrokes, and derives deterministic display names
 //! and colors. It emits four wire messages: `presence_update`,
@@ -26,23 +26,22 @@ mod tests;
 pub use edge::{line_to_edge_position, scroll_center_line, viewport_to_edge_range};
 pub use identity::{
     identity_as_principal, parse_identity_frame, presence_from_identity, IdentityPrincipal,
-    ResolvedIdentity,
+    ResolvedIdentity, MAX_CLAIMS_BYTES,
 };
 pub use names::{generate_color, generate_initials, generate_name};
 pub use presence::{PresenceStore, UserPresence};
 pub use protocol::{
     encode_keys_display, make_control_transfer, make_presence_leave, make_presence_sync,
-    make_presence_update, Message, MSG_AUTO_TRANSFER_WARNING, MSG_CONTROL_REQUEST,
-    MSG_CONTROL_TRANSFER, MSG_PRESENCE_LEAVE, MSG_PRESENCE_SYNC, MSG_PRESENCE_UPDATE,
-    MSG_QUEUED_INPUT, QUEUE_MODE_DISPLAY, QUEUE_MODE_REPLAY, REASON_ADMIN_TAKEOVER,
-    REASON_AUTO_IDLE, REASON_HANDOVER, REASON_LEASE_EXPIRED,
+    make_presence_update, Message, QueueMode, TransferReason, MSG_AUTO_TRANSFER_WARNING,
+    MSG_CONTROL_REQUEST, MSG_CONTROL_TRANSFER, MSG_PRESENCE_LEAVE, MSG_PRESENCE_SYNC,
+    MSG_PRESENCE_UPDATE, MSG_QUEUED_INPUT,
 };
 pub use service::{AnonConn, Broadcaster, Conn, DeckMuxPresence, Principal};
-pub use transfer::{TransferManager, MAX_QUEUE_LENGTH};
+pub use transfer::{TransferManager, MAX_QUEUED_USERS, MAX_QUEUE_LENGTH};
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-/// Errors raised by DeckMux operations.
+/// Errors raised by `DeckMux` operations.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum DeckMuxError {
     /// A presence update named a field that does not exist.
@@ -56,6 +55,12 @@ pub enum DeckMuxError {
         /// Why it was rejected.
         reason: String,
     },
+    /// A keystroke queue mode other than `display` or `replay`.
+    #[error("unknown keystroke queue mode: {0}")]
+    UnknownQueueMode(String),
+    /// An idle threshold that is not a finite number.
+    #[error("auto-transfer idle threshold must be finite")]
+    InvalidIdleThreshold,
     /// The host hub failed to deliver a message.
     #[error("broadcast failed: {0}")]
     Broadcast(String),
