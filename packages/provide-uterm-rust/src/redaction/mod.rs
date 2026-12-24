@@ -1,4 +1,63 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! `redaction` — port of the Go package of the same name (stub; not yet ported).
+//! Redaction helpers for terminal logs and captures. Port of
+//! `provide.uterm.redaction` (Go package `redaction`), plus the rule-driven
+//! [`StreamRedactor`] and its [`default_rules`] from
+//! `provide.uterm.server.bridge.hub` (which the Go port keeps in `hub`).
+//!
+//! Patterns are read with CPython `re` semantics; see [`PyPattern`].
+
+mod defaults;
+mod pattern;
+mod stream;
+mod structure;
+
+use thiserror::Error;
+
+pub use defaults::default_rules;
+pub use pattern::PyPattern;
+pub use stream::{RedactionRule, StreamRedactor, DEFAULT_REPLACEMENT};
+pub use structure::{
+    is_sensitive_key, key_segments, redact_structure, StructureOptions, DEPTH_LIMIT_MARKER,
+    REDACT_MAX_DEPTH, SENSITIVE_KEY_MARKER,
+};
+
+/// A redaction failure.
+#[derive(Debug, Error)]
+pub enum RedactionError {
+    /// A pattern did not compile (Python raises `re.error`).
+    #[error("invalid redaction pattern: {0}")]
+    Pattern(#[from] Box<fancy_regex::Error>),
+}
+
+/// Rewrites text, replacing sensitive spans.
+pub type Redactor = Box<dyn Fn(&str) -> String + Send + Sync>;
+
+/// Build a text redactor from regex patterns, applied one after another. With
+/// no patterns the redactor is the identity function.
+///
+/// # Errors
+/// [`RedactionError::Pattern`] when a pattern does not compile.
+pub fn make_redactor<S: AsRef<str>>(patterns: &[S]) -> Result<Redactor, RedactionError> {
+    let compiled = patterns
+        .iter()
+        .map(|p| PyPattern::new(p.as_ref()))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Box::new(move |text| {
+        compiled.iter().fold(text.to_owned(), |result, pattern| {
+            pattern.replace_all(&result, DEFAULT_REPLACEMENT)
+        })
+    }))
+}
+
+/// Apply `redactor` to `text`, preserving it when none is configured.
+pub fn redact_text(text: &str, redactor: Option<&Redactor>) -> String {
+    match redactor {
+        Some(redact) => redact(text),
+        None => text.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests;
