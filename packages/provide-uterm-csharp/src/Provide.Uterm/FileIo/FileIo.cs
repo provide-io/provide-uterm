@@ -110,6 +110,15 @@ public static class FileIo
     public static string LoadTxt(string path) =>
         StrictUtf8.GetString(File.ReadAllBytes(path)).Replace("\r\n", "\n").Replace('\r', '\n');
 
+    // Booleans count as 1 and 0, because Python's bool is an int. TryGetInt32
+    // refuses a number spelled as a float (1.0, 1e0), as Python does.
+    private static bool TryPaletteEntry(JsonElement el, out int value)
+    {
+        value = el.ValueKind == JsonValueKind.True ? 1 : 0;
+        return el.ValueKind is JsonValueKind.True or JsonValueKind.False
+            || (el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out value) && value is >= 0 and <= 255);
+    }
+
     /// <summary>Load a JSON 256-color palette (list of 16 ints 0-255).</summary>
     public static int[] LoadPalette(string path)
     {
@@ -118,7 +127,7 @@ public static class FileIo
             return (int[])AnsiConstants.DefaultPalette.Clone();
         }
 
-        var raw = File.ReadAllText(path);
+        var raw = StrictUtf8.GetString(File.ReadAllBytes(path));
         using var doc = JsonDocument.Parse(raw);
         if (doc.RootElement.ValueKind != JsonValueKind.Array || doc.RootElement.GetArrayLength() != 16)
         {
@@ -129,7 +138,7 @@ public static class FileIo
         var i = 0;
         foreach (var el in doc.RootElement.EnumerateArray())
         {
-            if (el.ValueKind != JsonValueKind.Number || !el.TryGetInt32(out var v) || v is < 0 or > 255)
+            if (!TryPaletteEntry(el, out var v))
             {
                 throw new FormatException("palette map values must be integers in 0..255");
             }

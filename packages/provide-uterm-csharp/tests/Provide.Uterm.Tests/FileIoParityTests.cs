@@ -47,4 +47,42 @@ public sealed class FileIoParityTests : IDisposable
         var path = Write(Convert.FromHexString(hex));
         Assert.Throws<DecoderFallbackException>(() => FileIoHelper.LoadTxt(path));
     }
+
+    // json.loads yields an int for "-0" and a float for "1.0", "-0.0" and "1e0";
+    // load_palette takes only ints, and Python's bool is one. It returns the bool
+    // itself, which prints as "True" in an escape; here it is the 1 it equals.
+    [Theory]
+    [InlineData("true", 1)]
+    [InlineData("false", 0)]
+    [InlineData("-0", 0)]
+    [InlineData("255", 255)]
+    [InlineData("1.0", null)]
+    [InlineData("-0.0", null)]
+    [InlineData("1e0", null)]
+    [InlineData("256", null)]
+    [InlineData("-1", null)]
+    [InlineData("null", null)]
+    [InlineData("\"1\"", null)]
+    [InlineData("[1]", null)]
+    [InlineData("99999999999999999999999", null)]
+    public void LoadPalette_reads_integer_literals(string literal, int? expected)
+    {
+        var path = Write(Encoding.UTF8.GetBytes($"[ {literal} , 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]"));
+        if (expected is null)
+        {
+            Assert.Throws<FormatException>(() => FileIoHelper.LoadPalette(path));
+            return;
+        }
+
+        var palette = FileIoHelper.LoadPalette(path);
+        Assert.Equal(expected, palette[0]);
+        Assert.Equal($"\u001b[38;5;{expected}m", Ansi.Upgrade.UpgradeTo256("\u001b[30m", palette));
+    }
+
+    [Fact]
+    public void LoadPalette_rejects_a_byte_order_mark()
+    {
+        var path = Write(Encoding.UTF8.GetBytes("\ufeff[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]"));
+        Assert.ThrowsAny<System.Text.Json.JsonException>(() => FileIoHelper.LoadPalette(path));
+    }
 }
