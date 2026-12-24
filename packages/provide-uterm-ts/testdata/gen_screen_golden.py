@@ -32,6 +32,11 @@ from provide.uterm.screen import (
 
 OUT = Path(__file__).with_name("screen_golden.json")
 
+# A whitespace run long enough that a backtracking menu scan, which is cubic in
+# it, takes minutes. Only the output is recorded; a port that backtracks shows
+# up as a test that does not finish.
+MENU_RUN = 4000
+
 
 def _normalize_inputs() -> list[str]:
     """Text for the ANSI-stripping normaliser."""
@@ -141,6 +146,21 @@ def _menu_inputs() -> list[tuple[str, str | None]]:
         ("A=Move B=Attack", r"([A-Z])=(\w+)"),
         # An invalid custom pattern yields nothing rather than raising.
         ("<A> Move", "([A-Z]"),
+        # Hostile whitespace runs: after the key, inside the option, and on
+        # either side of a line break that does or does not end it.
+        ("<A>" + " " * MENU_RUN + "x\ny", None),
+        ("<A>" + " " * MENU_RUN, None),
+        ("<A>" + " " * MENU_RUN + "<B> Attack", None),
+        ("<A> x" + " " * MENU_RUN + "y\nz", None),
+        ("<A> x" + " " * MENU_RUN + "\ny", None),
+        ("<A> x\n" + " " * MENU_RUN + "y", None),
+        ("<A> x\n" + " " * MENU_RUN + "<B> y", None),
+        ("<A>" + "\n" * MENU_RUN + "x", None),
+        # An option that stops at a line break is dropped unless only
+        # whitespace separates it from the next opener or the end.
+        ("<A> Move\nmore <B> Attack", None),
+        ("<A> Move\n", None),
+        ("<A> Move\n\n", None),
     ]
 
 
