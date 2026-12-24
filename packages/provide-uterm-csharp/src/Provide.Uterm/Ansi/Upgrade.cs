@@ -35,6 +35,9 @@ public static partial class Upgrade
             return match;
         }
 
+        // A bold foreground selects the bright palette entry (0-7 to 8-15), as DOS
+        // and BBS terminals draw it.
+        var bold = parts.Contains("1");
         var newParts = new List<string>();
         foreach (var p in parts)
         {
@@ -56,7 +59,7 @@ public static partial class Upgrade
             }
 
             var fg = (code is >= 30 and <= 37) || (code is >= 90 and <= 97);
-            newParts.Add(mapColor(idx, fg));
+            newParts.Add(mapColor(fg && bold && idx < 8 ? idx + 8 : idx, fg));
         }
 
         if (newParts.Count == 0)

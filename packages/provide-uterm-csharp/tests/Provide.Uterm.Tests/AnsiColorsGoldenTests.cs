@@ -30,4 +30,17 @@ public class AnsiColorsGoldenTests
     [InlineData("\u001b[94m", "\u001b[38;2;0;175;255m")]
     public void Base_palette_entries_carry_the_contrast_lift(string input, string expected) =>
         Assert.Equal(expected, Upgrade.UpgradeToTruecolor(input, Enumerable.Range(0, 16).ToArray()));
+
+    [Theory]
+    [InlineData("\u001b[1;31m", "\u001b[1;38;5;196m", "\u001b[1;38;2;255;0;0m")]
+    [InlineData("\u001b[31;1m", "\u001b[38;5;196;1m", "\u001b[38;2;255;0;0;1m")]
+    [InlineData("\u001b[1;91m", "\u001b[1;38;5;196m", "\u001b[1;38;2;255;0;0m")]
+    [InlineData("\u001b[1;30;47m", "\u001b[1;38;5;244;48;5;252m", "\u001b[1;38;2;128;128;128;48;2;208;208;208m")]
+    [InlineData("\u001b[01;31m", "\u001b[1;38;5;160m", "\u001b[1;38;2;215;0;0m")]
+    [InlineData("\u001b[1;42m", "\u001b[1;48;5;34m", "\u001b[1;48;2;0;175;0m")]
+    public void Bold_foreground_takes_the_bright_entry(string input, string to256, string truecolor)
+    {
+        Assert.Equal(to256, Upgrade.UpgradeTo256(input));
+        Assert.Equal(truecolor, Upgrade.UpgradeToTruecolor(input));
+    }
 }
