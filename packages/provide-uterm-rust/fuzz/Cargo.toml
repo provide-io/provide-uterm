@@ -171,6 +171,27 @@ doc = false
 bench = false
 
 [[bin]]
+name = "render_image"
+path = "fuzz_targets/render_image.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "render_segments"
+path = "fuzz_targets/render_segments.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "render_snapshot"
+path = "fuzz_targets/render_snapshot.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "screen_extract"
 path = "fuzz_targets/screen_extract.rs"
 test = false
