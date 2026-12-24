@@ -6,6 +6,10 @@
 package deckmux
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"testing"
 )
 
@@ -47,7 +51,7 @@ func TestParseIdentityFrameRejections(t *testing.T) {
 }
 
 func TestParseIdentityFrameVersionForms(t *testing.T) {
-	for _, v := range []any{1, int64(1), float64(1)} {
+	for _, v := range []any{1, int64(1), float64(1), true, json.Number("1"), json.Number("1.0")} {
 		frame := map[string]any{"type": "identity", "version": v, "subject": "x"}
 		if ParseIdentityFrame(frame, nil) == nil {
 			t.Errorf("version %#v (%T) should be accepted", v, v)
@@ -94,7 +98,7 @@ func TestGoldenSignedIdentity(t *testing.T) {
 		Secret string         `json:"secret"`
 		Frame  map[string]any `json:"frame"`
 	}
-	goldenCase(t, "signed_identity", &cases)
+	decodeUseNumber(t, string(golden["signed_identity"]), &cases)
 	if len(cases) == 0 {
 		t.Fatal("no signed_identity golden")
 	}
@@ -113,6 +117,31 @@ func TestGoldenSignedIdentity(t *testing.T) {
 		tampered["subject"] = got.Subject + "tampered"
 		if ParseIdentityFrame(tampered, []byte(c.Secret)) != nil {
 			t.Errorf("tampered subject accepted")
+		}
+	}
+}
+
+// TestGoldenIdentityWire decodes frames the way controlchannel.Decoder does
+// (UseNumber) and compares the verdict with Python's on the same text.
+func TestGoldenIdentityWire(t *testing.T) {
+	var cases []struct {
+		Raw              string `json:"raw"`
+		Secret           string `json:"secret"`
+		Accepted         bool   `json:"accepted"`
+		AcceptedUnsigned bool   `json:"accepted_unsigned"`
+	}
+	goldenCase(t, "identity_wire", &cases)
+	if len(cases) == 0 {
+		t.Fatal("no identity_wire golden")
+	}
+	for _, c := range cases {
+		var frame map[string]any
+		decodeUseNumber(t, c.Raw, &frame)
+		if got := ParseIdentityFrame(frame, []byte(c.Secret)) != nil; got != c.Accepted {
+			t.Errorf("signed %s: accepted = %v, Python %v", c.Raw, got, c.Accepted)
+		}
+		if got := ParseIdentityFrame(frame, nil) != nil; got != c.AcceptedUnsigned {
+			t.Errorf("unsigned %s: accepted = %v, Python %v", c.Raw, got, c.AcceptedUnsigned)
 		}
 	}
 }
@@ -197,35 +226,35 @@ func TestIdentityHelpers(t *testing.T) {
 	}
 }
 
-func TestPythonCompactJSON(t *testing.T) {
-	cases := []struct {
-		in   any
-		want string
-	}{
-		{map[string]any{}, "{}"},
-		{map[string]any{"role": "oncall", "display_name": "Alice"}, `{"display_name":"Alice","role":"oncall"}`},
-		{nil, "null"},
-		{true, "true"},
-		{false, "false"},
-		{int(5), "5"},
-		{int64(7), "7"},
-		{float64(3.0), "3"},
-		{float64(1.5), "1.5"},
-		{[]any{1, "a", true, nil}, `[1,"a",true,null]`},
-		{map[string]any{"n": map[string]any{"a": 1}}, `{"n":{"a":1}}`},
-		{"héllo", "\"h\\u00e9llo\""},               // ensure_ascii escapes non-ASCII
-		{"\x01", "\"\\u0001\""},                    // control char escaped
-		{"line\nbreak\ttab", `"line\nbreak\ttab"`}, // short escapes
-		{"quote\"back\\slash", `"quote\"back\\slash"`},
-		{"\b\f\r", `"\b\f\r"`},
-		{"😀", "\"\\ud83d\\ude00\""},   // surrogate pair above U+FFFF
-		{"del\x7f", "\"del\\u007f\""}, // 0x7f escaped (outside 0x20..0x7e)
-		{struct{ X int }{1}, "null"},  // unsupported type → null
-	}
-	for _, c := range cases {
-		if got := pythonCompactJSON(c.in); got != c.want {
-			t.Errorf("pythonCompactJSON(%#v) = %q, want %q", c.in, got, c.want)
+// TestParseIdentityFrameClaimNumbers signs the claims text Python produces and
+// checks that Go rebuilds it from Go-typed values: json.dumps keeps the ".0" of
+// a float.
+func TestParseIdentityFrameClaimNumbers(t *testing.T) {
+	secret := []byte("k")
+	for _, c := range []struct {
+		value any
+		text  string
+	}{{3.0, "3.0"}, {3, "3"}, {int64(3), "3"}, {json.Number("3.0"), "3.0"}, {json.Number("3"), "3"}, {1.5, "1.5"}} {
+		mac := hmac.New(sha256.New, secret)
+		mac.Write([]byte(`1:x:::{"n":` + c.text + `}`))
+		frame := map[string]any{
+			"type": "identity", "version": 1, "subject": "x",
+			"claims": map[string]any{"n": c.value}, "signature": hex.EncodeToString(mac.Sum(nil)),
 		}
+		if ParseIdentityFrame(frame, secret) == nil {
+			t.Errorf("claim %#v must sign as %s", c.value, c.text)
+		}
+	}
+}
+
+// Claims Python's json.dumps could not have signed cannot verify.
+func TestParseIdentityFrameUnencodableClaims(t *testing.T) {
+	frame := map[string]any{
+		"type": "identity", "version": 1, "subject": "x", "signature": "00",
+		"claims": map[string]any{"c": struct{}{}},
+	}
+	if ParseIdentityFrame(frame, []byte("k")) != nil {
+		t.Error("unencodable claims must reject")
 	}
 }
 

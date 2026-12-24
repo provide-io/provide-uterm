@@ -23,13 +23,15 @@ Two families carry most of the risk and neither is obvious from reading:
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import pathlib
 from typing import Any
 
 from provide.uterm.auth import ResolvedIdentity
 from provide.uterm.control_channel_builders import make_identity
-from provide.uterm.deckmux._identity import presence_from_identity
+from provide.uterm.deckmux._identity import parse_identity_frame, presence_from_identity
 from provide.uterm.deckmux._names import generate_color, generate_initials, generate_name
 from provide.uterm.deckmux._presence import UserPresence
 from provide.uterm.deckmux._protocol import (
@@ -102,6 +104,39 @@ SIGNED: list[tuple[str, dict[str, Any]]] = [
     ("s3", {"subject": "user:bob", "claims": {}, "transport": "ws"}),
 ]
 
+# JSON literals for the version and claims of a signed frame. str(version) and
+# json.dumps(claims) go into the signature, so 1, 1.0 and true sign differently
+# and a float claim keeps its ".0".
+WIRE_VERSIONS = ["1", "1.0", "1e0", "true", "false", "2", "1.5", '"1"', "null"]
+WIRE_CLAIMS = [
+    "{}",
+    '{"n": 3.0}',
+    '{"n": 3}',
+    '{"n": -0}',
+    '{"n": -0.0}',
+    '{"n": 1E3}',
+    '{"n": 1e-7}',
+    '{"n": 1e400}',
+    '{"n": 123456789012345678901234567890}',
+    '{"z": [1, 1.5, true, null], "a": {"\\u00e9": "<&>\\u007f"}}',
+]
+WIRE_KEY = "wire-key"
+
+
+def wire_identity(version: str, claims: str, signed_version: str) -> dict[str, Any]:
+    """One identity frame as wire text, and whether the parser accepts it."""
+    canonical = f"{signed_version}:x:::{json.dumps(json.loads(claims), sort_keys=True, separators=(',', ':'))}"
+    signature = hmac.new(WIRE_KEY.encode(), canonical.encode(), hashlib.sha256).hexdigest()
+    raw = (
+        f'{{"type": "identity", "version": {version}, "subject": "x", "claims": {claims}, "signature": "{signature}"}}'
+    )
+    return {
+        "raw": raw,
+        "secret": WIRE_KEY,
+        "accepted": parse_identity_frame(json.loads(raw), WIRE_KEY) is not None,
+        "accepted_unsigned": parse_identity_frame(json.loads(raw)) is not None,
+    }
+
 
 def build() -> dict[str, Any]:
     sync_users = [
@@ -157,6 +192,10 @@ def build() -> dict[str, Any]:
         "presence_update_min": make_presence_update("u1", "Alice", "#fff", "admin"),
         "signed_identity": [
             {"secret": secret, "frame": make_identity(secret=secret, **kwargs)} for secret, kwargs in SIGNED
+        ],
+        "identity_wire": [
+            *(wire_identity(v, "{}", signed) for v in WIRE_VERSIONS for signed in ("1", "1.0", "True")),
+            *(wire_identity("1", claims, "1") for claims in WIRE_CLAIMS),
         ],
         "sync_payload": make_presence_sync(
             [user.to_dict() for user in sync_users],

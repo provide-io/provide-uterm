@@ -65,6 +65,11 @@ func TestCanonicalJSONScalars(t *testing.T) {
 		{json.Number("1e20"), "1e+20"},
 		{json.Number("1.5"), "1.5"},
 		{json.Number("1E16"), "1e+16"},
+		// json.dumps(json.loads(literal)) for the same literals.
+		{json.Number("-0"), "0"},
+		{json.Number("-0.0"), "-0.0"},
+		{json.Number("1e400"), "Infinity"},
+		{json.Number("-1e400"), "-Infinity"},
 	}
 	for _, c := range cases {
 		got, err := CanonicalJSON(c.in)
