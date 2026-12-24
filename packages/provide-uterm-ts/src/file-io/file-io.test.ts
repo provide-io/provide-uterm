@@ -135,6 +135,33 @@ describe("loadTxt", () => {
     writeFileSync(target, "你好", "utf-8");
     expect(loadTxt(target)).toBe("你好");
   });
+
+  // Expected values are provide.uterm.file_io.load_txt on the same bytes.
+  it.each([
+    ["a\r\nb\rc\n\r\n\r\rx", "a\nb\nc\n\n\n\nx"],
+    ["\ufeffhi", "\ufeffhi"],
+    ["\ufffd", "\ufffd"],
+  ])("reads %j in text mode", (raw, expected) => {
+    const target = join(workDir, "notes.txt");
+    writeFileSync(target, raw, "utf-8");
+    expect(loadTxt(target)).toBe(expected);
+  });
+
+  it("translates newlines under another encoding too", () => {
+    const target = join(workDir, "notes.txt");
+    writeFileSync(target, Buffer.from([0xe9, 0x0d, 0x0a]));
+    expect(loadTxt(target, "latin1")).toBe("\xe9\n");
+  });
+
+  it.each([[[0xff]], [[0xed, 0xa0, 0x80]], [[0xc0, 0x80]], [[0x61, 0xe2, 0x82]]])(
+    "refuses %j, on which the reference raises UnicodeDecodeError",
+    (bytes) => {
+      const target = join(workDir, "notes.txt");
+      writeFileSync(target, Buffer.from(bytes));
+      expect(() => loadTxt(target)).toThrow(`text file is not valid UTF-8: ${target}`);
+      expect(() => loadTxt(target, "utf8")).toThrow("not valid UTF-8");
+    },
+  );
 });
 
 describe("loadPalette", () => {

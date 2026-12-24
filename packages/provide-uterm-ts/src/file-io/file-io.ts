@@ -11,6 +11,7 @@
  * `fileio`.
  */
 
+import { isUtf8 } from "node:buffer";
 import {
   chmodSync,
   closeSync,
@@ -113,9 +114,18 @@ export function loadAns(path: string, encoding: BufferEncoding = "latin1"): stri
   return readFileSync(path).toString(encoding);
 }
 
-/** Load a plain text file, UTF-8 by default. */
+/**
+ * Load a plain text file, UTF-8 by default, with universal newlines: `\r\n`
+ * and `\r` become `\n`, as CPython's `Path.read_text` does.
+ *
+ * @throws {Error} On invalid UTF-8, where Node would substitute U+FFFD.
+ */
 export function loadTxt(path: string, encoding: BufferEncoding = "utf-8"): string {
-  return readFileSync(path).toString(encoding);
+  const raw = readFileSync(path);
+  if ((encoding === "utf-8" || encoding === "utf8") && !isUtf8(raw)) {
+    throw new Error(`text file is not valid UTF-8: ${path}`);
+  }
+  return raw.toString(encoding).replace(/\r\n?/g, "\n");
 }
 
 /**
