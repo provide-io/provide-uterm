@@ -12,7 +12,8 @@ public static partial class Upgrade
     [GeneratedRegex(@"\x1b\[([0-9;]*)m")]
     private static partial Regex SgrRe();
 
-    [GeneratedRegex(@"\{([PT])(\d{1,3})\}")]
+    // See Dialects.TryTokenNumber for the number.
+    [GeneratedRegex(@"\{([PT])([^{}]{1,6})\}")]
     private static partial Regex TokenRe();
 
     private static string NormalizeDigits(string p)
@@ -76,7 +77,11 @@ public static partial class Upgrade
         text = TokenRe().Replace(text, m =>
         {
             var kind = m.Groups[1].Value[0];
-            var raw = int.Parse(m.Groups[2].Value);
+            if (!Dialects.TryTokenNumber(m.Groups[2].Value, out var raw))
+            {
+                return m.Value;
+            }
+
             var color = pal[raw % 16];
             var prefix = kind == 'P' ? "F" : "B";
             return "{" + prefix + color + "}";
@@ -95,7 +100,11 @@ public static partial class Upgrade
         text = TokenRe().Replace(text, m =>
         {
             var kind = m.Groups[1].Value[0];
-            var raw = int.Parse(m.Groups[2].Value);
+            if (!Dialects.TryTokenNumber(m.Groups[2].Value, out var raw))
+            {
+                return m.Value;
+            }
+
             var c = rgbPalette[raw % 16];
             var rgb = $"{c.R};{c.G};{c.B}";
             return kind == 'P' ? $"\x1b[38;2;{rgb}m" : $"\x1b[48;2;{rgb}m";
