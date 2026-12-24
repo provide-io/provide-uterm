@@ -1,8 +1,11 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Replays the CPython corpus `ansi_golden.json` and the `ansi` sections of
+//! Replays the `CPython` corpus `ansi_golden.json` and the `ansi` sections of
 //! the Go conformance vectors.
+
+// Reason: a test asserts by panicking, in its helpers as in its test functions.
+#![allow(clippy::expect_used)]
 
 use provide_uterm::ansi::*;
 use serde_json::Value;
@@ -86,8 +89,8 @@ fn dialect_and_upgrade_records() {
     }
 }
 
-/// The corpus records where CPython's Unicode `\d` differs from the other
-/// ports; this port matches CPython.
+/// The corpus records where `CPython`'s Unicode `\d` differs from the other
+/// ports; this port matches `CPython`.
 #[test]
 fn unicode_digit_records_match_cpython() {
     let g = load(GOLDEN);

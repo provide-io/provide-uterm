@@ -33,11 +33,15 @@ fn rows(corpus: &Value, key: &str) -> Vec<Vec<i64>> {
     corpus[key].as_array().unwrap().iter().map(ints).collect()
 }
 
+fn index(point: i64) -> usize {
+    usize::try_from(point).unwrap()
+}
+
 /// The value of every code point, from corpus `[lo, hi, value]` ranges.
 fn expand(ranges: &[Vec<i64>], default: i64) -> Vec<i64> {
     let mut values = vec![default; 0x11_0000];
     for range in ranges {
-        let (lo, hi) = (range[0] as usize, range[1] as usize);
+        let (lo, hi) = (index(range[0]), index(range[1]));
         values[lo..=hi].fill(range[2]);
     }
     values
@@ -124,7 +128,7 @@ fn width_tables_match_the_reference() {
     let classes = expand(&rows(&corpus, "combining_classes"), 0);
     for range in rows(&corpus, "combining_ranges") {
         for point in range[0]..=range[1] {
-            assert_ne!(classes[point as usize], 0, "{point:#x} has no class");
+            assert_ne!(classes[index(point)], 0, "{point:#x} has no class");
         }
     }
     for point in 0..=0x10_ffff_u32 {

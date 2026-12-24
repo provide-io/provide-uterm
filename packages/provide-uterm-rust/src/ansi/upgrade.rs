@@ -23,7 +23,7 @@ fn map_index(code: u32) -> Option<(usize, bool)> {
         100..=107 => (8 + code - 100, false),
         _ => return None,
     };
-    Some((idx as usize, fg))
+    Some((usize::try_from(idx).ok()?, fg))
 }
 
 /// Python's `str(int(p))` for a non-empty ASCII digit string.
@@ -71,13 +71,15 @@ fn convert_sgr(text: &str, emit: impl Fn(usize, bool) -> String) -> String {
 fn convert_tokens(text: &str, emit: impl Fn(bool, usize) -> String) -> String {
     TOKEN
         .replace_all(text, |c: &Captures<'_>| {
-            emit(&c[1] == "P", (decimal_value(&c[2]) % 16) as usize)
+            let index = usize::try_from(decimal_value(&c[2]) % 16).unwrap_or(0);
+            emit(&c[1] == "P", index)
         })
         .into_owned()
 }
 
 /// Replaces 16-color SGR sequences and `{P#}`/`{T#}` tokens with 256-color
 /// equivalents. `None` selects [`DEFAULT_PALETTE`].
+#[must_use]
 pub fn upgrade_to_256(text: &str, palette: Option<&[u8; 16]>) -> String {
     let pal = palette.unwrap_or(&DEFAULT_PALETTE);
     let text = convert_tokens(text, |fg, idx| {
@@ -90,6 +92,7 @@ pub fn upgrade_to_256(text: &str, palette: Option<&[u8; 16]>) -> String {
 
 /// Replaces 16-color SGR sequences and `{P#}`/`{T#}` tokens with 24-bit
 /// truecolor equivalents. `None` selects [`DEFAULT_PALETTE`].
+#[must_use]
 pub fn upgrade_to_truecolor(text: &str, palette: Option<&[u8; 16]>) -> String {
     let colors: [Rgb; 16] = palette.unwrap_or(&DEFAULT_PALETTE).map(color256_to_rgb);
     let params = |idx: usize, fg: bool| {
