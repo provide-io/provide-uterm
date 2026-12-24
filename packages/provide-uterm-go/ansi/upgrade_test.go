@@ -45,7 +45,13 @@ func TestUpgradeTo256Exact(t *testing.T) {
 		{"all empty parts passthrough", "\x1b[;;m", "\x1b[;;m"},
 		{"noncolor code passthrough", "\x1b[1m", "\x1b[1m"},
 		{"bg color", "\x1b[41m", "\x1b[48;5;160m"},
-		{"bold plus red fg", "\x1b[1;31m", "\x1b[1;38;5;160m"},
+		// Bold selects the bright palette entry; expectations from
+		// provide.uterm.ansi.upgrade_to_256.
+		{"bold plus red fg", "\x1b[1;31m", "\x1b[1;38;5;196m"},
+		{"bold after red fg", "\x1b[31;1m", "\x1b[38;5;196;1m"},
+		{"bold plus bright red fg", "\x1b[1;91m", "\x1b[1;38;5;196m"},
+		{"bold leaves bg alone", "\x1b[1;30;47m", "\x1b[1;38;5;244;48;5;252m"},
+		{"zero-padded bold does not brighten", "\x1b[01;31m", "\x1b[1;38;5;160m"},
 		{"bold plus bg green", "\x1b[1;42m", "\x1b[1;48;5;34m"},
 		{"trailing empty part dropped", "\x1b[1;m", "\x1b[1m"},
 		{"leading zeros normalized", "\x1b[0031m", "\x1b[38;5;160m"},
@@ -110,7 +116,7 @@ func TestUpgradeToTruecolorExact(t *testing.T) {
 		{"empty part skipped", "\x1b[;31m", "\x1b[38;2;215;0;0m"},
 		{"all empty parts passthrough", "\x1b[;;m", "\x1b[;;m"},
 		{"noncolor code passthrough", "\x1b[1m", "\x1b[1m"},
-		{"bold plus red fg", "\x1b[1;31m", "\x1b[1;38;2;215;0;0m"},
+		{"bold plus red fg", "\x1b[1;31m", "\x1b[1;38;2;255;0;0m"},
 		{"bold plus bg green", "\x1b[1;42m", "\x1b[1;48;2;0;175;0m"},
 		{"huge value passthrough", "\x1b[99999999999999999999m", "\x1b[99999999999999999999m"},
 		{"P token exact rgb", "{P3}", "\x1b[38;2;215;215;0m"},

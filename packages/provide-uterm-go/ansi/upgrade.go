@@ -30,8 +30,18 @@ func normalizeDigits(p string) string {
 	return trimmed
 }
 
+// brightenFGIndex selects the bright palette entry (0-7 -> 8-15) for a bold
+// foreground, the standard DOS/BBS and xterm drawBoldTextInBrightColors
+// behavior. Already-bright indices are returned unchanged.
+func brightenFGIndex(idx int) int {
+	if idx < 8 {
+		return idx + 8
+	}
+	return idx
+}
+
 // convertSGR rewrites a single SGR match, replacing 16-color codes via
-// mapColor. It leaves the match untouched when the parameter list is empty,
+// mapColor; a bold ("1") foreground maps to its bright entry. It leaves the match untouched when the parameter list is empty,
 // already contains a "38"/"48" extended-color introducer, or collapses to
 // nothing.
 func convertSGR(match string, mapColor func(idx int, fg bool) string) string {
@@ -43,6 +53,7 @@ func convertSGR(match string, mapColor func(idx int, fg bool) string) string {
 	if slices.Contains(parts, "38") || slices.Contains(parts, "48") {
 		return match
 	}
+	bold := slices.Contains(parts, "1")
 	newParts := make([]string, 0, len(parts))
 	for _, p := range parts {
 		if p == "" {
@@ -61,6 +72,9 @@ func convertSGR(match string, mapColor func(idx int, fg bool) string) string {
 			continue
 		}
 		fg := (30 <= code && code <= 37) || (90 <= code && code <= 97)
+		if fg && bold {
+			idx = brightenFGIndex(idx)
+		}
 		newParts = append(newParts, mapColor(idx, fg))
 	}
 	if len(newParts) == 0 {
