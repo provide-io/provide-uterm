@@ -209,8 +209,15 @@ func TestDeckFailuresAreLoggedAndUnencodableSyncIsNotSent(t *testing.T) {
 	ts.srv.deckOnConnect(ctx, a, "w1", "admin")
 	aClient.waitFrame(t, "presence_sync", 5*time.Second)
 
-	// A presence field that cannot be encoded poisons the broadcast.
-	ts.srv.deckHandle("w1", a, map[string]any{"type": "presence_update", "scroll_range": make(chan int)})
+	// A presence field that cannot be encoded poisons the broadcast. Updates are
+	// validated, so spoil a stored value afterwards through its own map.
+	selection := map[string]any{"start": 1}
+	ts.srv.deckHandle("w1", a, map[string]any{"type": "presence_update", "selection": selection})
+	if sink.seen("deckmux_handle_failed") {
+		t.Fatal("a valid presence update was logged as a failure")
+	}
+	selection["start"] = make(chan int)
+	ts.srv.deckHandle("w1", a, map[string]any{"type": "presence_update"})
 	if !sink.seen("deckmux_handle_failed") {
 		t.Fatal("presence broadcast failure not logged")
 	}
