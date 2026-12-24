@@ -219,3 +219,35 @@ func TestLoadPaletteErrors(t *testing.T) {
 		t.Fatal("expected read error")
 	}
 }
+
+// TestLoadTxtUniversalNewlines pins Path.read_text's text-mode newline
+// translation; expected values are provide.uterm.file_io.load_txt.
+func TestLoadTxtUniversalNewlines(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "f.txt")
+	for in, want := range map[string]string{
+		"a\r\nb\rc\n\r\n\r\rx": "a\nb\nc\n\n\n\nx",
+		"\ufeffhi":                "\ufeffhi",
+		"\ufffd":                  "\ufffd",
+	} {
+		if err := os.WriteFile(path, []byte(in), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := LoadTxt(path); err != nil || got != want {
+			t.Errorf("LoadTxt(%q) = %q, %v, want %q", in, got, err, want)
+		}
+	}
+}
+
+// TestLoadTxtRejectsInvalidUTF8 covers the inputs load_txt raises
+// UnicodeDecodeError on.
+func TestLoadTxtRejectsInvalidUTF8(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "f.txt")
+	for _, in := range []string{"\xff", "\xed\xa0\x80", "\xc0\x80", "abc\xe2\x82"} {
+		if err := os.WriteFile(path, []byte(in), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := LoadTxt(path); err == nil {
+			t.Errorf("LoadTxt(%q) = %q, want an error", in, got)
+		}
+	}
+}

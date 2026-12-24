@@ -13,7 +13,9 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"strings"
 	"syscall"
+	"unicode/utf8"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/ansi"
 )
@@ -91,13 +93,19 @@ func LoadANS(path string) (string, error) {
 	return string(runes), nil
 }
 
-// LoadTxt loads a plain UTF-8 text file.
+var universalNewlines = strings.NewReplacer("\r\n", "\n", "\r", "\n")
+
+// LoadTxt loads a plain UTF-8 text file with universal newlines ("\r\n" and
+// "\r" become "\n"), as Python's Path.read_text does. Invalid UTF-8 is an error.
 func LoadTxt(path string) (string, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
 	}
-	return string(raw), nil
+	if !utf8.Valid(raw) {
+		return "", fmt.Errorf("text file is not valid UTF-8: %s", path)
+	}
+	return universalNewlines.Replace(string(raw)), nil
 }
 
 // LoadPalette loads a JSON 256-color palette (list of 16 ints 0-255). An
