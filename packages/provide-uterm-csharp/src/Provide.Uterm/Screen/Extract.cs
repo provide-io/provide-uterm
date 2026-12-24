@@ -54,11 +54,17 @@ public static class Extract
         return options;
     }
 
+    // The pattern [<\[\(]([A-Z0-9])[>\]\)]\s+([^<\[\(\n]+?)(?=\s*[<\[\(]|$),
+    // matched by hand. Backtracking literally is cubic in a whitespace run
+    // followed by a line that never satisfies the lookahead, so MenuScan answers
+    // "where would the description end" for each start in constant time. The runs
+    // scanned for different openers never overlap, so the whole scan is linear.
     private static List<MenuOption> ExtractMenuOptionsDefault(string screen)
     {
         var options = new List<MenuOption>();
-        var rs = screen.EnumerateRunes().Select(r => r.Value).ToList();
-        var n = rs.Count;
+        var rs = screen.EnumerateRunes().Select(r => r.Value).ToArray();
+        var n = rs.Length;
+        MenuScan? scan = null;
         for (var i = 0; i < n;)
         {
             if (!IsMenuOpener(rs[i]) || i + 2 >= n || !IsMenuKey(rs[i + 1]) || !IsMenuCloser(rs[i + 2]))
@@ -67,69 +73,80 @@ public static class Extract
                 continue;
             }
 
+            scan ??= new MenuScan(rs);
             var wsStart = i + 3;
-            var wsEnd = wsStart;
-            while (wsEnd < n && PyText.IsPySpace(rs[wsEnd]))
+            var descStart = wsStart;
+            while (descStart < n && PyText.IsPySpace(rs[descStart]))
             {
-                wsEnd++;
+                descStart++;
             }
 
-            var matched = false;
-            for (var descStart = wsEnd; descStart > wsStart && !matched; descStart--)
+            // \s+ gives its whitespace back one rune at a time, down to one.
+            var end = -1;
+            while (descStart > wsStart && !scan.TryDescriptionEnd(descStart, out end))
             {
-                for (var d = descStart + 1; d <= n; d++)
-                {
-                    var c = rs[d - 1];
-                    if (c is '<' or '[' or '(' or '\n')
-                    {
-                        break;
-                    }
-
-                    if (!MenuLookahead(rs, d))
-                    {
-                        continue;
-                    }
-
-                    var description = PyText.PyStrip(string.Concat(rs.Skip(descStart).Take(d - descStart).Select(r => char.ConvertFromUtf32(r))));
-                    if (description.Length != 0)
-                    {
-                        options.Add(new MenuOption { Key = char.ConvertFromUtf32(rs[i + 1]), Description = description });
-                    }
-
-                    i = d;
-                    matched = true;
-                    break;
-                }
+                descStart--;
             }
 
-            if (!matched)
+            if (descStart <= wsStart)
             {
                 i++;
+                continue;
             }
+
+            var description = PyText.PyStrip(
+                string.Concat(rs[descStart..end].Select(r => char.ConvertFromUtf32(r))));
+            if (description.Length != 0)
+            {
+                options.Add(new MenuOption { Key = char.ConvertFromUtf32(rs[i + 1]), Description = description });
+            }
+
+            i = end;
         }
 
         return options;
     }
 
+    /// <summary>For every rune index, the two answers a description match needs.</summary>
+    private sealed class MenuScan
+    {
+        // The first index at or after p whose rune the description class excludes
+        // (an opener or '\n'), or the text length.
+        private readonly int[] _descLimit;
+
+        // The first index at or after p where (?=\s*[<\[\(]|$) holds.
+        private readonly int[] _lookahead;
+
+        internal MenuScan(int[] rs)
+        {
+            var n = rs.Length;
+            _descLimit = new int[n + 1];
+            _lookahead = new int[n + 1];
+            _descLimit[n] = _lookahead[n] = n;
+            var openerFollows = false; // the first non-space rune at or after p is an opener
+            for (var p = n - 1; p >= 0; p--)
+            {
+                var r = rs[p];
+                _descLimit[p] = IsMenuOpener(r) || r == '\n' ? p : _descLimit[p + 1];
+                openerFollows = PyText.IsPySpace(r) ? openerFollows : IsMenuOpener(r);
+
+                // Python's non-multiline $ also holds just before a final '\n'.
+                _lookahead[p] = openerFollows || (p == n - 1 && r == '\n') ? p : _lookahead[p + 1];
+            }
+        }
+
+        // A description is the shortest non-empty run from start that the class
+        // allows and the lookahead accepts.
+        internal bool TryDescriptionEnd(int start, out int end)
+        {
+            end = start + 1 < _lookahead.Length ? _lookahead[start + 1] : int.MaxValue;
+            return end <= _descLimit[start];
+        }
+    }
+
     private static bool IsMenuOpener(int r) => r is '<' or '[' or '(';
     private static bool IsMenuCloser(int r) => r is '>' or ']' or ')';
     private static bool IsMenuKey(int r) => (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9');
-
-    private static bool MenuLookahead(IReadOnlyList<int> rs, int p)
-    {
-        var q = p;
-        while (q < rs.Count && PyText.IsPySpace(rs[q]))
-        {
-            q++;
-        }
-
-        if (q < rs.Count && IsMenuOpener(rs[q]))
-        {
-            return true;
-        }
-
-        return p == rs.Count || (p == rs.Count - 1 && rs[p] == '\n');
-    }
 
     public static IReadOnlyList<NumberedItem> ExtractNumberedList(string screen, string pattern = "")
     {
