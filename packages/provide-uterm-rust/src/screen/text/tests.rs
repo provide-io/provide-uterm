@@ -81,7 +81,7 @@ fn action_tags() {
         std::slice::from_ref(&long)
     );
     assert!(extract_action_tags(&format!("<{long}x>"), 8).is_empty());
-    let many: String = ('A'..='T').map(|c| format!("<Tag{c}> ")).collect();
+    let many = ('A'..='T').fold(String::new(), |acc, c| acc + "<Tag" + &c.to_string() + "> ");
     assert_eq!(extract_action_tags(&many, 3).len(), 3);
     assert_eq!(extract_action_tags(&many, DEFAULT_MAX_ACTION_TAGS).len(), 8);
 }
@@ -115,16 +115,17 @@ fn assert_carried_correctly(seq: &str) {
     let expected = strip_ansi(&format!("{PREFIX}{seq}{SUFFIX}"));
     assert_eq!(expected, format!("{PREFIX}{SUFFIX}"), "{seq:?}");
     for cut in 0..=seq.len() {
-        let head = format!("{PREFIX}{}", &seq[..cut]);
+        let (sent, unsent) = seq.split_at(cut);
+        let head = format!("{PREFIX}{sent}");
         let (complete, carry) = split_incomplete_escape(&head, MAX_ESCAPE_CARRY);
         assert_eq!(format!("{complete}{carry}"), head);
         if cut > 0 && cut < seq.len() {
-            assert_eq!(carry, &seq[..cut], "{seq:?} cut {cut}");
+            assert_eq!(carry, sent, "{seq:?} cut {cut}");
         }
         if cut == 0 {
             assert_eq!(carry, "");
         }
-        let rest = format!("{carry}{}{SUFFIX}", &seq[cut..]);
+        let rest = format!("{carry}{unsent}{SUFFIX}");
         assert_eq!(
             strip_ansi(complete) + &strip_ansi(&rest),
             expected,
@@ -146,7 +147,9 @@ fn every_enumerated_sequence_is_carried_at_every_cut() {
         }
     }
     assert_eq!(seqs.len(), 32 + 6 * 4 * 63);
-    seqs.iter().for_each(|s| assert_carried_correctly(s));
+    for seq in &seqs {
+        assert_carried_correctly(seq);
+    }
 }
 
 #[test]
@@ -159,7 +162,8 @@ fn random_sequences_are_carried_at_every_cut() {
             .wrapping_add(1);
         (state >> 33) % n
     };
-    let byte = |base: u64, offset: u64| char::from((base + offset) as u8);
+    let byte =
+        |base: u8, offset: u64| char::from(base + u8::try_from(offset).expect("small offset"));
     for _ in 0..2000 {
         let seq = if below(4) == 0 {
             format!("\x1b{}", byte(0x40, below(0x20)))
