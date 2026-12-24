@@ -9,13 +9,15 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/ctrlmsg"
 )
 
-// Caps for the untrusted selection/pin dicts a browser ships in a presence
+// Caps for the untrusted values a browser ships in a presence
 // update — mirror _presence.py. These bound a memory-amplification /
 // injection surface: a legitimate selection is a handful of small ints.
 const (
@@ -27,29 +29,31 @@ const (
 // way the Python suite patches _presence.time.
 var timeNow = func() float64 { return float64(time.Now().UnixNano()) / 1e9 }
 
-// validatedPresenceFields are the presence keys whose untrusted values are
-// size/shape-checked before storage.
-var validatedPresenceFields = map[string]struct{}{"selection": {}, "pin": {}}
+// explicitNull is stored for a field a browser sent as null, so that nil can
+// keep meaning "never set".
+type explicitNull struct{}
 
 // UserPresence is the ephemeral presence state for a single user in a session,
-// mirroring the _presence.UserPresence dataclass. Selection/Pin/ScrollRange
-// carry browser-supplied JSON values verbatim (assigned wholesale, never
-// mutated in place, so concurrent readers holding a prior copy never race).
+// mirroring the _presence.UserPresence dataclass. The any-typed fields and
+// Selection/Pin carry browser-supplied JSON values verbatim, as Python stores
+// them unchecked (assigned wholesale, never mutated in place, so concurrent
+// readers holding a prior copy never race). A nil any field is unset and
+// serializes as its default.
 type UserPresence struct {
 	UserID         string
 	Name           string
 	Color          string
 	Role           string
 	Initials       string
-	ScrollLine     int
-	ScrollRange    any // nil serializes as [0, 0]
-	TotalLines     int
+	ScrollLine     any // default 0
+	ScrollRange    any // default [0, 0]
+	TotalLines     any // default 0
 	Selection      map[string]any
 	Pin            map[string]any
-	Typing         bool
+	Typing         any // default false
 	QueuedKeys     string
-	Cols           int
-	Rows           int
+	Cols           any // default 0
+	Rows           any // default 0
 	LastActivityAt float64
 	IsOwner        bool
 }
@@ -64,27 +68,34 @@ func (p UserPresence) IsIdle(thresholdS float64) bool {
 // UserPresence.to_dict (scroll_range as a 2-list, selection/pin as null when
 // unset).
 func (p UserPresence) ToDict() map[string]any {
-	scrollRange := p.ScrollRange
-	if scrollRange == nil {
-		scrollRange = []int{0, 0}
-	}
 	return map[string]any{
 		"user_id":      p.UserID,
 		"name":         p.Name,
 		"color":        p.Color,
 		"role":         p.Role,
 		"initials":     p.Initials,
-		"scroll_line":  p.ScrollLine,
-		"scroll_range": scrollRange,
-		"total_lines":  p.TotalLines,
+		"scroll_line":  wireValue(p.ScrollLine, 0),
+		"scroll_range": wireValue(p.ScrollRange, []int{0, 0}),
+		"total_lines":  wireValue(p.TotalLines, 0),
 		"selection":    p.Selection,
 		"pin":          p.Pin,
-		"typing":       p.Typing,
+		"typing":       wireValue(p.Typing, false),
 		"queued_keys":  p.QueuedKeys,
-		"cols":         p.Cols,
-		"rows":         p.Rows,
+		"cols":         wireValue(p.Cols, 0),
+		"rows":         wireValue(p.Rows, 0),
 		"is_owner":     p.IsOwner,
 	}
+}
+
+// wireValue is a stored browser value as it goes on the wire.
+func wireValue(v, unset any) any {
+	switch v.(type) {
+	case nil:
+		return unset
+	case explicitNull:
+		return nil
+	}
+	return v
 }
 
 // PresenceStore is a per-session ephemeral presence registry, mirroring
@@ -123,8 +134,8 @@ func (s *PresenceStore) Add(userID, name, color, role, initials string) UserPres
 
 // Update applies fields to an existing user, returning (copy, true) on
 // success or (zero, false) when the user is absent. A nil-safe validation
-// pass runs before any mutation, so a rejected selection/pin (error) leaves
-// the stored user untouched. Mirrors PresenceStore.update.
+// pass runs before any mutation, so a rejected value (error) leaves the
+// stored user untouched. Mirrors PresenceStore.update.
 func (s *PresenceStore) Update(userID string, fields map[string]any) (UserPresence, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -137,10 +148,8 @@ func (s *PresenceStore) Update(userID string, fields map[string]any) (UserPresen
 		if !knownPresenceField(k) {
 			return UserPresence{}, false, fmt.Errorf("unknown presence field: %s", k)
 		}
-		if _, guarded := validatedPresenceFields[k]; guarded {
-			if err := validatePresenceDict(k, v); err != nil {
-				return UserPresence{}, false, err
-			}
+		if err := validatePresenceField(k, v); err != nil {
+			return UserPresence{}, false, err
 		}
 	}
 	for k, v := range fields {
@@ -291,21 +300,21 @@ func knownPresenceField(key string) bool {
 func setPresenceField(p *UserPresence, key string, value any) {
 	switch key {
 	case "scroll_line":
-		p.ScrollLine = mustInt(value)
+		p.ScrollLine = storedValue(value)
 	case "total_lines":
-		p.TotalLines = mustInt(value)
+		p.TotalLines = storedValue(value)
 	case "cols":
-		p.Cols = mustInt(value)
+		p.Cols = storedValue(value)
 	case "rows":
-		p.Rows = mustInt(value)
+		p.Rows = storedValue(value)
 	case "scroll_range":
-		p.ScrollRange = value
+		p.ScrollRange, _ = pythonList(value)
 	case "selection":
 		p.Selection = asDict(value)
 	case "pin":
 		p.Pin = asDict(value)
 	case "typing":
-		p.Typing = asBool(value)
+		p.Typing = storedValue(value)
 	case "queued_keys":
 		p.QueuedKeys = asString(value)
 	case "is_owner":
@@ -323,6 +332,73 @@ func setPresenceField(p *UserPresence, key string, value any) {
 	case "last_activity_at":
 		p.LastActivityAt = asFloat(value)
 	}
+}
+
+// storedValue keeps an explicit null apart from an unset field.
+func storedValue(v any) any {
+	if v == nil {
+		return explicitNull{}
+	}
+	return v
+}
+
+// pythonList is Python's list(v), which to_dict applies to scroll_range: a
+// string gives its characters and a dict its keys (sorted here, since a Go map
+// has no order). It reports false for a value that is not iterable.
+func pythonList(v any) (any, bool) {
+	switch x := v.(type) {
+	case nil, bool, int, int64, float64, json.Number:
+		return nil, false
+	case string:
+		out := make([]any, 0, len(x))
+		for _, r := range x {
+			out = append(out, string(r))
+		}
+		return out, true
+	case map[string]any:
+		return slices.Sorted(maps.Keys(x)), true
+	}
+	return v, true
+}
+
+// pythonTruthy is bool(v) for a decoded JSON value.
+func pythonTruthy(v any) bool {
+	switch x := v.(type) {
+	case nil:
+		return false
+	case bool:
+		return x
+	case string:
+		return x != ""
+	case json.Number:
+		f, _ := x.Float64() // an overflow is an infinity, which is truthy
+		return f != 0
+	case []any:
+		return len(x) > 0
+	case map[string]any:
+		return len(x) > 0
+	}
+	return asFloat(v) != 0
+}
+
+// validatePresenceField checks an untrusted value before storage. Beyond
+// Python's selection/pin checks, Go holds every field a browser can set to the
+// same byte cap, because they are stored and re-broadcast the same way, and
+// refuses a scroll_range that is not iterable: Python stores one and then raises
+// TypeError whenever it serializes that user.
+func validatePresenceField(field string, value any) error {
+	switch field {
+	case "selection", "pin":
+		return validatePresenceDict(field, value)
+	case "scroll_range":
+		if _, ok := pythonList(value); !ok {
+			return fmt.Errorf("invalid presence %s: must be a list", field)
+		}
+		return checkPresenceSize(field, value)
+	case "scroll_line", "total_lines", "typing", "cols", "rows":
+		return checkPresenceSize(field, value)
+	}
+	return nil
 }
 
 // validatePresenceDict validates an untrusted selection/pin value before
@@ -395,34 +471,6 @@ func asDict(v any) map[string]any {
 		return m
 	}
 	return nil
-}
-
-// mustInt coerces a JSON-ish numeric to int (JSON numbers decode as float64).
-func mustInt(v any) int {
-	switch n := v.(type) {
-	case int:
-		return n
-	case int32:
-		return int(n)
-	case int64:
-		return int(n)
-	case float64:
-		return int(n)
-	case float32:
-		return int(n)
-	case json.Number:
-		// controlchannel.Decoder uses UseNumber(); browser WS payloads land
-		// here as json.Number rather than float64.
-		i, err := n.Int64()
-		if err == nil {
-			return int(i)
-		}
-		f, err := n.Float64()
-		if err == nil {
-			return int(f)
-		}
-	}
-	return 0
 }
 
 // asFloat coerces a numeric to float64.

@@ -7,6 +7,7 @@ package deckmux
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -25,6 +26,84 @@ func TestPresenceUpdateBroadcast(t *testing.T) {
 	m := h.last().msg
 	if m["type"] != "presence_update" || m["scroll_line"] != 42 || m["typing"] != true {
 		t.Errorf("broadcast: %v", m)
+	}
+}
+
+// TestGoldenPresenceUpdateWire replays browser updates as wire text and compares
+// the broadcast, number literals included, with Python's.
+func TestGoldenPresenceUpdateWire(t *testing.T) {
+	var cases []struct {
+		Raw          string         `json:"raw"`
+		Broadcast    map[string]any `json:"broadcast"`
+		Raised       bool           `json:"raised"`
+		WarningReset bool           `json:"warning_reset"`
+	}
+	decodeUseNumber(t, string(golden["presence_update_wire"]), &cases)
+	if len(cases) == 0 {
+		t.Fatal("no presence_update_wire golden")
+	}
+	for _, c := range cases {
+		d, h := newService()
+		ws, who := &fakeWS{}, fakePrincipal{"u1", "Alice"}
+		_, _ = d.OnBrowserConnect("w", ws, "operator", who)
+		d.GetPresenceStore("w").SetOwner("u1")
+		tm := d.GetTransferManager("w", nil)
+		tm.CheckAutoTransfer(25, []string{"u2"})
+		h.reset()
+		var msg map[string]any
+		decodeUseNumber(t, c.Raw, &msg)
+		if err := d.HandleMessage("w", ws, msg, who); err != nil {
+			t.Fatalf("%s: %v", c.Raw, err)
+		}
+		if c.Broadcast == nil {
+			if h.count() != 0 {
+				t.Errorf("%s: broadcast %v, Python sends none", c.Raw, h.last().msg)
+			}
+			continue
+		}
+		if h.count() == 0 {
+			t.Errorf("%s: no broadcast, Python sends %v", c.Raw, c.Broadcast)
+			continue
+		}
+		jsonEqualValue(t, c.Raw, h.last().msg, c.Broadcast)
+		if got, _ := tm.CheckAutoTransfer(25, []string{"u2"}); got != c.WarningReset {
+			t.Errorf("%s: warning reset = %v, Python %v", c.Raw, got, c.WarningReset)
+		}
+	}
+}
+
+// TestPresenceUpdateUnusableRangeLeavesState: Python stores a scroll_range that
+// is not iterable and then raises on every later to_dict; Go refuses it.
+func TestPresenceUpdateUnusableRangeLeavesState(t *testing.T) {
+	d, h := newService()
+	ws := &fakeWS{}
+	_, _ = d.OnBrowserConnect("w1", ws, "operator", nil)
+	h.reset()
+	msg := map[string]any{"type": "presence_update", "scroll_line": 9, "scroll_range": nil}
+	if err := d.HandleMessage("w1", ws, msg, nil); err != nil || h.count() != 0 {
+		t.Fatalf("err = %v, broadcasts = %d", err, h.count())
+	}
+	if u := d.GetPresenceStore("w1").GetAll()[0]; u.ToDict()["scroll_line"] != 0 {
+		t.Errorf("rejected update changed scroll_line to %v", u.ScrollLine)
+	}
+}
+
+// TestPresenceUpdateFieldsAreSizeCapped: values are re-broadcast to every viewer
+// as sent, so each is held to the selection/pin cap.
+func TestPresenceUpdateFieldsAreSizeCapped(t *testing.T) {
+	for _, field := range presenceUpdateInputFields {
+		d, h := newService()
+		ws := &fakeWS{}
+		_, _ = d.OnBrowserConnect("w1", ws, "operator", nil)
+		h.reset()
+		var big any = strings.Repeat("x", 4096)
+		if field == "selection" || field == "pin" {
+			big = map[string]any{"a": big}
+		}
+		_ = d.HandleMessage("w1", ws, map[string]any{"type": "presence_update", field: big}, nil)
+		if h.count() != 0 {
+			t.Errorf("oversized %s was broadcast", field)
+		}
 	}
 }
 

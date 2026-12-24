@@ -23,6 +23,7 @@ Two families carry most of the risk and neither is obvious from reading:
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import hmac
 import json
@@ -41,6 +42,7 @@ from provide.uterm.deckmux._protocol import (
     make_presence_sync,
     make_presence_update,
 )
+from provide.uterm.deckmux._service import DeckMuxPresence
 
 # Arrow/control keys, both newline forms, both backspace forms, a bare ESC, a
 # mixed run, unprintables that must vanish, and a truncated escape.
@@ -163,6 +165,73 @@ def presence_dict(value: dict[str, Any]) -> dict[str, Any]:
     return {"raw": json.dumps(value), "size": len(json.dumps(value)), "accepted": accepted}
 
 
+# Fields of a browser presence_update as wire text. Python stores each value as
+# sent and broadcasts it back; it checks only selection and pin. Dict-valued
+# scroll_range keys are in sorted order because Go maps do not keep order.
+PRESENCE_UPDATES = [
+    '"scroll_line": 3.7',
+    '"scroll_line": 3.0',
+    '"scroll_line": 3',
+    '"scroll_line": "abc"',
+    '"scroll_line": null',
+    '"total_lines": [1, "a"]',
+    '"cols": true',
+    '"cols": 123456789012345678901234567890',
+    '"rows": {"a": 1}',
+    '"typing": 1',
+    '"typing": 0',
+    '"typing": "yes"',
+    '"typing": ""',
+    '"typing": null',
+    '"typing": []',
+    '"typing": {"a": 1}',
+    '"typing": true',
+    '"scroll_range": [1, 2]',
+    '"scroll_range": []',
+    '"scroll_range": "a\u00e9"',
+    '"scroll_range": {"a": 1, "b": 2}',
+    '"scroll_range": null',
+    '"scroll_range": 5',
+    '"scroll_range": 1.5',
+    '"scroll_range": true',
+    '"selection": [1]',
+    '"selection": {}',
+]
+
+
+class RecordingHub:
+    """Keeps the last broadcast."""
+
+    def __init__(self) -> None:
+        self.last: dict[str, Any] | None = None
+
+    async def broadcast(self, _worker_id: str, msg: dict[str, Any]) -> None:
+        self.last = msg
+
+
+class Principal:
+    subject_id = "u1"
+    display_name = "Alice"
+
+
+async def presence_update(fields: str) -> dict[str, Any]:
+    """The broadcast for one owner's update, and whether it cleared the warning."""
+    hub, ws, who = RecordingHub(), Principal(), Principal()
+    service = DeckMuxPresence(hub)
+    await service.on_browser_connect("w", ws, "operator", who)
+    service.get_presence_store("w").set_owner("u1")
+    transfer = service.get_transfer_manager("w")
+    transfer.check_auto_transfer(25.0, ["u2"])
+    raw = f'{{"type": "presence_update", {fields}}}'
+    try:
+        await service.handle_message("w", ws, json.loads(raw), who)
+        raised = False
+    except TypeError:
+        raised = True
+    warns_again, _ = transfer.check_auto_transfer(25.0, ["u2"])
+    return {"raw": raw, "broadcast": hub.last, "raised": raised, "warning_reset": warns_again}
+
+
 def build() -> dict[str, Any]:
     sync_users = [
         UserPresence(user_id="sre:alice", name="Alice", color="#e74c3c", role="operator", initials="AL"),
@@ -202,6 +271,7 @@ def build() -> dict[str, Any]:
         ],
         "presence_leave": make_presence_leave("u1"),
         "presence_sync": make_presence_sync([{"user_id": "u1", "name": "Alice"}], {"idle_timeout": 30}),
+        "presence_update_wire": [asyncio.run(presence_update(fields)) for fields in PRESENCE_UPDATES],
         "presence_update_full": make_presence_update(
             "u1",
             "Alice",

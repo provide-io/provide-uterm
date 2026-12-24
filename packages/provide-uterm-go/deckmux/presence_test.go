@@ -23,8 +23,8 @@ func withTimeNow(t *testing.T, now float64) {
 
 func TestUserPresenceDefaults(t *testing.T) {
 	p := UserPresence{UserID: "u1", Name: "Alice", Color: "#fff", Role: "admin"}
-	if p.ScrollLine != 0 || p.ScrollRange != nil || p.Selection != nil || p.Pin != nil ||
-		p.Typing || p.QueuedKeys != "" || p.IsOwner || p.Initials != "" {
+	if p.ScrollLine != nil || p.ScrollRange != nil || p.Selection != nil || p.Pin != nil ||
+		p.Typing != nil || p.QueuedKeys != "" || p.IsOwner || p.Initials != "" {
 		t.Error("unexpected non-zero default")
 	}
 }
@@ -112,7 +112,7 @@ func TestStoreUpdate(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("update err=%v ok=%v", err, ok)
 	}
-	if !u.Typing || u.ScrollLine != 42 || u.LastActivityAt != 999.0 {
+	if u.Typing != true || u.ScrollLine != 42 || u.LastActivityAt != 999.0 {
 		t.Errorf("update result %+v", u)
 	}
 }
@@ -359,7 +359,7 @@ func TestSetPresenceFieldAllKeys(t *testing.T) {
 		t.Fatalf("update: %v", err)
 	}
 	if u.ScrollLine != 1 || u.TotalLines != 2 || u.Cols != 3 || u.Rows != 4 ||
-		!u.Typing || u.QueuedKeys != "q" || !u.IsOwner || u.Initials != "AL" ||
+		u.Typing != true || u.QueuedKeys != "q" || !u.IsOwner || u.Initials != "AL" ||
 		u.Name != "New" || u.Color != "#000" || u.Role != "op" {
 		t.Errorf("fields not all set: %+v", u)
 	}
@@ -367,15 +367,6 @@ func TestSetPresenceFieldAllKeys(t *testing.T) {
 
 // TestCoercionHelpers covers every numeric/type-coercion branch directly.
 func TestCoercionHelpers(t *testing.T) {
-	if mustInt(5) != 5 || mustInt(int32(5)) != 5 || mustInt(int64(5)) != 5 ||
-		mustInt(5.0) != 5 || mustInt(float32(5)) != 5 || mustInt("x") != 0 {
-		t.Error("mustInt")
-	}
-	// controlchannel UseNumber() path: integer, float, and invalid tokens.
-	if mustInt(json.Number("42")) != 42 || mustInt(json.Number("3.9")) != 3 ||
-		mustInt(json.Number("not-a-number")) != 0 {
-		t.Error("mustInt json.Number")
-	}
 	if asFloat(1.5) != 1.5 || asFloat(float32(2)) != 2 || asFloat(3) != 3 ||
 		asFloat(int64(4)) != 4 || asFloat("x") != 0 {
 		t.Error("asFloat")
@@ -391,6 +382,19 @@ func TestCoercionHelpers(t *testing.T) {
 	}
 	if knownPresenceField("typing") != true || knownPresenceField("bogus") != false {
 		t.Error("knownPresenceField")
+	}
+}
+
+func TestPythonTruthy(t *testing.T) {
+	for _, v := range []any{true, "x", 1, 0.5, json.Number("2"), json.Number("1e400"), []any{0}, map[string]any{"a": 0}} {
+		if !pythonTruthy(v) {
+			t.Errorf("%#v is truthy in Python", v)
+		}
+	}
+	for _, v := range []any{nil, false, "", 0, 0.0, json.Number("0"), json.Number("-0.0"), []any{}, map[string]any{}} {
+		if pythonTruthy(v) {
+			t.Errorf("%#v is falsy in Python", v)
+		}
 	}
 }
 
