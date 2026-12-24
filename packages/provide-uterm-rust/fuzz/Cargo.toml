@@ -2,28 +2,9 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 # cargo-fuzz harness for the Rust port. Its own workspace so the nightly-only
-# libFuzzer build never leaks into the published crate. One [[bin]] per target
-# in fuzz_targets/, named <module>_<surface>.
-
-[package]
-name = "provide-uterm-fuzz"
-version = "0.0.0"
-edition = "2021"
-publish = false
-license = "AGPL-3.0-or-later"
-
-[package.metadata]
-cargo-fuzz = true
-
-[workspace]
-
-[dependencies]
-libfuzzer-sys = "0.4"
-provide-uterm = { path = ".." }
+# libFuzzer build never leaks into the published crate. One
 
 [[bin]]
-name = "vt_stream_feed"
-path = "fuzz_targets/vt_stream_feed.rs"
 name = "ansi_normalize"
 path = "fuzz_targets/ansi_normalize.rs"
 test = false
@@ -45,22 +26,15 @@ doc = false
 bench = false
 
 [[bin]]
-name = "screen_normalize"
-path = "fuzz_targets/screen_normalize.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "screen_extract"
-path = "fuzz_targets/screen_extract.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
 name = "fileio_load_ans"
 path = "fuzz_targets/fileio_load_ans.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fileio_load_palette"
+path = "fuzz_targets/fileio_load_palette.rs"
 test = false
 doc = false
 bench = false
@@ -73,8 +47,22 @@ doc = false
 bench = false
 
 [[bin]]
-name = "fileio_load_palette"
-path = "fuzz_targets/fileio_load_palette.rs"
+name = "screen_extract"
+path = "fuzz_targets/screen_extract.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "screen_normalize"
+path = "fuzz_targets/screen_normalize.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "vt_stream_feed"
+path = "fuzz_targets/vt_stream_feed.rs"
 test = false
 doc = false
 bench = false
