@@ -24,34 +24,6 @@ provide-uterm = { path = ".." }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
 
 [[bin]]
-name = "deckmux_identity"
-path = "fuzz_targets/deckmux_identity.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "deckmux_message"
-path = "fuzz_targets/deckmux_message.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "gui_png"
-path = "fuzz_targets/gui_png.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "gui_session"
-path = "fuzz_targets/gui_session.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
 name = "ansi_normalize"
 path = "fuzz_targets/ansi_normalize.rs"
 test = false
@@ -73,6 +45,20 @@ doc = false
 bench = false
 
 [[bin]]
+name = "deckmux_identity"
+path = "fuzz_targets/deckmux_identity.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "deckmux_message"
+path = "fuzz_targets/deckmux_message.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "fileio_load_ans"
 path = "fuzz_targets/fileio_load_ans.rs"
 test = false
@@ -89,6 +75,20 @@ bench = false
 [[bin]]
 name = "fileio_load_txt"
 path = "fuzz_targets/fileio_load_txt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gui_png"
+path = "fuzz_targets/gui_png.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gui_session"
+path = "fuzz_targets/gui_session.rs"
 test = false
 doc = false
 bench = false
