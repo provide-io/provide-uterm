@@ -81,9 +81,27 @@ public static class FileIo
             }
         }
 
-        var fs = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read);
+        var fs = OpenSeekable(path, FileMode.OpenOrCreate, FileShare.Read);
+        fs.Seek(0, SeekOrigin.End);
         TrySetUnixFileMode(path, mode);
         return fs;
+    }
+
+    /// <summary>
+    /// Open <paramref name="path"/> for reading and writing, refusing a fifo. A
+    /// one-way open of a fifo waits for its other end, so a fifo planted at a
+    /// recording path would hang the caller; opening both ends never waits.
+    /// </summary>
+    internal static FileStream OpenSeekable(string path, FileMode mode, FileShare share)
+    {
+        var fs = new FileStream(path, mode, FileAccess.ReadWrite, share);
+        if (fs.CanSeek)
+        {
+            return fs;
+        }
+
+        fs.Dispose();
+        throw new IOException($"refusing to open non-regular recording sink: {path}");
     }
 
     /// <summary>Load a .ans file as latin-1 text.</summary>

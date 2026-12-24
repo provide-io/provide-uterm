@@ -85,4 +85,82 @@ public sealed class FileIoParityTests : IDisposable
         var path = Write(Encoding.UTF8.GetBytes("\ufeff[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]"));
         Assert.ThrowsAny<System.Text.Json.JsonException>(() => FileIoHelper.LoadPalette(path));
     }
+
+    // A write-only open of a fifo waits for a reader, so one planted at a
+    // recording path would hang the caller instead of being refused.
+    [Fact]
+    public async Task SecureOpenAppend_refuses_a_fifo_without_waiting_for_a_reader()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var fifo = MakeFifo("pipe.jsonl");
+        await RefusedPromptly(fifo, () => FileIoHelper.SecureOpenAppend(fifo).Dispose());
+
+        // With a reader the open succeeds, and the fifo is refused all the same.
+        using var reader = new FileStream(fifo, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+        Assert.Throws<IOException>(() => FileIoHelper.SecureOpenAppend(fifo).Dispose());
+    }
+
+    // Starting a session first reads the file at the path to see whose recording
+    // it is. A fifo is nobody's: it is moved aside and a regular file recorded.
+    [Fact]
+    public async Task Recording_start_and_append_do_not_wait_on_a_fifo()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var fifo = MakeFifo("s1.jsonl");
+        using var store = new Recording.LocalFileStore(_dir);
+        await RefusedPromptly(fifo, () => store.AppendEventsAsync("s1", []).GetAwaiter().GetResult());
+
+        var start = Task.Run(() => store.StartSessionAsync("s1", new Dictionary<string, object?> { ["instance"] = "i1" }));
+        await Promptly(fifo, start);
+        await start;
+        await store.EndSessionAsync("s1");
+        Assert.Contains("log_start", await File.ReadAllTextAsync(fifo), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SecureOpenAppend_appends_to_an_existing_file()
+    {
+        var path = Write("one\n"u8.ToArray());
+        for (var i = 0; i < 2; i++)
+        {
+            using var fs = FileIoHelper.SecureOpenAppend(path);
+            fs.Write("two\n"u8);
+        }
+
+        Assert.Equal("one\ntwo\ntwo\n", File.ReadAllText(path));
+    }
+
+    private string MakeFifo(string name)
+    {
+        var path = Path.Combine(_dir, name);
+        using var mkfifo = System.Diagnostics.Process.Start("mkfifo", [path]);
+        mkfifo.WaitForExit();
+        Assert.Equal(0, mkfifo.ExitCode);
+        return path;
+    }
+
+    private static async Task RefusedPromptly(string fifo, Action open)
+    {
+        var task = Task.Run(open);
+        await Promptly(fifo, task);
+        await Assert.ThrowsAsync<IOException>(() => task);
+    }
+
+    private static async Task Promptly(string fifo, Task task)
+    {
+        if (await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(10))) != task)
+        {
+            // Open both ends to release the blocked thread before failing.
+            using var release = new FileStream(fifo, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite);
+            Assert.Fail("blocked on a fifo with no peer");
+        }
+    }
 }
