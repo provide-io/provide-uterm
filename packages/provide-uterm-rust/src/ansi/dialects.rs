@@ -11,11 +11,9 @@ use regex::{Captures, Regex};
 use super::decimal_value;
 
 /// Compiles a pattern that is a literal in this crate.
+#[allow(clippy::expect_used)] // Reason: only literal patterns, each exercised by tests.
 pub(super) fn static_regex(pattern: &str) -> Regex {
-    match Regex::new(pattern) {
-        Ok(re) => re,
-        Err(err) => unreachable!("invalid built-in pattern {pattern}: {err}"),
-    }
+    Regex::new(pattern).expect("built-in pattern compiles")
 }
 
 static EXT_TOKEN: LazyLock<Regex> = LazyLock::new(|| static_regex(r"\{([FBPT])(\d{1,3})\}"));

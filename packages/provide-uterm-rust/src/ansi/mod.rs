@@ -19,7 +19,7 @@ mod upgrade;
 
 pub use registry::{
     normalize_colors, preview_ansi, register_color_dialect, registered_dialects,
-    unregister_color_dialect, DialectError,
+    unregister_color_dialect, DialectError, MAX_DIALECTS, MAX_DIALECT_NAME_BYTES,
 };
 pub use upgrade::{upgrade_to_256, upgrade_to_truecolor};
 
@@ -72,6 +72,7 @@ pub const BOLD: &str = "\x1b[1m";
 pub const RESET: &str = "\x1b[0m";
 
 /// Converts a 256-color index to an RGB triple.
+#[must_use]
 pub fn color256_to_rgb(idx: u8) -> Rgb {
     const LEVELS: [u8; 6] = [0, 95, 135, 175, 215, 255];
     match idx {
@@ -102,11 +103,15 @@ fn digit_value(c: char) -> u32 {
     if let Some(v) = c.to_digit(10) {
         return v;
     }
-    let mut start = u32::from(c);
-    while char::from_u32(start - 1).is_some_and(is_decimal_digit) {
-        start -= 1;
+    let code = u32::from(c);
+    let mut start = code;
+    while let Some(previous) = start.checked_sub(1) {
+        if !char::from_u32(previous).is_some_and(is_decimal_digit) {
+            break;
+        }
+        start = previous;
     }
-    (u32::from(c) - start) % 10
+    code.saturating_sub(start) % 10
 }
 
 fn is_decimal_digit(c: char) -> bool {
