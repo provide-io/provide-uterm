@@ -24,7 +24,7 @@ public static class AnsiConstants
     public static readonly int[] DefaultPalette =
     [
         0, 160, 34, 184, 27, 127, 37, 252,
-        244, 196, 46, 226, 51, 201, 87, 231,
+        244, 196, 46, 226, 39, 201, 87, 231, // 12: bright blue (51 is cyan)
     ];
 
     public static readonly RgbColor[] DefaultRgb =
