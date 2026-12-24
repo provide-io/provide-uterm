@@ -36,12 +36,14 @@ serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order
 sha2 = "0.10"
 thiserror = "2"
 unicode-width = "0.2"
+uuid = { version = "1", features = ["v4"] }
 
 # O_NOFOLLOW for the recording sink (fileio).
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 [dev-dependencies]
+flate2 = "1"
 proptest = "1"
 tempfile = "3"
 

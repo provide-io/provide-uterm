@@ -18,8 +18,38 @@ cargo-fuzz = true
 [workspace]
 
 [dependencies]
+flate2 = "1"
 libfuzzer-sys = "0.4"
 provide-uterm = { path = ".." }
+serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
+
+[[bin]]
+name = "deckmux_identity"
+path = "fuzz_targets/deckmux_identity.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "deckmux_message"
+path = "fuzz_targets/deckmux_message.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gui_png"
+path = "fuzz_targets/gui_png.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gui_session"
+path = "fuzz_targets/gui_session.rs"
+test = false
+doc = false
+bench = false
 
 [[bin]]
 name = "ansi_normalize"
