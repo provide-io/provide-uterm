@@ -20,3 +20,10 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 provide-uterm = { path = ".." }
+
+[[bin]]
+name = "vt_stream_feed"
+path = "fuzz_targets/vt_stream_feed.rs"
+test = false
+doc = false
+bench = false
