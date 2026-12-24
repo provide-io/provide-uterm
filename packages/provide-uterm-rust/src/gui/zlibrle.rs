@@ -3,7 +3,7 @@
 
 //! zlib-compatible deflate with the run-length strategy.
 //!
-//! A port of the parts of zlib 1.3 that CPython's
+//! A port of the parts of zlib 1.3 that `CPython`'s
 //! `compressobj(9, DEFLATED, 15, 8, Z_RLE)` reaches: `deflate_rle` here and
 //! the trees in `trees.rs`. No crate exposes this stream. Byte identity
 //! depends on the heap tie-break on depth, the bit-length overflow
@@ -36,7 +36,7 @@ impl BitWriter {
         self.bits |= value << self.count;
         self.count += length;
         while self.count >= 8 {
-            self.out.push(self.bits as u8);
+            self.out.push(self.bits.to_le_bytes()[0]);
             self.bits >>= 8;
             self.count -= 8;
         }
@@ -45,7 +45,7 @@ impl BitWriter {
     /// Flush a partial byte, padding to a byte boundary.
     pub(super) fn align(&mut self) {
         if self.count > 0 {
-            self.out.push(self.bits as u8);
+            self.out.push(self.bits.to_le_bytes()[0]);
         }
         self.bits = 0;
         self.count = 0;

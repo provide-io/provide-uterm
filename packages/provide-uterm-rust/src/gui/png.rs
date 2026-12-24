@@ -10,16 +10,24 @@ use super::{GuiError, RgbaImage};
 
 const SIGNATURE: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10];
 
+/// Largest screen encoded: the biggest [`RgbaImage`].
+pub const MAX_PIXEL_BYTES: usize = 8192 * 8192 * 4;
+
 /// Encode RGBA8888 `pixels`; bytes beyond the screen are ignored.
+///
+/// # Errors
+/// [`GuiError::InvalidDimensions`] for a side under 1 or a screen over
+/// [`MAX_PIXEL_BYTES`]; [`GuiError::PixelBufferTooShort`].
 pub fn encode_rgba(width: i64, height: i64, pixels: &[u8]) -> Result<Vec<u8>, GuiError> {
     let side = |v: i64| u32::try_from(v).ok().filter(|&v| v > 0);
     let (Some(width), Some(height)) = (side(width), side(height)) else {
         return Err(GuiError::InvalidDimensions);
     };
-    let row_len = (width as usize).checked_mul(4);
-    let Some((row_len, need)) =
-        row_len.and_then(|r| r.checked_mul(height as usize).map(|n| (r, n)))
-    else {
+    let size = (width as usize).checked_mul(4).and_then(|row| {
+        let need = row.checked_mul(height as usize)?;
+        (need <= MAX_PIXEL_BYTES).then_some((row, need))
+    });
+    let Some((row_len, need)) = size else {
         return Err(GuiError::InvalidDimensions);
     };
     if pixels.len() < need {
@@ -42,26 +50,30 @@ pub fn encode_rgba(width: i64, height: i64, pixels: &[u8]) -> Result<Vec<u8>, Gu
     ihdr[9] = 6; // truecolour with alpha
 
     let mut out = SIGNATURE.to_vec();
-    write_chunk(&mut out, b"IHDR", &ihdr);
-    write_chunk(&mut out, b"IDAT", &zlib_compress_rle(&raw));
-    write_chunk(&mut out, b"IEND", &[]);
+    write_chunk(&mut out, *b"IHDR", &ihdr);
+    write_chunk(&mut out, *b"IDAT", &zlib_compress_rle(&raw));
+    write_chunk(&mut out, *b"IEND", &[]);
     Ok(out)
 }
 
 /// Encode a framebuffer.
+///
+/// # Errors
+/// As [`encode_rgba`].
 pub fn encode_image(image: &RgbaImage) -> Result<Vec<u8>, GuiError> {
     encode_rgba(
-        i64::from(image.width),
-        i64::from(image.height),
-        &image.pixels,
+        i64::from(image.width()),
+        i64::from(image.height()),
+        image.pixels(),
     )
 }
 
-fn write_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
-    // A PNG chunk length is 32 bits; screens are capped far below that.
-    out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+fn write_chunk(out: &mut Vec<u8>, kind: [u8; 4], data: &[u8]) {
+    // A PNG chunk length is 32 bits; MAX_PIXEL_BYTES keeps data far below.
+    let length = u32::try_from(data.len()).unwrap_or(u32::MAX);
+    out.extend_from_slice(&length.to_be_bytes());
     let start = out.len();
-    out.extend_from_slice(kind);
+    out.extend_from_slice(&kind);
     out.extend_from_slice(data);
     let crc = crc32(&out[start..]);
     out.extend_from_slice(&crc.to_be_bytes());
@@ -70,12 +82,10 @@ fn write_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
 /// CRC-32 (IEEE), as PNG chunks use it.
 pub(super) fn crc32(data: &[u8]) -> u32 {
     let mut table = [0u32; 256];
-    for (n, entry) in table.iter_mut().enumerate() {
-        *entry = (0..8).fold(n as u32, |c, _| {
-            (c >> 1) ^ (0xEDB8_8320 & (c & 1).wrapping_neg())
-        });
+    for (n, entry) in (0u32..).zip(table.iter_mut()) {
+        *entry = (0..8).fold(n, |c, _| (c >> 1) ^ (0xEDB8_8320 & (c & 1).wrapping_neg()));
     }
-    !data
-        .iter()
-        .fold(!0u32, |c, &b| table[usize::from(c as u8 ^ b)] ^ (c >> 8))
+    !data.iter().fold(!0u32, |c, &b| {
+        table[usize::from(c.to_le_bytes()[0] ^ b)] ^ (c >> 8)
+    })
 }

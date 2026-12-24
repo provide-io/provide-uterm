@@ -36,3 +36,17 @@ path = "fuzz_targets/deckmux_message.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "gui_png"
+path = "fuzz_targets/gui_png.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gui_session"
+path = "fuzz_targets/gui_session.rs"
+test = false
+doc = false
+bench = false

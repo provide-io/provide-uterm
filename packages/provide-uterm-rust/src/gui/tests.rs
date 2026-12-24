@@ -31,11 +31,14 @@ fn inflate(stream: &[u8]) -> Vec<u8> {
 #[test]
 fn dimensions_and_clamping() {
     let s = shot(&session(32, 24));
-    assert_eq!((s.width, s.height, s.pixels.len()), (32, 24, 32 * 24 * 4));
+    assert_eq!(
+        (s.width(), s.height(), s.pixels().len()),
+        (32, 24, 32 * 24 * 4)
+    );
     let small = shot(&session(0, -5));
-    assert_eq!((small.width, small.height), (1, 1));
+    assert_eq!((small.width(), small.height()), (1, 1));
     let big = shot(&session(100_000, 100_000));
-    assert_eq!((big.width, big.height), (MAX_DIMENSION, MAX_DIMENSION));
+    assert_eq!((big.width(), big.height()), (MAX_DIMENSION, MAX_DIMENSION));
 }
 
 #[test]
@@ -43,8 +46,8 @@ fn pointer_paints_white() {
     let s = session(4, 4);
     s.inject_pointer(1, 2, 1).expect("inject");
     let img = shot(&s);
-    assert_eq!(img.pixels[36..40], [255; 4]);
-    assert_eq!(img.pixels[..4], [0; 4]);
+    assert_eq!(img.pixels()[36..40], [255; 4]);
+    assert_eq!(img.pixels()[..4], [0; 4]);
 }
 
 #[test]
@@ -59,7 +62,7 @@ fn pointer_no_op_cases() {
     ] {
         let s = session(4, 4);
         s.inject_pointer(x, y, mask).expect("inject");
-        assert!(shot(&s).pixels.iter().all(|&b| b == 0), "{x},{y},{mask}");
+        assert!(shot(&s).pixels().iter().all(|&b| b == 0), "{x},{y},{mask}");
     }
 }
 
@@ -68,7 +71,7 @@ fn keys_and_close_do_nothing() {
     let s = session(2, 2);
     s.inject_key(0xFF0D, true).expect("down");
     s.inject_key(0xFF0D, false).expect("up");
-    assert!(shot(&s).pixels.iter().all(|&b| b == 0));
+    assert!(shot(&s).pixels().iter().all(|&b| b == 0));
     s.close().expect("close");
 }
 
@@ -76,10 +79,10 @@ fn keys_and_close_do_nothing() {
 fn screenshot_is_detached() {
     let s = session(2, 2);
     let mut first = shot(&s);
-    first.pixels[0] = 42;
+    first.pixels_mut()[0] = 42;
     s.inject_pointer(0, 0, 1).expect("inject");
-    assert_eq!(shot(&s).pixels[0], 255);
-    assert_eq!(first.pixels[0], 42);
+    assert_eq!(shot(&s).pixels()[0], 255);
+    assert_eq!(first.pixels()[0], 42);
 }
 
 #[test]
@@ -99,11 +102,7 @@ fn encoder_rejects_unusable_input() {
 
 #[test]
 fn encode_image_is_truecolour_with_alpha() {
-    let image = RgbaImage {
-        width: 2,
-        height: 2,
-        pixels: [10, 20, 30, 255].repeat(4),
-    };
+    let image = RgbaImage::new(2, 2, Some([10, 20, 30, 255].repeat(4))).expect("image");
     assert_eq!(encode_image(&image).expect("encode")[25], 6);
 }
 
@@ -142,11 +141,13 @@ fn block_round_trips_with_long_distances() {
 }
 
 /// Sixteen adjacent literals share one code length, so `send_tree` emits a
-/// repeat code. The reference is CPython's zlib on
+/// repeat code. The reference is `CPython`'s zlib on
 /// `bytes((97 + (i*7) % 16) for i in range(4096))`.
 #[test]
 fn dynamic_tree_with_equal_length_run() {
-    let raw: Vec<u8> = (0..4096usize).map(|i| 97 + ((i * 7) % 16) as u8).collect();
+    let raw: Vec<u8> = (0..4096u32)
+        .map(|i| 97 + ((i * 7) % 16).to_le_bytes()[0])
+        .collect();
     let encoded = zlib_compress_rle(&raw);
     assert_eq!((encoded[2] >> 1) & 3, 2, "dynamic block");
     assert_eq!(encoded.len(), 2102);
@@ -168,7 +169,7 @@ fn corpus_input(lcg: &serde_json::Value, kind: &str, seed: u64, size: usize) -> 
     let mut state = seed;
     let mut next = move || {
         state = (state * mult + add) % modulus;
-        (state >> 16) as u8
+        (state >> 16).to_le_bytes()[0]
     };
     let mut out = Vec::new();
     match kind {
@@ -212,7 +213,7 @@ fn zlib_rle_matches_cpython_corpus() {
             &golden["lcg"],
             case["kind"].as_str().expect("kind"),
             case["seed"].as_u64().expect("seed"),
-            case["size"].as_u64().expect("size") as usize,
+            usize::try_from(case["size"].as_u64().expect("size")).expect("size"),
         );
         if let Some(want) = case["raw_sha256"].as_str() {
             assert_eq!(hex::encode(Sha256::digest(&raw)), want, "{name} input");
@@ -226,5 +227,42 @@ fn zlib_rle_matches_cpython_corpus() {
         let digest = hex::encode(Sha256::digest(&encoded));
         assert_eq!(Some(digest.as_str()), case["sha256"].as_str(), "{name}");
         assert_eq!(inflate(&encoded), raw, "{name}");
+    }
+}
+
+mod properties {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    /// Bytes with runs, so matches and literals both occur.
+    fn runs() -> impl Strategy<Value = Vec<u8>> {
+        prop::collection::vec((any::<u8>(), 1..600usize), 0..64).prop_map(|runs| {
+            runs.into_iter()
+                .flat_map(|(byte, n)| std::iter::repeat_n(byte, n))
+                .collect()
+        })
+    }
+
+    proptest! {
+        #[test]
+        fn zlib_round_trips(raw in prop_oneof![runs(), prop::collection::vec(any::<u8>(), 0..40_000)]) {
+            prop_assert_eq!(inflate(&zlib_compress_rle(&raw)), raw);
+        }
+
+        #[test]
+        fn encoding_never_panics(width in any::<i64>(), height in any::<i64>(), pixels in prop::collection::vec(any::<u8>(), 0..256)) {
+            let _ = encode_rgba(width, height, &pixels);
+            let _ = RgbaImage::new(width, height, Some(pixels));
+        }
+
+        #[test]
+        fn pointer_stays_in_bounds(x in any::<i64>(), y in any::<i64>(), mask in any::<u8>()) {
+            let s = session(8, 4);
+            s.inject_pointer(x, y, mask).expect("inject");
+            let lit = shot(&s).pixels().iter().filter(|&&b| b != 0).count();
+            let inside = mask & 1 != 0 && (0..8).contains(&x) && (0..4).contains(&y);
+            prop_assert_eq!(lit, if inside { 4 } else { 0 });
+        }
     }
 }

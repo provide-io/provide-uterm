@@ -22,6 +22,25 @@ const REPZ_11_138: usize = 18;
 /// `lit_bufsize - 1` for memLevel 8: where zlib puts its block boundaries.
 const SYMBOLS_PER_BLOCK: usize = (1 << (8 + 6)) - 1;
 
+// Every value narrowed below is an index into a zlib alphabet, a code length
+// or a block offset, all far under the target type's range.
+#[allow(clippy::cast_possible_truncation)]
+const fn narrow8(v: usize) -> u8 {
+    v as u8
+}
+
+// As `narrow8`.
+#[allow(clippy::cast_possible_truncation)]
+const fn narrow16(v: usize) -> u16 {
+    v as u16
+}
+
+// As `narrow8`.
+#[allow(clippy::cast_possible_truncation)]
+const fn narrow32(v: usize) -> u32 {
+    v as u32
+}
+
 const EXTRA_LBITS: [u32; LENGTH_CODES] = [
     0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
 ];
@@ -70,19 +89,19 @@ impl Tables {
         for (code, &extra) in EXTRA_LBITS.iter().enumerate().take(LENGTH_CODES - 1) {
             t.base_length[code] = length;
             for _ in 0..1 << extra {
-                t.length_code[length] = code as u8;
+                t.length_code[length] = narrow8(code);
                 length += 1;
             }
         }
         // Length 258 has its own code rather than sharing code 28's range.
-        t.length_code[length - 1] = (LENGTH_CODES - 1) as u8;
+        t.length_code[length - 1] = narrow8(LENGTH_CODES - 1);
 
         // Distance codes, split at 256 where the alphabet changes scale.
         let mut dist = 0;
         for (code, &extra) in EXTRA_DBITS.iter().enumerate().take(16) {
             t.base_dist[code] = dist;
             for _ in 0..1 << extra {
-                t.dist_code[dist] = code as u8;
+                t.dist_code[dist] = narrow8(code);
                 dist += 1;
             }
         }
@@ -90,7 +109,7 @@ impl Tables {
         for (code, &extra) in EXTRA_DBITS.iter().enumerate().skip(16) {
             t.base_dist[code] = dist << 7;
             for _ in 0..1 << (extra - 7) {
-                t.dist_code[256 + dist] = code as u8;
+                t.dist_code[256 + dist] = narrow8(code);
                 dist += 1;
             }
         }
@@ -98,7 +117,6 @@ impl Tables {
         let mut bl_count = [0u16; MAX_BITS + 1];
         for (n, node) in t.static_ltree.iter_mut().enumerate() {
             node.len = match n {
-                0..=143 => 8,
                 144..=255 => 9,
                 256..=279 => 7,
                 _ => 8,
@@ -108,7 +126,7 @@ impl Tables {
         gen_codes(&mut t.static_ltree, L_CODES + 1, &bl_count);
         for (i, node) in t.static_dtree.iter_mut().enumerate() {
             node.len = 5;
-            node.code = bi_reverse(i as u16, 5);
+            node.code = bi_reverse(narrow16(i), 5);
         }
         t
     }
@@ -200,7 +218,7 @@ impl Builder {
                 bits = kind.max_length;
                 overflow += 1;
             }
-            tree[n].len = bits as u16;
+            tree[n].len = narrow16(bits);
             if n > max_code {
                 continue;
             }
@@ -213,7 +231,7 @@ impl Builder {
             let freq = u64::from(tree[n].freq);
             self.opt_len = self
                 .opt_len
-                .wrapping_add(freq * (bits as u64 + u64::from(extra)));
+                .wrapping_add(freq * (u64::from(narrow32(bits)) + u64::from(extra)));
             if let Some(stat) = kind.static_tree {
                 self.static_len = self
                     .static_len
@@ -248,11 +266,11 @@ impl Builder {
                     continue;
                 }
                 if usize::from(tree[m].len) != bits {
-                    let delta = (bits as u64).wrapping_sub(u64::from(tree[m].len));
+                    let delta = u64::from(narrow32(bits)).wrapping_sub(u64::from(tree[m].len));
                     self.opt_len = self
                         .opt_len
                         .wrapping_add(delta.wrapping_mul(u64::from(tree[m].freq)));
-                    tree[m].len = bits as u16;
+                    tree[m].len = narrow16(bits);
                 }
                 n -= 1;
             }
@@ -316,8 +334,8 @@ impl Builder {
 
             tree[node].freq = tree[n].freq + tree[m].freq;
             self.depth[node] = self.depth[n].max(self.depth[m]) + 1;
-            tree[n].dad = node as u16;
-            tree[m].dad = node as u16;
+            tree[n].dad = narrow16(node);
+            tree[m].dad = narrow16(node);
 
             self.heap[1] = node;
             node += 1;
@@ -384,7 +402,7 @@ fn for_each_run(tree: &[Node], max_code: usize, mut emit: impl FnMut(Run)) {
 fn scan_tree(bl_tree: &mut [Node], tree: &[Node], max_code: usize) {
     for_each_run(tree, max_code, |run| {
         if run.count < run.min_count {
-            bl_tree[run.curlen].freq += run.count as u16;
+            bl_tree[run.curlen].freq += narrow16(run.count as usize);
         } else if run.curlen != 0 {
             if run.changed {
                 bl_tree[run.curlen].freq += 1;
@@ -483,8 +501,8 @@ impl Deflator {
     /// the match length less `MIN_MATCH`.
     pub(super) fn tally(&mut self, dist: usize, lc: usize) -> bool {
         self.symbols.push(Symbol {
-            dist: dist as u16,
-            len_lit: lc as u16,
+            dist: narrow16(dist),
+            len_lit: narrow16(lc),
         });
         if dist == 0 {
             self.dyn_ltree[lc].freq += 1;
@@ -509,14 +527,14 @@ impl Deflator {
             send_code(&mut self.w, code + 257, ltree);
             if EXTRA_LBITS[code] != 0 {
                 let extra = lc - t.base_length[code];
-                self.w.send_bits(extra as u32, EXTRA_LBITS[code]);
+                self.w.send_bits(narrow32(extra), EXTRA_LBITS[code]);
             }
             let dist = usize::from(s.dist) - 1;
             let code = t.d_code(dist);
             send_code(&mut self.w, code, dtree);
             if EXTRA_DBITS[code] != 0 {
                 let extra = dist - t.base_dist[code];
-                self.w.send_bits(extra as u32, EXTRA_DBITS[code]);
+                self.w.send_bits(narrow32(extra), EXTRA_DBITS[code]);
             }
         }
         send_code(&mut self.w, END_BLOCK, ltree);
@@ -563,18 +581,20 @@ impl Deflator {
         while max_blindex >= 3 && self.bl_tree[BL_ORDER[max_blindex]].len == 0 {
             max_blindex -= 1;
         }
-        let header = 3 * (max_blindex as u64 + 1) + 5 + 5 + 4;
+        let header = 3 * (u64::from(narrow32(max_blindex)) + 1) + 5 + 5 + 4;
         let opt_len = self.builder.opt_len.wrapping_add(header);
 
         let static_bytes = self.builder.static_len.wrapping_add(3 + 7) >> 3;
         let opt_bytes = (opt_len.wrapping_add(3 + 7) >> 3).min(static_bytes);
         let last_bit = u32::from(last);
 
-        if raw.len() as u64 + 4 <= opt_bytes {
+        // A stored block holds at most 64 KiB, and only ever wins far below it.
+        let stored = u16::try_from(raw.len())
+            .ok()
+            .filter(|&n| u64::from(n) + 4 <= opt_bytes);
+        if let Some(n) = stored {
             self.w.send_bits(last_bit, 3); // BTYPE 00
             self.w.align();
-            // A stored block only wins when it is far shorter than 64 KiB.
-            let n = raw.len() as u16;
             self.w.out.extend_from_slice(&n.to_le_bytes());
             self.w.out.extend_from_slice(&(!n).to_le_bytes());
             self.w.out.extend_from_slice(raw);
@@ -583,9 +603,9 @@ impl Deflator {
             self.compress_block(&t.static_ltree, &t.static_dtree);
         } else {
             self.w.send_bits(last_bit | (2 << 1), 3);
-            self.w.send_bits((max_lcode + 1 - 257) as u32, 5);
-            self.w.send_bits(max_dcode as u32, 5);
-            self.w.send_bits((max_blindex + 1 - 4) as u32, 4);
+            self.w.send_bits(narrow32(max_lcode + 1 - 257), 5);
+            self.w.send_bits(narrow32(max_dcode), 5);
+            self.w.send_bits(narrow32(max_blindex + 1 - 4), 4);
             for &rank in &BL_ORDER[..=max_blindex] {
                 self.w.send_bits(u32::from(self.bl_tree[rank].len), 3);
             }
