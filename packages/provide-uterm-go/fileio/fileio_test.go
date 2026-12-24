@@ -43,6 +43,26 @@ func TestSecureOpenAppendCreatesOwnerOnly(t *testing.T) {
 	}
 }
 
+// TestSecureOpenAppendCreatesOwnerOnlyParents pins a deliberate difference from
+// Python, which leaves "a" and "a/b" to the umask here.
+func TestSecureOpenAppendCreatesOwnerOnlyParents(t *testing.T) {
+	base := t.TempDir()
+	f, err := SecureOpenAppend(filepath.Join(base, "a", "b", "c", "s.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	for _, dir := range []string{"a", "a/b", "a/b/c"} {
+		info, err := os.Stat(filepath.Join(base, dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if perm := info.Mode().Perm(); perm != 0o700 {
+			t.Errorf("%s perm = %o, want 700", dir, perm)
+		}
+	}
+}
+
 func TestSecureOpenAppendRetightensExisting(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0o755); err != nil {

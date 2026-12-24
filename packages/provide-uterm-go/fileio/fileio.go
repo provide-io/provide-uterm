@@ -21,6 +21,12 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/ansi"
 )
 
+// ensureOwnerOnlyDir creates directory and any missing parents with mode.
+//
+// Python applies mode to the last directory only and leaves new parents to the
+// umask (0755 as a rule). Go keeps the stricter mode for all of them: nothing
+// on the wire depends on it, and loosening a recording path is not worth
+// parity.
 func ensureOwnerOnlyDir(directory string, mode os.FileMode) error {
 	if err := os.MkdirAll(directory, mode); err != nil {
 		return err
