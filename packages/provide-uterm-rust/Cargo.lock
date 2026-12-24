@@ -390,6 +390,7 @@ dependencies = [
  "fancy-regex",
  "hex",
  "hmac 0.12.1",
+ "libc",
  "provide-telemetry",
  "regex",
  "serde",

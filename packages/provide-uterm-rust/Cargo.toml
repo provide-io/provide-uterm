@@ -37,6 +37,10 @@ sha2 = "0.10"
 thiserror = "2"
 unicode-width = "0.2"
 
+# O_NOFOLLOW for the recording sink (fileio).
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 tempfile = "3"
 
