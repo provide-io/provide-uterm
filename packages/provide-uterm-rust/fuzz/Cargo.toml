@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 # cargo-fuzz harness for the Rust port. Its own workspace so the nightly-only
-# libFuzzer build never leaks into the published crate. One [[bin]] per target
-# in fuzz_targets/, named <module>_<surface>.
+# libFuzzer build never leaks into the published crate. One binary per target
+# in fuzz_targets/, named <module>_<surface>, listed alphabetically below.
 
 [package]
 name = "provide-uterm-fuzz"
@@ -18,8 +18,10 @@ cargo-fuzz = true
 [workspace]
 
 [dependencies]
+flate2 = "1"
 libfuzzer-sys = "0.4"
 provide-uterm = { path = ".." }
+serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
 
 [[bin]]
 name = "ansi_normalize"
@@ -64,6 +66,20 @@ doc = false
 bench = false
 
 [[bin]]
+name = "deckmux_identity"
+path = "fuzz_targets/deckmux_identity.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "deckmux_message"
+path = "fuzz_targets/deckmux_message.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "fileio_load_ans"
 path = "fuzz_targets/fileio_load_ans.rs"
 test = false
@@ -87,6 +103,20 @@ bench = false
 [[bin]]
 name = "frames_decode"
 path = "fuzz_targets/frames_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gui_png"
+path = "fuzz_targets/gui_png.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gui_session"
+path = "fuzz_targets/gui_session.rs"
 test = false
 doc = false
 bench = false
