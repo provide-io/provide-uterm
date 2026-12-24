@@ -9,6 +9,8 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
 )
 
 // TermHubConfig configures a [TermHub]. Every field is optional; a zero value
@@ -201,7 +203,7 @@ func NewTermHub(cfg TermHubConfig) *TermHub {
 		maxWSMessageBytes:             clampMin(defInt(cfg.MaxWSMessageBytes, 1_048_576), 1024),
 		maxInputChars:                 maxInputChars,
 		maxBufferChars:                maxBufferChars,
-		maxEventDataChars:             clampMin(defInt(cfg.MaxEventDataChars, 8192), 256),
+		maxEventDataChars:             clampMin(defInt(cfg.MaxEventDataChars, defaults.MaxEventDataChars), 256),
 		browserRateLimitPerSec:        defF(cfg.BrowserRateLimitPerSec, 30),
 		browserControlRateLimitPerSec: clampMinF(defF(cfg.BrowserControlRateLimitPerSec, 10), 0.1),
 		workerFrameOnInvalid:          orString(cfg.WorkerFrameOnInvalid, "drop"),

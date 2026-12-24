@@ -27,6 +27,10 @@ func TestUpgradeTo256Exact(t *testing.T) {
 		{"bright bg white code107", "\x1b[107m", "\x1b[48;5;231m"},
 		{"bright fg 90 range", "\x1b[91mtext", "\x1b[38;5;196mtext"},
 		{"bright bg 100 range", "\x1b[101mtext", "\x1b[48;5;196mtext"},
+		// provide.uterm.ansi.DEFAULT_PALETTE[12] is 39, not the cyan 51.
+		{"bright fg blue code94", "\x1b[94m", "\x1b[38;5;39m"},
+		{"bright bg blue code104", "\x1b[104m", "\x1b[48;5;39m"},
+		{"P12 token", "{P12}", "{F39}"},
 		{"code29 not mapped", "\x1b[29m", "\x1b[29m"},
 		{"code39 not mapped", "\x1b[39m", "\x1b[39m"},
 		{"code89 not mapped", "\x1b[89m", "\x1b[89m"},
@@ -41,7 +45,13 @@ func TestUpgradeTo256Exact(t *testing.T) {
 		{"all empty parts passthrough", "\x1b[;;m", "\x1b[;;m"},
 		{"noncolor code passthrough", "\x1b[1m", "\x1b[1m"},
 		{"bg color", "\x1b[41m", "\x1b[48;5;160m"},
-		{"bold plus red fg", "\x1b[1;31m", "\x1b[1;38;5;160m"},
+		// Bold selects the bright palette entry; expectations from
+		// provide.uterm.ansi.upgrade_to_256.
+		{"bold plus red fg", "\x1b[1;31m", "\x1b[1;38;5;196m"},
+		{"bold after red fg", "\x1b[31;1m", "\x1b[38;5;196;1m"},
+		{"bold plus bright red fg", "\x1b[1;91m", "\x1b[1;38;5;196m"},
+		{"bold leaves bg alone", "\x1b[1;30;47m", "\x1b[1;38;5;244;48;5;252m"},
+		{"zero-padded bold does not brighten", "\x1b[01;31m", "\x1b[1;38;5;160m"},
 		{"bold plus bg green", "\x1b[1;42m", "\x1b[1;48;5;34m"},
 		{"trailing empty part dropped", "\x1b[1;m", "\x1b[1m"},
 		{"leading zeros normalized", "\x1b[0031m", "\x1b[38;5;160m"},
@@ -106,7 +116,7 @@ func TestUpgradeToTruecolorExact(t *testing.T) {
 		{"empty part skipped", "\x1b[;31m", "\x1b[38;2;215;0;0m"},
 		{"all empty parts passthrough", "\x1b[;;m", "\x1b[;;m"},
 		{"noncolor code passthrough", "\x1b[1m", "\x1b[1m"},
-		{"bold plus red fg", "\x1b[1;31m", "\x1b[1;38;2;215;0;0m"},
+		{"bold plus red fg", "\x1b[1;31m", "\x1b[1;38;2;255;0;0m"},
 		{"bold plus bg green", "\x1b[1;42m", "\x1b[1;48;2;0;175;0m"},
 		{"huge value passthrough", "\x1b[99999999999999999999m", "\x1b[99999999999999999999m"},
 		{"P token exact rgb", "{P3}", "\x1b[38;2;215;215;0m"},
@@ -153,6 +163,27 @@ func TestNormalizeDigits(t *testing.T) {
 	for _, tt := range tests {
 		if got := normalizeDigits(tt.in); got != tt.want {
 			t.Errorf("normalizeDigits(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
+// TestUpgradeToTruecolorBaseRGB pins the palette entries that resolve through
+// DefaultRGB. Expected values are provide.uterm.ansi.upgrade_to_truecolor with
+// palette=list(range(16)); base red, blue and magenta carry the WCAG AA lift.
+func TestUpgradeToTruecolorBaseRGB(t *testing.T) {
+	identity := make([]int, 16)
+	for i := range identity {
+		identity[i] = i
+	}
+	for in, want := range map[string]string{
+		"\x1b[31m": "\x1b[38;2;235;77;77m",
+		"\x1b[34m": "\x1b[38;2;64;128;255m",
+		"\x1b[35m": "\x1b[38;2;224;48;224m",
+		"\x1b[91m": "\x1b[38;2;255;0;0m",
+		"\x1b[94m": "\x1b[38;2;0;175;255m",
+	} {
+		if got := UpgradeToTruecolor(in, identity); got != want {
+			t.Errorf("UpgradeToTruecolor(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

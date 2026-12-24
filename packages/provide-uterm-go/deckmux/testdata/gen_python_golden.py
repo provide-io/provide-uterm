@@ -23,15 +23,18 @@ Two families carry most of the risk and neither is obvious from reading:
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
+import hmac
 import json
 import pathlib
 from typing import Any
 
 from provide.uterm.auth import ResolvedIdentity
 from provide.uterm.control_channel_builders import make_identity
-from provide.uterm.deckmux._identity import presence_from_identity
+from provide.uterm.deckmux._identity import parse_identity_frame, presence_from_identity
 from provide.uterm.deckmux._names import generate_color, generate_initials, generate_name
-from provide.uterm.deckmux._presence import UserPresence
+from provide.uterm.deckmux._presence import UserPresence, _validate_presence_dict
 from provide.uterm.deckmux._protocol import (
     encode_keys_display,
     make_control_transfer,
@@ -39,6 +42,7 @@ from provide.uterm.deckmux._protocol import (
     make_presence_sync,
     make_presence_update,
 )
+from provide.uterm.deckmux._service import DeckMuxPresence
 
 # Arrow/control keys, both newline forms, both backspace forms, a bare ESC, a
 # mixed run, unprintables that must vanish, and a truncated escape.
@@ -102,6 +106,131 @@ SIGNED: list[tuple[str, dict[str, Any]]] = [
     ("s3", {"subject": "user:bob", "claims": {}, "transport": "ws"}),
 ]
 
+# JSON literals for the version and claims of a signed frame. str(version) and
+# json.dumps(claims) go into the signature, so 1, 1.0 and true sign differently
+# and a float claim keeps its ".0".
+WIRE_VERSIONS = ["1", "1.0", "1e0", "true", "false", "2", "1.5", '"1"', "null"]
+WIRE_CLAIMS = [
+    "{}",
+    '{"n": 3.0}',
+    '{"n": 3}',
+    '{"n": -0}',
+    '{"n": -0.0}',
+    '{"n": 1E3}',
+    '{"n": 1e-7}',
+    '{"n": 1e400}',
+    '{"n": 123456789012345678901234567890}',
+    '{"z": [1, 1.5, true, null], "a": {"\\u00e9": "<&>\\u007f"}}',
+]
+WIRE_KEY = "wire-key"
+
+
+def wire_identity(version: str, claims: str, signed_version: str) -> dict[str, Any]:
+    """One identity frame as wire text, and whether the parser accepts it."""
+    canonical = f"{signed_version}:x:::{json.dumps(json.loads(claims), sort_keys=True, separators=(',', ':'))}"
+    signature = hmac.new(WIRE_KEY.encode(), canonical.encode(), hashlib.sha256).hexdigest()
+    raw = (
+        f'{{"type": "identity", "version": {version}, "subject": "x", "claims": {claims}, "signature": "{signature}"}}'
+    )
+    return {
+        "raw": raw,
+        "secret": WIRE_KEY,
+        "accepted": parse_identity_frame(json.loads(raw), WIRE_KEY) is not None,
+        "accepted_unsigned": parse_identity_frame(json.loads(raw)) is not None,
+    }
+
+
+# selection/pin values around the 2048-byte cap, which is measured on
+# json.dumps with its default ", " and ": " separators and ASCII escaping.
+PRESENCE_DICTS: list[dict[str, Any]] = [
+    {"a": "x" * 2039},
+    {"a": "x" * 2040},
+    {"a": [1] * 680},
+    {"a": [1] * 681},
+    {"a": "\u00e9" * 339},
+    {"a": "\u00e9" * 341},
+    {"a": "<" * 2039},
+    {"a": [{"b": i, "c": []} for i in range(98)]},
+    {},
+]
+
+
+def presence_dict(value: dict[str, Any]) -> dict[str, Any]:
+    """One value as wire text, its measured size, and whether it is accepted."""
+    try:
+        _validate_presence_dict("pin", value)
+        accepted = True
+    except ValueError:
+        accepted = False
+    return {"raw": json.dumps(value), "size": len(json.dumps(value)), "accepted": accepted}
+
+
+# Fields of a browser presence_update as wire text. Python stores each value as
+# sent and broadcasts it back; it checks only selection and pin. Dict-valued
+# scroll_range keys are in sorted order because Go maps do not keep order.
+PRESENCE_UPDATES = [
+    '"scroll_line": 3.7',
+    '"scroll_line": 3.0',
+    '"scroll_line": 3',
+    '"scroll_line": "abc"',
+    '"scroll_line": null',
+    '"total_lines": [1, "a"]',
+    '"cols": true',
+    '"cols": 123456789012345678901234567890',
+    '"rows": {"a": 1}',
+    '"typing": 1',
+    '"typing": 0',
+    '"typing": "yes"',
+    '"typing": ""',
+    '"typing": null',
+    '"typing": []',
+    '"typing": {"a": 1}',
+    '"typing": true',
+    '"scroll_range": [1, 2]',
+    '"scroll_range": []',
+    '"scroll_range": "a\u00e9"',
+    '"scroll_range": {"a": 1, "b": 2}',
+    '"scroll_range": null',
+    '"scroll_range": 5',
+    '"scroll_range": 1.5',
+    '"scroll_range": true',
+    '"selection": [1]',
+    '"selection": {}',
+]
+
+
+class RecordingHub:
+    """Keeps the last broadcast."""
+
+    def __init__(self) -> None:
+        self.last: dict[str, Any] | None = None
+
+    async def broadcast(self, _worker_id: str, msg: dict[str, Any]) -> None:
+        self.last = msg
+
+
+class Principal:
+    subject_id = "u1"
+    display_name = "Alice"
+
+
+async def presence_update(fields: str) -> dict[str, Any]:
+    """The broadcast for one owner's update, and whether it cleared the warning."""
+    hub, ws, who = RecordingHub(), Principal(), Principal()
+    service = DeckMuxPresence(hub)
+    await service.on_browser_connect("w", ws, "operator", who)
+    service.get_presence_store("w").set_owner("u1")
+    transfer = service.get_transfer_manager("w")
+    transfer.check_auto_transfer(25.0, ["u2"])
+    raw = f'{{"type": "presence_update", {fields}}}'
+    try:
+        await service.handle_message("w", ws, json.loads(raw), who)
+        raised = False
+    except TypeError:
+        raised = True
+    warns_again, _ = transfer.check_auto_transfer(25.0, ["u2"])
+    return {"raw": raw, "broadcast": hub.last, "raised": raised, "warning_reset": warns_again}
+
 
 def build() -> dict[str, Any]:
     sync_users = [
@@ -128,6 +257,7 @@ def build() -> dict[str, Any]:
             }
             for conn_id in NAME_IDS
         ],
+        "presence_dicts": [presence_dict(value) for value in PRESENCE_DICTS],
         "presence_from_identity": [
             {
                 **case,
@@ -141,6 +271,7 @@ def build() -> dict[str, Any]:
         ],
         "presence_leave": make_presence_leave("u1"),
         "presence_sync": make_presence_sync([{"user_id": "u1", "name": "Alice"}], {"idle_timeout": 30}),
+        "presence_update_wire": [asyncio.run(presence_update(fields)) for fields in PRESENCE_UPDATES],
         "presence_update_full": make_presence_update(
             "u1",
             "Alice",
@@ -157,6 +288,10 @@ def build() -> dict[str, Any]:
         "presence_update_min": make_presence_update("u1", "Alice", "#fff", "admin"),
         "signed_identity": [
             {"secret": secret, "frame": make_identity(secret=secret, **kwargs)} for secret, kwargs in SIGNED
+        ],
+        "identity_wire": [
+            *(wire_identity(v, "{}", signed) for v in WIRE_VERSIONS for signed in ("1", "1.0", "True")),
+            *(wire_identity("1", claims, "1") for claims in WIRE_CLAIMS),
         ],
         "sync_payload": make_presence_sync(
             [user.to_dict() for user in sync_users],
