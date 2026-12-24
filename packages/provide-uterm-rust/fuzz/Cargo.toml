@@ -50,3 +50,10 @@ path = "fuzz_targets/gui_session.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "vt_stream_feed"
+path = "fuzz_targets/vt_stream_feed.rs"
+test = false
+doc = false
+bench = false

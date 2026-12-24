@@ -22,6 +22,13 @@
 //!
 //! Counts, coordinates and modes are `i64`, as Go's `int`: the cursor may sit
 //! one past the last column, and 0 selects a parameter's default.
+//!
+//! # Limits
+//!
+//! No input or argument panics, and what a stream can make a screen hold is
+//! bounded. pyte and Go set no such limits; the ones here ([`MAX_DIMENSION`],
+//! and those on saved cursors, marks per cell, sequence parameters and title
+//! length) are far past what a program uses.
 
 mod charset_tables;
 mod charsets;
@@ -46,6 +53,11 @@ pub use modes::{DECAWM, DECCOLM, DECOM, DECSCNM, DECTCEM, IRM, LNM};
 pub use screen::{BufferView, Screen, TextSink};
 pub use stream::Stream;
 pub use wcwidth::cell_width;
+
+/// The most columns, or lines, a [`Screen`] takes: larger sizes are clamped to
+/// it, and ones below 1 to 1. DECALN stores every cell of the screen for four
+/// bytes of input, so the size is what bounds a screen's memory.
+pub const MAX_DIMENSION: i64 = 2048;
 
 /// A single styled on-screen character, mirroring `pyte.screens.Char`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

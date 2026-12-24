@@ -4,18 +4,20 @@
 //! Cursor movement, addressing, tab stops and save/restore.
 //!
 //! For every method taking a count or coordinate, 0 selects the default, as
-//! in pyte, where a 0 CSI parameter behaves like an omitted one.
+//! in pyte, where a 0 CSI parameter behaves like an omitted one. A negative
+//! one, which no sequence can carry, selects it too.
 
 use super::screen::Savepoint;
 use super::{Screen, DECAWM, DECOM};
 
-/// A count or 1-based coordinate with 0 standing for its default of 1.
+/// The deepest the savepoint stack gets. DECSC pushes a cursor for two bytes
+/// of input, and pyte never drops one.
+const MAX_SAVEPOINTS: usize = 1024;
+
+/// A count or 1-based coordinate, with anything below 1 standing for its
+/// default of 1.
 pub(super) fn or_one(n: i64) -> i64 {
-    if n == 0 {
-        1
-    } else {
-        n
-    }
+    n.max(1)
 }
 
 impl Screen {
@@ -153,9 +155,12 @@ impl Screen {
     }
 
     /// Pushes the cursor, charset state and origin/wrap modes onto the
-    /// savepoint stack (DECSC).
+    /// savepoint stack (DECSC). A full stack forgets its oldest savepoint.
     pub fn save_cursor(&mut self) {
-        self.savepoints.push(Savepoint {
+        if self.savepoints.len() == MAX_SAVEPOINTS {
+            self.savepoints.pop_front();
+        }
+        self.savepoints.push_back(Savepoint {
             cursor: self.cursor.clone(),
             g0: self.g0_charset,
             g1: self.g1_charset,
@@ -171,7 +176,7 @@ impl Screen {
     /// As in pyte, a mode the savepoint recorded as unset is left alone: the
     /// restore only ever re-enables.
     pub fn restore_cursor(&mut self) {
-        let Some(saved) = self.savepoints.pop() else {
+        let Some(saved) = self.savepoints.pop_back() else {
             self.reset_mode(false, &[DECOM]);
             self.cursor_position(0, 0);
             return;

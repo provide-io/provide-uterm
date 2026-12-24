@@ -3,6 +3,9 @@
 
 //! Replays the two pyte-recorded corpora the Go port tests against, in place.
 
+// clippy.toml relaxes this inside #[test] functions, not in their helpers.
+#![allow(clippy::unwrap_used)]
+
 use std::collections::BTreeMap;
 use std::fs;
 
