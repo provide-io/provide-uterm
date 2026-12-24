@@ -2,7 +2,39 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 # cargo-fuzz harness for the Rust port. Its own workspace so the nightly-only
-# libFuzzer build never leaks into the published crate. One
+# libFuzzer build never leaks into the published crate. One binary per target
+# in fuzz_targets/, named <module>_<surface>, listed alphabetically below.
+
+[package]
+name = "provide-uterm-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+license = "AGPL-3.0-or-later"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+provide-uterm = { path = ".." }
+serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
+
+[[bin]]
+name = "annotation_pattern"
+path = "fuzz_targets/annotation_pattern.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "annotation_text"
+path = "fuzz_targets/annotation_text.rs"
+test = false
+doc = false
+bench = false
 
 [[bin]]
 name = "ansi_normalize"
@@ -25,80 +57,72 @@ test = false
 doc = false
 bench = false
 
-<<<<<<< HEAD
-[dependencies]
-libfuzzer-sys = "0.4"
-provide-uterm = { path = ".." }
-serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
+[[bin]]
+name = "detection_kv"
+path = "fuzz_targets/detection_kv.rs"
+test = false
+doc = false
+bench = false
 
 [[bin]]
-name = "annotation_pattern"
-path = "fuzz_targets/annotation_pattern.rs"
-=======
+name = "detection_pattern"
+path = "fuzz_targets/detection_pattern.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "detection_rules"
+path = "fuzz_targets/detection_rules.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "detection_snapshot"
+path = "fuzz_targets/detection_snapshot.rs"
+test = false
+doc = false
+bench = false
+
 [[bin]]
 name = "fileio_load_ans"
 path = "fuzz_targets/fileio_load_ans.rs"
->>>>>>> feat/rust-port
 test = false
 doc = false
 bench = false
 
 [[bin]]
-<<<<<<< HEAD
-name = "annotation_text"
-path = "fuzz_targets/annotation_text.rs"
-=======
 name = "fileio_load_palette"
 path = "fuzz_targets/fileio_load_palette.rs"
->>>>>>> feat/rust-port
 test = false
 doc = false
 bench = false
 
 [[bin]]
-<<<<<<< HEAD
-name = "detection_kv"
-path = "fuzz_targets/detection_kv.rs"
-=======
 name = "fileio_load_txt"
 path = "fuzz_targets/fileio_load_txt.rs"
->>>>>>> feat/rust-port
 test = false
 doc = false
 bench = false
 
 [[bin]]
-<<<<<<< HEAD
-name = "detection_pattern"
-path = "fuzz_targets/detection_pattern.rs"
-=======
 name = "screen_extract"
 path = "fuzz_targets/screen_extract.rs"
->>>>>>> feat/rust-port
 test = false
 doc = false
 bench = false
 
 [[bin]]
-<<<<<<< HEAD
-name = "detection_rules"
-path = "fuzz_targets/detection_rules.rs"
-=======
 name = "screen_normalize"
 path = "fuzz_targets/screen_normalize.rs"
->>>>>>> feat/rust-port
 test = false
 doc = false
 bench = false
 
 [[bin]]
-<<<<<<< HEAD
-name = "detection_snapshot"
-path = "fuzz_targets/detection_snapshot.rs"
-=======
 name = "vt_stream_feed"
 path = "fuzz_targets/vt_stream_feed.rs"
->>>>>>> feat/rust-port
 test = false
 doc = false
 bench = false
