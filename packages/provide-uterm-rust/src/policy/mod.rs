@@ -35,6 +35,10 @@ pub enum PolicyError {
 /// Gates privileged input and control operations.
 pub trait Engine {
     /// Whether a principal may inject input into a session.
+    ///
+    /// # Errors
+    ///
+    /// The reason injection is refused.
     fn can_inject(
         &self,
         session_id: &str,
@@ -44,6 +48,10 @@ pub trait Engine {
     ) -> Result<(), PolicyError>;
 
     /// Whether `op` is allowed for `role` given the lease and session state.
+    ///
+    /// # Errors
+    ///
+    /// The reason the operation is refused.
     fn can_perform(
         &self,
         op: &str,
@@ -111,6 +119,8 @@ impl Engine for Strict {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
 
     #[test]
@@ -141,5 +151,25 @@ mod tests {
             .can_perform("hijack_step", "operator", true, false)
             .unwrap_err();
         assert_eq!(err.to_string(), ERR_SESSION_INACTIVE);
+    }
+
+    proptest! {
+        /// Total on any strings, and never more permissive for a lower role
+        /// or for missing preconditions.
+        #[test]
+        fn permissions_are_monotone(
+            op in "input_inject|hijack_(step|acquire|release)|.{0,12}",
+            role in "viewer|operator|admin|.{0,8}",
+            lease: bool,
+            active: bool,
+        ) {
+            let allowed = |role: &str, lease, active| Strict.can_perform(&op, role, lease, active).is_ok();
+            if allowed(&role, lease, active) {
+                prop_assert!(matches!(role.as_str(), "operator" | "admin"));
+                prop_assert!(allowed("admin", true, true));
+                prop_assert!(allowed("operator", lease, active));
+            }
+            prop_assert!(!allowed("viewer", lease, active));
+        }
     }
 }

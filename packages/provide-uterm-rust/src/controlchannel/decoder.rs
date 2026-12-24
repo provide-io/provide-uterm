@@ -7,15 +7,13 @@ use serde::de::IgnoredAny;
 use serde_json::{Map, Value};
 use thiserror::Error;
 
-use super::{parse_header, HEADER_BYTES, MAX_CONTROL_PAYLOAD_BYTES};
+use super::{parse_header, DLE, MAX_CONTROL_PAYLOAD_BYTES};
 use crate::pycompat::{loads, replace_lone_surrogates};
 
 const DEFAULT_MAX_BUFFER_BYTES: usize = 10_485_760;
 const DEFAULT_MAX_FRAME_DEPTH: usize = 32;
 /// Deepest nesting `serde_json` parses into a `Value`.
 const PARSER_MAX_DEPTH: usize = 127;
-const DLE_BYTE: u8 = 0x10;
-const STX_BYTE: u8 = 0x02;
 
 /// A malformed inline control frame.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -66,6 +64,7 @@ pub enum Chunk {
 
 impl Chunk {
     /// `"data"` or `"control"`.
+    #[must_use]
     pub fn kind(&self) -> &'static str {
         match self {
             Self::Data(_) => "data",
@@ -90,6 +89,12 @@ pub struct DecoderOptions {
     pub on_error: Option<ErrorHook>,
 }
 
+/// A complete frame and the input following it.
+struct ParsedFrame<'a> {
+    payload: Map<String, Value>,
+    after: &'a str,
+}
+
 /// Incrementally decodes the inline DLE/STX stream.
 pub struct Decoder {
     max_control_payload_bytes: usize,
@@ -107,6 +112,7 @@ impl Default for Decoder {
 
 impl Decoder {
     /// Creates a decoder with the given limits.
+    #[must_use]
     pub fn new(options: DecoderOptions) -> Self {
         let or_default = |value, default| if value == 0 { default } else { value };
         Self {
@@ -127,6 +133,10 @@ impl Decoder {
     ///
     /// On error the buffer is discarded, along with any events decoded
     /// earlier in the same call.
+    ///
+    /// # Errors
+    ///
+    /// On a malformed frame, or when the buffer limit is exceeded.
     pub fn feed(&mut self, chunk: &str) -> Result<Vec<Chunk>, ProtocolError> {
         let total = self.buffered.len() + chunk.len();
         let result = if total > self.max_buffer_bytes {
@@ -142,6 +152,10 @@ impl Decoder {
     }
 
     /// Decodes any remaining buffered data and rejects a truncated frame.
+    ///
+    /// # Errors
+    ///
+    /// When the buffer ends inside a frame or an escape.
     pub fn finish(&mut self) -> Result<Vec<Chunk>, ProtocolError> {
         let result = self.drain(true);
         self.settle(result)
@@ -164,71 +178,68 @@ impl Decoder {
     fn drain(&mut self, last: bool) -> Result<Vec<Chunk>, ProtocolError> {
         let mut events = Vec::new();
         let mut data = String::new();
-        let mut idx = 0;
-        let buf = self.buffered.as_str();
-        let bytes = buf.as_bytes();
+        let mut rest = self.buffered.as_str();
 
-        while idx < bytes.len() {
-            let Some(offset) = bytes[idx..].iter().position(|b| *b == DLE_BYTE) else {
-                data.push_str(&buf[idx..]);
-                idx = bytes.len();
+        loop {
+            let (plain, tail) = rest.find(DLE).map_or((rest, ""), |at| rest.split_at(at));
+            data.push_str(plain);
+            rest = tail;
+            if rest.is_empty() {
                 break;
+            }
+            if let Some(after) = rest.strip_prefix("\u{10}\u{10}") {
+                data.push_str(DLE);
+                rest = after;
+                continue;
+            }
+            let parsed = if rest == DLE {
+                None
+            } else if rest.starts_with("\u{10}\u{2}") {
+                if !data.is_empty() {
+                    events.push(Chunk::Data(std::mem::take(&mut data)));
+                }
+                self.try_parse_frame(rest)?
+            } else {
+                return Err(ProtocolError::InvalidPrefix);
             };
-            data.push_str(&buf[idx..idx + offset]);
-            idx += offset;
-            match bytes.get(idx + 1) {
+            match parsed {
+                Some(frame) => {
+                    events.push(Chunk::Control(frame.payload));
+                    rest = frame.after;
+                }
                 None if last => return Err(ProtocolError::Truncated),
                 None => break,
-                Some(&DLE_BYTE) => {
-                    data.push(char::from(DLE_BYTE));
-                    idx += 2;
-                }
-                Some(&STX_BYTE) => {
-                    if !data.is_empty() {
-                        events.push(Chunk::Data(std::mem::take(&mut data)));
-                    }
-                    match self.try_parse_frame(&buf[idx..])? {
-                        Some((payload, consumed)) => {
-                            events.push(Chunk::Control(payload));
-                            idx += consumed;
-                        }
-                        None if last => return Err(ProtocolError::Truncated),
-                        None => break,
-                    }
-                }
-                Some(_) => return Err(ProtocolError::InvalidPrefix),
             }
         }
 
         if !data.is_empty() {
             events.push(Chunk::Data(data));
         }
-        self.buffered.drain(..idx);
+        let consumed = self.buffered.len() - rest.len();
+        self.buffered.drain(..consumed);
         Ok(events)
     }
 
-    /// Parses the frame opening `buf`, returning its payload and total
-    /// length, or `None` when more input is needed.
-    fn try_parse_frame(
-        &self,
-        buf: &str,
-    ) -> Result<Option<(Map<String, Value>, usize)>, ProtocolError> {
-        if buf.len() < HEADER_BYTES {
+    /// Parses the frame opening `buf`; `None` when more input is needed.
+    fn try_parse_frame<'a>(&self, buf: &'a str) -> Result<Option<ParsedFrame<'a>>, ProtocolError> {
+        let Some((header, body)) = buf.as_bytes().split_first_chunk() else {
             return Ok(None);
-        }
-        let payload_bytes = parse_header(buf.as_bytes()).ok_or(ProtocolError::InvalidHeader)?;
-        if payload_bytes > self.max_control_payload_bytes {
+        };
+        let declared = parse_header(header).ok_or(ProtocolError::InvalidHeader)?;
+        if declared > self.max_control_payload_bytes {
             return Err(ProtocolError::PayloadTooLarge);
         }
-        let end = HEADER_BYTES + payload_bytes;
-        if end > buf.len() {
+        if declared > body.len() {
             return Ok(None);
         }
-        // The header is ASCII, so only `end` can fall inside a character.
-        let raw = buf
-            .get(HEADER_BYTES..end)
+        // The header is ASCII, so only the payload's end can fall inside a
+        // character.
+        let (raw, after) = buf
+            .split_at_checked(header.len())
+            .and_then(|(_, body)| body.split_at_checked(declared))
             .ok_or(ProtocolError::InvalidPayloadLength)?;
-        Ok(Some((self.parse_payload(raw)?, end)))
+        let payload = self.parse_payload(raw)?;
+        Ok(Some(ParsedFrame { payload, after }))
     }
 
     fn parse_payload(&self, raw: &str) -> Result<Map<String, Value>, ProtocolError> {

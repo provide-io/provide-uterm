@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! CPython-exact helpers shared by the ported modules.
+//! `CPython`-exact helpers shared by the ported modules.
 //!
 //! The reference implementation is Python, and several of its wire surfaces
 //! depend on details other runtimes spell differently: `json.dumps` byte
@@ -11,6 +11,8 @@ mod json;
 mod repr;
 mod rounding;
 
+#[cfg(test)]
+pub(crate) mod strategies;
 #[cfg(test)]
 mod tests;
 

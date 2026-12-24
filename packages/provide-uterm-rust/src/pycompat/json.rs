@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! CPython-exact `json.dumps` / `json.loads` over [`serde_json::Value`].
+//! `CPython`-exact `json.dumps` / `json.loads` over [`serde_json::Value`].
 
 use std::borrow::Cow;
 use std::fmt::Write as _;
@@ -58,7 +58,8 @@ impl Default for DumpsOptions {
     }
 }
 
-/// Serialises `value` exactly as CPython's `json.dumps` would.
+/// Serialises `value` exactly as `CPython`'s `json.dumps` would.
+#[must_use]
 pub fn dumps(value: &Value, options: &DumpsOptions) -> String {
     let mut out = String::new();
     write_value(&mut out, value, options);
@@ -66,6 +67,7 @@ pub fn dumps(value: &Value, options: &DumpsOptions) -> String {
 }
 
 /// [`dumps`] for a bare object.
+#[must_use]
 pub fn dumps_map(map: &Map<String, Value>, options: &DumpsOptions) -> String {
     let mut out = String::new();
     write_map(&mut out, map, options);
@@ -74,6 +76,7 @@ pub fn dumps_map(map: &Map<String, Value>, options: &DumpsOptions) -> String {
 
 /// A float as `json.dumps` writes it: `repr()`, except that the non-finite
 /// values are spelled `NaN`, `Infinity` and `-Infinity`.
+#[must_use]
 pub fn json_float(value: f64) -> String {
     if value.is_nan() {
         "NaN".to_owned()
@@ -90,6 +93,10 @@ pub fn json_float(value: f64) -> String {
 /// both other decoders accept. Such an escape is replaced with U+FFFD — Go's
 /// choice, since a Rust `String` cannot hold a surrogate either. Nesting
 /// deeper than 127 containers is an error.
+///
+/// # Errors
+///
+/// When `text` is not valid JSON or nests too deeply.
 pub fn loads(text: &str) -> serde_json::Result<Value> {
     serde_json::from_str(&replace_lone_surrogates(text))
 }
@@ -101,26 +108,27 @@ pub(crate) fn replace_lone_surrogates(text: &str) -> Cow<'_, str> {
     }
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(at) = rest.find('\\') {
-        out.push_str(&rest[..at]);
-        rest = &rest[at..];
-        let taken = match escaped_unit(rest) {
+    while let Some((plain, escape)) = rest.find('\\').and_then(|at| rest.split_at_checked(at)) {
+        out.push_str(plain);
+        let after = escape.split_at_checked(6).map(|(_, after)| after);
+        let taken = match escaped_unit(escape) {
             Some(0xd800..=0xdbff)
-                if matches!(rest.get(6..).and_then(escaped_unit), Some(0xdc00..=0xdfff)) =>
+                if matches!(after.and_then(escaped_unit), Some(0xdc00..=0xdfff)) =>
             {
                 12
             }
             Some(0xd800..=0xdfff) => {
                 out.push_str("\\ufffd");
-                rest = &rest[6..];
+                rest = after.unwrap_or_default();
                 continue;
             }
             // Any other escape is two characters as far as this scan cares;
             // what follows the backslash may be multi-byte in invalid input.
-            _ => 1 + rest[1..].chars().next().map_or(0, char::len_utf8),
+            _ => escape.chars().take(2).map(char::len_utf8).sum(),
         };
-        out.push_str(&rest[..taken]);
-        rest = &rest[taken..];
+        let (kept, tail) = escape.split_at_checked(taken).unwrap_or((escape, ""));
+        out.push_str(kept);
+        rest = tail;
     }
     out.push_str(rest);
     Cow::Owned(out)

@@ -11,6 +11,7 @@
 /// Coerces a binary WebSocket frame into the string form the decoder expects.
 ///
 /// Text frames go to the decoder directly.
+#[must_use]
 pub fn ws_bytes_to_channel_str(raw: &[u8]) -> String {
     raw.iter().copied().map(char::from).collect()
 }
@@ -19,6 +20,7 @@ pub fn ws_bytes_to_channel_str(raw: &[u8]) -> String {
 ///
 /// Inverse of [`ws_bytes_to_channel_str`]. Characters above `U+00FF` have no
 /// latin-1 form and become `?`.
+#[must_use]
 pub fn channel_str_to_bytes(data: &str) -> Vec<u8> {
     data.chars()
         .map(|c| u8::try_from(c).unwrap_or(b'?'))

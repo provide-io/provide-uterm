@@ -3,10 +3,12 @@
 
 use std::thread;
 
+use proptest::prelude::*;
 use serde_json::json;
 
 use super::*;
 use crate::controlchannel::{encode_control_frame, Chunk, Decoder};
+use crate::pycompat::strategies;
 
 fn obj(value: Value) -> Payload {
     match value {
@@ -23,7 +25,7 @@ fn assert_round_trips(payload: &Payload) {
     assert_eq!(events, [Chunk::Control(payload.clone())]);
 }
 
-fn links(entries: Value) -> Result<Payload, CtrlMsgError> {
+fn links(entries: &Value) -> Result<Payload, CtrlMsgError> {
     let entries: Vec<Payload> = entries
         .as_array()
         .unwrap()
@@ -42,8 +44,8 @@ fn link(pattern: &str, action: &str) -> LinkPattern {
 fn identity_default_shape() {
     let msg = make_identity("user:alice", IdentityOptions::default()).unwrap();
     assert_eq!(
-        encode_control_frame(&msg)[11..],
-        *r#"{"type":"identity","version":1,"subject":"user:alice","fingerprint":"","transport":"ssh"}"#
+        encode_control_frame(&msg).split_at(11).1,
+        r#"{"type":"identity","version":1,"subject":"user:alice","fingerprint":"","transport":"ssh"}"#
     );
 }
 
@@ -162,16 +164,16 @@ fn link_patterns_keep_order_and_accept_every_action() {
         {"pattern": "c", "action": "key", "group": 1, "payload": {"any": [1]}},
         {"pattern": "d", "action": "focus", "line_contains": "Warps"},
     ]);
-    let msg = links(entries.clone()).unwrap();
+    let msg = links(&entries).unwrap();
     assert_round_trips(&msg);
     assert_eq!(msg["patterns"], entries);
-    assert_eq!(links(json!([])).unwrap()["patterns"], json!([]));
+    assert_eq!(links(&json!([])).unwrap()["patterns"], json!([]));
 }
 
 #[test]
 fn null_link_pattern_optionals_are_dropped() {
     let msg =
-        links(json!([{"pattern": "p", "action": "cmd", "id": null, "payload": null}])).unwrap();
+        links(&json!([{"pattern": "p", "action": "cmd", "id": null, "payload": null}])).unwrap();
     assert_eq!(msg["patterns"], json!([{"pattern": "p", "action": "cmd"}]));
 }
 
@@ -215,7 +217,7 @@ fn link_pattern_validation_errors() {
     ];
     for (entries, want) in cases {
         assert_eq!(
-            links(entries).unwrap_err().to_string(),
+            links(&entries).unwrap_err().to_string(),
             format!("make_link_patterns: {want}")
         );
     }
@@ -314,7 +316,7 @@ fn registry_is_shareable_between_threads() {
             let registry = &registry;
             scope.spawn(move || {
                 registry.register(link("x", "cmd").with_id(format!("p{i}")));
-                registry.sync_payload();
+                assert!(!registry.sync_payload().is_empty());
                 if i % 2 == 0 {
                     assert!(registry.unregister(&format!("p{i}")));
                 }
@@ -322,4 +324,90 @@ fn registry_is_shareable_between_threads() {
         }
     });
     assert_eq!(registry.get_all().len(), 5);
+}
+
+#[test]
+fn debug_output_hides_the_secret() {
+    let options = IdentityOptions {
+        secret: b"hunter2".to_vec(),
+        ..IdentityOptions::default()
+    };
+    let shown = format!("{options:?}");
+    assert!(shown.contains("<redacted>"));
+    assert!(!shown.contains("104")); // b'h' in a derived byte-list Debug
+}
+
+/// A link-pattern entry: known keys with arbitrary, often valid, values.
+fn entry() -> impl Strategy<Value = Payload> {
+    let key = prop::sample::select(vec![
+        "pattern",
+        "action",
+        "id",
+        "flags",
+        "group",
+        "payload",
+        "hover",
+        "line_contains",
+        "class",
+    ]);
+    let value = prop_oneof![
+        3 => prop::sample::select(VALID_LINK_ACTIONS.to_vec()).prop_map(Value::from),
+        1 => strategies::json(),
+    ];
+    prop::collection::vec((key.prop_map(str::to_owned), value), 0..9).prop_map(Payload::from_iter)
+}
+
+proptest! {
+    /// Signing depends on the claims' content, not their key order, and
+    /// survives a trip over the wire.
+    #[test]
+    fn signatures_ignore_key_order_and_transport(
+        subject in ".{1,8}",
+        claims in strategies::object(),
+        secret in prop::collection::vec(any::<u8>(), 1..200),
+    ) {
+        let sign = |claims: Payload| {
+            let options = IdentityOptions { claims: Some(claims), secret: secret.clone(), ..Default::default() };
+            make_identity(&subject, options).unwrap()
+        };
+        let msg = sign(claims.clone());
+        let reversed: Payload = claims.into_iter().rev().collect();
+        prop_assert_eq!(&sign(reversed)["signature"], &msg["signature"]);
+
+        let events = Decoder::default().feed(&encode_control_frame(&msg)).unwrap();
+        let Some(Chunk::Control(received)) = events.first() else { panic!("{events:?}") };
+        let received_claims = received["claims"].as_object().unwrap().clone();
+        prop_assert_eq!(&sign(received_claims)["signature"], &received["signature"]);
+    }
+
+    #[test]
+    fn accepted_link_patterns_are_a_fixed_point(entries in prop::collection::vec(entry(), 0..4)) {
+        if let Ok(msg) = make_link_patterns(&entries) {
+            prop_assert_eq!(links(&msg["patterns"]).unwrap(), msg);
+        }
+    }
+
+    #[test]
+    fn presence_update_never_carries_nulls(user in strategies::text(), fields in strategies::object()) {
+        prop_assert!(make_presence_update(&user, &fields).values().all(|v| !v.is_null()));
+    }
+
+    /// Ids stay unique and the last registration of each wins.
+    #[test]
+    fn registry_ids_are_unique(ids in prop::collection::vec(0u8..5, 0..20)) {
+        let registry = LinkPatternRegistry::new();
+        let mut order: Vec<u8> = Vec::new();
+        for (i, id) in ids.iter().enumerate() {
+            registry.register(link(&i.to_string(), "cmd").with_id(id.to_string()));
+            if !order.contains(id) {
+                order.push(*id);
+            }
+        }
+        let got: Vec<(String, String)> = registry.get_all().into_iter().map(|p| (p.id.unwrap(), p.pattern)).collect();
+        let want: Vec<(String, String)> = order
+            .iter()
+            .map(|id| (id.to_string(), ids.iter().rposition(|other| other == id).unwrap().to_string()))
+            .collect();
+        prop_assert_eq!(got, want);
+    }
 }

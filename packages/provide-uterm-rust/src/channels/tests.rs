@@ -1,10 +1,12 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use proptest::prelude::*;
 use serde_json::json;
 
 use super::*;
 use crate::controlchannel::encode_control_frame;
+use crate::pycompat::strategies;
 
 fn channels(entries: &[(&str, i64)]) -> ChannelMap {
     entries.iter().map(|(k, v)| ((*k).to_owned(), *v)).collect()
@@ -20,7 +22,7 @@ fn negotiated(entries: &[(&str, i64)], default: Option<&str>) -> Negotiated {
     Negotiated::new(channels(entries), default).unwrap()
 }
 
-fn frame(payload: Value) -> String {
+fn frame(payload: &Value) -> String {
     encode_control_frame(payload.as_object().unwrap())
 }
 
@@ -119,7 +121,7 @@ fn restore_rejects_bad_values() {
 
 #[test]
 fn parses_a_channel_hello() {
-    let raw = frame(json!({"type": "hello", "channels": {"term": 1}}));
+    let raw = frame(&json!({"type": "hello", "channels": {"term": 1}}));
     assert_eq!(parse_channel_hello(&raw), Some(hello(&[("term", 1)])));
 }
 
@@ -129,14 +131,51 @@ fn rejects_what_is_not_a_channel_hello() {
         String::new(),
         "not a frame".to_owned(),
         "\u{10}\u{2}0000000a:{not json}".to_owned(),
-        frame(json!({"type": "term", "data": "x"})),
-        frame(json!({"type": "hello"})),
-        frame(json!({"type": "hello", "channels": "nope"})),
-        frame(json!({"type": "hello", "channels": {"term": true}})),
-        frame(json!({"type": "hello", "channels": {"term": 1.5}})),
+        frame(&json!({"type": "term", "data": "x"})),
+        frame(&json!({"type": "hello"})),
+        frame(&json!({"type": "hello", "channels": "nope"})),
+        frame(&json!({"type": "hello", "channels": {"term": true}})),
+        frame(&json!({"type": "hello", "channels": {"term": 1.5}})),
     ];
     for raw in cases {
         assert_eq!(parse_channel_hello(&raw), None, "{raw}");
     }
     assert!(decode_frames("data\u{10}\u{2}00").is_err());
+}
+
+#[test]
+fn sequence_numbers_saturate() {
+    let mut n = negotiated(&[("a", 1)], Some("a"));
+    n.seq.insert("a".to_owned(), i64::MAX);
+    assert_eq!(n.next_seq(None), Ok(i64::MAX));
+}
+
+fn channel_map() -> impl Strategy<Value = ChannelMap> {
+    prop::collection::btree_map("[a-d]{1,2}", any::<i64>(), 1..6)
+}
+
+proptest! {
+    /// Nothing is granted beyond what both sides offered.
+    #[test]
+    fn grants_are_bounded(supported in channel_map(), requested in channel_map()) {
+        let mut n = Negotiated::new(supported.clone(), None).unwrap();
+        n.handle_hello(&Hello { channels: requested.clone() }, None).unwrap();
+        for (name, version) in n.granted() {
+            prop_assert!(requested[name] > 0);
+            prop_assert_eq!(*version, supported[name].min(requested[name]));
+        }
+    }
+
+    #[test]
+    fn a_framed_hello_round_trips(channels in channel_map()) {
+        let raw = frame(&json!({"type": "hello", "channels": channels.clone()}));
+        prop_assert_eq!(parse_channel_hello(&raw), Some(Hello { channels }));
+    }
+
+    #[test]
+    fn hostile_input_never_panics(raw in strategies::text(), channels in strategies::json()) {
+        let _ = parse_channel_hello(&raw);
+        let _ = parse_channel_hello(&frame(&json!({"type": "hello", "channels": channels.clone()})));
+        let _ = negotiated(&[("a", 1)], None).restore_grants(&channels);
+    }
 }

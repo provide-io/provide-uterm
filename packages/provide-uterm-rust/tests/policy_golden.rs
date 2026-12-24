@@ -3,6 +3,8 @@
 
 //! Replays the shared policy behaviour vectors.
 
+#![cfg(test)]
+
 use provide_uterm::policy::{Engine, Strict};
 use serde_json::Value;
 

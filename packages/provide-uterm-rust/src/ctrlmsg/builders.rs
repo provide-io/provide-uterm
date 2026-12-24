@@ -3,6 +3,8 @@
 
 //! Typed builders for control messages.
 
+use std::fmt;
+
 use hmac::{Hmac, Mac};
 use serde_json::Value;
 use sha2::Sha256;
@@ -14,7 +16,7 @@ use crate::pycompat::{dumps_map, str_repr, DumpsOptions};
 const IDENTITY_VERSION: i64 = 1;
 
 /// Optional arguments of [`make_identity`].
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub struct IdentityOptions {
     /// Additional claims. `Some` — even when empty — puts a `claims` key in
     /// the message.
@@ -38,6 +40,23 @@ impl Default for IdentityOptions {
     }
 }
 
+/// Shows whether a secret is set, never its value.
+impl fmt::Debug for IdentityOptions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let secret = if self.secret.is_empty() {
+            "<none>"
+        } else {
+            "<redacted>"
+        };
+        f.debug_struct("IdentityOptions")
+            .field("claims", &self.claims)
+            .field("fingerprint", &self.fingerprint)
+            .field("transport", &self.transport)
+            .field("secret", &format_args!("{secret}"))
+            .finish()
+    }
+}
+
 fn message(kind: &str) -> Payload {
     let mut msg = Payload::new();
     msg.insert("type".to_owned(), kind.into());
@@ -56,6 +75,10 @@ fn non_empty(builder: &'static str, field: &'static str, value: &str) -> Result<
 /// With a non-empty secret the message carries `signature`: the lowercase hex
 /// HMAC-SHA256 of `{version}:{subject}:{fingerprint}:{transport}:{claims}`,
 /// where `claims` is the canonical JSON of the claims (`{}` when absent).
+///
+/// # Errors
+///
+/// When `subject` is empty.
 pub fn make_identity(subject: &str, options: IdentityOptions) -> Result<Payload, CtrlMsgError> {
     non_empty("make_identity", "subject", subject)?;
     let IdentityOptions {
@@ -65,15 +88,17 @@ pub fn make_identity(subject: &str, options: IdentityOptions) -> Result<Payload,
         secret,
     } = options;
 
-    let signature = (!secret.is_empty()).then(|| {
+    let signature = if secret.is_empty() {
+        None
+    } else {
         let claims_json = claims.as_ref().map_or_else(
             || "{}".to_owned(),
             |c| dumps_map(c, &DumpsOptions::CANONICAL),
         );
         let signed =
             format!("{IDENTITY_VERSION}:{subject}:{fingerprint}:{transport}:{claims_json}");
-        hmac_sha256_hex(&secret, signed.as_bytes())
-    });
+        Some(hmac_sha256_hex(&secret, signed.as_bytes())?)
+    };
 
     let mut msg = message("identity");
     msg.insert("version".to_owned(), IDENTITY_VERSION.into());
@@ -89,12 +114,13 @@ pub fn make_identity(subject: &str, options: IdentityOptions) -> Result<Payload,
     Ok(msg)
 }
 
-fn hmac_sha256_hex(key: &[u8], data: &[u8]) -> String {
-    // HMAC accepts a key of any length; the error type exists only because
-    // the trait also covers fixed-key MACs.
-    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC accepts any key length");
+fn hmac_sha256_hex(key: &[u8], data: &[u8]) -> Result<String, CtrlMsgError> {
+    // HMAC takes a key of any length, so this error is not reachable in
+    // practice; the trait also covers fixed-length MACs.
+    let mut mac = Hmac::<Sha256>::new_from_slice(key)
+        .map_err(|err| CtrlMsgError::Signing(err.to_string()))?;
     mac.update(data);
-    hex::encode(mac.finalize().into_bytes())
+    Ok(hex::encode(mac.finalize().into_bytes()))
 }
 
 fn token_message(
@@ -113,21 +139,31 @@ fn token_message(
 }
 
 /// Builds a `session_token` message.
+///
+/// # Errors
+///
+/// When `token` is empty.
 pub fn make_session_token(token: &str, player_id: Option<i64>) -> Result<Payload, CtrlMsgError> {
     token_message("make_session_token", "session_token", token, player_id)
 }
 
 /// Builds a `resume` message.
+///
+/// # Errors
+///
+/// When `token` is empty.
 pub fn make_resume(token: &str, player_id: Option<i64>) -> Result<Payload, CtrlMsgError> {
     token_message("make_resume", "resume", token, player_id)
 }
 
 /// Builds a `resume_ok` message.
+#[must_use]
 pub fn make_resume_ok() -> Payload {
     message("resume_ok")
 }
 
 /// Builds a `resume_failed` message. An empty reason is still included.
+#[must_use]
 pub fn make_resume_failed(reason: Option<&str>) -> Payload {
     let mut msg = message("resume_failed");
     if let Some(reason) = reason {
@@ -155,6 +191,10 @@ const LINK_PATTERN_FIELDS: [&str; 9] = [
 /// `group` is an integer or string, `payload` is anything, and the remaining
 /// optional fields are strings. A null optional is dropped, as Pydantic's
 /// `exclude_none` does. An unknown or mistyped field is an error.
+///
+/// # Errors
+///
+/// At the first entry that fails validation.
 pub fn make_link_patterns(patterns: &[Payload]) -> Result<Payload, CtrlMsgError> {
     let entries = patterns
         .iter()
@@ -198,22 +238,21 @@ fn validate_entry(entry: &Payload) -> Result<Payload, String> {
 
 fn field_problem(field: &str, value: &Value) -> Option<String> {
     match (field, value) {
-        ("payload", _) => None,
-        ("group", Value::String(_)) => None,
         ("group", Value::Number(n)) if !n.to_string().contains(['.', 'e', 'E']) => None,
-        ("group", _) => Some("must be an int or string".to_owned()),
+        ("group", other) if !other.is_string() => Some("must be an int or string".to_owned()),
         ("action", Value::String(s)) if !VALID_LINK_ACTIONS.contains(&s.as_str()) => Some(format!(
             "is invalid ({}); must be one of [{}]",
             str_repr(s),
             VALID_LINK_ACTIONS.join(" ")
         )),
-        (_, Value::String(_)) => None,
+        ("payload", _) | (_, Value::String(_)) => None,
         _ => Some("must be a string".to_owned()),
     }
 }
 
 /// Builds a `presence_update` message with arbitrary extra fields. Null
 /// fields are dropped; a field named `type` or `user_id` overrides.
+#[must_use]
 pub fn make_presence_update(user_id: &str, fields: &Payload) -> Payload {
     let mut msg = message("presence_update");
     msg.insert("user_id".to_owned(), user_id.into());

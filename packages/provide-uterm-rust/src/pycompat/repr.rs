@@ -1,14 +1,17 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! CPython `repr()` for floats and strings.
+//! `CPython` `repr()` for floats and strings.
 
-/// Formats `value` exactly as CPython's `repr(float)`.
+use std::fmt::Write as _;
+
+/// Formats `value` exactly as `CPython`'s `repr(float)`.
 ///
 /// Both runtimes produce the shortest digits that round-trip; they differ on
-/// layout. CPython uses exponential notation iff the decimal point position
+/// layout. `CPython` uses exponential notation iff the decimal point position
 /// is `<= -4` or `> 16`, pads the exponent to two digits, and keeps `.0` on
 /// integral values.
+#[must_use]
 pub fn float_repr(value: f64) -> String {
     if value.is_nan() {
         return "nan".to_owned();
@@ -43,7 +46,8 @@ fn fixed(digits: &str, point: i32) -> String {
     } else if point >= digits.len() {
         format!("{digits}{}.0", "0".repeat(point - digits.len()))
     } else {
-        format!("{}.{}", &digits[..point], &digits[point..])
+        let (whole, fraction) = digits.split_at(point);
+        format!("{whole}.{fraction}")
     }
 }
 
@@ -56,13 +60,14 @@ fn exponential(digits: &str, point: i32) -> String {
     format!("{head}{dot}{tail}e{sign}{:02}", exponent.unsigned_abs())
 }
 
-/// Formats `text` as CPython's `repr(str)`.
+/// Formats `text` as `CPython`'s `repr(str)`.
 ///
 /// Python switches quote style rather than escaping, so a string holding an
 /// apostrophe and no double quote is written in double quotes. Control
 /// characters are escaped; other non-ASCII text is written as-is, which
-/// approximates CPython's printable table (exotic unprintable code points
+/// approximates `CPython`'s printable table (exotic unprintable code points
 /// above U+00FF are not escaped here).
+#[must_use]
 pub fn str_repr(text: &str) -> String {
     let quote = if text.contains('\'') && !text.contains('"') {
         '"'
@@ -82,7 +87,8 @@ pub fn str_repr(text: &str) -> String {
                 out.push(c);
             }
             c if c < ' ' || ('\u{7f}'..='\u{a0}').contains(&c) || c == '\u{ad}' => {
-                out.push_str(&format!("\\x{:02x}", u32::from(c)));
+                // Writing to a String cannot fail.
+                let _ = write!(out, "\\x{:02x}", u32::from(c));
             }
             c => out.push(c),
         }

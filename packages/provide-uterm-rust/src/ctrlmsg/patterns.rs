@@ -33,6 +33,10 @@ pub struct LinkPattern {
 
 impl LinkPattern {
     /// Creates a pattern with default flags and no optional fields.
+    ///
+    /// # Errors
+    ///
+    /// When `action` is not `cmd`, `url`, `key` or `focus`.
     pub fn new(
         pattern: impl Into<String>,
         action: impl Into<String>,
@@ -96,6 +100,7 @@ impl LinkPattern {
     }
 
     /// The wire form, holding only fields that differ from their defaults.
+    #[must_use]
     pub fn to_frame_entry(&self) -> Payload {
         let mut entry = Payload::new();
         let mut put = |key: &str, value: Value| entry.insert(key.to_owned(), value);
@@ -135,6 +140,7 @@ pub struct LinkPatternRegistry {
 
 impl LinkPatternRegistry {
     /// Creates an empty registry.
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -171,11 +177,13 @@ impl LinkPatternRegistry {
     }
 
     /// Every active pattern in insertion order.
+    #[must_use]
     pub fn get_all(&self) -> Vec<LinkPattern> {
         self.lock().clone()
     }
 
     /// A `link_patterns` payload carrying the full active set.
+    #[must_use]
     pub fn sync_payload(&self) -> Payload {
         let entries: Vec<Value> = self
             .lock()

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use proptest::prelude::*;
 use serde_json::{json, Value};
 
 use super::*;
@@ -173,7 +174,74 @@ fn single_argument_round() {
         (2.6, 3.0),
         (2.4, 2.0),
     ] {
-        assert_eq!(round(value), want);
+        assert_eq!(round(value).to_bits(), f64::to_bits(want));
     }
     assert!(round(-0.4).is_sign_positive());
+}
+
+#[test]
+fn huge_precision_is_harmless() {
+    assert_eq!(round_to(0.1, usize::MAX).to_bits(), 0.1f64.to_bits());
+}
+
+const ALL_OPTIONS: [DumpsOptions; 4] = [
+    DumpsOptions::PYTHON_DEFAULT,
+    DumpsOptions::COMPACT,
+    DumpsOptions::CANONICAL,
+    DumpsOptions::WIRE,
+];
+
+proptest! {
+    /// Re-encoding what was decoded gives the same bytes, in every style.
+    #[test]
+    fn dumps_is_a_fixed_point(value in strategies::json()) {
+        for options in ALL_OPTIONS {
+            let encoded = dumps(&value, &options);
+            let decoded = loads(&encoded).unwrap();
+            prop_assert_eq!(dumps(&decoded, &options), encoded.as_str());
+            prop_assert_eq!(canonical(&decoded), canonical(&value));
+            prop_assert!(!options.ensure_ascii || encoded.is_ascii());
+        }
+    }
+
+    #[test]
+    fn float_repr_round_trips(bits in any::<u64>()) {
+        let value = f64::from_bits(bits);
+        prop_assume!(value.is_finite());
+        let text = float_repr(value);
+        prop_assert_eq!(text.parse::<f64>().unwrap().to_bits(), bits);
+        prop_assert!(text.contains(['.', 'e']));
+    }
+
+    #[test]
+    fn loads_never_panics(text in "\\PC*", escapes in "\"(\\\\u?[dD89abcfF0]{0,4}|é|\\\\|\")*") {
+        let _ = loads(&text);
+        let _ = loads(&escapes);
+    }
+
+    /// Any run of four-digit escapes is a valid string once lone surrogates
+    /// are replaced.
+    #[test]
+    fn every_unicode_escape_run_loads(units in prop::collection::vec(any::<u16>(), 0..8)) {
+        let body = units.iter().fold(String::new(), |body, u| body + &format!("\\u{u:04x}"));
+        prop_assert_eq!(parsed(&format!("\"{body}\"")), json!(String::from_utf16_lossy(&units)));
+    }
+
+    #[test]
+    fn round_to_is_idempotent(value in -1e9f64..1e9, ndigits in 0usize..12) {
+        let once = round_to(value, ndigits);
+        prop_assert_eq!(round_to(once, ndigits).to_bits(), once.to_bits());
+        let step = 0.1f64.powi(i32::try_from(ndigits).unwrap());
+        prop_assert!((once - value).abs() <= step * 0.5 + value.abs() * f64::EPSILON);
+    }
+
+    #[test]
+    fn round_to_never_panics(bits in any::<u64>(), ndigits in any::<usize>()) {
+        let _ = round_to(f64::from_bits(bits), ndigits);
+    }
+
+    #[test]
+    fn str_repr_hides_control_characters(text in strategies::text()) {
+        prop_assert!(!str_repr(&text).contains(|c: char| c.is_control()));
+    }
 }

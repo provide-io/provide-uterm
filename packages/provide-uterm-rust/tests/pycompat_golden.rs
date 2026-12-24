@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Replays the CPython corpora recorded for the TypeScript port.
+//! Replays the `CPython` corpora recorded for the `TypeScript` port.
+
+#![cfg(test)]
 
 use provide_uterm::pycompat::{dumps, float_repr, json_float, loads, round_to, DumpsOptions};
 use serde_json::Value;
@@ -35,7 +37,7 @@ fn json_dumps_corpus() {
     }
 }
 
-/// The int/float split the TypeScript port cannot represent is exact here.
+/// The int/float split the `TypeScript` port cannot represent is exact here.
 #[test]
 fn json_float_corpus() {
     let corpus = corpus("pyjson_golden.json");

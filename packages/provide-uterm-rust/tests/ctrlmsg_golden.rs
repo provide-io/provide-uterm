@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Differential replay of the control-message builders against CPython.
+//! Differential replay of the control-message builders against `CPython`.
+
+#![cfg(test)]
 
 use provide_uterm::ctrlmsg::{
     canonical_json, make_identity, make_link_patterns, make_presence_update, make_resume,
@@ -70,7 +72,7 @@ fn signature_corpus() {
 
 fn identity(
     subject: &str,
-    claims: Value,
+    claims: &Value,
     fingerprint: &str,
     transport: &str,
     secret: &str,
@@ -84,12 +86,12 @@ fn identity(
     make_identity(subject, options).unwrap()
 }
 
-fn links(entries: Value) -> Payload {
-    make_link_patterns(&objs(&entries)).unwrap()
+fn links(entries: &Value) -> Payload {
+    make_link_patterns(&objs(entries)).unwrap()
 }
 
 fn builder_calls() -> Vec<(&'static str, Payload)> {
-    let none = Value::Null;
+    let none = &Value::Null;
     vec![
         (
             "identity_default",
@@ -99,7 +101,7 @@ fn builder_calls() -> Vec<(&'static str, Payload)> {
             "identity_full",
             identity(
                 "user:bob",
-                json!({"role": "admin", "org": "acme"}),
+                &json!({"role": "admin", "org": "acme"}),
                 "SHA256:abc123",
                 "ws",
                 "",
@@ -109,7 +111,7 @@ fn builder_calls() -> Vec<(&'static str, Payload)> {
             "identity_signed",
             identity(
                 "user:alice",
-                json!({"scope": ["write", "read"], "role": "admin"}),
+                &json!({"scope": ["write", "read"], "role": "admin"}),
                 "SHA256:abc",
                 "ws",
                 "proxy-secret",
@@ -123,7 +125,7 @@ fn builder_calls() -> Vec<(&'static str, Payload)> {
             "identity_unicode_claims",
             identity(
                 "üser",
-                json!({"name": "José", "arrow": "→", "n": 3}),
+                &json!({"name": "José", "arrow": "→", "n": 3}),
                 "",
                 "ssh",
                 "s",
@@ -131,7 +133,7 @@ fn builder_calls() -> Vec<(&'static str, Payload)> {
         ),
         (
             "identity_empty_claims_signed",
-            identity("user:x", json!({}), "", "ssh", "k"),
+            identity("user:x", &json!({}), "", "ssh", "k"),
         ),
         (
             "session_token_min",
@@ -159,11 +161,11 @@ fn builder_calls() -> Vec<(&'static str, Payload)> {
         ("resume_failed_empty", make_resume_failed(Some(""))),
         (
             "link_single",
-            links(json!([{"pattern": r"\bsector\b", "action": "cmd"}])),
+            links(&json!([{"pattern": r"\bsector\b", "action": "cmd"}])),
         ),
         (
             "link_multi",
-            links(json!([
+            links(&json!([
                 {"pattern": "alpha", "action": "cmd"},
                 {"pattern": "beta", "action": "url"},
                 {"pattern": "gamma", "action": "key"},
@@ -171,7 +173,7 @@ fn builder_calls() -> Vec<(&'static str, Payload)> {
         ),
         (
             "link_all_optional",
-            links(json!([{
+            links(&json!([{
                 "pattern": r"\d+", "action": "url", "id": "p.num", "flags": "gi", "group": 1,
                 "payload": "https://example.com/", "hover": "Open link", "class": "external-link",
             }])),
@@ -179,10 +181,10 @@ fn builder_calls() -> Vec<(&'static str, Payload)> {
         (
             "link_line_contains",
             links(
-                json!([{"pattern": r"\((\d+)\)", "action": "cmd", "line_contains": "Warps to Sector"}]),
+                &json!([{"pattern": r"\((\d+)\)", "action": "cmd", "line_contains": "Warps to Sector"}]),
             ),
         ),
-        ("link_empty", links(json!([]))),
+        ("link_empty", links(&json!([]))),
         ("presence_min", make_presence_update("u1", &Payload::new())),
         (
             "presence_fields",
@@ -209,7 +211,7 @@ fn conformance_identity_signatures() {
     for case in cases {
         let got = identity(
             text(&case["subject"]),
-            case["claims"].clone(),
+            &case["claims"],
             "",
             "ssh",
             text(&case["secret"]),
@@ -226,7 +228,7 @@ fn typescript_corpus_builders() {
     for case in identities {
         let got = identity(
             text(&case["subject"]),
-            case["claims"].clone(),
+            &case["claims"],
             case["fingerprint"].as_str().unwrap_or(""),
             case["transport"].as_str().unwrap_or("ssh"),
             case["secret"].as_str().unwrap_or(""),
@@ -254,11 +256,7 @@ fn typescript_corpus_builders() {
         assert_same("presence_update", got, &case["frame"]);
     }
     for case in list(&corpus["link_patterns"]) {
-        assert_same(
-            text(&case["name"]),
-            links(case["entries"].clone()),
-            &case["frame"],
-        );
+        assert_same(text(&case["name"]), links(&case["entries"]), &case["frame"]);
     }
     for case in list(&corpus["link_pattern_rejects"]) {
         let err = make_link_patterns(&objs(&case["entries"]))

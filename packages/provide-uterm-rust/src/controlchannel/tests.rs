@@ -3,9 +3,11 @@
 
 use std::sync::{Arc, Mutex};
 
+use proptest::prelude::*;
 use serde_json::json;
 
 use super::*;
+use crate::pycompat::strategies;
 
 fn map(value: Value) -> Map<String, Value> {
     match value {
@@ -107,9 +109,10 @@ fn frame_split_at_every_offset() {
     let encoded = encode(json!({"type": "snapshot_req"}));
     for cut in 1..encoded.len() {
         let mut decoder = Decoder::default();
-        assert_eq!(decoder.feed(&encoded[..cut]).unwrap(), [], "cut {cut}");
+        let (head, tail) = encoded.split_at(cut);
+        assert_eq!(decoder.feed(head).unwrap(), [], "cut {cut}");
         assert_eq!(
-            decoder.feed(&encoded[cut..]).unwrap(),
+            decoder.feed(tail).unwrap(),
             [control(json!({"type": "snapshot_req"}))],
             "cut {cut}"
         );
@@ -133,7 +136,11 @@ fn finish_after_plain_data_yields_nothing() {
 #[test]
 fn finish_rejects_every_incomplete_construct() {
     let encoded = encode(json!({"type": "ping"}));
-    for partial in [&encoded[..encoded.len() - 2], "\u{10}\u{2}00", "x\u{10}"] {
+    for partial in [
+        encoded.strip_suffix("\"}").unwrap(),
+        "\u{10}\u{2}00",
+        "x\u{10}",
+    ] {
         let mut decoder = Decoder::default();
         decoder.feed(partial).unwrap();
         assert_eq!(decoder.finish().unwrap_err(), ProtocolError::Truncated);
@@ -312,7 +319,7 @@ fn is_control_frame_cases() {
         ("", false),
         ("short", false),
         (&trailing, false),
-        (&encoded[..encoded.len() - 1], false),
+        (encoded.strip_suffix('}').unwrap(), false),
         ("plain terminal data", false),
         ("\u{10}\u{2}XXXXXXXX:{}", false),
         ("\u{10}\u{2}00000002x{}", false),
@@ -320,7 +327,7 @@ fn is_control_frame_cases() {
         (&oversized, false),
     ];
     for (input, want) in cases {
-        assert_eq!(is_control_frame(input), *want, "{:.30}", input);
+        assert_eq!(is_control_frame(input), *want, "{input:.30}");
     }
 }
 
@@ -352,4 +359,109 @@ fn high_bytes_survive_the_channel() {
         panic!("{events:?}")
     };
     assert_eq!(channel_str_to_bytes(decoded), raw);
+}
+
+/// A stream piece: well-formed, or drawn from the framing alphabet.
+fn piece() -> impl Strategy<Value = String> {
+    prop_oneof![
+        strategies::text().prop_map(|text| encode_terminal_data(&text)),
+        strategies::object().prop_map(|payload| encode_control_frame(&payload)),
+        strategies::text(),
+        "[\u{10}\u{2}0-9a-f:{}é]{0,16}",
+        (0usize..12, "[{}\\[\\]\"a1é]{0,12}")
+            .prop_map(|(n, body)| format!("\u{10}\u{2}{n:08x}:{body}")),
+    ]
+}
+
+fn stream() -> impl Strategy<Value = String> {
+    prop::collection::vec(piece(), 0..6).prop_map(|pieces| pieces.concat())
+}
+
+/// Feeds every chunk then finishes, merging adjacent data events: where the
+/// data is cut is the only thing chunking may change.
+fn decode_all<S: AsRef<str>>(chunks: &[S]) -> (Vec<Chunk>, Option<ProtocolError>) {
+    let mut decoder = Decoder::default();
+    let mut merged: Vec<Chunk> = Vec::new();
+    let mut absorb = |events: Vec<Chunk>| {
+        for event in events {
+            match (merged.last_mut(), event) {
+                (Some(Chunk::Data(last)), Chunk::Data(more)) => last.push_str(&more),
+                (_, event) => merged.push(event),
+            }
+        }
+    };
+    for chunk in chunks {
+        match decoder.feed(chunk.as_ref()) {
+            Ok(events) => absorb(events),
+            Err(err) => return (merged, Some(err)),
+        }
+    }
+    match decoder.finish() {
+        Ok(events) => absorb(events),
+        Err(err) => return (merged, Some(err)),
+    }
+    (merged, None)
+}
+
+proptest! {
+    #[test]
+    fn control_frames_round_trip(payload in strategies::object()) {
+        let encoded = encode_control_frame(&payload);
+        prop_assert!(is_control_frame(&encoded));
+        let (events, error) = decode_all(&[&encoded]);
+        prop_assert_eq!(error, None);
+        prop_assert_eq!(events.len(), 1);
+        let Some(Chunk::Control(decoded)) = events.first() else { panic!("{events:?}") };
+        prop_assert_eq!(encode_control_frame(decoded), encoded);
+    }
+
+    #[test]
+    fn terminal_bytes_round_trip(raw in prop::collection::vec(any::<u8>(), 0..64)) {
+        let (events, error) = decode_all(&[encode_terminal_data(&ws_bytes_to_channel_str(&raw))]);
+        prop_assert_eq!(error, None);
+        let back: Vec<u8> = events
+            .iter()
+            .flat_map(|event| match event {
+                Chunk::Data(data) => channel_str_to_bytes(data),
+                Chunk::Control(_) => panic!("control from data"),
+            })
+            .collect();
+        prop_assert_eq!(back, raw);
+    }
+
+    /// One character per feed decodes to the same thing as one feed, with
+    /// the same error. Events before an error may differ, because a failing
+    /// feed discards the ones it had decoded.
+    #[test]
+    fn decoding_ignores_chunk_boundaries(input in stream(), size in 1usize..5) {
+        let chars: Vec<char> = input.chars().collect();
+        let chunks: Vec<String> = chars.chunks(size).map(String::from_iter).collect();
+        let (whole, whole_error) = decode_all(&[&input]);
+        let (chunked, chunked_error) = decode_all(&chunks);
+        prop_assert_eq!(&whole_error, &chunked_error);
+        if whole_error.is_none() {
+            prop_assert_eq!(whole, chunked);
+        }
+    }
+
+    #[test]
+    fn arbitrary_bytes_never_panic(raw in prop::collection::vec(any::<u8>(), 0..256)) {
+        let input = ws_bytes_to_channel_str(&raw);
+        let _ = is_control_frame(&input);
+        let _ = decode_all(&[&input]);
+    }
+
+    /// The structural predicate and the decoder agree on what a frame is.
+    #[test]
+    fn predicate_agrees_with_the_decoder(input in stream()) {
+        let (events, error) = decode_all(&[&input]);
+        if is_control_frame(&input) {
+            prop_assert!(!matches!(
+                error,
+                Some(ProtocolError::InvalidPrefix | ProtocolError::InvalidHeader | ProtocolError::Truncated)
+            ));
+        } else {
+            prop_assert!(!matches!(events.as_slice(), [Chunk::Control(_)]) || error.is_some());
+        }
+    }
 }

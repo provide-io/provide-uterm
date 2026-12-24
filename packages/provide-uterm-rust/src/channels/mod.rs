@@ -62,6 +62,10 @@ pub struct Negotiated {
 impl Negotiated {
     /// Creates a set from the supported versions. `default_channel` is used
     /// by calls that name no channel.
+    ///
+    /// # Errors
+    ///
+    /// When the map is empty, a name is empty, or the default is unsupported.
     pub fn new(supported: ChannelMap, default_channel: Option<&str>) -> Result<Self, ChannelError> {
         if supported.contains_key("") {
             return Err(ChannelError::EmptyName);
@@ -81,17 +85,26 @@ impl Negotiated {
     }
 
     /// The currently granted channels.
+    #[must_use]
     pub fn granted(&self) -> &ChannelMap {
         &self.granted
     }
 
     /// Whether `channel` (or the default) is granted.
+    ///
+    /// # Errors
+    ///
+    /// When no channel is named and there is no default.
     pub fn is_negotiated(&self, channel: Option<&str>) -> Result<bool, ChannelError> {
         Ok(self.granted.contains_key(self.select(channel)?))
     }
 
     /// Negotiates versions and returns a `hello_ack` payload with
     /// `ack_fields` merged in. `type` and `channels` are reserved.
+    ///
+    /// # Errors
+    ///
+    /// When an ack field is reserved.
     pub fn handle_hello(
         &mut self,
         hello: &Hello,
@@ -120,19 +133,28 @@ impl Negotiated {
 
     /// Increments and returns the sequence number for `channel` (or the
     /// default).
+    ///
+    /// # Errors
+    ///
+    /// When no channel is named and there is no default.
     pub fn next_seq(&mut self, channel: Option<&str>) -> Result<i64, ChannelError> {
         let selected = self.select(channel)?.to_owned();
         let seq = self.seq.entry(selected).or_insert(0);
-        *seq += 1;
+        *seq = seq.saturating_add(1);
         Ok(*seq)
     }
 
     /// A serialisable copy of the granted channels.
+    #[must_use]
     pub fn export_grants(&self) -> ChannelMap {
         self.granted.clone()
     }
 
     /// Restores persisted grants and resets the sequence counters.
+    ///
+    /// # Errors
+    ///
+    /// When `grants` is not an object of non-empty names to integers.
     pub fn restore_grants(&mut self, grants: &Value) -> Result<(), ChannelError> {
         self.granted = negotiate(&self.supported, &coerce_channel_map(Some(grants))?);
         self.seq.clear();
@@ -147,6 +169,7 @@ impl Negotiated {
 }
 
 /// Parses a framed `hello` payload; `None` when `raw` is not a channel hello.
+#[must_use]
 pub fn parse_channel_hello(raw: &str) -> Option<Hello> {
     if !is_control_frame(raw) {
         return None;

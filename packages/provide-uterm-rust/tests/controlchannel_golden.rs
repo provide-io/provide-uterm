@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Replays the shared control-channel corpora: the cross-language fuzz
-//! corpus, the Go conformance vectors, and the TypeScript port's CPython
+//! corpus, the Go conformance vectors, and the `TypeScript` port's `CPython`
 //! golden.
+
+#![cfg(test)]
 
 use std::sync::{Arc, Mutex};
 
@@ -70,7 +72,7 @@ fn drive(chunks: &[String], finish: bool) -> Drive {
     let sink = Arc::clone(&codes);
     let mut decoder = Decoder::new(DecoderOptions {
         on_error: Some(Box::new(move |code| {
-            sink.lock().unwrap().push(code.to_owned())
+            sink.lock().unwrap().push(code.to_owned());
         })),
         ..DecoderOptions::default()
     });
@@ -194,7 +196,7 @@ fn fuzz_regressions() {
     replay_decode(&cases);
 }
 
-/// Recorded-not-asserted for the other ports; this one reproduces CPython's
+/// Recorded-not-asserted for the other ports; this one reproduces `CPython`'s
 /// bytes for all six.
 #[test]
 fn fuzz_serializer_divergences_match_cpython() {
@@ -221,7 +223,7 @@ fn conformance_control_frames() {
         assert_eq!(got.events, [Chunk::Control(payload.clone())]);
         // Re-encoding the decoded frame keeps key order, so it is byte-exact.
         let [Chunk::Control(decoded)] = got.events.as_slice() else {
-            unreachable!()
+            panic!("not one control frame")
         };
         assert_eq!(encode_control_frame(decoded), wire);
         // The recorded payload has sorted keys, so only its meaning matches.

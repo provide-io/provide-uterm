@@ -1,8 +1,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Replays the CPython channel-negotiation corpus recorded for the
-//! TypeScript port.
+//! Replays the `CPython` channel-negotiation corpus recorded for the
+//! `TypeScript` port.
+
+#![cfg(test)]
 
 use provide_uterm::channels::{parse_channel_hello, ChannelMap, Hello, Negotiated};
 use serde_json::{json, Value};
