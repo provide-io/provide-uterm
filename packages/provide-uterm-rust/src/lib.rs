@@ -32,3 +32,8 @@ pub mod sessionlogger;
 pub mod vt;
 pub mod replay;
 pub mod session;
+pub mod detection;
+pub mod annotation;
+pub mod deckmux;
+pub mod gui;
+pub mod tunnel;
