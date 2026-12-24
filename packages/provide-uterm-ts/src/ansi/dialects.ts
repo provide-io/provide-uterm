@@ -10,15 +10,16 @@
  * tilde-code, TWGS brace-token and pipe-code dialects, plus their lookup
  * tables. Port of the Python module `provide.uterm._ansi_dialects`.
  *
- * Every pattern here spells its digit class `[0-9]` rather than `\d`.
- * CPython reads `\d` as Unicode-aware for `str` subjects, so it would accept
- * Arabic-Indic digits inside a token; ECMAScript and Go's RE2 read it as
- * ASCII-only. Writing the class out makes the ASCII intent explicit instead
- * of leaving it to the engine.
+ * CPython's `\d` matches any Unicode decimal digit and `int()` reads it, so
+ * the extended tokens spell their digit class `\p{Nd}`: ECMAScript's `\d` is
+ * ASCII-only. Pipe codes need no such care, because the lookup is keyed by the
+ * literal text and any other digit is re-emitted as it came.
  */
 
+import { pyInt } from "../pycompat/index.ts";
+
 /** `{F###}` / `{B###}` / `{P#}` / `{T#}` extended colour tokens. */
-const EXT_TOKEN_PATTERN = /\{([FBPT])([0-9]{1,3})\}/g;
+const EXT_TOKEN_PATTERN = /\{([FBPT])(\p{Nd}{1,3})\}/gu;
 
 /** Single-character colour tags used by the tilde and brace dialects. */
 const PREVIEW_COLOR_MAP: Readonly<Record<string, number>> = {
@@ -105,7 +106,7 @@ const EXT_T_LOOKUP = Array.from({ length: 16 }, (_, i) => `\x1b[${i % 16 >= 8 ? 
 /** Convert `{F###}` / `{B###}` / `{P#}` / `{T#}` tokens to ANSI escapes. */
 export function handleExtendedTokens(text: string): string {
   return text.replace(EXT_TOKEN_PATTERN, (_match, kind: string, digits: string) => {
-    const value = Number.parseInt(digits, 10);
+    const value = pyInt(digits) as number;
     if (kind === "F") {
       return `\x1b[38;5;${value}m`;
     }
