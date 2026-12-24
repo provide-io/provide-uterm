@@ -46,6 +46,7 @@ func TestConstantValues(t *testing.T) {
 		{"WSPingTimeout", WSPingTimeout, 20},
 		{"WSCloseTimeout", WSCloseTimeout, 10},
 		{"ReconnectMaxRetries", ReconnectMaxRetries, 5},
+		{"MaxEventDataChars", MaxEventDataChars, 8192},
 	}
 	for _, c := range intConsts {
 		if c.got != c.want {
@@ -53,6 +54,12 @@ func TestConstantValues(t *testing.T) {
 		}
 	}
 
+	if WSOpenTimeout != 10.0 {
+		t.Errorf("WSOpenTimeout = %v, want 10.0", WSOpenTimeout)
+	}
+	if SnapshotPushDebounceS != 0.1 {
+		t.Errorf("SnapshotPushDebounceS = %v, want 0.1", SnapshotPushDebounceS)
+	}
 	if ReconnectBaseBackoffS != 0.5 {
 		t.Errorf("ReconnectBaseBackoffS = %v, want 0.5", ReconnectBaseBackoffS)
 	}

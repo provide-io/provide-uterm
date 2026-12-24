@@ -226,8 +226,8 @@ func TestLoadTxtUniversalNewlines(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "f.txt")
 	for in, want := range map[string]string{
 		"a\r\nb\rc\n\r\n\r\rx": "a\nb\nc\n\n\n\nx",
-		"\ufeffhi":                "\ufeffhi",
-		"\ufffd":                  "\ufffd",
+		"\ufeffhi":             "\ufeffhi",
+		"\ufffd":               "\ufffd",
 	} {
 		if err := os.WriteFile(path, []byte(in), 0o600); err != nil {
 			t.Fatal(err)
