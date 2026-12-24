@@ -11,6 +11,6 @@ mod mode;
 mod rgb;
 mod sgr;
 
-pub use mode::{apply_color_mode, apply_color_mode_bytes, ColorMode};
+pub use mode::{apply_color_mode, apply_color_mode_bytes, ColorMode, UnknownColorMode};
 pub use rgb::{rgb_to_16_index, rgb_to_256};
 pub use sgr::{downgrade_to_16, downgrade_to_256, rewrite_params, SGR_PATTERN};

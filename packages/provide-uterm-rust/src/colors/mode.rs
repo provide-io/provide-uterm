@@ -21,12 +21,30 @@ pub enum ColorMode {
     Mode16,
 }
 
-static SGR_BYTES: LazyLock<Regex> = LazyLock::new(|| match Regex::new(SGR_PATTERN) {
-    Ok(re) => re,
-    Err(err) => unreachable!("invalid SGR pattern: {err}"),
-});
+#[allow(clippy::expect_used)] // Reason: the pattern is a constant, exercised by tests.
+static SGR_BYTES: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(SGR_PATTERN).expect("SGR pattern compiles"));
+
+/// A color-mode name other than `passthrough`, `256` or `16`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("color mode must be \"passthrough\", \"256\" or \"16\"")]
+pub struct UnknownColorMode;
+
+impl std::str::FromStr for ColorMode {
+    type Err = UnknownColorMode;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "passthrough" => Ok(Self::Passthrough),
+            "256" => Ok(Self::Mode256),
+            "16" => Ok(Self::Mode16),
+            _ => Err(UnknownColorMode),
+        }
+    }
+}
 
 /// Applies a color-mode filter to text.
+#[must_use]
 pub fn apply_color_mode(data: &str, mode: ColorMode) -> Cow<'_, str> {
     match mode {
         ColorMode::Passthrough => Cow::Borrowed(data),
@@ -39,6 +57,7 @@ pub fn apply_color_mode(data: &str, mode: ColorMode) -> Cow<'_, str> {
 ///
 /// Python decodes the bytes as latin-1, rewrites, and re-encodes. The SGR
 /// pattern is pure ASCII, so matching the bytes directly is equivalent.
+#[must_use]
 pub fn apply_color_mode_bytes(data: &[u8], mode: ColorMode) -> Cow<'_, [u8]> {
     if mode == ColorMode::Passthrough {
         return Cow::Borrowed(data);
@@ -53,6 +72,16 @@ pub fn apply_color_mode_bytes(data: &[u8], mode: ColorMode) -> Cow<'_, [u8]> {
 mod tests {
     use super::*;
     use ColorMode::{Mode16, Mode256, Passthrough};
+
+    #[test]
+    fn mode_names() {
+        assert_eq!("passthrough".parse(), Ok(Passthrough));
+        assert_eq!("256".parse(), Ok(Mode256));
+        assert_eq!("16".parse(), Ok(Mode16));
+        for bad in ["", "8", "Passthrough", "256 "] {
+            assert_eq!(bad.parse::<ColorMode>(), Err(UnknownColorMode), "{bad:?}");
+        }
+    }
 
     #[test]
     fn text() {
