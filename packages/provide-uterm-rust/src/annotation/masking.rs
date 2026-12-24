@@ -55,10 +55,10 @@ fn mask_one(mask: &Regex, text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut last = 0;
     for secret in mask.captures_iter(text).filter_map(|c| c.get(2)) {
-        out.push_str(&text[last..secret.start()]);
+        out.push_str(text.get(last..secret.start()).unwrap_or_default());
         out.push_str(SECRET_MARKER);
         last = secret.end();
     }
-    out.push_str(&text[last..]);
+    out.push_str(text.get(last..).unwrap_or_default());
     out
 }

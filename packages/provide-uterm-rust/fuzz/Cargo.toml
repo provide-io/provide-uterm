@@ -20,3 +20,17 @@ cargo-fuzz = true
 [dependencies]
 libfuzzer-sys = "0.4"
 provide-uterm = { path = ".." }
+
+[[bin]]
+name = "annotation_pattern"
+path = "fuzz_targets/annotation_pattern.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "annotation_text"
+path = "fuzz_targets/annotation_text.rs"
+test = false
+doc = false
+bench = false

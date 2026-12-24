@@ -54,6 +54,7 @@ pub fn annotation_match_key(rule_id: &str, matched: impl AsRef<[u8]>) -> String 
 impl Annotation {
     /// Serialise to a plain map with exactly the key set of the Python
     /// `Annotation.to_dict`.
+    #[must_use]
     pub fn to_dict(&self) -> Map<String, Value> {
         let span = match self.span {
             Some(s) => json!({"from_seq": s.from_seq, "to_seq": s.to_seq}),
@@ -74,6 +75,7 @@ impl Annotation {
 pub type EventTypeSet = BTreeSet<String>;
 
 /// Build an [`EventTypeSet`].
+#[must_use]
 pub fn event_types(names: &[&str]) -> EventTypeSet {
     names.iter().map(|n| (*n).to_owned()).collect()
 }
@@ -99,6 +101,7 @@ pub struct DetectionRule {
 
 impl DetectionRule {
     /// Whether the rule applies to `event_type`.
+    #[must_use]
     pub fn applies_to(&self, event_type: &str) -> bool {
         self.event_types.contains(event_type)
     }

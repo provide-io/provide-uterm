@@ -11,6 +11,7 @@
 //! in Python (Go's are ASCII).
 
 mod detector;
+mod error;
 mod masking;
 mod models;
 mod pyformat;
@@ -18,17 +19,20 @@ mod regex;
 mod rules;
 mod streaming;
 
-pub use self::detector::PatternDetector;
+pub use self::detector::{PatternDetector, MAX_TEXT_BYTES};
+pub use self::error::AnnotationError;
 pub use self::masking::{mask_secrets, SECRET_MARKER, SECRET_MASK_PATTERNS};
 pub use self::models::{
     annotation_match_key, event_types, Annotation, AnnotationSpan, DetectionRule, EventTypeSet,
 };
 pub use self::pyformat::{PyFormatError, PyFormatErrorKind};
-pub use self::regex::{compile_pattern, Re2TranslateError};
+pub use self::regex::{compile_pattern, Re2TranslateError, RegexFault, MAX_PATTERN_BYTES};
 pub use self::rules::BUILTIN_RULES;
-pub use self::streaming::StreamingDetector;
+pub use self::streaming::{StreamingDetector, MAX_CARRY};
 
 #[cfg(test)]
 mod tests_detector;
 #[cfg(test)]
 mod tests_models;
+#[cfg(test)]
+mod tests_properties;

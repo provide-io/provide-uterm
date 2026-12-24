@@ -3,12 +3,15 @@
 
 //! Stateful wrapper that bridges matches split across chunks.
 
-use super::detector::PatternDetector;
+use super::detector::{PatternDetector, MAX_TEXT_BYTES};
+use super::error::AnnotationError;
 use super::models::Annotation;
-use super::pyformat::PyFormatError;
 
 /// Default bound, in code points, on the tail carried between chunks.
 const DEFAULT_MAX_CARRY: usize = 512;
+
+/// Largest carry bound accepted, in code points.
+pub const MAX_CARRY: usize = 64 * 1024;
 
 /// Per-stream boundary buffer around a [`PatternDetector`]. Use one instance
 /// per logical stream.
@@ -21,8 +24,14 @@ pub struct StreamingDetector {
 
 impl StreamingDetector {
     /// Wrap `detector`; `max_carry == 0` selects the default bound (512).
-    pub fn new(detector: PatternDetector, max_carry: usize) -> Self {
-        Self {
+    ///
+    /// # Errors
+    /// [`AnnotationError::CarryTooLarge`] above [`MAX_CARRY`].
+    pub fn new(detector: PatternDetector, max_carry: usize) -> Result<Self, AnnotationError> {
+        if max_carry > MAX_CARRY {
+            return Err(AnnotationError::CarryTooLarge(max_carry));
+        }
+        Ok(Self {
             detector,
             max_carry: if max_carry == 0 {
                 DEFAULT_MAX_CARRY
@@ -30,21 +39,32 @@ impl StreamingDetector {
                 max_carry
             },
             carry: String::new(),
-        }
+        })
     }
 
     /// Scan `text` joined with the carried tail. A match is owned by the chunk
     /// in which it completes.
+    ///
+    /// # Errors
+    /// [`AnnotationError`].
     pub fn detect(
         &mut self,
         event_type: &str,
         text: &str,
         seq: i64,
-    ) -> Result<Vec<Annotation>, PyFormatError> {
+    ) -> Result<Vec<Annotation>, AnnotationError> {
         if text.is_empty() {
             return Ok(Vec::new());
         }
-        let window = format!("{}{text}", self.carry);
+        if text.len() > MAX_TEXT_BYTES {
+            return Err(AnnotationError::TextTooLarge(text.len()));
+        }
+        let mut window = std::mem::take(&mut self.carry);
+        window.push_str(text);
+        if window.len() > MAX_TEXT_BYTES {
+            // Only a chunk right at the limit: scan it without the tail.
+            text.clone_into(&mut window);
+        }
         let (annotations, match_end) = self.detector.scan(event_type, &window, seq)?;
         // Code points, to mirror Python's window[match_end:][-max_carry:].
         let total = window.chars().count();

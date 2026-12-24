@@ -6,10 +6,15 @@
 use std::borrow::Cow;
 use std::collections::HashSet;
 
+use super::error::AnnotationError;
 use super::masking::mask_secrets;
 use super::models::{annotation_match_key, Annotation, AnnotationSpan, DetectionRule};
-use super::pyformat::{py_format, PyFormatError};
+use super::pyformat::py_format;
 use super::rules::BUILTIN_RULES;
+
+/// Longest event text scanned in one call (a streaming window includes the
+/// carried tail).
+pub const MAX_TEXT_BYTES: usize = 16 * 1024 * 1024;
 
 /// How many code points of a match are embedded in a description.
 const DESCRIPTION_TRUNCATE: usize = 80;
@@ -36,6 +41,7 @@ impl Default for PatternDetector {
 
 impl PatternDetector {
     /// A detector over custom `rules`; use [`Default`] for the built-ins.
+    #[must_use]
     pub fn new(rules: Vec<DetectionRule>) -> Self {
         Self {
             rules: Cow::Owned(rules),
@@ -43,33 +49,43 @@ impl PatternDetector {
     }
 
     /// The rules this detector applies.
+    #[must_use]
     pub fn rules(&self) -> &[DetectionRule] {
         &self.rules
     }
 
     /// Annotations for `text`, at most one per category. Errors only for a
-    /// malformed template (Python's uncaught `ValueError`).
+    /// malformed template (Python's uncaught `ValueError`) or oversized text.
+    ///
+    /// # Errors
+    /// [`AnnotationError`].
     pub fn detect(
         &self,
         event_type: &str,
         text: &str,
         seq: i64,
-    ) -> Result<Vec<Annotation>, PyFormatError> {
+    ) -> Result<Vec<Annotation>, AnnotationError> {
         Ok(self.scan(event_type, text, seq)?.0)
     }
 
     /// Like [`Self::detect`], also returning the end offset in code points of
     /// the furthest match (0 when nothing matches).
+    ///
+    /// # Errors
+    /// [`AnnotationError`].
     pub fn scan(
         &self,
         event_type: &str,
         text: &str,
         seq: i64,
-    ) -> Result<(Vec<Annotation>, usize), PyFormatError> {
+    ) -> Result<(Vec<Annotation>, usize), AnnotationError> {
         let mut results = Vec::new();
         let mut max_end = 0;
         if text.is_empty() {
             return Ok((results, max_end));
+        }
+        if text.len() > MAX_TEXT_BYTES {
+            return Err(AnnotationError::TextTooLarge(text.len()));
         }
         let mut seen = HashSet::new();
         for rule in self.rules.iter() {
@@ -80,7 +96,10 @@ impl PatternDetector {
                 continue;
             };
             seen.insert(rule.category.as_str());
-            max_end = max_end.max(text[..found.end()].chars().count());
+            max_end = max_end.max(
+                text.get(..found.end())
+                    .map_or(0, |head| head.chars().count()),
+            );
             // Mask the FULL match, then cut: cutting first could leave the
             // head of a key too short to be recognised.
             let match_text = rune_truncate(&mask_secrets(found.as_str()), DESCRIPTION_TRUNCATE);
@@ -90,7 +109,7 @@ impl PatternDetector {
             ) {
                 Ok(d) => d,
                 Err(e) if e.caught() => format!("{}: {FALLBACK_PLACEHOLDER}", rule.label),
-                Err(e) => return Err(e),
+                Err(e) => return Err(e.into()),
             };
             results.push(Annotation {
                 label: rule.label.clone(),

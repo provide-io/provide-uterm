@@ -3,7 +3,7 @@
 
 //! The subset of Python `str.format` used by description templates.
 
-/// Which CPython exception `str.format` would raise.
+/// Which `CPython` exception `str.format` would raise.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PyFormatErrorKind {
     /// `KeyError`: unknown named field.
@@ -18,9 +18,9 @@ pub enum PyFormatErrorKind {
 #[derive(Debug, Clone, thiserror::Error)]
 #[error("{message}")]
 pub struct PyFormatError {
-    /// The CPython exception class analogue.
+    /// The `CPython` exception class analogue.
     pub kind: PyFormatErrorKind,
-    /// The CPython message.
+    /// The `CPython` message.
     pub message: String,
 }
 
@@ -33,6 +33,7 @@ impl PyFormatError {
     }
 
     /// Whether the reference's `except (KeyError, IndexError)` swallows it.
+    #[must_use]
     pub fn caught(&self) -> bool {
         self.kind != PyFormatErrorKind::Value
     }

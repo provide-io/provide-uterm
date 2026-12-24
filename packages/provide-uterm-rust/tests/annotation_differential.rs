@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Replays the Go port's CPython differential golden in place.
+//! Replays the Go port's `CPython` differential golden in place.
+
+// Golden helpers sit outside `#[test]` fns, and a broken corpus must fail loudly.
+#![allow(clippy::expect_used)]
 
 use provide_uterm::annotation::{
     mask_secrets, Annotation, PatternDetector, StreamingDetector, SECRET_MARKER,
@@ -46,18 +49,14 @@ fn differential_detect() {
         let (anns, max_end) = detector
             .scan(text(&case["event_type"]), input, int(&case["seq"]))
             .expect("scan");
-        assert_eq!(
-            max_end as i64,
-            int(&case["max_end"]),
-            "max_end for {input:?}"
-        );
+        let max_end = i64::try_from(max_end).expect("fits");
+        assert_eq!(max_end, int(&case["max_end"]), "max_end for {input:?}");
         assert_eq!(
             dicts(&anns),
             case["annotations"],
             "annotations for {input:?}"
         );
     }
-    println!("detect cases: {}", all.len());
 }
 
 #[test]
@@ -65,8 +64,9 @@ fn differential_streaming() {
     let golden = golden();
     let all = cases(&golden["stream_cases"], "stream cases");
     for (ci, case) in all.iter().enumerate() {
-        let max_carry = int(&case["max_carry"]) as usize;
-        let mut stream = StreamingDetector::new(PatternDetector::default(), max_carry);
+        let max_carry = usize::try_from(int(&case["max_carry"])).expect("carry");
+        let mut stream =
+            StreamingDetector::new(PatternDetector::default(), max_carry).expect("stream");
         for (i, chunk) in cases(&case["chunks"], "chunks").iter().enumerate() {
             let out = stream
                 .detect(
@@ -82,7 +82,6 @@ fn differential_streaming() {
             );
         }
     }
-    println!("stream cases: {}", all.len());
 }
 
 #[test]
@@ -100,5 +99,4 @@ fn differential_masks() {
         let input = text(&case["text"]);
         assert_eq!(mask_secrets(input), text(&case["masked"]), "{input:?}");
     }
-    println!("mask cases: {}", all.len());
 }

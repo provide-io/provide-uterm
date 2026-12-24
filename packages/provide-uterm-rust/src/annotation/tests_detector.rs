@@ -167,13 +167,13 @@ fn malformed_template_is_an_error() {
     let err = PatternDetector::new(vec![r.clone()])
         .detect("read", "TRIGGER", 1)
         .unwrap_err();
-    assert_eq!(err.kind, PyFormatErrorKind::Value);
-    let mut s = StreamingDetector::new(PatternDetector::new(vec![r]), 0);
+    assert!(matches!(err, AnnotationError::Template(e) if e.kind == PyFormatErrorKind::Value));
+    let mut s = StreamingDetector::new(PatternDetector::new(vec![r]), 0).unwrap();
     assert!(s.detect("read", "TRIGGER", 1).is_err());
 }
 
 fn stream(max_carry: usize) -> StreamingDetector {
-    StreamingDetector::new(PatternDetector::default(), max_carry)
+    StreamingDetector::new(PatternDetector::default(), max_carry).unwrap()
 }
 
 fn feed(s: &mut StreamingDetector, text: &str, seq: i64) -> Vec<Annotation> {
@@ -182,11 +182,12 @@ fn feed(s: &mut StreamingDetector, text: &str, seq: i64) -> Vec<Annotation> {
 
 #[test]
 fn streaming_bridges_a_split_match_once() {
-    assert!(detect("send", &STREAM_KEY[..8], 1).is_empty());
-    assert!(detect("send", &STREAM_KEY[8..], 2).is_empty());
+    let (head, tail) = STREAM_KEY.split_at(8);
+    assert!(detect("send", head, 1).is_empty());
+    assert!(detect("send", tail, 2).is_empty());
     let mut s = stream(0);
-    assert!(feed(&mut s, &STREAM_KEY[..8], 1).is_empty());
-    let out = feed(&mut s, &STREAM_KEY[8..], 2);
+    assert!(feed(&mut s, head, 1).is_empty());
+    let out = feed(&mut s, tail, 2);
     assert!(out.len() == 1 && out[0].label == "credential_exposure");
     assert_eq!(out[0].span.map(|s| s.from_seq), Some(2));
     assert!(feed(&mut s, "nothing here", 3).is_empty());
@@ -205,19 +206,20 @@ fn streaming_bridges_a_second_split_match_after_a_hit() {
 
 #[test]
 fn streaming_carry_survives_empty_is_reset_and_is_bounded() {
+    let (head, tail) = STREAM_KEY.split_at(8);
     let mut s = stream(0);
-    feed(&mut s, &STREAM_KEY[..8], 1);
+    feed(&mut s, head, 1);
     assert!(feed(&mut s, "", 2).is_empty());
-    assert_eq!(feed(&mut s, &STREAM_KEY[8..], 3).len(), 1);
+    assert_eq!(feed(&mut s, tail, 3).len(), 1);
 
     let mut s = stream(0);
-    feed(&mut s, &STREAM_KEY[..8], 1);
+    feed(&mut s, head, 1);
     s.reset();
-    assert!(feed(&mut s, &STREAM_KEY[8..], 2).is_empty());
+    assert!(feed(&mut s, tail, 2).is_empty());
 
     let mut s = stream(4);
-    assert!(feed(&mut s, &STREAM_KEY[..8], 1).is_empty());
-    assert!(feed(&mut s, &STREAM_KEY[8..], 2).is_empty());
+    assert!(feed(&mut s, head, 1).is_empty());
+    assert!(feed(&mut s, tail, 2).is_empty());
 }
 
 #[test]
@@ -238,29 +240,22 @@ fn match_key_is_sha256_of_rule_id_nul_and_full_match() {
 
 #[test]
 fn match_keys_identify_the_matched_text() {
-    let a = detect("read", &format!("export K={AWS_KEY}"), 1);
-    let b = detect("read", &format!("export K={AWS_KEY_B}"), 2);
-    assert_eq!(a[0].description, b[0].description);
-    assert_eq!(
-        a[0].match_key,
-        annotation_match_key("cred.aws_access_key", "AKIAIOSFODNN7EXA")
-    );
-    assert_eq!(
-        b[0].match_key,
-        annotation_match_key("cred.aws_access_key", "AKIAJ2345678ABCD")
-    );
+    let first = detect("read", &format!("export K={AWS_KEY}"), 1);
+    let other = detect("read", &format!("export K={AWS_KEY_B}"), 2);
+    assert_eq!(first[0].description, other[0].description);
+    let key = |m: &str| annotation_match_key("cred.aws_access_key", m);
+    assert_eq!(first[0].match_key, key("AKIAIOSFODNN7EXA"));
+    assert_eq!(other[0].match_key, key("AKIAJ2345678ABCD"));
 
-    let c = detect("read", "$ sudo ls", 1);
-    let d = detect("send", "later: sudo ls -l", 9);
-    assert_eq!(c[0].match_key, d[0].match_key);
+    let read = detect("read", "$ sudo ls", 1);
+    let send = detect("send", "later: sudo ls -l", 9);
+    assert_eq!(read[0].match_key, send[0].match_key);
 
     let long = "x".repeat(200);
-    let e = one(rule("x+", "{match}", &["send"], "long"), "send", &long);
-    assert_eq!(e[0].match_key, annotation_match_key("long", &long));
-    assert_ne!(
-        e[0].match_key,
-        annotation_match_key("long", &e[0].description)
-    );
+    let cut = one(rule("x+", "{match}", &["send"], "long"), "send", &long);
+    assert_eq!(cut[0].match_key, annotation_match_key("long", &long));
+    let of_cut = annotation_match_key("long", &cut[0].description);
+    assert_ne!(cut[0].match_key, of_cut);
 }
 
 #[test]
@@ -292,4 +287,23 @@ fn compile_pattern_reports_unsupported_constructs() {
 #[should_panic(expected = "not RE2-compatible")]
 fn must_compile_panics_on_bad_pattern() {
     must_compile("foo(?=bar)");
+}
+
+#[test]
+fn parameters_and_sizes_are_bounded() {
+    let err = StreamingDetector::new(PatternDetector::default(), MAX_CARRY + 1).unwrap_err();
+    assert!(matches!(err, AnnotationError::CarryTooLarge(_)));
+    let huge = "a".repeat(MAX_TEXT_BYTES + 1);
+    let d = PatternDetector::default();
+    assert!(matches!(
+        d.scan("read", &huge, 1),
+        Err(AnnotationError::TextTooLarge(_))
+    ));
+    assert!(matches!(
+        stream(0).detect("read", &huge, 1),
+        Err(AnnotationError::TextTooLarge(_))
+    ));
+    let long = compile_pattern(&"a".repeat(MAX_PATTERN_BYTES + 1)).unwrap_err();
+    assert!(matches!(long.source, RegexFault::TooLong) && long.pattern.len() == 64);
+    assert!(compile_pattern(r"(?:a{1000}){1000}").is_err());
 }
