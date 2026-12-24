@@ -114,3 +114,32 @@ needs a one-line reason comment beside it.
 - **The gate.** `make quality-gate` = fmt-check, clippy, tests, rustdoc
   (`-D warnings`), coverage floor, cargo-deny, cargo-audit, cargo-machete.
   `make fuzz-smoke` and `make mutation-gate` run separately.
+
+## Crate choices
+
+One crate per job, so modules written in parallel agree. Add features, not
+alternatives; disable default features that pull in what is not needed.
+
+| Job | Crate |
+|---|---|
+| Async runtime | `tokio` (enable only the features a module needs) |
+| WebSocket client and server framing | `tokio-tungstenite` (rustls) |
+| HTTP client | `reqwest` (`default-features = false`, `rustls-tls`, `json`) |
+| HTTP/WS server | `axum` |
+| TLS | `rustls` — never OpenSSL/native-tls |
+| SSH client and server | `russh` |
+| SQLite | `rusqlite` (`bundled`) |
+| TOML | `toml` |
+| JWT | `jsonwebtoken` |
+| CLI | `clap` (derive) |
+| PTY / Unix syscalls | `nix`, `rustix` — `unsafe` stays forbidden in this crate |
+| Random ids/tokens | `uuid` (v4), `rand` with `OsRng` |
+| Hashing / MAC | `sha2`, `hmac`, `blake2`, `subtle` |
+| Time | `std::time`; `time` crate only where a wall-clock format is on the wire |
+| Logging | `provide-telemetry` (`get_logger(Some("uterm.<module>"))`) |
+| Test doubles | real loopback sockets on an ephemeral port (bind port 0); no fixed ports anywhere |
+
+Network code must: bind/connect with explicit timeouts, cap message and
+frame sizes, never disable certificate verification by default, and take its
+default ports/timeouts from `defaults`. Async tests use `#[tokio::test]` and
+must not sleep for fixed wall-clock time where an event can be awaited.

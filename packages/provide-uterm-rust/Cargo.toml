@@ -35,7 +35,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
 sha2 = "0.10"
 thiserror = "2"
-unicode-width = "0.2"
 uuid = { version = "1", features = ["v4"] }
 
 # O_NOFOLLOW for the recording sink (fileio).
