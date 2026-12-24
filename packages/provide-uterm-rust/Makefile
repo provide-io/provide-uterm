@@ -1,0 +1,62 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# Quality gate for the Rust port. `make quality-gate` is everything CI runs,
+# runnable locally -- the same philosophy as ci/quality_checks.sh and the Go
+# and C# port Makefiles.
+
+CARGO ?= cargo
+# Line-coverage floor enforced by `make cover`. Raised as modules land; never
+# lowered to make a red gate green.
+COVER_THRESHOLD ?= 95
+# Seconds each fuzz target runs under `make fuzz-smoke`.
+FUZZ_SECONDS ?= 20
+
+.PHONY: fmt fmt-check lint test doc cover deny audit machete fuzz-smoke \
+        mutation-gate build-binaries quality-gate
+
+fmt:
+	$(CARGO) fmt
+
+fmt-check:
+	$(CARGO) fmt --check
+
+# Lint levels live in Cargo.toml ([lints]); -D warnings promotes the rest.
+lint:
+	$(CARGO) clippy --all-targets --all-features -- -D warnings
+
+test:
+	$(CARGO) test --all-features
+
+# Broken intra-doc links and undocumented public items fail the gate.
+doc:
+	RUSTDOCFLAGS="-D warnings" $(CARGO) doc --no-deps --all-features
+
+cover:
+	$(CARGO) llvm-cov --all-features --fail-under-lines $(COVER_THRESHOLD)
+
+# Advisories, licenses, banned and unknown sources (deny.toml).
+deny:
+	$(CARGO) deny check
+
+audit:
+	$(CARGO) audit --deny warnings
+
+# Declared-but-unused dependencies.
+machete:
+	$(CARGO) machete
+
+# Short libFuzzer run of every target under fuzz/ (needs nightly).
+fuzz-smoke:
+	bash ci/fuzz_smoke.sh $(FUZZ_SECONDS)
+
+# cargo-mutants over the security/wire perimeter (ci/mutation_gate.sh). Kept
+# out of quality-gate for the same reason as the Go and C# mutation gates:
+# it rebuilds per mutant.
+mutation-gate:
+	bash ci/mutation_gate.sh
+
+build-binaries:
+	$(CARGO) build --release --bins
+
+quality-gate: fmt-check lint test doc cover deny audit machete
