@@ -99,8 +99,16 @@ public static class FileIo
         return new string(chars);
     }
 
-    /// <summary>Load a plain UTF-8 text file.</summary>
-    public static string LoadTxt(string path) => File.ReadAllText(path, Encoding.UTF8);
+    // Python's utf-8 codec: a bad byte raises, and a BOM is a character.
+    private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
+    /// <summary>
+    /// Load a plain UTF-8 text file with universal newlines (CRLF and CR become
+    /// LF), as Python's Path.read_text does. Invalid UTF-8 throws
+    /// <see cref="DecoderFallbackException"/>.
+    /// </summary>
+    public static string LoadTxt(string path) =>
+        StrictUtf8.GetString(File.ReadAllBytes(path)).Replace("\r\n", "\n").Replace('\r', '\n');
 
     /// <summary>Load a JSON 256-color palette (list of 16 ints 0-255).</summary>
     public static int[] LoadPalette(string path)
