@@ -1,0 +1,413 @@
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+use std::sync::{Arc, Mutex};
+
+use serde_json::{json, Value};
+
+use super::obj;
+use crate::deckmux::protocol::Message;
+use crate::deckmux::{
+    identity_as_principal, AnonConn, Broadcaster, Conn, DeckMuxError, DeckMuxPresence, Principal,
+    ResolvedIdentity,
+};
+
+#[derive(Default)]
+struct Calls {
+    sent: Vec<(String, Message)>,
+    fail_next: bool,
+}
+
+#[derive(Default)]
+struct FakeHub(Mutex<Calls>);
+
+impl Broadcaster for FakeHub {
+    fn broadcast(&self, worker_id: &str, msg: &Message) -> Result<(), DeckMuxError> {
+        let mut calls = self.0.lock().expect("lock");
+        calls.sent.push((worker_id.to_owned(), msg.clone()));
+        if std::mem::take(&mut calls.fail_next) {
+            return Err(DeckMuxError::Broadcast("boom".into()));
+        }
+        Ok(())
+    }
+}
+
+impl FakeHub {
+    fn count(&self) -> usize {
+        self.0.lock().expect("lock").sent.len()
+    }
+    fn last(&self) -> (String, Message) {
+        self.0
+            .lock()
+            .expect("lock")
+            .sent
+            .last()
+            .expect("sent")
+            .clone()
+    }
+    fn reset(&self) {
+        self.0.lock().expect("lock").sent.clear();
+    }
+    fn fail_next(&self) {
+        self.0.lock().expect("lock").fail_next = true;
+    }
+}
+
+struct Named(&'static str, Option<&'static str>);
+
+impl Principal for Named {
+    fn subject_id(&self) -> &str {
+        self.0
+    }
+    fn display_name(&self) -> Option<&str> {
+        self.1
+    }
+}
+
+struct SubjectOnly;
+
+impl Principal for SubjectOnly {
+    fn subject_id(&self) -> &str {
+        "svc-456"
+    }
+}
+
+const ALICE: Named = Named("sre:alice", Some("Alice"));
+
+fn service() -> (DeckMuxPresence, Arc<FakeHub>) {
+    let hub = Arc::new(FakeHub::default());
+    (DeckMuxPresence::new(hub.clone()), hub)
+}
+
+fn connect(d: &DeckMuxPresence, ws: &AnonConn, role: &str) -> Message {
+    d.on_browser_connect("w1", ws, role, None).expect("connect")
+}
+
+fn send(d: &DeckMuxPresence, ws: &AnonConn, msg: Value) -> Result<(), DeckMuxError> {
+    d.handle_message("w1", ws, &obj(msg), None)
+}
+
+#[test]
+fn connect_sends_sync() {
+    let (d, hub) = service();
+    let result = connect(&d, &AnonConn::default(), "operator");
+    assert_eq!(result["type"], "presence_sync");
+    assert_eq!(result["users"][0]["role"], "operator");
+    assert_eq!(
+        result["config"],
+        json!({"auto_transfer_idle_s": 30, "keystroke_queue": "display"})
+    );
+    assert_eq!(hub.count(), 0);
+}
+
+#[test]
+fn second_connect_broadcasts_sync_with_distinct_colors() {
+    let (d, hub) = service();
+    connect(&d, &AnonConn::default(), "admin");
+    let result = connect(&d, &AnonConn::default(), "viewer");
+    let users = result["users"].as_array().expect("users");
+    assert_eq!(users.len(), 2);
+    assert_ne!(users[0]["color"], users[1]["color"]);
+    assert_eq!(hub.count(), 1);
+    assert_eq!(hub.last(), ("w1".to_owned(), result));
+}
+
+#[test]
+fn connect_principal_variants() {
+    let (d, _) = service();
+    let user = |worker: &str, p: &dyn Principal| {
+        d.on_browser_connect(worker, &AnonConn::default(), "admin", Some(p))
+            .expect("connect")["users"][0]
+            .clone()
+    };
+    let u = user("w1", &Named("user-123", Some("Alice Smith")));
+    assert_eq!(
+        (&u["name"], &u["user_id"], &u["initials"]),
+        (&json!("Alice Smith"), &json!("user-123"), &json!("AS"))
+    );
+    let u = user("w2", &SubjectOnly);
+    assert_eq!(
+        (&u["name"], &u["user_id"]),
+        (&json!("svc-456"), &json!("svc-456"))
+    );
+    assert_eq!(
+        user("w3", &Named("sre:carol", Some("")))["name"],
+        "sre:carol"
+    );
+    let principal = identity_as_principal(ResolvedIdentity {
+        subject: "sre:alice".into(),
+        claims: obj(json!({"display_name": "Alice Smith"})),
+        fingerprint: "SHA256:abc".into(),
+    });
+    let u = user("w4", &principal);
+    assert_eq!(
+        (&u["user_id"], &u["name"], &u["initials"], &u["role"]),
+        (
+            &json!("sre:alice"),
+            &json!("Alice Smith"),
+            &json!("AS"),
+            &json!("admin")
+        )
+    );
+}
+
+#[test]
+fn connect_anonymous() {
+    let (d, _) = service();
+    let ws = AnonConn::default();
+    let u = connect(&d, &ws, "viewer")["users"][0].clone();
+    assert_eq!(u["user_id"], ws.deckmux_anon_id());
+    assert_eq!(u["initials"].as_str().expect("initials").len(), 2);
+}
+
+#[test]
+fn connect_prunes_idle() {
+    let (d, _) = service();
+    let stale = AnonConn::default();
+    connect(&d, &stale, "viewer");
+    d.get_presence_store("w1")
+        .backdate(&stale.deckmux_anon_id(), 100.0);
+    let fresh = AnonConn::default();
+    let result = connect(&d, &fresh, "operator");
+    let users = result["users"].as_array().expect("users");
+    assert_eq!(users.len(), 1);
+    assert_eq!(users[0]["user_id"], fresh.deckmux_anon_id());
+}
+
+#[test]
+fn connect_broadcast_error() {
+    let (d, hub) = service();
+    connect(&d, &AnonConn::default(), "viewer");
+    hub.fail_next();
+    assert!(d
+        .on_browser_connect("w1", &AnonConn::default(), "operator", None)
+        .is_err());
+}
+
+#[test]
+fn disconnect() {
+    let (d, hub) = service();
+    let ws = AnonConn::default();
+    d.on_browser_disconnect("w1", &ws, None).expect("absent");
+    assert_eq!(hub.count(), 0);
+
+    connect(&d, &ws, "admin");
+    d.on_browser_disconnect("w1", &ws, None).expect("leave");
+    assert_eq!(
+        Value::Object(hub.last().1),
+        json!({"type": "presence_leave", "user_id": ws.deckmux_anon_id()})
+    );
+
+    connect(&d, &ws, "admin");
+    hub.fail_next();
+    assert!(d.on_browser_disconnect("w1", &ws, None).is_err());
+}
+
+#[test]
+fn disconnect_authenticated_and_ghost() {
+    let (d, hub) = service();
+    let ws = AnonConn::default();
+    d.on_browser_connect("w1", &ws, "operator", Some(&ALICE))
+        .expect("connect");
+    d.on_browser_disconnect("w1", &AnonConn::default(), None)
+        .expect("ghost");
+    assert_eq!(hub.count(), 0);
+    d.on_browser_disconnect("w1", &ws, Some(&ALICE))
+        .expect("leave");
+    assert_eq!(hub.last().1["user_id"], "sre:alice");
+}
+
+#[test]
+fn presence_update_broadcasts_all_cursor_fields() {
+    let (d, hub) = service();
+    let ws = AnonConn::default();
+    d.on_browser_connect("w1", &ws, "operator", Some(&ALICE))
+        .expect("connect");
+    let fields = json!({
+        "scroll_line": 4, "scroll_range": [4, 22], "total_lines": 9, "typing": true,
+        "cols": 132, "rows": 43, "pin": {"row": 2, "col": 3},
+    });
+    let mut msg = obj(fields.clone());
+    msg.insert("type".into(), "presence_update".into());
+    d.handle_message("w1", &ws, &msg, Some(&ALICE)).expect("ok");
+    let sent = hub.last().1;
+    assert_eq!(sent["type"], "presence_update");
+    assert_eq!(sent["user_id"], "sre:alice");
+    for (key, value) in obj(fields) {
+        assert_eq!(sent[&key], value, "{key}");
+    }
+    let stored = d.get_presence_store("w1").get("sre:alice").expect("alice");
+    assert_eq!(stored.total_lines, json!(9));
+}
+
+#[test]
+fn presence_update_dropped() {
+    let (d, hub) = service();
+    let ws = AnonConn::default();
+    send(
+        &d,
+        &ws,
+        json!({"type": "presence_update", "scroll_line": 1}),
+    )
+    .expect("unknown user");
+    assert_eq!(hub.count(), 0);
+    connect(&d, &ws, "operator");
+    let big: serde_json::Map<String, Value> =
+        (0..17).map(|i| (format!("k{i}"), json!(i))).collect();
+    send(
+        &d,
+        &ws,
+        json!({"type": "presence_update", "selection": big}),
+    )
+    .expect("dropped");
+    assert_eq!(hub.count(), 0);
+    let stored = d.get_presence_store("w1").get(&ws.deckmux_anon_id());
+    assert!(stored.expect("user").selection.is_none());
+    hub.fail_next();
+    assert!(send(
+        &d,
+        &ws,
+        json!({"type": "presence_update", "scroll_line": 1})
+    )
+    .is_err());
+}
+
+#[test]
+fn only_owner_typing_resets_warning() {
+    let (d, _) = service();
+    let ws = AnonConn::default();
+    connect(&d, &ws, "admin");
+    let manager = d.get_transfer_manager("w1", None);
+    let typing = json!({"type": "presence_update", "typing": true});
+    manager.latch_warning();
+    send(&d, &ws, typing.clone()).expect("ok");
+    assert!(manager.warning_sent());
+    d.get_presence_store("w1").set_owner(&ws.deckmux_anon_id());
+    send(&d, &ws, typing).expect("ok");
+    assert!(!manager.warning_sent());
+}
+
+#[test]
+fn queued_input() {
+    let (d, hub) = service();
+    let (a, b) = (AnonConn::default(), AnonConn::default());
+    send(&d, &a, json!({"type": "queued_input", "keys": "x"})).expect("unknown user");
+    assert_eq!(hub.count(), 0);
+    let ws = AnonConn::default();
+    connect(&d, &ws, "viewer");
+    send(&d, &ws, json!({"type": "queued_input"})).expect("ok");
+    assert_eq!(hub.last().1["queued_keys"], "");
+    connect(&d, &b, "viewer");
+    send(&d, &ws, json!({"type": "queued_input", "keys": "abc"})).expect("ok");
+    send(&d, &b, json!({"type": "queued_input", "keys": "xyz"})).expect("ok");
+    assert_eq!(hub.last().1["type"], "presence_update");
+    assert_eq!(hub.last().1["queued_keys"], "xyz");
+    hub.fail_next();
+    assert!(send(&d, &b, json!({"type": "queued_input", "keys": "a"})).is_err());
+}
+
+#[test]
+fn control_request_grant_ignore_release() {
+    let (d, hub) = service();
+    let (a, b) = (AnonConn::default(), AnonConn::default());
+    connect(&d, &a, "admin");
+    connect(&d, &b, "admin");
+    let request = json!({"type": "control_request"});
+    let id = a.deckmux_anon_id();
+
+    hub.reset();
+    send(&d, &a, request.clone()).expect("grant");
+    let sent = hub.last().1;
+    assert_eq!(sent["type"], "control_transfer");
+    assert_eq!(sent["from_user_id"], "");
+    assert_eq!(sent["to_user_id"], id);
+    assert_eq!(sent["reason"], "handover");
+    let store = d.get_presence_store("w1");
+    assert_eq!(store.get_owner().map(|p| p.user_id), Some(id.clone()));
+
+    hub.reset();
+    send(&d, &b, request.clone()).expect("ignored");
+    assert_eq!(hub.count(), 0);
+    assert_eq!(store.get_owner().map(|p| p.user_id), Some(id.clone()));
+
+    send(&d, &a, request.clone()).expect("release");
+    let sent = hub.last().1;
+    assert_eq!(sent["from_user_id"], id);
+    assert_eq!(sent["to_user_id"], "");
+    assert_eq!(store.get_owner(), None);
+
+    hub.fail_next();
+    assert!(send(&d, &a, request.clone()).is_err(), "grant error");
+    hub.fail_next();
+    assert!(send(&d, &a, request).is_err(), "release error");
+}
+
+#[test]
+fn unknown_message_and_cleanup() {
+    let (d, hub) = service();
+    let ws = AnonConn::default();
+    connect(&d, &ws, "operator");
+    send(&d, &ws, json!({"type": "unknown_msg"})).expect("ignored");
+    assert_eq!(hub.count(), 0);
+    d.get_transfer_manager("w1", None);
+    assert_eq!(d.has_state("w1"), (true, true));
+    d.cleanup("w1");
+    assert_eq!(d.has_state("w1"), (false, false));
+    d.cleanup("nonexistent");
+}
+
+#[test]
+fn managers_and_stores_are_memoized() {
+    let (d, _) = service();
+    let config = obj(json!({"auto_transfer_idle_s": 45.0, "keystroke_queue": "replay"}));
+    let manager = d.get_transfer_manager("w1", Some(&config));
+    assert_eq!(
+        (manager.auto_idle_s(), manager.queue_mode()),
+        (45.0, "replay")
+    );
+    assert!(Arc::ptr_eq(&manager, &d.get_transfer_manager("w1", None)));
+    let default = d.get_transfer_manager("w2", Some(&obj(json!({}))));
+    assert_eq!(
+        (default.auto_idle_s(), default.queue_mode()),
+        (30.0, "display")
+    );
+    assert!(Arc::ptr_eq(
+        &d.get_presence_store("w1"),
+        &d.get_presence_store("w1")
+    ));
+}
+
+#[test]
+fn anon_ids_are_stable_and_distinct() {
+    let a = AnonConn::default();
+    let id = a.deckmux_anon_id();
+    assert_eq!(id, a.deckmux_anon_id());
+    assert_eq!(id.len(), 32);
+    assert_ne!(id, AnonConn::default().deckmux_anon_id());
+}
+
+#[test]
+fn concurrent_service() {
+    let (d, _) = service();
+    std::thread::scope(|scope| {
+        for g in 0..6 {
+            let d = &d;
+            scope.spawn(move || {
+                let worker = format!("w{}", g % 3);
+                let ws = AnonConn::default();
+                d.on_browser_connect(&worker, &ws, "operator", None)
+                    .expect("connect");
+                for i in 0..100 {
+                    for msg in [
+                        json!({"type": "presence_update", "scroll_line": i}),
+                        json!({"type": "queued_input", "keys": "ls\r"}),
+                        json!({"type": "control_request"}),
+                    ] {
+                        d.handle_message(&worker, &ws, &obj(msg), None).expect("ok");
+                    }
+                }
+                d.on_browser_disconnect(&worker, &ws, None).expect("leave");
+            });
+        }
+    });
+}

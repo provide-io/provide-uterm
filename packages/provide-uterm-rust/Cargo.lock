@@ -398,6 +398,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "unicode-width",
+ "uuid",
 ]
 
 [[package]]
