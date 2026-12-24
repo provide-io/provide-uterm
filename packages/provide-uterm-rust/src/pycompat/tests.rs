@@ -48,6 +48,40 @@ fn float_repr_matches_cpython() {
     assert_eq!(float_repr(f64::NEG_INFINITY), "-inf");
 }
 
+/// `repr()` recorded from `CPython` 3: of two equally short candidates it takes
+/// the nearest, ties to even.
+#[test]
+fn float_repr_takes_the_nearest_shortest() {
+    let tie: f64 = "-1113178120592002.25".parse().unwrap();
+    assert_eq!(float_repr(tie), "-1113178120592002.2");
+    assert_eq!(float_repr(5e-324), "5e-324");
+    assert_eq!(
+        float_repr(1.234_567_890_123_456_8e22),
+        "1.2345678901234568e+22"
+    );
+}
+
+#[test]
+fn bounded_dumps() {
+    let limits = |max_depth, max_bytes| DumpsLimits {
+        max_depth,
+        max_bytes,
+    };
+    let bounded = |v: &Value, l| dumps_bounded(v, &DumpsOptions::CANONICAL, l);
+    let nested = json!([{"a": [1]}]);
+    let text = r#"[{"a":[1]}]"#;
+    assert_eq!(bounded(&nested, limits(3, 11)).as_deref(), Some(text));
+    assert_eq!(bounded(&nested, limits(2, 11)), None);
+    assert_eq!(bounded(&nested, limits(3, 10)), None);
+    assert_eq!(bounded(&json!(1), limits(0, 1)).as_deref(), Some("1"));
+    let map = nested[0].as_object().unwrap();
+    let map_bounded = |l| dumps_map_bounded(map, &DumpsOptions::CANONICAL, l);
+    assert_eq!(map_bounded(limits(2, 9)).as_deref(), Some(r#"{"a":[1]}"#));
+    assert_eq!(map_bounded(limits(1, 9)), None);
+    assert_eq!(map_bounded(limits(2, 8)), None);
+    assert_eq!(bounded(&json!("abcdef"), limits(1, 5)), None);
+}
+
 #[test]
 fn scalars() {
     let cases: &[(&str, &str)] = &[

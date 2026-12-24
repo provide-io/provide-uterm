@@ -20,7 +20,15 @@ pub fn float_repr(value: f64) -> String {
         return if value > 0.0 { "inf" } else { "-inf" }.to_owned();
     }
     // Shortest round-trip scientific form, e.g. "1.5e0", "1e16", "-0e0".
-    let scientific = format!("{value:e}");
+    let mut scientific = format!("{value:e}");
+    // Between two equally short candidates CPython takes the one nearest the
+    // exact value, ties to even; fixed-precision formatting rounds that way.
+    let mantissa = scientific.split('e').next().unwrap_or_default();
+    let decimals = mantissa.split_once('.').map_or(0, |(_, tail)| tail.len());
+    let nearest = format!("{value:.decimals$e}");
+    if nearest.parse::<f64>() == Ok(value) {
+        scientific = nearest;
+    }
     let (sign, magnitude) = match scientific.strip_prefix('-') {
         Some(rest) => ("-", rest),
         None => ("", scientific.as_str()),
