@@ -22,6 +22,7 @@ name = "provide_uterm"
 path = "src/lib.rs"
 
 [dependencies]
+async-trait = "0.1"
 base64 = "0.22"
 fancy-regex = "0.14"
 hex = "0.4"
@@ -35,10 +36,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
 sha2 = "0.10"
 thiserror = "2"
+tokio = { version = "1", features = ["fs"] }
 unicode-width = "0.2"
 
 [dev-dependencies]
 tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt", "test-util"] }
 
 [lints.rust]
 unsafe_code = "deny"
