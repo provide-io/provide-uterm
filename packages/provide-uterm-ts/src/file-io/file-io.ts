@@ -55,7 +55,9 @@ function ensureOwnerOnlyDir(directory: string, mode: number): void {
  * `open`-then-`chmod` pair leaves, during which the file is briefly readable
  * by others. `O_NOFOLLOW` means a symlink planted at the target path fails
  * the open rather than redirecting the write, and the regular-file check
- * rejects a FIFO or device planted there instead.
+ * rejects a FIFO or device planted there instead. `O_NONBLOCK` keeps the open
+ * of a FIFO with no reader from waiting for one: it fails with `ENXIO`. It has
+ * no effect on a regular file.
  *
  * @returns An open file descriptor. The caller owns closing it.
  */
@@ -63,13 +65,10 @@ export function secureCreate(path: string, options: SecureCreateOptions = {}): n
   const mode = options.mode ?? 0o600;
   const dirMode = options.dirMode ?? 0o700;
   ensureOwnerOnlyDir(dirname(path), dirMode);
-  const fd = openSync(path, constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND | constants.O_NOFOLLOW, mode);
+  const flags =
+    constants.O_WRONLY | constants.O_CREAT | constants.O_APPEND | constants.O_NOFOLLOW | constants.O_NONBLOCK;
+  const fd = openSync(path, flags, mode);
   try {
-    // Defensive, and carried over from the reference. The kernel already
-    // rejects a write-open of a directory with EISDIR, and a FIFO blocks
-    // rather than returning, so reaching this needs a device node the test
-    // suite cannot create unprivileged. It stays as the backstop it is.
-    /* v8 ignore next 3 */
     if (!fstatSync(fd).isFile()) {
       throw new Error(`Refusing to open non-regular recording sink: ${path}`);
     }

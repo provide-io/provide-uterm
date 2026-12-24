@@ -3,7 +3,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { closeSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  closeSync,
+  constants,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -79,6 +91,35 @@ describe("secureCreate", () => {
     const target = join(workDir, "adir");
     mkdirSync(target);
     expect(() => secureCreate(target)).toThrow(expect.objectContaining({ code: "EISDIR" }));
+  });
+
+  it("refuses a fifo with no reader without waiting for one", () => {
+    // A plain write-only open of a fifo blocks until something reads it, so
+    // one planted at a recording path would hang the server before the
+    // regular-file check could refuse it. Opened in a child so that a
+    // regression fails this test rather than hanging the suite.
+    const target = join(workDir, "pipe.jsonl");
+    execFileSync("mkfifo", [target]);
+    const module = new URL("./file-io.ts", import.meta.url).href;
+    const script = `
+      const { secureCreate } = await import(${JSON.stringify(module)});
+      try { secureCreate(${JSON.stringify(target)}); } catch (error) { console.log(error.code); }`;
+    const child = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+      encoding: "utf-8",
+      timeout: 10_000,
+    });
+    expect({ signal: child.signal, stdout: child.stdout }).toStrictEqual({ signal: null, stdout: "ENXIO\n" });
+  });
+
+  it("refuses a fifo that has a reader", () => {
+    const target = join(workDir, "pipe.jsonl");
+    execFileSync("mkfifo", [target]);
+    const reader = openSync(target, constants.O_RDONLY | constants.O_NONBLOCK);
+    try {
+      expect(() => secureCreate(target)).toThrow(`Refusing to open non-regular recording sink: ${target}`);
+    } finally {
+      closeSync(reader);
+    }
   });
 
   it("honours a caller-supplied mode", () => {
