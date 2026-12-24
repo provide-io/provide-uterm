@@ -8,6 +8,7 @@ package vt
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Drawing, scrolling, and line/character insertion, deletion and erasure.
@@ -63,14 +64,9 @@ func (s *Screen) Draw(data string) {
 			// A zero-cell character combines with the previous character
 			// either on this or the preceding line.
 			if s.cursor.X > 0 {
-				last := cellAt(line, s.cursor.X-1, s.defaultChar())
-				normalized := nfcNormalize(last.Data + string(char))
-				line[s.cursor.X-1] = withData(last, normalized)
+				s.combineInto(line, s.cursor.X-1, char)
 			} else if s.cursor.Y > 0 {
-				prev := s.line(s.cursor.Y - 1)
-				last := cellAt(prev, s.columns-1, s.defaultChar())
-				normalized := nfcNormalize(last.Data + string(char))
-				prev[s.columns-1] = withData(last, normalized)
+				s.combineInto(s.line(s.cursor.Y-1), s.columns-1, char)
 			}
 		default:
 			// Unprintable character, or one that does not advance the
@@ -82,6 +78,17 @@ func (s *Screen) Draw(data string) {
 			s.cursor.X = min(s.cursor.X+charWidth, s.columns)
 		}
 	}
+}
+
+// combineInto merges a combining mark into the cell at column x of line. A
+// mark that would take the cell past maxCombiningBytes is discarded.
+func (s *Screen) combineInto(line map[int]Char, x int, mark rune) {
+	last := cellAt(line, x, s.defaultChar())
+	_, base := utf8.DecodeRuneInString(last.Data)
+	if len(last.Data)-base+utf8.RuneLen(mark) > maxCombiningBytes {
+		return
+	}
+	line[x] = withData(last, nfcNormalize(last.Data+string(mark)))
 }
 
 // altScreenModes are the private modes that switch to the alternate screen,

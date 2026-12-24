@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/ansi"
 )
@@ -39,6 +40,26 @@ func TestSecureOpenAppendCreatesOwnerOnly(t *testing.T) {
 	}
 	if perm := dinfo.Mode().Perm(); perm != 0o700 {
 		t.Fatalf("dir perm = %o", perm)
+	}
+}
+
+// TestSecureOpenAppendCreatesOwnerOnlyParents pins a deliberate difference from
+// Python, which leaves "a" and "a/b" to the umask here.
+func TestSecureOpenAppendCreatesOwnerOnlyParents(t *testing.T) {
+	base := t.TempDir()
+	f, err := SecureOpenAppend(filepath.Join(base, "a", "b", "c", "s.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	for _, dir := range []string{"a", "a/b", "a/b/c"} {
+		info, err := os.Stat(filepath.Join(base, dir))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if perm := info.Mode().Perm(); perm != 0o700 {
+			t.Errorf("%s perm = %o, want 700", dir, perm)
+		}
 	}
 }
 
@@ -101,6 +122,36 @@ func TestSecureOpenAppendRefusesNonRegular(t *testing.T) {
 	defer func() { _ = syscall.Close(rfd) }()
 	if _, err := SecureOpenAppend(fifo); err == nil {
 		t.Fatal("expected error for non-regular sink")
+	}
+}
+
+// TestSecureOpenAppendReaderlessFifoDoesNotBlock: a plain write-only open of a
+// fifo waits for a reader, so one planted at a recording path would hang the
+// caller before the regular-file check could refuse it.
+func TestSecureOpenAppendReaderlessFifoDoesNotBlock(t *testing.T) {
+	fifo := filepath.Join(t.TempDir(), "pipe.jsonl")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		f, err := SecureOpenAppend(fifo)
+		if err == nil {
+			_ = f.Close()
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("expected a fifo to be refused")
+		}
+	case <-time.After(5 * time.Second):
+		// Release the blocked goroutine before failing.
+		if rfd, err := syscall.Open(fifo, syscall.O_RDONLY|syscall.O_NONBLOCK, 0); err == nil {
+			defer func() { _ = syscall.Close(rfd) }()
+		}
+		t.Fatal("SecureOpenAppend blocked on a fifo with no reader")
 	}
 }
 
@@ -217,5 +268,61 @@ func TestLoadPaletteErrors(t *testing.T) {
 	}
 	if _, err := LoadPalette(filepath.Join(dir, "missing.json")); err == nil {
 		t.Fatal("expected read error")
+	}
+}
+
+// TestLoadTxtUniversalNewlines pins Path.read_text's text-mode newline
+// translation; expected values are provide.uterm.file_io.load_txt.
+func TestLoadTxtUniversalNewlines(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "f.txt")
+	for in, want := range map[string]string{
+		"a\r\nb\rc\n\r\n\r\rx": "a\nb\nc\n\n\n\nx",
+		"\ufeffhi":             "\ufeffhi",
+		"\ufffd":               "\ufffd",
+	} {
+		if err := os.WriteFile(path, []byte(in), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := LoadTxt(path); err != nil || got != want {
+			t.Errorf("LoadTxt(%q) = %q, %v, want %q", in, got, err, want)
+		}
+	}
+}
+
+// TestLoadTxtRejectsInvalidUTF8 covers the inputs load_txt raises
+// UnicodeDecodeError on.
+func TestLoadTxtRejectsInvalidUTF8(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "f.txt")
+	for _, in := range []string{"\xff", "\xed\xa0\x80", "\xc0\x80", "abc\xe2\x82"} {
+		if err := os.WriteFile(path, []byte(in), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := LoadTxt(path); err == nil {
+			t.Errorf("LoadTxt(%q) = %q, want an error", in, got)
+		}
+	}
+}
+
+// TestLoadPaletteIntegerLiterals pins which JSON spellings count as an integer.
+// Expected values are provide.uterm.file_io.load_palette: json.loads yields an
+// int for "-0", a float for "1.0" and "1e0", and Python's bool is an int.
+func TestLoadPaletteIntegerLiterals(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pal.json")
+	const rest = " , 1,2,3,4,5,6,7,8,9,10,11,12,13,14,15]"
+	for literal, want := range map[string]int{"true": 1, "false": 0, "-0": 0, "255": 255} {
+		if err := os.WriteFile(path, []byte("[ "+literal+rest), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := LoadPalette(path); err != nil || got[0] != want {
+			t.Errorf("entry %s = %v, %v, want %d", literal, got, err, want)
+		}
+	}
+	for _, literal := range []string{"1.0", "-0.0", "1e0", "256", "-1", "null", `"1"`, "99999999999999999999999"} {
+		if err := os.WriteFile(path, []byte("[ "+literal+rest), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := LoadPalette(path); err == nil {
+			t.Errorf("entry %s = %v, want an error", literal, got)
+		}
 	}
 }
