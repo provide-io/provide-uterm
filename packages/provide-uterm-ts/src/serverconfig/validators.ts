@@ -249,26 +249,25 @@ export function validateControlPlaneConfig(input: Record<string, unknown>): void
 /**
  * Check a PAM section.
  *
- * @throws {Error} On a cleartext relay URL — it carries session notifications
- *   about who logged in where.
+ * @throws {Error} On a cleartext relay or owner-hook URL — they carry who
+ *   logged in where — on an owner hook with no URL or no secret to sign with,
+ *   and on a hook timeout outside 0.1 to 5 seconds.
  */
 export function validatePamConfig(input: Record<string, unknown>): void {
   requireSecureUrl(input.relay_url as string | undefined, "pam.relay_url");
   requireSecureUrl(input.capture_owner_hook_url as string | undefined, "pam.capture_owner_hook_url");
-  const owner = input.capture_owner ?? "pam_user";
-  if (owner === "hook") {
-    if (input.capture_owner_hook_url === undefined || input.capture_owner_hook_url === null) {
+  if (input.capture_owner === "hook") {
+    if (input.capture_owner_hook_url === undefined) {
       throw new Error("pam.capture_owner_hook_url is required when pam.capture_owner is hook");
     }
-    if (input.capture_owner_hook_secret === undefined || input.capture_owner_hook_secret === null) {
+    if (input.capture_owner_hook_secret === undefined) {
       throw new Error("pam.capture_owner_hook_secret is required when pam.capture_owner is hook");
     }
   }
-  const timeout = input.capture_owner_hook_timeout_s as number | undefined ?? 1.0;
-  if (timeout < 0.1 || timeout > 5.0) {
-    throw new Error(
-      `pam.capture_owner_hook_timeout_s must be between 0.1 and 5.0, got: ${timeout}`,
-    );
+  const timeout = input.capture_owner_hook_timeout_s;
+  // Written as `!(in range)` so a NaN falls into the refusal.
+  if (typeof timeout === "number" && !(timeout >= 0.1 && timeout <= 5.0)) {
+    throw new Error(`pam.capture_owner_hook_timeout_s must be between 0.1 and 5.0, got: ${pyFloat(timeout)}`);
   }
 }
 
