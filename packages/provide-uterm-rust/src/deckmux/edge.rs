@@ -35,8 +35,7 @@ pub fn scroll_center_line(scroll_top: i64, visible_lines: i64) -> i64 {
     scroll_top.saturating_add(visible_lines.div_euclid(2))
 }
 
-// Line counts far exceed neither 2^52 nor any precision a 4-decimal
-// fraction can show.
+// Real line counts are far below 2^52, and the result is rounded to 4 decimals.
 #[allow(clippy::cast_precision_loss)]
 fn ratio(part: i64, total: i64) -> f64 {
     part as f64 / total as f64
