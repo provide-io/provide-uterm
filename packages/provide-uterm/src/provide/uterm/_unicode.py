@@ -33,3 +33,8 @@ if not hasattr(pyte.screens, "unicodedata"):  # pragma: no cover - guards a pyte
     # would silently compose with the interpreter's tables again.
     raise ImportError("pyte.screens no longer reads a module-level unicodedata; uterm cannot pin its Unicode version")
 pyte.screens.unicodedata = unicodedata2
+
+
+def combining(char: str) -> int:
+    """The canonical combining class pyte sees for *char*; 0 when it has none."""
+    return int(unicodedata2.combining(char))

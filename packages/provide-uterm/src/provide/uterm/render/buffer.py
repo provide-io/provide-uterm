@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Any
 
-import pyte
+from provide.uterm._vt_limits import BoundedScreen, BoundedStream
 from wcwidth import wcwidth
 
 from provide.uterm import _unicode  # noqa: F401  (pins the Unicode data pyte composes with)
@@ -262,8 +262,8 @@ class AnsiBuffer:
     """
 
     def __init__(self, cols: int, rows: int) -> None:
-        self._screen = pyte.Screen(cols, rows)
-        self._stream = pyte.Stream(self._screen)
+        self._screen = BoundedScreen(cols, rows)
+        self._stream = BoundedStream(self._screen)
 
     def resize(self, cols: int, rows: int) -> None:
         self._screen.resize(rows, cols)
