@@ -565,7 +565,8 @@ impl Inner {
         }
         let mode = after.input_mode;
         let recorded = after.recording_enabled;
-        if mode != before.input_mode {
+        // Also when nothing changes, as in `set_mode`.
+        if changes.contains_key("input_mode") {
             self.apply_mode(entry, mode).await;
         }
         entry.with(|state| {

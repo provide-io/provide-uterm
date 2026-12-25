@@ -5,6 +5,7 @@
 //! and `registry_watch_cover_test.go`.
 
 use super::*;
+use crate::hub::{parse_input_mode, RestHijackRequest, SocketError, WorkerConn, WorkerSocket};
 
 #[allow(clippy::needless_pass_by_value)] // reads better at every call.
 fn configured(sessions: Value) -> UtermServerConfig {
@@ -378,6 +379,69 @@ async fn the_mode_is_one_of_two() {
     }
     let refused = rig.sessions.set_mode("a", "shared").await;
     assert!(matches!(refused, Err(RegistryError::Invalid(_))));
+}
+
+struct DeafWorker;
+
+#[async_trait]
+impl WorkerSocket for DeafWorker {
+    async fn send_text(&self, _: &str) -> Result<(), SocketError> {
+        Ok(())
+    }
+}
+
+/// Whoever opens a session takes it from who holds it, by either route. That
+/// an open session is held, as in two rows, is nothing this hub lets happen.
+#[tokio::test]
+async fn mode_changes_golden() {
+    let golden: Value = serde_json::from_str(include_str!(
+        "../../../../../provide-uterm-ts/testdata/security_requests_golden.json"
+    ))
+    .expect("a corpus");
+    let rows = golden["mode_changes"].as_array().expect("rows");
+    let possible = |row: &&Value| row["before"] == "hijack" || row["hijacked"] == false;
+    let rows: Vec<_> = rows.iter().filter(possible).collect();
+    assert_eq!(rows.len(), 10);
+    for row in rows {
+        let rig = fake_rig(&Arc::new(Behaviour::default()));
+        rig.create(json!({"session_id": "a", "input_mode": row["before"]}))
+            .await;
+        rig.sessions.start("a").await.expect("started");
+        let hub = &rig.hub;
+        let worker = WorkerConn::new(DeafWorker);
+        let registered = hub.register_worker("a", &worker, false).await;
+        registered.expect("a worker");
+        let before = parse_input_mode(row["before"].as_str().expect("text"));
+        let before = hub.set_input_mode("a", before.expect("a mode")).await;
+        before.expect("set");
+        if row["hijacked"] == true {
+            let request = RestHijackRequest {
+                owner: "alice".to_owned(),
+                lease_s: 60,
+                hijack_id: "h1".to_owned(),
+                acquired_by: None,
+            };
+            let held = hub.try_acquire_rest_hijack("a", request).await;
+            held.expect("a lease");
+        }
+        let mode = &row["body"]["input_mode"];
+        let status = if row["method"] == "PATCH" {
+            let change = object(row["body"].clone());
+            rig.sessions.update("a", change).await
+        } else {
+            rig.sessions
+                .set_mode("a", mode.as_str().expect("text"))
+                .await
+        };
+        assert_eq!(status.expect("set").input_mode, row["session"], "{row}");
+        let open = hub.is_input_open_mode("a");
+        assert_eq!(open, row["hub"] == "open", "{row}");
+        assert_eq!(
+            hub.check_still_hijacked("a"),
+            row["still_hijacked"],
+            "{row}"
+        );
+    }
 }
 
 #[tokio::test]
