@@ -6,9 +6,9 @@
 namespace Provide.Uterm.Vt;
 
 /// <summary>
-/// Caps on state that terminal output can grow, the same as the Go port's. pyte
-/// has none; real programs stay far below all four, so output within them renders
-/// identically.
+/// Caps on state that terminal output can grow, the same as Python's
+/// provide.uterm._vt_limits. Real programs stay far below all four, so output
+/// within them renders identically.
 /// </summary>
 internal static class Limits
 {

@@ -396,8 +396,16 @@ public sealed class VtStream
         }
     }
 
+    // The reference has a private (ESC [ ? ...) form of these finals only.
+    private static bool HasPrivateForm(int final) => final is 'J' or 'K' or 'c' or 'h' or 'l';
+
     private void DispatchCsi(int final, int[] parameters, bool privateMode)
     {
+        if (privateMode && !HasPrivateForm(final))
+        {
+            return; // ESC [ ? 4 m asks a question; it does not underline
+        }
+
         int P(int i) => i < parameters.Length ? parameters[i] : 0;
         var scr = _screen;
         switch (final)
@@ -426,7 +434,7 @@ public sealed class VtStream
                 scr.CursorUp1(P(0));
                 break;
             case 'G':
-            case '`':
+            case '\'': // HPA; ESC [ n ` has no handler in the reference
                 scr.CursorToColumn(P(0));
                 break;
             case 'H':
