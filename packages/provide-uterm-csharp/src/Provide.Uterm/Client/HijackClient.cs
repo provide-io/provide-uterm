@@ -7,6 +7,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Provide.Uterm.Screen;
 
 namespace Provide.Uterm.Client;
 
@@ -95,7 +96,7 @@ public sealed class HijackClient : IDisposable
     {
         if (!IsSafeId(value))
         {
-            throw new ArgumentException($"invalid {kind}: \"{value}\"");
+            throw new ArgumentException($"invalid {kind}: {PyText.PyRepr(value)}");
         }
 
         return value;
