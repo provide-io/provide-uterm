@@ -411,15 +411,16 @@ def _parent_patches() -> list[Any]:
     ]
 
 
-async def test_start_parent_branch_sets_state_and_closes_slave() -> None:
+async def test_start_parent_branch_sets_state_and_keeps_the_slave() -> None:
     conn = _conn()
     patches = _parent_patches()
     with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5] as close_mock:
         await conn.start()
     assert conn._master_fd == 31
+    assert conn._slave_fd == 32
     assert conn._child_pid == 4242
     assert conn._connected is True
-    close_mock.assert_any_call(32)  # parent closes the slave fd (not None)
+    close_mock.assert_not_called()
 
 
 async def test_start_sets_master_nonblocking_and_clears_echo() -> None:

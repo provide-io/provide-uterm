@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import codecs
+import contextlib
 import fcntl
 import hashlib
 import os
@@ -120,6 +121,10 @@ class PTYConnector:
 
         self._uid_map = UidMap()
         self._master_fd: int | None = None
+        # The child's end of the terminal, open here too for as long as the child is
+        # there: macOS drops the last output of a program 0.6 s after its end when
+        # nobody has read it and nobody else has the terminal open.
+        self._slave_fd: int | None = None
         self._child_pid: int | None = None
         self._connected = False
         # Somebody holds the hijack. That stops nothing here: the hub lets only the
@@ -204,8 +209,8 @@ class PTYConnector:
             self._child_exec(master_fd, slave_fd, resolved, env)
         else:
             # ── parent ─────────────────────────────────────────────────────
-            os.close(slave_fd)
             self._master_fd = master_fd
+            self._slave_fd = slave_fd
             self._child_pid = pid
             self._connected = True
 
@@ -248,13 +253,29 @@ class PTYConnector:
 
     def _close_master(self) -> None:
         """Close the PTY master fd if open and clear the handle (idempotent)."""
-        if self._master_fd is not None:
+        self._master_fd = self._closed(self._master_fd)
+
+    def _close_slave(self) -> None:
+        """Close the server's copy of the child's end if open (idempotent)."""
+        self._slave_fd = self._closed(self._slave_fd)
+
+    @staticmethod
+    def _closed(fd: int | None) -> None:
+        if fd is not None:
+            # Best-effort close during teardown; an already-closed fd is fine.
+            with contextlib.suppress(OSError):
+                os.close(fd)
+
+    def _child_has_ended(self) -> bool:
+        if self._child_pid is not None:
             try:
-                os.close(self._master_fd)
-            except OSError:
-                # Best-effort close during teardown; an already-closed fd is fine.
-                pass
-            self._master_fd = None
+                pid, _ = os.waitpid(self._child_pid, os.WNOHANG)
+            except ChildProcessError:
+                pid = self._child_pid  # reaped elsewhere
+            if pid == 0:
+                return False
+            self._child_pid = None  # its pid may be another program's from now on
+        return True
 
     async def stop(self) -> None:
         if self._child_pid is not None:
@@ -268,7 +289,10 @@ class PTYConnector:
             # and do a final blocking wait so no zombie is left behind. A zombie
             # child of the mutmut stats/clean-run phase would be caught by the
             # mutmut fork loop's os.wait() as an unregistered PID → KeyError.
+            # The slave last: a program that has ended may still wait for its
+            # output to be read, and closing the master ends that.
             self._close_master()
+            self._close_slave()
             try:
                 pid_reaped, _ = os.waitpid(self._child_pid, os.WNOHANG)
             except ChildProcessError:
@@ -295,6 +319,7 @@ class PTYConnector:
             self._child_pid = None
 
         self._close_master()
+        self._close_slave()
 
         if self._capture_socket is not None:
             await self._capture_socket.stop()
@@ -398,6 +423,18 @@ class PTYConnector:
         return [self._snapshot()]
 
     def _read_master(self) -> bytes:
+        data = self._read_available()
+        if data or self._slave_fd is None or not self._child_has_ended():
+            return data
+        # The child is gone. What it wrote after the read above is still there;
+        # then the terminal ends as soon as nobody has it open, the server included.
+        data = self._read_available()
+        if not data:
+            self._close_slave()
+            data = self._read_available()
+        return data
+
+    def _read_available(self) -> bytes:
         if self._master_fd is None:
             return b""
         try:
@@ -408,7 +445,7 @@ class PTYConnector:
             self._connected = False
             return b""
         if not data:
-            # EOF on the PTY master: the child has closed the slave (exited).
+            # EOF on the PTY master: nobody has the slave open any more.
             # Linux raises EIO here (handled above); macOS instead returns b"",
             # so without this branch is_connected() would never flip and the
             # session would look alive after the child is gone. The master fd is
