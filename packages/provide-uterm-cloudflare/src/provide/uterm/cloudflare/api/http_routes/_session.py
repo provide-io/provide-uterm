@@ -6,13 +6,13 @@ from __future__ import annotations
 
 import contextlib
 import functools
-import re
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlparse
 
 from provide.uterm.api_routes import API_ROUTES, RouteDef, RouteRegistry, RouteScope
+from provide.uterm.cloudflare.api._patterns import compile_filter
 from provide.uterm.cloudflare.state.registry import is_described
 
 from ._recording import route_recording
@@ -43,6 +43,9 @@ else:
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.contracts import RuntimeProtocol
 
+
+# The longest pattern of a watch.
+_MAX_WATCH_PATTERN_CHARS = 200
 
 SessionHandler = Callable[..., Awaitable[object]]
 SESSION_ROUTE_REGISTRY = RouteRegistry(tuple(route for route in API_ROUTES if route.scope is RouteScope.SESSION))
@@ -110,9 +113,9 @@ async def _events_watch(
     pattern = qs.get("pattern", [None])[0]
     if pattern:
         try:
-            regex = re.compile(pattern)
-        except re.error:
-            return json_response({"error": "invalid pattern"}, status=422)
+            regex = compile_filter(pattern, _MAX_WATCH_PATTERN_CHARS)
+        except ValueError as exc:
+            return json_response({"error": f"invalid pattern: {exc}"}, status=422)
         events = [event for event in events if regex.search(str(event))]
     return json_response({"events": events, "dropped_count": 0, "timed_out": False})
 
