@@ -1,0 +1,169 @@
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! What the server needs from the parts it does not contain: the session
+//! registry and the webhook manager.
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use serde_json::{Map, Value};
+
+use super::models::{SessionAnnotation, SessionListItem, SessionStatus, WatchParams};
+use crate::serverconfig::SessionDefinition;
+
+/// Why the registry refused. [`ApiError::from_registry`](super::ApiError::from_registry)
+/// turns it into an answer.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum RegistryError {
+    /// The payload is no session definition (422). The message is shown to the
+    /// caller, so it must hold no secret.
+    #[error("{0}")]
+    Invalid(String),
+    /// The change contradicts what exists, such as a taken id (409).
+    #[error("{0}")]
+    Conflict(String),
+    /// The connector's target is off limits (422).
+    #[error("{0}")]
+    EgressBlocked(String),
+    /// There is no such session (404).
+    #[error("session not found")]
+    NotFound,
+    /// The session is not running (404).
+    #[error("no active runtime")]
+    NoRuntime,
+    /// Anything else (500). The message is logged and never sent.
+    #[error("{0}")]
+    Internal(String),
+}
+
+/// A registry call's outcome.
+pub type RegistryResult<T> = Result<T, RegistryError>;
+
+/// The sessions a server hosts. The `cli` module implements it over real
+/// connectors; [`MemoryRegistry`](super::MemoryRegistry) is for tests.
+///
+/// The registry decides nothing about who may do what: the routes authorize
+/// against [`SessionRegistry::definition`] first. Its futures may be dropped at
+/// any await point, when a client hangs up.
+#[async_trait]
+pub trait SessionRegistry: Send + Sync {
+    /// A session's definition.
+    async fn definition(&self, session_id: &str) -> Option<Arc<SessionDefinition>>;
+
+    /// Every session, in the order they were created.
+    async fn list(&self) -> Vec<SessionListItem>;
+
+    /// How many sessions there are.
+    async fn count(&self) -> usize {
+        self.list().await.len()
+    }
+
+    /// A session's status.
+    async fn status(&self, session_id: &str) -> RegistryResult<SessionStatus>;
+
+    /// Creates a session from a definition document.
+    async fn create(&self, payload: Map<String, Value>) -> RegistryResult<SessionStatus>;
+
+    /// Creates a session the server itself made up, such as the placeholder of
+    /// an inbound tunnel: its target is not checked against the egress rules.
+    async fn create_internal(&self, payload: Map<String, Value>) -> RegistryResult<SessionStatus>;
+
+    /// Changes some settings of a session.
+    async fn update(
+        &self,
+        session_id: &str,
+        changes: Map<String, Value>,
+    ) -> RegistryResult<SessionStatus>;
+
+    /// Stops and removes a session. One that does not exist is fine.
+    async fn delete(&self, session_id: &str) -> RegistryResult<()>;
+
+    /// Connects a session.
+    async fn start(&self, session_id: &str) -> RegistryResult<SessionStatus>;
+
+    /// Disconnects a session.
+    async fn stop(&self, session_id: &str) -> RegistryResult<SessionStatus>;
+
+    /// Disconnects a session and connects it again.
+    async fn restart(&self, session_id: &str) -> RegistryResult<SessionStatus>;
+
+    /// Sets who may type: `open` or `hijack`.
+    async fn set_mode(&self, session_id: &str, mode: &str) -> RegistryResult<SessionStatus>;
+
+    /// Clears a session's screen.
+    async fn clear(&self, session_id: &str) -> RegistryResult<SessionStatus>;
+
+    /// What the connector makes of the screen.
+    async fn analyze(&self, session_id: &str) -> RegistryResult<Map<String, Value>>;
+
+    /// The last screen, if there has been one.
+    async fn last_snapshot(&self, session_id: &str) -> RegistryResult<Option<Map<String, Value>>>;
+
+    /// The last `limit` events, oldest first.
+    async fn events(
+        &self,
+        session_id: &str,
+        limit: usize,
+    ) -> RegistryResult<Vec<Map<String, Value>>>;
+
+    /// Waits for events.
+    async fn watch_events(
+        &self,
+        session_id: &str,
+        params: WatchParams,
+    ) -> RegistryResult<Map<String, Value>>;
+
+    /// Puts a note on a session's timeline, returning its time and sequence
+    /// number.
+    async fn annotate(
+        &self,
+        session_id: &str,
+        annotation: SessionAnnotation,
+    ) -> RegistryResult<(f64, u64)>;
+}
+
+/// Why a webhook was refused. The message is shown to the caller.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct WebhookRejected(pub String);
+
+/// A webhook to register.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WebhookRequest {
+    /// The session whose events it wants.
+    pub session_id: String,
+    /// Where they go.
+    pub url: String,
+    /// The event types wanted; empty for all.
+    pub event_types: Vec<String>,
+    /// A pattern the event's text must match.
+    pub pattern: Option<String>,
+    /// Signs the deliveries.
+    pub secret: Option<crate::serverconfig::Secret>,
+}
+
+/// The webhooks of the sessions. Without a manager their routes answer 503.
+/// Webhook documents never hold the secret.
+#[async_trait]
+pub trait WebhookManager: Send + Sync {
+    /// Whether deliveries may go to `url`.
+    async fn validate_url(&self, url: &str) -> Result<(), WebhookRejected>;
+    /// Whether `pattern` may be matched against events.
+    ///
+    /// # Errors
+    ///
+    /// When it may not.
+    fn validate_pattern(&self, pattern: &str) -> Result<(), WebhookRejected>;
+    /// Starts delivering, returning the webhook.
+    async fn register(
+        &self,
+        request: WebhookRequest,
+    ) -> Result<Map<String, Value>, WebhookRejected>;
+    /// A session's webhooks.
+    fn list(&self, session_id: &str) -> Vec<Map<String, Value>>;
+    /// A webhook.
+    fn get(&self, webhook_id: &str) -> Option<Map<String, Value>>;
+    /// Stops delivering; `false` if there was no such webhook.
+    async fn unregister(&self, webhook_id: &str) -> bool;
+}

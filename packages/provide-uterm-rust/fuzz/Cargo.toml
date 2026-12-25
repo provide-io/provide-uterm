@@ -456,6 +456,20 @@ doc = false
 bench = false
 
 [[bin]]
+name = "server_path"
+path = "fuzz_targets/server_path.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "server_wsframe"
+path = "fuzz_targets/server_wsframe.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "serverauth_headers"
 path = "fuzz_targets/serverauth_headers.rs"
 test = false

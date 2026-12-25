@@ -456,7 +456,7 @@ impl TermHub {
 
     /// Reports a lifecycle event. Failures, delays and absence of a sink never
     /// reach the caller.
-    pub(super) async fn emit_telemetry(
+    pub(crate) async fn emit_telemetry(
         &self,
         event_type: &str,
         worker_id: &str,
