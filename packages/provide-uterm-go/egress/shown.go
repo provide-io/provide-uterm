@@ -16,15 +16,16 @@ const urlMask = "***"
 
 // DisplayURL returns a URL as viewers and logs may see it. The user info, query
 // and fragment are where credentials live, so each is masked when present;
-// scheme, host, port and path stay readable. One that cannot be read is masked
-// whole: a password with a "/" in it, for instance, ends up where the port is
-// looked for. Port of display_url.
+// scheme, host, port and path stay readable. One of which that cannot be said is
+// masked whole: one that cannot be read, and one with an "@" after the host.
+// There, a user name or a password with a "/", "?" or "#" in it ended the host
+// early, and what looks like host, port and path is part of it. Port of shown_url.
 func DisplayURL(raw string) string {
 	parsed, err := url.Parse(raw)
 	if err == nil && parsed.Port() != "" {
 		_, err = strconv.ParseUint(parsed.Port(), 10, 16)
 	}
-	if err != nil {
+	if err != nil || strings.Contains(parsed.EscapedPath()+parsed.RawQuery+parsed.EscapedFragment(), "@") {
 		return urlMask
 	}
 	shown := ""
