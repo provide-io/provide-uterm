@@ -23,6 +23,7 @@ use super::patternsafety::{
 
 #[path = "eventbus_item.rs"]
 mod item;
+pub(super) use item::{py_str, py_text};
 
 /// Default events buffered per subscriber.
 pub const DEFAULT_MAX_QUEUE_DEPTH: usize = 500;

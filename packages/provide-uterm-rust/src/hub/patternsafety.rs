@@ -15,7 +15,7 @@ pub const DEFAULT_MAX_PATTERN_LENGTH: usize = 512;
 /// Default number of screen characters a watch pattern is matched against.
 pub const DEFAULT_MAX_MATCH_INPUT_CHARS: usize = 8192;
 /// Compiled-size cap, so counted repetitions cannot balloon memory.
-const REGEX_SIZE_LIMIT: usize = 1 << 21;
+pub(super) const REGEX_SIZE_LIMIT: usize = 1 << 21;
 
 /// Why a watch pattern was refused.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]

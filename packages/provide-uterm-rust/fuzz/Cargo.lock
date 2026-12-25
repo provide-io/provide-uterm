@@ -2329,6 +2329,7 @@ dependencies = [
 name = "provide-uterm-fuzz"
 version = "0.0.0"
 dependencies = [
+ "async-trait",
  "axum",
  "flate2",
  "libfuzzer-sys",
