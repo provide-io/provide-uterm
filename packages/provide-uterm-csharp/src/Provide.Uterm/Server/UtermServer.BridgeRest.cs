@@ -459,7 +459,7 @@ public sealed partial class UtermServer
                 return false;
             }
         }
-        else if (!_deps.Authz.CanMutateSession(p, def, capability))
+        else if (!_deps.Authz.CanDriveSession(p, def, capability))
         {
             // For hijack on public sessions owned by admin, also allow operators that own the session.
             TellDenied(p, workerId, 403, "mutate_denied");

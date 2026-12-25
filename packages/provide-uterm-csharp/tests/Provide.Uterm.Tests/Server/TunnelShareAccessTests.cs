@@ -131,7 +131,7 @@ public sealed partial class TunnelShareAccessTests
     }
 
     [Fact]
-    public async Task An_operator_runs_that_session_and_no_other()
+    public async Task An_operator_drives_that_session_and_no_other()
     {
         await using var server = await C100Server.StartAsync();
         var tunnel = await OpenTunnelAsync(server);
@@ -141,7 +141,7 @@ public sealed partial class TunnelShareAccessTests
         Assert.Equal(401, await StatusAsync(visitor, HttpMethod.Get, "/api/sessions"));
         Assert.Equal(401, await StatusAsync(visitor, HttpMethod.Post, "/api/sessions", new { session_id = "x" }));
         Assert.Equal(401, await StatusAsync(visitor, HttpMethod.Delete, "/api/sessions/" + C100Server.Session));
-        Assert.Equal(200, await StatusAsync(visitor, HttpMethod.Delete, "/api/sessions/" + tunnel.Id));
+        Assert.Equal(403, await StatusAsync(visitor, HttpMethod.Delete, "/api/sessions/" + tunnel.Id));
     }
 
     /// <summary>The client of a tunnel is given a token of its own, and needs no other.</summary>

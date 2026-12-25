@@ -123,6 +123,11 @@ public sealed partial class AuthorizationService
             "graphical.session.attach"),
     };
 
+    /// <summary>Least privileged first.</summary>
+    private static readonly string[] BrowserRoles = ["viewer", "operator", "admin"];
+
+    private static readonly LocalAuthorizationProvider Local = new();
+
     private readonly IAuthorizationProvider _provider;
 
     /// <summary>Local RBAC only.</summary>
@@ -156,30 +161,67 @@ public sealed partial class AuthorizationService
         return new AuthorizationService(provider);
     }
 
-    public StringSet CapabilitiesFor(Principal p) => _provider.CapabilitiesFor(p);
+    /// <summary>
+    /// Who judges <paramref name="p"/> by who he is. Nobody signed in when all there is is a
+    /// tunnel link. That is no case for a policy engine: the local rules know nobody without a role.
+    /// </summary>
+    private IAuthorizationProvider JudgeOf(Principal p) => p.IsOnlyALink ? Local : _provider;
 
-    public bool HasCapability(Principal p, string capability) => _provider.HasCapability(p, capability);
+    /// <summary>Who the caller is: whoever signed in and, where a tunnel link counts, its holder.</summary>
+    private static IEnumerable<Principal> Identities(Principal p, bool byLink = true)
+    {
+        if (p.Link is null)
+        {
+            yield return p;
+            yield break;
+        }
 
-    public bool IsAdmin(Principal p) => _provider.IsAdmin(p);
+        if (byLink) yield return p.Link;
+        if (!p.IsOnlyALink) yield return p.With(null);
+    }
+
+    public StringSet CapabilitiesFor(Principal p) => JudgeOf(p).CapabilitiesFor(p);
+
+    public bool HasCapability(Principal p, string capability) => JudgeOf(p).HasCapability(p, capability);
+
+    public bool IsAdmin(Principal p) => JudgeOf(p).IsAdmin(p);
 
     /// <summary>Direct role-membership check (never delegated to webhook).</summary>
     public bool HasRole(Principal p, string role) => p.Roles.Has(role);
 
-    public bool IsOwner(Principal p, SessionDefinition session) => _provider.IsOwner(p, session);
+    public bool IsOwner(Principal p, SessionDefinition session) => JudgeOf(p).IsOwner(p, session);
 
-    /// <summary>Session read, refusing a revoked share viewer ahead of the provider.</summary>
-    public bool CanReadSession(Principal p, SessionDefinition session) =>
-        !ShareViewerRevoked(p, session.SessionId) && _provider.CanReadSession(p, session);
+    /// <summary>
+    /// Whether <paramref name="p"/> may see the session, by who he is or, unless
+    /// <paramref name="byLink"/> is off, by a tunnel link. A revoked share viewer is refused
+    /// ahead of the provider.
+    /// </summary>
+    public bool CanReadSession(Principal p, SessionDefinition session, bool byLink = true) => Identities(p, byLink)
+        .Any(one => !ShareViewerRevoked(one, session.SessionId) && _provider.CanReadSession(one, session));
 
     /// <summary>Read session recording meta/entries/download (capability + session read).</summary>
-    public bool CanReadRecording(Principal p, SessionDefinition session) =>
-        !ShareViewerRevoked(p, session.SessionId) && _provider.CanReadRecording(p, session);
+    public bool CanReadRecording(Principal p, SessionDefinition session) => Identities(p)
+        .Any(one => !ShareViewerRevoked(one, session.SessionId) && _provider.CanReadRecording(one, session));
 
-    public bool CanCreateSession(Principal p) => _provider.CanCreateSession(p);
+    public bool CanCreateSession(Principal p) => JudgeOf(p).CanCreateSession(p);
 
+    /// <summary>
+    /// Whether <paramref name="p"/> may do <paramref name="action"/> to the session, by who
+    /// he is. A tunnel link counts for nothing here; see <see cref="CanDriveSession"/>.
+    /// </summary>
     public bool CanMutateSession(Principal p, SessionDefinition session, string action) =>
-        _provider.CanMutateSession(p, session, action);
+        JudgeOf(p).CanMutateSession(p, session, action);
 
-    public string ResolveBrowserRole(Principal p, SessionDefinition session) =>
-        _provider.ResolveBrowserRole(p, session);
+    /// <summary>
+    /// Whether <paramref name="p"/> may do <paramref name="action"/> at the session's
+    /// terminal, by who he is or by a control link: hijacking, typing and the input mode.
+    /// Whatever outlives the link or is about the session itself is for <see cref="CanMutateSession"/>.
+    /// </summary>
+    public bool CanDriveSession(Principal p, SessionDefinition session, string action) =>
+        Identities(p).Any(one => CanMutateSession(one, session, action));
+
+    /// <summary>The role at the terminal: the higher one of his own and of his link's.</summary>
+    public string ResolveBrowserRole(Principal p, SessionDefinition session) => Identities(p)
+        .Select(one => _provider.ResolveBrowserRole(one, session))
+        .MaxBy(role => Array.IndexOf(BrowserRoles, role))!;
 }
