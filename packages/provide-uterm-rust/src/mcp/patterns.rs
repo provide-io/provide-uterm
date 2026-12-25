@@ -17,8 +17,8 @@ use thiserror::Error;
 use super::validators::rejection;
 use crate::detection::{compile_py_regex, translate_py_regex};
 
-/// Longest pattern accepted, in characters.
-pub const MAX_USER_PATTERN_LEN: usize = 512;
+/// Longest pattern accepted, in characters: the server refuses a longer one.
+pub const MAX_USER_PATTERN_LEN: usize = 200;
 /// Backtracking steps one match may take.
 const BACKTRACK_LIMIT: usize = 100_000;
 /// Compiled size of a backtracking pattern's linear-time parts.
