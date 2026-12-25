@@ -99,7 +99,7 @@ impl Receiver {
 
     /// The next request.
     pub async fn next(&mut self) -> Received {
-        let next = tokio::time::timeout(crate::server_support::WAIT, self.requests.recv());
+        let next = tokio::time::timeout(super::server_support::WAIT, self.requests.recv());
         next.await.unwrap().unwrap()
     }
 
@@ -156,7 +156,7 @@ pub async fn until(done: impl Fn() -> bool) {
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         }
     };
-    tokio::time::timeout(crate::server_support::WAIT, waited)
+    tokio::time::timeout(super::server_support::WAIT, waited)
         .await
         .unwrap();
 }

@@ -27,18 +27,20 @@ pub enum GroupSignal {
 /// dies (seen on macOS: the kernel completes the fork). While it does, the
 /// group's number is not given away.
 pub(crate) async fn kill_the_rest(leader: i32) {
-    let deadline = tokio::time::Instant::now() + KILLED_GRACE;
-    while signal(leader, GroupSignal::Kill).is_ok()
-        && is_alive(leader)
-        && tokio::time::Instant::now() < deadline
-    {
-        tokio::time::sleep(KILLED_POLL).await;
-    }
+    let killing = async {
+        while is_alive(leader) {
+            // Nobody left to send it to is what is wanted.
+            let _ = signal(leader, GroupSignal::Kill);
+            tokio::time::sleep(KILLED_POLL).await;
+        }
+    };
+    let _ = tokio::time::timeout(KILLED_GRACE, killing).await;
 }
 
 #[cfg(unix)]
 mod group {
     use std::io;
+    use std::path::Path;
 
     use rustix::process::{getpgrp, kill_process_group, test_kill_process_group, Pid, Signal};
 
@@ -46,7 +48,11 @@ mod group {
 
     /// Refuses the groups that must never be signalled: `init`'s (`kill(-1)`
     /// reaches every process) and this process's own.
-    fn judged(leader: i32) -> io::Result<Pid> {
+    ///
+    /// The tests ask this, and never [`signal`], about such a group: with this
+    /// function wrong, they would otherwise end every process of whoever runs
+    /// them.
+    pub(super) fn judged(leader: i32) -> io::Result<Pid> {
         // `from_raw` must not be given a negative number.
         let group = Some(leader).filter(|leader| *leader > 1);
         let group = group.and_then(Pid::from_raw);
@@ -67,15 +73,17 @@ mod group {
     /// not count.
     pub(crate) fn is_alive(leader: i32) -> bool {
         judged(leader).is_ok_and(|group| test_kill_process_group(group).is_ok())
-            && somebody_lives(leader)
+            && somebody_lives(Path::new("/proc"), leader)
     }
 
     /// Linux finds a group for as long as one of its dead is not reaped. For an
     /// orphan that is up to the first process, which in a container is often no
     /// `init` and never does it.
-    #[cfg(target_os = "linux")]
-    fn somebody_lives(leader: i32) -> bool {
-        let Ok(processes) = std::fs::read_dir("/proc") else {
+    ///
+    /// Where there is no process table to read, as on macOS, the system's word
+    /// stands: there the dead are not found.
+    pub(super) fn somebody_lives(table: &Path, leader: i32) -> bool {
+        let Ok(processes) = std::fs::read_dir(table) else {
             return true;
         };
         processes.flatten().any(|process| {
@@ -85,14 +93,8 @@ mod group {
         })
     }
 
-    #[cfg(not(target_os = "linux"))]
-    fn somebody_lives(_: i32) -> bool {
-        true
-    }
-
     /// Whether the line of `/proc/<pid>/stat` is of a living member of a group:
     /// `pid (name) state ppid pgrp ...`, where the name may hold anything.
-    #[cfg(any(target_os = "linux", test))]
     pub(super) fn lives_in(stat: &str, leader: i32) -> bool {
         let Some((_, fields)) = stat.rsplit_once(')') else {
             return false;
@@ -129,8 +131,12 @@ pub(crate) mod tests {
 
     /// A script whose processes do little else than start the next one and
     /// exit, so that one kill rarely reaches all. It says `up` once it does.
-    pub(crate) const FORKING: &str = "trap '' HUP; f() { f & }; \
-        f; f; f; f; f; f; f; f; f; f; f; f; f; f; f; f; echo up; exec sleep 60";
+    ///
+    /// It ends by itself after some seconds: whoever tests killing may be
+    /// killed first, or not be able to kill, and this would go on for good.
+    pub(crate) const FORKING: &str = "trap '' HUP; \
+        f() { [ $1 -gt 0 ] && f $(($1 - 1)) & }; n=1000; \
+        f $n; f $n; f $n; f $n; f $n; f $n; f $n; f $n; echo up; exec sleep 60";
 
     /// Waits until a group is empty, and sees to it if it is not in the end.
     pub(crate) async fn nobody_is_left(leader: i32) {
@@ -181,13 +187,91 @@ pub(crate) mod tests {
         assert!(!is_alive(leader));
     }
 
+    /// Only [`group::judged`] is asked, which sends nothing. No test may hand
+    /// [`signal`] such a number.
     #[test]
     fn some_groups_are_never_signalled() {
         let own = rustix::process::getpgrp().as_raw_pid();
         for leader in [i32::MIN, -1, 0, 1, own] {
-            let refused = signal(leader, GroupSignal::Kill).unwrap_err();
+            let refused = super::group::judged(leader).unwrap_err();
             assert_eq!(refused.kind(), std::io::ErrorKind::PermissionDenied);
-            assert!(!is_alive(leader));
         }
+        for leader in [2, own + 1, i32::MAX] {
+            let judged = super::group::judged(leader).unwrap();
+            assert_eq!(judged.as_raw_pid(), leader);
+        }
+    }
+
+    #[test]
+    fn the_process_table_is_searched_for_somebody_alive() {
+        let table = tempfile::tempdir().unwrap();
+        let lives = |leader| super::group::somebody_lives(table.path(), leader);
+        for (pid, stat) in [
+            ("7", &b"7 (sh) Z 1 7 7 0"[..]),
+            ("8", b"8 (\xff\xfe) S 1 8 8 0"),
+            ("9", b"9 (sh) S 1 8 8 0"),
+        ] {
+            std::fs::create_dir(table.path().join(pid)).unwrap();
+            std::fs::write(table.path().join(pid).join("stat"), stat).unwrap();
+        }
+        std::fs::write(table.path().join("uptime"), "1 1").unwrap();
+        assert!(!lives(7), "dead");
+        assert!(lives(8));
+        assert!(!lives(9), "gone");
+        assert!(super::group::somebody_lives(&table.path().join("none"), 7));
+    }
+
+    /// A script in a group of its own, once it says `up`.
+    #[allow(clippy::unwrap_used)] // a test asserts by panicking.
+    fn started(script: &str) -> (std::process::Child, i32) {
+        use std::io::BufRead as _;
+        use std::os::unix::process::CommandExt as _;
+        let mut child = std::process::Command::new("sh")
+            .args(["-c", script])
+            .process_group(0)
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut line = String::new();
+        let out = child.stdout.take().unwrap();
+        std::io::BufReader::new(out).read_line(&mut line).unwrap();
+        assert_eq!(line, "up\n");
+        let leader = i32::try_from(child.id()).unwrap();
+        (child, leader)
+    }
+
+    #[test]
+    fn a_group_gets_the_signal_that_is_meant() {
+        use std::os::unix::process::ExitStatusExt as _;
+        for (wanted, number) in [(GroupSignal::Terminate, 15), (GroupSignal::Kill, 9)] {
+            let (mut child, leader) = started("echo up; exec sleep 60");
+            assert!(is_alive(leader));
+            signal(leader, wanted).unwrap();
+            assert_eq!(child.wait().unwrap().signal(), Some(number));
+            assert!(!is_alive(leader));
+            assert!(signal(leader, wanted).is_err(), "nobody to send it to");
+        }
+    }
+
+    /// One kill does not reach a child that is being forked just then.
+    #[tokio::test]
+    async fn killing_the_rest_leaves_nobody() {
+        for _ in 0..10 {
+            let (mut child, leader) = started(FORKING);
+            let reaped = std::thread::spawn(move || child.wait());
+            kill_the_rest(leader).await;
+            assert!(!is_alive(leader));
+            assert!(!reaped.join().unwrap().unwrap().success());
+        }
+    }
+
+    /// Stops when nobody is left, and not when its time is up.
+    #[tokio::test]
+    async fn an_empty_group_is_not_waited_for() {
+        let (mut child, leader) = started("echo up");
+        child.wait().unwrap();
+        let before = std::time::Instant::now();
+        kill_the_rest(leader).await;
+        assert!(before.elapsed() < KILLED_GRACE / 2);
     }
 }

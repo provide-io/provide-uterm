@@ -14,8 +14,9 @@ line and column numbers in it, and one pattern can quietly cover several mutants
 of a function; the allowlist keys on content and names exactly one.
 
 What makes a rebuild per mutant affordable is ``--cfg mutation_slice``: see
-src/lib.rs and ci/mutation_slice/. Files under CORE need less of the crate still
-and are run first, on their own. The property tests run from one fixed seed,
+src/lib.rs and ci/mutation_slice/. The perimeter is run in three parts, each with
+as much of the crate as it needs: the files under CORE, those under SERVER, and
+the hub and authentication between them. The property tests run from one fixed seed,
 so that whether a mutant is killed does not change from run to run.
 
 Usage::
@@ -48,7 +49,23 @@ ALLOWLIST_FILE = CRATE / "mutation_equivalents.toml"
 CONFIG = CRATE / ".cargo" / "mutants.toml"
 
 #: The part of the perimeter built with ``--cfg mutation_core`` as well.
-CORE = ("audit", "auth", "controlchannel", "deckmux", "frames", "policy", "redaction", "sanitizer")
+CORE = (
+    "audit",
+    "auth",
+    "controlchannel",
+    "deckmux",
+    "frames",
+    "policy",
+    "processgroup",
+    "redaction",
+    "sanitizer",
+)
+#: The part built with ``--cfg mutation_server`` as well.
+SERVER = ("server",)
+PARTS = ("core", "hub", "server")
+#: The tests that part runs: the unit tests of the hub, which it also builds,
+#: are of no use to it.
+SERVER_TESTS = ("server::", "server_suites::")
 
 #: Property-test cases per property, and the seed they start from.
 PROPTEST_CASES = "32"
@@ -127,9 +144,12 @@ def load_allowlist() -> dict[AllowKey, bool]:
     return allowed
 
 
-def is_core(path: str) -> bool:
-    """Whether a source file, or a glob under src/, is in CORE."""
-    return path.split("/")[1] in CORE
+def part_of(path: str) -> str:
+    """The part a source file, or a glob under src/, belongs to."""
+    module = path.split("/")[1].removesuffix(".rs")
+    if module in CORE:
+        return "core"
+    return "server" if module in SERVER else "hub"
 
 
 def write_config(path: Path, globs: list[str]) -> list[str]:
@@ -145,7 +165,7 @@ def list_mutants(selection: list[str]) -> list[dict[str, Any]]:
     return json.loads(done.stdout) if done.stdout.strip() else []
 
 
-def gate_environment(scratch: Path, *, core: bool) -> dict[str, str]:
+def gate_environment(scratch: Path, part: str) -> dict[str, str]:
     """The environment of a run: isolated, and laid out so fixtures resolve.
 
     cargo-mutants copies the crate into TMPDIR, and the tests read corpora of the
@@ -172,7 +192,7 @@ def gate_environment(scratch: Path, *, core: bool) -> dict[str, str]:
         RUSTUP_HOME=env.get("RUSTUP_HOME", str(user_home / ".rustup")),
         CARGO_INCREMENTAL="0",
         CARGO_PROFILE_DEV_DEBUG="0",
-        RUSTFLAGS="--cfg mutation_slice" + (" --cfg mutation_core" if core else ""),
+        RUSTFLAGS="--cfg mutation_slice" + ("" if part == "hub" else f" --cfg mutation_{part}"),
         PROPTEST_CASES=PROPTEST_CASES,
         PROPTEST_RNG_SEED=PROPTEST_SEED,
         RUST_TEST_THREADS=TEST_THREADS,
@@ -187,18 +207,20 @@ def gate_environment(scratch: Path, *, core: bool) -> dict[str, str]:
     return env
 
 
-def output(*, core: bool) -> Path:
-    """Where the report of one half of the perimeter goes."""
-    return CRATE / f"mutants.out.{'core' if core else 'hub'}"
+def output(part: str) -> Path:
+    """Where the report of one part of the perimeter goes."""
+    return CRATE / f"mutants.out.{part}"
 
 
-def run_mutants(selection: list[str], jobs: int, *, core: bool) -> None:
+def run_mutants(selection: list[str], jobs: int, part: str) -> None:
     """Run cargo-mutants over the selection, leaving its report in output()."""
     command = ["cargo", "mutants", "--jobs", str(jobs), "--cap-lints=true", "--no-shuffle"]
-    command += ["--timeout", str(TEST_TIMEOUT), "--output", str(output(core=core)), "--cargo-arg=--lib", *selection]
+    command += ["--timeout", str(TEST_TIMEOUT), "--output", str(output(part)), "--cargo-arg=--lib", *selection]
+    if part == "server":
+        command += ["--", "--", *SERVER_TESTS]
     # Short, because a Unix socket path has to fit under it.
     with tempfile.TemporaryDirectory(prefix="umut", ignore_cleanup_errors=True) as scratch:
-        done = subprocess.run(command, cwd=CRATE, check=False, env=gate_environment(Path(scratch), core=core))
+        done = subprocess.run(command, cwd=CRATE, check=False, env=gate_environment(Path(scratch), part))
     if done.returncode not in SCORED_EXITS:
         raise SystemExit(f"mutation gate: cargo mutants failed (exit {done.returncode})")
 
@@ -207,8 +229,8 @@ def score(keys: dict[str, AllowKey]) -> int:
     """Judge the reports against the allowlist."""
     allowed = load_allowlist()
     outcomes: list[dict[str, Any]] = []
-    for core in (True, False):
-        report = output(core=core) / "mutants.out"
+    for part in PARTS:
+        report = output(part) / "mutants.out"
         if (report / "outcomes.json").exists():
             found = json.loads((report / "outcomes.json").read_text(encoding="utf-8"))["outcomes"]
             for outcome in found:
@@ -275,8 +297,8 @@ def main() -> int:
         return score(keys)
 
     if not args.iterate:
-        for core in (True, False):
-            shutil.rmtree(output(core=core), ignore_errors=True)
+        for part in PARTS:
+            shutil.rmtree(output(part), ignore_errors=True)
     tested = 0
     with tempfile.TemporaryDirectory(prefix="umutsel") as scratch:
         extra: list[str] = []
@@ -289,12 +311,12 @@ def main() -> int:
             extra += ["--shard", args.shard]
         if args.iterate:
             extra.append("--iterate")
-        for core in (True, False):
-            chosen = [glob for glob in globs if is_core(glob) == core]
+        for part in PARTS:
+            chosen = [glob for glob in globs if part_of(glob) == part]
             selection = [*write_config(Path(scratch) / "mutants.toml", chosen), *extra]
             count = len(list_mutants(selection)) if chosen else 0
             if count:
-                run_mutants(selection, args.jobs, core=core)
+                run_mutants(selection, args.jobs, part)
             tested += count
     if not tested:
         print("mutation gate skipped: nothing in the perimeter was selected")
