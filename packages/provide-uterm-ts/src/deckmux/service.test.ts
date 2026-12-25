@@ -46,7 +46,7 @@ interface ServiceGolden {
     broadcast_from_a_stranger: Broadcast[];
     broadcast_on_unknown_type: Broadcast[];
   };
-  update_wire: Array<{ raw: string; broadcast: Broadcast[]; raised: string | null; warning_reset: boolean }>;
+  update_wire: Array<{ raw: string; broadcast: Broadcast[]; warning_reset: boolean }>;
   update_numbers: Array<{ raw: string; sent: string[]; warning_reset: boolean }>;
   queue: {
     broadcast_on_queue: Broadcast[];
@@ -300,15 +300,11 @@ describe("a presence update", () => {
     expect(manager.checkAutoTransfer(25, ["u2"]).shouldWarn).toBe(record.warning_reset);
   });
 
-  it("refuses a range the reference cannot serialize, and changes nothing", async () => {
-    // Python stores one and then raises TypeError on every later broadcast of
-    // that user; the Go port refuses it, and so does this one.
-    const raised = golden.update_wire.filter((record) => record.raised !== null).map((record) => record.raw);
-    expect(raised).toStrictEqual(
-      ["null", "5", "1.5", "true"].map((value) => `{"type": "presence_update", "scroll_range": ${value}}`),
-    );
+  it("drops the whole of an update whose range is not a list", async () => {
     const { hub, service, ws } = await seated();
-    await service.handleMessage("w1", ws, { type: "presence_update", scroll_line: 9, scroll_range: null });
+    for (const range of [null, 5, 1.5, true]) {
+      await service.handleMessage("w1", ws, { type: "presence_update", scroll_line: 9, scroll_range: range });
+    }
     expect(hub.drain()).toStrictEqual([]);
     expect(service.getPresenceStore("w1").getAll()[0]?.scrollLine).toBe(0);
   });

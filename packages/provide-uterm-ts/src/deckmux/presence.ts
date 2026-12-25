@@ -203,11 +203,9 @@ function holdsNonFinite(value: unknown): boolean {
 /**
  * Check a value a browser set, before any of its update is stored.
  *
- * The reference checks the shape of `selection` and `pin` alone. The rest are
- * stored and re-broadcast the same way, so they are held to the same size; and a
- * `scroll_range` that is not iterable, which the reference stores and then
- * raises on whenever it serializes that user, is refused. The Go port does
- * both too.
+ * The reference caps the size of `selection` and `pin` alone. The rest are
+ * stored and re-broadcast the same way, so they are held to the same size, as
+ * in the Go port.
  *
  * @throws {Error} When the value is refused.
  */
