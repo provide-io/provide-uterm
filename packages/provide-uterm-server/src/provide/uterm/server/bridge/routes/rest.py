@@ -71,6 +71,7 @@ except ImportError as _e:  # pragma: no cover
 
 from provide.telemetry import get_logger
 from provide.uterm.server.bridge.hub.ext import without_secrets
+from provide.uterm.server.bridge.hub.refusals import refusals_answered
 from provide.uterm.server.bridge.models import (
     HijackAcquireRequest,
     HijackHeartbeatRequest,
@@ -317,7 +318,8 @@ async def _hijack_snapshot(
         if isinstance(served, int) and not isinstance(served, bool):
             hs.last_served_event_seq = served
         # Holding the lease grants input, not a way around the output policy.
-        snapshot = await hub.redact_snapshot_for_recipient(worker_id, snapshot, http_request)
+        with refusals_answered():
+            snapshot = await hub.redact_snapshot_for_recipient(worker_id, snapshot, http_request)
     # Re-read lease_expires_at under the lock: a concurrent heartbeat may
     # have extended it during the wait_for_snapshot poll loop.
     fresh_expires = await hub.get_fresh_hijack_expiry(worker_id, hijack_id, hs.lease_expires_at)
@@ -342,7 +344,8 @@ async def _hijack_events(
     if hs is None:
         return JSONResponse({"error": "Invalid or expired hijack session."}, status_code=404)
     events_data = await hub.get_hijack_events_data(worker_id, hijack_id, hs, after_seq, limit)
-    rows = await hub.router.redact_events_for_recipient(worker_id, events_data["rows"], http_request)
+    with refusals_answered():
+        rows = await hub.router.redact_events_for_recipient(worker_id, events_data["rows"], http_request)
     latest_seq = events_data["latest_seq"]
     min_event_seq = events_data["min_event_seq"]
     fresh_expires = events_data["fresh_expires"]

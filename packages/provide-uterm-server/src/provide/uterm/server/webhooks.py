@@ -319,6 +319,8 @@ class WebhookManager:
         )
         if still_wanted is not None and not await still_wanted():
             return None
+        if event_bus is not None:
+            event_bus.require_room(session_id)
         self._webhooks[cfg.webhook_id] = cfg
         task = asyncio.create_task(self._delivery_loop(cfg, event_bus, view))
         task.add_done_callback(
