@@ -22,10 +22,13 @@ mod known_hosts;
 mod net;
 mod options;
 mod ssh;
+mod stream;
 mod telnet;
 mod telnet_negotiate;
 mod telnet_parse;
 mod utf8;
+mod websocket;
+mod ws_tls;
 
 use std::future::Future;
 use std::pin::Pin;
@@ -43,6 +46,8 @@ pub use options::{
     DEFAULT_WRITE_TIMEOUT, MAX_MESSAGE_BYTES_LIMIT, MAX_TIMEOUT,
 };
 pub use ssh::SshTransport;
+pub use stream::{TextSink, TextSource, WebSocketStreamReader, WebSocketStreamWriter};
+pub use stream::{MAX_PENDING_WRITE_BYTES, MAX_READ_BYTES};
 pub use telnet::{TelnetTransport, MAX_RX_BUF_BYTES, MAX_TX_BACKLOG_BYTES};
 pub use telnet_negotiate::TelnetNegotiator;
 pub use telnet_parse::{
@@ -51,6 +56,7 @@ pub use telnet_parse::{
     TELNET_NAWS, TELNET_SB, TELNET_SE, TELNET_SGA, TELNET_TTYPE, TELNET_WILL, TELNET_WONT,
 };
 pub use utf8::Utf8Decoder;
+pub use websocket::WebSocketTransport;
 
 /// The boxed future every [`ConnectionTransport`] operation returns, so the
 /// trait stays usable as `dyn ConnectionTransport`.
