@@ -117,7 +117,7 @@ func TestTunnelWorkerConnMethods(t *testing.T) {
 	if err := wc.SendHTTPControl(ctx, map[string]any{"type": "x"}); err != nil {
 		t.Fatalf("SendHTTPControl: %v", err)
 	}
-	if err := wc.Close(ctx); err != nil {
+	if err := wc.Close(ctx, 1000, ""); err != nil {
 		t.Logf("Close: %v", err)
 	}
 }

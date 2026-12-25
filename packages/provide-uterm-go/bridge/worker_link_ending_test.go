@@ -148,3 +148,14 @@ func TestTheEndDoesNotOutliveItsConnection(t *testing.T) {
 	cancel()
 	soon(t, done, "return")
 }
+
+// A connection may be over before the session is.
+func TestTheConnectionMayEndFirst(t *testing.T) {
+	b := New(Config{Worker: &endingWorker{}, WorkerID: "w"})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	b.endLoop(ctx, make(chan struct{}))
+	if len(b.sendQ) > 0 {
+		t.Error("the session has not ended")
+	}
+}

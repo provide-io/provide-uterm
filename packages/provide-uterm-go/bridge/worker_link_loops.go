@@ -166,6 +166,9 @@ func (b *TermBridge) recvLoop(ctx context.Context, cancel context.CancelFunc, co
 		msgType, raw, err := conn.Read(ctx)
 		if err != nil {
 			b.logger.Debug("recv_loop_read_error", "worker_id", b.workerID, "error", err.Error())
+			if websocket.CloseStatus(err) == WorkerReplacedCloseCode {
+				err = ErrReplaced
+			}
 			b.setConnErr(err)
 			return
 		}

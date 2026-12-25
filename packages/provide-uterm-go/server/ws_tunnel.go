@@ -106,7 +106,7 @@ func (s *Server) tunnelRecvLoop(ctx context.Context, conn *websocket.Conn, worke
 			return
 		}
 		if !s.deps.Hub.IsActiveWorker(bg, workerID, wc) {
-			_ = conn.Close(websocket.StatusNormalClosure, "")
+			hub.CloseReplaced(bg, wc)
 			return
 		}
 		if len(raw) > max || len(raw) < 2 {
@@ -216,8 +216,8 @@ func (c *tunnelWorkerConn) SendHTTPControl(ctx context.Context, msg map[string]a
 }
 
 // Close implements hub.WorkerCloser.
-func (c *tunnelWorkerConn) Close(_ context.Context) error {
-	return c.conn.Close(websocket.StatusNormalClosure, "")
+func (c *tunnelWorkerConn) Close(_ context.Context, code int, reason string) error {
+	return c.conn.Close(websocket.StatusCode(code), reason)
 }
 
 // Ensure tunnelWorkerConn satisfies hub.TunnelSender at compile time.

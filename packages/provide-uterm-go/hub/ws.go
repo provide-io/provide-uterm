@@ -31,11 +31,11 @@ type BrowserCloser interface {
 }
 
 // WorkerCloser is the optional close surface of a worker WebSocket, used by
-// [TermHub.DisconnectWorker] to programmatically tear the worker socket down.
-// A worker WS that does not implement it is simply detached without a close.
+// [TermHub.DisconnectWorker] to programmatically tear the worker socket down, and
+// for a worker that a later connection of its id replaces. A worker WS that does not implement it is simply detached without a close.
 type WorkerCloser interface {
-	// Close closes the worker connection.
-	Close(ctx context.Context) error
+	// Close closes the worker connection with a WebSocket close code and reason.
+	Close(ctx context.Context, code int, reason string) error
 }
 
 // TunnelSender is the binary-tunnel outbound surface. A worker whose state has

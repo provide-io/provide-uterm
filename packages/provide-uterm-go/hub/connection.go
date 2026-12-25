@@ -10,6 +10,8 @@ import (
 	"crypto/subtle"
 	"errors"
 	"strings"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bridge"
 )
 
 // ConnectionManager owns the worker/browser connection-churn surface: the REST
@@ -89,6 +91,14 @@ func (c *ConnectionManager) RegisterWorker(ctx context.Context, workerID string,
 // older one is not to displace. Port of WorkerReplacedError.
 var ErrWorkerReplaced = errors.New("a newer connection of the worker stands")
 
+// CloseReplaced tells a worker that a later connection of its id stands. It may be
+// gone already. Port of close_replaced.
+func CloseReplaced(ctx context.Context, ws WorkerWS) {
+	if closer, ok := ws.(WorkerCloser); ok {
+		_ = closer.Close(ctx, bridge.WorkerReplacedCloseCode, bridge.WorkerReplacedReason) //nolint:errcheck // see above
+	}
+}
+
 // NextArrival numbers the connections of workers in the order they arrive. A route
 // takes a number before it answers the upgrade, for the answer may take longer than
 // the worker waits: it comes back, and its older connection is registered after the
@@ -133,6 +143,7 @@ func (c *ConnectionManager) RegisterWorkerWithTransport(
 		if prevWasHijacked {
 			st.clearDashboardOwner()
 		}
+		replaced := st.WorkerWS
 		st.WorkerWS = ws
 		st.WorkerArrival = arrival
 		st.IsTunnelWorker = isTunnel
@@ -141,6 +152,10 @@ func (c *ConnectionManager) RegisterWorkerWithTransport(
 		st.HelloApplied = false
 		st.WorkerGeneration++
 		hub.lock.Unlock()
+		if replaced != nil && replaced != ws {
+			// Not waited for: a peer that is gone answers no close.
+			go CloseReplaced(context.WithoutCancel(ctx), replaced)
+		}
 		hub.logger.Info(eventSessionRegistered, "worker_id", workerID, "session_type", "worker")
 		return prevWasHijacked, nil
 	}

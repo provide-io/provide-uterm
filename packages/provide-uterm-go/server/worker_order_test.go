@@ -8,6 +8,7 @@ package server
 import (
 	"bufio"
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -17,6 +18,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bridge"
 )
 
 // lateUpgrade answers the upgrade of a connection, and has the server do nothing
@@ -35,8 +38,7 @@ func (w *lateUpgrade) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 }
 
 // A worker that connects again is the worker, even if the server comes to its
-// older connection only afterwards. The older one is told goodbye, as one that is
-// replaced is.
+// older connection only afterwards. The older one is told so.
 func TestAnOlderConnectionDoesNotDisplaceANewerOne(t *testing.T) {
 	for _, path := range []string{"/ws/worker/w1/term", "/tunnel/w1"} {
 		ts := newTestServer(t, nil)
@@ -79,7 +81,7 @@ func TestAnOlderConnectionDoesNotDisplaceANewerOne(t *testing.T) {
 				}
 			}
 		}
-		if err := ends(older); websocket.CloseStatus(err) != websocket.StatusNormalClosure {
+		if err := ends(older); websocket.CloseStatus(err) != bridge.WorkerReplacedCloseCode {
 			t.Errorf("%s: the older connection ended with %v", path, err)
 		}
 		go func() { _, _ = ts.hub.DisconnectWorker(ctx, "w1") }() // waits for the worker's goodbye
@@ -123,3 +125,42 @@ func TestAWorkerThatComesBackServesTheLease(t *testing.T) {
 		}
 	}
 }
+
+// Two workers of one id do not displace each other for ever: the one that lost its
+// place is told at once, though it says nothing, and does not come back.
+func TestAReplacedWorkerStaysAway(t *testing.T) {
+	for _, path := range []string{"/ws/worker/w1/term", "/tunnel/w1"} {
+		ts := newTestServer(t, nil)
+		ts.reg.add("w1", "admin1", "public")
+		base, stop := wsServer(t, ts)
+		gaveUp := make(chan error, 1)
+		older := bridge.New(bridge.Config{
+			Worker: idleWorker{}, WorkerID: "w1", ManagerURL: strings.Replace(base, "ws", "http", 1),
+			GaveUp: func(why error) { gaveUp <- why },
+		})
+		older.Start(t.Context())
+		waitUntil(t, 5*time.Second, func() bool { return ts.hub.HasWorkerHello("w1") })
+		newer, _, err := websocket.Dial(t.Context(), base+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case why := <-gaveUp:
+			if !errors.Is(why, bridge.ErrReplaced) {
+				t.Errorf("%s: %v", path, why)
+			}
+		case <-time.After(5 * time.Second):
+			t.Errorf("%s: the older worker is still there", path)
+		}
+		older.Stop()
+		_ = newer.CloseNow()
+		stop()
+	}
+}
+
+// idleWorker is a worker without a session.
+type idleWorker struct{}
+
+func (idleWorker) Session() bridge.Session                 { return nil }
+func (idleWorker) SetHijacked(context.Context, bool) error { return nil }
+func (idleWorker) RequestStep(context.Context) error       { return nil }

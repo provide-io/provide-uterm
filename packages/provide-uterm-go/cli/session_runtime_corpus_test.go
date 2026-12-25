@@ -9,8 +9,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
+
+	"github.com/coder/websocket"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bridge"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
@@ -134,6 +139,25 @@ func TestSessionRuntimeCorpus(t *testing.T) {
 	link.AttemptEnded(errors.New("late"))
 	link.gaveUp(bridge.ErrUpstreamEnded)
 	check(r, "recovered")
+
+	var code int
+	if err := json.Unmarshal(rows["replaced_close_code"], &code); err != nil || code != bridge.WorkerReplacedCloseCode {
+		t.Errorf("replaced_close_code: %d, %v", code, err)
+	}
+	r = session("shell", replacing(t))
+	start(r)
+	check(r, "replaced")
+}
+
+// replacing is a hub that has another worker as soon as there is one.
+func replacing(t *testing.T) string {
+	hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if c, err := websocket.Accept(w, r, nil); err == nil {
+			_ = c.Close(bridge.WorkerReplacedCloseCode, bridge.WorkerReplacedReason)
+		}
+	}))
+	t.Cleanup(hub.Close)
+	return hub.URL
 }
 
 // canceled is a context that is over.
@@ -170,5 +194,37 @@ func TestTheErrorOfASessionShowsNoSecret(t *testing.T) {
 	if shown := shownError(errors.New("dial: Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123456789")); *shown ==
 		"dial: Authorization: Bearer abcdefghijklmnopqrstuvwxyz0123456789" {
 		t.Error("shown as it is")
+	}
+}
+
+// The last thing a program prints reaches the hub, whose last screen shows it.
+func TestTheLastWordsOfAProgramReachTheHub(t *testing.T) {
+	sink, url := newWorkerSink(t)
+	r := NewSessionRegistry(&serverconfig.UtermServerConfig{})
+	r.SetHubLink(t.Context(), hub.NewTermHub(hub.TermHubConfig{}), url, "")
+	r.seed(serverconfig.SessionDefinition{
+		SessionID: "s1", ConnectorType: "shell", InputMode: "open",
+		ConnectorConfig: map[string]any{"command": []any{"/bin/sh", "-c", "sleep 0.2; echo last words"}},
+	})
+	if _, err := r.StartSession(t.Context(), "s1"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the end", func() bool {
+		status, _ := r.GetSession(t.Context(), "s1")
+		return status.LastError != nil && *status.LastError == bridge.ErrUpstreamEnded.Error()
+	})
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+	var last string
+	for _, frame := range sink.ctrl {
+		if frame["type"] == "snapshot" {
+			last, _ = frame["screen"].(string)
+		}
+	}
+	if !strings.Contains(last, "last words") {
+		t.Errorf("the last screen: %q", last)
+	}
+	if (&sessionWorker{conn: &fakeConnector{}}).Ended() != nil {
+		t.Error("a connector without a session does not say that it ended")
 	}
 }

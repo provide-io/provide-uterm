@@ -86,6 +86,10 @@ type EndingWorker interface {
 // ErrUpstreamEnded is why a bridge gave up whose worker's session ended by itself.
 var ErrUpstreamEnded = errors.New("the session's program or peer ended")
 
+// ErrReplaced is why a bridge gave up whose hub has another worker under its id. Coming
+// back would displace that one, and it this one, for ever.
+var ErrReplaced = errors.New("another worker took over this session")
+
 // MessageHandler is an app-specific control-message handler registered via
 // RegisterMessageHandler. It receives the full decoded control message.
 type MessageHandler func(ctx context.Context, msg map[string]any) error
@@ -414,6 +418,11 @@ func (b *TermBridge) run(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		if errors.Is(err, ErrReplaced) {
+			b.logger.Warn("term_bridge_replaced", "worker_id", b.workerID)
+			b.giveUp(err)
+			return
+		}
 		if (status != 0 || permanentURL) && b.handlePermanentError(status, permanentURL) {
 			b.giveUp(err)
 			return
@@ -579,10 +588,11 @@ func (b *TermBridge) resetConnErr() {
 
 // setConnErr records err as what ended the connection, unless something
 // already did: the loop that fails first names the end, and the other loop's
-// resulting cancellation does not overwrite it.
+// resulting cancellation does not overwrite it. Only that the worker was replaced
+// counts whenever it is read, since a write may have failed for it before.
 func (b *TermBridge) setConnErr(err error) {
 	b.mu.Lock()
-	if b.endErr == nil {
+	if b.endErr == nil || errors.Is(err, ErrReplaced) {
 		b.endErr = err
 	}
 	b.mu.Unlock()
