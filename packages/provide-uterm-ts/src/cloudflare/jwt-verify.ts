@@ -198,9 +198,12 @@ export async function verifyRs256(
  */
 export async function requestJwks(url: string): Promise<unknown> {
   if (!url.startsWith("http://") && !url.startsWith("https://")) {
-    throw new JwtValidationError(`JWKS URL must be http(s), got: ${url}`);
+    throw new JwtValidationError("JWKS URL must be http(s)");
   }
-  const response = await fetch(url);
+  const response = await fetch(url).catch((error: Error) => {
+    // Only its kind: what fetch says may quote the URL.
+    throw new JwtValidationError(`JWKS fetch failed: ${error.name}`);
+  });
   if (!response.ok) {
     throw new JwtValidationError(`JWKS fetch failed: ${response.status}`);
   }

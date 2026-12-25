@@ -463,6 +463,14 @@ describe("checking a signature", () => {
     await expect(requestJwks("file:///etc/passwd")).rejects.toThrow(/must be http/);
   });
 
+  it.each([
+    // Node's own refusal of a URL with credentials quotes the whole of it.
+    ["https://user:hunter2@idp.invalid/jwks", "JWKS fetch failed: TypeError"], // pragma: allowlist secret
+    ["ftp://user:hunter2@idp.invalid/jwks", "JWKS URL must be http(s)"], // pragma: allowlist secret
+  ])("says nothing of %j when it refuses it", async (url, said) => {
+    await expect(requestJwks(url)).rejects.toThrow(new JwtValidationError(said));
+  });
+
   it("refuses a JWKS endpoint that answers with an error", async () => {
     const original = globalThis.fetch;
     globalThis.fetch = (async () => new Response("nope", { status: 503 })) as typeof fetch;
