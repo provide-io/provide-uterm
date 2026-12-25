@@ -21,6 +21,8 @@ differently admits somebody the reference refuses.
 * ``webhook_allow``: a delegated decision, from the raw 200 response body. Only
   the JSON literal ``true`` under ``allow`` allows. It binds every webhook that
   answers ``allow``: authorization, input policy, and the manager's spawn gate.
+* ``webhook_timestamps``: whether a correctly signed request with this
+  timestamp header is fresh. One that names no instant never is.
 
 Usage (from the repository root)::
 
@@ -42,6 +44,7 @@ from provide.uterm.server.auth import LocalIdentityProvider, _admin_session_scop
 from provide.uterm.server.authorization import WebhookAuthorizationProvider
 from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.models import AuthConfig
+from provide.uterm.server.webhook_signing import build_webhook_signature, verify_webhook_signature
 
 OUT = Path(__file__).with_name("security_identity_golden.json")
 
@@ -142,6 +145,33 @@ ALLOW_BODIES: list[tuple[str, str]] = [
     ("not json", "allow"),
 ]
 
+WEBHOOK_SECRET = "webhook-signing-secret"  # noqa: S105  # pragma: allowlist secret
+WEBHOOK_BODY = '{"allow": true}'
+WEBHOOK_NOW = 1700000000.0
+WEBHOOK_TIMESTAMPS = [
+    "1700000000",
+    "1700000000.5",
+    "1699999700",
+    "1699999699",
+    "1700000301",
+    "nan",
+    "NaN",
+    "-nan",
+    "+nan",
+    "inf",
+    "-inf",
+    "Infinity",
+    "1e999",
+    "soon",
+]
+
+
+def _timestamp_case(timestamp: str) -> dict[str, Any]:
+    body = WEBHOOK_BODY.encode()
+    signature = build_webhook_signature(WEBHOOK_SECRET, body, timestamp)
+    fresh = verify_webhook_signature(WEBHOOK_SECRET, body, signature, timestamp, now=WEBHOOK_NOW)
+    return {"timestamp": timestamp, "signature": signature, "verifies": fresh}
+
 
 class _Response:
     status_code = 200
@@ -217,6 +247,12 @@ def main() -> None:
         "header_mode": [_header_case(*case) for case in HEADER_CASES],
         "ssh_gateway": [asyncio.run(_ssh_case(*case)) for case in SSH_SEQUENCES],
         "webhook_allow": [asyncio.run(_allow_case(*case)) for case in ALLOW_BODIES],
+        "webhook_timestamps": {
+            "secret": WEBHOOK_SECRET,
+            "body": WEBHOOK_BODY,
+            "now": WEBHOOK_NOW,
+            "cases": [_timestamp_case(timestamp) for timestamp in WEBHOOK_TIMESTAMPS],
+        },
     }
     OUT.write_text(json.dumps(corpus, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"wrote {OUT}")

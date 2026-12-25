@@ -434,5 +434,82 @@
       "body": "allow",
       "name": "not json"
     }
-  ]
+  ],
+  "webhook_timestamps": {
+    "body": "{\"allow\": true}",
+    "cases": [
+      {
+        "signature": "sha256=6d88e7115a9764dc355393d55cf2983d2378247cdfeb9eb1c2f48bee966788ce",
+        "timestamp": "1700000000",
+        "verifies": true
+      },
+      {
+        "signature": "sha256=b527c8711de37281bcef97b4119e009cd8a3a581d04fb7afb030909f99f358ba",
+        "timestamp": "1700000000.5",
+        "verifies": true
+      },
+      {
+        "signature": "sha256=aa67d975f60becbc3a1ed4ffe5e4db72690f989e57ab1eca6f97dfc03c0df127",
+        "timestamp": "1699999700",
+        "verifies": true
+      },
+      {
+        "signature": "sha256=e2ab6630e437d9b2c06f266c39d17aca85e5d2f0257ef8cb8905806d2aaabbe1",
+        "timestamp": "1699999699",
+        "verifies": false
+      },
+      {
+        "signature": "sha256=f4cf93f3f9a1d4f3e0743344350c2a880343599c3df62547149746c754271dc2",
+        "timestamp": "1700000301",
+        "verifies": false
+      },
+      {
+        "signature": "sha256=b2cceb9ccb48a716bf3b030cc10d2ac1281ef6d55c84fe0a5c6b8113a4d53253",
+        "timestamp": "nan",
+        "verifies": false
+      },
+      {
+        "signature": "sha256=9914368c9d2642fc55a01d53d32267220c7595d73c6bc0e313add432e32b9361",
+        "timestamp": "NaN",
+        "verifies": false
+      },
+      {
+        "signature": "sha256=0c561ceffea28eb1d74d52df2abcf339c583bd2351855ce5d5133390a515b716",
+        "timestamp": "-nan",
+        "verifies": false
+      },
+      {
+        "signature": "sha256=d2291fba6373a4ad2f035c3d855b9c70e29c7affbc10d9b8ef1dfb60f4367ca8",
+        "timestamp": "+nan",
+        "verifies": false
+      },
+      {
+        "signature": "sha256=2ad8661a4e8e19d3c50f8c86cd16c6b7332612236b1ea6fa896026ca340daacb",
+        "timestamp": "inf",
+        "verifies": false
+      },
+      {
+        "signature": "sha256=7ab16e2adfa93e26dd11e22f3ef5830f95746958b30be1568d602475be455bb1",
+        "timestamp": "-inf",
+        "verifies": false
+      },
+      {
+        "signature": "sha256=d1d1c4c1e040cfe0d7652f3d0c78fce1e46f8e322cd5ae8adc48a4496d7ef881",
+        "timestamp": "Infinity",
+        "verifies": false
+      },
+      {
+        "signature": "sha256=77d15ffa76ba12943f754ceec5c50dcb131ae291b2c7e6374ad69f180860af26",
+        "timestamp": "1e999",
+        "verifies": false
+      },
+      {
+        "signature": "sha256=b712d3f1be8e583c97d37acf28e21f8772e6240c347a7b46606aa1a3afd3a5fe",
+        "timestamp": "soon",
+        "verifies": false
+      }
+    ],
+    "now": 1700000000.0,
+    "secret": "webhook-signing-secret"
+  }
 }
