@@ -6,20 +6,21 @@
 /**
  * Which of the Worker's routes are served without asking who is calling.
  *
- * What this port has of the Worker is what decides about a request, not the
- * `fetch` that answers it: a path that `publicRoute` does not name goes on to
- * the routes that ask. The lists are written out on purpose. A route that is
- * new fails here until somebody has looked at it and entered it.
+ * A path that `publicRoute` does not name goes on to the routes that ask. The
+ * lists are written out on purpose. A route that is new fails here until
+ * somebody has looked at it and entered it.
  */
 
 import { describe, expect, it } from "vitest";
 import { API_ROUTE_REGISTRY, API_ROUTES } from "../api-routes/index.ts";
+import { ENV, request } from "../testing/cf-session.ts";
 import {
   browserSubjectForRequest,
   DO_ROUTE_PATTERNS,
   defaultConfig,
   dispatchApiRoute,
   extractWorkerId,
+  handleRequest,
   PUBLIC_ROUTES,
   publicRoute,
   resolveSpaRoute,
@@ -81,6 +82,9 @@ const PROXIED = [
   ["^\\/worker\\/(?<worker_id>[a-zA-Z0-9_-]{1,64})\\/(?:input_mode|disconnect_worker)$", "/worker/s/input_mode"],
 ];
 
+/** The Worker's own, for somebody with a token. */
+const OWN = ["/api/lifecycle/capabilities", "/api/lifecycle/browser-quota", "/api/lifecycle/governance"];
+
 /** Pages, for a token or a share cookie. `/s/` takes an invite in the place of one. */
 const PAGES = [
   "/",
@@ -119,6 +123,11 @@ describe("the Worker's routes", () => {
   it.each(PAGES)("ask who is calling: %s", (path) => {
     expect(publicRoute(path)).toBeUndefined();
     expect(resolveSpaRoute(path)).toBeDefined();
+  });
+
+  it.each(OWN)("ask who is calling: %s", async (path) => {
+    const response = await handleRequest(request(path), ENV);
+    expect(response.status).toBe(401);
   });
 
   it("know nobody by a request without credentials", async () => {

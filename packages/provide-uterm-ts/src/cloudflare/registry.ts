@@ -23,7 +23,7 @@ export interface SessionRegistryKV {
   get(key: string): Promise<string | null | undefined>;
   put(key: string, value: string): Promise<void>;
   delete(key: string): Promise<void>;
-  list(options: { prefix: string }): Promise<unknown>;
+  list(options: { prefix: string; cursor?: string }): Promise<unknown>;
 }
 
 /** A Worker environment, which may or may not have a registry bound. */
@@ -256,6 +256,26 @@ function listedKeys(result: unknown): string[] {
 }
 
 /**
+ * The key of every session's entry.
+ *
+ * The store hands out a thousand at a time, and says where to go on.
+ *
+ * @throws Whatever the store does.
+ */
+export async function listSessionKeys(kv: SessionRegistryKV): Promise<string[]> {
+  const names: string[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await kv.list({ prefix: KV_PREFIX, ...(cursor === undefined ? {} : { cursor }) });
+    names.push(...listedKeys(page));
+    const more = isObject(page) && page.list_complete === false ? page.cursor : undefined;
+    // The same place again would be asked for without an end.
+    cursor = typeof more === "string" && more !== "" && more !== cursor ? more : undefined;
+  } while (cursor !== undefined);
+  return names;
+}
+
+/**
  * Every session's entry, with credential material stripped.
  *
  * One unreadable entry is stepped over rather than costing the listing.
@@ -267,7 +287,7 @@ export async function listKvSessions(env: RegistryEnv): Promise<Array<Record<str
   }
   let names: string[];
   try {
-    names = listedKeys(await kv.list({ prefix: KV_PREFIX }));
+    names = await listSessionKeys(kv);
   } catch {
     return [];
   }
