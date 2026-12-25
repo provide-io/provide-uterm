@@ -10,6 +10,7 @@
 
 mod gateway_support;
 
+use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -364,7 +365,7 @@ async fn an_unproven_key_lends_no_identity() {
 
     let mut client = gateway.connect().await;
     let public = key.public_key().clone();
-    let mut forger = Forger;
+    let mut forger = Forger { signs: true };
     let auth = client.authenticate_publickey_with("alice", public, None, &mut forger);
     assert!(matches!(auth.await, Ok(AuthResult::Failure { .. })));
     let auth = client.authenticate_password("alice", "pw").await; // pragma: allowlist secret
@@ -382,8 +383,101 @@ async fn an_unproven_key_lends_no_identity() {
     assert_eq!(peer.control().await["token"], "alices");
 }
 
-/// Signs with zeros.
-struct Forger;
+/// Knows alice's key and bob's.
+struct Known(HashMap<String, &'static str>);
+
+#[async_trait]
+impl SshKeyResolver for Known {
+    async fn resolve(
+        &self,
+        fingerprint: &str,
+        _: &[u8],
+        _: &str,
+    ) -> Result<Option<ResolvedIdentity>, AuthError> {
+        let name = self.0.get(fingerprint).filter(|name| **name != "mallory");
+        Ok(name.map(|name| ResolvedIdentity {
+            subject: format!("user:{name}"),
+            claims: Map::new(),
+            fingerprint: fingerprint.to_owned(),
+        }))
+    }
+}
+
+/// The reference's sequences of login requests, over the wire.
+#[tokio::test]
+async fn a_session_is_whose_key_signed_it() {
+    let corpus = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../provide-uterm-ts/testdata/security_identity_golden.json"
+    );
+    let corpus: Value = serde_json::from_str(&std::fs::read_to_string(corpus).unwrap()).unwrap();
+    let rows = corpus["ssh_gateway"].as_array().unwrap();
+    assert_eq!(rows.len(), 11);
+    let keys = ["alice", "bob", "mallory"].map(|name| (name, new_key()));
+    let key_of = |name: &str| &keys.iter().find(|(n, _)| *n == name).unwrap().1;
+    // The token a session resumes with tells whose key was accepted.
+    let dir = tempfile::tempdir().unwrap();
+    for (name, key) in &keys {
+        let file = TokenFile::for_fingerprint(dir.path(), Some(&fingerprint(key))).unwrap();
+        file.save(&ResumeToken::new(name, None).unwrap()).await;
+    }
+    for row in rows {
+        let mut upstream = Upstream::start().await;
+        let known = keys.iter().map(|(name, key)| (fingerprint(key), *name));
+        let known = Known(known.collect());
+        let gateway = start(&upstream.url, |o| {
+            o.token_file = Some(dir.path().to_owned());
+            if row["resolver"] == true {
+                o.key_resolver = Some(Arc::new(known));
+            }
+        })
+        .await;
+        let mut client = gateway.connect().await;
+        for request in row["requests"].as_array().unwrap() {
+            let request = request.as_str().unwrap();
+            let (kind, name) = request.split_once(':').unwrap_or((request, ""));
+            match kind {
+                "probe" | "badsig" => {
+                    let public = key_of(name).public_key().clone();
+                    let mut forger = Forger {
+                        signs: kind == "badsig",
+                    };
+                    let auth =
+                        client.authenticate_publickey_with("user", public, None, &mut forger);
+                    assert!(!matches!(auth.await, Ok(AuthResult::Success)));
+                }
+                "signed" => assert!(login_with(&mut client, key_of(name)).await),
+                "password" => {
+                    let auth = client.authenticate_password("user", "pw").await; // pragma: allowlist secret
+                    assert_eq!(auth.unwrap(), AuthResult::Success);
+                }
+                _ => {
+                    let auth = client.authenticate_keyboard_interactive_start("user", None);
+                    let auth = auth.await.unwrap();
+                    assert!(matches!(auth, KeyboardInteractiveAuthResponse::Success));
+                }
+            }
+        }
+        let _channel = shell(&client).await;
+        let mut peer = upstream.peer().await;
+        if let Some(subject) = row["identity"]["subject"].as_str() {
+            let identity = peer.control().await;
+            assert_eq!(identity["subject"], subject, "{}", row["name"]);
+            let name = subject.trim_start_matches("user:");
+            assert_eq!(identity["fingerprint"], fingerprint(key_of(name)));
+        }
+        if let Some(name) = row["accepted_key"].as_str() {
+            assert_eq!(peer.control().await["token"], name, "{}", row["name"]);
+        }
+        // Nothing else was claimed: the hello comes next.
+        peer.hello().await;
+    }
+}
+
+/// Signs with zeros, or having offered a key does not sign at all.
+struct Forger {
+    signs: bool,
+}
 
 #[derive(Debug)]
 struct Gone;
@@ -403,6 +497,9 @@ impl russh::Signer for Forger {
         _: Option<HashAlg>,
         mut request: Vec<u8>,
     ) -> Result<Vec<u8>, Self::Error> {
+        if !self.signs {
+            return Err(Gone);
+        }
         let algorithm = b"ssh-ed25519";
         request.extend([0, 0, 0, 83, 0, 0, 0, 11]);
         request.extend(algorithm);
