@@ -7,6 +7,7 @@ package sqlite_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -17,37 +18,48 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlplane/sqlite"
 )
 
+// TestDatabaseURLCorpus replays controlplane_golden.json § database_url, which
+// the reference recorded.
+func TestDatabaseURLCorpus(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile("../../../provide-uterm-ts/testdata/controlplane_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		Rows []struct {
+			URL         string
+			Path, Error *string
+		} `json:"database_url"`
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil || len(corpus.Rows) == 0 {
+		t.Fatalf("%d rows, %v", len(corpus.Rows), err)
+	}
+	for _, row := range corpus.Rows {
+		got, err := sqlite.ResolveDatabasePath(row.URL)
+		if row.Path == nil {
+			if err == nil || err.Error() != *row.Error {
+				t.Errorf("%q = %q, %v, want %s", row.URL, got, err, *row.Error)
+			}
+		} else if err != nil || got != *row.Path {
+			t.Errorf("%q = %q, %v, want %q", row.URL, got, err, *row.Path)
+		}
+	}
+}
+
+// What the corpus does not say.
 func TestResolveDatabasePathVariants(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ url, want string }{
-		{":memory:", ":memory:"},
-		{"file::memory:", ":memory:"},
-		{"sqlite://:memory:", ":memory:"},
-		{"sqlite:///:memory:", ":memory:"},
-		{"sqlite://", ":memory:"},
 		{"sqlite:", ":memory:"},
-		{"/tmp/plain/path.db", "/tmp/plain/path.db"},
-		{"relative.db", "relative.db"},
 		{"C:/db/cp.db", "C:/db/cp.db"},
-		{"sqlite:///tmp/abs/db.sqlite", "/tmp/abs/db.sqlite"},
-		{"SQLite:///tmp/db", "/tmp/db"},
-		{"sqlite+aiosqlite:///x/y.db", "/x/y.db"},
-		{"sqlite:///x/y.db?mode=ro#f", "/x/y.db"},
-		{"sqlite:///C:/Users/cp.db", "C:/Users/cp.db"},
 		{"sqlite:///C:", "C:"},
-		{"sqlite://C:/Users/cp.db", "C:/Users/cp.db"},
 		{"sqlite:///a%20b/%C3%A9.db", "/a b/\u00e9.db"},
 		// An escape is decoded once, and an incomplete one is left alone.
 		{"sqlite:///%25zz", "/%zz"},
 		{"sqlite:///%2541", "/%41"},
 		{"sqlite:///%4", "/%4"},
 		{"sqlite:///%zz", "/%zz"},
-		// A drive is no scheme, and a path may have anything in it.
-		{"C://db/cp.db", "C://db/cp.db"},
-		{"/srv/a://b.db", "/srv/a://b.db"},
-		{"dir/a://b.db", "dir/a://b.db"},
-		{`dir\a://b.db`, `dir\a://b.db`},
-		{"a:b.db", "a:b.db"},
 	} {
 		if got, err := sqlite.ResolveDatabasePath(tc.url); got != tc.want || err != nil {
 			t.Errorf("ResolveDatabasePath(%q) = %q, %v, want %q", tc.url, got, err, tc.want)

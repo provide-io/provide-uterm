@@ -42,7 +42,7 @@ func ResolveDatabasePath(databaseURL string) (string, error) {
 	if !strings.EqualFold(scheme, "sqlite") && !strings.EqualFold(scheme, "sqlite+aiosqlite") {
 		// One letter is a Windows drive, and with a separator in it it is a path.
 		if strings.HasPrefix(rest, "//") && len(scheme) != 1 && !strings.ContainsAny(scheme, `/\`) {
-			return "", refusedURL("is of no kind the sqlite backend opens")
+			return "", refusedURL("the database URL is of no kind the sqlite backend opens (use a path or ")
 		}
 		return databaseURL, nil
 	}
@@ -60,13 +60,13 @@ func ResolveDatabasePath(databaseURL string) (string, error) {
 	path = percentDecode(path)
 	switch {
 	case !utf8.ValidString(path):
-		return "", refusedURL("does not decode to UTF-8")
+		return "", refusedURL("the database URL does not decode to UTF-8 (use a path or ")
 	case host == memoryURL:
 		return memoryURL, nil
 	case isDrive(host):
 		return host + path, nil
 	case host != "":
-		return "", refusedURL("has an unsupported host component")
+		return "", refusedURL("sqlite URL has an unsupported host component (use ")
 	case path == "" || path == "/:memory:" || path == memoryURL:
 		return memoryURL, nil
 	case len(path) >= 3 && isDrive(path[1:3]) && (len(path) == 3 || strings.ContainsRune(`/\`, rune(path[3]))):
@@ -76,8 +76,7 @@ func ResolveDatabasePath(databaseURL string) (string, error) {
 }
 
 func refusedURL(why string) error {
-	return &ConnectionError{msg: "the control-plane database URL " + why +
-		" (use a path or the 3-slash form, e.g. sqlite:///path/to/db)"}
+	return &ConnectionError{msg: why + "the 3-slash form, e.g. sqlite:///path/to/db)"}
 }
 
 // isDrive reports whether text is a Windows drive, such as C:.
