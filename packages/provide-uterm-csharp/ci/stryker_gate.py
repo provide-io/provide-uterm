@@ -38,7 +38,10 @@ Gate rules (mirroring ``scripts/run_mutation_gate.py`` and the Go gate):
     excusable by "wasn't reached" alone — but see the allowlist notes for the
     handful of genuinely-unreachable-through-the-public-API exceptions, which
     are equivalence claims about *observability*, not about coverage.
-  * ``Killed`` / ``CompileError`` / ``Ignored`` -> fine. ``CompileError``
+  * ``Killed`` -> fine if the report names the test that did it; a run that ended
+    for another reason is a ``Timeout`` or a ``RuntimeError``, which fail.
+  * The tests have to pass without a mutation (``break-on-initial-test-failure``).
+  * ``CompileError`` / ``Ignored`` -> fine. ``CompileError``
     mutants are Stryker's own "Safe Mode" compile-safety exclusions (never a
     real mutant); ``Ignored`` mutants are outside the ``mutate`` glob or
     coverage-excluded.
@@ -213,6 +216,13 @@ def load_allowlist() -> dict[AllowKey, str]:
     return out
 
 
+def effective_status(mutant: dict) -> str:
+    """The status of a mutant, where a kill that no test is named for is none."""
+    if mutant["status"] == "Killed" and not mutant.get("killedBy"):
+        return "KilledByNoTest"
+    return str(mutant["status"])
+
+
 def describe(key: AllowKey) -> str:
     """One-line rendering of a key, for stale-entry warnings."""
     file, mutator, code, original, replacement, occurrence = key
@@ -378,7 +388,7 @@ def main() -> int:
         keys_by_id = file_keys(rel, file_entry)
 
         for mutant in file_entry.get("mutants", []):
-            status = mutant["status"]
+            status = effective_status(mutant)
             if status != "Ignored":
                 seen_files.add(rel)
             if status in OK_STATUSES:

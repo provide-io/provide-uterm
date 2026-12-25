@@ -15,6 +15,13 @@ Perimeter (deliberately small pure-logic surfaces with branchy ``&&``/``||``):
   * Colors/Sgr.cs
   * Filters/Filters.cs (when it has boolean ops)
 
+What counts as killed: a test that failed in a run that is whole. ``dotnet``
+ends with 1 for that, and also for a test host that crashed or was killed, for
+one without memory and for a build that could not write its output, so the exit
+code says nothing. The results file and the compiler's own messages do. A mutant
+without a verdict ("NO RESULT") fails the gate with 2: it was neither killed nor
+survived, and the run has to be repeated on a machine that is well.
+
 Stdlib only (Python >= 3.11 for tomllib). Requires ``dotnet`` on PATH.
 """
 
@@ -24,7 +31,10 @@ import argparse
 import re
 import subprocess  # nosec
 import sys
+import tempfile
+import time
 import tomllib
+import xml.etree.ElementTree as ET  # nosec
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -62,6 +72,27 @@ MUTATORS: list[tuple[str, str, str]] = [
     ("and_or", r"&&", "||"),
     ("or_and", r"\|\|", "&&"),
 ]
+
+
+# What a test fails with when the machine is in trouble, whatever the code does.
+TROUBLE = re.compile(
+    r"System\.(OutOfMemoryException|InsufficientMemoryException|TimeoutException|OperationCanceledException"
+    r"|IO\.IOException|Net\.Sockets\.SocketException|Threading\.Tasks\.TaskCanceledException)\b"
+)
+
+# A mutant may loop for ever; the tests get this many times what they need
+# without a mutation, and never less than the floor.
+TIME_FACTOR = 10
+TIME_FLOOR_S = 300.0
+
+
+@dataclass(frozen=True)
+class TestRun:
+    """What the results file of one run of the tests says."""
+
+    executed: int
+    failures: tuple[str, ...]  # the first line of each failed test's message
+    broken: str = ""  # why the file says nothing about the code
 
 
 @dataclass(frozen=True)
@@ -172,8 +203,60 @@ def apply_mutant(m: Mutant) -> str:
     return "".join(lines)
 
 
-def run_tests() -> bool:
-    # Focused tests for perimeter (Policy + DeckMux + Colors/Sgr + Filters + Sanitizer + Redaction).
+def build() -> tuple[int, str]:
+    """Build the tests, and with them the library; the exit code and what was said."""
+    cmd = ["dotnet", "build", str(TEST_PROJECT), "-c", "Release", "--nologo", "-v", "q"]
+    proc = subprocess.run(cmd, cwd=MODULE_ROOT, capture_output=True, text=True, check=False)  # nosec
+    return proc.returncode, proc.stdout + proc.stderr
+
+
+def verdict_of_build(returncode: int, output: str, mutated: Path) -> tuple[str, str] | None:
+    """A verdict if the build has failed, else None: the tests have to say.
+
+    Only the compiler's error about the mutated file itself shows that the mutant
+    is no program. Every other failure is one of the machine or of another file.
+    """
+    if returncode == 0:
+        return None
+    errors = [line.strip() for line in output.splitlines() if re.search(r"\berror\b", line)]
+    where = re.compile(re.escape(str(mutated)) + r"\(\d+,\d+\): error [A-Z]+\d+:")
+    if returncode > 0 and any(where.match(line) for line in errors):
+        return "NO COMPILE", ""
+    return "NO RESULT", f"the build ended with {returncode}: {errors[0] if errors else 'no error was printed'}"
+
+
+def read_results(path: Path) -> TestRun:
+    """Read the results file (TRX) of a test run."""
+    try:
+        root = ET.parse(path).getroot()  # noqa: S314  # nosec
+    except (OSError, ET.ParseError) as error:
+        return TestRun(0, (), f"no results of the tests: {error}")
+    ns = {"t": root.tag.partition("}")[0].lstrip("{")}
+    failures = tuple(
+        (one.findtext(".//t:Message", "", ns).strip().splitlines() or ["no message"])[0]
+        for one in root.findall(".//t:UnitTestResult[@outcome='Failed']", ns)
+    )
+    counters = root.find(".//t:Counters", ns)
+    executed = int(counters.get("executed", "0")) if counters is not None else 0
+    aborted = [text for one in root.findall(".//t:RunInfo/t:Text", ns) if "run was aborted" in (text := one.text or "")]
+    return TestRun(executed, failures, aborted[0].splitlines()[0] if aborted else "")
+
+
+def verdict_of_tests(run: TestRun, expected: int) -> tuple[str, str]:
+    """The verdict on a mutant, and why there is none. ``expected`` tests run without a mutation."""
+    if run.broken:
+        return "NO RESULT", run.broken
+    if run.executed != expected:
+        return "NO RESULT", f"{run.executed} tests ran instead of {expected}"
+    if not run.failures:
+        return "LIVED", ""
+    if all(TROUBLE.match(message) for message in run.failures):
+        return "NO RESULT", f"no test failed but for the machine: {run.failures[0]}"
+    return "KILLED", ""
+
+
+def run_tests(limit_s: float) -> TestRun:
+    """Run the focused tests of the perimeter, which have to be built."""
     filt = (
         "FullyQualifiedName~StrictPolicy|FullyQualifiedName~Policy|"
         "FullyQualifiedName~DeckMux|FullyQualifiedName~PresenceService|"
@@ -181,25 +264,30 @@ def run_tests() -> bool:
         "FullyQualifiedName~Filters|FullyQualifiedName~Sanitizer|"
         "FullyQualifiedName~Redaction|FullyQualifiedName~Auth|FullyQualifiedName~Channels"
     )
-    cmd = [
-        "dotnet",
-        "test",
-        str(TEST_PROJECT),
-        "-c",
-        "Release",
-        "--nologo",
-        "-v",
-        "q",
-        "--no-build",
-        "--filter",
-        filt,
-        "--",
-        "xUnit.ParallelizeAssembly=false",
-        "xUnit.MaxParallelThreads=1",
-    ]
-    proc = subprocess.run(cmd, cwd=MODULE_ROOT, capture_output=True, text=True)  # nosec
-    # Mutant is killed if tests fail (non-zero).
-    return proc.returncode != 0
+    with tempfile.TemporaryDirectory() as results:
+        cmd = ["dotnet", "test", str(TEST_PROJECT), "-c", "Release", "--nologo", "-v", "q", "--no-build"]
+        cmd += ["--filter", filt, "--logger", "trx;LogFileName=run.trx", "--results-directory", results]
+        cmd += ["--", "xUnit.ParallelizeAssembly=false", "xUnit.MaxParallelThreads=1"]
+        try:
+            subprocess.run(cmd, cwd=MODULE_ROOT, capture_output=True, check=False, timeout=limit_s)  # nosec
+        except subprocess.TimeoutExpired:
+            return TestRun(0, (), f"the tests did not end within {limit_s:.0f} s")
+        return read_results(Path(results) / "run.trx")
+
+
+def unmutated() -> tuple[int, float] | None:
+    """Build and test the code as it is; how many tests ran and how long, or None if that is no basis."""
+    code, output = build()
+    if code != 0:
+        print(output[-4000:], file=sys.stderr)
+        print("FAIL: dotnet build for mutation gate", file=sys.stderr)
+        return None
+    began = time.monotonic()
+    run = run_tests(3600.0)
+    if run.broken or run.failures or run.executed == 0:
+        print(f"FAIL: the tests have to pass without a mutation: {run}", file=sys.stderr)
+        return None
+    return run.executed, time.monotonic() - began
 
 
 def changed_perimeter(base_ref: str) -> tuple[Path, ...] | None:
@@ -267,99 +355,51 @@ def main() -> int:
     if args.max_mutants > 0:
         all_mutants = all_mutants[: args.max_mutants]
 
-    # Build once so --no-build per mutant is valid.
-    build = subprocess.run(  # nosec
-        ["dotnet", "build", str(TEST_PROJECT), "-c", "Release", "--nologo", "-v", "q"],
-        cwd=MODULE_ROOT,
-        capture_output=True,
-        text=True,
-    )
-    if build.returncode != 0:
-        print(build.stdout[-2000:], file=sys.stderr)
-        print(build.stderr[-2000:], file=sys.stderr)
-        print("FAIL: dotnet build for mutation gate", file=sys.stderr)
+    basis = unmutated()
+    if basis is None:
         return 2
+    expected, needed_s = basis
+    limit_s = max(TIME_FLOOR_S, TIME_FACTOR * needed_s)
 
-    print(f"C# mutation gate: {len(all_mutants)} mutants across {len(PERIMETER)} files")
+    print(f"C# mutation gate: {len(all_mutants)} mutants across {len(perimeter)} files, {expected} tests")
     lived: list[Mutant] = []
+    without: list[tuple[Mutant, str]] = []
     killed = 0
+    uncompilable = 0
     allowed = 0
-    matched_allow: set[tuple[str, str, int, str]] = set()
+    matched_allow: set[AllowKey] = set()
 
     for i, m in enumerate(all_mutants, start=1):
-        rel = str(m.path.relative_to(SRC))
-        key = mutant_key(rel.replace("\\", "/"), m, mutant_occurrence[m])
-        mutated = apply_mutant(m)
-        backup = m.path.read_text(encoding="utf-8")
+        rel = m.path.relative_to(SRC).as_posix()
+        key = mutant_key(rel, m, mutant_occurrence[m])
         try:
-            m.path.write_text(mutated, encoding="utf-8")
-            # Rebuild the mutated library so --no-build tests see the mutant.
-            rebuild = subprocess.run(  # nosec
-                [
-                    "dotnet",
-                    "build",
-                    str(MODULE_ROOT / "src" / "Provide.Uterm" / "Provide.Uterm.csproj"),
-                    "-c",
-                    "Release",
-                    "--nologo",
-                    "-v",
-                    "q",
-                ],
-                cwd=MODULE_ROOT,
-                capture_output=True,
-                text=True,
-            )
-            if rebuild.returncode != 0:
-                # Mutant did not compile → treat as killed (not viable).
-                dead = True
-            else:
-                # Rebuild test host so it picks up the mutated library.
-                tbuild = subprocess.run(  # nosec
-                    [
-                        "dotnet",
-                        "build",
-                        str(TEST_PROJECT),
-                        "-c",
-                        "Release",
-                        "--nologo",
-                        "-v",
-                        "q",
-                    ],
-                    cwd=MODULE_ROOT,
-                    capture_output=True,
-                    text=True,
-                )
-                dead = tbuild.returncode != 0 or run_tests()
+            m.path.write_text(apply_mutant(m), encoding="utf-8")
+            code, output = build()
+            status, why = verdict_of_build(code, output, m.path) or verdict_of_tests(run_tests(limit_s), expected)
         finally:
-            m.path.write_text(backup, encoding="utf-8")
-            # Restore a clean build for the next mutant.
-            subprocess.run(  # nosec
-                [
-                    "dotnet",
-                    "build",
-                    str(TEST_PROJECT),
-                    "-c",
-                    "Release",
-                    "--nologo",
-                    "-v",
-                    "q",
-                ],
-                cwd=MODULE_ROOT,
-                capture_output=True,
-                text=True,
-            )
+            m.path.write_text(m.source, encoding="utf-8")
 
-        if dead:
+        if status == "KILLED":
             killed += 1
-            status = "KILLED"
+        elif status == "NO COMPILE":
+            uncompilable += 1
+        elif status == "NO RESULT":
+            without.append((m, why))
         elif key in allow:
             allowed += 1
             matched_allow.add(key)
             status = "EQUIV"
         else:
             lived.append(m)
-            status = "LIVED"
-        print(f"  [{i}/{len(all_mutants)}] {status} {rel}:{m.line} {m.mutator} {m.original!r}->{m.replacement!r}")
+        print(
+            f"  [{i}/{len(all_mutants)}] {status} {rel}:{m.line} {m.mutator} {m.original!r}->{m.replacement!r}",
+            flush=True,
+        )
+
+    # The last mutant is still what is built. And tests that fail now without one
+    # may have failed for the same reason with one.
+    if unmutated() is None:
+        return 2
 
     # On a narrowed run, allowlist entries for files outside the narrowed set were
     # never mutated, so their absence says nothing about staleness.
@@ -368,11 +408,20 @@ def main() -> int:
         if key not in matched_allow and Path(key[0]).name in mutated_names:
             print(f"WARN: stale allowlist entry {key}: {reason}")
 
-    print(f"Summary: killed={killed} allowed={allowed} lived={len(lived)} total={len(all_mutants)}")
+    print(
+        f"Summary: killed={killed} uncompilable={uncompilable} allowed={allowed} lived={len(lived)} "
+        f"without_result={len(without)} total={len(all_mutants)}"
+    )
     if lived:
         print("LIVED mutants (not on allowlist):", file=sys.stderr)
         for m in lived:
             print(f"  {m.path.name}:{m.line} {m.mutator}", file=sys.stderr)
+    if without:
+        print("Mutants WITHOUT A RESULT (neither killed nor lived; run the gate again):", file=sys.stderr)
+        for m, why in without:
+            print(f"  {m.path.name}:{m.line} {m.mutator}: {why}", file=sys.stderr)
+        return 2
+    if lived:
         return 1
     if killed + allowed == 0:
         print("FAIL: zero mutants applied", file=sys.stderr)
