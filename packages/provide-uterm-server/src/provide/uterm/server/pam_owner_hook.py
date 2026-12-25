@@ -76,9 +76,6 @@ _SHARE_PREFIX = "share:"
 # is never truncated: half a key fingerprints as a different key.
 _PUBLICKEY_LINE = re.compile(r"^publickey ([A-Za-z0-9@.-]{1,64}) ([A-Za-z0-9+/]{1,4096}={0,2})$")
 
-# The freshness window for a hook response's timestamp. Same as the IdP webhook.
-_HOOK_MAX_AGE_S = 300.0
-
 
 @dataclass(frozen=True)
 class SshKey:
@@ -300,7 +297,6 @@ async def call_capture_owner_hook(
         response_body,
         answered.get("x-uterm-signature"),
         answered.get("x-uterm-timestamp"),
-        max_age_s=_HOOK_MAX_AGE_S,
         now=clock(),
     ):
         raise HookError("signature_invalid")

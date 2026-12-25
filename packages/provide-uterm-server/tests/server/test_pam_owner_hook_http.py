@@ -112,6 +112,7 @@ def test_needless_padding_does_not_change_the_key() -> None:
         _line(b"abc"),  # no room for the length
         _line(bytes(3)),
         _line(NAMED[:-1]),  # a key type that is cut short
+        _line(NAMED[:-1]).replace("ed25519", "ed2551"),  # however the line names it
         _line(struct.pack(">I", 2) + b"\xff\xfe"),  # and one that is not text
         _line(struct.pack(">I", 7) + b"ssh-rsa"),
     ],
