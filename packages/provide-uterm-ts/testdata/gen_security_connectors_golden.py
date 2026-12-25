@@ -34,7 +34,8 @@ position and files.
   (``unreachable``). ``host_header`` and ``server_name`` (TLS name indication and
   certificate check, null for http) stay those of the registered URL. A
   ``resolved`` of null is a resolver that never answers.
-* ``operator_webhooks``: the same for the webhooks an operator configures. Every
+* ``operator_webhooks``: the same for the webhooks an operator configures, for the
+  issuer's key set (``jwks``) and for the manager's ``spawn_policy``. Every
   one of ``kinds`` opens exactly these sockets. Internal addresses are allowed
   here; a metadata address never is.
 * ``webhook_dns_timeouts``: how many seconds a webhook waits for its resolver
@@ -77,6 +78,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 
+from provide.uterm.manager.ext import WebhookAgentSpawnPolicyGate
 from provide.uterm.server import _http, egress, webhooks
 from provide.uterm.server.auth_webhook import WebhookIdentityProvider
 from provide.uterm.server.authorization import WebhookAuthorizationProvider
@@ -397,6 +399,7 @@ OPERATOR_CALLS: dict[str, Any] = {
     "output_policy": lambda url: ext.WebhookOutputPolicyGate(url).get_redaction_rules(_CONTEXT),
     "pam_owner": _pam_owner,
     "recording": lambda url: WebhookRecordingStore(url).end_session("s1"),
+    "spawn_policy": lambda url: WebhookAgentSpawnPolicyGate(url).intercept_spawn("a1", "agent.yaml", {}),
     "telemetry": lambda url: ext.WebhookTelemetrySink(url).emit(
         ext.TelemetryEvent(event_type="t", worker_id="w1", timestamp=0.0)
     ),

@@ -6,7 +6,8 @@
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from provide.uterm.server.egress_proxy import mask_egress_proxy_url, validate_egress_proxy_url
+from pydantic import BaseModel, Field, field_serializer, field_validator
 
 from provide.uterm.manager.constants import (
     HEALTH_CHECK_INTERVAL_S,
@@ -73,6 +74,11 @@ class ManagerConfig(BaseModel):
     spawn_policy_webhook_url: str = ""
     spawn_policy_webhook_secret: str = ""
     spawn_policy_webhook_timeout_s: float = 2.0
+    # The proxy the policy webhook is reached through, as the server's
+    # ``security.egress_proxy_url`` is for its own webhooks. Unset (default), it
+    # is resolved, checked, and sent straight to the checked addresses. The
+    # proxies of the environment are never used.
+    egress_proxy_url: str | None = Field(default=None, repr=False)  # it may hold credentials
 
     # Auto-shutdown when all MCP clients disconnect and no agents are active.
     auto_shutdown_enabled: bool = False
@@ -83,3 +89,12 @@ class ManagerConfig(BaseModel):
         default_factory=lambda: ["/", "/dashboard", "/hijack", "/hijack/", "/hijack/hijack.html"]
     )
     auth_public_prefixes: list[str] = Field(default_factory=lambda: ["/static/", "/hijack/assets/"])
+
+    @field_validator("egress_proxy_url")
+    @classmethod
+    def _validate_egress_proxy_url(cls, value: str | None) -> str | None:
+        return None if value is None else validate_egress_proxy_url(value, field="egress_proxy_url")
+
+    @field_serializer("egress_proxy_url")
+    def _dump_egress_proxy_url(self, value: str | None) -> str | None:
+        return mask_egress_proxy_url(value)

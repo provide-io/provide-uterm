@@ -19,6 +19,9 @@
   child the manager started (null after a restart, or if it never started one)
   and ``reported_pid`` the number the worker posted about itself, which is
   never signalled.
+* ``spawn_policy``: whether the manager spawns an agent after its policy webhook
+  answered with ``status``, ``headers`` and ``body``, followed by spaces up to
+  ``padded_to`` bytes. ``requests`` counts what was sent.
 
 # uv-package: provide-uterm-platform
 
@@ -39,12 +42,16 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+import httpx2
+
 from provide.uterm.manager.config import ManagerConfig
 from provide.uterm.manager.core import AgentManager
+from provide.uterm.manager.ext import WebhookAgentSpawnPolicyGate
 from provide.uterm.manager.models import AgentStatusBase
 from provide.uterm.manager.process_impl import AgentProcessManager
 from provide.uterm.pty import uid_map
 from provide.uterm.pty.connector import PTYConnector
+from provide.uterm.server import _http
 
 OUT = Path(__file__).with_name("security_platform_golden.json")
 
@@ -220,6 +227,38 @@ async def _stop_case(name: str, spawned: int | None, reported: int) -> dict[str,
     }
 
 
+async def _spawn_policy_case(status: int, headers: dict[str, str], body: str, padded_to: int = 0) -> dict[str, Any]:
+    requests: list[httpx2.Request] = []
+
+    async def answer(_transport: Any, request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return httpx2.Response(status, headers=headers, content=body.encode().ljust(padded_to))
+
+    with mock.patch.object(httpx2.AsyncHTTPTransport, "handle_async_request", answer):
+        gate = WebhookAgentSpawnPolicyGate("https://10.0.0.1/spawn")
+        allowed = await gate.intercept_spawn("a1", "agent.yaml", {})
+    row = {"status": status, "headers": headers, "body": body, "padded_to": padded_to}
+    return {**row, "requests": len(requests), "allowed": allowed}
+
+
+ALLOW = '{"allow": true}'
+SPAWN_POLICY_ANSWERS: list[tuple[Any, ...]] = [
+    (200, {}, ALLOW),
+    (200, {}, '{"allow": false}'),
+    (200, {}, '{"allow": "true"}'),
+    (200, {}, '{"allow": 1}'),
+    (200, {}, "{}"),
+    (200, {}, "[]"),
+    (200, {}, ""),
+    (201, {}, ALLOW),
+    (302, {"Location": "https://10.0.0.1/elsewhere"}, ALLOW),
+    (307, {"Location": "https://10.0.0.1/elsewhere"}, ALLOW),
+    (500, {}, ALLOW),
+    (200, {}, ALLOW, _http.MAX_ANSWER_BYTES),
+    (200, {}, ALLOW, _http.MAX_ANSWER_BYTES + 1),
+]
+
+
 def main() -> None:
     with (
         mock.patch.object(uid_map.pwd, "getpwnam", _getpwnam),
@@ -230,6 +269,7 @@ def main() -> None:
             "uid_map": [_uid_case(*case) for case in UID_CASES],
             "pty_spawn": [asyncio.run(_spawn_case(*case)) for case in SPAWN_CASES],
             "agent_ids": [asyncio.run(_agent_id_case(agent_id)) for agent_id in AGENT_IDS],
+            "spawn_policy": [asyncio.run(_spawn_policy_case(*case)) for case in SPAWN_POLICY_ANSWERS],
             "agent_stop": [asyncio.run(_stop_case(*case)) for case in STOP_CASES],
         }
     OUT.write_text(json.dumps(corpus, indent=2, sort_keys=True) + "\n", encoding="utf-8")

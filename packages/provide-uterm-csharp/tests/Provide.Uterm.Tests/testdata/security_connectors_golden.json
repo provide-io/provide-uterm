@@ -1549,6 +1549,7 @@
         "output_policy",
         "pam_owner",
         "recording",
+        "spawn_policy",
         "telemetry"
       ],
       "name": "a public address",
@@ -1578,6 +1579,7 @@
         "output_policy",
         "pam_owner",
         "recording",
+        "spawn_policy",
         "telemetry"
       ],
       "name": "an internal address",
@@ -1613,6 +1615,7 @@
         "output_policy",
         "pam_owner",
         "recording",
+        "spawn_policy",
         "telemetry"
       ],
       "name": "the first is unreachable",
@@ -1638,6 +1641,7 @@
         "output_policy",
         "pam_owner",
         "recording",
+        "spawn_policy",
         "telemetry"
       ],
       "name": "one address is metadata",
@@ -1661,6 +1665,7 @@
         "output_policy",
         "pam_owner",
         "recording",
+        "spawn_policy",
         "telemetry"
       ],
       "name": "no address",
