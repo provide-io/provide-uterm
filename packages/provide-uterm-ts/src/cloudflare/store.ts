@@ -724,8 +724,8 @@ export class SqliteStateStore {
     return 0;
   }
 
-  /** Record the last screen, so a reconnecting browser has something to draw. */
-  saveSnapshot(workerId: string, snapshot: Record<string, unknown>): void {
+  /** Record the last screen, so a reconnecting browser has something to draw. Null is none. */
+  saveSnapshot(workerId: string, snapshot: Record<string, unknown> | null): void {
     const now = this.#now();
     this.#rows(
       `

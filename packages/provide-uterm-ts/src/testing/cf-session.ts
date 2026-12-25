@@ -10,7 +10,7 @@
  */
 
 import { vi } from "vitest";
-import { type DurableObjectContext, SessionRuntime, type WorkerEnv } from "../cloudflare/index.ts";
+import { type DurableObjectContext, SessionRuntime, SqliteStateStore, type WorkerEnv } from "../cloudflare/index.ts";
 import { encodeControlFrame } from "../control-channel/index.ts";
 import { FakeContext, FakeRegistry, FakeSocket } from "./cf-durable-object.ts";
 
@@ -140,6 +140,12 @@ export class Deployment {
 
   #start(): SessionRuntime {
     return new SessionRuntime(this.ctx as DurableObjectContext, this.env);
+  }
+
+  /** What the object put away, to look at or to add to. */
+  get store(): SqliteStateStore {
+    const { sql } = this.ctx.storage;
+    return new SqliteStateStore((query, ...bindings) => sql?.exec(query, ...bindings));
   }
 
   /** Throw the runtime away, and start another over what it left. */

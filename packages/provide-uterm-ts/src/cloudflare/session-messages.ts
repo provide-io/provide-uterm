@@ -74,6 +74,9 @@ function handleWorkerFrame(session: Session, socket: RuntimeSocket, frame: Sessi
     case "snapshot":
       session.state.snapshot = { type: "snapshot", screen: frame.screen, ts: frame.ts };
       break;
+    case "analysis":
+      session.state.analysis = String(frame.formatted) || session.state.analysis;
+      break;
     case "worker_hello":
       if (!greet(session, socket, frame)) {
         return false;

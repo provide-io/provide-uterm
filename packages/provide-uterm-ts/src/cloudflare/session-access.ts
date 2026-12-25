@@ -10,6 +10,7 @@
  * `provide.uterm.cloudflare.api.http_routes`.
  */
 
+import { pyStr } from "../pycompat/index.ts";
 import type { BrowserRole } from "./attachment.ts";
 import { readText } from "./body.ts";
 import { jsonResponse } from "./http.ts";
@@ -34,6 +35,9 @@ export interface SessionRequest {
   url: URL;
   caller: Caller;
 }
+
+/** Answers for one thing that can be asked of a session. */
+export type SessionHandler = (asked: SessionRequest) => Promise<Response>;
 
 /** Who sent a request that was let in. */
 export async function callerOf(request: Request, context: SessionAuthContext): Promise<Caller> {
@@ -86,6 +90,18 @@ export function requireAdmin({ role }: Caller): void {
   if (role !== "admin") {
     throw new Refusal(403, "admin role required");
   }
+}
+
+/** Turn away whoever may only look on. */
+export function requireChange({ session, caller }: SessionRequest): void {
+  if (!mayChange(caller, session.state.meta)) {
+    throw new Refusal(403, "owner or admin role required");
+  }
+}
+
+/** A field as text. One that is not there, or says nothing, is empty. */
+export function textField(payload: Record<string, unknown>, name: string): string {
+  return payload[name] ? pyStr(payload[name]) : "";
 }
 
 /** What a body says, which is nothing unless it is a JSON object and sent as one. */

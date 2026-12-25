@@ -146,6 +146,9 @@ export class SessionRuntime {
   async alarm(): Promise<void> {
     const session = this.#session;
     const { state } = session;
+    if (state.deleted) {
+      return;
+    }
     const expired = await session.exclusive(async () => {
       const lease = state.hijack.takeExpired();
       if (lease !== undefined) {

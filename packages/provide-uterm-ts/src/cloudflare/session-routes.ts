@@ -6,16 +6,236 @@
 /**
  * What a session's object answers over HTTP.
  *
- * Port of `provide.uterm.cloudflare.api.http_routes`.
+ * Port of `provide.uterm.cloudflare.api.http_routes._dispatch` and `._session`.
  */
 
-import { handleHijackRequest } from "./hijack-routes.ts";
-import { Refusal, type SessionRequest } from "./session-access.ts";
+import { API_ROUTE_REGISTRY } from "../api-routes/index.ts";
+import { extractPromptId } from "../hub/rest-helpers.ts";
+import { defaultRedactionRules, redactStructure, StreamRedactor } from "../redaction/index.ts";
+import { dispatchApiRoute } from "./api-dispatch.ts";
+import { downloadRecording, events, recording, recordingEntries, streamEvents, watchEvents } from "./event-routes.ts";
+import { handleHijackRequest, setInputMode } from "./hijack-routes.ts";
+import { jsonResponse, notFound } from "./http.ts";
+import type { SessionMeta } from "./registry.ts";
+import type { Session } from "./session.ts";
+import {
+  mayRead,
+  Refusal,
+  readPayload,
+  requireAdmin,
+  requireChange,
+  type SessionHandler,
+  type SessionRequest,
+  textField,
+} from "./session-access.ts";
+import { pollUntil, wallNow } from "./workerd.ts";
+
+/** How long a worker has for an analysis, and how often is looked whether it is there. */
+const ANALYSIS_TIMEOUT_MS = 5000;
+const ANALYSIS_POLL_MS = 200;
+
+const SEVERITIES: ReadonlySet<string> = new Set(["info", "warning", "high", "critical"]);
+
+/** What an operator writes is stored, shown and sent on, so nothing secret may be in it. */
+const NOTE_REDACTOR = new StreamRedactor(defaultRedactionRules());
+
+/** What a session is, and how it is. */
+function statusOf({ state, worker }: Session): Record<string, unknown> {
+  const { meta, workerId } = state;
+  return {
+    session_id: workerId,
+    display_name: meta.display_name,
+    created_at: meta.created_at,
+    connector_type: meta.connector_type,
+    lifecycle_state: state.lifecycle,
+    input_mode: state.inputMode,
+    connected: worker !== undefined,
+    auto_start: false,
+    tags: meta.tags,
+    recording_enabled: true,
+    recording_available: state.store.currentEventSeq(workerId) > 0,
+    owner: meta.owner,
+    visibility: meta.visibility,
+    last_error: null,
+    hijacked: state.hijack.session !== undefined,
+  };
+}
+
+const status: SessionHandler = async ({ session }) => jsonResponse(statusOf(session));
+
+/** The last screen. */
+const snapshot: SessionHandler = async ({ session: { state } }) =>
+  jsonResponse({
+    session_id: state.workerId,
+    snapshot: state.snapshot ?? null,
+    prompt_detected: state.snapshot?.prompt_detected ?? null,
+    prompt_id: extractPromptId(state.snapshot) ?? null,
+  });
+
+/** What may be changed of a session: what it has to be, and what is said when it is not. */
+const EDITABLE: Readonly<Record<string, { fits: (value: unknown) => boolean; error: string }>> = {
+  display_name: {
+    fits: (value) => typeof value === "string" && value.trim() !== "",
+    error: "display_name must be a non-empty string",
+  },
+  tags: {
+    fits: (value) => Array.isArray(value) && value.every((tag) => typeof tag === "string"),
+    error: "tags must be a list of strings",
+  },
+  visibility: {
+    fits: (value) => value === "public" || value === "operator" || value === "private",
+    error: "visibility must be public, operator, or private",
+  },
+};
+
+/** Change what the session is. */
+const update: SessionHandler = async (asked) => {
+  requireChange(asked);
+  const { session, request } = asked;
+  const { state, entry } = session;
+  const fields = Object.entries(await readPayload(request));
+  const unsupported = fields.map(([name]) => name).filter((name) => !Object.hasOwn(EDITABLE, name));
+  if (fields.length === 0 || unsupported.length > 0) {
+    throw new Refusal(422, "unsupported session update fields", { fields: unsupported.sort() });
+  }
+  for (const [name, value] of fields) {
+    const { fits, error } = EDITABLE[name] as (typeof EDITABLE)[string];
+    if (!fits(value)) {
+      throw new Refusal(422, error);
+    }
+  }
+  // What is only assumed would be put away together with the change.
+  if (!state.described && entry.unreadable) {
+    throw new Refusal(503, "session registry unavailable");
+  }
+  const changed = { ...state.meta, ...Object.fromEntries(fields) } as SessionMeta;
+  state.learn({ ...changed, display_name: (changed.display_name as string).trim() });
+  await session.updateRegistry(null);
+  return jsonResponse(statusOf(session));
+};
+
+/** End the session. */
+const remove: SessionHandler = async (asked) => {
+  requireChange(asked);
+  const { session } = asked;
+  session.delete();
+  return jsonResponse({ ok: true, session_id: session.state.workerId, deleted: true });
+};
+
+/** Say whether there is a worker. An object cannot start one. */
+const connect: SessionHandler = async (asked) => {
+  requireChange(asked);
+  if (asked.session.worker === undefined) {
+    throw new Refusal(409, "no_worker");
+  }
+  return jsonResponse(statusOf(asked.session));
+};
+
+/** Send the worker away. */
+const disconnect: SessionHandler = async (asked) => {
+  requireChange(asked);
+  const { session } = asked;
+  await session.dropWorker("disconnect requested", true);
+  session.state.lifecycle = "stopped";
+  return jsonResponse(statusOf(session));
+};
+
+/** Send the worker away, to come back by itself. */
+const restart: SessionHandler = async (asked) => {
+  requireChange(asked);
+  const { session } = asked;
+  session.state.snapshot = undefined;
+  await session.dropWorker("restart requested", true);
+  return jsonResponse({ ...statusOf(session), restarted: true });
+};
+
+/** Say who may type. */
+const setMode: SessionHandler = async ({ session, request, caller }) => {
+  requireAdmin(caller);
+  return jsonResponse(await setInputMode(session, await readPayload(request)));
+};
+
+/** Forget the screen, and ask for a new one. */
+const clear: SessionHandler = async (asked) => {
+  requireChange(asked);
+  const { session } = asked;
+  session.state.snapshot = undefined;
+  session.requestSnapshot();
+  return jsonResponse(statusOf(session));
+};
+
+/** Have the worker say what it makes of the screen. */
+const analyze: SessionHandler = async (asked) => {
+  requireChange(asked);
+  const { session } = asked;
+  const { state } = session;
+  state.analysis = undefined;
+  if (!(await session.controlWorker("analyze", "", 0))) {
+    throw new Refusal(409, "no_worker");
+  }
+  await pollUntil(() => state.analysis !== undefined, ANALYSIS_TIMEOUT_MS, ANALYSIS_POLL_MS);
+  return jsonResponse({ ok: true, analysis: state.analysis ?? null, worker_id: state.workerId });
+};
+
+/** Make a note among the events. */
+const annotate: SessionHandler = async (asked) => {
+  requireChange(asked);
+  const payload = await readPayload(asked.request);
+  const label = textField(payload, "label").trim();
+  if (label === "") {
+    throw new Refusal(400, "label is required");
+  }
+  const severity = textField(payload, "severity") || "info";
+  if (!SEVERITIES.has(severity)) {
+    throw new Refusal(400, `invalid severity: ${severity}`);
+  }
+  const note = { type: "annotation", label, description: textField(payload, "description"), severity, ts: wallNow() };
+  const { seq } = asked.session.publish(
+    redactStructure(note, NOTE_REDACTOR.redact, { keyAware: true }) as Record<string, unknown>,
+  );
+  return jsonResponse({ ts: note.ts, seq });
+};
+
+/** What a session answers for, by capability. */
+export const SESSION_CAPABILITIES: Readonly<Record<string, SessionHandler>> = {
+  "sessions.get": status,
+  "sessions.update": update,
+  "sessions.delete": remove,
+  "sessions.connect": connect,
+  "sessions.disconnect": disconnect,
+  "sessions.restart": restart,
+  "sessions.set_mode": setMode,
+  "sessions.clear": clear,
+  "sessions.annotate": annotate,
+  "sessions.analyze": analyze,
+  "sessions.snapshot": snapshot,
+  "sessions.events": events,
+  "sessions.events_watch": watchEvents,
+  "sessions.events_stream": streamEvents,
+  "sessions.recording": recording,
+  "sessions.recording_entries": recordingEntries,
+  "sessions.recording_download": downloadRecording,
+};
+
+/** Answer a request about the session itself, for somebody who may see it. */
+async function handleApiRequest(asked: SessionRequest): Promise<Response> {
+  const { session, request, url, caller } = asked;
+  const { workerId, meta } = session.state;
+  const found = dispatchApiRoute(request.method, url.pathname, API_ROUTE_REGISTRY);
+  const handler = found.outcome === "matched" ? SESSION_CAPABILITIES[found.capability] : undefined;
+  if (handler === undefined || (found as { params: Record<string, string> }).params.session_id !== workerId) {
+    return notFound(url.pathname);
+  }
+  if (!mayRead(caller, meta)) {
+    throw new Refusal(403, "forbidden");
+  }
+  return await handler(asked);
+}
 
 /** Answer somebody who was let in, and whose request is no other site's. */
 export async function handleSessionRequest(asked: SessionRequest): Promise<Response> {
   try {
-    return await handleHijackRequest(asked);
+    return await (asked.url.pathname.startsWith("/api/") ? handleApiRequest(asked) : handleHijackRequest(asked));
   } catch (error) {
     if (error instanceof Refusal) {
       return error.response;

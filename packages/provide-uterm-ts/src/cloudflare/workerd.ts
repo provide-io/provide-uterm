@@ -66,7 +66,14 @@ export function wallAt(monotonic: number): number {
   return monotonic + (wallNow() - monotonicNow());
 }
 
-/** Wait, while the object goes on with whatever else there is. */
-export async function sleep(milliseconds: number): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, milliseconds));
+/**
+ * Look every so often whether something is so, until it is or it takes too long.
+ *
+ * The object goes on with whatever else there is meanwhile.
+ */
+export async function pollUntil(isSo: () => boolean, timeoutMs: number, pollMs: number): Promise<void> {
+  const until = monotonicNow() + timeoutMs / 1000;
+  while (monotonicNow() < until && !isSo()) {
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+  }
 }

@@ -74,6 +74,8 @@ export class SessionState {
   activationSeq = 0;
   #metaStored = false;
   #inputMode: SessionInputMode = "hijack";
+  /** What the worker last made of the screen. */
+  analysis: string | undefined;
   #snapshot: Snapshot | undefined;
   #workerGeneration: string | undefined;
   #alarm: Promise<void> = Promise.resolve();
@@ -165,15 +167,20 @@ export class SessionState {
       this.meta = { ...defaultMeta(this.workerId), visibility: entry.unreadable ? "private" : "public" };
       return;
     }
-    this.meta = {
+    this.learn({
       display_name: said.display_name || this.workerId,
       connector_type: said.connector_type || "unknown",
       created_at: said.created_at || wallNow(),
       tags: said.tags || [],
       visibility: said.visibility || "public",
       owner: said.owner ?? null,
-    };
-    this.store.saveSessionMeta(this.workerId, this.meta);
+    });
+  }
+
+  /** Put away what the session is, from then on whatever the registry says. */
+  learn(meta: SessionMeta): void {
+    this.meta = meta;
+    this.store.saveSessionMeta(this.workerId, meta);
     this.#metaStored = true;
   }
 
@@ -196,9 +203,21 @@ export class SessionState {
     return this.#snapshot;
   }
 
-  set snapshot(snapshot: Snapshot) {
+  set snapshot(snapshot: Snapshot | undefined) {
     this.#snapshot = snapshot;
-    this.store.saveSnapshot(this.workerId, snapshot);
+    this.store.saveSnapshot(this.workerId, snapshot ?? null);
+  }
+
+  /** End the session. What is left of it says that it was deleted. */
+  markDeleted(): void {
+    this.lifecycle = "deleted";
+    this.store.markDeleted(this.workerId);
+    this.#snapshot = undefined;
+    this.#workerGeneration = undefined;
+    const lease = this.hijack.session;
+    if (lease !== undefined) {
+      this.hijack.release(lease.hijackId);
+    }
   }
 
   /** Which worker is listened to. Every other one is turned away. */

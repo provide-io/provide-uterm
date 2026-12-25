@@ -42,6 +42,7 @@ import {
 } from "./session-lifecycle.ts";
 import { randomId, SessionState } from "./session-state.ts";
 import { SocketRegistry, wsKey } from "./socket-registry.ts";
+import type { SessionEvent } from "./store.ts";
 import { type DurableObjectContext, monotonicNow, type RuntimeSocket, type WorkerEnv, wallNow } from "./workerd.ts";
 import { frameForWire } from "./ws-send.ts";
 
@@ -221,8 +222,12 @@ export class Session {
     return true;
   }
 
-  /** Let a socket go, and everything that was its own. */
-  async leave(socket: RuntimeSocket, event: "close" | "error"): Promise<void> {
+  /**
+   * Let a socket go, and everything that was its own.
+   *
+   * @param stays As for {@link dropWorker}.
+   */
+  async leave(socket: RuntimeSocket, event: "close" | "error", stays = false): Promise<void> {
     if (this.#gone.has(socket)) {
       return;
     }
@@ -240,22 +245,39 @@ export class Session {
       now: wallNow(),
     };
     this.state.lifecycle = lifecycleStateAfter(event, departure) ?? this.state.lifecycle;
-    await this.#carryOut(socket, event === "close" ? onSocketClose(departure) : onSocketError(departure));
+    await this.#carryOut(socket, event === "close" ? onSocketClose(departure) : onSocketError(departure), stays);
   }
 
-  /** Send the worker away, if there is one. */
-  async dropWorker(reason: string): Promise<boolean> {
+  /**
+   * Send the worker away, if there is one.
+   *
+   * @param stays Whether the registry goes on listing the session. With its
+   *   entry it would lose what lets the agent of a tunnel come back.
+   */
+  async dropWorker(reason: string, stays = false): Promise<boolean> {
     const { worker } = this;
-    if (worker === undefined) {
-      return false;
+    if (worker !== undefined) {
+      tryClose(worker, 1001, reason);
+      await this.leave(worker, "close", stays);
+    } else if (stays) {
+      await this.updateRegistry(false, stays);
     }
-    tryClose(worker, 1001, reason);
-    await this.leave(worker, "close");
-    return true;
+    return worker !== undefined;
+  }
+
+  /** End the session, for everybody and for good. */
+  delete(): void {
+    this.state.markDeleted();
+    for (const socket of this.#ctx.getWebSockets()) {
+      this.#gone.add(socket);
+      this.registry.remove(socket);
+      tryClose(socket, 1001, "session deleted");
+    }
+    this.registry.worker = undefined;
   }
 
   /** Do what was decided about a socket. */
-  async #carryOut(socket: RuntimeSocket, actions: readonly LifecycleAction[]): Promise<void> {
+  async #carryOut(socket: RuntimeSocket, actions: readonly LifecycleAction[], stays = false): Promise<void> {
     for (const action of actions) {
       switch (action.kind) {
         case "restore_browser_identity":
@@ -307,7 +329,7 @@ export class Session {
           this.registry.remove(socket);
           break;
         case "update_kv":
-          await this.updateRegistry(action.connected);
+          await this.updateRegistry(action.connected, stays);
           break;
       }
     }
@@ -447,8 +469,8 @@ export class Session {
   }
 
   /** Record what the worker said, and pass it on to whoever is watching. */
-  publish(frame: Record<string, unknown>): void {
-    this.state.store.appendEvent(this.state.workerId, String(frame.type), frame);
+  publish(frame: Record<string, unknown>): SessionEvent {
+    const event = this.state.store.appendEvent(this.state.workerId, String(frame.type), frame);
     this.broadcast(frame);
     const text = plainText(frame);
     if (text !== undefined) {
@@ -456,6 +478,7 @@ export class Session {
         this.#sendRaw(socket, text);
       }
     }
+    return event;
   }
 
   /** Send the worker a frame, if there is one that takes it. */
@@ -472,8 +495,12 @@ export class Session {
     return false;
   }
 
-  /** Have the worker pause, step or go on. */
-  async controlWorker(action: "pause" | "step" | "resume", owner: string, leaseS: number): Promise<boolean> {
+  /** Have the worker pause, step, go on, or say what it makes of the screen. */
+  async controlWorker(
+    action: "pause" | "step" | "resume" | "analyze",
+    owner: string,
+    leaseS: number,
+  ): Promise<boolean> {
     return this.sendWorker(controlFrame(action, owner, leaseS));
   }
 
@@ -534,20 +561,29 @@ export class Session {
    *
    * What the session is goes along, so that has to be known: written from an
    * assumption, it would stand in the place of what the registry really has.
+   *
+   * @param connected Null leaves it as it is there.
+   * @param stays Whether a session without a worker goes on being listed.
    */
-  async updateRegistry(connected: boolean): Promise<void> {
-    if (connected && !this.state.described) {
+  async updateRegistry(connected: boolean | null, stays = false): Promise<void> {
+    if ((connected || stays) && !this.state.described) {
       await this.entry.refresh(this.state.workerId);
       this.state.describe(this.entry);
       if (this.entry.unreadable) {
         return;
       }
     }
+    // Which may have happened meanwhile, and the entry is not to come back.
+    if (this.state.deleted) {
+      return;
+    }
     await updateKvSession(this.#env, this.state.workerId, {
       connected,
       hijacked: this.state.hijack.session !== undefined,
       input_mode: this.state.inputMode,
+      recording_available: this.state.store.currentEventSeq(this.state.workerId) > 0,
       meta: this.state.meta,
+      remove_offline: !stays,
     });
   }
 }

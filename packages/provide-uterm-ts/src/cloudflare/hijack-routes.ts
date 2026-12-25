@@ -16,13 +16,13 @@
 import type { AcquireResult } from "../bridge/coordinator.ts";
 import type { HijackSession } from "../hub/index.ts";
 import { extractPromptId, type PromptRegexError, type SnapshotGuards, snapshotMatches } from "../hub/rest-helpers.ts";
-import { pyInt, pyStr } from "../pycompat/index.ts";
+import { pyInt } from "../pycompat/index.ts";
 import { eventPage } from "./event-routes.ts";
 import { compileGuard } from "./guards.ts";
 import { jsonResponse, notFound } from "./http.ts";
 import type { Session } from "./session.ts";
-import { type Caller, Refusal, readPayload, requireAdmin, type SessionRequest } from "./session-access.ts";
-import { monotonicNow, sleep, wallAt } from "./workerd.ts";
+import { type Caller, Refusal, readPayload, requireAdmin, type SessionRequest, textField } from "./session-access.ts";
+import { pollUntil, wallAt } from "./workerd.ts";
 
 /** A session's route for admins, and what of the hijack it is for, if that. */
 const ROUTE =
@@ -45,11 +45,6 @@ interface HijackRequest extends SessionRequest {
 }
 
 type HijackHandler = (asked: HijackRequest) => Promise<Payload>;
-
-/** A field as text. */
-function text(payload: Payload, name: string): string {
-  return payload[name] ? pyStr(payload[name]) : "";
-}
 
 /** A number of milliseconds within what is allowed. */
 function milliseconds(value: unknown, { fallback, min, max }: { fallback: number; min: number; max: number }): number {
@@ -109,7 +104,7 @@ const about = ({ session }: HijackRequest, hijackId: string) => ({
 const acquire: HijackHandler = async (asked) => {
   const { session, payload, caller } = asked;
   const { state } = session;
-  const owner = text(payload, "owner") || "operator";
+  const owner = textField(payload, "owner") || "operator";
   const leaseS = leaseSeconds(payload);
   const { hijackId, leaseExpiresAt } = await session.exclusive(async () => {
     if (state.inputMode === "open") {
@@ -174,20 +169,11 @@ const step: HijackHandler = async (asked) => {
   return { ...about(asked, hijackId), lease_expires_at: wallAt(expiresAt) };
 };
 
-/** Look at the screen until it is as expected, or for as long as is asked. */
-async function waitForPrompt(session: Session, guards: SnapshotGuards, payload: Payload): Promise<void> {
-  const pollMs = milliseconds(payload.poll_interval_ms, PROMPT_POLL_MS);
-  const until = monotonicNow() + milliseconds(payload.timeout_ms, PROMPT_TIMEOUT_MS) / 1000;
-  while (monotonicNow() < until && !snapshotMatches(session.state.snapshot, guards)) {
-    await sleep(pollMs);
-  }
-}
-
 /** What a caller expects to come of what it types. */
 function guardsOf(payload: Payload): SnapshotGuards | undefined {
-  const expectPromptId = text(payload, "expect_prompt_id");
+  const expectPromptId = textField(payload, "expect_prompt_id");
   try {
-    const expectRegex = compileGuard(text(payload, "expect_regex"));
+    const expectRegex = compileGuard(textField(payload, "expect_regex"));
     return expectPromptId === "" && expectRegex === undefined ? undefined : { expectPromptId, expectRegex };
   } catch (error) {
     const { message, kind, maxLength } = error as PromptRegexError;
@@ -198,7 +184,7 @@ function guardsOf(payload: Payload): SnapshotGuards | undefined {
 /** Type, and wait for what is expected to come of it. */
 const send: HijackHandler = async (asked) => {
   const { session, payload, hijackId } = asked;
-  const keys = text(payload, "keys");
+  const keys = textField(payload, "keys");
   const max = session.config.limits.max_input_chars;
   if (keys === "") {
     throw new Refusal(400, "keys must be non-empty");
@@ -214,7 +200,11 @@ const send: HijackHandler = async (asked) => {
     return leaseExpiresAt;
   });
   if (guards !== undefined) {
-    await waitForPrompt(session, guards, payload);
+    await pollUntil(
+      () => snapshotMatches(session.state.snapshot, guards),
+      milliseconds(payload.timeout_ms, PROMPT_TIMEOUT_MS),
+      milliseconds(payload.poll_interval_ms, PROMPT_POLL_MS),
+    );
   }
   return {
     ...about(asked, hijackId),
