@@ -200,6 +200,10 @@ _REVIEWED = {
     ("conftest.py", "packages/provide-uterm-cloudflare/src"): (
         "puts the Worker's Python on sys.path; .py, .pyi and .toml are excluded from the cloudflare entry"
     ),
+    ("packages/provide-uterm/tests/playwright/backend_server.py", "packages/provide-uterm-ts/bin/uterm-ts.mjs"): (
+        "starts the TypeScript server in a process of its own, and only when UTERM_TEST_BACKEND asks for it, "
+        "which no mutation run does; then no Python server is under test"
+    ),
 }
 _REVIEWED_READS = frozenset(_REVIEWED)
 

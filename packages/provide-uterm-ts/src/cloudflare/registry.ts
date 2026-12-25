@@ -41,6 +41,15 @@ export interface SessionMeta {
   visibility?: string;
 }
 
+/**
+ * Whether somebody said what a session is, and who may see it.
+ *
+ * Whoever creates a session does. A worker that merely connects does not.
+ */
+export function isDescribed(entry: { visibility?: unknown }): boolean {
+  return Boolean(entry.visibility);
+}
+
 /** Options for {@link updateKvSession}. */
 export interface UpdateKvSessionOptions {
   connected: boolean | null;
@@ -50,13 +59,15 @@ export interface UpdateKvSessionOptions {
   recording_available?: boolean;
   meta?: SessionMeta;
   remove_offline?: boolean;
+  /** Asked once the entry was read, which takes a while, whether it is still to be written. */
+  still?: () => boolean;
 }
 
 /** How often the alarm rewrites a live entry. */
 export const KV_REFRESH_S = 60;
 
 /** What every session document's key begins with. */
-const KV_PREFIX = "session:";
+export const SESSION_KEY_PREFIX = "session:";
 
 /**
  * Fields that must never leave in a fleet listing.
@@ -95,19 +106,18 @@ function supplied<T>(value: T | undefined | null | ""): T | undefined {
 
 /** One session's key. */
 function sessionKey(workerId: string): string {
-  return `${KV_PREFIX}${workerId}`;
+  return `${SESSION_KEY_PREFIX}${workerId}`;
 }
 
-/** Read and parse an entry, or nothing at all. */
-async function readEntry(kv: SessionRegistryKV, key: string): Promise<Record<string, unknown>> {
+/** Read and parse an entry: an empty one if there is none, and nothing while the registry fails. */
+async function readEntry(kv: SessionRegistryKV, key: string): Promise<Record<string, unknown> | undefined> {
   let raw: string | null | undefined;
   try {
     raw = await kv.get(key);
   } catch {
-    // Unreadable is treated as absent: the status is still worth writing, and
-    // losing it as well as the merge would take the session out of the fleet
-    // list entirely.
-    return {};
+    // Not the same as absent: what would be written over it may be the digests
+    // of a tunnel's tokens. The next alarm writes the status.
+    return undefined;
   }
   if (raw === null || raw === undefined) {
     return {};
@@ -130,6 +140,10 @@ async function readEntry(kv: SessionRegistryKV, key: string): Promise<Record<str
  * status fields go *over* what is there, so create, revoke and rotate stay
  * authoritative for the credentials while this stays authoritative for the
  * status.
+ *
+ * What the session is goes along only if `meta` is a description. An object
+ * that did not learn it must not write what it assumes over the entry of
+ * whoever created the session.
  *
  * Does nothing when no registry is bound, which is how a deployment without
  * one runs at all.
@@ -158,6 +172,9 @@ export async function updateKvSession(
   }
 
   const existing = await readEntry(kv, key);
+  if (existing === undefined || options.still?.() === false) {
+    return;
+  }
   // No connection state means "leave it as it was" — a heartbeat that does
   // not know must not report the session as gone.
   const connected = options.connected ?? Boolean(existing.connected);
@@ -165,24 +182,27 @@ export async function updateKvSession(
 
   const status: Record<string, unknown> = {
     session_id: workerId,
-    display_name: supplied(meta.display_name) ?? workerId,
-    created_at: supplied(meta.created_at) ?? 0.0,
-    connector_type: supplied(meta.connector_type) ?? "unknown",
     lifecycle_state: connected ? "running" : "stopped",
     input_mode: options.input_mode ?? "hijack",
     connected,
     auto_start: false,
-    tags: supplied(meta.tags) ?? [],
     recording_enabled: options.recording_enabled ?? true,
     recording_available: options.recording_available ?? false,
-    owner: meta.owner ?? null,
-    visibility: supplied(meta.visibility) ?? "public",
     last_error: null,
     hijacked: options.hijacked ?? false,
   };
+  const description: Record<string, unknown> = {
+    display_name: supplied(meta.display_name) ?? workerId,
+    created_at: supplied(meta.created_at) ?? 0.0,
+    connector_type: supplied(meta.connector_type) ?? "unknown",
+    tags: supplied(meta.tags) ?? [],
+  };
+  const entry = isDescribed(meta)
+    ? { ...existing, ...status, ...description, owner: meta.owner ?? null, visibility: meta.visibility }
+    : { ...description, ...existing, ...status };
 
   try {
-    await kv.put(key, JSON.stringify({ ...existing, ...status }));
+    await kv.put(key, JSON.stringify(entry));
   } catch {
     // A network hop that failed. The session keeps running.
   }
@@ -256,17 +276,17 @@ function listedKeys(result: unknown): string[] {
 }
 
 /**
- * The key of every session's entry.
+ * Every key that starts with a prefix.
  *
  * The store hands out a thousand at a time, and says where to go on.
  *
  * @throws Whatever the store does.
  */
-export async function listSessionKeys(kv: SessionRegistryKV): Promise<string[]> {
+export async function listKeys(kv: SessionRegistryKV, prefix: string): Promise<string[]> {
   const names: string[] = [];
   let cursor: string | undefined;
   do {
-    const page = await kv.list({ prefix: KV_PREFIX, ...(cursor === undefined ? {} : { cursor }) });
+    const page = await kv.list({ prefix, ...(cursor === undefined ? {} : { cursor }) });
     names.push(...listedKeys(page));
     const more = isObject(page) && page.list_complete === false ? page.cursor : undefined;
     // The same place again would be asked for without an end.
@@ -287,7 +307,7 @@ export async function listKvSessions(env: RegistryEnv): Promise<Array<Record<str
   }
   let names: string[];
   try {
-    names = await listSessionKeys(kv);
+    names = await listKeys(kv, SESSION_KEY_PREFIX);
   } catch {
     return [];
   }
@@ -301,7 +321,9 @@ export async function listKvSessions(env: RegistryEnv): Promise<Array<Record<str
       }
       const entry: unknown = JSON.parse(raw);
       if (isObject(entry)) {
-        sessions.push(Object.fromEntries(Object.entries(entry).filter(([key]) => !LIST_REDACT_KEYS.has(key))));
+        const shown = Object.entries(entry).filter(([key]) => !LIST_REDACT_KEYS.has(key));
+        // One that nobody described is an admin's only.
+        sessions.push({ owner: null, visibility: "private", ...Object.fromEntries(shown) });
       }
     } catch {
       // A corrupt document costs itself, not the listing.

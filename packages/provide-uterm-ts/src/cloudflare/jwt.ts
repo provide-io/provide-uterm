@@ -19,6 +19,7 @@
 
 import { pyB64UrlDecode } from "../pycompat/base64.ts";
 import type { JwtConfig } from "./config.ts";
+import { readCookie } from "./http.ts";
 
 /** A token that cannot be trusted, whatever the reason. */
 export class JwtValidationError extends Error {}
@@ -132,7 +133,8 @@ export function checkExp(payload: unknown, now: number, leeway: number): void {
 /** Refuse a token that is not valid yet. */
 export function checkNbf(payload: unknown, now: number, leeway: number): void {
   const nbf = claim(payload, "nbf");
-  if (nbf !== undefined && nbf !== null && now < (nbf as number) - leeway) {
+  // Without one there is no number to be below, and `null` is the epoch.
+  if (now < (nbf as number) - leeway) {
     throw new JwtValidationError("token not yet valid");
   }
 }
@@ -195,7 +197,7 @@ export function parseRolesClaim(raw: unknown): readonly string[] {
 /** Apply the deployment's group mapping, then its default. */
 function applyRoleMap(roles: readonly string[], config: JwtConfig): readonly string[] {
   const roleMap = config.jwt_role_map;
-  const mapped = Object.keys(roleMap).length > 0 ? roles.map((role) => roleMap[role] ?? role) : roles;
+  const mapped = roles.map((role) => (Object.hasOwn(roleMap, role) ? (roleMap[role] as string) : role));
   // A Cloudflare Access token carries no roles at all, so without a default
   // every such user would have none.
   return mapped.length > 0 ? mapped : [config.jwt_default_role || FALLBACK_ROLE];
@@ -211,7 +213,7 @@ export function extractRoles(claims: unknown, config: JwtConfig): readonly strin
   let roles = parseRolesClaim(claim(claims, config.jwt_roles_claim));
   if (roles.length === 0) {
     const scope = claim(claims, config.jwt_scopes_claim);
-    if (typeof scope === "string" && scope !== "") {
+    if (typeof scope === "string") {
       roles = scope.split(" ").filter((part) => part !== "");
     }
   }
@@ -231,23 +233,6 @@ export function resolveRole(principal: Principal): string {
 }
 
 /**
- * Read one header, or nothing if the request cannot answer.
- *
- * The callable check cannot change an answer — a request with no header bag
- * would throw instead, and both callers already swallow that. It is here so
- * the absent case reads as a fact about the request rather than as an
- * exception nobody meant to raise.
- */
-function header(request: unknown, name: string): string {
-  const headers = claim(request, "headers");
-  const get = claim(headers, "get");
-  if (typeof get !== "function") {
-    return "";
-  }
-  return String((get as (key: string) => unknown).call(headers, name) ?? "");
-}
-
-/**
  * Find the token on a request.
  *
  * The bearer header first, then the Cloudflare Access cookie — a browser
@@ -259,8 +244,10 @@ function header(request: unknown, name: string): string {
  * a request that simply had no token into a 500.
  */
 export function extractBearerOrCookie(request: unknown): string | undefined {
+  // Whatever it is that has none throws below, and is a request without a token.
+  const header = (name: string): string | null => (request as Request).headers.get(name);
   try {
-    const authorization = header(request, "Authorization");
+    const authorization = String(header("Authorization"));
     if (authorization.toLowerCase().startsWith(BEARER_PREFIX)) {
       const token = authorization.slice(BEARER_PREFIX.length).trim();
       if (token !== "") {
@@ -271,21 +258,7 @@ export function extractBearerOrCookie(request: unknown): string | undefined {
     // Falls through to the cookie, which may still carry one.
   }
   try {
-    for (const part of header(request, "Cookie").split(";")) {
-      const trimmed = part.trim();
-      const separator = trimmed.indexOf("=");
-      if (separator === -1) {
-        continue;
-      }
-      // The whole name, so a cookie merely ending in it does not match. The
-      // value keeps any equals sign of its own.
-      if (trimmed.slice(0, separator).trim() === ACCESS_COOKIE) {
-        const value = trimmed.slice(separator + 1).trim();
-        if (value !== "") {
-          return value;
-        }
-      }
-    }
+    return readCookie(header("Cookie"), ACCESS_COOKIE);
   } catch {
     // No token, rather than a failed request.
   }

@@ -9,8 +9,8 @@ import {
   deleteKvSession,
   getKvSession,
   KV_REFRESH_S,
+  listKeys,
   listKvSessions,
-  listSessionKeys,
   type SessionRegistryKV,
   type UpdateKvSessionOptions,
   updateKvSession,
@@ -26,7 +26,7 @@ interface RegistryGolden {
     calls: string[];
   }>;
   degradation: {
-    get_failure_still_writes: Record<string, unknown>;
+    get_failure_writes_nothing: boolean;
     corrupt_entry_is_replaced: Record<string, unknown>;
     non_object_entry_is_replaced: Record<string, unknown>;
     put_failure_left_nothing: boolean;
@@ -148,11 +148,25 @@ describe("writing a session's status", () => {
     expect(updateCase("over an existing entry")?.calls).toStrictEqual(["get:session:w1", "put:session:w1"]);
   });
 
-  it("lets the status fields win over the stored ones", () => {
-    // Create, revoke and rotate stay authoritative for the credentials; the
-    // status is authoritative for the status.
-    expect(golden.existing.connector_type).toBe("telnet");
-    expect(updateCase("over an existing entry")?.stored?.connector_type).toBe("unknown");
+  it("does not write what it assumes over what somebody said", () => {
+    expect(golden.existing).toMatchObject({ connector_type: "telnet", visibility: "private", owner: "alice" });
+    expect(updateCase("over an existing entry")?.stored).toMatchObject({
+      connector_type: "telnet",
+      visibility: "private",
+      owner: "alice",
+    });
+    const stored = updateCase("a meta that nobody described")?.stored;
+    expect(stored).not.toHaveProperty("visibility");
+    expect(stored).not.toHaveProperty("owner");
+  });
+
+  it("asks once more whether to write", async () => {
+    const kv = new FakeKV({});
+    const env = { SESSION_REGISTRY: kv };
+    await updateKvSession(env, "w1", { connected: true, still: () => false });
+    expect(kv.data.size).toBe(0);
+    await updateKvSession(env, "w1", { connected: true, still: () => true });
+    expect(kv.stored()).toMatchObject({ connected: true });
   });
 
   it("derives the lifecycle from the connection", () => {
@@ -183,9 +197,7 @@ describe("writing a session's status", () => {
     expect(stored?.display_name).toBe("w1");
     expect(stored?.created_at).toBe(0.0);
     expect(stored?.connector_type).toBe("unknown");
-    expect(stored?.visibility).toBe("public");
     expect(stored?.tags).toStrictEqual([]);
-    expect(stored?.owner).toBeNull();
     expect(stored?.input_mode).toBe("hijack");
     expect(stored?.hijacked).toBe(false);
     expect(stored?.recording_enabled).toBe(true);
@@ -200,7 +212,7 @@ describe("writing a session's status", () => {
     const stored = updateCase("a meta whose fields are empty")?.stored;
     expect(stored?.display_name).toBe("w1");
     expect(stored?.connector_type).toBe("unknown");
-    expect(stored?.visibility).toBe("public");
+    expect(stored).not.toHaveProperty("visibility");
   });
 
   it("uses everything the meta did say", () => {
@@ -219,12 +231,12 @@ describe("writing a session's status", () => {
 });
 
 describe("when the store misbehaves", () => {
-  it("writes anyway when the read failed", async () => {
-    // A merge that could not read is still worth writing: losing the status
-    // as well as the merge would take the session out of the fleet list.
+  it("writes nothing when the read failed", async () => {
+    // What cannot be read may hold the digests of a tunnel's tokens.
     const kv = new FakeKV({}, "get");
     await updateKvSession({ SESSION_REGISTRY: kv }, "w1", { connected: true });
-    expect(kv.stored()).toStrictEqual(golden.degradation.get_failure_still_writes);
+    expect(golden.degradation.get_failure_writes_nothing).toBe(true);
+    expect(kv.data.size).toBe(0);
   });
 
   it("says nothing when the write failed", async () => {
@@ -273,12 +285,12 @@ describe("when the store misbehaves", () => {
       asked.push(cursor);
       return pages[cursor ?? ""];
     };
-    expect(await listSessionKeys(kv)).toStrictEqual(["session:a", "session:b", "session:c"]);
+    expect(await listKeys(kv, "session:")).toStrictEqual(["session:a", "session:b", "session:c"]);
     expect(asked).toStrictEqual([undefined, "2", "3"]);
     for (const cursor of ["3", "", 7, undefined]) {
       asked.length = 0;
       pages["3"] = { keys: [], list_complete: false, cursor };
-      expect(await listSessionKeys(kv)).toStrictEqual(["session:a", "session:b"]);
+      expect(await listKeys(kv, "session:")).toStrictEqual(["session:a", "session:b"]);
       expect(asked).toHaveLength(3);
     }
   });

@@ -85,7 +85,7 @@ describe("what a session says about itself", () => {
     const record = golden.meta.find((entry) => entry.name === "nothing supplied");
     expect(record?.loaded?.display_name).toBe("w1");
     expect(record?.loaded?.connector_type).toBe("unknown");
-    expect(record?.loaded?.visibility).toBe("public");
+    expect(record?.loaded?.visibility).toBe("private");
     expect(record?.loaded?.tags).toStrictEqual([]);
     expect(record?.loaded?.owner).toBeNull();
   });
@@ -94,7 +94,7 @@ describe("what a session says about itself", () => {
     const record = golden.meta.find((entry) => entry.name === "empty strings");
     expect(record?.loaded?.display_name).toBe("w1");
     expect(record?.loaded?.connector_type).toBe("unknown");
-    expect(record?.loaded?.visibility).toBe("public");
+    expect(record?.loaded?.visibility).toBe("private");
   });
 
   it("stamps a created time when there is none", () => {
@@ -140,7 +140,7 @@ describe("what a session says about itself", () => {
       .get("w1") as Record<string, unknown>;
     expect(row.display_name).toBe("w1");
     expect(row.connector_type).toBe("unknown");
-    expect(row.visibility).toBe("public");
+    expect(row.visibility).toBe("private");
   });
 
   it("fills in a row that was written without going through it", () => {
@@ -155,7 +155,7 @@ describe("what a session says about itself", () => {
       connector_type: "unknown",
       created_at: 0,
       tags: [],
-      visibility: "public",
+      visibility: "private",
       owner: null,
     });
   });

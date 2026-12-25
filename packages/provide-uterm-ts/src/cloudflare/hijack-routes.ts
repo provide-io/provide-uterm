@@ -1,0 +1,304 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+/**
+ * The hijack for callers without a socket: `/worker/{id}/...`.
+ *
+ * Port of `provide.uterm.cloudflare.api.http_routes._hijack`. All of it is for
+ * admins.
+ *
+ * What a caller calls itself is a label, and an id can be seen by others. So
+ * whose hijack it is goes by who the caller has proved to be.
+ */
+
+import type { AcquireResult } from "../bridge/coordinator.ts";
+import type { HijackSession } from "../hub/index.ts";
+import { extractPromptId, type PromptRegexError, type SnapshotGuards, snapshotMatches } from "../hub/rest-helpers.ts";
+import { pyInt } from "../pycompat/index.ts";
+import { eventPage } from "./event-routes.ts";
+import { compileGuard } from "./guards.ts";
+import { jsonResponse, notFound } from "./http.ts";
+import type { Session } from "./session.ts";
+import { type Caller, Refusal, readPayload, requireAdmin, type SessionRequest, textField } from "./session-access.ts";
+import { pollUntil, wallAt } from "./workerd.ts";
+
+/** A session's route for admins, and what of the hijack it is for, if that. */
+const ROUTE =
+  /^\/worker\/(?<session>[^/]+)\/(?:(?<whole>input_mode|disconnect_worker|hijack\/acquire)|hijack\/(?<id>[0-9a-fA-F-]{1,64})\/(?<verb>[a-z]+))$/;
+
+const DEFAULT_LEASE_S = 60;
+const MAX_LEASE_S = 3600;
+
+/** How long a caller may wait for a prompt, and how often the screen is looked at meanwhile. */
+const PROMPT_TIMEOUT_MS = { fallback: 5000, min: 100, max: 30_000 } as const;
+const PROMPT_POLL_MS = { fallback: 200, min: 50, max: 5000 } as const;
+
+/** What a body says, by field. */
+type Payload = Record<string, unknown>;
+
+/** What a route has to go by. */
+interface HijackRequest extends SessionRequest {
+  payload: Payload;
+  hijackId: string;
+}
+
+type HijackHandler = (asked: HijackRequest) => Promise<Payload>;
+
+/** A number of milliseconds within what is allowed. */
+function milliseconds(value: unknown, { fallback, min, max }: { fallback: number; min: number; max: number }): number {
+  return Math.min(max, Math.max(min, pyInt(value) ?? fallback));
+}
+
+/** How long a caller wants the lease. */
+function leaseSeconds(payload: Payload): number {
+  const seconds = pyInt("lease_s" in payload ? payload.lease_s : DEFAULT_LEASE_S);
+  if (seconds === undefined) {
+    throw new Refusal(400, "lease_s must be an integer");
+  }
+  return Math.max(1, Math.min(seconds, MAX_LEASE_S));
+}
+
+/** Turn away whoever is not the one that is known to have taken the hijack. */
+function requireOwn(session: Session, { subject }: Caller): void {
+  const by = session.state.hijack.session?.acquiredBy ?? undefined;
+  if (by !== undefined && by !== subject) {
+    throw new Refusal(409, "owner_mismatch");
+  }
+}
+
+/**
+ * Turn away a guest from a hijack that somebody took who signed in.
+ *
+ * Every caller of these routes is an admin. Whoever signed in as one is one of
+ * the whole deployment, and may end what others started. A guest with a
+ * control link is one of this session, by grace of somebody else.
+ */
+function requireRelease(session: Session, { subject, guest }: Caller): void {
+  const by = session.state.hijack.session?.acquiredBy ?? undefined;
+  if (guest && by !== undefined && by !== subject) {
+    throw new Refusal(403, "not_lease_owner");
+  }
+}
+
+/** The lease of a caller who may make use of it. */
+function leaseOf({ session, hijackId, caller }: HijackRequest): HijackSession {
+  const lease = session.state.hijack.session;
+  if (lease?.hijackId !== hijackId) {
+    throw new Refusal(403, "not_hijack_owner");
+  }
+  requireOwn(session, caller);
+  return lease;
+}
+
+/** The lease that came of asking for it. */
+function granted({ session, error }: AcquireResult): HijackSession {
+  if (error !== undefined) {
+    throw new Refusal(409, error);
+  }
+  return session as HijackSession;
+}
+
+/** Have the worker do something, if there is one. */
+function requireWorker(told: boolean): void {
+  if (!told) {
+    throw new Refusal(409, "no_worker");
+  }
+}
+
+/** What every answer about a hijack has in it. */
+const about = ({ session }: HijackRequest, hijackId: string) => ({
+  ok: true,
+  worker_id: session.state.workerId,
+  hijack_id: hijackId,
+});
+
+/** Take the hijack, or take it again for as long as is asked now. */
+const acquire: HijackHandler = async (asked) => {
+  const { session, payload, caller } = asked;
+  const { state } = session;
+  const owner = textField(payload, "owner") || "operator";
+  const leaseS = leaseSeconds(payload);
+  const { hijackId, leaseExpiresAt } = await session.exclusive(async () => {
+    if (state.inputMode === "open") {
+      throw new Refusal(409, "hijack_unavailable_in_open_mode");
+    }
+    const active = state.hijack.session;
+    // Of the same name, but not known to be the same caller.
+    if (active?.owner === owner && (active.acquiredBy ?? undefined) !== caller.subject) {
+      throw new Refusal(409, "owner_mismatch");
+    }
+    const result = state.hijack.acquire(owner, leaseS);
+    const lease = granted(result);
+    lease.acquiredBy = caller.subject;
+    state.persistLease(lease);
+    // One that holds already is not told again.
+    if (!result.isRenewal && !(await session.controlWorker("pause", owner, leaseS))) {
+      state.hijack.release(lease.hijackId);
+      state.clearLease();
+      requireWorker(false);
+    }
+    return lease;
+  });
+  await session.broadcastHijackState();
+  return { ...about(asked, hijackId), lease_expires_at: wallAt(leaseExpiresAt), owner };
+};
+
+/** Say that the caller is still there. */
+const heartbeat: HijackHandler = async (asked) => {
+  const { session, payload, caller, hijackId } = asked;
+  const leaseS = leaseSeconds(payload);
+  const expiresAt = await session.exclusive(async () => {
+    requireOwn(session, caller);
+    const lease = granted(session.state.hijack.heartbeat(hijackId, leaseS));
+    session.state.persistLease(lease);
+    return lease.leaseExpiresAt;
+  });
+  await session.broadcastHijackState();
+  return { ...about(asked, hijackId), lease_expires_at: wallAt(expiresAt) };
+};
+
+/** Give the hijack up, also when its time is over and nobody noticed yet. */
+const release: HijackHandler = async (asked) => {
+  const { session, caller, hijackId } = asked;
+  await session.exclusive(async () => {
+    requireRelease(session, caller);
+    granted(session.state.hijack.release(hijackId));
+    session.state.clearLease();
+    await session.controlWorker("resume", "release", 0);
+  });
+  await session.broadcastHijackState();
+  return about(asked, hijackId);
+};
+
+/** Have the worker go on by one step. */
+const step: HijackHandler = async (asked) => {
+  const { session, hijackId } = asked;
+  const expiresAt = await session.exclusive(async () => {
+    const { owner, leaseExpiresAt } = leaseOf(asked);
+    requireWorker(await session.controlWorker("step", owner, 0));
+    return leaseExpiresAt;
+  });
+  return { ...about(asked, hijackId), lease_expires_at: wallAt(expiresAt) };
+};
+
+/** What a caller expects to come of what it types. */
+function guardsOf(payload: Payload): SnapshotGuards | undefined {
+  const expectPromptId = textField(payload, "expect_prompt_id");
+  try {
+    const expectRegex = compileGuard(textField(payload, "expect_regex"));
+    return expectPromptId === "" && expectRegex === undefined ? undefined : { expectPromptId, expectRegex };
+  } catch (error) {
+    const { message, kind, maxLength } = error as PromptRegexError;
+    throw new Refusal(400, message, kind === "too_long" ? { max: maxLength } : {});
+  }
+}
+
+/** Type, and wait for what is expected to come of it. */
+const send: HijackHandler = async (asked) => {
+  const { session, payload, hijackId } = asked;
+  const keys = textField(payload, "keys");
+  const max = session.config.limits.max_input_chars;
+  if (keys === "") {
+    throw new Refusal(400, "keys must be non-empty");
+  }
+  if ([...keys].length > max) {
+    throw new Refusal(400, "keys too long", { max });
+  }
+  // Before anything is typed, which cannot be taken back.
+  const guards = guardsOf(payload);
+  const expiresAt = await session.exclusive(async () => {
+    const { leaseExpiresAt } = leaseOf(asked);
+    requireWorker(await session.typeIn(keys));
+    return leaseExpiresAt;
+  });
+  if (guards !== undefined) {
+    await pollUntil(
+      () => snapshotMatches(session.state.snapshot, guards),
+      milliseconds(payload.timeout_ms, PROMPT_TIMEOUT_MS),
+      milliseconds(payload.poll_interval_ms, PROMPT_POLL_MS),
+    );
+  }
+  return {
+    ...about(asked, hijackId),
+    sent: keys,
+    matched_prompt_id: extractPromptId(session.state.snapshot) ?? null,
+    lease_expires_at: wallAt(expiresAt),
+  };
+};
+
+/** When the lease ends, for somebody who knows its id. */
+function requireId({ session, hijackId }: HijackRequest): { lease_expires_at: number } {
+  const lease = session.state.hijack.session;
+  if (lease?.hijackId !== hijackId) {
+    throw new Refusal(404, "invalid or expired hijack session");
+  }
+  return { lease_expires_at: wallAt(lease.leaseExpiresAt) };
+}
+
+/** The screen. */
+const snapshot: HijackHandler = async (asked) => {
+  const end = requireId(asked);
+  const { snapshot: screen } = asked.session.state;
+  return {
+    ...about(asked, asked.hijackId),
+    snapshot: screen ?? null,
+    prompt_id: extractPromptId(screen) ?? null,
+    ...end,
+  };
+};
+
+/** What happened since the caller last asked. */
+const events: HijackHandler = async (asked) => {
+  const end = requireId(asked);
+  return { ...about(asked, asked.hijackId), ...eventPage(asked.session, asked.url.searchParams), ...end };
+};
+
+/** Say who may type: whoever holds the hijack, or everybody but a viewer. */
+export async function setInputMode(session: Session, { input_mode: mode }: Payload): Promise<Payload> {
+  const { state } = session;
+  if (mode !== "hijack" && mode !== "open") {
+    throw new Refusal(400, "input_mode must be 'hijack' or 'open'");
+  }
+  if (mode === "open" && state.hijack.session !== undefined) {
+    throw new Refusal(409, "Cannot switch to open while hijack is active.");
+  }
+  state.inputMode = mode;
+  await session.broadcastHijackState();
+  return { ok: true, input_mode: mode, worker_id: state.workerId };
+}
+
+/** Let the worker go. */
+const disconnectWorker: HijackHandler = async ({ session }) => {
+  if (!(await session.dropWorker("disconnected by operator"))) {
+    throw new Refusal(404, "No worker connected.");
+  }
+  return { ok: true, worker_id: session.state.workerId };
+};
+
+/** What there is, by method and by what the path ends with. */
+const HANDLERS: Readonly<Record<string, HijackHandler>> = {
+  "POST hijack/acquire": acquire,
+  "POST heartbeat": heartbeat,
+  "POST release": release,
+  "POST step": step,
+  "POST send": send,
+  "GET snapshot": snapshot,
+  "GET events": events,
+  "POST input_mode": ({ session, payload }) => setInputMode(session, payload),
+  "POST disconnect_worker": disconnectWorker,
+};
+
+/** Answer a request about the hijack, or say that there is nothing at its path. */
+export async function handleHijackRequest(asked: SessionRequest): Promise<Response> {
+  const { session, request, url, caller } = asked;
+  const found = ROUTE.exec(url.pathname)?.groups ?? {};
+  const handler = HANDLERS[`${request.method} ${found.whole ?? found.verb}`];
+  if (handler === undefined || found.session !== session.state.workerId) {
+    return notFound(url.pathname);
+  }
+  requireAdmin(caller);
+  const payload = await readPayload(request);
+  return jsonResponse(await handler({ ...asked, payload, hijackId: found.id as string }));
+}

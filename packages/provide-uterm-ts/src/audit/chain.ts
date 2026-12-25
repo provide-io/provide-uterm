@@ -123,22 +123,22 @@ function canonicalForm(record: AuditRecord): string | undefined {
 
 /** The digest of a canonical payload. Linking, not secrecy. */
 export function computeRecordHash(payload: string): string {
-  return createHash("sha256").update(payload, "utf8").digest("hex");
+  return createHash("sha256").update(payload).digest("hex");
 }
 
 /** A whole number, which a sequence has to be — and not a boolean. */
 function isSequence(value: unknown): value is number {
-  return typeof value === "number" && Number.isInteger(value);
+  return Number.isInteger(value);
 }
 
 /**
  * A record's sequence number, for saying where a failure was.
  *
- * Only ever asked of something already known to be an object — a record that
- * is not one is refused before there is anywhere to look.
+ * What a log holds may be no record at all, and then has none.
  */
-function seqOf(record: AuditRecord): number | undefined {
-  return isSequence(record.seq) ? record.seq : undefined;
+function seqOf(record: AuditRecord | null): number | undefined {
+  const seq: unknown = record?.seq;
+  return isSequence(seq) ? seq : undefined;
 }
 
 /** A refusal, naming where and why. */
@@ -154,7 +154,7 @@ export interface HeadOptions {
    * A head the log had once: some record must be it, and more may follow, as
    * after a crash that came before the next one was kept.
    */
-  checkpoint?: readonly [number, string];
+  checkpoint?: readonly [number, string] | undefined;
 }
 
 /**
@@ -178,17 +178,10 @@ export function verifyRecords(
 
   for (const record of records) {
     count += 1;
-    if (typeof record !== "object" || record === null) {
-      return refuse(count, undefined, "malformed record");
-    }
-    for (const key of RECORD_KEYS) {
-      if (!Object.hasOwn(record, key)) {
-        return refuse(count, seqOf(record), "malformed record");
-      }
-    }
-    if (Object.keys(record).length !== RECORD_KEYS.length) {
-      // The hash is taken over the known fields alone, so another one could be
-      // written into a sealed record without breaking anything.
+    // The hash is taken over the known fields alone, so another one could be
+    // written into a sealed record without breaking anything.
+    const fields = Object.keys(record ?? {});
+    if (fields.length !== RECORD_KEYS.length || !RECORD_KEYS.every((key) => fields.includes(key))) {
       return refuse(count, seqOf(record), "malformed record");
     }
     const seq = record.seq;
