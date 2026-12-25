@@ -288,7 +288,8 @@ class WebhookManager:
         secret: str | None = None,
         event_bus: EventBus | None = None,
         view: EventView | None = None,
-    ) -> WebhookConfig:
+        still_wanted: Callable[[], Awaitable[bool]] | None = None,
+    ) -> WebhookConfig | None:
         """Register a webhook and start its background delivery task.
 
         Args:
@@ -301,6 +302,9 @@ class WebhookManager:
                 the delivery task exits immediately (graceful no-op).
             view: How whoever registers it may see the session, *pattern*
                 included.  ``None`` = no output policy applies.
+            still_wanted: Asked when all the waiting is over, in the same step
+                as the webhook is added.  ``False`` = the session is gone, and
+                nothing is registered.
         """
         # In a thread: the resolver it may wait for must not stop the server.
         url = await asyncio.to_thread(self.validate_url, url)
@@ -313,6 +317,8 @@ class WebhookManager:
             pattern=pattern,
             secret=secret,
         )
+        if still_wanted is not None and not await still_wanted():
+            return None
         self._webhooks[cfg.webhook_id] = cfg
         task = asyncio.create_task(self._delivery_loop(cfg, event_bus, view))
         task.add_done_callback(
@@ -341,6 +347,17 @@ class WebhookManager:
             with contextlib.suppress(asyncio.CancelledError):
                 await task
         return True
+
+    def forget_session(self, session_id: str) -> None:
+        """Drop the webhooks of a session that is no more, and what they are still sending.
+
+        They reported to whoever owned it, and the next session under its id may
+        be somebody else's.
+        """
+        for cfg in self.list_webhooks(session_id):
+            del self._webhooks[cfg.webhook_id]
+            self._blocked_counts.pop(cfg.webhook_id, None)
+            self._tasks.pop(cfg.webhook_id).cancel()
 
     def list_webhooks(self, session_id: str) -> list[WebhookConfig]:
         """Return all registered webhooks for *session_id*."""

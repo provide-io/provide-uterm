@@ -498,6 +498,7 @@ def create_server_app(
         default_visibility=config.security.default_session_visibility,
         capture_state=capture_state,
         capture_socket_mode=config.pam.capture_socket_mode,
+        on_removed=webhook_manager.forget_session,
     )
     profile_store = FileProfileStore(config.profiles.directory)
     # Seed the tenant-scoped graphical-target registry from config. Enabled

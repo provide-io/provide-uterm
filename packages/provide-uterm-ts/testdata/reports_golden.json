@@ -87,5 +87,64 @@
       "subject_id": "mallory",
       "tenant_id": "acme"
     }
-  }
+  },
+  "webhook_lifetime": [
+    {
+      "delivered": [
+        "the next user's"
+      ],
+      "listed": 1,
+      "meanwhile": [],
+      "registered": 200,
+      "when": "after"
+    },
+    {
+      "delivered": [],
+      "listed": 0,
+      "meanwhile": [
+        "delete"
+      ],
+      "registered": 200,
+      "when": "after"
+    },
+    {
+      "delivered": [],
+      "listed": 0,
+      "meanwhile": [
+        "delete",
+        "create"
+      ],
+      "registered": 200,
+      "when": "after"
+    },
+    {
+      "delivered": [],
+      "listed": 0,
+      "meanwhile": [
+        "delete all",
+        "create"
+      ],
+      "registered": 200,
+      "when": "after"
+    },
+    {
+      "delivered": [],
+      "listed": 0,
+      "meanwhile": [
+        "delete"
+      ],
+      "registered": 404,
+      "when": "during"
+    },
+    {
+      "delivered": [],
+      "listed": 0,
+      "meanwhile": [
+        "delete",
+        "create"
+      ],
+      "registered": 404,
+      "when": "during"
+    }
+  ]
 }

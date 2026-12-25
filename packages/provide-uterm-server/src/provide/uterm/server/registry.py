@@ -58,7 +58,7 @@ _MUTABLE_SESSION_FIELDS = frozenset(
 )
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncGenerator, Iterable
+    from collections.abc import AsyncGenerator, Callable, Iterable
     from pathlib import Path
 
     from provide.uterm.annotation import PatternDetector
@@ -91,6 +91,7 @@ class SessionRegistry:
         default_visibility: Visibility = "public",
         capture_state: CaptureStateStore | None = None,
         capture_socket_mode: int = OWNER_ONLY_CAPTURE_SOCKET_MODE,
+        on_removed: Callable[[str], None] = lambda _session_id: None,
     ) -> None:
         self._hub = hub
         # Where PAM capture sessions are kept across a restart and after they
@@ -121,6 +122,8 @@ class SessionRegistry:
         self._max_sessions = max_sessions
         self._detector = detector
         self._tunnel_tokens = tunnel_tokens
+        # Told in the same step as a session goes: no other can have its id yet.
+        self._on_removed = on_removed
         self._lock = asyncio.Lock()
         self._sessions: dict[str, SessionDefinition] = {session.session_id: session for session in sessions}
         self._runtimes: dict[str, HostedSessionRuntime] = {}
@@ -133,10 +136,6 @@ class SessionRegistry:
         # a create waiting on it (see _reserve_for_create).
         self._retiring: dict[str, asyncio.Event] = {}
         hub.on_worker_empty = self._on_worker_empty
-
-    def _revoke_tunnel_tokens(self, session_id: str) -> None:
-        if self._tunnel_tokens is not None:
-            self._tunnel_tokens.pop(session_id, None)
 
     async def _on_worker_empty(self, session_id: str) -> None:
         """Auto-delete an ephemeral session when the last browser disconnects.
@@ -169,7 +168,9 @@ class SessionRegistry:
         """
         self._sessions.pop(session_id, None)
         runtime = self._runtimes.pop(session_id, None)
-        self._revoke_tunnel_tokens(session_id)
+        if self._tunnel_tokens is not None:
+            self._tunnel_tokens.pop(session_id, None)
+        self._on_removed(session_id)
         self._retiring[session_id] = asyncio.Event()
         return runtime
 
@@ -439,8 +440,7 @@ class SessionRegistry:
                 self._sessions[session.session_id] = session
                 runtime = self._runtime_for(session)
         finally:
-            # However this ended -- cancelled while waiting for the lock
-            # included -- the reservation is not left behind.
+            # However this ended, a cancelled wait for the lock included.
             self._release_mine(session.session_id, reservation)
         await self._save_definition(session)
         if session.auto_start:
