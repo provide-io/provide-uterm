@@ -506,8 +506,12 @@ func TestRESTAcquirePauseBlocksWorkerReplacement(t *testing.T) {
 	if err := <-acquireDone; err != nil {
 		t.Fatal(err)
 	}
-	if err := <-replaceDone; err == nil {
-		t.Fatal("replacement under active REST lease must be rejected")
+	// It is let in after the pause, under the lease that the pause was for.
+	if err := <-replaceDone; err != nil {
+		t.Fatal(err)
+	}
+	if !ts.hub.CheckHijackValid("pause-replace", "h1") {
+		t.Fatal("the replacement ended the lease")
 	}
 }
 

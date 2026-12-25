@@ -88,3 +88,38 @@ func TestAnOlderConnectionDoesNotDisplaceANewerOne(t *testing.T) {
 		}
 	}
 }
+
+// A worker that comes back while a REST lease on it lives is let in, and what the
+// lease's holder types reaches it.
+func TestAWorkerThatComesBackServesTheLease(t *testing.T) {
+	for _, path := range []string{"/ws/worker/w1/term", "/tunnel/w1"} {
+		ts := newTestServer(t, nil)
+		before := ts.setupWorker(t, "w1")
+		made := ts.do("POST", "/worker/w1/hijack/acquire", `{}`, adminHeaders())
+		lease := decode(t, made.Body.Bytes())["hijack_id"].(string)
+		base, stop := wsServer(t, ts)
+		defer stop()
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		worker, _, err := websocket.Dial(ctx, base+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = worker.CloseNow() }()
+		waitUntil(t, 5*time.Second, func() bool { return !ts.hub.IsActiveWorker(ctx, "w1", before) })
+		const typed = "still mine"
+		rec := ts.do("POST", "/worker/w1/hijack/"+lease+"/send", `{"keys": "`+typed+`"}`, adminHeaders())
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", path, rec.Code, rec.Body)
+		}
+		for {
+			_, raw, err := worker.Read(ctx)
+			if err != nil {
+				t.Fatalf("%s: %v", path, err)
+			}
+			if strings.Contains(string(raw), typed) {
+				break
+			}
+		}
+	}
+}

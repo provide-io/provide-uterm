@@ -76,7 +76,9 @@ func (c *ConnectionManager) hasWorkerToken() bool {
 // -- Worker connection lifecycle ---------------------------------------------
 
 // RegisterWorker registers ws as the active worker for workerID, clearing stale
-// (expired) hijack state from a prior session. Port of register_worker. Returns
+// (expired) hijack state from a prior session. A REST lease that has not expired
+// stays: a worker's connection drops now and then, and the lease's holder is not to
+// lose it, nor the worker its place, by that. Port of register_worker. Returns
 // (prevWasHijacked, error); a full worker map for a brand-new worker id yields a
 // [WebSocketRejection] with code 1008.
 func (c *ConnectionManager) RegisterWorker(ctx context.Context, workerID string, ws WorkerWS) (bool, error) {
@@ -118,10 +120,6 @@ func (c *ConnectionManager) RegisterWorkerWithTransport(
 		if st.WorkerWS != nil && arrival < st.WorkerArrival {
 			hub.lock.Unlock()
 			return false, ErrWorkerReplaced
-		}
-		if hub.State.HasValidRESTLease(st) {
-			hub.lock.Unlock()
-			return false, &WebSocketRejection{Code: 1008, Reason: "worker has active REST hijack"}
 		}
 		if len(st.Events) > hub.eventDequeMaxlen {
 			st.Events = st.Events[len(st.Events)-hub.eventDequeMaxlen:]
