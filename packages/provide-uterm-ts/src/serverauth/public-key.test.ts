@@ -55,11 +55,18 @@ describe("a base64 text", () => {
     expect(isPublicKeyText(base64(bytes))).toBe(false);
   });
 
-  it("is none when it is a digit short of any bytes", () => {
-    // Three digits are two bytes; a fourth of the next three is nothing.
-    const text = base64(KEY).replace(/=+$/, "");
-    const long = text + "A".repeat((5 - (text.length % 4)) % 4);
-    expect(long.length % 4).toBe(1);
-    expect(isPublicKeyText(long)).toBe(false);
+  it("is none when it is a digit more than any bytes", () => {
+    const text = base64(der(0x30, ...ALGORITHM, ...der(0x03, 0, 1, 2, 3)));
+    expect(text).toMatch(/^[^=]{20}$/);
+    expect(isPublicKeyText(text)).toBe(true);
+    expect(isPublicKeyText(`${text}A`)).toBe(false);
+  });
+
+  it("is none when its length is left open", () => {
+    // 0x80 announces no length, and is not one of 128 bytes.
+    const content = [...ALGORITHM, ...der(0x03, ...Array<number>(119).fill(1))];
+    expect(content).toHaveLength(128);
+    expect(isPublicKeyText(base64([0x30, 0x81, 128, ...content]))).toBe(true);
+    expect(isPublicKeyText(base64([0x30, 0x80, ...content]))).toBe(false);
   });
 });
