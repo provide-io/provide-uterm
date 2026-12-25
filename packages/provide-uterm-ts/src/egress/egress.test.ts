@@ -398,16 +398,16 @@ describe("assertWebhookTargetAllowed", () => {
     // Nothing was checked, so nothing may be sent. A WHATWG parser makes a host
     // of the path when the authority is missing, and drops the one in the last.
     const { calls, resolve } = resolver();
-    for (const url of [
-      "not a url",
-      "https:/decide",
-      "https:/decide?next=https://policy.example.org/",
-      "https://?a=b",
-      "https://user@/decide",
-      "file://localhost/etc/passwd",
-    ]) {
+    for (const [url, shown] of [
+      ["not a url", "not a url"],
+      ["https:/decide", "https:/decide"],
+      ["https:/decide?next=https://policy.example.org/", "https:/decide?***"],
+      ["https://?a=b", "https://?***"],
+      ["https://user@/decide", "https://***@/decide"],
+      ["file://localhost/etc/passwd", "file://localhost/etc/passwd"],
+    ] as const) {
       expect(await blockedAsync(() => assertWebhookTargetAllowed(url, { resolve }))).toBe(
-        `webhook target '${url}' has no host`,
+        `webhook target '${shown}' has no host`,
       );
     }
     expect(calls).toStrictEqual([]);

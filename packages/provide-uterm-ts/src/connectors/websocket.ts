@@ -17,7 +17,8 @@
  */
 
 import { MAX_PROTOCOL_VERSION, MIN_PROTOCOL_VERSION, PREFERRED_PROTOCOL_VERSION } from "../bridge/index.ts";
-import { assertIpAllowed } from "../egress/index.ts";
+import { assertIpAllowed, displayUrl } from "../egress/index.ts";
+import { bracketsAreValid, netlocOf } from "../pycompat/index.ts";
 import { decodeCp437 } from "../screen/index.ts";
 import type { SessionConnector, WorkerMessage } from "./base.ts";
 import {
@@ -116,6 +117,9 @@ export class WebSocketSessionConnector implements SessionConnector {
       // Refused here rather than on connect: a session that exists and never
       // works is harder to notice than a server that will not start.
       throw new Error("websocket connector_config.url scheme must be ws or wss");
+    }
+    if (!bracketsAreValid(netlocOf(url))) {
+      throw new Error("websocket connector_config.url is not a valid URL");
     }
     if (parsed.host === "") {
       throw new Error("websocket connector_config.url must include a host");
@@ -331,30 +335,4 @@ export function parseWsUrl(url: string): { scheme: string; host: string } {
     ? afterUserinfo.slice(1, afterUserinfo.indexOf("]"))
     : (afterUserinfo.split(":")[0] as string);
   return { scheme: (match[1] as string).toLowerCase(), host: host.toLowerCase() };
-}
-
-/** What stands in for a credential. */
-const MASK = "***";
-
-/**
- * A checked endpoint as viewers may see it.
- *
- * The user info, query and fragment are where an endpoint's credentials live,
- * so each is masked when present; scheme, host, port and path stay readable.
- */
-function displayUrl(url: string): string {
-  const [, scheme, userinfo, host, path, query, fragment] =
-    /^([^:]*):\/\/([^/?#]*@)?([^/?#]*)([^?#]*)(?:\?([^#]*))?(?:#(.*))?$/s.exec(url) as unknown as [
-      string,
-      string,
-      ...(string | undefined)[],
-    ];
-  return [
-    `${scheme.toLowerCase()}://`,
-    userinfo === undefined ? "" : `${MASK}@`,
-    host,
-    path,
-    query ? `?${MASK}` : "",
-    fragment ? `#${MASK}` : "",
-  ].join("");
 }

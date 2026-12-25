@@ -27,7 +27,7 @@
  * boundary, so a target's password is never in a listing.
  */
 
-import { bracketsAreValid, netlocOf } from "./cpython-netloc.ts";
+import { hostAndPortOf, netlocOf } from "../pycompat/index.ts";
 
 /** The in-process protocol, for tests and for a console with no network. */
 export const PROTOCOL_MEMORY = "memory";
@@ -259,56 +259,6 @@ export function validateTarget(target: GraphicalTarget): void {
 /** `host:port` as the parsers below read it, an IPv6 host in brackets. */
 function joinEndpoint(host: string, port: number): string {
   return host.includes(":") ? `[${host}]:${port}` : `${host}:${port}`;
-}
-
-/**
- * Host and port from a netloc, exactly as CPython's `SplitResult` reads them.
- *
- * Any credentials in front are dropped, a bracketed address gives up its
- * brackets, and the host is lowercased — except for an IPv6 zone, which names
- * an interface and is not a hostname.
- *
- * Three readings here cannot be told apart from outside, because a netloc
- * whose host comes out empty is refused before the port is consulted: whether
- * a leading `:` yields the port or nothing, whether `[]` keeps the text after
- * the bracket, and whether the closing bracket is dropped before the port is
- * looked for (it holds no colon either way).
- */
-function hostAndPortOf(netloc: string): { host: string | null; port: string | null } {
-  // A netloc CPython refuses to read at all — a bracket without its partner,
-  // brackets out of order, or a bracketed host that is not an address. Every
-  // caller turns an unusable netloc into the same refusal it gives a hostless
-  // one, so it is reported the same way.
-  if (!bracketsAreValid(netloc)) {
-    return { host: null, port: null };
-  }
-  const at = netloc.lastIndexOf("@");
-  const hostinfo = at === -1 ? netloc : netloc.slice(at + 1);
-
-  let rawHost: string;
-  let rawPort: string;
-  const open = hostinfo.indexOf("[");
-  if (open === -1) {
-    const colon = hostinfo.indexOf(":");
-    rawHost = colon === -1 ? hostinfo : hostinfo.slice(0, colon);
-    rawPort = colon === -1 ? "" : hostinfo.slice(colon + 1);
-  } else {
-    const bracketed = hostinfo.slice(open + 1);
-    const close = bracketed.indexOf("]");
-    rawHost = close === -1 ? bracketed : bracketed.slice(0, close);
-    const afterHost = close === -1 ? "" : bracketed.slice(close + 1);
-    const colon = afterHost.indexOf(":");
-    rawPort = colon === -1 ? "" : afterHost.slice(colon + 1);
-  }
-
-  if (rawHost === "") {
-    // No port either: every caller refuses a netloc with no host before it
-    // ever looks at one, so reporting it would be reporting nothing.
-    return { host: null, port: null };
-  }
-  const zone = rawHost.indexOf("%");
-  const host = zone === -1 ? rawHost.toLowerCase() : rawHost.slice(0, zone).toLowerCase() + rawHost.slice(zone);
-  return { host, port: rawPort === "" ? null : rawPort };
 }
 
 /**
