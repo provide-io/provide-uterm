@@ -132,11 +132,21 @@ pub(crate) mod tests {
     /// A script whose processes do little else than start the next one and
     /// exit, so that one kill rarely reaches all. It says `up` once it does.
     ///
-    /// It ends by itself after some seconds: whoever tests killing may be
-    /// killed first, or not be able to kill, and this would go on for good.
-    pub(crate) const FORKING: &str = "trap '' HUP; \
-        f() { [ $1 -gt 0 ] && f $(($1 - 1)) & }; n=1000; \
-        f $n; f $n; f $n; f $n; f $n; f $n; f $n; f $n; echo up; exec sleep 60";
+    /// It ends by itself: whoever tests killing may be killed first, or not be
+    /// able to kill, and this would go on for good. The last of each row stays
+    /// for longer than [`KILLED_GRACE`], or nobody would notice that it got
+    /// away. The rows are shortest on Linux: no fork is completed there while a
+    /// kill is pending, so that one kill does reach all, and in a container
+    /// whose first process is no `init` all that ever ran stay in a process
+    /// table which others share.
+    pub(crate) fn forking() -> String {
+        let count = if cfg!(target_os = "linux") { 10 } else { FORKS };
+        format!(
+            "trap '' HUP; f() {{ [ $1 -gt 0 ] || exec sleep 20; f $(($1 - 1)) & }}; n={count}; \
+             for i in 1 2 3 4 5 6 7 8; do f $n & done; echo up; exec sleep 60"
+        )
+    }
+    const FORKS: u32 = 60;
 
     /// Waits until a group is empty, and sees to it if it is not in the end.
     pub(crate) async fn nobody_is_left(leader: i32) {
@@ -257,7 +267,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn killing_the_rest_leaves_nobody() {
         for _ in 0..10 {
-            let (mut child, leader) = started(FORKING);
+            let (mut child, leader) = started(&forking());
             let reaped = std::thread::spawn(move || child.wait());
             kill_the_rest(leader).await;
             assert!(!is_alive(leader));
