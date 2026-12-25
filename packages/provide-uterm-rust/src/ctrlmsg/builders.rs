@@ -10,7 +10,7 @@ use serde_json::Value;
 use sha2::Sha256;
 
 use super::{CtrlMsgError, Payload, VALID_LINK_ACTIONS};
-use crate::pycompat::{dumps_map, str_repr, DumpsOptions};
+use crate::pycompat::{dumps, dumps_map, str_repr, DumpsOptions};
 
 /// Protocol version stamped into every identity message.
 const IDENTITY_VERSION: i64 = 1;
@@ -73,8 +73,9 @@ fn non_empty(builder: &'static str, field: &'static str, value: &str) -> Result<
 /// Builds an `identity` message.
 ///
 /// With a non-empty secret the message carries `signature`: the lowercase hex
-/// HMAC-SHA256 of `{version}:{subject}:{fingerprint}:{transport}:{claims}`,
-/// where `claims` is the canonical JSON of the claims (`{}` when absent).
+/// HMAC-SHA256 of the canonical JSON array
+/// `[version,subject,fingerprint,transport,claims]`, where `claims` is `{}`
+/// when absent.
 ///
 /// # Errors
 ///
@@ -95,9 +96,14 @@ pub fn make_identity(subject: &str, options: IdentityOptions) -> Result<Payload,
             || "{}".to_owned(),
             |c| dumps_map(c, &DumpsOptions::CANONICAL),
         );
-        let signed =
-            format!("{IDENTITY_VERSION}:{subject}:{fingerprint}:{transport}:{claims_json}");
-        Some(hmac_sha256_hex(&secret, signed.as_bytes())?)
+        let fields = SignedIdentity {
+            version: &IDENTITY_VERSION.into(),
+            subject,
+            fingerprint: &fingerprint,
+            transport: &transport,
+            claims_json: &claims_json,
+        };
+        Some(fields.signature(&secret)?)
     };
 
     let mut msg = message("identity");
@@ -114,13 +120,42 @@ pub fn make_identity(subject: &str, options: IdentityOptions) -> Result<Payload,
     Ok(msg)
 }
 
-fn hmac_sha256_hex(key: &[u8], data: &[u8]) -> Result<String, CtrlMsgError> {
-    // HMAC takes a key of any length, so this error is not reachable in
-    // practice; the trait also covers fixed-length MACs.
-    let mut mac = Hmac::<Sha256>::new_from_slice(key)
-        .map_err(|err| CtrlMsgError::Signing(err.to_string()))?;
-    mac.update(data);
-    Ok(hex::encode(mac.finalize().into_bytes()))
+/// What the signature of an `identity` message covers.
+pub(crate) struct SignedIdentity<'a> {
+    /// The version with the JSON type it has in the message: `1`, `1.0` and
+    /// `true` sign differently.
+    pub(crate) version: &'a Value,
+    pub(crate) subject: &'a str,
+    pub(crate) fingerprint: &'a str,
+    pub(crate) transport: &'a str,
+    /// The claims as [`DumpsOptions::CANONICAL`] writes them.
+    pub(crate) claims_json: &'a str,
+}
+
+impl SignedIdentity<'_> {
+    /// The canonical JSON array of the fields. The quoting marks where each
+    /// one ends, so no text can move between fields under one signature.
+    pub(crate) fn payload(&self) -> String {
+        let text = |value: &str| dumps(&value.into(), &DumpsOptions::CANONICAL);
+        format!(
+            "[{},{},{},{},{}]",
+            dumps(self.version, &DumpsOptions::CANONICAL),
+            text(self.subject),
+            text(self.fingerprint),
+            text(self.transport),
+            self.claims_json,
+        )
+    }
+
+    /// The lowercase hex HMAC-SHA256 of the payload.
+    pub(crate) fn signature(&self, secret: &[u8]) -> Result<String, CtrlMsgError> {
+        // HMAC takes a key of any length, so this error is not reachable in
+        // practice; the trait also covers fixed-length MACs.
+        let mut mac = Hmac::<Sha256>::new_from_slice(secret)
+            .map_err(|err| CtrlMsgError::Signing(err.to_string()))?;
+        mac.update(self.payload().as_bytes());
+        Ok(hex::encode(mac.finalize().into_bytes()))
+    }
 }
 
 fn token_message(

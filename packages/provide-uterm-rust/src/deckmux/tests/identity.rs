@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use serde_json::{json, Value};
 
 use super::obj;
+use crate::ctrlmsg::{make_identity, IdentityOptions};
 use crate::deckmux::identity::name_from_subject;
 use crate::deckmux::{
     generate_color, identity_as_principal, parse_identity_frame, presence_from_identity, Principal,
@@ -94,31 +95,31 @@ fn parse_signature_required() {
     assert!(parse_identity_frame(&frame, Some(b"")).is_some());
 }
 
-// Signatures recorded from CPython: `hmac.new(b"k", canonical, sha256)` over
-// `f"{version}:x:fp:ssh:{json.dumps(claims, sort_keys=True,
-// separators=(",", ":"))}"`, each accepted by `parse_identity_frame`.
+// Signatures recorded from CPython: `hmac.new(b"k", identity_signature_payload(
+// version=..., subject="x", fingerprint="fp", transport="ssh", claims=...),
+// sha256)`.
 #[test]
 fn signature_keeps_python_number_and_string_forms() {
     let cases = [
         (
             r#"{"n":1}"#,
             "1",
-            "3fa4b8eba731869f8ae15de29941356299c623778a4d841ef979e3ddbcb52e5e", // pragma: allowlist secret
+            "d59eff4ecc1262cb8906365eaf7c1ea6116cf65965cf4913319fe53bc6640ed0", // pragma: allowlist secret
         ),
         (
             r#"{"n":1.0}"#,
             "1",
-            "7bbc55e22a5b78ed15d4ece8c8852d4dad39936720b7d04b97143e474bbe3cd4", // pragma: allowlist secret
+            "ed386766b9cd32c1efc67ff23216d18a38f2912173dff058a7afd5aa94102099", // pragma: allowlist secret
         ),
         (
             r#"{"b":1e16,"a":[-0.0,-0,1.5,1E-7],"é😀\u007f":null}"#,
             "1.0",
-            "e86cceb902b9b60c4aa35dedb9eb5f0db40cf1dec1a25f7545f5caa9e032f93a", // pragma: allowlist secret
+            "5bfa001ae7f7714c03da4ea2c9879bd9c36957ba04bd136c3030b7e328656cbe", // pragma: allowlist secret
         ),
         (
             "{}",
             "true",
-            "a361d819c76f537a52b78c6aced35f6230a6b3ac8e7d69dabe5a66d49202d0b6", // pragma: allowlist secret
+            "e291e5b1c48b79770861b3800ddd2e8dbef5ebec8dd7ff8c626f1364ddf49c87", // pragma: allowlist secret
         ),
     ];
     for (claims, version, signature) in cases {
@@ -284,18 +285,22 @@ fn debug_hides_claim_values() {
     );
 }
 
-/// A property of the wire protocol, shared with Python: the signed string does
-/// not escape `:`, so fields can be re-cut under one signature. Recorded from
-/// `make_identity` / `parse_identity_frame` in `CPython`.
+/// The quoting fixes where each field ends, so text moved from one to the next
+/// changes the signature.
 #[test]
-fn colon_joined_signature_is_ambiguous_as_in_python() {
-    let mut mac = <hmac::Hmac<sha2::Sha256> as hmac::Mac>::new_from_slice(b"k").expect("key");
-    hmac::Mac::update(&mut mac, b"1:sre:alice:fp:ssh:{}");
-    let signature = hex::encode(hmac::Mac::finalize(mac).into_bytes());
-    let frame = obj(json!({
-        "type": "identity", "version": 1, "subject": "sre", "fingerprint": "alice",
-        "transport": "fp:ssh", "claims": {}, "signature": signature,
-    }));
-    let got = parse_identity_frame(&frame, Some(b"k")).expect("verifies");
-    assert_eq!(got.subject, "sre");
+fn fields_cannot_be_recut_under_one_signature() {
+    let sign = |subject: &str, fingerprint: &str| {
+        let options = IdentityOptions {
+            fingerprint: fingerprint.into(),
+            secret: b"k".to_vec(),
+            ..IdentityOptions::default()
+        };
+        make_identity(subject, options).expect("signed")
+    };
+    let whole = sign("sre:alice", "");
+    let mut recut = sign("sre", "alice:");
+    assert_ne!(whole["signature"], recut["signature"]);
+    assert!(parse_identity_frame(&recut, Some(b"k")).is_some());
+    recut.insert("signature".into(), whole["signature"].clone());
+    assert_eq!(parse_identity_frame(&recut, Some(b"k")), None);
 }

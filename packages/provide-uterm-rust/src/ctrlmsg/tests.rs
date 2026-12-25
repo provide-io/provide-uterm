@@ -107,6 +107,34 @@ fn empty_secret_leaves_the_message_unsigned() {
     assert_eq!(absent["signature"], empty["signature"]);
 }
 
+/// The worked example of `docs/protocol-matrix.md`.
+#[test]
+fn identity_signature_worked_example() {
+    let claims = r#"{"role": "oncall", "n": 3.0, "name": "José"}"#;
+    let claims = obj(crate::pycompat::loads(claims).unwrap());
+    let fields = SignedIdentity {
+        version: &json!(1),
+        subject: "sre:alice",
+        fingerprint: "SHA256:abc",
+        transport: "ssh",
+        claims_json: &canonical_json(&claims.clone().into()),
+    };
+    assert_eq!(
+        fields.payload(),
+        r#"[1,"sre:alice","SHA256:abc","ssh",{"n":3.0,"name":"Jos\u00e9","role":"oncall"}]"#
+    );
+    let options = IdentityOptions {
+        claims: Some(claims),
+        fingerprint: "SHA256:abc".to_owned(),
+        secret: b"proxy-secret".to_vec(),
+        ..IdentityOptions::default()
+    };
+    assert_eq!(
+        make_identity("sre:alice", options).unwrap()["signature"],
+        "4910bb1a06bc70bfcfb782093f4a1fec90ac2995e2dec4a70df0806935755776" // pragma: allowlist secret
+    );
+}
+
 #[test]
 fn int_and_float_claims_sign_differently() {
     let signature = |claims: &str| {
