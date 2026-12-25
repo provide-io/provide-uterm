@@ -83,7 +83,8 @@ func sessionStatusTool(c UtermClient, auth *AuthorizationContext) server.ServerT
 
 func sessionReadTool(c UtermClient, auth *AuthorizationContext) server.ServerTool {
 	tool := mcpgo.NewTool("session_read",
-		mcpgo.WithDescription("Get terminal snapshot for a session."),
+		mcpgo.WithDescription("Get terminal snapshot for a session. The snapshot's fields are the result's own, beside "+
+			"'success'; a session that has shown nothing yet has 'data' null instead."),
 		mcpgo.WithString("session_id", mcpgo.Required()),
 		mcpgo.WithString("output", mcpgo.DefaultString("text"), mcpgo.Enum("text", "rendered", "raw"),
 			mcpgo.Description("'text' (ANSI stripped), 'rendered' (grid + layout), or 'raw'.")),
@@ -95,13 +96,10 @@ func sessionReadTool(c UtermClient, auth *AuthorizationContext) server.ServerToo
 			return r
 		}
 		v, err := c.SessionSnapshot(ctx, sessionID)
-		result := resultFromAny(v, err)
-		if err == nil {
-			if snap, ok := result["snapshot"].(map[string]any); ok && len(snap) > 0 {
-				result["snapshot"] = cleanSnapshot(snap, req.GetString("output", "text"), optInt(req, "tail_lines"))
-			}
+		if snap, ok := v.(map[string]any); ok && err == nil {
+			v = cleanSnapshot(snap, req.GetString("output", "text"), optInt(req, "tail_lines"))
 		}
-		return result
+		return resultFromAny(v, err)
 	}
 	return server.ServerTool{Tool: tool, Handler: auth.guard("session_read", fn)}
 }
@@ -205,7 +203,7 @@ func sessionWatchTool(c UtermClient, auth *AuthorizationContext) server.ServerTo
 		if r := rejectBadPattern(pattern); r != nil {
 			return r
 		}
-		timeoutMS := int(clampFloat(req.GetFloat("timeout_s", 10.0), 0.1, 30) * 1000)
+		timeoutMS := int(clampFloat(req.GetFloat("timeout_s", 10.0), 0.1, MaxWatchS) * 1000)
 		v, err := c.WatchSessionEvents(ctx, sessionID, client.WatchOptions{
 			EventTypes: deref(optString(req, "event_types")),
 			Pattern:    deref(pattern),
@@ -219,12 +217,13 @@ func sessionWatchTool(c UtermClient, auth *AuthorizationContext) server.ServerTo
 
 func sessionSubscribeTool(c UtermClient, auth *AuthorizationContext) server.ServerTool {
 	tool := mcpgo.NewTool("session_subscribe",
-		mcpgo.WithDescription("Long-running session subscription for agent loops."),
+		mcpgo.WithDescription("Session subscription for agent loops. Like session_watch, but it waits as long and collects as "+
+			"much as the server allows by default, and says whether the pattern fired. Call it again to keep waiting."),
 		mcpgo.WithString("session_id", mcpgo.Required()),
 		mcpgo.WithString("event_types", mcpgo.Description("Comma-separated event types to filter on.")),
 		mcpgo.WithString("pattern", mcpgo.Description("Regex applied to snapshot event screen text.")),
-		mcpgo.WithNumber("duration_s", mcpgo.DefaultNumber(30.0), mcpgo.Description("Subscription window (clamped 1-120s).")),
-		mcpgo.WithNumber("max_events", mcpgo.DefaultNumber(200), mcpgo.Description("Max events to collect (clamped 1-500).")),
+		mcpgo.WithNumber("duration_s", mcpgo.DefaultNumber(30.0), mcpgo.Description("Subscription window (clamped 1-30s).")),
+		mcpgo.WithNumber("max_events", mcpgo.DefaultNumber(200), mcpgo.Description("Max events to collect (clamped 1-200).")),
 	)
 	fn := func(ctx context.Context, req mcpgo.CallToolRequest) map[string]any {
 		sessionID := req.GetString("session_id", "")
@@ -236,12 +235,12 @@ func sessionSubscribeTool(c UtermClient, auth *AuthorizationContext) server.Serv
 		if rejection != nil {
 			return rejection
 		}
-		durationMS := int(clampFloat(req.GetFloat("duration_s", 30.0), 1.0, 120.0) * 1000)
+		durationMS := int(clampFloat(req.GetFloat("duration_s", 30.0), 1.0, MaxWatchS) * 1000)
 		v, err := c.WatchSessionEvents(ctx, sessionID, client.WatchOptions{
 			EventTypes: deref(optString(req, "event_types")),
 			Pattern:    deref(pattern),
 			TimeoutMS:  durationMS,
-			MaxEvents:  clampInt(req.GetInt("max_events", 200), 1, 500),
+			MaxEvents:  clampInt(req.GetInt("max_events", 200), 1, MaxWatchEvents),
 		})
 		result := resultFromAny(v, err)
 		matched := false
@@ -272,9 +271,13 @@ func eventScreen(ev map[string]any) string {
 	if !ok {
 		return ""
 	}
-	switch s := payload["screen"].(type) {
-	case nil:
+	value, given := payload["screen"]
+	if !given {
 		return ""
+	}
+	switch s := value.(type) {
+	case nil:
+		return "None"
 	case string:
 		return s
 	default:
