@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from provide.telemetry import get_logger
-from provide.uterm.server.auth import is_public_key_text
+from provide.uterm.server.public_key_text import is_public_key_text
 
 if TYPE_CHECKING:
     from provide.uterm.server.models import ServerConfig
@@ -292,8 +292,8 @@ def _validate_no_jwt_algorithm_confusion(config: ServerConfig) -> None:
     Fires loudly at config-load time (never per-request). A config is rejected
     when an HMAC algorithm (``HS256``/``HS384``/``HS512``) is listed *together
     with* an asymmetric algorithm, **or** alongside an asymmetric verification
-    key — a PEM-encoded or OpenSSH public key or a JWKS URL. A pure-HMAC config that
-    stores its shared secret in ``jwt_public_key_pem`` (a non-PEM string) is
+    key — a public key in any form (see ``is_public_key_text``) or a JWKS URL. A
+    pure-HMAC config that stores its shared secret in ``jwt_public_key_pem`` is
     still permitted, as are pure-asymmetric configs.
     """
     algorithms = [str(a).strip().upper() for a in config.auth.jwt_algorithms]

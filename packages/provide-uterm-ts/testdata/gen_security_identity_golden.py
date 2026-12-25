@@ -26,7 +26,9 @@ differently admits somebody the reference refuses.
   private keys, ``none`` not at all. Every token says ``mallory`` is an admin;
   ``outcome`` is ``accepted`` or ``refused``. ``startup`` is whether a server
   with that key and those algorithms starts at all; a token is refused whether
-  or not it does.
+  or not it does. ``bare`` keys are the base64 of the DER alone, without the
+  header lines of a PEM: still a public key, where a random secret in base64
+  is still a secret.
 * ``jwks_key_confusion``: the same with the key set ``keys`` at a JWKS URL.
   ``pem`` is the text of its RSA key and ``secret`` the bytes of its ``oct`` one.
 * ``adhoc_worker``: the role a browser gets on worker ``w1``, which has no
@@ -65,31 +67,21 @@ Usage (from the repository root)::
 from __future__ import annotations
 
 import asyncio
-import base64
-import datetime as dt
-import hmac
 import json
 import os
 import tempfile
-import warnings
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
-import jwt
-from cryptography import x509
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec, padding
-from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
-from cryptography.x509.oid import NameOID
+from _security_identity_auth import jwks_cases, jwt_cases
 from fastapi import Request, WebSocketException
 from fastapi.responses import JSONResponse
 from provide.uterm.gateway._ssh_handler import _make_no_auth_server_class
 
 from provide.uterm.auth import ResolvedIdentity
 from provide.uterm.control_channel import ControlFrameDecoder
-from provide.uterm.server.app.auth import _validate_no_jwt_algorithm_confusion
-from provide.uterm.server.auth import _JWKS_CLIENT_CACHE, LocalIdentityProvider, _admin_session_scope_from_claims
+from provide.uterm.server.auth import LocalIdentityProvider, _admin_session_scope_from_claims
 from provide.uterm.server.authorization import WebhookAuthorizationProvider
 from provide.uterm.server.bridge.fanout._controller import FanOutController
 from provide.uterm.server.bridge.fanout._models import FanOutGroup
@@ -107,7 +99,6 @@ from provide.uterm.server.bridge.hub.ext import (
 from provide.uterm.server.bridge.hub.redaction_defaults import default_rules
 from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.bridge.routes.rest import _hijack_acquire, _hijack_release
-from provide.uterm.server.config import default_server_config
 from provide.uterm.server.graphical_targets import (
     GraphicalTargetDefinition,
     GraphicalTargetError,
@@ -556,188 +547,6 @@ def _graphical_case(call: str, target_id: str) -> dict[str, Any]:
     return {"call": call, "tenant": "acme", "target_id": target_id, "error": error}
 
 
-# Made for this corpus. Nothing else trusts them.
-RSA_PRIVATE = (
-    "MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQDYA2ltlq/+nwsSzUnmYsCnIgb9"  # pragma: allowlist secret
-    "49jTAOTsi1h0k9Mlaej4xZSAo6MxwD6EwadxbLwl9VC7yVgwOJ5Es7uHyrhZCrkciOy0DO/WN3+r"  # pragma: allowlist secret
-    "R2MBPWn3fx9qemCZ7qyNqWh6ti4es2SHghiBLjC9waaR+v7fiNrSEEvvPqNXbvLVoHPdtR9jLPHu"  # pragma: allowlist secret
-    "8A6ugNcQpcXrryyyKXj+w9SB95tpNmKnvJYMLa1YRJs5jCHOrEwguTUIs0aqB8MwDJ0ODkTl02j/"  # pragma: allowlist secret
-    "CJ0vmqo+VGRAXc+2PibZS3aZ4ENKDxn3bDc55Tc/rBlxqmiSe7AJohZQzAW0IHZ7OnF7nLTn6TTd"  # pragma: allowlist secret
-    "RHUtuJRSdUdXAgMBAAECggEASRwWga2/kTj5AXsTqPMBa0+7+BA2oWurD1g2LvadPwtye0g787Hu"  # pragma: allowlist secret
-    "mPcM8detOVlo8JvvoC8MNv3iqzP9o378F77mWf8JxgKe5ezQvAKkQpYrmEWhN2OF8HN0WVnd77Jb"  # pragma: allowlist secret
-    "N67VtntUmdwtSPwSyVOfEb76+J/lY2ra08vMSntM29tC5nsrQYRhWXv9IYEtoDr79kY6Pi9l/OYA"  # pragma: allowlist secret
-    "51nH9XIGAlnQqrQlSd+IuvRTVtFn7hsL34+mUUo4mf6zq9Rv1qt75cQcXIFdev7HcSJ9OmftWVZG"  # pragma: allowlist secret
-    "vqvTkENqeKNvJT2gMYrdi0vJFI5BP2j38wkHSK/tY4G3J52iXSF3IEO1y6t68QKBgQD7K7cTCIQq"  # pragma: allowlist secret
-    "wNRrOULp76jPR+a+nHaZvektLjcryPs9JgWFMiXrlrPTtFLa4w82xPulpdIVLEWYIAEGgYP58qWp"  # pragma: allowlist secret
-    "QkyVl+somcHSM1Fne3/CfhX7v2e1ln/2G78SGszUMqbj1sE2da4bh11uiOOw4+UJw79uScOtkFCe"  # pragma: allowlist secret
-    "ksHy5FCm6QKBgQDcKqYPIqAptZcEMZ0D1Q3UeSiOxpnFKsB+ZViTbfv+1k0N9JkMViSNXgcObucS"  # pragma: allowlist secret
-    "wZOeuWdd7fskOkpwq+9d7mXycmCaaGns+AfumdXVaWSeVqHw+FkvT2c7LF5+JMJmga0eVgiDef4X"  # pragma: allowlist secret
-    "mRsJwICweUEXZYPkPCajALBXV2D48cIUPwKBgQCvE4+vMrZ93p+yhd2Al0+B/Mp4fzOkgt4wYhCO"  # pragma: allowlist secret
-    "8q89tm0OpSANkaSToxRGAxOtx6zpkCZaH9v66AQO9uR5q4uR6ebcN2LxkAusa50Ilus9NQo5yveN"  # pragma: allowlist secret
-    "efSEJl8PTaMNHql6E03mmizcf4S+8ahUuuYB4nJjfANrzjaD8iRDHKajUQKBgQCSEH1g9zDY2w9Y"  # pragma: allowlist secret
-    "ie3IeBWXy9W7e0jTBPz2Hhh4nvQa6mPuiULsa04Ot73otmz5BZIBMLHCIDuIml9+hqLkZ2AdTAKJ"  # pragma: allowlist secret
-    "DhKQUzE3+7lgv24wmfsQGkNY3s329QWvnIWYahnHUX6Oc2W+lCXa/2qhKaCkfAXXaoybgb58A41j"  # pragma: allowlist secret
-    "O0juEwKBgFPQy4AIevTtvKzZrVrfeVuMwUNlpfySTW6Ryw1Suefv2VGdlDerPUxhul1agXbdbiyq"  # pragma: allowlist secret
-    "RlISECYMKVJNsXsDWkEWWfDahtvjecX7YxY7Jc5R32IF6kn8xmwHng/p53nUL1YvlNYFiifptt4h"  # pragma: allowlist secret
-    "lBoxNe+4IxGIdoxNyJYYwpv+Mx5x"  # pragma: allowlist secret
-)
-EC_PRIVATE = (
-    "MIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgW/CuTcyURalLaH9e0uOOJ8e2r5Is"  # pragma: allowlist secret
-    "oOr15Fpk8xdesIuhRANCAAT+dkhZZnKVy0BOxoB7RPOcDGbPEHQmmz4k7SEBFpmQcFGu/XALeu2t"  # pragma: allowlist secret
-    "ldxGVRSwJcsgrp9jbkLGU092VSZNC/gz"  # pragma: allowlist secret
-)
-JWT_NOW = 1_800_000_000
-JWT_SECRET = "a shared secret of more than thirty-two characters"  # noqa: S105  # pragma: allowlist secret
-JWT_ALGORITHMS = [None, ["RS256"], ["ES256"], ["RS256", "HS256"], ["ES256", "HS256"], ["HS512"]]
-JWT_SIGNERS = ["HS256", "HS256 stripped", "HS512", "RS256", "ES256", "none"]
-
-
-class _JwtClock(dt.datetime):
-    @classmethod
-    def now(cls, tz: dt.tzinfo | None = None) -> _JwtClock:
-        return cls.fromtimestamp(JWT_NOW, tz)
-
-
-def _private_key(text: str) -> Any:
-    return serialization.load_der_private_key(base64.b64decode(text), password=None)
-
-
-def _jwt_keys() -> dict[str, str]:
-    rsa_key, ec_key = _private_key(RSA_PRIVATE), _private_key(EC_PRIVATE)
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "corpus")])
-    since = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
-    certificate = (
-        x509.CertificateBuilder()
-        .subject_name(name)
-        .issuer_name(name)
-        .public_key(rsa_key.public_key())
-        .serial_number(1)
-        .not_valid_before(since)
-        .not_valid_after(since + dt.timedelta(days=36500))
-        .sign(rsa_key, hashes.SHA256())
-    )
-    spki, pem = serialization.PublicFormat.SubjectPublicKeyInfo, serialization.Encoding.PEM
-    rsa_pem = rsa_key.public_key().public_bytes(pem, spki).decode()
-    ssh = rsa_key.public_key().public_bytes(serialization.Encoding.OpenSSH, serialization.PublicFormat.OpenSSH).decode()
-    return {
-        "rsa": rsa_pem,
-        "rsa after whitespace": f"\n  {rsa_pem}",
-        "rsa after a comment": f"the key:\n{rsa_pem}",
-        "ec": ec_key.public_key().public_bytes(pem, spki).decode(),
-        "certificate": certificate.public_bytes(pem).decode(),
-        "ssh-rsa": ssh,
-        "ssh-rsa after whitespace": f"\n  {ssh}",
-        "shared secret": JWT_SECRET,
-    }
-
-
-def _jwt(signed: str, secret: str, kid: str | None = None) -> str:
-    def part(data: bytes) -> str:
-        return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
-
-    algorithm = signed.partition(" ")[0]
-    auth = AuthConfig()
-    claims = {
-        "sub": "mallory",
-        "roles": ["admin"],
-        "exp": JWT_NOW + 600,
-        "iss": auth.jwt_issuer,
-        "aud": auth.jwt_audience,
-    }
-    header = {"alg": algorithm, "typ": "JWT"} | ({} if kid is None else {"kid": kid})
-    message = f"{part(json.dumps(header).encode())}.{part(json.dumps(claims).encode())}"
-    data = message.encode()
-    if algorithm == "RS256":
-        signature = _private_key(RSA_PRIVATE).sign(data, padding.PKCS1v15(), hashes.SHA256())
-    elif algorithm == "ES256":
-        # Deterministic, so the corpus is the same every time.
-        ecdsa = ec.ECDSA(hashes.SHA256(), deterministic_signing=True)
-        r, s = decode_dss_signature(_private_key(EC_PRIVATE).sign(data, ecdsa))
-        signature = r.to_bytes(32) + s.to_bytes(32)
-    elif algorithm == "none":
-        signature = b""
-    else:
-        key = secret.strip() if signed.endswith("stripped") else secret
-        signature = hmac.new(key.encode(), data, algorithm.replace("HS", "sha")).digest()
-    return f"{message}.{part(signature)}"
-
-
-def _jwt_outcome(auth: AuthConfig, token: str) -> str:
-    with mock.patch("jwt.api_jwt.datetime", _JwtClock), warnings.catch_warnings():
-        warnings.simplefilter("ignore")  # the shared secret is short for HS512
-        try:
-            principal = LocalIdentityProvider(auth)._principal_from_jwt_token(token)
-        except (jwt.PyJWTError, TypeError, ValueError):
-            return "refused"
-    assert (principal.subject_id, principal.roles) == ("mallory", frozenset({"admin"}))
-    return "accepted"
-
-
-def _jwt_cases() -> dict[str, Any]:
-    keys = _jwt_keys()
-    cases = []
-    for key, text in keys.items():
-        for algorithms in JWT_ALGORITHMS:
-            auth = AuthConfig(jwt_public_key_pem=text, **({} if algorithms is None else {"jwt_algorithms": algorithms}))
-            config = default_server_config()
-            config.auth = auth
-            try:
-                _validate_no_jwt_algorithm_confusion(config)
-                startup = "accepted"
-            except ValueError:
-                startup = "refused"
-            for signed in JWT_SIGNERS:
-                token = _jwt(signed, text)
-                cases.append(
-                    {
-                        "key": key,
-                        "algorithms": algorithms,
-                        "startup": startup,
-                        "signed": signed,
-                        "token": token,
-                        "outcome": _jwt_outcome(auth, token),
-                    }
-                )
-    return {"now": JWT_NOW, "keys": keys, "cases": cases}
-
-
-def _jwks_cases() -> dict[str, Any]:
-    pem = _jwt_keys()["rsa"]
-    rsa_jwk = jwt.algorithms.RSAAlgorithm.to_jwk(_private_key(RSA_PRIVATE).public_key(), as_dict=True)
-    rsa_jwk = {name: rsa_jwk[name] for name in ("kty", "n", "e")}
-    octet = base64.urlsafe_b64encode(JWT_SECRET.encode()).rstrip(b"=").decode()
-    pem_octet = base64.urlsafe_b64encode(pem.encode()).rstrip(b"=").decode()
-    keys = [
-        {**rsa_jwk, "kid": "rsa", "use": "sig"},
-        {**rsa_jwk, "kid": "rsa with alg", "use": "sig", "alg": "RS256"},
-        {"kty": "oct", "kid": "oct", "use": "sig", "k": octet},
-        {"kty": "oct", "kid": "oct that holds the RSA key", "use": "sig", "k": pem_octet},
-    ]
-    signers = [("RS256", "pem"), ("HS256", "pem"), ("HS256", "secret"), ("HS256", "n"), ("none", "pem")]
-    secrets = {"pem": pem, "secret": JWT_SECRET, "n": rsa_jwk["n"]}
-    cases = []
-    for key in keys:
-        for algorithms in (["RS256"], ["RS256", "HS256"], ["HS256"]):
-            auth = AuthConfig(jwt_jwks_url="https://idp.invalid/jwks", jwt_algorithms=algorithms)
-            for signed, secret in signers:
-                token = _jwt(signed, secrets[secret], kid=key["kid"])
-                _JWKS_CLIENT_CACHE.clear()
-                with mock.patch.object(jwt.PyJWKClient, "fetch_data", return_value={"keys": keys}):
-                    outcome = _jwt_outcome(auth, token)
-                cases.append(
-                    {
-                        "kid": key["kid"],
-                        "algorithms": algorithms,
-                        "signed": signed,
-                        "with": secret if signed.startswith("HS") else None,
-                        "token": token,
-                        "outcome": outcome,
-                    }
-                )
-    _JWKS_CLIENT_CACHE.clear()
-    return {"now": JWT_NOW, "keys": keys, "pem": pem, "secret": JWT_SECRET, "cases": cases}
-
-
 def main() -> None:
     corpus = {
         "admin_session_scope": [_scope_case(*case) for case in SCOPE_CASES],
@@ -752,8 +561,8 @@ def main() -> None:
             for call in ("update", "delete")
             for target_id in ("acme-seed", "globex-seed", "missing")
         ],
-        "jwks_key_confusion": _jwks_cases(),
-        "jwt_key_confusion": _jwt_cases(),
+        "jwks_key_confusion": jwks_cases(),
+        "jwt_key_confusion": jwt_cases(),
         "header_mode": [_header_case(*case) for case in HEADER_CASES],
         "hijack_lease": [asyncio.run(_lease_case(*case)) for case in LEASE_CASES],
         "ssh_gateway": [asyncio.run(_ssh_case(*case)) for case in SSH_SEQUENCES],

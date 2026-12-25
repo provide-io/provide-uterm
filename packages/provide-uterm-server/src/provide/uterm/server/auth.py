@@ -24,6 +24,7 @@ from provide.uterm.server.auth_webhook import (
     WebhookIdentityProvider,
 )
 from provide.uterm.server.bridge.identity import IdentityProvider, Principal
+from provide.uterm.server.public_key_text import is_public_key_text
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -64,19 +65,6 @@ _JWKS_CLIENT_CACHE_LOCK = threading.Lock()
 
 
 _HMAC_ALGORITHMS = frozenset({"HS256", "HS384", "HS512"})
-# A PEM or SSH2 header anywhere, or an OpenSSH public key.
-_PUBLIC_KEY_TEXT = re.compile(
-    r"----[- ]BEGIN |\A\s*(?:ssh-(?:rsa|dss|ed25519)|ecdsa-sha2-nistp\d+|sk-(?:ssh|ecdsa)-\S+)\s"
-)
-
-
-def is_public_key_text(text: str) -> bool:
-    """Whether *text* is, or holds, a key anybody may know.
-
-    Used as an HMAC secret it would let anybody sign. PyJWT looks for the same
-    thing, but not past whitespace before an ssh key.
-    """
-    return _PUBLIC_KEY_TEXT.search(text) is not None
 
 
 def _provider(auth: AuthConfig, api_key_store: Any = None) -> LocalIdentityProvider:
