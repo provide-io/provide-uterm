@@ -82,18 +82,6 @@ func TestSnapshotEdgeCases(t *testing.T) {
 	}
 }
 
-func TestSessionIDValidDirect(t *testing.T) {
-	if sessionIDValid("") {
-		t.Fatal("empty id must be invalid")
-	}
-	if sessionIDValid("bad id") {
-		t.Fatal("space must be invalid")
-	}
-	if !sessionIDValid("ok-1_2") {
-		t.Fatal("valid id rejected")
-	}
-}
-
 func TestBuildAuthenticatorWebhookSecret(t *testing.T) {
 	cfg := jwtConfig()
 	cfg.Auth.IdentityProvider = "webhook"

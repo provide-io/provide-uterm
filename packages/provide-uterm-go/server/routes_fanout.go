@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"regexp"
 	"slices"
 	"unicode/utf8"
 
@@ -61,9 +60,6 @@ const (
 	longestGrantee   = 1024
 )
 
-// memberID is a session id, spelled in the letters of any language.
-var memberID = regexp.MustCompile(`^[\p{L}\p{N}_\-]+$`)
-
 // millisecondsField reads an optional duration body field as wholeNumber does,
 // and refuses one that is longer than a send may wait. Port of
 // fanout/_routes._milliseconds.
@@ -102,7 +98,7 @@ func groupFromBody(body map[string]any) (*fanout.Group, error) {
 		return nil, errors.New("worker_ids must be a list of strings")
 	}
 	if slices.ContainsFunc(workerIDs, func(id string) bool {
-		return !memberID.MatchString(id) || len(id) > serverconfig.MaxSessionIDBytes
+		return !serverconfig.IsSessionID(id) || len(id) > serverconfig.MaxSessionIDBytes
 	}) {
 		return nil, errors.New("worker_ids must be a list of session ids")
 	}

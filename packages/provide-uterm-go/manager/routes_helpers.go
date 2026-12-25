@@ -11,11 +11,13 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
 // agentIDPathRe mirrors the Path(pattern=r"^[\w\-]+$") constraint on the
 // register/status routes.
-var agentIDPathRe = regexp.MustCompile(`^[\w\-]+$`)
+var agentIDPathRe = regexp.MustCompile(`^[` + screen.PydanticWord + `\-]+$`)
 
 // operatorFields are the operator-authority fields a worker self-report
 // (register) must never set, mirroring _OPERATOR_FIELDS in agent_ops.py.
