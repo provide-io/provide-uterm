@@ -21,8 +21,7 @@ import (
 //   - mode "dev_token": mint a dev token and mutate auth → jwt so the standard
 //     JWT validator accepts it, then fall through to the local provider. The
 //     returned devToken is non-empty; it is never logged, only where it is.
-//   - identity_provider "webhook" with a webhook_idp_url: the delegated webhook
-//     identity provider.
+//   - identity_provider "webhook": the delegated webhook identity provider.
 //   - otherwise: the local RBAC provider (covers api_key / header / jwt modes).
 //
 // guard rules on where the webhook is, and trail records who was let in.
@@ -46,7 +45,7 @@ func buildAuthenticator(
 		return nil, "", err
 	}
 
-	if cfg.Auth.IdentityProvider == "webhook" && cfg.Auth.WebhookIDPURL != nil && *cfg.Auth.WebhookIDPURL != "" {
+	if cfg.Auth.IdentityProvider == "webhook" { // which ValidateStartup lets through only with a URL
 		secret := ""
 		if cfg.Auth.WebhookIDPSecret != nil { // pragma: allowlist secret
 			secret = *cfg.Auth.WebhookIDPSecret
