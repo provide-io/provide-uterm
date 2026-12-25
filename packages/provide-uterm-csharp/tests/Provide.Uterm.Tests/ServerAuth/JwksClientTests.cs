@@ -240,6 +240,39 @@ public sealed class JwksClientTests : IDisposable
         Assert.Equal(15, replayed);
     }
 
+    /// <summary>What the cache does over time, step by step.</summary>
+    [Fact]
+    public async Task The_recorded_timelines_go_as_in_python()
+    {
+        var recorded = JsonDocument.Parse(await File.ReadAllTextAsync(TestData.PathTo("security_identity_golden.json"))).RootElement.GetProperty("jwks_cache");
+        Assert.Equal(6, recorded.GetArrayLength());
+        foreach (var timeline in recorded.EnumerateArray())
+        {
+            var (clock, issuer) = (new Clock(), new Issuer());
+            var client = new JwksClient(Url, httpClient: new(issuer), clock: clock);
+            foreach (var step in timeline.GetProperty("steps").EnumerateArray())
+            {
+                clock.Now = 1000 + step.GetProperty("at").GetDouble();
+                var published = step.GetProperty("published");
+                issuer.Status = published.ValueKind == JsonValueKind.Null ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK;
+                if (published.ValueKind != JsonValueKind.Null) issuer.Kids = [.. published.EnumerateArray().Select(kid => kid.GetString()!)];
+                var asked = issuer.Requests.Count;
+                var found = false;
+                try
+                {
+                    found = (await client.KeyAsync(step.GetProperty("kid").GetString())).KeyId == step.GetProperty("kid").GetString();
+                }
+                catch (SecurityTokenException)
+                {
+                }
+
+                Assert.Equal(
+                    (timeline.GetProperty("name").GetString(), step.ToString(), step.GetProperty("found").GetBoolean(), step.GetProperty("fetched").GetBoolean()),
+                    (timeline.GetProperty("name").GetString(), step.ToString(), found, issuer.Requests.Count > asked));
+            }
+        }
+    }
+
     /// <summary>The timeout covers all of it, an answer that comes a byte at a time included.</summary>
     [Fact]
     public async Task An_answer_that_does_not_end_is_given_up()
