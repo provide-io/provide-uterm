@@ -107,12 +107,16 @@ public sealed class LocalIdentityProvider : IAuthenticator
 
     public Principal PrincipalFromHeaderAuth(AuthRequest req)
     {
-        var principal = FirstNonEmpty(
-            req.Header(_auth.PrincipalHeader),
-            req.Cookie(_auth.PrincipalCookie),
-            "anonymous");
-        var roleRaw = FirstNonEmpty(req.Header(_auth.RoleHeader), req.Cookie(_auth.RoleCookie), "");
-        var rawTenant = FirstNonEmpty(req.Header(_auth.TenantHeader), req.Cookie(_auth.TenantCookie));
+        // Any identity header, an empty one included, means the proxy has spoken
+        // for this caller. Cookies are the caller's own claim, so what the proxy
+        // left out stays absent.
+        string[] identityHeaders = [_auth.PrincipalHeader, _auth.RoleHeader, _auth.TenantHeader];
+        var proxied = identityHeaders.Any(req.Headers.ContainsKey);
+        string Claim(string header, string cookie) => FirstNonEmpty(req.Header(header), proxied ? "" : req.Cookie(cookie));
+
+        var principal = FirstNonEmpty(Claim(_auth.PrincipalHeader, _auth.PrincipalCookie), "anonymous");
+        var roleRaw = Claim(_auth.RoleHeader, _auth.RoleCookie);
+        var rawTenant = Claim(_auth.TenantHeader, _auth.TenantCookie);
         var tenant = CanonicalTenantId(rawTenant);
         if (!string.IsNullOrWhiteSpace(rawTenant) && tenant is null)
         {
