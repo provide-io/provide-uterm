@@ -339,6 +339,14 @@ async fn a_change_is_stored_and_told_to_what_runs() {
     );
     let status = rig.sessions.restart("a").await.expect("restarted");
     assert!(!status.config_pending_restart);
+    // What is stopped owes no restart: the next one gets what is stored.
+    let changes = object(json!({"connector_config": {"cols": 120}}));
+    let status = rig.sessions.update("a", changes).await.expect("changed");
+    assert!(status.config_pending_restart);
+    let status = rig.sessions.stop("a").await.expect("stopped");
+    assert!(!status.config_pending_restart);
+    let status = rig.sessions.start("a").await.expect("started");
+    assert!(!status.config_pending_restart);
     for refused in [
         json!({"input_mode": "x"}),
         json!({"visibility": "x"}),
