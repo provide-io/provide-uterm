@@ -90,6 +90,13 @@ impl MemoryRegistry {
         }
     }
 
+    /// Sets the state a session is in.
+    pub fn set_lifecycle(&self, session_id: &str, lifecycle: SessionLifecycle) {
+        if let Some(entry) = lock(&self.sessions).get_mut(session_id) {
+            entry.lifecycle = lifecycle;
+        }
+    }
+
     /// Makes the next fallible call fail.
     pub fn fail_next(&self, error: RegistryError) {
         *lock(&self.failure) = Some(error);
