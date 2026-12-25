@@ -201,9 +201,9 @@ func (s *Server) handleAnnotateSession(w http.ResponseWriter, r *http.Request) {
 			"session_annotate_failed", err, "session_id", id)
 		return
 	}
-	data := ann.Data()
-	evt, _ := s.deps.Hub.AppendEventData(r.Context(), id, "annotation", data) // never fails
-	s.audit(r, "session.annotate", map[string]any{"session_id": id, "annotation": data})
+	// The hub redacts what enters its ring; the audit log gets that copy too.
+	evt, _ := s.deps.Hub.AppendEventData(r.Context(), id, "annotation", ann.Data()) // never fails
+	s.audit(r, "session.annotate", map[string]any{"session_id": id, "annotation": evt["data"]})
 	writeJSON(w, http.StatusOK, map[string]any{"ts": ts, "seq": evt["seq"]})
 }
 

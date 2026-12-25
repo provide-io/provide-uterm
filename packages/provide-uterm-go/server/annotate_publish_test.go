@@ -8,8 +8,10 @@ package server
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 
@@ -62,6 +64,24 @@ func TestAnnotationIsPublishedAsAHubEvent(t *testing.T) {
 	defer reg.mu.Unlock()
 	if len(reg.anns) != 2 || reg.anns[0] != (Annotation{Label: "note", Description: "why", Severity: "high", Principal: "admin1"}) {
 		t.Fatalf("registry asked to record %v", reg.anns)
+	}
+}
+
+// The audit log is read by others than the session is: it gets the annotation
+// with its secrets taken out, as live observers do.
+func TestAnnotationIsAuditedRedacted(t *testing.T) {
+	var log strings.Builder
+	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
+		deps.Logger = slog.New(slog.NewTextHandler(&log, nil))
+	})
+	ts.reg.add("s1", "admin1", "public")
+	const secret = "AKIAABCDEFGHIJKLMNOP" // pragma: allowlist secret
+	rec := ts.do("POST", "/api/sessions/s1/annotate", `{"label":"key","description":"found `+secret+`"}`, adminHeaders())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("%d %s", rec.Code, rec.Body)
+	}
+	if text := log.String(); !strings.Contains(text, "session.annotate") || strings.Contains(text, secret) {
+		t.Errorf("logged %s", text)
 	}
 }
 
