@@ -1014,3 +1014,18 @@ first — an unwired file falls back to the root selection, where its own tests
 may be absent from what mutmut binds. Split survivors per function and hand
 each to a separate agent writing its own test file; take one combined
 measurement at the end rather than per-agent.
+
+## Wave 12 — who a caller is (2026-12-25)
+
+`server/auth.py` (575 mutants), `server/app/auth.py` (286) and
+`server/public_key_text.py` (83) are on the perimeter at `killed==100`, with one
+equivalent among them (a codec name's case). The existing behaviour suites left
+some 390 survivors, among them real gaps: nothing noticed when a token's issuer
+was not checked, when `sub` and `exp` were not required, or when an operator's
+or viewer's API key came out with another role. `test_auth_identity_kill.py` and
+`test_auth_startup_kill.py` close the rest: whole principals, whole audit events,
+and each refusal's whole text.
+
+Defaults that no input could reach (`getattr` on a field the config always has,
+`or ""` before a parse that rejects both) were removed from the source rather
+than excused.

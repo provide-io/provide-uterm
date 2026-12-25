@@ -129,9 +129,11 @@ class ConnectionManager:
 
     def is_worker_token(self, provided: str) -> bool:
         """Whether *provided* is the worker bearer token; never when there is none."""
-        token = self._hub._worker_token or ""
+        token = self._hub._worker_token
+        if token is None or not token.strip():
+            return False
         # As bytes: a header may hold characters compare_digest refuses in a str.
-        return bool(token.strip()) and secrets.compare_digest(provided.encode(), token.encode())
+        return secrets.compare_digest(provided.encode(), token.encode())
 
     def admits_worker(self, provided: str) -> bool:
         """Whether a peer that presents *provided* may register a worker.
