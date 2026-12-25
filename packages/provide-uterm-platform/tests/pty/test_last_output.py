@@ -70,7 +70,7 @@ class _Terminal:
 
     def __init__(self, reads: list[bytes | None], ended: list[int | None]) -> None:
         # A read of None finds nothing; an end of None is that of a child reaped elsewhere.
-        self.reads, self.ended = reads, ended
+        self.reads, self.ended = [*reads], [*ended]
         self.log: list[str] = []
 
     def read(self, fd: int, _size: int) -> bytes:
