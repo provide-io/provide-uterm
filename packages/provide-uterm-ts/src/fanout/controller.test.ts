@@ -6,12 +6,14 @@
 import { describe, expect, it } from "vitest";
 import { PromptRegexError } from "../hub/index.ts";
 import type { AuthorizablePrincipal } from "../server/authorization.ts";
+import { loadGolden } from "../testing/golden.ts";
 import {
   type ApprovalIdentity,
   FanOutController,
   type FanOutControllerHub,
   type FanOutGroup,
   FanOutGroupRejectedError,
+  type FanOutPolicyDecision,
   fanOutGroup,
   InMemoryFanOutStore,
 } from "./index.ts";
@@ -475,6 +477,47 @@ describe("FanOutController policy", () => {
     expect(released?.results.map((entry) => entry.workerId)).toStrictEqual(["w1"]);
     expect(hub.sent.map((entry) => entry.workerId)).toStrictEqual(["w1"]);
   });
+
+  const releases = loadGolden<{
+    fanout_release: {
+      command: string;
+      now: { action: "allow" | "deny" | "hold"; reason: string | null };
+      delivered: boolean;
+      detail: string | null;
+      typed: string;
+    }[];
+  }>("security_identity_golden.json").fanout_release;
+
+  it("is recorded for four later decisions", () => expect(releases).toHaveLength(4));
+
+  it.each(releases)(
+    "asks the policy again, which now says $now",
+    async ({ command, now, delivered, detail, typed }) => {
+      const asked: unknown[] = [];
+      let decision: FanOutPolicyDecision = { action: "hold" };
+      const { controller, hub } = build({
+        policyGate: {
+          interceptFanout: async (...args) => {
+            asked.push(args);
+            return decision;
+          },
+        },
+      });
+      await controller.createGroup(group(["w1"]), "alice");
+      const held = await controller.send("g1", command, actor("alice"));
+      decision = { action: now.action, ...(now.reason === null ? {} : { reason: now.reason }) };
+      const released = await controller.releaseApprovedCommand(
+        held.approvalId ?? "",
+        approvalRevision(hub, held.approvalId),
+      );
+      expect(released?.error ?? null).toBe(detail === null ? null : detail.replace("fanout_error:", ""));
+      expect(hub.sent.map((entry) => entry.message.data).join("")).toBe(typed);
+      expect(hub.sent.length > 0).toBe(delivered);
+      // The same question, about the same sender.
+      expect(asked).toHaveLength(2);
+      expect(asked[1]).toEqual(asked[0]);
+    },
+  );
 
   it("fails closed when release authority omits the revision", async () => {
     const { controller, hub } = build({ policyGate: { interceptFanout: async () => ({ action: "hold" }) } });
