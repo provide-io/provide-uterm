@@ -3,12 +3,10 @@
 
 use std::collections::HashSet;
 
-use hmac::{Hmac, Mac};
 use proptest::prelude::*;
 use serde_json::{Map, Value};
-use sha2::Sha256;
 
-use super::obj;
+use crate::ctrlmsg::{make_identity, IdentityOptions};
 use crate::deckmux::*;
 use crate::pycompat::{dumps_map, DumpsOptions};
 
@@ -70,21 +68,19 @@ fn identity_like() -> impl Strategy<Value = Map<String, Value>> {
     })
 }
 
-/// Sign as `make_identity` does.
 fn signed(
     secret: &[u8],
     subject: &str,
     fingerprint: &str,
     claims: &Map<String, Value>,
 ) -> Map<String, Value> {
-    let claims_json = dumps_map(claims, &DumpsOptions::CANONICAL);
-    let mut mac = Hmac::<Sha256>::new_from_slice(secret).expect("any key length");
-    mac.update(format!("1:{subject}:{fingerprint}:ssh:{claims_json}").as_bytes());
-    obj(serde_json::json!({
-        "type": "identity", "version": 1, "subject": subject, "fingerprint": fingerprint,
-        "transport": "ssh", "claims": claims,
-        "signature": hex::encode(mac.finalize().into_bytes()),
-    }))
+    let options = IdentityOptions {
+        claims: Some(claims.clone()),
+        fingerprint: fingerprint.to_owned(),
+        secret: secret.to_vec(),
+        ..IdentityOptions::default()
+    };
+    make_identity(subject, options).expect("signed")
 }
 
 struct Sink;
@@ -135,6 +131,22 @@ proptest! {
         };
         tampered.insert(field.to_owned(), changed);
         prop_assert_eq!(parse_identity_frame(&tampered, Some(&secret)), None);
+    }
+
+    /// Wherever the text of two fields is cut, a signature holds for that cut
+    /// alone.
+    #[test]
+    fn a_signature_fixes_the_field_boundaries(
+        text in "[a:\",\\\\]{1,12}",
+        first in 1..=12usize,
+        second in 1..=12usize,
+    ) {
+        let cut = |at: usize| {
+            let (subject, fingerprint) = text.split_at(at.min(text.len()));
+            signed(b"k", subject, fingerprint, &Map::new())
+        };
+        let same = first.min(text.len()) == second.min(text.len());
+        prop_assert_eq!(cut(first)["signature"] == cut(second)["signature"], same);
     }
 
     #[test]

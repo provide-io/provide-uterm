@@ -8,6 +8,7 @@ mod cases {
     use std::collections::HashSet;
 
     use provide_uterm::deckmux::*;
+    use provide_uterm::pycompat::loads;
     use serde_json::{json, Map, Value};
 
     const GOLDEN: &str = concat!(
@@ -15,9 +16,18 @@ mod cases {
         "/../provide-uterm-go/deckmux/testdata/python_golden.json"
     );
 
+    const TYPESCRIPT: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../provide-uterm-ts/testdata/deckmux_identity_golden.json"
+    );
+
+    fn read(path: &str) -> Value {
+        let raw = std::fs::read_to_string(path).expect("golden readable");
+        serde_json::from_str(&raw).expect("golden json")
+    }
+
     fn golden(name: &str) -> Value {
-        let raw = std::fs::read_to_string(GOLDEN).expect("golden readable");
-        let doc: Value = serde_json::from_str(&raw).expect("golden json");
+        let doc = read(GOLDEN);
         doc.get(name)
             .unwrap_or_else(|| panic!("golden case {name} missing"))
             .clone()
@@ -166,6 +176,82 @@ mod cases {
             tampered.insert("subject".into(), format!("{}tampered", got.subject).into());
             assert_eq!(parse_identity_frame(&tampered, Some(secret)), None);
         }
+    }
+
+    /// Frames as wire text, forged ones among them: whether the parser accepts
+    /// each with the secret and without one. Returns how many it accepted.
+    fn check_wire(cases: &[Value], secret: impl Fn(&Value) -> Vec<u8>) -> usize {
+        let mut accepted = 0;
+        for case in cases {
+            let raw = text(case, "raw");
+            let frame = obj(loads(raw).expect("wire json"));
+            let signed = parse_identity_frame(&frame, Some(&secret(case))).is_some();
+            assert_eq!(case["accepted"], signed, "{raw}");
+            let unsigned = parse_identity_frame(&frame, None).is_some();
+            assert_eq!(case["accepted_unsigned"], unsigned, "{raw}");
+            accepted += usize::from(signed);
+        }
+        accepted
+    }
+
+    #[test]
+    fn identity_wire() {
+        let list = cases("identity_wire");
+        assert_eq!(list.len(), 48);
+        let accepted = check_wire(&list, |case| text(case, "secret").into());
+        assert!((10..40).contains(&accepted), "{accepted} accepted");
+    }
+
+    #[test]
+    fn typescript_identity_corpus() {
+        let doc = read(TYPESCRIPT);
+        let list = |name: &str| doc[name].as_array().expect("array").clone();
+        let wire = list("wire");
+        assert_eq!(wire.len(), 37);
+        check_wire(&wire, |_| text(&doc, "secret").into());
+
+        let parsed = [list("unsigned"), list("signed")];
+        assert_eq!(parsed.each_ref().map(Vec::len), [22, 25]);
+        for case in parsed.iter().flatten() {
+            let secret = case["secret"].as_str().map(str::as_bytes);
+            let got = parse_identity_frame(&obj(case["frame"].clone()), secret);
+            let want = case["accepted"] == true;
+            let want = want.then(|| ResolvedIdentity {
+                subject: text(case, "subject").to_owned(),
+                claims: obj(case["claims"].clone()),
+                fingerprint: text(case, "fingerprint").to_owned(),
+            });
+            assert_eq!(got, want, "{}", case["name"]);
+        }
+
+        let presence = list("presence");
+        assert_eq!(presence.len(), 19);
+        for case in presence {
+            let identity = ResolvedIdentity {
+                subject: text(&case, "subject").to_owned(),
+                claims: obj(case["claims"].clone()),
+                fingerprint: String::new(),
+            };
+            // The connection id gen_deckmux_identity_golden.py derives from.
+            let role = text(&case, "role_argument");
+            let got = presence_from_identity(&identity, "conn-7", &HashSet::new(), role);
+            assert_eq!(Value::Object(got.to_dict()), case["presence"]);
+            let principal = identity_as_principal(identity);
+            assert_eq!(case["principal_subject_id"], principal.subject_id());
+            assert_eq!(
+                case["principal_display_name"].as_str(),
+                principal.display_name()
+            );
+        }
+
+        // Claims arrive in any order and sign sorted.
+        let signature = text(&doc, "unsorted_claims_signature");
+        let frame = obj(json!({
+            "type": "identity", "version": 1, "subject": "sre:alice",
+            "fingerprint": "SHA256:abc", "transport": "ssh",
+            "claims": {"role": "operator", "display_name": "Alice"}, "signature": signature,
+        }));
+        assert!(parse_identity_frame(&frame, Some(text(&doc, "secret").as_bytes())).is_some());
     }
 
     #[test]

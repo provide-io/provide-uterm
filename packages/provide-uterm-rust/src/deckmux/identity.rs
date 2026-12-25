@@ -7,16 +7,15 @@ use std::collections::HashSet;
 use std::fmt;
 use std::hash::BuildHasher;
 
-use hmac::{Hmac, Mac};
 use serde_json::{Map, Value};
-use sha2::Sha256;
+use subtle::ConstantTimeEq;
 
 use super::names::{generate_color, generate_initials, generate_name};
 use super::presence::UserPresence;
 use super::service::Principal;
 use super::MAX_JSON_DEPTH;
-use crate::pycompat::is_py_space;
-use crate::pycompat::{dumps_map_bounded, json_number, DumpsLimits, DumpsOptions};
+use crate::ctrlmsg::SignedIdentity;
+use crate::pycompat::{dumps_map_bounded, is_py_space, DumpsLimits, DumpsOptions};
 
 /// Largest canonical claims encoding accepted: the reference's 1 MiB control
 /// payload limit, times the worst-case growth of `ensure_ascii` escaping.
@@ -50,16 +49,12 @@ impl fmt::Debug for ResolvedIdentity {
     }
 }
 
-/// The canonical-string form of a supported `version` value. Python accepts
-/// anything equal to 1 (`1`, `1.0`, `True`) and signs its `str()`.
-fn supported_version(value: Option<&Value>) -> Option<String> {
-    match value? {
-        Value::Bool(true) => Some("True".to_owned()),
-        Value::Number(n) => {
-            let repr = json_number(n);
-            (n.as_f64() == Some(1.0)).then_some(repr)
-        }
-        _ => None,
+/// Whether `version` equals 1 to Python, as `1`, `1.0` and `true` all do.
+fn supported_version(version: &Value) -> bool {
+    match version {
+        Value::Bool(flag) => *flag,
+        Value::Number(n) => n.as_f64() == Some(1.0),
+        _ => false,
     }
 }
 
@@ -71,9 +66,9 @@ fn supported_version(value: Option<&Value>) -> Option<String> {
 /// Malformed claims become an empty object; claims nested past the
 /// reference's frame depth, or over [`MAX_CLAIMS_BYTES`], reject the frame.
 ///
-/// The signed string joins the fields with `:` without escaping (a property of
-/// the wire protocol), so a signature does not fix where one field ends and
-/// the next begins.
+/// The signature is the lowercase hex HMAC-SHA256 of the canonical JSON array
+/// `[version,subject,fingerprint,transport,claims]`. A field that is absent or
+/// of the wrong type counts as empty before signing.
 #[must_use]
 pub fn parse_identity_frame(
     frame: &Map<String, Value>,
@@ -83,7 +78,7 @@ pub fn parse_identity_frame(
     if text("type") != Some("identity") {
         return None;
     }
-    let version = supported_version(frame.get("version"))?;
+    let version = frame.get("version").filter(|v| supported_version(v))?;
     let subject = text("subject").filter(|s| !s.is_empty())?;
     let claims = frame
         .get("claims")
@@ -96,16 +91,19 @@ pub fn parse_identity_frame(
 
     if let Some(secret) = expected_secret.filter(|s| !s.is_empty()) {
         let signature = text("signature").filter(|s| !s.is_empty())?;
-        let transport = text("transport").unwrap_or_default();
-        let canonical = format!("{version}:{subject}:{fingerprint}:{transport}:{claims_json}");
-        let mut mac = Hmac::<Sha256>::new_from_slice(secret).ok()?;
-        mac.update(canonical.as_bytes());
-        // Python compares hex text, so upper-case digits must not verify.
-        if signature.bytes().any(|b| b.is_ascii_uppercase()) {
+        let fields = SignedIdentity {
+            version,
+            subject,
+            fingerprint,
+            transport: text("transport").unwrap_or_default(),
+            claims_json: &claims_json,
+        };
+        let expected = fields.signature(secret).ok()?;
+        // The hex text is compared, as in Python: upper-case digits, or
+        // anything but ASCII, never verify.
+        if !bool::from(expected.as_bytes().ct_eq(signature.as_bytes())) {
             return None;
         }
-        // `verify_slice` compares in constant time.
-        mac.verify_slice(&hex::decode(signature).ok()?).ok()?;
     }
 
     Some(ResolvedIdentity {

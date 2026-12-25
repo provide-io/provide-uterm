@@ -224,7 +224,7 @@ fn conformance_identity_signatures() {
 fn typescript_corpus_builders() {
     let corpus = read(TS, "ctrlmsg_golden.json");
     let identities = list(&corpus["identity"]);
-    assert_eq!(identities.len(), 24);
+    assert_eq!(identities.len(), 29);
     for case in identities {
         let got = identity(
             text(&case["subject"]),

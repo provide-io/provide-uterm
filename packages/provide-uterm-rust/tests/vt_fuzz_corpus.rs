@@ -12,7 +12,7 @@
 #![allow(clippy::unwrap_used)]
 
 use base64::{engine::general_purpose::STANDARD, Engine};
-use provide_uterm::screen::decode_cp437;
+use provide_uterm::screen::{decode_cp437, Utf8Decoder};
 use provide_uterm::vt::{Screen, Stream};
 use serde_json::{json, Value};
 
@@ -26,12 +26,20 @@ fn decode(value: &Value) -> Vec<u8> {
 }
 
 /// The screen text and cursor after `chunks`, decoded as the reference's
-/// default (CP437) emulator decodes them.
-fn drive(columns: i64, lines: i64, chunks: &[Vec<u8>]) -> (String, Value) {
+/// emulator decodes them: as CP437 unless the case says UTF-8.
+fn drive(columns: i64, lines: i64, utf8: bool, chunks: &[Vec<u8>]) -> (String, Value) {
     let mut screen = Screen::new(columns, lines);
     let mut stream = Stream::new();
+    // Off, the stream honours charset designations, as a UTF-8 session does.
+    stream.use_utf8 = !utf8;
+    let mut decoder = Utf8Decoder::default();
     for chunk in chunks {
-        stream.feed(&mut screen, &decode_cp437(chunk));
+        let text = if utf8 {
+            decoder.decode(chunk)
+        } else {
+            decode_cp437(chunk)
+        };
+        stream.feed(&mut screen, &text);
     }
     let text = screen.display().join("\n");
     let cursor = screen.cursor();
@@ -49,11 +57,16 @@ fn emulator_streams() {
     );
     assert_eq!((columns, lines), (20, 6));
 
-    for (family, expected) in [("emulator", 128), ("regressions", 3)] {
+    for (family, expected) in [("emulator", 128), ("hostile", 41), ("regressions", 3)] {
         let cases = corpus[family].as_array().unwrap();
         assert_eq!(cases.len(), expected, "{family}");
         assert_eq!(corpus["counts"][family], expected, "{family}");
         for case in cases {
+            let utf8 = match case["receive_encoding"].as_str() {
+                None | Some("cp437") => false,
+                Some("utf-8") => true,
+                Some(other) => panic!("unknown encoding {other}"),
+            };
             let chunks: Vec<Vec<u8>> = case["chunks_b64"]
                 .as_array()
                 .unwrap()
@@ -63,7 +76,7 @@ fn emulator_streams() {
             for (drive_name, chunks) in [("single", vec![chunks.concat()]), ("chunked", chunks)] {
                 let want = &case[drive_name];
                 let want_text = String::from_utf8(decode(&want["screen_b64"])).unwrap();
-                let (text, cursor) = drive(columns, lines, &chunks);
+                let (text, cursor) = drive(columns, lines, utf8, &chunks);
                 assert_eq!(text, want_text, "{} ({drive_name})", case["id"]);
                 assert_eq!(cursor, want["cursor"], "{} ({drive_name})", case["id"]);
             }

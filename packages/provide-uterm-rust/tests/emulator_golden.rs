@@ -146,15 +146,19 @@ fn conformance_vector() {
 #[test]
 fn fuzz_corpus() {
     let corpus = corpus("conformance/fuzz/ansi_emulator_fuzz.json");
-    let (cases, regressions) = (list(&corpus, "emulator"), list(&corpus, "regressions"));
-    assert_eq!((cases.len(), regressions.len()), (128, 3));
-    for case in cases.iter().chain(regressions) {
+    let families = ["emulator", "hostile", "regressions"].map(|name| list(&corpus, name));
+    assert_eq!(families.map(<[Value]>::len), [128, 41, 3]);
+    for case in families.into_iter().flatten() {
+        // The families that name no encoding were recorded with the default.
+        let encoding = case["receive_encoding"]
+            .as_str()
+            .map_or_else(Encoding::default, |name| name.parse().unwrap());
         let chunks: Vec<Vec<u8>> = list(case, "chunks_b64").iter().map(base64).collect();
         let whole = vec![chunks.concat()];
         for (kind, reads) in [("chunked", &chunks), ("single", &whole)] {
             let name = format!("{} {kind}", case["id"]);
             let mut want = case[kind].clone();
-            let mut e = fed(&want, Encoding::Cp437, reads);
+            let mut e = fed(&want, encoding, reads);
             let fields = want.as_object_mut().unwrap();
             let ansi = base64(&fields.remove("ansi_screen_b64").unwrap());
             let screen = base64(&fields.remove("screen_b64").unwrap());

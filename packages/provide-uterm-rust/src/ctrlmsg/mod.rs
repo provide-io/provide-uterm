@@ -19,6 +19,7 @@ use thiserror::Error;
 
 use crate::pycompat::{dumps, DumpsOptions};
 
+pub(crate) use builders::SignedIdentity;
 pub use builders::{
     make_identity, make_link_patterns, make_presence_update, make_resume, make_resume_failed,
     make_resume_ok, make_session_token, IdentityOptions,

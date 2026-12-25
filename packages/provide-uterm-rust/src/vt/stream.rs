@@ -30,8 +30,8 @@ const MAX_PARAM: i64 = 9999;
 /// The most parameters one CSI sequence collects; further ones are dropped.
 const MAX_PARAMS: usize = 4096;
 
-/// The longest OSC parameter collected, in bytes, up to one character over;
-/// the rest is dropped, so an unterminated sequence cannot grow without end.
+/// The longest OSC parameter collected, in UTF-8 bytes. What does not fit is
+/// dropped, so an unterminated sequence cannot grow without end.
 const MAX_OSC_BYTES: usize = 64 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -256,22 +256,23 @@ impl Stream {
             if c == '\\' {
                 self.osc_dispatch(screen);
             } else {
-                self.collect_osc(ESC);
-                self.collect_osc(c);
+                self.collect_osc(&[ESC, c]);
             }
             return;
         }
         match c {
             ESC => self.osc_esc = true,
             ST_C1 | BEL => self.osc_dispatch(screen),
-            _ => self.collect_osc(c),
+            _ => self.collect_osc(&[c]),
         }
     }
 
-    /// Adds a character to the OSC parameter, unless it is full.
-    fn collect_osc(&mut self, c: char) {
-        if self.osc_param.len() < MAX_OSC_BYTES {
-            self.osc_param.push(c);
+    /// Adds characters to the OSC parameter: all of them, or none when they do
+    /// not fit.
+    fn collect_osc(&mut self, chars: &[char]) {
+        let size: usize = chars.iter().map(|c| c.len_utf8()).sum();
+        if self.osc_param.len() + size <= MAX_OSC_BYTES {
+            self.osc_param.extend(chars);
         }
     }
 
@@ -320,9 +321,17 @@ fn dispatch_escape(screen: &mut Screen, c: char) {
     }
 }
 
-/// Executes a CSI sequence; unknown final characters are ignored. Surplus
-/// parameters are discarded, missing ones default to 0.
+/// The final characters that have a private (`?`) form: ED, EL, DA, SM and RM.
+const PRIVATE_FINALS: [char; 5] = ['J', 'K', 'c', 'h', 'l'];
+
+/// Executes a CSI sequence; unknown final characters are ignored, as is a
+/// private sequence with no private form (`ESC [ ? 4 m` asks a question, it
+/// does not underline). Surplus parameters are discarded, missing ones default
+/// to 0.
 fn dispatch_csi(screen: &mut Screen, last: char, params: &[i64], private: bool) {
+    if private && !PRIVATE_FINALS.contains(&last) {
+        return;
+    }
     let first = params.first().copied().unwrap_or(0);
     let second = params.get(1).copied().unwrap_or(0);
     match last {
