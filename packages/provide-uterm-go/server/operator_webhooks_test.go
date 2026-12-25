@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/manager"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pty"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
@@ -45,6 +46,22 @@ var operatorWebhooks = map[string]func(url string, guard *EgressGuard){
 	},
 	"recording": func(url string, guard *EgressGuard) {
 		_ = NewWebhookRecordingStore(url, "", 2*time.Second, guard).EndSession("s1")
+	},
+	"input_policy": func(url string, guard *EgressGuard) {
+		cfg := serverconfig.DefaultServerConfig()
+		cfg.Governance.PolicyWebhookURL = &url
+		_, _ = NewPolicyWebhook(cfg, guard.Guard, nil).InterceptInput(context.Background(), "ls", hub.PolicyContext{})
+	},
+	"fanout_policy": func(url string, guard *EgressGuard) {
+		cfg := serverconfig.DefaultServerConfig()
+		cfg.Governance.PolicyWebhookURL = &url
+		NewPolicyWebhook(cfg, guard.Guard, nil).InterceptFanout(context.Background(), "ls", hub.PolicyContext{}, "g")
+	},
+	"behavioral_audit": func(url string, guard *EgressGuard) {
+		cfg := serverconfig.DefaultServerConfig()
+		cfg.Governance.BehavioralAuditURL = &url
+		_, _ = NewBehavioralAuditWebhook(cfg, guard.Guard, nil).AuditConnection(
+			context.Background(), hub.ConnectionHeuristics{}, hub.PolicyContext{}, hub.BehavioralThresholds{})
 	},
 	"pam_relay": func(url string, guard *EgressGuard) {
 		token := "relay-token"

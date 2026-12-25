@@ -188,8 +188,16 @@ func buildServerFromConfig(
 	if webhook := server.NewPolicyWebhook(cfg, guard.Guard, clock.Wall); webhook != nil {
 		policy = webhook
 	}
+	var behavior hub.BehavioralAuditGate
+	if webhook := server.NewBehavioralAuditWebhook(cfg, guard.Guard, clock.Wall); webhook != nil {
+		behavior = webhook
+	}
 	h := hub.NewTermHub(hub.TermHubConfig{
-		PolicyGate:                 policy,
+		PolicyGate:          policy,
+		BehavioralAuditGate: behavior,
+		BehavioralThresholds: hub.BehavioralThresholds{
+			MaxCPS: cfg.Governance.BehavioralMaxCPS, MinJitter: cfg.Governance.BehavioralMinJitter,
+		},
 		Clock:                      clock,
 		Logger:                     logger,
 		EventBus:                   bus,
@@ -207,8 +215,6 @@ func buildServerFromConfig(
 		// unset. serverconfig defaults it to true, matching the hub default.
 		DelegateRoles: &cfg.Auth.DelegateRoles,
 		// governance.behavioral_audit_interval_s, mirroring the Python factory.
-		// NOTE: no consumer reads this yet in the Go port — there is no port of
-		// run_behavioral_audit_loop, so the value is currently inert either way.
 		BehavioralAuditIntervalS: cfg.Governance.BehavioralAuditIntervalS,
 		// Match Python create_server_app: mint resume tokens on browser connect.
 		ResumeStore: hub.NewInMemoryResumeStore(clock, nil),
@@ -328,6 +334,9 @@ func buildServerFromConfig(
 				logger.Warn("pam_integration_error", "error", err)
 			}
 		}()
+	}
+	if behavior != nil {
+		h.StartBehavioralAudit()
 	}
 	closeAudit := func() {}
 	if cfg.Audit.ChainEnabled {

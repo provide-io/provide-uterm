@@ -93,8 +93,8 @@ func policyWebhookAt(url, secret string, now func() float64) *PolicyWebhook {
 }
 
 // TestGovernanceAnswersCorpus: an answer counts only under a signature that
-// verifies (security_identity § governance_answers). The behavioral and output
-// columns are gates this port does not have.
+// verifies (security_identity § governance_answers). The output column
+// is a gate that no setting gives a server.
 func TestGovernanceAnswersCorpus(t *testing.T) {
 	var section struct {
 		Now   float64
@@ -103,7 +103,10 @@ func TestGovernanceAnswersCorpus(t *testing.T) {
 			Secret     *string
 			Status     int
 			Headers    map[string]string
-			Outcome    struct{ Input, Fanout string }
+			Outcome    struct {
+				Input, Fanout, Behavioral string
+				FailOpen                  string `json:"behavioral_fail_open"`
+			}
 		}
 	}
 	decodeCorpus(t, "security_identity", "governance_answers", &section)
@@ -120,10 +123,21 @@ func TestGovernanceAnswersCorpus(t *testing.T) {
 		}))
 		cfg := serverconfig.DefaultServerConfig()
 		cfg.Governance.PolicyWebhookURL, cfg.Governance.PolicyWebhookSecret = &srv.URL, row.Secret
+		cfg.Governance.BehavioralAuditURL, cfg.Governance.BehavioralAuditSecret = &srv.URL, row.Secret
 		gate := NewPolicyWebhook(cfg, nil, func() float64 { return section.Now })
 		input, err := gate.InterceptInput(context.Background(), "ls\n", hub.PolicyContext{})
 		fanout := gate.InterceptFanout(context.Background(), "ls\n", hub.PolicyContext{}, "g1")
+		var audits [2]string
+		for i, failOpen := range []bool{false, true} {
+			cfg.Governance.BehavioralFailOpen = failOpen
+			audit := NewBehavioralAuditWebhook(cfg, nil, func() float64 { return section.Now })
+			decision, _ := audit.AuditConnection(context.Background(), hub.ConnectionHeuristics{}, hub.PolicyContext{}, hub.BehavioralThresholds{})
+			audits[i] = decision.Action
+		}
 		srv.Close()
+		if audits != [2]string{row.Outcome.Behavioral, row.Outcome.FailOpen} {
+			t.Errorf("%s: the audit answers %q", row.Name, audits)
+		}
 		if err != nil || input.Action != row.Outcome.Input || fanout.Action != row.Outcome.Fanout {
 			t.Errorf("%s: input %q, fanout %q, %v", row.Name, input.Action, fanout.Action, err)
 		}
