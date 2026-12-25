@@ -29,6 +29,9 @@ _HEADER = {"mode": "header", "header_mode_acknowledged": True}
 _IDP = {"identity_provider": "webhook", "webhook_idp_url": "https://idp.example/who"}
 _WEBHOOK = {**_IDP, "webhook_idp_secret": _STRONG}
 _UNSIGNED = {**_IDP, "webhook_idp_require_signed_response": False}
+_NO_MODE = (
+    "auth.mode must be one of 'dev_token', 'jwt', 'header', 'api_key', 'webhook'; got: '{}'"  # pragma: allowlist secret
+)
 _NOWHERE = "auth.webhook_idp_url is required when auth.identity_provider='webhook'"
 
 
@@ -69,6 +72,8 @@ _NOWHERE = "auth.webhook_idp_url is required when auth.identity_provider='webhoo
                 "that can reach the listener can claim any role via X-Uterm-Role."
             ),
         ),
+        ({"mode": " Unheard-Of "}, ValueError, _NO_MODE.format("unheard-of")),
+        ({"mode": "", "worker_bearer_token": None}, ValueError, _NO_MODE.format("")),
         ({**_WEBHOOK, "webhook_idp_url": None}, ValueError, _NOWHERE),
         ({**_WEBHOOK, "webhook_idp_url": ""}, ValueError, _NOWHERE),
         ({"worker_bearer_token": None}, ValueError, "auth.worker_bearer_token is required when auth.mode='jwt'"),
@@ -140,6 +145,11 @@ def test_a_server_says_why_it_does_not_start(changes: dict[str, Any], kind: type
     with pytest.raises(kind) as refused:
         startup._validate_auth_config(_config(**changes))
     assert str(refused.value) == message
+
+
+@pytest.mark.parametrize("mode", ["api_key", "webhook", " JWT "])
+def test_a_mode_is_known_by_its_name(mode: str) -> None:
+    startup._validate_auth_config(_config(mode=mode))
 
 
 @pytest.mark.parametrize("changes", [{}, _WEBHOOK, _UNSIGNED])

@@ -57,6 +57,9 @@ _MIN_BEARER_TOKEN_CHARS = 32
 _PEM_PREFIX = "-----BEGIN"
 
 
+_AUTH_MODES = ("dev_token", "jwt", "header", "api_key", "webhook")
+
+
 def _is_loopback_host(host: str) -> bool:
     return str(host).strip().lower() in _LOOPBACK_HOSTS
 
@@ -168,6 +171,10 @@ def _validate_auth_config(config: ServerConfig) -> None:
             "AUTH_MODE=dev and 'none' have been removed for security reasons. "
             "Use 'dev_token' for local development or 'jwt' for production."
         )
+
+    if mode not in _AUTH_MODES:
+        allowed = ", ".join(map(repr, _AUTH_MODES))
+        raise ValueError(f"auth.mode must be one of {allowed}; got: {mode!r}")
 
     if mode == "header":
         if not config.auth.header_mode_acknowledged:

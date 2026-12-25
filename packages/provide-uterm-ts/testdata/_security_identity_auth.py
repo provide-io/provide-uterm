@@ -399,8 +399,8 @@ def _startup_settings() -> list[tuple[str, dict[str, Any]]]:
         rows.append((host, {**JWT, "jwt_public_key_pem": "short"}))
     for host in everywhere:
         rows.extend((host, {**JWT, "mode": mode}) for mode in ("dev", "none", " DEV ", "None", " JWT "))
-        # No request is ever let in by these but by an API key. Startup does not
-        # look at a signing key nothing will use.
+        # No request is ever let in by the first two but by an API key. Startup does
+        # not look at a signing key nothing will use. The others are no modes.
         for mode in ("api_key", "webhook", "", "unheard-of"):
             rows.append((host, {"mode": mode, "worker_bearer_token": WORKER_TOKEN}))
             rows.append((host, {"mode": mode, "worker_bearer_token": WORKER_TOKEN, "jwt_public_key_pem": "short"}))

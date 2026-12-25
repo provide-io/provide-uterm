@@ -287,6 +287,76 @@
       "reason": "not now"
     }
   },
+  "auth_modes": [
+    {
+      "headers": {},
+      "mode": "api_key",
+      "status": 401
+    },
+    {
+      "headers": {
+        "Authorization": "Bearer nobody.knows.it"
+      },
+      "mode": "api_key",
+      "status": 401
+    },
+    {
+      "headers": {
+        "X-Uterm-Principal": "ada",
+        "X-Uterm-Role": "admin"
+      },
+      "mode": "api_key",
+      "status": 401
+    },
+    {
+      "headers": {
+        "X-Api-Key": "nobody-knows-it"
+      },
+      "mode": "api_key",
+      "status": 401
+    },
+    {
+      "headers": {
+        "X-Api-Key": "{key}"
+      },
+      "mode": "api_key",
+      "status": 200
+    },
+    {
+      "headers": {},
+      "mode": "webhook",
+      "status": 401
+    },
+    {
+      "headers": {
+        "Authorization": "Bearer nobody.knows.it"
+      },
+      "mode": "webhook",
+      "status": 401
+    },
+    {
+      "headers": {
+        "X-Uterm-Principal": "ada",
+        "X-Uterm-Role": "admin"
+      },
+      "mode": "webhook",
+      "status": 401
+    },
+    {
+      "headers": {
+        "X-Api-Key": "nobody-knows-it"
+      },
+      "mode": "webhook",
+      "status": 401
+    },
+    {
+      "headers": {
+        "X-Api-Key": "{key}"
+      },
+      "mode": "webhook",
+      "status": 200
+    }
+  ],
   "auth_startup": [
     {
       "auth": {
@@ -1346,7 +1416,7 @@
         "mode": "",
         "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
       },
-      "error": null,
+      "error": "auth.mode must be one of 'dev_token', 'jwt', 'header', 'api_key', 'webhook'; got: ''",
       "host": "127.0.0.1"
     },
     {
@@ -1355,14 +1425,14 @@
         "mode": "",
         "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
       },
-      "error": null,
+      "error": "auth.mode must be one of 'dev_token', 'jwt', 'header', 'api_key', 'webhook'; got: ''",
       "host": "127.0.0.1"
     },
     {
       "auth": {
         "mode": ""
       },
-      "error": "auth.worker_bearer_token is required when auth.mode=''",
+      "error": "auth.mode must be one of 'dev_token', 'jwt', 'header', 'api_key', 'webhook'; got: ''",
       "host": "127.0.0.1"
     },
     {
@@ -1370,7 +1440,7 @@
         "mode": "unheard-of",
         "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
       },
-      "error": null,
+      "error": "auth.mode must be one of 'dev_token', 'jwt', 'header', 'api_key', 'webhook'; got: 'unheard-of'",
       "host": "127.0.0.1"
     },
     {
@@ -1379,14 +1449,14 @@
         "mode": "unheard-of",
         "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
       },
-      "error": null,
+      "error": "auth.mode must be one of 'dev_token', 'jwt', 'header', 'api_key', 'webhook'; got: 'unheard-of'",
       "host": "127.0.0.1"
     },
     {
       "auth": {
         "mode": "unheard-of"
       },
-      "error": "auth.worker_bearer_token is required when auth.mode='unheard-of'",
+      "error": "auth.mode must be one of 'dev_token', 'jwt', 'header', 'api_key', 'webhook'; got: 'unheard-of'",
       "host": "127.0.0.1"
     },
     {
@@ -3026,7 +3096,7 @@
         "mode": "",
         "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
       },
-      "error": null,
+      "error": "auth.mode must be one of 'dev_token', 'jwt', 'header', 'api_key', 'webhook'; got: ''",
       "host": "0.0.0.0"
     },
     {
@@ -3035,14 +3105,14 @@
         "mode": "",
         "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
       },
-      "error": null,
+      "error": "auth.mode must be one of 'dev_token', 'jwt', 'header', 'api_key', 'webhook'; got: ''",
       "host": "0.0.0.0"
     },
     {
       "auth": {
         "mode": ""
       },
-      "error": "auth.worker_bearer_token is required when auth.mode=''",
+      "error": "auth.mode must be one of 'dev_token', 'jwt', 'header', 'api_key', 'webhook'; got: ''",
       "host": "0.0.0.0"
     },
     {
@@ -3050,7 +3120,7 @@
         "mode": "unheard-of",
         "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
       },
-      "error": null,
+      "error": "auth.mode must be one of 'dev_token', 'jwt', 'header', 'api_key', 'webhook'; got: 'unheard-of'",
       "host": "0.0.0.0"
     },
     {
@@ -3059,14 +3129,14 @@
         "mode": "unheard-of",
         "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
       },
-      "error": null,
+      "error": "auth.mode must be one of 'dev_token', 'jwt', 'header', 'api_key', 'webhook'; got: 'unheard-of'",
       "host": "0.0.0.0"
     },
     {
       "auth": {
         "mode": "unheard-of"
       },
-      "error": "auth.worker_bearer_token is required when auth.mode='unheard-of'",
+      "error": "auth.mode must be one of 'dev_token', 'jwt', 'header', 'api_key', 'webhook'; got: 'unheard-of'",
       "host": "0.0.0.0"
     },
     {

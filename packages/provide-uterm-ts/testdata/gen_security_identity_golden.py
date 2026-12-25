@@ -59,6 +59,8 @@ differently admits somebody the reference refuses.
   Loopback is three names, whatever their case and the space around them, and
   everything else is routable, unreadable hosts included. A secret that is blank
   is missing. No error holds a secret.
+* ``auth_modes``: the HTTP ``status`` a whole server in this ``mode`` answers
+  ``GET /api/sessions`` with, for the ``headers`` sent. ``{key}`` is a good API key.
 * ``worker_admission``: whether a peer that sends ``presented`` as its bearer token
   (null: no header) may register as worker ``w1`` on the worker socket
   (``worker``) and as its tunnel agent (``tunnel``), where the tunnel may have a
@@ -583,6 +585,31 @@ def _worker_token_refusals() -> list[dict[str, Any]]:
     return cases
 
 
+def _auth_mode_cases() -> list[dict[str, Any]]:
+    from provide.uterm.server import create_server_app, default_server_config
+
+    rows = []
+    for mode in ("api_key", "webhook"):
+        config = default_server_config()
+        config.auth.mode = cast("Any", mode)
+        config.auth.api_keys_enabled = True
+        config.auth.worker_bearer_token = "k" * 40
+        app = create_server_app(config, api_only=True)
+        client = TestClient(app, raise_server_exceptions=False)
+        key = app.state.uterm_api_key_store.create_for_tenant("t1", "corpus", scopes=frozenset({"admin"}))[0]
+        for headers in (
+            {},
+            {"Authorization": "Bearer nobody.knows.it"},
+            {"X-Uterm-Principal": "ada", "X-Uterm-Role": "admin"},
+            {"X-Api-Key": "nobody-knows-it"},
+            {"X-Api-Key": "{key}"},
+        ):
+            sent = {name: value.replace("{key}", key) for name, value in headers.items()}
+            status = client.get("/api/sessions", headers=sent).status_code
+            rows.append({"mode": mode, "headers": headers, "status": status})
+    return rows
+
+
 # The cut at 500 characters goes through the secret of the second.
 HELD_COMMANDS = ["echo " + "x" * 600 + "\n", "echo " + "x" * 475 + " password=" + "hunter2" * 6 + " --now\n", "id\n"]
 
@@ -721,6 +748,7 @@ def main() -> None:
         "adhoc_worker": _isolated(_adhoc_cases),
         "auth_startup": startup_cases(),
         "worker_admission": _admission_cases(),
+        "auth_modes": _isolated(_auth_mode_cases),
         "worker_token_refusals": _isolated(_worker_token_refusals),
         "fanout_hold": [asyncio.run(_hold_case(command)) for command in HELD_COMMANDS],
         "fanout_outcomes": outcome_cases(),
