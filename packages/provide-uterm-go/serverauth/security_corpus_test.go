@@ -160,3 +160,38 @@ func TestWebhookTimestampCorpus(t *testing.T) {
 		}
 	}
 }
+
+// TestWebhookBrowserRoleCorpus: a role is taken only from an answer signed with
+// the shared secret.
+func TestWebhookBrowserRoleCorpus(t *testing.T) {
+	var section struct {
+		Now   float64
+		Cases []struct {
+			Name    string
+			Body    string
+			Headers map[string]string
+			Secret  string
+			Status  int
+			Role    string
+		}
+	}
+	securityCorpus(t, "webhook_browser_role", &section)
+	if len(section.Cases) == 0 {
+		t.Fatal("webhook_browser_role has no rows")
+	}
+	for _, row := range section.Cases {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			for name, value := range row.Headers {
+				w.Header().Set(name, value)
+			}
+			w.WriteHeader(row.Status)
+			_, _ = w.Write([]byte(row.Body))
+		}))
+		provider := NewWebhookAuthorizationProvider(srv.URL, row.Secret, 2)
+		provider.Now = func() float64 { return section.Now }
+		if got := provider.ResolveBrowserRole(AnonymousPrincipal(), nil); got != row.Role {
+			t.Errorf("%s: role %q, want %q", row.Name, got, row.Role)
+		}
+		srv.Close()
+	}
+}
