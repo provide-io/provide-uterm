@@ -23,13 +23,24 @@ interface Row {
   outcome: "accepted" | "refused";
 }
 
-const { jwt_key_confusion: pinned, jwks_key_confusion: published } = loadGolden<{
+const {
+  jwt_key_confusion: pinned,
+  jwks_key_confusion: published,
+  jwt_key_kinds: kinds,
+} = loadGolden<{
   jwt_key_confusion: {
     now: number;
     keys: Record<string, string>;
     cases: Array<Row & { key: string; startup: "accepted" | "refused" }>;
   };
   jwks_key_confusion: { now: number; keys: unknown[]; cases: Array<Row & { kid: string; with: string | null }> };
+  jwt_key_kinds: {
+    now: number;
+    pems: Record<string, string>;
+    cases: Array<Row & { pem: string }>;
+    keys: unknown[];
+    jwks_cases: Array<Row & { kid: string }>;
+  };
 }>("security_identity_golden.json");
 
 const settings = (over: Partial<JwtConfig>): JwtConfig => ({
@@ -83,5 +94,24 @@ describe("a pinned key", () => {
     await expect(
       decodeJwt(row.token, settings({ algorithms, public_key_pem: pem }), { now: pinned.now }),
     ).rejects.toThrow(JwtValidationError);
+  });
+});
+
+describe("a key of a curve", () => {
+  const jwks = { get: async () => ({ keys: kinds.keys }) };
+
+  it("has every row", () => {
+    expect([kinds.cases.length, kinds.jwks_cases.length]).toEqual([48, 114]);
+  });
+
+  // RS256 is all this verifier implements, so none of them makes anybody somebody.
+  it.each(kinds.jwks_cases)("published as $kid, $algorithms, signed $signed", async ({ algorithms, token }) => {
+    const config = settings({ algorithms: algorithms as string[], jwks_url: "https://idp.invalid/jwks" });
+    await expect(decodeJwt(token, config, { jwks, now: kinds.now })).rejects.toThrow(JwtValidationError);
+  });
+
+  it.each(kinds.cases)("pinned, $pem, $algorithms, signed $signed", async ({ pem, algorithms, token }) => {
+    const config = settings({ algorithms: algorithms as string[], public_key_pem: kinds.pems[pem] as string });
+    await expect(decodeJwt(token, config, { now: kinds.now })).rejects.toThrow(JwtValidationError);
   });
 });
