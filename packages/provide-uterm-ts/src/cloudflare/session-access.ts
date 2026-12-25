@@ -13,6 +13,7 @@
 import { pyStr } from "../pycompat/index.ts";
 import type { BrowserRole } from "./attachment.ts";
 import { readText } from "./body.ts";
+import { compileFilter, type FilterError } from "./guards.ts";
 import { jsonResponse } from "./http.ts";
 import { decodeJwt } from "./jwt-verify.ts";
 import type { SessionMeta } from "./registry.ts";
@@ -118,6 +119,15 @@ export function requireAdmin({ role }: Caller): void {
 export function requireChange({ session, caller }: SessionRequest, error = "owner or admin role required"): void {
   if (!mayChange(caller, session.state.meta)) {
     throw new Refusal(403, error);
+  }
+}
+
+/** The pattern that a caller wants events chosen by. */
+export function requireFilter(pattern: string, maxLength: number): RegExp {
+  try {
+    return compileFilter(pattern, maxLength);
+  } catch (error) {
+    throw new Refusal(422, `invalid pattern: ${(error as FilterError).message}`);
   }
 }
 

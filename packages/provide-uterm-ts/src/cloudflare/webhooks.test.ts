@@ -92,7 +92,7 @@ describe("a webhook", () => {
     expect([status, said]).toEqual([200, shown]);
     const other = await register(app);
     app.evict();
-    expect(await as(app, "bob/viewer", "GET")).toEqual([
+    expect(await as(app, ANN, "GET")).toEqual([
       200,
       { webhooks: [said, { webhook_id: other, session_id: "s1", url: HOOK, event_types: null, pattern: null }] },
     ]);
@@ -102,13 +102,16 @@ describe("a webhook", () => {
     expect((await as(app, ANN, "GET"))[1].webhooks).toHaveLength(1);
   });
 
-  it("is for the session's owner and for admins to register", async () => {
+  it("is for the session's owner and for admins", async () => {
     const app = session();
     const id = await register(app);
     for (const who of ["bob/viewer", "bob/operator"]) {
       expect(await as(app, who, "POST", "", { url: HOOK })).toEqual([403, { error: "forbidden" }]);
       expect(await as(app, who, "DELETE", `/${id}`)).toEqual([403, { error: "forbidden" }]);
+      // Not even to know of, for it says where the session's output goes.
+      expect(await as(app, who, "GET")).toEqual([403, { error: "forbidden" }]);
     }
+    expect((await as(app, "root/admin", "GET"))[0]).toBe(200);
     expect((await as(app, "root/admin", "DELETE", `/${id}`))[0]).toBe(200);
     expect((await as(app, "root/admin", "POST", "", { url: HOOK }))[0]).toBe(200);
   });
@@ -165,10 +168,10 @@ describe("a webhook", () => {
     [{ url: "http://hooks.example.test/" }, "url must use https"],
     [{ url: HOOK, event_types: "term" }, "event_types must be a list of strings"],
     [{ url: HOOK, event_types: ["term", 1] }, "event_types must be a list of strings"],
-    [{ url: HOOK, pattern: 5 }, "pattern must be a string <= 256 chars"],
-    [{ url: HOOK, pattern: "a".repeat(257) }, "pattern must be a string <= 256 chars"],
-    [{ url: HOOK, pattern: "(" }, "pattern is not a valid regex"],
-    [{ url: HOOK, pattern: "(a+)+" }, "pattern is not a valid regex"],
+    [{ url: HOOK, pattern: 5 }, "invalid pattern: not a string"],
+    [{ url: HOOK, pattern: "a".repeat(257) }, "invalid pattern: longer than 256 characters"],
+    [{ url: HOOK, pattern: "(" }, "invalid pattern: not a valid regex"],
+    [{ url: HOOK, pattern: "(a+)+" }, "invalid pattern: may take too long"],
     [{ url: HOOK, secret: { a: 1 } }, "secret must be a string"],
   ])("is not %o", async (body, error) => {
     const app = session();
@@ -195,6 +198,9 @@ describe("where a webhook goes", () => {
     "https://[2606:4700::1111]:8443/x",
     "https://fcbarcelona.example/",
     "HTTPS://a.b/",
+    "https://hooks.example.test/a\\b",
+    "https://hooks.example.test?a=\\b",
+    "https://hooks.example.test#\\",
   ])("may be %s", (url) => {
     expect(webhookUrlProblem(url)).toBeUndefined();
   });
@@ -223,6 +229,10 @@ describe("where a webhook goes", () => {
     ["https://[fd00::1]/", "url host is not allowed"],
     ["https://[fe80::1]/", "url host is not allowed"],
     ["https://[::ffff:10.0.0.1]/", "url host is not allowed"],
+    // Where one reader's host ends, another's goes on.
+    ["https://hooks.example.test\\@10.0.0.1/", "url host is not allowed"],
+    ["https://hooks.example.test\\in", "url host is not allowed"],
+    ["https:\\\\hooks.example.test/in", "url host is not allowed"],
   ])("may not be %s", (url, problem) => {
     expect(webhookUrlProblem(url)).toBe(problem);
   });
@@ -295,6 +305,7 @@ describe("a delivery", () => {
     expect(posted.map(({ url }) => url)).toEqual([HOOK]);
     expect(warnings()).toEqual([
       "webhook not delivered url=https://***@172.16.0.1/in reason=url host is not allowed",
+      "webhook pattern not used webhook=w2 reason=may take too long",
       "webhook not delivered url=https://***@172.16.0.1/in reason=url host is not allowed",
     ]);
   });
