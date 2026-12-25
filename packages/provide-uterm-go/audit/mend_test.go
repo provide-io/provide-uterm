@@ -8,6 +8,7 @@ package audit
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"os"
@@ -18,7 +19,26 @@ import (
 	cp "github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlplane"
 )
 
-// TestTornCorpus replays auditchain_golden.json § torn: a record that a crash left
+type tornRow struct {
+	Name, Lines, Log string
+	LinesHex         string `json:"lines_hex"`
+	LogHex           string `json:"log_hex"`
+	Head             []json.RawMessage
+	Alarm, Cut       *string
+	Ahead            int64
+	ResumedSeq       int64 `json:"resumed_seq"`
+}
+
+func unhex(t *testing.T, digits string) string {
+	t.Helper()
+	text, err := hex.DecodeString(digits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(text)
+}
+
+// TestTornCorpus replays auditchain_golden.json § torn and torn_bytes: a record that a crash left
 // half written is cut off and said to have been, and any other damage stays.
 func TestTornCorpus(t *testing.T) {
 	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/auditchain_golden.json")
@@ -26,18 +46,16 @@ func TestTornCorpus(t *testing.T) {
 		t.Fatal(err)
 	}
 	var corpus struct {
-		Torn []struct {
-			Name, Lines, Log string
-			Head             []json.RawMessage
-			Alarm, Cut       *string
-			Ahead            int64
-			ResumedSeq       int64 `json:"resumed_seq"`
-		}
+		Torn []tornRow
+		// Bytes are rows with bytes that are no text, or no whole one.
+		Bytes []tornRow `json:"torn_bytes"`
 	}
-	if err := json.Unmarshal(raw, &corpus); err != nil || len(corpus.Torn) == 0 {
-		t.Fatalf("%d rows, %v", len(corpus.Torn), err)
+	if err := json.Unmarshal(raw, &corpus); err != nil || len(corpus.Torn) == 0 || len(corpus.Bytes) == 0 {
+		t.Fatalf("%d and %d rows, %v", len(corpus.Torn), len(corpus.Bytes), err)
 	}
-	for _, row := range corpus.Torn {
+	for _, row := range append(corpus.Torn, corpus.Bytes...) {
+		row.Lines += unhex(t, row.LinesHex)
+		row.Log += unhex(t, row.LogHex)
 		path := filepath.Join(t.TempDir(), "audit.log")
 		if err := os.WriteFile(path, []byte(row.Lines), 0o600); err != nil {
 			t.Fatal(err)
@@ -79,6 +97,14 @@ func TestTornCorpus(t *testing.T) {
 		if resumed != row.ResumedSeq {
 			t.Errorf("%s: went on from %d, want %d", row.Name, resumed, row.ResumedSeq)
 		}
+	}
+}
+
+// No record nests as deep as this, so it is no part of one.
+func TestADeepLineIsNotTorn(t *testing.T) {
+	line := []byte(`{"seq":1,"ts":` + strings.Repeat("[", 200_000))
+	if tornRecord(nil)(nil, line) || !tornRecord(nil)(nil, line[:200]) {
+		t.Error("the deep line would be cut, or the other would not")
 	}
 }
 
