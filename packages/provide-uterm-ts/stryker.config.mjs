@@ -41,6 +41,7 @@ export default {
   // tests, not unit-level mutation testing.
   mutate: [
     "src/egress/egress.ts",
+    "src/egress/proxy-url.ts",
     "src/egress/webhook-url.ts",
     "src/hub/store.ts",
     "src/server/bootstrap.ts",

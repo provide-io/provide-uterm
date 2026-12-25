@@ -33,6 +33,9 @@ const APPROVAL_WINDOW_S = 300;
 /** How much of a command is kept in the audit record. */
 const AUDIT_COMMAND_CHARS = 500;
 
+/** What a refusal by a policy that gives no reason says. */
+const BLOCKED_BY_POLICY = "Command blocked by fan-out policy";
+
 /** A policy decision about a fan-out command. */
 export interface FanOutPolicyDecision {
   /** Whether to run it, refuse it, or hold it for approval. */
@@ -304,10 +307,7 @@ export class FanOutController {
 
     const decision = await this.#decide(data, groupId, actor);
     if (decision.action === "deny") {
-      return {
-        ...this.#emptyResult(groupId, data),
-        error: decision.reason ?? "Command blocked by fan-out policy",
-      };
+      return this.#errorResult(groupId, data, decision.reason ?? BLOCKED_BY_POLICY);
     }
     if (decision.action === "hold") {
       return this.#hold(group, data, actor, options);
@@ -319,9 +319,9 @@ export class FanOutController {
    * Run a command that was held, once its approval has come through.
    *
    * The pending record is consumed, so a replayed approval id cannot run the
-   * command twice. Authorization is checked again: access can be revoked
-   * between the hold and the decision, and running it then would honour a
-   * permission the sender no longer has.
+   * command twice. Authorization is checked again and the policy asked again:
+   * either can change between the hold and the decision, and running it then
+   * would honour a permission the sender no longer has.
    */
   async releaseApprovedCommand(requestId: string, revision: number): Promise<FanOutResult | undefined> {
     const pending = this.#takePending(requestId, revision);
@@ -331,6 +331,12 @@ export class FanOutController {
     const authorized = await this.#authorizedMembers(pending.groupId, pending.command, pending.principal);
     if ("error" in authorized) {
       return authorized.error;
+    }
+    // The policy may have come to forbid it since. That it would hold the
+    // command once more is what the approval is for.
+    const decision = await this.#decide(pending.command, pending.groupId, authorized.principal);
+    if (decision.action === "deny") {
+      return this.#errorResult(pending.groupId, pending.command, decision.reason ?? BLOCKED_BY_POLICY);
     }
     const options: SendOptions = {
       ...(pending.quiesceMs === undefined ? {} : { quiesceMs: pending.quiesceMs }),

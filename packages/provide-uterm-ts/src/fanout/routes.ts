@@ -177,8 +177,19 @@ function refusal(status: number, message: string): RouteResponse {
   return { status, body: { error: message } };
 }
 
+/** The refusal of a body that cannot be used, in the shape of the reference's framework. */
+function unusable(detail: string): RouteResponse {
+  return { status: 422, body: { detail } };
+}
+
 /** What a body that is not a JSON object is refused with. */
-const NOT_AN_OBJECT: RouteResponse = { status: 422, body: { detail: "request body must be a JSON object" } };
+const NOT_AN_OBJECT = unusable("request body must be a JSON object");
+
+/** What a body that names its members as anything but a list of strings is refused with. */
+const NOT_WORKER_IDS = unusable("worker_ids must be a list of strings");
+
+/** What a body whose input is not text is refused with. */
+const NOT_DATA = unusable("data must be a string");
 
 /** Build the fan-out route handlers. */
 export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
@@ -237,7 +248,12 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
       if (body === undefined) {
         return NOT_AN_OBJECT;
       }
-      const workerIds = field(body, "worker_ids", isStringArray) ?? [];
+      // Left out is no members; given as something else is a mistake, and not
+      // a group without members.
+      const { worker_ids: workerIds = [] } = body;
+      if (!isStringArray(workerIds)) {
+        return NOT_WORKER_IDS;
+      }
       const name = field(body, "name", isString) ?? "";
 
       // A controller that cannot judge access does not get to admit members
@@ -371,7 +387,10 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
       if (body === undefined) {
         return NOT_AN_OBJECT;
       }
-      const data = field(body, "data", isString) ?? "";
+      const { data = "" } = body;
+      if (!isString(data)) {
+        return NOT_DATA;
+      }
       // Left unset rather than defaulted: unset means "use the group's own",
       // which is not the same as zero.
       const result = await ctrl.send(groupId, data, authorized, {

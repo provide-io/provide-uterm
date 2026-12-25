@@ -148,20 +148,30 @@ describe("a body that is not an object", () => {
   });
 
   const unusable = loadGolden<{
-    unusable: { name: string; path: string; body: string; status: number; detail: string }[];
-  }>("security_requests_golden.json").unusable.filter(({ path }) => path === "/api/fanout/groups");
+    unusable: { name: string; path: string; body: string; status: number; detail: string | null }[];
+  }>("security_requests_golden.json").unusable.filter(({ path }) => path.startsWith("/api/fanout/"));
 
-  it("is recorded four ways", () => expect(unusable).toHaveLength(4));
+  it("is recorded this many ways", () => expect(unusable).toHaveLength(13));
 
-  it.each(unusable)("$name", async ({ body, status, detail }) => {
-    const { routes } = harness();
+  it.each(unusable)("$name", async ({ path, body, status, detail }) => {
+    const { routes, controller } = harness();
+    controller.groups.set(
+      "g1",
+      fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1"], createdBy: PRINCIPAL, createdAt: 1 }),
+    );
     let parsed: unknown;
     try {
       parsed = JSON.parse(body);
     } catch {
       parsed = undefined;
     }
-    expect(await routes.createGroup(request(PRINCIPAL, parsed))).toStrictEqual({ status, body: { detail } });
+    const asked = request(PRINCIPAL, parsed);
+    const response = path.endsWith("/send") ? await routes.sendToGroup(asked, "g1") : await routes.createGroup(asked);
+    expect(response.status).toBe(status);
+    if (detail !== null) {
+      expect(response.body).toStrictEqual({ detail });
+      expect(controller.calls.map(([call]) => call).filter((call) => call !== "get_group")).toStrictEqual([]);
+    }
   });
 
   it("does not affect the routes that take no body", async () => {

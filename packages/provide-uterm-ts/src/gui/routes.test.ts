@@ -261,7 +261,7 @@ async function runCase(record: Case, deps: GuiDeps) {
     case golden.paths.attach:
       return guiAttach(deps, request, WORKER);
     case golden.paths.screenshot:
-      return guiScreenshot(deps, WORKER, HIJACK);
+      return guiScreenshot(deps, request, WORKER, HIJACK);
     case golden.paths.click:
       return guiClick(deps, request, WORKER, HIJACK);
     case golden.paths.type:
@@ -409,7 +409,7 @@ describe("the gui routes", () => {
       await guiType(deps, request, WORKER, HIJACK),
       await guiKey(deps, request, WORKER, HIJACK),
       await guiDrag(deps, request, WORKER, HIJACK),
-      await guiScreenshot(deps, WORKER, HIJACK),
+      await guiScreenshot(deps, request, WORKER, HIJACK),
     ]) {
       expect(answer.status).toBe(404);
       expect(answer.body).toEqual({ error: "Invalid or expired hijack session." });
@@ -480,7 +480,7 @@ describe("the gui routes", () => {
     const { deps } = depsFor({ attached: true } as Case);
     delete deps.clock;
     const before = Date.now() / 1000;
-    const answer = await guiScreenshot(deps, WORKER, HIJACK);
+    const answer = await guiScreenshot(deps, { principal: null }, WORKER, HIJACK);
     const expiry = (answer.body as Record<string, number>).lease_expires_at;
     // The lease in this fixture ends 1000 seconds onto a forward-only clock
     // that started long before now, so the instant is in the past.
@@ -512,7 +512,7 @@ describe("the gui routes", () => {
 
   it("sends a screenshot a decoder can open", async () => {
     const { deps } = depsFor({ attached: true } as Case);
-    const answer = await guiScreenshot(deps, WORKER, HIJACK);
+    const answer = await guiScreenshot(deps, { principal: null }, WORKER, HIJACK);
     const body = answer.body as Record<string, unknown>;
     const png = Buffer.from(body.screenshot as string, "base64");
     expect([...png.subarray(0, 8)]).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
@@ -583,14 +583,14 @@ describe("attaching an rfb console", () => {
 
   it("attaches a console that answers the handshake", async () => {
     const { deps, request } = rfbDeps("127.0.0.1:5900");
-    deps.dialRfb = () => scriptedStream(handshake(8, 4)) as never;
+    deps.dialRfb = async () => scriptedStream(handshake(8, 4)) as never;
     const answer = await guiAttach(deps, request, WORKER);
     expect(answer.status ?? 200).toBe(200);
   });
 
   it("answers 502 when the console is not listening", async () => {
     const { deps, request } = rfbDeps("127.0.0.1:5900");
-    deps.dialRfb = () => scriptedStream(Buffer.from("HTTP/1.1 200", "ascii")) as never;
+    deps.dialRfb = async () => scriptedStream(Buffer.from("HTTP/1.1 200", "ascii")) as never;
     const answer = await guiAttach(deps, request, WORKER);
     expect(answer.status).toBe(502);
     expect(answer.body).toEqual({ error: "rfb connect failed: the console did not accept a session" });
@@ -608,7 +608,7 @@ describe("attaching an rfb console", () => {
     // dial. blockPrivate stays off; metadata is refused either way.
     const { deps, request } = rfbDeps("169.254.169.254:5900");
     let dialled = false;
-    deps.dialRfb = () => {
+    deps.dialRfb = async () => {
       dialled = true;
       return scriptedStream(handshake(8, 4)) as never;
     };
@@ -640,7 +640,7 @@ describe("attaching an rfb console", () => {
 
   it("reports a thrown non-Error without assuming it has a message", async () => {
     const { deps, request } = rfbDeps("127.0.0.1:5900");
-    deps.dialRfb = () => {
+    deps.dialRfb = async () => {
       // Not everything thrown is an Error; the refusal still has to read.
       throw "upstream said no";
     };
