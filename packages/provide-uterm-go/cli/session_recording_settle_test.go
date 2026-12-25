@@ -406,7 +406,7 @@ func TestAnUnreadCaptureSessionRecordsWhatItPainted(t *testing.T) {
 	sink, hubURL := newWorkerSink(t)
 	br := bridge.New(bridge.Config{
 		Worker: &sessionWorker{conn: conn}, WorkerID: "cap", ManagerURL: hubURL, Encoding: "latin-1",
-		Observer: rec, RecordScreens: rec.recordsScreens(),
+		Observer: rec, RecordScreens: rec.recordsScreens(), ScreensOnRequest: true,
 	})
 	br.Start(ctx)
 	defer br.Stop()

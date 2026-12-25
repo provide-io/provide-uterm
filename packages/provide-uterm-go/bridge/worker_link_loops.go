@@ -228,6 +228,31 @@ func (b *TermBridge) sendSnapshot() {
 	}
 }
 
+// defaultPushDelay is defaults.SnapshotPushDebounceS as a duration.
+var defaultPushDelay = time.Duration(defaults.SnapshotPushDebounceS * float64(time.Second))
+
+// screenChanged has the screen sent once pushDelay is over, unasked: what the
+// hub answers a reader with is the last screen it was sent. The changes until
+// then are on that screen; one that comes while it is taken has it sent again.
+// Port of _schedule_snapshot_push.
+func (b *TermBridge) screenChanged() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.screensOnRequest || b.pushArmed || !b.running {
+		return
+	}
+	b.pushArmed = true
+	time.AfterFunc(b.pushDelay, func() {
+		b.mu.Lock()
+		b.pushArmed = false
+		running := b.running
+		b.mu.Unlock()
+		if running {
+			b.sendSnapshot()
+		}
+	})
+}
+
 // snapshotFrame is the snapshot frame sendSnapshot sends, from the live
 // emulator or the cached latest snapshot, or nil when there is no session.
 // settleLoop hands it to the observer as the screen to record, so a screen

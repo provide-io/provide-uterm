@@ -361,6 +361,9 @@ func defaultConnect(ctx context.Context, def serverconfig.SessionDefinition) (co
 	return connectPrepared(ctx, def, nil)
 }
 
+// isCapture reports whether def shows a terminal that is somebody else's.
+func isCapture(def serverconfig.SessionDefinition) bool { return def.ConnectorType == "pty_capture" }
+
 // withCaptureSocketMode is def with the server's capture socket mode in the
 // config a pty_capture connector is built from, over anything the stored
 // config says: who may connect to a socket this server binds is not a
@@ -368,7 +371,7 @@ func defaultConnect(ctx context.Context, def serverconfig.SessionDefinition) (co
 // never written to a kept session's file. Any other connector is given def
 // unchanged. Port of the reference runtime's _effective_connector_config.
 func withCaptureSocketMode(def serverconfig.SessionDefinition, mode int) serverconfig.SessionDefinition {
-	if def.ConnectorType != "pty_capture" {
+	if !isCapture(def) {
 		return def
 	}
 	config := maps.Clone(def.ConnectorConfig)
