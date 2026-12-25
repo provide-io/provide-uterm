@@ -92,10 +92,6 @@ internal sealed class BouncyKey : AsymmetricSecurityKey, ICryptoProvider
     {
         public override bool Verify(byte[] input, byte[] signature) => key.Verifies(input, signature);
 
-        public override bool Verify(
-            byte[] input, int inputOffset, int inputLength, byte[] signature, int signatureOffset, int signatureLength) =>
-            Verify(input.AsSpan(inputOffset, inputLength).ToArray(), signature.AsSpan(signatureOffset, signatureLength).ToArray());
-
         public override byte[] Sign(byte[] input) => throw new NotSupportedException("a public key signs nothing");
 
         protected override void Dispose(bool disposing)

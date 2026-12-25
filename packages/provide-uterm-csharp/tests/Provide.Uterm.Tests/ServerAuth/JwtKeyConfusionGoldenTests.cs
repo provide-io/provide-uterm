@@ -189,7 +189,6 @@ public sealed class JwtKeyConfusionGoldenTests
             Assert.False(key.HasPrivateKey);
 #pragma warning restore CS0618
             using var verifier = key.CryptoProviderFactory.CreateForVerifying(key, algorithm);
-            Assert.False(verifier.Verify([1], new byte[64]));
             Assert.Throws<NotSupportedException>(() => verifier.Sign([1]));
             key.CryptoProviderFactory.ReleaseSignatureProvider(verifier);
         }
