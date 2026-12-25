@@ -316,6 +316,7 @@ public sealed partial class UtermServer
             return;
         }
 
+        var arrival = Hub.ConnectionManager.NextArrival();
         using var ws = await ctx.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
         var conn = new BrowserWsConn(ws);
         // Same as the worker WS route: a configured session's own mode, seeded
@@ -324,14 +325,7 @@ public sealed partial class UtermServer
         // configured as open. A tunnel that means `hijack` says so in its
         // `open` control frame, which HandleTunnelControl applies.
         var hadWorkerState = _deps.Hub.Registry.Contains(workerId);
-        if (!await _deps.Hub.Conn.RegisterWorkerAsync(workerId, conn, ctx.RequestAborted)
-                .ConfigureAwait(false))
-        {
-            await WebSocketCloseHandler.CloseAndTerminateAsync(
-                    ws, WebSocketCloseStatus.PolicyViolation, "worker registration rejected")
-                .ConfigureAwait(false);
-            return;
-        }
+        if (!await TakesWorkerAsync(workerId, conn, ws, arrival, ctx.RequestAborted).ConfigureAwait(false)) return;
 
         if (!hadWorkerState && _deps.Registry.TryGetDefinition(workerId, out var tdef))
         {

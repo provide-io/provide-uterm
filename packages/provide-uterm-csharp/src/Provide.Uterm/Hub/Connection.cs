@@ -46,11 +46,31 @@ public sealed partial class ConnectionManager
     public bool RegisterWorker(string workerId, IWorkerWs ws) =>
         RegisterWorkerAsync(workerId, ws).GetAwaiter().GetResult();
 
+    private static long _arrivals;
+
+    /// <summary>
+    /// The next number in the order in which the connections of workers arrive. A route
+    /// takes one before it answers the upgrade, for the answer may take longer than the
+    /// worker waits: it comes back, and its older connection is registered after the newer.
+    /// </summary>
+    internal static long NextArrival() => Interlocked.Increment(ref _arrivals);
+
+    /// <summary>
+    /// Make <paramref name="ws"/> the worker of a session, in place of any other. False if
+    /// there are too many workers.
+    /// </summary>
+    /// <param name="workerId">The session.</param>
+    /// <param name="ws">The connection.</param>
+    /// <param name="ct">Ends the wait for what another one still does.</param>
+    /// <param name="arrival">What <see cref="NextArrival"/> gave the connection; without one it arrives now.</param>
+    /// <exception cref="WorkerReplacedException">One that arrived later stands, and is not to be displaced.</exception>
     public async Task<bool> RegisterWorkerAsync(
         string workerId,
         IWorkerWs ws,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        long? arrival = null)
     {
+        var arrived = arrival ?? NextArrival();
         var reservation = "worker-replacement-" + Guid.NewGuid().ToString("N");
         TaskCompletionSource? completion = null;
         PendingLifecycleTransition? lifecycleTransition = null;
@@ -77,6 +97,7 @@ public sealed partial class ConnectionManager
                     // waits: it is preserveOnWorkerClear (a worker clear re-activates
                     // rather than clears it) and only this method completes it.
                     if (ReferenceEquals(st.WorkerWs, ws)) return true;
+                    if (st.WorkerWs is not null && arrived < st.WorkerArrival) throw new WorkerReplacedException();
                     if (st.DisconnectResumeCompletion is { IsCompleted: false } lifecycleCompletion
                         && (completion is null
                             || !ReferenceEquals(lifecycleCompletion, completion.Task)))
@@ -140,6 +161,7 @@ public sealed partial class ConnectionManager
                             }
                         }
                         st.WorkerWs = ws;
+                        st.WorkerArrival = arrived;
                         st.LastActivityAt = _hub.Clock.Monotonic();
                         break;
                     }
@@ -550,3 +572,6 @@ public sealed partial class ConnectionManager
         }
     }
 }
+
+/// <summary>A newer connection of the worker stands.</summary>
+public sealed class WorkerReplacedException() : Exception("a newer connection of the worker stands");
