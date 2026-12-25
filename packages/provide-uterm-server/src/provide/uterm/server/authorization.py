@@ -403,7 +403,7 @@ class WebhookAuthorizationProvider:
         try:
             await assert_webhook_target_allowed(self.url)
             resp = await self._client.post(self.url, content=body, headers=self._signed_headers(body))
-            if resp.status_code == 200:
+            if resp.status_code == 200 and self._response_signature_ok(resp):
                 # Filter the webhook-returned role to the canonical allow-list
                 # at the boundary (case-folded), mirroring the IDP role path —
                 # a compromised/misconfigured policy engine must not be able to

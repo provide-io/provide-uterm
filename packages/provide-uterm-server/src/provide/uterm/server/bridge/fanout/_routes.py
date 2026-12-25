@@ -53,6 +53,17 @@ async def _require_global_admin(request: Request) -> Any:
     return principal
 
 
+async def _json_object(request: Request) -> dict[str, Any]:
+    """The request body, which must be a JSON object; anything else is a 422."""
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        raise HTTPException(status_code=422, detail="request body must be a JSON object")
+    return body
+
+
 def _get_controller(hub: TermHub) -> FanOutController:
     """Retrieve the FanOutController from the hub, raising 501 if absent."""
     ctrl: FanOutController | None = getattr(hub, "fan_out_controller", None)
@@ -70,7 +81,7 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
     async def create_group(request: Request) -> Any:
         principal = await _require_global_admin(request)
         ctrl = _get_controller(hub)
-        body = await request.json()
+        body = await _json_object(request)
         worker_ids = body.get("worker_ids", [])
         name = body.get("name", "")
         mode = body.get("mode", "parallel")
@@ -161,7 +172,7 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
         existing = await ctrl.get_group(group_id, principal=principal.subject_id)
         if existing is None:
             return JSONResponse({"error": "group not found"}, status_code=404)
-        body = await request.json()
+        body = await _json_object(request)
         data = body.get("data", "")
         quiesce_ms = body.get("quiesce_ms")
         max_response_ms = body.get("max_response_ms")
@@ -200,7 +211,7 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
             return JSONResponse({"error": "group not found"}, status_code=404)
         if existing.created_by != principal.subject_id:
             return JSONResponse({"error": "only the group creator can grant access"}, status_code=403)
-        body = await request.json()
+        body = await _json_object(request)
         grantee = body.get("grantee", "")
         await ctrl.grant_access(group_id, grantee, principal=principal.subject_id)
         audit_event(

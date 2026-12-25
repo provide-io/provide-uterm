@@ -175,37 +175,13 @@ class TestDecoderEdgeCases:
         assert any(hasattr(e, "data") for e in events) or events == []
 
 
-class TestCheckJsonDepthListBranch:
-    """Cover branches in ``_check_json_depth``.
-
-    The walker has two relevant branches off the dict/list dispatch:
-    - ``isinstance(node, list)`` taken → for loop runs (115 true edge).
-    - ``isinstance(node, list)`` not taken → fall through to next iteration
-      of ``while stack:`` at line 107 (the 115->107 branch).
-    """
+class TestCheckJsonValuesListBranch:
+    """``_check_json_values`` walks into a list without mistaking leaves for containers."""
 
     def test_list_of_primitives_does_not_extend_stack(self) -> None:
-        """A list containing only primitive leaves enters the list branch
-        but adds nothing to the depth stack — exercising the list arm."""
-        from provide.uterm.control_channel import _check_json_depth
+        from provide.uterm.control_channel import _check_json_values
 
-        # Top-level dict (depth 1) holds a list of primitives.
-        # When the list is popped at depth 2, the list branch runs but
-        # no child is a dict/list, so the for loop exits without pushing
-        # anything onto the stack, and control returns to ``while stack:``.
-        _check_json_depth({"items": [1, "two", 3.0, True, None]}, max_depth=8)
-
-    def test_primitive_leaf_falls_through_dict_and_list_branches(self) -> None:
-        """A non-dict, non-list value at the top of the stack must skip
-        both the dict and list branches, returning to the while loop —
-        covering the 115->107 fall-through branch.
-        """
-        from provide.uterm.control_channel import _check_json_depth
-
-        # A bare string is neither dict nor list — neither branch runs and
-        # the while loop iterates once before the stack drains.
-        _check_json_depth("just-a-leaf", max_depth=4)
-        _check_json_depth(42, max_depth=4)
+        _check_json_values({"items": [1, "two", 3.0, True, None]}, max_depth=2)
 
 
 class TestDepthErrorWithOnErrorCallback:
@@ -214,7 +190,7 @@ class TestDepthErrorWithOnErrorCallback:
 
     def test_depth_violation_invokes_on_error_callback(self) -> None:
         """Covers line 192: on_error is invoked from _parse_frame_payload
-        when _check_json_depth raises."""
+        when _check_json_values raises."""
         # Re-import locally — other tests in this file reload the module,
         # which can detach the top-level ControlFrameProtocolError binding
         # from the runtime class used by the decoder.

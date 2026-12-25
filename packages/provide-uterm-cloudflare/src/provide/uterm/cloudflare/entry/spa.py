@@ -52,7 +52,7 @@ def _spa_response(page_kind: str, **extra_bootstrap: object) -> Response:
         "assets_path": "/assets",
     }
     bootstrap.update(extra_bootstrap)
-    blob = _json.dumps(bootstrap).replace("</", "<\\/")
+    blob = _json.dumps(bootstrap).replace("<", "\\u003c")
     # Session/operator/replay pages need hijack.js loaded before the SPA bundle.
     pre_scripts = ""
     page_script = "server-session-page.js"

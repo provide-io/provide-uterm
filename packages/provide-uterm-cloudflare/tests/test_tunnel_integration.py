@@ -251,6 +251,19 @@ class TestHandleTunnelsTTL:
         stored = json.loads(env.SESSION_REGISTRY.put.call_args[0][1])
         assert before + 86400 <= stored["expires_at"] <= after + 86400
 
+    @pytest.mark.parametrize("ttl", ["soon", [], True, float("inf")])
+    async def test_unreadable_ttl_is_refused(self, ttl: object) -> None:
+        """A TTL that is not a number is the caller's error, not a 500."""
+        env = _mock_env()
+        req = MagicMock(method="POST", url="https://example.com/api/tunnels")
+        req.json = AsyncMock(return_value={"tunnel_type": "terminal", "ttl_s": ttl})
+
+        response = await handle_tunnels(req, env)
+
+        assert response.status == 422
+        assert json.loads(response.body) == {"error": "ttl_s must be a whole number"}
+        env.SESSION_REGISTRY.put.assert_not_called()
+
 
 # ---------------------------------------------------------------------------
 # 9. Session runtime binary frame detection -> handle_tunnel_message

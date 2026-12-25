@@ -12,6 +12,7 @@ shape while raw Unicode payloads interoperate with browser runtimes.
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from string import hexdigits
 from typing import TYPE_CHECKING, Any, cast
@@ -165,26 +166,28 @@ def is_control_frame(message: str) -> bool:
     return payload_end is not None and payload_end == len(message)
 
 
-def _check_json_depth(value: Any, *, max_depth: int) -> None:
-    """Raise ``ControlFrameProtocolError`` if ``value`` nests deeper than ``max_depth``.
+def _check_json_values(payload: dict[str, Any], *, max_depth: int) -> None:
+    """Raise ``ControlFrameProtocolError`` for a payload no peer may be sent.
+
+    That is one nesting deeper than ``max_depth``, or holding a number that is
+    not finite. ``1e999`` is legal JSON but decodes to infinity, which encodes
+    to a bare ``Infinity`` that is not JSON: passed on, it would break every
+    other decoder on the session.
 
     Walks the decoded JSON structure iteratively (no Python recursion) so a
     pathological payload cannot crash this check itself. Strings and
     primitive leaves count as depth-0; dicts and lists each add 1.
     """
-    stack: list[tuple[Any, int]] = [(value, 1)]
+    stack: list[tuple[Any, int]] = [(payload, 1)]
     while stack:
         node, depth = stack.pop()
         if depth > max_depth:
             raise ControlFrameProtocolError(f"control payload nests deeper than {max_depth}")
-        if isinstance(node, dict):
-            for child in node.values():
-                if isinstance(child, (dict, list)):
-                    stack.append((child, depth + 1))
-        elif isinstance(node, list):
-            for child in node:
-                if isinstance(child, (dict, list)):
-                    stack.append((child, depth + 1))
+        for child in node.values() if isinstance(node, dict) else node:
+            if isinstance(child, (dict, list)):
+                stack.append((child, depth + 1))
+            elif isinstance(child, float) and not math.isfinite(child):
+                raise ControlFrameProtocolError("invalid control json")
 
 
 class ControlFrameDecoder:
@@ -299,7 +302,7 @@ class ControlFrameDecoder:
         if not isinstance(payload, dict):
             raise self._report_error("control payload must be an object")
         try:
-            _check_json_depth(payload, max_depth=self._max_frame_depth)
+            _check_json_values(payload, max_depth=self._max_frame_depth)
         except ControlFrameProtocolError as exc:
             # ``_report_error`` already fires ``self._on_error(...)``; an inline
             # notification here would double-fire the callback for one error

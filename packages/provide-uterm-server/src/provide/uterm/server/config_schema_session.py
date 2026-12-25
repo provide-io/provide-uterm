@@ -22,12 +22,16 @@ from __future__ import annotations
 
 import re
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import Field, field_validator, model_validator
 
 from provide.uterm.bridge.contracts import InputMode, Visibility  # noqa: TC001
 from provide.uterm.server.config_schema import SERVER_BUILTIN_CONNECTOR_TYPES, ServerBaseModel
+from provide.uterm.server.connector_secrets import masked_connector_config
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
 
 #: The longest session id, in UTF-8 bytes. A recording is ``<id>.jsonl`` and a
 #: retired one ``<id>.<19-digit ns>-<8 hex>.jsonl`` (35 bytes past the id); 200
@@ -54,6 +58,11 @@ class SessionDefinition(ServerBaseModel):
     presence: bool = False
     auto_transfer_idle_s: int = 30
     keystroke_queue: Literal["display", "replay"] = "display"
+
+    def __repr_args__(self) -> Iterable[tuple[str | None, Any]]:
+        """Print the connector config without the credentials it holds."""
+        for name, value in super().__repr_args__():
+            yield name, masked_connector_config(value) if name == "connector_config" else value
 
     @model_validator(mode="before")
     @classmethod

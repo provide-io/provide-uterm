@@ -778,7 +778,6 @@
           "worker_id": "w1"
         }
       ],
-      "raised": null,
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": 3.7}",
       "warning_reset": false
     },
@@ -809,7 +808,6 @@
           "worker_id": "w1"
         }
       ],
-      "raised": null,
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": \"abc\"}",
       "warning_reset": false
     },
@@ -840,7 +838,6 @@
           "worker_id": "w1"
         }
       ],
-      "raised": null,
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": null}",
       "warning_reset": false
     },
@@ -874,7 +871,6 @@
           "worker_id": "w1"
         }
       ],
-      "raised": null,
       "raw": "{\"type\": \"presence_update\", \"total_lines\": [1, \"a\"]}",
       "warning_reset": false
     },
@@ -905,7 +901,6 @@
           "worker_id": "w1"
         }
       ],
-      "raised": null,
       "raw": "{\"type\": \"presence_update\", \"cols\": true}",
       "warning_reset": false
     },
@@ -938,7 +933,6 @@
           "worker_id": "w1"
         }
       ],
-      "raised": null,
       "raw": "{\"type\": \"presence_update\", \"rows\": {\"a\": 1}}",
       "warning_reset": false
     },
@@ -969,7 +963,6 @@
           "worker_id": "w1"
         }
       ],
-      "raised": null,
       "raw": "{\"type\": \"presence_update\", \"typing\": 1}",
       "warning_reset": true
     },
@@ -1000,7 +993,6 @@
           "worker_id": "w1"
         }
       ],
-      "raised": null,
       "raw": "{\"type\": \"presence_update\", \"typing\": 0}",
       "warning_reset": false
     },
@@ -1031,7 +1023,6 @@
           "worker_id": "w1"
         }
       ],
-      "raised": null,
       "raw": "{\"type\": \"presence_update\", \"typing\": \"yes\"}",
       "warning_reset": true
     },
@@ -1062,7 +1053,6 @@
           "worker_id": "w1"
         }
       ],
-      "raised": null,
       "raw": "{\"type\": \"presence_update\", \"typing\": \"\"}",
       "warning_reset": false
     },
@@ -1093,7 +1083,6 @@
           "worker_id": "w1"
         }
       ],
-      "raised": null,
       "raw": "{\"type\": \"presence_update\", \"typing\": null}",
       "warning_reset": false
     },
@@ -1124,7 +1113,6 @@
           "worker_id": "w1"
         }
       ],
-      "raised": null,
       "raw": "{\"type\": \"presence_update\", \"typing\": []}",
       "warning_reset": false
     },
@@ -1155,7 +1143,6 @@
           "worker_id": "w1"
         }
       ],
-      "raised": null,
       "raw": "{\"type\": \"presence_update\", \"typing\": {}}",
       "warning_reset": false
     },
@@ -1188,7 +1175,6 @@
           "worker_id": "w1"
         }
       ],
-      "raised": null,
       "raw": "{\"type\": \"presence_update\", \"typing\": [0]}",
       "warning_reset": true
     },
@@ -1221,7 +1207,6 @@
           "worker_id": "w1"
         }
       ],
-      "raised": null,
       "raw": "{\"type\": \"presence_update\", \"typing\": {\"a\": 1}}",
       "warning_reset": true
     },
@@ -1252,7 +1237,6 @@
           "worker_id": "w1"
         }
       ],
-      "raised": null,
       "raw": "{\"type\": \"presence_update\", \"typing\": true}",
       "warning_reset": true
     },
@@ -1283,7 +1267,6 @@
           "worker_id": "w1"
         }
       ],
-      "raised": null,
       "raw": "{\"type\": \"presence_update\", \"scroll_range\": [1, 2]}",
       "warning_reset": false
     },
@@ -1311,7 +1294,6 @@
           "worker_id": "w1"
         }
       ],
-      "raised": null,
       "raw": "{\"type\": \"presence_update\", \"scroll_range\": []}",
       "warning_reset": false
     },
@@ -1343,7 +1325,6 @@
           "worker_id": "w1"
         }
       ],
-      "raised": null,
       "raw": "{\"type\": \"presence_update\", \"scroll_range\": \"a\\u00e9\\ud834\\udd1e\"}",
       "warning_reset": false
     },
@@ -1374,37 +1355,31 @@
           "worker_id": "w1"
         }
       ],
-      "raised": null,
       "raw": "{\"type\": \"presence_update\", \"scroll_range\": {\"b\": 1, \"a\": 2}}",
       "warning_reset": false
     },
     {
       "broadcast": [],
-      "raised": "'NoneType' object is not iterable",
       "raw": "{\"type\": \"presence_update\", \"scroll_range\": null}",
       "warning_reset": false
     },
     {
       "broadcast": [],
-      "raised": "'int' object is not iterable",
       "raw": "{\"type\": \"presence_update\", \"scroll_range\": 5}",
       "warning_reset": false
     },
     {
       "broadcast": [],
-      "raised": "'float' object is not iterable",
       "raw": "{\"type\": \"presence_update\", \"scroll_range\": 1.5}",
       "warning_reset": false
     },
     {
       "broadcast": [],
-      "raised": "'bool' object is not iterable",
       "raw": "{\"type\": \"presence_update\", \"scroll_range\": true}",
       "warning_reset": false
     },
     {
       "broadcast": [],
-      "raised": null,
       "raw": "{\"type\": \"presence_update\", \"selection\": [1]}",
       "warning_reset": false
     },
@@ -1435,7 +1410,6 @@
           "worker_id": "w1"
         }
       ],
-      "raised": null,
       "raw": "{\"type\": \"presence_update\", \"selection\": {}}",
       "warning_reset": false
     }

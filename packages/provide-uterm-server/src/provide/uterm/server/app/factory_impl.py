@@ -504,7 +504,7 @@ def create_server_app(
     graphical_targets = seed_graphical_targets(config)
     # Wire the production RFB dial factory so /gui/vnc can open plain/TLS
     # upstreams for seeded targets (tests may still override hub.vnc_upstream_factory).
-    attach_vnc_upstream_factory(hub, graphical_targets)
+    attach_vnc_upstream_factory(hub, graphical_targets, block_private=config.security.block_private_connector_targets)
 
     @asynccontextmanager
     async def _lifespan(_app: FastAPI) -> AsyncGenerator[None]:

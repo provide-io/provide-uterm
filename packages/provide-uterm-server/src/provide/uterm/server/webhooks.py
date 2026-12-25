@@ -19,8 +19,9 @@ Usage::
 Two destination guards run, both fail-closed:
 
   * ``validate_webhook_url`` at registration; and
-  * ``_delivery_url_allowed`` again at every delivery (re-resolving DNS, so a
-    rebind after registration is caught), followed by
+  * ``_delivery_addresses`` again at every delivery (re-resolving DNS, so a
+    rebind after registration is caught, and connecting to the addresses it
+    checked, so a rebind after the check changes nothing), followed by
     ``_refuse_loopback_while_tunnel_shared``, which withdraws the loopback
     permission for as long as the session has a live tunnel share. That order —
     destination safety first, share second — is fixed by
@@ -345,7 +346,7 @@ class WebhookManager:
                     return
                 await self._deliver(cfg, item)
 
-    async def _refuse_loopback_while_tunnel_shared(self, cfg: WebhookConfig) -> bool:
+    def _refuse_loopback_while_tunnel_shared(self, cfg: WebhookConfig, addresses: tuple[str, ...]) -> bool:
         """Refuse (and count) a loopback delivery while this session is shared.
 
         A loopback destination is permitted at all only because "the server is
@@ -376,11 +377,15 @@ class WebhookManager:
         exempting it from the kill switch cannot keep a permanently-dead webhook
         alive.
 
+        ``addresses`` are the ones destination safety passed and the delivery
+        will dial. All of them are safe but for loopback, so one that is refused
+        with loopback refused is a loopback one.
+
         Returns True when the delivery was refused (caller must stop).
         """
         if not _tunnel_share_active(self._tunnel_tokens, cfg.session_id, now=time.time()):
             return False
-        if not await _delivery_url_is_loopback_only(cfg.url, self._resolver):
+        if all(_address_allowed(address) for address in addresses):
             return False
         self._on_metric and self._on_metric("webhook_delivery_blocked_tunnel_total", 1)
         logger.warning(
@@ -408,11 +413,12 @@ class WebhookManager:
         switch; booking a permanently-dead webhook there would keep it alive
         forever, re-evaluated on every event for as long as the process runs.
         """
-        if not await _delivery_url_allowed(
+        addresses = await _delivery_addresses(
             cfg.url,
             self._resolver,
             allow_loopback_destinations=self._allow_loopback_destinations,
-        ):
+        )
+        if not addresses:
             self._blocked_counts[cfg.webhook_id] = self._blocked_counts.get(cfg.webhook_id, 0) + 1
             count = self._blocked_counts[cfg.webhook_id]
             self._on_metric and self._on_metric("webhook_delivery_blocked_total", 1)
@@ -443,7 +449,7 @@ class WebhookManager:
         # not evidence that the destination has gone bad.
         self._blocked_counts.pop(cfg.webhook_id, None)
 
-        if await self._refuse_loopback_while_tunnel_shared(cfg):
+        if self._refuse_loopback_while_tunnel_shared(cfg, addresses):
             return
 
         payload = {
@@ -465,7 +471,7 @@ class WebhookManager:
 
         for attempt, delay in enumerate((*_RETRY_DELAYS, None)):
             try:
-                async with _http.async_client(timeout=_DELIVER_TIMEOUT_S) as http:
+                async with _http.async_client(timeout=_DELIVER_TIMEOUT_S, addresses=addresses) as http:
                     resp = await http.post(cfg.url, content=body, headers=headers)
                 if resp.is_success:
                     return
@@ -537,43 +543,26 @@ def _tunnel_share_active(
     return now < float(expires_at)
 
 
-async def _delivery_url_is_loopback_only(url: str, resolver: Resolver) -> bool:
-    """True when *url*'s destination is loopback.
-
-    Answered by asking the existing delivery guard with loopback refused: a
-    destination it turns down under that setting is a loopback one. Reusing the
-    guard rather than re-implementing parse -> resolve -> classify keeps exactly
-    one answer to "what does this URL actually reach" — including hostnames that
-    resolve to 127.0.0.1, and every embedded-IPv4 loopback form — and adds no
-    second classifier that could drift from the first.
-
-    Only ever called after destination safety has already passed (see
-    ``_deliver``), and that ordering is what makes the single question
-    sufficient. It used to ask twice, refusing then permitting loopback, to tell
-    "loopback and otherwise fine" apart from "unsafe for some other reason";
-    with safety checked first, "some other reason" can no longer be standing
-    here, so the second call could only ever answer True. It was removed rather
-    than kept as a defensive re-check: an always-true branch is untestable, and
-    an untestable branch is one nothing would notice going wrong.
-    """
-    return not await _delivery_url_allowed(url, resolver, allow_loopback_destinations=False)
-
-
-async def _delivery_url_allowed(
+async def _delivery_addresses(
     url: str,
     resolver: Resolver,
     *,
-    allow_loopback_destinations: bool = False,
-) -> bool:
+    allow_loopback_destinations: bool,
+) -> tuple[str, ...]:
+    """The addresses a delivery to *url* may dial: all that it resolves to, or none.
+
+    Empty when the URL cannot be read, its host cannot be resolved, or any one
+    of the addresses is refused.
+    """
     try:
         parsed = urlparse(url)
     except ValueError:  # pragma: no cover — urlparse practically never raises on str input
-        return False
+        return ()
     if parsed.scheme not in {"http", "https"}:
-        return False
+        return ()
     host = parsed.hostname
     if host is None:
-        return False
+        return ()
 
     try:
         addresses_result = _literal_or_resolved_addresses(host, resolver)
@@ -582,20 +571,19 @@ async def _delivery_url_allowed(
         else:
             resolved_addresses = addresses_result
     except Exception:
-        return False
+        return ()
     if not isinstance(resolved_addresses, Iterable):
-        return False
+        return ()
     addresses = tuple(str(address) for address in resolved_addresses)
-    if not addresses:
-        return False
     try:
-        return all(
+        allowed = all(
             _address_allowed(address, allow_loopback_destinations=allow_loopback_destinations) for address in addresses
         )
     except (
         ValueError
     ):  # pragma: no cover — _address_allowed only raises on malformed IP strings the resolver wouldn't return
-        return False
+        return ()
+    return addresses if allowed else ()
 
 
 def _literal_or_resolved_addresses(host: str, resolver: Resolver) -> Sequence[str] | Awaitable[Sequence[str]]:

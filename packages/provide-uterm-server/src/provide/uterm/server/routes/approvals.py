@@ -56,8 +56,8 @@ def create_approvals_router() -> APIRouter:
         approval_req = hub.approval_store.get(request_id)
         if not approval_req:
             raise HTTPException(status_code=404, detail="Approval request not found")
-        # require_different_user: no self-approval. The approval gate is a two-person
-        # control, so the admin resolving a command must not be the principal that
+        # require_different_user: the approval gate is a two-person control, so the
+        # admin deciding a command, either way, must not be the principal that
         # submitted it (submitter_id is the submitter's principal subject_id).
         if approval_req.submitter_id == getattr(approver, "subject_id", None):
             raise HTTPException(status_code=403, detail="Cannot approve your own command")
@@ -91,11 +91,13 @@ def create_approvals_router() -> APIRouter:
 
     @router.post("/{request_id}/reject")
     async def reject_command(request_id: str, request: Request, reason: str | None = None) -> dict[str, str]:
-        await _require_admin(request)
+        decider = await _require_admin(request)
         hub = request.app.state.uterm_hub
         approval_req = hub.approval_store.get(request_id)
         if not approval_req:
             raise HTTPException(status_code=404, detail="Approval request not found")
+        if approval_req.submitter_id == getattr(decider, "subject_id", None):
+            raise HTTPException(status_code=403, detail="Cannot reject your own command")
 
         claimed = hub.approval_store.claim_request(
             request_id, ApprovalStatus.REJECTED, expected_revision=approval_req.revision

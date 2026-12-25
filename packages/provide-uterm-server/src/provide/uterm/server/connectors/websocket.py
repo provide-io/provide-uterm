@@ -11,30 +11,17 @@ import contextlib
 import hashlib
 import time
 from typing import Any
-from urllib.parse import urlparse, urlsplit, urlunsplit
+from urllib.parse import urlparse
 
 from provide.telemetry import get_logger
 from provide.uterm.screen import decode_cp437
+from provide.uterm.server.connector_secrets import display_url
 from provide.uterm.server.connectors.base import SessionConnector
 
 _COLS = 80
 _ROWS = 25
 
-_MASK = "***"
-
 logger = get_logger(__name__)
-
-
-def _display_url(url: str) -> str:
-    """Return *url* as viewers and logs may see it.
-
-    The user info, query and fragment are where an endpoint's credentials live,
-    so each is masked when present; scheme, host, port and path stay readable.
-    """
-    parts = urlsplit(url)
-    _userinfo, at, host = parts.netloc.rpartition("@")
-    netloc = f"{_MASK}@{host}" if at else host
-    return urlunsplit((parts.scheme, netloc, parts.path, _MASK if parts.query else "", _MASK if parts.fragment else ""))
 
 
 class WebSocketSessionConnector(SessionConnector):
@@ -59,7 +46,7 @@ class WebSocketSessionConnector(SessionConnector):
         self._session_id = session_id
         self._display_name = display_name
         self._url = url
-        self._shown_url = _display_url(url)
+        self._shown_url = display_url(url)
         self._ws: Any | None = None
         self._connected = False
         self._input_mode = str(config.get("input_mode", "open"))

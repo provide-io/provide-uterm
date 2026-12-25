@@ -171,6 +171,9 @@ async def _hijack_acquire(
             lease_s=lease_s,
             hijack_id=hijack_id,
             now=mono_now,
+            # The verified principal, not the self-declared ``owner`` label:
+            # release checks against it.
+            acquired_by=_principal_subject(http_request),
         )
         if not ok:
             if err == "already_hijacked":
@@ -229,11 +232,6 @@ async def _hijack_acquire(
             worker_id, "hijack_acquired", {"hijack_id": hijack_id, "owner": request.owner, "lease_s": lease_s}
         )
         await hub.broadcast_hijack_state(worker_id)
-        # Record the acquiring principal on the live lease so release can verify
-        # ownership (the REST ``owner`` field is a self-declared display label).
-        _acquired = await hub.get_rest_session(worker_id, hijack_id)
-        if _acquired is not None:  # pragma: no branch - present right after commit
-            _acquired.acquired_by = _principal_subject(http_request)
         session_committed = True
         return {
             "ok": True,
@@ -297,6 +295,7 @@ async def _hijack_heartbeat(
 
 async def _hijack_snapshot(
     hub: TermHub,
+    http_request: Request,
     worker_id: str,
     hijack_id: str,
     wait_ms: int,
@@ -315,6 +314,8 @@ async def _hijack_snapshot(
         served = snapshot.get("event_seq")
         if isinstance(served, int) and not isinstance(served, bool):
             hs.last_served_event_seq = served
+        # Holding the lease grants input, not a way around the output policy.
+        snapshot = await hub.redact_snapshot_for_recipient(worker_id, snapshot, http_request)
     # Re-read lease_expires_at under the lock: a concurrent heartbeat may
     # have extended it during the wait_for_snapshot poll loop.
     fresh_expires = await hub.get_fresh_hijack_expiry(worker_id, hijack_id, hs.lease_expires_at)
@@ -550,11 +551,12 @@ def register_rest_routes(hub: TermHub, router: APIRouter) -> None:
 
     @router.get("/worker/{worker_id}/hijack/{hijack_id}/snapshot")
     async def hijack_snapshot(
+        http_request: Request,
         worker_id: str = Path(pattern=r"^[\w\-]+$"),
         hijack_id: str = Path(pattern=r"^[0-9a-f\-]{1,64}$"),
         wait_ms: int = Query(default=1500, ge=50, le=10000),
     ) -> Any:
-        return await _hijack_snapshot(hub, worker_id, hijack_id, wait_ms)
+        return await _hijack_snapshot(hub, http_request, worker_id, hijack_id, wait_ms)
 
     @router.get("/worker/{worker_id}/hijack/{hijack_id}/events")
     async def hijack_events(

@@ -192,25 +192,25 @@ def test_webhook_signature_helpers_verify_expected_and_reject_bad_values() -> No
 # ---------------------------------------------------------------------------
 
 
-async def test_delivery_url_allowed_rejects_unparseable_and_disallowed() -> None:
-    from provide.uterm.server.webhooks import _delivery_url_allowed
+async def test_delivery_addresses_rejects_unparseable_and_disallowed() -> None:
+    from provide.uterm.server.webhooks import _delivery_addresses
 
     async def _no_resolve(_host: str) -> tuple[str, ...]:
         return ()
 
     # urlparse only raises on rare malformed brackets; force the rejection
     # path with a value the validator considers invalid (no host).
-    assert await _delivery_url_allowed("http:///nohost", _no_resolve) is False
+    assert await _delivery_addresses("http:///nohost", _no_resolve, allow_loopback_destinations=False) == ()
     # Non-http(s) scheme
-    assert await _delivery_url_allowed("ftp://example/", _no_resolve) is False
+    assert await _delivery_addresses("ftp://example/", _no_resolve, allow_loopback_destinations=False) == ()
 
-    # Resolver raises -> False
+    # Resolver raises -> none
     async def _boom(_host: str) -> tuple[str, ...]:
         raise OSError("dns down")
 
-    assert await _delivery_url_allowed("http://example/", _boom) is False
-    # Resolver returns no addresses -> False
-    assert await _delivery_url_allowed("http://example/", _no_resolve) is False
+    assert await _delivery_addresses("http://example/", _boom, allow_loopback_destinations=False) == ()
+    # Resolver returns no addresses -> none
+    assert await _delivery_addresses("http://example/", _no_resolve, allow_loopback_destinations=False) == ()
 
 
 async def test_resolve_host_returns_addresses() -> None:

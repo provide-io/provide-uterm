@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, Annotated, Any, cast
 
 from fastapi import HTTPException, Path, Request
 
+from provide.uterm.server.bridge.hub.event_bus import _compile_pattern
+
 if TYPE_CHECKING:
     from provide.uterm.server.auth import Principal
     from provide.uterm.server.authorization import AuthorizationService
@@ -68,3 +70,29 @@ async def session_definition(request: Request, session_id: str) -> SessionDefini
 
 def sid_not_found(session_id: str) -> HTTPException:
     return HTTPException(status_code=404, detail=f"unknown session: {session_id}")
+
+
+def whole_number(payload: dict[str, Any], key: str) -> int | None:
+    """Read an optional integer body field; anything ``int()`` cannot read is a 422.
+
+    Absent and ``null`` both mean the field was not given. A boolean is an
+    ``int`` to Python and never a number the caller meant.
+    """
+    raw = payload.get(key)
+    if raw is None:
+        return None
+    try:
+        if not isinstance(raw, bool):
+            return int(raw)
+    except (TypeError, ValueError, OverflowError):
+        pass
+    raise HTTPException(status_code=422, detail=f"{key} must be a whole number")
+
+
+def watch_pattern(pattern: str | None) -> str | None:
+    """Return *pattern* if an event watch can use it; one it cannot is a 422."""
+    try:
+        _compile_pattern(pattern)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="pattern is not a valid regex") from exc
+    return pattern

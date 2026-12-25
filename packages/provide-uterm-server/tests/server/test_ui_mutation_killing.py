@@ -302,12 +302,12 @@ class TestBootstrapTagMutationKilling:
         assert '"test"' in tag
 
     def test_escapes_closing_script_tag(self):
-        """Closing </script> in JSON is escaped (mutmut_7: replace("</" → ...) broken)."""
+        """Closing </script> in JSON is escaped (mutmut_7: replace("<" → ...) broken)."""
         # A payload with a </script> value would be dangerous if not escaped
         payload = {"html": "</script><script>evil()"}
         tag = _bootstrap_tag(payload)
-        # The </script> should be escaped as <\/script>
-        assert "</script>" not in tag or "<\\/script>" in tag
+        assert tag.count("</script>") == 1
+        assert "\\u003c/script>\\u003cscript>evil()" in tag
 
     def test_type_application_json(self):
         """Tag type is 'application/json'."""

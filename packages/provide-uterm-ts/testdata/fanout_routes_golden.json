@@ -201,9 +201,24 @@
     "status": 200
   },
   "malformed_body": {
-    "create": "AttributeError",
-    "grant": "AttributeError",
-    "send": "AttributeError"
+    "create": {
+      "body": {
+        "detail": "request body must be a JSON object"
+      },
+      "status": 422
+    },
+    "grant": {
+      "body": {
+        "detail": "request body must be a JSON object"
+      },
+      "status": 422
+    },
+    "send": {
+      "body": {
+        "detail": "request body must be a JSON object"
+      },
+      "status": 422
+    }
   },
   "missing": {
     "delete": {

@@ -785,7 +785,6 @@
         "typing": false,
         "user_id": "u1"
       },
-      "raised": false,
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": 3.7}",
       "warning_reset": false
     },
@@ -811,7 +810,6 @@
         "typing": false,
         "user_id": "u1"
       },
-      "raised": false,
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": 3.0}",
       "warning_reset": false
     },
@@ -837,7 +835,6 @@
         "typing": false,
         "user_id": "u1"
       },
-      "raised": false,
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": 3}",
       "warning_reset": false
     },
@@ -863,7 +860,6 @@
         "typing": false,
         "user_id": "u1"
       },
-      "raised": false,
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": \"abc\"}",
       "warning_reset": false
     },
@@ -889,7 +885,6 @@
         "typing": false,
         "user_id": "u1"
       },
-      "raised": false,
       "raw": "{\"type\": \"presence_update\", \"scroll_line\": null}",
       "warning_reset": false
     },
@@ -918,7 +913,6 @@
         "typing": false,
         "user_id": "u1"
       },
-      "raised": false,
       "raw": "{\"type\": \"presence_update\", \"total_lines\": [1, \"a\"]}",
       "warning_reset": false
     },
@@ -944,7 +938,6 @@
         "typing": false,
         "user_id": "u1"
       },
-      "raised": false,
       "raw": "{\"type\": \"presence_update\", \"cols\": true}",
       "warning_reset": false
     },
@@ -970,7 +963,6 @@
         "typing": false,
         "user_id": "u1"
       },
-      "raised": false,
       "raw": "{\"type\": \"presence_update\", \"cols\": 123456789012345678901234567890}",
       "warning_reset": false
     },
@@ -998,7 +990,6 @@
         "typing": false,
         "user_id": "u1"
       },
-      "raised": false,
       "raw": "{\"type\": \"presence_update\", \"rows\": {\"a\": 1}}",
       "warning_reset": false
     },
@@ -1024,7 +1015,6 @@
         "typing": 1,
         "user_id": "u1"
       },
-      "raised": false,
       "raw": "{\"type\": \"presence_update\", \"typing\": 1}",
       "warning_reset": true
     },
@@ -1050,7 +1040,6 @@
         "typing": 0,
         "user_id": "u1"
       },
-      "raised": false,
       "raw": "{\"type\": \"presence_update\", \"typing\": 0}",
       "warning_reset": false
     },
@@ -1076,7 +1065,6 @@
         "typing": "yes",
         "user_id": "u1"
       },
-      "raised": false,
       "raw": "{\"type\": \"presence_update\", \"typing\": \"yes\"}",
       "warning_reset": true
     },
@@ -1102,7 +1090,6 @@
         "typing": "",
         "user_id": "u1"
       },
-      "raised": false,
       "raw": "{\"type\": \"presence_update\", \"typing\": \"\"}",
       "warning_reset": false
     },
@@ -1128,7 +1115,6 @@
         "typing": null,
         "user_id": "u1"
       },
-      "raised": false,
       "raw": "{\"type\": \"presence_update\", \"typing\": null}",
       "warning_reset": false
     },
@@ -1154,7 +1140,6 @@
         "typing": [],
         "user_id": "u1"
       },
-      "raised": false,
       "raw": "{\"type\": \"presence_update\", \"typing\": []}",
       "warning_reset": false
     },
@@ -1182,7 +1167,6 @@
         },
         "user_id": "u1"
       },
-      "raised": false,
       "raw": "{\"type\": \"presence_update\", \"typing\": {\"a\": 1}}",
       "warning_reset": true
     },
@@ -1208,7 +1192,6 @@
         "typing": true,
         "user_id": "u1"
       },
-      "raised": false,
       "raw": "{\"type\": \"presence_update\", \"typing\": true}",
       "warning_reset": true
     },
@@ -1234,7 +1217,6 @@
         "typing": false,
         "user_id": "u1"
       },
-      "raised": false,
       "raw": "{\"type\": \"presence_update\", \"scroll_range\": [1, 2]}",
       "warning_reset": false
     },
@@ -1257,7 +1239,6 @@
         "typing": false,
         "user_id": "u1"
       },
-      "raised": false,
       "raw": "{\"type\": \"presence_update\", \"scroll_range\": []}",
       "warning_reset": false
     },
@@ -1283,7 +1264,6 @@
         "typing": false,
         "user_id": "u1"
       },
-      "raised": false,
       "raw": "{\"type\": \"presence_update\", \"scroll_range\": \"aé\"}",
       "warning_reset": false
     },
@@ -1309,37 +1289,31 @@
         "typing": false,
         "user_id": "u1"
       },
-      "raised": false,
       "raw": "{\"type\": \"presence_update\", \"scroll_range\": {\"a\": 1, \"b\": 2}}",
       "warning_reset": false
     },
     {
       "broadcast": null,
-      "raised": true,
       "raw": "{\"type\": \"presence_update\", \"scroll_range\": null}",
       "warning_reset": false
     },
     {
       "broadcast": null,
-      "raised": true,
       "raw": "{\"type\": \"presence_update\", \"scroll_range\": 5}",
       "warning_reset": false
     },
     {
       "broadcast": null,
-      "raised": true,
       "raw": "{\"type\": \"presence_update\", \"scroll_range\": 1.5}",
       "warning_reset": false
     },
     {
       "broadcast": null,
-      "raised": true,
       "raw": "{\"type\": \"presence_update\", \"scroll_range\": true}",
       "warning_reset": false
     },
     {
       "broadcast": null,
-      "raised": false,
       "raw": "{\"type\": \"presence_update\", \"selection\": [1]}",
       "warning_reset": false
     },
@@ -1365,7 +1339,6 @@
         "typing": false,
         "user_id": "u1"
       },
-      "raised": false,
       "raw": "{\"type\": \"presence_update\", \"selection\": {}}",
       "warning_reset": false
     }

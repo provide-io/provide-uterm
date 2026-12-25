@@ -648,6 +648,8 @@ pytest_add_cli_args_test_selection = [
     "packages/provide-uterm/tests/terminal/test_control_channel_coverage.py",
     "packages/provide-uterm/tests/terminal/test_control_channel_mutmut.py",
     "packages/provide-uterm/tests/terminal/test_control_channel_decoder_kill.py",
+    "packages/provide-uterm/tests/terminal/test_control_channel_finite.py",
+    "packages/provide-uterm/tests/terminal/test_terminal_data_chunks.py",
     "packages/provide-uterm/tests/test_control_channel_builders.py",
     "packages/provide-uterm/tests/test_control_channel_ordering.py",
     "packages/provide-uterm/tests/test_control_channel_patterns.py",
@@ -758,6 +760,8 @@ pytest_add_cli_args_test_selection = [
     # this binds the undecorated helpers + create_*_router bodies via router-endpoint
     # extraction with mocked Request — no TestClient/full-app lifespan).
     "packages/provide-uterm-server/tests/server/test_routes_mutation_killing.py",
+    "packages/provide-uterm-server/tests/server/test_routes_hostile_fields_mutation_killing.py",
+    "packages/provide-uterm-server/tests/server/test_hostile_request_bodies.py",
     # RouteDefs-era *_capability_handlers factories. 9bc4dd0c moved the handlers
     # out of @router.* decorators, which made them mutable for the first time
     # (mutmut skips decorated functions); the suite above covers the decorated-era
@@ -974,6 +978,7 @@ pytest_add_cli_args_test_selection = [
     "packages/provide-uterm-server/tests/bridge/test_rest_hijack_step_mutation_killing.py",
     "packages/provide-uterm-server/tests/bridge/test_rest_hijack_release_mutation_killing.py",
     "packages/provide-uterm-server/tests/bridge/test_rest_hijack_lease_reads_mutation_killing.py",
+    "packages/provide-uterm-server/tests/bridge/test_rest_hijack_lease_privacy.py",
     "packages/provide-uterm-server/tests/bridge/test_ws_worker_term_early_mutation_killing.py",
     "packages/provide-uterm-server/tests/bridge/test_ws_worker_term_loop_mutation_killing.py",
     "packages/provide-uterm-server/tests/bridge/test_ws_browser_term_early_mutation_killing.py",

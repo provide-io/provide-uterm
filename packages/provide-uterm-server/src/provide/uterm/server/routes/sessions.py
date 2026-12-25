@@ -74,6 +74,7 @@ from provide.uterm.server.routes._helpers import (
     set_span_attrs,
     sid_not_found,
     source_ip,
+    watch_pattern,
 )
 from provide.uterm.server.routes.route_defs import bind_api_routes
 
@@ -131,6 +132,8 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         if not await az.is_admin(p):
             raise HTTPException(status_code=403, detail="admin privileges required for bulk delete")
         filt = payload.get("filter", {})
+        if not isinstance(filt, dict):
+            raise HTTPException(status_code=422, detail="filter must be an object")
         filter_state = str(filt.get("state", "")).strip() or None
         older_than_s = filt.get("older_than_s")
         reg = registry(request)
@@ -442,7 +445,7 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
             session_id,
             timeout_ms=timeout_ms,
             event_types=event_types.split(",") if event_types else None,
-            pattern=pattern,
+            pattern=watch_pattern(pattern),
             max_events=max_events,
         )
 

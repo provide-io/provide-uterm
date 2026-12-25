@@ -226,8 +226,8 @@ class TestWebhookManagerOnMetric:
             pattern=None,
             secret=None,
         )
-        # Patch _delivery_url_allowed to return False synchronously
-        with patch("provide.uterm.server.webhooks._delivery_url_allowed", AsyncMock(return_value=False)):
+        # Patch _delivery_addresses to refuse the destination
+        with patch("provide.uterm.server.webhooks._delivery_addresses", AsyncMock(return_value=())):
             await mgr._deliver(cfg_blocked, {"type": "snapshot"})
 
         await mgr.shutdown()
@@ -302,7 +302,7 @@ class TestWebhookManagerOnMetric:
 
         from provide.uterm.server.webhooks import _MAX_BLOCKED_DELIVERIES
 
-        with patch("provide.uterm.server.webhooks._delivery_url_allowed", AsyncMock(return_value=False)):
+        with patch("provide.uterm.server.webhooks._delivery_addresses", AsyncMock(return_value=())):
             for _ in range(_MAX_BLOCKED_DELIVERIES):
                 await mgr._deliver(cfg, {"type": "snapshot"})
             # Allow background unregister task to complete

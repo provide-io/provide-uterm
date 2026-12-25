@@ -202,7 +202,7 @@ def test_decoder_default_depth_allows_typical_payloads() -> None:
 
 def test_decoder_list_depth_increment_is_one_not_two() -> None:
     """Kills mutmut: ``stack.append((child, depth + 1))`` → ``depth + 2``
-    in the list branch of ``_check_json_depth``. A depth-4 list inside
+    in the list branch of ``_check_json_values``. A depth-4 list inside
     ``max_frame_depth=5`` must parse cleanly under the correct
     increment (depths recorded: 2,3,4,5 → max 5, no trip); under the
     +2 mutant the same input records depths 3,5,7,9 and falsely trips

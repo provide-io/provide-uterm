@@ -18,9 +18,15 @@ differently admits somebody the reference refuses.
 * ``admin_session_scope``: the JWT claim confining an admin to one session. A
   claim that is present but unreadable refuses the token (``refused``); only an
   absent claim means unscoped.
+* ``hijack_lease``: who may release a REST lease ``alice`` took on ``carol``'s
+  session, asked at the first moment anybody can know its id: while the state
+  change that announces it is being broadcast. ``status`` is the release's.
 * ``webhook_allow``: a delegated decision, from the raw 200 response body. Only
   the JSON literal ``true`` under ``allow`` allows. It binds every webhook that
   answers ``allow``: authorization, input policy, and the manager's spawn gate.
+* ``webhook_browser_role``: the role a policy webhook's answer gives a browser.
+  With a secret configured the response must be signed, over ``ts.body`` under
+  that secret and fresh at ``now``; an unproven answer is a ``viewer``.
 * ``webhook_timestamps``: whether a correctly signed request with this
   timestamp header is fresh. One that names no instant never is.
 
@@ -37,12 +43,16 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+from fastapi import Request
+from fastapi.responses import JSONResponse
 from provide.uterm.gateway._ssh_handler import _make_no_auth_server_class
 
 from provide.uterm.auth import ResolvedIdentity
 from provide.uterm.server.auth import LocalIdentityProvider, _admin_session_scope_from_claims
 from provide.uterm.server.authorization import WebhookAuthorizationProvider
+from provide.uterm.server.bridge.hub import TermHub
 from provide.uterm.server.bridge.identity import Principal
+from provide.uterm.server.bridge.routes.rest import _hijack_acquire, _hijack_release
 from provide.uterm.server.models import AuthConfig
 from provide.uterm.server.webhook_signing import build_webhook_signature, verify_webhook_signature
 
@@ -173,11 +183,56 @@ def _timestamp_case(timestamp: str) -> dict[str, Any]:
     return {"timestamp": timestamp, "signature": signature, "verifies": fresh}
 
 
-class _Response:
-    status_code = 200
+# (name, secret configured, response status, raw body, secret that signed it,
+# body it signed or None for the one sent, seconds before now it was signed).
+BROWSER_ROLE_CASES: list[tuple[str, bool, int, str, str | None, str | None, float]] = [
+    ("signed admin", True, 200, '{"role": "admin"}', WEBHOOK_SECRET, None, 0),
+    ("signed operator", True, 200, '{"role": "Operator"}', WEBHOOK_SECRET, None, 0),
+    ("signed, an unknown role", True, 200, '{"role": "root"}', WEBHOOK_SECRET, None, 0),
+    ("signed, no role", True, 200, "{}", WEBHOOK_SECRET, None, 0),
+    ("unsigned admin", True, 200, '{"role": "admin"}', None, None, 0),
+    ("signed under another secret", True, 200, '{"role": "admin"}', "not-the-secret", None, 0),
+    ("a signature over another body", True, 200, '{"role": "admin"}', WEBHOOK_SECRET, '{"role": "viewer"}', 0),
+    ("signed too long ago", True, 200, '{"role": "admin"}', WEBHOOK_SECRET, None, 301),
+    ("signed, but not a 200", True, 403, '{"role": "admin"}', WEBHOOK_SECRET, None, 0),
+    ("no secret configured, unsigned", False, 200, '{"role": "admin"}', None, None, 0),
+]
 
-    def __init__(self, body: str) -> None:
+
+async def _browser_role_case(
+    name: str, with_secret: bool, status: int, body: str, signer: str | None, signed_body: str | None, age: float
+) -> dict[str, Any]:
+    headers: dict[str, str] = {}
+    if signer is not None:
+        timestamp = str(WEBHOOK_NOW - age)
+        signature = build_webhook_signature(signer, (signed_body or body).encode(), timestamp)
+        headers = {"X-Uterm-Timestamp": timestamp, "X-Uterm-Signature": signature}
+    provider = WebhookAuthorizationProvider("https://policy.invalid/", WEBHOOK_SECRET if with_secret else None)
+    principal = Principal(subject_id="alice", roles=frozenset({"viewer"}))
+    response = _Response(body, status, headers)
+    with (
+        mock.patch("provide.uterm.server.authorization.assert_webhook_target_allowed", mock.AsyncMock()),
+        mock.patch("provide.uterm.server.webhook_signing.time.time", return_value=WEBHOOK_NOW),
+        mock.patch.object(provider._client, "post", mock.AsyncMock(return_value=response)),
+    ):
+        role = await provider.resolve_browser_role(principal, mock.Mock(session_id="session-a"))
+    await provider.aclose()
+    return {
+        "name": name,
+        "secret": WEBHOOK_SECRET if with_secret else None,
+        "status": status,
+        "body": body,
+        "headers": headers,
+        "role": role,
+    }
+
+
+class _Response:
+    def __init__(self, body: str, status_code: int = 200, headers: dict[str, str] | None = None) -> None:
         self._body = body
+        self.status_code = status_code
+        self.headers = headers or {}
+        self.content = body.encode()
 
     def json(self) -> Any:
         return json.loads(self._body)
@@ -241,12 +296,61 @@ async def _ssh_case(name: str, with_resolver: bool, requests: list[str]) -> dict
     }
 
 
+# (name, who acquires or null for nobody signed in, who releases, whether they are an admin)
+LEASE_CASES: list[tuple[str, str | None, str, bool]] = [
+    ("the acquirer", "alice", "alice", False),
+    ("a stranger who knows the id", "alice", "mallory", False),
+    ("the session's owner", "alice", "carol", False),
+    ("an admin", "alice", "root", True),
+    ("a lease nobody signed in for", None, "mallory", False),
+]
+
+
+def _lease_request(subject: str | None, *, admin: bool = False) -> Request:
+    principal = None if subject is None else Principal(subject_id=subject, roles=frozenset(), scopes=frozenset())
+    app = mock.Mock()
+    app.state.uterm_registry.get_definition = mock.AsyncMock(return_value=mock.Mock(owner="carol"))
+    app.state.uterm_authz.is_admin = mock.AsyncMock(return_value=admin)
+    return Request({"type": "http", "app": app, "client": None, "state": {"uterm_principal": principal}})
+
+
+async def _lease_case(name: str, acquirer: str | None, releaser: str, admin: bool) -> dict[str, Any]:
+    hub = TermHub()
+    await hub.register_worker("w1", mock.AsyncMock())
+    statuses: list[int] = []
+
+    async def release_at_once(worker_id: str) -> None:
+        state = hub.registry.get(worker_id)
+        if statuses or state is None or state.hijack_session is None:
+            return
+        statuses.append(0)
+        request = _lease_request(releaser, admin=admin)
+        answer = await _hijack_release(hub, request, worker_id, state.hijack_session.hijack_id)
+        statuses[0] = answer.status_code if isinstance(answer, JSONResponse) else 200
+
+    with mock.patch.object(hub, "broadcast_hijack_state", release_at_once):
+        await _hijack_acquire(hub, _lease_request(acquirer), "w1", None)
+    return {
+        "name": name,
+        "acquired_by": acquirer,
+        "session_owner": "carol",
+        "requester": releaser,
+        "admin": admin,
+        "status": statuses[0],
+    }
+
+
 def main() -> None:
     corpus = {
         "admin_session_scope": [_scope_case(*case) for case in SCOPE_CASES],
         "header_mode": [_header_case(*case) for case in HEADER_CASES],
+        "hijack_lease": [asyncio.run(_lease_case(*case)) for case in LEASE_CASES],
         "ssh_gateway": [asyncio.run(_ssh_case(*case)) for case in SSH_SEQUENCES],
         "webhook_allow": [asyncio.run(_allow_case(*case)) for case in ALLOW_BODIES],
+        "webhook_browser_role": {
+            "now": WEBHOOK_NOW,
+            "cases": [asyncio.run(_browser_role_case(*case)) for case in BROWSER_ROLE_CASES],
+        },
         "webhook_timestamps": {
             "secret": WEBHOOK_SECRET,
             "body": WEBHOOK_BODY,

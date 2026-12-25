@@ -40,8 +40,7 @@ from provide.uterm.server.webhooks import (
     WebhookConfig,
     WebhookManager,
     _address_allowed,
-    _delivery_url_allowed,
-    _delivery_url_is_loopback_only,
+    _delivery_addresses,
     _literal_or_resolved_addresses,
     _resolve_host,
     _resolve_hostname_sync,
@@ -78,7 +77,7 @@ def mock_getaddrinfo() -> Any:
 @pytest.fixture(autouse=True)
 def mock_httpx_default() -> Any:
     """No test in this module may perform real HTTP. A mutant that defeats the SSRF
-    guard (``if not await _delivery_url_allowed`` → ``if await``) or the delivery-loop
+    guard (``if not await _delivery_addresses`` → ``if await``) or the delivery-loop
     sentinel (``if item is None`` → ``is not None``) would otherwise fall through to a
     real ``httpx2.AsyncClient.post`` — and a real socket connect in a mutmut-forked
     child segfaults the worker. This blanket default keeps every such path mocked; the
@@ -390,102 +389,97 @@ class TestLiteralOrResolvedAddresses:
 
 
 # ===========================================================================
-# _delivery_url_allowed — delivery-time SSRF guard (async, injected resolver)
+# _delivery_addresses — delivery-time SSRF guard (async, injected resolver)
 # ===========================================================================
 
 
-class TestDeliveryUrlIsLoopbackOnly:
-    """`_delivery_url_is_loopback_only` is a one-line wrapper around
-    `_delivery_url_allowed`, and every call site in this suite that reaches it
-    through `_refuse_loopback_while_tunnel_shared` patches it away with an
-    `AsyncMock` — so without a test that calls it directly and unpatched, its
-    own body (the `allow_loopback_destinations=False` argument, the `not`) has
-    no coverage at all and every one of its mutants reports `no tests`, which
-    the mutation gate cannot pass no matter how well the *caller* is tested.
-    """
-
-    async def test_loopback_destination_is_loopback_only(self) -> None:
-        assert await _delivery_url_is_loopback_only("http://127.0.0.1/x", lambda _h: (_PUBLIC_IP,)) is True
-
-    async def test_public_destination_is_not_loopback_only(self) -> None:
-        assert await _delivery_url_is_loopback_only("https://h.example", lambda _h: (_PUBLIC_IP,)) is False
-
-    async def test_hostname_resolving_to_loopback_is_loopback_only(self) -> None:
-        # Confirms the wrapper reuses the full parse/resolve/classify chain — a
-        # hostname the resolver answers with 127.0.0.1, not just a literal
-        # 127.0.0.1 URL — rather than a narrower private re-implementation.
-        # `_delivery_url_allowed` resolves "localhost" like any other hostname
-        # (the literal-string special case lives in `validate_webhook_url`, a
-        # different, registration-time function), so this is what actually
-        # exercises resolution rather than accidentally testing the wrong path.
-        assert await _delivery_url_is_loopback_only("http://h.example/x", lambda _h: ("127.0.0.1",)) is True
-
-    async def test_forwards_the_given_resolver_for_hostnames(self) -> None:
-        calls: list[str] = []
-
-        def resolver(host: str) -> tuple[str, ...]:
-            calls.append(host)
-            return (_PUBLIC_IP,)
-
-        await _delivery_url_is_loopback_only("https://h.example", resolver)
-        assert calls == ["h.example"]
-
-
-class TestDeliveryUrlAllowed:
+class TestDeliveryAddresses:
     async def test_urlparse_failure_denied(self) -> None:
-        """Unmatched IPv6 bracket → urlparse raises → False (pragma-no-cover branch)."""
-        assert await _delivery_url_allowed("http://[oops", lambda _h: (_PUBLIC_IP,)) is False
+        """Unmatched IPv6 bracket → urlparse raises → nothing (pragma-no-cover branch)."""
+        assert (
+            await _delivery_addresses("http://[oops", lambda _h: (_PUBLIC_IP,), allow_loopback_destinations=False) == ()
+        )
 
     async def test_rejects_non_http_scheme(self) -> None:
-        assert await _delivery_url_allowed("ftp://example.com", lambda _h: (_PUBLIC_IP,)) is False
+        assert (
+            await _delivery_addresses("ftp://example.com", lambda _h: (_PUBLIC_IP,), allow_loopback_destinations=False)
+            == ()
+        )
 
     async def test_accepts_plain_http_scheme(self) -> None:
         """An http:// (not https) URL must be allowed — kills the {"http",...} set mutants."""
-        assert await _delivery_url_allowed("http://h.example", lambda _h: (_PUBLIC_IP,)) is True
+        assert await _delivery_addresses(
+            "http://h.example", lambda _h: (_PUBLIC_IP,), allow_loopback_destinations=False
+        ) == (_PUBLIC_IP,)
 
     async def test_rejects_missing_host(self) -> None:
-        assert await _delivery_url_allowed("https:///x", lambda _h: (_PUBLIC_IP,)) is False
+        assert (
+            await _delivery_addresses("https:///x", lambda _h: (_PUBLIC_IP,), allow_loopback_destinations=False) == ()
+        )
 
     async def test_literal_safe_ip_allowed(self) -> None:
         bad = MagicMock(side_effect=AssertionError("no resolve for literal IP"))
-        assert await _delivery_url_allowed(f"https://{_PUBLIC_IP}/x", bad) is True
+        assert await _delivery_addresses(f"https://{_PUBLIC_IP}/x", bad, allow_loopback_destinations=False) == (
+            _PUBLIC_IP,
+        )
 
     async def test_async_resolver_safe_allowed(self) -> None:
         async def _aresolve(_h: str) -> tuple[str, ...]:
             return (_PUBLIC_IP,)
 
-        assert await _delivery_url_allowed("https://h.example", _aresolve) is True
+        assert await _delivery_addresses("https://h.example", _aresolve, allow_loopback_destinations=False) == (
+            _PUBLIC_IP,
+        )
 
     async def test_sync_resolver_unsafe_denied(self) -> None:
-        assert await _delivery_url_allowed("https://h.example", lambda _h: ("10.0.0.1",)) is False
+        assert (
+            await _delivery_addresses("https://h.example", lambda _h: ("10.0.0.1",), allow_loopback_destinations=False)
+            == ()
+        )
 
     async def test_loopback_allowed_only_with_flag(self) -> None:
         """allow_loopback threaded into _address_allowed — kills the =None / dropped mutants."""
+        assert await _delivery_addresses(
+            "https://h.example", lambda _h: ("127.0.0.1",), allow_loopback_destinations=True
+        ) == ("127.0.0.1",)
         assert (
-            await _delivery_url_allowed(
-                "https://h.example", lambda _h: ("127.0.0.1",), allow_loopback_destinations=True
-            )
-            is True
+            await _delivery_addresses("https://h.example", lambda _h: ("127.0.0.1",), allow_loopback_destinations=False)
+            == ()
         )
-        assert await _delivery_url_allowed("https://h.example", lambda _h: ("127.0.0.1",)) is False
 
     async def test_resolver_raising_denied(self) -> None:
         def _boom(_h: str) -> tuple[str, ...]:
             raise OSError("dns down")
 
-        assert await _delivery_url_allowed("https://h.example", _boom) is False
+        assert await _delivery_addresses("https://h.example", _boom, allow_loopback_destinations=False) == ()
 
     async def test_empty_resolution_denied(self) -> None:
-        assert await _delivery_url_allowed("https://h.example", lambda _h: ()) is False
+        assert await _delivery_addresses("https://h.example", lambda _h: (), allow_loopback_destinations=False) == ()
 
     async def test_malformed_resolved_ip_denied(self) -> None:
         """A resolver returning a non-IP string makes _address_allowed raise →
         the final ValueError guard returns False (pragma-no-cover branch)."""
-        assert await _delivery_url_allowed("https://h.example", lambda _h: ("not-an-ip",)) is False
+        assert (
+            await _delivery_addresses("https://h.example", lambda _h: ("not-an-ip",), allow_loopback_destinations=False)
+            == ()
+        )
 
     async def test_non_iterable_resolution_denied(self) -> None:
         """A resolver yielding a non-iterable value → not isinstance(..., Iterable) → False."""
-        assert await _delivery_url_allowed("https://h.example", lambda _h: 42) is False  # type: ignore[arg-type,return-value]
+        assert await _delivery_addresses("https://h.example", lambda _h: 42, allow_loopback_destinations=False) == ()  # type: ignore[arg-type,return-value]
+
+    async def test_every_resolved_address_is_returned_or_none(self) -> None:
+        both = (_PUBLIC_IP, "93.184.216.35")
+        assert (
+            await _delivery_addresses("https://h.example", lambda _h: both, allow_loopback_destinations=False) == both
+        )
+        mixed = (_PUBLIC_IP, "10.0.0.1")
+        assert await _delivery_addresses("https://h.example", lambda _h: mixed, allow_loopback_destinations=False) == ()
+
+    async def test_the_url_host_is_what_is_resolved(self) -> None:
+        resolver = MagicMock(return_value=(_PUBLIC_IP,))
+        await _delivery_addresses("https://h.example:8443/x", resolver, allow_loopback_destinations=False)
+        resolver.assert_called_once_with("h.example")
 
 
 # ===========================================================================
@@ -773,7 +767,7 @@ class _DeliverEnv:
     """Bundle of every network/observability patch _deliver touches."""
 
     def __init__(self) -> None:
-        self.guard = AsyncMock(name="_delivery_url_allowed", return_value=True)
+        self.guard = AsyncMock(name="_delivery_addresses", return_value=(_PUBLIC_IP,))
         self.post = AsyncMock(name="post", return_value=_resp(success=True))
         self.sleep = AsyncMock(name="sleep")
         self.log = MagicMock(name="logger")
@@ -790,7 +784,7 @@ class _DeliverEnv:
 def denv() -> Any:
     env = _DeliverEnv()
     with (
-        patch("provide.uterm.server.webhooks._delivery_url_allowed", env.guard),
+        patch("provide.uterm.server.webhooks._delivery_addresses", env.guard),
         patch("provide.uterm.server.webhooks.asyncio.sleep", env.sleep),
         patch("provide.uterm.server.webhooks.logger", env.log),
         patch("provide.uterm.server.webhooks.inject_trace_context", env.inject),
@@ -800,71 +794,52 @@ def denv() -> Any:
 
 
 class TestRefuseLoopbackWhileTunnelShared:
-    """`_refuse_loopback_while_tunnel_shared` — the two collaborators it calls
-    (`_tunnel_share_active`, `_delivery_url_is_loopback_only`) are patched
-    directly rather than driven through real tunnel-token/DNS state, so every
-    branch of the guard itself is reachable and observable independent of them.
-    """
+    """`_refuse_loopback_while_tunnel_shared`, given the addresses destination
+    safety passed. `_tunnel_share_active` is patched so every branch of the
+    guard itself is reachable independent of real tunnel-token state."""
+
+    _LOOPBACK = ("127.0.0.1",)
 
     @staticmethod
     @contextlib.contextmanager
-    def _patches(*, share_active: bool, loopback_only: bool):
-        # Both collaborators are yielded as their own mocks (not just entered
-        # and discarded): the first round of this suite patched them with plain
-        # `return_value=...`/`AsyncMock(return_value=...)` and asserted only the
-        # boolean outcome, so a mutant that scrambled *which* argument each
-        # collaborator was called with — `self._tunnel_tokens` swapped for
-        # `None`, `cfg.session_id` dropped, `cfg.url`/`self._resolver` swapped —
-        # was invisible to every test here and survived. Returning the mocks
-        # lets each test assert `assert_called_once_with(...)` on the exact
-        # arguments, closing that gap.
+    def _patches(*, share_active: bool):
         with (
             patch("provide.uterm.server.webhooks._tunnel_share_active", return_value=share_active) as share_mock,
-            patch(
-                "provide.uterm.server.webhooks._delivery_url_is_loopback_only",
-                AsyncMock(return_value=loopback_only),
-            ) as loopback_mock,
             patch("provide.uterm.server.webhooks.logger") as log,
         ):
-            yield share_mock, loopback_mock, log
+            yield share_mock, log
 
-    async def test_no_share_is_never_refused(self) -> None:
+    def test_no_share_is_never_refused(self) -> None:
         metric = MagicMock(name="on_metric")
         mgr = _make_manager(tunnel_tokens={}, on_metric=metric)
         cfg = _cfg()
-        with self._patches(share_active=False, loopback_only=True) as (share_mock, loopback_mock, _log):
-            assert await mgr._refuse_loopback_while_tunnel_shared(cfg) is False
+        with self._patches(share_active=False) as (share_mock, _log):
+            assert mgr._refuse_loopback_while_tunnel_shared(cfg, self._LOOPBACK) is False
         share_mock.assert_called_once_with(mgr._tunnel_tokens, cfg.session_id, now=pytest.approx(time.time(), abs=5))
-        loopback_mock.assert_not_awaited()
         metric.assert_not_called()
 
-    async def test_share_active_but_destination_not_loopback_only_is_not_refused(self) -> None:
+    def test_share_active_but_no_loopback_address_is_not_refused(self) -> None:
         metric = MagicMock(name="on_metric")
         mgr = _make_manager(tunnel_tokens={}, on_metric=metric)
-        cfg = _cfg()
-        with self._patches(share_active=True, loopback_only=False) as (_share_mock, loopback_mock, _log):
-            assert await mgr._refuse_loopback_while_tunnel_shared(cfg) is False
-        loopback_mock.assert_awaited_once_with(cfg.url, mgr._resolver)
+        with self._patches(share_active=True):
+            assert mgr._refuse_loopback_while_tunnel_shared(_cfg(), (_PUBLIC_IP,)) is False
         metric.assert_not_called()
 
-    async def test_share_active_and_loopback_only_is_refused_and_counted(self) -> None:
+    @pytest.mark.parametrize("addresses", [("127.0.0.1",), ("::1",), (_PUBLIC_IP, "127.0.0.1")])
+    def test_any_loopback_address_is_refused_and_counted(self, addresses: tuple[str, ...]) -> None:
         metric = MagicMock(name="on_metric")
         mgr = _make_manager(tunnel_tokens={}, on_metric=metric)
-        with self._patches(share_active=True, loopback_only=True):
-            assert await mgr._refuse_loopback_while_tunnel_shared(_cfg()) is True
+        with self._patches(share_active=True):
+            assert mgr._refuse_loopback_while_tunnel_shared(_cfg(), addresses) is True
         # The dedicated counter, not the generic one that feeds auto-unregister —
         # a share can be revoked, so this refusal must not retire the webhook.
         metric.assert_called_once_with("webhook_delivery_blocked_tunnel_total", 1)
 
-    async def test_refusal_logs_the_exact_share_reason_with_webhook_and_session_ids(self) -> None:
+    def test_refusal_logs_the_exact_share_reason_with_webhook_and_session_ids(self) -> None:
         mgr = _make_manager(tunnel_tokens={})
         cfg = _cfg(webhook_id="wh-x", session_id="sess-y")
-        with self._patches(share_active=True, loopback_only=True) as (_share_mock, _loopback_mock, log):
-            await mgr._refuse_loopback_while_tunnel_shared(cfg)
-        # The exact message, not a substring: an earlier version of this test
-        # checked only `"...tunnel_shared" in args.args[0]`, which a mutant that
-        # corrupted the *other* half of the (two-literal, implicitly
-        # concatenated) message satisfied without being caught.
+        with self._patches(share_active=True) as (_share_mock, log):
+            mgr._refuse_loopback_while_tunnel_shared(cfg, self._LOOPBACK)
         log.warning.assert_called_once_with(
             "webhook_delivery_blocked webhook_id=%s url=%s session_id=%s "
             "reason=loopback_destination_while_tunnel_shared",
@@ -873,19 +848,19 @@ class TestRefuseLoopbackWhileTunnelShared:
             cfg.session_id,
         )
 
-    async def test_no_metric_sink_does_not_raise(self) -> None:
+    def test_no_metric_sink_does_not_raise(self) -> None:
         mgr = _make_manager(tunnel_tokens={})
-        with self._patches(share_active=True, loopback_only=True):
-            assert await mgr._refuse_loopback_while_tunnel_shared(_cfg()) is True
+        with self._patches(share_active=True):
+            assert mgr._refuse_loopback_while_tunnel_shared(_cfg(), self._LOOPBACK) is True
 
-    async def test_refusal_does_not_touch_blocked_counts(self) -> None:
+    def test_refusal_does_not_touch_blocked_counts(self) -> None:
         # A share retiring itself must not feed the SSRF-guard kill switch: only
         # `_deliver`'s destination-safety branch may increment `_blocked_counts`.
         mgr = _make_manager(tunnel_tokens={})
         cfg = _cfg()
         mgr._blocked_counts[cfg.webhook_id] = 2
-        with self._patches(share_active=True, loopback_only=True):
-            await mgr._refuse_loopback_while_tunnel_shared(cfg)
+        with self._patches(share_active=True):
+            mgr._refuse_loopback_while_tunnel_shared(cfg, self._LOOPBACK)
         assert mgr._blocked_counts[cfg.webhook_id] == 2
 
 
@@ -908,10 +883,21 @@ class TestDeliver:
         assert "timestamp" in body
         assert kwargs["headers"]["Content-Type"] == "application/json"
 
-    async def test_client_constructed_with_deliver_timeout(self, denv: _DeliverEnv) -> None:
+    async def test_client_gets_the_deliver_timeout_and_only_the_checked_addresses(self, denv: _DeliverEnv) -> None:
+        denv.guard.return_value = (_PUBLIC_IP, "93.184.216.35")
         mgr = _make_manager()
-        await mgr._deliver(_cfg(), _make_event())
-        denv.client_cls.assert_called_once_with(timeout=_DELIVER_TIMEOUT_S)
+        with patch("provide.uterm.server.webhooks._http.async_client", denv.client_cls):
+            await mgr._deliver(_cfg(), _make_event())
+        denv.client_cls.assert_called_once_with(timeout=_DELIVER_TIMEOUT_S, addresses=(_PUBLIC_IP, "93.184.216.35"))
+
+    async def test_the_share_guard_rules_on_the_addresses_to_be_dialled(self, denv: _DeliverEnv) -> None:
+        denv.guard.return_value = ("127.0.0.1",)
+        mgr = _make_manager()
+        cfg = _cfg()
+        with patch.object(mgr, "_refuse_loopback_while_tunnel_shared", return_value=True) as refuse:
+            await mgr._deliver(cfg, _make_event())
+        refuse.assert_called_once_with(cfg, ("127.0.0.1",))
+        denv.post.assert_not_awaited()
 
     async def test_trace_context_injected_into_headers(self, denv: _DeliverEnv) -> None:
         mgr = _make_manager()
@@ -932,7 +918,7 @@ class TestDeliver:
         assert "X-Uterm-Signature" not in denv.post.await_args.kwargs["headers"]
 
     async def test_guard_block_increments_count_emits_metric_logs_no_post(self, denv: _DeliverEnv) -> None:
-        denv.guard.return_value = False
+        denv.guard.return_value = ()
         metric = MagicMock()
         mgr = _make_manager(on_metric=metric)
         await mgr._deliver(_cfg(), _make_event())
@@ -957,7 +943,7 @@ class TestDeliver:
         mgr = _make_manager(on_metric=metric)
         mgr._blocked_counts["wh1"] = _MAX_BLOCKED_DELIVERIES - 1
         with (
-            patch("provide.uterm.server.webhooks._delivery_url_allowed", AsyncMock(return_value=False)),
+            patch("provide.uterm.server.webhooks._delivery_addresses", AsyncMock(return_value=())),
             patch("provide.uterm.server.webhooks.logger") as log,
             patch.object(mgr, "unregister", AsyncMock(return_value=True)) as unreg,
         ):
@@ -981,7 +967,7 @@ class TestDeliver:
         assert mgr._unregister_tasks == set()
 
     async def test_block_below_threshold_does_not_unregister(self, denv: _DeliverEnv) -> None:
-        denv.guard.return_value = False
+        denv.guard.return_value = ()
         mgr = _make_manager()
         with patch.object(mgr, "unregister", AsyncMock()) as unreg:
             await mgr._deliver(_cfg(), _make_event())  # count 1, below 3

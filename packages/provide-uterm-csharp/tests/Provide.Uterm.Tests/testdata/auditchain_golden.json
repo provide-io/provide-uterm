@@ -1075,6 +1075,221 @@
         "first_bad_seq": 99,
         "reason": "non-contiguous sequence"
       }
+    },
+    {
+      "name": "a field nobody hashed",
+      "records": [
+        {
+          "seq": 1,
+          "ts": 1700000000.0,
+          "mono_ns": 1000,
+          "action": "session_create",
+          "principal": "ada",
+          "session_id": "sess-1",
+          "source_ip": "203.0.113.7",
+          "detail": {
+            "note": "record 1 — ☃",
+            "n": 0
+          },
+          "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+          "record_hash": "fdf75664664467d20522abff79b0e143e4f90b9691a7568fa0b4874a33178cc3",
+          "approved_by": "root"
+        },
+        {
+          "seq": 2,
+          "ts": 1700000001.0,
+          "mono_ns": 2000,
+          "action": "hijack_begin",
+          "principal": "bob",
+          "session_id": "sess-2",
+          "source_ip": "203.0.113.7",
+          "detail": {
+            "note": "record 2 — ☃",
+            "n": 1
+          },
+          "prev_hash": "fdf75664664467d20522abff79b0e143e4f90b9691a7568fa0b4874a33178cc3",
+          "record_hash": "1a72ba742e8213be6fd15459923daf95f569835b700256a2c819aa1f7cc9280b"
+        }
+      ],
+      "expected_head": null,
+      "result": {
+        "ok": false,
+        "count": 1,
+        "head_seq": null,
+        "head_hash": null,
+        "first_bad_seq": 1,
+        "reason": "malformed record"
+      }
+    }
+  ],
+  "lines": [
+    {
+      "name": "a good log",
+      "text": "{\"seq\":1,\"ts\":1700000000.0,\"mono_ns\":1000,\"action\":\"session_create\",\"principal\":\"ada\",\"session_id\":\"sess-1\",\"source_ip\":\"203.0.113.7\",\"detail\":{\"note\":\"record 1 — ☃\",\"n\":0},\"prev_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"record_hash\":\"fdf75664664467d20522abff79b0e143e4f90b9691a7568fa0b4874a33178cc3\"}\n{\"seq\":2,\"ts\":1700000001.0,\"mono_ns\":2000,\"action\":\"hijack_begin\",\"principal\":\"bob\",\"session_id\":\"sess-2\",\"source_ip\":\"203.0.113.7\",\"detail\":{\"note\":\"record 2 — ☃\",\"n\":1},\"prev_hash\":\"fdf75664664467d20522abff79b0e143e4f90b9691a7568fa0b4874a33178cc3\",\"record_hash\":\"1a72ba742e8213be6fd15459923daf95f569835b700256a2c819aa1f7cc9280b\"}\n",
+      "result": {
+        "ok": true,
+        "count": 2,
+        "head_seq": 2,
+        "head_hash": "1a72ba742e8213be6fd15459923daf95f569835b700256a2c819aa1f7cc9280b",
+        "first_bad_seq": null,
+        "reason": null
+      }
+    },
+    {
+      "name": "blank lines",
+      "text": "\n{\"seq\":1,\"ts\":1700000000.0,\"mono_ns\":1000,\"action\":\"session_create\",\"principal\":\"ada\",\"session_id\":\"sess-1\",\"source_ip\":\"203.0.113.7\",\"detail\":{\"note\":\"record 1 — ☃\",\"n\":0},\"prev_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"record_hash\":\"fdf75664664467d20522abff79b0e143e4f90b9691a7568fa0b4874a33178cc3\"}\n  \n{\"seq\":2,\"ts\":1700000001.0,\"mono_ns\":2000,\"action\":\"hijack_begin\",\"principal\":\"bob\",\"session_id\":\"sess-2\",\"source_ip\":\"203.0.113.7\",\"detail\":{\"note\":\"record 2 — ☃\",\"n\":1},\"prev_hash\":\"fdf75664664467d20522abff79b0e143e4f90b9691a7568fa0b4874a33178cc3\",\"record_hash\":\"1a72ba742e8213be6fd15459923daf95f569835b700256a2c819aa1f7cc9280b\"}\n\n",
+      "result": {
+        "ok": true,
+        "count": 2,
+        "head_seq": 2,
+        "head_hash": "1a72ba742e8213be6fd15459923daf95f569835b700256a2c819aa1f7cc9280b",
+        "first_bad_seq": null,
+        "reason": null
+      }
+    },
+    {
+      "name": "a line that is not JSON",
+      "text": "{\"seq\":1,\"ts\":1700000000.0,\"mono_ns\":1000,\"action\":\"session_create\",\"principal\":\"ada\",\"session_id\":\"sess-1\",\"source_ip\":\"203.0.113.7\",\"detail\":{\"note\":\"record 1 — ☃\",\"n\":0},\"prev_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"record_hash\":\"fdf75664664467d20522abff79b0e143e4f90b9691a7568fa0b4874a33178cc3\"}\n\n{not json}\n",
+      "result": {
+        "ok": false,
+        "count": 1,
+        "head_seq": null,
+        "head_hash": null,
+        "first_bad_seq": 3,
+        "reason": "unparseable line 3"
+      }
+    },
+    {
+      "name": "a field nobody hashed",
+      "text": "{\"seq\":1,\"ts\":1700000000.0,\"mono_ns\":1000,\"action\":\"session_create\",\"approved_by\":\"root\",\"principal\":\"ada\",\"session_id\":\"sess-1\",\"source_ip\":\"203.0.113.7\",\"detail\":{\"note\":\"record 1 — ☃\",\"n\":0},\"prev_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"record_hash\":\"fdf75664664467d20522abff79b0e143e4f90b9691a7568fa0b4874a33178cc3\"}\n{\"seq\":2,\"ts\":1700000001.0,\"mono_ns\":2000,\"action\":\"hijack_begin\",\"principal\":\"bob\",\"session_id\":\"sess-2\",\"source_ip\":\"203.0.113.7\",\"detail\":{\"note\":\"record 2 — ☃\",\"n\":1},\"prev_hash\":\"fdf75664664467d20522abff79b0e143e4f90b9691a7568fa0b4874a33178cc3\",\"record_hash\":\"1a72ba742e8213be6fd15459923daf95f569835b700256a2c819aa1f7cc9280b\"}\n",
+      "result": {
+        "ok": false,
+        "count": 1,
+        "head_seq": null,
+        "head_hash": null,
+        "first_bad_seq": 1,
+        "reason": "malformed record"
+      }
+    },
+    {
+      "name": "a field written twice",
+      "text": "{\"seq\":1,\"ts\":1700000000.0,\"mono_ns\":1000,\"action\":\"session_create\",\"principal\":\"root\",\"principal\":\"ada\",\"session_id\":\"sess-1\",\"source_ip\":\"203.0.113.7\",\"detail\":{\"note\":\"record 1 — ☃\",\"n\":0},\"prev_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"record_hash\":\"fdf75664664467d20522abff79b0e143e4f90b9691a7568fa0b4874a33178cc3\"}\n{\"seq\":2,\"ts\":1700000001.0,\"mono_ns\":2000,\"action\":\"hijack_begin\",\"principal\":\"bob\",\"session_id\":\"sess-2\",\"source_ip\":\"203.0.113.7\",\"detail\":{\"note\":\"record 2 — ☃\",\"n\":1},\"prev_hash\":\"fdf75664664467d20522abff79b0e143e4f90b9691a7568fa0b4874a33178cc3\",\"record_hash\":\"1a72ba742e8213be6fd15459923daf95f569835b700256a2c819aa1f7cc9280b\"}\n",
+      "result": {
+        "ok": false,
+        "count": 0,
+        "head_seq": null,
+        "head_hash": null,
+        "first_bad_seq": 1,
+        "reason": "duplicate field on line 1"
+      }
+    },
+    {
+      "name": "a field written twice with one value",
+      "text": "{\"seq\":1,\"ts\":1700000000.0,\"mono_ns\":1000,\"action\":\"session_create\",\"principal\":\"ada\",\"principal\":\"ada\",\"session_id\":\"sess-1\",\"source_ip\":\"203.0.113.7\",\"detail\":{\"note\":\"record 1 — ☃\",\"n\":0},\"prev_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"record_hash\":\"fdf75664664467d20522abff79b0e143e4f90b9691a7568fa0b4874a33178cc3\"}\n{\"seq\":2,\"ts\":1700000001.0,\"mono_ns\":2000,\"action\":\"hijack_begin\",\"principal\":\"bob\",\"session_id\":\"sess-2\",\"source_ip\":\"203.0.113.7\",\"detail\":{\"note\":\"record 2 — ☃\",\"n\":1},\"prev_hash\":\"fdf75664664467d20522abff79b0e143e4f90b9691a7568fa0b4874a33178cc3\",\"record_hash\":\"1a72ba742e8213be6fd15459923daf95f569835b700256a2c819aa1f7cc9280b\"}\n",
+      "result": {
+        "ok": false,
+        "count": 0,
+        "head_seq": null,
+        "head_hash": null,
+        "first_bad_seq": 1,
+        "reason": "duplicate field on line 1"
+      }
+    },
+    {
+      "name": "a field written twice, once escaped",
+      "text": "{\"seq\":1,\"ts\":1700000000.0,\"mono_ns\":1000,\"action\":\"session_create\",\"princip\\u0061l\":\"root\",\"principal\":\"ada\",\"session_id\":\"sess-1\",\"source_ip\":\"203.0.113.7\",\"detail\":{\"note\":\"record 1 — ☃\",\"n\":0},\"prev_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"record_hash\":\"fdf75664664467d20522abff79b0e143e4f90b9691a7568fa0b4874a33178cc3\"}\n{\"seq\":2,\"ts\":1700000001.0,\"mono_ns\":2000,\"action\":\"hijack_begin\",\"principal\":\"bob\",\"session_id\":\"sess-2\",\"source_ip\":\"203.0.113.7\",\"detail\":{\"note\":\"record 2 — ☃\",\"n\":1},\"prev_hash\":\"fdf75664664467d20522abff79b0e143e4f90b9691a7568fa0b4874a33178cc3\",\"record_hash\":\"1a72ba742e8213be6fd15459923daf95f569835b700256a2c819aa1f7cc9280b\"}\n",
+      "result": {
+        "ok": false,
+        "count": 0,
+        "head_seq": null,
+        "head_hash": null,
+        "first_bad_seq": 1,
+        "reason": "duplicate field on line 1"
+      }
+    },
+    {
+      "name": "a detail written twice",
+      "text": "{\"seq\":1,\"ts\":1700000000.0,\"mono_ns\":1000,\"action\":\"session_create\",\"principal\":\"ada\",\"session_id\":\"sess-1\",\"source_ip\":\"203.0.113.7\",\"detail\":{\"note\":\"record 1 — ☃\",\"n\":99,\"n\":0},\"prev_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"record_hash\":\"fdf75664664467d20522abff79b0e143e4f90b9691a7568fa0b4874a33178cc3\"}\n{\"seq\":2,\"ts\":1700000001.0,\"mono_ns\":2000,\"action\":\"hijack_begin\",\"principal\":\"bob\",\"session_id\":\"sess-2\",\"source_ip\":\"203.0.113.7\",\"detail\":{\"note\":\"record 2 — ☃\",\"n\":1},\"prev_hash\":\"fdf75664664467d20522abff79b0e143e4f90b9691a7568fa0b4874a33178cc3\",\"record_hash\":\"1a72ba742e8213be6fd15459923daf95f569835b700256a2c819aa1f7cc9280b\"}\n",
+      "result": {
+        "ok": false,
+        "count": 0,
+        "head_seq": null,
+        "head_hash": null,
+        "first_bad_seq": 1,
+        "reason": "duplicate field on line 1"
+      }
+    },
+    {
+      "name": "the detail itself written twice",
+      "text": "{\"seq\":1,\"ts\":1700000000.0,\"mono_ns\":1000,\"action\":\"session_create\",\"principal\":\"ada\",\"session_id\":\"sess-1\",\"source_ip\":\"203.0.113.7\",\"detail\":{},\"detail\":{\"note\":\"record 1 — ☃\",\"n\":0},\"prev_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"record_hash\":\"fdf75664664467d20522abff79b0e143e4f90b9691a7568fa0b4874a33178cc3\"}\n{\"seq\":2,\"ts\":1700000001.0,\"mono_ns\":2000,\"action\":\"hijack_begin\",\"principal\":\"bob\",\"session_id\":\"sess-2\",\"source_ip\":\"203.0.113.7\",\"detail\":{\"note\":\"record 2 — ☃\",\"n\":1},\"prev_hash\":\"fdf75664664467d20522abff79b0e143e4f90b9691a7568fa0b4874a33178cc3\",\"record_hash\":\"1a72ba742e8213be6fd15459923daf95f569835b700256a2c819aa1f7cc9280b\"}\n",
+      "result": {
+        "ok": false,
+        "count": 0,
+        "head_seq": null,
+        "head_hash": null,
+        "first_bad_seq": 1,
+        "reason": "duplicate field on line 1"
+      }
+    },
+    {
+      "name": "a hash written twice",
+      "text": "{\"seq\":1,\"ts\":1700000000.0,\"mono_ns\":1000,\"action\":\"session_create\",\"principal\":\"ada\",\"session_id\":\"sess-1\",\"source_ip\":\"203.0.113.7\",\"detail\":{\"note\":\"record 1 — ☃\",\"n\":0},\"prev_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"record_hash\":\"0\",\"record_hash\":\"fdf75664664467d20522abff79b0e143e4f90b9691a7568fa0b4874a33178cc3\"}\n{\"seq\":2,\"ts\":1700000001.0,\"mono_ns\":2000,\"action\":\"hijack_begin\",\"principal\":\"bob\",\"session_id\":\"sess-2\",\"source_ip\":\"203.0.113.7\",\"detail\":{\"note\":\"record 2 — ☃\",\"n\":1},\"prev_hash\":\"fdf75664664467d20522abff79b0e143e4f90b9691a7568fa0b4874a33178cc3\",\"record_hash\":\"1a72ba742e8213be6fd15459923daf95f569835b700256a2c819aa1f7cc9280b\"}\n",
+      "result": {
+        "ok": false,
+        "count": 0,
+        "head_seq": null,
+        "head_hash": null,
+        "first_bad_seq": 1,
+        "reason": "duplicate field on line 1"
+      }
+    },
+    {
+      "name": "written twice inside a list",
+      "text": "{\"seq\":1,\"ts\":1700000000.0,\"mono_ns\":1000,\"action\":\"session_create\",\"principal\":\"ada\",\"session_id\":\"sess-1\",\"source_ip\":\"203.0.113.7\",\"detail\":{\"note\":\"record 1 — ☃\",\"n\":[{\"k\":1,\"k\":1}]},\"prev_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"record_hash\":\"fdf75664664467d20522abff79b0e143e4f90b9691a7568fa0b4874a33178cc3\"}\n{\"seq\":2,\"ts\":1700000001.0,\"mono_ns\":2000,\"action\":\"hijack_begin\",\"principal\":\"bob\",\"session_id\":\"sess-2\",\"source_ip\":\"203.0.113.7\",\"detail\":{\"note\":\"record 2 — ☃\",\"n\":1},\"prev_hash\":\"fdf75664664467d20522abff79b0e143e4f90b9691a7568fa0b4874a33178cc3\",\"record_hash\":\"1a72ba742e8213be6fd15459923daf95f569835b700256a2c819aa1f7cc9280b\"}\n",
+      "result": {
+        "ok": false,
+        "count": 0,
+        "head_seq": null,
+        "head_hash": null,
+        "first_bad_seq": 1,
+        "reason": "duplicate field on line 1"
+      }
+    },
+    {
+      "name": "one key in two objects",
+      "text": "{\"seq\":1,\"ts\":1700000000.0,\"mono_ns\":1000,\"action\":\"session_create\",\"principal\":\"ada\",\"session_id\":\"sess-1\",\"source_ip\":\"203.0.113.7\",\"detail\":{\"note\":\"record 1 — ☃\",\"n\":[{\"k\":1},{\"k\":1}]},\"prev_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"record_hash\":\"fdf75664664467d20522abff79b0e143e4f90b9691a7568fa0b4874a33178cc3\"}\n{\"seq\":2,\"ts\":1700000001.0,\"mono_ns\":2000,\"action\":\"hijack_begin\",\"principal\":\"bob\",\"session_id\":\"sess-2\",\"source_ip\":\"203.0.113.7\",\"detail\":{\"note\":\"record 2 — ☃\",\"n\":1},\"prev_hash\":\"fdf75664664467d20522abff79b0e143e4f90b9691a7568fa0b4874a33178cc3\",\"record_hash\":\"1a72ba742e8213be6fd15459923daf95f569835b700256a2c819aa1f7cc9280b\"}\n",
+      "result": {
+        "ok": false,
+        "count": 1,
+        "head_seq": null,
+        "head_hash": null,
+        "first_bad_seq": 1,
+        "reason": "record hash mismatch — content altered"
+      }
+    },
+    {
+      "name": "written twice on a later line",
+      "text": "\n{\"seq\":1,\"ts\":1700000000.0,\"mono_ns\":1000,\"action\":\"session_create\",\"principal\":\"ada\",\"session_id\":\"sess-1\",\"source_ip\":\"203.0.113.7\",\"detail\":{\"note\":\"record 1 — ☃\",\"n\":0},\"prev_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"record_hash\":\"fdf75664664467d20522abff79b0e143e4f90b9691a7568fa0b4874a33178cc3\"}\n{\"seq\":2,\"ts\":1700000001.0,\"mono_ns\":2000,\"action\":\"hijack_begin\",\"principal\":\"bob\",\"session_id\":\"sess-2\",\"source_ip\":\"203.0.113.7\",\"detail\":{\"note\":\"record 2 — ☃\",\"n\":0,\"n\":1},\"prev_hash\":\"fdf75664664467d20522abff79b0e143e4f90b9691a7568fa0b4874a33178cc3\",\"record_hash\":\"1a72ba742e8213be6fd15459923daf95f569835b700256a2c819aa1f7cc9280b\"}\n",
+      "result": {
+        "ok": false,
+        "count": 1,
+        "head_seq": null,
+        "head_hash": null,
+        "first_bad_seq": 3,
+        "reason": "duplicate field on line 3"
+      }
+    },
+    {
+      "name": "a broken record before a repeated field",
+      "text": "{\"seq\":1,\"ts\":1700000000.0,\"mono_ns\":1000,\"action\":\"session_create\",\"principal\":\"root\",\"session_id\":\"sess-1\",\"source_ip\":\"203.0.113.7\",\"detail\":{\"note\":\"record 1 — ☃\",\"n\":0},\"prev_hash\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"record_hash\":\"fdf75664664467d20522abff79b0e143e4f90b9691a7568fa0b4874a33178cc3\"}\n{\"seq\":2,\"ts\":1700000001.0,\"mono_ns\":2000,\"action\":\"hijack_begin\",\"principal\":\"bob\",\"session_id\":\"sess-2\",\"source_ip\":\"203.0.113.7\",\"detail\":{\"note\":\"record 2 — ☃\",\"n\":0,\"n\":1},\"prev_hash\":\"fdf75664664467d20522abff79b0e143e4f90b9691a7568fa0b4874a33178cc3\",\"record_hash\":\"1a72ba742e8213be6fd15459923daf95f569835b700256a2c819aa1f7cc9280b\"}\n",
+      "result": {
+        "ok": false,
+        "count": 1,
+        "head_seq": null,
+        "head_hash": null,
+        "first_bad_seq": 2,
+        "reason": "duplicate field on line 2"
+      }
     }
   ]
 }

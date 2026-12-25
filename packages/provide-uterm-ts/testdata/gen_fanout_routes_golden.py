@@ -261,10 +261,8 @@ async def _record() -> dict[str, Any]:
         corpus["create_rejected"] = await _call(create, FakeRequest(PRINCIPAL, {"worker_ids": ["w1"]}))
         controller.create_error = None
 
-        # A body that is not an object at all. The reference reaches for
-        # `.get` on it, so this is not a 400 — it is an unhandled error, and a
-        # port that quietly treated it as an empty object would accept a
-        # request the reference rejects.
+        # A body that is not an object at all is refused, not read as an empty
+        # one.
         malformed = {}
         for name, handler, kwargs in (
             ("create", create, {}),
@@ -277,12 +275,7 @@ async def _record() -> dict[str, Any]:
                 controller.groups["g-none"] = FanOutGroup(
                     group_id="g-none", name="", worker_ids=[], created_by=PRINCIPAL, created_at=1.0
                 )
-            try:
-                await _call(handler, request_with_list, **kwargs)
-            except Exception as exc:  # recording what escapes is the point
-                malformed[name] = type(exc).__name__
-            else:
-                malformed[name] = None
+            malformed[name] = await _call(handler, request_with_list, **kwargs)
         controller.groups.pop("g-none", None)
         corpus["malformed_body"] = malformed
 

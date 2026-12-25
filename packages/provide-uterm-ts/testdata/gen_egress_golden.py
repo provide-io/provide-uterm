@@ -113,6 +113,8 @@ WEBHOOK_CASES: list[tuple[str, str]] = [
     ("an internal literal, which is allowed", "https://10.0.0.1/decide"),
     ("a wrapped metadata literal", "http://[64:ff9b::169.254.169.254]/token"),
     ("a url with no host at all", "file:///etc/passwd"),
+    ("an https url with an empty host", "https:///decide"),
+    ("no url", ""),
     ("a name that resolves to metadata", "https://metadata.example/decide"),
     ("a name that resolves to nothing", "https://empty.example/decide"),
     ("a name that will not resolve", "https://broken.example/decide"),

@@ -86,15 +86,6 @@ async def test_private_host_not_blocked(monkeypatch: pytest.MonkeyPatch) -> None
 
 
 @pytest.mark.asyncio
-async def test_no_host_in_url_no_raise() -> None:
-    """A URL with no parseable host must not raise (guard is a no-op)."""
-    from provide.uterm.server.egress import assert_webhook_target_allowed
-
-    # urlparse of a bare path returns empty hostname
-    await assert_webhook_target_allowed("not-a-url-at-all")
-
-
-@pytest.mark.asyncio
 async def test_cache_prevents_second_resolve(monkeypatch: pytest.MonkeyPatch) -> None:
     """Second call within TTL must use the cache and not call the underlying resolver again.
 

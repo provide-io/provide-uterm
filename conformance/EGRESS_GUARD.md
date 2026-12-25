@@ -183,6 +183,12 @@ what stops DNS-rebinding SSRF, where a name resolves to metadata or private
 space. Resolution runs under a hard timeout so a hostile resolver cannot hang
 delivery.
 
+The delivery then **dials the addresses it checked**, in order, and never
+resolves the name again: a second answer is one nobody checked. Only the socket
+goes to the address. The `Host` header, the TLS server name and the certificate
+check stay those of the registered URL. A proxy would resolve the name itself, so
+delivery does not use one from the environment.
+
 ## 6. Required test cases
 
 Every port proves all of these, behaviourally, driven through the path an

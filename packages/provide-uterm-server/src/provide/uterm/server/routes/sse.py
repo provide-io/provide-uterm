@@ -19,6 +19,7 @@ from fastapi import APIRouter, HTTPException, Path, Query, Request
 from fastapi.responses import StreamingResponse
 
 from provide.uterm.api_routes import API_ROUTES, RouteDef
+from provide.uterm.server.routes._helpers import watch_pattern
 from provide.uterm.server.routes.route_defs import bind_api_routes
 from provide.uterm.server.viewer_revocation import share_viewer_streams, stream_until_revoked
 
@@ -80,7 +81,7 @@ def sse_capability_handlers() -> dict[str, Callable[..., object]]:
         generator = registry.stream_session_events(
             session_id,
             event_types=event_types_list,
-            pattern=pattern,
+            pattern=watch_pattern(pattern),
             heartbeat_s=_HEARTBEAT_S,
         )
         # A share viewer's stream is ended if the session's viewers are revoked.

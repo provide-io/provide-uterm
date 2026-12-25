@@ -45,5 +45,342 @@
       "permissive_blocked": false,
       "strict_blocked": false
     }
+  ],
+  "ssh_credentials": [
+    {
+      "client_keys": [],
+      "name": "nothing configured",
+      "offered": {
+        "agent": false,
+        "kerberos": false,
+        "keys": [],
+        "password": null
+      },
+      "password": null
+    },
+    {
+      "client_keys": [],
+      "name": "a password",
+      "offered": {
+        "agent": false,
+        "kerberos": false,
+        "keys": [],
+        "password": "session-password"
+      },
+      "password": "session-password"
+    },
+    {
+      "client_keys": [
+        "session-a"
+      ],
+      "name": "one key",
+      "offered": {
+        "agent": false,
+        "kerberos": false,
+        "keys": [
+          "session-a"
+        ],
+        "password": null
+      },
+      "password": null
+    },
+    {
+      "client_keys": [
+        "session-a",
+        "session-b"
+      ],
+      "name": "two keys and a password",
+      "offered": {
+        "agent": false,
+        "kerberos": false,
+        "keys": [
+          "session-a",
+          "session-b"
+        ],
+        "password": "session-password"
+      },
+      "password": "session-password"
+    }
+  ],
+  "vnc_upstream": {
+    "cases": [
+      {
+        "block_private": false,
+        "dialled": "93.184.216.34:5900",
+        "target_id": "acme-public",
+        "tenant": "acme"
+      },
+      {
+        "block_private": true,
+        "dialled": "93.184.216.34:5900",
+        "target_id": "acme-public",
+        "tenant": "acme"
+      },
+      {
+        "block_private": false,
+        "dialled": null,
+        "target_id": "globex-public",
+        "tenant": "acme"
+      },
+      {
+        "block_private": false,
+        "dialled": "93.184.216.35:5900",
+        "target_id": "globex-public",
+        "tenant": "globex"
+      },
+      {
+        "block_private": false,
+        "dialled": null,
+        "target_id": "acme-public",
+        "tenant": "globex"
+      },
+      {
+        "block_private": false,
+        "dialled": null,
+        "target_id": "acme-public",
+        "tenant": ""
+      },
+      {
+        "block_private": false,
+        "dialled": null,
+        "target_id": "acme-public",
+        "tenant": null
+      },
+      {
+        "block_private": false,
+        "dialled": null,
+        "target_id": null,
+        "tenant": "acme"
+      },
+      {
+        "block_private": false,
+        "dialled": null,
+        "target_id": "missing",
+        "tenant": "acme"
+      },
+      {
+        "block_private": false,
+        "dialled": null,
+        "target_id": "acme-memory",
+        "tenant": "acme"
+      },
+      {
+        "block_private": false,
+        "dialled": null,
+        "target_id": "acme-metadata",
+        "tenant": "acme"
+      },
+      {
+        "block_private": false,
+        "dialled": null,
+        "target_id": "acme-rebound",
+        "tenant": "acme"
+      },
+      {
+        "block_private": false,
+        "dialled": null,
+        "target_id": "acme-nowhere",
+        "tenant": "acme"
+      },
+      {
+        "block_private": false,
+        "dialled": "10.0.0.7:5901",
+        "target_id": "acme-inside",
+        "tenant": "acme"
+      },
+      {
+        "block_private": true,
+        "dialled": null,
+        "target_id": "acme-inside",
+        "tenant": "acme"
+      }
+    ],
+    "resolver": {
+      "console.acme.example": [
+        "93.184.216.34"
+      ],
+      "inside.acme.example": [
+        "10.0.0.7"
+      ],
+      "nowhere.acme.example": [],
+      "rebound.acme.example": [
+        "93.184.216.34",
+        "169.254.169.254"
+      ]
+    },
+    "targets": [
+      {
+        "endpoint": "console.acme.example:5900",
+        "protocol": "rfb",
+        "target_id": "acme-public",
+        "tenant_id": "acme"
+      },
+      {
+        "endpoint": "inside.acme.example:5901",
+        "protocol": "rfb",
+        "target_id": "acme-inside",
+        "tenant_id": "acme"
+      },
+      {
+        "endpoint": "169.254.169.254:80",
+        "protocol": "rfb",
+        "target_id": "acme-metadata",
+        "tenant_id": "acme"
+      },
+      {
+        "endpoint": "rebound.acme.example:5900",
+        "protocol": "rfb",
+        "target_id": "acme-rebound",
+        "tenant_id": "acme"
+      },
+      {
+        "endpoint": "nowhere.acme.example:5900",
+        "protocol": "rfb",
+        "target_id": "acme-nowhere",
+        "tenant_id": "acme"
+      },
+      {
+        "protocol": "memory",
+        "target_id": "acme-memory",
+        "tenant_id": "acme"
+      },
+      {
+        "endpoint": "93.184.216.35:5900",
+        "protocol": "rfb",
+        "target_id": "globex-public",
+        "tenant_id": "globex"
+      }
+    ]
+  },
+  "webhook_delivery": [
+    {
+      "dials": [
+        {
+          "address": "93.184.216.34",
+          "host_header": "hook.example",
+          "port": 443,
+          "server_name": "hook.example"
+        }
+      ],
+      "name": "a name",
+      "resolved": [
+        "93.184.216.34"
+      ],
+      "unreachable": [],
+      "url": "https://hook.example/in"
+    },
+    {
+      "dials": [
+        {
+          "address": "93.184.216.34",
+          "host_header": "hook.example:8443",
+          "port": 8443,
+          "server_name": "hook.example"
+        }
+      ],
+      "name": "a port, path and query",
+      "resolved": [
+        "93.184.216.34"
+      ],
+      "unreachable": [],
+      "url": "https://hook.example:8443/in?a=b"
+    },
+    {
+      "dials": [
+        {
+          "address": "93.184.216.34",
+          "host_header": "hook.example",
+          "port": 80,
+          "server_name": null
+        }
+      ],
+      "name": "plain http",
+      "resolved": [
+        "93.184.216.34"
+      ],
+      "unreachable": [],
+      "url": "http://hook.example/in"
+    },
+    {
+      "dials": [
+        {
+          "address": "2606:2800:220:1::1",
+          "host_header": "hook.example",
+          "port": 443,
+          "server_name": "hook.example"
+        }
+      ],
+      "name": "an ipv6 address",
+      "resolved": [
+        "2606:2800:220:1::1"
+      ],
+      "unreachable": [],
+      "url": "https://hook.example/in"
+    },
+    {
+      "dials": [
+        {
+          "address": "93.184.216.34",
+          "host_header": "hook.example",
+          "port": 443,
+          "server_name": "hook.example"
+        },
+        {
+          "address": "93.184.216.35",
+          "host_header": "hook.example",
+          "port": 443,
+          "server_name": "hook.example"
+        }
+      ],
+      "name": "the first is unreachable",
+      "resolved": [
+        "93.184.216.34",
+        "93.184.216.35"
+      ],
+      "unreachable": [
+        "93.184.216.34"
+      ],
+      "url": "https://hook.example/in"
+    },
+    {
+      "dials": [
+        {
+          "address": "93.184.216.34",
+          "host_header": "93.184.216.34",
+          "port": 443,
+          "server_name": "93.184.216.34"
+        }
+      ],
+      "name": "a literal is not resolved",
+      "resolved": [],
+      "unreachable": [],
+      "url": "https://93.184.216.34/in"
+    },
+    {
+      "dials": [],
+      "name": "one address is internal",
+      "resolved": [
+        "93.184.216.34",
+        "10.0.0.1"
+      ],
+      "unreachable": [],
+      "url": "https://hook.example/in"
+    },
+    {
+      "dials": [],
+      "name": "a metadata address",
+      "resolved": [
+        "169.254.169.254"
+      ],
+      "unreachable": [],
+      "url": "https://hook.example/in"
+    },
+    {
+      "dials": [],
+      "name": "no address",
+      "resolved": [],
+      "unreachable": [],
+      "url": "https://hook.example/in"
+    }
   ]
 }

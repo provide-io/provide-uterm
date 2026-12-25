@@ -364,11 +364,11 @@
     },
     {
       "url": "not a url at all",
-      "blocked": false
+      "blocked": true
     },
     {
       "url": "",
-      "blocked": false
+      "blocked": true
     }
   ]
 }

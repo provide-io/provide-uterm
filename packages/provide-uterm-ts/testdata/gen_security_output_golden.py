@@ -10,6 +10,12 @@
   policy for that browser's role, exactly as a live one does. ``policy`` maps a
   role to its rules (null means no policy is configured), ``broadcast`` is what
   arrived during the window and ``released`` what the browser was then sent.
+* ``hijack_snapshot``: the screen ``GET /worker/{id}/hijack/{hid}/snapshot``
+  answers with. Holding the lease does not exempt its holder: ``stored`` goes
+  through the output policy for ``role``, and ``prompt_id`` is read from what
+  is left (``snapshot`` and ``prompt_id`` are the answer's own fields).
+* ``page_bootstrap``: the script element a page carries its data in, for a
+  session called ``title``. No ``<`` survives in ``element`` between its tags.
 
 # uv-package: provide-uterm-server
 
@@ -23,13 +29,19 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
+from fastapi import Request
+
 from provide.uterm.control_channel import ControlFrameDecoder
 from provide.uterm.server.bridge.hub import TermHub
 from provide.uterm.server.bridge.hub.ext import RedactionRule
+from provide.uterm.server.bridge.identity import Principal
+from provide.uterm.server.bridge.routes.rest import _hijack_snapshot
+from provide.uterm.server.ui import _bootstrap_tag
 
 OUT = Path(__file__).with_name("security_output_golden.json")
 
@@ -57,6 +69,26 @@ STARTUP_CASES: list[tuple[str, str, dict[str, list[dict[str, str]]] | None, list
 ]
 
 
+OPERATOR_POLICY = {"operator": VIEWER_POLICY["viewer"]}
+PROMPT_SCREEN: dict[str, Any] = {**FULL_SCREEN, "prompt_detected": {"matched": "SECRET-1", "prompt_id": "login"}}
+
+# (name, role, policy, stored screen)
+HIJACK_CASES: list[tuple[str, str, dict[str, list[dict[str, str]]] | None, dict[str, Any]]] = [
+    ("an operator under a policy", "operator", OPERATOR_POLICY, PROMPT_SCREEN),
+    ("a role the policy leaves alone", "admin", OPERATOR_POLICY, PROMPT_SCREEN),
+    ("no policy", "operator", None, PROMPT_SCREEN),
+    (
+        "a prompt id that is itself hidden",
+        "operator",
+        OPERATOR_POLICY,
+        {**SCREEN, "prompt_detected": {"prompt_id": "SECRET-1"}},
+    ),
+]
+
+
+TITLES = ["plain", "</script><script>x()</script>", "<!--<script>", "a < b & c > d", "\u00e9 \u2028 '\"\\"]
+
+
 class _Policy:
     def __init__(self, rules: dict[str, list[dict[str, str]]]) -> None:
         self._rules = rules
@@ -82,8 +114,32 @@ async def _startup_case(
     return {"name": name, "role": role, "policy": policy, "broadcast": frames, "released": released}
 
 
+async def _hijack_case(
+    name: str, role: str, policy: dict[str, list[dict[str, str]]] | None, stored: dict[str, Any]
+) -> dict[str, Any]:
+    hub = TermHub(output_policy_gate=None if policy is None else _Policy(policy))
+    await hub.register_worker("w1", mock.AsyncMock())
+    await hub.try_acquire_rest_hijack("w1", owner="alice", lease_s=60, hijack_id="h1", now=time.monotonic())
+    await hub.commit_snapshot_event("w1", stored)
+    principal = Principal(subject_id="alice", roles=frozenset({role}), scopes=frozenset())
+    request = Request({"type": "http", "state": {"uterm_principal": principal}})
+    answer = await _hijack_snapshot(hub, request, "w1", "h1", 50)
+    return {
+        "name": name,
+        "role": role,
+        "policy": policy,
+        "stored": stored,
+        "snapshot": answer["snapshot"],
+        "prompt_id": answer["prompt_id"],
+    }
+
+
 def main() -> None:
-    corpus = {"startup_window": [asyncio.run(_startup_case(*case)) for case in STARTUP_CASES]}
+    corpus = {
+        "startup_window": [asyncio.run(_startup_case(*case)) for case in STARTUP_CASES],
+        "hijack_snapshot": [asyncio.run(_hijack_case(*case)) for case in HIJACK_CASES],
+        "page_bootstrap": [{"title": title, "element": _bootstrap_tag({"title": title})} for title in TITLES],
+    }
     OUT.write_text(json.dumps(corpus, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"wrote {OUT}")
 

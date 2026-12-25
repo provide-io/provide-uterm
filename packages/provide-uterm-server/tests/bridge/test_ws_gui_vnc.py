@@ -84,7 +84,9 @@ class _FakeUpstreamW(io.RawIOBase):
 
 
 def _principal(*, subject: str = "alice", roles: frozenset[str] | None = None) -> SimpleNamespace:
-    return SimpleNamespace(subject_id=subject, roles=roles if roles is not None else frozenset({"operator"}))
+    return SimpleNamespace(
+        subject_id=subject, roles=roles if roles is not None else frozenset({"operator"}), tenant_id="lab"
+    )
 
 
 def test_principal_role_name_picks_highest() -> None:
@@ -231,8 +233,8 @@ def test_ws_upstream_factory_relays_bytes() -> None:
     up_r = _FakeUpstreamR()
     up_w = _FakeUpstreamW()
 
-    def factory(_wid: str, target_id: str | None) -> tuple[Any, Any] | None:
-        assert target_id == "lab-vnc"
+    async def factory(_wid: str, target_id: str | None, tenant_id: str | None) -> tuple[Any, Any] | None:
+        assert (target_id, tenant_id) == ("lab-vnc", "lab")
         return (up_r, up_w)  # type: ignore[return-value]
 
     hub = SimpleNamespace()
@@ -273,7 +275,7 @@ def _relay_client(hub: Any) -> TestClient:
 def test_ws_relay_handles_text_empty_and_inject_messages() -> None:
     """Latin-1-safe text frames are encoded, empty frames skipped, inject frames gated."""
     up_r, up_w = _FakeUpstreamR(), _FakeUpstreamW()
-    client = _relay_client(_relay_hub(lambda _w, _t: (up_r, up_w)))  # type: ignore[arg-type]
+    client = _relay_client(_relay_hub(AsyncMock(return_value=(up_r, up_w))))  # type: ignore[arg-type]
     with client.websocket_connect(PATH + "?target_id=lab-vnc") as ws:
         assert ws.receive_bytes().startswith(b"RFB ")
         ws.send_text("RFB 003.008\n")  # text frame (ProtocolVersion) → latin-1 encoded losslessly
@@ -292,7 +294,7 @@ def test_ws_relay_handles_text_empty_and_inject_messages() -> None:
 def test_ws_factory_error_closes_connection() -> None:
     """A factory that raises is treated as upstream-unavailable (clean close)."""
 
-    def _boom(_w: str, _t: str | None) -> Any:
+    async def _boom(_w: str, _t: str | None, _tenant: str | None) -> Any:
         raise RuntimeError("dial exploded")
 
     client = _relay_client(_relay_hub(_boom))
@@ -320,7 +322,7 @@ def test_ws_relay_with_explicit_upstream_factory() -> None:
     register_gui_vnc_ws_routes(
         hub,
         router,
-        upstream_factory=lambda _w, _t: (_FakeUpstreamR(block_on_eof=False), _FakeUpstreamW()),  # type: ignore[arg-type,return-value]
+        upstream_factory=AsyncMock(return_value=(_FakeUpstreamR(block_on_eof=False), _FakeUpstreamW())),  # type: ignore[arg-type,return-value]
     )
     app.include_router(router)
     client = TestClient(_PrincipalASGI(app, _principal(subject="alice")))
@@ -337,7 +339,7 @@ def test_ws_relay_closes_when_upstream_eofs_while_browser_idle() -> None:
     and the server closes with 1000. Pre-fix this test blocks in ws.receive().
     """
     up_r, up_w = _FakeUpstreamR(block_on_eof=False), _FakeUpstreamW()
-    client = _relay_client(_relay_hub(lambda _w, _t: (up_r, up_w)))
+    client = _relay_client(_relay_hub(AsyncMock(return_value=(up_r, up_w))))
     with client.websocket_connect(PATH + "?target_id=lab-vnc") as ws:
         assert ws.receive_bytes().startswith(b"RFB ")
         # Browser stays idle. The server must close on upstream EOF, not hang.
@@ -350,7 +352,7 @@ def test_ws_relay_closes_when_upstream_eofs_while_browser_idle() -> None:
 def test_ws_relay_drops_undecodable_text_frame() -> None:
     """A text frame with a code point > 255 is dropped, not lossy ('?') forwarded."""
     up_r, up_w = _FakeUpstreamR(), _FakeUpstreamW()
-    client = _relay_client(_relay_hub(lambda _w, _t: (up_r, up_w)))
+    client = _relay_client(_relay_hub(AsyncMock(return_value=(up_r, up_w))))
     with client.websocket_connect(PATH + "?target_id=lab-vnc") as ws:
         assert ws.receive_bytes().startswith(b"RFB ")
         ws.send_text("Ā")  # LATIN CAPITAL A WITH MACRON (>255) → undecodable, dropped
@@ -373,7 +375,7 @@ def test_close_quietly_tolerates_none() -> None:
 def test_ws_relay_logs_error_on_bad_security_type() -> None:
     """A relay-thread failure (unsupported RFB security type) is logged, not swallowed."""
     up_r, up_w = _FakeUpstreamR(), _FakeUpstreamW()
-    client = _relay_client(_relay_hub(lambda _w, _t: (up_r, up_w)))
+    client = _relay_client(_relay_hub(AsyncMock(return_value=(up_r, up_w))))
     with client.websocket_connect(PATH + "?target_id=lab-vnc") as ws:
         assert ws.receive_bytes().startswith(b"RFB ")
         ws.send_bytes(b"RFB 003.008\n")  # 12-byte ProtocolVersion (pass-through)
@@ -409,7 +411,7 @@ def test_ws_relay_thread_finishes_without_error(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(mod, "run_human_relay_streams", _clean_relay)
 
     up_r, up_w = _FakeUpstreamR(block_on_eof=False), _FakeUpstreamW()
-    client = _relay_client(_relay_hub(lambda _w, _t: (up_r, up_w)))  # type: ignore[arg-type]
+    client = _relay_client(_relay_hub(AsyncMock(return_value=(up_r, up_w))))  # type: ignore[arg-type]
     with client.websocket_connect(PATH + "?target_id=lab-vnc") as ws:
         # The banner still crosses the relay, proving the clean pump ran; the
         # thread then exits with no error and the server closes normally.

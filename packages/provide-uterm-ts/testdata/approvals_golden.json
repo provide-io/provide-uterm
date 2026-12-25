@@ -166,5 +166,47 @@
  "replacement": {
   "status": "pending",
   "expires_at": 1000060.0
- }
+ },
+ "decisions": [
+  {
+   "decision": "approve",
+   "submitter": "alice",
+   "decider": "bob",
+   "http_status": 200,
+   "body": {
+    "status": "approved"
+   },
+   "status_after": "approved"
+  },
+  {
+   "decision": "approve",
+   "submitter": "alice",
+   "decider": "alice",
+   "http_status": 403,
+   "body": {
+    "detail": "Cannot approve your own command"
+   },
+   "status_after": "pending"
+  },
+  {
+   "decision": "reject",
+   "submitter": "alice",
+   "decider": "bob",
+   "http_status": 200,
+   "body": {
+    "status": "rejected"
+   },
+   "status_after": "rejected"
+  },
+  {
+   "decision": "reject",
+   "submitter": "alice",
+   "decider": "alice",
+   "http_status": 403,
+   "body": {
+    "detail": "Cannot reject your own command"
+   },
+   "status_after": "pending"
+  }
+ ]
 }

@@ -24,5 +24,9 @@ def test_smaller_ring_policy_is_shared() -> None:
 
 @pytest.mark.parametrize("cap", [0, -1])
 def test_nonpositive_cap_is_rejected_even_for_empty_data(cap: int) -> None:
-    with pytest.raises(ValueError, match="positive"):
+    with pytest.raises(ValueError, match="^max_chars must be positive$"):
         list(control_channel.terminal_data_chunks("", max_chars=cap))
+
+
+def test_a_cap_of_one_is_the_smallest_allowed() -> None:
+    assert list(control_channel.terminal_data_chunks("abc", max_chars=1)) == ["a", "b", "c"]

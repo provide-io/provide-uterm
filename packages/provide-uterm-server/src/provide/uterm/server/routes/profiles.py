@@ -27,12 +27,13 @@ from pydantic import ValidationError
 
 from provide.uterm.api_routes import API_ROUTES, RouteDef
 from provide.uterm.server.config_schema import mount_prefix
-from provide.uterm.server.models import model_dump
+from provide.uterm.server.models import model_dump, validation_error_message
 from provide.uterm.server.profiles import ConnectionProfile
 from provide.uterm.server.registry import SessionValidationError
 from provide.uterm.server.routes._helpers import authz as _authz
 from provide.uterm.server.routes._helpers import principal as _principal
 from provide.uterm.server.routes._helpers import registry as _registry
+from provide.uterm.server.routes._helpers import whole_number
 from provide.uterm.server.routes.route_defs import bind_api_routes
 
 if TYPE_CHECKING:
@@ -90,21 +91,24 @@ def profile_capability_handlers() -> dict[str, Callable[..., object]]:
         )
         input_mode = cast("Literal['open', 'hijack']", str(payload.get("input_mode", "open")))
         visibility = cast("Literal['private', 'shared']", str(payload.get("visibility", "private")))
-        profile = ConnectionProfile(
-            profile_id=f"profile-{uuid.uuid4().hex[:12]}",
-            owner=principal.subject_id,
-            name=str(payload.get("name") or "Unnamed").strip(),
-            connector_type=connector_type,
-            host=str(payload["host"]).strip() or None if payload.get("host") else None,
-            port=int(payload["port"]) if payload.get("port") else None,
-            username=str(payload["username"]).strip() or None if payload.get("username") else None,
-            tags=tags,
-            input_mode=input_mode,
-            recording_enabled=bool(payload.get("recording_enabled", False)),
-            visibility=visibility,
-            created_at=now,
-            updated_at=now,
-        )
+        try:
+            profile = ConnectionProfile(
+                profile_id=f"profile-{uuid.uuid4().hex[:12]}",
+                owner=principal.subject_id,
+                name=str(payload.get("name") or "Unnamed").strip(),
+                connector_type=connector_type,
+                host=str(payload["host"]).strip() or None if payload.get("host") else None,
+                port=whole_number(payload, "port") if payload.get("port") else None,
+                username=str(payload["username"]).strip() or None if payload.get("username") else None,
+                tags=tags,
+                input_mode=input_mode,
+                recording_enabled=bool(payload.get("recording_enabled", False)),
+                visibility=visibility,
+                created_at=now,
+                updated_at=now,
+            )
+        except ValidationError as exc:
+            raise HTTPException(status_code=422, detail=validation_error_message(exc)) from exc
         created = await store.create_profile(profile)
         return created.model_dump(mode="python")
 

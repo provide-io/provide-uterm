@@ -206,7 +206,8 @@ def presence_dict(value: dict[str, Any]) -> dict[str, Any]:
 
 
 # Fields of a browser presence_update as wire text. Python stores each value as
-# sent and broadcasts it back; it checks only selection and pin. Dict-valued
+# sent and broadcasts it back; it checks only selection, pin and that
+# scroll_range is a list. Dict-valued
 # scroll_range keys are in sorted order because Go maps do not keep order.
 PRESENCE_UPDATES = [
     '"scroll_line": 3.7',
@@ -263,13 +264,9 @@ async def presence_update(fields: str) -> dict[str, Any]:
     transfer = service.get_transfer_manager("w")
     transfer.check_auto_transfer(25.0, ["u2"])
     raw = f'{{"type": "presence_update", {fields}}}'
-    try:
-        await service.handle_message("w", ws, json.loads(raw), who)
-        raised = False
-    except TypeError:
-        raised = True
+    await service.handle_message("w", ws, json.loads(raw), who)
     warns_again, _ = transfer.check_auto_transfer(25.0, ["u2"])
-    return {"raw": raw, "broadcast": hub.last, "raised": raised, "warning_reset": warns_again}
+    return {"raw": raw, "broadcast": hub.last, "warning_reset": warns_again}
 
 
 def build() -> dict[str, Any]:

@@ -1,0 +1,492 @@
+{
+  "quick_connect": [
+    {
+      "connector_config": {
+        "host": "93.184.216.34",
+        "password": "hunter2",
+        "username": "alice"
+      },
+      "name": "an ssh password",
+      "payload": {
+        "connector_type": "ssh",
+        "host": "93.184.216.34",
+        "password": "hunter2",
+        "username": "alice"
+      },
+      "shown": {
+        "host": "93.184.216.34",
+        "password": "***",
+        "username": "alice"
+      }
+    },
+    {
+      "connector_config": {
+        "client_key": "d",
+        "client_key_data": "g",
+        "client_keys": [
+          "e",
+          "f"
+        ],
+        "host": "93.184.216.34",
+        "passphrase": "a",
+        "secret": "b",
+        "token": "c"
+      },
+      "name": "every ssh credential",
+      "payload": {
+        "client_key": "d",
+        "client_key_data": "g",
+        "client_keys": [
+          "e",
+          "f"
+        ],
+        "connector_type": "ssh",
+        "host": "93.184.216.34",
+        "passphrase": "a",
+        "secret": "b",
+        "token": "c"
+      },
+      "shown": {
+        "client_key": "***",
+        "client_key_data": "***",
+        "client_keys": "***",
+        "host": "93.184.216.34",
+        "passphrase": "***",
+        "secret": "***",
+        "token": "***"
+      }
+    },
+    {
+      "connector_config": {
+        "url": "wss://user:pw@93.184.216.34:8443/feed?token=x#frag"
+      },
+      "name": "a websocket url with credentials in it",
+      "payload": {
+        "connector_type": "websocket",
+        "url": "wss://user:pw@93.184.216.34:8443/feed?token=x#frag"
+      },
+      "shown": {
+        "url": "wss://***@93.184.216.34:8443/feed?***#***"
+      }
+    },
+    {
+      "connector_config": {
+        "url": "wss://93.184.216.34/feed"
+      },
+      "name": "a websocket url without any",
+      "payload": {
+        "connector_type": "websocket",
+        "url": "wss://93.184.216.34/feed"
+      },
+      "shown": {
+        "url": "wss://93.184.216.34/feed"
+      }
+    }
+  ],
+  "tunnel_ttl": [
+    {
+      "body": "{}",
+      "detail": null,
+      "lifetime_s": 3600.0,
+      "name": "absent",
+      "status": 200
+    },
+    {
+      "body": "{\"ttl_s\": null}",
+      "detail": null,
+      "lifetime_s": 3600.0,
+      "name": "null",
+      "status": 200
+    },
+    {
+      "body": "{\"ttl_s\": 900}",
+      "detail": null,
+      "lifetime_s": 900.0,
+      "name": "in range",
+      "status": 200
+    },
+    {
+      "body": "{\"ttl_s\": 1}",
+      "detail": null,
+      "lifetime_s": 60.0,
+      "name": "below the floor",
+      "status": 200
+    },
+    {
+      "body": "{\"ttl_s\": -900}",
+      "detail": null,
+      "lifetime_s": 60.0,
+      "name": "negative",
+      "status": 200
+    },
+    {
+      "body": "{\"ttl_s\": 1000000000}",
+      "detail": null,
+      "lifetime_s": 86400.0,
+      "name": "above the ceiling",
+      "status": 200
+    },
+    {
+      "body": "{\"ttl_s\": 900.9}",
+      "detail": null,
+      "lifetime_s": 900.0,
+      "name": "a fraction",
+      "status": 200
+    },
+    {
+      "body": "{\"ttl_s\": \"900\"}",
+      "detail": null,
+      "lifetime_s": 900.0,
+      "name": "a number as text",
+      "status": 200
+    },
+    {
+      "body": "{\"ttl_s\": \"soon\"}",
+      "detail": "ttl_s must be a whole number",
+      "lifetime_s": null,
+      "name": "words",
+      "status": 422
+    },
+    {
+      "body": "{\"ttl_s\": \"\"}",
+      "detail": "ttl_s must be a whole number",
+      "lifetime_s": null,
+      "name": "empty text",
+      "status": 422
+    },
+    {
+      "body": "{\"ttl_s\": \"900.9\"}",
+      "detail": "ttl_s must be a whole number",
+      "lifetime_s": null,
+      "name": "a fraction as text",
+      "status": 422
+    },
+    {
+      "body": "{\"ttl_s\": true}",
+      "detail": "ttl_s must be a whole number",
+      "lifetime_s": null,
+      "name": "a boolean",
+      "status": 422
+    },
+    {
+      "body": "{\"ttl_s\": [900]}",
+      "detail": "ttl_s must be a whole number",
+      "lifetime_s": null,
+      "name": "a list",
+      "status": 422
+    },
+    {
+      "body": "{\"ttl_s\": {}}",
+      "detail": "ttl_s must be a whole number",
+      "lifetime_s": null,
+      "name": "an object",
+      "status": 422
+    },
+    {
+      "body": "{\"ttl_s\": 1e999}",
+      "detail": "ttl_s must be a whole number",
+      "lifetime_s": null,
+      "name": "past the largest double",
+      "status": 422
+    }
+  ],
+  "unusable": [
+    {
+      "body": null,
+      "detail": null,
+      "method": "GET",
+      "name": "a watch pattern",
+      "path": "/api/sessions/s1/events/watch?timeout_ms=100&pattern=a%7Cb",
+      "sessions": [
+        "s1"
+      ],
+      "status": 200
+    },
+    {
+      "body": null,
+      "detail": "pattern is not a valid regex",
+      "method": "GET",
+      "name": "a watch pattern with an open group",
+      "path": "/api/sessions/s1/events/watch?timeout_ms=100&pattern=(",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": null,
+      "detail": "pattern is not a valid regex",
+      "method": "GET",
+      "name": "a watch pattern with an open class",
+      "path": "/api/sessions/s1/events/watch?timeout_ms=100&pattern=%5B",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": null,
+      "detail": "pattern is not a valid regex",
+      "method": "GET",
+      "name": "a watch pattern that backtracks forever",
+      "path": "/api/sessions/s1/events/watch?timeout_ms=100&pattern=(a%2B)%2B%24",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": null,
+      "detail": "pattern is not a valid regex",
+      "method": "GET",
+      "name": "a stream pattern with an open group",
+      "path": "/api/sessions/s1/events/stream?pattern=(",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": null,
+      "detail": "pattern is not a valid regex",
+      "method": "GET",
+      "name": "a stream pattern that backtracks forever",
+      "path": "/api/sessions/s1/events/stream?pattern=(a%2B)%2B%24",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "[]",
+      "detail": "request body must be a JSON object",
+      "method": "POST",
+      "name": "a fan-out group that is a list",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "null",
+      "detail": "request body must be a JSON object",
+      "method": "POST",
+      "name": "a fan-out group that is null",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "\"x\"",
+      "detail": "request body must be a JSON object",
+      "method": "POST",
+      "name": "a fan-out group that is text",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{",
+      "detail": "request body must be a JSON object",
+      "method": "POST",
+      "name": "a fan-out group that is not JSON",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": []}",
+      "detail": "filter must be an object",
+      "method": "DELETE",
+      "name": "a bulk delete with an empty list for a filter",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": [\"stopped\"]}",
+      "detail": "filter must be an object",
+      "method": "DELETE",
+      "name": "a bulk delete with a list for a filter",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": null}",
+      "detail": "filter must be an object",
+      "method": "DELETE",
+      "name": "a bulk delete with a null filter",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": \"stopped\"}",
+      "detail": "filter must be an object",
+      "method": "DELETE",
+      "name": "a bulk delete with text for a filter",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"state\": \"error\"}}",
+      "detail": null,
+      "method": "DELETE",
+      "name": "a bulk delete that matches nothing",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 200
+    },
+    {
+      "body": "{}",
+      "detail": "session_id is required",
+      "method": "POST",
+      "name": "a session with nothing in it",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": null}",
+      "detail": "session_id is required",
+      "method": "POST",
+      "name": "a session with a null id",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"port\": \"ssh\"}",
+      "detail": "port must be a whole number",
+      "method": "POST",
+      "name": "a profile port in words",
+      "path": "/api/profiles",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"port\": [22]}",
+      "detail": "port must be a whole number",
+      "method": "POST",
+      "name": "a profile port that is a list",
+      "path": "/api/profiles",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"port\": true}",
+      "detail": "port must be a whole number",
+      "method": "POST",
+      "name": "a profile port that is a boolean",
+      "path": "/api/profiles",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"port\": \"22\"}",
+      "detail": null,
+      "method": "POST",
+      "name": "a profile port as text",
+      "path": "/api/profiles",
+      "sessions": [
+        "s1"
+      ],
+      "status": 200
+    },
+    {
+      "body": "{\"visibility\": \"public\"}",
+      "detail": "Input should be 'private' or 'shared'",
+      "method": "POST",
+      "name": "a profile visibility that does not exist",
+      "path": "/api/profiles",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"name\": \"k\", \"scopes\": [\"viewer\"], \"expires_in_s\": \"soon\"}",
+      "detail": "expires_in_s must be a whole number",
+      "method": "POST",
+      "name": "a key lifetime in words",
+      "path": "/api/keys",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"name\": \"k\", \"scopes\": [\"viewer\"], \"expires_in_s\": []}",
+      "detail": "expires_in_s must be a whole number",
+      "method": "POST",
+      "name": "a key lifetime that is a list",
+      "path": "/api/keys",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"name\": \"k\", \"scopes\": [\"viewer\"], \"expires_in_s\": true}",
+      "detail": "expires_in_s must be a whole number",
+      "method": "POST",
+      "name": "a key lifetime that is a boolean",
+      "path": "/api/keys",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"name\": \"k\", \"scopes\": [\"viewer\"], \"expires_in_s\": 59}",
+      "detail": "expires_in_s must be >= 60",
+      "method": "POST",
+      "name": "a key lifetime too short",
+      "path": "/api/keys",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"name\": \"k\", \"scopes\": [\"viewer\"], \"expires_in_s\": \"60\"}",
+      "detail": null,
+      "method": "POST",
+      "name": "a key lifetime as text",
+      "path": "/api/keys",
+      "sessions": [
+        "s1"
+      ],
+      "status": 200
+    }
+  ]
+}

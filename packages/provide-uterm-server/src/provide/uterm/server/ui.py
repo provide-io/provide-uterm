@@ -171,7 +171,9 @@ def _shell(
 
 
 def _bootstrap_tag(payload: Mapping[str, object]) -> str:
-    blob = json.dumps(payload).replace("</", "<\\/")
+    # Every ``<``, not only ``</``: ``<!--<script>`` stops the element's own
+    # closing tag from closing it.
+    blob = json.dumps(payload).replace("<", "\\u003c")
     return f"<script type='application/json' id='app-bootstrap'>{blob}</script>"
 
 

@@ -329,6 +329,10 @@ def verify_records(
             for key in _RECORD_KEYS:
                 if key not in record:
                     return VerifyResult(False, count, None, None, _seq_of(record), "malformed record")
+            # The hash covers the known fields alone, so any other field could
+            # be written into a sealed record without breaking the chain.
+            if len(record) != len(_RECORD_KEYS):
+                return VerifyResult(False, count, None, None, _seq_of(record), "malformed record")
             seq = record["seq"]
             if not isinstance(seq, int) or isinstance(seq, bool):
                 return VerifyResult(False, count, None, None, _seq_of(record), "malformed record")
@@ -376,6 +380,22 @@ def _seq_of(record: Any) -> int | None:
     return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
+class _DuplicateFieldError(ValueError):
+    """A JSON object names one field twice."""
+
+
+def _object_without_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Build a JSON object, refusing one that names a field twice.
+
+    ``json`` keeps the last of the two, so the hash would verify while the line
+    still shows a reader (or another parser) the first.
+    """
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise _DuplicateFieldError
+    return result
+
+
 def verify_audit_log(
     path: str | os.PathLike[str],
     *,
@@ -384,8 +404,9 @@ def verify_audit_log(
     """Verify an on-disk JSONL audit log.
 
     Reads the file line by line, skipping blank lines; a JSON-decode failure on
-    a non-blank line is reported as ``unparseable line N`` (1-based). A missing
-    file is reported rather than raised.
+    a non-blank line is reported as ``unparseable line N`` (1-based), and an
+    object naming a field twice, at any depth, as ``duplicate field on line N``.
+    A missing file is reported rather than raised.
     """
     try:
         with Path(path).open(encoding="utf-8") as fh:
@@ -399,8 +420,10 @@ def verify_audit_log(
         if not line:
             continue
         try:
-            records.append(json.loads(line))
+            records.append(json.loads(line, object_pairs_hook=_object_without_duplicates))
         except json.JSONDecodeError:
             return VerifyResult(False, len(records), None, None, index, f"unparseable line {index}")
+        except _DuplicateFieldError:
+            return VerifyResult(False, len(records), None, None, index, f"duplicate field on line {index}")
 
     return verify_records(records, expected_head=expected_head)

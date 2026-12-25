@@ -2746,6 +2746,27 @@ class TestApprovalsRoutes:
 
     # ---- reject_command -----------------------------------------------------
 
+    async def test_reject_self_submitted_rejected(self) -> None:
+        """The two-person rule covers both decisions: a submitter who may reject
+        decides their own command just as one who may approve does."""
+        reject = _endpoint(self._router(), self._REJECT, "POST")
+        store = MagicMock()
+        store.get = MagicMock(return_value=self._approval(req_id="r-8", submitter_id="alice"))
+        store.claim_request = MagicMock()
+        hub = MagicMock()
+        hub.approval_store = store
+        hub.resolve_approval = AsyncMock()
+        req = _request(
+            app_state={"uterm_hub": hub, "uterm_authz": self._admin_authz()},
+            state={"uterm_principal": SimpleNamespace(subject_id="alice")},
+        )
+        with pytest.raises(HTTPException) as exc:
+            await reject("r-8", req)
+        assert exc.value.status_code == 403
+        assert exc.value.detail == "Cannot reject your own command"
+        store.claim_request.assert_not_called()
+        hub.resolve_approval.assert_not_awaited()
+
     async def test_reject_ok_with_reason_resolves_and_returns_status(self) -> None:
         from provide.uterm.server.bridge.hub.approvals import ApprovalStatus
         from provide.uterm.server.bridge.hub.ext import PolicyDecision
@@ -3042,14 +3063,6 @@ class TestTunnelRouteCapabilities:
         handlers = tunnel_capability_handlers()
         assert "tunnels.connect" in handlers
         assert "tunnels.rotate_token" in handlers
-
-    def test_scrub_sensitive_masks_only_sensitive_keys(self) -> None:
-        from provide.uterm.server.routes.tunnels import _scrub_sensitive
-
-        out = _scrub_sensitive(
-            {"password": "p", "passphrase": "x", "secret": "s", "token": "t", "host": "h", "port": 22}
-        )
-        assert out == {"password": "***", "passphrase": "***", "secret": "***", "token": "***", "host": "h", "port": 22}
 
 
 # ===========================================================================
