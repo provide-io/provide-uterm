@@ -3,14 +3,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Globalization;
 using System.Net.WebSockets;
 using System.Text;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Provide.Uterm.Defaults;
+using Provide.Uterm.Server;
 using Provide.Uterm.Transports;
 
 namespace Provide.Uterm.Cli;
@@ -40,11 +43,17 @@ public static class ProxyCommand
         public List<string> KnownHostsFiles { get; init; } = new();
         /// <summary>Explicit insecure opt-in; never the default.</summary>
         public bool InsecureSkipHostKeyVerify { get; init; }
+        /// <summary>Built frontend to serve a page with a terminal from; null serves none.</summary>
+        public string? FrontendDir { get; init; }
     }
 
     /// <summary>Build the ASP.NET app for the proxy. Exposed for in-process tests.</summary>
     public static WebApplication Build(Options opts, string[]? urls = null)
     {
+        var page = opts.FrontendDir is null
+            ? null
+            : new UiPages(opts.FrontendDir).TerminalPage($"uterm \u2014 {opts.Host}:{opts.BbsPort}", opts.Path)
+                ?? throw new InvalidOperationException("no terminal page in " + opts.FrontendDir);
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
             Args = Array.Empty<string>(),
@@ -63,6 +72,20 @@ public static class ProxyCommand
 
         var app = builder.Build();
         app.UseWebSockets();
+        if (page is not null)
+        {
+            // Ahead of the routes and never for an upgrade, so the page and the
+            // socket may share a path as they can in the reference.
+            app.Use((ctx, next) => ctx.Request.Path == "/" && HttpMethods.IsGet(ctx.Request.Method) && !ctx.WebSockets.IsWebSocketRequest
+                ? Results.Content(page, "text/html; charset=utf-8").ExecuteAsync(ctx)
+                : next(ctx));
+            app.UseStaticFiles(new StaticFileOptions
+            {
+                FileProvider = new PhysicalFileProvider(Path.GetFullPath(opts.FrontendDir!)),
+                RequestPath = UiPages.TerminalAssets,
+            });
+        }
+
         app.MapGet("/health", () => Results.Json(new { status = "ok", service = "uterm-proxy" }));
         app.Map(opts.Path, async ctx =>
         {
@@ -79,7 +102,15 @@ public static class ProxyCommand
         return app;
     }
 
-    public static async Task RunAsync(Options opts, CancellationToken cancellationToken = default)
+    /// <summary>The port a started <paramref name="app"/> got, which is the asked-for one unless that was 0.</summary>
+    internal static int BoundPort(WebApplication app)
+    {
+        var url = app.Urls.First();
+        return int.Parse(url[(url.LastIndexOf(':') + 1)..], CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>Serves until cancelled; <paramref name="listening"/> gets the port, once there is one.</summary>
+    public static async Task RunAsync(Options opts, CancellationToken cancellationToken = default, Action<int>? listening = null)
     {
         await using var app = Build(opts);
         try
@@ -91,6 +122,8 @@ public static class ProxyCommand
             // Cancelled before the listener came up (Ctrl-C / test cancellation).
             return;
         }
+
+        listening?.Invoke(BoundPort(app));
 
         // Cancellation is the normal end: wait for it without an exception.
         var cancelled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -70,15 +70,8 @@ public sealed partial class ServerConfigDefaultsGoldenTests
     public void Defaults_match_the_reference()
     {
         using var golden = JsonDocument.Parse(File.ReadAllText(TestData.PathTo("serverdefaults_golden.json")));
-        // This port's fallback shell loads xterm from a CDN only when one is
-        // configured, so these have no default here.
-        string[] unset =
-        [
-            "config.ui.xterm_cdn", "config.ui.xterm_cdn_integrity",
-            "config.ui.fitaddon_cdn", "config.ui.fitaddon_cdn_integrity",
-        ];
         var failures = new List<string>();
         Compare("config", UtermServerConfig.Default(), golden.RootElement.GetProperty("config"), failures);
-        Assert.DoesNotContain(failures, failure => !unset.Any(key => failure.StartsWith(key + ":", StringComparison.Ordinal)));
+        Assert.Empty(failures);
     }
 }

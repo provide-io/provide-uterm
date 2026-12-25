@@ -101,6 +101,19 @@ func (m *uiManifests) resolveVanillaAsset(entryName string) string {
 	return strings.Replace(base, ".ts", ".js", 1)
 }
 
+// styleTags returns the <link> tags for the CSS chunks of a manifest entry.
+func styleTags(entry map[string]any, assetsPath string) string {
+	safe := html.EscapeString(assetsPath)
+	var b strings.Builder
+	cssFiles, _ := entry["css"].([]any)
+	for _, cf := range cssFiles {
+		if name, ok := cf.(string); ok {
+			b.WriteString("<link rel='stylesheet' href='" + safe + "/" + html.EscapeString(name) + "'>")
+		}
+	}
+	return b.String()
+}
+
 // viteEntryTags returns the <link>/<script> tags for the Vite React entry
 // point, or "" when no manifest exists (vanilla-only). Port of _vite_entry_tags.
 func (m *uiManifests) viteEntryTags(assetsPath string) string {
@@ -113,18 +126,11 @@ func (m *uiManifests) viteEntryTags(assetsPath string) string {
 		return ""
 	}
 	safe := html.EscapeString(assetsPath)
-	var b strings.Builder
-	if cssFiles, ok := entry["css"].([]any); ok {
-		for _, cf := range cssFiles {
-			if name, ok := cf.(string); ok {
-				b.WriteString("<link rel='stylesheet' href='" + safe + "/" + html.EscapeString(name) + "'>")
-			}
-		}
-	}
+	tags := styleTags(entry, assetsPath)
 	if jsFile, ok := entry["file"].(string); ok && jsFile != "" {
-		b.WriteString("<script type='module' src='" + safe + "/" + html.EscapeString(jsFile) + "'></script>")
+		tags += "<script type='module' src='" + safe + "/" + html.EscapeString(jsFile) + "'></script>"
 	}
-	return b.String()
+	return tags
 }
 
 // pageCDN carries the xterm.js / fit-addon / fonts CDN URLs and their optional
@@ -146,6 +152,38 @@ func cdnFromUI(u serverconfig.UiConfig) pageCDN {
 		xtermCDNIntegrity:    u.XtermCDNIntegrity,
 		fitAddonCDNIntegrity: u.FitAddonCDNIntegrity,
 	}
+}
+
+// cdnTags returns the tags for what a page loads from elsewhere: xterm.js, its
+// add-on and the font.
+func cdnTags(cdn pageCDN) string {
+	// SRI: emit integrity= + crossorigin=anonymous so the browser refuses to run
+	// a tampered CDN asset — the primary defense against a compromised CDN.
+	xtermSRI := ""
+	if cdn.xtermCDNIntegrity != "" {
+		xtermSRI = " integrity='" + html.EscapeString(cdn.xtermCDNIntegrity) + "' crossorigin='anonymous'"
+	}
+	fitAddonSRI := ""
+	if cdn.fitAddonCDNIntegrity != "" {
+		fitAddonSRI = " integrity='" + html.EscapeString(cdn.fitAddonCDNIntegrity) + "' crossorigin='anonymous'"
+	}
+
+	xtermCSS := ""
+	xtermJS := ""
+	if cdn.xtermCDN != "" {
+		safeXterm := html.EscapeString(cdn.xtermCDN)
+		xtermCSS = "<link rel='stylesheet' href='" + safeXterm + "/css/xterm.css'>"
+		xtermJS = "<script src='" + safeXterm + "/lib/xterm.js'" + xtermSRI + "></script>"
+	}
+	fitAddonJS := ""
+	if cdn.fitAddonCDN != "" {
+		fitAddonJS = "<script src='" + html.EscapeString(cdn.fitAddonCDN) + "/lib/addon-fit.js'" + fitAddonSRI + "></script>"
+	}
+	fontsLink := ""
+	if cdn.fontsCDN != "" {
+		fontsLink = "<link href='" + html.EscapeString(cdn.fontsCDN) + "' rel='stylesheet'>"
+	}
+	return xtermCSS + fontsLink + xtermJS + fitAddonJS
 }
 
 // shellOpts bundles the arguments for shell.
@@ -187,38 +225,10 @@ func (m *uiManifests) shell(o shellOpts) string {
 		preViteTags.WriteString("<script type='module' src='" + safeAssets + "/" + html.EscapeString(name) + "'></script>")
 	}
 
-	// SRI: emit integrity= + crossorigin=anonymous so the browser refuses to run
-	// a tampered CDN asset — the primary defense against a compromised CDN.
-	xtermSRI := ""
-	if o.cdn.xtermCDNIntegrity != "" {
-		xtermSRI = " integrity='" + html.EscapeString(o.cdn.xtermCDNIntegrity) + "' crossorigin='anonymous'"
-	}
-	fitAddonSRI := ""
-	if o.cdn.fitAddonCDNIntegrity != "" {
-		fitAddonSRI = " integrity='" + html.EscapeString(o.cdn.fitAddonCDNIntegrity) + "' crossorigin='anonymous'"
-	}
-
-	xtermCSS := ""
-	xtermJS := ""
-	if o.cdn.xtermCDN != "" {
-		safeXterm := html.EscapeString(o.cdn.xtermCDN)
-		xtermCSS = "<link rel='stylesheet' href='" + safeXterm + "/css/xterm.css'>"
-		xtermJS = "<script src='" + safeXterm + "/lib/xterm.js'" + xtermSRI + "></script>"
-	}
-	fitAddonJS := ""
-	if o.cdn.fitAddonCDN != "" {
-		fitAddonJS = "<script src='" + html.EscapeString(o.cdn.fitAddonCDN) + "/lib/addon-fit.js'" + fitAddonSRI + "></script>"
-	}
-	fontsLink := ""
-	if o.cdn.fontsCDN != "" {
-		fontsLink = "<link href='" + html.EscapeString(o.cdn.fontsCDN) + "' rel='stylesheet'>"
-	}
-
 	return "<!DOCTYPE html><html><head><meta charset='UTF-8'>" +
 		"<meta name='viewport' content='width=device-width, initial-scale=1.0'>" +
 		"<title>" + html.EscapeString(o.title) + "</title>" +
-		cssLinks.String() + xtermCSS + fontsLink +
-		xtermJS + fitAddonJS +
+		cssLinks.String() + cdnTags(o.cdn) +
 		preViteTags.String() +
 		viteTags +
 		o.body + scriptTags.String() + "</html>"

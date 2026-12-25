@@ -8,8 +8,6 @@ Every backend runs its own command. An app put together here would show that its
 parts work and say nothing about the page the command writes, which was broken
 for months while the suite was green. (``mount_terminal_ui`` has its browser
 coverage in ``test_frontend_coverage.py`` and ``test_color_palette.py``.)
-
-* go / csharp → skipped: their ``uterm proxy`` has the socket but no page
 """
 
 from __future__ import annotations
@@ -25,7 +23,7 @@ import pytest
 from playwright.sync_api import Page, expect
 from provide.uterm.transports.telnet_server import _build_telnet_handshake
 
-from .backend_server import backend_name, spawn_proxy
+from .backend_server import spawn_proxy
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -94,29 +92,9 @@ class _EchoTelnetHandler(socketserver.BaseRequestHandler):
             server.untrack(self.request)
 
 
-def _skip_terminal_proxy_product_gap() -> None:
-    """Permanent de-scope: Go and C# serve no terminal page beside the proxy.
-
-    They ship the wire-equivalent ``uterm proxy`` CLI (WS → telnet/SSH); this
-    suite needs the page as well.
-    """
-    name = backend_name()
-    if name in ("go", "csharp"):
-        pytest.skip(
-            f"permanent de-scope: Go/C# `uterm proxy` serves the WebSocket without a "
-            f"terminal page (UTERM_TEST_BACKEND={name})"
-        )
-
-
-@pytest.fixture(autouse=True)
-def _skip_non_python_terminal_proxy() -> None:
-    _skip_terminal_proxy_product_gap()
-
-
 @pytest.fixture(scope="session")
 def terminal_proxy_server() -> Generator[tuple[str, list[bytes]], None, None]:
     """The address of the terminal page, and what the telnet host received."""
-    _skip_terminal_proxy_product_gap()
     received_chunks: list[bytes] = []
     telnet_server = _ThreadedEchoServer(("127.0.0.1", 0), received_chunks)
     telnet_thread = threading.Thread(target=telnet_server.serve_forever, daemon=True)

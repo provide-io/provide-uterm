@@ -531,6 +531,7 @@ public static class ConfigLoader
         if (t.TryGetValue("xterm_cdn", out var xc) && xc is string xcs) ui.XtermCdn = xcs;
         if (t.TryGetValue("xterm_cdn_integrity", out var xi) && xi is string xis) ui.XtermCdnIntegrity = xis;
         if (t.TryGetValue("fitaddon_cdn", out var fc) && fc is string fcs) ui.FitAddonCdn = fcs;
+        if (t.TryGetValue("fonts_cdn", out var fo) && fo is string fos) ui.FontsCdn = fos;
         if (t.TryGetValue("fitaddon_cdn_integrity", out var fi) && fi is string fis) ui.FitAddonCdnIntegrity = fis;
     }
 
