@@ -6,6 +6,7 @@
 package serverauth
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -271,5 +272,46 @@ func TestDERThatIsNoPublicKey(t *testing.T) {
 	}
 	if !isPublicDER([]byte{derSequence, 0x82, 0x00, 0x06, derInteger, 1, 1, derInteger, 1, 1}) {
 		t.Error("a PKCS #1 key with a long length is not recognized")
+	}
+}
+
+// Whitespace is no secret: anybody can guess it.
+func TestABlankSecretVerifiesNothing(t *testing.T) {
+	for _, blank := range []string{"", " ", "\t\n", strings.Repeat(" ", 40)} {
+		auth := jwtAuthConfig()
+		auth.JWTPublicKeyPEM = &blank
+		if _, err := NewLocalIdentityProvider(auth, nil).PrincipalFromJWTToken(forge(t, jwt.SigningMethodHS256, blank+" ")); err == nil {
+			t.Errorf("%q signs", blank)
+		}
+		if _, err := NewLocalIdentityProvider(auth, nil).PrincipalFromJWTToken(forge(t, jwt.SigningMethodHS256, blank)); err == nil {
+			t.Errorf("%q signs", blank)
+		}
+	}
+}
+
+// A mode nobody has heard of, or that names no way to sign in, lets in who has
+// an API key and never falls back to tokens.
+func TestAnUnknownModeTakesOnlyAnAPIKey(t *testing.T) {
+	for _, mode := range []string{"", "api_key", "webhook", "unheard-of", "dev_token"} {
+		auth := jwtAuthConfig()
+		auth.Mode, auth.APIKeysEnabled = mode, true // pragma: allowlist secret
+		keys := NewApiKeyStore()
+		raw, _, err := keys.CreateForTenant("acme", "operator", NewSet("operator"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		idp := NewLocalIdentityProvider(auth, keys)
+		token := map[string]string{"Authorization": "Bearer " + forge(t, jwt.SigningMethodHS256, testKey)}
+		if p, err := idp.Authenticate(context.Background(), &Request{Headers: token}); err == nil {
+			t.Errorf("mode %q: a token made %s %v", mode, p.SubjectID, p.Roles.Sorted())
+		}
+		p, err := idp.Authenticate(context.Background(), &Request{Headers: map[string]string{"X-API-Key": raw}})
+		if err != nil || !p.Roles.Has("operator") {
+			t.Errorf("mode %q with an API key: %+v, %v", mode, p, err)
+		}
+		auth.Mode = "jwt"
+		if _, err := idp.Authenticate(context.Background(), &Request{Headers: token}); err != nil {
+			t.Errorf("the token is no good: %v", err)
+		}
 	}
 }

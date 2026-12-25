@@ -262,7 +262,7 @@ func (p *LocalIdentityProvider) jwtKeyFunc(token *jwt.Token) (any, error) {
 	if p.Auth.JWTJWKSURL != nil && strings.TrimSpace(*p.Auth.JWTJWKSURL) != "" {
 		return resolveJWKSKey(*p.Auth.JWTJWKSURL, token)
 	}
-	if p.Auth.JWTPublicKeyPEM != nil && *p.Auth.JWTPublicKeyPEM != "" {
+	if !isBlank(p.Auth.JWTPublicKeyPEM) {
 		if strings.HasPrefix(token.Method.Alg(), "HS") {
 			return hmacSecret(*p.Auth.JWTPublicKeyPEM)
 		}

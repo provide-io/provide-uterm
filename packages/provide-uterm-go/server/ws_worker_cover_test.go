@@ -7,6 +7,7 @@ package server
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -147,4 +148,19 @@ func TestWorkerWSPeriodicCleanupExpiresStaleLease(t *testing.T) {
 		}
 		return false
 	})
+}
+
+// A blank worker token is a missing one: it admits nobody who is not signed in,
+// whatever blanks they send.
+func TestABlankWorkerTokenAdmitsNobody(t *testing.T) {
+	for _, blank := range []string{"", " ", "\t"} {
+		ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
+			deps.Hub = hub.NewTermHub(hub.TermHubConfig{Clock: deps.Clock, WorkerToken: &blank})
+		})
+		for _, sent := range []map[string]string{nil, {"Authorization": "Bearer " + blank}, {"Authorization": "Bearer"}} {
+			if rec := ts.do("GET", "/ws/worker/w1/term", "", sent); rec.Code != http.StatusUnauthorized {
+				t.Errorf("token %q, sent %v: %d %s", blank, sent, rec.Code, rec.Body)
+			}
+		}
+	}
 }
