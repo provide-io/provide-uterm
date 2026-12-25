@@ -54,7 +54,7 @@ async def handle_socket_message(runtime: RuntimeProtocol, ws: CFWebSocket, raw: 
             # branch below can hold runtime-only control types like "ack".
             frame_type: str | None = frame.get("type")
             if frame_type == "snapshot":
-                runtime.last_snapshot = {"type": "snapshot", "screen": frame.get("screen", ""), "ts": frame.get("ts")}
+                runtime.last_snapshot = dict(frame)
                 runtime.store.save_snapshot(runtime.worker_id, runtime.last_snapshot)
             elif frame_type == "worker_hello":
                 mode = frame.get("mode")

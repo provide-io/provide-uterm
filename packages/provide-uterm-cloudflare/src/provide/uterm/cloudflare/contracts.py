@@ -83,6 +83,13 @@ def _finite(value: Any) -> float | None:
     return number if math.isfinite(number) else None
 
 
+def _about_the_screen(value: dict[str, Any]) -> dict[str, Any]:
+    """What a snapshot says besides the text: the cursor, the size and the prompt, as far as they are given."""
+    said = {name: value.get(name) for name in ("cursor", "prompt_detected") if isinstance(value.get(name), dict)}
+    sizes = {name: value.get(name) for name in ("cols", "rows")}
+    return said | {name: size for name, size in sizes.items() if type(size) is int and size > 0}
+
+
 def _normalize_frame(value: dict[str, Any], *, limits: MessageLimits) -> Frame:
     frame_type = value.get("type")
     if not isinstance(frame_type, str):
@@ -100,6 +107,7 @@ def _normalize_frame(value: dict[str, Any], *, limits: MessageLimits) -> Frame:
         normalized["data"] = data
     elif frame_type == "snapshot":
         normalized["screen"] = str(value.get("screen", ""))
+        cast("dict[str, Any]", normalized).update(_about_the_screen(value))
     elif frame_type == "term":
         normalized["data"] = str(value.get("data", ""))
     elif frame_type == "control":
