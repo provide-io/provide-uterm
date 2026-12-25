@@ -23,7 +23,7 @@ public sealed partial class UtermServer
     {
         // Pending requests past their deadline become a timeout, and long-settled ones are pruned.
         Sweep(_deps.ApprovalSweepInterval ?? DefaultApprovalSweepInterval, _deps.Hub.Approvals.CleanupExpired);
-        Sweep(TimeSpan.FromSeconds(_deps.Config.ControlPlane.ReapIntervalS), () => _deps.Audit.KeepHeadAsync(_sweeping.Token));
+        Sweep(TimeSpan.FromSeconds(_deps.Config.ControlPlane.ReapIntervalS), SweepControlPlaneAsync);
         if (_deps.Config.Recording.RetentionS > 0 && _recording is LocalFileStore files)
         {
             Sweep(_deps.RecordingSweepInterval ?? DefaultRecordingSweepInterval, () => DeleteOldRecordings(files));
@@ -51,9 +51,27 @@ public sealed partial class UtermServer
         }
     }
 
+    private async Task SweepControlPlaneAsync()
+    {
+        await _deps.Audit.KeepHeadAsync(_sweeping.Token).ConfigureAwait(false);
+        try
+        {
+            var deleted = await _deps.ControlPlane.ReapAsync(_clock.Wall(), _deps.Config.ControlPlane.ReapRetentionS, _sweeping.Token)
+                .ConfigureAwait(false);
+            if (deleted > 0) _deps.Hub.Log("info", $"control_plane_reap deleted_rows={deleted}");
+        }
+        catch (Exception error)
+        {
+            // The next one may find a control plane that is well again.
+            _deps.Hub.Log("error", $"control_plane_reap_error error={error.Message}");
+        }
+    }
+
     private void DeleteOldRecordings(LocalFileStore files) => files.DeleteOlderThan(
         _deps.Config.Recording.RetentionS,
         _clock.Wall(),
+        _deps.Registry.ListWithDefinitions().Select(item => item.Status!).Where(status => status.LifecycleState != SessionLifecycleState.Stopped)
+            .Select(status => status.SessionId).ToHashSet(),
         (path, age) => _deps.Hub.Log("info", $"recording_retention_sweep path={path} age_s={(long)age}"),
         (path, error) => _deps.Hub.Log("error", $"recording_retention_sweep_error path={path} error={error.Message}"));
 

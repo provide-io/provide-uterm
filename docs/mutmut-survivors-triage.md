@@ -505,7 +505,7 @@ truncation lines — which violated the "no pragma when the line hosts a killabl
 sibling" policy above (the `"utf-8"` decoder/encoder and `"replace"` handler each
 host killable `"XXutf-8XX"`/`"XXreplaceXX"`→LookupError and `errors=None`→
 UnicodeDecodeError siblings). The pragmas were removed; the killable siblings are
-now killed by a fork-free suite (`test_connector_mutation_mocked_part2.py`:
+now killed by a fork-free suite (`test_connector_kill_mocked.py`:
 invalid-UTF-8→U+FFFD; buffer cap at exactly 32769), and the 3 genuine residuals —
 two `utf-8`→`UTF-8` codec case-folds and the `> 32768`→`>=` clamp no-op — are
 documented in `mutation_equivalents.toml` with exact mutant IDs. Mutant set + IDs

@@ -49,8 +49,9 @@ public sealed partial class Controller
             return Refusal(groupId, data, string.IsNullOrEmpty(decision.Reason) ? BlockedByPolicy : decision.Reason);
         }
 
-        var approvalId = _hub?.Hold(
-            groupId, members, data, principal.SubjectId, release => ReleaseAsync(groupId, data, principal, quiesceMs, maxResponseMs, release));
+        var approvalId = _hub is null ? null : await _hub.HoldAsync(
+            groupId, members, data, principal.SubjectId,
+            release => ReleaseAsync(groupId, data, principal, quiesceMs, maxResponseMs, release), ct).ConfigureAwait(false);
         return approvalId is null
             ? Refusal(groupId, data, "fan-out approval store is unavailable")
             : new Result
@@ -78,13 +79,13 @@ public sealed partial class Controller
         }
 
         var delivered = result.Results.Exists(session => session.Ok);
-        var failed = string.Join(',', result.FailedSessions);
         return new ApprovalDelivery(
             delivered,
             result.Error is not null ? "fanout_error:" + result.Error
-                : failed.Length > 0 ? (delivered ? "fanout_partial_failure:" : "fanout_delivery_failed:") + failed
+                : result.FailedSessions.Count > 0 ? (delivered ? "fanout_partial_failure" : "fanout_delivery_failed")
                 : delivered ? null
-                : "fanout_no_targets");
+                : "fanout_no_targets",
+            result.FailedSessions);
     }
 
     private Result Refusal(string groupId, string data, string error) => new()

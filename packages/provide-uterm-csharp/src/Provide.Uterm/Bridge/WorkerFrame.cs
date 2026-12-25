@@ -37,10 +37,9 @@ internal static class WorkerFrame
             },
             _ => BuildStatus(sent, now),
         };
-        // JSON has no way to write these, so no browser could read the frame.
-        if (wrong.Length == 0 && built.FirstOrDefault(one => !Finite(one.Value)).Key is { } endless)
+        foreach (var (name, value) in built)
         {
-            wrong = $"{endless}: Input should be a finite number";
+            if (wrong.Length == 0 && (Unsendable(name) ?? Unsendable(value)) is { } unsendable) wrong = $"{name}: {unsendable}";
         }
 
         return wrong.Length == 0 ? built : null;
@@ -98,12 +97,17 @@ internal static class WorkerFrame
         return cursor;
     }
 
-    private static bool Finite(object? value) => value switch
+    /// <summary>
+    /// Why no browser can be sent it, or null: JSON has no way to write a number that is
+    /// not finite, and UTF-8 none for half of a character, which JSON has an escape for.
+    /// </summary>
+    private static string? Unsendable(object? value) => value switch
     {
-        double number => double.IsFinite(number),
-        Dictionary<string, object?> map => map.Values.All(Finite),
-        string => true,
-        IEnumerable list => list.Cast<object?>().All(Finite),
-        _ => true,
+        double number when !double.IsFinite(number) => "Input should be a finite number",
+        string text when Annotation.Annotation.HasLoneSurrogate(text) => "Input should be a valid string",
+        Dictionary<string, object?> map => map.Select(one => Unsendable(one.Key) ?? Unsendable(one.Value)).FirstOrDefault(one => one is not null),
+        string => null,
+        IEnumerable list => list.Cast<object?>().Select(Unsendable).FirstOrDefault(one => one is not null),
+        _ => null,
     };
 }

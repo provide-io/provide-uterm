@@ -137,12 +137,10 @@ public sealed class IdentityGoldenTests
     [InlineData("""{"type":"identity","version":1,"subject":"\ud800"}""")]
     [InlineData("""{"type":"identity","version":1,"subject":"x","claims":{"\udc00":1}}""")]
     [InlineData("""{"type":"identity","version":1,"subject":"x","claims":{"a":["\ud800x"]}}""")]
-    public void Lone_surrogate_escape_is_a_rejected_frame(string payload)
+    public void Half_of_a_character_ends_no_stream_and_is_no_identity(string payload)
     {
-        var decoder = new ControlFrameDecoder();
-        var error = Assert.Throws<ProtocolException>(
-            () => decoder.Feed($"\u0010\u0002{payload.Length:x8}:{payload}"));
-        Assert.Equal("invalid control json", error.Message);
+        var chunk = Assert.IsType<ControlChunk>(Assert.Single(new ControlFrameDecoder().Feed($"\u0010\u0002{payload.Length:x8}:{payload}")));
+        Assert.Null(Identity.ParseIdentityFrame(chunk.Control, Secret));
     }
 
     [Fact]

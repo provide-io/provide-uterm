@@ -133,16 +133,7 @@ public sealed partial class UtermServer
             lease.AwaitingApproval = approval.Id;
         }
 
-        await _deps.Hub.Conn.BroadcastToBrowsersAsync(
-            context.WorkerId,
-            new Dictionary<string, object?>
-            {
-                ["type"] = "approval_pending",
-                ["command"] = command,
-                ["request_id"] = approval.Id,
-                ["expires_at"] = approval.ExpiresAt,
-            },
-            ct).ConfigureAwait(false);
+        await _deps.Hub.AnnounceHoldAsync(approval, ct).ConfigureAwait(false);
         return Results.Json(
             new { ok = false, status = "approval_required", request_id = approval.Id, expires_at = approval.ExpiresAt },
             JsonOpts,

@@ -15,6 +15,8 @@ internal static class OutputRedaction
 {
     private static readonly StreamRedactor ServerRules = new(RedactionDefaults.DefaultRules());
 
+    public static string WithoutSecrets(string text) => ServerRules.Redact(text);
+
     /// <summary>Whether events of this type carry what the terminal showed, or somebody's words about it.</summary>
     public static bool IsContent(string? type) => type is "term" or "snapshot" or "analysis" or "annotation";
 

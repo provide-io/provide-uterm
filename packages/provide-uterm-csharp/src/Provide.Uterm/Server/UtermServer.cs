@@ -99,6 +99,9 @@ public sealed partial class UtermServer : IAsyncDisposable
         _startTime = _clock.Wall();
         _resumeTokens = new ResumeTokenStore(_clock);
         _deckMux = new DeckMuxPresence(new HubDeckMuxBroadcaster(_deps.Hub));
+
+        // An admin of the one session, by a share link say, may not decide.
+        deps.Hub.DecidesApprovals = (browser, role) => role == "admin" && browser is BrowserWsConn { Principal: var who } && deps.Authz.IsAdmin(who);
         if (deps.WebSocketFragmentObserved is { } fragmentObserved)
         {
             _browserFragmentObserved = (count, final) => fragmentObserved("browser", count, final);

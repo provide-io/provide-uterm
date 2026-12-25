@@ -238,6 +238,7 @@ public sealed class InMemorySessionRegistry : ISessionRegistry
             if (!_status.TryGetValue(sessionId, out var st)) return null;
             st.LifecycleState = SessionLifecycleState.Stopped;
             st.Connected = false;
+            st.ConfigPendingRestart = false; // The next connector is built from the stored definition.
             st.IsHijacked = false;
             st.StoppedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
             return CloneStatus(st);
@@ -275,6 +276,7 @@ public sealed class InMemorySessionRegistry : ISessionRegistry
         {
             if (!_status.TryGetValue(sessionId, out var st)) return null;
             st.InputMode = inputMode;
+            if (_defs.TryGetValue(sessionId, out var def)) def.InputMode = inputMode;
             return CloneStatus(st);
         }
     }

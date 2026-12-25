@@ -453,6 +453,163 @@
       "read": "download"
     }
   ],
+  "startup_states": [
+    {
+      "name": "nothing happens",
+      "released": [],
+      "steps": []
+    },
+    {
+      "name": "a hijack begins",
+      "released": [
+        {
+          "hijacked": true,
+          "input_mode": "hijack",
+          "lease_expires_at": "a time",
+          "owner": "other",
+          "type": "hijack_state"
+        }
+      ],
+      "steps": [
+        "hijack"
+      ]
+    },
+    {
+      "name": "a hijack begins and ends",
+      "released": [
+        {
+          "hijacked": false,
+          "input_mode": "hijack",
+          "lease_expires_at": null,
+          "owner": null,
+          "type": "hijack_state"
+        }
+      ],
+      "steps": [
+        "hijack",
+        "release"
+      ]
+    },
+    {
+      "name": "a hijack begins, then something else happens",
+      "released": [
+        {
+          "hijacked": true,
+          "input_mode": "hijack",
+          "lease_expires_at": "a time",
+          "owner": "other",
+          "type": "hijack_state"
+        },
+        {
+          "type": "presence_sync"
+        }
+      ],
+      "steps": [
+        "hijack",
+        "http_req",
+        "presence_sync"
+      ]
+    },
+    {
+      "name": "the hijack changes behind something else",
+      "released": [
+        {
+          "type": "presence_sync"
+        },
+        {
+          "hijacked": false,
+          "input_mode": "hijack",
+          "lease_expires_at": null,
+          "owner": null,
+          "type": "hijack_state"
+        }
+      ],
+      "steps": [
+        "hijack",
+        "presence_sync",
+        "release"
+      ]
+    },
+    {
+      "name": "the input mode changes",
+      "released": [
+        {
+          "input_mode": "open",
+          "type": "input_mode_changed"
+        },
+        {
+          "hijacked": false,
+          "input_mode": "open",
+          "lease_expires_at": null,
+          "owner": null,
+          "type": "hijack_state"
+        }
+      ],
+      "steps": [
+        "open"
+      ]
+    },
+    {
+      "name": "the input mode changes twice",
+      "released": [
+        {
+          "input_mode": "open",
+          "type": "input_mode_changed"
+        },
+        {
+          "input_mode": "hijack",
+          "type": "input_mode_changed"
+        },
+        {
+          "hijacked": false,
+          "input_mode": "hijack",
+          "lease_expires_at": null,
+          "owner": null,
+          "type": "hijack_state"
+        }
+      ],
+      "steps": [
+        "open",
+        "hijack mode"
+      ]
+    },
+    {
+      "name": "the worker goes",
+      "released": [
+        {
+          "type": "worker_disconnected"
+        }
+      ],
+      "steps": [
+        "worker_disconnected"
+      ]
+    },
+    {
+      "name": "the worker goes and comes back",
+      "released": [
+        {
+          "type": "worker_disconnected"
+        },
+        {
+          "type": "worker_connected"
+        }
+      ],
+      "steps": [
+        "worker_disconnected",
+        "worker_connected"
+      ]
+    },
+    {
+      "name": "what is said again or is of no use later",
+      "released": [],
+      "steps": [
+        "term",
+        "presence_update",
+        "status",
+        "analysis"
+      ]
+    }
+  ],
   "startup_window": [
     {
       "broadcast": [

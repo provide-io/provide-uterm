@@ -203,6 +203,29 @@ public sealed class DeckMuxWireGoldenTests
         }
     }
 
+    /// <summary>
+    /// This port keeps no queue of keystrokes, so of the corpus' queue only this holds
+    /// here: keys that are no text are told to nobody, and the browser stays.
+    /// </summary>
+    [Fact]
+    public async Task Queued_keys_that_are_no_text_are_told_to_nobody()
+    {
+        using var golden = JsonDocument.Parse(File.ReadAllText(TestData.PathTo("deckmux_service_golden.json")));
+        var rows = golden.RootElement.GetProperty("queue").GetProperty("broadcast_on_no_text").EnumerateArray().ToList();
+        Assert.Equal(8, rows.Count);
+        var hub = new RecordingBroadcaster();
+        var service = new DeckMuxPresence(hub);
+        var ws = new object();
+        await service.OnBrowserConnectAsync("w", ws, "operator");
+        foreach (var row in rows)
+        {
+            await service.HandleMessageAsync("w", ws, FromWire($"{{\"type\": \"queued_input\", \"keys\": {row.GetProperty("keys").GetRawText()}}}"));
+            Assert.Empty(hub.Sent);
+        }
+
+        Assert.Equal(1, service.GetStore("w").Count);
+    }
+
     // Compared as text, because what matters is how each number is written.
     [Fact]
     public async Task Number_literals_survive_a_presence_update()

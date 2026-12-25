@@ -35,6 +35,21 @@ internal sealed class EmptyFanoutOutputSubscription : IFanoutOutputSubscription
 
 internal static class OutputCollector
 {
+    /// <summary>What is kept of a member's output, in bytes of UTF-8: the newest.</summary>
+    internal const int MaxOutputBytes = 1024 * 1024;
+
+    /// <summary>The end of a text, as many bytes of UTF-8 as may be and no part of a character.</summary>
+    private static string Newest(string text)
+    {
+        // No char is more than three bytes, so most output need not be encoded to know.
+        if (text.Length <= MaxOutputBytes / 3) return text;
+        var bytes = Encoding.UTF8.GetBytes(text);
+        if (bytes.Length <= MaxOutputBytes) return text;
+        var from = bytes.Length - MaxOutputBytes;
+        while ((bytes[from] & 0xC0) == 0x80) from++;
+        return Encoding.UTF8.GetString(bytes, from, bytes.Length - from);
+    }
+
     internal static async Task<(string Output, int ElapsedMs, bool DeadlineExceeded)> CollectAsync(
         IFanoutOutputSubscription subscription,
         int quiesceMs,
@@ -80,6 +95,11 @@ internal static class OutputCollector
             if (string.Equals(item.Type, "term", StringComparison.Ordinal))
             {
                 term.Append(item.Text);
+                if (term.Length > 2 * MaxOutputBytes)
+                {
+                    var newest = Newest(term.ToString());
+                    term.Clear().Append(newest);
+                }
             }
             else if (string.Equals(item.Type, "snapshot", StringComparison.Ordinal))
             {
@@ -95,6 +115,6 @@ internal static class OutputCollector
         // stalled near the end.
         var deadlineExceeded = subscription.Pending > 0;
 
-        return (term.Length > 0 ? term.ToString() : snapshot, (int)clock.ElapsedMilliseconds, deadlineExceeded);
+        return (Newest(term.Length > 0 ? term.ToString() : snapshot), (int)clock.ElapsedMilliseconds, deadlineExceeded);
     }
 }

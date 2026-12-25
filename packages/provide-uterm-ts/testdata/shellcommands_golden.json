@@ -2103,6 +2103,66 @@
       }
     },
     {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 2 --rows 1 {base}/x",
+      "name": "a picture larger than its screen",
+      "output": "\u001b[31merror:\u001b[0m cannot decode image: image is too large\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAAKAAAALAAAAAAFAAQAAAIMBAgQIECAAAECBAgUADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 2 --rows 1 {base}/x",
+      "name": "a picture beside its screen",
+      "output": "\u001b[31merror:\u001b[0m cannot decode image: image is too large\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAAKAAAALAQAAAABAAEAAAICRAEAOw==",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 2 --rows 1 {base}/x",
+      "name": "the second picture is outside",
+      "output": "\u001b[31merror:\u001b[0m cannot decode image: image is too large\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAAKAAAALAAAAAAEAAQAAAIKBAgQIECAAAECBQAh+QQACgAAACwAAAAAYOoBAAACAkQBADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
       "animation": {
         "fps": 10.0,
         "frames": [
