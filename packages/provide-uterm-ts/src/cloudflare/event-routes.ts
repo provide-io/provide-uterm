@@ -10,6 +10,7 @@
  * `provide.uterm.cloudflare.api.http_routes._session`.
  */
 
+import { MAX_SEARCHED_CHARS } from "../patterns/index.ts";
 import { pyStr } from "../pycompat/index.ts";
 import { jsonResponse } from "./http.ts";
 import { intOr } from "./numbers.ts";
@@ -25,9 +26,6 @@ const RECORDING = { fallback: 200, max: 500 } as const;
 
 /** The longest pattern to choose events by. The hosted server's own limit. */
 const MAX_WATCH_PATTERN_CHARS = 200;
-
-/** How much of a screen it is looked for in. */
-const MAX_WATCHED_CHARS = 8192;
 
 /**
  * How much of events is read for one answer, in characters.
@@ -63,7 +61,7 @@ export const events: SessionHandler = async ({ session, url }) =>
 
 /** The text on the screen that an event is about, as far as it is looked at. */
 const screenOf = ({ data }: SessionEvent): string =>
-  pyStr((data as { screen?: unknown }).screen ?? "").slice(0, MAX_WATCHED_CHARS);
+  pyStr((data as { screen?: unknown }).screen ?? "").slice(0, MAX_SEARCHED_CHARS);
 
 /** The newest events of the kinds and with the text on the screen that a caller asks for, oldest of them first. */
 export const watchEvents: SessionHandler = async ({ session, url: { searchParams: query } }) => {
@@ -75,7 +73,7 @@ export const watchEvents: SessionHandler = async ({ session, url: { searchParams
   const found: SessionEvent[] = [];
   let left = MAX_EVENT_PAGE_CHARS;
   for (const { size, ...event } of store.newestEvents(workerId, MAX_EVENT_PAGE_CHARS)) {
-    if ((types.size > 0 && !types.has(event.type)) || !filter.test(screenOf(event))) {
+    if ((types.size > 0 && !types.has(event.type)) || !filter.isIn(screenOf(event))) {
       continue;
     }
     left -= size;

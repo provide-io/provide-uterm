@@ -15,10 +15,11 @@
 
 import type { AcquireResult } from "../bridge/coordinator.ts";
 import type { HijackSession } from "../hub/index.ts";
-import { extractPromptId, type PromptRegexError, type SnapshotGuards, snapshotMatches } from "../hub/rest-helpers.ts";
+import { extractPromptId, type PromptRegexError } from "../hub/rest-helpers.ts";
+import { IGNORECASE, MULTILINE } from "../patterns/index.ts";
 import { pyInt } from "../pycompat/index.ts";
 import { eventPage } from "./event-routes.ts";
-import { compileGuard } from "./guards.ts";
+import { compileGuard, isExpected, type ScreenGuard } from "./guards.ts";
 import { jsonResponse, notFound } from "./http.ts";
 import { type Bounds, intOr } from "./numbers.ts";
 import type { Session } from "./session.ts";
@@ -193,11 +194,11 @@ const step: HijackHandler = async (asked) => {
 };
 
 /** What a caller wants to see before anything is typed. */
-function guardsOf(payload: Payload): SnapshotGuards | undefined {
-  const expectPromptId = textField(payload, "expect_prompt_id");
+function guardOf(payload: Payload): ScreenGuard | undefined {
+  const promptId = textField(payload, "expect_prompt_id");
   try {
-    const expectRegex = compileGuard(textField(payload, "expect_regex"));
-    return expectPromptId === "" && expectRegex === undefined ? undefined : { expectPromptId, expectRegex };
+    const pattern = compileGuard(textField(payload, "expect_regex"), IGNORECASE | MULTILINE);
+    return promptId === "" && pattern === undefined ? undefined : { promptId, pattern };
   } catch (error) {
     const { message, kind, maxLength } = error as PromptRegexError;
     throw new Refusal(400, message, kind === "too_long" ? { max: maxLength } : {});
@@ -211,7 +212,7 @@ function guardsOf(payload: Payload): SnapshotGuards | undefined {
  *
  * @returns That screen.
  */
-async function promptOf(session: Session, guards: SnapshotGuards, payload: Payload): Promise<typeof screen> {
+async function promptOf(session: Session, guard: ScreenGuard, payload: Payload): Promise<typeof screen> {
   const { state } = session;
   let screen: typeof state.snapshot;
   const isThere = (): boolean => {
@@ -219,7 +220,7 @@ async function promptOf(session: Session, guards: SnapshotGuards, payload: Paylo
       session.requestSnapshot();
     }
     screen = state.snapshot;
-    return snapshotMatches(screen, guards);
+    return isExpected(screen, guard);
   };
   const timeoutMs = milliseconds(payload.timeout_ms, PROMPT_TIMEOUT_MS);
   if (!(await pollUntil(isThere, timeoutMs, milliseconds(payload.poll_interval_ms, PROMPT_POLL_MS)))) {
@@ -239,12 +240,12 @@ const send: HijackHandler = async (asked) => {
   if ([...keys].length > max) {
     throw new Refusal(400, "keys too long", { max });
   }
-  const guards = guardsOf(payload);
+  const guard = guardOf(payload);
   let screen = session.state.snapshot;
-  if (guards !== undefined) {
+  if (guard !== undefined) {
     leaseOf(asked);
     // Before anything is typed, which cannot be taken back.
-    screen = await promptOf(session, guards, payload);
+    screen = await promptOf(session, guard, payload);
   }
   const expiresAt = await session.exclusive(async () => {
     const { leaseExpiresAt } = leaseOf(asked);

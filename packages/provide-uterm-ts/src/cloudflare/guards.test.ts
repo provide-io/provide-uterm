@@ -6,7 +6,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { MAX_EXPECT_REGEX_LEN, PromptRegexError } from "../hub/rest-helpers.ts";
-import { compileFilter, compileGuard, FilterError } from "./guards.ts";
+import { IGNORECASE, MULTILINE } from "../patterns/index.ts";
+import { compileGuard, isExpected } from "./guards.ts";
 
 interface Row {
   pattern: string;
@@ -24,7 +25,7 @@ const GOLDEN = JSON.parse(readFileSync(new URL("../../testdata/cfguards_golden.j
 
 /** What becomes of one pattern. */
 function outcome(pattern: string): Omit<Row, "pattern"> {
-  let compiled: RegExp | undefined;
+  let compiled: ReturnType<typeof compileGuard>;
   try {
     compiled = compileGuard(pattern);
   } catch (error) {
@@ -34,18 +35,15 @@ function outcome(pattern: string): Omit<Row, "pattern"> {
   if (compiled === undefined) {
     return { none: true };
   }
-  return { matches: GOLDEN.screens.filter((screen) => compiled.test(screen)) };
+  return { matches: GOLDEN.screens.filter((screen) => compiled.isIn(screen)) };
 }
-
-/** What CPython reads as a literal, or refuses, and this engine does not. */
-const OF_THE_ENGINE = new Set(["{3}", "a{\u0663}"]);
 
 describe("a prompt guard", () => {
   it("is as long as the reference lets it be", () => {
     expect(GOLDEN.max_length).toBe(MAX_EXPECT_REGEX_LEN);
   });
 
-  it.each(GOLDEN.guards.filter(({ pattern }) => !OF_THE_ENGINE.has(pattern)))("reads $pattern", (row) => {
+  it.each(GOLDEN.guards)("reads $pattern", (row) => {
     const { pattern, ...expected } = row;
     expect(outcome(pattern)).toEqual(expected);
   });
@@ -61,30 +59,28 @@ describe("a prompt guard", () => {
     const long = refusal("a".repeat(MAX_EXPECT_REGEX_LEN + 1));
     expect(long).toBeInstanceOf(PromptRegexError);
     expect(long).toMatchObject({ kind: "too_long", maxLength: MAX_EXPECT_REGEX_LEN });
-    // Which is that it repeats nothing, and not that it extends anything.
-    expect(refusal("?")).toMatchObject({ message: expect.stringMatching(/^invalid expect_regex: ./) });
-    expect(refusal("a{2,10}b+")).toMatchObject({ message: expect.stringContaining("multiple variable-width") });
-    expect(compileGuard("(a)?")).toBeInstanceOf(RegExp);
     expect(refusal("(")).toMatchObject({ kind: "invalid", message: expect.stringMatching(/^invalid expect_regex: ./) });
+    // Characters are counted, and not halves of them.
+    expect(compileGuard("\u{1f600}".repeat(MAX_EXPECT_REGEX_LEN))?.isIn("")).toBe(false);
   });
 });
 
-describe("a filter", () => {
-  it("is found anywhere, as it is written", () => {
-    const filter = compileFilter("err|fail", 8);
-    expect(["no error", "it failed", "ERR"].map((text) => filter.test(text))).toEqual([true, true, false]);
-    expect(filter.test("no error")).toBe(true);
-    expect(compileFilter("(?i)err", 200).test("ERR")).toBe(true);
-    expect(compileFilter("^b", 200).test("a\nb")).toBe(false);
-    expect(compileFilter("(?m)^b", 200).test("a\nb")).toBe(true);
+describe("a screen", () => {
+  const pattern = compileGuard("^login: $", IGNORECASE | MULTILINE);
+  const screen = (text: string, prompt_id = "login") => ({ screen: text, prompt_detected: { prompt_id } });
+
+  it("is as expected when it has all of it", () => {
+    expect(isExpected(undefined, { promptId: "", pattern: undefined })).toBe(false);
+    expect(isExpected(screen("x\nLOGIN: "), { promptId: "", pattern })).toBe(true);
+    expect(isExpected(screen("x LOGIN: "), { promptId: "", pattern })).toBe(false);
+    expect(isExpected(screen("x\nLOGIN: "), { promptId: "login", pattern })).toBe(true);
+    expect(isExpected(screen("x\nLOGIN: ", "shell"), { promptId: "login", pattern })).toBe(false);
+    expect(isExpected(screen("x"), { promptId: "login", pattern: undefined })).toBe(true);
   });
 
-  it.each([
-    ["123456789", "longer than 8 characters"],
-    ["(a+)+", "may take too long"],
-    ["(", "not a valid regex"],
-    ["(?x)a", "not a valid regex"],
-  ])("is not taken: %s", (pattern, problem) => {
-    expect(() => compileFilter(pattern, 8)).toThrow(new FilterError(problem));
+  it("is looked at where it ends", () => {
+    const far = screen(`login: \n${"x".repeat(8192)}`);
+    expect(isExpected(far, { promptId: "", pattern })).toBe(false);
+    expect(isExpected(screen(`${"x".repeat(8192)}\nlogin: `), { promptId: "", pattern })).toBe(true);
   });
 });
