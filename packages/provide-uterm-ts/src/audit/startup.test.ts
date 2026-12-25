@@ -23,6 +23,15 @@ const golden = loadGolden<{
   chain: AuditRecord[];
   startup: StartupRow[];
   torn: (StartupRow & { lines: string; cut: string | null; log: string })[];
+  torn_bytes: {
+    name: string;
+    lines_hex: string;
+    log_hex: string;
+    head: AuditHead;
+    alarm: string | null;
+    resumed_seq: number;
+    cut: string | null;
+  }[];
   written: { name: string; line: string }[];
 }>("auditchain_golden.json");
 
@@ -66,6 +75,18 @@ describe("the last line of a log a crash cut off", () => {
     expect(`${kept.toString("utf8")}${resumed.needsLineEnd ? "\n" : ""}`).toBe(log);
   });
 
+  it("replays every row of bytes", () => expect(golden.torn_bytes).toHaveLength(7));
+
+  it.each(golden.torn_bytes)("$name", ({ lines_hex, log_hex, head, alarm, resumed_seq, cut }) => {
+    const contents = Buffer.from(lines_hex, "hex");
+    const resumed = resumeAuditLog(contents, head);
+    expect([resumed.alarm?.reason ?? null, resumed.head[0]]).toEqual([alarm, resumed_seq]);
+    expect(resumed.torn === undefined ? null : Buffer.from(resumed.torn).toString("utf8")).toBe(cut);
+    const kept = contents.subarray(0, contents.length - (resumed.torn?.length ?? 0));
+    const mended = Buffer.concat([kept, bytes(resumed.needsLineEnd ? "\n" : "")]);
+    expect(mended.toString("hex")).toBe(log_hex);
+  });
+
   /** The log's first record, and the beginning of a second one. */
   const [first] = golden.chain as [AuditRecord];
   const whole = `${JSON.stringify(first).replace('"ts":1700000000,', '"ts":1700000000.0,')}\n`;
@@ -77,6 +98,12 @@ describe("the last line of a log a crash cut off", () => {
     expect(resumed.head[0]).toBe(1);
     expect(resumed.torn).toEqual(begun.subarray(bytes(whole).length));
     expect(resumed.needsLineEnd).toBe(false);
+  });
+
+  it("is no part of a record if it nests past what a parser follows", () => {
+    const deep = `{"seq":2,"ts":${"[".repeat(200_000)}${"]".repeat(200_000)}}`;
+    const resumed = resumeAuditLog(bytes(whole + deep), undefined);
+    expect(resumed).toMatchObject({ alarm: { first_bad_seq: 2 }, torn: undefined, needsLineEnd: true });
   });
 
   it.each(['{"seq":2,"ts":1.0} ', '{"seq":2,"ts":-Infinity,"detail":{"\\"NaN":NaN}}'])(

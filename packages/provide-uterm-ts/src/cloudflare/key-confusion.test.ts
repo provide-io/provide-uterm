@@ -31,7 +31,7 @@ const {
   jwt_key_confusion: {
     now: number;
     keys: Record<string, string>;
-    cases: Array<Row & { key: string; startup: "accepted" | "refused" }>;
+    cases: Array<Row & { key: string }>;
   };
   jwks_key_confusion: { now: number; keys: unknown[]; cases: Array<Row & { kid: string; with: string | null }> };
   jwt_key_kinds: {
@@ -85,11 +85,8 @@ describe("a pinned key", () => {
         JWT_PUBLIC_KEY_PEM: pem,
         WORKER_BEARER_TOKEN: "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq", // pragma: allowlist secret
       });
-    if (row.startup === "accepted") {
-      expect(load).not.toThrow();
-    } else {
-      expect(load).toThrow(CloudflareConfigError);
-    }
+    // Whatever the server makes of it, a pinned key with no URL starts no Worker.
+    expect(load).toThrow(CloudflareConfigError);
     // Verification reads a key set only, so a pinned key makes nobody anybody.
     await expect(
       decodeJwt(row.token, settings({ algorithms, public_key_pem: pem }), { now: pinned.now }),
