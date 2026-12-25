@@ -448,6 +448,27 @@ doc = false
 bench = false
 
 [[bin]]
+name = "vnc_client_input"
+path = "fuzz_targets/vnc_client_input.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "vnc_handshake"
+path = "fuzz_targets/vnc_handshake.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "vnc_server_messages"
+path = "fuzz_targets/vnc_server_messages.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "vt_stream_feed"
 path = "fuzz_targets/vt_stream_feed.rs"
 test = false

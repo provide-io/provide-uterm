@@ -11,7 +11,10 @@ use provide_uterm::tunnelclient::{
 
 fuzz_target!(|data: &[u8]| {
     if let Ok(frame) = decode_frame(data) {
-        assert_eq!(encode_frame(frame.channel, &frame.payload, frame.flags), data);
+        assert_eq!(
+            encode_frame(frame.channel, &frame.payload, frame.flags),
+            data
+        );
         let _ = decode_control(&frame.payload);
     }
     let _ = decode_action_message(false, data);
