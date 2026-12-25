@@ -20,6 +20,8 @@ import time
 import uuid
 from typing import TYPE_CHECKING, Any
 
+from provide.uterm.cloudflare.api._body import body_problem, read_json_or_default
+
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.cf_types import json_response
 else:
@@ -28,9 +30,17 @@ else:
     except ImportError:  # pragma: no cover
         from cf_types import json_response  # type: ignore[import-not-found,no-redef]
 
-_MUTABLE_FIELDS = frozenset(
-    {"name", "host", "port", "username", "tags", "input_mode", "recording_enabled", "visibility"}
-)
+_MUTABLE_FIELDS = {
+    "name": "string",
+    "host": "string",
+    "port": "port",
+    "username": "string",
+    "tags": "strings",
+    "input_mode": "string",
+    "recording_enabled": "flag",
+    "visibility": "string",
+}
+_FIELDS = {"connector_type": "string", **_MUTABLE_FIELDS}
 _CONNECTOR_TYPES = frozenset({"ssh", "telnet", "websocket", "ushell", "shell"})
 
 
@@ -127,27 +137,26 @@ async def _get(kv: object, pid: str, principal_id: str) -> object:
 
 
 async def _create(request: object, kv: object, principal_id: str) -> object:
-    try:
-        raw = await request.json()  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-        body = raw.to_py() if hasattr(raw, "to_py") else raw
-    except Exception:
-        body = {}
+    body = await read_json_or_default(request)
+    problem = body_problem(body, _FIELDS)
+    if problem is not None:
+        return json_response({"detail": problem}, status=422)
     now = time.time()
-    ct = str(body.get("connector_type") or "ssh")
+    ct = body.get("connector_type") or "ssh"
     if ct not in _CONNECTOR_TYPES:
         return json_response({"detail": f"invalid connector_type: {ct}"}, status=422)
     profile = {
         "profile_id": f"profile-{uuid.uuid4().hex[:12]}",
         "owner": principal_id,
-        "name": str(body.get("name") or "Unnamed"),
+        "name": body.get("name") or "Unnamed",
         "connector_type": ct,
         "host": body.get("host"),
         "port": body.get("port"),
         "username": body.get("username"),
-        "tags": list(body.get("tags") or []),
-        "input_mode": str(body.get("input_mode") or "open"),
+        "tags": body.get("tags") or [],
+        "input_mode": body.get("input_mode") or "open",
         "recording_enabled": bool(body.get("recording_enabled")),
-        "visibility": str(body.get("visibility") or "private"),
+        "visibility": body.get("visibility") or "private",
         "created_at": now,
         "updated_at": now,
     }
@@ -161,11 +170,10 @@ async def _update(request: object, kv: object, pid: str, principal_id: str) -> o
         return json_response({"detail": f"unknown profile: {pid}"}, status=404)
     if p.get("owner") != principal_id:
         return json_response({"detail": "insufficient privileges"}, status=403)
-    try:
-        raw = await request.json()  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-        body = raw.to_py() if hasattr(raw, "to_py") else raw
-    except Exception:
-        body = {}
+    body = await read_json_or_default(request)
+    problem = body_problem(body, _FIELDS)
+    if problem is not None:
+        return json_response({"detail": problem}, status=422)
     for key in _MUTABLE_FIELDS:
         if key in body:
             p[key] = body[key]

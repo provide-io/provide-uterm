@@ -3,10 +3,14 @@
 
 //! What the server refuses to start with.
 
+use serde_json::json;
+
 use super::super::*;
+use super::security::section;
 use super::{clock, KEY};
 use crate::serverconfig::{
-    Environment, IdentityProvider as Idp, IdpFailure, Secret, SecurityMode, UtermServerConfig,
+    ConfigValue, Environment, IdentityProvider as Idp, IdpFailure, Secret, SecurityMode,
+    UtermServerConfig,
 };
 
 const PUBLIC: &str = "0.0.0.0";
@@ -59,8 +63,10 @@ fn modes() {
         ("dev_token", "127.0.0.2", "server.host"),
         ("dev", "127.0.0.1", "auth.mode"),
         ("none", "127.0.0.1", "auth.mode"),
-        ("", "127.0.0.1", "auth.mode"),
-        ("oauth", "127.0.0.1", "auth.mode"),
+        ("", "127.0.0.1", "ok"),
+        ("api_key", PUBLIC, "ok"),
+        ("webhook", PUBLIC, "ok"),
+        ("oauth", "127.0.0.1", "ok"),
         ("header", "127.0.0.1", "auth.header_mode_acknowledged"),
     ] {
         assert_eq!(refused(config(mode, host)), field, "{mode} on {host}");
@@ -107,6 +113,14 @@ fn secrets_must_be_real_when_reachable() {
             (
                 |c| c.auth.worker_bearer_token = Some(Secret::from("")),
                 "auth.worker_bearer_token",
+            ),
+            (
+                |c| c.auth.worker_bearer_token = Some(Secret::from(" ".repeat(40).as_str())),
+                "auth.worker_bearer_token",
+            ),
+            (
+                |c| c.auth.jwt_public_key_pem = Some(Secret::from(" ".repeat(40).as_str())),
+                "auth.jwt_public_key_pem",
             ),
             (
                 |c| c.auth.worker_bearer_token = Some(Secret::from("hunter2")),
@@ -183,10 +197,6 @@ fn jwt_keys_and_algorithms_must_fit() {
                 "auth.jwt_algorithms",
             ),
             (
-                |c| c.auth.jwt_algorithms = vec!["hs256".to_owned()],
-                "auth.jwt_algorithms",
-            ),
-            (
                 |c| c.auth.jwt_algorithms = vec!["HS256".to_owned(), "RS256".to_owned()],
                 "auth.jwt_algorithms",
             ),
@@ -200,14 +210,6 @@ fn jwt_keys_and_algorithms_must_fit() {
             ),
             (
                 |c| c.auth.jwt_public_key_pem = None,
-                "auth.jwt_public_key_pem",
-            ),
-            (
-                |c| c.auth.jwt_public_key_pem = Some(Secret::from("hunter2")),
-                "auth.jwt_public_key_pem",
-            ),
-            (
-                |c| c.auth.jwt_algorithms = vec!["RS256".to_owned()],
                 "auth.jwt_public_key_pem",
             ),
             (
@@ -303,7 +305,6 @@ fn refusals_say_what_is_wrong() {
     for (mut config, message) in [
         (config("dev", "127.0.0.1"), "have been removed"),
         (config("none", "127.0.0.1"), "have been removed"),
-        (config("oauth", "127.0.0.1"), "unknown auth mode: 'oauth'"),
         (public_key("jwt-secret"), "known placeholder"),
         (public_key("hunter2"), "HMAC shared secret shorter than 32"),
     ] {
@@ -316,4 +317,77 @@ fn refusals_say_what_is_wrong() {
     header.auth.trusted_proxy_ips = vec!["10.0.0.1".to_owned()];
     header.auth.jwt_public_key_pem = Some(Secret::from("jwt-secret"));
     assert_eq!(refused(header), "ok");
+}
+
+/// The server starts, and its log says why nobody can log in with a token.
+#[test]
+fn a_key_that_checks_nothing_is_reported() {
+    const PEM: &str = "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAGb9ECWmEzf6FQbrBZ9w7lshQhqowtrbLDFw4rXAxZuE=\n-----END PUBLIC KEY-----";
+    let jwks = Some("https://idp.example/keys");
+    for (mode, algorithm, key, jwks, reason) in [
+        ("jwt", "HS256", "short", None, None),
+        ("jwt", "EdDSA", PEM, None, None),
+        ("jwt", "RS256", KEY, jwks, None),
+        ("header", "hs256", KEY, None, None),
+        ("api_key", "HS256", KEY, None, Some("'api_key' takes API")),
+        (
+            "jwt",
+            "hs256",
+            KEY,
+            None,
+            Some("names no supported algorithm"),
+        ),
+        ("jwt", "RS256", KEY, None, Some("is no public key")),
+        ("jwt", "RS256", KEY, Some(""), Some("is no public key")),
+        (
+            "jwt",
+            "RS256",
+            "-----BEGIN X",
+            None,
+            Some("Could not parse"),
+        ),
+    ] {
+        let mut config = config("jwt", "127.0.0.1");
+        config.auth.jwt_algorithms = vec![algorithm.to_owned()];
+        config.auth.jwt_public_key_pem = Some(Secret::from(key));
+        config.auth.jwt_jwks_url = jwks.map(str::to_owned);
+        let said = validate::why_no_token_works(mode, &config.auth);
+        let fits = match (&said, reason) {
+            (Some(said), Some(reason)) => said.contains(reason),
+            (said, reason) => said.is_none() && reason.is_none(),
+        };
+        assert!(fits, "{mode} {algorithm} {key}: {said:?}");
+    }
+}
+
+/// What the reference says of each configuration, word for word.
+#[test]
+fn a_server_starts_when_the_reference_does() {
+    let mut differ = Vec::new();
+    for row in section("security_identity_golden.json", "auth_startup", 411) {
+        let document = json!({"auth": row["auth"], "server": {"host": row["host"]}});
+        let read = UtermServerConfig::from_value(&ConfigValue::from(&document));
+        let error = match read {
+            Err(error) => Some(error.message()),
+            Ok(mut config) => {
+                let dir = tempfile::tempdir().unwrap();
+                let options = DevIdpOptions {
+                    token_path: Some(dir.path().join("token")),
+                    clock: clock(),
+                    ..DevIdpOptions::default()
+                };
+                let checked = validate_auth_config(&mut config, &options);
+                checked.err().map(|error| error.to_string())
+            }
+        };
+        if json!(error) != row["error"] {
+            differ.push(format!("{} {}\n  {error:?}", row["host"], row["auth"]));
+        }
+    }
+    assert!(
+        differ.is_empty(),
+        "{}:\n{}",
+        differ.len(),
+        differ.join("\n")
+    );
 }

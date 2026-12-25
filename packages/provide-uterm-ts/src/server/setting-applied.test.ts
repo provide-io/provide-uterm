@@ -23,6 +23,7 @@ import { encodeJwt } from "../serverauth/index.ts";
 import { deepMerge } from "../serverconfig/index.ts";
 import { noopLogger } from "../telemetry/index.ts";
 import { must } from "../testing/golden.ts";
+import { JWT_AUTH, JWT_SECRET } from "../testing/jwt-auth.ts";
 import { type BootstrappedServer, bootstrapServer } from "./bootstrap.ts";
 import { SETTING_SUPPORT } from "./setting-support-table.ts";
 
@@ -40,9 +41,8 @@ interface Probe {
 }
 
 const BASE = "http://127.0.0.1:0";
-const SECRET = "uterm-test-secret-32-byte-minimum-key"; // pragma: allowlist secret
 const OTHER = "another-test-secret-32-byte-minimum-key"; // pragma: allowlist secret
-const JWT = { auth: { mode: "jwt", jwt_public_key_pem: SECRET } };
+const JWT = { auth: JWT_AUTH };
 const HIJACKED = { sessions: [{ session_id: "one", input_mode: "hijack" }] };
 const RECORDED = { recording: { enabled_by_default: true, store_type: "memory", flush_batch_size: 1 } };
 const REFUSED = "refused";
@@ -54,7 +54,7 @@ const over = (...documents: Document[]): Document => documents.reduce((whole, on
 async function status(server: BootstrappedServer, claims: Document | undefined, path = "/api/sessions/one") {
   const now = Math.trunc(Date.now() / 1000);
   const usual = { sub: "alice", iss: "provide-uterm", aud: "provide-uterm-server", iat: now - 60, exp: now + 60 };
-  const token = claims === undefined ? server.token : encodeJwt({ ...usual, ...claims }, SECRET);
+  const token = claims === undefined ? server.token : encodeJwt({ ...usual, ...claims }, JWT_SECRET);
   const headers = { authorization: `Bearer ${token}` };
   return (await server.app.handle(new Request(`${BASE}${path}`, { headers }))).status;
 }
@@ -165,7 +165,7 @@ const session = (fields: Document): Document => ({ sessions: [{ session_id: "one
 /** Built once the listeners are up: some rows name one. */
 const PROBES: Readonly<Record<string, () => Probe>> = {
   "server.host": () => ({ set: { server: { host: "0.0.0.0" } }, ask: started, answers: ["started", REFUSED] }),
-  "auth.mode": () => ({ set: { auth: { mode: "jwt" } }, ask: ({ token }) => token !== "", answers: [true, false] }),
+  "auth.mode": () => ({ set: JWT, ask: ({ token }) => token !== "", answers: [true, false] }),
   "auth.jwt_issuer": () => ({
     given: JWT,
     set: { auth: { jwt_issuer: "other" } },
@@ -207,6 +207,12 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
     set: { auth: { jwt_scopes_claim: "permissions" } },
     ask: asking({ roles: ["admin"], permissions: "session.read" }, "/api/sessions/one/recording"),
     answers: [200, 403],
+  }),
+  "auth.worker_bearer_token": () => ({
+    given: JWT,
+    set: { auth: { worker_bearer_token: "" } },
+    ask: started,
+    answers: ["started", REFUSED],
   }),
   "auth.require_jwt_in_production": () => ({
     given: over(JWT, { auth: { jwt_public_key_pem: "secret" } }),
@@ -314,7 +320,7 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
   "governance.policy_webhook_secret": () => ({
     given: { governance: { policy_webhook_url: engineUrl } },
     // The engine signs nothing.
-    set: { governance: { policy_webhook_secret: SECRET } },
+    set: { governance: { policy_webhook_secret: JWT_SECRET } },
     ask: policy,
     answers: ["allow", "deny"],
   }),

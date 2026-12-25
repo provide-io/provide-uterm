@@ -27,7 +27,7 @@ from provide.uterm.server.app.auth import _validate_no_jwt_algorithm_confusion
 from provide.uterm.server.auth import LocalIdentityProvider
 from provide.uterm.server.config import default_server_config
 from provide.uterm.server.models import AuthConfig
-from provide.uterm.server.public_key_text import is_public_key_text
+from provide.uterm.server.public_key_text import algorithms_for_key, is_public_key_text
 
 _KEY = rsa.generate_private_key(65537, 2048).public_key()
 SSH = _KEY.public_bytes(Encoding.OpenSSH, PublicFormat.OpenSSH).decode()
@@ -141,7 +141,7 @@ def test_a_shared_secret_still_signs(secret: str) -> None:
 def test_a_symmetric_key_verifies_no_asymmetric_token(secret: str) -> None:
     # An "oct" key arrives as bytes. PyJWT reads those as a PEM when asked for RS256.
     provider = LocalIdentityProvider(AuthConfig(jwt_algorithms=["RS256", "HS256"]))
-    allowed = provider._jwt_algorithms(secret.encode())
+    allowed = algorithms_for_key(secret.encode(), provider.auth.jwt_algorithms)
     assert allowed == ([] if is_public_key_text(secret) else ["HS256"])
 
 

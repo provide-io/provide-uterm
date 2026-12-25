@@ -81,7 +81,7 @@ func TestAnonymousPrincipal(t *testing.T) {
 }
 
 func TestHeaderAuth(t *testing.T) {
-	idp := NewLocalIdentityProvider(headerAuthConfig(), nil)
+	idp := NewLocalIdentityProvider(headerAuthConfig(), nil, nil)
 
 	p := idp.PrincipalFromHeaderAuth(&Request{Headers: map[string]string{"x-uterm-principal": "alice"}})
 	if p.SubjectID != "alice" || !p.Roles.Has("viewer") { // missing role → viewer
@@ -107,7 +107,7 @@ func TestHeaderAuth(t *testing.T) {
 func TestHeaderTrustedProxyAllowlistFailClosed(t *testing.T) {
 	cfg := headerAuthConfig()
 	cfg.TrustedProxyIPs = []string{"10.0.0.5"}
-	idp := NewLocalIdentityProvider(cfg, nil)
+	idp := NewLocalIdentityProvider(cfg, nil, nil)
 
 	// Untrusted source → downgraded to anonymous (fail closed), header ignored.
 	untrusted, err := idp.Authenticate(context.Background(), &Request{
@@ -135,7 +135,7 @@ func TestHeaderTrustedProxyAllowlistFailClosed(t *testing.T) {
 }
 
 func TestJWTAuth(t *testing.T) {
-	idp := NewLocalIdentityProvider(jwtAuthConfig(), nil)
+	idp := NewLocalIdentityProvider(jwtAuthConfig(), nil, nil)
 	token := makeToken(t, "user1", []string{"operator"}, 600)
 
 	p, err := idp.Authenticate(context.Background(), &Request{Headers: map[string]string{"authorization": "Bearer " + token}})
@@ -167,7 +167,7 @@ func TestJWTAuth(t *testing.T) {
 }
 
 func TestJWTRejectsWrongIssuerAndExpired(t *testing.T) {
-	idp := NewLocalIdentityProvider(jwtAuthConfig(), nil)
+	idp := NewLocalIdentityProvider(jwtAuthConfig(), nil, nil)
 
 	now := time.Now().Unix()
 	wrongIss, _ := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
@@ -191,7 +191,7 @@ func TestJWTRejectsWrongIssuerAndExpired(t *testing.T) {
 }
 
 func TestJWTNoOptionalClaims(t *testing.T) {
-	idp := NewLocalIdentityProvider(jwtAuthConfig(), nil)
+	idp := NewLocalIdentityProvider(jwtAuthConfig(), nil, nil)
 	now := time.Now().Unix()
 	// Only sub + exp (no iat/nbf) must still validate.
 	tok, _ := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
@@ -205,7 +205,7 @@ func TestJWTNoOptionalClaims(t *testing.T) {
 }
 
 func TestRolesFromClaims(t *testing.T) {
-	idp := NewLocalIdentityProvider(jwtAuthConfig(), nil)
+	idp := NewLocalIdentityProvider(jwtAuthConfig(), nil, nil)
 	// list branch
 	r := idp.rolesFromClaims(jwt.MapClaims{"roles": []any{"viewer", "operator"}})
 	if !r.Has("viewer") || !r.Has("operator") {
@@ -229,7 +229,7 @@ func TestRolesFromClaims(t *testing.T) {
 }
 
 func TestScopesFromClaims(t *testing.T) {
-	idp := NewLocalIdentityProvider(jwtAuthConfig(), nil)
+	idp := NewLocalIdentityProvider(jwtAuthConfig(), nil, nil)
 	s := idp.scopesFromClaims(jwt.MapClaims{"scope": "read write"})
 	if !s.Has("read") || !s.Has("write") {
 		t.Errorf("string scopes = %v", s.Sorted())
@@ -242,7 +242,7 @@ func TestScopesFromClaims(t *testing.T) {
 
 func TestUnknownModeErrors(t *testing.T) {
 	cfg := &serverconfig.AuthConfig{Mode: "dev_token"}
-	idp := NewLocalIdentityProvider(cfg, nil)
+	idp := NewLocalIdentityProvider(cfg, nil, nil)
 	if _, err := idp.Authenticate(context.Background(), &Request{}); err == nil {
 		t.Error("dev_token (unset-up) mode should error at Authenticate")
 	}
@@ -261,7 +261,7 @@ func TestFilterKnownRolesCaseFolds(t *testing.T) {
 // verifiable JWT material (HS256 test key) and maps subject — never via the
 // unsigned email header.
 func TestJWTFromCFAccessJWTAssertionHeader(t *testing.T) {
-	idp := NewLocalIdentityProvider(jwtAuthConfig(), nil)
+	idp := NewLocalIdentityProvider(jwtAuthConfig(), nil, nil)
 	token := makeToken(t, "cf-user@example.com", []string{"operator"}, 600)
 
 	p, err := idp.Authenticate(context.Background(), &Request{
@@ -284,7 +284,7 @@ func TestJWTFromCFAccessJWTAssertionHeader(t *testing.T) {
 }
 
 func TestJWTFromCFAuthorizationCookie(t *testing.T) {
-	idp := NewLocalIdentityProvider(jwtAuthConfig(), nil)
+	idp := NewLocalIdentityProvider(jwtAuthConfig(), nil, nil)
 	token := makeToken(t, "cookie-cf-user", []string{"admin"}, 600)
 
 	p, err := idp.Authenticate(context.Background(), &Request{
@@ -301,7 +301,7 @@ func TestJWTFromCFAuthorizationCookie(t *testing.T) {
 // TestCFAccessEmailHeaderAloneDoesNotAuthenticate: spoofable Access email
 // must not mint identity in jwt mode.
 func TestCFAccessEmailHeaderAloneDoesNotAuthenticate(t *testing.T) {
-	idp := NewLocalIdentityProvider(jwtAuthConfig(), nil)
+	idp := NewLocalIdentityProvider(jwtAuthConfig(), nil, nil)
 	p, err := idp.Authenticate(context.Background(), &Request{
 		Headers: map[string]string{
 			"Cf-Access-Authenticated-User-Email": "spoofed@evil.example",
@@ -316,7 +316,7 @@ func TestCFAccessEmailHeaderAloneDoesNotAuthenticate(t *testing.T) {
 }
 
 func TestJWTTokenSourcePrecedence(t *testing.T) {
-	idp := NewLocalIdentityProvider(jwtAuthConfig(), nil)
+	idp := NewLocalIdentityProvider(jwtAuthConfig(), nil, nil)
 	bearer := makeToken(t, "from-bearer", []string{"admin"}, 600)
 	cfHdr := makeToken(t, "from-cf-hdr", []string{"admin"}, 600)
 	cfCookie := makeToken(t, "from-cf-cookie", []string{"admin"}, 600)
@@ -364,7 +364,7 @@ func TestJWTTokenSourcePrecedence(t *testing.T) {
 func TestJWTDefaultRoleWhenNoRolesClaim(t *testing.T) {
 	cfg := jwtAuthConfig()
 	cfg.JwtDefaultRole = "operator"
-	idp := NewLocalIdentityProvider(cfg, nil)
+	idp := NewLocalIdentityProvider(cfg, nil, nil)
 
 	now := time.Now().Unix()
 	// No roles claim — CF Access style.
@@ -397,7 +397,7 @@ func TestJWTDefaultRoleWhenNoRolesClaim(t *testing.T) {
 func TestJWTDefaultRoleUnknownFallsBackToViewer(t *testing.T) {
 	cfg := jwtAuthConfig()
 	cfg.JwtDefaultRole = "superuser" // not in known roles
-	idp := NewLocalIdentityProvider(cfg, nil)
+	idp := NewLocalIdentityProvider(cfg, nil, nil)
 	r := idp.rolesFromClaims(jwt.MapClaims{})
 	if !r.Has("viewer") || len(r) != 1 {
 		t.Errorf("unknown jwt_default_role should filter to viewer, got %v", r.Sorted())

@@ -77,7 +77,7 @@ func jwtConfig() *serverconfig.UtermServerConfig {
 func TestBuildAuthenticatorLocal(t *testing.T) {
 	cfg := jwtConfig()
 	cfg.Auth.IdentityProvider = "local"
-	auth, devToken, err := buildAuthenticator(cfg, serverauth.NewApiKeyStore(), server.NewEgressGuard(nil, nil))
+	auth, devToken, err := buildAuthenticator(cfg, serverauth.NewApiKeyStore(), server.NewEgressGuard(nil, nil), nil)
 	if err != nil || auth == nil {
 		t.Fatalf("local: %v %v", auth, err)
 	}
@@ -91,7 +91,7 @@ func TestBuildAuthenticatorLocal(t *testing.T) {
 
 func TestBuildAuthenticatorDevToken(t *testing.T) {
 	cfg := serverconfig.DefaultServerConfig() // default mode is dev_token
-	auth, devToken, err := buildAuthenticator(cfg, serverauth.NewApiKeyStore(), server.NewEgressGuard(nil, nil))
+	auth, devToken, err := buildAuthenticator(cfg, serverauth.NewApiKeyStore(), server.NewEgressGuard(nil, nil), nil)
 	if err != nil || auth == nil {
 		t.Fatalf("dev_token: %v %v", auth, err)
 	}
@@ -111,7 +111,7 @@ func TestBuildAuthenticatorWebhook(t *testing.T) {
 	cfg.Auth.WebhookIDPForwardHeaders = []string{"X-Extra"}
 	cfg.Auth.WebhookIDPForwardCookies = []string{"extra_cookie"}
 
-	auth, _, err := buildAuthenticator(cfg, serverauth.NewApiKeyStore(), server.NewEgressGuard(nil, nil))
+	auth, _, err := buildAuthenticator(cfg, serverauth.NewApiKeyStore(), server.NewEgressGuard(nil, nil), nil)
 	if err != nil {
 		t.Fatalf("webhook: %v", err)
 	}
@@ -121,7 +121,7 @@ func TestBuildAuthenticatorWebhook(t *testing.T) {
 
 	// Invalid on_failure → constructor error.
 	cfg.Auth.WebhookIDPOnFailure = "bogus"
-	if _, _, err := buildAuthenticator(cfg, serverauth.NewApiKeyStore(), server.NewEgressGuard(nil, nil)); err == nil {
+	if _, _, err := buildAuthenticator(cfg, serverauth.NewApiKeyStore(), server.NewEgressGuard(nil, nil), nil); err == nil {
 		t.Fatal("expected webhook constructor error")
 	}
 }

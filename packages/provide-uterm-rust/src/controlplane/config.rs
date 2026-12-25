@@ -7,6 +7,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use super::ControlPlaneError;
+use crate::pycompat::display_url;
 
 /// The URL of a database that lives only in memory.
 pub(super) const MEMORY_URL: &str = ":memory:";
@@ -75,7 +76,7 @@ impl Default for EngineCapabilities {
 }
 
 /// Bootstrap configuration for a control-plane backend.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Config {
     /// Which engine to build.
     pub backend: Backend,
@@ -83,6 +84,17 @@ pub struct Config {
     pub database_url: String,
     /// The advertised feature flags.
     pub capabilities: EngineCapabilities,
+}
+
+/// The URL of another kind of database, which is refused, may hold a password.
+impl fmt::Debug for Config {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Config")
+            .field("backend", &self.backend)
+            .field("database_url", &display_url(&self.database_url))
+            .field("capabilities", &self.capabilities)
+            .finish()
+    }
 }
 
 impl Default for Config {

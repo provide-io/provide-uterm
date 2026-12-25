@@ -43,7 +43,7 @@ enum Keys {
     /// The configured key, or why it cannot be used.
     Fixed(Result<JwtVerifier, JwtError>),
     /// Those the issuer publishes.
-    Published(JwksClient),
+    Published(Box<JwksClient>),
 }
 
 /// The built-in [`IdentityProvider`].
@@ -79,9 +79,9 @@ impl LocalIdentityProvider {
         let present = |url: &&String| !url.is_empty();
         let keys = match (&auth.jwt_jwks_url, &auth.jwt_public_key_pem) {
             (Some(url), _) if present(&url) => {
-                Keys::Published(JwksClient::new(url.clone(), clock.clone()))
+                Keys::Published(Box::new(JwksClient::new(url.clone(), clock.clone())))
             }
-            (_, Some(key)) if !key.expose().is_empty() => {
+            (_, Some(key)) if !strip(key.expose()).is_empty() => {
                 Keys::Fixed(JwtVerifier::from_key_text(key.expose()))
             }
             _ => Keys::Missing,

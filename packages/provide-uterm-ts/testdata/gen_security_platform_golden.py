@@ -19,6 +19,14 @@
   child the manager started (null after a restart, or if it never started one)
   and ``reported_pid`` the number the worker posted about itself, which is
   never signalled.
+* ``spawn_policy``: whether the manager spawns an agent after its policy webhook
+  answered with ``status``, ``headers`` and ``body``, followed by spaces up to
+  ``padded_to`` bytes. ``requests`` counts what was sent.
+* ``login_records``: whether a server that runs as uid 1000 adopts the login of
+  ``uterm-cap-4242.login``. ``directory`` and ``record`` are the owner and mode
+  (octal) of the capture directory and of the record, a ``kind`` of file padded
+  with spaces to ``size`` bytes unless that is 0. Its content is an open event of
+  a login that still runs, with ``pid`` as its pid.
 
 # uv-package: provide-uterm-platform
 
@@ -34,17 +42,24 @@ import asyncio
 import json
 import os
 import signal
+import stat
 import tempfile
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
+import httpx2
+
 from provide.uterm.manager.config import ManagerConfig
 from provide.uterm.manager.core import AgentManager
+from provide.uterm.manager.ext import WebhookAgentSpawnPolicyGate
 from provide.uterm.manager.models import AgentStatusBase
 from provide.uterm.manager.process_impl import AgentProcessManager
 from provide.uterm.pty import uid_map
 from provide.uterm.pty.connector import PTYConnector
+from provide.uterm.server import _http, pam_integration
+from provide.uterm.server.capture_adopt import scan_login_records
+from provide.uterm.server.config_schema import PamConfig
 
 OUT = Path(__file__).with_name("security_platform_golden.json")
 
@@ -220,6 +235,115 @@ async def _stop_case(name: str, spawned: int | None, reported: int) -> dict[str,
     }
 
 
+async def _spawn_policy_case(status: int, headers: dict[str, str], body: str, padded_to: int = 0) -> dict[str, Any]:
+    requests: list[httpx2.Request] = []
+
+    async def answer(_transport: Any, request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return httpx2.Response(status, headers=headers, content=body.encode().ljust(padded_to))
+
+    with mock.patch.object(httpx2.AsyncHTTPTransport, "handle_async_request", answer):
+        gate = WebhookAgentSpawnPolicyGate("https://10.0.0.1/spawn")
+        allowed = await gate.intercept_spawn("a1", "agent.yaml", {})
+    row = {"status": status, "headers": headers, "body": body, "padded_to": padded_to}
+    return {**row, "requests": len(requests), "allowed": allowed}
+
+
+SERVER_UID = 1000
+
+
+async def _login_record_case(
+    name: str,
+    directory: tuple[int, int] = (0, 0o755),
+    record: tuple[int, int] = (0, 0o640),
+    kind: str = "file",
+    size: int = 0,
+    pid: int = 4242,
+) -> dict[str, Any]:
+    opened: list[str] = []
+    real_fstat = os.fstat
+
+    def fstat(fd: int) -> os.stat_result:
+        fields = list(real_fstat(fd))
+        owner, mode = directory if stat.S_ISDIR(fields[0]) and fields[1] == inode else record
+        fields[0], fields[4] = stat.S_IFMT(fields[0]) | mode, owner
+        return os.stat_result(fields)
+
+    async def on_open(event: Any, *_args: Any, **_options: Any) -> None:
+        opened.append(event.username)
+
+    with tempfile.TemporaryDirectory() as made:
+        path = Path(made).resolve()
+        inode = path.stat().st_ino
+        socket_path = str(path / "uterm-cap-4242.sock")
+        event = {"event": "open", "mode": "capture", "username": "ada", "tty": "pts/1", "pid": pid}
+        line = json.dumps({**event, "start_ticks": 7, "capture_socket": socket_path})
+        entry = path / "uterm-cap-4242.login"
+        target = path / "target" if kind == "symlink" else entry
+        if kind == "directory":
+            target.mkdir()
+        elif kind == "fifo":
+            os.mkfifo(target)
+        else:
+            target.write_text(line.ljust(size), encoding="utf-8")
+        if kind == "symlink":
+            entry.symlink_to(target)
+        registry = mock.Mock(get_definition=mock.AsyncMock(return_value=None))
+        with (
+            mock.patch.object(os, "fstat", fstat),
+            mock.patch.object(os, "geteuid", return_value=SERVER_UID),
+            mock.patch.object(pam_integration, "_process_start_ticks", return_value=7),
+            mock.patch.object(pam_integration, "_on_open", on_open),
+        ):
+            config = PamConfig(mode="capture", capture_socket_dir=str(path))
+            adopted, _skipped = await scan_login_records(config, registry)
+    assert adopted == len(opened)
+    return {
+        "name": name,
+        "directory": {"uid": directory[0], "mode": f"{directory[1]:04o}"},
+        "record": {"uid": record[0], "mode": f"{record[1]:04o}", "kind": kind, "size": size, "pid": pid},
+        "adopted": adopted == 1,
+    }
+
+
+LOGIN_RECORDS: list[dict[str, Any]] = [
+    {"name": "as pam_uterm leaves it"},
+    {"name": "the server owns the directory", "directory": (SERVER_UID, 0o2770)},
+    {"name": "the group may write the directory", "directory": (0, 0o3770)},
+    {"name": "another user owns the directory", "directory": (1001, 0o755)},
+    {"name": "everybody may write the directory", "directory": (0, 0o777)},
+    {"name": "everybody may write the sticky directory", "directory": (0, 0o1777)},
+    {"name": "the server owns the record", "record": (SERVER_UID, 0o640)},
+    {"name": "another user owns the record", "record": (1001, 0o640)},
+    {"name": "the group may write the record", "record": (0, 0o660)},
+    {"name": "everybody may write the record", "record": (0, 0o642)},
+    {"name": "everybody may read the record", "record": (0, 0o644)},
+    {"name": "a symlink to a good record", "kind": "symlink"},
+    {"name": "a directory", "kind": "directory"},
+    {"name": "a fifo", "kind": "fifo"},
+    {"name": "as long as may be", "size": 16 * 1024},
+    {"name": "one byte longer", "size": 16 * 1024 + 1},
+    {"name": "the pid of another login", "pid": 4243},
+]
+
+ALLOW = '{"allow": true}'
+SPAWN_POLICY_ANSWERS: list[tuple[Any, ...]] = [
+    (200, {}, ALLOW),
+    (200, {}, '{"allow": false}'),
+    (200, {}, '{"allow": "true"}'),
+    (200, {}, '{"allow": 1}'),
+    (200, {}, "{}"),
+    (200, {}, "[]"),
+    (200, {}, ""),
+    (201, {}, ALLOW),
+    (302, {"Location": "https://10.0.0.1/elsewhere"}, ALLOW),
+    (307, {"Location": "https://10.0.0.1/elsewhere"}, ALLOW),
+    (500, {}, ALLOW),
+    (200, {}, ALLOW, _http.MAX_ANSWER_BYTES),
+    (200, {}, ALLOW, _http.MAX_ANSWER_BYTES + 1),
+]
+
+
 def main() -> None:
     with (
         mock.patch.object(uid_map.pwd, "getpwnam", _getpwnam),
@@ -230,6 +354,8 @@ def main() -> None:
             "uid_map": [_uid_case(*case) for case in UID_CASES],
             "pty_spawn": [asyncio.run(_spawn_case(*case)) for case in SPAWN_CASES],
             "agent_ids": [asyncio.run(_agent_id_case(agent_id)) for agent_id in AGENT_IDS],
+            "spawn_policy": [asyncio.run(_spawn_policy_case(*case)) for case in SPAWN_POLICY_ANSWERS],
+            "login_records": [asyncio.run(_login_record_case(**case)) for case in LOGIN_RECORDS],
             "agent_stop": [asyncio.run(_stop_case(*case)) for case in STOP_CASES],
         }
     OUT.write_text(json.dumps(corpus, indent=2, sort_keys=True) + "\n", encoding="utf-8")

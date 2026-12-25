@@ -66,6 +66,6 @@ func (s *Server) handleQuickConnect(w http.ResponseWriter, r *http.Request) {
 		s.writeCreateError(w, err)
 		return
 	}
-	s.audit(r, "session.create", map[string]any{"connector_type": connectorType, "ephemeral": true})
+	s.audit(r, "session.create", st.SessionID, map[string]any{"connector_type": connectorType, "ephemeral": true})
 	writeJSON(w, http.StatusOK, s.sessionConnectResponse(st))
 }

@@ -19,6 +19,7 @@ import (
 	ptel "github.com/provide-io/provide-telemetry/go"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/annotation"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/audit"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/capturestate"
 	cp "github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlplane"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlplane/bootstrap"
@@ -47,6 +48,8 @@ type serverBundle struct {
 	// tunnelStore is shared by the tunnel routes and the webhook deliverer's
 	// live-share check; the bundle keeps it so both see one store.
 	tunnelStore tunnel.Store
+	// closeAudit stores the head of the audit log.
+	closeAudit func()
 }
 
 // newServerCmd registers the `server` subcommand — the primary command. It
@@ -171,7 +174,8 @@ func buildServerFromConfig(
 		}
 		guard.Proxy = parsed
 	}
-	auth, devToken, err := buildAuthenticator(cfg, apiKeys, guard)
+	trail := audit.NewTrail(ptel.GetLogger(ctx, "provide.uterm.audit"))
+	auth, devToken, err := buildAuthenticator(cfg, apiKeys, guard, trail)
 	if err != nil {
 		return nil, err
 	}
@@ -231,13 +235,23 @@ func buildServerFromConfig(
 		return nil, err
 	}
 
+	// Before anybody can do anything that belongs into the log.
+	if cfg.Audit.ChainEnabled {
+		if err := trail.Open(ctx, *cfg.Audit.ChainFile, engine, clock); err != nil {
+			_ = engine.Close(ctx)
+			return nil, err
+		}
+	}
+
 	// The tunnel store is built here rather than left to server.New's nil
-	// default because two collaborators have to share the *same* one: the tunnel
-	// routes that mint shares, and the webhook deliverer that has to know
-	// whether a session holds one (see webhookManagerFor).
+	// default because three collaborators have to share the *same* one: the
+	// tunnel routes that mint shares, the webhook deliverer that has to know
+	// whether a session holds one (see webhookManagerFor), and the registry,
+	// which drops a session's shares with the session.
 	tunnelStore := tunnel.NewMemStore()
 
 	registry := NewSessionRegistry(cfg)
+	registry.SetTunnelStore(tunnelStore)
 	// Every started session attaches itself to this hub as a worker, dialing
 	// back into this same server on public_base_url — the reference's
 	// HostedSessionRuntime arrangement, and what gives the hijack routes a
@@ -287,6 +301,7 @@ func buildServerFromConfig(
 		TunnelStore:      tunnelStore,
 		Webhooks:         webhooks,
 		Egress:           guard,
+		Audit:            trail,
 		Metrics:          metrics,
 		Clock:            clock,
 		Version:          Version,
@@ -314,11 +329,28 @@ func buildServerFromConfig(
 			}
 		}()
 	}
+	closeAudit := func() {}
+	if cfg.Audit.ChainEnabled {
+		closeAudit = trail.KeepHead(engine, time.Duration(cfg.ControlPlane.ReapIntervalS)*time.Second)
+	}
 	return &serverBundle{
 		srv: srv, hub: h, engine: engine, cfg: cfg,
 		logger: logger, devToken: devToken, registry: registry,
-		webhooks: webhooks, tunnelStore: tunnelStore,
+		webhooks: webhooks, tunnelStore: tunnelStore, closeAudit: closeAudit,
 	}, nil
+}
+
+// shutdown releases what the server used, once nothing is served: it stops
+// every session, settling any recording a connection could not close (reported
+// if it still cannot be written), then the webhook delivery loops, so that
+// nothing is sent to a third party once the server has stopped, and last the
+// control plane, which the end of the audit log is stored in.
+func (b *serverBundle) shutdown() error {
+	ctx := context.Background()
+	b.registry.Shutdown(ctx)
+	b.webhooks.Shutdown()
+	b.closeAudit()
+	return b.engine.Close(ctx)
 }
 
 // webhookManagerFor builds the session-webhook manager. Without this the
@@ -405,24 +437,16 @@ func runServer(ctx context.Context, configPath, host string, port int, frontendD
 	if err != nil {
 		return err
 	}
-	defer func() { _ = bundle.engine.Close(context.Background()) }()
+	defer func() { _ = bundle.shutdown() }()
 
 	bundle.logger.Info("uterm_server_start",
 		"addr", bundle.srv.Addr(),
 		"public_base_url", bundle.cfg.Server.PublicBaseURL,
 		"auth_mode", bundle.cfg.Auth.Mode)
 
-	// Release the webhook delivery loops on the way out, after the HTTP drain,
-	// so nothing POSTs to a third party once the server has stopped serving.
-	defer bundle.webhooks.Shutdown()
-
 	// auto_start sessions are spawned by the server's OnStarted hook, once the
 	// listener is bound (see buildServerFromConfig) — not here, so that this
 	// entry point and the live-conformance one cannot disagree about whether a
 	// configured session comes up.
-	err = bundle.srv.Run(sigCtx)
-	// Once nothing is served: stop every session, settling any recording a
-	// connection could not close (reported if it still cannot be written).
-	bundle.registry.Shutdown(context.Background())
-	return err
+	return bundle.srv.Run(sigCtx)
 }

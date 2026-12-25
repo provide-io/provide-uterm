@@ -8,6 +8,7 @@ package server
 import (
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"errors"
 	"net"
 	"net/http"
@@ -18,13 +19,19 @@ import (
 	"testing"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/manager"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pty"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
+// unnamed are what operatorWebhooks calls and the corpus does not name: the relay
+// of the PAM integration, the key set of the identity provider, and the policy
+// that the manager asks before it spawns an agent.
+var unnamed = []string{"pam_relay", "pam_tunnel", "key_set", "spawn_policy"}
+
 // operatorWebhooks calls each webhook the corpus names that this port has, and
-// the relay of the PAM integration, which the corpus does not name.
+// the unnamed.
 var operatorWebhooks = map[string]func(url string, guard *EgressGuard){
 	"authorization": func(url string, guard *EgressGuard) {
 		serverauth.NewWebhookAuthorizationProvider(url, "", 2, guard.Guard).IsAdmin(serverauth.AnonymousPrincipal())
@@ -51,6 +58,15 @@ var operatorWebhooks = map[string]func(url string, guard *EgressGuard){
 		NewPamIntegration(cfg, newFakeRegistry(), guard, quietLogger()).
 			provisionTunnel(context.Background(), pty.PamEvent{Username: "ada"}, "s1")
 	},
+	"key_set": func(url string, guard *EgressGuard) {
+		cfg := &serverconfig.AuthConfig{Mode: "jwt", JWTJWKSURL: &url, JWTAlgorithms: []string{"RS256"}}
+		part := base64.RawURLEncoding.EncodeToString
+		token := part([]byte(`{"alg":"RS256","kid":"k"}`)) + "." + part([]byte(`{}`)) + "." + part([]byte("signature"))
+		_, _ = serverauth.NewLocalIdentityProvider(cfg, nil, guard.Guard).PrincipalFromJWTToken(token)
+	},
+	"spawn_policy": func(url string, guard *EgressGuard) {
+		manager.NewWebhookAgentSpawnPolicyGate(url, "", 2, guard.Guard).InterceptSpawn(context.Background(), "a", "c", nil)
+	},
 }
 
 // TestOperatorWebhookCorpus replays security_connectors_golden.json: whichever
@@ -69,7 +85,7 @@ func TestOperatorWebhookCorpus(t *testing.T) {
 	certificate, pool := hookCertificate(t)
 	for _, row := range rows {
 		for kind, call := range operatorWebhooks {
-			if !slices.Contains(append(row.Kinds, "pam_relay", "pam_tunnel"), kind) {
+			if !slices.Contains(append(row.Kinds, unnamed...), kind) {
 				t.Fatalf("the corpus has no webhook %q", kind)
 			}
 			var requests []http.Request

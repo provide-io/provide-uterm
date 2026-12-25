@@ -108,6 +108,10 @@ impl ReqwestTransport {
     /// # Errors
     ///
     /// When the platform's TLS trust store cannot be set up.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a client program: its user names the server"
+    )]
     pub fn new() -> Result<Self, TransportError> {
         let tls = wsconn::tls_config().map_err(|e| TransportError::Failed(error_chain(&e)))?;
         let client = reqwest::Client::builder()

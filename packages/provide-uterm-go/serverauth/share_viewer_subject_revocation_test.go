@@ -321,3 +321,16 @@ func TestAWholeSessionRevokeNeverLetsACheckSeeNeitherCutoff(t *testing.T) {
 		}
 	}
 }
+
+func TestRevokedSessionsAreNamedOnce(t *testing.T) {
+	s := &AuthorizationService{}
+	s.RevokeShareViewers("both", 100)
+	for _, id := range []string{"both", "subject"} {
+		if _, err := s.RevokeShareViewerSubject(id, "share:"+id+":1", 200); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := s.ShareViewerRevokedSessions(); len(got) != 2 || got[0] != "both" || got[1] != "subject" {
+		t.Errorf("held for %v", got)
+	}
+}

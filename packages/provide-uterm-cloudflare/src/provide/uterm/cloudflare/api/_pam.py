@@ -27,6 +27,8 @@ import re
 import time
 from typing import TYPE_CHECKING, Any
 
+from provide.uterm.cloudflare.api._body import body_problem, read_json
+
 _TTY_SLUG_RE = re.compile(r"[^a-zA-Z0-9]+")
 
 
@@ -51,20 +53,22 @@ async def handle_pam_event(request: object, env: object) -> object:
         return json_response({"error": "method_not_allowed"}, status=405)
 
     try:
-        raw = await request.json()  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-        body: dict[str, Any] = raw.to_py() if hasattr(raw, "to_py") else raw
+        body = await read_json(request)
     except Exception:
         return json_response({"error": "invalid_json"}, status=400)
+    problem = body_problem(body, {"event": "string", "username": "string", "tty": "string", "mode": "string"})
+    if problem is not None:
+        return json_response({"error": problem}, status=422)
 
-    event = str(body.get("event") or "")
+    event = body.get("event") or ""
     if event not in ("open", "close"):
         return json_response({"error": "unknown_event", "event": event}, status=422)
 
-    username = str(body.get("username") or "")
+    username = body.get("username") or ""
     if not username:
         return json_response({"error": "missing_username"}, status=422)
 
-    tty = str(body.get("tty") or "")
+    tty = body.get("tty") or ""
     slug = _tty_slug(tty)
     session_id = f"pam-{username}-{slug}"
 
@@ -80,7 +84,7 @@ async def handle_pam_event(request: object, env: object) -> object:
             "input_mode": "open",
             "connected": True,
             "auto_start": False,
-            "tags": ["pam", str(body.get("mode") or "notify"), username],
+            "tags": ["pam", body.get("mode") or "notify", username],
             "recording_enabled": False,
             "recording_available": False,
             "owner": username,

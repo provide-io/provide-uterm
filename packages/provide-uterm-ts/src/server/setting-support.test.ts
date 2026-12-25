@@ -120,7 +120,14 @@ describe("the table of settings", () => {
 });
 
 describe("a setting that must not be ignored", () => {
-  it.each(named("refused"))("stops the server: %s", (name) => {
+  it("stops the server beside the stub identity provider as it does the reference's", () => {
+    // The provider signs with HS256, so the reference's own complaint comes first.
+    expect(() => bootstrapServer({ document: documentSetting("auth.jwt_jwks_url") })).toThrow(
+      /^auth\.jwt_algorithms must not combine HMAC/,
+    );
+  });
+
+  it.each(named("refused").filter((name) => name !== "auth.jwt_jwks_url"))("stops the server: %s", (name) => {
     const start = () => bootstrapServer({ document: documentSetting(name) });
     expect(start).toThrow(ServerBootstrapError);
     expect(start).toThrow(

@@ -78,7 +78,7 @@ async def test_resolve_principal_id_cf_access_service_token_header_is_not_truste
         SimpleNamespace(
             AUTH_MODE="jwt",
             JWT_ALGORITHMS="HS256",
-            JWT_PUBLIC_KEY_PEM="k",
+            JWT_PUBLIC_KEY_PEM="test-secret-key-32-bytes-minimum!",
             WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
         )
     )

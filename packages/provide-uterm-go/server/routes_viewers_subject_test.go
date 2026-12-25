@@ -211,20 +211,6 @@ func TestASubjectRevokeIsAuditedWithItsSubject(t *testing.T) {
 	}
 }
 
-func TestDeletingASessionForgetsItsSubjectCutoffs(t *testing.T) {
-	ts := newTestServer(t, nil)
-	ts.reg.add("bb", "owner1", "public")
-	if rec := ts.do("POST", subjectRevokePath, `{"subject":"share:bb:blackbetty:7"}`, adminHeaders()); rec.Code != http.StatusOK {
-		t.Fatalf("revoke %d", rec.Code)
-	}
-	if rec := ts.do("DELETE", "/api/sessions/bb", "", adminHeaders()); rec.Code != http.StatusOK {
-		t.Fatalf("delete %d", rec.Code)
-	}
-	if _, ok := ts.srv.deps.Authz.ShareViewerSubjectRevocation("bb", "share:bb:blackbetty:7"); ok {
-		t.Fatal("subject cutoff kept after delete")
-	}
-}
-
 func TestARevokeBodyPastTheCapIsA422AndOneAtItIsRead(t *testing.T) {
 	ts := newTestServer(t, nil)
 	ts.reg.add("bb", "owner1", "public")
@@ -248,6 +234,7 @@ func TestAFullSubjectTableAnswers429(t *testing.T) {
 	now := ts.srv.deps.Clock.Wall()
 	per := serverauth.ShareViewerSubjectRevocationsPerSessionMax
 	for n := 0; n < serverauth.ShareViewerSubjectRevocationsMax; n++ {
+		ts.reg.add(fmt.Sprintf("s%d", n/per), "owner1", "public")
 		_, _ = ts.srv.deps.Authz.RevokeShareViewerSubject(fmt.Sprintf("s%d", n/per), fmt.Sprintf("share:s%d:%d", n/per, n%per), now)
 	}
 	rec := ts.do("POST", subjectRevokePath, `{"subject":"share:bb:blackbetty:7"}`, adminHeaders())

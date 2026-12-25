@@ -266,22 +266,24 @@ class TestWorkerBearerTokenFloor:
         cfg = CloudflareConfig.from_env(_bearer_env(_VALID_BEARER))
         assert cfg.worker_bearer_token == _VALID_BEARER
 
-    def test_helper_rejects_short(self) -> None:
-        from provide.uterm.cloudflare.config import _reject_weak_bearer_token
+    @pytest.mark.parametrize(
+        ("secret", "said"),
+        [
+            (_VALID_BEARER[:31], "JWT_PUBLIC_KEY_PEM must be at least 32 characters"),
+            (f"  {_VALID_BEARER[:31]}  ", "JWT_PUBLIC_KEY_PEM must be at least 32 characters"),
+            ("change-me-change-me-change-me-change-me", "JWT_PUBLIC_KEY_PEM uses a known placeholder value"),
+        ],
+    )
+    def test_a_weak_hmac_secret_is_rejected(self, secret: str, said: str) -> None:
+        env = {"WORKER_BEARER_TOKEN": _VALID_BEARER, "JWT_ALGORITHMS": "HS256", "JWT_PUBLIC_KEY_PEM": secret}
+        with pytest.raises(ValueError, match=said):
+            CloudflareConfig.from_env(env)
 
-        with pytest.raises(ValueError, match="32"):
-            _reject_weak_bearer_token("short")
-
-    def test_helper_rejects_placeholder(self) -> None:
-        from provide.uterm.cloudflare.config import _reject_weak_bearer_token
-
-        with pytest.raises(ValueError, match="placeholder"):
-            _reject_weak_bearer_token("replace-me-with-a-real-runtime-tok")
-
-    def test_helper_accepts_valid(self) -> None:
-        from provide.uterm.cloudflare.config import _reject_weak_bearer_token
-
-        _reject_weak_bearer_token(_VALID_BEARER)  # must not raise
+    def test_only_a_secret_is_judged_as_one(self) -> None:
+        env = {"WORKER_BEARER_TOKEN": _VALID_BEARER, "JWT_PUBLIC_KEY_PEM": _VALID_BEARER[:31]}
+        assert CloudflareConfig.from_env({**env, "JWT_ALGORITHMS": "RS256"}).jwt.public_key_pem == _VALID_BEARER[:31]
+        strong = {**env, "JWT_ALGORITHMS": "HS256", "JWT_PUBLIC_KEY_PEM": _VALID_BEARER[:32]}
+        assert CloudflareConfig.from_env(strong).jwt.public_key_pem == _VALID_BEARER[:32]
 
 
 def test_config_rejects_dev_mode_in_all_environments() -> None:
@@ -346,7 +348,7 @@ def test_jwt_mode_requires_worker_bearer_token() -> None:
             {
                 "AUTH_MODE": "jwt",
                 "JWT_ALGORITHMS": "HS256",
-                "JWT_PUBLIC_KEY_PEM": "test-key",
+                "JWT_PUBLIC_KEY_PEM": "test-secret-key-32-bytes-minimum!",
             }
         )
 
@@ -357,7 +359,7 @@ def test_jwt_mode_accepts_worker_bearer_token() -> None:
         {
             "AUTH_MODE": "jwt",
             "JWT_ALGORITHMS": "HS256",
-            "JWT_PUBLIC_KEY_PEM": "test-key",
+            "JWT_PUBLIC_KEY_PEM": "test-secret-key-32-bytes-minimum!",
             "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
         }
     )

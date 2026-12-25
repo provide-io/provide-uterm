@@ -26,6 +26,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
 )
 
 // sessionEntry is one managed session: its immutable definition plus the mutable
@@ -99,6 +100,12 @@ type SessionRegistryImpl struct {
 	// captureSocketMode is pam.capture_socket_mode: the permissions every
 	// capture session's socket is bound with, however the session was made.
 	captureSocketMode int
+	// defaultVisibility is security.default_session_visibility: who may see a
+	// session created without a visibility.
+	defaultVisibility string
+	// tunnels holds the share links and tokens of the sessions, which go when
+	// their session does. Wired by SetTunnelStore; nil in a registry without.
+	tunnels tunnel.Store
 	// hub, managerURL and workerToken are the hub link a started session
 	// attaches itself to; bridgeCtx bounds the worker bridges' lifetime. All
 	// four are wired once by SetHubLink (registry_worker.go) and are nil/empty
@@ -127,6 +134,7 @@ func NewSessionRegistry(cfg *serverconfig.UtermServerConfig) *SessionRegistryImp
 		// A config built in code rather than loaded leaves it zero, which is
 		// the reference's default: owner-only.
 		captureSocketMode: cmp.Or(cfg.Pam.CaptureSocketMode, uptty.OwnerOnlySocketMode),
+		defaultVisibility: cmp.Or(cfg.Security.DefaultSessionVisibility, "public"),
 	}
 	r.connect = func(ctx context.Context, def serverconfig.SessionDefinition) (connectors.Connector, error) {
 		ctx = transports.WithPeerCheck(ctx, func(ip string) error {
@@ -138,6 +146,14 @@ func NewSessionRegistry(cfg *serverconfig.UtermServerConfig) *SessionRegistryImp
 		r.seed(def)
 	}
 	return r
+}
+
+// SetTunnelStore wires the store the tunnel credentials of the sessions are in.
+// Call it once, at server boot.
+func (r *SessionRegistryImpl) SetTunnelStore(store tunnel.Store) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.tunnels = store
 }
 
 // blocksPrivate reports whether a session with this connector_config is kept off
@@ -262,7 +278,7 @@ func (r *SessionRegistryImpl) CreateSessionInternal(ctx context.Context, payload
 func (r *SessionRegistryImpl) createSession(
 	ctx context.Context, payload map[string]any, validateEgress bool,
 ) (*server.SessionStatus, error) {
-	def, err := definitionFromPayload(payload)
+	def, err := definitionFromPayload(payload, r.defaultVisibility)
 	if err != nil {
 		return nil, err
 	}
@@ -389,22 +405,6 @@ func retireIn(store recording.Store, id string) error {
 	return recording.Retire(store, id)
 }
 
-// unusableSessionField says which field of a session body has a type no session
-// can hold, nil if none. Port of unusable_session_field.
-func unusableSessionField(payload map[string]any) error {
-	if config, given := payload["connector_config"]; given {
-		if _, isObject := config.(map[string]any); !isObject {
-			return &server.SessionValidationError{Msg: "connector_config must be an object"}
-		}
-	}
-	if tags, given := payload["tags"]; given {
-		if _, isList := server.StringList(tags); !isList {
-			return &server.SessionValidationError{Msg: "tags must be a list of strings"}
-		}
-	}
-	return nil
-}
-
 // UpdateSession applies a partial update (display_name, input_mode, visibility,
 // tags). Unknown id → 404.
 func (r *SessionRegistryImpl) UpdateSession(_ context.Context, id string, payload map[string]any) (*server.SessionStatus, error) {
@@ -424,6 +424,12 @@ func (r *SessionRegistryImpl) UpdateSession(_ context.Context, id string, payloa
 	if !ok {
 		return nil, server.ErrSessionNotFound
 	}
+	visibility, given := payload["visibility"]
+	if given && !knownVisibility(visibility) {
+		return nil, &server.SessionValidationError{
+			Msg: "Value error, invalid visibility for " + id + ": " + server.PythonRepr(visibility),
+		}
+	}
 	if v, ok := payload["display_name"].(string); ok {
 		e.def.DisplayName = v
 	}
@@ -434,8 +440,8 @@ func (r *SessionRegistryImpl) UpdateSession(_ context.Context, id string, payloa
 		e.inputMode = v
 		e.def.InputMode = v
 	}
-	if v, ok := payload["visibility"].(string); ok {
-		e.def.Visibility = v
+	if given {
+		e.def.Visibility = visibility.(string)
 	}
 	if tags, given := server.StringList(payload["tags"]); given {
 		e.def.Tags = tags
@@ -445,7 +451,9 @@ func (r *SessionRegistryImpl) UpdateSession(_ context.Context, id string, payloa
 }
 
 // DeleteSession removes a session (idempotent), detaching its worker bridge and
-// stopping any live connector.
+// stopping any live connector. However a session ends for good, it ends here,
+// and the credentials of its tunnel, tokens and pending invites, go with it:
+// they would otherwise open a later session of the same name.
 func (r *SessionRegistryImpl) DeleteSession(ctx context.Context, id string) error {
 	r.mu.Lock()
 	if _, held := r.retiring[id]; held {
@@ -480,6 +488,10 @@ func (r *SessionRegistryImpl) DeleteSession(ctx context.Context, id string) erro
 				break
 			}
 		}
+	}
+	if r.tunnels != nil {
+		r.tunnels.DeleteToken(id)
+		r.tunnels.DiscardInvitesForSession(id)
 	}
 	capture := r.capture
 	locked = false
@@ -536,94 +548,4 @@ func stopRemoved(
 			rec.retire()
 		}
 	}
-}
-
-// definitionFromPayload builds a SessionDefinition from a create payload,
-// applying the same required/enum rules the Python model enforces.
-func definitionFromPayload(payload map[string]any) (serverconfig.SessionDefinition, error) {
-	id, _ := payload["session_id"].(string)
-	if id == "" {
-		return serverconfig.SessionDefinition{}, &server.SessionValidationError{Msg: "session_id is required"}
-	}
-	if !sessionIDValid(id) {
-		return serverconfig.SessionDefinition{}, &server.SessionValidationError{Msg: "session_id must match ^[\\w\\-]+$"}
-	}
-	if len(id) > serverconfig.MaxSessionIDBytes {
-		return serverconfig.SessionDefinition{}, &server.SessionValidationError{
-			Msg: fmt.Sprintf("session_id must be at most %d bytes (UTF-8)", serverconfig.MaxSessionIDBytes),
-		}
-	}
-	if err := unusableSessionField(payload); err != nil {
-		return serverconfig.SessionDefinition{}, err
-	}
-	connType, _ := payload["connector_type"].(string)
-	if connType == "" {
-		connType = "shell"
-	}
-	inputMode, _ := payload["input_mode"].(string)
-	if inputMode == "" {
-		inputMode = "open"
-	}
-	visibility, _ := payload["visibility"].(string)
-	if visibility == "" {
-		visibility = "public"
-	}
-	display, _ := payload["display_name"].(string)
-	if display == "" {
-		display = id
-	}
-	cc, _ := payload["connector_config"].(map[string]any)
-	if cc == nil {
-		cc = map[string]any{}
-	}
-	tags, given := server.StringList(payload["tags"])
-	if !given {
-		tags = []string{}
-	}
-	def := serverconfig.SessionDefinition{
-		SessionID:       id,
-		DisplayName:     display,
-		ConnectorType:   connType,
-		ConnectorConfig: cc,
-		InputMode:       inputMode,
-		Visibility:      visibility,
-		Tags:            tags,
-		CreatedAt:       time.Now().UTC(),
-		// The model's defaults, which a kept capture session's file carries
-		// and its reader requires.
-		AutoTransferIdleS: 30,
-		KeystrokeQueue:    "display",
-	}
-	// Per-session override of recording.enabled_by_default; absent means
-	// "use the default", as the reference's recording_enabled: bool | None.
-	if owner, ok := payload["owner"].(string); ok {
-		def.Owner = &owner
-	}
-	if v, ok := payload["recording_enabled"].(bool); ok {
-		def.RecordingEnabled = &v
-	}
-	def.AutoStart, _ = payload["auto_start"].(bool)
-	return def, nil
-}
-
-// sessionIDValid mirrors the ^[\w\-]+$ constraint without pulling in the
-// unexported serverconfig validator.
-func sessionIDValid(id string) bool {
-	if id == "" {
-		return false
-	}
-	for _, c := range id {
-		// The accepted classes are one boolean statement rather than a switch
-		// with an empty arm: Go's cover tool instruments case BODIES, not case
-		// expressions, so in switch form every comparison here lands outside any
-		// covered block and the mutation gate reports it NOT COVERED —
-		// unkillable by any test. As an assignment the comparisons sit inside a
-		// covered block, so the boundary mutants are reachable and killed by
-		// TestSessionIDValidCharsetBoundaries.
-		allowed := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-'
-		if !allowed {
-			return false
-		}
-	}
-	return true
 }

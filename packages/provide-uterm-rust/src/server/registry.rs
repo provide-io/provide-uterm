@@ -10,6 +10,7 @@ use async_trait::async_trait;
 use serde_json::{Map, Value};
 
 use super::models::{SessionAnnotation, SessionListItem, SessionStatus, WatchParams};
+use crate::hub::BrowserConn;
 use crate::serverconfig::SessionDefinition;
 
 /// Why the registry refused. [`ApiError::from_registry`](super::ApiError::from_registry)
@@ -100,14 +101,16 @@ pub trait SessionRegistry: Send + Sync {
     /// The last screen, if there has been one.
     async fn last_snapshot(&self, session_id: &str) -> RegistryResult<Option<Map<String, Value>>>;
 
-    /// The last `limit` events, oldest first.
+    /// The last `limit` events, oldest first, as they are stored: the server
+    /// hides from its caller what the output policy says.
     async fn events(
         &self,
         session_id: &str,
         limit: usize,
     ) -> RegistryResult<Vec<Map<String, Value>>>;
 
-    /// Waits for events.
+    /// Waits for events. They have to be read as `params.reader`, which
+    /// [`TermHub::read_events`](crate::hub::TermHub::read_events) does.
     async fn watch_events(
         &self,
         session_id: &str,
@@ -150,6 +153,9 @@ pub struct WebhookRequest {
     pub pattern: Option<String>,
     /// Signs the deliveries.
     pub secret: Option<crate::serverconfig::Secret>,
+    /// Who registers it: the endpoint is sent the events as the output policy
+    /// lets them see them, and the pattern matches that. `None` hides nothing.
+    pub reader: Option<BrowserConn>,
 }
 
 /// The webhooks of the sessions. Without a manager their routes answer 503.

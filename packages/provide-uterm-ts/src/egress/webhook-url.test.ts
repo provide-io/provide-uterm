@@ -6,6 +6,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { bootstrapServer } from "../server/bootstrap.ts";
 import { loadGolden } from "../testing/golden.ts";
+import { JWT_AUTH } from "../testing/jwt-auth.ts";
 import {
   effectiveAllowLoopbackDestinations,
   isLoopbackHost,
@@ -69,12 +70,9 @@ async function refusal(call: () => Promise<unknown>): Promise<string | null> {
  * has to say too.
  */
 function factoryAllowsLoopback(document: Record<string, unknown>): boolean {
-  return bootstrapServer({
-    document,
-    authMode: String((document.server as Record<string, unknown> | undefined)?.host ?? "127.0.0.1").startsWith("127.")
-      ? "dev_token"
-      : "jwt",
-  }).allowLoopbackDestinations;
+  const host = String((document.server as Record<string, unknown> | undefined)?.host ?? "127.0.0.1");
+  const auth = host.startsWith("127.") ? { mode: "dev_token" } : JWT_AUTH;
+  return bootstrapServer({ document: { ...document, auth } }).allowLoopbackDestinations;
 }
 
 /** A registration-time guard as that configuration would give an operator. */

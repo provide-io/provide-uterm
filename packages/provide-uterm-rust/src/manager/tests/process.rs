@@ -446,13 +446,36 @@ async fn dropping_a_handle_kills_the_group() {
     command.args(["-c", "sleep 600 & echo up; sleep 600"]);
     command.stdout(std::os::fd::OwnedFd::from(held));
     let process = ManagedProcess::spawn(command).unwrap();
+    let group = process.pid();
     let mut said = [0; 3];
     watched.read_exact(&mut said).await.unwrap();
     assert_eq!(&said, b"up\n");
     drop(process);
     // Only a group left alone is still there after this long.
     let over = tokio::time::timeout(Duration::from_secs(300), watched.read(&mut said));
-    assert_eq!(over.await.unwrap().unwrap(), 0);
+    let alive = || is_alive(-group);
+    let end = over.await;
+    let end = end.unwrap_or_else(|_| panic!("left running; has the group members: {}", alive()));
+    assert_eq!(end.unwrap(), 0, "the group said more: {said:?}");
+}
+
+/// A kill does not reach the child of a process that is forking just then. One
+/// that joins the group between the kill and the end of its leader is no
+/// different. The runtime has one thread, so nothing is reaped until the wait.
+#[tokio::test]
+async fn whoever_joins_a_group_as_it_is_killed_is_killed_too() {
+    let mut command = tokio::process::Command::new("sleep");
+    command.arg("600");
+    let process = ManagedProcess::spawn(command).unwrap();
+    let group = process.pid();
+    drop(process);
+    let mut late = tokio::process::Command::new("sleep");
+    late.arg("600").process_group(group).kill_on_drop(true);
+    let mut late = late.spawn().unwrap();
+    let ended = tokio::time::timeout(Duration::from_secs(300), late.wait());
+    let status = ended.await.expect("the late process was left alone");
+    let signal = std::os::unix::process::ExitStatusExt::signal(&status.unwrap());
+    assert_eq!(signal, Some(9));
 }
 
 /// Any worker can report any pid; the manager must not act on it.

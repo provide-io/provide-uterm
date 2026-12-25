@@ -36,10 +36,10 @@ func bearerToken(r *http.Request) string {
 }
 
 // workerAuthenticated reports whether r carries the hub's worker token. A hub
-// without one takes a worker from anybody who is signed in, and from nobody
-// else.
+// without one, which a blank one is, takes a worker from anybody who is signed
+// in, and from nobody else.
 func (s *Server) workerAuthenticated(r *http.Request) bool {
-	if token := s.deps.Hub.WorkerToken(); token != nil {
+	if token := s.deps.Hub.WorkerToken(); token != nil && strings.TrimSpace(*token) != "" {
 		return subtle.ConstantTimeCompare([]byte(bearerToken(r)), []byte(*token)) == 1
 	}
 	return !isAnonymous(s.resolvePrincipal(r))

@@ -4845,6 +4845,196 @@
       "status": 200
     }
   ],
+  "jwks_fetch": {
+    "cases": [
+      {
+        "body": "{\"keys\": [{\"kty\": \"RSA\", \"n\": \"2ANpbZav_p8LEs1J5mLApyIG_ePY0wDk7ItYdJPTJWno-MWUgKOjMcA-hMGncWy8JfVQu8lYMDieRLO7h8q4WQq5HIjstAzv1jd_q0djAT1p938fanpgme6sjaloerYuHrNkh4IYgS4wvcGmkfr-34ja0hBL7z6jV27y1aBz3bUfYyzx7vAOroDXEKXF668ssil4_sPUgfebaTZip7yWDC2tWESbOYwhzqxMILk1CLNGqgfDMAydDg5E5dNo_widL5qqPlRkQF3Ptj4m2Ut2meBDSg8Z92w3OeU3P6wZcapoknuwCaIWUMwFtCB2ezpxe5y05-k03UR1LbiUUnVHVw\", \"e\": \"AQAB\", \"kid\": \"k1\", \"use\": \"sig\"}]}",
+        "headers": {},
+        "key": "k1",
+        "name": "a key set on a private network",
+        "padded_to": 0,
+        "requests": [
+          "GET https://idp.example/jwks"
+        ],
+        "status": 200
+      },
+      {
+        "body": "{\"keys\": [{\"kty\": \"RSA\", \"n\": \"2ANpbZav_p8LEs1J5mLApyIG_ePY0wDk7ItYdJPTJWno-MWUgKOjMcA-hMGncWy8JfVQu8lYMDieRLO7h8q4WQq5HIjstAzv1jd_q0djAT1p938fanpgme6sjaloerYuHrNkh4IYgS4wvcGmkfr-34ja0hBL7z6jV27y1aBz3bUfYyzx7vAOroDXEKXF668ssil4_sPUgfebaTZip7yWDC2tWESbOYwhzqxMILk1CLNGqgfDMAydDg5E5dNo_widL5qqPlRkQF3Ptj4m2Ut2meBDSg8Z92w3OeU3P6wZcapoknuwCaIWUMwFtCB2ezpxe5y05-k03UR1LbiUUnVHVw\", \"e\": \"AQAB\", \"kid\": \"k2\", \"use\": \"sig\"}]}",
+        "headers": {},
+        "key": null,
+        "name": "a key set without the key",
+        "padded_to": 0,
+        "requests": [
+          "GET https://idp.example/jwks"
+        ],
+        "status": 200
+      },
+      {
+        "body": "{\"keys\": [{\"kty\": \"RSA\", \"n\": \"2ANpbZav_p8LEs1J5mLApyIG_ePY0wDk7ItYdJPTJWno-MWUgKOjMcA-hMGncWy8JfVQu8lYMDieRLO7h8q4WQq5HIjstAzv1jd_q0djAT1p938fanpgme6sjaloerYuHrNkh4IYgS4wvcGmkfr-34ja0hBL7z6jV27y1aBz3bUfYyzx7vAOroDXEKXF668ssil4_sPUgfebaTZip7yWDC2tWESbOYwhzqxMILk1CLNGqgfDMAydDg5E5dNo_widL5qqPlRkQF3Ptj4m2Ut2meBDSg8Z92w3OeU3P6wZcapoknuwCaIWUMwFtCB2ezpxe5y05-k03UR1LbiUUnVHVw\", \"e\": \"AQAB\", \"kid\": \"k1\", \"use\": \"sig\"}]}",
+        "headers": {
+          "Location": "https://idp.example/elsewhere"
+        },
+        "key": null,
+        "name": "redirect 301",
+        "padded_to": 0,
+        "requests": [
+          "GET https://idp.example/jwks"
+        ],
+        "status": 301
+      },
+      {
+        "body": "{\"keys\": [{\"kty\": \"RSA\", \"n\": \"2ANpbZav_p8LEs1J5mLApyIG_ePY0wDk7ItYdJPTJWno-MWUgKOjMcA-hMGncWy8JfVQu8lYMDieRLO7h8q4WQq5HIjstAzv1jd_q0djAT1p938fanpgme6sjaloerYuHrNkh4IYgS4wvcGmkfr-34ja0hBL7z6jV27y1aBz3bUfYyzx7vAOroDXEKXF668ssil4_sPUgfebaTZip7yWDC2tWESbOYwhzqxMILk1CLNGqgfDMAydDg5E5dNo_widL5qqPlRkQF3Ptj4m2Ut2meBDSg8Z92w3OeU3P6wZcapoknuwCaIWUMwFtCB2ezpxe5y05-k03UR1LbiUUnVHVw\", \"e\": \"AQAB\", \"kid\": \"k1\", \"use\": \"sig\"}]}",
+        "headers": {
+          "Location": "https://idp.example/elsewhere"
+        },
+        "key": null,
+        "name": "redirect 302",
+        "padded_to": 0,
+        "requests": [
+          "GET https://idp.example/jwks"
+        ],
+        "status": 302
+      },
+      {
+        "body": "{\"keys\": [{\"kty\": \"RSA\", \"n\": \"2ANpbZav_p8LEs1J5mLApyIG_ePY0wDk7ItYdJPTJWno-MWUgKOjMcA-hMGncWy8JfVQu8lYMDieRLO7h8q4WQq5HIjstAzv1jd_q0djAT1p938fanpgme6sjaloerYuHrNkh4IYgS4wvcGmkfr-34ja0hBL7z6jV27y1aBz3bUfYyzx7vAOroDXEKXF668ssil4_sPUgfebaTZip7yWDC2tWESbOYwhzqxMILk1CLNGqgfDMAydDg5E5dNo_widL5qqPlRkQF3Ptj4m2Ut2meBDSg8Z92w3OeU3P6wZcapoknuwCaIWUMwFtCB2ezpxe5y05-k03UR1LbiUUnVHVw\", \"e\": \"AQAB\", \"kid\": \"k1\", \"use\": \"sig\"}]}",
+        "headers": {
+          "Location": "https://idp.example/elsewhere"
+        },
+        "key": null,
+        "name": "redirect 303",
+        "padded_to": 0,
+        "requests": [
+          "GET https://idp.example/jwks"
+        ],
+        "status": 303
+      },
+      {
+        "body": "{\"keys\": [{\"kty\": \"RSA\", \"n\": \"2ANpbZav_p8LEs1J5mLApyIG_ePY0wDk7ItYdJPTJWno-MWUgKOjMcA-hMGncWy8JfVQu8lYMDieRLO7h8q4WQq5HIjstAzv1jd_q0djAT1p938fanpgme6sjaloerYuHrNkh4IYgS4wvcGmkfr-34ja0hBL7z6jV27y1aBz3bUfYyzx7vAOroDXEKXF668ssil4_sPUgfebaTZip7yWDC2tWESbOYwhzqxMILk1CLNGqgfDMAydDg5E5dNo_widL5qqPlRkQF3Ptj4m2Ut2meBDSg8Z92w3OeU3P6wZcapoknuwCaIWUMwFtCB2ezpxe5y05-k03UR1LbiUUnVHVw\", \"e\": \"AQAB\", \"kid\": \"k1\", \"use\": \"sig\"}]}",
+        "headers": {
+          "Location": "https://idp.example/elsewhere"
+        },
+        "key": null,
+        "name": "redirect 307",
+        "padded_to": 0,
+        "requests": [
+          "GET https://idp.example/jwks"
+        ],
+        "status": 307
+      },
+      {
+        "body": "{\"keys\": [{\"kty\": \"RSA\", \"n\": \"2ANpbZav_p8LEs1J5mLApyIG_ePY0wDk7ItYdJPTJWno-MWUgKOjMcA-hMGncWy8JfVQu8lYMDieRLO7h8q4WQq5HIjstAzv1jd_q0djAT1p938fanpgme6sjaloerYuHrNkh4IYgS4wvcGmkfr-34ja0hBL7z6jV27y1aBz3bUfYyzx7vAOroDXEKXF668ssil4_sPUgfebaTZip7yWDC2tWESbOYwhzqxMILk1CLNGqgfDMAydDg5E5dNo_widL5qqPlRkQF3Ptj4m2Ut2meBDSg8Z92w3OeU3P6wZcapoknuwCaIWUMwFtCB2ezpxe5y05-k03UR1LbiUUnVHVw\", \"e\": \"AQAB\", \"kid\": \"k1\", \"use\": \"sig\"}]}",
+        "headers": {
+          "Location": "https://idp.example/elsewhere"
+        },
+        "key": null,
+        "name": "redirect 308",
+        "padded_to": 0,
+        "requests": [
+          "GET https://idp.example/jwks"
+        ],
+        "status": 308
+      },
+      {
+        "body": "{\"keys\": [{\"kty\": \"RSA\", \"n\": \"2ANpbZav_p8LEs1J5mLApyIG_ePY0wDk7ItYdJPTJWno-MWUgKOjMcA-hMGncWy8JfVQu8lYMDieRLO7h8q4WQq5HIjstAzv1jd_q0djAT1p938fanpgme6sjaloerYuHrNkh4IYgS4wvcGmkfr-34ja0hBL7z6jV27y1aBz3bUfYyzx7vAOroDXEKXF668ssil4_sPUgfebaTZip7yWDC2tWESbOYwhzqxMILk1CLNGqgfDMAydDg5E5dNo_widL5qqPlRkQF3Ptj4m2Ut2meBDSg8Z92w3OeU3P6wZcapoknuwCaIWUMwFtCB2ezpxe5y05-k03UR1LbiUUnVHVw\", \"e\": \"AQAB\", \"kid\": \"k1\", \"use\": \"sig\"}]}",
+        "headers": {},
+        "key": null,
+        "name": "status 201",
+        "padded_to": 0,
+        "requests": [
+          "GET https://idp.example/jwks"
+        ],
+        "status": 201
+      },
+      {
+        "body": "{\"keys\": [{\"kty\": \"RSA\", \"n\": \"2ANpbZav_p8LEs1J5mLApyIG_ePY0wDk7ItYdJPTJWno-MWUgKOjMcA-hMGncWy8JfVQu8lYMDieRLO7h8q4WQq5HIjstAzv1jd_q0djAT1p938fanpgme6sjaloerYuHrNkh4IYgS4wvcGmkfr-34ja0hBL7z6jV27y1aBz3bUfYyzx7vAOroDXEKXF668ssil4_sPUgfebaTZip7yWDC2tWESbOYwhzqxMILk1CLNGqgfDMAydDg5E5dNo_widL5qqPlRkQF3Ptj4m2Ut2meBDSg8Z92w3OeU3P6wZcapoknuwCaIWUMwFtCB2ezpxe5y05-k03UR1LbiUUnVHVw\", \"e\": \"AQAB\", \"kid\": \"k1\", \"use\": \"sig\"}]}",
+        "headers": {},
+        "key": null,
+        "name": "status 404",
+        "padded_to": 0,
+        "requests": [
+          "GET https://idp.example/jwks"
+        ],
+        "status": 404
+      },
+      {
+        "body": "{\"keys\": [{\"kty\": \"RSA\", \"n\": \"2ANpbZav_p8LEs1J5mLApyIG_ePY0wDk7ItYdJPTJWno-MWUgKOjMcA-hMGncWy8JfVQu8lYMDieRLO7h8q4WQq5HIjstAzv1jd_q0djAT1p938fanpgme6sjaloerYuHrNkh4IYgS4wvcGmkfr-34ja0hBL7z6jV27y1aBz3bUfYyzx7vAOroDXEKXF668ssil4_sPUgfebaTZip7yWDC2tWESbOYwhzqxMILk1CLNGqgfDMAydDg5E5dNo_widL5qqPlRkQF3Ptj4m2Ut2meBDSg8Z92w3OeU3P6wZcapoknuwCaIWUMwFtCB2ezpxe5y05-k03UR1LbiUUnVHVw\", \"e\": \"AQAB\", \"kid\": \"k1\", \"use\": \"sig\"}]}",
+        "headers": {},
+        "key": null,
+        "name": "status 500",
+        "padded_to": 0,
+        "requests": [
+          "GET https://idp.example/jwks"
+        ],
+        "status": 500
+      },
+      {
+        "body": "<html>",
+        "headers": {},
+        "key": null,
+        "name": "not JSON",
+        "padded_to": 0,
+        "requests": [
+          "GET https://idp.example/jwks"
+        ],
+        "status": 200
+      },
+      {
+        "body": "[]",
+        "headers": {},
+        "key": null,
+        "name": "not an object",
+        "padded_to": 0,
+        "requests": [
+          "GET https://idp.example/jwks"
+        ],
+        "status": 200
+      },
+      {
+        "body": "{\"keys\": []}",
+        "headers": {},
+        "key": null,
+        "name": "no keys",
+        "padded_to": 0,
+        "requests": [
+          "GET https://idp.example/jwks"
+        ],
+        "status": 200
+      },
+      {
+        "body": "{\"keys\": [{\"kty\": \"RSA\", \"n\": \"2ANpbZav_p8LEs1J5mLApyIG_ePY0wDk7ItYdJPTJWno-MWUgKOjMcA-hMGncWy8JfVQu8lYMDieRLO7h8q4WQq5HIjstAzv1jd_q0djAT1p938fanpgme6sjaloerYuHrNkh4IYgS4wvcGmkfr-34ja0hBL7z6jV27y1aBz3bUfYyzx7vAOroDXEKXF668ssil4_sPUgfebaTZip7yWDC2tWESbOYwhzqxMILk1CLNGqgfDMAydDg5E5dNo_widL5qqPlRkQF3Ptj4m2Ut2meBDSg8Z92w3OeU3P6wZcapoknuwCaIWUMwFtCB2ezpxe5y05-k03UR1LbiUUnVHVw\", \"e\": \"AQAB\", \"kid\": \"k1\", \"use\": \"sig\"}]}",
+        "headers": {},
+        "key": "k1",
+        "name": "as long as may be",
+        "padded_to": 1048576,
+        "requests": [
+          "GET https://idp.example/jwks"
+        ],
+        "status": 200
+      },
+      {
+        "body": "{\"keys\": [{\"kty\": \"RSA\", \"n\": \"2ANpbZav_p8LEs1J5mLApyIG_ePY0wDk7ItYdJPTJWno-MWUgKOjMcA-hMGncWy8JfVQu8lYMDieRLO7h8q4WQq5HIjstAzv1jd_q0djAT1p938fanpgme6sjaloerYuHrNkh4IYgS4wvcGmkfr-34ja0hBL7z6jV27y1aBz3bUfYyzx7vAOroDXEKXF668ssil4_sPUgfebaTZip7yWDC2tWESbOYwhzqxMILk1CLNGqgfDMAydDg5E5dNo_widL5qqPlRkQF3Ptj4m2Ut2meBDSg8Z92w3OeU3P6wZcapoknuwCaIWUMwFtCB2ezpxe5y05-k03UR1LbiUUnVHVw\", \"e\": \"AQAB\", \"kid\": \"k1\", \"use\": \"sig\"}]}",
+        "headers": {},
+        "key": null,
+        "name": "one byte longer",
+        "padded_to": 1048577,
+        "requests": [
+          "GET https://idp.example/jwks"
+        ],
+        "status": 200
+      }
+    ],
+    "limits": {
+      "answer_bytes": 1048576,
+      "failure_backoff_s": 5.0,
+      "fetch_s": 10.0,
+      "lifespan_s": 300.0,
+      "unknown_key_cooldown_s": 30.0
+    },
+    "resolved": [
+      "10.0.0.1"
+    ],
+    "url": "https://idp.example/jwks"
+  },
   "jwks_key_confusion": {
     "cases": [
       {

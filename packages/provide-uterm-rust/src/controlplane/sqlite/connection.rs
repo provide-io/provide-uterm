@@ -145,7 +145,11 @@ fn create_directories(path: &Path) -> std::io::Result<()> {
 /// Opens the database, applies the connection settings and refuses a schema
 /// this build does not know.
 pub(super) fn connect(database_url: &str) -> Result<Connection> {
-    let failed = |error: &dyn std::fmt::Display| ControlPlaneError::Connection(error.to_string());
+    let failed = |error: &dyn std::fmt::Display| {
+        ControlPlaneError::Connection(format!(
+            "failed to initialize sqlite control-plane connection: {error}"
+        ))
+    };
     let path = resolve_database_path(database_url)?;
     let in_memory = path == MEMORY_URL;
     let connection = if in_memory {

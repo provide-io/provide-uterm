@@ -6,6 +6,7 @@
 use std::path::PathBuf;
 
 use super::auth::is_blank;
+use super::egress_proxy::EgressProxy;
 use super::error::ErrorDetail;
 use super::field::{at_least, in_range, optional_limit, seconds, Secret};
 use super::session::Visibility;
@@ -255,6 +256,17 @@ model! {
         metrics_require_auth: bool = false,
         /// The visibility of a session that names none.
         default_session_visibility: Visibility = Visibility::Public,
+        /// The proxy every webhook request leaves through: `http://` or
+        /// `https://`, a host and a port, optionally with credentials. Without
+        /// it, each goes straight to the addresses that were checked. The
+        /// proxies that the environment names are never asked.
+        ///
+        /// Addresses in a webhook's URL are checked here all the same, and
+        /// loopback, where it is permitted, is dialled directly. Other names go
+        /// to the proxy unresolved, and refusing internal addresses is then its
+        /// task. There is no fallback to a direct connection. Connectors (SSH,
+        /// telnet, WebSocket, VNC) do not use it.
+        egress_proxy_url: Option<EgressProxy> = None,
     }
 }
 

@@ -192,6 +192,10 @@ async fn read_bounded(mut response: reqwest::Response) -> Result<Option<Vec<u8>>
 ///
 /// [`RegisterError`] if the server is unreachable, refuses or answers with
 /// something else.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "a client program: its user names the server"
+)]
 pub async fn create_tunnel(
     server: &str,
     body: &Map<String, Value>,

@@ -7,22 +7,20 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderMap, HeaderValue};
 use serde_json::{json, Value};
 
-use super::outbound::{pinned_client, OutboundError};
-use super::webhook_guard::{Destination, WebhookGuard};
+use super::webhook_guard::{is_loopback, WebhookGuard};
 use super::webhook_registry::ShareCheck;
-use crate::hub::{Delivery, Event, MetricFn, SharedClock, Subscription};
+use crate::hub::{Event, EventReader, MetricFn, SharedClock};
 use crate::pycompat::{dumps, float_repr, DumpsOptions};
-use crate::serverauth::{build_webhook_signature, Trace};
+use crate::serverauth::{build_webhook_signature, post_along, Route, Trace};
 use crate::serverconfig::Secret;
 
 /// How long to wait after each failed attempt, in seconds. One more attempt
 /// follows the last.
 const RETRY_DELAYS_S: [f64; 3] = [0.5, 1.0, 2.0];
-/// How long one attempt may take.
+/// How long one attempt may take, and finding the addresses before it.
 const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(5);
 /// How many refused deliveries in a row end a webhook: its destination will
 /// not become allowed again.
@@ -57,7 +55,7 @@ pub(super) enum Ended {
 }
 
 /// What came of one event.
-enum Outcome {
+pub(super) enum Outcome {
     /// Sent, or given up on, or held back while the session is shared.
     Done,
     /// The destination may not be used.
@@ -73,11 +71,23 @@ impl Courier {
 
     /// Delivers events in order until there will be no more. What arrives
     /// meanwhile waits in the subscription, which is bounded.
-    pub(super) async fn run(&self, address: &Address, events: &Subscription) -> Ended {
+    pub(super) async fn run(&self, address: &Address, events: &EventReader) -> Ended {
         let mut blocked = 0;
         loop {
-            let Delivery::Event(event) = events.recv().await else {
+            let Some(event) = events.recv().await else {
                 return Ended::WorkerGone;
+            };
+            let event = match events.show(event).await {
+                Ok(Some(event)) => event,
+                Ok(None) => continue,
+                Err(error) => {
+                    // What must be hidden is not known, so nothing is sent.
+                    super::webhook_registry::log().warn(&format!(
+                        "webhook_output_policy_failed webhook_id={} error={error}",
+                        address.webhook_id
+                    ));
+                    continue;
+                }
             };
             blocked = match self.deliver(address, event).await {
                 Outcome::Done => 0,
@@ -97,10 +107,12 @@ impl Courier {
     /// A destination on loopback was allowed because only local callers reach
     /// this server. A live share makes that untrue for the session, so nothing
     /// is sent there until it ends. That is no fault of the destination, and
-    /// does not count against it.
-    fn held_back(&self, address: &Address, destination: &Destination) -> bool {
+    /// does not count against it. What goes through a proxy never arrives here.
+    fn held_back(&self, address: &Address, destination: &Route) -> bool {
         let shared = self.share_live.as_ref();
-        let held = destination.loopback && shared.is_some_and(|live| live(&address.session_id));
+        let way = &destination.way;
+        let is_here = way.proxy.is_none() && way.addresses.iter().copied().any(is_loopback);
+        let held = is_here && shared.is_some_and(|live| live(&address.session_id));
         if held {
             self.metric("webhook_delivery_blocked_tunnel_total");
             super::webhook_registry::log().warn(&format!(
@@ -111,11 +123,11 @@ impl Courier {
         held
     }
 
-    async fn deliver(&self, address: &Address, event: Event) -> Outcome {
+    pub(super) async fn deliver(&self, address: &Address, event: Event) -> Outcome {
         let id = &address.webhook_id;
         // Checked again for every event: a name can resolve to something else
         // than when it was registered.
-        let destination = match self.guard.check(&address.url).await {
+        let destination = match self.guard.route(&address.url, ATTEMPT_TIMEOUT).await {
             Ok(destination) => destination,
             Err(refused) => {
                 self.metric("webhook_delivery_blocked_total");
@@ -145,7 +157,8 @@ impl Courier {
             if self.held_back(address, &destination) {
                 return Outcome::Done;
             }
-            match send(&destination, headers.clone(), body.clone()).await {
+            let body = body.clone().into_bytes();
+            match post_along(&destination, ATTEMPT_TIMEOUT, headers.clone(), body).await {
                 Ok(status) if (200..300).contains(&status) => return Outcome::Done,
                 Ok(status) => {
                     self.metric("webhook_delivery_failed_total");
@@ -171,7 +184,6 @@ impl Courier {
 /// trace the webhook was registered in; `None` when the time is not a number a receiver could check.
 fn headers(secret: Option<&Secret>, body: &[u8], now: f64) -> Option<HeaderMap> {
     let mut headers = HeaderMap::new();
-    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     if !now.is_finite() {
         return None;
     }
@@ -183,18 +195,6 @@ fn headers(secret: Option<&Secret>, body: &[u8], now: f64) -> Option<HeaderMap> 
     }
     Trace::current().add_to(&mut headers);
     Some(headers)
-}
-
-/// One attempt. The answer's body is never read.
-pub(super) async fn send(
-    destination: &Destination,
-    headers: HeaderMap,
-    body: String,
-) -> Result<u16, OutboundError> {
-    let client = pinned_client(destination.addresses.clone(), ATTEMPT_TIMEOUT)?;
-    let request = client.post(destination.url.clone()).headers(headers);
-    let response = request.body(body).send().await?;
-    Ok(response.status().as_u16())
 }
 
 /// Shared between a registry and its loops.

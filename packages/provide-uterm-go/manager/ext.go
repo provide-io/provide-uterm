@@ -15,6 +15,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
 // Standardized DAS events for the agent lifecycle. The Python side builds these
@@ -44,21 +46,22 @@ func (NoOpAgentSpawnPolicyGate) InterceptSpawn(_ context.Context, _, _ string, _
 // WebhookAgentSpawnPolicyGate delegates spawn decisions to an external webhook,
 // mirroring WebhookAgentSpawnPolicyGate in manager/ext.py.
 type WebhookAgentSpawnPolicyGate struct {
-	URL     string
-	Secret  string
-	Timeout time.Duration
-	client  *http.Client
+	url    string
+	secret string
+	client *egress.WebhookClient
 }
 
-// NewWebhookAgentSpawnPolicyGate constructs a webhook gate.
-func NewWebhookAgentSpawnPolicyGate(url, secret string, timeoutS float64) *WebhookAgentSpawnPolicyGate {
+// NewWebhookAgentSpawnPolicyGate constructs a webhook gate. The answer that
+// allows a spawn has to come from the URL configured, at an address that guard
+// allows; nil is a guard with the defaults.
+func NewWebhookAgentSpawnPolicyGate(url, secret string, timeoutS float64, guard *egress.Guard) *WebhookAgentSpawnPolicyGate {
 	if timeoutS <= 0 {
 		timeoutS = 2.0
 	}
 	return &WebhookAgentSpawnPolicyGate{
-		URL:     url,
-		Secret:  secret,
-		Timeout: time.Duration(timeoutS * float64(time.Second)),
+		url:    url,
+		secret: secret,
+		client: guard.WebhookClient(time.Duration(timeoutS * float64(time.Second))),
 	}
 }
 
@@ -83,26 +86,17 @@ func (g *WebhookAgentSpawnPolicyGate) InterceptSpawn(ctx context.Context, agentI
 		"raw_config":  rawConfig,
 	}
 	body := canonicalJSON(payload)
-	client := g.client
-	if client == nil {
-		client = &http.Client{
-			Timeout: g.Timeout,
-			// The answer has to come from the URL configured. httpx,
-			// which the reference uses, follows no redirect either.
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		}
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.URL, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.url, bytes.NewReader(body))
 	if err != nil {
 		return false
 	}
 	req.Header.Set("Content-Type", "application/json")
-	if g.Secret != "" {
-		mac := hmac.New(sha256.New, []byte(g.Secret))
+	if g.secret != "" {
+		mac := hmac.New(sha256.New, []byte(g.secret))
 		mac.Write(body)
 		req.Header.Set("X-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 	}
-	resp, err := client.Do(req)
+	resp, err := g.client.Do(req)
 	if err != nil {
 		return false
 	}

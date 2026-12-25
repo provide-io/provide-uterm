@@ -13,7 +13,6 @@ use super::state::AppState;
 mod api_keys;
 mod approvals;
 mod file_response;
-mod outbound;
 mod ranges;
 mod recording;
 mod recording_webhook;

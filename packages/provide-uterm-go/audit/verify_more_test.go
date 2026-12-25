@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-package cli
+package audit
 
 import (
 	"os"
@@ -13,11 +13,11 @@ import (
 )
 
 // TestAuditEncodeAllEscapes covers every explicit escape case in
-// auditEncodeString: quote, backslash, and the \r \b \f control shortcuts (the
+// encodeString: quote, backslash, and the \r \b \f control shortcuts (the
 // existing suite already exercises \n, \t and \uXXXX).
 func TestAuditEncodeAllEscapes(t *testing.T) {
 	var b strings.Builder
-	if err := auditEncode(&b, "a\"b\\c\rd\be\ff"); err != nil {
+	if err := encode(&b, "a\"b\\c\rd\be\ff"); err != nil {
 		t.Fatalf("encode: %v", err)
 	}
 	want := `"a\"b\\c\rd\be\ff"`
@@ -27,19 +27,19 @@ func TestAuditEncodeAllEscapes(t *testing.T) {
 }
 
 // TestAuditEncodeNestedContainerErrors covers the error-propagation branches of
-// auditEncodeMap and auditEncodeSlice when a nested value is unencodable.
+// encodeMap and encodeSlice when a nested value is unencodable.
 func TestAuditEncodeNestedContainerErrors(t *testing.T) {
 	var b strings.Builder
-	if err := auditEncode(&b, map[string]any{"k": struct{}{}}); err == nil {
+	if err := encode(&b, map[string]any{"k": struct{}{}}); err == nil {
 		t.Error("map with unencodable value should error")
 	}
 	b.Reset()
-	if err := auditEncode(&b, []any{struct{}{}}); err == nil {
+	if err := encode(&b, []any{struct{}{}}); err == nil {
 		t.Error("slice with unencodable element should error")
 	}
 }
 
-// TestCanonicalPayloadEncodeError covers canonicalPayload's auditEncode failure
+// TestCanonicalPayloadEncodeError covers canonicalPayload's encode failure
 // path when a payload field holds an unencodable value.
 func TestCanonicalPayloadEncodeError(t *testing.T) {
 	if _, err := canonicalPayload(map[string]any{"detail": struct{}{}}); err == nil {
@@ -70,7 +70,7 @@ func TestRecordSeqInvalid(t *testing.T) {
 // TestVerifyRecordsCanonicalError covers verifyRecords' "malformed record" branch
 // when a shape-valid record carries an unencodable payload field.
 func TestVerifyRecordsCanonicalError(t *testing.T) {
-	rec := baseFields(1, genesisHash)
+	rec := baseFields(1, GenesisHash)
 	rec["detail"] = struct{}{} // present (shape ok) but unencodable
 	rec["record_hash"] = "deadbeef"
 	res := verifyRecords([]map[string]any{rec}, nil)
@@ -86,7 +86,7 @@ func TestVerifyAuditLogOpenNotDir(t *testing.T) {
 	if err := os.WriteFile(base, []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	res := verifyAuditLog(base+"/child", nil)
+	res := Verify(base+"/child", nil)
 	if res.OK || res.Reason == "" {
 		t.Fatalf("expected a non-ok result, got %+v", res)
 	}
@@ -95,7 +95,7 @@ func TestVerifyAuditLogOpenNotDir(t *testing.T) {
 // TestVerifyAuditLogScanError covers the scanner.Err branch: opening a directory
 // succeeds but reading it fails.
 func TestVerifyAuditLogScanError(t *testing.T) {
-	res := verifyAuditLog(t.TempDir(), nil)
+	res := Verify(t.TempDir(), nil)
 	if res.OK {
 		t.Fatalf("scanning a directory should not succeed, got %+v", res)
 	}

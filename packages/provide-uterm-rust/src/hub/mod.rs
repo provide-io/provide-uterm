@@ -37,6 +37,7 @@ mod connection;
 mod connection_browser;
 mod encode;
 mod errors;
+mod event_reader;
 mod eventbus;
 mod ext;
 mod input_reservation;
@@ -78,6 +79,7 @@ pub use errors::{
     PolicyGateError, PromptRegexError, PromptRegexErrorKind, ResumeStoreError, RoleResolveError,
     WebSocketRejection, WorkerNotFound,
 };
+pub use event_reader::{EventReader, Unread, WatchError};
 pub use eventbus::{
     Delivery, Event, EventBus, EventBusError, EventBusOptions, MetricFn, PendingOverrideFn,
     Subscription, DEFAULT_MAX_QUEUE_BYTES, DEFAULT_MAX_QUEUE_DEPTH,

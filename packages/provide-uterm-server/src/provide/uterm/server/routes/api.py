@@ -11,6 +11,8 @@ under the ``/api`` prefix and adds metrics endpoints.
 
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import PlainTextResponse
 
@@ -25,7 +27,7 @@ from provide.uterm.server.routes.viewers import register_viewer_routes
 from provide.uterm.server.routes.webhooks import register_webhook_routes
 
 
-def _require_metrics_auth(request: Request) -> None:
+async def _require_metrics_auth(request: Request) -> None:
     """Reject the request with 401 when metrics auth is enabled and the caller
     is anonymous. No-op when ``security.metrics_require_auth`` is False (the
     default) or no config is present (unit-test request mocks)."""
@@ -34,9 +36,9 @@ def _require_metrics_auth(request: Request) -> None:
         return
     from provide.uterm.server.auth import resolve_http_principal
 
-    # resolve_http_principal returns an _AwaitablePrincipal whose attributes are
-    # readable synchronously (no await needed for .subject_id).
-    if resolve_http_principal(request, cfg.auth).subject_id == "anonymous":
+    # Reading it verifies the token, which may have to fetch the issuer's keys.
+    principal = resolve_http_principal(request, cfg.auth)
+    if await asyncio.to_thread(lambda: principal.subject_id) == "anonymous":
         raise HTTPException(status_code=401, detail="authentication required for /metrics")
 
 
@@ -54,7 +56,7 @@ def create_api_router() -> APIRouter:
 
     @router.get("/metrics")
     async def metrics(request: Request) -> dict[str, object]:
-        _require_metrics_auth(request)
+        await _require_metrics_auth(request)
         payload = getattr(request.app.state, "uterm_metrics", {})
         if not isinstance(payload, dict):
             payload = {}
@@ -62,7 +64,7 @@ def create_api_router() -> APIRouter:
 
     @router.get("/metrics/prometheus")
     async def metrics_prometheus(request: Request) -> PlainTextResponse:
-        _require_metrics_auth(request)
+        await _require_metrics_auth(request)
         payload = getattr(request.app.state, "uterm_metrics", {})
         if not isinstance(payload, dict):
             payload = {}

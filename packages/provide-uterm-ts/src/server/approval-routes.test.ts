@@ -14,6 +14,7 @@ import { describe, expect, it } from "vitest";
 import { ControlFrameDecoder } from "../control-channel/index.ts";
 import { encodeJwt } from "../serverauth/index.ts";
 import { loadGolden, must } from "../testing/golden.ts";
+import { JWT_AUTH, JWT_SECRET } from "../testing/jwt-auth.ts";
 import { bootstrapServer } from "./bootstrap.ts";
 
 const { decisions } = loadGolden<{
@@ -27,7 +28,6 @@ const { decisions } = loadGolden<{
   }[];
 }>("approvals_golden.json");
 
-const SECRET = "uterm-test-secret-32-byte-minimum-key"; // pragma: allowlist secret
 const NOW = 1_700_000_000;
 const BASE = "http://127.0.0.1:0";
 
@@ -35,9 +35,8 @@ const BASE = "http://127.0.0.1:0";
 async function holding(submitter = "alice", requestId = "r0") {
   let now = NOW;
   const server = bootstrapServer({
-    authMode: "jwt",
     document: {
-      auth: { mode: "jwt", jwt_public_key_pem: SECRET, jwt_algorithms: ["HS256"] },
+      auth: JWT_AUTH,
       sessions: [{ session_id: "one", input_mode: "hijack" }],
     },
     now: () => now,
@@ -56,7 +55,7 @@ async function holding(submitter = "alice", requestId = "r0") {
   const call = async (who: string, method: string, path: string, body?: object, roles = ["admin"]) => {
     const token = encodeJwt(
       { sub: who, roles, iss: "provide-uterm", aud: "provide-uterm-server", iat: now, exp: now + 600 },
-      SECRET,
+      JWT_SECRET,
     );
     const answer = await server.app.handle(
       new Request(`${BASE}${path}`, {

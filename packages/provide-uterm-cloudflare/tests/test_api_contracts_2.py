@@ -109,7 +109,7 @@ def test_config_from_env_reads_jwt_roles_claim() -> None:
     cfg = CloudflareConfig.from_env(
         {
             "AUTH_MODE": "jwt",
-            "JWT_PUBLIC_KEY_PEM": "k",
+            "JWT_PUBLIC_KEY_PEM": "test-secret-key-32-bytes-minimum!",
             "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
             "JWT_ROLES_CLAIM": "https://myapp.com/roles",
         }
@@ -121,7 +121,7 @@ def test_config_from_env_reads_jwt_scopes_claim() -> None:
     cfg = CloudflareConfig.from_env(
         {
             "AUTH_MODE": "jwt",
-            "JWT_PUBLIC_KEY_PEM": "k",
+            "JWT_PUBLIC_KEY_PEM": "test-secret-key-32-bytes-minimum!",
             "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
             "JWT_SCOPES_CLAIM": "permissions",
         }
@@ -131,7 +131,11 @@ def test_config_from_env_reads_jwt_scopes_claim() -> None:
 
 def test_config_from_env_jwt_claims_default_values() -> None:
     cfg = CloudflareConfig.from_env(
-        {"AUTH_MODE": "jwt", "JWT_PUBLIC_KEY_PEM": "k", "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz"}
+        {
+            "AUTH_MODE": "jwt",
+            "JWT_PUBLIC_KEY_PEM": "test-secret-key-32-bytes-minimum!",
+            "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
+        }
     )
     assert cfg.jwt.jwt_roles_claim == "roles"
     assert cfg.jwt.jwt_scopes_claim == "scope"

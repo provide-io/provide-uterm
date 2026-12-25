@@ -4,23 +4,20 @@
 //! A recording store behind a webhook (Go `recording_webhook.go`, Python
 //! `server/recording.py`).
 
-use std::net::IpAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc as reply, Arc};
 use std::time::Duration;
 
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
-use reqwest::{RequestBuilder, StatusCode};
 use serde_json::{json, Map, Value};
 use tokio::sync::mpsc;
-use url::{Host, Url};
+use url::Url;
 
-use super::outbound::{pinned_client, read_capped, OutboundError};
 use crate::hub::MetricFn;
 use crate::pycompat::{dumps, DumpsOptions};
 use crate::recording::{Event, Meta, Query, Result, Store};
 use crate::serverauth::{
-    assert_ip_allowed, names_a_host, Resolver, SystemResolver, EGRESS_RESOLVE_TIMEOUT_S,
+    bearer_headers, names_a_host, Egress, HttpClient, WebhookError, EGRESS_RESOLVE_TIMEOUT_S,
 };
 use crate::serverconfig::{RecordingConfig, Secret};
 
@@ -82,80 +79,33 @@ fn warn(message: &str) {
     provide_telemetry::get_logger(Some("uterm.server.recording")).warn(message);
 }
 
-/// The requests of a store.
+/// The requests of a store. Internal hosts are fine, as the operator chose this
+/// one; metadata services are not.
 struct Endpoint {
     url: String,
     secret: Option<Secret>,
-    timeout: Duration,
-    resolver: Arc<dyn Resolver>,
+    http: HttpClient,
 }
 
 impl Endpoint {
-    /// Sends one request to an address that was just checked. Internal hosts
-    /// are fine, as the operator chose this one; metadata services are not.
-    async fn send(
-        &self,
-        url: &Url,
-        request: impl FnOnce(reqwest::Client) -> RequestBuilder,
-    ) -> std::result::Result<reqwest::Response, OutboundError> {
-        let refused = |why: &str| OutboundError(why.to_owned());
-        if !names_a_host(&self.url) {
-            return Err(refused("the URL has no host"));
-        }
-        let addresses: Vec<IpAddr> = match url.host() {
-            None => return Err(refused("the URL has no host")),
-            Some(Host::Ipv4(ip)) => vec![ip.into()],
-            Some(Host::Ipv6(ip)) => vec![ip.into()],
-            Some(Host::Domain(name)) => {
-                let limit = Duration::from_secs(EGRESS_RESOLVE_TIMEOUT_S).min(self.timeout);
-                let found = tokio::time::timeout(limit, self.resolver.resolve(name)).await;
-                found
-                    .ok()
-                    .and_then(std::result::Result::ok)
-                    .unwrap_or_default()
-            }
-        };
-        if addresses.is_empty() {
-            return Err(refused("the host could not be resolved"));
-        }
-        for address in &addresses {
-            assert_ip_allowed(&address.to_string(), false)
-                .map_err(|_| refused("the host is not allowed"))?;
-        }
-        let mut request = request(pinned_client(addresses, self.timeout)?);
-        if let Some(secret) = &self.secret {
-            request = request.bearer_auth(secret.expose());
-        }
-        Ok(request.send().await?)
+    async fn post(&self, body: String) -> std::result::Result<(), WebhookError> {
+        let headers = bearer_headers(self.secret.as_ref())?;
+        let body = body.into_bytes();
+        // An error is not what the endpoint says about it, which may quote the
+        // recording.
+        self.http.post(&self.url, headers, body).await.map(drop)
     }
 
-    async fn post(&self, body: String) -> std::result::Result<(), OutboundError> {
-        let url = Url::parse(&self.url).map_err(|_| OutboundError("bad URL".to_owned()))?;
-        let build = |client: reqwest::Client| {
-            let request = client.post(url.clone()).body(body);
-            request.header("content-type", "application/json")
-        };
-        let status = self.send(&url, build).await?.status();
-        if status.is_success() {
-            return Ok(());
-        }
-        // Not what the endpoint says about it, which may quote the recording.
-        Err(OutboundError(format!("status {}", status.as_u16())))
-    }
-
-    async fn get(&self, url: &Url) -> std::result::Result<Option<Value>, OutboundError> {
-        let response = self.send(url, |client| client.get(url.clone())).await?;
-        if response.status() != StatusCode::OK {
-            return Ok(None);
-        }
-        let body = read_capped(response, MAX_REPLY_BYTES).await?;
-        Ok(serde_json::from_slice(&body).ok())
+    async fn get(&self, url: &Url) -> std::result::Result<Option<Value>, WebhookError> {
+        let headers = bearer_headers(self.secret.as_ref())?;
+        let answer = self.http.get(url.as_str(), headers).await?;
+        Ok(serde_json::from_slice(&answer.body).ok())
     }
 }
 
 impl WebhookRecordingStore {
-    /// A store for the endpoint at `url`. A blank secret is none. Writes that
-    /// are lost are reported to `on_metric`.
+    /// A store for the endpoint at `url`, which `egress` is the way to. An empty
+    /// secret is none. Writes that are lost are reported to `on_metric`.
     ///
     /// # Errors
     ///
@@ -164,16 +114,15 @@ impl WebhookRecordingStore {
         url: &str,
         secret: Option<Secret>,
         timeout_s: f64,
-        resolver: Arc<dyn Resolver>,
+        egress: Egress,
         on_metric: Option<MetricFn>,
     ) -> std::io::Result<Self> {
         let timeout =
             Duration::try_from_secs_f64(timeout_s.min(MAX_TIMEOUT_S)).unwrap_or(Duration::ZERO);
         let endpoint = Arc::new(Endpoint {
             url: url.to_owned(),
-            secret: secret.filter(|secret| !secret.expose().is_empty()),
-            timeout,
-            resolver,
+            secret,
+            http: HttpClient::new(timeout, egress).reading(MAX_REPLY_BYTES),
         });
         let queued_bytes = Arc::new(AtomicUsize::new(0));
         let (writes, writing) = mpsc::channel(MAX_QUEUED_WRITES);
@@ -209,6 +158,7 @@ impl WebhookRecordingStore {
     /// As [`WebhookRecordingStore::new`].
     pub fn from_config(
         config: &RecordingConfig,
+        egress: Egress,
         on_metric: Option<MetricFn>,
     ) -> std::io::Result<Option<Self>> {
         let Some(url) = config.webhook_url.as_deref() else {
@@ -218,7 +168,7 @@ impl WebhookRecordingStore {
             url,
             config.webhook_secret.clone(),
             config.webhook_timeout_s,
-            Arc::new(SystemResolver),
+            egress,
             on_metric,
         )
         .map(Some)
@@ -241,14 +191,18 @@ impl WebhookRecordingStore {
 
     fn read(&self, session_id: &str, what: &str, query: &[(&str, String)]) -> Option<Value> {
         let id = utf8_percent_encode(session_id, NON_ALPHANUMERIC);
-        let mut url = Url::parse(&format!("{}/{id}/{what}", self.base)).ok()?;
+        // The parser would take what follows a missing host for one.
+        let base = names_a_host(&self.base).then_some(&self.base)?;
+        let mut url = Url::parse(&format!("{base}/{id}/{what}")).ok()?;
         if !query.is_empty() {
             url.query_pairs_mut().extend_pairs(query);
         }
         let (reply, answer) = reply::sync_channel(1);
         self.reads.try_send(Read { url, reply }).ok()?;
-        // Resolving and asking each take the timeout at most.
-        answer.recv_timeout(self.timeout.saturating_mul(3)).ok()?
+        // As long as resolving and asking may take, and some more.
+        let limit = Duration::from_secs(EGRESS_RESOLVE_TIMEOUT_S);
+        let limit = limit.saturating_add(self.timeout.saturating_mul(2));
+        answer.recv_timeout(limit).ok()?
     }
 }
 

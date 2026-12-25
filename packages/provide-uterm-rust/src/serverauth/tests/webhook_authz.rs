@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::{json, Value};
 
 use super::super::*;
-use super::{clock, loopback, plain, profile_of, serve, session_named, signed, Fixed, KEY};
+use super::{clock, loopback, nowhere, plain, profile_of, serve, session_named, signed, KEY};
 use crate::serverconfig::{Secret, UtermServerConfig};
 
 fn provider(url: &str, secret: Option<&str>) -> WebhookAuthorizationProvider {
@@ -134,7 +134,7 @@ async fn only_a_clear_yes_is_a_yes() {
     );
     assert!(!provider("nonsense", None).is_admin(&admin()).await);
     let options = WebhookAuthzOptions::new("http://policy.example/");
-    let lost = WebhookAuthorizationProvider::new(options, Arc::new(Fixed(None)), clock());
+    let lost = WebhookAuthorizationProvider::new(options, nowhere(), clock());
     assert!(!lost.is_admin(&admin()).await);
 }
 

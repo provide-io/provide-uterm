@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-package cli
+package audit
 
 import (
 	"encoding/json"
@@ -68,7 +68,7 @@ func intToStr(n int) string {
 // writeChain writes a valid n-record chain and returns (path, headHash).
 func writeChain(t *testing.T, n int) (string, string) {
 	t.Helper()
-	prev := genesisHash
+	prev := GenesisHash
 	var lines []string
 	for i := 1; i <= n; i++ {
 		line, h := signRecord(t, baseFields(i, prev))
@@ -84,7 +84,7 @@ func writeChain(t *testing.T, n int) (string, string) {
 
 func TestVerifyValidChain(t *testing.T) {
 	path, head := writeChain(t, 4)
-	res := verifyAuditLog(path, nil)
+	res := Verify(path, nil)
 	if !res.OK || res.Count != 4 {
 		t.Fatalf("verify failed: ok=%v count=%d reason=%q", res.OK, res.Count, res.Reason)
 	}
@@ -97,19 +97,19 @@ func TestVerifyValidChain(t *testing.T) {
 }
 
 func TestVerifyMissingFile(t *testing.T) {
-	res := verifyAuditLog(filepath.Join(t.TempDir(), "nope.log"), nil)
+	res := Verify(filepath.Join(t.TempDir(), "nope.log"), nil)
 	if res.OK || res.Reason != "audit log not found" {
 		t.Fatalf("got ok=%v reason=%q", res.OK, res.Reason)
 	}
 }
 
 func TestVerifyBlankLinesSkipped(t *testing.T) {
-	line, _ := signRecord(t, baseFields(1, genesisHash))
+	line, _ := signRecord(t, baseFields(1, GenesisHash))
 	path := filepath.Join(t.TempDir(), "a.log")
 	if err := os.WriteFile(path, []byte("\n\n"+line+"\n\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if res := verifyAuditLog(path, nil); !res.OK || res.Count != 1 {
+	if res := Verify(path, nil); !res.OK || res.Count != 1 {
 		t.Fatalf("ok=%v count=%d", res.OK, res.Count)
 	}
 }
@@ -119,14 +119,14 @@ func TestVerifyUnparseableLine(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{not json\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	res := verifyAuditLog(path, nil)
+	res := Verify(path, nil)
 	if res.OK || !strings.HasPrefix(res.Reason, "unparseable line 1") {
 		t.Fatalf("got ok=%v reason=%q", res.OK, res.Reason)
 	}
 }
 
 func TestVerifyMalformedMissingKey(t *testing.T) {
-	f := baseFields(1, genesisHash)
+	f := baseFields(1, GenesisHash)
 	line, _ := signRecord(t, f)
 	// Drop a required key from the emitted line.
 	var m map[string]any
@@ -135,28 +135,28 @@ func TestVerifyMalformedMissingKey(t *testing.T) {
 	b, _ := json.Marshal(m)
 	path := filepath.Join(t.TempDir(), "a.log")
 	_ = os.WriteFile(path, append(b, '\n'), 0o600)
-	if res := verifyAuditLog(path, nil); res.OK || res.Reason != "malformed record" {
+	if res := Verify(path, nil); res.OK || res.Reason != "malformed record" {
 		t.Fatalf("got ok=%v reason=%q", res.OK, res.Reason)
 	}
 }
 
 func TestVerifyNonIntegerSeq(t *testing.T) {
-	f := baseFields(1, genesisHash)
+	f := baseFields(1, GenesisHash)
 	f["seq"] = num("1.5") // float seq → not an integer
 	line, _ := signRecord(t, f)
 	path := filepath.Join(t.TempDir(), "a.log")
 	_ = os.WriteFile(path, []byte(line+"\n"), 0o600)
-	if res := verifyAuditLog(path, nil); res.OK || res.Reason != "malformed record" {
+	if res := Verify(path, nil); res.OK || res.Reason != "malformed record" {
 		t.Fatalf("got ok=%v reason=%q", res.OK, res.Reason)
 	}
 }
 
 func TestVerifyNonContiguous(t *testing.T) {
-	l1, h1 := signRecord(t, baseFields(1, genesisHash))
+	l1, h1 := signRecord(t, baseFields(1, GenesisHash))
 	l3, _ := signRecord(t, baseFields(3, h1)) // skips seq 2
 	path := filepath.Join(t.TempDir(), "a.log")
 	_ = os.WriteFile(path, []byte(l1+"\n"+l3+"\n"), 0o600)
-	res := verifyAuditLog(path, nil)
+	res := Verify(path, nil)
 	if res.OK || res.Reason != "non-contiguous sequence" {
 		t.Fatalf("got ok=%v reason=%q", res.OK, res.Reason)
 	}
@@ -166,23 +166,23 @@ func TestVerifyNonContiguous(t *testing.T) {
 }
 
 func TestVerifyBrokenHashLink(t *testing.T) {
-	l1, _ := signRecord(t, baseFields(1, genesisHash))
+	l1, _ := signRecord(t, baseFields(1, GenesisHash))
 	l2, _ := signRecord(t, baseFields(2, "deadbeef")) // wrong prev_hash
 	path := filepath.Join(t.TempDir(), "a.log")
 	_ = os.WriteFile(path, []byte(l1+"\n"+l2+"\n"), 0o600)
-	if res := verifyAuditLog(path, nil); res.OK || res.Reason != "broken hash link" {
+	if res := Verify(path, nil); res.OK || res.Reason != "broken hash link" {
 		t.Fatalf("got ok=%v reason=%q", res.OK, res.Reason)
 	}
 }
 
 func TestVerifyRecordHashMismatch(t *testing.T) {
-	f := baseFields(1, genesisHash)
+	f := baseFields(1, GenesisHash)
 	line, _ := signRecord(t, f)
 	// Corrupt a field without recomputing record_hash.
 	tampered := strings.Replace(line, "user:alice", "user:eve00", 1)
 	path := filepath.Join(t.TempDir(), "a.log")
 	_ = os.WriteFile(path, []byte(tampered+"\n"), 0o600)
-	res := verifyAuditLog(path, nil)
+	res := Verify(path, nil)
 	if res.OK || !strings.Contains(res.Reason, "record hash mismatch") {
 		t.Fatalf("got ok=%v reason=%q", res.OK, res.Reason)
 	}
@@ -190,10 +190,10 @@ func TestVerifyRecordHashMismatch(t *testing.T) {
 
 func TestVerifyExpectedHeadMismatch(t *testing.T) {
 	path, head := writeChain(t, 2)
-	if res := verifyAuditLog(path, &expectedHead{seq: 2, hash: head}); !res.OK {
+	if res := Verify(path, &Head{Seq: 2, Hash: head}); !res.OK {
 		t.Fatalf("matching head should pass: %q", res.Reason)
 	}
-	res := verifyAuditLog(path, &expectedHead{seq: 2, hash: "wronghash"})
+	res := Verify(path, &Head{Seq: 2, Hash: "wronghash"})
 	if res.OK || !strings.Contains(res.Reason, "head mismatch") {
 		t.Fatalf("got ok=%v reason=%q", res.OK, res.Reason)
 	}
@@ -202,7 +202,7 @@ func TestVerifyExpectedHeadMismatch(t *testing.T) {
 func TestVerifyEmptyLog(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "empty.log")
 	_ = os.WriteFile(path, []byte(""), 0o600)
-	res := verifyAuditLog(path, nil)
+	res := Verify(path, nil)
 	if !res.OK || res.Count != 0 || res.HeadSeq != nil {
 		t.Fatalf("empty log: ok=%v count=%d head=%v", res.OK, res.Count, res.HeadSeq)
 	}

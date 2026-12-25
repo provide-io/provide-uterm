@@ -71,7 +71,7 @@ func TestJWTSignatureParityWithPython(t *testing.T) {
 		Mode: "jwt", JWTPublicKeyPEM: &key, JWTAlgorithms: []string{"HS256"},
 		JWTIssuer: g.JWTHS256.Issuer, JWTAudience: g.JWTHS256.Audience,
 		JWTRolesClaim: "roles", JWTScopesClaim: "scope", ClockSkewSeconds: 15,
-	}, nil)
+	}, nil, nil)
 
 	p, err := idp.PrincipalFromJWTToken(g.JWTHS256.Token)
 	if err != nil {

@@ -13,9 +13,9 @@ use tokio_tungstenite::tungstenite::http::Uri;
 
 use super::config::invalid;
 use super::ConnectorError;
+use crate::pycompat::display_url;
 
 const MAX_URL_BYTES: usize = 8 * 1024;
-const MASK: &str = "***";
 
 /// A checked URL, its credentials taken out.
 pub(super) struct WsUrl {
@@ -65,7 +65,7 @@ impl WsUrl {
         }
         let no_host = || wrong("must include a host");
         let rest = rest.strip_prefix("//").ok_or_else(no_host)?;
-        let (rest, fragment) = rest.split_once('#').unwrap_or((rest, ""));
+        let rest = rest.split_once('#').map_or(rest, |(rest, _)| rest);
         let (authority, tail) = rest.split_at(rest.find(['/', '?']).unwrap_or(rest.len()));
         let (userinfo, place) = match authority.rsplit_once('@') {
             Some((userinfo, place)) => (Some(userinfo), place),
@@ -77,25 +77,11 @@ impl WsUrl {
         }
         let dial = format!("{lower}://{place}{tail}");
         dial.parse::<Uri>().map_err(|_| wrong("is not a URL"))?;
-        let (path, query) = tail.split_once('?').unwrap_or((tail, ""));
-        let mut shown = format!("{lower}://");
-        if userinfo.is_some() {
-            shown.push_str(MASK);
-            shown.push('@');
-        }
-        shown.push_str(place);
-        shown.push_str(path);
-        for (mark, secret) in [('?', query), ('#', fragment)] {
-            if !secret.is_empty() {
-                shown.push(mark);
-                shown.push_str(MASK);
-            }
-        }
         Ok(Self {
             dial,
             host: host.to_owned(),
             credentials: userinfo.map_or(Credentials::None, basic),
-            shown,
+            shown: display_url(url),
         })
     }
 }

@@ -16,8 +16,6 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use async_trait::async_trait;
-use axum::body::Body;
-use axum::response::Response;
 use futures_util::future::join_all;
 use futures_util::SinkExt as _;
 use provide_uterm::hub::{OutputPolicyGate, PolicyContext, PolicyGateError, TermHub};
@@ -28,7 +26,7 @@ use provide_uterm::serverconfig::Secret;
 use provide_uterm::tunnelclient::{encode_frame, CHANNEL_DATA, FLAG_DATA};
 use scenario_support::{string, Contract};
 use serde_json::{json, Value};
-use server_admin_kit::Receiver;
+use server_admin_kit::{signed_by, Receiver};
 use server_support::{object, token, TestServer, WORKER_TOKEN};
 use server_ws_kit::{browser, events, eventually, hub, worker, Object, Peer, Setup};
 use tokio_tungstenite::tungstenite::protocol::frame::coding::{Data, OpCode};
@@ -308,11 +306,8 @@ async fn quota(input: &Value) -> Value {
 
 /// A policy engine with one answer, and a server that asks it.
 async fn governed(input: &Value, status: u16, answer: Value) -> (Receiver, TestServer) {
-    let engine = Receiver::start(move |_| {
-        let body = Body::from(answer.to_string());
-        Response::builder().status(status).body(body).unwrap()
-    })
-    .await;
+    let engine =
+        Receiver::start(move |_| signed_by(POLICY_SECRET, status, answer.to_string())).await;
     let url = engine.url("/policy");
     let setup = Setup::new().config(|config| {
         config.governance.policy_webhook_url = Some(url);

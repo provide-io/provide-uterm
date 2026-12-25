@@ -153,7 +153,7 @@ func main() {
 	clock := hub.NewRealClock()
 	h := hub.NewTermHub(hub.TermHubConfig{Clock: clock, Logger: quiet})
 	authz := serverauth.NewAuthorizationService()
-	auth := serverauth.NewLocalIdentityProvider(&cfg.Auth, serverauth.NewApiKeyStore())
+	auth := serverauth.NewLocalIdentityProvider(&cfg.Auth, serverauth.NewApiKeyStore(), nil)
 
 	srv, err := server.New(server.Deps{
 		Hub: h, Auth: auth, Authz: authz, Config: cfg, Registry: reg,

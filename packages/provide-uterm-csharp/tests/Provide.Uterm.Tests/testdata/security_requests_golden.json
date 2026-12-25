@@ -1179,6 +1179,567 @@
       "status": 200
     },
     {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": null}",
+      "detail": "name must be a string",
+      "method": "POST",
+      "name": "a fan-out name that is null",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": 5}",
+      "detail": "name must be a string",
+      "method": "POST",
+      "name": "a fan-out name that is a number",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": [\"x\"]}",
+      "detail": "name must be a string",
+      "method": "POST",
+      "name": "a fan-out name that is a list",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": {}}",
+      "detail": "name must be a string",
+      "method": "POST",
+      "name": "a fan-out name that is an object",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"mode\": null}",
+      "detail": "mode must be parallel or sequential",
+      "method": "POST",
+      "name": "a fan-out mode that is null",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"mode\": 5}",
+      "detail": "mode must be parallel or sequential",
+      "method": "POST",
+      "name": "a fan-out mode that is a number",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"mode\": [\"x\"]}",
+      "detail": "mode must be parallel or sequential",
+      "method": "POST",
+      "name": "a fan-out mode that is a list",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"mode\": {}}",
+      "detail": "mode must be parallel or sequential",
+      "method": "POST",
+      "name": "a fan-out mode that is an object",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"mode\": \"both\"}",
+      "detail": "mode must be parallel or sequential",
+      "method": "POST",
+      "name": "a fan-out mode that is no mode",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"stop_on_first_error\": null}",
+      "detail": "stop_on_first_error must be true or false",
+      "method": "POST",
+      "name": "a fan-out stop_on_first_error that is null",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"stop_on_first_error\": 1}",
+      "detail": "stop_on_first_error must be true or false",
+      "method": "POST",
+      "name": "a fan-out stop_on_first_error that is a number",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"stop_on_first_error\": \"yes\"}",
+      "detail": "stop_on_first_error must be true or false",
+      "method": "POST",
+      "name": "a fan-out stop_on_first_error that is text",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"error_pattern\": 5}",
+      "detail": "error_pattern must be a string",
+      "method": "POST",
+      "name": "a fan-out error_pattern that is a number",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"error_pattern\": true}",
+      "detail": "error_pattern must be a string",
+      "method": "POST",
+      "name": "a fan-out error_pattern that is a boolean",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"error_pattern\": [\"x\"]}",
+      "detail": "error_pattern must be a string",
+      "method": "POST",
+      "name": "a fan-out error_pattern that is a list",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"error_pattern\": {}}",
+      "detail": "error_pattern must be a string",
+      "method": "POST",
+      "name": "a fan-out error_pattern that is an object",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"quiesce_ms\": \"soon\"}",
+      "detail": "quiesce_ms must be a whole number",
+      "method": "POST",
+      "name": "a fan-out quiesce_ms that is words",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"quiesce_ms\": []}",
+      "detail": "quiesce_ms must be a whole number",
+      "method": "POST",
+      "name": "a fan-out quiesce_ms that is a list",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"quiesce_ms\": true}",
+      "detail": "quiesce_ms must be a whole number",
+      "method": "POST",
+      "name": "a fan-out quiesce_ms that is a boolean",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"quiesce_ms\": NaN}",
+      "detail": "quiesce_ms must be a whole number",
+      "method": "POST",
+      "name": "a fan-out quiesce_ms that is not a number",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"quiesce_ms\": 1e999}",
+      "detail": "quiesce_ms must be a whole number",
+      "method": "POST",
+      "name": "a fan-out quiesce_ms that is infinite",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"quiesce_ms\": 9223372036854775808}",
+      "detail": "quiesce_ms must be a whole number",
+      "method": "POST",
+      "name": "a fan-out quiesce_ms that is past 64 bits",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"max_response_ms\": \"soon\"}",
+      "detail": "max_response_ms must be a whole number",
+      "method": "POST",
+      "name": "a fan-out max_response_ms that is words",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"max_response_ms\": []}",
+      "detail": "max_response_ms must be a whole number",
+      "method": "POST",
+      "name": "a fan-out max_response_ms that is a list",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"max_response_ms\": true}",
+      "detail": "max_response_ms must be a whole number",
+      "method": "POST",
+      "name": "a fan-out max_response_ms that is a boolean",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"max_response_ms\": NaN}",
+      "detail": "max_response_ms must be a whole number",
+      "method": "POST",
+      "name": "a fan-out max_response_ms that is not a number",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"max_response_ms\": 1e999}",
+      "detail": "max_response_ms must be a whole number",
+      "method": "POST",
+      "name": "a fan-out max_response_ms that is infinite",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"max_response_ms\": 9223372036854775808}",
+      "detail": "max_response_ms must be a whole number",
+      "method": "POST",
+      "name": "a fan-out max_response_ms that is past 64 bits",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"divergence_threshold\": \"soon\"}",
+      "detail": "divergence_threshold must be a finite number",
+      "method": "POST",
+      "name": "a fan-out divergence_threshold that is words",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"divergence_threshold\": []}",
+      "detail": "divergence_threshold must be a finite number",
+      "method": "POST",
+      "name": "a fan-out divergence_threshold that is a list",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"divergence_threshold\": true}",
+      "detail": "divergence_threshold must be a finite number",
+      "method": "POST",
+      "name": "a fan-out divergence_threshold that is a boolean",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"divergence_threshold\": NaN}",
+      "detail": "divergence_threshold must be a finite number",
+      "method": "POST",
+      "name": "a fan-out divergence_threshold that is not a number",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"divergence_threshold\": 1e999}",
+      "detail": "divergence_threshold must be a finite number",
+      "method": "POST",
+      "name": "a fan-out divergence_threshold that is infinite",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"divergence_threshold\": -Infinity}",
+      "detail": "divergence_threshold must be a finite number",
+      "method": "POST",
+      "name": "a fan-out divergence_threshold that is negative infinity",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": \"ls\", \"quiesce_ms\": \"soon\"}",
+      "detail": "quiesce_ms must be a whole number",
+      "method": "POST",
+      "name": "fan-out input with a quiesce_ms that is words",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": \"ls\", \"quiesce_ms\": []}",
+      "detail": "quiesce_ms must be a whole number",
+      "method": "POST",
+      "name": "fan-out input with a quiesce_ms that is a list",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": \"ls\", \"quiesce_ms\": true}",
+      "detail": "quiesce_ms must be a whole number",
+      "method": "POST",
+      "name": "fan-out input with a quiesce_ms that is a boolean",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": \"ls\", \"quiesce_ms\": NaN}",
+      "detail": "quiesce_ms must be a whole number",
+      "method": "POST",
+      "name": "fan-out input with a quiesce_ms that is not a number",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": \"ls\", \"quiesce_ms\": 1e999}",
+      "detail": "quiesce_ms must be a whole number",
+      "method": "POST",
+      "name": "fan-out input with a quiesce_ms that is infinite",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": \"ls\", \"max_response_ms\": \"soon\"}",
+      "detail": "max_response_ms must be a whole number",
+      "method": "POST",
+      "name": "fan-out input with a max_response_ms that is words",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": \"ls\", \"max_response_ms\": []}",
+      "detail": "max_response_ms must be a whole number",
+      "method": "POST",
+      "name": "fan-out input with a max_response_ms that is a list",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": \"ls\", \"max_response_ms\": true}",
+      "detail": "max_response_ms must be a whole number",
+      "method": "POST",
+      "name": "fan-out input with a max_response_ms that is a boolean",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": \"ls\", \"max_response_ms\": NaN}",
+      "detail": "max_response_ms must be a whole number",
+      "method": "POST",
+      "name": "fan-out input with a max_response_ms that is not a number",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": \"ls\", \"max_response_ms\": 1e999}",
+      "detail": "max_response_ms must be a whole number",
+      "method": "POST",
+      "name": "fan-out input with a max_response_ms that is infinite",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"grantee\": null}",
+      "detail": "grantee must be a string",
+      "method": "POST",
+      "name": "a fan-out grantee that is null",
+      "path": "/api/fanout/groups/{group}/grants",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"grantee\": 5}",
+      "detail": "grantee must be a string",
+      "method": "POST",
+      "name": "a fan-out grantee that is a number",
+      "path": "/api/fanout/groups/{group}/grants",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"grantee\": [\"x\"]}",
+      "detail": "grantee must be a string",
+      "method": "POST",
+      "name": "a fan-out grantee that is a list",
+      "path": "/api/fanout/groups/{group}/grants",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"grantee\": {}}",
+      "detail": "grantee must be a string",
+      "method": "POST",
+      "name": "a fan-out grantee that is an object",
+      "path": "/api/fanout/groups/{group}/grants",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"name\": \"x\", \"mode\": \"sequential\", \"stop_on_first_error\": true, \"error_pattern\": \"E\", \"quiesce_ms\": 1, \"max_response_ms\": 2, \"divergence_threshold\": 0.5}",
+      "detail": null,
+      "method": "POST",
+      "name": "a fan-out group with every field",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 200
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"error_pattern\": null, \"quiesce_ms\": null, \"max_response_ms\": null, \"divergence_threshold\": null}",
+      "detail": null,
+      "method": "POST",
+      "name": "a fan-out group with null for what is optional",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 200
+    },
+    {
+      "body": "{\"worker_ids\": [\"s1\"], \"quiesce_ms\": \"1\", \"max_response_ms\": \"2\", \"divergence_threshold\": \"0.5\"}",
+      "detail": null,
+      "method": "POST",
+      "name": "a fan-out group with numbers as text",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 200
+    },
+    {
       "body": "{\"filter\": {\"older_than_s\": \"60\"}}",
       "detail": null,
       "method": "DELETE",

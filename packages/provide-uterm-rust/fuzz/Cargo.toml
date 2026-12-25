@@ -29,6 +29,7 @@ serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order
 tokio = { version = "1", features = ["io-util", "net", "rt", "time"] }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 tower = { version = "0.5", features = ["util"] }
+url = "2"
 
 [[bin]]
 name = "annotation_pattern"
@@ -544,6 +545,13 @@ bench = false
 [[bin]]
 name = "serverauth_jwt"
 path = "fuzz_targets/serverauth_jwt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "serverconfig_egress_proxy"
+path = "fuzz_targets/serverconfig_egress_proxy.rs"
 test = false
 doc = false
 bench = false

@@ -8,6 +8,7 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { JWT_AUTH } from "../testing/jwt-auth.ts";
 import { bootstrapServer, ServerBootstrapError } from "./bootstrap.ts";
 import type { InputPolicyContext, InputPolicyGate } from "./input-policy.ts";
 
@@ -39,7 +40,7 @@ beforeEach(() => {
 });
 
 const policyOf = (document: Record<string, unknown>, inputPolicy?: InputPolicyGate) =>
-  bootstrapServer({ authMode: "jwt", document, now: () => 1_700_000_000, inputPolicy }).hub.inputPolicy;
+  bootstrapServer({ document: { auth: JWT_AUTH, ...document }, now: () => 1_700_000_000, inputPolicy }).hub.inputPolicy;
 const ask = async (document: Record<string, unknown>) =>
   (await policyOf(document)?.interceptInput("ls", CONTEXT))?.action;
 
@@ -97,7 +98,7 @@ describe("a setting that cannot be acted on", () => {
   ])("stops the server: %j", (document, message) => {
     const inputPolicy: InputPolicyGate = { interceptInput: async () => ({ action: "deny", timeoutS: 60 }) };
     for (const options of [{}, { inputPolicy }]) {
-      const start = () => bootstrapServer({ authMode: "jwt", document, ...options });
+      const start = () => bootstrapServer({ document: { auth: JWT_AUTH, ...document }, ...options });
       expect(start).toThrow(new ServerBootstrapError(message));
       expect(start).toThrow(ServerBootstrapError);
     }

@@ -97,7 +97,7 @@ class TestEntryDispatchGaps:
             SimpleNamespace(
                 AUTH_MODE="jwt",
                 JWT_ALGORITHMS="HS256",
-                JWT_PUBLIC_KEY_PEM="k",
+                JWT_PUBLIC_KEY_PEM="test-secret-key-32-bytes-minimum!",
                 WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
             )
         )

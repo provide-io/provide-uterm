@@ -16,11 +16,13 @@
  * The reference repeats several values that live elsewhere in the codebase,
  * because the Cloudflare package is separate and may not import from the
  * server or the core. There is one package here, so the shared ones are
- * imported: the DeckMux idle window, and CPython's own numeric parsing.
+ * imported: the DeckMux idle window, CPython's own numeric parsing, and what
+ * counts as a public key.
  */
 
 import { DEFAULT_AUTO_TRANSFER_IDLE_S } from "../deckmux/index.ts";
-import { pyFloat, pyInt } from "../pycompat/index.ts";
+import { pyFloat, pyInt, pyStrip } from "../pycompat/index.ts";
+import { HMAC_ALGORITHMS, isPublicKeyText } from "../serverauth/public-key.ts";
 
 /** JWT settings. */
 export interface JwtConfig {
@@ -94,9 +96,6 @@ export class CloudflareConfigError extends Error {}
  */
 export const MIN_BEARER_TOKEN_CHARS = 32;
 
-/** The HMAC algorithms, which must never be combined with an asymmetric key. */
-const HMAC_ALGORITHMS: ReadonlySet<string> = new Set(["HS256", "HS384", "HS512"]);
-
 /** Tokens an operator might plausibly have left in by mistake. */
 const PLACEHOLDER_BEARER_VALUES: ReadonlySet<string> = new Set([
   "change-me",
@@ -160,16 +159,6 @@ function rejectWeakBearerToken(value: string): void {
 }
 
 /**
- * Whether a PEM carries an asymmetric marker.
- *
- * A raw HMAC shared secret has no PEM header, so it is not one — refusing it
- * would block a legitimate shared-secret deployment.
- */
-function looksLikeAsymmetricKey(pem: string | null): boolean {
-  return pem !== null && (pem.includes("PUBLIC KEY") || pem.includes("BEGIN CERTIFICATE"));
-}
-
-/**
  * Refuse a JWT configuration that invites algorithm confusion.
  *
  * With an HS* algorithm configured alongside an asymmetric algorithm, a JWKS
@@ -188,7 +177,7 @@ function rejectJwtAlgorithmConfusion(
     return;
   }
   const hasAsymmetricAlgorithm = algorithms.some((algorithm) => !HMAC_ALGORITHMS.has(algorithm));
-  const hasAsymmetricKey = (jwksUrl !== null && jwksUrl !== "") || looksLikeAsymmetricKey(publicKeyPem);
+  const hasAsymmetricKey = (jwksUrl !== null && jwksUrl !== "") || isPublicKeyText(publicKeyPem ?? "");
   if (hasAsymmetricAlgorithm || hasAsymmetricKey) {
     throw new CloudflareConfigError(
       "JWT_ALGORITHMS must not combine HMAC (HS*) with asymmetric algorithms " +
@@ -334,7 +323,9 @@ export function configFromEnv(env: unknown): CloudflareConfig {
     .split(",")
     .map((part) => part.trim())
     .filter((part) => part !== "");
-  const publicKeyPem = get("JWT_PUBLIC_KEY_PEM") || null;
+  // Whitespace is no key: as an HMAC secret, anybody could guess it.
+  const pinned = get("JWT_PUBLIC_KEY_PEM") ?? "";
+  const publicKeyPem = pyStrip(pinned) === "" ? null : pinned;
   const jwksUrl = get("JWT_JWKS_URL") || null;
   const jwt: JwtConfig = {
     mode,

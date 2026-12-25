@@ -49,8 +49,8 @@
       "advertised": true
     },
     "typescript": {
-      "surface": "component",
-      "advertised": false
+      "surface": "server",
+      "advertised": true
     },
     "cloudflare": {
       "surface": "server",
@@ -649,10 +649,8 @@
           "expected": {}
         },
         "typescript": {
-          "status": "unserved",
-          "expected": {
-            "error": "no_server_surface"
-          }
+          "status": "served",
+          "expected": {}
         },
         "cloudflare": {
           "status": "unserved",

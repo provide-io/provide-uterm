@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
@@ -357,7 +358,7 @@ func TestAnIDPThatFailsIsNamedWithoutItsCredentials(t *testing.T) {
 
 func TestAKeySetThatFailsIsNamedWithoutItsCredentials(t *testing.T) {
 	for _, target := range credentialURLs {
-		if _, err := fetchJWKS(target); err == nil || strings.Contains(err.Error(), "hunter2") {
+		if _, err := newKeySet(target, nil, time.Now).fetch(context.Background()); err == nil || strings.Contains(err.Error(), "hunter2") {
 			t.Errorf("%s: %v", target, err)
 		}
 	}

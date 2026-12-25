@@ -85,7 +85,9 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "auth.jwt_roles_claim": applied("where a token names its roles"),
   "auth.jwt_scopes_claim": applied("where a token names its scopes"),
   "auth.jwt_tenant_claim": warned("no route it serves belongs to a tenant"),
-  "auth.worker_bearer_token": warned("it serves no worker connections"),
+  "auth.worker_bearer_token": applied(
+    "no worker can connect with it, but as elsewhere there is no start in jwt mode without a strong one",
+  ),
   "auth.api_keys_enabled": warned("it accepts no API key"),
   "auth.header_mode_acknowledged": warned(NO_HEADER_AUTH),
   "auth.require_jwt_in_production": applied(

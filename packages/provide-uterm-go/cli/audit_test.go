@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/audit"
 )
 
 // pySignScript writes a Python-signed audit log using the real AuditChain, then
@@ -66,7 +68,7 @@ func TestAuditDifferentialParity(t *testing.T) {
 	}
 	wantHash := parts[1]
 
-	res := verifyAuditLog(logPath, nil)
+	res := audit.Verify(logPath, nil)
 	if !res.OK {
 		t.Fatalf("Go verify of Python-signed log failed: reason=%q firstBad=%v", res.Reason, res.FirstBadSeq)
 	}
@@ -78,7 +80,7 @@ func TestAuditDifferentialParity(t *testing.T) {
 	}
 
 	// And the head assertion path accepts the Python-reported head.
-	if got := verifyAuditLog(logPath, &expectedHead{seq: *res.HeadSeq, hash: wantHash}); !got.OK {
+	if got := audit.Verify(logPath, &audit.Head{Seq: *res.HeadSeq, Hash: wantHash}); !got.OK {
 		t.Fatalf("expected-head verify failed: %q", got.Reason)
 	}
 }
@@ -102,7 +104,7 @@ func TestAuditDifferentialTamperDetected(t *testing.T) {
 		t.Fatalf("write tampered: %v", err)
 	}
 
-	res := verifyAuditLog(logPath, nil)
+	res := audit.Verify(logPath, nil)
 	if res.OK {
 		t.Fatal("tampered log verified OK; hash chain did not catch the edit")
 	}

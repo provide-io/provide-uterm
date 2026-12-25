@@ -20,6 +20,7 @@
 import { pyStrip } from "../pycompat/index.ts";
 import { canonicalTenantId } from "./api-keys.ts";
 import { decodeJwt, type JwtClaims, JwtError } from "./jwt.ts";
+import { HMAC_ALGORITHMS, isPublicKeyText } from "./public-key.ts";
 import { filterKnownRoles, KNOWN_ROLES } from "./roles.ts";
 
 const KNOWN_ROLE_SET = new Set(KNOWN_ROLES);
@@ -223,12 +224,15 @@ export function principalFromJwtToken(
   now?: (() => number) | undefined,
 ): ServerPrincipal {
   const key = settings.jwt_public_key_pem;
-  if (key === null || key === "") {
+  if (key === null || pyStrip(key) === "") {
     throw new JwtError("ValueError", "jwt_public_key_pem or jwt_jwks_url must be configured in jwt mode");
   }
   const claims = decodeJwt(token, {
     key,
-    algorithms: settings.jwt_algorithms,
+    // A public key's text signs nothing: whoever has read it could sign with it.
+    algorithms: isPublicKeyText(key)
+      ? settings.jwt_algorithms.filter((name) => !HMAC_ALGORITHMS.has(name))
+      : settings.jwt_algorithms,
     // Neither can be absent: the reference types both as plain strings, so a
     // deployment cannot switch either check off by leaving one unset.
     issuer: settings.jwt_issuer,

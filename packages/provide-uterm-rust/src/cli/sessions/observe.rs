@@ -3,6 +3,7 @@
 
 //! What a session shows: its screen, its events and notes on them.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Map, Value};
@@ -10,7 +11,7 @@ use serde_json::{Map, Value};
 use super::entry::Entry;
 use super::worker::screen_of;
 use super::Inner;
-use crate::hub::Delivery;
+use crate::hub::{PolicyGateError, WatchError};
 use crate::server::{RegistryError, RegistryResult, SessionAnnotation, SessionStatus, WatchParams};
 
 type Object = Map<String, Value>;
@@ -27,6 +28,10 @@ fn or_default<T: Default + PartialEq>(value: T, default: T) -> T {
     } else {
         value
     }
+}
+
+fn policy_failed(error: &PolicyGateError) -> RegistryError {
+    RegistryError::Internal(format!("output policy: {error}"))
 }
 
 /// What the connector says about itself.
@@ -48,7 +53,7 @@ impl Inner {
             connector.clear();
             let worker = entry.with(|state| {
                 let link = state.runtime.as_ref()?.link.as_ref()?;
-                Some(std::sync::Arc::clone(&link.worker))
+                Some(Arc::clone(&link.worker))
             });
             if let Some(worker) = worker {
                 worker.repaint();
@@ -86,29 +91,41 @@ impl Inner {
         let hub = &self.parts.hub;
         let Some(bus) = hub.event_bus() else {
             let recent = hub.get_recent_events(session_id, wanted);
-            let recent = recent
-                .iter()
-                .map(|event| Value::Object(event.as_ref().clone()));
+            let mut recent: Vec<_> = recent.into_iter().map(Arc::unwrap_or_clone).collect();
+            if let Some(reader) = &params.reader {
+                let shown = hub.redact_events_for_recipient(session_id, recent, reader);
+                recent = shown.await.map_err(|error| policy_failed(&error))?;
+            }
+            let recent = recent.into_iter().map(Value::Object);
             return Ok(answer(session_id, recent.collect(), 0, false));
         };
         let types: Vec<&str> = params.event_types.iter().map(String::as_str).collect();
         let types = (!types.is_empty()).then_some(types.as_slice());
         let pattern = params.pattern.as_deref().filter(|p| !p.is_empty());
-        let events = bus
-            .watch(session_id, types, pattern)
-            .map_err(|error| RegistryError::Invalid(error.to_string()))?;
+        let events = hub
+            .read_events(bus, session_id, types, pattern, params.reader.as_ref())
+            .await
+            .map_err(|error| match error {
+                WatchError::Bus(error) => RegistryError::Invalid(error.to_string()),
+                WatchError::Policy(error) => policy_failed(&error),
+            })?;
         let mut collected = Vec::new();
         let collect = async {
             while collected.len() < wanted {
-                match events.recv().await {
-                    Delivery::Event(event) => collected.push(Value::Object(event)),
-                    Delivery::Closed => break,
+                let Some(event) = events.recv().await else {
+                    break;
+                };
+                if let Some(event) = events.show(event).await? {
+                    collected.push(Value::Object(event));
                 }
             }
+            Ok(())
         };
-        let timed_out = tokio::time::timeout(Duration::from_millis(timeout), collect)
-            .await
-            .is_err();
+        let ended = tokio::time::timeout(Duration::from_millis(timeout), collect).await;
+        let timed_out = ended.is_err();
+        ended
+            .unwrap_or(Ok(()))
+            .map_err(|error| policy_failed(&error))?;
         Ok(answer(session_id, collected, events.dropped(), timed_out))
     }
 

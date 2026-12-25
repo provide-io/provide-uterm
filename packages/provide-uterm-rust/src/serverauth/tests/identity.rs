@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use super::super::*;
 use super::{claims, clock, jwt_config, names, recorder, session_named, shared, token, NOW, NOW_S};
-use crate::serverconfig::AuthConfig;
+use crate::serverconfig::{AuthConfig, Secret};
 
 fn header_config() -> AuthConfig {
     AuthConfig {
@@ -193,6 +193,40 @@ async fn an_unknown_mode_is_an_error() {
         .await
         .unwrap_err();
     assert_eq!(error.to_string(), "unknown auth mode: 'none'");
+}
+
+/// Whatever the mode is called, only `jwt` believes a token.
+#[tokio::test]
+async fn an_unknown_mode_takes_api_keys_only() {
+    let keys = Arc::new(ApiKeyStore::new(clock()));
+    let (key, _) = keys
+        .create_for_tenant("acme", "ci", scopes(&["viewer"]), None)
+        .unwrap();
+    for mode in ["", " ", "api_key", "webhook", "unheard-of", "jwt_"] {
+        let auth = AuthConfig {
+            mode: mode.to_owned(),
+            api_keys_enabled: true,
+            ..jwt_config()
+        };
+        let provider = LocalIdentityProvider::new(auth, Some(keys.clone()), clock(), None);
+        for request in [AuthRequest::default(), bearer(&token(json!({})))] {
+            assert!(provider.resolve(&request).await.is_err(), "{mode:?}");
+        }
+        let request = AuthRequest::default().with_header("X-API-Key", key.expose());
+        let caller = resolve(&provider, &request).await;
+        assert!(caller.subject_id.starts_with("apikey:"), "{mode:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_blank_key_checks_nothing() {
+    for blank in [&" ".repeat(40), " "] {
+        let mut auth = jwt_config();
+        auth.jwt_public_key_pem = Some(Secret::from(blank));
+        let forged = super::sign_hs256(&claims(json!({"roles": "admin"})), blank);
+        let read = provider(auth).principal_from_jwt(&forged).await;
+        assert_eq!(read.unwrap_err(), JwtError::NoKey, "{}", blank.len());
+    }
 }
 
 #[tokio::test]

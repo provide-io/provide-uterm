@@ -67,6 +67,33 @@ pub fn redact_frame_fields(msg: &Event, redactor: &StreamRedactor) -> Event {
     out
 }
 
+/// Whether an event carries what the terminal showed, or somebody's words about
+/// it.
+pub(super) fn is_content_event(event: &Event) -> bool {
+    is_content(kind(event)) || kind(event) == "annotation"
+}
+
+/// A copy of `event` with its content redacted as the frame it records would
+/// be. An annotation has no fixed content field, so every string in it is.
+pub(super) fn redact_event(event: &Event, redactor: &StreamRedactor) -> Event {
+    let mut out = event.clone();
+    let Some(Value::Object(data)) = event.get("data").filter(|_| is_content_event(event)) else {
+        return out;
+    };
+    let redacted = if kind(event) == "annotation" {
+        redact_value(&Value::Object(data.clone()), redactor, false)
+    } else {
+        // Redaction goes by a frame's type, which the event keeps beside it.
+        let mut frame = data.clone();
+        frame.insert("type".to_owned(), Value::from(kind(event)));
+        let mut frame = redact_frame_fields(&frame, redactor);
+        frame.retain(|name, _| data.contains_key(name));
+        Value::Object(frame)
+    };
+    out.insert("data".to_owned(), redacted);
+    out
+}
+
 impl TermHub {
     /// The payload of an event as the ring may store it.
     pub(super) fn redact_event_payload(&self, event_type: &str, payload: Event) -> Event {
@@ -95,7 +122,7 @@ impl TermHub {
 
     /// The redactor for what `recipient` may read, `None` when it may read
     /// everything.
-    async fn redactor_for(
+    pub(super) async fn redactor_for(
         &self,
         worker_id: &str,
         recipient: &BrowserConn,

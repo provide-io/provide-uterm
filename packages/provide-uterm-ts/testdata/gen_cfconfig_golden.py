@@ -55,6 +55,9 @@ OUT = Path(__file__).with_name("cfconfig_golden.json")
 # build. A corpus fixture, not a credential — nothing has ever accepted it.
 GOOD_TOKEN = "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"  # noqa: S105
 
+# As long as a secret tokens are signed with has to be. A corpus fixture as well.
+SECRET = "p4XcVb7NmQ1sDf6GhJ9kLzWe3RtYu8Io"  # noqa: S105  # pragma: allowlist secret
+
 # The base64 of a P-256 public key alone, as a PEM has it between its header lines.
 BARE_KEY = (
     "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpZP40Li/hp/m47n60p8D54WK84zV2sxXs7L"
@@ -143,7 +146,9 @@ VALID: list[tuple[str, dict[str, str]]] = [
     ("an HMAC algorithm on its own", {**BASE_ENV, "JWT_ALGORITHMS": "HS256"}),
     ("several HMAC algorithms", {**BASE_ENV, "JWT_ALGORITHMS": "HS256,HS512"}),
     # A raw HMAC secret has no PEM header, so it is not an asymmetric key.
-    ("an HMAC algorithm with a raw secret", {**BASE_ENV, "JWT_ALGORITHMS": "HS256", "JWT_PUBLIC_KEY_PEM": "sekrit"}),
+    ("an HMAC algorithm with a raw secret", {**BASE_ENV, "JWT_ALGORITHMS": "HS256", "JWT_PUBLIC_KEY_PEM": SECRET}),
+    # Text no asymmetric algorithm can use is not judged as a secret.
+    ("a short text as a public key", {**BASE_ENV, "JWT_ALGORITHMS": "RS256", "JWT_PUBLIC_KEY_PEM": SECRET[:31]}),
     ("a blank secret is no secret", {**BASE_ENV, "JWT_ALGORITHMS": "HS256", "JWT_PUBLIC_KEY_PEM": " \t "}),
     ("empty optional strings become absent", {**BASE_ENV, "JWT_ISSUER": "", "JWT_AUDIENCE": "", "JWT_JWKS_URL": ""}),
     # Present-but-empty is different from absent for the security headers.
@@ -197,6 +202,18 @@ INVALID: list[tuple[str, dict[str, str]]] = [
     ("a development auth mode", {**BASE_ENV, "AUTH_MODE": "dev"}),
     ("an unknown auth mode", {**BASE_ENV, "AUTH_MODE": "header"}),
     # Algorithm confusion, in each of its shapes.
+    (
+        "an HMAC secret one character too short",
+        {**BASE_ENV, "JWT_ALGORITHMS": "HS256", "JWT_PUBLIC_KEY_PEM": SECRET[:31]},
+    ),
+    (
+        "an HMAC secret padded with whitespace",
+        {**BASE_ENV, "JWT_ALGORITHMS": "HS512", "JWT_PUBLIC_KEY_PEM": f"  {SECRET[:31]}  "},
+    ),
+    (
+        "an HMAC secret that is a placeholder",
+        {**BASE_ENV, "JWT_ALGORITHMS": "HS384", "JWT_PUBLIC_KEY_PEM": "Change-Me-change-me-change-me-change-me"},
+    ),
     ("HMAC combined with an asymmetric algorithm", {**BASE_ENV, "JWT_ALGORITHMS": "HS256,RS256"}),
     ("HMAC combined with a JWKS URL", {**BASE_ENV, "JWT_ALGORITHMS": "HS256", "JWT_JWKS_URL": "https://x/jwks"}),
     (

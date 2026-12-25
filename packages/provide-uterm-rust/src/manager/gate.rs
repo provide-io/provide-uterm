@@ -86,6 +86,10 @@ impl WebhookSpawnPolicyGate {
     /// # Errors
     ///
     /// [`GateError`] when the URL or timeout is unusable.
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "the management tier is outside the egress guard, as in the reference"
+    )]
     pub fn new(url: &str, secret: &str, timeout_s: f64) -> Result<Self, GateError> {
         let url = Url::parse(url).map_err(|_| GateError::Url)?;
         if !matches!(url.scheme(), "http" | "https") || !url.has_host() {

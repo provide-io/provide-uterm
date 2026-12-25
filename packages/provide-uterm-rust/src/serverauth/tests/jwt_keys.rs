@@ -108,10 +108,11 @@ fn a_public_key_is_never_an_hmac_secret() {
 
 #[test]
 fn weak_keys_are_refused() {
-    for length in [0, 1, MIN_HMAC_KEY_BYTES - 1] {
-        assert!(JwtVerifier::from_key_text(&"k".repeat(length)).is_err());
+    // How long a secret has to be is for the server's start to say.
+    for blank in ["", " ", &"\t".repeat(40)] {
+        assert!(JwtVerifier::from_key_text(blank).is_err(), "{blank:?}");
     }
-    let verifier = JwtVerifier::from_key_text(&"k".repeat(MIN_HMAC_KEY_BYTES)).unwrap();
+    let verifier = JwtVerifier::from_key_text("kkk").unwrap();
     assert!(verifier.is_shared_secret() && !format!("{verifier:?}").contains("kkk"));
     let modulus = |bytes: usize| URL_SAFE_NO_PAD.encode(vec![0xff; bytes]);
     let jwk = |n: String, e: &str| {
@@ -311,7 +312,7 @@ async fn unusable_key_sets() {
         (200, "[]".to_owned(), "did not return a JSON object"),
         (200, "{".to_owned(), "Fail to fetch data"),
         (200, "{}".to_owned(), "did not contain any signing keys"),
-        (200, huge, "larger than 1 MiB"),
+        (200, huge, "too large"),
         (302, String::new(), "HTTP status 302"),
         (404, String::new(), "HTTP status 404"),
     ] {
@@ -423,4 +424,79 @@ fn a_token_is_good_from_nbf_until_before_exp() {
         let read = verifier.decode(&token(Value::Object(changes)), &options, 1000.0);
         assert_eq!(read.map(drop), verdict, "{name} {value}");
     }
+}
+
+#[test]
+fn an_openssh_key_checks_what_its_owner_signed() {
+    use russh::keys::ssh_key::EcdsaCurve::{NistP256, NistP384, NistP521};
+    use russh::keys::{key::safe_rng, Algorithm as Kind, PrivateKey};
+
+    let new = |kind| PrivateKey::random(&mut safe_rng(), kind).unwrap();
+    for (kind, algorithm) in [
+        (Kind::Ed25519, Algorithm::EdDSA),
+        (Kind::Ecdsa { curve: NistP256 }, Algorithm::ES256),
+        (Kind::Ecdsa { curve: NistP384 }, Algorithm::ES384),
+    ] {
+        let text = new(kind).public_key().to_openssh().unwrap();
+        let verifier = JwtVerifier::from_key_text(&format!("{text} me@host\n")).unwrap();
+        assert!(!verifier.is_shared_secret());
+        assert_eq!(verifier.algorithms(), [algorithm], "{text}");
+        // As the reference has it, nothing may come before.
+        assert!(JwtVerifier::from_key_text(&format!(" {text}")).is_err());
+    }
+    let text = new(Kind::Ecdsa { curve: NistP521 })
+        .public_key()
+        .to_openssh();
+    assert!(JwtVerifier::from_key_text(&text.unwrap()).is_err());
+}
+
+/// What the reference takes for public text, and what may well be a secret.
+#[test]
+fn public_text_is_told_from_secrets() {
+    let is_public = super::super::keytext::is_public_key_text;
+    for text in [
+        "-----BEGIN PUBLIC KEY-----",
+        "x\n-----BEGIN RSA",
+        "---- BEGIN SSH2 PUBLIC KEY ----",
+        "ssh-rsa AAAA",
+        "\n \x1cssh-dss\tAAAA",
+        "ssh-ed25519\nAAAA",
+        "ecdsa-sha2-nistp256 AAAA",
+        "sk-ssh-ed25519@openssh.com AAAA",
+        "sk-ecdsa-sha2-nistp256@openssh.com AAAA",
+    ] {
+        assert!(is_public(text), "{text:?}");
+    }
+    for text in [
+        "",
+        "ssh-rsa",
+        "ssh-rsaAAAA of a phrase",
+        "my ssh-rsa AAAA",
+        "ssh-keys are not secrets",
+        "ecdsa-sha2-nistp AAAA",
+        "ecdsa-sha2-nistp2x AAAA",
+        "sk-ssh- AAAA",
+        "sk-ecdsa- AAAA",
+        "sk-other AAAA",
+        "--- BEGIN ",
+        "-----BEGINNING",
+    ] {
+        assert!(!is_public(text), "{text:?}");
+    }
+}
+
+#[test]
+fn a_certificate_is_no_key() {
+    let key = rsa();
+    let certificate = rcgen::CertificateParams::default()
+        .self_signed(&key)
+        .unwrap();
+    for text in [certificate.pem(), format!("mine:\n{}", certificate.pem())] {
+        assert!(JwtVerifier::from_key_text(&text).is_err(), "{text}");
+    }
+    let both = format!("{}{}", key.public_key_pem(), certificate.pem());
+    assert!(
+        JwtVerifier::from_key_text(&both).is_ok(),
+        "the key comes first"
+    );
 }

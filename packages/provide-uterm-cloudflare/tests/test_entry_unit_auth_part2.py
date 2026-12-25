@@ -50,7 +50,7 @@ class _FakeKV:
         return [{"name": k} for k in self._data if k.startswith(prefix)]
 
 
-def _jwt_config(public_key: str = "k") -> CloudflareConfig:
+def _jwt_config(public_key: str = "test-secret-key-32-bytes-minimum!") -> CloudflareConfig:
     return CloudflareConfig.from_env(
         SimpleNamespace(
             AUTH_MODE="jwt",
@@ -96,7 +96,7 @@ async def test_default_fetch_profiles_jwt_mode_no_token() -> None:
         {
             "AUTH_MODE": "jwt",
             "JWT_ALGORITHMS": "HS256",
-            "JWT_PUBLIC_KEY_PEM": "test-key",
+            "JWT_PUBLIC_KEY_PEM": "test-secret-key-32-bytes-minimum!",
             "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
             "SESSION_REGISTRY": kv,
         }

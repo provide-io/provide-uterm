@@ -31,7 +31,7 @@ const WATCH_GRACE: Duration = Duration::from_secs(5);
 
 /// Told when a screen cannot be shown because nobody can say what must be
 /// hidden in it.
-pub(super) fn policy_unavailable(error: &PolicyGateError) -> ApiError {
+pub(in crate::server) fn policy_unavailable(error: &PolicyGateError) -> ApiError {
     crate::server::log_error(&format!("output_policy_failed error={error}"));
     ApiError::detail(StatusCode::SERVICE_UNAVAILABLE, "output policy unavailable")
 }
@@ -118,6 +118,9 @@ pub(super) async fn recent(
     let limit = usize::try_from(limit).unwrap_or(1);
     let events = state.registry.events(&id, limit).await;
     let events = events.map_err(|error| ApiError::from_registry(&id, &error))?;
+    let reader = BrowserConn::recipient(Some(state.hub_principal(&principal)));
+    let shown = state.hub.redact_events_for_recipient(&id, events, &reader);
+    let events = shown.await.map_err(|error| policy_unavailable(&error))?;
     json_of(StatusCode::OK, &events)
 }
 
@@ -138,6 +141,9 @@ pub(super) async fn watch(
         event_types,
         pattern,
         max_events: usize::try_from(max_events).unwrap_or(1),
+        reader: Some(BrowserConn::recipient(Some(
+            state.hub_principal(&principal),
+        ))),
     };
     let ended = || async {
         tokio::select! {

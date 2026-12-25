@@ -254,3 +254,45 @@ fn scenarios() {
         }
     }
 }
+
+/// What a tenant is told of a seeded target: that its own cannot be changed,
+/// and nothing about those of others.
+#[test]
+fn seeded_targets_are_hidden_from_other_tenants() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../provide-uterm-ts/testdata/security_identity_golden.json"
+    );
+    let corpus: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let cases = corpus["graphical_static_targets"].as_array().unwrap();
+    assert_eq!(cases.len(), 6);
+    let target = |id: &str, tenant: &str| Definition {
+        target_id: id.to_owned(),
+        tenant_id: tenant.to_owned(),
+        display_name: "console".to_owned(),
+        protocol: "memory".to_owned(),
+        ..Definition::default()
+    };
+    let registry = InMemoryRegistry::new();
+    for (id, tenant) in [("acme-seed", "acme"), ("globex-seed", "globex")] {
+        registry.add_static(&target(id, tenant)).unwrap();
+    }
+    for case in cases {
+        let tenant = case["tenant"].as_str().unwrap();
+        let id = case["target_id"].as_str().unwrap();
+        let scope = Scope::for_tenant(tenant).unwrap();
+        let error = match case["call"].as_str().unwrap() {
+            "update" => registry.update(&scope, &target(id, tenant)).unwrap_err(),
+            "delete" => registry.delete(&scope, id).unwrap_err(),
+            other => panic!("no call {other}"),
+        };
+        assert_eq!(error.message, case["error"]["message"], "{case}");
+        // The numbers of `GraphicalTargetErrorCode`.
+        let number = match error.code {
+            ErrorCode::NotFound => 2,
+            ErrorCode::Immutable => 3,
+            other => panic!("{case}: {other:?}"),
+        };
+        assert_eq!(case["error"]["code"], number, "{case}");
+    }
+}

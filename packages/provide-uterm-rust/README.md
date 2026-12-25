@@ -306,11 +306,14 @@ job has a leg for its server.
 
 Known differences:
 
-- The policy webhook also judges keys sent with REST `hijack send`, and judges
-  an approved fan-out command again when it is released.
 - `tunnel.token_transport`, `governance.external_connectors` and a session's
   `presence`, `auto_transfer_idle_s` and `keystroke_queue` are accepted and have
   no effect; the server says so when it starts.
+- A shared secret in a published key set (`"kty": "oct"`) checks nothing: what
+  is published is no secret. Neither server starts with a JWKS and HMAC anyway.
+- An `https` webhook whose URL has an IPv6 address for a host cannot be reached
+  through `security.egress_proxy_url`: the HTTP client fails after the
+  `CONNECT`. Nothing is sent.
 - The Python sandbox behind the `py` command of `ushell` is not ported.
 - Smaller ones are listed in the documentation of the module concerned.
 

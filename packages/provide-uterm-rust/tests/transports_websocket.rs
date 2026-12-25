@@ -187,10 +187,10 @@ async fn failures_read_as_in_the_reference() {
     let (listener, port) = listen().await;
     drop(listener);
     let error = transport.connect("", 0, &at(port)).await.unwrap_err();
-    // Neither the query string nor the token in it.
+    // The query string has the token.
     assert_eq!(
         error.to_string(),
-        format!("Failed to connect to ws://127.0.0.1:{port}/ws")
+        format!("Failed to connect to ws://127.0.0.1:{port}/ws?***")
     );
     let error = transport.send(b"x").await.unwrap_err();
     assert!(matches!(error, TransportError::NotConnected));

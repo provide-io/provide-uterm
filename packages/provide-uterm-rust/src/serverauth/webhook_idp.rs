@@ -5,14 +5,13 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Mutex, PoisonError};
 
 use async_trait::async_trait;
 use axum::http::HeaderValue;
 use serde_json::{json, Map, Value};
 use subtle::ConstantTimeEq;
 
-use super::egress::{assert_webhook_target_allowed, loggable_url, Resolver};
 use super::outbound::{
     signed_headers, timeout_from, HttpClient, Reply, WebhookError, SIGNATURE_HEADER,
     TIMESTAMP_HEADER,
@@ -20,12 +19,13 @@ use super::outbound::{
 use super::principal::{anonymous, AuditEvent, AuditHook, AuthError, IdentityProvider, Principal};
 use super::request::AuthRequest;
 use super::roles::{roles_from_value, Role};
+use super::route::Egress;
 use super::signing::{
     verify_webhook_signature, ReplayCache, REPLAY_CACHE_MAX_ENTRIES, WEBHOOK_SIGNATURE_MAX_AGE_S,
 };
 use super::{object, warn};
 use crate::hub::SharedClock;
-use crate::pycompat::{dumps, loads, str_value, strip, DumpsOptions};
+use crate::pycompat::{display_url, dumps, loads, str_value, strip, DumpsOptions};
 use crate::serverconfig::{IdpFailure, Secret};
 
 const NONCE_HEADER: &str = "x-uterm-nonce";
@@ -77,7 +77,6 @@ impl WebhookIdpOptions {
 pub struct WebhookIdentityProvider {
     options: WebhookIdpOptions,
     http: HttpClient,
-    resolver: Arc<dyn Resolver>,
     clock: SharedClock,
     audit: Option<AuditHook>,
     replays: Mutex<ReplayCache>,
@@ -91,20 +90,18 @@ impl fmt::Debug for WebhookIdentityProvider {
 }
 
 impl WebhookIdentityProvider {
-    /// A provider. `resolver` finds the service's address, and is asked again
-    /// for each connection.
+    /// A provider. `egress` is the way to the service.
     #[must_use]
     pub fn new(
         options: WebhookIdpOptions,
-        resolver: Arc<dyn Resolver>,
+        egress: Egress,
         clock: SharedClock,
         audit: Option<AuditHook>,
     ) -> Self {
         let cache = ReplayCache::new(WEBHOOK_SIGNATURE_MAX_AGE_S, REPLAY_CACHE_MAX_ENTRIES);
         Self {
-            http: HttpClient::new(timeout_from(options.timeout_s), Some(resolver.clone())),
+            http: HttpClient::new(timeout_from(options.timeout_s), egress),
             options,
-            resolver,
             clock,
             audit,
             replays: Mutex::new(cache),
@@ -132,7 +129,6 @@ impl WebhookIdentityProvider {
         let value =
             HeaderValue::from_str(&nonce).map_err(|_| WebhookError::Response("unusable nonce"))?;
         headers.insert(NONCE_HEADER, value);
-        assert_webhook_target_allowed(&options.url, self.resolver.as_ref()).await?;
         let reply = self.http.post(&options.url, headers, body).await?;
         self.check_origin(&reply)?;
         principal_from_answer(&reply.body, &nonce, options.require_response_nonce)
@@ -240,7 +236,7 @@ impl IdentityProvider for WebhookIdentityProvider {
             Ok(principal) => return Ok(Some(principal)),
             Err(error) => error.to_string(),
         };
-        let url = loggable_url(&self.options.url);
+        let url = display_url(&self.options.url);
         let on_failure = self.options.on_failure;
         warn(&format!(
             "webhook_auth_failed url={url} error={error} on_failure={on_failure}"
