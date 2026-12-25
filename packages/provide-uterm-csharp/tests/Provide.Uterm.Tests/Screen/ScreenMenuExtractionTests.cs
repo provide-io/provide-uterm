@@ -70,6 +70,19 @@ public class ScreenMenuExtractionTests
         }
     }
 
+    [Fact]
+    public void Numbered_lists_end_lines_where_the_reference_does()
+    {
+        using var golden = JsonDocument.Parse(File.ReadAllText(TestData.PathTo("screen_golden.json")));
+        foreach (var row in golden.RootElement.GetProperty("numbered_lines").EnumerateArray())
+        {
+            var screen = row[0].GetString()!;
+            var expected = Text(row[1].EnumerateArray().Select(item => (item[0].GetString()!, item[1].GetString()!)));
+            var actual = Text(Extract.ExtractNumberedList(screen).Select(item => (item.Number, item.Description)));
+            Assert.Equal((screen, expected), (screen, actual));
+        }
+    }
+
     // Backtracking takes about n^3/6 steps on the first of these, which at this
     // size would run for hours.
     [Theory]

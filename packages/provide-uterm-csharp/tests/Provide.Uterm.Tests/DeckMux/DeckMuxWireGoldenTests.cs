@@ -186,6 +186,51 @@ public sealed class DeckMuxWireGoldenTests
         }
     }
 
+    [Fact]
+    public async Task Presence_updates_the_typescript_corpus_records_are_rebroadcast_alike()
+    {
+        string[] fields = ["scroll_line", "scroll_range", "total_lines", "selection", "pin", "typing", "cols", "rows"];
+        using var golden = JsonDocument.Parse(File.ReadAllText(TestData.PathTo("deckmux_service_golden.json")));
+        foreach (var row in golden.RootElement.GetProperty("update_wire").EnumerateArray())
+        {
+            var raw = row.GetProperty("raw").GetString()!;
+            var broadcast = row.GetProperty("broadcast");
+            var actual = await Update(raw);
+            Assert.Equal((raw, broadcast.GetArrayLength() == 0), (raw, actual is null));
+            if (actual is { } message)
+            {
+                var expected = broadcast[0].GetProperty("msg");
+                Assert.All(fields, field => Assert.Equal(
+                    (raw, field, CanonicalJson.Serialize(expected.GetProperty(field))),
+                    (raw, field, CanonicalJson.Serialize(message.GetProperty(field)))));
+            }
+        }
+    }
+
+    // The recorded frame is text with a bare Infinity in it, where this port sends
+    // an overflowing literal, so that is put in before the frame is parsed.
+    [Fact]
+    public async Task Number_literals_survive_a_presence_update()
+    {
+        string[] fields = ["scroll_line", "scroll_range", "selection", "pin", "typing"];
+        using var golden = JsonDocument.Parse(File.ReadAllText(TestData.PathTo("deckmux_service_golden.json")));
+        foreach (var row in golden.RootElement.GetProperty("update_numbers").EnumerateArray())
+        {
+            var raw = row.GetProperty("raw").GetString()!;
+            var sent = row.GetProperty("sent");
+            var actual = await Update(raw);
+            Assert.Equal((raw, sent.GetArrayLength() == 0), (raw, actual is null));
+            if (actual is { } message)
+            {
+                var text = sent[0].GetString()!.Replace("Infinity", "1e999", StringComparison.Ordinal);
+                using var expected = JsonDocument.Parse(text[text.IndexOf('{')..]);
+                Assert.All(fields, field => Assert.Equal(
+                    (raw, field, expected.RootElement.GetProperty(field).GetRawText()),
+                    (raw, field, message.GetProperty(field).GetRawText())));
+            }
+        }
+    }
+
     // json.dumps would print Infinity, which no browser parses; the literal that
     // overflows is sent on instead, as the Go port sends it.
     [Theory]
