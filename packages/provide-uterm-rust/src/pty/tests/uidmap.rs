@@ -90,7 +90,7 @@ fn failures() {
 fn an_id_that_would_wrap_is_refused() {
     let map = UidMap::new(BTreeMap::new(), false);
     for spec in ["4294967296", "4294967295", "-1", "1000:4294967296"] {
-        assert_err(map.resolve("a", &run_as(spec)), "not a valid uid or gid");
+        assert_err(map.resolve("a", &run_as(spec)), "must be an integer from 0");
     }
 }
 
@@ -151,7 +151,6 @@ impl UserDatabase for Wheel {
     }
 }
 
-/// The reference and Go check an explicit uid before looking its group up.
 #[test]
 fn a_primary_group_of_root_is_privileged() {
     let map = UidMap::with_database(BTreeMap::new(), false, Arc::new(Wheel));

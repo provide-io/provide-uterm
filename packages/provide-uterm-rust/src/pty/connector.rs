@@ -20,7 +20,7 @@ use zeroize::Zeroizing;
 
 use super::captureframe::SocketMode;
 use super::config::{
-    check_keys, id, size, take_args, take_env, take_required, take_string, truthy,
+    check_keys, id, size, take_args, take_env, take_required, take_run_as, take_string, truthy,
 };
 use super::frame::{py_bool, snapshot, worker_hello, TailBuffer};
 use super::socketutil::stopped;
@@ -187,9 +187,9 @@ impl PtyConnector {
                 })?,
         };
         let run_as = ResolveOpts {
-            run_as: take_string(&mut config, "run_as")?,
-            run_as_uid: id(&config, "run_as_uid")?,
-            run_as_gid: id(&config, "run_as_gid")?,
+            run_as: take_run_as(&mut config)?,
+            run_as_uid: id(&config, "run_as_uid", "uid")?,
+            run_as_gid: id(&config, "run_as_gid", "gid")?,
         };
         Ok(Self {
             session_id: session_id.into(),
@@ -316,7 +316,7 @@ impl PtyConnector {
         .await
     }
 
-    async fn resolve_user(&self) -> Result<Option<ResolvedUser>, PtyError> {
+    pub(super) async fn resolve_user(&self) -> Result<Option<ResolvedUser>, PtyError> {
         let run_as = self.run_as.clone();
         if self.username.is_none() && run_as.run_as.is_none() && run_as.run_as_uid.is_none() {
             // The reference and Go ignore a lone gid and run as the server.
