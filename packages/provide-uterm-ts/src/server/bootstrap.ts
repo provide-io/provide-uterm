@@ -20,22 +20,26 @@
 
 import { PatternDetector } from "../annotation/index.ts";
 import { effectiveAllowLoopbackDestinations, type WebhookEgressConfig } from "../egress/index.ts";
-import { type AuthSettings, applyCfAccessTeamDomain, type DevIdpAuthConfig, setupDevIdp } from "../serverauth/index.ts";
+import { type AuthSettings, type DevIdpAuthConfig, setupDevIdp } from "../serverauth/index.ts";
 import {
-  coerceSection,
+  coerceServerConfig,
   deepMerge,
   normalizeDocument,
+  resolveSecurityHeaders,
   SERVER_CONFIG_DEFAULTS,
-  validateSection,
+  type SecurityHeaderConfig,
+  validateServerConfig,
 } from "../serverconfig/index.ts";
-import type { Logger } from "../telemetry/index.ts";
+import { getLogger, type Logger } from "../telemetry/index.ts";
 import { createServerApp, type ServerApp } from "./app.ts";
+import { devHeadersComplaint, type TokenSecretSettings, tokenSecretComplaint } from "./config-guards.ts";
 import { type InputPolicyGate, WebhookInputPolicyGate } from "./input-policy.ts";
 import { SessionHub } from "./session-hub.ts";
 import { buildRecordingStore, recordingSettingsFrom } from "./session-recording.ts";
 import { SessionRegistry } from "./session-registry.ts";
 import { SessionRuntimes } from "./session-runtime.ts";
 import { sessionDefinitionFrom } from "./session-status.ts";
+import { refuseUnservedSettings } from "./setting-support.ts";
 
 /**
  * The version this server reports.
@@ -127,7 +131,7 @@ export interface BootstrappedServer {
    * real validator.
    */
   token: string;
-  /** The merged configuration, for whatever else needs to read it. */
+  /** The whole configuration as the schema reads it, for whatever else needs to. */
   config: Readonly<Record<string, unknown>>;
   /**
    * Every counter this server has emitted, and what it stands at.
@@ -162,39 +166,54 @@ export interface BootstrappedServer {
   allowLoopbackDestinations: boolean;
 }
 
-/**
- * One section of a merged document.
- *
- * Always there, and read without a fallback: the defaults define every
- * section and every field in it, so a `?? {}` here would be a branch nothing
- * can take and a place for a genuinely missing section to hide. A document
- * whose section is not a table is `serverconfig`'s to refuse, and it does,
- * before this is reached.
- */
-function section(document: Readonly<Record<string, unknown>>, name: string): Record<string, unknown> {
-  return document[name] as Record<string, unknown>;
+/** The `[security]` section, as far as this server acts on it. */
+interface SecuritySettings extends SecurityHeaderConfig {
+  dev_mode_acknowledged: boolean;
+  block_private_connector_targets: boolean;
+  egress_proxy_url: string | null;
+}
+
+/** Stop the server on what is wrong with its configuration, if anything is. */
+function refuse(complaint: string | undefined): void {
+  if (complaint !== undefined) {
+    throw new ServerBootstrapError(complaint);
+  }
 }
 
 /**
- * One section as its model reads it, for the values this server acts on.
+ * One section of the configuration.
  *
- * @throws {ServerBootstrapError} When it holds something the model refuses.
+ * Always there, and read without a fallback: the defaults define every
+ * section and every field in it, so a `?? {}` here would be a branch nothing
+ * can take and a place for a genuinely missing section to hide.
  */
-function checkedSection(config: Readonly<Record<string, unknown>>, name: string, model: string) {
-  const [wrong] = validateSection(model, section(config, name));
-  if (wrong !== undefined) {
-    throw new ServerBootstrapError(`${[name, ...wrong.loc].join(".")}: ${wrong.msg}`);
+function section<T = Record<string, unknown>>(config: Readonly<Record<string, unknown>>, name: string): T {
+  return config[name] as T;
+}
+
+/**
+ * The whole configuration: the document over the defaults, as the schema reads it.
+ *
+ * @throws {ServerBootstrapError} When it holds something the schema refuses,
+ *   a name it does not define included. A misspelt setting is otherwise one
+ *   that silently does nothing.
+ */
+function checkedConfig(options: BootstrapOptions): Record<string, unknown> {
+  const merged = deepMerge(SERVER_CONFIG_DEFAULTS, normalizeDocument(options.document ?? {}));
+  if (options.authMode !== undefined) {
+    merged.auth = { ...section<object>(merged, "auth"), mode: options.authMode };
   }
-  return coerceSection(model, section(config, name));
+  const wrong = validateServerConfig(merged).map(({ loc, msg }) => `${loc.join(".")}: ${msg}`);
+  refuse(wrong.length === 0 ? undefined : wrong.join("\n"));
+  return coerceServerConfig(merged);
 }
 
 /** The gate for the operator's policy engine, if one is configured. */
 function webhookInputPolicy(
   config: Readonly<Record<string, unknown>>,
-  security: Readonly<Record<string, unknown>>,
   now: BootstrapOptions["now"],
 ): InputPolicyGate | undefined {
-  const governance = checkedSection(config, "governance", "GovernanceConfig");
+  const governance = section(config, "governance");
   const url = governance.policy_webhook_url as string | null;
   if (!url) {
     return undefined;
@@ -203,7 +222,7 @@ function webhookInputPolicy(
     url,
     secret: (governance.policy_webhook_secret as string | null) ?? undefined,
     timeoutS: governance.policy_webhook_timeout_s as number,
-    egressProxyUrl: (security.egress_proxy_url as string | null) ?? undefined,
+    egressProxyUrl: section<SecuritySettings>(config, "security").egress_proxy_url ?? undefined,
     now,
   });
 }
@@ -211,30 +230,25 @@ function webhookInputPolicy(
 /**
  * Assemble a server.
  *
- * @throws {ServerBootstrapError} When the auth mode is one that was removed,
- *   when `dev_token` was asked for on an address that is not loopback, or when
- *   `[security]` or `[governance]` holds a value that cannot be acted on.
+ * @throws {ServerBootstrapError} When the schema refuses the configuration, when
+ *   it sets something this server does not implement and must not ignore, or
+ *   when what it sets is not safe to serve.
  */
 export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedServer {
-  const config = deepMerge(SERVER_CONFIG_DEFAULTS, normalizeDocument(options.document ?? {}));
-  // Copied before anything writes to it. A document that overrode nothing in
-  // `[auth]` leaves the *defaults* object itself in the merge, and the
-  // defaults are frozen precisely so one server's stub IdP cannot become the
-  // next one's configuration.
-  const auth = { ...section(config, "auth") } as unknown as DevIdpAuthConfig & AuthSettings;
-  config.auth = auth;
-  // Runs unconditionally, before the mode branch below — matching Go, C#
-  // and Python, which all apply the Cloudflare Access team-domain fill as
-  // part of AuthConfig validation regardless of auth.mode.
-  applyCfAccessTeamDomain(auth as unknown as Record<string, unknown>);
-  if (options.authMode !== undefined) {
-    auth.mode = options.authMode;
+  const config = checkedConfig(options);
+  const auth = section<DevIdpAuthConfig & AuthSettings & TokenSecretSettings>(config, "auth");
+  auth.mode = auth.mode.trim().toLowerCase();
+  if (auth.mode === "dev" || auth.mode === "none") {
+    throw new ServerBootstrapError(
+      "AUTH_MODE=dev and 'none' have been removed for security reasons. " +
+        "Use 'dev_token' for local development or 'jwt' for production.",
+    );
   }
+  refuse(refuseUnservedSettings(config, options.logger ?? getLogger("provide.uterm.server.config")));
 
-  const mode = String(auth.mode).trim().toLowerCase();
+  const host = section<{ host: string }>(config, "server").host.trim().toLowerCase();
   let token = "";
-  if (mode === "dev_token") {
-    const host = String(section(config, "server").host).trim().toLowerCase();
+  if (auth.mode === "dev_token") {
     if (!LOOPBACK_HOSTS.has(host)) {
       throw new ServerBootstrapError(
         "auth.mode='dev_token' is only permitted when server.host is a loopback address " +
@@ -244,23 +258,12 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     // Rewrites `auth` in place, leaving the mode as `jwt`: from here on there
     // is one authentication path in the process, and it is the production one.
     token = setupDevIdp(auth, { now: options.now, randomToken: options.randomToken }).token;
-  } else if (mode === "dev" || mode === "none") {
-    throw new ServerBootstrapError(
-      "AUTH_MODE=dev and 'none' have been removed for security reasons. " +
-        "Use 'dev_token' for local development or 'jwt' for production.",
-    );
   }
+  refuse(tokenSecretComplaint(auth, host));
+  const security = section<SecuritySettings>(config, "security");
+  refuse(devHeadersComplaint(security, host));
 
-  // Read, and the store chosen, before anything is built: a store this server
-  // cannot provide is a configuration it refuses, like an auth mode it cannot.
   const recording = recordingSettingsFrom(section(config, "recording"));
-  let recordingStore: ReturnType<typeof buildRecordingStore>;
-  try {
-    recordingStore = buildRecordingStore(recording);
-  } catch (error) {
-    throw new ServerBootstrapError((error as Error).message);
-  }
-
   const createdAt = new Date(Math.trunc((options.now ?? (() => Date.now() / 1000))() * 1000)).toISOString();
   const entries = config.sessions as Readonly<Record<string, unknown>>[];
   const registry = new SessionRegistry(
@@ -268,16 +271,12 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     recording.enabledByDefault,
   );
 
-  // Built even when an embedder brings its own: a bad setting stops the server.
-  const security = checkedSection(config, "security", "SecurityConfig");
-  const configuredPolicy = webhookInputPolicy(config, security, options.now);
-
   // The hub is built before the application and the runtimes because both hold
   // it: the lease routes arbitrate through it, and a session that starts
   // attaches to it as a worker. One hub per server — two would arbitrate
   // separately over the same terminal.
-  // The REST ceilings are read straight off the merged document: every field
-  // has a default, so a document that never mentions them still supplies the
+  // The ceilings are read straight off the configuration: every field has a
+  // default, so a document that never mentions them still supplies the
   // reference's own numbers, and one that does supplies numbers the schema has
   // already refused if they were unusable.
   // The counters are owned here, by the thing that assembled the server, and
@@ -289,9 +288,11 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
   const metrics = new Map<string, number>();
   const hub = new SessionHub({
     wallNow: options.now,
-    inputPolicy: options.inputPolicy ?? configuredPolicy,
+    inputPolicy: options.inputPolicy ?? webhookInputPolicy(config, options.now),
     restAcquireRate: config.rest_acquire_rate_limit_per_sec as number,
     restSendRate: config.rest_send_rate_limit_per_sec as number,
+    maxWorkers: config.max_workers as number,
+    maxConnectionsPerPrincipal: config.max_connections_per_principal as number,
     logger: options.logger,
     onMetric: (name, value) => {
       metrics.set(name, (metrics.get(name) ?? 0) + value);
@@ -301,12 +302,12 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
   // The runtimes record: the store the configuration chose, and its knobs.
   const runtimes = new SessionRuntimes(registry, hub, {
     now: options.now,
-    recordingStore,
+    recordingStore: buildRecordingStore(recording),
     recordingSettings: recording,
     // One detector for every session, as the reference's factory builds it:
     // it is stateless, and each recording wraps it in streams of its own.
     detector: new PatternDetector(),
-    blockPrivateConnectorTargets: security.block_private_connector_targets as boolean,
+    blockPrivateConnectorTargets: security.block_private_connector_targets,
   });
   const app = createServerApp({
     registry,
@@ -319,6 +320,7 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     startupTime: (options.now ?? (() => Date.now() / 1000))(),
     now: options.now,
     logger: options.logger,
+    securityHeaders: resolveSecurityHeaders(security),
   });
   // Read off the merged document, so a deployment that never mentioned
   // `[webhooks]` still gets the reference's own default and the bind term.

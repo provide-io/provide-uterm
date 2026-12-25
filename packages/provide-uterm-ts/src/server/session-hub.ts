@@ -109,6 +109,10 @@ export interface SessionHubOptions {
   restAcquireRate?: number | undefined;
   /** Sends — and steps — per second one address may make. */
   restSendRate?: number | undefined;
+  /** How many workers it holds. The reference's default if unset. */
+  maxWorkers?: number | undefined;
+  /** How many browsers one principal may hold. The reference's default if unset. */
+  maxConnectionsPerPrincipal?: number | undefined;
   /**
    * Where a callback this hub invoked reports having failed.
    *
@@ -290,8 +294,8 @@ export class SessionHub {
         registry: this.registry,
         startupPendingBrowsers: this.#startupPendingBrowsers,
         startupPendingFrames: this.#startupPendingFrames,
-        maxWorkers: SESSION_HUB_MAX_WORKERS,
-        maxConnectionsPerPrincipal: SESSION_HUB_MAX_CONNECTIONS_PER_PRINCIPAL,
+        maxWorkers: options.maxWorkers ?? SESSION_HUB_MAX_WORKERS,
+        maxConnectionsPerPrincipal: options.maxConnectionsPerPrincipal ?? SESSION_HUB_MAX_CONNECTIONS_PER_PRINCIPAL,
         isHijacked: (state) => this.store.isHijacked(state),
         isDashboardHijackActive: (state) => this.store.isDashboardHijackActive(state),
         hasValidRestLease: (state) => this.store.hasValidRestLease(state),
