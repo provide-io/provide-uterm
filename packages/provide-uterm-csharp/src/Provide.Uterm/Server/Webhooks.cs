@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-using System.Net;
 using System.Text.RegularExpressions;
+using Provide.Uterm.ServerConfig;
 
 namespace Provide.Uterm.Server;
 
@@ -67,6 +67,7 @@ public sealed partial class WebhookManager
     private readonly object _gate = new();
     private readonly Dictionary<string, WebhookConfig> _webhooks = new(StringComparer.Ordinal);
     private readonly WebhookEgressPolicy _egress;
+    private readonly EgressProxy? _egressProxy;
     private readonly Func<string, bool> _tunnelShareActive;
     private readonly Action<string, long>? _onMetric;
 
@@ -100,9 +101,11 @@ public sealed partial class WebhookManager
         IHostResolver? resolver = null,
         Func<string, bool>? tunnelShareActive = null,
         Action<string, long>? onMetric = null,
-        WebhookDeliveryOptions? delivery = null)
+        WebhookDeliveryOptions? delivery = null,
+        EgressProxy? egressProxy = null)
     {
-        _egress = new WebhookEgressPolicy(allowLoopbackDestinations, resolver);
+        _egressProxy = egressProxy;
+        _egress = new WebhookEgressPolicy(allowLoopbackDestinations, resolver, viaProxy: egressProxy is not null);
         _tunnelShareActive = tunnelShareActive ?? (_ => false);
         _onMetric = onMetric;
         ConfigureDelivery(delivery);
@@ -158,13 +161,13 @@ public sealed partial class WebhookManager
     /// schedule. A tunnel-share refusal must not, because the share is revocable
     /// and the webhook is expected to resume the moment it is (§4).
     /// </remarks>
-    internal async Task<(DeliveryVerdict Verdict, IReadOnlyList<IPAddress> Addresses)> ClassifyDeliveryAsync(WebhookConfig cfg)
+    internal async Task<(DeliveryVerdict Verdict, EgressRoute Route)> ClassifyDeliveryAsync(WebhookConfig cfg)
     {
         var decision = await _egress.ClassifyAsync(cfg.Url, _resolveTimeout).ConfigureAwait(false);
         if (!decision.Allowed)
         {
             _onMetric?.Invoke(DeliveryBlockedMetric, 1);
-            return (DeliveryVerdict.RefusedDestination, []);
+            return (DeliveryVerdict.RefusedDestination, new EgressRoute([]));
         }
 
         if (decision.Loopback && _tunnelShareActive(cfg.SessionId))
@@ -180,10 +183,13 @@ public sealed partial class WebhookManager
             // deliberately does not touch `_blocked_counts`), and so does Go
             // (`server_webhooks.go` deliver/recordGuardBlock).
             _onMetric?.Invoke(DeliveryBlockedTunnelMetric, 1);
-            return (DeliveryVerdict.RefusedTunnelShare, []);
+            return (DeliveryVerdict.RefusedTunnelShare, new EgressRoute([]));
         }
 
-        return (DeliveryVerdict.Allowed, decision.Addresses);
+        var route = decision.ViaProxy
+            ? await EgressGuard.RouteToProxyAsync(_egressProxy!).ConfigureAwait(false)
+            : new EgressRoute(decision.Addresses);
+        return (DeliveryVerdict.Allowed, route);
     }
 
     public void ValidatePattern(string? pattern)

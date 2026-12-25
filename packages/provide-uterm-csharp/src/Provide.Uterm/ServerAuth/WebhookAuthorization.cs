@@ -29,8 +29,8 @@ public sealed class WebhookAuthorizationProvider : IAuthorizationProvider, IDisp
         set => _webhook.Now = value;
     }
 
-    public WebhookAuthorizationProvider(string url, string secret, double timeoutS = 2.0, HttpClient? httpClient = null) =>
-        _webhook = new Server.OperatorWebhook(url, secret, timeoutS, httpClient);
+    public WebhookAuthorizationProvider(string url, string secret, double timeoutS = 2.0, HttpClient? httpClient = null, ServerConfig.EgressProxy? egressProxy = null) =>
+        _webhook = new Server.OperatorWebhook(url, secret, timeoutS, httpClient, egressProxy);
 
     public void Dispose() => _webhook.Dispose();
 

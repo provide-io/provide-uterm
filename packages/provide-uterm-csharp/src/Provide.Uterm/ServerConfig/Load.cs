@@ -211,7 +211,7 @@ public static class ConfigLoader
         ["security"] = new(StringComparer.Ordinal)
         {
             "block_private_connector_targets", "csp", "default_session_visibility",
-            "dev_mode_acknowledged", "hsts", "metrics_require_auth", "mode",
+            "dev_mode_acknowledged", "egress_proxy_url", "hsts", "metrics_require_auth", "mode",
             "permissions_policy", "referrer_policy", "x_content_type_options",
             "x_frame_options"
         },
@@ -434,6 +434,12 @@ public static class ConfigLoader
             if (sec.TryGetValue("block_private_connector_targets", out var bpc) && bpc is bool bpcb)
             {
                 cfg.Security.BlockPrivateConnectorTargets = bpcb;
+            }
+
+            if (sec.TryGetValue("egress_proxy_url", out var egressProxy))
+            {
+                cfg.Security.EgressProxyUrl = EgressProxy.Parse(
+                    egressProxy as string ?? throw new ArgumentException("security.egress_proxy_url: Input should be a valid string"));
             }
         }
 

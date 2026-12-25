@@ -165,6 +165,7 @@ public sealed class SecurityConfig
     public bool MetricsRequireAuth { get; set; }
     public bool BlockPrivateConnectorTargets { get; set; }
     public string DefaultSessionVisibility { get; set; } = "public";
+    public EgressProxy? EgressProxyUrl { get; set; }
 }
 
 public sealed class TunnelConfig

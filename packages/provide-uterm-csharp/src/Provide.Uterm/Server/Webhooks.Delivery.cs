@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-using System.Net;
 using System.Text.Json;
 using System.Threading.Channels;
 using Provide.Uterm.Hub;
@@ -160,7 +159,7 @@ public sealed partial class WebhookManager : IAsyncDisposable
         // each attempt is bounded by its own linked token so the bound survives a
         // caller-supplied handler that ignores HttpClient.Timeout.
         _http = options?.Transport is null
-            ? new HttpClient(PinnedHttp.CreateHandler(_attemptTimeout))
+            ? new HttpClient(PinnedHttp.CreateHandler(_attemptTimeout, _egressProxy))
             : new HttpClient(options.Transport, disposeHandler: false);
         _http.Timeout = Timeout.InfiniteTimeSpan;
     }
@@ -255,7 +254,7 @@ public sealed partial class WebhookManager : IAsyncDisposable
         DeliveryWorker worker,
         CancellationToken cancellationToken)
     {
-        var (verdict, addresses) = await ClassifyDeliveryAsync(cfg).ConfigureAwait(false);
+        var (verdict, route) = await ClassifyDeliveryAsync(cfg).ConfigureAwait(false);
         switch (verdict)
         {
             case DeliveryVerdict.RefusedTunnelShare:
@@ -275,7 +274,7 @@ public sealed partial class WebhookManager : IAsyncDisposable
             default:
                 // A pass clears the consecutive-refusal tally.
                 Interlocked.Exchange(ref worker.Blocked, 0);
-                await PostAsync(cfg, addresses, evt, cancellationToken).ConfigureAwait(false);
+                await PostAsync(cfg, route, evt, cancellationToken).ConfigureAwait(false);
                 return;
         }
     }
@@ -309,7 +308,7 @@ public sealed partial class WebhookManager : IAsyncDisposable
     /// <summary>POST one event, following the ported retry ladder.</summary>
     private async Task PostAsync(
         WebhookConfig cfg,
-        IReadOnlyList<IPAddress> addresses,
+        EgressRoute route,
         Dictionary<string, object?> evt,
         CancellationToken cancellationToken)
     {
@@ -335,7 +334,7 @@ public sealed partial class WebhookManager : IAsyncDisposable
 
         for (var attempt = 0; ; attempt++)
         {
-            if (await AttemptAsync(cfg, addresses, body, timestamp, signature, attempt, cancellationToken)
+            if (await AttemptAsync(cfg, route, body, timestamp, signature, attempt, cancellationToken)
                     .ConfigureAwait(false))
             {
                 return;
@@ -363,7 +362,7 @@ public sealed partial class WebhookManager : IAsyncDisposable
     /// <summary>One POST. True when the destination answered 2xx.</summary>
     private async Task<bool> AttemptAsync(
         WebhookConfig cfg,
-        IReadOnlyList<IPAddress> addresses,
+        EgressRoute route,
         byte[] body,
         string? timestamp,
         string? signature,
@@ -374,7 +373,7 @@ public sealed partial class WebhookManager : IAsyncDisposable
         {
             Content = new ByteArrayContent(body),
         };
-        PinnedHttp.Pin(request, addresses);
+        PinnedHttp.Pin(request, route);
         request.Content.Headers.ContentType =
             new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
         if (timestamp is not null && signature is not null)

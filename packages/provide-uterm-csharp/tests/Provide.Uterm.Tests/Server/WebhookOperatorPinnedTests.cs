@@ -70,7 +70,7 @@ public sealed class WebhookOperatorPinnedTests
 
         var unreachable = row.GetProperty("unreachable").EnumerateArray().Select(a => a.GetString()).ToList();
         var dials = new List<string>();
-        using var http = new HttpClient(PinnedHttp.CreateHandler(TimeSpan.FromSeconds(5), (to, _) =>
+        using var http = new HttpClient(PinnedHttp.CreateHandler(TimeSpan.FromSeconds(5), dial: (to, _) =>
         {
             dials.Add($"{to.Address}:{to.Port}");
             return unreachable.Contains(to.Address.ToString())

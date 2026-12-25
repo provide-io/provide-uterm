@@ -51,7 +51,7 @@ public sealed class DnsHostResolver : IHostResolver
 /// host again could answer differently. Empty when refused.
 /// </param>
 public sealed record WebhookEgressDecision(
-    bool Allowed, bool Loopback, string Reason, IReadOnlyList<IPAddress> Addresses);
+    bool Allowed, bool Loopback, string Reason, IReadOnlyList<IPAddress> Addresses, bool ViaProxy = false);
 
 /// <summary>
 /// The SSRF egress guard for webhook destinations, implementing
@@ -94,11 +94,20 @@ public sealed class WebhookEgressPolicy
     private readonly IHostResolver _resolver;
     private readonly TimeSpan _resolveTimeout;
 
+    /// <summary>
+    /// Deliveries leave through <c>security.egress_proxy_url</c>. An address in the
+    /// URL is checked all the same, but a name is not resolved: the proxy does that,
+    /// and is responsible for refusing internal addresses.
+    /// </summary>
+    private readonly bool _viaProxy;
+
     public WebhookEgressPolicy(
         bool allowLoopbackDestinations,
         IHostResolver? resolver = null,
-        TimeSpan? resolveTimeout = null)
+        TimeSpan? resolveTimeout = null,
+        bool viaProxy = false)
     {
+        _viaProxy = viaProxy;
         AllowLoopbackDestinations = allowLoopbackDestinations;
         _resolver = resolver ?? new DnsHostResolver();
         _resolveTimeout = resolveTimeout ?? DefaultResolveTimeout;
@@ -131,6 +140,18 @@ public sealed class WebhookEgressPolicy
             (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
         {
             return Refuse(ReasonScheme);
+        }
+
+        if (_viaProxy)
+        {
+            if (WrittenHost.Addresses(WrittenHost.Of(url)) is not { } written)
+            {
+                return Refuse(ReasonNotAllowed);
+            }
+
+            // Loopback means this machine, not the proxy's, so it is dialled directly.
+            var decision = CheckAddresses(written);
+            return decision with { ViaProxy = decision is { Allowed: true, Loopback: false } };
         }
 
         // Trailing dots are stripped and the name lowercased before comparison:

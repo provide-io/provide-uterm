@@ -124,7 +124,8 @@ public static class ServerFactory
                 // chain's final else did.
                 OnLog = (level, message) =>
                     log.Log(Provide.Telemetry.Levels.Parse(level), message),
-            });
+            },
+            cfg.Security.EgressProxyUrl);
         var profiles = new InMemoryProfileStore();
         // `api_keys_enabled` used to be forced on here whenever it was false,
         // commented "tests can disable" — which had it backwards: a test can pass

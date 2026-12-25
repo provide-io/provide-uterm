@@ -6,7 +6,6 @@
 using System.Net;
 using System.Net.Security;
 using System.Net.Sockets;
-using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
@@ -39,18 +38,6 @@ public sealed class WebhookDeliveryPinnedTests
                     : Task.FromResult(atDelivery),
                 _ => Task.FromResult<IReadOnlyList<IPAddress>>([IPAddress.Parse("169.254.169.254")]),
             };
-    }
-
-    private static X509Certificate2 Certificate()
-    {
-        using var key = RSA.Create(2048);
-        var request = new CertificateRequest("CN=webhook test", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
-        var names = new SubjectAlternativeNameBuilder();
-        names.AddDnsName("hook.example");
-        names.AddIpAddress(IPAddress.Parse("93.184.216.34"));
-        request.CertificateExtensions.Add(names.Build());
-        using var signed = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(1));
-        return X509CertificateLoader.LoadPkcs12(signed.Export(X509ContentType.Pkcs12), null);
     }
 
     /// <summary>Read one request, answer it, and report the Host header and TLS server name it carried.</summary>
@@ -92,7 +79,7 @@ public sealed class WebhookDeliveryPinnedTests
             await File.ReadAllTextAsync(TestData.PathTo("security_connectors_golden.json")));
         var rows = golden.RootElement.GetProperty("webhook_delivery").EnumerateArray().ToList();
         Assert.Equal(10, rows.Count);
-        using var certificate = Certificate();
+        using var certificate = TestCertificates.For("hook.example", "93.184.216.34");
         foreach (var row in rows)
         {
             var name = row.GetProperty("name").GetString();
@@ -104,7 +91,7 @@ public sealed class WebhookDeliveryPinnedTests
             using var receiver = new TcpListener(IPAddress.Loopback, 0);
             receiver.Start();
             var dials = new List<(string, int)>();
-            using var handler = PinnedHttp.CreateHandler(TimeSpan.FromSeconds(10), async (to, ct) =>
+            using var handler = PinnedHttp.CreateHandler(TimeSpan.FromSeconds(10), dial: async (to, ct) =>
             {
                 dials.Add((to.Address.ToString(), to.Port));
                 if (unreachable.Contains(to.Address.ToString()))
@@ -115,13 +102,7 @@ public sealed class WebhookDeliveryPinnedTests
                 var tcp = new TcpClient();
                 await tcp.ConnectAsync((IPEndPoint)receiver.LocalEndpoint, ct);
                 return tcp.GetStream();
-            });
-            handler.SslOptions.CertificateChainPolicy = new X509ChainPolicy
-            {
-                TrustMode = X509ChainTrustMode.CustomRootTrust,
-                CustomTrustStore = { certificate },
-                RevocationMode = X509RevocationMode.NoCheck,
-            };
+            }, trust: TestCertificates.Trusting(certificate));
 
             var resolved = row.GetProperty("resolved");
             var resolver = new Rebinding(resolved.ValueKind == JsonValueKind.Null
@@ -210,7 +191,7 @@ public sealed class WebhookDeliveryPinnedTests
         for (var i = 0; i < 2; i++)
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, url);
-            PinnedHttp.Pin(request, [IPAddress.Loopback]);
+            PinnedHttp.Pin(request, new EgressRoute([IPAddress.Loopback]));
             var answered = AnswerAsync(receiver, null, "302 Found\r\nLocation: http://169.254.169.254/");
             using var response = await http.SendAsync(request);
             Assert.Equal(HttpStatusCode.Found, response.StatusCode);
@@ -230,7 +211,7 @@ public sealed class WebhookDeliveryPinnedTests
     {
         using var receiver = new TcpListener(IPAddress.Loopback, 0);
         receiver.Start();
-        using var http = new HttpClient(PinnedHttp.CreateHandler(TimeSpan.FromMilliseconds(200), async (to, ct) =>
+        using var http = new HttpClient(PinnedHttp.CreateHandler(TimeSpan.FromMilliseconds(200), dial: async (to, ct) =>
         {
             if (to.Address.Equals(IPAddress.Loopback))
             {
@@ -243,7 +224,7 @@ public sealed class WebhookDeliveryPinnedTests
             throw new InvalidOperationException("unreachable");
         }));
         using var request = new HttpRequestMessage(HttpMethod.Post, "http://hook.example/");
-        PinnedHttp.Pin(request, [IPAddress.Parse("192.0.2.1"), IPAddress.Loopback]);
+        PinnedHttp.Pin(request, new EgressRoute([IPAddress.Parse("192.0.2.1"), IPAddress.Loopback]));
         var answered = AnswerAsync(receiver, null, "204 No Content");
         using var response = await http.SendAsync(request);
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);

@@ -62,7 +62,7 @@ public sealed class ServerConfigNestedKeyTests
     /// and a regenerated corpus could be compared against a stale copy without
     /// anything looking wrong.
     /// </remarks>
-    private static string LocateGolden()
+    internal static string LocateGolden()
     {
         var parts = new[] { "packages", "provide-uterm-ts", "testdata", "configschema_golden.json" };
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)

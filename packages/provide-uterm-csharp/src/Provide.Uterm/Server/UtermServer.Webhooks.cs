@@ -156,7 +156,8 @@ public sealed partial class UtermServer
             {
                 EventBus = _deps.Hub.EventBus,
                 Now = () => _clock.Wall(),
-            }));
+            },
+            egressProxy: _deps.Config.Security.EgressProxyUrl));
 
     private WebhookManager? _lazyWebhooks;
 

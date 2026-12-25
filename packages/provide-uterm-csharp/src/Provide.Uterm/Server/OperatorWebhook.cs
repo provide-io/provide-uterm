@@ -5,6 +5,7 @@
 
 using System.Net.Http.Headers;
 using Provide.Uterm.ServerAuth;
+using Provide.Uterm.ServerConfig;
 
 namespace Provide.Uterm.Server;
 
@@ -25,13 +26,22 @@ public sealed class OperatorWebhook : IDisposable
     private readonly HttpClient _http;
     private readonly bool _ownsHttp;
 
-    public OperatorWebhook(string url, string? secret = null, double timeoutS = DefaultTimeoutS, HttpClient? httpClient = null)
+    private readonly EgressProxy? _egressProxy;
+
+    public OperatorWebhook(
+        string url,
+        string? secret = null,
+        double timeoutS = DefaultTimeoutS,
+        HttpClient? httpClient = null,
+        EgressProxy? egressProxy = null)
     {
         Url = url;
         Secret = secret ?? "";
         TimeoutS = timeoutS <= 0 ? DefaultTimeoutS : timeoutS;
         _ownsHttp = httpClient is null;
-        _http = httpClient ?? NewClient(TimeSpan.FromSeconds(TimeoutS));
+        _egressProxy = egressProxy;
+        var timeout = TimeSpan.FromSeconds(TimeoutS);
+        _http = httpClient ?? new HttpClient(PinnedHttp.CreateHandler(timeout, egressProxy)) { Timeout = timeout };
     }
 
     public string Url { get; }
@@ -46,9 +56,6 @@ public sealed class OperatorWebhook : IDisposable
     /// <summary>Injectable clock (Unix seconds). Defaults to wall clock.</summary>
     public Func<double> Now { get; set; } = WebhookSigning.WallClock;
 
-    private static HttpClient NewClient(TimeSpan timeout) =>
-        new(PinnedHttp.CreateHandler(timeout)) { Timeout = timeout };
-
     /// <summary>
     /// The body of a 200 answer that verifies, or null for any other outcome, which
     /// the caller must not take for an answer.
@@ -59,7 +66,7 @@ public sealed class OperatorWebhook : IDisposable
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, Url) { Content = new ByteArrayContent(body) };
             request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
-            PinnedHttp.Pin(request, await EgressGuard.AssertWebhookTargetAllowedAsync(Url).ConfigureAwait(false));
+            PinnedHttp.Pin(request, await EgressGuard.AssertWebhookTargetAllowedAsync(Url, _egressProxy).ConfigureAwait(false));
             if (RequireSignedResponse)
             {
                 var timestamp = WebhookSigning.FormatTimestamp(Now());
