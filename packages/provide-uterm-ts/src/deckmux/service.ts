@@ -15,6 +15,7 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { pyTruthy } from "../connectors/overlay.ts";
 import { generateColor, generateInitials, generateName } from "./names.ts";
 import { PresenceStore, presenceToWire, type UserPresence } from "./presence.ts";
 import {
@@ -251,7 +252,7 @@ export class DeckMuxPresence {
     try {
       user = store.update(userId, fields);
     } catch {
-      // An oversized selection or pin. Swallowed deliberately: without this a
+      // An oversized or unusable value. Swallowed deliberately: without this a
       // browser could end everybody else's session by sending one message.
       // Nothing was written, so there is nothing to undo.
       return;
@@ -261,7 +262,7 @@ export class DeckMuxPresence {
     }
 
     await this.#broadcastPresence(workerId, user);
-    if (user.isOwner && fields.typing) {
+    if (user.isOwner && pyTruthy(fields.typing)) {
       // The owner is at the keyboard, so the countdown to taking control from
       // them starts again.
       this.getTransferManager(workerId).resetWarning();

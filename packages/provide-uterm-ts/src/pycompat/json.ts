@@ -12,15 +12,14 @@
  * signature is an HMAC over exactly these bytes, so each of those is a
  * signature mismatch rather than a cosmetic difference.
  *
- * ## The one thing this cannot reproduce
+ * ## Ints and floats
  *
  * JavaScript has a single number type, so an integral value carries no trace
- * of whether it began life as a Python `int` or a Python `float`. This
- * renders integral values the way CPython renders an `int` (`1`, not `1.0`),
- * which is right for the realistic claim shapes — strings, ints, booleans —
- * and wrong for a claim holding a whole-valued float. The corpus records the
- * divergence rather than leaving it to be discovered from a failing
- * signature check.
+ * of whether it began life as a Python `int` or a Python `float`. A bare
+ * integral number renders the way CPython renders an `int` (`1`, not `1.0`).
+ * {@link pyJsonLoads} keeps the distinction for text off a wire, by wrapping
+ * the literals a number cannot stand for in {@link PyFloat} and {@link PyInt};
+ * code building a value marks its own floats with {@link asPyFloat}.
  */
 
 /** Options for {@link pyJsonDumps}. */
@@ -84,37 +83,32 @@ function encodeString(value: string, ensureAscii: boolean): string {
 }
 
 /**
- * Render a non-integral float the way CPython's `repr` does.
+ * Render a finite float the way CPython's `repr` does.
  *
  * Both runtimes produce the shortest round-tripping digits; they disagree on
  * when to switch to exponent notation and on how to format the exponent.
- * CPython uses fixed notation for exponents in `[-4, 16)` and pads the
- * exponent to two digits.
+ * CPython uses fixed notation for exponents in `[-4, 16)`, pads the exponent
+ * to two digits, and always leaves a point or an exponent on a float.
  */
 export function floatRepr(value: number): string {
-  const [mantissa, exponentText] = value.toExponential().split("e") as [string, string];
+  const [mantissa, exponentText] = Math.abs(value).toExponential().split("e") as [string, string];
   const exponent = Number(exponentText);
-  const negative = mantissa.startsWith("-");
-  const digits = (negative ? mantissa.slice(1) : mantissa).replace(".", "");
-  const sign = negative ? "-" : "";
+  const digits = mantissa.replace(".", "");
+  const sign = value < 0 || Object.is(value, -0) ? "-" : "";
 
   if (exponent >= -4 && exponent < 16) {
     if (exponent < 0) {
       return `${sign}0.${"0".repeat(-exponent - 1)}${digits}`;
     }
-    // Only non-integral values reach here, so there is always at least one
-    // digit left after the decimal point — no padding or ".0" suffix needed.
-    return `${sign}${digits.slice(0, exponent + 1)}.${digits.slice(exponent + 1)}`;
+    const whole = digits.slice(0, exponent + 1).padEnd(exponent + 1, "0");
+    return `${sign}${whole}.${digits.slice(exponent + 1) || "0"}`;
   }
-  // Exponent notation is reachable here only for exponents below -4. Every
-  // double at or above 2**53 — so every value with an exponent of 16 or more —
-  // is integral, and integral values take the int path before reaching this
-  // function. The exponent sign is therefore always negative.
-  const head = digits[0] as string;
-  const tail = digits.slice(1);
   const exponentDigits = Math.abs(exponent).toString().padStart(2, "0");
-  return `${sign}${head}${tail === "" ? "" : `.${tail}`}e-${exponentDigits}`;
+  return `${sign}${mantissa}e${exponent < 0 ? "-" : "+"}${exponentDigits}`;
 }
+
+/** ES2025's `JSON.rawJSON`, which the configured `lib` does not declare yet. */
+const { rawJSON } = JSON as unknown as { rawJSON: (text: string) => unknown };
 
 /**
  * A number that is a Python `float`, whatever its value.
@@ -133,6 +127,25 @@ export class PyFloat {
 
   constructor(value: number) {
     this.value = value;
+  }
+
+  /** Under `JSON.stringify` it is its literal, not an object holding one. */
+  toJSON(): unknown {
+    return Number.isFinite(this.value) ? rawJSON(floatRepr(this.value)) : this.value;
+  }
+}
+
+/** A Python `int` a double cannot hold exactly, as its decimal text. */
+export class PyInt {
+  readonly text: string;
+
+  constructor(text: string) {
+    this.text = text;
+  }
+
+  /** Under `JSON.stringify` it is its literal, digit for digit. */
+  toJSON(): unknown {
+    return rawJSON(this.text);
   }
 }
 
@@ -157,6 +170,60 @@ function encodeNumber(value: number): string {
   return Number.isSafeInteger(value) ? String(value) : BigInt(value).toString();
 }
 
+/** The words `json.dumps` writes for a float JSON has no literal for. */
+function encodeFloat(value: number): string {
+  if (Number.isFinite(value)) {
+    return floatRepr(value);
+  }
+  if (Number.isNaN(value)) {
+    return "NaN";
+  }
+  return value > 0 ? "Infinity" : "-Infinity";
+}
+
+/** Read one JSON number literal as `json.loads` does. */
+function decodeNumber(value: number, source: string): number | PyFloat | PyInt {
+  if (/[.eE]/.test(source)) {
+    // A fractional value can only be a float, so it needs no marking.
+    return Number.isInteger(value) || !Number.isFinite(value) ? new PyFloat(value) : value;
+  }
+  // The int `-0` is 0; only a float keeps the sign.
+  return Number.isSafeInteger(value) ? value + 0 : new PyInt(source);
+}
+
+/**
+ * Parse JSON keeping what `json.loads` keeps and `JSON.parse` drops.
+ *
+ * An integral or out-of-range float literal comes back as a {@link PyFloat}
+ * and an int beyond 2**53 as a {@link PyInt}, so {@link pyJsonDumps} writes the
+ * text CPython would. Everything else is as `JSON.parse` leaves it.
+ *
+ * @throws {SyntaxError} When `text` is not JSON.
+ */
+export function pyJsonLoads(text: string): unknown {
+  const revive = (_key: string, value: unknown, context: { source: string }): unknown =>
+    typeof value === "number" ? decodeNumber(value, context.source) : value;
+  // The reviver's third argument is ES2025's; `lib` does not declare it yet.
+  return JSON.parse(text, revive as (key: string, value: unknown) => unknown);
+}
+
+/** A UTF-16 unit's place in code point order: surrogates stand above U+FFFF. */
+function unitRank(unit: number): number {
+  return unit >= 0xd800 && unit <= 0xdfff ? unit + 0x10000 : unit;
+}
+
+/** Compare as CPython compares `str`, by code point rather than UTF-16 unit. */
+function compareCodePoints(left: string, right: string): number {
+  const shared = Math.min(left.length, right.length);
+  for (let i = 0; i < shared; i += 1) {
+    const difference = unitRank(left.charCodeAt(i)) - unitRank(right.charCodeAt(i));
+    if (difference !== 0) {
+      return difference;
+    }
+  }
+  return left.length - right.length;
+}
+
 /** Serialise `value` to CPython-canonical JSON. */
 export function pyJsonDumps(value: unknown, options: PyJsonDumpsOptions = {}): string {
   const sortKeys = options.sortKeys ?? true;
@@ -174,11 +241,10 @@ export function pyJsonDumps(value: unknown, options: PyJsonDumpsOptions = {}): s
       return encodeNumber(node);
     }
     if (node instanceof PyFloat) {
-      // Always float rules, so an integral one keeps its ".0".
-      if (!Number.isFinite(node.value)) {
-        throw new TypeError(`Object of type float is not JSON serializable: ${node.value}`);
-      }
-      return Number.isInteger(node.value) ? `${node.value}.0` : floatRepr(node.value);
+      return encodeFloat(node.value);
+    }
+    if (node instanceof PyInt) {
+      return node.text;
     }
     if (typeof node === "string") {
       return encodeString(node, ensureAscii);
@@ -189,7 +255,7 @@ export function pyJsonDumps(value: unknown, options: PyJsonDumpsOptions = {}): s
     if (typeof node === "object") {
       const keys = Object.keys(node as Record<string, unknown>);
       if (sortKeys) {
-        keys.sort();
+        keys.sort(compareCodePoints);
       }
       const body = keys
         .map(

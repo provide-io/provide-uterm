@@ -26,12 +26,10 @@ environment variable into an empty string does not fail closed.
 does not break an older hub, and malformed claims are downgraded to empty
 rather than losing the subject with them.
 
-One case is recorded but deliberately *not* matched. Python's ``True in {1}``
-is true, so a frame carrying ``"version": true`` is read as version 1 here.
-Go's ``identityVersion`` accepts only the int and float forms and rejects a
-bool, so the ports already disagree; the TypeScript port follows Go. The
-Python answer is recorded below as ``python_boolean_version`` so the
-divergence is visible rather than silently absorbed.
+**The version and the claims sign as Python prints them.** ``1``, ``1.0`` and
+``True`` are all in ``{1}`` and print differently, and ``json.dumps`` keeps the
+``.0`` of a float claim, so those cases are recorded as wire text: a port has
+to carry the literal from its JSON parser to its signer.
 
 **Fallbacks are deterministic.** A subject with no display claim becomes the
 part after the colon, and a connection with nothing at all still gets a
@@ -180,6 +178,37 @@ PRESENCE_CASES: list[tuple[str, dict[str, Any], str, str]] = [
 ]
 
 
+# JSON literals for the version and the claims of a signed frame.
+WIRE_VERSIONS = ["1", "1.0", "1e0", "true", "false", "2", "1.5", '"1"', "null"]
+WIRE_CLAIMS = [
+    "{}",
+    '{"n": 3.0}',
+    '{"n": 3}',
+    '{"n": -0}',
+    '{"n": -0.0}',
+    '{"n": 1E3}',
+    '{"n": 1e-7}',
+    '{"n": 1e400}',
+    '{"n": 123456789012345678901234567890}',
+    '{"z": [1, 1.5, true, null], "a": {"\\u00e9": "<&>\\u007f"}}',
+]
+
+
+def _record_wire(version: str, claims: str, signed_version: str) -> dict[str, Any]:
+    """One frame as wire text, and whether the parser accepts it."""
+    claims_str = json.dumps(json.loads(claims), sort_keys=True, separators=(",", ":"))
+    signature = _sign(f"{signed_version}:x:::{claims_str}")
+    raw = (
+        f'{{"type": "identity", "version": {version}, "subject": "x", "claims": {claims}, "signature": "{signature}"}}'
+    )
+    return {
+        "raw": raw,
+        "signed_version": signed_version,
+        "accepted": parse_identity_frame(json.loads(raw), SECRET) is not None,
+        "accepted_unsigned": parse_identity_frame(json.loads(raw)) is not None,
+    }
+
+
 def _record_parse(name: str, frame: Any, secret: str | None) -> dict[str, Any]:
     """What the parser makes of one frame."""
     identity = parse_identity_frame(frame, secret)
@@ -242,9 +271,10 @@ def main() -> int:
     corpus = {
         "secret": SECRET,
         "canonical_example": _canonical(1, "sre:alice", "SHA256:abc", "ssh", BASE["claims"]),  # type: ignore[arg-type]
-        # Recorded, not matched: see the module docstring. Python reads a bool
-        # as an int, Go does not, and the TypeScript port follows Go.
-        "python_boolean_version": _record_parse("a boolean version", {**BASE, "version": True}, None)["accepted"],
+        "wire": [
+            *(_record_wire(version, "{}", signed) for version in WIRE_VERSIONS for signed in ("1", "1.0", "True")),
+            *(_record_wire("1", claims, "1") for claims in WIRE_CLAIMS),
+        ],
         "unsigned": [_record_parse(name, frame, None) for name, frame in UNSIGNED_CASES],
         "signed": [_record_parse(name, frame, secret) for name, frame, secret in SIGNED_CASES],
         # Signed over claims in a non-sorted insertion order. Recorded as the

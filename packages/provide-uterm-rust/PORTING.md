@@ -124,18 +124,18 @@ alternatives; disable default features that pull in what is not needed.
 |---|---|
 | Async runtime | `tokio` (enable only the features a module needs) |
 | WebSocket client and server framing | `tokio-tungstenite` (rustls) |
-| HTTP client | `reqwest` (`default-features = false`, `rustls-tls`, `json`) |
+| HTTP client | `reqwest` 0.13 (`default-features = false`, `rustls-no-provider`), built with `.tls_backend_preconfigured(...)` from the shared TLS configuration |
 | HTTP/WS server | `axum` |
-| TLS | `rustls` — never OpenSSL/native-tls |
+| TLS | `rustls` with the **aws-lc-rs** provider and `rustls-platform-verifier` — never OpenSSL/native-tls, never the deprecated `ring` provider. One client configuration for the crate: `crate::client::wsconn::tls_config()`; build every TLS client from it (a private CA is added to a copy, verification is never switched off) |
 | SSH client and server | `russh` |
 | SQLite | `rusqlite` (`bundled`) |
 | TOML | `toml` |
 | JWT | `jsonwebtoken` |
 | CLI | `clap` (derive) |
-| PTY / Unix syscalls | `nix`, `rustix` — `unsafe` stays forbidden in this crate |
+| PTY / Unix syscalls | `nix`, `rustix`; `portable-pty` to give a child a controlling terminal — `unsafe` stays forbidden in this crate |
 | Random ids/tokens | `uuid` (v4), `rand` with `OsRng` |
 | Hashing / MAC | `sha2`, `hmac`, `blake2`, `subtle` |
-| Time | `std::time`; `time` crate only where a wall-clock format is on the wire |
+| Time | `std::time`; `jiff` where local wall-clock time or a formatted timestamp is needed (`chrono` fails the advisory gate) |
 | Logging | `provide-telemetry` (`get_logger(Some("uterm.<module>"))`) |
 | Test doubles | real loopback sockets on an ephemeral port (bind port 0); no fixed ports anywhere |
 

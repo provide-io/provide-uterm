@@ -91,6 +91,37 @@ FLOAT_DIVERGENT_VALUES: list[Any] = [
     [1.0, 1.5],
 ]
 
+# JSON text, for a port whose own parser drops what CPython keeps: whether a
+# literal was an int or a float, and an int too large for a double.
+WIRE_TEXTS: list[str] = [
+    "3",
+    "3.0",
+    "-0",
+    "-0.0",
+    "0.0",
+    "1.5",
+    "1E3",
+    "1e-7",
+    "1.25e-7",
+    "1e15",
+    "1e16",
+    "1.5e300",
+    "-1e21",
+    "123456789012345680.0",
+    "1e400",
+    "-1e400",
+    "1e-400",
+    "9007199254740991",
+    "9007199254740993",
+    "-123456789012345678901234567890",
+    "1700000000.0",
+    '{"n": 3.0, "a": [1, 1.0, true, null, "1.0"]}',
+    '{"a": 1.0, "a": 2.0}',
+    '{"__proto__": 1.0}',
+    # Keys sort by code point, where UTF-16 puts an astral one first.
+    '{"\\ud834\\udd1e": 1, "\\uffff": 2, "\\ud834\\udd1ea": 3, "a": 4}',
+]
+
 
 def main() -> int:
     """Write the golden corpus and report the record count."""
@@ -111,6 +142,10 @@ def main() -> int:
         "generator": "packages/provide-uterm-ts/testdata/gen_pyjson_golden.py",
         "portable": portable,
         "float_divergences": divergent,
+        "wire": [
+            {"raw": raw, "canonical": json.dumps(json.loads(raw), sort_keys=True, separators=(",", ":"))}
+            for raw in WIRE_TEXTS
+        ],
     }
     OUT.write_text(json.dumps(payload, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"wrote {OUT} ({len(portable) + len(divergent)} records)")

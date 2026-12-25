@@ -11,12 +11,13 @@
  * the `colors` module. Port of the upgrade half of `provide.uterm.ansi`.
  */
 
+import { pyInt } from "../pycompat/index.ts";
 import { color256ToRgb, DEFAULT_PALETTE } from "./palette.ts";
 
 /** An SGR escape sequence with a possibly-empty parameter list. */
 const SGR_PATTERN = /\x1b\[([0-9;]*)m/g;
-/** `{P#}` / `{T#}` legacy BBS palette tokens. */
-const TOKEN_PATTERN = /\{([PT])([0-9]{1,3})\}/g;
+/** `{P#}` / `{T#}` legacy BBS palette tokens, in CPython's digit class. */
+const TOKEN_PATTERN = /\{([PT])(\p{Nd}{1,3})\}/gu;
 
 /** Map an SGR colour code to a base-16 palette index, or `undefined`. */
 function mapIndex(code: number): number | undefined {
@@ -100,7 +101,7 @@ function convertSgr(
 /** Walk the `{P#}` / `{T#}` tokens, rendering each palette index. */
 function convertTokens(text: string, emit: (kind: string, index: number) => string): string {
   return text.replace(TOKEN_PATTERN, (_match, kind: string, digits: string) =>
-    emit(kind, Number.parseInt(digits, 10) % 16),
+    emit(kind, (pyInt(digits) as number) % 16),
   );
 }
 

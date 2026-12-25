@@ -45,6 +45,7 @@ interface ServiceGolden {
     broadcast_from_a_stranger: Broadcast[];
     broadcast_on_unknown_type: Broadcast[];
   };
+  update_wire: Array<{ raw: string; broadcast: Broadcast[]; raised: string | null; warning_reset: boolean }>;
   queue: {
     broadcast_on_queue: Broadcast[];
     broadcast_on_arrow: Broadcast[];
@@ -258,6 +259,52 @@ describe("a presence update", () => {
     await service.handleMessage("w1", ws, { type: "nonsense" });
     expect(hub.drain()).toStrictEqual(golden.updates.broadcast_on_unknown_type);
   });
+
+  it.each(golden.update_wire)("handles $raw as the reference does", async (record) => {
+    const { hub, service } = build();
+    const ws = socket();
+    const who = { subjectId: "u1", displayName: "Alice" };
+    await service.onBrowserConnect("w1", ws, "operator", who);
+    hub.drain();
+    service.getPresenceStore("w1").setOwner("u1");
+    const manager = service.getTransferManager("w1");
+    manager.checkAutoTransfer(25, ["u2"]);
+
+    await service.handleMessage("w1", ws, JSON.parse(record.raw) as Record<string, unknown>, who);
+    expect(hub.drain()).toStrictEqual(record.broadcast);
+    expect(manager.checkAutoTransfer(25, ["u2"]).shouldWarn).toBe(record.warning_reset);
+  });
+
+  it("refuses a range the reference cannot serialize, and changes nothing", async () => {
+    // Python stores one and then raises TypeError on every later broadcast of
+    // that user; the Go port refuses it, and so does this one.
+    const raised = golden.update_wire.filter((record) => record.raised !== null).map((record) => record.raw);
+    expect(raised).toStrictEqual(
+      ["null", "5", "1.5", "true"].map((value) => `{"type": "presence_update", "scroll_range": ${value}}`),
+    );
+    const { hub, service, ws } = await seated();
+    await service.handleMessage("w1", ws, { type: "presence_update", scroll_line: 9, scroll_range: null });
+    expect(hub.drain()).toStrictEqual([]);
+    expect(service.getPresenceStore("w1").getAll()[0]?.scrollLine).toBe(0);
+  });
+
+  it.each(["scroll_line", "scroll_range", "total_lines", "typing", "cols", "rows"])(
+    "holds %s to the selection and pin size cap",
+    async (field) => {
+      // Re-broadcast to every viewer as sent, so uncapped it amplifies memory.
+      // len(json.dumps(value)) is 2048 and 2049 here.
+      const { hub, service, ws } = await seated();
+      await service.handleMessage("w1", ws, { type: "presence_update", [field]: "x".repeat(2047) });
+      expect(hub.drain()).toStrictEqual([]);
+      await service.handleMessage("w1", ws, { type: "presence_update", [field]: "x".repeat(2046) });
+      expect(hub.drain()).toHaveLength(1);
+      // Measured with ASCII escapes, as json.dumps writes them: 6 * 341 + 2.
+      await service.handleMessage("w1", ws, { type: "presence_update", [field]: "\u00e9".repeat(342) });
+      expect(hub.drain()).toStrictEqual([]);
+      await service.handleMessage("w1", ws, { type: "presence_update", [field]: "\u00e9".repeat(341) });
+      expect(hub.drain()).toHaveLength(1);
+    },
+  );
 
   it("carries the sender's whole record, not just what changed", () => {
     // A joiner that missed earlier updates would otherwise render a

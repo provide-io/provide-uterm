@@ -67,8 +67,29 @@ doc = false
 bench = false
 
 [[bin]]
+name = "bridge_hello"
+path = "fuzz_targets/bridge_hello.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "channels_hello"
 path = "fuzz_targets/channels_hello.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "client_frames"
+path = "fuzz_targets/client_frames.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "client_response"
+path = "fuzz_targets/client_response.rs"
 test = false
 doc = false
 bench = false
@@ -83,6 +104,20 @@ bench = false
 [[bin]]
 name = "controlchannel_decode"
 path = "fuzz_targets/controlchannel_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "controlplane_database_url"
+path = "fuzz_targets/controlplane_database_url.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "controlplane_record"
+path = "fuzz_targets/controlplane_record.rs"
 test = false
 doc = false
 bench = false
@@ -172,6 +207,20 @@ doc = false
 bench = false
 
 [[bin]]
+name = "graphical_definition"
+path = "fuzz_targets/graphical_definition.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "graphical_endpoint"
+path = "fuzz_targets/graphical_endpoint.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "gui_png"
 path = "fuzz_targets/gui_png.rs"
 test = false
@@ -195,6 +244,13 @@ bench = false
 [[bin]]
 name = "pycompat_json"
 path = "fuzz_targets/pycompat_json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "recording_jsonl"
+path = "fuzz_targets/recording_jsonl.rs"
 test = false
 doc = false
 bench = false
@@ -258,6 +314,34 @@ bench = false
 [[bin]]
 name = "tunnel_invite"
 path = "fuzz_targets/tunnel_invite.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tunnelclient_action"
+path = "fuzz_targets/tunnelclient_action.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tunnelclient_exchange"
+path = "fuzz_targets/tunnelclient_exchange.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tunnelclient_frame"
+path = "fuzz_targets/tunnelclient_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tunnelclient_register"
+path = "fuzz_targets/tunnelclient_register.rs"
 test = false
 doc = false
 bench = false

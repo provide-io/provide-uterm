@@ -3,11 +3,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { closeSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  closeSync,
+  constants,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { DEFAULT_PALETTE } from "../ansi/index.ts";
+import { DEFAULT_PALETTE, upgradeTo256 } from "../ansi/index.ts";
 import { loadAns, loadPalette, loadTxt, secureCreate, secureOpenAppend } from "./index.ts";
 
 let workDir: string;
@@ -81,6 +93,35 @@ describe("secureCreate", () => {
     expect(() => secureCreate(target)).toThrow(expect.objectContaining({ code: "EISDIR" }));
   });
 
+  it("refuses a fifo with no reader without waiting for one", () => {
+    // A plain write-only open of a fifo blocks until something reads it, so
+    // one planted at a recording path would hang the server before the
+    // regular-file check could refuse it. Opened in a child so that a
+    // regression fails this test rather than hanging the suite.
+    const target = join(workDir, "pipe.jsonl");
+    execFileSync("mkfifo", [target]);
+    const module = new URL("./file-io.ts", import.meta.url).href;
+    const script = `
+      const { secureCreate } = await import(${JSON.stringify(module)});
+      try { secureCreate(${JSON.stringify(target)}); } catch (error) { console.log(error.code); }`;
+    const child = spawnSync(process.execPath, ["--input-type=module", "-e", script], {
+      encoding: "utf-8",
+      timeout: 10_000,
+    });
+    expect({ signal: child.signal, stdout: child.stdout }).toStrictEqual({ signal: null, stdout: "ENXIO\n" });
+  });
+
+  it("refuses a fifo that has a reader", () => {
+    const target = join(workDir, "pipe.jsonl");
+    execFileSync("mkfifo", [target]);
+    const reader = openSync(target, constants.O_RDONLY | constants.O_NONBLOCK);
+    try {
+      expect(() => secureCreate(target)).toThrow(`Refusing to open non-regular recording sink: ${target}`);
+    } finally {
+      closeSync(reader);
+    }
+  });
+
   it("honours a caller-supplied mode", () => {
     const target = join(workDir, "sink.log");
     closeSync(secureCreate(target, { mode: 0o640 }));
@@ -135,6 +176,33 @@ describe("loadTxt", () => {
     writeFileSync(target, "你好", "utf-8");
     expect(loadTxt(target)).toBe("你好");
   });
+
+  // Expected values are provide.uterm.file_io.load_txt on the same bytes.
+  it.each([
+    ["a\r\nb\rc\n\r\n\r\rx", "a\nb\nc\n\n\n\nx"],
+    ["\ufeffhi", "\ufeffhi"],
+    ["\ufffd", "\ufffd"],
+  ])("reads %j in text mode", (raw, expected) => {
+    const target = join(workDir, "notes.txt");
+    writeFileSync(target, raw, "utf-8");
+    expect(loadTxt(target)).toBe(expected);
+  });
+
+  it("translates newlines under another encoding too", () => {
+    const target = join(workDir, "notes.txt");
+    writeFileSync(target, Buffer.from([0xe9, 0x0d, 0x0a]));
+    expect(loadTxt(target, "latin1")).toBe("\xe9\n");
+  });
+
+  it.each([[[0xff]], [[0xed, 0xa0, 0x80]], [[0xc0, 0x80]], [[0x61, 0xe2, 0x82]]])(
+    "refuses %j, on which the reference raises UnicodeDecodeError",
+    (bytes) => {
+      const target = join(workDir, "notes.txt");
+      writeFileSync(target, Buffer.from(bytes));
+      expect(() => loadTxt(target)).toThrow(`text file is not valid UTF-8: ${target}`);
+      expect(() => loadTxt(target, "utf8")).toThrow("not valid UTF-8");
+    },
+  );
 });
 
 describe("loadPalette", () => {
@@ -163,11 +231,39 @@ describe("loadPalette", () => {
   it("rejects a non-integer or out-of-range entry", () => {
     const target = join(workDir, "palette.json");
     const base = Array.from({ length: 16 }, () => 0);
-    for (const bad of [1.5, -1, 256, "1", null, true]) {
+    for (const bad of [1.5, -1, 256, "1", null]) {
       writeFileSync(target, JSON.stringify([bad, ...base.slice(1)]));
       expect(() => loadPalette(target)).toThrow("palette map values must be integers in 0..255");
     }
   });
+
+  // provide.uterm.file_io.load_palette on the same text: json.loads yields an
+  // int for "-0", a float for "1.0" and "1e0", and Python's bool is an int.
+  const REST = ", 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]";
+
+  it.each([
+    ["true", 1],
+    ["false", 0],
+    ["-0", 0],
+    ["255", 255],
+  ])("reads the entry %s as %d", (literal, expected) => {
+    const target = join(workDir, "palette.json");
+    writeFileSync(target, `[ ${literal} ${REST}`);
+    const palette = loadPalette(target);
+    expect(palette[0]).toBe(expected);
+    // The entry goes into an escape as a number. The reference keeps the bool
+    // and renders "38;5;True" there, which no terminal reads.
+    expect(upgradeTo256("\x1b[30m", palette)).toBe(`\x1b[38;5;${expected}m`);
+  });
+
+  it.each(["1.0", "-0.0", "1e0", "256", "-1", "null", '"1"', "99999999999999999999999"])(
+    "refuses the entry %s",
+    (literal) => {
+      const target = join(workDir, "palette.json");
+      writeFileSync(target, `[ ${literal} ${REST}`);
+      expect(() => loadPalette(target)).toThrow("palette map values must be integers in 0..255");
+    },
+  );
 
   it("accepts the range boundaries", () => {
     const target = join(workDir, "palette.json");

@@ -34,20 +34,17 @@ const ONE_DIGIT = /^\p{Nd}$/u;
 /**
  * The value of one Unicode decimal digit.
  *
- * Decimal digits come in contiguous runs of ten, so the value is the
- * distance back to the run's zero — found by walking back until the previous
- * code point is no longer a decimal digit.
+ * Decimal digits come in runs of ten, zero first, but runs can sit back to
+ * back (the five mathematical ones do), so the value is the distance back to
+ * the start of the block modulo ten.
  */
 function decimalValue(char: string): number {
   const cp = char.codePointAt(0) as number;
-  // A run is exactly ten long, so nine steps back without hitting the edge
-  // means this is the nine.
-  for (let offset = 0; offset < 9; offset += 1) {
-    if (!ONE_DIGIT.test(String.fromCodePoint(cp - offset - 1))) {
-      return offset;
-    }
+  let start = cp;
+  while (ONE_DIGIT.test(String.fromCodePoint(start - 1))) {
+    start -= 1;
   }
-  return 9;
+  return (cp - start) % 10;
 }
 
 /** Rewrite any Unicode decimal digits as ASCII, leaving a sign in place. */

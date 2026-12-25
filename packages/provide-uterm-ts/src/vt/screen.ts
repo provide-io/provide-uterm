@@ -18,7 +18,7 @@
 
 import { type Char, defaultChar, isDefaultChar } from "./char.ts";
 import { CHARSET_CODES, type Charsets, initialCharsets, translate } from "./charsets.ts";
-import { nfc } from "./normalize.ts";
+import { clamp, joinMark, MAX_SAVEPOINTS, pushCapped } from "./limits.ts";
 import { applyRendition } from "./rendition.ts";
 import { TabStops } from "./tab-stops.ts";
 import { charWidth, isCombining } from "./width.ts";
@@ -51,11 +51,6 @@ interface Savepoint {
 /** A copy of `cursor` that shares nothing with it, its pen included. */
 function copyCursor(cursor: Cursor): Cursor {
   return { ...cursor, attrs: { ...cursor.attrs } };
-}
-
-/** Clamp `value` into `[low, high]`. */
-function clamp(value: number, low: number, high: number): number {
-  return Math.min(Math.max(value, low), high);
 }
 
 /** A bounded VT/ANSI screen. */
@@ -253,13 +248,14 @@ export class Screen {
   /**
    * Join a combining mark to the cell before the cursor, or at column zero to
    * the last cell of the row above. At the top left there is no such cell and
-   * the mark is dropped, though it still counts as drawn.
+   * the mark is dropped, though it still counts as drawn. So is one that would
+   * take the cell past its cap.
    */
   #combine(mark: string): void {
     const [y, x] = this.cursor.x > 0 ? [this.cursor.y, this.cursor.x - 1] : [this.cursor.y - 1, this.cols - 1];
     if (y >= 0) {
       const last = this.peek(y, x) ?? defaultChar();
-      this.#set(y, x, { ...last, data: nfc(last.data + mark) });
+      this.#set(y, x, { ...last, data: joinMark(last.data, mark) });
     }
   }
 
@@ -455,12 +451,13 @@ export class Screen {
 
   /** DECSC: push the cursor, its pen, the character sets and two modes. */
   saveCursor(): void {
-    this.#savepoints.push({
+    const savepoint = {
       cursor: copyCursor(this.cursor),
       charsets: { ...this.#charsets },
       origin: this.#originMode,
       wrap: this.#autowrap,
-    });
+    };
+    pushCapped(this.#savepoints, savepoint, MAX_SAVEPOINTS);
   }
 
   /**
