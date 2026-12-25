@@ -235,6 +235,62 @@
     ],
     "now": 1700000000.0
   },
+  "graphical_static_targets": [
+    {
+      "call": "update",
+      "error": {
+        "code": 3,
+        "message": "static graphical target is immutable"
+      },
+      "target_id": "acme-seed",
+      "tenant": "acme"
+    },
+    {
+      "call": "update",
+      "error": {
+        "code": 2,
+        "message": "graphical target not found"
+      },
+      "target_id": "globex-seed",
+      "tenant": "acme"
+    },
+    {
+      "call": "update",
+      "error": {
+        "code": 2,
+        "message": "graphical target not found"
+      },
+      "target_id": "missing",
+      "tenant": "acme"
+    },
+    {
+      "call": "delete",
+      "error": {
+        "code": 3,
+        "message": "static graphical target is immutable"
+      },
+      "target_id": "acme-seed",
+      "tenant": "acme"
+    },
+    {
+      "call": "delete",
+      "error": {
+        "code": 2,
+        "message": "graphical target not found"
+      },
+      "target_id": "globex-seed",
+      "tenant": "acme"
+    },
+    {
+      "call": "delete",
+      "error": {
+        "code": 2,
+        "message": "graphical target not found"
+      },
+      "target_id": "missing",
+      "tenant": "acme"
+    }
+  ],
   "header_mode": [
     {
       "cookies": {

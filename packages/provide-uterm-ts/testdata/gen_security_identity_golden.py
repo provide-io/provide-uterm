@@ -18,6 +18,9 @@ differently admits somebody the reference refuses.
 * ``admin_session_scope``: the JWT claim confining an admin to one session. A
   claim that is present but unreadable refuses the token (``refused``); only an
   absent claim means unscoped.
+* ``graphical_static_targets``: the error each registry call gives a tenant for a
+  seeded target of its own, one of another tenant's, and one that does not
+  exist. The last two are the same, so nobody learns what another tenant has.
 * ``hijack_lease``: who may release a REST lease ``alice`` took on ``carol``'s
   session, asked at the first moment anybody can know its id: while the state
   change that announces it is being broadcast. ``status`` is the release's.
@@ -69,6 +72,12 @@ from provide.uterm.server.bridge.hub.ext import (
 from provide.uterm.server.bridge.hub.redaction_defaults import default_rules
 from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.bridge.routes.rest import _hijack_acquire, _hijack_release
+from provide.uterm.server.graphical_targets import (
+    GraphicalTargetDefinition,
+    GraphicalTargetError,
+    InMemoryGraphicalTargetRegistry,
+    scope_for_tenant,
+)
 from provide.uterm.server.models import AuthConfig
 from provide.uterm.server.webhook_signing import build_webhook_signature, verify_webhook_signature
 
@@ -417,6 +426,23 @@ async def _lease_case(name: str, acquirer: str | None, releaser: str, admin: boo
     }
 
 
+def _graphical_case(call: str, target_id: str) -> dict[str, Any]:
+    registry = InMemoryGraphicalTargetRegistry()
+    for tenant in ("acme", "globex"):
+        registry.add_static(GraphicalTargetDefinition(target_id=f"{tenant}-seed", tenant_id=tenant, protocol="memory"))
+    scope, _ = scope_for_tenant("acme")
+    assert scope is not None
+    error = None
+    try:
+        if call == "delete":
+            registry.delete(scope, target_id)
+        else:
+            registry.update(scope, GraphicalTargetDefinition(target_id=target_id, tenant_id="acme", protocol="memory"))
+    except GraphicalTargetError as exc:
+        error = {"code": exc.code.value, "message": exc.message}
+    return {"call": call, "tenant": "acme", "target_id": target_id, "error": error}
+
+
 def main() -> None:
     corpus = {
         "admin_session_scope": [_scope_case(*case) for case in SCOPE_CASES],
@@ -424,6 +450,11 @@ def main() -> None:
             "now": WEBHOOK_NOW,
             "cases": [asyncio.run(_gate_answer_case(*case)) for case in GATE_ANSWERS],
         },
+        "graphical_static_targets": [
+            _graphical_case(call, target_id)
+            for call in ("update", "delete")
+            for target_id in ("acme-seed", "globex-seed", "missing")
+        ],
         "header_mode": [_header_case(*case) for case in HEADER_CASES],
         "hijack_lease": [asyncio.run(_lease_case(*case)) for case in LEASE_CASES],
         "ssh_gateway": [asyncio.run(_ssh_case(*case)) for case in SSH_SEQUENCES],
