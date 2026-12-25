@@ -296,6 +296,47 @@ public sealed class WorkerFrameTests
         Assert.Empty(s.Hub.Registry.Get("w")!.Events);
     }
 
+    /// <summary>A clock that lets something happen at the moment it is read.</summary>
+    private sealed class EventfulClock : IClock
+    {
+        private readonly RealClock _real = new();
+
+        public Action? OnRead { get; set; }
+
+        public double Monotonic() => _real.Monotonic();
+
+        public Task SleepAsync(double seconds, CancellationToken cancellationToken = default) =>
+            _real.SleepAsync(seconds, cancellationToken);
+
+        public double Wall()
+        {
+            var due = OnRead;
+            OnRead = null;
+            due?.Invoke();
+            return _real.Wall();
+        }
+    }
+
+    /// <summary>The frame was let in, and its worker replaced before it was built.</summary>
+    [Theory]
+    [InlineData("status")]
+    [InlineData("snapshot")]
+    public async Task A_frame_of_a_worker_replaced_meanwhile_is_not_kept(string type)
+    {
+        var clock = new EventfulClock();
+        await using var s = await C100Server.StartAsync(new C100Server.Options
+        {
+            Deps = (cfg, hub) => C100Server.Default(cfg, hub, clock: clock),
+        });
+        var old = new RecordingWorker();
+        Assert.True(s.Hub.Conn.RegisterWorker("w", old));
+        clock.OnRead = () => Assert.True(s.Hub.Conn.RegisterWorker("w", new RecordingWorker()));
+        Assert.False(await s.Server.ProcessWorkerChunkAsync("w", old, new ControlChunk(new() { ["type"] = type })));
+        Assert.Null(clock.OnRead);
+        Assert.Empty(s.Hub.Registry.Get("w")!.Events);
+        Assert.Null(s.Hub.Registry.Get("w")!.LastSnapshot);
+    }
+
     /// <summary>A worker whose socket takes nothing any more.</summary>
     private sealed class DeafWorker : IWorkerWs
     {
