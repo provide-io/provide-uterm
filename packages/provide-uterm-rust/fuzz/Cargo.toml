@@ -273,6 +273,27 @@ doc = false
 bench = false
 
 [[bin]]
+name = "pty_capture_frame"
+path = "fuzz_targets/pty_capture_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pty_config"
+path = "fuzz_targets/pty_config.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pty_pam_event"
+path = "fuzz_targets/pty_pam_event.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "pycompat_json"
 path = "fuzz_targets/pycompat_json.rs"
 test = false

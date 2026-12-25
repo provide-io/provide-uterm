@@ -21,6 +21,10 @@ exclude = ["tests/", "ci/", "fuzz/", "target/", ".cargo/"]
 name = "provide_uterm"
 path = "src/lib.rs"
 
+# md-5's library is named md5, which cargo-machete does not connect to it.
+[package.metadata.cargo-machete]
+ignored = ["md-5"]
+
 [dependencies]
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 async-trait = "0.1"
@@ -43,6 +47,8 @@ hyper-util = { version = "0.1", features = ["http1", "server", "server-graceful"
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
 percent-encoding = "2"
 prost = "0.14"
+# MD5 is the snapshot change-detection hash on the wire, not a security boundary.
+md-5 = "0.10"
 provide-telemetry = "0.11"
 regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider"] }
@@ -91,14 +97,19 @@ tonic-prost = "0.14"
 uuid = { version = "1", features = ["v4"] }
 zeroize = "1"
 
-# O_NOFOLLOW for the recording sink (fileio).
+# libc: O_NOFOLLOW for the recording sink (fileio). The rest serve pty: nix for
+# the user database, pty-process for the controlling-terminal hook (its
+# `pre_exec` is unsafe, which this crate forbids), rustix for signals,
+# termios and the per-thread privilege drop, tempfile for the capture directory.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
-nix = { version = "0.31", default-features = false, features = ["process", "signal"] }
 # PTY spawn without `unsafe` here: nix and rustix offer no safe way to give a
 # child a controlling terminal (fork and pre_exec are unsafe).
 portable-pty = "0.9"
-rustix = { version = "1", features = ["pty", "stdio", "system", "termios"] }
+rustix = { version = "1", features = ["process", "pty", "stdio", "system", "termios", "thread"] }
+nix = { version = "0.31", default-features = false, features = ["process", "signal", "user"] }
+pty-process = { version = "0.5", features = ["async"] }
+tempfile = "3"
 
 [dev-dependencies]
 flate2 = "1"

@@ -1,0 +1,495 @@
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+use std::path::PathBuf;
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+
+use rustix::process::{test_kill_process, Pid};
+use serde_json::json;
+
+use super::pam::FakePam;
+use super::*;
+use crate::pty::connector::read_loop;
+use crate::pty::spawn::disable_echo;
+
+pub(super) fn connector(command: &str, args: &[&str], extra: Value) -> PtyConnector {
+    let mut config = object(json!({"command": command, "args": args}));
+    config.extend(object(extra));
+    PtyConnector::new("sess", "disp", config).unwrap()
+}
+
+/// A command that prints and stays until it is stopped. On a busy Mac the
+/// output of one that exits at once can be lost (see `spawn`).
+async fn printing(argument: &str) -> PtyConnector {
+    let connector = connector(
+        "/bin/sh",
+        &["-c", "/bin/echo \"$0\"; exec cat", argument],
+        json!({}),
+    );
+    connector.start().await.unwrap();
+    connector
+}
+
+fn shell(script: &str) -> PtyConnector {
+    connector("/bin/sh", &["-c", script], json!({}))
+}
+
+async fn cat() -> PtyConnector {
+    let connector = connector("/bin/cat", &[], json!({}));
+    connector.start().await.unwrap();
+    connector
+}
+
+fn screen(connector: &PtyConnector) -> String {
+    connector.snapshot()["screen"].as_str().unwrap().into()
+}
+
+pub(super) async fn screen_with(connector: &PtyConnector, text: &str) -> String {
+    until(|| Some(screen(connector)).filter(|screen| screen.contains(text))).await
+}
+
+fn alive(pid: &str) -> bool {
+    test_kill_process(Pid::from_raw(pid.trim().parse().unwrap()).unwrap()).is_ok()
+}
+
+/// The pid a script printed as its first line.
+async fn printed_pid(connector: &PtyConnector) -> String {
+    let screen = screen_with(connector, "\n").await;
+    screen.lines().next().unwrap().trim().into()
+}
+
+#[tokio::test]
+async fn output_is_shown() {
+    let connector = printing("hi").await;
+    assert_eq!(connector.display_name(), "disp");
+    assert!(connector.is_connected());
+    screen_with(&connector, "hi").await;
+    connector.stop().await;
+    assert!(!connector.is_connected());
+    connector.stop().await;
+}
+
+/// Go stops answering polls the moment the child exits, so what a short
+/// command printed last is never sent.
+#[tokio::test]
+async fn output_outlives_the_child() {
+    let connector = shell("sleep 0.2; echo bye");
+    connector.start().await.unwrap();
+    until(|| (!connector.is_connected()).then_some(())).await;
+    let frames = connector.poll_messages();
+    assert_eq!(kinds(&frames), ["snapshot 80x24"]);
+    assert_eq!(frames[0]["screen"], "bye\r\n");
+    assert!(connector.poll_messages().is_empty());
+    connector.stop().await;
+}
+
+#[tokio::test]
+async fn input_reaches_the_child_and_is_not_echoed() {
+    let connector = cat().await;
+    assert!(connector.is_connected());
+    let frames = connector.handle_input("hello\n").await;
+    assert_eq!(kinds(&frames), ["snapshot 80x24"]);
+    // Once, from cat; the terminal does not echo it as well.
+    assert_eq!(screen_with(&connector, "hello\r\n").await, "hello\r\n");
+    let frames = until(|| Some(connector.poll_messages()).filter(|f| !f.is_empty())).await;
+    assert_eq!(kinds(&frames), ["snapshot 80x24"]);
+    connector.stop().await;
+}
+
+/// More than the terminal's own buffer, which a single write cannot hold.
+#[tokio::test]
+async fn a_large_paste_arrives_whole() {
+    let connector = connector(
+        "/bin/sh",
+        &[
+            "-c",
+            "stty raw; echo ready; head -c 200000 | wc -c; exec cat",
+        ],
+        json!({}),
+    );
+    connector.start().await.unwrap();
+    screen_with(&connector, "ready").await;
+    soon(connector.handle_input(&"x".repeat(200_000))).await;
+    screen_with(&connector, "200000").await;
+    assert!(connector.analysis().contains("connected="));
+    connector.stop().await;
+}
+
+/// Arguments are not a command line: a shell would run this one.
+#[tokio::test]
+async fn arguments_are_passed_as_they_are() {
+    let argument = "$(echo pwned); `id` | * \"x";
+    let connector = printing(argument).await;
+    screen_with(&connector, argument).await;
+    connector.stop().await;
+}
+
+#[tokio::test]
+async fn the_child_sees_its_environment_and_size() {
+    let connector = connector(
+        "/bin/sh",
+        &["-c", "echo \"[$FOO]\"; stty size; tty; echo END; exec cat"],
+        json!({"env": {"FOO": "bar baz"}, "cols": 132, "rows": 50}),
+    );
+    connector.start().await.unwrap();
+    let screen = screen_with(&connector, "END").await;
+    let lines: Vec<_> = screen.lines().collect();
+    assert_eq!(lines[..2], ["[bar baz]", "50 132"]);
+    assert!(lines[2].starts_with("/dev/"));
+    connector.stop().await;
+}
+
+/// Every descriptor of the server's is closed in the child: it has its stdio
+/// and no terminal of another session.
+#[tokio::test]
+async fn descriptors_do_not_leak() {
+    let first = cat().await;
+    let connector = shell("ls /dev/fd; echo END; exec cat");
+    connector.start().await.unwrap();
+    let screen = screen_with(&connector, "END").await;
+    // `ls` has one more open, on the directory it is listing.
+    let open: Vec<u32> = screen.lines().filter_map(|fd| fd.parse().ok()).collect();
+    assert!(open.iter().all(|&fd| fd <= 4), "{screen}");
+    connector.stop().await;
+    first.stop().await;
+}
+
+#[tokio::test]
+async fn snapshots() {
+    let connector = connector("/bin/echo", &[], json!({"cols": 132, "rows": 50}));
+    let mut snapshot = connector.snapshot();
+    assert!(snapshot.remove("ts").unwrap().as_f64().unwrap() > 0.0);
+    let want = json!({
+        "type": "snapshot", "screen": "", "cursor": {"row": 0, "col": 0}, "cols": 132, "rows": 50,
+        "screen_hash": "d41d8cd98f00b204e9800998ecf8427e", "cursor_at_end": true, // pragma: allowlist secret
+        "has_trailing_space": false, "prompt_detected": false,
+    });
+    assert_eq!(Value::Object(snapshot), want);
+}
+
+#[tokio::test]
+async fn modes() {
+    let connector = connector("/bin/cat", &[], json!({}));
+    let frames = connector.set_mode("hijack").unwrap();
+    assert_eq!(kinds(&frames), ["worker_hello", "snapshot 80x24"]);
+    assert_eq!(frames[0]["input_mode"], "hijack");
+    assert_eq!(connector.input_mode(), InputMode::Hijack);
+    let refused = connector.set_mode("superuser");
+    assert_err(
+        refused,
+        "invalid mode 'superuser': must be one of ['hijack', 'open']",
+    );
+}
+
+#[test]
+fn a_pause_holds_messages_back() {
+    let connector = connector("/bin/cat", &[], json!({}));
+    connector.shared().attach();
+    for (pause, resume, answers) in [
+        ("pause", "resume", 1),
+        ("pause", "step", 1),
+        ("flow_pause", "flow_resume", 0),
+    ] {
+        assert_eq!(connector.handle_control(pause).len(), answers);
+        connector.shared().feed(b"data");
+        assert!(connector.poll_messages().is_empty());
+        assert_eq!(connector.handle_control(resume).len(), answers);
+        assert_eq!(connector.poll_messages().len(), 1);
+    }
+    assert_eq!(
+        kinds(&connector.handle_control("bogus")),
+        ["snapshot 80x24"]
+    );
+    connector.clear();
+    assert_eq!(screen(&connector), "");
+}
+
+/// A pause is backpressure on the child, as in the reference: nothing is read
+/// until it ends. Go goes on reading and only withholds the snapshots.
+#[tokio::test]
+async fn a_pause_stops_the_reading() {
+    for (pause, resume) in [("pause", "resume"), ("flow_pause", "flow_resume")] {
+        let connector = shell("read x; echo first; read x; echo second; read x");
+        connector.start().await.unwrap();
+        connector.handle_input("\n").await;
+        screen_with(&connector, "first").await;
+        connector.handle_control("flow_pause");
+        connector.handle_input("\n").await;
+        connector.handle_control(pause);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert!(!screen(&connector).contains("second"), "{pause}");
+        connector.handle_control("flow_resume");
+        connector.handle_control(resume);
+        screen_with(&connector, "second").await;
+        connector.stop().await;
+    }
+}
+
+#[tokio::test]
+async fn input_while_paused_is_dropped() {
+    let connector = cat().await;
+    connector.handle_control("pause");
+    assert_eq!(connector.handle_input("lost\n").await.len(), 1);
+    connector.handle_control("resume");
+    connector.handle_input("kept\n").await;
+    assert_eq!(screen_with(&connector, "kept").await, "kept\r\n");
+    connector.stop().await;
+}
+
+#[tokio::test]
+async fn input_after_the_child_has_gone_is_harmless() {
+    let connector = connector("/bin/echo", &[], json!({}));
+    assert_eq!(connector.handle_input("early").await.len(), 1);
+    connector.start().await.unwrap();
+    until(|| (!connector.is_connected()).then_some(())).await;
+    // The reader has not noticed yet: the write itself must fail.
+    connector.shared().attach();
+    soon(connector.handle_input("late")).await;
+    connector.stop().await;
+}
+
+#[test]
+fn analysis() {
+    let connector = connector("/bin/sh", &[], json!({}));
+    connector.shared().attach();
+    connector.shared().feed(b"hello");
+    assert_eq!(
+        connector.analysis(),
+        "PTYConnector command='/bin/sh' connected=True paused=False inject=False \
+         cols=80 rows=24 buffer_len=5"
+    );
+}
+
+#[tokio::test]
+async fn the_reader_stops_at_the_end_of_file() {
+    let connector = connector("/bin/cat", &[], json!({}));
+    connector.shared().attach();
+    let (mut writer, reader) = tokio::io::duplex(64);
+    let reading = tokio::spawn(read_loop(Arc::clone(connector.shared()), reader));
+    writer.write_all(b"hello").await.unwrap();
+    drop(writer);
+    soon(reading).await.unwrap();
+    assert!(!connector.is_connected());
+    assert_eq!(screen(&connector), "hello");
+}
+
+#[test]
+fn the_buffer_is_capped_in_characters() {
+    let connector = connector("/bin/cat", &[], json!({}));
+    connector
+        .shared()
+        .feed("é".repeat(BUFFER_CAP - 4).as_bytes());
+    connector.shared().feed(&[b'b'; 10]);
+    assert_eq!(connector.shared().buffer_len(), BUFFER_CAP);
+    let screen = screen(&connector);
+    assert_eq!(screen.chars().count(), BUFFER_CAP);
+    assert!(screen.starts_with('é') && screen.ends_with("bbbbbbbbbb"));
+}
+
+#[tokio::test]
+async fn starting_twice_is_refused_and_starting_again_is_not() {
+    let connector = cat().await;
+    assert_err(connector.start().await, "already started");
+    connector.stop().await;
+    connector.start().await.unwrap();
+    connector.handle_input("again\n").await;
+    screen_with(&connector, "again").await;
+    connector.stop().await;
+}
+
+/// The hangup comes first, so a child can put its affairs in order.
+#[tokio::test]
+async fn a_child_may_act_on_the_hangup() {
+    let dir = short_dir();
+    let file = socket_in(&dir, "saved");
+    let connector = connector(
+        "/bin/sh",
+        &[
+            "-c",
+            "trap 'echo saved > \"$0\"; exit' HUP; echo ready; while :; do sleep 0.05; done",
+            &file,
+        ],
+        json!({}),
+    );
+    connector.start().await.unwrap();
+    screen_with(&connector, "ready").await;
+    connector.stop().await;
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "saved\n");
+}
+
+#[tokio::test]
+async fn a_child_that_ignores_the_hangup_is_killed() {
+    let mut connector = shell("trap '' HUP; echo $$; exec sleep 30 </dev/null");
+    connector.stop_grace = Duration::from_millis(60);
+    connector.start().await.unwrap();
+    let pid = printed_pid(&connector).await;
+    assert!(alive(&pid));
+    soon(connector.stop()).await;
+    // Reaped as well as dead: a zombie still answers.
+    assert!(!alive(&pid));
+    assert!(!connector.is_connected());
+}
+
+#[tokio::test]
+async fn dropping_a_connector_kills_and_reaps_the_child() {
+    let connector = shell("trap '' HUP; echo $$; exec sleep 30");
+    connector.start().await.unwrap();
+    let pid = printed_pid(&connector).await;
+    drop(connector);
+    until(|| (!alive(&pid)).then_some(())).await;
+}
+
+/// `stop` is not held up by a write the child will never read.
+#[tokio::test]
+async fn a_blocked_write_does_not_block_stopping() {
+    let connector = Arc::new(shell("stty raw; echo ready; exec sleep 30"));
+    connector.start().await.unwrap();
+    screen_with(&connector, "ready").await;
+    let writing = tokio::spawn({
+        let connector = Arc::clone(&connector);
+        async move { connector.handle_input(&"x".repeat(1 << 20)).await }
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(!writing.is_finished());
+    soon(connector.stop()).await;
+    assert_eq!(soon(writing).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_command_that_does_not_exist() {
+    let dir = short_dir();
+    let connector = connector(&socket_in(&dir, "missing-binary"), &[], json!({}));
+    assert_err(connector.start().await, "spawn");
+    assert!(!connector.is_connected());
+}
+
+#[tokio::test]
+async fn an_unknown_user_stops_the_start() {
+    let connector = connector(
+        "/bin/echo",
+        &[],
+        json!({"run_as": "__no_such_user_xyzzy__"}),
+    );
+    assert_err(connector.start().await, "no such OS user");
+    assert!(!connector.is_connected());
+}
+
+/// Not run with the server's group while the caller believes otherwise.
+#[tokio::test]
+async fn a_group_without_a_user_is_refused() {
+    let connector = connector("/bin/echo", &[], json!({"run_as_gid": 1000}));
+    assert_err(connector.start().await, "run_as_gid requires 'run_as'");
+}
+
+#[tokio::test]
+async fn injection_sets_up_a_capture_socket_and_removes_it() {
+    let dir = short_dir();
+    let mut connector = connector(
+        "/bin/sh",
+        &["-c", "ls -ld \"$UTERM_CAPTURE_SOCKET\"; echo END; exec cat"],
+        json!({"inject": true}),
+    );
+    connector.temp_root = Some(dir.path().into());
+    connector.start().await.unwrap();
+    let screen = screen_with(&connector, "END").await;
+    assert!(screen.starts_with("srw-------"), "{screen}");
+    let made: Vec<_> = std::fs::read_dir(dir.path()).unwrap().collect();
+    let made = made.into_iter().next().unwrap().unwrap();
+    let mode = std::os::unix::fs::PermissionsExt::mode(&made.metadata().unwrap().permissions());
+    assert_eq!(mode & 0o777, 0o700);
+    connector.stop().await;
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+
+    // Dropped rather than stopped, it cleans up as well.
+    connector.start().await.unwrap();
+    drop(connector);
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+#[tokio::test]
+async fn capture_that_cannot_be_set_up_stops_the_start() {
+    let dir = short_dir();
+    let start = |root: PathBuf| async move {
+        let mut connector = connector("/bin/echo", &[], json!({"inject": true}));
+        connector.temp_root = Some(root);
+        connector.start().await
+    };
+    let missing = start(dir.path().join("missing")).await;
+    assert_err(missing, "create capture directory");
+    let long = dir.path().join("d".repeat(120));
+    std::fs::create_dir(&long).unwrap();
+    assert_err(start(long.clone()).await, "bind socket");
+    assert_eq!(std::fs::read_dir(&long).unwrap().count(), 0);
+}
+
+/// Logs in as a user who does not exist, so that a start which gets through
+/// PAM ends at the user lookup.
+fn login(pam: &FakePam) -> PtyConnector {
+    let user = json!({"username": "uterm-no-such-user", "password": "pw"}); // pragma: allowlist secret
+    let mut connector = connector("/bin/sh", &[], user).with_pam_backend(Arc::new(pam.clone()));
+    connector.is_root = || true;
+    connector
+}
+
+#[tokio::test]
+async fn a_login_takes_root_and_a_backend() {
+    let mut connector = login(&FakePam::default());
+    connector.is_root = || false;
+    let refused = connector.start().await;
+    assert_err(refused, "requires the server to run as root");
+    let stub = login(&FakePam::default()).with_pam_backend(Arc::new(StubPamBackend));
+    assert_err(stub.start().await, "libpam not available");
+}
+
+#[tokio::test]
+async fn a_login_refused_at_any_step_stops_the_start() {
+    let pam = FakePam::default();
+    for (pam, want) in [
+        (
+            FakePam {
+                deny: true,
+                ..pam.clone()
+            },
+            "denied",
+        ),
+        (
+            FakePam {
+                acct_error: Some("expired".into()),
+                ..pam.clone()
+            },
+            "expired",
+        ),
+        (
+            FakePam {
+                open_error: Some("no session".into()),
+                ..pam.clone()
+            },
+            "no session",
+        ),
+        // Past PAM; and the session it opened is closed again.
+        (pam.clone(), "no such OS user: 'uterm-no-such-user'"),
+    ] {
+        assert_err(login(&pam).start().await, want);
+        let opened = pam.opened.load(Ordering::SeqCst);
+        assert_eq!(pam.closed.load(Ordering::SeqCst), opened);
+    }
+    assert_eq!(pam.opened.load(Ordering::SeqCst), 1);
+}
+
+/// With no password there is no login, but the user is still who it runs as.
+#[tokio::test]
+async fn a_username_alone_is_resolved_without_pam() {
+    let map = UidMap::new(
+        [("app".into(), "__no_such_user_xyzzy__".into())].into(),
+        false,
+    );
+    let connector = connector("/bin/sh", &[], json!({"username": "app"})).with_uid_map(map);
+    assert_err(connector.start().await, "no such OS user");
+}
+
+#[test]
+fn only_a_terminal_can_stop_echoing() {
+    let (reader, _writer) = std::io::pipe().unwrap();
+    assert!(disable_echo(&reader).is_err());
+}

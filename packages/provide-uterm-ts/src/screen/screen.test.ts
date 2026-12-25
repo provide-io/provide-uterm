@@ -27,6 +27,7 @@ interface ScreenGolden {
   menu_scan: Array<[string, string[][]]>;
   menu_options: Array<{ screen: string; pattern: string | null; out: string[][] }>;
   numbered_list: Array<{ screen: string; pattern: string | null; out: string[][] }>;
+  numbered_lines: Array<[string, string[][]]>;
   key_values: Array<{ screen: string; patterns: Record<string, string>; out: Record<string, string> }>;
 }
 
@@ -300,6 +301,13 @@ describe("differential parity with CPython", () => {
       expect(extractNumberedList(record.screen, record.pattern ?? undefined)).toStrictEqual(
         record.out.map((pair) => [pair[0], pair[1]]),
       );
+    }
+  });
+
+  it("ends a numbered line wherever str.splitlines does", () => {
+    expect(golden.numbered_lines.length).toBeGreaterThan(25);
+    for (const [screen, out] of golden.numbered_lines) {
+      expect({ screen, out: extractNumberedList(screen) }).toStrictEqual({ screen, out });
     }
   });
 

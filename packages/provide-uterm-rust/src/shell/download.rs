@@ -49,6 +49,8 @@ pub(super) enum DownloadError {
     File(#[from] io::Error),
     #[error("cannot fetch: {}", describe(.0))]
     Http(#[from] reqwest::Error),
+    #[error("cannot fetch: TLS is unavailable: {0}")]
+    Tls(String),
 }
 
 /// An HTTP error with its causes: its own text says only which stage failed.
@@ -116,11 +118,16 @@ pub(super) struct Downloader {
 }
 
 impl Downloader {
-    fn client(&self) -> reqwest::Result<&Client> {
+    fn client(&self) -> Result<&Client, DownloadError> {
         if let Some(client) = self.client.get() {
             return Ok(client);
         }
+        // The crate's one TLS configuration: the platform verifier over the
+        // aws-lc-rs provider.
+        let tls = crate::client::wsconn::tls_config()
+            .map_err(|failure| DownloadError::Tls(failure.to_string()))?;
         let client = Client::builder()
+            .tls_backend_preconfigured((*tls).clone())
             .user_agent(USER_AGENT)
             .connect_timeout(FETCH_TIMEOUT)
             .build()?;
@@ -158,7 +165,7 @@ impl Downloader {
         method: Method,
         url: &str,
         body: &str,
-    ) -> reqwest::Result<(u16, Vec<u8>)> {
+    ) -> Result<(u16, Vec<u8>), DownloadError> {
         let mut request = self.client()?.request(method, url).timeout(FETCH_TIMEOUT);
         if !body.is_empty() {
             request = request.body(body.to_owned());
@@ -186,7 +193,8 @@ impl Downloader {
         };
         match self.request(method, url, body).await {
             Ok((status, body)) => CommandOutput::text(&preview(status, &body)),
-            Err(failure) => error(&describe(&failure)),
+            Err(DownloadError::Http(failure)) => error(&describe(&failure)),
+            Err(failure) => error(&failure.to_string()),
         }
     }
 }
