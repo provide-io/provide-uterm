@@ -16,6 +16,7 @@ export * from "./attachment.ts";
 export * from "./config.ts";
 export * from "./flow-control.ts";
 export * from "./frame-stream.ts";
+export * from "./http.ts";
 export * from "./jwt.ts";
 export * from "./jwt-verify.ts";
 export * from "./registry.ts";
