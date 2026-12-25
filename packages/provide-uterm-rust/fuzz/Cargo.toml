@@ -103,6 +103,20 @@ doc = false
 bench = false
 
 [[bin]]
+name = "connectors_capture"
+path = "fuzz_targets/connectors_capture.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "connectors_config"
+path = "fuzz_targets/connectors_config.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "controlchannel_decode"
 path = "fuzz_targets/controlchannel_decode.rs"
 test = false

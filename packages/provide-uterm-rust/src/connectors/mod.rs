@@ -1,4 +1,205 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! `connectors` — port of the Go package of the same name (stub; not yet ported).
+//! What a hosted session is connected to. Go package `connectors`; reference
+//! `provide.uterm.server.connectors`.
+//!
+//! [`build`] makes a [`Connector`] of a named type from its
+//! `connector_config`: `telnet`, `ssh` and `websocket` dial a remote host,
+//! `shell` runs a local program in a PTY, and `pty_capture` watches a shell
+//! somebody else runs. Each drives a
+//! [`TransportSession`].
+//!
+//! As in Go, and unlike the reference: `shell` is a real terminal rather than
+//! an in-memory chat, and the hub overlay the reference draws around a remote
+//! session's screen is not drawn, though `hub_overlay` is accepted.
+//!
+//! A configuration is checked in full before anything is opened, and a value
+//! of the wrong type is an error, not an absence. A remote peer's address is
+//! checked against [`peer`] before any of it reaches a session.
+
+mod base;
+mod config;
+pub mod peer;
+mod registry;
+mod remote;
+mod wsurl;
+
+#[cfg(unix)]
+mod capture;
+#[cfg(unix)]
+mod capturetransport;
+#[cfg(unix)]
+mod ptytransport;
+#[cfg(unix)]
+mod shell;
+
+#[cfg(test)]
+mod tests;
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use thiserror::Error;
+
+use crate::emulator::InvalidSize;
+use crate::pycompat::str_repr;
+use crate::session::Snapshot;
+use crate::termsession::TransportSession;
+use crate::transports::TransportError;
+
+#[cfg(unix)]
+pub use capture::MAX_SCROLLBACK_ROWS;
+#[cfg(unix)]
+pub use capturetransport::{CaptureTransport, ResizeHook, MAX_REDRAW_BYTES};
+pub use peer::EgressBlocked;
+#[cfg(unix)]
+pub use ptytransport::PtyTransport;
+pub use registry::{build, register, registered_types, Factory};
+
+const LOGGER: &str = "uterm.connectors";
+
+/// The most output chunks a connector holds for [`Connector::events`].
+pub const MAX_EVENTS: usize = 256;
+
+/// Why a connector was not built, or could not do as asked.
+#[derive(Debug, Error)]
+#[non_exhaustive]
+pub enum ConnectorError {
+    /// No connector has this type name.
+    #[error("unsupported connector_type: {}", str_repr(.0))]
+    UnknownType(String),
+    /// Configuration keys the connector does not have.
+    #[error("unknown {kind} connector_config keys: [{}]", quoted(.keys))]
+    UnknownKeys {
+        /// The connector type.
+        kind: &'static str,
+        /// The keys, sorted.
+        keys: Vec<String>,
+    },
+    /// A configuration value that cannot be used. Never quotes a credential.
+    #[error("{0}")]
+    InvalidConfig(String),
+    /// An input mode other than `open` or `hijack`.
+    #[error("invalid mode: {0}")]
+    InvalidMode(String),
+    /// The target or its peer is at an address connectors may not reach.
+    #[error(transparent)]
+    Blocked(#[from] EgressBlocked),
+    /// The capture connector refused its configuration.
+    #[cfg(unix)]
+    #[error(transparent)]
+    Capture(#[from] crate::pty::PtyError),
+    /// The terminal size is out of range.
+    #[error(transparent)]
+    Size(#[from] InvalidSize),
+    /// Connecting, sending or closing failed.
+    #[error(transparent)]
+    Transport(TransportError),
+}
+
+impl From<TransportError> for ConnectorError {
+    fn from(error: TransportError) -> Self {
+        match error {
+            TransportError::Connect { target, source } => match source.downcast() {
+                Ok(blocked) => Self::Blocked(*blocked),
+                Err(source) => Self::Transport(TransportError::Connect { target, source }),
+            },
+            other => Self::Transport(other),
+        }
+    }
+}
+
+fn quoted(keys: &[String]) -> String {
+    let quoted: Vec<_> = keys.iter().map(|key| str_repr(key)).collect();
+    quoted.join(", ")
+}
+
+/// One chunk of output, as it came off the wire.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OutputEvent {
+    /// The bytes.
+    pub data: Vec<u8>,
+    /// When it came, in seconds since the epoch.
+    pub ts: f64,
+}
+
+/// A session's upstream, as its runtime drives it. Go's `Connector`,
+/// Python's `SessionConnector`.
+#[async_trait]
+pub trait Connector: Send + Sync {
+    /// Opens the upstream. Does nothing while it is open; opens it anew if it
+    /// has ended.
+    ///
+    /// # Errors
+    ///
+    /// When it cannot be opened, or is not allowed to be.
+    async fn start(&self) -> Result<(), ConnectorError>;
+
+    /// Closes the upstream. Idempotent.
+    ///
+    /// # Errors
+    ///
+    /// When closing fails. The connector is stopped all the same.
+    async fn stop(&self) -> Result<(), ConnectorError>;
+
+    /// Whether the upstream is open.
+    fn is_connected(&self) -> bool;
+
+    /// Sends what the user typed. Dropped if the upstream is not open.
+    ///
+    /// # Errors
+    ///
+    /// When sending fails.
+    async fn handle_input(&self, data: &str) -> Result<(), ConnectorError>;
+
+    /// Applies `pause`, `resume` or `step`. Any other action does nothing.
+    fn handle_control(&self, action: &str);
+
+    /// Sets the input mode, `open` or `hijack`. `open` ends a pause.
+    ///
+    /// # Errors
+    ///
+    /// [`ConnectorError::InvalidMode`].
+    fn set_mode(&self, mode: &str) -> Result<(), ConnectorError>;
+
+    /// Clears the emulated screen and drops the buffered output. The upstream
+    /// hears nothing of it.
+    fn clear(&self);
+
+    /// The screen; empty before the first start and after a stop.
+    fn snapshot(&self) -> Snapshot;
+
+    /// The connector's state in readable lines. Holds no credentials.
+    fn analysis(&self) -> String;
+
+    /// The last [`MAX_EVENTS`] chunks of output, oldest first.
+    fn events(&self) -> Vec<OutputEvent>;
+
+    /// The live session, from a successful start until a stop.
+    fn session(&self) -> Option<Arc<TransportSession>>;
+
+    /// What a connector that observes somebody else's shell also offers.
+    fn capture_state(&self) -> Option<&dyn CaptureState> {
+        None
+    }
+}
+
+/// What a server keeps of a `pty_capture` session across its own restart: the
+/// rows that scrolled off its screen, and the screen to begin from.
+pub trait CaptureState: Send + Sync {
+    /// Keeps the newest `lines` rows of scrollback, beginning with `rows`:
+    /// what the session had kept before this connector. 0 keeps none.
+    fn keep_scrollback(&self, lines: usize, rows: &[String]);
+
+    /// The rows that scrolled off the top, as plain text, oldest first.
+    fn scrollback(&self) -> Vec<String>;
+
+    /// Has the next start begin from `screen`, an
+    /// [`ansi_screen`](TransportSession::ansi_screen) of `cols` x `rows`.
+    ///
+    /// # Errors
+    ///
+    /// [`InvalidSize`], and nothing is restored.
+    fn restore_screen(&self, screen: &str, cols: u16, rows: u16) -> Result<(), InvalidSize>;
+}
