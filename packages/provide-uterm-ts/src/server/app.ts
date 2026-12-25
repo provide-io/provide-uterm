@@ -46,7 +46,6 @@ import { pathParams, routesAt } from "./server-routes.ts";
 import type { SessionHub } from "./session-hub.ts";
 import type { SessionLifecycle } from "./session-lifecycle.ts";
 import type { SessionRegistry } from "./session-registry.ts";
-import { ShareViewerRevocations } from "./viewer-revocation.ts";
 import type { SocketHandler } from "./ws/connection.ts";
 import { OriginGate } from "./ws/origin-gate.ts";
 
@@ -164,7 +163,7 @@ const FEATURE_SOCKETS = FEATURES.flatMap(({ sockets = [] }) => sockets);
 /** Build the application. */
 export function createServerApp(options: ServerAppOptions): ServerApp {
   const app: BuiltApp = { options, ready: true };
-  const revocations = new ShareViewerRevocations();
+  const { revocations } = options.hub.authorization;
   const clock = options.now ?? (() => Date.now() / 1000);
   const parts: Omit<AppServices, "identity"> = {
     ...options,

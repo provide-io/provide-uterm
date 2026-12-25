@@ -118,13 +118,7 @@ function resolvesInside(path: string | null, directory: string): boolean {
 /** The session a route names, or the refusal for why its recording cannot be read. */
 function readable(app: AppServices, call: RouteCall): Promise<SessionDefinition | Response> {
   const { principal } = call;
-  return sessionFor(
-    app,
-    call,
-    async (session) =>
-      !app.revocations.revoked(principal, session.session_id) &&
-      (await app.hub.authorization.canReadRecording(principal, session)),
-  );
+  return sessionFor(app, call, (session) => app.hub.authorization.canReadRecording(principal, session));
 }
 
 async function meta(app: AppServices, call: RouteCall): Promise<Response> {

@@ -20,15 +20,13 @@ import type { SessionDefinition } from "./session-status.ts";
 /** What a caller is told who may not. */
 export const INSUFFICIENT_PRIVILEGES = "insufficient privileges";
 
-/** The read decision, which refuses a share viewer whose access was taken back, whoever else would let it in. */
-export async function mayRead(
-  { hub, revocations }: AppServices,
+/** The read decision, in which a tunnel link counts. */
+export function mayRead(
+  { hub }: AppServices,
   principal: ServerPrincipal,
   session: AuthorizableSession,
 ): Promise<boolean> {
-  return (
-    !revocations.revoked(principal, session.session_id) && (await hub.authorization.canReadSession(principal, session))
-  );
+  return hub.authorization.canReadSession(principal, session);
 }
 
 /** The session a request names, if `may` lets the caller at it, or the refusal. */

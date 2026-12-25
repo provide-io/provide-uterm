@@ -89,7 +89,6 @@ import { admitRestInput, INVALID_LEASE_ERROR } from "./rest-input.ts";
 import { decoded, SESSION_IN_PATH } from "./route-binding.ts";
 import type { SessionHub } from "./session-hub.ts";
 import type { SessionRegistry } from "./session-registry.ts";
-import type { ShareViewerRevocations } from "./viewer-revocation.ts";
 
 /** The refusal every unauthenticated request gets, whatever it asked for. */
 export const HIJACK_UNAUTHENTICATED_DETAIL = "authentication required";
@@ -154,6 +153,8 @@ export interface HijackPrincipal {
   admin_session_scope?: string | null | undefined;
   /** The token's claims, which a share-viewer revocation reads `iat` from. */
   claims?: Readonly<Record<string, unknown>> | undefined;
+  /** The tunnel link the caller holds besides. */
+  link?: HijackPrincipal | undefined;
 }
 
 /** What the lease routes are served from. */
@@ -173,8 +174,6 @@ export interface HijackRouteOptions {
    * reference says the same thing in the same place, and for the same reason.
    */
   clientAddress?: string | undefined;
-  /** Share-viewer cutoffs, when the app keeps them: a revoked viewer reads nothing. */
-  revocations?: ShareViewerRevocations | undefined;
 }
 
 /** One refusal, in the shape the framework — and so the gate — emits. */
@@ -396,7 +395,7 @@ async function answerControl(
   // acquires, sends and steps, and metering a mode change would let a flood of
   // them throttle the routes that drive a held terminal.
   const { hub, principal } = options;
-  if (!(await hub.authorization.canMutateSession(principal, session, WORKER_CONTROL_VERBS.get(verb) as string))) {
+  if (!(await hub.authorization.canDriveSession(principal, session, WORKER_CONTROL_VERBS.get(verb) as string))) {
     return denied(options, workerId, "mutate_denied");
   }
   return await setWorkerInputMode(request, workerId, hub);
@@ -479,9 +478,8 @@ async function answer(request: Request, parsed: HijackPath, options: HijackRoute
   const { hub, principal } = options;
   const reads = READ_VERBS.has(parsed.verb);
   const allowed = reads
-    ? options.revocations?.revoked(principal, session.session_id) !== true &&
-      (await hub.authorization.canReadSession(principal, session))
-    : await hub.authorization.canMutateSession(principal, session, "session.control.hijack");
+    ? await hub.authorization.canReadSession(principal, session)
+    : await hub.authorization.canDriveSession(principal, session, "session.control.hijack");
   if (!allowed) {
     return denied(options, parsed.workerId, reads ? "read_denied" : "mutate_denied");
   }

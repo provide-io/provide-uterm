@@ -32,6 +32,7 @@ import { answerTo, type WebhookEndpoint } from "./webhook-question.ts";
 /** As much of a caller as a decision reads. */
 export interface Caller extends AuthorizablePrincipal {
   claims?: Readonly<Record<string, unknown>> | undefined;
+  link?: Caller | undefined;
 }
 
 /** As much of a connection profile as a decision reads. */

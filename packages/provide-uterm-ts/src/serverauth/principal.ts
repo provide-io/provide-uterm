@@ -86,6 +86,10 @@ export interface ServerPrincipal {
   claims: JwtClaims;
   /** The one session this principal's admin role covers, or null for all of them. */
   admin_session_scope: string | null;
+  /** Whether this is who a tunnel's share link stands for. */
+  tunnel_share?: boolean | undefined;
+  /** Who the tunnel link stands for that the caller holds besides, which is good for the terminal only. */
+  link?: ServerPrincipal | undefined;
 }
 
 /**

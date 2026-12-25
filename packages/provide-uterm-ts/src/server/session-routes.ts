@@ -17,7 +17,14 @@ import { auditEvent } from "./audit-event.ts";
 import { type AppServices, type RouteCall, refusal, type ServerFeature, sharedRoute } from "./feature.ts";
 import { INPUT_MODES } from "./hijack-routes.ts";
 import { finiteNumber, jsonObject } from "./request-body.ts";
-import { answered, changeableSession, INSUFFICIENT_PRIVILEGES, mayRead, readableSession } from "./session-access.ts";
+import {
+  answered,
+  changeableSession,
+  INSUFFICIENT_PRIVILEGES,
+  mayRead,
+  readableSession,
+  sessionFor,
+} from "./session-access.ts";
 import { filterSessions, type SessionListQuery } from "./session-registry.ts";
 import type { SessionDefinition, SessionRuntimeStatus } from "./session-status.ts";
 
@@ -180,7 +187,9 @@ async function bulkRemove(app: AppServices, call: RouteCall): Promise<Response> 
 }
 
 async function setMode(app: AppServices, call: RouteCall): Promise<Response> {
-  const session = await changeableSession(app, call, "session.control.mode");
+  const session = await sessionFor(app, call, (one) =>
+    app.hub.authorization.canDriveSession(call.principal, one, "session.control.mode"),
+  );
   if (session instanceof Response) {
     return session;
   }
@@ -231,7 +240,10 @@ async function annotate(app: AppServices, call: RouteCall): Promise<Response> {
 }
 
 async function analyze(app: AppServices, call: RouteCall): Promise<Response> {
-  const session = await readableSession(app, call);
+  // Not by a tunnel link, which is for the terminal and nothing beside it.
+  const session = await sessionFor(app, call, (one) =>
+    app.hub.authorization.canReadSession(call.principal, one, { byLink: false }),
+  );
   if (session instanceof Response) {
     return session;
   }

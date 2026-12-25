@@ -57,7 +57,8 @@ import { RateLimiter } from "../ratelimit/index.ts";
 import { digestsMatch, type ServerPrincipal } from "../serverauth/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { ApprovalFlow } from "./approval-flow.ts";
-import { type AuthorizationProvider, LOCAL_AUTHORIZATION } from "./authorization-provider.ts";
+import type { AuthorizationProvider } from "./authorization-provider.ts";
+import { Authorization } from "./authorization-service.ts";
 import { EventLog, type StoredEvent } from "./event-log.ts";
 import { HeldInput } from "./held-input.ts";
 import type { InputPolicyGate } from "./input-policy.ts";
@@ -243,7 +244,7 @@ export class SessionHub {
   /** Messages per second one browser may type. */
   readonly browserRate: number;
   /** Who decides what callers may do. */
-  readonly authorization: AuthorizationProvider;
+  readonly authorization: Authorization;
   /** Who is told what happens to sessions, if anybody is. */
   readonly telemetry: TelemetrySink | undefined;
   /** How many browsers, and how many event streams, one principal may hold. */
@@ -274,7 +275,7 @@ export class SessionHub {
     this.#options = options;
     this.logger = options.logger ?? getLogger("provide.uterm.server.session_hub");
     this.telemetry = options.telemetry;
-    this.authorization = options.authorization ?? LOCAL_AUTHORIZATION;
+    this.authorization = new Authorization(options.authorization);
     this.browserRate = options.browserRate ?? SESSION_HUB_BROWSER_RATE;
     this.maxConnectionsPerPrincipal = options.maxConnectionsPerPrincipal ?? SESSION_HUB_MAX_CONNECTIONS_PER_PRINCIPAL;
     this.outputRules = rulesOf(options.outputPolicy, (caller) => this.policyRole(caller));
