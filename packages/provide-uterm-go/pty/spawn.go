@@ -46,11 +46,15 @@ func spawnPTY(
 
 	attrs := &syscall.SysProcAttr{Setsid: true, Setctty: true}
 	if resolved != nil {
-		attrs.Credential = &syscall.Credential{
-			Uid:    uint32(resolved.UID), //nolint:gosec // uid is a resolved OS uid
-			Gid:    uint32(resolved.GID), //nolint:gosec // gid is a resolved OS gid
-			Groups: supplementaryGroups(resolved),
+		uid, err := osID(resolved.UID)
+		if err != nil {
+			return nil, err
 		}
+		gid, err := osID(resolved.GID)
+		if err != nil {
+			return nil, err
+		}
+		attrs.Credential = &syscall.Credential{Uid: uid, Gid: gid, Groups: supplementaryGroups(resolved)}
 	}
 
 	ws := &pty.Winsize{Rows: uint16(rows), Cols: uint16(cols)} //nolint:gosec // sizes fit uint16

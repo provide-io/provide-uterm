@@ -109,7 +109,10 @@ func NewPTYConnector(sessionID, displayName string, config map[string]any) (*PTY
 		return nil, err
 	}
 
-	username, _ := optString(config, "username")
+	username, err := identityString(config, "username")
+	if err != nil {
+		return nil, err
+	}
 	if username != "" {
 		if err := ValidateUsername(username); err != nil {
 			return nil, err
@@ -142,8 +145,14 @@ func NewPTYConnector(sessionID, displayName string, config map[string]any) (*PTY
 	if err != nil {
 		return nil, err
 	}
-	password, _ := optString(config, "password")
-	runAs, _ := optString(config, "run_as")
+	password, err := identityString(config, "password")
+	if err != nil {
+		return nil, err
+	}
+	runAs, err := identityString(config, "run_as")
+	if err != nil {
+		return nil, err
+	}
 
 	c := &PTYConnector{
 		sessionID:   sessionID,
