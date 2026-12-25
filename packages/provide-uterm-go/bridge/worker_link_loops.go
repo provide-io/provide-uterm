@@ -91,6 +91,27 @@ func (b *TermBridge) settleLoop(ctx context.Context, cancel context.CancelFunc) 
 	}
 }
 
+// endLoop ends the connection when the worker's session has ended by itself, once
+// everything it said was sent, and its last screen after that.
+func (b *TermBridge) endLoop(ctx context.Context, ended <-chan struct{}) {
+	select {
+	case <-ctx.Done():
+		return
+	case <-ended:
+	}
+	last := []queuedFrame{{last: true}}
+	if frame := b.snapshotFrame(); frame != nil && !b.screensOnRequest {
+		last = []queuedFrame{{control: frame}, {last: true}}
+	}
+	for _, frame := range last {
+		select {
+		case b.sendQ <- frame:
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
 // sendLoop drains the send queue onto the socket. Port of _send_loop.
 func (b *TermBridge) sendLoop(ctx context.Context, cancel context.CancelFunc, conn *websocket.Conn) {
 	defer cancel()
@@ -99,6 +120,11 @@ func (b *TermBridge) sendLoop(ctx context.Context, cancel context.CancelFunc, co
 		case <-ctx.Done():
 			return
 		case f := <-b.sendQ:
+			if f.last {
+				b.setConnErr(ErrUpstreamEnded)
+				_ = conn.Close(websocket.StatusNormalClosure, "")
+				return
+			}
 			payload, err := encodeQueuedFrame(f)
 			if err != nil {
 				// Serialization failure: skip the bad message rather than

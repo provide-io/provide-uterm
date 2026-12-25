@@ -7,6 +7,7 @@ package bridge
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -73,6 +74,18 @@ type Worker interface {
 	RequestStep(ctx context.Context) error
 }
 
+// EndingWorker is a Worker whose session may end by itself: its program is done, or its
+// peer hung up. A session that did is not worth another connection.
+type EndingWorker interface {
+	Worker
+	// Ended is closed when the session has ended and its watchers were given all of its
+	// output; nil for a session that is not there.
+	Ended() <-chan struct{}
+}
+
+// ErrUpstreamEnded is why a bridge gave up whose worker's session ended by itself.
+var ErrUpstreamEnded = errors.New("the session's program or peer ended")
+
 // MessageHandler is an app-specific control-message handler registered via
 // RegisterMessageHandler. It receives the full decoded control message.
 type MessageHandler func(ctx context.Context, msg map[string]any) error
@@ -124,6 +137,9 @@ type Config struct {
 	// screenChanged): for a session that only passes on what somebody else's
 	// terminal shows, as the reference's capture connector does.
 	ScreensOnRequest bool
+	// GaveUp, when set, is called when the bridge has stopped by itself, which it does
+	// when another connection cannot help. It must not call Stop, which waits for it.
+	GaveUp func(why error)
 }
 
 // defaultReconnectBackoff mirrors the Python _RECONNECT_BACKOFF tuple.
@@ -146,6 +162,7 @@ type TermBridge struct {
 	observer          Observer
 	recordScreens     bool
 	screensOnRequest  bool
+	gaveUp            func(why error)
 
 	// reconnectBackoff is the backoff schedule (overridable in tests).
 	reconnectBackoff []time.Duration
@@ -181,6 +198,7 @@ type queuedFrame struct {
 	isTerm  bool
 	data    string
 	control map[string]any
+	last    bool // nothing to send: the connection ends when all before it was sent
 }
 
 // SetInputMode has the worker_hello of the next connection announce mode: a
@@ -213,7 +231,7 @@ func New(cfg Config) *TermBridge {
 	if encoding == "" {
 		encoding = "cp437"
 	}
-	var observer Observer = nopObserver{}
+	var observer Observer = NopObserver{}
 	if cfg.Observer != nil {
 		observer = cfg.Observer
 	}
@@ -232,6 +250,7 @@ func New(cfg Config) *TermBridge {
 		observer:          observer,
 		recordScreens:     cfg.RecordScreens && cfg.Observer != nil,
 		screensOnRequest:  cfg.ScreensOnRequest,
+		gaveUp:            cfg.GaveUp,
 		reconnectBackoff:  defaultReconnectBackoff,
 		settleTick:        defaultSettleTick,
 		pushDelay:         defaultPushDelay,
@@ -389,19 +408,26 @@ func (b *TermBridge) run(ctx context.Context) {
 
 	attempt := 0
 	for b.isRunning() {
-		status, permanentURL := b.dialAndServe(ctx, wsURL, &attempt)
+		status, permanentURL, err := b.dialAndServe(ctx, wsURL, &attempt)
 		// A cancelled context (Stop) ends the loop; the top-of-loop isRunning()
 		// re-check handles a stop signalled without cancellation.
 		if ctx.Err() != nil {
 			return
 		}
 		if (status != 0 || permanentURL) && b.handlePermanentError(status, permanentURL) {
-			break
+			b.giveUp(err)
+			return
 		}
 		delay := b.reconnectBackoff[min(attempt, len(b.reconnectBackoff)-1)]
 		attempt++
 		timer := time.NewTimer(delay)
 		select {
+		case <-b.upstreamEnded():
+			// The hub may be back soon, but there is nothing to show it.
+			timer.Stop()
+			b.logger.Info("term_bridge_upstream_ended", "worker_id", b.workerID)
+			b.giveUp(ErrUpstreamEnded)
+			return
 		case <-timer.C:
 		case <-ctx.Done():
 			timer.Stop()
@@ -410,12 +436,32 @@ func (b *TermBridge) run(ctx context.Context) {
 	}
 }
 
+// giveUp stops the bridge from within.
+func (b *TermBridge) giveUp(why error) {
+	b.setRunning(false)
+	if b.gaveUp != nil {
+		b.gaveUp(why)
+	}
+}
+
+// upstreamEnded is closed when the worker's session has ended by itself; nil for a
+// worker that does not say.
+func (b *TermBridge) upstreamEnded() <-chan struct{} {
+	if worker, says := b.worker.(EndingWorker); says {
+		return worker.Ended()
+	}
+	return nil
+}
+
 // dialAndServe dials once and, on success, serves the connection until it
-// closes. It returns the failed-handshake HTTP status (0 when none) and whether
-// the URL is permanently malformed, so run can decide on backoff vs. give-up.
-// On a successful dial it resets *attempt to 0.
-func (b *TermBridge) dialAndServe(ctx context.Context, wsURL string, attempt *int) (status int, permanentURL bool) {
+// closes. It returns the failed-handshake HTTP status (0 when none), whether
+// the URL is permanently malformed, so run can decide on backoff vs. give-up,
+// and what ended the attempt. On a successful dial it resets *attempt to 0.
+func (b *TermBridge) dialAndServe(
+	ctx context.Context, wsURL string, attempt *int,
+) (status int, permanentURL bool, err error) {
 	b.observer.AttemptStarted()
+	defer func() { b.observer.AttemptEnded(err) }()
 	dialCtx, cancel := context.WithTimeout(ctx, b.dialTimeout)
 	defer cancel()
 	conn, resp, err := websocket.Dial(dialCtx, wsURL, b.dialOptions())
@@ -429,18 +475,15 @@ func (b *TermBridge) dialAndServe(ctx context.Context, wsURL string, attempt *in
 		if ctx.Err() != nil {
 			err = nil
 		}
-		b.observer.AttemptEnded(err)
-		return status, permanentURL
+		return status, permanentURL, err
 	}
 	*attempt = 0
 	conn.SetReadLimit(int64(b.maxWSMessageBytes))
 	if err := b.observer.Connected(); err != nil {
 		_ = conn.CloseNow()
-		b.observer.AttemptEnded(err)
-		return 0, false
+		return 0, false, err
 	}
-	b.observer.AttemptEnded(b.serveConnection(ctx, conn))
-	return 0, false
+	return 0, false, b.serveConnection(ctx, conn)
 }
 
 // dialOptions carries the worker bearer token on the handshake, or nil when
@@ -484,9 +527,9 @@ func (b *TermBridge) handlePermanentError(status int, permanentURL bool) bool {
 // serveConnection runs one connection lifetime: emit the handshake, then run
 // the send + recv (+ optional heartbeat) goroutines until any of them exits.
 // Port of _handle_connection. It returns what ended the connection — the
-// first read, write or stream error — or nil when the bridge is stopping, as
-// the reference's run loop records the exception that ended a session and
-// nothing for a cancellation.
+// first read, write or stream error — or nil when the bridge is stopping or the
+// worker's session ended by itself, as the reference's run loop records the
+// exception that ended a session and nothing for these.
 func (b *TermBridge) serveConnection(ctx context.Context, conn *websocket.Conn) error {
 	b.resetConnErr()
 	connCtx, cancel := context.WithCancel(ctx)
@@ -507,6 +550,10 @@ func (b *TermBridge) serveConnection(ctx context.Context, conn *websocket.Conn) 
 		wg.Add(1)
 		go func() { defer wg.Done(); b.heartbeatLoop(connCtx, cancel) }()
 	}
+	if ended := b.upstreamEnded(); ended != nil {
+		wg.Add(1)
+		go func() { defer wg.Done(); b.endLoop(connCtx, ended) }()
+	}
 	// A session that does not record its own screen as it changes runs no
 	// settle loop at all.
 	if b.recordScreens {
@@ -517,7 +564,10 @@ func (b *TermBridge) serveConnection(ctx context.Context, conn *websocket.Conn) 
 	if ctx.Err() != nil {
 		return nil
 	}
-	return b.connErr()
+	if err := b.connErr(); !errors.Is(err, ErrUpstreamEnded) {
+		return err
+	}
+	return nil
 }
 
 // resetConnErr clears the end error for a new connection.

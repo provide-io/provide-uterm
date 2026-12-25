@@ -159,6 +159,10 @@ func TestWorkersAttachedNeedsBothHalves(t *testing.T) {
 	st := hub.NewWorkerTermState()
 	st.WorkerWS = stubWorkerWS{}
 	h.Registry.Put("provide-shell", st)
+	r.mu.Lock()
+	link := &hubLink{registry: r, entry: r.entries["provide-shell"], bridge: r.entries["provide-shell"].bridge}
+	r.mu.Unlock()
+	_ = link.Connected()
 	if r.WorkersAttached() {
 		t.Fatal("a worker whose hello has not landed is not attached")
 	}

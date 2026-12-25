@@ -34,8 +34,8 @@ type sessionWorker struct {
 }
 
 var (
-	_ bridge.Worker  = (*sessionWorker)(nil)
-	_ bridge.Session = (*sessionWorker)(nil)
+	_ bridge.EndingWorker = (*sessionWorker)(nil)
+	_ bridge.Session      = (*sessionWorker)(nil)
 )
 
 // Session reports the live session, or nil while the connector has none. The
@@ -46,6 +46,14 @@ func (w *sessionWorker) Session() bridge.Session {
 		return nil
 	}
 	return w
+}
+
+// Ended is closed when the program or the peer of the session is gone.
+func (w *sessionWorker) Ended() <-chan struct{} {
+	if session := w.conn.Session(); session != nil {
+		return session.Done()
+	}
+	return nil
 }
 
 // SetHijacked pauses (true) or resumes (false) the connector, which is what the
