@@ -15,6 +15,7 @@ from provide.uterm.server.audit import audit_event
 from provide.uterm.server.routes._helpers import authz as _authz
 from provide.uterm.server.routes._helpers import principal as _principal
 from provide.uterm.server.routes._helpers import source_ip as _source_ip
+from provide.uterm.server.routes._helpers import whole_number
 
 _ALLOWED_ROLE_SCOPES = frozenset({"viewer", "operator", "admin"})
 
@@ -55,11 +56,9 @@ def create_api_keys_router() -> APIRouter:
             )
         if "tenant_id" in payload:
             raise HTTPException(status_code=422, detail="tenant_id is server-assigned and cannot be supplied")
-        expires_in_s = payload.get("expires_in_s")
-        if expires_in_s is not None:
-            expires_in_s = int(expires_in_s)
-            if expires_in_s < 60:
-                raise HTTPException(status_code=422, detail="expires_in_s must be >= 60")
+        expires_in_s = whole_number(payload, "expires_in_s")
+        if expires_in_s is not None and expires_in_s < 60:
+            raise HTTPException(status_code=422, detail="expires_in_s must be >= 60")
         # Tenant is derived from the authenticated principal, never client input:
         # a tenant-scoped admin mints keys bound to their own tenant (isolated);
         # a system admin (no tenant) mints tenant-less system keys.

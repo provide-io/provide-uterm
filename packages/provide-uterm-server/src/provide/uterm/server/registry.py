@@ -359,6 +359,8 @@ class SessionRegistry:
         A payload that omits ``visibility`` takes ``self._default_visibility``
         (server.security.default_session_visibility).
         """
+        if payload.get("session_id") is None:
+            raise SessionValidationError("session_id is required")
         session_id = str(payload["session_id"])
         if not re.match(r"^[\w\-]+$", session_id):
             raise SessionValidationError(f"session_id must match ^[\\w\\-]+$, got: {session_id!r}")

@@ -11,6 +11,8 @@ from typing import TYPE_CHECKING, Annotated, Any, cast
 
 from fastapi import HTTPException, Path, Request
 
+from provide.uterm.server.bridge.hub.event_bus import _compile_pattern
+
 if TYPE_CHECKING:
     from provide.uterm.server.auth import Principal
     from provide.uterm.server.authorization import AuthorizationService
@@ -85,3 +87,12 @@ def whole_number(payload: dict[str, Any], key: str) -> int | None:
     except (TypeError, ValueError, OverflowError):
         pass
     raise HTTPException(status_code=422, detail=f"{key} must be a whole number")
+
+
+def watch_pattern(pattern: str | None) -> str | None:
+    """Return *pattern* if an event watch can use it; one it cannot is a 422."""
+    try:
+        _compile_pattern(pattern)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail="pattern is not a valid regex") from exc
+    return pattern

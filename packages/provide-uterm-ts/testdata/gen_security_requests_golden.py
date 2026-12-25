@@ -10,6 +10,10 @@
 * ``quick_connect``: ``POST /api/connect`` for each payload. ``connector_config``
   is what the connector is given, which is the payload's own credential and not
   a placeholder. ``shown`` is the same config wherever the server prints it.
+* ``unusable``: requests an admin sends that no handler can use, against a
+  server holding one stopped session, ``s1``. Each is answered with ``status``
+  and ``detail`` and changes nothing: ``sessions`` is what exists afterwards.
+  The rows answered 200 are the nearest ones that can be used.
 
 # uv-package: provide-uterm-server
 
@@ -81,6 +85,60 @@ QUICK_CONNECTS: list[tuple[str, dict[str, Any]]] = [
 ]
 
 
+FANOUT = "/api/fanout/groups"
+WATCH = "/api/sessions/s1/events/watch?timeout_ms=100"
+STREAM = "/api/sessions/s1/events/stream"
+
+# (name, method, path, raw body).
+UNUSABLE: list[tuple[str, str, str, str | None]] = [
+    ("a watch pattern", "GET", f"{WATCH}&pattern=a%7Cb", None),
+    ("a watch pattern with an open group", "GET", f"{WATCH}&pattern=(", None),
+    ("a watch pattern with an open class", "GET", f"{WATCH}&pattern=%5B", None),
+    ("a watch pattern that backtracks forever", "GET", f"{WATCH}&pattern=(a%2B)%2B%24", None),
+    ("a stream pattern with an open group", "GET", f"{STREAM}?pattern=(", None),
+    ("a stream pattern that backtracks forever", "GET", f"{STREAM}?pattern=(a%2B)%2B%24", None),
+    ("a fan-out group that is a list", "POST", FANOUT, "[]"),
+    ("a fan-out group that is null", "POST", FANOUT, "null"),
+    ("a fan-out group that is text", "POST", FANOUT, '"x"'),
+    ("a fan-out group that is not JSON", "POST", FANOUT, "{"),
+    ("a bulk delete with an empty list for a filter", "DELETE", "/api/sessions", '{"filter": []}'),
+    ("a bulk delete with a list for a filter", "DELETE", "/api/sessions", '{"filter": ["stopped"]}'),
+    ("a bulk delete with a null filter", "DELETE", "/api/sessions", '{"filter": null}'),
+    ("a bulk delete with text for a filter", "DELETE", "/api/sessions", '{"filter": "stopped"}'),
+    ("a bulk delete that matches nothing", "DELETE", "/api/sessions", '{"filter": {"state": "error"}}'),
+    ("a session with nothing in it", "POST", "/api/sessions", "{}"),
+    ("a session with a null id", "POST", "/api/sessions", '{"session_id": null}'),
+    ("a profile port in words", "POST", "/api/profiles", '{"port": "ssh"}'),
+    ("a profile port that is a list", "POST", "/api/profiles", '{"port": [22]}'),
+    ("a profile port that is a boolean", "POST", "/api/profiles", '{"port": true}'),
+    ("a profile port as text", "POST", "/api/profiles", '{"port": "22"}'),
+    ("a profile visibility that does not exist", "POST", "/api/profiles", '{"visibility": "public"}'),
+    ("a key lifetime in words", "POST", "/api/keys", '{"name": "k", "scopes": ["viewer"], "expires_in_s": "soon"}'),
+    ("a key lifetime that is a list", "POST", "/api/keys", '{"name": "k", "scopes": ["viewer"], "expires_in_s": []}'),
+    (
+        "a key lifetime that is a boolean",
+        "POST",
+        "/api/keys",
+        '{"name": "k", "scopes": ["viewer"], "expires_in_s": true}',
+    ),
+    ("a key lifetime too short", "POST", "/api/keys", '{"name": "k", "scopes": ["viewer"], "expires_in_s": 59}'),
+    ("a key lifetime as text", "POST", "/api/keys", '{"name": "k", "scopes": ["viewer"], "expires_in_s": "60"}'),
+]
+
+
+def _unusable_case(client: Any, name: str, method: str, path: str, body: str | None) -> dict[str, Any]:
+    response = client.request(method, path, content=body, headers=ADMIN)
+    return {
+        "name": name,
+        "method": method,
+        "path": path,
+        "body": body,
+        "status": response.status_code,
+        "detail": response.json()["detail"] if response.status_code != 200 else None,
+        "sessions": [session["session_id"] for session in client.get("/api/sessions", headers=ADMIN).json()],
+    }
+
+
 def _tunnel_case(client: Any, name: str, body: str) -> dict[str, Any]:
     with mock.patch("provide.uterm.server.routes.tunnels.time.time", return_value=NOW):
         response = client.post("/api/tunnels", content=body, headers=ADMIN)
@@ -116,6 +174,8 @@ def _corpus(home: str) -> dict[str, Any]:
     from provide.uterm.server import create_server_app, default_server_config
 
     config = default_server_config()
+    config.sessions = []
+    config.auth.api_keys_enabled = True
     config.auth.mode = "header"
     config.auth.header_mode_acknowledged = True
     config.auth.worker_bearer_token = "w" * 40
@@ -124,7 +184,9 @@ def _corpus(home: str) -> dict[str, Any]:
     client = TestClient(create_server_app(config, api_only=True), raise_server_exceptions=False)
     # No connector is ever built: what is recorded is what one would be given.
     with mock.patch("provide.uterm.server.runtime.HostedSessionRuntime.start", mock.AsyncMock()):
+        assert client.post("/api/sessions", json={"session_id": "s1"}, headers=ADMIN).status_code == 200
         return {
+            "unusable": [_unusable_case(client, *case) for case in UNUSABLE],
             "tunnel_ttl": [_tunnel_case(client, *case) for case in TUNNEL_TTLS],
             "quick_connect": [_connect_case(client, *case) for case in QUICK_CONNECTS],
         }
