@@ -29,7 +29,7 @@ import (
 //	json.dumps(v, sort_keys=True, separators=(",", ":"))
 //
 // would (ensure_ascii=True, the default). Reproducing this byte-for-byte is
-// load-bearing: make_identity signs a payload that embeds this string, so any
+// load-bearing: make_identity signs this text, so any
 // divergence would break signature parity with the Python producers.
 //
 // Byte-for-byte parity guarantees:

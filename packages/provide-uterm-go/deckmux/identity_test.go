@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"os"
 	"testing"
 )
 
@@ -226,9 +227,8 @@ func TestIdentityHelpers(t *testing.T) {
 	}
 }
 
-// TestParseIdentityFrameClaimNumbers signs the claims text Python produces and
-// checks that Go rebuilds it from Go-typed values: json.dumps keeps the ".0" of
-// a float.
+// TestParseIdentityFrameClaimNumbers signs the text Python produces and checks
+// that Go rebuilds it from Go-typed values: json.dumps keeps the ".0" of a float.
 func TestParseIdentityFrameClaimNumbers(t *testing.T) {
 	secret := []byte("k")
 	for _, c := range []struct {
@@ -236,7 +236,7 @@ func TestParseIdentityFrameClaimNumbers(t *testing.T) {
 		text  string
 	}{{3.0, "3.0"}, {3, "3"}, {int64(3), "3"}, {json.Number("3.0"), "3.0"}, {json.Number("3"), "3"}, {1.5, "1.5"}} {
 		mac := hmac.New(sha256.New, secret)
-		mac.Write([]byte(`1:x:::{"n":` + c.text + `}`))
+		mac.Write([]byte(`[1,"x","","",{"n":` + c.text + `}]`))
 		frame := map[string]any{
 			"type": "identity", "version": 1, "subject": "x",
 			"claims": map[string]any{"n": c.value}, "signature": hex.EncodeToString(mac.Sum(nil)),
@@ -244,6 +244,73 @@ func TestParseIdentityFrameClaimNumbers(t *testing.T) {
 		if ParseIdentityFrame(frame, secret) == nil {
 			t.Errorf("claim %#v must sign as %s", c.value, c.text)
 		}
+	}
+}
+
+// identityCorpus is the shared identity corpus every port replays, recorded from
+// Python by packages/provide-uterm-ts/testdata/gen_deckmux_identity_golden.py.
+const identityCorpus = "../../provide-uterm-ts/testdata/deckmux_identity_golden.json"
+
+// TestIdentityCorpusVerdicts replays the shared corpus: valid, tampered and
+// field-shifted frames, with the identity Python resolved from each.
+func TestIdentityCorpusVerdicts(t *testing.T) {
+	raw, err := os.ReadFile(identityCorpus)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type verdict struct {
+		Name        string         `json:"name"`
+		Frame       map[string]any `json:"frame"`
+		Secret      string         `json:"secret"`
+		Accepted    bool           `json:"accepted"`
+		Subject     string         `json:"subject"`
+		Fingerprint string         `json:"fingerprint"`
+		Claims      map[string]any `json:"claims"`
+	}
+	var corpus struct {
+		Signed   []verdict `json:"signed"`
+		Unsigned []verdict `json:"unsigned"`
+	}
+	decodeUseNumber(t, string(raw), &corpus)
+	if len(corpus.Signed) == 0 || len(corpus.Unsigned) == 0 {
+		t.Fatal("empty identity corpus")
+	}
+	for _, c := range append(corpus.Signed, corpus.Unsigned...) {
+		got := ParseIdentityFrame(c.Frame, []byte(c.Secret))
+		if (got != nil) != c.Accepted {
+			t.Errorf("%s: accepted = %v, Python %v", c.Name, got != nil, c.Accepted)
+			continue
+		}
+		if got == nil {
+			continue
+		}
+		if got.Subject != c.Subject || got.Fingerprint != c.Fingerprint {
+			t.Errorf("%s: resolved %+v", c.Name, got)
+		}
+		jsonEqualValue(t, c.Name, got.Claims, c.Claims)
+	}
+}
+
+// Whatever a peer puts in a frame, it is "no identity", never a panic.
+func TestParseIdentityFrameHostile(t *testing.T) {
+	for _, raw := range []string{
+		`{"type":"identity","version":1,"subject":"x","signature":"\u00e9\u00e9"}`,
+		`{"type":"identity","version":[1],"subject":"x","signature":"00"}`,
+		`{"type":"identity","version":{"a":1},"subject":"x","signature":"00"}`,
+		`{"type":"identity","version":null,"subject":"x","signature":"00"}`,
+		`{"type":["identity"],"version":1,"subject":"x","signature":"00"}`,
+		`{"type":"identity","version":1,"subject":["x"],"signature":"00"}`,
+		`{"type":"identity","version":1,"subject":"x","signature":["00"]}`,
+		`{"type":"identity","version":1,"subject":"x","claims":[1],"fingerprint":{},"transport":3,"signature":"00"}`,
+	} {
+		var frame map[string]any
+		decodeUseNumber(t, raw, &frame)
+		if got := ParseIdentityFrame(frame, []byte("k")); got != nil {
+			t.Errorf("%s: resolved %+v", raw, got)
+		}
+	}
+	if ParseIdentityFrame(nil, []byte("k")) != nil {
+		t.Error("nil frame resolved")
 	}
 }
 

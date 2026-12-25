@@ -61,13 +61,8 @@ func WithSecret(secret []byte) IdentityOption {
 // MakeIdentity builds an "identity" control message, mirroring the Python
 // make_identity builder.
 //
-// When a non-empty secret is supplied the message carries a "signature" field:
-// the lowercase hex HMAC-SHA256 of the canonical payload
-//
-//	"{version}:{subject}:{fingerprint}:{transport}:{claims_json}"
-//
-// where claims_json is CanonicalJSON(claims) — "{}" when no claims were
-// provided. An empty subject is an error.
+// When a non-empty secret is supplied the message carries a "signature" field,
+// see IdentitySignature. An empty subject is an error.
 func MakeIdentity(subject string, opts ...IdentityOption) (map[string]any, error) {
 	if subject == "" {
 		return nil, fmt.Errorf("make_identity: 'subject' must be a non-empty string")
@@ -89,21 +84,36 @@ func MakeIdentity(subject string, opts ...IdentityOption) (map[string]any, error
 	}
 
 	if len(cfg.secret) > 0 {
-		claimsForSig := cfg.claims
-		if claimsForSig == nil {
-			claimsForSig = map[string]any{}
-		}
-		claimsJSON, err := CanonicalJSON(claimsForSig)
+		signature, err := IdentitySignature(
+			cfg.secret, identityVersion, subject, cfg.fingerprint, cfg.transport, cfg.claims)
 		if err != nil {
-			return nil, fmt.Errorf("make_identity: cannot encode claims: %w", err)
+			return nil, fmt.Errorf("make_identity: %w", err)
 		}
-		payload := fmt.Sprintf("%d:%s:%s:%s:%s", identityVersion, subject, cfg.fingerprint, cfg.transport, claimsJSON)
-		mac := hmac.New(sha256.New, cfg.secret)
-		mac.Write([]byte(payload))
-		msg["signature"] = hex.EncodeToString(mac.Sum(nil))
+		msg["signature"] = signature
 	}
 
 	return msg, nil
+}
+
+// IdentitySignature is the lowercase hex HMAC-SHA256, keyed with secret, that an
+// "identity" frame carries. It covers the CanonicalJSON text of
+//
+//	[version,subject,fingerprint,transport,claims]
+//
+// whose quoting marks where each field ends, so no text can move from one field
+// to the next under the same signature. version keeps its JSON type: 1, 1.0 and
+// true sign differently. Nil claims sign as {}. A claim value CanonicalJSON
+// cannot encode is an error.
+func IdentitySignature(
+	secret []byte, version any, subject, fingerprint, transport string, claims map[string]any,
+) (string, error) {
+	text, err := CanonicalJSON([]any{version, subject, fingerprint, transport, claims})
+	if err != nil {
+		return "", fmt.Errorf("cannot encode the signed fields: %w", err)
+	}
+	mac := hmac.New(sha256.New, secret)
+	mac.Write([]byte(text))
+	return hex.EncodeToString(mac.Sum(nil)), nil
 }
 
 // copyStringMap returns a shallow copy of m (never nil), matching Python's
