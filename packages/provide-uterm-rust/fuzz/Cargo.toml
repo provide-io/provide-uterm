@@ -18,6 +18,7 @@ cargo-fuzz = true
 [workspace]
 
 [dependencies]
+async-trait = "0.1"
 axum = { version = "0.8", default-features = false }
 flate2 = "1"
 libfuzzer-sys = "0.4"
@@ -240,6 +241,20 @@ bench = false
 [[bin]]
 name = "gui_session"
 path = "fuzz_targets/gui_session.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "hub_browser_frame"
+path = "fuzz_targets/hub_browser_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "hub_worker_frame"
+path = "fuzz_targets/hub_worker_frame.rs"
 test = false
 doc = false
 bench = false
