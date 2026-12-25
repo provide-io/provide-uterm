@@ -119,7 +119,7 @@ public class CoverageTo99Wave10Tests
         hub.Conn.RegisterWorker("w1", new CancelWorker());
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
             await hub.TryAcquireRestHijackAsync(
-                "w1", "owner", 30, "hid2", 10, new CancellationToken(canceled: true)));
+                "w1", "owner", 30, "hid2", 10, ct: new CancellationToken(canceled: true)));
 
         Assert.Null(hub.Lease.ExtendLease("w1", "missing", "owner", 30, 10));
     }

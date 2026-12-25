@@ -93,14 +93,16 @@ internal sealed class C100Server : IAsyncDisposable
         return new C100Server(server, hub, cfg, $"http://127.0.0.1:{port}", deps);
     }
 
-    public static ServerDeps Default(UtermServerConfig cfg, TermHub hub, ApiKeyStore? keys = null)
+    public static ServerDeps Default(
+        UtermServerConfig cfg, TermHub hub, ApiKeyStore? keys = null, IClock? clock = null, AuthorizationService? authz = null)
     {
         keys ??= new ApiKeyStore();
         return new ServerDeps
         {
             Hub = hub,
             Auth = new LocalIdentityProvider(cfg.Auth, keys),
-            Authz = new AuthorizationService(),
+            Authz = authz ?? new AuthorizationService(),
+            Clock = clock,
             Config = cfg,
             Registry = new InMemorySessionRegistry(cfg.Sessions),
             ApiKeys = keys,

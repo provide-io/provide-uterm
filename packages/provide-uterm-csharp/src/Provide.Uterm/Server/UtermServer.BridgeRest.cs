@@ -83,7 +83,8 @@ public sealed partial class UtermServer
         var hijackId = NewHijackId();
         var wallNow = _clock.Wall();
         var monoNow = _clock.Monotonic();
-        var (ok, reason) = await _deps.Hub.TryAcquireRestHijackAsync(workerId, owner, leaseS, hijackId, monoNow, ctx.RequestAborted)
+        var (ok, reason) = await _deps.Hub.TryAcquireRestHijackAsync(
+                workerId, owner, leaseS, hijackId, monoNow, p.SubjectId, ctx.RequestAborted)
             .ConfigureAwait(false);
         if (!ok)
         {
@@ -98,12 +99,6 @@ public sealed partial class UtermServer
             ["lease_s"] = leaseS,
         });
         await _deps.Hub.BroadcastHijackStateAsync(workerId, ctx.RequestAborted).ConfigureAwait(false);
-
-        var session = _deps.Hub.GetRestSession(workerId, hijackId);
-        if (session is not null)
-        {
-            session.AcquiredBy = p.SubjectId;
-        }
 
         return Results.Json(new
         {
@@ -226,6 +221,16 @@ public sealed partial class UtermServer
         if (!ValidateIds(workerId, hijackId, out var err)) return err!;
         var (p, authError) = await RequireHubAuthz(ctx, workerId, "session.control.hijack").ConfigureAwait(false);
         if (authError is not null) return authError;
+
+        // Only the principal who acquired the lease, the session's owner or an
+        // admin may drop it, not every operator of the session who has its id.
+        if (_deps.Hub.GetRestSession(workerId, hijackId) is { AcquiredBy: { } holder }
+            && holder != p.SubjectId
+            && !(_deps.Registry.TryGetDefinition(workerId, out var def) && def.Owner == p.SubjectId)
+            && !_deps.Authz.IsAdmin(p))
+        {
+            return BridgeError(403, "Not the lease owner.");
+        }
 
         var (released, _) = await _deps.Hub.ReleaseRestHijackAsync(
             workerId, hijackId, ctx.RequestAborted).ConfigureAwait(false);

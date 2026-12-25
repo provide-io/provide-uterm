@@ -117,10 +117,11 @@ public sealed partial class HijackLeaseManager
         int leaseS,
         string hijackId,
         double now,
+        string? acquiredBy = null,
         CancellationToken ct = default)
     {
         var result = await TryAcquireRestCoreAsync(
-            workerId, owner, leaseS, hijackId, now, ct).ConfigureAwait(false);
+            workerId, owner, leaseS, hijackId, now, acquiredBy, ct).ConfigureAwait(false);
         if (result.Publication is not null)
         {
             _hub.NotifyHijackChanged(result.Publication);
@@ -135,6 +136,7 @@ public sealed partial class HijackLeaseManager
         int leaseS,
         string hijackId,
         double now,
+        string? acquiredBy,
         CancellationToken ct)
     {
         var reservation = "rest-pause-" + Guid.NewGuid().ToString("N");
@@ -206,6 +208,7 @@ public sealed partial class HijackLeaseManager
                         AcquiredAt = now,
                         LeaseExpiresAt = now + leaseS,
                         LastHeartbeat = now,
+                        AcquiredBy = acquiredBy,
                     };
                     st.HijackOwnershipVersion++;
                     publication = OwnershipPublicationToken.RestHeld(
