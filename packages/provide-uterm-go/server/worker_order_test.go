@@ -20,6 +20,8 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bridge"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
 // lateUpgrade answers the upgrade of a connection, and has the server do nothing
@@ -164,3 +166,47 @@ type idleWorker struct{}
 func (idleWorker) Session() bridge.Session                 { return nil }
 func (idleWorker) SetHijacked(context.Context, bool) error { return nil }
 func (idleWorker) RequestStep(context.Context) error       { return nil }
+
+// A connection that is not the worker's any more is told so when it says something,
+// and one more worker than there may be is refused.
+func TestAConnectionThatIsNoWorkerIsClosed(t *testing.T) {
+	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
+		deps.Hub = hub.NewTermHub(hub.TermHubConfig{MaxWorkers: 1, AllowWorkersWithoutToken: true})
+	})
+	ts.reg.add("w1", "admin1", "public")
+	ts.reg.add("w2", "admin1", "public")
+	base, stop := wsServer(t, ts)
+	defer stop()
+	loops := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		if r.URL.Path == "/tunnel" {
+			ts.srv.tunnelRecvLoop(r.Context(), conn, "w9", &tunnelWorkerConn{wsBase: wsBase{conn: conn}})
+		} else {
+			ts.srv.workerRecvLoop(r.Context(), conn, "w9", &workerConn{wsBase{conn: conn}})
+		}
+	}))
+	defer loops.Close()
+	first, _, err := websocket.Dial(t.Context(), base+"/ws/worker/w1/term", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = first.CloseNow() }()
+	waitUntil(t, 5*time.Second, func() bool { return ts.srv.deps.Hub.HasWorkerSocket("w1") })
+	for url, want := range map[string]websocket.StatusCode{
+		loops.URL + "/worker": bridge.WorkerReplacedCloseCode, loops.URL + "/tunnel": bridge.WorkerReplacedCloseCode,
+		base + "/ws/worker/w2/term": websocket.StatusPolicyViolation, base + "/tunnel/w2": websocket.StatusPolicyViolation,
+	} {
+		conn, _, err := websocket.Dial(t.Context(), url, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = conn.Write(t.Context(), websocket.MessageText, []byte("hello"))
+		if _, _, err := conn.Read(t.Context()); websocket.CloseStatus(err) != want {
+			t.Errorf("%s ended with %v, want %d", url, err, want)
+		}
+		_ = conn.CloseNow()
+	}
+}
