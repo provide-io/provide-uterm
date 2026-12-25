@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlparse
 
 from provide.uterm.cloudflare.api._numbers import int_or
+from provide.uterm.cloudflare.api._stream import stream_of
 
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.cf_types import json_response
@@ -31,7 +32,12 @@ else:
         from cf_types import json_response  # type: ignore[import-not-found,no-redef]  # CF flat path
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from provide.uterm.cloudflare.contracts import RuntimeProtocol
+
+
+_LINES_AT_ONCE = 20
 
 
 async def route_recording(
@@ -86,6 +92,19 @@ def _recording_entries(runtime: RuntimeProtocol, _session_id: str, url: str) -> 
     return json_response(entries)
 
 
+def _recorded(runtime: RuntimeProtocol) -> Iterator[str]:
+    """The whole recording up to now, some lines at a time: all of it may be more than there is memory."""
+    end = runtime.store.current_event_seq(runtime.worker_id)
+    seq = 0
+    while page := runtime.store.list_events_since(runtime.worker_id, seq, _LINES_AT_ONCE):
+        seq = page[-1]["seq"]
+        entries = ({"ts": e["ts"], "event": e["type"], "data": e["data"]} for e in page if e["seq"] <= end)
+        if text := "".join(f"{json.dumps(entry, ensure_ascii=True)}\n" for entry in entries):
+            yield text
+        if seq >= end:
+            return
+
+
 def _recording_download(runtime: RuntimeProtocol, session_id: str) -> object:
     """Stream all events as JSONL (one JSON object per line)."""
     if TYPE_CHECKING:
@@ -96,11 +115,8 @@ def _recording_download(runtime: RuntimeProtocol, session_id: str) -> object:
         except ImportError:  # pragma: no cover
             from cf_types import Response
 
-    entries = runtime.store.list_recording_entries(runtime.worker_id, limit=500, offset=0)
-    lines = [json.dumps(e, ensure_ascii=True) for e in entries]
-    body = "\n".join(lines) + ("\n" if lines else "")
     return Response(
-        body,
+        stream_of(_recorded(runtime)),
         status=200,
         headers={
             "content-type": "application/x-ndjson",

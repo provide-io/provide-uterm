@@ -111,15 +111,16 @@ def _the_registry_answers_as_the_edge_does():
 
 @pytest.fixture(autouse=True)
 def _requests_are_made_as_at_the_edge(monkeypatch: pytest.MonkeyPatch, _the_key_set_is_known: None) -> None:
-    """Have ``js.Request``, which is a class of JavaScript and not to be called.
+    """Have classes of JavaScript, which are not to be called.
 
     After the modules were imported that look for the rest of ``js`` then.
     """
-    from cf_js_values import JsRequest, to_js
+    from cf_js_values import JsObject, JsProxy, JsReadableStream, JsRequest, JsTextEncoder, to_js
 
-    monkeypatch.setitem(sys.modules, "js", SimpleNamespace(Request=JsRequest))
+    js = SimpleNamespace(Request=JsRequest, Object=JsObject, ReadableStream=JsReadableStream, TextEncoder=JsTextEncoder)
+    monkeypatch.setitem(sys.modules, "js", js)
     monkeypatch.setitem(sys.modules, "pyodide", SimpleNamespace())
-    monkeypatch.setitem(sys.modules, "pyodide.ffi", SimpleNamespace(to_js=to_js))
+    monkeypatch.setitem(sys.modules, "pyodide.ffi", SimpleNamespace(to_js=to_js, create_proxy=JsProxy))
 
 
 _E2E_PORT = 8989

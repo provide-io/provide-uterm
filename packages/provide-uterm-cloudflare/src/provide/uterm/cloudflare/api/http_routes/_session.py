@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import time
 from collections.abc import Awaitable, Callable, Mapping
+from itertools import islice
 from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlparse
 
@@ -46,6 +47,8 @@ if TYPE_CHECKING:
 
 # The longest pattern of a watch.
 _MAX_WATCH_PATTERN_CHARS = 200
+# How much of a screen it is looked for in.
+_MAX_WATCHED_CHARS = 8192
 
 SessionHandler = Callable[..., Awaitable[object]]
 SESSION_ROUTE_REGISTRY = RouteRegistry(tuple(route for route in API_ROUTES if route.scope is RouteScope.SESSION))
@@ -103,21 +106,22 @@ async def _events(
 async def _events_watch(
     runtime: RuntimeProtocol, _request: object, _path: str, url: str, _route: RouteDef, _params: Mapping[str, str]
 ) -> object:
-    """Return an immediate event batch; DO hibernation cannot safely long-poll."""
+    """The newest events that are wanted, at once: an object that waited for more would be kept awake."""
     qs = parse_qs(urlparse(url).query)
     max_events = int_or(50, qs.get("max_events", ["50"])[0], min_val=1, max_val=200)
-    events = runtime.store.list_events_since(runtime.worker_id, 0, max_events)
     event_types = {item for item in qs.get("event_types", [""])[0].split(",") if item}
+    events = runtime.store.newest_events(runtime.worker_id)
     if event_types:
-        events = [event for event in events if event.get("type") in event_types]
+        events = (event for event in events if event["type"] in event_types)
     pattern = qs.get("pattern", [None])[0]
     if pattern:
         try:
             regex = compile_filter(pattern, _MAX_WATCH_PATTERN_CHARS)
         except ValueError as exc:
             return json_response({"error": f"invalid pattern: {exc}"}, status=422)
-        events = [event for event in events if regex.search(str(event))]
-    return json_response({"events": events, "dropped_count": 0, "timed_out": False})
+        events = (event for event in events if regex.search(str(event["data"].get("screen", ""))[:_MAX_WATCHED_CHARS]))
+    newest = list(islice(events, max_events))
+    return json_response({"events": newest[::-1], "dropped_count": 0, "timed_out": False})
 
 
 async def _set_mode(
