@@ -19,6 +19,7 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
     public const int EncodingRaw = 0;
     public const int EncodingCopyRect = 1;
     public const byte SecurityNone = 1;
+    private const byte MessageSetColourMapEntries = 1;
     private const byte MessageBell = 2;
     private const byte MessageServerCutText = 3;
 
@@ -291,6 +292,16 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
                 await ReadExactAsync(stream, typeBuf, ct).ConfigureAwait(false);
                 if (typeBuf[0] == MessageBell)
                 {
+                    continue;
+                }
+
+                if (typeBuf[0] == MessageSetColourMapEntries)
+                {
+                    // A byte of padding, the first colour, a count, and three 16-bit values for each.
+                    var map = new byte[5];
+                    await ReadExactAsync(stream, map, ct).ConfigureAwait(false);
+                    await ReadExactAsync(stream, new byte[BinaryPrimitives.ReadUInt16BigEndian(map.AsSpan(3)) * 6], ct)
+                        .ConfigureAwait(false);
                     continue;
                 }
 

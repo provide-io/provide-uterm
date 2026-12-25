@@ -235,6 +235,16 @@ public sealed class Coverage100RfbClientTests
         Assert.True(client.IsConnected); // the loop ends; the connection stays until disposed
     }
 
+    /// <summary>A colour map of <paramref name="colours"/> entries, each three 16-bit values. A client that asked for true colour has no use for it.</summary>
+    private static byte[] ColourMap(ushort colours)
+    {
+        var message = new byte[6 + (colours * 6)];
+        Array.Fill(message, (byte)0xEE);
+        message[0] = 1;
+        BinaryPrimitives.WriteUInt16BigEndian(message.AsSpan(4), colours);
+        return message;
+    }
+
     private static byte[] CutText(int length, byte[] text)
     {
         var message = new byte[8 + text.Length];
@@ -253,6 +263,8 @@ public sealed class Coverage100RfbClientTests
             AfterInit = async (s, ct) =>
             {
                 await s.WriteAsync(new byte[] { 2 }, ct); // Bell
+                await s.WriteAsync(ColourMap(0), ct);
+                await s.WriteAsync(ColourMap(ushort.MaxValue), ct);
                 await s.WriteAsync(CutText(0, Array.Empty<byte>()), ct);
                 await s.WriteAsync(CutText(RfbInputFilter.MaxCutText, new byte[RfbInputFilter.MaxCutText]), ct);
                 // A CopyRect names its source even when it copies nothing.
@@ -276,7 +288,7 @@ public sealed class Coverage100RfbClientTests
     [Fact]
     public async Task The_update_loop_stops_on_anything_it_cannot_parse()
     {
-        await LoopEndsOnAsync(new byte[] { 1 }); // a colour map, which true colour does not have
+        await LoopEndsOnAsync(new byte[] { 4 }); // no message has this number
         await LoopEndsOnAsync(CutText(RfbInputFilter.MaxCutText + 1, Array.Empty<byte>()));
         var tooMany = new byte[4];
         BinaryPrimitives.WriteUInt16BigEndian(tooMany.AsSpan(2), 5000);
