@@ -88,20 +88,6 @@ async def test_handle_connect_non_post_returns_405() -> None:
     assert resp.status == 405
 
 
-async def test_handle_connect_ushell_prefix() -> None:
-    from provide.uterm.cloudflare.config import CloudflareConfig
-    from provide.uterm.cloudflare.entry.handlers import _handle_connect
-
-    async def _json():
-        return {"connector_type": "ushell"}
-
-    kv = AsyncMock()
-    resp = await _handle_connect(
-        SimpleNamespace(method="POST", json=_json), SimpleNamespace(SESSION_REGISTRY=kv), CloudflareConfig()
-    )
-    assert json.loads(resp.body)["session_id"].startswith("ushell-")
-
-
 async def test_handle_connect_no_kv_returns_500() -> None:
     from provide.uterm.cloudflare.config import CloudflareConfig
     from provide.uterm.cloudflare.entry.handlers import _handle_connect

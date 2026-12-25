@@ -21,16 +21,18 @@ Architecture
 
 The DO detects ushell sessions by the ``ushell-`` prefix on ``worker_id``
 (set in ``entry.py`` when ``connector_type == "ushell"`` is POSTed to
-``/api/connect``).  No external worker process is required.
+``/api/connect``).  No external worker process is required.  The commands
+reach every session and the registry without asking who types them, so
+``SessionRuntime.fetch()`` answers nobody but an admin.
 
 Public API
 ----------
 ``init_ushell(runtime)``
-    Called from ``SessionRuntime.fetch()`` when a browser socket connects.
+    Called from ``SessionRuntime.join()`` when a browser socket connects.
     Creates the ``UshellConnector`` and sets ``input_mode = "open"``.
 
 ``on_browser_connected(runtime)``
-    Called from ``SessionRuntime.webSocketOpen()`` after a browser joins.
+    Called from ``SessionRuntime.join()`` after a browser joined.
     On the first browser, broadcasts ``worker_connected`` and the welcome
     banner.  Subsequent browsers receive the standard hello/snapshot flow
     already handled by the DO.
@@ -41,6 +43,8 @@ from __future__ import annotations
 import logging
 import time
 from typing import TYPE_CHECKING, Any
+
+from provide.uterm.cloudflare._session_ids import is_a_shell
 
 logger = logging.getLogger(__name__)
 
@@ -110,9 +114,9 @@ def init_ushell(runtime: Any) -> None:
 
     Mutates *runtime*:
     - ``runtime._ushell``: the ``UshellConnector`` instance
-    - ``runtime.input_mode``: set to ``"open"`` (all operators can type)
+    - ``runtime.input_mode``: set to ``"open"``: every admin who is there can type
     """
-    if not runtime.worker_id.startswith("ushell-"):
+    if not is_a_shell(runtime.worker_id):
         return
     if runtime._ushell is not None:
         return

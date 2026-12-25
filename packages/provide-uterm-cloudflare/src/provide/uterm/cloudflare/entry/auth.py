@@ -9,6 +9,7 @@ reader (`_read_header`).
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from provide.uterm.cloudflare.entry.fallback_stubs import (
     CloudflareConfig,
@@ -74,6 +75,13 @@ async def _decode_jwt_principal(request: object, config: CloudflareConfig) -> ob
         return None
 
 
+def _is_admin(principal: Any, config: CloudflareConfig) -> bool:
+    """Whether the caller has the admin role, as everybody has where nobody signs in."""
+    if config.jwt.mode in {"none", "dev"}:  # ty:ignore[unresolved-attribute]
+        return True
+    return principal is not None and "admin" in principal.roles
+
+
 def _read_header(request: object, *names: str) -> str:
     """Read the first non-empty value of ``names`` from ``request.headers``."""
     try:
@@ -112,6 +120,7 @@ async def _resolve_principal_id(request: object, config: CloudflareConfig) -> st
 __all__ = [
     "_decode_jwt_principal",
     "_has_cf_service_token",
+    "_is_admin",
     "_read_header",
     "_require_jwt",
     "_resolve_principal_id",
