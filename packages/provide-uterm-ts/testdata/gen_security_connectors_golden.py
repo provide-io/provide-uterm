@@ -20,6 +20,14 @@ position and files.
   ``tenant`` naming ``target_id``. Another tenant's target is absent, the
   connector egress guard runs before the dial, and the dial goes to an address
   the guard saw (``dialled``) rather than to the name again.
+* ``gui_attach``: which sockets ``POST /worker/{id}/gui/attach`` opens, in order,
+  for the targets and the resolver of ``vnc_upstream``. The host is resolved once
+  and only the checked addresses are dialled. Every dial here is refused, so 502
+  is a target that would have been attached.
+* ``gui_lease``: what a caller gets from each route that reads (``screenshot``)
+  or drives (``click``, ``type``, ``key``, ``drag``) the console under a lease
+  held by ``acquired_by``. A null ``acquired_by`` is a lease taken without a
+  principal; a null ``caller`` is a request without one.
 * ``webhook_delivery``: which sockets one webhook delivery opens, in order. The
   host is resolved once, to ``resolved``; every address must pass the guard, and
   only those are dialled, the next one when a connection is refused
@@ -61,15 +69,20 @@ from unittest import mock
 import asyncssh
 import httpcore2
 import httpx2
+from fastapi import APIRouter
+from fastapi.responses import JSONResponse
+from fastapi.routing import APIRoute
 
 from provide.uterm.server import _http, egress, webhooks
 from provide.uterm.server.auth_webhook import WebhookIdentityProvider
 from provide.uterm.server.authorization import WebhookAuthorizationProvider
-from provide.uterm.server.bridge.hub import ext
+from provide.uterm.server.bridge.hub import TermHub, ext
 from provide.uterm.server.bridge.identity import Principal
+from provide.uterm.server.bridge.routes.rest_gui import register_gui_routes
 from provide.uterm.server.connectors.ssh import SshSessionConnector
 from provide.uterm.server.discovery import NodeStatus, WebhookDiscoveryProvider
 from provide.uterm.server.graphical_targets import GraphicalTargetDefinition, InMemoryGraphicalTargetRegistry
+from provide.uterm.server.gui_session import MemoryGraphicalSession
 from provide.uterm.server.pam_owner_hook import HookError, call_capture_owner_hook
 from provide.uterm.server.recording import WebhookRecordingStore
 from provide.uterm.server.vnc_upstream import make_vnc_upstream_factory
@@ -109,12 +122,14 @@ def _zone_case(address: str) -> dict[str, Any]:
 RESOLVER = {
     "console.acme.example": ["93.184.216.34"],
     "rebound.acme.example": ["93.184.216.34", "169.254.169.254"],
+    "two.acme.example": ["93.184.216.34", "93.184.216.36"],
     "inside.acme.example": ["10.0.0.7"],
     "nowhere.acme.example": [],
 }
 
 VNC_TARGETS = [
     {"target_id": "acme-public", "tenant_id": "acme", "protocol": "rfb", "endpoint": "console.acme.example:5900"},
+    {"target_id": "acme-two", "tenant_id": "acme", "protocol": "rfb", "endpoint": "two.acme.example:5900"},
     {"target_id": "acme-inside", "tenant_id": "acme", "protocol": "rfb", "endpoint": "inside.acme.example:5901"},
     {"target_id": "acme-metadata", "tenant_id": "acme", "protocol": "rfb", "endpoint": "169.254.169.254:80"},
     {"target_id": "acme-rebound", "tenant_id": "acme", "protocol": "rfb", "endpoint": "rebound.acme.example:5900"},
@@ -166,6 +181,73 @@ async def _vnc_case(tenant: str | None, target_id: str | None, block_private: bo
         "block_private": block_private,
         "dialled": dialled[0] if dialled else None,
     }
+
+
+def _gui_endpoint(hub: Any, name: str) -> Any:
+    router = APIRouter()
+    register_gui_routes(hub, router)
+    return next(r.endpoint for r in router.routes if isinstance(r, APIRoute) and r.path.endswith(f"/gui/{name}"))
+
+
+async def _gui_attach_case(target_id: str, block_private: bool) -> dict[str, Any]:
+    registry = InMemoryGraphicalTargetRegistry()
+    for target in VNC_TARGETS:
+        registry.add_static(GraphicalTargetDefinition(**target))
+    dialled: list[str] = []
+
+    async def resolve(host: str) -> tuple[str, ...]:
+        return tuple(RESOLVER[host])
+
+    def connect(address: tuple[str, int], _timeout: float) -> socket.socket:
+        dialled.append(f"{address[0]}:{address[1]}")
+        raise ConnectionRefusedError("refused")
+
+    request: Any = mock.Mock()
+    request.state.uterm_principal = mock.Mock(tenant_id="acme")
+    request.app.state.uterm_authz.has_capability = mock.AsyncMock(return_value=True)
+    request.app.state.uterm_graphical_targets = registry
+    request.app.state.uterm_config.security.block_private_connector_targets = block_private
+    request.json = mock.AsyncMock(return_value={"target_id": target_id})
+    with (
+        mock.patch.object(egress, "_resolve_host", resolve),
+        mock.patch.object(socket, "create_connection", connect),
+    ):
+        answer = await _gui_endpoint(TermHub(), "attach")(request, "w1")
+    return {
+        "target_id": target_id,
+        "block_private": block_private,
+        "status": answer.status_code if isinstance(answer, JSONResponse) else 200,
+        "dialled": dialled,
+    }
+
+
+GUI_ATTACHES: list[tuple[str, bool]] = [
+    ("acme-public", False),
+    ("acme-two", False),
+    ("acme-inside", False),
+    ("acme-inside", True),
+    ("acme-metadata", False),
+    ("acme-rebound", False),
+    ("acme-nowhere", False),
+    ("acme-memory", False),
+    ("globex-public", False),
+]
+# (acquired_by, caller).
+GUI_LEASES: list[tuple[str | None, str | None]] = [("alice", "alice"), ("alice", "bob"), ("alice", None), (None, "bob")]
+
+
+async def _gui_lease_case(acquired_by: str | None, caller: str | None) -> dict[str, Any]:
+    hub: Any = mock.Mock()
+    hub.get_rest_session = mock.AsyncMock(return_value=mock.Mock(acquired_by=acquired_by, lease_expires_at=0.0))
+    hub.registry.get.return_value.graphical_session = MemoryGraphicalSession(2, 2)
+    request: Any = mock.Mock()
+    request.state.uterm_principal = None if caller is None else mock.Mock(subject_id=caller)
+    request.json = mock.AsyncMock(return_value={})
+    status: dict[str, int] = {}
+    for route in ("screenshot", "click", "type", "key", "drag"):
+        answer = await _gui_endpoint(hub, route)(request, "w1", "h1")
+        status[route] = answer.status_code if isinstance(answer, JSONResponse) else 200
+    return {"acquired_by": acquired_by, "caller": caller, "status": status}
 
 
 # (name, configured password, names of the configured keys).
@@ -464,6 +546,8 @@ def main() -> None:
             "targets": VNC_TARGETS,
             "cases": [asyncio.run(_vnc_case(*call)) for call in VNC_CALLS],
         },
+        "gui_attach": [asyncio.run(_gui_attach_case(*case)) for case in GUI_ATTACHES],
+        "gui_lease": [asyncio.run(_gui_lease_case(*case)) for case in GUI_LEASES],
         "operator_webhooks": [asyncio.run(_operator_case(*case)) for case in OPERATOR_WEBHOOKS],
         "webhook_dns_timeouts": {
             "registration_s": webhooks._REGISTER_DNS_TIMEOUT_S,

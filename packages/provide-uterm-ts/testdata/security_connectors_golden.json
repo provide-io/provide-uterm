@@ -1419,6 +1419,115 @@
       "strict_blocked": false
     }
   ],
+  "gui_attach": [
+    {
+      "block_private": false,
+      "dialled": [
+        "93.184.216.34:5900"
+      ],
+      "status": 502,
+      "target_id": "acme-public"
+    },
+    {
+      "block_private": false,
+      "dialled": [
+        "93.184.216.34:5900",
+        "93.184.216.36:5900"
+      ],
+      "status": 502,
+      "target_id": "acme-two"
+    },
+    {
+      "block_private": false,
+      "dialled": [
+        "10.0.0.7:5901"
+      ],
+      "status": 502,
+      "target_id": "acme-inside"
+    },
+    {
+      "block_private": true,
+      "dialled": [],
+      "status": 403,
+      "target_id": "acme-inside"
+    },
+    {
+      "block_private": false,
+      "dialled": [],
+      "status": 403,
+      "target_id": "acme-metadata"
+    },
+    {
+      "block_private": false,
+      "dialled": [],
+      "status": 403,
+      "target_id": "acme-rebound"
+    },
+    {
+      "block_private": false,
+      "dialled": [],
+      "status": 403,
+      "target_id": "acme-nowhere"
+    },
+    {
+      "block_private": false,
+      "dialled": [],
+      "status": 200,
+      "target_id": "acme-memory"
+    },
+    {
+      "block_private": false,
+      "dialled": [],
+      "status": 404,
+      "target_id": "globex-public"
+    }
+  ],
+  "gui_lease": [
+    {
+      "acquired_by": "alice",
+      "caller": "alice",
+      "status": {
+        "click": 200,
+        "drag": 200,
+        "key": 200,
+        "screenshot": 200,
+        "type": 200
+      }
+    },
+    {
+      "acquired_by": "alice",
+      "caller": "bob",
+      "status": {
+        "click": 403,
+        "drag": 403,
+        "key": 403,
+        "screenshot": 403,
+        "type": 403
+      }
+    },
+    {
+      "acquired_by": "alice",
+      "caller": null,
+      "status": {
+        "click": 403,
+        "drag": 403,
+        "key": 403,
+        "screenshot": 403,
+        "type": 403
+      }
+    },
+    {
+      "acquired_by": null,
+      "caller": "bob",
+      "status": {
+        "click": 200,
+        "drag": 200,
+        "key": 200,
+        "screenshot": 200,
+        "type": 200
+      }
+    }
+  ],
   "operator_webhooks": [
     {
       "dials": [
@@ -1715,6 +1824,10 @@
       "rebound.acme.example": [
         "93.184.216.34",
         "169.254.169.254"
+      ],
+      "two.acme.example": [
+        "93.184.216.34",
+        "93.184.216.36"
       ]
     },
     "targets": [
@@ -1722,6 +1835,12 @@
         "endpoint": "console.acme.example:5900",
         "protocol": "rfb",
         "target_id": "acme-public",
+        "tenant_id": "acme"
+      },
+      {
+        "endpoint": "two.acme.example:5900",
+        "protocol": "rfb",
+        "target_id": "acme-two",
         "tenant_id": "acme"
       },
       {

@@ -205,10 +205,10 @@ def resolve_rfb_target(
         return None
 
 
-def _dial_first(
+def dial_checked(
     dial: RfbDialConfig,
     addresses: tuple[str, ...],
-    create_connection: Callable[..., socket.socket] | None,
+    create_connection: Callable[..., socket.socket] | None = None,
 ) -> tuple[BinaryIO, BinaryIO]:
     """Dial *dial*, connecting only to the already-checked *addresses*."""
 
@@ -258,7 +258,7 @@ def make_vnc_upstream_factory(
             return None
         try:
             # The dial blocks for up to connect_timeout_s per address.
-            streams = await asyncio.to_thread(_dial_first, dial, addresses, create_connection)
+            streams = await asyncio.to_thread(dial_checked, dial, addresses, create_connection)
         except ssl.SSLError as exc:
             # ssl.SSLError subclasses OSError, so this must precede the OSError
             # handler or TLS failures would be misreported as generic dial errors.

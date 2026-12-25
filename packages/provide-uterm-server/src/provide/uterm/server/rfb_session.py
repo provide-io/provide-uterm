@@ -14,7 +14,7 @@ screenshot, click, drag, type, key — could only reach
 :class:`MemoryGraphicalSession`, whose framebuffer is a stub that paints one
 white pixel per click and ignores keys entirely.
 
-What this does NOT re-implement: the dial. :func:`open_rfb_upstream` already
+What this does NOT re-implement: the dial. :func:`~provide.uterm.server.vnc_upstream.open_rfb_upstream` already
 does TCP with opt-in TLS and fail-closed certificate verification, and the human
 relay has used it in production. This is the protocol layer on top of those two
 streams — handshake, framebuffer tracking, input encoding.
@@ -33,7 +33,7 @@ from typing import TYPE_CHECKING, BinaryIO
 
 from provide.telemetry import get_logger
 from provide.uterm.server.gui_session import MAX_DIMENSION, RgbaImage
-from provide.uterm.server.vnc_upstream import dial_config_from_target, open_rfb_upstream
+from provide.uterm.server.vnc_upstream import dial_checked, dial_config_from_target
 
 if TYPE_CHECKING:
     from provide.uterm.server.graphical_targets import GraphicalTargetDefinition
@@ -188,12 +188,17 @@ class RfbGraphicalSession:
         self._thread.start()
 
     @classmethod
-    def connect(cls, target: GraphicalTargetDefinition) -> RfbGraphicalSession:
-        """Dial *target* and complete the handshake, or raise."""
+    def connect(cls, target: GraphicalTargetDefinition, addresses: tuple[str, ...]) -> RfbGraphicalSession:
+        """Dial *target* and complete the handshake, or raise.
+
+        Only *addresses* are dialled, the ones the egress guard checked for the
+        target's host: the name is not resolved again. Blocks for as long as the
+        console takes to answer.
+        """
         dial = dial_config_from_target(target)
         if dial is None:
             raise ConnectionError(f"target {target.target_id!r} is not a dialable rfb target")
-        reader, writer = open_rfb_upstream(dial)
+        reader, writer = dial_checked(dial, addresses)
         try:
             client_version = _negotiate_version(reader, writer)
             _negotiate_security(reader, writer, client_version)
