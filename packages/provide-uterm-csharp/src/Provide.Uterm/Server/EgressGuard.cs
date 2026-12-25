@@ -49,7 +49,13 @@ public static class EgressGuard
     internal static Func<string, CancellationToken, Task<IPAddress[]>> ResolveHostAsync { get; set; } =
         Dns.GetHostAddressesAsync;
 
-    public static async Task AssertConnectorTargetAllowedAsync(
+    /// <summary>
+    /// Refuse a connector host that is, or resolves to, a blocked address.
+    /// Returns the addresses that were checked: a caller that dials those rather
+    /// than <paramref name="host"/> cannot be sent anywhere else by a second DNS
+    /// answer.
+    /// </summary>
+    public static async Task<IPAddress[]> AssertConnectorTargetAllowedAsync(
         string host,
         bool blockPrivate = true,
         CancellationToken cancellationToken = default)
@@ -63,7 +69,7 @@ public static class EgressGuard
         if (IPAddress.TryParse(host, out var literal))
         {
             CheckIp(literal, host, blockPrivate);
-            return;
+            return [literal];
         }
 
         IPAddress[] addrs;
@@ -85,6 +91,8 @@ public static class EgressGuard
         {
             CheckIp(ip, host, blockPrivate);
         }
+
+        return addrs;
     }
 
     private static void CheckIp(IPAddress ip, string host, bool blockPrivate)

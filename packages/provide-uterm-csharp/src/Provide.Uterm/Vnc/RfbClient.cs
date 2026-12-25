@@ -52,7 +52,39 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
     public async Task ConnectAsync(string host, int port, CancellationToken cancellationToken = default)
     {
         var tcp = new TcpClient();
-        await tcp.ConnectAsync(host, port, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await tcp.ConnectAsync(host, port, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            tcp.Dispose();
+            throw;
+        }
+
+        await StartAsync(tcp, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Handshake over a connection that is already open, then start the update
+    /// loop. The connection belongs to this client from here on: a handshake that
+    /// fails closes it.
+    /// </summary>
+    internal async Task StartAsync(TcpClient tcp, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await HandshakeAsync(tcp, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            tcp.Dispose();
+            throw;
+        }
+    }
+
+    private async Task HandshakeAsync(TcpClient tcp, CancellationToken cancellationToken)
+    {
         var stream = tcp.GetStream();
 
         // ProtocolVersion
