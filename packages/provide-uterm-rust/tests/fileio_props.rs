@@ -8,6 +8,29 @@
 
 use proptest::prelude::*;
 use provide_uterm::fileio::*;
+use serde_json::{json, Value};
+
+/// Replays the palettes recorded from the reference.
+#[test]
+fn palette_corpus() {
+    const GOLDEN: &str = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../provide-uterm-ts/testdata/fileio_golden.json"
+    );
+    let golden = std::fs::read(GOLDEN).expect("golden readable");
+    let golden: Value = serde_json::from_slice(&golden).expect("golden json");
+    let cases = golden["palette"].as_array().expect("array");
+    assert_eq!(cases.len(), 19);
+    for case in cases {
+        let (palette, error) = match parse_palette(case["text"].as_str().expect("text").as_bytes())
+        {
+            Ok(palette) => (json!(palette), Value::Null),
+            Err(err) => (Value::Null, json!(err.to_string())),
+        };
+        assert_eq!(palette, case["palette"], "{}", case["name"]);
+        assert_eq!(error, case["error"], "{}", case["name"]);
+    }
+}
 
 proptest! {
     #[test]
