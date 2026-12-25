@@ -11,24 +11,12 @@ using System.Text.RegularExpressions;
 namespace Provide.Uterm.Server;
 
 /// <summary>
-/// How a connector config, or any URL from the configuration, may be shown. A
-/// session definition holds the credentials its connector signs in with, so whatever
-/// shows one goes through <see cref="Masked"/>; the connector is given the config as it is.
+/// How a URL from the configuration may be shown. A connector's config, which holds
+/// the credentials it signs in with, is not shown at all.
 /// </summary>
 internal static partial class ConnectorSecrets
 {
     private const string Mask = "***";
-
-    /// <summary>A copy of <paramref name="config"/> with every credential masked, not removed: a reader still sees that one was given.</summary>
-    public static Dictionary<string, object?> Masked(IReadOnlyDictionary<string, object?> config) =>
-        config.ToDictionary(field => field.Key, field => Masked(field.Key, field.Value), StringComparer.Ordinal);
-
-    private static object? Masked(string key, object? value) => key switch
-    {
-        "password" or "passphrase" or "secret" or "token" => Mask,
-        "url" => value is string url ? DisplayUrl(url) : Mask,
-        _ => key.StartsWith("client_key", StringComparison.Ordinal) ? Mask : value,
-    };
 
     /// <summary>
     /// Mask the user info, query and fragment of a URL, where an endpoint's

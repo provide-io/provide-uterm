@@ -126,8 +126,9 @@ public sealed class Coverage100ServerMiscTests
             connector_config = new { inner = new { a = 1 }, list = new[] { 1 }, nothing = (string?)null },
         }));
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
-        var cfg = (await C100Server.ReadJsonAsync(resp)).GetProperty("connector_config");
-        Assert.Equal("""{"inner":{"a":1},"list":[1],"nothing":null}""", cfg.GetRawText());
+        var id = (await C100Server.ReadJsonAsync(resp)).GetProperty("session_id").GetString()!;
+        Assert.True(s.Deps.Registry.TryGetDefinition(id, out var def));
+        Assert.Equal("""{"inner":{"a":1},"list":[1],"nothing":null}""", JsonSerializer.Serialize(def.ConnectorConfig));
     }
 
     [Fact]

@@ -247,7 +247,6 @@ public sealed partial class UtermServer
         var st = await ActivateSessionAsync(def.SessionId, def, ctx.RequestAborted).ConfigureAwait(false);
         var answer = JsonSerializer.SerializeToNode(EnrichStatus(st!), JsonOpts)!;
         answer["url"] = UiPaths.MountPrefix(_deps.Config.Ui.AppPath, "/app") + "/session/" + def.SessionId;
-        answer["connector_config"] = JsonSerializer.SerializeToNode(ConnectorSecrets.Masked(def.ConnectorConfig), JsonOpts);
         return Results.Json(answer, JsonOpts);
     }
 
