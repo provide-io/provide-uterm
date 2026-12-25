@@ -240,6 +240,35 @@ func TestWebhookIDPReplayRejected(t *testing.T) {
 	}
 }
 
+// A signature verifies in more than one spelling. All are the same signature, and
+// so the same answer, whether or not it has to be signed.
+func TestWebhookIDPReplayInAnotherSpelling(t *testing.T) {
+	const frozen = 1_000_000.0
+	for _, signed := range []bool{true, false} {
+		for first, second := range map[string]string{
+			"sha256=%s": "SHA256=%s", "Sha256= %s": "sha256=%s", "%s": "sha256=%s", "sha256=\t%s": "%s",
+		} {
+			spellings := []string{first, second}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				body := []byte(`{"subject_id":"user-1"}`)
+				digest := strings.TrimPrefix(BuildWebhookSignature(webhookSecret, body, "1000000"), "sha256=")
+				w.Header().Set("X-Uterm-Signature", fmt.Sprintf(spellings[0], digest))
+				w.Header().Set("X-Uterm-Timestamp", "1000000")
+				spellings = spellings[1:]
+				_, _ = w.Write(body)
+			}))
+			idp := newIDP(t, srv.URL, WebhookIDPOptions{Secret: webhookSecret, RequireSignedResponse: &signed}, frozen)
+			if p, err := idp.Authenticate(context.Background(), &Request{}); err != nil || p == nil {
+				t.Errorf("signed %v, %q: refused: %v", signed, first, err)
+			}
+			if p, err := idp.Authenticate(context.Background(), &Request{}); err != nil || p != nil {
+				t.Errorf("signed %v, %q: replayed as %q: %v %+v", signed, first, second, err, p)
+			}
+			srv.Close()
+		}
+	}
+}
+
 func TestWebhookIDPNonceBinding(t *testing.T) {
 	const frozen = 1_000_000.0
 
