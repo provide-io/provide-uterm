@@ -210,6 +210,30 @@ public sealed class FanoutPolicyTests
         Assert.Empty(worker.Inputs);
     }
 
+    /// <summary>A window of 0 is none, not the one that is used when none is given; and the longest there is, is one.</summary>
+    [Theory]
+    [InlineData("0", "10000", """{"data":"ls\n"}""")]
+    [InlineData("10000", "10000", """{"data":"ls\n","quiesce_ms":0}""")]
+    [InlineData("10000", "10000", """{"data":"ls\n","max_response_ms":0}""")]
+    [InlineData("10000", "0", """{"data":"ls\n"}""")]
+    [InlineData("9223372036854775807", "1", """{"data":"ls\n"}""")]
+    [InlineData("1", "9223372036854775807", """{"data":"ls\n"}""")]
+    [InlineData("10000", "10000", """{"data":"ls\n","quiesce_ms":1,"max_response_ms":9223372036854775807}""")]
+    [InlineData("10000", "10000", """{"data":"ls\n","quiesce_ms":9223372036854775807,"max_response_ms":1}""")]
+    public async Task A_send_waits_as_long_as_it_is_told(string quiesce, string most, string send)
+    {
+        await using var s = await C100Server.StartAsync();
+        var worker = new RecordingWorker();
+        s.Hub.Conn.RegisterWorker(C100Server.Session, worker);
+        using var http = s.Http(s.Token("alice", "admin"));
+        var (_, group) = await SendAsync(
+            http, "POST", "/api/fanout/groups", $$"""{"name":"g","worker_ids":["demo"],"quiesce_ms":{{quiesce}},"max_response_ms":{{most}}}""");
+        var (status, answer) = await SendAsync(http, "POST", $"/api/fanout/groups/{Text(group, "group_id")}/send", send).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(200, status);
+        Assert.Equal(C100Server.Session, Text(Assert.Single(answer.GetProperty("results").EnumerateArray()), "worker_id"));
+        Assert.Single(worker.Inputs);
+    }
+
     /// <summary>The same by a browser's socket: the frame is no way around what the route demands.</summary>
     [Fact]
     public async Task A_browser_sends_to_a_group_as_the_route_does()
