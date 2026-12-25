@@ -49,11 +49,6 @@ func TestCollectSpawnConfigs(t *testing.T) {
 	}
 }
 
-func TestReleaseAgentAccountNoop(t *testing.T) {
-	m := testManager(t, nil)
-	m.PM.releaseAgentAccount("agent_001") // no panic, no-op on the bare manager
-}
-
 func TestKillExcess(t *testing.T) {
 	m := testManager(t, nil)
 	// Two running agents; kill 1 excess (highest agent_id first).

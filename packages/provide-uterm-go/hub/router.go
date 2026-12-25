@@ -65,11 +65,9 @@ type IdleCandidate struct {
 // AppendEvent appends a timestamped event to the worker's event ring buffer and
 // returns it. Port of append_event.
 //
-// Deviation: the Python path redacts content events (term/snapshot/analysis)
-// with the server-default ruleset before storing. The regex redaction engine is
-// outside the wave-B port, so events are stored unredacted here (the live
-// broadcast path is likewise gate-driven — see the package deviations note).
-// The term-data char cap is preserved (rune-based, matching Python str slicing).
+// Content events are redacted with the server-default ruleset before they are
+// stored; the policy of a reader's role is applied when it reads them (EventView).
+// The term-data char cap counts characters.
 func (r *MessageRouter) AppendEvent(
 	ctx context.Context, workerID, eventType string, data map[string]any,
 ) (map[string]any, error) {
@@ -399,10 +397,7 @@ func (r *MessageRouter) GetRecentEvents(_ context.Context, workerID string, limi
 	if n > 500 {
 		n = 500
 	}
-	if len(st.Events) <= n {
-		return append([]map[string]any(nil), st.Events...)
-	}
-	return append([]map[string]any(nil), st.Events[len(st.Events)-n:]...)
+	return append([]map[string]any{}, st.Events[max(0, len(st.Events)-n):]...)
 }
 
 // runeLen returns the number of Unicode code points in s (Python len(str)).

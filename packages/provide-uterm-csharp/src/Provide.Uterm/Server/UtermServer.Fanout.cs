@@ -30,9 +30,10 @@ public sealed partial class UtermServer
     }
 
     private Fanout.Controller CreateDefaultFanout() =>
-        new(new HubFanoutAdapter(_deps.Hub), new ControllerConfig
+        new(FanoutHubFor(_deps.Hub), new ControllerConfig
         {
             Authorizer = new ServerFanoutAuthorizer(_deps.Registry, _deps.Authz),
+            PolicyGate = ServerFactory.PolicyWebhook(_deps.Config) is { } policy ? new WebhookFanoutPolicyGate(policy) : null,
         });
 
     private readonly Lazy<Fanout.Controller> _lazyFanout;
@@ -62,8 +63,13 @@ public sealed partial class UtermServer
         return (principal, null);
     }
 
+    internal static IFanoutHub FanoutHubFor(Hub.TermHub hub) => new HubFanoutAdapter(hub);
+
     private sealed class HubFanoutAdapter : IFanoutHub
     {
+        /// <summary>How long a held fan-out waits for its approval, whatever the policy answers, as in the reference.</summary>
+        private const int ApprovalTimeoutS = 300;
+
         private readonly Hub.TermHub _hub;
         public HubFanoutAdapter(Hub.TermHub hub) => _hub = hub;
 
@@ -88,8 +94,29 @@ public sealed partial class UtermServer
 
         public IFanoutOutputSubscription SubscribeOutput(string workerId)
         {
-            var (subscription, unsubscribe) = _hub.EventBus.Watch(workerId, ["term", "snapshot"]);
+            var (subscription, unsubscribe) = _hub.OperationBus.Watch(workerId, ["term", "snapshot"]);
             return new HubOutputSubscription(subscription, unsubscribe);
+        }
+
+        public string? Hold(
+            string groupId, string command, string submitter, Func<CancellationToken, Task<Hub.ApprovalDelivery>> release)
+        {
+            var workerId = "group:" + groupId;
+            var now = _hub.Clock.Wall();
+            var approval = new Hub.ApprovalRequest
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                WorkerId = workerId,
+                SubmitterId = submitter,
+                Command = command,
+                CreatedAt = now,
+                ExpiresAt = now + ApprovalTimeoutS,
+                GroupId = groupId,
+                IsFanout = true,
+                Release = release,
+            };
+            _hub.Approvals.Add(approval);
+            return approval.Id;
         }
 
         private sealed class HubOutputSubscription : IFanoutOutputSubscription
@@ -148,6 +175,7 @@ public sealed partial class UtermServer
         var (p, authError) = await RequireFanoutAdmin(ctx).ConfigureAwait(false);
         if (authError is not null) return authError;
         if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body) return NotAnObject();
+        if (StringListRefusal(body, "worker_ids") is { } badMembers) return badMembers;
         var workerIds = body.TryGetValue("worker_ids", out var w) ? StringList(w) : new List<string>();
         var name = Str(body, "name");
         var fanout = EnsureFanout();
@@ -276,12 +304,12 @@ public sealed partial class UtermServer
             return BridgeError(404, "group not found");
         }
 
-        if (!string.IsNullOrWhiteSpace(_deps.Config.Governance.PolicyWebhookUrl))
+        if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body) return NotAnObject();
+        if (body.TryGetValue("data", out var given) && given.ValueKind != JsonValueKind.String)
         {
-            return BridgeError(501, "fanout governance is not supported by this server");
+            return DetailError(422, "data must be a string");
         }
 
-        if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body) return NotAnObject();
         var data = Str(body, "data");
         var result = await fanout.SendAsync(
             groupId,
@@ -290,15 +318,18 @@ public sealed partial class UtermServer
             Int(body, "quiesce_ms", 0),
             Int(body, "max_response_ms", 0),
             ctx.RequestAborted).ConfigureAwait(false);
-        return Results.Json(new
+        return Results.Json(new Dictionary<string, object?>
         {
-            group_id = result.GroupId,
-            send_id = result.SendId,
-            command = result.Command,
-            sent_at = result.SentAt,
-            results = result.ResultMaps(),
-            divergent_sessions = result.DivergentSessions,
-            failed_sessions = result.FailedSessions,
+            ["group_id"] = result.GroupId,
+            ["send_id"] = result.SendId,
+            ["command"] = result.Command,
+            ["sent_at"] = result.SentAt,
+            ["results"] = result.ResultMaps(),
+            ["divergent_sessions"] = result.DivergentSessions,
+            ["failed_sessions"] = result.FailedSessions,
+            ["error"] = result.Error,
+            ["approval_required"] = result.ApprovalId is not null,
+            ["approval_id"] = result.ApprovalId,
         }, JsonOpts);
     }
 

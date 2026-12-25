@@ -373,11 +373,15 @@ func TestPamRunInvalidSocketError(t *testing.T) {
 // bind.
 func TestPamRunListenerStartError(t *testing.T) {
 	reg := newFakeRegistry()
-	pi := newPamIntegration(serverconfig.PamConfig{
-		NotifySocket: strptr("/nonexistent-uterm-dir-xyzzy/pam.sock"),
-	}, reg)
+	logger := &recordingLogger{}
+	pi := NewPamIntegration(serverconfig.PamConfig{
+		NotifySocket: strptr("/nonexistent-uterm-dir-xyzzy/pam.sock"), CaptureOwner: "hook",
+	}, reg, nil, logger)
 	if err := pi.Run(context.Background()); err == nil {
 		t.Fatal("want bind error for a socket in a nonexistent directory")
+	}
+	if !logger.has("pam_capture_owner_hook_unsupported") {
+		t.Fatal("the operator was not told that the hook is not asked")
 	}
 }
 
@@ -505,5 +509,18 @@ func TestPamRunEndToEnd(t *testing.T) {
 	cancel()
 	if err := <-runErr; err != nil {
 		t.Fatalf("Run returned error: %v", err)
+	}
+}
+
+// Who logged in owns the capture of the login, so they see it; not when the
+// operator set another way to decide.
+func TestACaptureSessionBelongsToWhoLoggedIn(t *testing.T) {
+	for owner, want := range map[string]any{"pam_user": "suokki", "none": nil} {
+		reg := newFakeRegistry()
+		pi := newPamIntegration(serverconfig.PamConfig{Mode: "capture", CaptureOwner: owner}, reg)
+		pi.onOpen(context.Background(), captureEvent("open", 4242))
+		if len(reg.created) != 1 || reg.created[0]["owner"] != want {
+			t.Errorf("%s: created %v", owner, reg.created)
+		}
 	}
 }

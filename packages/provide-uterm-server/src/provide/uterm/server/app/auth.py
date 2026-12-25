@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from provide.telemetry import get_logger
+from provide.uterm.server.public_key_text import is_public_key_text
 
 if TYPE_CHECKING:
     from provide.uterm.server.models import ServerConfig
@@ -58,6 +59,11 @@ _PEM_PREFIX = "-----BEGIN"
 
 def _is_loopback_host(host: str) -> bool:
     return str(host).strip().lower() in _LOOPBACK_HOSTS
+
+
+def _is_blank(value: str | None) -> bool:
+    """Whether a secret is missing. Whitespace is none: anybody can guess it."""
+    return not str(value or "").strip()
 
 
 def _is_placeholder_auth_value(value: str | None) -> bool:
@@ -192,7 +198,7 @@ def _validate_auth_config(config: ServerConfig) -> None:
             f"trusted proxy IPs {sorted(trusted_proxy_ips)}" if trusted_proxy_ips else "all callers",
         )
     # All authenticated modes (jwt, header, …) require a worker bearer token.
-    if not config.auth.worker_bearer_token:
+    if _is_blank(config.auth.worker_bearer_token):
         raise ValueError(f"auth.worker_bearer_token is required when auth.mode='{mode}'")
     _validate_no_placeholder_auth_values(config, mode)
     if mode != "jwt":
@@ -201,7 +207,7 @@ def _validate_auth_config(config: ServerConfig) -> None:
         raise ValueError("auth.jwt_algorithms must not be empty when auth.mode='jwt'")
     if any(a.strip().lower() == "none" for a in config.auth.jwt_algorithms):
         raise ValueError("'none' is not permitted in auth.jwt_algorithms")
-    if not config.auth.jwt_public_key_pem and not config.auth.jwt_jwks_url:
+    if _is_blank(config.auth.jwt_public_key_pem) and not config.auth.jwt_jwks_url:
         raise ValueError("configure auth.jwt_public_key_pem or auth.jwt_jwks_url when auth.mode='jwt'")
     _validate_no_jwt_algorithm_confusion(config)
 
@@ -291,8 +297,8 @@ def _validate_no_jwt_algorithm_confusion(config: ServerConfig) -> None:
     Fires loudly at config-load time (never per-request). A config is rejected
     when an HMAC algorithm (``HS256``/``HS384``/``HS512``) is listed *together
     with* an asymmetric algorithm, **or** alongside an asymmetric verification
-    key — a PEM-encoded public key or a JWKS URL. A pure-HMAC config that
-    stores its shared secret in ``jwt_public_key_pem`` (a non-PEM string) is
+    key — a public key in any form (see ``is_public_key_text``) or a JWKS URL. A
+    pure-HMAC config that stores its shared secret in ``jwt_public_key_pem`` is
     still permitted, as are pure-asymmetric configs.
     """
     algorithms = [str(a).strip().upper() for a in config.auth.jwt_algorithms]
@@ -300,8 +306,7 @@ def _validate_no_jwt_algorithm_confusion(config: ServerConfig) -> None:
     if not has_hmac:
         return
     has_asymmetric_alg = any(a not in _HMAC_ALGS for a in algorithms)
-    pem = str(config.auth.jwt_public_key_pem or "").strip()
-    has_public_key = pem.startswith(_PEM_PREFIX)
+    has_public_key = is_public_key_text(config.auth.jwt_public_key_pem or "")
     has_jwks = bool(config.auth.jwt_jwks_url)
     if has_asymmetric_alg or has_public_key or has_jwks:
         raise ValueError(

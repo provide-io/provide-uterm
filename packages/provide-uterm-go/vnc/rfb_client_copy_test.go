@@ -170,3 +170,34 @@ func TestAScreenshotHasTheColoursTheServerSent(t *testing.T) {
 		}
 	}
 }
+
+// cutTextBytes is a ServerCutText message that declares length bytes of text.
+func cutTextBytes(length uint32, text []byte) []byte {
+	return append(binary.BigEndian.AppendUint32([]byte{3, 0, 0, 0}, length), text...)
+}
+
+// What a server says besides its updates draws nothing, and does not end them.
+func TestUpdatesGoOnAfterAMessageThatDrawsNothing(t *testing.T) {
+	const blues123, blues233 = "123/456/789", "233/566/899" // before and after the copy
+	copyLeft := copyUpdateBytes([2]uint16{1, 0}, [4]uint16{0, 0, 2, 3})
+	for _, row := range []struct {
+		name    string
+		message []byte
+		want    string
+	}{
+		{"a bell", []byte{2}, blues233},
+		{"no cut text", cutTextBytes(0, nil), blues233},
+		{"cut text", cutTextBytes(4, []byte{0, 0, 0, 1}), blues233},
+		{"cut text at the limit", cutTextBytes(maxRFBCutText, make([]byte, maxRFBCutText)), blues233},
+		{"a colour map", append([]byte{1, 0, 0, 0, 0, 2}, make([]byte, 12)...), blues233},
+		{"cut text over the limit", cutTextBytes(maxRFBCutText+1, make([]byte, maxRFBCutText+1)), blues123},
+		{"cut text cut short", cutTextBytes(1000, nil), blues123},
+		{"half a cut-text header", []byte{3, 0}, blues123},
+		{"half a colour map header", []byte{1, 0}, blues123},
+	} {
+		got := blues(playRFB(t, slices.Concat(numberedScreen(), row.message, copyLeft)))
+		if got != row.want {
+			t.Errorf("%s: the screen is %s, want %s", row.name, got, row.want)
+		}
+	}
+}

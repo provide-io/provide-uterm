@@ -296,26 +296,12 @@
           "expected": {}
         },
         "go": {
-          "status": "unsupported",
-          "expected": {
-            "route": "http",
-            "status_code": 501,
-            "error": "unsupported_governance",
-            "policy_decision": "unsupported",
-            "signed_request": false,
-            "delivered_payloads": []
-          }
+          "status": "served",
+          "expected": {}
         },
         "csharp": {
-          "status": "unsupported",
-          "expected": {
-            "route": "http",
-            "status_code": 501,
-            "error": "unsupported_governance",
-            "policy_decision": "unsupported",
-            "signed_request": false,
-            "delivered_payloads": []
-          }
+          "status": "served",
+          "expected": {}
         },
         "rust": {
           "status": "served",
@@ -362,24 +348,12 @@
           "expected": {}
         },
         "go": {
-          "status": "unsupported",
-          "expected": {
-            "route": "http",
-            "status_code": 501,
-            "error": "unsupported_governance",
-            "policy_decision": "unsupported",
-            "signed_request": false
-          }
+          "status": "served",
+          "expected": {}
         },
         "csharp": {
-          "status": "unsupported",
-          "expected": {
-            "route": "http",
-            "status_code": 501,
-            "error": "unsupported_governance",
-            "policy_decision": "unsupported",
-            "signed_request": false
-          }
+          "status": "served",
+          "expected": {}
         },
         "rust": {
           "status": "served",
@@ -425,24 +399,12 @@
           "expected": {}
         },
         "go": {
-          "status": "unsupported",
-          "expected": {
-            "route": "http",
-            "status_code": 501,
-            "error": "unsupported_governance",
-            "policy_decision": "unsupported",
-            "signed_request": false
-          }
+          "status": "served",
+          "expected": {}
         },
         "csharp": {
-          "status": "unsupported",
-          "expected": {
-            "route": "http",
-            "status_code": 501,
-            "error": "unsupported_governance",
-            "policy_decision": "unsupported",
-            "signed_request": false
-          }
+          "status": "served",
+          "expected": {}
         },
         "rust": {
           "status": "served",

@@ -249,6 +249,44 @@
     },
     {
       "env": {
+        "JWT_ALGORITHMS": "HS256",
+        "JWT_PUBLIC_KEY_PEM": "ssh-rsa AAAA",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ALGORITHMS must not combine HMAC (HS*) with asymmetric algorithms or an asymmetric public key / JWKS URL (algorithm-confusion risk)",
+      "name": "HMAC combined with an ssh key",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ALGORITHMS": "HS256",
+        "JWT_PUBLIC_KEY_PEM": "\n ssh-ed25519 AAAA",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ALGORITHMS must not combine HMAC (HS*) with asymmetric algorithms or an asymmetric public key / JWKS URL (algorithm-confusion risk)",
+      "name": "HMAC combined with an ssh key after whitespace",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ALGORITHMS": "HS256",
+        "JWT_PUBLIC_KEY_PEM": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpZP40Li/hp/m47n60p8D54WK84zV2sxXs7LtkBoN79R9Q==",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ALGORITHMS must not combine HMAC (HS*) with asymmetric algorithms or an asymmetric public key / JWKS URL (algorithm-confusion risk)",
+      "name": "HMAC combined with a public key without its PEM header lines",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "WORKER_BEARER_TOKEN": "                                        "
+      },
+      "message": "WORKER_BEARER_TOKEN must be at least 32 characters of high-entropy material. CF Workers are always internet-facing, so the worker bearer token is an edge auth boundary — use a long random token.",
+      "name": "a blank bearer token",
+      "type": "ValueError"
+    },
+    {
+      "env": {
         "MAX_WS_MESSAGE_BYTES": "lots",
         "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
       },
@@ -1474,6 +1512,66 @@
         "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
       },
       "name": "an HMAC algorithm with a raw secret"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "HS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "mode": "jwt",
+          "public_key_pem": null
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "JWT_ALGORITHMS": "HS256",
+        "JWT_PUBLIC_KEY_PEM": " \t ",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "a blank secret is no secret"
     },
     {
       "config": {

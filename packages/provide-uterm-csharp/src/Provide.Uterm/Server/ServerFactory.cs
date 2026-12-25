@@ -45,13 +45,8 @@ public static class ServerFactory
         TextWriter? logWriter = null,
         IHostResolver? hostResolver = null)
     {
+        var devToken = StartupAuth.Prepare(cfg);
         var apiKeys = new ApiKeyStore();
-        string? devToken = null;
-        if (cfg.Auth.Mode.Equals("dev_token", StringComparison.OrdinalIgnoreCase))
-        {
-            devToken = DevIdp.Setup(cfg.Auth);
-        }
-
         var auth = new LocalIdentityProvider(cfg.Auth, apiKeys);
         var authz = AuthorizationService.FromConfig(cfg);
         clock ??= new RealClock();
@@ -68,6 +63,7 @@ public static class ServerFactory
         {
             Clock = clock,
             WorkerToken = cfg.Auth.WorkerBearerToken,
+            PolicyGate = PolicyWebhook(cfg) is { } policyWebhook ? new WebhookPolicyGate(policyWebhook) : null,
             MaxWorkers = cfg.MaxWorkers,
             MaxConnectionsPerPrincipal = cfg.MaxConnectionsPerPrincipal,
             BrowserRateLimitPerSec = cfg.BrowserRateLimitPerSec,
@@ -124,7 +120,8 @@ public static class ServerFactory
                 // chain's final else did.
                 OnLog = (level, message) =>
                     log.Log(Provide.Telemetry.Levels.Parse(level), message),
-            });
+            },
+            cfg.Security.EgressProxyUrl);
         var profiles = new InMemoryProfileStore();
         // `api_keys_enabled` used to be forced on here whenever it was false,
         // commented "tests can disable" — which had it backwards: a test can pass
@@ -153,6 +150,16 @@ public static class ServerFactory
         });
         return (server, devToken);
     }
+
+    /// <summary>The configured policy engine, if there is one. It lives as long as the process.</summary>
+    internal static OperatorWebhook? PolicyWebhook(UtermServerConfig cfg) =>
+        string.IsNullOrWhiteSpace(cfg.Governance.PolicyWebhookUrl)
+            ? null
+            : new OperatorWebhook(
+                cfg.Governance.PolicyWebhookUrl,
+                cfg.Governance.PolicyWebhookSecret,
+                cfg.Governance.PolicyWebhookTimeoutS,
+                egressProxy: cfg.Security.EgressProxyUrl);
 
     /// <summary>
     /// Builds a server whose runtime graphical targets live in the control

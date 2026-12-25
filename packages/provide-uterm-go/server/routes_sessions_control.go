@@ -156,51 +156,6 @@ func (s *Server) handleSessionSnapshot(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, snap)
 }
 
-func (s *Server) handleSessionEvents(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.readableSession(w, r)
-	if !ok {
-		return
-	}
-	limit := queryInt(r, "limit", 100, 1, 500)
-	events, err := s.deps.Registry.Events(r.Context(), id, limit)
-	if err != nil {
-		detailError(w, http.StatusNotFound, "unknown session: "+id)
-		return
-	}
-	writeJSON(w, http.StatusOK, events)
-}
-
-func (s *Server) handleWatchSessionEvents(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.readableSession(w, r)
-	if !ok {
-		return
-	}
-	pattern, ok := watchPattern(w, r)
-	if !ok {
-		return
-	}
-	p := WatchParams{
-		TimeoutMS: queryInt(r, "timeout_ms", 5000, 100, 30000),
-		MaxEvents: queryInt(r, "max_events", 50, 1, 200),
-		Pattern:   pattern,
-	}
-	if et := r.URL.Query().Get("event_types"); et != "" {
-		p.EventTypes = splitCSV(et)
-	}
-	result, err := s.deps.Registry.WatchSessionEvents(r.Context(), id, p)
-	if err != nil {
-		detailError(w, http.StatusNotFound, "unknown session: "+id)
-		return
-	}
-	// The cutoff was checked when the poll started; a revoke during the wait
-	// must not still get one batch of events out.
-	if s.deps.Authz.ShareViewerRevoked(principalOf(r), id) {
-		detailError(w, http.StatusForbidden, "insufficient privileges")
-		return
-	}
-	writeJSON(w, http.StatusOK, result)
-}
-
 func (s *Server) handleAnnotateSession(w http.ResponseWriter, r *http.Request) {
 	id, _, ok := s.gatedSession(w, r, "session.control.update")
 	if !ok {
@@ -246,9 +201,9 @@ func (s *Server) handleAnnotateSession(w http.ResponseWriter, r *http.Request) {
 			"session_annotate_failed", err, "session_id", id)
 		return
 	}
-	data := ann.Data()
-	evt, _ := s.deps.Hub.AppendEventData(r.Context(), id, "annotation", data) // never fails
-	s.audit(r, "session.annotate", map[string]any{"session_id": id, "annotation": data})
+	// The hub redacts what enters its ring; the audit log gets that copy too.
+	evt, _ := s.deps.Hub.AppendEventData(r.Context(), id, "annotation", ann.Data()) // never fails
+	s.audit(r, "session.annotate", map[string]any{"session_id": id, "annotation": evt["data"]})
 	writeJSON(w, http.StatusOK, map[string]any{"ts": ts, "seq": evt["seq"]})
 }
 

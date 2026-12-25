@@ -505,16 +505,13 @@ func TestUpdateCommandHistorySkipsOtherSeqs(t *testing.T) {
 // absolute; it must be refused, never resolved against a guess.
 func TestValidateConfigPathWithoutWorkingDirectory(t *testing.T) {
 	base := t.TempDir()
-	gone := filepath.Join(t.TempDir(), "gone")
-	if err := os.Mkdir(gone, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Chdir(gone)
-	if err := os.Remove(gone); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Getwd(); err == nil {
-		t.Skip("this platform still reports a working directory after it is removed")
+	saved := absolutePath
+	t.Cleanup(func() { absolutePath = saved })
+	absolutePath = func(p string) (string, error) {
+		if filepath.IsAbs(p) {
+			return p, nil
+		}
+		return "", os.ErrNotExist
 	}
 	if _, rejected := validateConfigPath("agent.yaml", base, func(string) string { return "" }); rejected == nil {
 		t.Fatal("a path that cannot be resolved must be refused")
@@ -620,5 +617,19 @@ func TestWriteSampleWriteFailureDropsHandle(t *testing.T) {
 	}
 	if info, _ := os.Stat(tm.Path); info.Size() != 0 {
 		t.Fatal("nothing may be written through a read-only handle")
+	}
+}
+
+// The answer that allows a spawn comes from the URL configured, not from
+// wherever that one points.
+func TestSpawnPolicyWebhookFollowsNoRedirect(t *testing.T) {
+	allowing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"allow":true}`))
+	}))
+	defer allowing.Close()
+	configured := httptest.NewServer(http.RedirectHandler(allowing.URL, http.StatusTemporaryRedirect))
+	defer configured.Close()
+	if NewWebhookAgentSpawnPolicyGate(configured.URL, "", 5).InterceptSpawn(context.Background(), "a", "c.yaml", nil) {
+		t.Error("a redirect allowed the spawn")
 	}
 }

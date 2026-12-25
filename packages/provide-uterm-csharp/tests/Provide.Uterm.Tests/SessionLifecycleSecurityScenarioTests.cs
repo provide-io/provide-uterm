@@ -70,7 +70,7 @@ public sealed class SessionLifecycleSecurityScenarioTests
         {
             "fragment_message" => await ExecuteFragmentationAsync(scenario, input),
             "browser_quota" => await ExecuteQuotaAsync(scenario),
-            "governed_input" => await ExecuteUnsupportedGovernanceAsync(scenario),
+            "governed_input" => await ExecuteGovernedInputAsync(scenario, input),
             "resume_ownership" => await ExecuteResumeAsync(scenario, input),
             "non_owner_hijack_step" => await ExecuteNonOwnerStepAsync(scenario),
             "owner_handoff" => await ExecuteOwnerHandoffAsync(scenario, input),
@@ -155,43 +155,75 @@ public sealed class SessionLifecycleSecurityScenarioTests
         return observation;
     }
 
-    private static async Task<Observation> ExecuteUnsupportedGovernanceAsync(JsonObject scenario)
+    /// <summary>
+    /// A browser's input judged by the policy engine the server was configured
+    /// with. Everything observed comes over the wire: the engine's own record of
+    /// the questions, the worker's socket and the browser's.
+    /// </summary>
+    private static async Task<Observation> ExecuteGovernedInputAsync(JsonObject scenario, JsonObject input)
     {
-        const string workerId = "lifecycle-governance";
+        var workerId = Text(input, "worker_id");
+        var payload = Text(input, "payload");
+        var decision = Text(input, "decision");
+        await using var policy = await PolicyServer.StartAsync(decision);
         var cfg = BaseConfig(workerId, out var token);
-        cfg.Governance.PolicyWebhookUrl = "https://policy.example.test/input";
-        var worker = new CaptureWorker();
-        var hub = new TermHub();
-        Assert.True(hub.Conn.RegisterWorker(workerId, worker));
-        await using var server = new UtermServer(new ServerDeps
-        {
-            Hub = hub,
-            Auth = new LocalIdentityProvider(cfg.Auth, new ApiKeyStore()),
-            Authz = new AuthorizationService(),
-            Config = cfg,
-            Registry = new InMemorySessionRegistry(cfg.Sessions),
-        });
+        policy.Govern(cfg);
+        var server = ServerFactory.CreateFromConfig(cfg).Server;
+        await using var running = server;
         server.Build([$"http://127.0.0.1:{cfg.Server.Port}"]);
         await server.StartAsync();
-        using var http = new HttpClient { BaseAddress = new Uri(server.BaseAddress!) };
-        http.DefaultRequestHeaders.Authorization =
-            new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
-        using var created = await http.PostAsJsonAsync(
-            "/api/fanout/groups", new { name = "governed", worker_ids = new[] { workerId } });
-        created.EnsureSuccessStatusCode();
-        var group = await created.Content.ReadFromJsonAsync<JsonElement>();
-        var groupId = group.GetProperty("group_id").GetString()!;
-        using var response = await http.PostAsJsonAsync(
-            $"/api/fanout/groups/{groupId}/send", new { data = "must-not-deliver" });
-        Assert.Equal(HttpStatusCode.NotImplemented, response.StatusCode);
-        Assert.Empty(worker.Messages);
 
-        var observation = Empty(scenario, "unsupported");
-        observation.Route = "http";
-        observation.StatusCode = 501;
-        observation.Error = "unsupported_governance";
-        observation.PolicyDecision = "unsupported";
+        var wsBase = $"ws://127.0.0.1:{cfg.Server.Port}";
+        using var workerSocket = new ClientWebSocket();
+        workerSocket.Options.SetRequestHeader("Authorization", "Bearer " + cfg.Auth.WorkerBearerToken);
+        await workerSocket.ConnectAsync(new Uri($"{wsBase}/ws/worker/{workerId}/term"), CancellationToken.None);
+        var feed = new WorkerFeed(workerSocket);
+        await WaitUntilAsync(() => server.HubForTests.Registry.Get(workerId)?.WorkerWs is not null);
+        using var browser = await ConnectAsync(new Uri($"{wsBase}/ws/browser/{workerId}/term"), token);
+        await DrainHandshakeAsync(browser);
+
+        await SendInputAsync(browser, payload + "\n");
+        var refused = false;
+        if (decision == "allow")
+        {
+            await WaitUntilAsync(() => feed.Snapshot().Length > 0);
+        }
+        else
+        {
+            var error = await AwaitErrorAsync(browser);
+            Assert.Equal($"Command part blocked by policy: {payload}\n", error);
+            refused = true;
+        }
+
+        // The browser's frames are handled one at a time: nothing is still on its way.
+        await SendPingAndAwaitPongAsync(browser);
+        var delivered = feed.Snapshot();
+        await feed.StopAsync();
+
+        // Without this, a server that refused or let through by itself would pass.
+        var question = Assert.Single(policy.Questions);
+        Assert.Equal(payload + "\n", question.GetProperty("data").GetString());
+        var observation = Empty(scenario, "served");
+        observation.Route = "browser_websocket";
+        observation.StatusCode = 101;
+        observation.Error = !refused ? null : decision == "deny" ? "policy_denied" : "governance_unavailable";
+        observation.PolicyDecision = decision;
+        observation.SignedRequest = policy.AskedSigned;
+        observation.DeliveredPayloads.AddRange(delivered.Select(text => text.TrimEnd('\n')));
         return observation;
+    }
+
+    private static async Task<string?> AwaitErrorAsync(ClientWebSocket socket)
+    {
+        for (var index = 0; index < 12; index++)
+        {
+            if (DecodeControl(await ReadAsync(socket)) is { } frame && Field(frame, "type") == "error")
+            {
+                return Field(frame, "message");
+            }
+        }
+
+        throw new Xunit.Sdk.XunitException("error frame not observed");
     }
 
     private static async Task<Observation> ExecuteResumeAsync(JsonObject scenario, JsonObject input)

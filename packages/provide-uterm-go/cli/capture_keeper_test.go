@@ -36,16 +36,17 @@ import (
 // same owner, screen and recording. A login that ended while the server was
 // down leaves a previous session instead.
 
-// selfStartTicks is this test process's own start time, field 22 of
-// /proc/self/stat: a login id built from it names a live login.
+// selfStartTicks is this test process's own start time: a login id built from
+// it names a live login. A host that cannot tell is given one.
 func selfStartTicks(t *testing.T) int64 {
 	t.Helper()
-	raw, err := os.ReadFile("/proc/self/stat")
-	if err != nil {
-		t.Skip("no /proc on this host")
+	fields, ok := uptty.ProcStat(os.Getpid())
+	if !ok {
+		saved := pamLoginAlive
+		t.Cleanup(func() { pamLoginAlive = saved })
+		pamLoginAlive = func(pid int, ticks int64) bool { return pid == os.Getpid() && ticks == 777 }
+		return 777
 	}
-	text := string(raw)
-	fields := strings.Fields(text[strings.LastIndex(text, ")")+1:])
 	ticks, err := strconv.ParseInt(fields[19], 10, 64)
 	if err != nil {
 		t.Fatal(err)

@@ -19,7 +19,7 @@ public sealed partial class HijackLeaseManager
     {
         var pending = await ReserveBrowserInputAsync(workerId, browser, null, ct).ConfigureAwait(false);
         if (pending is null) return false;
-        return (await DeliverReservedInputsAsync(workerId, pending, [text], ct).ConfigureAwait(false)).Sent;
+        return (await DeliverReservedInputsAsync(workerId, pending, new[] { text }.ToAsyncEnumerable(), ct).ConfigureAwait(false)).Sent;
     }
 
     /// <summary>
@@ -37,7 +37,7 @@ public sealed partial class HijackLeaseManager
     {
         var pending = await ReserveBrowserInputAsync(workerId, browser, generation, ct).ConfigureAwait(false);
         if (pending is null) return false;
-        return (await DeliverReservedInputsAsync(workerId, pending, [text], ct).ConfigureAwait(false)).Sent;
+        return (await DeliverReservedInputsAsync(workerId, pending, new[] { text }.ToAsyncEnumerable(), ct).ConfigureAwait(false)).Sent;
     }
 
     /// <summary>
@@ -49,14 +49,10 @@ public sealed partial class HijackLeaseManager
     /// </summary>
     private async Task<PendingInputSend?> ReserveBrowserInputAsync(
         string workerId,
-        object? browser,
+        object browser,
         long? requiredOwnershipVersion,
         CancellationToken ct)
     {
-        // A held command whose submitting browser is unknown (an approval seeded
-        // straight into the store, never parked) can never own the input path.
-        if (browser is null) return null;
-
         PendingInputSend? pending = null;
         double? expiration = null;
         while (true)
@@ -111,36 +107,21 @@ public sealed partial class HijackLeaseManager
     }
 
     /// <summary>
-    /// Deliver an approved command, and the submitter's buffered replay, under
-    /// one reservation — so fresh input from the same browser either joins the
-    /// replay or waits behind the batch, and cannot overtake it. Port of Go
-    /// <c>SendApprovedBrowserInputAtGeneration</c>.
+    /// Deliver an approved command, and what its browser typed meanwhile, under
+    /// one reservation, so fresh input from the same browser waits behind it.
     /// </summary>
-    /// <param name="unpark">
-    /// Called once the worker is reserved, with true to take the browser's hold
-    /// buffer for replay and false to unpark it and discard. Taking the buffer
-    /// after the reservation is what closes the overtaking window.
-    /// </param>
-    public async Task<(int Delivered, int Total)> SendApprovedBrowserInputAtGenerationAsync(
+    /// <param name="texts">Read once the worker is reserved, one after the other is delivered.</param>
+    internal async Task<(int Delivered, bool Sent)> SendApprovedBrowserInputAtGenerationAsync(
         string workerId,
-        object? browser,
+        object browser,
         long generation,
-        string command,
-        Func<bool, string> unpark,
+        IAsyncEnumerable<string> texts,
         CancellationToken ct = default)
     {
         var pending = await ReserveBrowserInputAsync(workerId, browser, generation, ct).ConfigureAwait(false);
-        if (pending is null)
-        {
-            unpark(false);
-            return (0, 1);
-        }
-
-        var replay = unpark(true);
-        string[] texts = replay.Length == 0 ? [command] : [command, replay];
-        var (delivered, _) = await DeliverReservedInputsAsync(workerId, pending, texts, ct)
-            .ConfigureAwait(false);
-        return (delivered, texts.Length);
+        return pending is null
+            ? (0, false)
+            : await DeliverReservedInputsAsync(workerId, pending, texts, ct).ConfigureAwait(false);
     }
 
     private static PendingInputSend NewInputReservation(
@@ -168,32 +149,37 @@ public sealed partial class HijackLeaseManager
     private async Task<(int Delivered, bool Sent)> DeliverReservedInputsAsync(
         string workerId,
         PendingInputSend pending,
-        IReadOnlyList<string> texts,
+        IAsyncEnumerable<string> texts,
         CancellationToken ct)
     {
         var sent = false;
         var delivered = 0;
         var reconcileWorker = false;
         Task? sendTask = null;
-        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        bounded.CancelAfter(_hub.ResumeSendTimeout);
         try
         {
             if (pending.Worker is not IAbortableBrowserWs { IsActive: false })
             {
-                foreach (var text in texts)
+                sent = true;
+                await foreach (var text in texts.ConfigureAwait(false))
                 {
+                    using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    bounded.CancelAfter(_hub.ResumeSendTimeout);
                     sendTask = pending.Worker.SendTextAsync(text, bounded.Token);
                     await sendTask.WaitAsync(_hub.ResumeSendTimeout, ct).ConfigureAwait(false);
-                    if (pending.Worker is IAbortableBrowserWs { IsActive: false }) break;
+                    if (pending.Worker is IAbortableBrowserWs { IsActive: false })
+                    {
+                        sent = false;
+                        break;
+                    }
+
                     delivered++;
                 }
-
-                sent = delivered == texts.Count;
             }
         }
         catch
         {
+            sent = false;
             ObserveEventualSendFault(sendTask);
         }
         finally

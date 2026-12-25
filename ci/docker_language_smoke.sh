@@ -114,6 +114,22 @@ run_and_curl() {
     echo "FAIL: ${lang} health body missing status" >&2
     exit 1
   fi
+  if [[ "${lang}" == go || "${lang}" == rust ]]; then
+    check_runtime_files "${name}"
+  fi
+}
+
+# What a static binary's base image has to bring: outbound HTTPS verifies against
+# the CA bundle, and a capturing PTY session keeps its socket under /tmp.
+check_runtime_files() {
+  local name=$1 files wanted
+  files="$(docker export "${name}" | tar -tf -)"
+  for wanted in etc/ssl/certs/ca-certificates.crt tmp/; do
+    if ! grep -qx "${wanted}" <<<"${files}"; then
+      echo "FAIL: ${name} has no /${wanted}" >&2
+      exit 1
+    fi
+  done
 }
 
 echo "evidence → ${EVIDENCE_DIR}"

@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -49,14 +50,6 @@ type SessionListItem struct {
 	Definition *serverconfig.SessionDefinition
 }
 
-// WatchParams configures a session event long-poll (events/watch).
-type WatchParams struct {
-	TimeoutMS  int
-	EventTypes []string
-	Pattern    *string // nil matches everything
-	MaxEvents  int
-}
-
 // Annotation is the payload of a session annotation (session.annotate).
 type Annotation struct {
 	Label       string
@@ -90,10 +83,8 @@ type SessionConflictError struct{ Msg string }
 func (e *SessionConflictError) Error() string { return e.Msg }
 
 // EgressBlockedError maps to HTTP 422 — a quick-connect target was blocked by
-// the private-connector-target egress guard.
-type EgressBlockedError struct{ Msg string }
-
-func (e *EgressBlockedError) Error() string { return e.Msg }
+// the SSRF guard.
+type EgressBlockedError = egress.BlockedError
 
 // ErrSessionNotFound maps to HTTP 404 — the analogue of registry KeyError.
 var ErrSessionNotFound = errors.New("session not found")
@@ -139,10 +130,6 @@ type SessionRegistry interface {
 	AnalyzeSession(ctx context.Context, sessionID string) (map[string]any, error)
 	// LastSnapshot returns the latest snapshot dict, or nil when absent.
 	LastSnapshot(ctx context.Context, sessionID string) (map[string]any, error)
-	// Events returns up to limit recent events.
-	Events(ctx context.Context, sessionID string, limit int) ([]map[string]any, error)
-	// WatchSessionEvents long-polls for events.
-	WatchSessionEvents(ctx context.Context, sessionID string, p WatchParams) (map[string]any, error)
 	// AnnotateSession records an operator annotation, returning (ts, seq).
 	// ErrNoRuntime → 404.
 	AnnotateSession(ctx context.Context, sessionID string, ann Annotation) (float64, int, error)

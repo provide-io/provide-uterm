@@ -17,7 +17,7 @@ the scope/de-scope source of truth for multi-language security parity.
 served backend and not yet a third backend column for this matrix. The served
 server backends are Python (FastAPI), Go, C#, Rust, and Cloudflare. Completed
 protocol, policy, hub, connector, gateway, authentication, and configuration
-libraries are tested as libraries; only these four shared HTTP capabilities
+libraries are tested as libraries; only these seven shared HTTP capabilities
 are currently integrated into its running Node server:
 
 | Capability | TypeScript route |
@@ -26,12 +26,18 @@ are currently integrated into its running Node server:
 | `sessions.get` | `GET /api/sessions/{session_id}` |
 | `sessions.snapshot` | `GET /api/sessions/{session_id}/snapshot` |
 | `sessions.set_mode` | `POST /api/sessions/{session_id}/mode` |
+| `sessions.recording` | `GET /api/sessions/{session_id}/recording` |
+| `sessions.recording_entries` | `GET /api/sessions/{session_id}/recording/entries` |
+| `sessions.recording_download` | `GET /api/sessions/{session_id}/recording/download` |
 
-The Node server also exposes health/liveness/readiness probes and REST hijack
-lease actions, but it does not yet serve browser or worker WebSockets, the
-complete session lifecycle, the hijack events poll, or every shared HTTP
-route. Consequently it must not be read as supporting the FastAPI or
-Cloudflare columns below.
+The Node server also exposes health/liveness/readiness probes, REST hijack
+lease actions, viewer revocation, and the routes that list and decide held
+commands (`/api/approvals`), but it does not yet serve browser or worker
+WebSockets, the complete session lifecycle, the hijack events poll, or every
+shared HTTP route. Consequently it must not be read as supporting the FastAPI
+or Cloudflare columns below. It refuses to start with a setting whose
+protection it does not implement; the
+[package README](../packages/provide-uterm-ts/README.md#settings) lists them.
 
 Before TypeScript joins the Python/Go/C# multi-backend Playwright matrix, it
 must serve authenticated `/ws/worker/{worker_id}/term` and
@@ -70,24 +76,27 @@ Label definitions: [`docs/parity-labels.md`](./parity-labels.md).
 | Reject unknown members by default | Y | Y | Y | Y | Y — unserved |
 | Explicit dormant-member opt-in | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | component option `allowUnknownMembers` — unserved |
 | Reauthorize every member on send | Y (REST + browser WS) | Y (REST + browser WS) | Y (REST) | Y (REST + browser WS) | Y — unserved (route/controller module) |
-| Reauthorize approval release | Y | N/A (no fan-out approval store) | N/A (no fan-out approval store) | Y | Y — unserved (controller module) |
+| Reauthorize approval release | Y | Y | Y | Y | Y — unserved (controller module) |
 | Group grant cannot bypass session authz | Y | Y | Y | Y | Y — unserved |
-| Configured governance behavior | served — webhook deny/hold/release; errors fail closed | unsupported (501) — deterministic, no input | unsupported (501) — deterministic, no input | served — webhook deny/hold/release; errors fail closed | unserved — policy-gate module implemented, not mounted |
+| Configured governance behavior | served — webhook deny/hold/release; errors fail closed | served — webhook deny/hold/release; errors fail closed | served — webhook deny/hold/release; errors fail closed (REST) | served — webhook deny/hold/release; errors fail closed | unserved — policy-gate module implemented, not mounted |
 | Parallel/sequential collection and divergence | Y | Y | Y | Y | Y — unserved |
 | Live `fanout.rest.strict` server cell | Y | Y | Y | Y | N — unsupported (not advertised) |
 
-The Rust server asks the webhook of `governance.policy_webhook_url` before a
-fan-out send, on both the REST route and the browser socket, and once more when
+The Go and Rust servers ask the webhook of `governance.policy_webhook_url` before
+a fan-out send, on both the REST route and the browser socket, and once more when
 an approval releases the command
-(`packages/provide-uterm-rust/tests/server_policy_webhook.rs`).
+(`packages/provide-uterm-go/server/routes_fanout_test.go`,
+`packages/provide-uterm-rust/tests/server_policy_webhook.rs`). The C# server
+does the same on its REST route (`Fanout/Controller.Policy.cs`,
+`FanoutPolicyTests.cs`).
 
 The browser-WS row is the one place where "not implemented" is the honest
 answer rather than `unserved`. Python dispatches a `fanout_send` control message
 on the browser socket (`bridge/routes/websockets_browser.py`) and Go has
 `server/ws_browser_fanout.go`. C# mounts the five fan-out REST routes
 (`Server/UtermServer.Fanout.cs`) but its browser-socket dispatcher
-(`Server/UtermServer.BridgeWs.cs`) has no `fanout_send` case, and the string
-appears nowhere in the C# tree — there is no unmounted module to call
+(`Server/UtermServer.BridgeWs.cs`) has no `fanout_send` case,
+so a browser cannot start one — there is no unmounted module to call
 `unserved`, and the surface plainly exists in that architecture, so it is not
 `N/A` either. TypeScript is in the same position for a different reason: its
 fan-out code is the REST controller module (`src/fanout/controller.ts`), which
@@ -484,6 +493,9 @@ waited on.
   that is not a socket is left for the bind to refuse.
 - Go's session create ignores `auto_start`, so a Go PAM capture session (kept
   or not) runs once a client starts it, as before.
+- Go does not adopt logins found at startup (below), nor ask
+  `pam.capture_owner = "hook"`: it announces neither in `/api/health`, and
+  names a configured hook in the log at startup.
 
 ## Login record (adoption)
 

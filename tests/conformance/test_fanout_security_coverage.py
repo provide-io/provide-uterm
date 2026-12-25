@@ -172,7 +172,7 @@ def test_scenario_ids_are_opaque_and_statuses_derive_from_semantic_inputs() -> N
     assert runner.validate_contract(contract) == []
 
     governed = next(scenario for scenario in contract["scenarios"] if scenario["input"]["policy"]["action"] == "deny")
-    governed["backends"]["go"]["status"] = "execute"
+    governed["backends"]["go"]["status"] = "unsupported_fail_closed"
     assert any("false capability status" in error for error in runner.validate_contract(contract))
 
 

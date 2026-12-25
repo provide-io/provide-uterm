@@ -6,6 +6,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
+using Provide.Uterm.Gui;
 using Provide.Uterm.Hub;
 using Provide.Uterm.Server;
 using Provide.Uterm.Tests.Coverage100;
@@ -24,16 +25,8 @@ public sealed class VncUpstreamGoldenTests
         public Task SendTextAsync(string payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
-    [Fact]
-    public async Task Only_the_callers_own_target_is_dialled_and_only_at_the_address_that_was_checked()
+    private static async Task AddTargetsAsync(C100Server s, JsonElement section)
     {
-        using var golden = JsonDocument.Parse(
-            await File.ReadAllTextAsync(TestData.PathTo("security_connectors_golden.json")));
-        var section = golden.RootElement.GetProperty("vnc_upstream");
-        var cases = section.GetProperty("cases").EnumerateArray().ToList();
-        Assert.Equal(15, cases.Count);
-
-        await using var s = await C100Server.StartAsync();
         foreach (var target in section.GetProperty("targets").EnumerateArray())
         {
             await s.Deps.GraphicalTargets.CreateAsync(GraphicalTargetScope.System(), new GraphicalTargetDefinition
@@ -44,12 +37,30 @@ public sealed class VncUpstreamGoldenTests
                 Endpoint = target.TryGetProperty("endpoint", out var endpoint) ? endpoint.GetString() : null,
             });
         }
+    }
 
-        var hijackId = Guid.NewGuid().ToString();
+    private static async Task LeaseAsync(C100Server s, string hijackId, string? holder)
+    {
         s.Hub.Conn.RegisterWorker(C100Server.Session, new SilentWorker());
         s.Hub.Router.SetInputMode(C100Server.Session, "hijack");
-        var (acquired, why) = await s.Hub.TryAcquireRestHijackAsync(C100Server.Session, "op", 600, hijackId, s.Hub.Clock.Monotonic());
+        var (acquired, why) = await s.Hub.TryAcquireRestHijackAsync(
+            C100Server.Session, "op", 600, hijackId, s.Hub.Clock.Monotonic(), acquiredBy: holder);
         Assert.True(acquired, why);
+    }
+
+    [Fact]
+    public async Task Only_the_callers_own_target_is_dialled_and_only_at_the_address_that_was_checked()
+    {
+        using var golden = JsonDocument.Parse(
+            await File.ReadAllTextAsync(TestData.PathTo("security_connectors_golden.json")));
+        var section = golden.RootElement.GetProperty("vnc_upstream");
+        var cases = section.GetProperty("cases").EnumerateArray().ToList();
+        Assert.Equal(15, cases.Count);
+
+        await using var s = await C100Server.StartAsync();
+        await AddTargetsAsync(s, section);
+        var hijackId = Guid.NewGuid().ToString();
+        await LeaseAsync(s, hijackId, holder: null);
 
         // Every address offered to the dialler is recorded, and none is reached.
         var dialled = new List<string>();
@@ -94,6 +105,77 @@ public sealed class VncUpstreamGoldenTests
         finally
         {
             EgressGuard.ResolveHostAsync = saved;
+        }
+    }
+
+    [Fact]
+    public async Task Attaching_dials_every_checked_address_and_no_other()
+    {
+        using var golden = JsonDocument.Parse(
+            await File.ReadAllTextAsync(TestData.PathTo("security_connectors_golden.json")));
+        var section = golden.RootElement.GetProperty("vnc_upstream");
+        var cases = golden.RootElement.GetProperty("gui_attach").EnumerateArray().ToList();
+        Assert.Equal(9, cases.Count);
+
+        await using var s = await C100Server.StartAsync();
+        await AddTargetsAsync(s, section);
+        var dialled = new List<string>();
+        s.Server.RfbDialer = (addresses, port, _) =>
+        {
+            dialled.AddRange(addresses.Select(a => $"{a}:{port}"));
+            throw new SocketException((int)SocketError.ConnectionRefused);
+        };
+        var resolver = section.GetProperty("resolver");
+        var saved = EgressGuard.ResolveHostAsync;
+        EgressGuard.ResolveHostAsync = (host, _) => Task.FromResult(
+            resolver.GetProperty(host).EnumerateArray().Select(a => IPAddress.Parse(a.GetString()!)).ToArray());
+        try
+        {
+            using var http = s.Http(s.TokenFor("admin", "acme", "admin"));
+            foreach (var row in cases)
+            {
+                dialled.Clear();
+                s.Config.Security.BlockPrivateConnectorTargets = row.GetProperty("block_private").GetBoolean();
+                using var attach = await http.PostAsync(
+                    $"/worker/{C100Server.Session}/gui/attach",
+                    C100Server.Json(new { target_id = row.GetProperty("target_id").GetString() }));
+                Assert.Equal(
+                    (row.GetRawText(), row.GetProperty("status").GetInt32(), string.Join(',', row.GetProperty("dialled").EnumerateArray())),
+                    (row.GetRawText(), (int)attach.StatusCode, string.Join(',', dialled)));
+            }
+        }
+        finally
+        {
+            EgressGuard.ResolveHostAsync = saved;
+        }
+    }
+
+    [Fact]
+    public async Task Only_the_principal_that_holds_the_lease_sees_or_drives_the_console()
+    {
+        using var golden = JsonDocument.Parse(
+            await File.ReadAllTextAsync(TestData.PathTo("security_connectors_golden.json")));
+        var cases = golden.RootElement.GetProperty("gui_lease").EnumerateArray().ToList();
+        Assert.Equal(4, cases.Count);
+        foreach (var row in cases)
+        {
+            await using var s = await C100Server.StartAsync();
+            var hijackId = Guid.NewGuid().ToString();
+            await LeaseAsync(s, hijackId, row.GetProperty("acquired_by").GetString());
+            s.Hub.Registry.Get(C100Server.Session)!.GraphicalSession = new MemoryGraphicalSession(2, 2);
+            var caller = row.GetProperty("caller").GetString();
+            using var http = s.Http(caller is null ? null : s.Token(caller, "admin"));
+            foreach (var route in row.GetProperty("status").EnumerateObject())
+            {
+                var url = $"/worker/{C100Server.Session}/hijack/{hijackId}/gui/{route.Name}";
+                using var response = route.Name == "screenshot"
+                    ? await http.GetAsync(url)
+                    : await http.PostAsync(url, C100Server.Json(new { }));
+
+                // The recorder calls the handler; here a request without a principal does not get that far.
+                var expected = caller is null ? HttpStatusCode.Unauthorized : (HttpStatusCode)route.Value.GetInt32();
+                Assert.Equal((row.GetRawText(), route.Name, expected), (row.GetRawText(), route.Name, response.StatusCode));
+            }
         }
     }
 

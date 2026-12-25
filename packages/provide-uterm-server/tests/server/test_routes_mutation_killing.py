@@ -407,13 +407,13 @@ class TestServerFeaturesCaptureSocketMode:
     def test_sockets_shared_with_the_group_list_the_feature_after_the_fixed_ones(self) -> None:
         from provide.uterm.server.routes.health import server_features
 
-        config = SimpleNamespace(pam=SimpleNamespace(capture_socket_mode=0o660))
+        config = SimpleNamespace(pam=SimpleNamespace(mode="notify", capture_socket_mode=0o660))
         assert server_features(config) == ["viewers.revoke.subject", "capture.socket_mode"]
 
     def test_owner_only_sockets_do_not_list_the_feature(self) -> None:
         from provide.uterm.server.routes.health import server_features
 
-        config = SimpleNamespace(pam=SimpleNamespace(capture_socket_mode=0o600))
+        config = SimpleNamespace(pam=SimpleNamespace(mode="notify", capture_socket_mode=0o600))
         assert server_features(config) == ["viewers.revoke.subject"]
 
     def test_a_config_with_no_pam_section_does_not_list_the_feature(self) -> None:

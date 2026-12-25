@@ -15,13 +15,12 @@
  */
 
 import { request as httpRequest, type IncomingHttpHeaders, type IncomingMessage } from "node:http";
-import { isIP } from "node:net";
 import { unescape as unquote } from "node:querystring";
 import type { Duplex } from "node:stream";
-import { connect as tlsConnect } from "node:tls";
 import { dialFirst, dialTcp } from "./dial.ts";
 import { cleanEgressHost, type EgressRoute, writtenHost } from "./egress.ts";
 import { maskEgressProxyUrl } from "./proxy-url.ts";
+import { secure } from "./tls.ts";
 
 /** What to send, and how long it may take. */
 export interface OutboundPost {
@@ -79,23 +78,6 @@ function peerOf(url: string): Peer {
   };
 }
 
-/** TLS over an open connection, once `host` has proved to be at the other end. */
-function secure(connection: Duplex, host: string, ca: string | undefined): Promise<Duplex> {
-  return new Promise((resolve, reject) => {
-    const secured = tlsConnect({
-      socket: connection,
-      ca,
-      // Said out loud, since the environment can turn the default off.
-      rejectUnauthorized: true,
-      // A name is indicated to the server; an address may not be, and is only
-      // looked for in the certificate.
-      ...(isIP(host) === 0 ? { servername: host } : { host }),
-    });
-    secured.on("error", reject);
-    secured.once("secureConnect", () => resolve(secured));
-  });
-}
-
 /** Have the proxy connect `connection` through to an endpoint. */
 function tunnel(connection: Duplex, authority: string, headers: Record<string, string>, proxy: string): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -146,10 +128,10 @@ async function sendOver(connection: Duplex, post: OutboundPost, target: Peer, pr
     ...post.headers,
   };
   if (proxy === undefined) {
-    const direct = target.tls ? await secure(connection, target.host, post.ca) : connection;
+    const direct = target.tls ? await secure(connection, { host: target.host, ca: post.ca }) : connection;
     return exchange(direct, target.path, headers, post.body);
   }
-  const toProxy = proxy.tls ? await secure(connection, proxy.host, post.ca) : connection;
+  const toProxy = proxy.tls ? await secure(connection, { host: proxy.host, ca: post.ca }) : connection;
   const known: Record<string, string> =
     proxy.credentials === undefined ? {} : { "Proxy-Authorization": proxy.credentials };
   if (!target.tls) {
@@ -158,7 +140,7 @@ async function sendOver(connection: Duplex, post: OutboundPost, target: Peer, pr
   }
   // End to end: the proxy carries the bytes and reads none of them.
   await tunnel(toProxy, `${target.name}:${target.port}`, known, post.route.proxy as string);
-  return exchange(await secure(toProxy, target.host, post.ca), target.path, headers, post.body);
+  return exchange(await secure(toProxy, { host: target.host, ca: post.ca }), target.path, headers, post.body);
 }
 
 /**

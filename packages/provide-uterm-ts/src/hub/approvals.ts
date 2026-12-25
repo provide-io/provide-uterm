@@ -148,6 +148,13 @@ export class InMemoryApprovalStore {
     return request === undefined ? undefined : { ...request };
   }
 
+  /** Snapshots of every request that waits for a decision, oldest first. */
+  pending(): StoredApprovalRequest[] {
+    return [...this.#requests.values()]
+      .filter((request) => request.status === "pending")
+      .map((request) => ({ ...request }));
+  }
+
   /**
    * Transition the exact pending revision to `status`, ignoring it otherwise.
    *

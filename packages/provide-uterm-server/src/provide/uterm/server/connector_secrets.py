@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-"""How a connector config may be shown.
+"""How a connector config, or any URL from the configuration, may be shown.
 
 A session definition holds the credentials its connector signs in with, so
 anything that prints one goes through :func:`masked_connector_config`. The
@@ -24,8 +24,14 @@ def display_url(url: str) -> str:
 
     The user info, query and fragment are where an endpoint's credentials live,
     so each is masked when present; scheme, host, port and path stay readable.
+    One that cannot be read is masked whole: a password with a ``/`` in it, for
+    instance, ends up where the port is looked for.
     """
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+        _ = parts.port
+    except ValueError:
+        return MASK
     _userinfo, at, host = parts.netloc.rpartition("@")
     netloc = f"{MASK}@{host}" if at else host
     return urlunsplit((parts.scheme, netloc, parts.path, MASK if parts.query else "", MASK if parts.fragment else ""))
@@ -35,10 +41,7 @@ def _masked(key: str, value: Any) -> Any:
     if key in _SECRET_KEYS or key.startswith("client_key"):
         return MASK
     if key == "url":
-        try:
-            return display_url(value) if isinstance(value, str) else MASK
-        except ValueError:
-            return MASK
+        return display_url(value) if isinstance(value, str) else MASK
     return value
 
 

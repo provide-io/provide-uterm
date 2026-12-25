@@ -106,13 +106,13 @@ func (f failingIdentity) ResolvePrincipal(context.Context, BrowserConn) (any, er
 	return nil, f.err
 }
 
-func TestInterceptBrowserInputPropagatesIdentityFailure(t *testing.T) {
+func TestJudgeBrowserInputPropagatesIdentityFailure(t *testing.T) {
 	boom := errors.New("idp down")
 	h, _ := newTestHub(t, func(c *TermHubConfig) { c.IdentityProvider = failingIdentity{boom} })
 	registerWorkerState(h, "w", &fakeWorkerWS{})
-	_, err := h.InterceptBrowserInput(bg(), "w", newBrowserWS("b"), "ls")
+	_, err := h.JudgeBrowserInput(bg(), "w", newBrowserWS("b"), "ls")
 	if !errors.Is(err, boom) {
-		t.Fatalf("InterceptBrowserInput = %v, want the identity failure", err)
+		t.Fatalf("JudgeBrowserInput = %v, want the identity failure", err)
 	}
 }
 

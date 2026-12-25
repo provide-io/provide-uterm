@@ -89,13 +89,13 @@ public sealed partial class UtermServer
         }
 
         // Principal-bound: if lease is owned by someone else, refuse before upgrade.
-        if (hs.AcquiredBy is not null && hs.AcquiredBy != p.SubjectId)
+        var role = ResolvePrincipalRole(p, workerId);
+        if (role is null || (hs.AcquiredBy is not null && hs.AcquiredBy != p.SubjectId))
         {
             await BridgeError(403, "hijack lease not owned by caller").ExecuteAsync(ctx).ConfigureAwait(false);
             return;
         }
 
-        var role = ResolvePrincipalRole(p, workerId);
         // Fail-closed inject: only pass hijackId as lease when this principal owns it.
         var leaseId = hs.AcquiredBy is not null && hs.AcquiredBy == p.SubjectId
             ? hijackId
@@ -305,18 +305,26 @@ public sealed partial class UtermServer
         }
     }
 
-    internal string ResolvePrincipalRole(Principal p, string workerId)
+    /// <summary>
+    /// The browser role a caller has on a worker, or null when it has none. One
+    /// nobody registered a session for has no visibility to consult, so it is open
+    /// only to a global admin (one whose grant names a session is not), or to
+    /// everybody when <c>auth.allow_adhoc_browser_observers</c> says so.
+    /// </summary>
+    internal string? ResolvePrincipalRole(Principal p, string workerId)
     {
         if (_deps.Registry.TryGetDefinition(workerId, out var def))
         {
             return _deps.Authz.ResolveBrowserRole(p, def);
         }
 
-        if (_deps.Authz.IsAdmin(p) || p.Roles.Has("admin"))
+        if (_deps.Authz.IsAdmin(p))
         {
             return "admin";
         }
 
-        return p.Roles.Has("operator") ? "operator" : "viewer";
+        return !_deps.Config.Auth.AllowAdhocBrowserObservers ? null
+            : p.Roles.Has("operator") ? "operator"
+            : "viewer";
     }
 }

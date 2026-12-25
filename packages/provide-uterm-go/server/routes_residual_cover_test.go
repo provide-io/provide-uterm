@@ -289,7 +289,7 @@ func TestEventStreamReportsWatchRefusal(t *testing.T) {
 	})
 	ts.reg.add("s1", "admin1", "public")
 	rec := ts.do("GET", "/api/sessions/s1/events/stream?pattern=ab", "", adminHeaders())
-	if rec.Code != http.StatusInternalServerError {
+	if rec.Code != http.StatusInternalServerError || decode(t, rec.Body.Bytes())["detail"] != eventsFailed {
 		t.Fatalf("refused pattern = %d %s; want 500", rec.Code, rec.Body.String())
 	}
 }

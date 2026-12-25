@@ -55,6 +55,12 @@ OUT = Path(__file__).with_name("cfconfig_golden.json")
 # build. A corpus fixture, not a credential — nothing has ever accepted it.
 GOOD_TOKEN = "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"  # noqa: S105
 
+# The base64 of a P-256 public key alone, as a PEM has it between its header lines.
+BARE_KEY = (
+    "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpZP40Li/hp/m47n60p8D54WK84zV2sxXs7L"
+    "tkBoN79R9Q=="
+)
+
 BASE_ENV: dict[str, str] = {"WORKER_BEARER_TOKEN": GOOD_TOKEN}
 
 # (name, env) — configurations the reference accepts.
@@ -138,6 +144,7 @@ VALID: list[tuple[str, dict[str, str]]] = [
     ("several HMAC algorithms", {**BASE_ENV, "JWT_ALGORITHMS": "HS256,HS512"}),
     # A raw HMAC secret has no PEM header, so it is not an asymmetric key.
     ("an HMAC algorithm with a raw secret", {**BASE_ENV, "JWT_ALGORITHMS": "HS256", "JWT_PUBLIC_KEY_PEM": "sekrit"}),
+    ("a blank secret is no secret", {**BASE_ENV, "JWT_ALGORITHMS": "HS256", "JWT_PUBLIC_KEY_PEM": " \t "}),
     ("empty optional strings become absent", {**BASE_ENV, "JWT_ISSUER": "", "JWT_AUDIENCE": "", "JWT_JWKS_URL": ""}),
     # Present-but-empty is different from absent for the security headers.
     ("an empty security header is kept", {**BASE_ENV, "SECURITY_CSP": ""}),
@@ -200,6 +207,16 @@ INVALID: list[tuple[str, dict[str, str]]] = [
             "JWT_PUBLIC_KEY_PEM": "-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----",
         },
     ),
+    ("HMAC combined with an ssh key", {**BASE_ENV, "JWT_ALGORITHMS": "HS256", "JWT_PUBLIC_KEY_PEM": "ssh-rsa AAAA"}),
+    (
+        "HMAC combined with an ssh key after whitespace",
+        {**BASE_ENV, "JWT_ALGORITHMS": "HS256", "JWT_PUBLIC_KEY_PEM": "\n ssh-ed25519 AAAA"},
+    ),
+    (
+        "HMAC combined with a public key without its PEM header lines",
+        {**BASE_ENV, "JWT_ALGORITHMS": "HS256", "JWT_PUBLIC_KEY_PEM": BARE_KEY},
+    ),
+    ("a blank bearer token", {**BASE_ENV, "WORKER_BEARER_TOKEN": " " * 40}),
     # Numeric settings are parsed with int()/float(), which raise rather than
     # coerce. A Worker that started with a silently-zeroed limit would have
     # the protection disabled and no sign of it.

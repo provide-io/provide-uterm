@@ -513,3 +513,30 @@ async def test_route_webhooks_register_encrypts_secret_when_key_configured(monke
     stored = store.load_webhooks("w1")[0]["secret"]
     assert stored.startswith("enc:v1:")
     assert "mysecret" not in stored
+
+
+_PASSWORD = "hunter2"  # pragma: allowlist secret
+_HOOK = f"https://user:{_PASSWORD}@example.com/hook?key={_PASSWORD}"
+_SHOWN = "https://***@example.com/hook?***"
+
+
+async def test_a_webhook_is_listed_without_the_credentials_in_its_url() -> None:
+    runtime = _Runtime(_make_store())
+    path = "/api/sessions/w1/webhooks"
+    created = await route_webhooks(runtime, _req(path, method="POST", body={"url": _HOOK}), path, path, "POST", "w1")
+    listed = await route_webhooks(runtime, _req(path), path, path, "GET", "w1")
+    assert json.loads(created.body)["url"] == _SHOWN
+    assert [hook["url"] for hook in json.loads(listed.body)["webhooks"]] == [_SHOWN]
+    assert [hook["url"] for hook in runtime.store.load_webhooks("w1")] == [_HOOK]
+
+
+@pytest.mark.parametrize("error", [TimeoutError, RuntimeError])
+async def test_a_failed_delivery_is_logged_without_the_credentials(
+    error: type[Exception], caplog: pytest.LogCaptureFixture
+) -> None:
+    async def fetch(url: str, **_options: Any) -> None:
+        raise error(f"cannot load: {url}")
+
+    await _deliver_webhook(_HOOK, {}, None, _fetch=fetch)
+    assert f"url={_SHOWN}" in caplog.text
+    assert _PASSWORD not in caplog.text

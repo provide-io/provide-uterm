@@ -176,11 +176,15 @@ func copyMap(m map[string]any) map[string]any {
 // _manager_config_dir (the bare default is empty).
 func managerConfigDir() string { return strings.TrimSpace(DefaultManagerConfig().SpawnConfigDir) }
 
+// absolutePath is filepath.Abs, swappable in tests: it fails only without a
+// working directory, which not every platform can be made to lose.
+var absolutePath = filepath.Abs
+
 // realpath resolves p to an absolute, symlink-resolved path (best effort for
 // non-existent leaves), matching os.path.realpath semantics closely enough for
 // the containment check.
 func realpath(p string) string {
-	abs, err := filepath.Abs(p)
+	abs, err := absolutePath(p)
 	if err != nil {
 		abs = p
 	}
@@ -237,13 +241,7 @@ func validateConfigPath(configPath, configDirEnv string, getenv func(string) str
 // isRelativeTo reports whether child is base or a descendant of base.
 func isRelativeTo(child, base string) bool {
 	rel, err := filepath.Rel(base, child)
-	if err != nil {
-		return false
-	}
-	if rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return false
-	}
-	return true
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // sortedStrings returns a sorted copy of s (used for deterministic error text).

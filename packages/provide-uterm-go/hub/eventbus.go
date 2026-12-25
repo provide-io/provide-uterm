@@ -145,14 +145,8 @@ func (b *EventBus) deliver(sub *Subscription, workerID string, event map[string]
 			return
 		}
 	}
-	if sub.pattern != nil {
-		screen := extractScreen(event)
-		if len(screen) > b.maxMatchInputChars {
-			screen = screen[:b.maxMatchInputChars]
-		}
-		if !sub.pattern.MatchString(screen) {
-			return
-		}
+	if sub.pattern != nil && !screenMatches(event, sub.pattern, b.maxMatchInputChars) {
+		return
 	}
 	item := map[string]any{"worker_id": workerID}
 	for k, v := range event {

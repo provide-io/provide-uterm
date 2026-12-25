@@ -518,8 +518,8 @@ public sealed partial class UtermServer
                 ["screen"] = screen,
                 ["ts"] = _clock.Wall(),
             };
-            if (!_deps.Hub.Conn.UpdateLastSnapshot(workerId, worker, snap)) return false;
-            await _deps.Hub.Conn.BroadcastToBrowsersAsync(workerId, snap, cancellationToken)
+            if (_deps.Hub.Conn.CommitSnapshot(workerId, worker, snap) is not { } committed) return false;
+            await _deps.Hub.Conn.BroadcastToBrowsersAsync(workerId, committed, cancellationToken)
                 .ConfigureAwait(false);
             return true;
         }

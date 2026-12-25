@@ -19,6 +19,8 @@ import (
 	"time"
 
 	ptel "github.com/provide-io/provide-telemetry/go"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
 // WebhookIDPOptions configures a WebhookIdentityProvider; zero values take the
@@ -31,6 +33,8 @@ type WebhookIDPOptions struct {
 	ForwardHeaders        Set
 	ForwardCookies        Set
 	RequireResponseNonce  bool
+	// Guard rules on where the request goes. Nil is one with the defaults.
+	Guard *egress.Guard
 	// AuditHook, when set, receives the structured failure audit event
 	// (action, detail) mirroring audit_event("auth.webhook_idp_failure", ...).
 	AuditHook func(action string, detail map[string]any)
@@ -48,13 +52,12 @@ type WebhookIdentityProvider struct {
 	ForwardCookies        Set
 	RequireResponseNonce  bool
 
-	replay     *boundedReplayCache
-	httpClient *http.Client
-	resolver   HostResolver
-	now        func() float64
-	nonceGen   func() string
-	auditHook  func(action string, detail map[string]any)
-	logger     *slog.Logger
+	replay    *boundedReplayCache
+	client    *egress.WebhookClient
+	now       func() float64
+	nonceGen  func() string
+	auditHook func(action string, detail map[string]any)
+	logger    *slog.Logger
 }
 
 // NewWebhookIdentityProvider ports the __init__, including the on_failure
@@ -93,8 +96,7 @@ func NewWebhookIdentityProvider(url string, opts WebhookIDPOptions) (*WebhookIde
 		ForwardCookies:        forwardCookies,
 		RequireResponseNonce:  opts.RequireResponseNonce,
 		replay:                newBoundedReplayCache(DefaultMaxAgeS, replayCacheMaxEntries),
-		httpClient:            &http.Client{Timeout: time.Duration(timeout * float64(time.Second))},
-		resolver:              defaultResolver,
+		client:                opts.Guard.WebhookClient(time.Duration(timeout * float64(time.Second))),
 		now:                   wallClock,
 		nonceGen:              func() string { return tokenURLSafe(16) },
 		auditHook:             opts.AuditHook,
@@ -117,10 +119,11 @@ func (w *WebhookIdentityProvider) Authenticate(ctx context.Context, req *Request
 	if err == nil {
 		return principal, nil
 	}
-	w.logger.Warn("webhook_auth_failed", "url", w.URL, "error", err, "on_failure", w.OnFailure)
+	shown, said := egress.DisplayURL(w.URL), egress.ErrorText(err)
+	w.logger.Warn("webhook_auth_failed", "url", shown, "error", said, "on_failure", w.OnFailure)
 	if w.auditHook != nil {
 		w.auditHook("auth.webhook_idp_failure",
-			map[string]any{"url": w.URL, "on_failure": w.OnFailure, "error": err.Error()})
+			map[string]any{"url": shown, "on_failure": w.OnFailure, "error": said})
 	}
 	if w.OnFailure == "viewer" {
 		return &Principal{SubjectID: "anonymous", Roles: NewSet("viewer"), Scopes: NewSet(), Claims: map[string]any{}}, nil
@@ -145,9 +148,6 @@ func (w *WebhookIdentityProvider) resolve(ctx context.Context, req *Request) (*P
 		reqHeaders["X-Uterm-Signature"] = BuildWebhookSignature(w.Secret, body, ts)
 	}
 
-	if err := AssertWebhookTargetAllowed(ctx, w.URL, w.resolver); err != nil {
-		return nil, err
-	}
 	respBody, respHeaders, err := w.post(ctx, body, reqHeaders)
 	if err != nil {
 		return nil, err
@@ -161,12 +161,14 @@ func (w *WebhookIdentityProvider) resolve(ctx context.Context, req *Request) (*P
 }
 
 func (w *WebhookIdentityProvider) post(ctx context.Context, body []byte, headers map[string]string) ([]byte, http.Header, error) {
-	// The egress check has parsed this URL already, so building cannot fail.
-	httpReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, w.URL, bytes.NewReader(body))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, w.URL, bytes.NewReader(body))
+	if err != nil {
+		return nil, nil, err
+	}
 	for k, v := range headers {
 		httpReq.Header.Set(k, v)
 	}
-	resp, err := w.httpClient.Do(httpReq)
+	resp, err := w.client.Do(httpReq)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -175,7 +177,7 @@ func (w *WebhookIdentityProvider) post(ctx context.Context, body []byte, headers
 	if err != nil {
 		return nil, nil, err
 	}
-	if resp.StatusCode >= 400 {
+	if resp.StatusCode/100 != 2 { // a redirect too: nobody has checked where it leads
 		return nil, nil, fmt.Errorf("webhook IdP returned status %d", resp.StatusCode)
 	}
 	return content, resp.Header, nil

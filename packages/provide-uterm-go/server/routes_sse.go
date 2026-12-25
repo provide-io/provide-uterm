@@ -47,10 +47,6 @@ func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	var eventTypes []string
-	if et := r.URL.Query().Get("event_types"); et != "" {
-		eventTypes = splitCSV(et)
-	}
 	// A share viewer's stream is registered so a revoke can end it, then checked
 	// once registered: a revoke between the read check and here would otherwise
 	// miss it.
@@ -66,12 +62,11 @@ func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	sub, cancel, err := bus.Watch(id, eventTypes, pattern)
-	if err != nil {
-		detailError(w, http.StatusInternalServerError, err.Error())
+	source, ok := s.openEvents(w, r, bus, id, pattern)
+	if !ok {
 		return
 	}
-	defer cancel()
+	defer source.Close()
 	w.WriteHeader(http.StatusOK)
 	// Flush the headers immediately so the client's response is delivered before
 	// the first event (SSE clients block on Do() until headers arrive).
@@ -92,10 +87,19 @@ func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
 			if !sseWrite(w, flusher, canFlush, []byte(`{"type":"heartbeat"}`)) {
 				return
 			}
-		case evt, open := <-sub.Queue:
-			if !open || evt == nil {
+		case evt := <-source.Queue:
+			if evt == nil {
 				sseWrite(w, flusher, canFlush, []byte(`{"type":"worker_disconnected"}`))
 				return
+			}
+			evt, err := source.show(r.Context(), evt)
+			if err != nil {
+				// What must be hidden is no longer known; the reader may ask again.
+				s.logger.Warn("events_output_policy_unavailable", "worker_id", id, "error", err.Error())
+				return
+			}
+			if evt == nil {
+				continue
 			}
 			data, mErr := json.Marshal(evt)
 			if mErr != nil {

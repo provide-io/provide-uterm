@@ -18,28 +18,11 @@ import (
 	"testing"
 )
 
-// TestUnusableRequestsCorpus replays security_requests_golden.json against the
-// whole server holding one stopped session, s1: a request no handler can use is
-// a 422 that says why, and it changes nothing.
-func TestUnusableRequestsCorpus(t *testing.T) {
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/security_requests_golden.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var corpus struct {
-		Rows []struct {
-			Name, Method, Path string
-			Body, Detail       *string
-			Status             int
-			Sessions           []string
-		} `json:"unusable"`
-	}
-	if err := json.Unmarshal(raw, &corpus); err != nil {
-		t.Fatal(err)
-	}
-	if len(corpus.Rows) == 0 {
-		t.Fatal("unusable has no rows")
-	}
+type doRequest func(method, target, body string) *httptest.ResponseRecorder
+
+// headerServer is the packaged server, and requests to it as the admin alice.
+func headerServer(t *testing.T) (*serverBundle, doRequest) {
+	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "server.toml")
 	config := fmt.Sprintf(`
@@ -74,14 +57,53 @@ store_type = "null"
 		bundle.srv.Handler().ServeHTTP(rec, req)
 		return rec
 	}
+	return bundle, do
+}
+
+// TestUnusableRequestsCorpus replays security_requests_golden.json against the
+// whole server holding one stopped session, s1: a request no handler can use is
+// a 422 that says why, and it changes nothing.
+func TestUnusableRequestsCorpus(t *testing.T) {
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/security_requests_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		Rows []struct {
+			Name, Method, Path string
+			Body, Detail       *string
+			Status             int
+			Sessions           []string
+		} `json:"unusable"`
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil {
+		t.Fatal(err)
+	}
+	if len(corpus.Rows) == 0 {
+		t.Fatal("unusable has no rows")
+	}
+	bundle, do := headerServer(t)
 	for _, def := range bundle.registry.ListWithDefinitions(t.Context()) {
 		if err := bundle.registry.DeleteSession(t.Context(), def.Definition.SessionID); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if rec := do("POST", "/api/sessions", `{"session_id": "s1"}`); rec.Code != http.StatusOK {
-		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	// A session that stopped long ago, and a fan-out group of it.
+	var group struct {
+		ID string `json:"group_id"`
 	}
+	seed := func() {
+		if rec := do("POST", "/api/sessions", `{"session_id": "s1"}`); rec.Code != http.StatusOK {
+			t.Fatalf("%d %s", rec.Code, rec.Body.String())
+		}
+		stopped := 1.0
+		bundle.registry.entries["s1"].stoppedAt = &stopped
+		rec := do("POST", "/api/fanout/groups", `{"worker_ids": ["s1"]}`)
+		if err := json.Unmarshal(rec.Body.Bytes(), &group); err != nil || group.ID == "" {
+			t.Fatalf("%d %s", rec.Code, rec.Body.String())
+		}
+	}
+	seed()
 	for _, row := range corpus.Rows {
 		if strings.HasPrefix(row.Path, "/api/profiles") {
 			continue // the packaged server has no profile store; replayed in package server
@@ -90,7 +112,7 @@ store_type = "null"
 		if row.Body != nil {
 			body = *row.Body
 		}
-		rec := do(row.Method, row.Path, body)
+		rec := do(row.Method, strings.Replace(row.Path, "{group}", group.ID, 1), body)
 		var answer map[string]any
 		_ = json.Unmarshal(rec.Body.Bytes(), &answer)
 		if rec.Code != row.Status || row.Detail != nil && answer["detail"] != *row.Detail {
@@ -102,7 +124,23 @@ store_type = "null"
 		}
 		if !reflect.DeepEqual(sessions, row.Sessions) {
 			t.Errorf("%s: left %v, want %v", row.Name, sessions, row.Sessions)
-			do("POST", "/api/sessions", `{"session_id": "s1"}`)
 		}
+		if len(sessions) == 0 {
+			seed()
+		}
+	}
+}
+
+// Who connects owns the session, and it carries the tags that were asked for.
+func TestQuickConnectKeepsOwnerAndTags(t *testing.T) {
+	_, do := headerServer(t)
+	rec := do("POST", "/api/connect", `{"connector_type": "shell", "tags": ["x", " y "]}`)
+	var answer struct {
+		Owner, Visibility string
+		Tags              []string
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil || rec.Code != http.StatusOK ||
+		answer.Owner != "alice" || answer.Visibility != "private" || !reflect.DeepEqual(answer.Tags, []string{"x", "y"}) {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}
 }

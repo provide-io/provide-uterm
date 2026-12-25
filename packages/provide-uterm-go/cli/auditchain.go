@@ -6,15 +6,15 @@
 package cli
 
 import (
-	"bufio"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
+	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // genesisHash is the prev_hash of the very first record in a chain (64 hex
@@ -84,24 +84,26 @@ func canonicalPayload(record map[string]any) ([]byte, error) {
 	return []byte(b.String()), nil
 }
 
-// verifyAuditLog verifies an on-disk JSONL audit log. Mirrors verify_audit_log.
+// lineEnds makes every line end one, as Python reads a text file.
+var lineEnds = strings.NewReplacer("\r\n", "\n", "\r", "\n")
+
+// maxRecordDepth is how deep a record may nest, itself included, so that no line
+// can exhaust the stack of whoever checks the log. Mirrors MAX_RECORD_DEPTH.
+const maxRecordDepth = 64
+
+// verifyAuditLog verifies an on-disk JSONL audit log. Every log gets a verdict:
+// a line that is not UTF-8, not JSON, holds a lone surrogate or nests deeper
+// than maxRecordDepth is an "unparseable line". Mirrors verify_audit_log.
 func verifyAuditLog(path string, head *expectedHead) verifyResult {
-	f, err := os.Open(path) //nolint:gosec // path is an operator-supplied audit log
+	log, err := os.ReadFile(path) //nolint:gosec // path is an operator-supplied audit log
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return verifyResult{Reason: "audit log not found"}
-		}
 		return verifyResult{Reason: "audit log not found"}
 	}
-	defer f.Close() //nolint:errcheck // read-only file
-
 	var records []map[string]any
-	scanner := bufio.NewScanner(f)
-	scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
 	lineNo := 0
-	for scanner.Scan() {
+	for line := range strings.SplitSeq(lineEnds.Replace(string(log)), "\n") {
 		lineNo++
-		line := strings.TrimSpace(scanner.Text())
+		line = strings.TrimSpace(line)
 		if line == "" {
 			continue
 		}
@@ -116,9 +118,6 @@ func verifyAuditLog(path string, head *expectedHead) verifyResult {
 		}
 		records = append(records, rec)
 	}
-	if err := scanner.Err(); err != nil {
-		return verifyResult{Reason: "audit log not found"}
-	}
 	return verifyRecords(records, head)
 }
 
@@ -129,9 +128,11 @@ var errDuplicateField = errors.New("a field is given twice")
 // as json.Number (Python's json.loads keeps the int/float distinction, which is
 // load-bearing for canonical re-serialization). A name given twice in one object
 // is refused: only one of the two would be hashed, and readers differ on which.
+// So is what has no UTF-8 form to hash: this decoder would read U+FFFD instead,
+// and the record would be judged for a text it does not hold.
 func parseRecordLine(line string) (map[string]any, error) {
-	if !json.Valid([]byte(line)) {
-		return nil, errors.New("not one JSON value")
+	if !utf8.ValidString(line) || !json.Valid([]byte(line)) {
+		return nil, errors.New("not one JSON value in UTF-8")
 	}
 	dec := json.NewDecoder(strings.NewReader(line))
 	dec.UseNumber()
@@ -143,7 +144,46 @@ func parseRecordLine(line string) (map[string]any, error) {
 	if !ok {
 		return nil, errors.New("record is not an object")
 	}
+	if nestsDeeper(m, maxRecordDepth) || hasLoneSurrogate(line) {
+		return nil, errors.New("no canonical form")
+	}
 	return m, nil
+}
+
+// nestsDeeper reports whether value holds more than limit containers inside one
+// another, itself included.
+func nestsDeeper(value any, limit int) bool {
+	switch v := value.(type) {
+	case map[string]any:
+		for _, item := range v {
+			if nestsDeeper(item, limit-1) {
+				return true
+			}
+		}
+		return limit < 1
+	case []any:
+		for _, item := range v {
+			if nestsDeeper(item, limit-1) {
+				return true
+			}
+		}
+		return limit < 1
+	}
+	return false
+}
+
+// escapes matches one JSON escape, a surrogate pair as one.
+var escapes = regexp.MustCompile(`(?i)\\(?:ud[89ab][0-9a-f]{2}\\ud[c-f][0-9a-f]{2}|u[0-9a-f]{4}|.)`)
+
+// hasLoneSurrogate reports whether line, which is valid JSON, escapes half of a
+// character ("\ud800").
+func hasLoneSurrogate(line string) bool {
+	for _, escape := range escapes.FindAllString(line, -1) {
+		if len(escape) == 6 && strings.EqualFold(escape[1:3], "ud") && escape[3] > '7' {
+			return true
+		}
+	}
+	return false
 }
 
 // decodeUnique reads the next value of dec, which holds valid JSON, refusing an

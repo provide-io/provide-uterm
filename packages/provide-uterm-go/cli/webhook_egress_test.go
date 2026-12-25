@@ -12,10 +12,15 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -233,9 +238,14 @@ func buildForWebhooksWithResolver(
 	cfg.Sessions = cfg.Sessions[:1]
 	cfg.Sessions[0].SessionID = egressSessionID
 	cfg.Sessions[0].AutoStart = false
-	// dev_token mints a JWT the standard validator accepts, so the tests can
-	// present a real admin bearer token instead of bypassing authentication.
-	cfg.Auth.Mode = "dev_token"
+	// The dev identity provider mints a JWT the standard validator accepts, so
+	// the tests can present a real admin bearer token instead of bypassing
+	// authentication. It is set up here because the server itself refuses to on
+	// a routable bind.
+	token, err := serverauth.SetupDevIDP(&cfg.Auth, serverauth.DevIDPOptions{TokenPath: filepath.Join(t.TempDir(), "token")})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if mutate != nil {
 		mutate(cfg)
 	}
@@ -243,6 +253,7 @@ func buildForWebhooksWithResolver(
 	if err != nil {
 		t.Fatalf("buildServerFromConfig: %v", err)
 	}
+	bundle.devToken = token
 	t.Cleanup(func() { _ = bundle.engine.Close(context.Background()) })
 	t.Cleanup(bundle.webhooks.Shutdown)
 	return bundle
@@ -362,7 +373,7 @@ func TestLoopbackDeliveryRefusedWhileSessionHoldsLiveTunnelShare(t *testing.T) {
 	tunnelID := mintTunnelShare(t, b)
 	registerWebhookFor(t, b, tunnelID, dest)
 
-	b.registry.EventBus().Enqueue(tunnelID, map[string]any{"type": "output", "data": map[string]any{}})
+	b.hub.EventBus().Enqueue(tunnelID, map[string]any{"type": "output", "data": map[string]any{}})
 
 	// The refusal is what the operator sees, so the counter is the assertion —
 	// and it also serialises the check: once it has ticked, the delivery
@@ -404,7 +415,7 @@ func TestLoopbackDeliveryProceedsWithoutALiveTunnelShare(t *testing.T) {
 		registerWebhookFor(t, b, tunnelID, dest)
 		expire(t, b, tunnelID)
 
-		b.registry.EventBus().Enqueue(tunnelID, map[string]any{"type": "output", "data": map[string]any{}})
+		b.hub.EventBus().Enqueue(tunnelID, map[string]any{"type": "output", "data": map[string]any{}})
 		select {
 		case got := <-received:
 			if got["session_id"] != tunnelID {
@@ -430,5 +441,56 @@ func TestNonHTTPSchemeRefused(t *testing.T) {
 		"http:///hook", // no host at all
 	} {
 		assertRegistration(t, "unusable scheme", nil, dest, false)
+	}
+}
+
+// TestEgressProxyCarriesEveryWebhook: security.egress_proxy_url reaches the
+// guard of each webhook the server calls, names go to the proxy unresolved, and
+// nothing goes around it.
+func TestEgressProxyCarriesEveryWebhook(t *testing.T) {
+	var mu sync.Mutex
+	asked := map[string]bool{}
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		asked[r.URL.Host] = true
+		_, _ = w.Write([]byte(`{"allow":true}`))
+	}))
+	defer proxy.Close()
+	b := buildForWebhooksWithResolver(t, func(cfg *serverconfig.UtermServerConfig) {
+		url := egress.ProxyURL(proxy.URL)
+		cfg.Security.EgressProxyURL = &url
+		authz, record := "http://authz.invalid/in", "http://recording.invalid/in"
+		cfg.Governance.AuthzWebhookURL = &authz
+		cfg.Recording.StoreType, cfg.Recording.WebhookURL = "webhook", &record
+	}, func(_ context.Context, host string) ([]string, error) {
+		t.Errorf("%s was resolved", host)
+		return nil, errors.New("SERVFAIL")
+	})
+	if status, body := registerWebhook(t, b, "http://hook.invalid/in"); status != http.StatusOK {
+		t.Fatalf("register = %d %v", status, body)
+	}
+	b.hub.EventBus().Enqueue(egressSessionID, map[string]any{"type": "output"})
+	if status, body := call(t, b, http.MethodGet, "/api/sessions/"+egressSessionID+"/recording", nil); status != http.StatusOK {
+		t.Fatalf("recording = %d %v", status, body)
+	}
+	for _, host := range []string{"authz.invalid", "recording.invalid", "hook.invalid"} {
+		waitFor(t, host+" to be asked for through the proxy", func() bool {
+			mu.Lock()
+			defer mu.Unlock()
+			return asked[host]
+		})
+	}
+}
+
+// A proxy that is not one stops the server from being built, without its value
+// in the message.
+func TestUnusableEgressProxyRefusesToStart(t *testing.T) {
+	cfg := serverconfig.DefaultServerConfig()
+	url := egress.ProxyURL("socks5://ops:hunter2@proxy.example:1080") // pragma: allowlist secret
+	cfg.Security.EgressProxyURL = &url
+	_, err := buildServerFromConfig(context.Background(), cfg, "")
+	if err == nil || strings.Contains(err.Error(), "hunter2") {
+		t.Errorf("got %v", err)
 	}
 }

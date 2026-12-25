@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Text;
 using System.Text.Json;
 using Provide.Uterm.Cli;
 using Provide.Uterm.ControlChannel;
@@ -31,12 +32,14 @@ public class AuditChainTests
                 },
                 ensureAscii: false));
 
-    private static AuditChain.VerifyResult VerifyText(string text)
+    private static AuditChain.VerifyResult VerifyText(string text) => VerifyBytes(Encoding.UTF8.GetBytes(text));
+
+    private static AuditChain.VerifyResult VerifyBytes(byte[] bytes)
     {
         var path = Path.GetTempFileName();
         try
         {
-            File.WriteAllText(path, text);
+            File.WriteAllBytes(path, bytes);
             return AuditChain.VerifyAuditLog(path);
         }
         finally
@@ -72,6 +75,35 @@ public class AuditChainTests
             AssertResult(row, VerifyText(row.GetProperty("text").GetString()!));
         }
     }
+
+    [Fact]
+    public void Bytes_no_parser_can_read_get_the_reference_verdict()
+    {
+        Assert.Equal(AuditChain.MaxRecordDepth, Golden.GetProperty("max_record_depth").GetInt32());
+        var rows = Golden.GetProperty("unreadable").EnumerateArray().ToList();
+        Assert.Equal(11, rows.Count);
+        foreach (var row in rows)
+        {
+            AssertResult(row, VerifyBytes(Convert.FromHexString(row.GetProperty("bytes_hex").GetString()!)));
+        }
+    }
+
+    // Only the depth decides, not the parser: a repeated field is named first,
+    // as deep as the parser is asked to look, and no depth overflows the stack.
+    [Theory]
+    [InlineData(200, "{\"a\":1,\"a\":2}", "duplicate field on line 1")]
+    [InlineData(200, "1", "unparseable line 1")]
+    [InlineData(200_000, "1", "unparseable line 1")]
+    public void Nesting_past_the_limit_is_a_verdict(int depth, string inner, string reason)
+    {
+        var res = VerifyText(new string('[', depth) + inner + new string(']', depth) + "\n");
+        Assert.Equal((false, reason), (res.Ok, res.Reason));
+    }
+
+    // Python's text reader keeps a byte order mark, and json refuses it.
+    [Fact]
+    public void A_byte_order_mark_is_not_skipped() =>
+        Assert.Equal("unparseable line 1", VerifyText("\ufeff[]\n").Reason);
 
     // What json.loads reads but no record can be; the last is half a surrogate pair.
     [Theory]

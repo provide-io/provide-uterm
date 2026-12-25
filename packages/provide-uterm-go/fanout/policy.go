@@ -1,0 +1,151 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+package fanout
+
+import (
+	"context"
+	"strings"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
+)
+
+const (
+	// approvalTimeoutS is how long a held command waits for a decision.
+	approvalTimeoutS = 300
+	blockedByPolicy  = "Command blocked by fan-out policy"
+	noApprovalStore  = "fan-out approval could not be recorded"
+)
+
+// PolicyGate decides whether a command may go to a group. A gate that cannot
+// decide says deny. Port of ext.FanOutPolicyGate.
+type PolicyGate interface {
+	InterceptFanout(ctx context.Context, command string, pc hub.PolicyContext, groupID string) hub.PolicyDecision
+}
+
+// ask puts d to the policy. Port of _ask_policy.
+func (c *Controller) ask(ctx context.Context, d *dispatch) hub.PolicyDecision {
+	if c.policy == nil {
+		return hub.AllowDecision()
+	}
+	role, action := strongestRole(d.principal), "fanout_send"
+	return c.policy.InterceptFanout(ctx, d.command, hub.PolicyContext{
+		WorkerID: approvalWorker(d.group.GroupID),
+		ClientID: d.principal.SubjectID,
+		Role:     &role,
+		Action:   &action,
+		Metadata: map[string]any{"is_fanout": true, "group_id": d.group.GroupID},
+	}, d.group.GroupID)
+}
+
+func strongestRole(principal *serverauth.Principal) string {
+	for _, role := range []string{"admin", "operator"} {
+		if principal.Roles.Has(role) {
+			return role
+		}
+	}
+	return "viewer"
+}
+
+func refusal(decision hub.PolicyDecision) string {
+	if decision.Reason != nil && *decision.Reason != "" {
+		return *decision.Reason
+	}
+	return blockedByPolicy
+}
+
+// approvalWorker is what stands for the group where an approval names a worker.
+func approvalWorker(groupID string) string { return "group:" + groupID }
+
+// hold keeps d until somebody decides it.
+func (c *Controller) hold(d *dispatch) Result {
+	now := c.clock.Wall()
+	request := &hub.ApprovalRequest{
+		ID: c.newID(), WorkerID: approvalWorker(d.group.GroupID), SubmitterID: d.principal.SubjectID,
+		Command: d.command, Status: hub.ApprovalPending, CreatedAt: now, ExpiresAt: now + approvalTimeoutS,
+		GroupID: &d.group.GroupID, IsFanout: true, Held: d,
+	}
+	if c.approvals == nil || !c.approvals.Add(request) {
+		return c.refusedResult(d.group.GroupID, d.command, noApprovalStore)
+	}
+	result := c.emptyResult(d.group.GroupID, d.command)
+	result.SendID, result.ApprovalID = request.ID, request.ID
+	return result
+}
+
+// Resolution is what became of a decision about a held command.
+type Resolution struct {
+	// Resolved is false when the request was not pending any more.
+	Resolved bool
+	// Delivered is false when the command was approved and reached nobody.
+	Delivered bool
+	// Detail says why not, or whom it did not reach; "" when there is nothing
+	// to say.
+	Detail string
+	// Result is what the members answered.
+	Result Result
+}
+
+// Resolve decides request, a command that [Controller.Send] held, once. Approved,
+// it is authorized again and put to the policy again: either may have come to
+// forbid it since. That the policy would hold it once more is what the approval
+// is for. Port of the fan-out half of core_orchestration.resolve_approval.
+func (c *Controller) Resolve(ctx context.Context, request *hub.ApprovalRequest, approve bool) Resolution {
+	status := hub.ApprovalRejected
+	if approve {
+		status = hub.ApprovalApproved
+	}
+	held, ok := request.Held.(*dispatch)
+	if !ok || c.approvals == nil || !c.approvals.ClaimRevision(request.ID, request.Revision, status) {
+		return Resolution{}
+	}
+	if !approve {
+		return Resolution{Resolved: true, Delivered: true}
+	}
+	resolution := delivery(c.release(ctx, held))
+	if !resolution.Delivered {
+		c.approvals.SetStatusRevision(request.ID, request.Revision, hub.ApprovalRefused)
+	}
+	return resolution
+}
+
+// release sends a held command. Port of release_approved_command.
+func (c *Controller) release(ctx context.Context, held *dispatch) Result {
+	groupID, command := held.group.GroupID, held.command
+	d, err := c.authorize(ctx, groupID, command, held.principal, held.quiesceMS, held.maxResponseMS)
+	if err != nil {
+		return c.refusedResult(groupID, command, err.Error())
+	}
+	if d == nil {
+		return c.refusedResult(groupID, command, "fan-out group not found")
+	}
+	switch decision := c.ask(ctx, d); decision.Action {
+	case "allow", "hold":
+		return c.dispatch(ctx, d)
+	default:
+		return c.refusedResult(groupID, command, refusal(decision))
+	}
+}
+
+func delivery(result Result) Resolution {
+	reached := false
+	for _, session := range result.Results {
+		reached = reached || session.OK
+	}
+	resolution := Resolution{Resolved: true, Delivered: reached, Result: result}
+	failed := strings.Join(result.FailedSessions, ",")
+	switch {
+	case result.Error != "":
+		resolution.Detail = "fanout_error:" + result.Error
+	case failed != "" && reached:
+		resolution.Detail = "fanout_partial_failure:" + failed
+	case failed != "":
+		resolution.Detail = "fanout_delivery_failed:" + failed
+	case !reached:
+		resolution.Detail = "fanout_no_targets"
+	}
+	return resolution
+}

@@ -8,13 +8,10 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"reflect"
 	"strings"
 	"testing"
-
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
 
 // egressGolden mirrors testdata/egress_golden.json, produced by the real Python
@@ -89,7 +86,7 @@ func TestEgressWebhookParity(t *testing.T) {
 		return nil, nil
 	}, nil)
 	for _, row := range g.Webhooks {
-		err := guard.AssertWebhookTargetAllowed(context.Background(), row.URL)
+		_, err := guard.WebhookRoute(context.Background(), row.URL)
 		if (err != nil) != row.Blocked {
 			t.Errorf("webhook %q: blocked=%v want %v (err=%v)", row.URL, err != nil, row.Blocked, err)
 		}
@@ -123,46 +120,6 @@ func decodeCorpus(t *testing.T, name, section string, into any) {
 	}
 }
 
-// TestWebhookTargetCorpus replays egress_golden.json: a URL that names no host
-// is refused, and so is a name that resolves to a metadata address or to none.
-func TestWebhookTargetCorpus(t *testing.T) {
-	var rows []struct {
-		Name    string
-		URL     string
-		Blocked *string
-	}
-	decodeCorpus(t, "egress", "webhooks", &rows)
-	resolver := func(_ context.Context, host string) ([]string, error) {
-		switch host {
-		case "metadata.example":
-			return []string{"169.254.169.254"}, nil
-		case "empty.example":
-			return nil, nil
-		case "broken.example":
-			return nil, errors.New("resolution failed")
-		}
-		return []string{"93.184.216.34"}, nil
-	}
-	for _, row := range rows {
-		want := ""
-		if row.Blocked != nil {
-			want = strings.ReplaceAll(*row.Blocked, "'", `"`)
-		}
-		for guard, err := range map[string]error{
-			"server": NewEgressGuard(resolver, nil).AssertWebhookTargetAllowed(context.Background(), row.URL),
-			"auth":   serverauth.AssertWebhookTargetAllowed(context.Background(), row.URL, resolver),
-		} {
-			got := ""
-			if err != nil {
-				got = err.Error()
-			}
-			if got != want {
-				t.Errorf("%s, %s: %q, want %q", guard, row.Name, got, want)
-			}
-		}
-	}
-}
-
 // TestEgressZoneIDParity replays security_connectors_golden.json (generated
 // beside the TypeScript port) through every guard: a zone id is never part of
 // the address a deny list judges.
@@ -193,7 +150,7 @@ func TestEgressZoneIDParity(t *testing.T) {
 				}
 			}
 		}
-		if err := guard.AssertWebhookTargetAllowed(ctx, "https://x.test/"); isEgressBlocked(err) != row.PermissiveBlocked {
+		if _, err := guard.WebhookRoute(ctx, "https://x.test/"); isEgressBlocked(err) != row.PermissiveBlocked {
 			t.Errorf("%s, webhook: %v", row.Address, err)
 		}
 		if _, _, err := guard.CheckWebhookDestination(ctx, "https://x.test/", false); isEgressBlocked(err) != row.StrictBlocked {

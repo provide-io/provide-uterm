@@ -19,18 +19,28 @@ import (
 )
 
 // resolveBrowserRole resolves a dashboard viewer role from the principal and the
-// session definition: "" means the caller may not view the session. Port of the
-// default-RBAC path of hub.resolve_role_for_browser (authz.can_read_session +
-// authz.resolve_browser_role).
+// session definition: "" means the caller may not view the session. Port of
+// _resolve_browser_role.
+//
+// A worker that connected without a definition has no visibility to go by. Only a
+// global admin may see it, unless auth.allow_adhoc_browser_observers opens it to
+// everybody who is signed in.
 func (s *Server) resolveBrowserRole(ctx context.Context, p *serverauth.Principal, workerID string) string {
 	def, ok := s.deps.Registry.GetDefinition(ctx, workerID)
-	if !ok {
+	switch {
+	case ok && s.deps.Authz.CanReadSession(p, def):
+		return s.deps.Authz.ResolveBrowserRole(p, def)
+	case ok:
 		return ""
-	}
-	if !s.deps.Authz.CanReadSession(p, def) {
+	case s.deps.Authz.IsAdmin(p):
+		return "admin"
+	case !s.cfg.Auth.AllowAdhocBrowserObservers:
 		return ""
+	case p.Roles.Has("operator"):
+		return "operator"
+	default:
+		return "viewer"
 	}
-	return s.deps.Authz.ResolveBrowserRole(p, def)
 }
 
 // handleBrowserWS serves /ws/browser/{id}/term — dashboard viewers + hijack

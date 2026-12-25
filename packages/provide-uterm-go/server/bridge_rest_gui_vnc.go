@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/graphical"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/gui"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/policy"
@@ -248,7 +249,7 @@ func (s *Server) dialLitevirtTarget(
 	transport := credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12})
 	if insecureNoTLS, _ := target.Config["insecure_no_tls"].(bool); insecureNoTLS {
 		for _, address := range addresses {
-			if !serverauth.ParseIP(address).IsLoopback() {
+			if !egress.ParseIP(address).IsLoopback() {
 				detailError(w, http.StatusForbidden, "insecure_no_tls only allowed for loopback endpoints")
 				return nil, "", false
 			}
@@ -262,7 +263,7 @@ func (s *Server) dialLitevirtTarget(
 		grpc.WithTransportCredentials(transport),
 		grpc.WithNoProxy(),
 		grpc.WithContextDialer(func(ctx context.Context, address string) (net.Conn, error) {
-			return dialChecked(ctx, dialConsole, "tcp", address, addresses, rfbDialTimeout)
+			return egress.DialFirst(ctx, dialConsole, "tcp", address, addresses, rfbDialTimeout)
 		}))
 	if err != nil {
 		s.logger.Info("gui_attach_litevirt_failed", "target", target.TargetID, "error", err.Error())

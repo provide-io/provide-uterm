@@ -26,17 +26,20 @@ Callers should not import the underlying HTTP library directly.
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, Any
 
 import httpcore2
 import httpx2
+
+from provide.uterm.server.connector_secrets import display_url
 
 if TYPE_CHECKING:
     from types import TracebackType
 
     from provide.uterm.server._net import EgressRoute
 
-__all__ = ["AsyncClient", "HTTPError", "Response", "async_client", "via"]
+__all__ = ["AsyncClient", "HTTPError", "Response", "async_client", "error_text", "via"]
 
 # Re-exported so call sites can annotate and catch without importing the HTTP
 # library themselves. Keeping the import in one module is what makes swapping
@@ -44,6 +47,27 @@ __all__ = ["AsyncClient", "HTTPError", "Response", "async_client", "via"]
 AsyncClient = httpx2.AsyncClient
 Response = httpx2.Response
 HTTPError = httpx2.HTTPError
+
+
+class _WithoutCredentials(logging.Filter):
+    """The library logs every request it sends, by its whole URL."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        """Keep *record*, with each URL in it as :func:`display_url` shows it."""
+        record.args = tuple(display_url(str(arg)) if isinstance(arg, httpx2.URL) else arg for arg in record.args or ())
+        return True
+
+
+logging.getLogger("httpx2").addFilter(_WithoutCredentials())
+
+
+def error_text(exc: Exception) -> str:
+    """What *exc* says, for a log: without the URL two of the library's errors quote."""
+    if isinstance(exc, httpx2.HTTPStatusError):
+        return f"HTTP {exc.response.status_code}"
+    if isinstance(exc, httpx2.InvalidURL):
+        return type(exc).__name__
+    return str(exc)
 
 
 # Request extension naming the route of that one request.

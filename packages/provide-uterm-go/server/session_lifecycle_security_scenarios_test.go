@@ -45,6 +45,7 @@ type lifecycleScenario struct {
 		OutgoingOwner  string `json:"outgoing_owner"`
 		IncomingOwner  string `json:"incoming_owner"`
 		Principal      string `json:"principal"`
+		Decision       string `json:"decision"`
 	} `json:"input"`
 	Expected map[string]any            `json:"expected"`
 	Backends map[string]lifecycleClaim `json:"backends"`
@@ -155,7 +156,7 @@ func executeLifecycleScenario(t *testing.T, scenario lifecycleScenario) lifecycl
 	case "browser_quota":
 		return executeLifecycleQuota(t, scenario)
 	case "governed_input":
-		return executeLifecycleUnsupportedGovernance(t, scenario)
+		return executeLifecycleGovernance(t, scenario)
 	case "resume_ownership":
 		return executeLifecycleResume(t, scenario)
 	case "non_owner_hijack_step":
@@ -346,45 +347,54 @@ func executeLifecycleQuota(t *testing.T, scenario lifecycleScenario) lifecycleOb
 	return observation
 }
 
-func executeLifecycleUnsupportedGovernance(t *testing.T, scenario lifecycleScenario) lifecycleObservation {
+// executeLifecycleGovernance types the payload into a session the browser owns,
+// on a server that asks a live policy webhook: one that signs its decision, or
+// answers 503 when it is unavailable.
+func executeLifecycleGovernance(t *testing.T, scenario lifecycleScenario) lifecycleObservation {
 	t.Helper()
-	url := "https://policy.example.test/input"
-	ts := newTestServer(t, func(cfg *serverconfig.UtermServerConfig, _ *Deps) {
-		cfg.Governance.PolicyWebhookURL = &url
-	})
+	input := scenario.Input
+	answer := `{"action":"` + input.Decision + `","reason":"fixture"}`
+	if input.Decision == "unavailable" {
+		answer = ""
+	}
+	endpoint := newPolicyEndpoint(t, answer)
+	ts := newTestServer(t, governedBy(endpoint, nil))
 	ts.srv.MarkReady()
-	worker := ts.setupWorker(t, scenario.Input.WorkerID)
+	worker := ts.setupWorker(t, input.WorkerID)
 	httpSrv := httptest.NewServer(ts.srv.Handler())
 	defer httpSrv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
 
-	client := httpSrv.Client()
-	createBody := `{"name":"governed","worker_ids":["` + scenario.Input.WorkerID + `"]}`
-	code, body := lifecycleHTTPRequest(t, client, http.MethodPost, httpSrv.URL+"/api/fanout/groups", createBody)
-	if code != http.StatusOK {
-		t.Fatalf("create governed group = %d: %s", code, body)
-	}
-	var created map[string]any
-	if err := json.Unmarshal(body, &created); err != nil {
-		t.Fatal(err)
-	}
-	groupID, _ := created["group_id"].(string)
-	before := len(workerSent(worker))
-	code, body = lifecycleHTTPRequest(t, client, http.MethodPost, httpSrv.URL+"/api/fanout/groups/"+groupID+"/send", `{"data":"`+scenario.Input.Payload+`"}`)
-	if code != http.StatusNotImplemented || len(workerSent(worker)) != before {
-		t.Fatalf("configured governance = %d body=%s worker=%v", code, body, workerSent(worker))
-	}
+	browser := dialBrowser(t, ctx, "ws"+strings.TrimPrefix(httpSrv.URL, "http")+"/ws/browser/"+input.WorkerID+"/term",
+		"admin1", "admin")
+	defer func() { _ = browser.conn.Close(websocket.StatusNormalClosure, "") }()
+	browser.waitFrame(t, "hello", 5*time.Second)
+	browser.send(t, ctx, map[string]any{"type": "hijack_request"})
+	browser.waitFrameWhere(t, "hijack_state", 5*time.Second, func(frame map[string]any) bool {
+		return frame["owner"] == "me"
+	})
+	browser.send(t, ctx, map[string]any{"type": "input", "data": input.Payload + "\n"})
 
 	observation := emptyLifecycleObservation(scenario)
-	observation.Route = "http"
-	observation.StatusCode = http.StatusNotImplemented
-	observation.Error = lifecycleString("unsupported_governance")
-	observation.PolicyDecision = lifecycleString("unsupported")
+	observation.Route = "browser_websocket"
+	observation.StatusCode = http.StatusSwitchingProtocols
+	if input.Decision == "allow" {
+		waitUntil(t, 5*time.Second, func() bool { return worker.typed(t) == input.Payload+"\n" })
+		observation.DeliveredPayloads = append(observation.DeliveredPayloads, input.Payload)
+	} else {
+		refusal := browser.waitFrame(t, "error", 5*time.Second)
+		if refusal["message"] != "Command part blocked by policy: "+input.Payload+"\n" || worker.typed(t) != "" {
+			t.Fatalf("%s: told %v, typed %q", input.Decision, refusal, worker.typed(t))
+		}
+		observation.Error = lifecycleString("policy_denied")
+		if input.Decision == "unavailable" {
+			observation.Error = lifecycleString("governance_unavailable")
+		}
+	}
+	observation.PolicyDecision = lifecycleString(input.Decision)
+	observation.SignedRequest = len(endpoint.signedRequests()) == 1
 	return observation
-}
-
-func lifecycleHTTPRequest(t *testing.T, client *http.Client, method, url, body string) (int, []byte) {
-	t.Helper()
-	return lifecycleHTTPRequestAs(t, client, method, url, body, "admin1")
 }
 
 // lifecycleHTTPRequestAs is lifecycleHTTPRequest for a named admin principal,

@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -18,6 +19,9 @@ public static class AuditChain
 {
     public const string GenesisHash = "0000000000000000000000000000000000000000000000000000000000000000";
 
+    /// <summary>How deep a line of the log may nest, the record itself being 1.</summary>
+    public const int MaxRecordDepth = 64;
+
     private static readonly string[] PayloadKeys =
     [
         "seq", "ts", "mono_ns", "action", "principal",
@@ -31,6 +35,9 @@ public static class AuditChain
     ];
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, throwOnInvalidBytes: true);
+
+    // Deeper than a record may nest, so that the verdict is ours and not the parser's.
+    private static readonly JsonDocumentOptions ParserOptions = new() { MaxDepth = 1000 };
 
     public sealed class VerifyResult
     {
@@ -63,8 +70,10 @@ public static class AuditChain
 
     /// <summary>
     /// Verify an on-disk JSONL audit log. Blank lines are skipped. A line that is
-    /// not JSON is reported as <c>unparseable line N</c> (1-based), and an object
-    /// naming a field twice, at any depth, as <c>duplicate field on line N</c>.
+    /// not UTF-8, not JSON, holds a lone surrogate or nests deeper than
+    /// <see cref="MaxRecordDepth"/> is reported as <c>unparseable line N</c>
+    /// (1-based), and an object naming a field twice, at any depth, as
+    /// <c>duplicate field on line N</c>.
     /// </summary>
     public static VerifyResult VerifyAuditLog(string path, ExpectedHead? head = null)
     {
@@ -75,27 +84,37 @@ public static class AuditChain
 
         var records = new List<Dictionary<string, object?>?>();
         var lineNo = 0;
-        foreach (var line in File.ReadLines(path))
+
+        // Latin-1 gives each byte its own character, so the lines are split
+        // before anything is decoded and one bad byte costs one line.
+        using var reader = new StreamReader(path, Encoding.Latin1, detectEncodingFromByteOrderMarks: false);
+        while (reader.ReadLine() is { } bytes)
         {
             lineNo++;
-            if (string.IsNullOrWhiteSpace(line))
-            {
-                continue;
-            }
-
             try
             {
-                using var doc = JsonDocument.Parse(line);
+                var line = StrictUtf8.GetString(Encoding.Latin1.GetBytes(bytes)).Trim();
+                if (line.Length == 0)
+                {
+                    continue;
+                }
+
+                using var doc = JsonDocument.Parse(line, ParserOptions);
                 if (NamesAFieldTwice(doc.RootElement))
                 {
                     return Bad($"duplicate field on line {lineNo}", records.Count, lineNo);
+                }
+
+                if (NestsDeeperThan(doc.RootElement, MaxRecordDepth))
+                {
+                    return Bad($"unparseable line {lineNo}", records.Count, lineNo);
                 }
 
                 records.Add(doc.RootElement.ValueKind == JsonValueKind.Object
                     ? ControlChannel.ControlChannelCodec.JsonElementToDictionary(doc.RootElement)
                     : null);
             }
-            catch (Exception ex) when (ex is JsonException or InvalidOperationException)
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException or DecoderFallbackException)
             {
                 // InvalidOperationException: a string escaping half a surrogate pair,
                 // which parses and only fails when it is read.
@@ -219,8 +238,28 @@ public static class AuditChain
         }
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        return el.EnumerateObject().Any(p => !seen.Add(p.Name) || NamesAFieldTwice(p.Value));
+        return el.EnumerateObject().Any(p => !seen.Add(NameOf(p)) || NamesAFieldTwice(p.Value));
     }
+
+    /// <summary>The field's name; as it was written when it escapes half a surrogate pair.</summary>
+    private static string NameOf(JsonProperty property)
+    {
+        try
+        {
+            return property.Name;
+        }
+        catch (InvalidOperationException)
+        {
+            return Encoding.UTF8.GetString(JsonMarshal.GetRawUtf8PropertyName(property));
+        }
+    }
+
+    private static bool NestsDeeperThan(JsonElement el, int depth) => el.ValueKind switch
+    {
+        JsonValueKind.Object => depth == 0 || el.EnumerateObject().Any(p => NestsDeeperThan(p.Value, depth - 1)),
+        JsonValueKind.Array => depth == 0 || el.EnumerateArray().Any(item => NestsDeeperThan(item, depth - 1)),
+        _ => false,
+    };
 
     /// <summary>The record's sequence number; null when absent or not a 64-bit integer.</summary>
     private static long? SeqOf(Dictionary<string, object?> rec) =>

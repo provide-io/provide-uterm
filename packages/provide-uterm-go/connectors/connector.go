@@ -14,9 +14,7 @@
 // reference chat connector; the Go shell connector instead spawns a real local
 // shell in a PTY (creack/pty), because the Go port is used to actually host
 // terminals. The transport connectors also run a background reader goroutine
-// (inside TransportSession) rather than the Python poll_messages pull loop, so
-// Events() surfaces the buffered raw chunks that the Python poll_messages would
-// have returned.
+// (inside TransportSession) rather than the Python poll_messages pull loop.
 package connectors
 
 import (
@@ -62,8 +60,6 @@ type Connector interface {
 	Snapshot() session.Snapshot
 	// Analysis returns a human-readable multi-line analysis string.
 	Analysis() string
-	// Events returns the buffered raw-output events observed since Start.
-	Events() []map[string]any
 	// Session exposes the live TransportSession, or nil when not connected.
 	Session() *termsession.TransportSession
 }

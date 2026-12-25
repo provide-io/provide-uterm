@@ -1165,6 +1165,13 @@ class TestKills:
         egress.assert_awaited_once_with("ssh", {"host": "h"}, block_private=True)
         assert reg._sessions["n"].connector_config == {"host": "h"}
 
+    async def test_a_field_of_the_wrong_type_is_named_in_the_refusal(self) -> None:
+        reg = _make_registry([_session("a")])
+        with pytest.raises(SessionValidationError, match=r"^tags must be a list of strings$"):
+            await reg.create_session({"session_id": "n", "tags": "x"})
+        with pytest.raises(SessionValidationError, match=r"^tags must be a list of strings$"):
+            await reg.update_session("a", {"tags": "x"})
+
     async def test_create_omitted_flags_default_false(self, runtime: MagicMock) -> None:
         reg = _make_registry()
         await reg.create_session({"session_id": "n"})  # no auto_start, no ephemeral

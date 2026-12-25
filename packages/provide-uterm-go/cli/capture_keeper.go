@@ -246,6 +246,10 @@ func saveLastScreen(k *captureKeeper) {
 	}
 }
 
+// pamLoginAlive is server.PamLoginAlive, swappable in tests: it reads /proc,
+// which not every host has.
+var pamLoginAlive = server.PamLoginAlive
+
 // RestoreCaptureSessions re-creates every persisted capture session whose
 // login is still alive, and ends the rest. Run once at startup, after the
 // control plane's migration and before sessions auto-start. A file is
@@ -276,7 +280,7 @@ func (r *SessionRegistryImpl) RestoreCaptureSessions(ctx context.Context, socket
 		case !socketAllowed(socket):
 			logger.Warn("capture_state_restore_refused", "session_id", id, "reason", "socket_not_confined")
 			store.EndRecord(rec)
-		case !server.PamLoginAlive(pid, ticks):
+		case !pamLoginAlive(pid, ticks):
 			logger.Info("capture_state_login_gone", "session_id", id)
 			store.EndRecord(rec)
 		case r.adoptRestored(rec):

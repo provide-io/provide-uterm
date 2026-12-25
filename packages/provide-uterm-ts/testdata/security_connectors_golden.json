@@ -1664,6 +1664,116 @@
       "url": "https://ops.example/in"
     }
   ],
+  "session_private_block": [
+    {
+      "connector_type": "ssh",
+      "effective": false,
+      "server": false,
+      "session": null
+    },
+    {
+      "connector_type": "ssh",
+      "effective": false,
+      "server": false,
+      "session": false
+    },
+    {
+      "connector_type": "ssh",
+      "effective": true,
+      "server": false,
+      "session": true
+    },
+    {
+      "connector_type": "ssh",
+      "effective": true,
+      "server": true,
+      "session": null
+    },
+    {
+      "connector_type": "ssh",
+      "effective": true,
+      "server": true,
+      "session": false
+    },
+    {
+      "connector_type": "ssh",
+      "effective": true,
+      "server": true,
+      "session": true
+    },
+    {
+      "connector_type": "telnet",
+      "effective": false,
+      "server": false,
+      "session": null
+    },
+    {
+      "connector_type": "telnet",
+      "effective": false,
+      "server": false,
+      "session": false
+    },
+    {
+      "connector_type": "telnet",
+      "effective": true,
+      "server": false,
+      "session": true
+    },
+    {
+      "connector_type": "telnet",
+      "effective": true,
+      "server": true,
+      "session": null
+    },
+    {
+      "connector_type": "telnet",
+      "effective": true,
+      "server": true,
+      "session": false
+    },
+    {
+      "connector_type": "telnet",
+      "effective": true,
+      "server": true,
+      "session": true
+    },
+    {
+      "connector_type": "websocket",
+      "effective": false,
+      "server": false,
+      "session": null
+    },
+    {
+      "connector_type": "websocket",
+      "effective": false,
+      "server": false,
+      "session": false
+    },
+    {
+      "connector_type": "websocket",
+      "effective": true,
+      "server": false,
+      "session": true
+    },
+    {
+      "connector_type": "websocket",
+      "effective": true,
+      "server": true,
+      "session": null
+    },
+    {
+      "connector_type": "websocket",
+      "effective": true,
+      "server": true,
+      "session": false
+    },
+    {
+      "connector_type": "websocket",
+      "effective": true,
+      "server": true,
+      "session": true
+    }
+  ],
   "ssh_credentials": [
     {
       "client_keys": [],

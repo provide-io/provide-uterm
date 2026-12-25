@@ -60,11 +60,17 @@ func (p *ConnectionProfile) Validate() error {
 	return nil
 }
 
+// InvalidProfileError says what is wrong with a profile. Unlike a store's own
+// errors it describes the request, and is meant for whoever made it.
+type InvalidProfileError struct{ Reason string }
+
+func (e *InvalidProfileError) Error() string { return e.Reason }
+
 // profileLiteralError is what the reference tells a caller whose profile names
 // a value that does not exist.
 func profileLiteralError(options ...string) error {
 	last := len(options) - 1
-	return fmt.Errorf("Input should be '%s' or '%s'", strings.Join(options[:last], "', '"), options[last]) //nolint:staticcheck // ST1005: the reference's wording, shown to the caller
+	return &InvalidProfileError{fmt.Sprintf("Input should be '%s' or '%s'", strings.Join(options[:last], "', '"), options[last])}
 }
 
 // profileMutableFields mirrors profiles._MUTABLE_FIELDS.

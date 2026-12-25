@@ -42,8 +42,17 @@ public sealed class AuthConfig
     /// </summary>
     public string? CfAccessTeamDomain { get; set; }
     public string? WorkerBearerToken { get; set; }
+
+    /// <summary>
+    /// Whether anybody but a global admin may watch a worker without a registered
+    /// session. There is no visibility to consult for one, so the default is no.
+    /// </summary>
+    public bool AllowAdhocBrowserObservers { get; set; }
+
     public bool ApiKeysEnabled { get; set; }
     public bool HeaderModeAcknowledged { get; set; }
+    /// <summary>Hold the secrets to their floor on a loopback bind too.</summary>
+    public bool RequireJwtInProduction { get; set; }
     public List<string> TrustedProxyIps { get; set; } = new();
     public string IdentityProvider { get; set; } = "local";
     public bool DelegateRoles { get; set; } = true;
@@ -159,6 +168,7 @@ public sealed class SecurityConfig
     public bool MetricsRequireAuth { get; set; }
     public bool BlockPrivateConnectorTargets { get; set; }
     public string DefaultSessionVisibility { get; set; } = "public";
+    public EgressProxy? EgressProxyUrl { get; set; }
 }
 
 public sealed class TunnelConfig

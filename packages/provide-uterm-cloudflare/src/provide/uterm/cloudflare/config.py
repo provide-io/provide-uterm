@@ -68,14 +68,12 @@ def _reject_weak_bearer_token(value: str) -> None:
 
 
 def _looks_like_asymmetric_key(pem: str | None) -> bool:
-    """Return True if *pem* carries an asymmetric public-key/certificate PEM marker.
+    """Return True if *pem* is or holds a public key or certificate, headers or not."""
+    # Imported here: deployment validates this module before the vendored
+    # packages can be imported.
+    from provide.uterm.server.public_key_text import is_public_key_text
 
-    A raw HMAC shared secret has no PEM header, so it is not treated as an
-    asymmetric key — only genuine PUBLIC KEY / CERTIFICATE blocks count.
-    """
-    if not pem:
-        return False
-    return "PUBLIC KEY" in pem or "BEGIN CERTIFICATE" in pem
+    return is_public_key_text(pem or "")
 
 
 def _reject_jwt_algorithm_confusion(
@@ -252,7 +250,8 @@ class CloudflareConfig:
             issuer=_get("JWT_ISSUER") or None,
             audience=_get("JWT_AUDIENCE") or None,
             algorithms=algorithms or ("RS256",),
-            public_key_pem=_get("JWT_PUBLIC_KEY_PEM") or None,
+            # Whitespace is no key: as an HMAC secret, anybody could guess it.
+            public_key_pem=_get("JWT_PUBLIC_KEY_PEM") if _get("JWT_PUBLIC_KEY_PEM").strip() else None,
             jwks_url=_get("JWT_JWKS_URL") or None,
             clock_skew_seconds=max(0, int(_get("JWT_CLOCK_SKEW_SECONDS", "30"))),
             jwt_roles_claim=_get("JWT_ROLES_CLAIM", "roles") or "roles",

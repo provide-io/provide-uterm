@@ -211,7 +211,7 @@ public static class ConfigLoader
         ["security"] = new(StringComparer.Ordinal)
         {
             "block_private_connector_targets", "csp", "default_session_visibility",
-            "dev_mode_acknowledged", "hsts", "metrics_require_auth", "mode",
+            "dev_mode_acknowledged", "egress_proxy_url", "hsts", "metrics_require_auth", "mode",
             "permissions_policy", "referrer_policy", "x_content_type_options",
             "x_frame_options"
         },
@@ -435,6 +435,12 @@ public static class ConfigLoader
             {
                 cfg.Security.BlockPrivateConnectorTargets = bpcb;
             }
+
+            if (sec.TryGetValue("egress_proxy_url", out var egressProxy))
+            {
+                cfg.Security.EgressProxyUrl = EgressProxy.Parse(
+                    egressProxy as string ?? throw new ArgumentException("security.egress_proxy_url: Input should be a valid string"));
+            }
         }
 
         if (root.TryGetValue("governance", out var govObj) && govObj is TomlTable gov)
@@ -638,7 +644,9 @@ public static class ConfigLoader
         if (t.TryGetValue("jwt_jwks_url", out var jwks) && jwks is string jwkss) a.JwtJwksUrl = jwkss;
         if (t.TryGetValue("worker_bearer_token", out var wt) && wt is string wts) a.WorkerBearerToken = wts;
         if (t.TryGetValue("api_keys_enabled", out var apiKeysEn) && apiKeysEn is bool apiKeysEnB) a.ApiKeysEnabled = apiKeysEnB;
+        if (t.TryGetValue("require_jwt_in_production", out var rjp) && rjp is bool rjpb) a.RequireJwtInProduction = rjpb;
         if (t.TryGetValue("header_mode_acknowledged", out var hma) && hma is bool hmab) a.HeaderModeAcknowledged = hmab;
+        if (t.TryGetValue("allow_adhoc_browser_observers", out var aabo) && aabo is bool aabob) a.AllowAdhocBrowserObservers = aabob;
         if (t.TryGetValue("jwt_tenant_claim", out var tcl) && tcl is string tcls) a.JWTTenantClaim = tcls;
         if (t.TryGetValue("clock_skew_seconds", out var cs)) a.ClockSkewSeconds = ToInt(cs, a.ClockSkewSeconds);
         if (t.TryGetValue("trusted_proxy_ips", out var tpi) && tpi is TomlArray arr)

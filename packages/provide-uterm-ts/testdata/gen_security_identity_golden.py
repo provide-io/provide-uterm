@@ -18,10 +18,28 @@ differently admits somebody the reference refuses.
 * ``admin_session_scope``: the JWT claim confining an admin to one session. A
   claim that is present but unreadable refuses the token (``refused``); only an
   absent claim means unscoped.
+* ``jwt_key_confusion``: who a token makes its bearer, by the configured ``key``
+  (a name in ``keys``) and ``algorithms``, at the clock ``now``. ``token`` is
+  signed as ``signed`` says: ``HS256`` and ``HS512`` with the text of the key as
+  the secret, which anybody can do when it is public, ``HS256 stripped`` with
+  that text less the whitespace around it, ``RS256`` and ``ES256`` with the
+  private keys, ``none`` not at all. Every token says ``mallory`` is an admin;
+  ``outcome`` is ``accepted`` or ``refused``. ``startup`` is whether a server
+  with that key and those algorithms starts at all; a token is refused whether
+  or not it does. ``bare`` keys are the base64 of the DER alone, without the
+  header lines of a PEM: still a public key, where a random secret in base64
+  is still a secret.
+* ``jwks_key_confusion``: the same with the key set ``keys`` at a JWKS URL.
+  ``pem`` is the text of its RSA key and ``secret`` the bytes of its ``oct`` one.
 * ``adhoc_worker``: the role a browser gets on worker ``w1``, which has no
   registered session; null is a refusal (close code 1008). An admin whose
   ``admin_session_scope`` is set is not a global one, whatever it names.
   ``observers`` is ``auth.allow_adhoc_browser_observers``.
+* ``auth_startup``: whether a server with these ``auth`` settings, all others at
+  their defaults, starts on this bind ``host``; ``error`` is null when it does.
+  Loopback is three names, whatever their case and the space around them, and
+  everything else is routable, unreadable hosts included. A secret that is blank
+  is missing. No error holds a secret.
 * ``fanout_release``: a fan-out the policy held, approved once the policy says
   ``now``. It is asked again; only a deny keeps the command from the members,
   since holding is what the approval answers. ``typed`` is what they received.
@@ -61,6 +79,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+from _security_identity_auth import jwks_cases, jwt_cases, startup_cases
 from fastapi import Request, WebSocketException
 from fastapi.responses import JSONResponse
 from provide.uterm.gateway._ssh_handler import _make_no_auth_server_class
@@ -541,12 +560,15 @@ def main() -> None:
             "cases": [asyncio.run(_gate_answer_case(*case)) for case in GATE_ANSWERS],
         },
         "adhoc_worker": _adhoc_cases(),
+        "auth_startup": startup_cases(),
         "fanout_release": [asyncio.run(_release_case(*case)) for case in RELEASES],
         "graphical_static_targets": [
             _graphical_case(call, target_id)
             for call in ("update", "delete")
             for target_id in ("acme-seed", "globex-seed", "missing")
         ],
+        "jwks_key_confusion": jwks_cases(),
+        "jwt_key_confusion": jwt_cases(),
         "header_mode": [_header_case(*case) for case in HEADER_CASES],
         "hijack_lease": [asyncio.run(_lease_case(*case)) for case in LEASE_CASES],
         "ssh_gateway": [asyncio.run(_ssh_case(*case)) for case in SSH_SEQUENCES],

@@ -68,14 +68,16 @@ public class ApprovalGateTests
     }
 
     [Fact]
-    public async Task InterceptBrowserInput_RunsTheConfiguredGateWithTheBrowsersContext()
+    public async Task AdmitBrowserInput_RunsTheConfiguredGateWithTheBrowsersContext()
     {
         PolicyContext? seen = null;
         var h = ApprovalHarness.Create(new CapturingGate(ctx => seen = ctx));
 
-        var decision = await h.Hub.InterceptBrowserInputAsync(ApprovalHarness.WorkerId, h.Browser, "ls");
+        var (generation, _) = h.Hub.BrowserInputFence(ApprovalHarness.WorkerId, h.Browser);
+        var admission = await h.Hub.AdmitBrowserInputAsync(
+            ApprovalHarness.WorkerId, h.Browser, "ls", generation, CancellationToken.None);
 
-        Assert.Equal(PolicyActions.Hold, decision.Action);
+        Assert.Equal(new InputAdmission(null, Held: true), admission);
         Assert.NotNull(seen);
         Assert.Equal(ApprovalHarness.WorkerId, seen!.WorkerId);
         Assert.Equal("submitter", seen.ClientId);
@@ -108,7 +110,7 @@ public class ApprovalGateTests
         Assert.True(h.Hub.HoldBrowserInput(browser, new string('b', 20)));
         // The rejected append stored nothing, so 90 + 10 still fits.
         Assert.False(h.Hub.HoldBrowserInput(browser, new string('c', 10)));
-        Assert.Equal(100, h.Hub.ReleaseParkedBrowser(browser, replay: true).Length);
+        Assert.Equal(100, h.Hub.TakeHeldOrUnpark(browser)!.Length);
     }
 
     [Fact]
@@ -141,7 +143,7 @@ public class ApprovalGateTests
         await h.ParkIdAsync("held\n");
 
         Assert.Equal((true, false), h.Hub.TryHoldBrowserInput(h.Browser, "buffered"));
-        Assert.Equal("buffered", h.Hub.ReleaseParkedBrowser(h.Browser, replay: true));
+        Assert.Equal("buffered", h.Hub.TakeHeldOrUnpark(h.Browser));
     }
 
     [Fact]
@@ -151,12 +153,6 @@ public class ApprovalGateTests
         await h.ParkIdAsync("held\n");
 
         Assert.Equal((true, true), h.Hub.TryHoldBrowserInput(h.Browser, new string('z', 200)));
-    }
-
-    [Fact]
-    public void ReleaseParkedBrowser_IsANoOpForNoBrowser()
-    {
-        Assert.Equal(string.Empty, ApprovalHarness.Create().Hub.ReleaseParkedBrowser(null, replay: true));
     }
 
     [Fact]

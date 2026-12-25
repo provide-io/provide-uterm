@@ -75,17 +75,12 @@ public sealed class ConformanceLiveDriverServeTests : IDisposable
         File.WriteAllText(scenario, """
         {"id": "060_jwt", "title": "T", "auth": "jwt", "steps": [{"id": "s", "action": "health"}], "expect": []}
         """);
-        var stdin = new LiveGatedStdin();
-        var writer = new LiveLineWriter();
         try
         {
-            var serving = LiveDriver.ExecuteAsync(["serve", "--scenario", scenario], writer, input: stdin);
-            var handshake = JsonNode.Parse(await writer.FirstLine.WaitAsync(TimeSpan.FromSeconds(60)))!.AsObject();
-
-            // Only the dev-token path mints one; a jwt server has no token to report.
-            Assert.Equal("", (string?)handshake["token"]);
-            stdin.ReachEof();
-            await serving.WaitAsync(TimeSpan.FromSeconds(60));
+            // The driver gives a server no key, and a jwt one says so and does not start.
+            var refused = await Assert.ThrowsAsync<ArgumentException>(
+                () => LiveDriver.ExecuteAsync(["serve", "--scenario", scenario], new LiveLineWriter(), input: new LiveGatedStdin()));
+            Assert.Contains("auth.mode='jwt'", refused.Message, StringComparison.Ordinal);
         }
         finally
         {

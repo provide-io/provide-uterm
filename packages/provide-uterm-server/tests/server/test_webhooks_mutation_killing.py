@@ -1049,12 +1049,12 @@ class TestDeliver:
         assert denv.post.await_count == 4
         assert denv.sleep.await_count == 3
         metric.assert_any_call("webhook_delivery_giving_up_total", 1)
-        # first error log: exact format + the exception object + 1-based attempt
+        # first error log: exact format + what the exception says + 1-based attempt
         first = denv.log.warning.call_args_list[0]
         assert first.args[0] == "webhook_delivery_error webhook_id=%s url=%s error=%s attempt=%d"
         assert first.args[1] == "wh1"
         assert first.args[2] == _URL
-        assert isinstance(first.args[3], RuntimeError)
+        assert first.args[3] == "connect refused"
         assert first.args[4] == 1
 
 

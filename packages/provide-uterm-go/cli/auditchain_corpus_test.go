@@ -7,6 +7,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/hex"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -16,8 +17,13 @@ import (
 
 func verifyLines(t *testing.T, lines []string, head *expectedHead) verifyResult {
 	t.Helper()
+	return verifyBytes(t, []byte(strings.Join(lines, "\n")+"\n"), head)
+}
+
+func verifyBytes(t *testing.T, log []byte, head *expectedHead) verifyResult {
+	t.Helper()
 	path := filepath.Join(t.TempDir(), "audit.log")
-	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, log, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return verifyAuditLog(path, head)
@@ -62,12 +68,22 @@ func TestAuditChainCorpus(t *testing.T) {
 			Text   string        `json:"text"`
 			Result corpusVerdict `json:"result"`
 		} `json:"lines"`
+		MaxRecordDepth int `json:"max_record_depth"`
+		Unreadable     []struct {
+			Name     string        `json:"name"`
+			BytesHex string        `json:"bytes_hex"`
+			Result   corpusVerdict `json:"result"`
+		} `json:"unreadable"`
 	}
 	if err := json.Unmarshal(raw, &corpus); err != nil {
 		t.Fatal(err)
 	}
-	if len(corpus.Verified) != 21 || len(corpus.Lines) != 14 {
-		t.Fatalf("%d records rows, %d lines rows", len(corpus.Verified), len(corpus.Lines))
+	if len(corpus.Verified) != 21 || len(corpus.Lines) != 14 || len(corpus.Unreadable) != 11 {
+		t.Fatalf("%d records rows, %d lines rows, %d unreadable rows",
+			len(corpus.Verified), len(corpus.Lines), len(corpus.Unreadable))
+	}
+	if corpus.MaxRecordDepth != maxRecordDepth {
+		t.Errorf("max_record_depth %d, want %d", maxRecordDepth, corpus.MaxRecordDepth)
 	}
 	for _, row := range corpus.Verified {
 		var lines []string
@@ -89,6 +105,13 @@ func TestAuditChainCorpus(t *testing.T) {
 	}
 	for _, row := range corpus.Lines {
 		row.Result.check(t, row.Name, verifyLines(t, []string{row.Text}, nil))
+	}
+	for _, row := range corpus.Unreadable {
+		log, err := hex.DecodeString(row.BytesHex)
+		if err != nil {
+			t.Fatal(err)
+		}
+		row.Result.check(t, row.Name, verifyBytes(t, log, nil))
 	}
 }
 
@@ -123,5 +146,34 @@ func TestAuditChainRefusesWhatTheHashDoesNotCover(t *testing.T) {
 	line, _ := signRecord(t, fields)
 	if res := verifyLines(t, []string{line}, nil); !res.OK {
 		t.Errorf("names repeated across objects: %+v", res)
+	}
+}
+
+// How a line is cut and spelled changes no verdict but the ones it should.
+func TestAuditLogLines(t *testing.T) {
+	good, hash := signRecord(t, baseFields(1, genesisHash))
+	next, _ := signRecord(t, baseFields(2, hash))
+	long := baseFields(1, genesisHash)
+	long["detail"] = map[string]any{"text": strings.Repeat("a", 17<<20)}
+	longLine, _ := signRecord(t, long)
+	for name, row := range map[string]struct {
+		log    string
+		count  int
+		reason string
+	}{
+		"CRLF":                    {good + "\r\n" + next + "\r\n", 2, ""},
+		"CR":                      {good + "\r" + next, 2, ""},
+		"a line of 17 MiB":        {longLine, 1, ""},
+		"an escaped backslash":    {strings.Replace(good, "{", `{"\\ud800":1,`, 1), 1, "malformed record"},
+		"a high and no low":       {strings.Replace(good, "{", `{"\ud800\u0041":1,`, 1), 0, "unparseable line 1"},
+		"a high and a newline":    {strings.Replace(good, "{", `{"\ud800\n":1,`, 1), 0, "unparseable line 1"},
+		"the last high":           {strings.Replace(good, "{", `{"\uDBFF\uDFFF":1,`, 1), 1, "malformed record"},
+		"the first past the lows": {strings.Replace(good, "{", `{"\uE000":1,`, 1), 1, "malformed record"},
+		"the last before":         {strings.Replace(good, "{", `{"\uD7FF":1,`, 1), 1, "malformed record"},
+		"the last low, alone":     {strings.Replace(good, "{", `{"\udfff":1,`, 1), 0, "unparseable line 1"},
+	} {
+		if res := verifyBytes(t, []byte(row.log), nil); res.Count != row.count || res.Reason != row.reason {
+			t.Errorf("%s: %+v", name, res)
+		}
 	}
 }

@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Annotated, Any, cast
 from fastapi import APIRouter, Body, HTTPException, Path, Request
 
 from provide.uterm.api_routes import API_ROUTES, RouteDef
+from provide.uterm.server.connector_secrets import display_url
 from provide.uterm.server.routes.route_defs import bind_api_routes
 
 if TYPE_CHECKING:
@@ -128,7 +129,7 @@ def webhook_capability_handlers() -> dict[str, Callable[..., object]]:
         return {
             "webhook_id": cfg.webhook_id,
             "session_id": cfg.session_id,
-            "url": cfg.url,
+            "url": display_url(cfg.url),
             "event_types": list(cfg.event_types) if cfg.event_types is not None else None,
             "pattern": cfg.pattern,
         }
@@ -155,7 +156,7 @@ def webhook_capability_handlers() -> dict[str, Callable[..., object]]:
                 {
                     "webhook_id": cfg.webhook_id,
                     "session_id": cfg.session_id,
-                    "url": cfg.url,
+                    "url": display_url(cfg.url),
                     "event_types": list(cfg.event_types) if cfg.event_types is not None else None,
                     "pattern": cfg.pattern,
                 }

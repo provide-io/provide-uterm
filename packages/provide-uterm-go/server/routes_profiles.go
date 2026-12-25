@@ -8,6 +8,7 @@ package server
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -33,6 +34,35 @@ func (s *Server) profilesEnabled(w http.ResponseWriter) bool {
 	return true
 }
 
+// namedProfile loads the profile r names, or answers why not and returns
+// ok=false.
+func (s *Server) namedProfile(w http.ResponseWriter, r *http.Request) (profile *serverconfig.ConnectionProfile, ok bool) {
+	id := r.PathValue("profile_id")
+	if !s.profilesEnabled(w) || !requireID(w, "profile_id", id) {
+		return nil, false
+	}
+	profile, err := s.deps.Profiles.GetProfile(id)
+	if err != nil {
+		s.profileError(w, err)
+		return nil, false
+	}
+	if profile == nil {
+		detailError(w, http.StatusNotFound, "unknown profile: "+id)
+	}
+	return profile, profile != nil
+}
+
+// profileError answers a 422 that says what is wrong with an invalid profile,
+// and hides anything else the store reports behind a 500.
+func (s *Server) profileError(w http.ResponseWriter, err error) {
+	var invalid *serverconfig.InvalidProfileError
+	if errors.As(err, &invalid) {
+		detailError(w, http.StatusUnprocessableEntity, invalid.Reason)
+		return
+	}
+	s.hideError(w, detailError, http.StatusInternalServerError, profilesFailed, "profile_store_failed", err)
+}
+
 func (s *Server) handleListProfiles(w http.ResponseWriter, r *http.Request) {
 	if !s.profilesEnabled(w) {
 		return
@@ -49,23 +79,15 @@ func (s *Server) handleListProfiles(w http.ResponseWriter, r *http.Request) {
 		profiles, err = s.deps.Profiles.ListProfiles(&owner)
 	}
 	if err != nil {
-		detailError(w, http.StatusInternalServerError, err.Error())
+		s.profileError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, profiles)
 }
 
 func (s *Server) handleGetProfile(w http.ResponseWriter, r *http.Request) {
-	if !s.profilesEnabled(w) {
-		return
-	}
-	id := r.PathValue("profile_id")
-	if !requireID(w, "profile_id", id) {
-		return
-	}
-	profile, err := s.deps.Profiles.GetProfile(id)
-	if err != nil || profile == nil {
-		detailError(w, http.StatusNotFound, "unknown profile: "+id)
+	profile, ok := s.namedProfile(w, r)
+	if !ok {
 		return
 	}
 	if !s.deps.Authz.CanReadProfile(principalOf(r), profile) {
@@ -118,23 +140,15 @@ func (s *Server) handleCreateProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	created, err := s.deps.Profiles.CreateProfile(profile)
 	if err != nil {
-		detailError(w, http.StatusUnprocessableEntity, err.Error())
+		s.profileError(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, created)
 }
 
 func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
-	if !s.profilesEnabled(w) {
-		return
-	}
-	id := r.PathValue("profile_id")
-	if !requireID(w, "profile_id", id) {
-		return
-	}
-	profile, err := s.deps.Profiles.GetProfile(id)
-	if err != nil || profile == nil {
-		detailError(w, http.StatusNotFound, "unknown profile: "+id)
+	profile, ok := s.namedProfile(w, r)
+	if !ok {
 		return
 	}
 	if !s.deps.Authz.CanMutateProfile(principalOf(r), profile) {
@@ -154,50 +168,37 @@ func (s *Server) handleUpdateProfile(w http.ResponseWriter, r *http.Request) {
 	if port != nil {
 		updates["port"] = *port
 	}
-	updated, uerr := s.deps.Profiles.UpdateProfile(id, updates)
+	updated, uerr := s.deps.Profiles.UpdateProfile(profile.ProfileID, updates)
 	if uerr != nil {
-		detailError(w, http.StatusUnprocessableEntity, uerr.Error())
+		s.profileError(w, uerr)
 		return
 	}
 	if updated == nil {
-		detailError(w, http.StatusNotFound, "unknown profile: "+id)
+		detailError(w, http.StatusNotFound, "unknown profile: "+profile.ProfileID)
 		return
 	}
 	writeJSON(w, http.StatusOK, updated)
 }
 
 func (s *Server) handleDeleteProfile(w http.ResponseWriter, r *http.Request) {
-	if !s.profilesEnabled(w) {
-		return
-	}
-	id := r.PathValue("profile_id")
-	if !requireID(w, "profile_id", id) {
-		return
-	}
-	profile, err := s.deps.Profiles.GetProfile(id)
-	if err != nil || profile == nil {
-		detailError(w, http.StatusNotFound, "unknown profile: "+id)
+	profile, ok := s.namedProfile(w, r)
+	if !ok {
 		return
 	}
 	if !s.deps.Authz.CanMutateProfile(principalOf(r), profile) {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return
 	}
-	_, _ = s.deps.Profiles.DeleteProfile(id)
+	if _, err := s.deps.Profiles.DeleteProfile(profile.ProfileID); err != nil {
+		s.profileError(w, err)
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) handleConnectProfile(w http.ResponseWriter, r *http.Request) {
-	if !s.profilesEnabled(w) {
-		return
-	}
-	id := r.PathValue("profile_id")
-	if !requireID(w, "profile_id", id) {
-		return
-	}
-	profile, err := s.deps.Profiles.GetProfile(id)
-	if err != nil || profile == nil {
-		detailError(w, http.StatusNotFound, "unknown profile: "+id)
+	profile, ok := s.namedProfile(w, r)
+	if !ok {
 		return
 	}
 	p := principalOf(r)
@@ -233,6 +234,7 @@ func (s *Server) handleConnectProfile(w http.ResponseWriter, r *http.Request) {
 		"visibility":        "private",
 		"auto_start":        true,
 		"ephemeral":         true,
+		"tags":              profile.Tags,
 		"recording_enabled": profile.RecordingEnabled,
 	}
 	st, cerr := s.deps.Registry.CreateSession(r.Context(), payload)

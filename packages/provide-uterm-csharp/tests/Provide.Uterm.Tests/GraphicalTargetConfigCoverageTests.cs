@@ -85,6 +85,7 @@ public class GraphicalTargetConfigCoverageTests
             [auth]
             mode = "jwt"
             jwt_public_key_pem = "secret-key-material"
+            worker_bearer_token = "worker-key-material"
 
             [[graphical_targets]]
             target_id = "vm-rfb"

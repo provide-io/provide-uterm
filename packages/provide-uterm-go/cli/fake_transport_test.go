@@ -170,8 +170,6 @@ func (c *fakeConnector) Snapshot() session.Snapshot {
 
 func (c *fakeConnector) Analysis() string { return "fake connector analysis" }
 
-func (c *fakeConnector) Events() []map[string]any { return nil }
-
 func (c *fakeConnector) Session() *termsession.TransportSession {
 	c.mu.Lock()
 	defer c.mu.Unlock()

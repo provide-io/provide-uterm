@@ -149,6 +149,12 @@ public sealed partial class UtermServer
         if (!CanMutateProfile(_deps.Authz, p, existing)) return DetailError(403, "insufficient privileges");
         var body = await ReadJson(ctx).ConfigureAwait(false);
         var (port, badPort) = WholeNumber(body, "port");
+        if (body.TryGetValue("port", out var given) && given.ValueKind == JsonValueKind.Number && given.GetDouble() % 1 != 0)
+        {
+            // A new profile's port loses its fraction; the reference's model takes none.
+            badPort = DetailError(422, "port must be a whole number");
+        }
+
         if ((badPort
             ?? ChoiceRefusal(Str(body, "input_mode", existing.InputMode), "open", "hijack")
             ?? ChoiceRefusal(Str(body, "visibility", existing.Visibility), "private", "shared")) is { } refusal)
@@ -400,12 +406,12 @@ public sealed partial class UtermServer
         var outcome = await _deps.Hub
             .ResolveApprovalAsync(requestId, approve: true, reason: null, p.SubjectId, ctx.RequestAborted)
             .ConfigureAwait(false);
-        return outcome switch
-        {
-            Hub.ApprovalResolution.Refused => DetailError(409, "Approval input ownership is no longer valid"),
-            Hub.ApprovalResolution.NotPending => DetailError(400, "Approval request is not pending"),
-            _ => Results.Json(new { status = "approved" }, JsonOpts),
-        };
+        return !outcome.Claimed
+            ? DetailError(400, "Approval request is not pending")
+            : !outcome.Delivered
+                ? DetailError(409, "Approval delivery refused: " + outcome.Detail)
+                : Results.Json(
+                    outcome.Detail is { } detail ? new { status = "approved", detail } : (object)new { status = "approved" }, JsonOpts);
     }
 
     /// <summary>
@@ -429,7 +435,7 @@ public sealed partial class UtermServer
                 p.SubjectId,
                 ctx.RequestAborted)
             .ConfigureAwait(false);
-        if (outcome == Hub.ApprovalResolution.NotPending)
+        if (!outcome.Claimed)
         {
             return DetailError(400, "Approval request is not pending");
         }
@@ -480,13 +486,10 @@ public sealed partial class UtermServer
         }
 
         var body = await ReadJson(ctx).ConfigureAwait(false);
+        if (SessionFieldRefusal(body) is { } badField) return badField;
         string? display = body.ContainsKey("display_name") ? Str(body, "display_name") : null;
         string? vis = body.ContainsKey("visibility") ? Str(body, "visibility") : null;
-        List<string>? tags = null;
-        if (body.TryGetValue("tags", out var tagsEl) && tagsEl.ValueKind == JsonValueKind.Array)
-        {
-            tags = StringList(tagsEl);
-        }
+        var tags = body.TryGetValue("tags", out var tagsEl) ? StringList(tagsEl) : null;
 
         var st = _deps.Registry.PatchSession(sessionId, display, vis, tags);
         return st is null
@@ -507,7 +510,7 @@ public sealed partial class UtermServer
         }
 
         var state = NullIfEmpty(Str(filter, "state").Trim());
-        var (olderThanS, badAge) = WholeNumber(filter, "older_than_s");
+        var (olderThanS, badAge) = FiniteNumber(filter, "older_than_s");
         if (badAge is not null) return badAge;
         var now = _clock.Wall();
         // One by one through DeleteSessionAsync, so each deleted session's
@@ -566,13 +569,16 @@ public sealed partial class UtermServer
             eventTypes = et.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         }
 
-        var (sub, unsub) = _deps.Hub.EventBus.Watch(sessionId, eventTypes, pattern);
+        var view = _deps.Hub.EventViewFor(ReadsOutput(sessionId, p!), pattern);
+        var (sub, unsub) = _deps.Hub.EventBus.Watch(sessionId, eventTypes, view is null ? pattern : null);
         try
         {
             // Snapshot recent ring buffer first (matches Python stream bootstrap).
             foreach (var evt in _deps.Hub.Router.GetRecentEvents(sessionId, 50))
             {
-                var json = JsonSerializer.Serialize(evt, JsonOpts);
+                var shown = view is null ? evt : await view.ShowAsync(evt, ctx.RequestAborted).ConfigureAwait(false);
+                if (shown is null) continue; // not what the pattern asks for
+                var json = JsonSerializer.Serialize(shown, JsonOpts);
                 await ctx.Response.WriteAsync("data: " + json + "\n\n", ctx.RequestAborted).ConfigureAwait(false);
                 await ctx.Response.Body.FlushAsync(ctx.RequestAborted).ConfigureAwait(false);
             }
@@ -610,7 +616,9 @@ public sealed partial class UtermServer
                             return;
                         }
 
-                        var json = JsonSerializer.Serialize(item, JsonOpts);
+                        var shown = view is null ? item : await view.ShowAsync(item, ctx.RequestAborted).ConfigureAwait(false);
+                        if (shown is null) continue;
+                        var json = JsonSerializer.Serialize(shown, JsonOpts);
                         await ctx.Response.WriteAsync("data: " + json + "\n\n", ctx.RequestAborted)
                             .ConfigureAwait(false);
                         await ctx.Response.Body.FlushAsync(ctx.RequestAborted).ConfigureAwait(false);
@@ -680,6 +688,7 @@ public sealed partial class UtermServer
             maxEvents,
             eventTypes,
             pattern,
+            _deps.Hub.EventViewFor(ReadsOutput(sessionId, p!), pattern),
             ctx.RequestAborted).ConfigureAwait(false);
 
         // The cutoff was checked when the poll started; a revoke during the wait

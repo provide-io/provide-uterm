@@ -1,0 +1,101 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+/**
+ * The routes that decide a command the input policy holds.
+ *
+ * Port of `provide.uterm.server.routes.approvals`. The gate is a control of two
+ * people: a global admin decides, and never about a command of their own. A
+ * command is typed through the lease it was submitted under, or not at all.
+ */
+
+import type { ServerPrincipal } from "../serverauth/index.ts";
+import { isAdmin } from "./authorization.ts";
+import type { SessionHub } from "./session-hub.ts";
+
+/** What waits for a decision. */
+const LIST_PATH = "/api/approvals";
+
+/** Where one is decided. */
+const DECISION_PATH = /^\/api\/approvals\/([^/]+)\/(approve|reject)$/;
+
+/** Who is asking, and of which hub. */
+export interface ApprovalRouteDeps {
+  hub: SessionHub;
+  principal: ServerPrincipal;
+  authenticated: boolean;
+}
+
+/** One refusal, in the shape the reference's framework emits. */
+function refusal(status: number, detail: string, headers: Record<string, string> = {}): Response {
+  return Response.json({ detail }, { status, headers });
+}
+
+/** The name a policy gave a command, which may hold what a path has to escape. */
+function decoded(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
+/** Answer a request about approvals, or nothing when it is about something else. */
+export async function handleApprovalRequest(
+  method: string,
+  path: string,
+  { hub, principal, authenticated }: ApprovalRouteDeps,
+): Promise<Response | undefined> {
+  const decision = DECISION_PATH.exec(path);
+  if (decision === null && path !== LIST_PATH) {
+    return undefined;
+  }
+  const verb = decision === null ? "GET" : "POST";
+  if (method !== verb) {
+    return refusal(405, "Method Not Allowed", { Allow: verb });
+  }
+  if (!authenticated) {
+    return refusal(401, "authentication required");
+  }
+  if (!isAdmin(principal)) {
+    return refusal(403, "Admin role required");
+  }
+  if (decision === null) {
+    // Nothing sweeps the store in the background, and what ran out of time
+    // no longer waits for anybody.
+    await hub.approvals.cleanupExpired();
+    return Response.json(
+      hub.approvals.pending().map((held) => ({
+        id: held.id,
+        worker_id: held.workerId,
+        group_id: held.groupId ?? null,
+        is_fanout: held.isFanout ?? false,
+        submitter_id: held.submitterId,
+        command: held.command,
+        status: held.status,
+        created_at: held.createdAt,
+        expires_at: held.expiresAt,
+      })),
+    );
+  }
+
+  const requestId = decoded(decision[1] as string);
+  const approves = decision[2] === "approve";
+  const held = hub.approvals.get(requestId);
+  if (held === undefined) {
+    return refusal(404, "Approval request not found");
+  }
+  if (held.submitterId === principal.subject_id) {
+    return refusal(403, `Cannot ${decision[2]} your own command`);
+  }
+  const { delivered, detail } = await hub.resolveApproval(held.workerId, requestId, approves);
+  if (detail === "approval_not_pending") {
+    return refusal(400, "Approval request is not pending");
+  }
+  if (!delivered) {
+    return refusal(409, `Approval delivery refused: ${detail}`);
+  }
+  return Response.json({ status: approves ? "approved" : "rejected" });
+}

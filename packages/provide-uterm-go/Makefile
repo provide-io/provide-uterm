@@ -122,5 +122,9 @@ interop-test:
 # needs `python3` to drive gremlins + enforce the equivalent-mutant allowlist.
 # Enforces killed==100% minus the documented equivalents in
 # mutation_equivalents.toml. gremlins is fetched via `go run` (no go.mod entry).
+# It copies this whole directory once per CPU and closes none of the files it
+# opens, so the lint cache's thousands made it run out of them and panic with
+# "error, this is temporary". The cache goes first; the next lint rebuilds it.
 mutation-gate:
+	@rm -rf $(GOLANGCI_LINT_CACHE)
 	$(PYTHON) ci/mutation_gate.py

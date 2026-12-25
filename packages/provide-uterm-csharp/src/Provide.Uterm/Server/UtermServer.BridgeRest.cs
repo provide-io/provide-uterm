@@ -156,16 +156,30 @@ public sealed partial class UtermServer
         }
 
         var body = await ReadJson(ctx).ConfigureAwait(false);
-        var keys = Str(body, "keys");
+        var given = Str(body, "keys");
+        if (given.Length == 0) return BridgeError(400, "keys must not be empty.");
+        if (given.Length > _deps.Hub.MaxInputChars)
+        {
+            return BridgeError(400, $"keys too long: {given.Length} > {_deps.Hub.MaxInputChars}");
+        }
+
+        var (keys, answer) = await AdmitRestInputAsync(p, workerId, hijackId, given, ctx.RequestAborted).ConfigureAwait(false);
+        if (answer is not null) return answer;
         var (ok, reason) = await _deps.Hub.Conn.SendRestInputAsync(workerId, hijackId, keys, ctx.RequestAborted)
             .ConfigureAwait(false);
-        if (!ok) return BridgeError(409, reason);
+        if (!ok)
+        {
+            return reason == "invalid_hijack"
+                ? BridgeError(404, "Invalid or expired hijack session.")
+                : BridgeError(409, "No worker connected for this session.");
+        }
+
         _deps.Hub.AppendEventData(workerId, "hijack_send", new Dictionary<string, object?>
         {
             ["hijack_id"] = hijackId,
             ["n"] = keys.Length,
         });
-        return Results.Json(new { ok = true, worker_id = workerId, hijack_id = hijackId }, JsonOpts);
+        return Results.Json(new { ok = true, worker_id = workerId, hijack_id = hijackId, sent = keys }, JsonOpts);
     }
 
     private async Task<IResult> HandleHijackStep(HttpContext ctx, string workerId, string hijackId)
@@ -268,13 +282,22 @@ public sealed partial class UtermServer
         // holding the request open for one, which is the reference's poll loop
         // and not yet ported.
         await _deps.Hub.Presence.RequestSnapshotAsync(workerId, ctx.RequestAborted).ConfigureAwait(false);
-        var snap = _deps.Hub.Router.GetLastSnapshot(workerId) ?? new Dictionary<string, object?>
+        // Holding the lease grants input, not a way around the output policy.
+        var snap = await _deps.Hub.GetLastSnapshotForAsync(ReadsOutput(workerId, p), ctx.RequestAborted)
+            .ConfigureAwait(false) ?? new Dictionary<string, object?>
         {
             ["text"] = "",
             ["cols"] = 80,
             ["rows"] = 25,
         };
-        return Results.Json(new { ok = true, worker_id = workerId, hijack_id = hijackId, snapshot = snap }, JsonOpts);
+        return Results.Json(new Dictionary<string, object?>
+        {
+            ["ok"] = true,
+            ["worker_id"] = workerId,
+            ["hijack_id"] = hijackId,
+            ["snapshot"] = snap,
+            ["prompt_id"] = Hub.MessageRouter.PromptId(snap),
+        }, JsonOpts);
     }
 
     private async Task<IResult> HandleHijackEvents(HttpContext ctx, string workerId, string hijackId)
@@ -289,7 +312,8 @@ public sealed partial class UtermServer
 
         var after = int.TryParse(ctx.Request.Query["after_seq"], out var a) ? a : 0;
         var limit = int.TryParse(ctx.Request.Query["limit"], out var l) ? l : 200;
-        var events = _deps.Hub.Router.GetRecentEvents(workerId, limit, after);
+        var events = await _deps.Hub.GetRecentEventsForAsync(
+            ReadsOutput(workerId, p), limit, after, ctx.RequestAborted).ConfigureAwait(false);
         return Results.Json(new { ok = true, events }, JsonOpts);
     }
 
