@@ -173,12 +173,16 @@ describe("a session whose name is not in ASCII", () => {
     ["POST", `/worker/${S}/input_mode`, 422],
     ["POST", `/worker/${S}/disconnect_worker`, 404],
     ["POST", `/api/sessions/${S}/viewers/revoke`, 200],
+    ["GET", `/api/sessions/${S}`, 200],
+    ["GET", `/api/sessions/${S}/snapshot`, 200],
     // Two segments in one, and a name that is none.
     ["POST", "/worker/a%2Fb/hijack/acquire", 422],
     ["POST", "/worker/a.b/disconnect_worker", 422],
     ["POST", "/worker/%FF/input_mode", 422],
+    ["GET", "/api/sessions/a%2Fb", 422],
+    ["GET", "/api/sessions/%FF", 422],
   ])("is reached by it: %s %s", async (method, path, status) => {
     const server = serve([{ session_id: "café_端末" }]);
-    expect((await ask(server, method, path, {})).status).toBe(status);
+    expect((await ask(server, method, path, method === "GET" ? undefined : {})).status).toBe(status);
   });
 });

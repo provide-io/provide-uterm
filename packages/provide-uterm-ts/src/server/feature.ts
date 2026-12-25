@@ -20,7 +20,7 @@ import type { ServerAppOptions } from "./app.ts";
 import type { AuditLog } from "./audit-log.ts";
 import type { EventStreams } from "./event-streams.ts";
 import type { IdentityProvider } from "./identity.ts";
-import { routeGuard, SESSION_IN_PATH } from "./route-binding.ts";
+import { decodedPath, routeGuard, SESSION_IN_PATH } from "./route-binding.ts";
 import type { ShareViewerRevocations } from "./viewer-revocation.ts";
 import type { SocketHandler } from "./ws/connection.ts";
 
@@ -104,7 +104,7 @@ export function sharedRoute(capability: string, handle: FeatureRoute["handle"]):
   return {
     method: route.method,
     template: route.template,
-    handle: async (app, call) => (await routeGuard(route, call.url.pathname)) ?? handle(app, call),
+    handle: async (app, call) => (await routeGuard(route, decodedPath(call.url.pathname))) ?? handle(app, call),
   };
 }
 
