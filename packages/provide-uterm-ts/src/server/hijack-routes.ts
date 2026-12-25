@@ -81,15 +81,14 @@
 
 import { extractPromptId, type HijackSession, type InputMode } from "../hub/index.ts";
 import { type AuthorizableSession, canMutateSession, canReadSession, isAdmin, isOwner } from "./authorization.ts";
+import type { InputPolicyContext } from "./input-policy.ts";
+import { admitRestInput, INVALID_LEASE_ERROR } from "./rest-input.ts";
 import type { SessionHub } from "./session-hub.ts";
 import type { SessionRegistry } from "./session-registry.ts";
 import type { ShareViewerRevocations } from "./viewer-revocation.ts";
 
 /** The refusal every unauthenticated request gets, whatever it asked for. */
 export const HIJACK_UNAUTHENTICATED_DETAIL = "authentication required";
-
-/** What the lease routes say about a lease that is gone. */
-export const INVALID_LEASE_ERROR = "Invalid or expired hijack session.";
 
 /** What an acquire is refused with when the session is open to everyone. */
 export const OPEN_MODE_ERROR = "Hijack not available in open input mode.";
@@ -565,7 +564,7 @@ async function throughLease(
     return await snapshot(workerId, hijackId, held.leaseExpiresAt, hub);
   }
   if (verb === "send") {
-    return await send(request, workerId, hijackId, held.leaseExpiresAt, hub);
+    return await send(request, workerId, hijackId, held.leaseExpiresAt, options);
   }
   if (verb === "step") {
     return await step(workerId, hijackId, held.owner, held.leaseExpiresAt, hub);
@@ -619,16 +618,29 @@ async function snapshot(
   });
 }
 
+/** Who is typing, as the input policy is told. */
+function typist(principal: HijackPrincipal, workerId: string): InputPolicyContext {
+  return {
+    workerId,
+    clientId: principal.subject_id,
+    // The highest it holds, which the gate has seen to: no other role may hijack.
+    role: "admin",
+    action: "input",
+    // These two and no more: the policy engine is not to have the token's claims.
+    metadata: { principal: { subject_id: principal.subject_id, roles: [...principal.roles].sort() } },
+  };
+}
+
 /** Type through the lease. */
 async function send(
   request: Request,
   workerId: string,
   hijackId: string,
   fallbackExpires: number,
-  hub: SessionHub,
+  { hub, principal }: HijackRouteOptions,
 ): Promise<Response> {
   const body = await readJsonBody(request);
-  const keys = String(body.keys ?? "");
+  let keys = String(body.keys ?? "");
   if (keys === "") {
     return leaseError(400, "keys must not be empty.");
   }
@@ -653,13 +665,19 @@ async function send(
       { status: 409 },
     );
   }
-  // Re-checked after the wait: a lease can lapse or be replaced inside the
-  // poll window, and keystrokes must never be sent on a lease that is gone.
-  if (!(await hub.lease.checkValid(workerId, hijackId))) {
-    return leaseError(404, INVALID_LEASE_ERROR);
+  if (hub.inputPolicy !== undefined) {
+    const typing = { hub, hijackId, context: typist(principal, workerId) };
+    const admitted = await admitRestInput(hub.inputPolicy, typing, keys);
+    if (admitted instanceof Response) {
+      return admitted;
+    }
+    keys = admitted;
   }
-  if (!(await hub.sendWorker(workerId, { type: "input", data: keys, ts: hub.wallNow() }))) {
-    return leaseError(409, NO_WORKER_ERROR);
+  // Checked again after the waits: a lease can lapse or be replaced meanwhile,
+  // and keystrokes must never be sent on a lease that is gone.
+  const refusedBy = await hub.typeThroughLease(workerId, hijackId, keys);
+  if (refusedBy !== undefined) {
+    return refusedBy === "no_worker" ? leaseError(409, NO_WORKER_ERROR) : leaseError(404, INVALID_LEASE_ERROR);
   }
   await hub.appendEvent(workerId, "hijack_send", { hijack_id: hijackId, keys: keys.slice(0, 120) });
   return Response.json({

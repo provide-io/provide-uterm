@@ -22,10 +22,13 @@
  *
  * ## What is deliberately absent
  *
- * The reference hub also carries the approval store, which is not composed
- * here. The REST rate limiter now is: {@link SessionHub.limiter} is built on
- * this hub's own monotonic clock, so a test that drives the clock drives the
- * window with it rather than waiting one out.
+ * The REST rate limiter is not: {@link SessionHub.limiter} is built on this
+ * hub's own monotonic clock, so a test that drives the clock drives the window
+ * with it rather than waiting one out.
+ *
+ * Nor is the approval store, though no route decides an approval: a command the
+ * input policy holds waits for {@link SessionHub.resolveApproval}, which an
+ * embedder calls, or for its time to run out.
  *
  * Browsers are a different case. This server binds no WebSocket at all, so no
  * browser can attach: `broadcast` and `broadcastHijackState` run their real
@@ -40,17 +43,21 @@ import {
   encodeWorkerFrame,
   extractPromptId,
   HijackLeaseManager,
+  type HijackSession,
+  InMemoryApprovalStore,
   type InputMode,
   MessageRouter,
   PollingCoordinator,
   PresenceManager,
   StateStore,
+  type StoredApprovalRequest,
   WorkerRegistry,
   type WorkerSocket,
   type WorkerTermState,
 } from "../hub/index.ts";
 import { RateLimiter } from "../ratelimit/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
+import type { InputPolicyGate } from "./input-policy.ts";
 
 /** Longest dashboard lease this hub hands out, in seconds. */
 export const SESSION_HUB_DASHBOARD_LEASE_S = 30;
@@ -91,6 +98,8 @@ export interface SessionHubOptions {
   wallNow?: (() => number) | undefined;
   /** How a poll waits. Injected so a test need not spend the time. */
   sleep?: ((seconds: number) => Promise<void>) | undefined;
+  /** Asked before the holder of a lease types anything. Unset asks nobody. */
+  inputPolicy?: InputPolicyGate | undefined;
   /** Acquires per second one address may make. The reference's default if unset. */
   restAcquireRate?: number | undefined;
   /** Sends — and steps — per second one address may make. */
@@ -169,6 +178,12 @@ export class SessionHub {
   readonly limiter: RateLimiter;
   /** Cap on one REST send's keystrokes. */
   readonly maxInputChars = SESSION_HUB_MAX_INPUT_CHARS;
+  /** Cap on a line that is not complete yet. */
+  readonly maxBufferChars = SESSION_HUB_MAX_BUFFER_CHARS;
+  /** Who decides whether what is typed through a lease reaches the worker. */
+  readonly inputPolicy: InputPolicyGate | undefined;
+  /** The commands that wait for somebody to approve them. */
+  readonly approvals: InMemoryApprovalStore;
   readonly #now: () => number;
   readonly #wallNow: () => number;
   readonly #sleep: (seconds: number) => Promise<void>;
@@ -179,6 +194,9 @@ export class SessionHub {
     this.#now = now;
     this.#wallNow = wallNow;
     this.#sleep = options.sleep ?? realSleep;
+    this.inputPolicy = options.inputPolicy;
+    this.approvals = new InMemoryApprovalStore({ now: wallNow });
+    this.approvals.onExpired = (request) => this.#settleApproval(request, "timeout", "expired");
 
     // The hub's own monotonic clock, not the wall one: a bucket that refilled
     // against wall time would hand a flooding client a full budget the moment
@@ -322,6 +340,75 @@ export class SessionHub {
       return false;
     }
     return true;
+  }
+
+  /** The lease `hijackId` on a worker, while it is the one that is held. */
+  liveLease(workerId: string, hijackId: string): HijackSession | undefined {
+    const lease = this.registry.get(workerId)?.hijackSession;
+    return lease?.hijackId === hijackId && lease.leaseExpiresAt > this.#now() ? lease : undefined;
+  }
+
+  /**
+   * Type through a lease, or say why nothing was typed.
+   *
+   * Nothing is awaited between looking at the lease and writing to the worker,
+   * so what is typed can never land under somebody else's.
+   */
+  async typeThroughLease(
+    workerId: string,
+    hijackId: string,
+    keys: string,
+  ): Promise<"invalid_owner" | "no_worker" | undefined> {
+    if (this.liveLease(workerId, hijackId) === undefined) {
+      return "invalid_owner";
+    }
+    const sent = await this.sendWorker(workerId, { type: "input", data: keys, ts: this.#wallNow() });
+    return sent ? undefined : "no_worker";
+  }
+
+  /**
+   * Decide a command that waits for approval, and type it if it is approved.
+   *
+   * Once: whoever comes second, or too late, is told that it is not pending.
+   * It is typed through the lease it was submitted under, or not at all.
+   */
+  async resolveApproval(
+    workerId: string,
+    requestId: string,
+    approved: boolean,
+  ): Promise<{ delivered: boolean; detail?: string }> {
+    const request = this.approvals.get(requestId);
+    if (request === undefined) {
+      return { delivered: false, detail: "approval_not_found" };
+    }
+    if (request.workerId !== workerId) {
+      return { delivered: false, detail: "approval_mismatch" };
+    }
+    if (!this.approvals.claim(requestId, approved ? "resolving" : "rejected", request.revision)) {
+      await this.approvals.notifyExpired();
+      return { delivered: false, detail: "approval_not_pending" };
+    }
+    if (!approved) {
+      await this.#settleApproval(request, "rejected");
+      return { delivered: true };
+    }
+    const detail = await this.typeThroughLease(workerId, request.restHijackId as string, request.command);
+    const outcome = detail === undefined ? "approved" : "refused";
+    this.approvals.finalize(requestId, outcome, request.revision);
+    await this.#settleApproval(request, outcome, detail);
+    return detail === undefined ? { delivered: true } : { delivered: false, detail };
+  }
+
+  /** Let the lease that waits for `request`, if one does, type again, and say how it ended. */
+  async #settleApproval(request: StoredApprovalRequest, outcome: string, detail: string | null = null): Promise<void> {
+    const { id, workerId } = request;
+    const lease = this.registry.get(workerId)?.hijackSession;
+    if (lease?.awaitingApproval === id) {
+      lease.awaitingApproval = undefined;
+    }
+    const told = { request_id: id, outcome, detail };
+    await this.router.broadcast(workerId, { type: "approval_resolved", ...told });
+    await this.appendEvent(workerId, "approval_resolved", told);
   }
 
   /**
