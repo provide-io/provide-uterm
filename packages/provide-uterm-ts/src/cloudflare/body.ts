@@ -18,10 +18,16 @@ export const MAX_BODY_BYTES = 65_536;
 
 const isString = (value: unknown): boolean => typeof value === "string";
 
+/** `true` is no port here, nor is one that is out of range. */
+const isPort = (value: unknown): boolean =>
+  Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 65_535;
+
 /** What a field can be asked to be, and what that is called. */
 const KINDS = {
   string: { fits: isString, wanted: "a string" },
   strings: { fits: (value: unknown) => Array.isArray(value) && value.every(isString), wanted: "a list of strings" },
+  port: { fits: isPort, wanted: "a port number" },
+  flag: { fits: (value: unknown) => typeof value === "boolean", wanted: "true or false" },
 } as const;
 
 /** The kinds of a body's fields. */
@@ -50,11 +56,15 @@ export function bodyProblem(body: unknown, fields: BodyFields): string | undefin
   return undefined;
 }
 
-/** Read a body. One that is missing, or not JSON, says nothing. */
-export async function readBody(request: Request, fields: BodyFields): Promise<Body> {
+/**
+ * Read a body. One that is missing, or not JSON, says nothing.
+ *
+ * @param said - What a refusal's text is called in the answer.
+ */
+export async function readBody(request: Request, fields: BodyFields, said = "error"): Promise<Body> {
   const text = await readText(request);
   if (text === undefined) {
-    return { refusal: jsonResponse({ error: "request body too large" }, 413) };
+    return { refusal: jsonResponse({ [said]: "request body too large" }, 413) };
   }
   let body: unknown;
   try {
@@ -65,7 +75,7 @@ export async function readBody(request: Request, fields: BodyFields): Promise<Bo
   const problem = bodyProblem(body, fields);
   return problem === undefined
     ? { fields: body as Record<string, unknown> }
-    : { refusal: jsonResponse({ error: problem }, 422) };
+    : { refusal: jsonResponse({ [said]: problem }, 422) };
 }
 
 /** A body's text, or nothing of one that is too long. */

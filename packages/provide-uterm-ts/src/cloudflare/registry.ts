@@ -56,7 +56,7 @@ export interface UpdateKvSessionOptions {
 export const KV_REFRESH_S = 60;
 
 /** What every session document's key begins with. */
-const KV_PREFIX = "session:";
+export const SESSION_KEY_PREFIX = "session:";
 
 /**
  * Fields that must never leave in a fleet listing.
@@ -95,7 +95,7 @@ function supplied<T>(value: T | undefined | null | ""): T | undefined {
 
 /** One session's key. */
 function sessionKey(workerId: string): string {
-  return `${KV_PREFIX}${workerId}`;
+  return `${SESSION_KEY_PREFIX}${workerId}`;
 }
 
 /** Read and parse an entry, or nothing at all. */
@@ -256,17 +256,17 @@ function listedKeys(result: unknown): string[] {
 }
 
 /**
- * The key of every session's entry.
+ * Every key that starts with a prefix.
  *
  * The store hands out a thousand at a time, and says where to go on.
  *
  * @throws Whatever the store does.
  */
-export async function listSessionKeys(kv: SessionRegistryKV): Promise<string[]> {
+export async function listKeys(kv: SessionRegistryKV, prefix: string): Promise<string[]> {
   const names: string[] = [];
   let cursor: string | undefined;
   do {
-    const page = await kv.list({ prefix: KV_PREFIX, ...(cursor === undefined ? {} : { cursor }) });
+    const page = await kv.list({ prefix, ...(cursor === undefined ? {} : { cursor }) });
     names.push(...listedKeys(page));
     const more = isObject(page) && page.list_complete === false ? page.cursor : undefined;
     // The same place again would be asked for without an end.
@@ -287,7 +287,7 @@ export async function listKvSessions(env: RegistryEnv): Promise<Array<Record<str
   }
   let names: string[];
   try {
-    names = await listSessionKeys(kv);
+    names = await listKeys(kv, SESSION_KEY_PREFIX);
   } catch {
     return [];
   }

@@ -170,9 +170,9 @@ describe("a route of the shared contract", () => {
   });
 
   it("is not found while nothing here answers for it", async () => {
-    expect(await new Edge().told("/api/profiles", await as("admin"))).toEqual([
+    expect(await new Edge().told("/api/tunnels", { method: "POST", ...(await as("admin")) })).toEqual([
       404,
-      { error: "not_found", path: "/api/profiles" },
+      { error: "not_found", path: "/api/tunnels" },
     ]);
   });
 

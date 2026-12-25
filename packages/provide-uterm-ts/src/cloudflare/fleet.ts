@@ -10,30 +10,13 @@
  * Whoever gets here has been let in; what they may see is decided here.
  */
 
-import { randomBytes } from "node:crypto";
 import { readBody } from "./body.ts";
-import type { CloudflareConfig } from "./config.ts";
+import { createSession, type GlobalHandler, noRegistry } from "./global-access.ts";
 import { jsonResponse } from "./http.ts";
 import type { Principal } from "./jwt.ts";
-import { listKvSessions, listSessionKeys } from "./registry.ts";
-import { type WorkerEnv, wallNow } from "./workerd.ts";
-
-/** What a handler has to go by. */
-export interface GlobalRequest {
-  request: Request;
-  env: WorkerEnv;
-  config: CloudflareConfig;
-  principal: Principal;
-  params: Readonly<Record<string, string>>;
-}
-
-/** Answers for one capability. */
-export type GlobalHandler = (asked: GlobalRequest) => Promise<Response>;
-
-/** How many random bytes a new session's id has. */
-const SESSION_ID_BYTES = 6;
-
-const noRegistry = (): Response => jsonResponse({ error: "SESSION_REGISTRY not configured" }, 500);
+import { ingestPamEvent } from "./pam-events.ts";
+import { PROFILE_CAPABILITIES } from "./profiles.ts";
+import { listKeys, listKvSessions, SESSION_KEY_PREFIX } from "./registry.ts";
 
 /** Whether somebody may see that a session is there. */
 function maySee(session: Record<string, unknown>, { subjectId, roles }: Principal): boolean {
@@ -62,7 +45,7 @@ const deleteSessions: GlobalHandler = async ({ env }) => {
   if (kv === undefined) {
     return noRegistry();
   }
-  const keys = await listSessionKeys(kv);
+  const keys = await listKeys(kv, SESSION_KEY_PREFIX);
   for (const key of keys) {
     await kv.delete(key);
   }
@@ -84,27 +67,13 @@ const connect: GlobalHandler = async ({ request, env, principal }) => {
   if (kv === undefined) {
     return noRegistry();
   }
-  const connectorType = fields.connector_type || "shell";
-  const prefix = connectorType === "ushell" ? "ushell" : "connect";
-  const sessionId = `${prefix}-${randomBytes(SESSION_ID_BYTES).toString("hex")}`;
-  const entry = {
-    session_id: sessionId,
-    display_name: fields.display_name || sessionId,
-    created_at: wallNow(),
-    connector_type: connectorType,
-    lifecycle_state: "waiting",
+  return await createSession(kv, principal, {
+    ...(fields.display_name ? { display_name: fields.display_name } : {}),
+    connector_type: fields.connector_type || "shell",
     input_mode: fields.input_mode || "open",
-    connected: false,
-    auto_start: false,
     tags: fields.tags ?? [],
     recording_enabled: true,
-    recording_available: false,
-    owner: principal.subjectId,
-    visibility: "private",
-    last_error: null,
-  };
-  await kv.put(`session:${sessionId}`, JSON.stringify({ ...entry, hijacked: false }));
-  return jsonResponse({ ...entry, url: `/app/session/${sessionId}` });
+  });
 };
 
 /** What the Worker answers for, by capability. */
@@ -114,4 +83,6 @@ export const FLEET_CAPABILITIES: Readonly<Record<string, GlobalHandler>> = {
   "sessions.create": listSessions,
   "sessions.bulk_delete": deleteSessions,
   "tunnels.connect": connect,
+  "pam_events.ingest": ingestPamEvent,
+  ...PROFILE_CAPABILITIES,
 };

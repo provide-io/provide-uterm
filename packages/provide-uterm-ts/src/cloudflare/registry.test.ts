@@ -9,8 +9,8 @@ import {
   deleteKvSession,
   getKvSession,
   KV_REFRESH_S,
+  listKeys,
   listKvSessions,
-  listSessionKeys,
   type SessionRegistryKV,
   type UpdateKvSessionOptions,
   updateKvSession,
@@ -273,12 +273,12 @@ describe("when the store misbehaves", () => {
       asked.push(cursor);
       return pages[cursor ?? ""];
     };
-    expect(await listSessionKeys(kv)).toStrictEqual(["session:a", "session:b", "session:c"]);
+    expect(await listKeys(kv, "session:")).toStrictEqual(["session:a", "session:b", "session:c"]);
     expect(asked).toStrictEqual([undefined, "2", "3"]);
     for (const cursor of ["3", "", 7, undefined]) {
       asked.length = 0;
       pages["3"] = { keys: [], list_complete: false, cursor };
-      expect(await listSessionKeys(kv)).toStrictEqual(["session:a", "session:b"]);
+      expect(await listKeys(kv, "session:")).toStrictEqual(["session:a", "session:b"]);
       expect(asked).toHaveLength(3);
     }
   });
