@@ -312,19 +312,21 @@ public sealed partial class AuditChainFileTests : IDisposable
         Assert.StartsWith("error audit_head_checkpoint_error error=", Assert.Single(heard.Logged), StringComparison.Ordinal);
     }
 
-    [Fact]
-    public async Task A_log_that_cannot_be_mended_or_kept_raises_the_alarm_and_stops_nobody()
+    /// <summary>
+    /// Another program that reads the log keeps everybody from mending it, root too, whom
+    /// the mode of a file does not stop.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_log_that_cannot_be_mended_raises_the_alarm_and_stops_nobody(bool inUse)
     {
-        if (OperatingSystem.IsWindows()) return;
+        if (!inUse && (OperatingSystem.IsWindows() || Environment.UserName == "root")) return;
         await File.WriteAllTextAsync(Log, """{"seq":1,"ts":1.0,"mono""");
-        File.SetUnixFileMode(Log, UnixFileMode.UserRead);
-        var engine = new MemoryEngine();
+        using var reader = inUse ? File.OpenRead(Log) : null;
+        if (!inUse) File.SetUnixFileMode(Log, UnixFileMode.UserRead);
         var heard = new Heard();
-        // Root may write to it all the same.
-        if (Environment.UserName != "root")
-        {
-            await heard.Trail().ResumeAsync(Log, engine);
-            Assert.Equal(["warn audit_chain_not_mended", "error audit_chain_integrity_alarm"], heard.Logged.Select(said => said[..said.LastIndexOf(said.Contains("reason=") ? " reason=" : " error=", StringComparison.Ordinal)]));
-        }
+        await heard.Trail().ResumeAsync(Log, new MemoryEngine());
+        Assert.Equal(["warn audit_chain_not_mended", "error audit_chain_integrity_alarm"], heard.Logged.Select(said => said[..said.LastIndexOf(said.Contains("reason=") ? " reason=" : " error=", StringComparison.Ordinal)]));
     }
 }
