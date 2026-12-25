@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use http_body_util::{BodyExt as _, Full, Limited};
 use hyper::body::{Bytes, Incoming};
-use hyper::header::{HeaderMap, HeaderName, HeaderValue};
+use hyper::header::{HeaderMap, HeaderValue};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
@@ -23,7 +23,9 @@ use tokio::sync::{watch, Semaphore};
 use tokio::task::JoinSet;
 use tokio::time::timeout;
 
-use super::http_proxy::{encode_body, format_log_line};
+use super::http_proxy::{
+    decoded, encode_body, format_log_line, forwarded_request_headers, printable,
+};
 use super::inspect::{now, InspectError, InspectSession};
 use super::intercept::{Action, Decision};
 use crate::pycompat::{round_to, DumpsOptions};
@@ -124,27 +126,6 @@ fn text(value: &[u8]) -> String {
     String::from_utf8_lossy(value).into_owned()
 }
 
-/// Percent-decoding as the reference's server decodes a request path.
-fn percent_decode(path: &str) -> String {
-    let mut out = Vec::with_capacity(path.len());
-    let mut rest = path.as_bytes();
-    while let Some((&byte, tail)) = rest.split_first() {
-        let hex = |b: u8| char::from(b).to_digit(16);
-        match (byte, tail) {
-            (b'%', [hi, lo, after @ ..]) if hex(*hi).is_some() && hex(*lo).is_some() => {
-                let value = hex(*hi).unwrap_or(0) * 16 + hex(*lo).unwrap_or(0);
-                out.push(u8::try_from(value).unwrap_or(b'%'));
-                rest = after;
-            }
-            _ => {
-                out.push(byte);
-                rest = tail;
-            }
-        }
-    }
-    text(&out)
-}
-
 fn event(kind: &str, rid: &str) -> Map<String, Value> {
     let mut event = Map::new();
     event.insert("type".to_owned(), kind.into());
@@ -155,9 +136,9 @@ fn event(kind: &str, rid: &str) -> Map<String, Value> {
 
 struct Upstream {
     method: Method,
-    /// Path and query exactly as received.
+    /// Path and query as received.
     target: String,
-    /// Decoded path, for the log.
+    /// The path alone, for the log.
     path: String,
     rid: String,
     headers: BTreeMap<String, Vec<u8>>,
@@ -167,8 +148,8 @@ struct Upstream {
 impl InspectSession {
     async fn handle(&self, request: Request<Incoming>, stop: watch::Receiver<bool>) -> Reply {
         let (head, body) = request.into_parts();
-        let raw_path = head.uri.path();
-        if head.method == Method::CONNECT || !raw_path.starts_with('/') {
+        let path = printable(head.uri.path().as_bytes());
+        if head.method == Method::CONNECT || !path.starts_with('/') {
             return plain(StatusCode::BAD_REQUEST, "Unsupported request");
         }
         let limited = Limited::new(body, self.limits.max_body_bytes).collect();
@@ -177,9 +158,8 @@ impl InspectSession {
             Ok(Err(_)) => return plain(StatusCode::PAYLOAD_TOO_LARGE, "Request body refused"),
             Err(_) => return plain(StatusCode::REQUEST_TIMEOUT, "Request body timed out"),
         };
-        let path = percent_decode(raw_path);
         let query = head.uri.query().filter(|q| !q.is_empty());
-        let with_query = |p: &str| query.map_or_else(|| p.to_owned(), |q| format!("{p}?{q}"));
+        let target = query.map_or_else(|| path.clone(), |q| format!("{path}?{q}"));
         let headers = last_values(&head.headers);
         let rid = self.next_rid();
 
@@ -191,7 +171,7 @@ impl InspectSession {
         if self.gate.inspect_enabled() {
             let mut event = event("http_req", &rid);
             event.insert("method".to_owned(), head.method.as_str().into());
-            event.insert("url".to_owned(), with_query(&path).into());
+            event.insert("url".to_owned(), target.as_str().into());
             let shown: Map<String, Value> = headers
                 .iter()
                 .map(|(k, v)| (k.clone(), text(v).into()))
@@ -206,7 +186,7 @@ impl InspectSession {
         }
 
         let mut forward = Upstream {
-            target: with_query(raw_path),
+            target,
             path,
             headers,
             body,
@@ -260,20 +240,8 @@ impl InspectSession {
         &self,
         request: &Upstream,
     ) -> Result<(StatusCode, HeaderMap, Vec<u8>), String> {
-        let mut headers = HeaderMap::new();
-        for (name, value) in &request.headers {
-            let name = HeaderName::from_bytes(name.as_bytes()).map_err(|e| e.to_string())?;
-            // The client sets the framing from the body it actually sends.
-            if matches!(
-                name.as_str(),
-                "host" | "content-length" | "transfer-encoding" | "connection"
-            ) {
-                continue;
-            }
-            let value = HeaderValue::from_bytes(value).map_err(|e| e.to_string())?;
-            headers.insert(name, value);
-        }
-        // Ask for an unencoded answer: nothing here decompresses.
+        let mut headers = forwarded_request_headers(&request.headers)?;
+        // What is reported is what was said, so ask for it unencoded.
         headers.insert(
             hyper::header::ACCEPT_ENCODING,
             HeaderValue::from_static("identity"),
@@ -300,6 +268,11 @@ impl InspectSession {
             }
             body.extend_from_slice(&chunk);
         }
+        // A body may be large, and take its time to decode.
+        let limit = self.limits.max_body_bytes;
+        let (headers, body) = tokio::task::spawn_blocking(move || decoded(headers, body, limit))
+            .await
+            .map_err(|e| e.to_string())??;
         Ok((status, headers, body))
     }
 
@@ -441,34 +414,5 @@ impl InspectSession {
         // What outlasts the grace period is aborted when the set drops.
         let _ = timeout(self.limits.shutdown_grace, drain).await;
         result
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use proptest::prelude::*;
-
-    use super::percent_decode;
-
-    #[test]
-    fn decodes_as_the_reference_server_does() {
-        for (raw, want) in [
-            ("/a%20b", "/a b"),
-            ("/%2F%3f", "//?"),
-            ("/%", "/%"),
-            ("/%zz%4", "/%zz%4"),
-            ("/%c3%a9", "/\u{e9}"),
-            ("/%ff", "/\u{fffd}"),
-        ] {
-            assert_eq!(percent_decode(raw), want, "{raw}");
-        }
-    }
-
-    proptest! {
-        #[test]
-        fn never_panics_and_leaves_plain_paths_alone(path in "\\PC{0,64}") {
-            let out = percent_decode(&path);
-            prop_assert!(path.contains('%') || out == path);
-        }
     }
 }
