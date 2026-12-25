@@ -52,7 +52,7 @@ class _Scan:
 
     def _lstat(self, path: Path) -> os.stat_result:
         real = list(os.lstat(path))
-        if path == self.record:
+        if path.suffix == ".login":
             real[4] = self.owner
         return os.stat_result(real[:10])
 
@@ -69,6 +69,13 @@ class _Scan:
         self.opened.assert_not_awaited()
         done = call.info("pam_capture_adopt_scan_complete adopted=%d skipped=%d dir=%s", 0, 1, str(self.directory))
         assert self.logger.mock_calls == [getattr(call, level)(message, *args), done]
+        await self.counts_one_and_goes_on()
+
+    async def counts_one_and_goes_on(self) -> None:
+        """Between two records that are no good either, all three are counted."""
+        for pid in (1, 9999):
+            (self.directory / f"uterm-cap-{pid}.login").write_text("not json")
+        assert await self.run() == (0, 3)
 
 
 @pytest.fixture
@@ -108,6 +115,7 @@ async def test_a_record_that_goes_away_is_skipped(scan: _Scan, monkeypatch: pyte
     monkeypatch.setattr(Path, "lstat", MagicMock(side_effect=FileNotFoundError))
     assert await scan.run() == (0, 1)
     scan.opened.assert_not_awaited()
+    await scan.counts_one_and_goes_on()
 
 
 async def test_a_record_that_is_a_symlink_is_refused(scan: _Scan) -> None:
@@ -224,6 +232,12 @@ async def test_a_session_that_cannot_be_opened_is_reported(scan: _Scan) -> None:
     assert scan.logger.mock_calls[0] == call.warning(
         "pam_capture_adopt_failed session_id=%s pid=%d error=%s", SESSION_ID, PID, failure
     )
+    await scan.counts_one_and_goes_on()
+
+
+async def test_only_writing_is_what_others_may_not_do(scan: _Scan) -> None:
+    scan.record.chmod(0o755)
+    assert await scan.run() == (1, 0)
 
 
 async def test_one_bad_record_does_not_stop_the_rest(scan: _Scan) -> None:
