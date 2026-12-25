@@ -130,8 +130,20 @@ public sealed partial class UtermServer
         };
         return number is { } n && Math.Floor(n) == n && n >= min && n <= max
             ? ((int)n, null)
-            : (0, DetailError(422, $"{key} must be a whole number from {min} to {max}"));
+            : (0, NotWithin(key, min, max));
     }
+
+    /// <summary>As <see cref="WholeNumberWithin"/>, for a number in the query of a request.</summary>
+    private static (int Value, IResult? Refusal) QueryWithin(HttpContext ctx, string key, int dflt, int min, int max)
+    {
+        if (!ctx.Request.Query.TryGetValue(key, out var written)) return (dflt, null);
+        return WholeNumberText(written.ToString()) is { } n && n >= min && n <= max
+            ? ((int)n, null)
+            : (0, NotWithin(key, min, max));
+    }
+
+    private static IResult NotWithin(string key, int min, int max) =>
+        DetailError(422, $"{key} must be a whole number from {min} to {max}");
 
     /// <summary>
     /// Read an optional number field as the reference's <c>float()</c> does, which

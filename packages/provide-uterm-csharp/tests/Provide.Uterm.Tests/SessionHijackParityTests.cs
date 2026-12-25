@@ -142,8 +142,7 @@ public sealed class SessionHijackParityTests
             Assert.Equal(HttpStatusCode.OK, snapshot.StatusCode);
             var body = await snapshot.Content.ReadFromJsonAsync<JsonElement>();
             var screen = body.GetProperty("snapshot").GetProperty("screen").GetString();
-            // The connector's own screen, not the empty placeholder the route
-            // falls back to when no worker ever reported one.
+            // The connector's own screen: it answers as soon as it is asked.
             Assert.Contains("provide-shell", screen!, StringComparison.Ordinal);
         }
     }

@@ -316,41 +316,36 @@ public sealed partial class UtermServer
         return Results.Json(new { ok = true, worker_id = workerId, hijack_id = hijackId }, JsonOpts);
     }
 
+    /// <summary>
+    /// The screen as it is now: one that this lease has not read yet, for which it waits
+    /// up to <c>wait_ms</c>. No screen when none comes in that time.
+    /// </summary>
     private async Task<IResult> HandleHijackSnapshot(HttpContext ctx, string workerId, string hijackId)
     {
         if (!ValidateIds(workerId, hijackId, out var err)) return err!;
         var (p, authError) = await RequireHubAuthz(ctx, workerId, "session.read").ConfigureAwait(false);
         if (authError is not null) return authError;
-        if (_deps.Hub.GetRestSession(workerId, hijackId) is null)
+        var (waitMs, refusal) = QueryWithin(ctx, "wait_ms", 1500, 50, 10_000);
+        if (refusal is not null) return refusal;
+        if (_deps.Hub.GetRestSession(workerId, hijackId) is not { } lease)
         {
             return BridgeError(404, "Invalid or expired hijack session.");
         }
 
-        // Ask the worker for the screen as it is now, the way the reference does
-        // (bridge/routes/rest.py: hijack_snapshot → hub.wait_for_snapshot, whose
-        // first act is request_snapshot). A worker that answers in process — the
-        // session's own connector, bridged by LocalWorkerLink — has stored its
-        // answer by the time this returns, so what the lease reads back includes
-        // the keys it just sent. A worker across a socket answers when it
-        // answers; this port reads the last snapshot it filed rather than
-        // holding the request open for one, which is the reference's poll loop
-        // and not yet ported.
-        await _deps.Hub.Presence.RequestSnapshotAsync(workerId, ctx.RequestAborted).ConfigureAwait(false);
+        var snap = await _deps.Hub.Polling.WaitForSnapshotAsync(workerId, waitMs, lease.LastServedEventSeq, ctx.RequestAborted)
+            .ConfigureAwait(false);
+        if (snap is not null) lease.LastServedEventSeq = (int)snap["event_seq"]!;
         // Holding the lease grants input, not a way around the output policy.
-        var snap = await _deps.Hub.GetLastSnapshotForAsync(ReadsOutput(workerId, p), ctx.RequestAborted)
-            .ConfigureAwait(false) ?? new Dictionary<string, object?>
-        {
-            ["text"] = "",
-            ["cols"] = 80,
-            ["rows"] = 25,
-        };
+        snap = await _deps.Hub.ShownToAsync(snap, ReadsOutput(workerId, p), ctx.RequestAborted).ConfigureAwait(false);
         return Results.Json(new Dictionary<string, object?>
         {
             ["ok"] = true,
             ["worker_id"] = workerId,
             ["hijack_id"] = hijackId,
             ["snapshot"] = snap,
-            ["prompt_id"] = Hub.MessageRouter.PromptId(snap),
+            ["prompt_id"] = snap is null ? null : Hub.MessageRouter.PromptId(snap),
+            // Read now: it may have been extended during the wait.
+            ["lease_expires_at"] = _clock.Wall() + (lease.LeaseExpiresAt - _clock.Monotonic()),
         }, JsonOpts);
     }
 

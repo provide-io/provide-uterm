@@ -9,8 +9,8 @@ using System.Text.RegularExpressions;
 namespace Provide.Uterm.Hub;
 
 /// <summary>
-/// Waits for a worker's screen to show what a caller expects before he types at
-/// it. Port of <c>PollingCoordinator.wait_for_guard</c>.
+/// Waits for a worker's screen: for one a caller has not read yet, or for what he
+/// expects before he types at it. Port of <c>PollingCoordinator</c>.
 /// </summary>
 internal sealed class PollingCoordinator(TermHub hub)
 {
@@ -19,7 +19,36 @@ internal sealed class PollingCoordinator(TermHub hub)
 
     private const int MinTimeoutMs = 50;
     private const int MinPollIntervalMs = 20;
+    private const double SnapshotPollSeconds = 0.08;
     internal const string NotSatisfied = "prompt_guard_not_satisfied";
+
+    /// <summary>
+    /// Ask the worker for its screen and wait until there is one newer than the event
+    /// <paramref name="afterEventSeq"/>, but no longer than <paramref name="timeoutMs"/>.
+    /// Null when none came. The clock could not tell: a worker shows a change by itself,
+    /// so the screen that is wanted is often there just before it is asked for.
+    /// </summary>
+    internal async Task<Dictionary<string, object?>?> WaitForSnapshotAsync(
+        string workerId, int timeoutMs, int afterEventSeq, CancellationToken ct)
+    {
+        var end = hub.Clock.Monotonic() + (timeoutMs / 1000.0);
+        await hub.Presence.RequestSnapshotAsync(workerId, ct).ConfigureAwait(false);
+        while (hub.Registry.Get(workerId) is not null)
+        {
+            var snapshot = hub.Router.GetLastSnapshot(workerId);
+            if (snapshot?["event_seq"] is int seq && seq > afterEventSeq) return snapshot;
+            if (hub.Clock.Monotonic() >= end)
+            {
+                hub.Metric("snapshot_wait_timeout", 1);
+                hub.Log("warning", $"snapshot_wait_timeout worker_id={workerId} timeout_ms={timeoutMs}");
+                break;
+            }
+
+            await hub.Clock.SleepAsync(SnapshotPollSeconds, ct).ConfigureAwait(false);
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// Wait until the screen shows the prompt and matches the pattern, whichever are
