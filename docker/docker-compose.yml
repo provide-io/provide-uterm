@@ -71,4 +71,8 @@ services:
     ports:
       - "27788:27788"
     environment:
-      AUTH_MODE: "dev"
+      # The worker accepts no mode but jwt, and answers nothing without a token for
+      # its workers; this is the smoke token of etc-uterm/server.toml. The JWT_*
+      # are in wrangler.toml.
+      AUTH_MODE: "jwt"
+      WORKER_BEARER_TOKEN: "docker-smoke-worker-token-min-32-chars"

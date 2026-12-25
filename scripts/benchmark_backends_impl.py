@@ -33,11 +33,15 @@ from provide.uterm.control_channel import (
     encode_control_frame,
 )
 from scripts.benchmark_backends_report import print_comparison
+from scripts.demo_login import start_edge_worker
 
 # ── constants ────────────────────────────────────────────────────────────────
 
 _CF_PORT = 8990
-_CF_PACKAGE = Path(__file__).resolve().parent.parent / "packages" / "provide-uterm-cloudflare"
+
+# How the workloads sign in. The FastAPI hub here asks nobody; the worker does.
+_WORKER_HEADERS: dict[str, str] = {}
+_USER_HEADERS: dict[str, str] = {}
 
 _N_HANDSHAKES = 100
 _N_HIJACK_CYCLES = 500
@@ -112,32 +116,15 @@ def _fastapi_server():
 @contextlib.contextmanager
 def _pywrangler_server():
     """Start pywrangler dev as a subprocess."""
-    import shutil
-
-    pywrangler = shutil.which("pywrangler") or "pywrangler"
-    dev_vars = _CF_PACKAGE / ".dev.vars"
-    original = dev_vars.read_text() if dev_vars.exists() else None
-    dev_vars.write_text("AUTH_MODE=dev\n")
-
-    proc = subprocess.Popen(
-        [pywrangler, "dev", "--port", str(_CF_PORT), "--ip", "127.0.0.1", "--var", "ENVIRONMENT:development"],
-        cwd=_CF_PACKAGE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-    )
-    base = f"http://127.0.0.1:{_CF_PORT}"
+    edge = start_edge_worker(_CF_PORT)
+    _WORKER_HEADERS["Authorization"] = f"Bearer {edge.worker_token}"
+    _USER_HEADERS["Authorization"] = f"Bearer {edge.user_token}"
     try:
-        if not _wait_health(base, timeout=60):
+        if not _wait_health(edge.base_url, timeout=120):
             raise RuntimeError("pywrangler dev failed to start")
-        yield base
+        yield edge.base_url
     finally:
-        proc.terminate()
-        with contextlib.suppress(subprocess.TimeoutExpired):
-            proc.wait(timeout=10)
-        if original is None:
-            dev_vars.unlink(missing_ok=True)
-        else:
-            dev_vars.write_text(original)
+        edge.stop()
 
 
 # ── worker simulation ────────────────────────────────────────────────────────
@@ -146,7 +133,7 @@ def _pywrangler_server():
 async def _connect_worker(ws_base: str, worker_id: str):
     """Connect a simulated worker and send initial snapshot. Returns the WS."""
     uri = f"{ws_base}/ws/worker/{worker_id}/term"
-    ws = await websockets.connect(uri)
+    ws = await websockets.connect(uri, additional_headers=_WORKER_HEADERS)
     snapshot = {
         "type": "snapshot",
         "screen": f"bench-{worker_id}",
@@ -166,7 +153,7 @@ async def _connect_worker(ws_base: str, worker_id: str):
 async def _connect_browser(ws_base: str, worker_id: str):
     """Connect a browser and wait for hello. Returns (ws, hello_msg)."""
     uri = f"{ws_base}/ws/browser/{worker_id}/term"
-    ws = await websockets.connect(uri)
+    ws = await websockets.connect(uri, additional_headers=_USER_HEADERS)
     decoder = ControlFrameDecoder()
     # CF sends hello + hijack_state + snapshot in a burst; drain up to 5 messages
     for _ in range(5):
@@ -216,7 +203,7 @@ def _http_post(base: str, path: str, body: dict) -> tuple[int, dict]:
         f"{base}{path}",
         data=data,
         method="POST",
-        headers={"Content-Type": "application/json"},
+        headers={"Content-Type": "application/json", **_USER_HEADERS},
     )
     try:
         with urllib.request.urlopen(req, timeout=10) as resp:  # noqa: S310

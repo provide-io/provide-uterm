@@ -26,6 +26,7 @@ from typing import Any
 
 import httpx2
 import uvicorn
+from demo_login import browser_hint, dev_headers
 from provide.uterm.client import HijackClient
 
 from provide.uterm.server.app import create_server_app
@@ -97,7 +98,7 @@ def _build_config(port: int) -> dict[str, Any]:
             "port": port,
             "public_base_url": f"http://127.0.0.1:{port}",
         },
-        "auth": {"mode": "dev"},
+        "auth": {"mode": "dev_token"},
         "recording": {"enabled_by_default": True},
         "sessions": [
             {
@@ -150,7 +151,7 @@ async def phase_setup(c: HijackClient, port: int, *, open_browser: bool) -> None
     result(data, keys=["ok", "ready", "service"])
 
     dashboard_url = f"http://127.0.0.1:{port}/app/"
-    narrate("Dashboard ready", f"URL: {dashboard_url}")
+    narrate("Dashboard ready", f"URL: {dashboard_url}\n{browser_hint()}")
     if open_browser:
         webbrowser.open(dashboard_url)
 
@@ -377,7 +378,7 @@ async def run_walkthrough(*, port: int = 0, open_browser: bool = True) -> None:
     try:
         async with HijackClient(
             f"http://127.0.0.1:{port}",
-            headers={"X-Uterm-Principal": "walkthrough", "X-Uterm-Role": "admin"},
+            headers=dev_headers(),
             timeout=15.0,
         ) as c:
             await _wait_healthy(c)

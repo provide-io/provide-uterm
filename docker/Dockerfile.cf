@@ -7,8 +7,9 @@
 # Build (from repo root):
 #   docker build -f docker/Dockerfile.cf -t provide-uterm-cf .
 #
-# Run (local Cloudflare dev mode):
-#   docker run --rm -p 27788:27788 provide-uterm-cf
+# Run (local Cloudflare dev mode; the worker answers nothing without a token of
+# 32 characters or more for its workers):
+#   docker run --rm -p 27788:27788 -e WORKER_BEARER_TOKEN="$(openssl rand -hex 32)" provide-uterm-cf
 #
 # Run with a .dev.vars override:
 #   docker run --rm -p 27788:27788 \
@@ -224,6 +225,10 @@ COPY --from=frontend-build /src/${FRONTEND_DIR}/ \
         src/provide_uterm_cloudflare/ui/static/
 
 EXPOSE 27788
+
+# wrangler dev hands the container's environment to the worker only if told to.
+# Without it `docker run -e` and the compose file's settings never arrive.
+ENV CLOUDFLARE_INCLUDE_PROCESS_ENV=true
 
 # pywrangler dev: syncs vendor deps then starts wrangler dev
 CMD ["uv", "run", "pywrangler", "dev", "--port", "27788", "--ip", "0.0.0.0"]
