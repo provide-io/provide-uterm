@@ -242,25 +242,37 @@ async fn an_approval_does_not_outlive_the_policy() {
     }
 }
 
-/// What a browser types goes to the same engine.
+/// What a browser types goes to the same engine, signed as well.
 #[tokio::test]
 async fn typing_is_judged_too() {
-    let mut engine = engine(200, r#"{"allow": false}"#.to_owned()).await;
-    let mut fleet = Fleet::asking(Some(engine.url("/"))).await;
-    fleet
-        .worker
-        .send(json!({"type": "worker_hello", "input_mode": "open"}))
-        .await;
-    eventually("open mode", || hub(&fleet.server).is_input_open_mode("s")).await;
-    let (mut typist, _) = browser(&fleet.server, "s", &fleet.server.tokens.admin).await;
-    typist.send(json!({"type": "input", "data": "ls\r"})).await;
-    assert!(typist.error().await.contains("blocked by policy"));
-    let question = engine.next().await.json();
-    assert_eq!(
-        (&question["action"], &question["data"]),
-        (&json!("input"), &json!("ls\r"))
-    );
-    assert_eq!(fleet.typed().await, Vec::<String>::new());
-    typist.close().await;
-    fleet.server.stop().await;
+    let yes = r#"{"action": "allow"}"#;
+    let no = r#"{"action": "deny"}"#;
+    for (status, answer, delivered) in [(200, yes, true), (200, no, false), (503, yes, false)] {
+        let mut engine = engine(status, answer.to_owned()).await;
+        let mut fleet = Fleet::asking(Some(engine.url("/"))).await;
+        let hello = json!({"type": "worker_hello", "input_mode": "open"});
+        fleet.worker.send(hello).await;
+        eventually("open mode", || hub(&fleet.server).is_input_open_mode("s")).await;
+        let (mut typist, _) = browser(&fleet.server, "s", &fleet.server.tokens.admin).await;
+        typist.send(json!({"type": "input", "data": "ls\r"})).await;
+        let asked = engine.next().await;
+        assert!(verify_webhook_signature(
+            SECRET,
+            asked.body.as_bytes(),
+            asked.header("x-uterm-signature"),
+            asked.header("x-uterm-timestamp"),
+            hub(&fleet.server).clock().wall(),
+        ));
+        let question = asked.json();
+        let asked = (&question["action"], &question["data"]);
+        assert_eq!(asked, (&json!("input"), &json!("ls\r")));
+        if delivered {
+            assert_eq!(fleet.worker.until("term").await["data"], "ls\r");
+        } else {
+            assert!(typist.error().await.contains("blocked by policy"));
+            assert_eq!(fleet.typed().await, Vec::<String>::new());
+        }
+        typist.close().await;
+        fleet.server.stop().await;
+    }
 }

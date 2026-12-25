@@ -52,18 +52,17 @@ the TypeScript column describes the module, which no running server mounts.
 | Unknown members rejected by default | Y | Y | Y | Y | Y — unserved |
 | Dormant-member opt-in | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | component option `allowUnknownMembers` — unserved |
 | Current session authz checked on every send | Y | Y | Y | Y | Y — unserved |
-| Current session authz checked on approval release | Y | N/A | N/A | Y — unserved | Y — unserved |
+| Current session authz checked on approval release | Y | N/A | N/A | Y | Y — unserved |
 | Group grantee without session access receives input | N | N | N | N | N |
-| Configured policy may be silently bypassed | N | N | N | **Y — `governance.policy_webhook_url` is ignored** | N |
-| Policy deny / hold / release surface | served | unsupported (501, no input) | unsupported (501, no input) | not implemented in the server; module unserved | unserved |
-| Policy transport/error failure | fail closed | unsupported (501, no input) | unsupported (501, no input) | not implemented in the server; module fails closed, unserved | unserved — fails closed in module |
+| Configured policy may be silently bypassed | N | N | N | N | N |
+| Policy deny / hold / release surface | served | unsupported (501, no input) | unsupported (501, no input) | served | unserved |
+| Policy transport/error failure | fail closed | unsupported (501, no input) | unsupported (501, no input) | fail closed | unserved — fails closed in module |
 
-**Rust ignores a configured fan-out policy.** `governance.policy_webhook_url` is
-parsed and validated (`src/serverconfig/sections.rs`) and read nowhere else, so
-an operator who sets it gets neither Python's webhook decision nor the `501`
-refusal of Go and C#: the send goes through. The gate exists in the controller
-as a library (`src/fanout/approvals.rs`, `tests/fanout_approvals.rs`), and
-`uterm server` supplies none.
+Rust asks the webhook of `governance.policy_webhook_url` as Python does, for
+REST and browser-WS sends alike (`src/serverauth/webhook_policy.rs`,
+`tests/server_policy_webhook.rs`). It is stricter in two ways: an approved
+command is judged once more when it is released, and refused if the policy denies
+it by then; and keys sent with REST `hijack send` are judged like a browser's.
 
 The browser-WS row reads "not implemented" rather than `unserved` because
 nothing exists to mount. Python dispatches a `fanout_send` control message on
@@ -110,9 +109,9 @@ is not a synthetic skipped result. Label definitions:
 | Fragmented worker WebSocket message | served | served | served | no test | served | unserved |
 | Fragmented tunnel WebSocket message | served | served | served | no test | unserved | unserved |
 | Browser quota rejection, rollback, recovery | served | served | served | served (hub golden) | unsupported (501) | unserved |
-| Signed governance allow | served | unsupported (501) | unsupported (501) | not implemented — setting ignored | unsupported (501) | unserved |
-| Signed governance deny | served | unsupported (501) | unsupported (501) | not implemented — setting ignored | unsupported (501) | unserved |
-| Signed governance unavailable, fail closed | served | unsupported (501) | unsupported (501) | not implemented — setting ignored | unsupported (501) | unserved |
+| Signed governance allow | served | unsupported (501) | unsupported (501) | served | unsupported (501) | unserved |
+| Signed governance deny | served | unsupported (501) | unsupported (501) | served | unsupported (501) | unserved |
+| Signed governance unavailable, fail closed | served | unsupported (501) | unsupported (501) | served | unsupported (501) | unserved |
 | Resume current owner and reject replay | served | served | served | served | served | unserved |
 | Reject stale owner after competing acquisition | served | served | served | served | served | unserved |
 | Reject non-owner browser step | served | served | served | served | served | unserved |
@@ -126,7 +125,8 @@ signed governance.
 
 Rust has no adapter in that runner, and `spec/` lists no `rust` backend. Its
 cells rest on the crate's own tests against a running server
-(`tests/server_ws_browser.rs`, `tests/server_ws_resume.rs`) and, for the quota,
+(`tests/server_ws_browser.rs`, `tests/server_ws_resume.rs`,
+`tests/server_policy_webhook.rs`) and, for the quota,
 on the hub golden (`tests/hub_connection.rs`). No Rust test sends a fragmented
 message, so those cells say so rather than `served`.
 
