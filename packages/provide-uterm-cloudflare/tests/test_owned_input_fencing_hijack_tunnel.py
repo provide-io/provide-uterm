@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -21,7 +21,7 @@ from cf_fencing_helpers import (
     _runtime,
     _send,
 )
-from cf_session_doubles import Registry
+from cf_session_doubles import Registry, js_request_modules
 from provide.uterm.cloudflare.api._tunnel_api import _clear_tunnel_invite, consume_tunnel_invite
 from provide.uterm.cloudflare.api.http_routes._hijack import route_hijack
 from provide.uterm.cloudflare.api.http_routes._shared import _looks_like_counted_quantifier, compile_expect_regex
@@ -409,9 +409,8 @@ async def test_tunnel_invite_proxy_handles_js_and_fail_closed_responses(monkeypa
         def get(self, _value: str) -> Stub:
             return Stub(self.response)
 
-    js = ModuleType("js")
-    js.Request = lambda url, init: SimpleNamespace(url=url, init=init)  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "js", js)
+    for name, module in js_request_modules().items():
+        monkeypatch.setitem(sys.modules, name, module)
     response = SimpleNamespace(
         status=200,
         text=AsyncMock(return_value=json.dumps({"page": "session", "role": "viewer", "token": "token"})),

@@ -5,11 +5,21 @@
 
 #![cfg(test)]
 
+use std::sync::Arc;
+
+use async_trait::async_trait;
 use proptest::prelude::*;
 use provide_uterm::fanout::{
-    compute_divergence, similarity_ratio, FanOutGroup, FanOutResult, FanOutStore as _,
+    compute_divergence, similarity_ratio, FanOutAuthorizer, FanOutController,
+    FanOutControllerConfig, FanOutGroup, FanOutHub, FanOutResult, FanOutStore as _,
     InMemoryFanOutStore, SessionFanOutResult, MAX_GRANTS,
 };
+use provide_uterm::hub::{
+    Event, EventBus, EventBusOptions, HubError, InMemoryApprovalStore, OutputPolicyGate,
+    PolicyContext, PolicyGateError, TermHub, TermHubConfig,
+};
+use provide_uterm::redaction::RedactionRule;
+use provide_uterm::serverauth::{Principal, Role};
 use serde_json::{json, Map, Value};
 
 fn golden(name: &str) -> Value {
@@ -218,5 +228,132 @@ proptest! {
     #[test]
     fn every_output_gets_a_flag(outputs in prop::collection::vec(any::<String>(), 0..6), threshold in any::<f64>()) {
         prop_assert_eq!(compute_divergence(&outputs, threshold).len(), outputs.len());
+    }
+}
+
+/// Hides what its rule matches from everybody but an admin.
+struct ExceptAdmins(RedactionRule);
+
+#[async_trait]
+impl OutputPolicyGate for ExceptAdmins {
+    async fn get_redaction_rules(
+        &self,
+        context: &PolicyContext,
+    ) -> Result<Vec<RedactionRule>, PolicyGateError> {
+        assert_eq!(context.action.as_deref(), Some("output"));
+        assert_eq!(context.client_id, "bob");
+        let is_admin = context.role == Some(provide_uterm::hub::Role::Admin);
+        Ok(if is_admin {
+            Vec::new()
+        } else {
+            vec![self.0.clone()]
+        })
+    }
+}
+
+/// The hub, whose workers answer as recorded.
+struct Recorded {
+    hub: TermHub,
+    outputs: Value,
+}
+
+#[async_trait]
+impl FanOutHub for Recorded {
+    async fn send_worker(&self, worker_id: &str, _: &Event) -> bool {
+        let event = json!({"type": "term", "data": {"data": self.outputs[worker_id]}});
+        let bus = self.hub.event_bus().unwrap();
+        bus.enqueue(worker_id, event.as_object().unwrap());
+        true
+    }
+
+    async fn broadcast(&self, _: &str, _: &Event) -> Result<(), HubError> {
+        Ok(())
+    }
+
+    fn event_bus(&self) -> Option<&EventBus> {
+        self.hub.event_bus().map(AsRef::as_ref)
+    }
+
+    fn approvals(&self) -> &InMemoryApprovalStore {
+        self.hub.approvals()
+    }
+
+    async fn output_for(
+        &self,
+        worker_id: &str,
+        output: String,
+        reader: &Principal,
+    ) -> Result<String, PolicyGateError> {
+        self.hub.output_for(worker_id, output, reader).await
+    }
+
+    fn append_event(&self, _: &str, _: &str, _: Event) {}
+}
+
+struct Anybody;
+
+#[async_trait]
+impl FanOutAuthorizer for Anybody {
+    async fn is_global_admin(&self, _: &Principal) -> bool {
+        true
+    }
+
+    async fn can_read_member(&self, _: &Principal, _: &str) -> bool {
+        true
+    }
+}
+
+/// The sender reads no more of an answer than of the session itself, and learns
+/// nothing of the rest from what is compared or matched.
+#[tokio::test]
+async fn answers_are_read_as_the_output_policy_allows() {
+    let golden = golden("fanout");
+    let policy = &golden["output_policy"];
+    let text = |value: &Value| value.as_str().unwrap().to_owned();
+    let rule = &policy["rule"];
+    let rule = RedactionRule::new(text(&rule["pattern"]), text(&rule["replacement"]));
+    for case in cases(policy, "cases") {
+        let hub = TermHub::new(TermHubConfig {
+            event_bus: Some(Arc::new(EventBus::new(EventBusOptions::default()))),
+            output_policy_gate: Some(Arc::new(ExceptAdmins(rule.clone()))),
+            delegate_roles: true,
+            ..TermHubConfig::default()
+        })
+        .unwrap();
+        let hub = Arc::new(Recorded {
+            hub,
+            outputs: case["outputs"].clone(),
+        });
+        let config = FanOutControllerConfig {
+            authorizer: Some(Arc::new(Anybody)),
+            ..FanOutControllerConfig::default()
+        };
+        let controller = FanOutController::new(hub, config);
+        let members = case["outputs"].as_object().unwrap().keys().cloned();
+        let mut group = FanOutGroup::new("g1", "g", members.collect(), 0.0);
+        let fields = &case["group"];
+        group.mode = text(&fields["mode"]);
+        group.quiesce_ms = 20;
+        group.stop_on_first_error = fields["stop_on_first_error"] == json!(true);
+        group.error_pattern = fields["error_pattern"].as_str().map(str::to_owned);
+        if let Some(threshold) = fields["divergence_threshold"].as_f64() {
+            group.divergence_threshold = threshold;
+        }
+        let id = controller.create_group(group, "bob").unwrap();
+        let role = Role::parse(case["role"].as_str().unwrap()).unwrap();
+        let bob = Principal::new("bob", [role]);
+        let sent = controller.send(&id, "id\r", &bob, None, None).await;
+        let results: Vec<Value> = sent
+            .results
+            .iter()
+            .map(|one| {
+                json!({"worker_id": one.worker_id, "ok": one.ok,
+                       "output_delta": one.output_delta, "divergent": one.divergent})
+            })
+            .collect();
+        let name = &case["name"];
+        assert_eq!(json!(results), case["results"], "{name}");
+        assert_eq!(json!(sent.divergent_sessions), case["divergent_sessions"]);
+        assert_eq!(json!(sent.failed_sessions), case["failed_sessions"]);
     }
 }

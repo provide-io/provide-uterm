@@ -95,8 +95,8 @@ def semantic_status(scenario: dict[str, Any], backend: str) -> str:
     input_data = _dict(scenario.get("input"))
     operation = input_data.get("operation")
     if backend == "typescript":
-        # The Node server binds no WebSocket, and every other operation is about one.
-        return "served" if operation == "approval_expiry" else "unserved"
+        # The Node server has no tunnel route.
+        return "unserved" if input_data.get("transport") == "tunnel" else "served"
     if backend == "cloudflare":
         if operation == "fragment_message" and input_data.get("transport") == "tunnel":
             return "unserved"

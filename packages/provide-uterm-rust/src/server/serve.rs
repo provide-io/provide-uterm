@@ -56,6 +56,7 @@ pub struct Server {
     state: AppState,
     site: Arc<Site>,
     loops: Vec<BackgroundLoop>,
+    paths: Vec<String>,
 }
 
 impl std::fmt::Debug for Server {
@@ -70,11 +71,13 @@ impl Server {
         for routes in extra {
             group = group.merge(routes(&state));
         }
+        let paths = group.paths().to_vec();
         let (router, loops) = group.finish();
         Self {
             site: Site::new(state.clone(), router),
             state,
             loops,
+            paths,
         }
     }
 
@@ -82,6 +85,13 @@ impl Server {
     #[must_use]
     pub fn state(&self) -> &AppState {
         &self.state
+    }
+
+    /// The path of every route the server has, in axum's syntax
+    /// (`/api/sessions/{session_id}`), those for sockets included.
+    #[must_use]
+    pub fn paths(&self) -> &[String] {
+        &self.paths
     }
 
     /// The whole server as a router, to call without a socket or to mount in

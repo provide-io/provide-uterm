@@ -33,7 +33,7 @@ impl Activity {
         self.last.store(now.to_bits(), Ordering::Relaxed);
     }
 
-    fn idle_s(&self) -> f64 {
+    pub(super) fn idle_s(&self) -> f64 {
         self.clock.monotonic() - f64::from_bits(self.last.load(Ordering::Relaxed))
     }
 }

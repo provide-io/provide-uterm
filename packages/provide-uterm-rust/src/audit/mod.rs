@@ -10,6 +10,7 @@
 
 mod canonical;
 mod chain;
+mod torn;
 mod verify;
 
 use std::collections::BTreeMap;
@@ -19,8 +20,8 @@ use serde_json::{json, Value};
 pub use canonical::{canonical_payload, compute_record_hash};
 pub use chain::{AuditChain, AuditChainError, AuditEvent};
 pub use verify::{
-    parse_record, verify_audit_log, verify_records, ChainVerifier, ExpectedHead, VerifyResult,
-    GENESIS_HASH, MAX_AUDIT_LINE_BYTES, MAX_RECORD_DEPTH, RECORD_KEYS,
+    parse_record, verify_audit_log, verify_audit_log_through, verify_records, ChainVerifier,
+    ExpectedHead, VerifyResult, GENESIS_HASH, MAX_AUDIT_LINE_BYTES, MAX_RECORD_DEPTH, RECORD_KEYS,
 };
 
 const LOGGER: &str = "provide.uterm.audit";

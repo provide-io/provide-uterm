@@ -19,10 +19,8 @@ const MAX_DIMENSION: i64 = 8192;
 /// Longest `config` object, in bytes of JSON.
 const MAX_CONFIG_BYTES: usize = 64 * 1024;
 
-// The reference anchors with `$`, which in Python and .NET also matches before
-// one final newline. The shared corpus records that, so it is spelled out here.
-const NAME_PATTERN: &str = r"\A[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\n?\z";
-const SECRET_REF_PATTERN: &str = r"\A(?:env:[A-Za-z_][A-Za-z0-9_]*\n?|file:/[^\x00]+)\z";
+const NAME_PATTERN: &str = r"\A[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\z";
+const SECRET_REF_PATTERN: &str = r"\A(?:env:[A-Za-z_][A-Za-z0-9_]*|file:/[^\x00]+)\z";
 
 static NAME: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(NAME_PATTERN).ok());
 static SECRET_REF: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(SECRET_REF_PATTERN).ok());

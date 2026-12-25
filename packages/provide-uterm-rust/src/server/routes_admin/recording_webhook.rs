@@ -26,8 +26,6 @@ const MAX_QUEUED_WRITES: usize = 1024;
 const MAX_QUEUED_BYTES: usize = 16 * 1024 * 1024;
 /// Reads that may wait at once.
 const MAX_QUEUED_READS: usize = 64;
-/// The largest answer read, in bytes.
-const MAX_REPLY_BYTES: usize = 16 * 1024 * 1024;
 /// The longest a request may take, whatever is configured.
 const MAX_TIMEOUT_S: f64 = 60.0;
 
@@ -93,7 +91,7 @@ impl Endpoint {
         let body = body.into_bytes();
         // An error is not what the endpoint says about it, which may quote the
         // recording.
-        self.http.post(&self.url, headers, body).await.map(drop)
+        self.http.tell(&self.url, headers, body).await
     }
 
     async fn get(&self, url: &Url) -> std::result::Result<Option<Value>, WebhookError> {
@@ -122,7 +120,7 @@ impl WebhookRecordingStore {
         let endpoint = Arc::new(Endpoint {
             url: url.to_owned(),
             secret,
-            http: HttpClient::new(timeout, egress).reading(MAX_REPLY_BYTES),
+            http: HttpClient::new(timeout, egress),
         });
         let queued_bytes = Arc::new(AtomicUsize::new(0));
         let (writes, writing) = mpsc::channel(MAX_QUEUED_WRITES);

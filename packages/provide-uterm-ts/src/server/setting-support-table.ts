@@ -44,9 +44,9 @@ const warned = (reason: string): SettingSupport => ({ handling: "warned", reason
 
 // Reasons that several settings share.
 const NO_HEADER_AUTH = "it does not serve auth.mode='header'";
-const NO_COOKIES = "it reads a credential from the Authorization header only";
+const NO_COOKIES = "of all cookies it reads auth.token_cookie only";
 const NO_WEBHOOK_IDP = "it does not serve auth.identity_provider='webhook'";
-const NO_BROWSERS = "it binds no WebSocket, so no browser can attach";
+const NO_PRESENCE = "it tells no browser who else is in its session";
 const NO_TUNNELS = "it serves no tunnel sharing";
 const NO_UI = "it serves no web interface";
 const NO_PAM = "it serves no PAM integration";
@@ -57,13 +57,13 @@ const RESPONSE_HEADER = "the header of that name on every response";
 export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   environment: warned("it changes only the reference's posture report, which this server does not serve"),
 
-  "server.host": applied("the address auth.mode='dev_token' and security.mode='dev' are judged by"),
-  "server.port": warned("the program that starts the server chooses the port"),
+  "server.host": applied("where it listens, and what auth.mode='dev_token' and security.mode='dev' are judged by"),
+  "server.port": applied("where it listens"),
   "server.public_base_url": warned("it hands out no links"),
   "server.title": warned(NO_UI),
   "server.node_id": warned("it announces itself to no registry"),
-  "server.allowed_origins": warned("it answers no cross-origin request and binds no WebSocket"),
-  "server.max_sessions": warned("it serves no route that creates a session"),
+  "server.allowed_origins": applied("the pages that may open a WebSocket, besides its own"),
+  "server.max_sessions": applied("how many sessions there may be when another is asked for"),
 
   "auth.mode": applied("how a caller is authenticated", ["dev_token", "jwt"]),
   "auth.principal_header": warned(NO_HEADER_AUTH),
@@ -73,7 +73,7 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "auth.role_cookie": warned(NO_COOKIES),
   "auth.tenant_cookie": warned(NO_COOKIES),
   "auth.surface_cookie": warned(NO_COOKIES),
-  "auth.token_cookie": warned(NO_COOKIES),
+  "auth.token_cookie": applied("the cookie a browser may bring its token in"),
   "auth.jwt_issuer": applied("the issuer a token has to name"),
   "auth.jwt_audience": applied("the audience a token has to name"),
   "auth.jwt_jwks_url": refused("it verifies tokens with auth.jwt_public_key_pem only and fetches no key set"),
@@ -85,9 +85,7 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "auth.jwt_roles_claim": applied("where a token names its roles"),
   "auth.jwt_scopes_claim": applied("where a token names its scopes"),
   "auth.jwt_tenant_claim": warned("no route it serves belongs to a tenant"),
-  "auth.worker_bearer_token": applied(
-    "no worker can connect with it, but as elsewhere there is no start in jwt mode without a strong one",
-  ),
+  "auth.worker_bearer_token": applied("what a worker has to connect with"),
   "auth.api_keys_enabled": warned("it accepts no API key"),
   "auth.header_mode_acknowledged": warned(NO_HEADER_AUTH),
   "auth.require_jwt_in_production": applied(
@@ -101,12 +99,13 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "auth.webhook_idp_url": warned(NO_WEBHOOK_IDP),
   "auth.webhook_idp_secret": warned(NO_WEBHOOK_IDP),
   "auth.webhook_idp_timeout_s": warned(NO_WEBHOOK_IDP),
-  "auth.webhook_idp_on_failure": warned(NO_WEBHOOK_IDP),
   "auth.webhook_idp_require_signed_response": warned(NO_WEBHOOK_IDP),
   "auth.webhook_idp_require_response_nonce": warned(NO_WEBHOOK_IDP),
   "auth.webhook_idp_forward_headers": warned(NO_WEBHOOK_IDP),
   "auth.webhook_idp_forward_cookies": warned(NO_WEBHOOK_IDP),
-  "auth.allow_adhoc_browser_observers": warned(NO_BROWSERS),
+  "auth.allow_adhoc_browser_observers": applied(
+    "whether others than a global admin may watch a worker that has no session",
+  ),
 
   "control_plane.backend": refused("it keeps its state in memory only, so nothing would be stored"),
   "control_plane.database_url": warned("it keeps its state in memory only"),
@@ -147,9 +146,7 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "security.permissions_policy": applied(RESPONSE_HEADER),
   "security.block_private_connector_targets": applied("which addresses a session may connect to"),
   "security.metrics_require_auth": warned("it serves no metrics route"),
-  "security.default_session_visibility": warned(
-    "it serves no route that creates a session, and a configured one is as it says",
-  ),
+  "security.default_session_visibility": applied("who may see a session that was made without saying"),
   "security.egress_proxy_url": applied("what the policy webhook is reached through"),
 
   "tunnel.token_ttl_s": warned(NO_TUNNELS),
@@ -216,20 +213,20 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "sessions.created_at": applied("when it was made"),
   "sessions.owner": applied("whose it is"),
   "sessions.visibility": applied("who may see it"),
-  "sessions.ephemeral": warned("it removes no session"),
-  "sessions.presence": warned(NO_BROWSERS),
-  "sessions.auto_transfer_idle_s": warned(NO_BROWSERS),
-  "sessions.keystroke_queue": warned(NO_BROWSERS),
+  "sessions.ephemeral": applied("whether it goes with its last browser"),
+  "sessions.presence": warned(NO_PRESENCE),
+  "sessions.auto_transfer_idle_s": warned(NO_PRESENCE),
+  "sessions.keystroke_queue": warned(NO_PRESENCE),
 
   graphical_targets: warned("it serves no graphical consoles"),
 
   session_idle_timeout_s: refused("it disconnects no idle session"),
-  session_retention_s: warned("it removes no session"),
-  browser_rate_limit_per_sec: refused("it limits no browser"),
+  session_retention_s: warned("it removes a stopped session only when it is asked to"),
+  browser_rate_limit_per_sec: applied("how much one browser may type"),
   rest_acquire_rate_limit_per_sec: applied("how many leases one address may ask for"),
   rest_send_rate_limit_per_sec: applied("how much one address may type"),
-  worker_frame_on_invalid: warned("it serves no worker connections"),
+  worker_frame_on_invalid: applied("whether a worker may stay that sent a frame which is none"),
   max_connections_per_principal: applied("how many browsers the hub holds for one principal"),
-  allow_stale_owner_role_resume: warned(NO_BROWSERS),
+  allow_stale_owner_role_resume: applied("whether a role comes back although the hijack is another's"),
   max_workers: applied("how many sessions the hub holds"),
 };

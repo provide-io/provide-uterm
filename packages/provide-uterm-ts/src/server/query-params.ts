@@ -116,3 +116,37 @@ export function checkString(name: string, raw: string, maxLength: number): Check
 export function validationFailure(errors: readonly QueryError[]): Response {
   return Response.json({ detail: errors }, { status: 422 });
 }
+
+/** Reads the parameters of one request, and keeps what is wrong with any of them. */
+export class QueryReader {
+  /** Why each parameter that was refused was. */
+  readonly errors: QueryError[] = [];
+  readonly #parameters: URLSearchParams;
+
+  constructor(parameters: URLSearchParams) {
+    this.#parameters = parameters;
+  }
+
+  /** An integer, or `fallback` when it is not given or is refused. */
+  int(name: string, fallback: number, bounds: { ge: number; le?: number }): number {
+    return this.#read(name, (raw) => checkInt(name, raw, bounds)) ?? fallback;
+  }
+
+  /** A string of at most `maxLength` characters, or nothing. An empty one is none. */
+  text(name: string, maxLength: number): string | undefined {
+    return this.#read(name, (raw) => checkString(name, raw, maxLength)) || undefined;
+  }
+
+  #read<T>(name: string, check: (raw: string) => Checked<T>): T | undefined {
+    const raw = lastQueryValue(this.#parameters, name);
+    if (raw === null) {
+      return undefined;
+    }
+    const checked = check(raw);
+    if (checked.ok) {
+      return checked.value;
+    }
+    this.errors.push(checked.error);
+    return undefined;
+  }
+}

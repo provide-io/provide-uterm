@@ -10,7 +10,7 @@
  * everything, so what is decided is what a lease holder really typed.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ControlFrameDecoder } from "../control-channel/index.ts";
 import { encodeJwt } from "../serverauth/index.ts";
 import { loadGolden, must } from "../testing/golden.ts";
@@ -145,6 +145,20 @@ describe("deciding a held command", () => {
     expect((await spaced.call("bob", "POST", path)).status).toBe(200);
     const odd = await holding("alice", "50%zz");
     expect((await odd.call("bob", "POST", "/api/approvals/50%zz/approve")).status).toBe(200);
+  });
+
+  it("lets whoever typed it read why it was rejected", async () => {
+    const { hub, call } = await holding();
+    const resolve = vi.spyOn(hub.approvalFlow, "resolve");
+    expect((await call("bob", "POST", "/api/approvals/r0/reject?reason=not%20now")).status).toBe(200);
+    expect(resolve).toHaveBeenCalledExactlyOnceWith("one", "r0", false, "not now");
+  });
+
+  it("says what went wrong after an approved command was typed", async () => {
+    const { hub, call } = await holding();
+    vi.spyOn(hub.approvalFlow, "resolve").mockResolvedValueOnce({ delivered: true, detail: "replay_blocked" });
+    const { status, body } = await call("bob", "POST", "/api/approvals/r0/approve");
+    expect([status, body]).toEqual([200, { status: "approved", detail: "replay_blocked" }]);
   });
 
   it("answers about a command nobody holds", async () => {

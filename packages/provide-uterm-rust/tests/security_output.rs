@@ -118,6 +118,7 @@ async fn serve_with(gate: Option<Arc<dyn OutputPolicyGate>>) -> TestServer {
         detector: None,
         capture_state: None,
         tunnels: None,
+        webhooks: None,
     };
     let sessions = HostedSessions::new(&config, parts).unwrap();
     let tunnels = Arc::new(MemStore::new());

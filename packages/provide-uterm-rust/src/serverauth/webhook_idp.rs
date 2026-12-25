@@ -20,9 +20,7 @@ use super::principal::{anonymous, AuditEvent, AuditHook, AuthError, IdentityProv
 use super::request::AuthRequest;
 use super::roles::{roles_from_value, Role};
 use super::route::Egress;
-use super::signing::{
-    verify_webhook_signature, ReplayCache, REPLAY_CACHE_MAX_ENTRIES, WEBHOOK_SIGNATURE_MAX_AGE_S,
-};
+use super::signing::{verify_webhook_signature, ReplayCache, REPLAY_CACHE_MAX_ENTRIES};
 use super::{object, warn};
 use crate::hub::SharedClock;
 use crate::pycompat::{display_url, dumps, loads, str_value, strip, DumpsOptions};
@@ -98,7 +96,7 @@ impl WebhookIdentityProvider {
         clock: SharedClock,
         audit: Option<AuditHook>,
     ) -> Self {
-        let cache = ReplayCache::new(WEBHOOK_SIGNATURE_MAX_AGE_S, REPLAY_CACHE_MAX_ENTRIES);
+        let cache = ReplayCache::new(REPLAY_CACHE_MAX_ENTRIES);
         Self {
             http: HttpClient::new(timeout_from(options.timeout_s), egress),
             options,
@@ -139,9 +137,9 @@ impl WebhookIdentityProvider {
     fn check_origin(&self, reply: &Reply) -> Result<(), WebhookError> {
         let now = self.clock.wall();
         let signature = reply.header(SIGNATURE_HEADER);
+        let timestamp = reply.header(TIMESTAMP_HEADER);
         if self.options.require_signed_response {
             let secret = self.options.secret.as_ref().map_or("", Secret::expose);
-            let timestamp = reply.header(TIMESTAMP_HEADER);
             if !verify_webhook_signature(secret, &reply.body, signature, timestamp, now) {
                 return Err(WebhookError::Response(
                     "webhook IdP response signature verification failed",
@@ -157,7 +155,7 @@ impl WebhookIdentityProvider {
             let digest = signature
                 .strip_prefix("sha256=")
                 .map_or(signature.as_str(), strip);
-            if replays.seen_or_record(digest, now) {
+            if replays.seen_or_record(digest, timestamp, now) {
                 return Err(WebhookError::Response(
                     "webhook IdP response replay detected",
                 ));

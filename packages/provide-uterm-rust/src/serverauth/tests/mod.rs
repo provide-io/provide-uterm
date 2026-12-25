@@ -145,7 +145,12 @@ pub(super) fn signed(body: &Value) -> Response {
 }
 
 pub(super) fn signed_text(status: u16, body: &str) -> Response {
-    let timestamp = NOW_S.to_string();
+    signed_at(NOW_S, status, body)
+}
+
+/// An answer whose signer's clock says `at`.
+pub(super) fn signed_at(at: i64, status: u16, body: &str) -> Response {
+    let timestamp = at.to_string();
     let signature = build_webhook_signature(KEY, body.as_bytes(), &timestamp);
     (
         StatusCode::from_u16(status).unwrap(),

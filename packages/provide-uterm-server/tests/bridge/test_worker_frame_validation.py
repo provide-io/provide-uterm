@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import time
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 from fastapi import FastAPI
@@ -35,6 +36,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from provide.uterm.client import connect_test_ws
 from provide.uterm.server.bridge.hub import TermHub
+from provide.uterm.server.bridge.routes import websockets_impl
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -488,3 +490,62 @@ def test_flag_threaded_to_hub_and_metric_preseeded() -> None:
 
     hub = app.state.uterm_hub  # type: ignore[attr-defined]
     assert hub.worker_frame_on_invalid == "reject"
+
+
+# ---------------------------------------------------------------------------
+# Frames that used to raise past the guard
+# ---------------------------------------------------------------------------
+
+
+def _in_text(payload: str) -> str:
+    return f"\x10\x02{len(payload.encode()):08x}:{payload}"
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        pytest.param('{"type":"snapshot","ts":%s}' % ("9" * 400), id="time beyond a double"),
+        pytest.param('{"type":"analysis","ts":%s}' % ("9" * 400), id="time of an analysis beyond a double"),
+        pytest.param('{"type":"snapshot","screen":"\\ud800"}', id="half a character on the screen"),
+        pytest.param('{"type":"status","state":"\\ud800"}', id="half a character in a status"),
+        pytest.param('{"type":["snapshot"]}', id="type that is a list"),
+        pytest.param('{"type":{"a":1}}', id="type that is an object"),
+    ],
+)
+def test_no_frame_ends_the_session(payload: str) -> None:
+    hub, _metrics = _make_hub_with_metrics()
+    with (
+        TestClient(_make_app(hub)) as client,
+        connect_test_ws(client, "/ws/worker/w1/term") as worker,
+        connect_test_ws(client, "/ws/browser/w1/term") as viewer,
+    ):
+        worker.send_text(_in_text(payload))
+        worker.send_text("still here")
+        while (frame := viewer.receive_json()).get("data") != "still here":
+            assert frame["type"] != "worker_disconnected"
+
+
+@pytest.mark.parametrize(
+    ("policy", "payload", "code"),
+    [
+        ("reject", '{"type":"snapshot","cursor":{"x":"abc"}}', 1003),
+        ("drop", '{"type":"worker_hello","protocol_version":99}', 1002),
+    ],
+)
+def test_a_worker_that_was_told_goodbye_is_not_listened_to(
+    policy: Any, payload: str, code: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading on after the close raises, which was logged as a fault of the connection."""
+    logger = MagicMock()
+    monkeypatch.setattr(websockets_impl, "logger", logger)
+    hub, _metrics = _make_hub_with_metrics(worker_frame_on_invalid=policy)
+    with (
+        TestClient(_make_app(hub)) as client,
+        connect_test_ws(client, "/ws/worker/w1/term") as worker,
+        pytest.raises(WebSocketDisconnect) as closed,
+    ):
+        worker.send_text(_in_text(payload))
+        while True:
+            worker.receive_json()
+    assert closed.value.code == code
+    assert not [call for call in logger.warning.call_args_list if call.args[0].startswith("term_worker_ws_error")]

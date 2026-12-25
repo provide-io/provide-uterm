@@ -10,9 +10,9 @@
  * together with the filtering, sorting and paging that
  * `sessions.list` applies on top of it.
  *
- * The registry holds definitions and the runtime state each one is in. What it
- * does *not* do here is run a connector: this is the store the HTTP surface
- * reads, and starting a session is a separate concern with a separate seam.
+ * The registry holds definitions and the runtime state each one is in, and does
+ * nothing with them: `session-lifecycle.ts` adds, changes and removes sessions,
+ * and `session-runtime.ts` runs them.
  */
 
 import {
@@ -116,8 +116,7 @@ export class SessionRegistry {
 
   constructor(definitions: readonly SessionDefinition[], recordingEnabledByDefault: boolean) {
     for (const definition of definitions) {
-      this.#definitions.set(definition.session_id, definition);
-      this.#states.set(definition.session_id, { ...INITIAL_RUNTIME_STATE });
+      this.add(definition);
     }
     this.#recordingEnabledByDefault = recordingEnabledByDefault;
   }
@@ -154,13 +153,24 @@ export class SessionRegistry {
     return this.definitions().map((definition) => this.status(definition.session_id) as SessionRuntimeStatus);
   }
 
-  /**
-   * Move a session to a new runtime state.
-   *
-   * The seam a connector-driving layer reaches through. Nothing in the HTTP
-   * read surface calls it, and a session nobody has started stays stopped —
-   * which is what the reference reports until its own startup gets further.
-   */
+  /** Take in a session, which nobody has started yet. */
+  add(definition: SessionDefinition): void {
+    this.#definitions.set(definition.session_id, definition);
+    this.#states.set(definition.session_id, { ...INITIAL_RUNTIME_STATE });
+  }
+
+  /** Have a session be what `definition` says from now on. How it is doing stays. */
+  replace(definition: SessionDefinition): void {
+    this.#definitions.set(definition.session_id, definition);
+  }
+
+  /** Forget a session. */
+  remove(sessionId: string): void {
+    this.#definitions.delete(sessionId);
+    this.#states.delete(sessionId);
+  }
+
+  /** Move a session to a new runtime state. One that is gone has none. */
   setState(sessionId: string, state: Partial<SessionRuntimeState>): void {
     const current = this.#states.get(sessionId);
     if (current === undefined) {

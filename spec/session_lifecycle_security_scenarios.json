@@ -99,10 +99,8 @@
           "expected": {}
         },
         "typescript": {
-          "status": "unserved",
-          "expected": {
-            "error": "no_server_surface"
-          }
+          "status": "served",
+          "expected": {}
         },
         "cloudflare": {
           "status": "served",
@@ -151,10 +149,8 @@
           "expected": {}
         },
         "typescript": {
-          "status": "unserved",
-          "expected": {
-            "error": "no_server_surface"
-          }
+          "status": "served",
+          "expected": {}
         },
         "cloudflare": {
           "status": "served",
@@ -253,10 +249,8 @@
           "expected": {}
         },
         "typescript": {
-          "status": "unserved",
-          "expected": {
-            "error": "no_server_surface"
-          }
+          "status": "served",
+          "expected": {}
         },
         "cloudflare": {
           "status": "unsupported",
@@ -308,10 +302,8 @@
           "expected": {}
         },
         "typescript": {
-          "status": "unserved",
-          "expected": {
-            "error": "no_server_surface"
-          }
+          "status": "served",
+          "expected": {}
         },
         "cloudflare": {
           "status": "unsupported",
@@ -360,10 +352,8 @@
           "expected": {}
         },
         "typescript": {
-          "status": "unserved",
-          "expected": {
-            "error": "no_server_surface"
-          }
+          "status": "served",
+          "expected": {}
         },
         "cloudflare": {
           "status": "unsupported",
@@ -411,10 +401,8 @@
           "expected": {}
         },
         "typescript": {
-          "status": "unserved",
-          "expected": {
-            "error": "no_server_surface"
-          }
+          "status": "served",
+          "expected": {}
         },
         "cloudflare": {
           "status": "unsupported",
@@ -462,10 +450,8 @@
           "expected": {}
         },
         "typescript": {
-          "status": "unserved",
-          "expected": {
-            "error": "no_server_surface"
-          }
+          "status": "served",
+          "expected": {}
         },
         "cloudflare": {
           "status": "served",
@@ -507,10 +493,8 @@
           "expected": {}
         },
         "typescript": {
-          "status": "unserved",
-          "expected": {
-            "error": "no_server_surface"
-          }
+          "status": "served",
+          "expected": {}
         },
         "cloudflare": {
           "status": "served",
@@ -550,10 +534,8 @@
           "expected": {}
         },
         "typescript": {
-          "status": "unserved",
-          "expected": {
-            "error": "no_server_surface"
-          }
+          "status": "served",
+          "expected": {}
         },
         "cloudflare": {
           "status": "served",
@@ -602,10 +584,8 @@
           "expected": {}
         },
         "typescript": {
-          "status": "unserved",
-          "expected": {
-            "error": "no_server_surface"
-          }
+          "status": "served",
+          "expected": {}
         },
         "cloudflare": {
           "status": "served",

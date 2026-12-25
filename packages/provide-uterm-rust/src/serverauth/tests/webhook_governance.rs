@@ -123,6 +123,9 @@ fn sink(url: &str, timeout_s: f64, egress: Egress) -> WebhookTelemetrySink {
 
 #[tokio::test]
 async fn events_are_signed_and_arrive_in_order() {
+    crate::testlog::with_debug();
+    let failures = || crate::testlog::logged("telemetry_webhook_failed").len();
+    let before = failures();
     let (url, sent) = service(500, "it does not matter").await;
     let sink = sink(&url, 2.0, loopback());
     sink.drain(Duration::ZERO).await; // Nothing to wait for.
@@ -147,6 +150,8 @@ async fn events_are_signed_and_arrive_in_order() {
             r#""role":"admin","metadata":{"lease_s":60},"timestamp":12.5}"#
         )
     );
+    // Too large is no failure of the service.
+    assert!(failures() >= before + 3, "each is said, for who asks");
 }
 
 #[tokio::test]

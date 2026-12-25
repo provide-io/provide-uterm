@@ -20,10 +20,11 @@ use provide_uterm::serverauth::{
     WebhookAuthzOptions,
 };
 use provide_uterm::serverconfig::Secret;
+use provide_uterm::tunnel::{hash_token, TokenRecord};
 use serde_json::json;
 use server_admin_kit::{Names, Receiver};
-use server_support::{golden, session, token};
-use server_ws_kit::{hub, worker, Setup};
+use server_support::{golden, session, token, within, WORKER_TOKEN};
+use server_ws_kit::{hub, worker, Peer, Setup};
 
 #[tokio::test]
 async fn a_browser_role_is_taken_only_from_a_signed_answer() {
@@ -94,4 +95,109 @@ async fn a_lease_is_given_back_only_by_those_it_concerns() {
         let left = hub(&server).get_rest_session("w1", "abc123").await.unwrap();
         assert_eq!(left.is_some(), reply.status != 200, "{}", case["name"]);
     }
+}
+
+/// Who may register as a worker, and as a tunnel's agent. `presented` is null
+/// for a request without credentials.
+#[tokio::test]
+async fn a_worker_is_admitted_by_token_or_where_the_program_asks_for_none() {
+    let corpus = golden("security_identity");
+    let cases = corpus["worker_admission"].as_array().unwrap();
+    assert_eq!(cases.len(), 22);
+    for case in cases {
+        let token = case["hub_token"].as_str().map(str::to_owned);
+        let without_token = case["allow_workers_without_token"] == true;
+        let setup = Setup::new().hub(move |hub| {
+            hub.worker_token = token;
+            hub.allow_workers_without_token = without_token;
+        });
+        let server = setup.start().await;
+        if let Some(token) = case["tunnel_token"].as_str() {
+            let record = TokenRecord {
+                worker_token_hash: hash_token(token),
+                share_token_hash: hash_token("another-share-token"),
+                control_token_hash: hash_token("another-control-token"),
+                expires_at: f64::MAX,
+                ..TokenRecord::default()
+            };
+            server.server.state().tunnels.put_token("w1", record);
+        }
+        for (route, path) in [("worker", "/ws/worker/w1/term"), ("tunnel", "/tunnel/w1")] {
+            let bearer = case["presented"]
+                .as_str()
+                .map(|token| format!("Bearer {token}"));
+            let headers = bearer.as_deref().map(|bearer| ("authorization", bearer));
+            let admitted = match server.websocket_with(path, headers.as_slice()).await {
+                Ok(socket) => {
+                    let mut peer = Peer::new(socket);
+                    let registered = async {
+                        while !hub(&server).registry().contains("w1") {
+                            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                        }
+                    };
+                    tokio::select! {
+                        () = registered => true,
+                        end = peer.end() => {
+                            let refusal = (1008, "authentication required".to_owned());
+                            assert_eq!(end, Some(refusal), "{case}");
+                            false
+                        }
+                    }
+                }
+                Err((status, _)) => {
+                    assert_eq!(status, 401, "{case}");
+                    false
+                }
+            };
+            assert_eq!(case[route], admitted, "{route} {case}");
+            within(async {
+                while hub(&server).registry().contains("w1") {
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                }
+            })
+            .await;
+        }
+        server.stop().await;
+    }
+}
+
+/// Signed in or not, nobody is a worker of a hub that has no token for them.
+#[tokio::test]
+async fn a_user_is_no_worker_of_a_hub_without_a_token() {
+    let server = Setup::new()
+        .hub(|hub| hub.worker_token = None)
+        .start()
+        .await;
+    for path in ["/ws/worker/w1/term", "/tunnel/w1"] {
+        for user in [&server.tokens.admin, &server.tokens.viewer] {
+            let mut socket = Peer::new(server.websocket(path, user).await.unwrap());
+            let refusal = (1008, "authentication required".to_owned());
+            assert_eq!(socket.end().await, Some(refusal), "{path}");
+        }
+        // The configuration names a token, but the hub decides.
+        let refused = server.websocket(path, WORKER_TOKEN).await;
+        assert_eq!(refused.unwrap_err().0, 401, "{path}");
+    }
+    server.stop().await;
+}
+
+/// A tunnel whose token has run out is still a tunnel with a token.
+#[tokio::test]
+async fn an_expired_tunnel_is_not_open_to_everybody() {
+    let setup = Setup::new().hub(|hub| {
+        hub.worker_token = None;
+        hub.allow_workers_without_token = true;
+    });
+    let server = setup.start().await;
+    let record = TokenRecord {
+        worker_token_hash: hash_token("tunnel-token"),
+        expires_at: 1.0,
+        ..TokenRecord::default()
+    };
+    server.server.state().tunnels.put_token("w1", record);
+    for token in ["", "tunnel-token"] {
+        let refused = server.websocket("/tunnel/w1", token).await;
+        assert_eq!(refused.unwrap_err().0, 401);
+    }
+    server.stop().await;
 }

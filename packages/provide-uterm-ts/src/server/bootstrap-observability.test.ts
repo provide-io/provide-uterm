@@ -20,7 +20,8 @@
  * is over budget on any machine, however loaded. Nothing here sleeps.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { buildConnector } from "../connectors/index.ts";
 import type { Logger } from "../telemetry/index.ts";
 import { bootstrapServer } from "./bootstrap.ts";
 
@@ -144,5 +145,20 @@ describe("the hooks a hosted server exposes", () => {
     await Promise.resolve();
 
     expect(records.map((record) => record.msg)).toEqual(["on_hijack_changed callback raised"]);
+  });
+});
+
+describe("a session that trusts whatever answers", () => {
+  it("is said to the server's own log when nobody brings one", () => {
+    const write = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    try {
+      bootstrapServer({});
+      buildConnector("one", "One", "ssh", { host: "host.example", insecure_no_host_check: true });
+      const said = write.mock.calls.join("");
+      expect(said).toContain("provide.uterm.server.connectors");
+      expect(said).toContain("ssh_connector_no_known_hosts");
+    } finally {
+      write.mockRestore();
+    }
   });
 });

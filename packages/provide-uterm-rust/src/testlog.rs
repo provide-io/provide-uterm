@@ -27,6 +27,14 @@ static RECORDS: LazyLock<Records> = LazyLock::new(|| {
     records
 });
 
+/// Has the debug records logged as well, from here on.
+pub(crate) fn with_debug() {
+    provide_telemetry::logger::configure_logging(provide_telemetry::LoggingConfig {
+        level: "DEBUG".to_owned(),
+        ..provide_telemetry::LoggingConfig::default()
+    });
+}
+
 /// The records with `text` in them, logged by any test since the first call.
 /// Call it once before what logs, and look for text no other test logs.
 pub(crate) fn logged(text: &str) -> Vec<String> {

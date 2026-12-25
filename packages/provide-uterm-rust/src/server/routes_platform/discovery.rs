@@ -60,6 +60,5 @@ async fn announce(state: &AppState, client: &HttpClient, url: &str) -> Result<()
         "timestamp": state.clock.wall(),
     });
     let body = dumps(&status, &DumpsOptions::WIRE).into_bytes();
-    client.post(url, bearer_headers(secret)?, body).await?;
-    Ok(())
+    client.tell(url, bearer_headers(secret)?, body).await
 }

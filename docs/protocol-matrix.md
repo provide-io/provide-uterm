@@ -13,39 +13,32 @@ the scope/de-scope source of truth for multi-language security parity.
 
 ## TypeScript runtime status
 
-`packages/provide-uterm-ts` is a high-coverage `partial` runtime port, not a
-served backend and not yet a third backend column for this matrix. The served
-server backends are Python (FastAPI), Go, C#, Rust, and Cloudflare. Completed
-protocol, policy, hub, connector, gateway, authentication, and configuration
-libraries are tested as libraries; only these seven shared HTTP capabilities
-are currently integrated into its running Node server:
+`uterm-ts server` of `packages/provide-uterm-ts` serves the session core of
+this matrix from Node, over HTTP and WebSockets:
 
-| Capability | TypeScript route |
+| Surface | TypeScript routes |
 |---|---|
-| `sessions.list` | `GET /api/sessions` |
-| `sessions.get` | `GET /api/sessions/{session_id}` |
-| `sessions.snapshot` | `GET /api/sessions/{session_id}/snapshot` |
-| `sessions.set_mode` | `POST /api/sessions/{session_id}/mode` |
-| `sessions.recording` | `GET /api/sessions/{session_id}/recording` |
-| `sessions.recording_entries` | `GET /api/sessions/{session_id}/recording/entries` |
-| `sessions.recording_download` | `GET /api/sessions/{session_id}/recording/download` |
+| Worker and browser terminals | `WS /ws/worker/{id}/term`, `WS /ws/browser/{id}/term`: roles, hijack, resume, open mode, limits and close codes |
+| Session lifecycle | list, create, read, update and delete under `/api/sessions`; `connect`, `disconnect`, `restart`, `mode`, `clear`, `analyze`, `annotate`; `auto_start` |
+| Session output | `snapshot` (with `wait_ms`), `events`, `events/watch`, `events/stream`, `recording`, `recording/entries`, `recording/download` |
+| Hijack lease | `acquire`, `heartbeat`, `snapshot`, `events`, `send`, `step`, `release` under `/worker/{id}/hijack` |
+| Worker control | `/worker/{id}/input_mode`, `/worker/{id}/disconnect_worker` |
+| Viewers and approvals | `viewers/revoke`, `/api/approvals` with `approve` and `reject` |
+| Probes | `/api/health`, `/healthz`, `/readyz` |
 
-The Node server also exposes health/liveness/readiness probes, REST hijack
-lease actions, viewer revocation, and the routes that list and decide held
-commands (`/api/approvals`), but it does not yet serve browser or worker
-WebSockets, the complete session lifecycle, the hijack events poll, or every
-shared HTTP route. Consequently it must not be read as supporting the FastAPI
-or Cloudflare columns below. It refuses to start with a setting whose
-protection it does not implement; the
+Sessions run on the `shell`, `telnet`, `ssh`, `websocket` and `pty` connectors.
+It does not serve fan-out, tunnels and share links, graphical consoles,
+connection profiles, session webhooks, DeckMux presence, metrics, the security
+posture, sessions kept across a restart, PAM capture, or the web interface, and
+it authenticates with `dev_token` and `jwt` (HS256) only. It refuses to start
+with a setting whose protection it does not implement; the
 [package README](../packages/provide-uterm-ts/README.md#settings) lists them.
 
-Before TypeScript joins the Python/Go/C# multi-backend Playwright matrix, it
-must serve authenticated `/ws/worker/{worker_id}/term` and
-`/ws/browser/{worker_id}/term` flows with hub attachment, hello/control
-frames, broadcast, and disconnect cleanup; it must also serve the fixture
-lifecycle from session creation and start/attach through status, stop, and
-deletion. Those surfaces need focused live integration tests before the
-Playwright backend selector and CI matrix are expanded.
+It is a server of the live matrix (`conformance/live`), and
+`UTERM_TEST_BACKEND=typescript` runs the browser suites against it. Those of
+hijack, resume, recovery and reconnection pass; the ones that need DeckMux
+presence, a tunnel, `uterm proxy` or the web interface wait for those surfaces,
+and so does its place in the CI job `multi-backend-playwright`.
 
 ## Multi-session fan-out
 
@@ -231,7 +224,7 @@ Flags: `0x00` = data, `0x01` = EOF (half-close).
 | `POST /api/tunnels` | served | served |
 | `DELETE /api/tunnels/{id}/tokens` | served (revocation) | served (revocation) |
 | `POST /api/tunnels/{id}/tokens/rotate` | served (rotation) | served (rotation) |
-| `POST /api/sessions/{id}/viewers/revoke` | served: refuses every `share:{id}:...` viewer token issued up to now and closes live share-viewer sockets with `4410 viewer access revoked` (also Go, C#, Rust; TS refuses reads, binds no socket). An optional body `{"subject": "share:{id}:..."}` does the same for that one subject only: the session's other viewers keep watching and a token minted for the subject later is admitted. No body, a blank one, `null` or `{}` revokes the whole session, which also drops that session's subject cutoffs at or before it. Any other body, one past 4 KiB, or a subject that is not a string or spells a lone surrogate is `422 invalid request body`; a subject without the `share:{id}:` prefix, with nothing after it, or past 512 UTF-8 bytes is `422 subject must be a share subject of this session`. A new subject is refused with `429` when the session already holds 100 subject cutoffs or all sessions together hold 10 000. A subject revoke's answer adds `"subject"` (the subject applied); a whole-session answer has no `subject` key. Servers that support the body list `viewers.revoke.subject` in `/api/health` `features`; an older server ignores the body and revokes every viewer, so check before sending one. The browser elements treat 4410 as final and do not reconnect (`uterm:close` reports it) | not served (no share-viewer grants) |
+| `POST /api/sessions/{id}/viewers/revoke` | served: refuses every `share:{id}:...` viewer token issued up to now and closes live share-viewer sockets with `4410 viewer access revoked` (also Go, C#, Rust, TS). An optional body `{"subject": "share:{id}:..."}` does the same for that one subject only: the session's other viewers keep watching and a token minted for the subject later is admitted. No body, a blank one, `null` or `{}` revokes the whole session, which also drops that session's subject cutoffs at or before it. Any other body, one past 4 KiB, or a subject that is not a string or spells a lone surrogate is `422 invalid request body`; a subject without the `share:{id}:` prefix, with nothing after it, or past 512 UTF-8 bytes is `422 subject must be a share subject of this session`. A new subject is refused with `429` when the session already holds 100 subject cutoffs or all sessions together hold 10 000. A subject revoke's answer adds `"subject"` (the subject applied); a whole-session answer has no `subject` key. Servers that support the body list `viewers.revoke.subject` in `/api/health` `features`; an older server ignores the body and revokes every viewer, so check before sending one. The browser elements treat 4410 as final and do not reconnect (`uterm:close` reports it) | not served (no share-viewer grants) |
 | `GET /api/previous-sessions` | served (also Go, Rust; not C#, TS): `{"sessions": [{"id", "display_name", "owner", "ended_at", "cols", "rows"}]}`, newest first (ties by id), only the ended PAM capture sessions the caller may read. History is read by fewer than the live session was: its owner, an admin, and an operator unless it was private, admin and operator being the caller's standing, asked of the authorization provider once a request rather than once a record (admin: the provider's `is_admin` with `session.control.hijack`, the take-over capability the live read's admin role requires, so a webhook provider decides it; an admin scoped to a session is admin of only that one; operator: the operator role, as the live read's role resolution reads it); nobody else, not even for a public session, and never a share viewer (a `share:` subject, a watch or a tunnel share), whatever its token: a grant is for the live stream, and its revocations are not kept across a restart. Each must also pass `can_read_session` on the definition it ended with. Empty when `session_persistence.previous_keep_days` is 0. Listed in `/api/health` `features` as `sessions.previous` when on, with `sessions.previous.owner` beside it (the same condition) for a client that needs to know the `PATCH` below is served | not served (no capture sessions) |
 | `GET /api/previous-sessions/{id}` | served (also Go, Rust): the listing's fields plus `"screen"` (the last `ansi_screen()`, rows joined with LF) and `"scrollback"` (plain-text rows that scrolled off above it, oldest first, at most `previous_scrollback_lines`), both through the output-redaction policy the live screen is redacted by, its rules fetched once a read; a policy that cannot answer: `503 output policy unavailable`, never the unredacted screen. Unknown, or its file gone since: `404 unknown previous session: {id}`; not readable by the caller (by the listing's rule): `403 insufficient privileges`, as the live session's read answers; a path-unsafe id: `422` | not served |
 | `PATCH /api/previous-sessions/{id}` | served (also Go, Rust; not C#): reassigns an ended session, with a JSON object holding `owner` (a string, the live session's own rule for one) and/or `visibility` (`public`, `operator` or `private`) and nothing else; an empty body, another key, a `null` or a non-string owner, or a bad visibility: `422`. Only a caller that is both a global admin in the listing's sense (the provider's `is_admin` together with `session.control.hijack`, so neither an admin scoped to a session nor an admin token whose `scope` leaves out the take-over capability is one) and allowed the live `PATCH` by `can_mutate_session` with `session.control.update` may make the change, and a share viewer never may. Anyone else: `403 admin privileges required`. The body is judged only after the caller and the session, so the order is `401`, then `404`, then `403`, then `422`, whatever the body is, a missing, malformed or non-object one included (`422 invalid request body`). Unknown, off, or its file gone or unreadable since it was listed: `404 unknown previous session: {id}`. Answers `200` with the listing's fields for the record (no screen, no scrollback); the screen, the scrollback and `ended_at` are kept, and the change survives a restart. The new owner counts against the 20-per-owner cap, newest first, so a record that falls outside it is deleted by the change and answers `404`; a file that cannot be rewritten answers `500 previous session not saved` and leaves the old one. Audited as `previous_session.update` on success, with the body as its detail. Clients: Python `HijackClient.update_previous_session(session_id, *, owner=None, visibility=None)`, TypeScript `updatePreviousSession(sessionId, { owner?, visibility? })` | not served |

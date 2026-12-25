@@ -181,4 +181,7 @@ pub trait WebhookManager: Send + Sync {
     fn get(&self, webhook_id: &str) -> Option<Map<String, Value>>;
     /// Stops delivering; `false` if there was no such webhook.
     async fn unregister(&self, webhook_id: &str) -> bool;
+    /// Stops all of a session's deliveries, for one that is gone: whoever has
+    /// its id next is somebody else.
+    async fn forget_session(&self, session_id: &str);
 }

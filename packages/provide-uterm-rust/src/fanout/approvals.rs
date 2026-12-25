@@ -8,10 +8,10 @@ use serde_json::json;
 use uuid::Uuid;
 
 use super::controller::FanOutController;
-use super::models::FanOutResult;
+use super::models::{FanOutGroup, FanOutResult};
 use crate::hub::{
-    ApprovalRequest, ApprovalStatus, PolicyAction, PolicyContext, PolicyDecision, PolicyGateError,
-    Role as HubRole,
+    ApprovalRequest, ApprovalStatus, Event, PolicyAction, PolicyContext, PolicyDecision,
+    PolicyGateError, Role as HubRole,
 };
 use crate::serverauth::{Principal, Role};
 
@@ -124,20 +124,21 @@ impl FanOutController {
         held.remove(&request.id)
     }
 
-    /// Asks the policy gate. `None` means go ahead; anything else is the
-    /// answer to the caller.
+    /// Asks the policy gate about a command to the members of `group` the
+    /// caller may read. `None` means go ahead; anything else is the answer to
+    /// the caller.
     pub(super) async fn consult_gate(
         &self,
-        group_id: &str,
+        group: &FanOutGroup,
         command: &str,
         principal: &Principal,
         timings: (Option<i64>, Option<i64>),
     ) -> Option<FanOutResult> {
-        let decision = self.judge(group_id, command, principal).await?;
+        let decision = self.judge(&group.group_id, command, principal).await?;
         if decision.action == PolicyAction::Hold {
-            return Some(self.hold(group_id, command, principal, timings));
+            return Some(self.hold(group, command, principal, timings));
         }
-        self.refusal(group_id, command, decision)
+        self.refusal(&group.group_id, command, decision)
     }
 
     /// What the gate says; `None` without one. A gate that fails says no.
@@ -193,11 +194,12 @@ impl FanOutController {
 
     fn hold(
         &self,
-        group_id: &str,
+        group: &FanOutGroup,
         command: &str,
         principal: &Principal,
         timings: (Option<i64>, Option<i64>),
     ) -> FanOutResult {
+        let group_id = group.group_id.as_str();
         let id = Uuid::new_v4().simple().to_string();
         let now = self.config.clock.wall();
         let request = ApprovalRequest {
@@ -235,17 +237,20 @@ impl FanOutController {
             );
         }
         let shown: String = command.chars().take(EVENT_COMMAND_CHARS).collect();
-        let event = [
+        let event: Event = [
             ("group_id".to_owned(), json!(group_id)),
             ("command".to_owned(), json!(shown)),
             ("request_id".to_owned(), json!(id)),
             ("principal".to_owned(), json!(principal.subject_id)),
-        ];
-        self.hub.append_event(
-            &format!("group:{group_id}"),
-            "terminal.fanout.hold",
-            event.into_iter().collect(),
-        );
+        ]
+        .into_iter()
+        .collect();
+        // A group has no events of its own; those of its sessions are what
+        // somebody who decides reads.
+        for worker_id in &group.worker_ids {
+            self.hub
+                .append_event(worker_id, "terminal.fanout.hold", event.clone());
+        }
         FanOutResult {
             send_id: id.clone(),
             approval_required: true,

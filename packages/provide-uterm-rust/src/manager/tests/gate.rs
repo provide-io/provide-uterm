@@ -10,8 +10,9 @@ use hmac::{Hmac, Mac};
 use serde_json::json;
 
 use super::*;
+use crate::hub::{new_real_clock, ManualClock};
 use crate::manager::{AgentSpawnPolicyGate, NoOpSpawnPolicyGate, WebhookSpawnPolicyGate};
-use crate::serverauth::{Egress, SystemResolver};
+use crate::serverauth::{build_webhook_signature, Egress, SystemResolver};
 
 const TIMEOUT_S: f64 = 5.0;
 
@@ -60,7 +61,11 @@ async fn without_a_gate_every_spawn_is_allowed() {
 #[tokio::test]
 async fn sends_a_signed_canonical_request() {
     let secret = "sec"; // pragma: allowlist secret
-    let (url, requests) = webhook(answer("200 OK", r#"{"allow": true}"#));
+    let yes = r#"{"allow": true}"#;
+    let now = new_real_clock().wall().to_string();
+    let signature = build_webhook_signature(secret, yes.as_bytes(), &now);
+    let status = format!("200 OK\r\nX-Uterm-Timestamp: {now}\r\nX-Uterm-Signature: {signature}");
+    let (url, requests) = webhook(answer(&status, yes));
     assert!(allows(&url, secret).await);
     let request = requests.recv().unwrap();
     let (head, body) = request.split_once("\r\n\r\n").unwrap();
@@ -130,14 +135,39 @@ async fn an_answer_allows_what_the_reference_lets_it() {
         let mut body = row["body"].as_str().unwrap().to_owned();
         let padded = usize::try_from(row["padded_to"].as_u64().unwrap()).unwrap();
         body.push_str(&" ".repeat(padded.saturating_sub(body.len())));
-        let headers = row["headers"].as_object().unwrap().iter();
-        let headers =
-            headers.map(|(name, value)| format!("\r\n{name}: {}", value.as_str().unwrap()));
-        let status = format!("{} -{}", row["status"], headers.collect::<String>());
+        let status = format!("{} -{}", row["status"], header_lines(&row));
         let (url, requests) = webhook(answer(&status, &body));
         assert_eq!(json!(allows(&url, "").await), row["allowed"], "{row:.200}");
         assert_eq!(json!(requests.iter().count()), row["requests"]);
     }
+}
+
+#[cfg(unix)]
+fn header_lines(row: &serde_json::Value) -> String {
+    let headers = row["headers"].as_object().unwrap().iter();
+    let lines = headers.map(|(name, value)| format!("\r\n{name}: {}", value.as_str().unwrap()));
+    lines.collect()
+}
+
+/// With a secret, an answer counts only if it is signed with it, and freshly.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_answer_is_signed_as_in_the_reference() {
+    let section = super::security::document("spawn_policy_signed");
+    let clock = Arc::new(ManualClock::new(section["now"].as_f64().unwrap()));
+    clock.set_step(0.0);
+    let secret = section["secret"].as_str().unwrap();
+    let mut allowed = 0;
+    for row in super::security::section("spawn_policy_signed", 5) {
+        let body = row["body"].as_str().unwrap();
+        let (url, _requests) = webhook(answer(&format!("200 OK{}", header_lines(&row)), body));
+        let gate = WebhookSpawnPolicyGate::new(&url, secret, TIMEOUT_S, direct()).unwrap();
+        let gate = gate.with_clock(clock.clone());
+        let is_allowed = gate.intercept_spawn("a", "c", &Object::new()).await;
+        assert_eq!(json!(is_allowed), row["allowed"], "{}", row["name"]);
+        allowed += usize::from(is_allowed);
+    }
+    assert!(allowed > 0);
 }
 
 /// Where a refusal is logged, the URL is shown without what is secret in it.

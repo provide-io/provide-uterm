@@ -5,6 +5,7 @@
 
 use super::super::lifecycle::EMPTY_GRACE_S;
 use super::*;
+use crate::server::{WebhookManager as _, WebhookRequest};
 use crate::tunnel::Store as _;
 
 fn left_over(store: &InMemoryStore, id: &str) {
@@ -143,6 +144,14 @@ async fn an_ephemeral_session_goes_after_its_last_browser() {
         .await;
     let entry = rig.sessions.inner.find("a").expect("there");
     let there = |id| rig.sessions.inner.find(id).is_ok();
+    for id in ["kept", "a"] {
+        let request = WebhookRequest {
+            session_id: id.to_owned(),
+            url: "http://127.0.0.1/".to_owned(),
+            ..WebhookRequest::default()
+        };
+        rig.webhooks.register(request).await.expect("registered");
+    }
     let grace = Duration::from_secs_f64(EMPTY_GRACE_S);
     let little = Duration::from_millis(100);
 
@@ -158,6 +167,9 @@ async fn an_ephemeral_session_goes_after_its_last_browser() {
     tokio::time::sleep(grace).await;
     eventually("removed", || !there("a")).await;
     assert!(there("kept"));
+    // The server had no part in this, and its webhooks ended all the same.
+    eventually("ended", || rig.webhooks.list("a").is_empty()).await;
+    assert_eq!(rig.webhooks.list("kept").len(), 1);
 
     // One that has taken the id since is another session.
     rig.create(json!({"session_id": "a", "ephemeral": true}))

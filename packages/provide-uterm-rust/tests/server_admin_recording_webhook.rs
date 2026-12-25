@@ -19,7 +19,7 @@ use provide_uterm::serverauth::Egress;
 use provide_uterm::serverconfig::{RecordingConfig, Secret};
 use serde_json::{json, Value};
 use server_admin_kit::{status, until, Names, Received, Receiver};
-use server_support::{golden, object};
+use server_support::{golden, object, padded_answer};
 
 fn egress(names: Arc<Names>) -> Egress {
     Egress::direct(names)
@@ -76,6 +76,40 @@ async fn the_lifecycle_is_posted_in_order() {
         assert_eq!(got.body, expected);
     }
     assert!(!format!("{store:?}").contains("sesame"));
+}
+
+/// More of an answer than its limit is none. What is said about a write does
+/// not matter, so there the status alone counts.
+#[tokio::test]
+async fn an_answer_is_read_up_to_its_limit() {
+    let corpus = golden("webhookanswers")["answer_limit"].clone();
+    let rows = corpus.as_array().unwrap().iter();
+    let rows: Vec<_> = rows.filter(|row| row["webhook"] == "recording").collect();
+    assert_eq!(rows.len(), 3);
+    for row in rows {
+        let text = padded_answer(row);
+        let length = text.len();
+        let mut receiver = Receiver::start(move |_| body(&text)).await;
+        let metrics = Arc::new(Metrics::new());
+        let store = WebhookRecordingStore::new(
+            &receiver.url("/rec"),
+            None,
+            5.0,
+            egress(Names::of(&[])),
+            Some(metrics.hook()),
+        );
+        let store = Arc::new(store.unwrap());
+        let meta = ask(&store, |store| store.recording_meta("s1").unwrap()).await;
+        assert_eq!(json!(meta.exists), row["taken"], "{length}");
+        for _ in 0..2 {
+            store.end_session("s1").unwrap();
+        }
+        for _ in 0..3 {
+            receiver.next().await;
+        }
+        drop(store);
+        assert_eq!(metrics.get("recording_webhook_writes_lost_total"), 0);
+    }
 }
 
 /// A recording the endpoint does not take is not lost in silence.

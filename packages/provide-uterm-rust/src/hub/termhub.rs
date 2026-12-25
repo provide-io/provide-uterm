@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use futures_util::future::BoxFuture;
 use provide_telemetry::{get_logger, Logger};
 use serde_json::{Map, Value};
+use subtle::ConstantTimeEq as _;
 use tokio::task::JoinSet;
 
 use super::approvals::InMemoryApprovalStore;
@@ -24,6 +25,7 @@ use super::registry::WorkerRegistry;
 use super::reservation::Deadline;
 use super::resume::ResumeTokenStore;
 use crate::defaults::MAX_EVENT_DATA_CHARS;
+use crate::pycompat::strip;
 use crate::redaction::{RedactionRule, StreamRedactor};
 
 /// Told when a hijack starts or ends: worker id, whether one is on, and its
@@ -72,8 +74,13 @@ pub struct TermHubConfig {
     pub rest_acquire_rate_limit_per_sec: f64,
     /// REST sends per second (20).
     pub rest_send_rate_limit_per_sec: f64,
-    /// Bearer token workers must present.
+    /// Bearer token workers and tunnel agents must present. Without one, or
+    /// with a blank one, none is admitted.
     pub worker_token: Option<String>,
+    /// Admits everybody as a worker where there is no `worker_token` (false).
+    /// A worker answers for its session, so this is for a hub that only
+    /// trusted programs can reach.
+    pub allow_workers_without_token: bool,
     /// Policy for malformed worker frames.
     pub worker_frame_on_invalid: WorkerFrameOnInvalid,
     /// Events kept per worker (2000; at least 1).
@@ -134,6 +141,7 @@ impl Default for TermHubConfig {
             rest_acquire_rate_limit_per_sec: 5.0,
             rest_send_rate_limit_per_sec: 20.0,
             worker_token: None,
+            allow_workers_without_token: false,
             worker_frame_on_invalid: WorkerFrameOnInvalid::Drop,
             event_deque_maxlen: 2000,
             resume_store: None,
@@ -365,10 +373,27 @@ impl TermHub {
         self.shared.config.worker_frame_on_invalid
     }
 
-    /// The token workers must present.
+    /// The token workers must present, unless there is none to speak of.
+    fn worker_token(&self) -> Option<&str> {
+        let token = self.shared.config.worker_token.as_deref()?;
+        (!strip(token).is_empty()).then_some(token)
+    }
+
+    /// Whether `presented` is the workers' token; never when there is none.
     #[must_use]
-    pub fn worker_token(&self) -> Option<&str> {
-        self.shared.config.worker_token.as_deref()
+    pub fn is_worker_token(&self, presented: &str) -> bool {
+        self.worker_token()
+            .is_some_and(|token| token.as_bytes().ct_eq(presented.as_bytes()).into())
+    }
+
+    /// Whether a peer that presents `presented`, empty for nothing, may
+    /// register a worker.
+    #[must_use]
+    pub fn admits_worker(&self, presented: &str) -> bool {
+        match self.worker_token() {
+            Some(_) => self.is_worker_token(presented),
+            None => self.shared.config.allow_workers_without_token,
+        }
     }
 
     pub(super) fn new_id(&self) -> String {

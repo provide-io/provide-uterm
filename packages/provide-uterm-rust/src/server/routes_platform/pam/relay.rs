@@ -10,6 +10,7 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
+use axum::http::HeaderMap;
 use serde_json::{json, Map, Value};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -19,7 +20,7 @@ use crate::hub::{BrowserConn, BrowserSocket, PrincipalRef, Role, SocketError};
 use crate::pty::{PamEvent, PamMode};
 use crate::pycompat::{dumps, loads, DumpsOptions};
 use crate::server::{log_info, log_warn, AppState, FrameReader};
-use crate::serverauth::{bearer_headers, HttpClient, Reply, WebhookError};
+use crate::serverauth::{bearer_headers, Egress, HttpClient, WebhookError};
 use crate::serverconfig::Secret;
 use crate::transports::Utf8Decoder;
 use crate::tunnelclient::{Client, ClientError, CHANNEL_DATA};
@@ -52,16 +53,25 @@ impl Relay {
         })
     }
 
-    async fn post(&self, path: &str, body: &Value) -> Result<Reply, WebhookError> {
+    /// The URL, the headers and the body of a request.
+    fn request(
+        &self,
+        path: &str,
+        body: &Value,
+    ) -> Result<(String, HeaderMap, Vec<u8>), WebhookError> {
         let headers = bearer_headers(Some(&self.token))?;
         let body = dumps(body, &DumpsOptions::WIRE).into_bytes();
-        let url = format!("{}{path}", self.url);
-        self.client.post(&url, headers, body).await
+        Ok((format!("{}{path}", self.url), headers, body))
+    }
+
+    async fn tell(&self, path: &str, body: &Value) -> Result<(), WebhookError> {
+        let (url, headers, body) = self.request(path, body)?;
+        self.client.tell(&url, headers, body).await
     }
 
     /// Reports an event, if it can.
     pub(super) async fn forward(&self, event: &Value) {
-        if let Err(error) = self.post("/api/pam-events", event).await {
+        if let Err(error) = self.tell("/api/pam-events", event).await {
             log_warn(&format!("pam_relay_forward_failed error={error}"));
         }
     }
@@ -73,7 +83,8 @@ impl Relay {
             "display_name": display_name,
             "tunnel_type": "terminal",
         });
-        let reply = self.post("/api/tunnels", &request).await?;
+        let (url, headers, body) = self.request("/api/tunnels", &request)?;
+        let reply = self.client.post(&url, headers, body).await?;
         let body = std::str::from_utf8(&reply.body).ok();
         let body = body.and_then(|body| loads(body).ok()).unwrap_or_default();
         let field = |name: &str| body.get(name).and_then(Value::as_str).map(str::to_owned);
@@ -93,6 +104,14 @@ pub(super) enum BridgeError {
     Tunnel(#[from] ClientError),
     #[error(transparent)]
     Hub(#[from] crate::hub::HubError),
+}
+
+/// The client of a tunnel. The relay named a server of its own, so it is
+/// checked like one of the operator's.
+async fn client_of(egress: &Egress, endpoint: &str, token: &str) -> Result<Client, BridgeError> {
+    let client = Client::new(endpoint, token)?;
+    let route = egress.operator_route(endpoint).await;
+    Ok(client.along(route.map_err(WebhookError::from)?))
 }
 
 /// A session's terminal, joined to a tunnel for as long as this lives.
@@ -115,10 +134,7 @@ impl Bridge {
         writable: bool,
     ) -> Result<Self, BridgeError> {
         let (endpoint, token) = relay.tunnel(id, display_name).await?;
-        // The answer names a server of its own.
-        let route = state.egress.operator_route(&endpoint).await;
-        let route = route.map_err(WebhookError::from)?;
-        let client = Client::new(&endpoint, &token)?.along(route);
+        let client = client_of(&state.egress, &endpoint, &token).await?;
         client.connect().await?;
         if let Err(error) = client.open_terminal(SIZE.0, SIZE.1).await {
             client.close().await;
@@ -272,4 +288,56 @@ pub(super) fn wire(event: &PamEvent, opened: bool) -> Value {
         );
     }
     wire
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::Router;
+    use serde_json::json;
+
+    use super::super::tests::{answers, asking, reaching};
+    use super::*;
+
+    #[tokio::test]
+    async fn an_endpoint_is_checked_like_the_relay_itself() {
+        let corpus = answers();
+        let rows = corpus["tunnel_endpoint"].as_array().unwrap();
+        assert_eq!(rows.len(), 16);
+        for row in rows {
+            let egress = reaching(&row["resolved"], row["egress_proxy_url"].as_str());
+            let endpoint = row["ws_endpoint"].as_str().unwrap();
+            let Ok(client) = client_of(&egress, endpoint, "token").await else {
+                assert_eq!(row["dialled"], json!(null), "{row}");
+                continue;
+            };
+            let route = client.route().unwrap();
+            assert_eq!(json!(route.url.port_or_known_default()), row["port"]);
+            assert_eq!(json!(route.url.scheme() == "wss"), row["tls"], "{row}");
+            // A proxy is asked for the name, and nothing else is dialled.
+            let is_proxied = route.way.proxy.is_some();
+            assert_eq!(is_proxied, !row["proxy"].is_null(), "{row}");
+            let dialled = if is_proxied {
+                json!(route.url.host_str())
+            } else {
+                json!(route.way.addresses.first())
+            };
+            assert_eq!(dialled, row["dialled"], "{row}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_answer_is_read_up_to_its_limit() {
+        for (body, taken) in asking("pam_relay_tunnel") {
+            let router = Router::new().fallback(move || std::future::ready(body.clone()));
+            let relay = Relay {
+                url: super::super::tests::serve(router).await,
+                token: Secret::from("t"),
+                client: HttpClient::new(TIMEOUT, reaching(&json!([]), None)),
+            };
+            assert_eq!(relay.tunnel("s1", "d").await.is_ok(), taken);
+            // What is said about an event does not matter.
+            let (url, headers, body) = relay.request("/x", &json!({})).unwrap();
+            assert!(relay.client.tell(&url, headers, body).await.is_ok());
+        }
+    }
 }

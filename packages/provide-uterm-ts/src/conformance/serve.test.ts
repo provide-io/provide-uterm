@@ -37,16 +37,20 @@ describe("announcing", () => {
     expect(written).toHaveLength(1);
     expect(line.role).toBe("server");
     expect(line.language).toBe("typescript");
-    expect(line.capabilities).toEqual([]);
+    expect(line.capabilities).toEqual([...SERVER_CAPABILITIES]);
     stop();
     expect(await finished).toBe(0);
   });
 
-  it("claims no capability it cannot serve", () => {
-    // The protocol's names are about the hijack surfaces. Claiming one would
-    // make a scenario that requires it run against a server that cannot
-    // answer it, and the cell would fail for the wrong reason.
-    expect(SERVER_CAPABILITIES).toEqual([]);
+  it("claims no capability it cannot serve", async () => {
+    // A scenario that requires one it claims runs against it, and would fail
+    // for the wrong reason.
+    const { line, stop, finished } = await started();
+    const headers = { Authorization: `Bearer ${String(line.token)}`, "Content-Type": "application/json" };
+    const fanout = await fetch(`${line.base_url}/api/fanout/groups`, { method: "POST", headers, body: "{}" });
+    expect([fanout.status, SERVER_CAPABILITIES.includes("fanout.rest.strict")]).toEqual([404, false]);
+    stop();
+    await finished;
   });
 
   it("reports a port nobody chose in advance", async () => {
@@ -105,7 +109,7 @@ describe("announcing", () => {
       language: "typescript",
       base_url: "http://example",
       token: "t",
-      capabilities: [],
+      capabilities: [...SERVER_CAPABILITIES],
     });
   });
 });

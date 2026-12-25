@@ -12,8 +12,13 @@ use axum::http::HeaderMap;
 
 use super::super::outbound::HttpClient;
 use super::super::*;
+use super::security::document;
 use super::{clock, loopback, plain, serve, shared};
-use crate::hub::{PolicyAction, PolicyContext, PolicyGate as _};
+use crate::fanout::FanOutPolicyGate as _;
+use crate::hub::{
+    BehavioralAuditGate as _, BehavioralThresholds, ConnectionHeuristics, PolicyAction,
+    PolicyContext, PolicyDecision, PolicyGate as _,
+};
 use crate::testlog::logged;
 
 #[test]
@@ -107,6 +112,83 @@ async fn an_answer_is_read_up_to_its_limit() {
             Err(error) => assert!(!fits && matches!(error, WebhookError::TooLarge), "{error}"),
         }
     }
+}
+
+/// Whether the webhook of this name at `url` gave an answer that counts.
+async fn taken(webhook: &str, url: &str) -> bool {
+    let (egress, clock) = (loopback(), shared(&clock()));
+    let context = PolicyContext {
+        worker_id: "w1".to_owned(),
+        ..PolicyContext::default()
+    };
+    let allows = |decision: PolicyDecision| decision.action == PolicyAction::Allow;
+    let gate = WebhookPolicyGate::new(url, None, 20.0, egress.clone(), clock.clone());
+    match webhook {
+        "identity_provider" => {
+            let options = WebhookIdpOptions {
+                require_signed_response: false,
+                timeout_s: 20.0,
+                ..WebhookIdpOptions::new(url)
+            };
+            let idp = WebhookIdentityProvider::new(options, egress, clock, None);
+            let found = idp.authenticate(&AuthRequest::default()).await;
+            found.unwrap().is_some()
+        }
+        "authorization" => {
+            let options = WebhookAuthzOptions {
+                timeout_s: 20.0,
+                ..WebhookAuthzOptions::new(url)
+            };
+            let provider = WebhookAuthorizationProvider::new(options, egress, clock);
+            provider
+                .is_admin(&Principal::new("alice", [Role::Viewer]))
+                .await
+        }
+        "input_policy" => allows(gate.intercept_input("ls", &context).await.unwrap()),
+        "fanout_policy" => allows(gate.intercept_fanout("ls", &context, "g").await.unwrap()),
+        "behavioral_audit" => {
+            let gate = WebhookBehavioralAuditGate::new(url, None, false, egress, clock);
+            let heuristics = ConnectionHeuristics {
+                cps: 1.0,
+                jitter: 0.0,
+                timestamp: 0.0,
+            };
+            let decided =
+                gate.audit_connection(heuristics, &context, BehavioralThresholds::default());
+            allows(decided.await.unwrap())
+        }
+        other => panic!("no webhook {other}"),
+    }
+}
+
+/// The other webhooks are asked where they are: recording, PAM and sessions.
+/// None gives an output policy here: that is a trait for those who embed the
+/// server.
+#[tokio::test]
+async fn a_longer_answer_is_none() {
+    let corpus = document("webhookanswers_golden.json");
+    let rows = corpus["answer_limit"].as_array().unwrap();
+    assert_eq!(rows.len(), 30);
+    let elsewhere = ["recording", "pam_", "session_webhook", "output_policy"];
+    let is_elsewhere = |name: &str| elsewhere.iter().any(|other| name.starts_with(other));
+    let mut asked = 0;
+    for row in rows {
+        let webhook = row["webhook"].as_str().unwrap();
+        if is_elsewhere(webhook) {
+            continue;
+        }
+        let length = usize::try_from(row["padded_to"].as_u64().unwrap()).unwrap();
+        let mut answer = row["body"].as_str().unwrap().to_owned();
+        answer.extend(std::iter::repeat_n(
+            ' ',
+            length.saturating_sub(answer.len()),
+        ));
+        let url = serve(move |_, _| plain(200, &answer)).await;
+        let got = taken(webhook, &url).await;
+        assert_eq!(row["taken"], got, "{webhook} {length}");
+        asked += 1;
+    }
+    assert_eq!(asked, 15);
 }
 
 #[test]

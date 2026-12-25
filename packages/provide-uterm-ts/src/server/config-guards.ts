@@ -55,6 +55,9 @@ function isPlaceholder(secret: string): boolean {
 /** Whether a secret is under the floor, in characters as Python counts them. */
 const isShort = (secret: string): boolean => [...secret].length < MIN_SECRET_CHARS;
 
+/** Every way of authenticating a caller that there is. Which of them are served is the settings table's. */
+const AUTH_MODES = ["dev_token", "jwt", "header", "api_key", "webhook"];
+
 /** What is wrong with serving `mode` from `host`, in the reference's words. */
 export function authModeComplaint(mode: string, host: string): string | undefined {
   if (mode === "dev" || mode === "none") {
@@ -68,6 +71,9 @@ export function authModeComplaint(mode: string, host: string): string | undefine
       "auth.mode='dev_token' is only permitted when server.host is a loopback address " +
       `(127.0.0.1, localhost, or ::1). Got: ${host}`
     );
+  }
+  if (!AUTH_MODES.includes(mode)) {
+    return `auth.mode must be one of ${AUTH_MODES.map(pyRepr).join(", ")}; got: ${pyRepr(mode)}`;
   }
   return undefined;
 }
