@@ -119,7 +119,7 @@ libc = "0.2"
 # PTY spawn without `unsafe` here: nix and rustix offer no safe way to give a
 # child a controlling terminal (fork and pre_exec are unsafe).
 portable-pty = "0.9"
-rustix = { version = "1", features = ["process", "pty", "stdio", "system", "termios", "thread"] }
+rustix = { version = "1", features = ["fs", "process", "pty", "stdio", "system", "termios", "thread"] }
 nix = { version = "0.31", default-features = false, features = ["process", "signal", "user"] }
 pty-process = { version = "0.5", features = ["async"] }
 tempfile = "3"
