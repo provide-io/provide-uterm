@@ -258,7 +258,7 @@ impl TestServer {
         let url = format!("ws://{}{path}", self.address);
         let mut request = url.into_client_request().unwrap();
         for (name, value) in headers {
-            let value = HeaderValue::from_str(value).unwrap();
+            let value = HeaderValue::from_bytes(value.as_bytes()).unwrap();
             request.headers_mut().append(*name, value);
         }
         let stream = TcpStream::connect(self.address).await.unwrap();
@@ -359,4 +359,15 @@ pub fn golden(name: &str) -> Value {
         env!("CARGO_MANIFEST_DIR")
     );
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// The answer of a row of `webhookanswers` § `answer_limit`.
+pub fn padded_answer(row: &Value) -> String {
+    let mut answer = row["body"].as_str().unwrap().to_owned();
+    let length = usize::try_from(row["padded_to"].as_u64().unwrap()).unwrap();
+    answer.extend(std::iter::repeat_n(
+        ' ',
+        length.saturating_sub(answer.len()),
+    ));
+    answer
 }

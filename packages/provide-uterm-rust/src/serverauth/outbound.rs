@@ -79,7 +79,7 @@ impl Reply {
     /// Refuses an answer that lacks a fresh signature over its own bytes: with
     /// a secret, whoever is between the server and the service cannot answer
     /// for it. Without one there is nothing to verify against.
-    pub(super) fn require_signature(
+    pub(crate) fn require_signature(
         &self,
         secret: Option<&Secret>,
         clock: &SharedClock,
@@ -167,7 +167,6 @@ pub(crate) async fn post_along(
 /// and the answer is bounded.
 pub(crate) struct HttpClient {
     timeout: Duration,
-    max_answer: usize,
     egress: Egress,
     /// The last client, which has open connections, and the way it goes.
     kept: Mutex<Option<(Way, Client)>>,
@@ -177,17 +176,9 @@ impl HttpClient {
     pub(crate) fn new(timeout: Duration, egress: Egress) -> Self {
         Self {
             timeout,
-            max_answer: MAX_RESPONSE_BYTES,
             egress,
             kept: Mutex::new(None),
         }
-    }
-
-    /// Reads answers of up to `max_answer` bytes.
-    #[cfg_attr(mutation_slice, allow(dead_code))]
-    pub(crate) fn reading(mut self, max_answer: usize) -> Self {
-        self.max_answer = max_answer;
-        self
     }
 
     /// A client for this URL, and the URL to give it. The connections of the
@@ -225,23 +216,36 @@ impl HttpClient {
         .await
     }
 
-    /// `asking`, which has the timeout for all of it, from the name lookup on.
-    async fn in_time(
+    /// Posts JSON to a service whose answer says nothing: of that only the
+    /// status counts, and no more is read.
+    pub(crate) async fn tell(
         &self,
-        asking: impl Future<Output = Result<Reply, WebhookError>>,
-    ) -> Result<Reply, WebhookError> {
+        url: &str,
+        headers: HeaderMap,
+        body: Vec<u8>,
+    ) -> Result<(), WebhookError> {
+        self.in_time(async {
+            let (client, url) = self.along(url).await?;
+            answered(json(client.post(url), headers, body)).await
+        })
+        .await
+        .map(drop)
+    }
+
+    /// `asking`, which has the timeout for all of it, from the name lookup on.
+    async fn in_time<T>(
+        &self,
+        asking: impl Future<Output = Result<T, WebhookError>>,
+    ) -> Result<T, WebhookError> {
         let answer = tokio::time::timeout(self.timeout, asking).await;
         answer.unwrap_or_else(|_| Err(WebhookError::Http("timed out".to_owned())))
     }
 
     async fn send(&self, request: RequestBuilder) -> Result<Reply, WebhookError> {
-        let mut response: Response = request.send().await.map_err(|error| describe(&error))?;
-        if !response.status().is_success() {
-            return Err(WebhookError::Status(response.status().as_u16()));
-        }
+        let mut response = answered(request).await?;
         let mut body = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(|error| describe(&error))? {
-            if body.len() + chunk.len() > self.max_answer {
+            if body.len() + chunk.len() > MAX_RESPONSE_BYTES {
                 return Err(WebhookError::TooLarge);
             }
             body.extend_from_slice(&chunk);
@@ -252,6 +256,16 @@ impl HttpClient {
             headers,
             body,
         })
+    }
+}
+
+/// The answer to a request, if it is a success.
+async fn answered(request: RequestBuilder) -> Result<Response, WebhookError> {
+    let response = request.send().await.map_err(|error| describe(&error))?;
+    if response.status().is_success() {
+        Ok(response)
+    } else {
+        Err(WebhookError::Status(response.status().as_u16()))
     }
 }
 

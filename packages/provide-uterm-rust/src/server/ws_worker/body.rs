@@ -59,7 +59,7 @@ impl Fields {
         Ok(Self::new(body.unwrap_or_default()))
     }
 
-    fn new(body: Map<String, Value>) -> Self {
+    pub(super) fn new(body: Map<String, Value>) -> Self {
         Self {
             body,
             invalid: Vec::new(),

@@ -73,7 +73,7 @@ pub(super) async fn lease(state: &AppState, path: &HijackPath) -> Result<HijackS
 }
 
 /// Refuses a client that calls too often.
-async fn limit(
+pub(super) async fn limit(
     state: &AppState,
     client: &Client,
     worker_id: &str,
@@ -107,7 +107,7 @@ async fn limit(
 
 /// The fresh expiry of `lease` as a Unix time: a heartbeat may have extended it
 /// while this request waited.
-fn expiry(state: &AppState, path: &HijackPath, lease: &HijackSession) -> f64 {
+pub(super) fn expiry(state: &AppState, path: &HijackPath, lease: &HijackSession) -> f64 {
     let hub = &state.hub;
     let at = hub.get_fresh_hijack_expiry(&path.worker_id, &path.hijack_id, lease.lease_expires_at);
     hub.mono_to_wall(at)

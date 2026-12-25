@@ -157,6 +157,9 @@ async fn an_agent_is_a_worker_like_any_other() {
     .await;
     assert!(!mode());
     let snapshot = &screen.frames("snapshot")[0];
+    let events = server.server.state().hub.get_recent_events("tun", 100);
+    let event = events.iter().find(|event| event["type"] == "snapshot");
+    assert_eq!(event.unwrap()["data"]["event_seq"], snapshot["event_seq"]);
     assert_eq!(snapshot["screen"], "hello");
     assert_eq!(
         (&snapshot["cols"], &snapshot["rows"]),

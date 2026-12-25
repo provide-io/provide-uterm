@@ -11,13 +11,12 @@ use std::sync::{Arc, OnceLock};
 use futures_util::future::BoxFuture;
 use tokio::sync::watch;
 
-use super::auth::hub_principal;
 use super::authorizers::FanOutAccess;
 use super::core::{BrowserRoles, ServerCore};
 use super::error::ApiError;
 use super::metrics::Metrics;
 use super::presence::PresenceBroadcaster;
-use super::registry::{SessionRegistry, WebhookManager};
+use super::registry::{RegistryResult, SessionRegistry, WebhookManager};
 use super::routes::RouteGroup;
 use super::serve::Server;
 use super::testmode;
@@ -211,6 +210,24 @@ impl ServerState {
         }
     }
 
+    /// Deletes a session with what is bound to its id: the tunnel credentials,
+    /// which would open a later session of the same name, and the webhooks,
+    /// which would be sent its output. The cutoffs of its share viewers stay
+    /// for the same reason.
+    ///
+    /// # Errors
+    ///
+    /// The registry's refusal. What is bound to the session then stays.
+    pub async fn remove_session(&self, session_id: &str) -> RegistryResult<()> {
+        self.registry.delete(session_id).await?;
+        let _ = self.tunnels.delete_token(session_id);
+        self.tunnels.discard_invites_for_session(session_id);
+        if let Some(webhooks) = &self.webhooks {
+            webhooks.forget_session(session_id).await;
+        }
+        Ok(())
+    }
+
     async fn session(&self, session_id: &str) -> Result<Arc<SessionDefinition>, ApiError> {
         let definition = self.registry.definition(session_id).await;
         definition.ok_or_else(|| ApiError::unknown_session(session_id))
@@ -220,7 +237,7 @@ impl ServerState {
     /// ([`BrowserConn::recipient`](crate::hub::BrowserConn::recipient)).
     #[must_use]
     pub fn hub_principal(&self, principal: &Principal) -> PrincipalRef {
-        PrincipalRef::Principal(hub_principal(principal))
+        PrincipalRef::Principal(principal.into())
     }
 }
 

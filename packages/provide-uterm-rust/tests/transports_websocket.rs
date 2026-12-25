@@ -523,10 +523,10 @@ async fn a_failed_connect_does_not_say_the_credentials() {
     drop(listener);
     let mut urls = vec![format!("ws://127.0.0.1:{port}/ws?t=hunter2#hunter2")];
     let doc = corpus();
-    let rows = cases(&doc, "shown_urls", 10).iter();
+    let rows = cases(&doc, "shown_urls", 15).iter();
     let rows = rows.map(|row| row["url"].as_str().unwrap());
     urls.extend(rows.filter(|url| url.contains('@')).map(str::to_owned));
-    assert_eq!(urls.len(), 8);
+    assert_eq!(urls.len(), 13);
     for url in urls {
         let mut options = at(port);
         options.ws.url = Some(url);

@@ -65,6 +65,18 @@ impl Principal {
 }
 
 /// Claims are personal data, so only their names are shown.
+/// A caller as the hub knows them.
+impl From<&Principal> for crate::hub::Principal {
+    fn from(principal: &Principal) -> Self {
+        let roles = principal.roles.iter();
+        Self {
+            subject_id: principal.subject_id.clone(),
+            roles: roles.map(|role| role.as_str().to_owned()).collect(),
+            claims: principal.claims.clone(),
+        }
+    }
+}
+
 impl fmt::Debug for Principal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Principal")

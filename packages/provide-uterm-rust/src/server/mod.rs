@@ -88,7 +88,8 @@
 //! **Access.** [`RouteGroup::route`] authenticates; [`RouteGroup::worker_route`]
 //! also checks the caller's rights to the worker's session;
 //! [`RouteGroup::websocket`] authenticates a handshake;
-//! [`RouteGroup::public`] does nothing. Inside a handler,
+//! [`RouteGroup::public`] does nothing. `tests/server_access.rs` lists every
+//! route by which it is, and fails for one it does not know. Inside a handler,
 //! [`ServerState::readable_session`] and [`ServerState::mutable_session`] judge
 //! a session, [`AdminPrincipal`] admits admins only and
 //! [`AuthPrincipal::require_any_role`] certain roles.

@@ -44,6 +44,9 @@ fn object(value: Value) -> Map<String, Value> {
     }
 }
 
+#[path = "part_tests.rs"]
+mod parts;
+
 struct Fixture {
     state: AppState,
     clock: Arc<ManualClock>,

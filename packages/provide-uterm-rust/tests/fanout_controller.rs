@@ -17,7 +17,7 @@ use provide_uterm::fanout::{
 };
 use provide_uterm::hub::{
     Event, EventBus, EventBusOptions, HubError, InMemoryApprovalStore, ManualClock,
-    MAX_EXPECT_REGEX_LEN,
+    PolicyGateError, MAX_EXPECT_REGEX_LEN,
 };
 use provide_uterm::serverauth::{anonymous, Principal, Role};
 use serde_json::{json, Value};
@@ -49,6 +49,8 @@ struct FakeHub {
     connected: Vec<&'static str>,
     /// This worker takes 250 ms to refuse.
     slow: Option<&'static str>,
+    /// The output policy has no answer for this worker.
+    unreadable: Option<&'static str>,
     on_send: OnSend,
     sends: Mutex<Vec<(String, Event)>>,
     broadcasts: Mutex<Vec<(String, Event)>>,
@@ -61,6 +63,7 @@ impl FakeHub {
             bus: bus.map(EventBus::new),
             connected: connected.to_vec(),
             slow: None,
+            unreadable: None,
             on_send,
             sends: Mutex::default(),
             broadcasts: Mutex::default(),
@@ -102,6 +105,18 @@ impl FanOutHub for FakeHub {
 
     fn approvals(&self) -> &InMemoryApprovalStore {
         &self.approvals
+    }
+
+    async fn output_for(
+        &self,
+        worker_id: &str,
+        output: String,
+        reader: &Principal,
+    ) -> Result<String, PolicyGateError> {
+        if self.unreadable == Some(worker_id) {
+            return Err(PolicyGateError("the policy did not say".to_owned()));
+        }
+        Ok(output.replace("SECRET", &reader.subject_id))
     }
 
     fn append_event(&self, _: &str, _: &str, _: Event) {}
@@ -382,6 +397,24 @@ async fn each_members_time_starts_when_it_took_the_input() {
     assert!(result.results[0].ok, "quiet when its time ran out");
     let elapsed = result.results[0].elapsed_ms;
     assert!((40..=45).contains(&elapsed), "{elapsed}");
+}
+
+/// An answer the output policy does not judge is not shown, and judges nothing.
+#[tokio::test(start_paused = true)]
+async fn an_answer_nobody_may_vouch_for_is_withheld() {
+    for change in [|_: &mut FanOutGroup| {}, sequential] {
+        let on_send = answers(&[("w1", "SECRET"), ("w2", "a SECRET")]);
+        let mut hub = FakeHub::new(BUS(), &["w1", "w2"], on_send);
+        hub.unreadable = Some("w1");
+        let rig = Rig::with_group(hub, &["w1", "w2"], |group| {
+            group.stop_on_first_error = true;
+            group.error_pattern = Some("^SECRET".to_owned());
+            change(group);
+        });
+        let result = rig.send("id\n").await;
+        assert_eq!(outputs(&result), [None, Some("a admin")]);
+        assert_eq!(result.failed_sessions, ["w1"]);
+    }
 }
 
 #[tokio::test(start_paused = true)]

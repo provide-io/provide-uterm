@@ -172,6 +172,7 @@ mod tests {
     use async_trait::async_trait;
     use axum::response::IntoResponse as _;
     use serde_json::json;
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     use tokio::net::TcpListener;
 
     use super::*;
@@ -266,5 +267,60 @@ mod tests {
         let status = opened.err().unwrap().into_response().status();
         assert_eq!(status, StatusCode::BAD_GATEWAY);
         assert_eq!(*resolver.1.lock().unwrap(), ["console.invalid"]);
+    }
+
+    /// A console that speaks first asks for a password, and the one that is
+    /// configured is used.
+    #[tokio::test]
+    async fn the_configured_password_answers_the_console() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let resolver = Recorded(json!({}), Mutex::default());
+        let target = Definition {
+            protocol: "rfb".to_owned(),
+            endpoint: Some(format!("127.0.0.1:{port}")),
+            secret: Some("s".to_owned()),
+            ..Definition::default()
+        };
+        let console = async {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            stream.write_all(b"RFB 003.008\n").await.unwrap();
+            stream.read_exact(&mut [0; 12]).await.unwrap();
+            // It has the one kind of login, by password, and asks for it.
+            stream.write_all(&[1, 2]).await.unwrap();
+            assert_eq!(stream.read_u8().await.unwrap(), 2);
+            stream.write_all(&[7; 16]).await.unwrap();
+            stream.read_exact(&mut [0; 16]).await.unwrap();
+        };
+        let (opened, ()) = tokio::join!(open(&target, false, &resolver), console);
+        assert!(opened.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_litevirt_console_is_reached_without_tls_only_if_it_says_so() {
+        for (insecure, first) in [(json!(true), b'P'), (json!("true"), 22), (json!(false), 22)] {
+            let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let resolver = Recorded(json!({}), Mutex::default());
+            let config = json!({"vm_name": "vm", "insecure_no_tls": insecure});
+            let target = Definition {
+                protocol: "litevirt".to_owned(),
+                endpoint: Some(format!("127.0.0.1:{port}")),
+                config: config.as_object().unwrap().clone(),
+                ..Definition::default()
+            };
+            // HTTP/2 begins with `PRI`, a TLS handshake with its record type.
+            let console = async {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                stream.read_u8().await.unwrap()
+            };
+            let opening = open(&target, false, &resolver);
+            tokio::pin!(opening);
+            let said = tokio::select! {
+                said = console => said,
+                opened = &mut opening => panic!("ended early: {}", opened.is_ok()),
+            };
+            assert_eq!(said, first, "{insecure}");
+        }
     }
 }

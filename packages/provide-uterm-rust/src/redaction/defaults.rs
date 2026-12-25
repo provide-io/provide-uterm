@@ -4,7 +4,9 @@
 //! The default secret-redaction rules, patterns verbatim from
 //! `provide.uterm.server.bridge.hub.redaction_defaults`.
 
-use super::RedactionRule;
+use std::sync::OnceLock;
+
+use super::{RedactionRule, StreamRedactor};
 
 /// The canonical default rules: anchored credential formats first, the broad
 /// generic shapes last.
@@ -55,4 +57,15 @@ pub fn default_rules() -> Vec<RedactionRule> {
     .into_iter()
     .map(|(pattern, replacement)| RedactionRule::new(pattern, replacement))
     .collect()
+}
+
+/// `text` without the credentials the [`default_rules`] know, or nothing of it
+/// if they are not to be had.
+#[must_use]
+pub fn redact_credentials(text: &str) -> String {
+    static REDACTOR: OnceLock<Option<StreamRedactor>> = OnceLock::new();
+    let redactor = REDACTOR.get_or_init(|| StreamRedactor::new(&default_rules()).ok());
+    redactor
+        .as_ref()
+        .map_or_else(|| "[REDACTED]".to_owned(), |redactor| redactor.redact(text))
 }

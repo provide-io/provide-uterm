@@ -9,6 +9,8 @@
 # is excused in mutation_equivalents.toml, not here.
 examine_globs = [
     "src/audit/canonical.rs",
+    "src/audit/chain.rs",
+    "src/audit/torn.rs",
     "src/audit/verify.rs",
     "src/auth/**",
     "src/controlchannel/**",
@@ -19,7 +21,10 @@ examine_globs = [
     "src/hub/lease*.rs",
     "src/hub/reservation.rs",
     "src/policy/**",
+    "src/processgroup.rs",
     "src/redaction/**",
     "src/sanitizer/**",
+    "src/server/auth.rs",
+    "src/server/ws_worker/**",
     "src/serverauth/**",
 ]

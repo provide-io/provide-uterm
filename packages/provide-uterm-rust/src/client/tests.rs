@@ -28,7 +28,7 @@ fn golden(section: &str) -> Vec<Value> {
 #[test]
 fn ids_match_the_reference() {
     let cases = golden("ids");
-    assert_eq!(cases.len(), 25);
+    assert_eq!(cases.len(), 26);
     for case in cases {
         let got = match safe_id(case["id"].as_str().unwrap(), "worker_id") {
             Ok(id) => json!({ "value": id }),
