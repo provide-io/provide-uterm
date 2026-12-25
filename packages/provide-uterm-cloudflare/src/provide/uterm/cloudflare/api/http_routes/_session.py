@@ -138,14 +138,19 @@ async def _set_mode(
     return json_response({"ok": True, "input_mode": mode, "worker_id": runtime.worker_id})
 
 
+def _forget_screen(runtime: RuntimeProtocol) -> None:
+    """Forget the screen, also what is put away of it: that would be shown again."""
+    runtime.last_snapshot = None
+    runtime.store.save_snapshot(runtime.worker_id, None)
+
+
 async def _clear(
     runtime: RuntimeProtocol, request: object, _path: str, _url: str, _route: RouteDef, _params: Mapping[str, str]
 ) -> object:
     if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
-    runtime.last_snapshot = None
-    if runtime.worker_ws is not None:
-        await runtime.send_ws(runtime.worker_ws, {"type": "snapshot_req", "ts": time.monotonic()})
+    _forget_screen(runtime)
+    await runtime.request_snapshot()
     return json_response(_session_status_item(runtime))
 
 
@@ -154,7 +159,9 @@ async def _analyze(
 ) -> object:
     if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
-    if not await runtime.push_worker_control("analyze", owner="", lease_s=0):
+    # What the worker said before is no answer to this.
+    runtime.last_analysis = None
+    if not await runtime.request_analysis():
         return json_response({"error": "no_worker"}, status=409)
     analysis = await _wait_for_analysis(runtime, timeout_ms=5_000)
     return json_response({"ok": True, "analysis": analysis, "worker_id": runtime.worker_id})
@@ -208,7 +215,7 @@ async def _restart(
 ) -> object:
     if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
-    runtime.last_snapshot = None
+    _forget_screen(runtime)
     async with runtime.input_delivery_guard():
         worker_ws = runtime.worker_ws
         runtime.worker_ws = None

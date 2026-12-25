@@ -159,6 +159,9 @@ async def handle_socket_message(runtime: RuntimeProtocol, ws: CFWebSocket, raw: 
             # would answer the prompt that he waits for.
             if runtime.hijack.session is None or _drives(runtime, ws):
                 await runtime.request_snapshot()
+        elif frame_type == "analyze_req":
+            if _drives(runtime, ws):
+                await runtime.request_analysis()
         elif frame_type == "ping":
             await runtime.send_ws(
                 ws,

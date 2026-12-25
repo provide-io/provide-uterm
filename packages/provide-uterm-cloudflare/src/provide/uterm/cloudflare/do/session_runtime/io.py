@@ -570,6 +570,12 @@ class _SessionRuntimeIoMixin:
             return
         await self._send_worker_frame({"type": "snapshot_req", "req_id": str(uuid.uuid4()), "ts": time.time()})
 
+    async def request_analysis(self) -> bool:
+        """Ask the producer what it makes of the screen. @returns whether there is one that was asked."""
+        if self._ushell is not None:
+            return await self.push_worker_control("analyze", owner="", lease_s=0)
+        return await self._send_worker_frame({"type": "analyze_req", "req_id": str(uuid.uuid4()), "ts": time.time()})
+
     async def _signal_worker_flow(self, action: str) -> None:
         """Send a Tier-A flow-control hint to the producer.
 

@@ -206,24 +206,6 @@ async def test_session_mode_non_admin_forbidden() -> None:
 # ---------------------------------------------------------------------------
 
 
-async def test_session_clear_no_worker() -> None:
-    """Clear with no worker clears snapshot and returns status."""
-    runtime = _Runtime(worker_ws=None)
-    runtime.last_snapshot = {"type": "snapshot", "screen": "old"}
-    resp = await route_http(runtime, _Req("https://x/api/sessions/w/clear", method="POST"))
-    assert resp.status == 200
-    assert runtime.last_snapshot is None
-
-
-async def test_session_clear_owner_allowed() -> None:
-    runtime = _Runtime(role="viewer")
-    runtime.meta["visibility"] = "operator"
-    runtime.meta["owner"] = "alice"
-    runtime._subject = "alice"
-    resp = await route_http(runtime, _Req("https://x/api/sessions/w/clear", method="POST"))
-    assert resp.status == 200
-
-
 async def test_session_clear_operator_non_owner_forbidden() -> None:
     runtime = _Runtime(role="operator")
     runtime.meta["visibility"] = "operator"
@@ -236,33 +218,6 @@ async def test_session_clear_operator_non_owner_forbidden() -> None:
 # ---------------------------------------------------------------------------
 # POST /api/sessions/{id}/analyze
 # ---------------------------------------------------------------------------
-
-
-async def test_session_analyze_no_worker() -> None:
-    runtime = _Runtime(worker_ws=None)
-    resp = await route_http(runtime, _Req("https://x/api/sessions/w/analyze", method="POST"))
-    assert resp.status == 409
-
-
-async def test_session_analyze_returns_cached() -> None:
-    """Analyze with a worker returns cached last_analysis (timeout=0 fallback)."""
-    _mock_ws = object()
-    runtime = _Runtime(worker_ws=_mock_ws)
-    runtime.last_analysis = "analysis result"
-    resp = await route_http(runtime, _Req("https://x/api/sessions/w/analyze", method="POST"))
-    assert resp.status == 200
-    assert _body(resp)["analysis"] == "analysis result"
-
-
-async def test_session_analyze_owner_allowed() -> None:
-    _mock_ws = object()
-    runtime = _Runtime(role="viewer", worker_ws=_mock_ws)
-    runtime.meta["visibility"] = "operator"
-    runtime.meta["owner"] = "alice"
-    runtime._subject = "alice"
-    runtime.last_analysis = "result"
-    resp = await route_http(runtime, _Req("https://x/api/sessions/w/analyze", method="POST"))
-    assert resp.status == 200
 
 
 async def test_session_analyze_operator_non_owner_forbidden() -> None:

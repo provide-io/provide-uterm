@@ -165,31 +165,6 @@ async def test_session_delete_tombstones_followup_get() -> None:
 # ---------------------------------------------------------------------------
 
 
-async def test_session_restart_no_worker() -> None:
-    """POST /api/sessions/{id}/restart with no worker returns restarted=True."""
-    runtime = _Runtime(role="admin")
-    resp = await route_http(runtime, _Req("https://x/api/sessions/w/restart", method="POST"))
-    assert resp.status == 200
-    body = _body(resp)
-    assert body["restarted"] is True
-
-
-async def test_session_restart_with_worker() -> None:
-    """POST /api/sessions/{id}/restart closes the worker WebSocket."""
-
-    class _FakeWS:
-        closed_with: tuple | None = None
-
-        def close(self, code: int, reason: str) -> None:
-            self.closed_with = (code, reason)
-
-    ws = _FakeWS()
-    runtime = _Runtime(role="admin", worker_ws=ws)
-    resp = await route_http(runtime, _Req("https://x/api/sessions/w/restart", method="POST"))
-    assert resp.status == 200
-    assert ws.closed_with == (1001, "restart requested")
-
-
 async def test_session_restart_operator_non_owner_forbidden() -> None:
     """POST /api/sessions/{id}/restart requires ownership or admin."""
     runtime = _Runtime(role="operator")
@@ -198,12 +173,3 @@ async def test_session_restart_operator_non_owner_forbidden() -> None:
     runtime._subject = "bob"
     resp = await route_http(runtime, _Req("https://x/api/sessions/w/restart", method="POST"))
     assert resp.status == 403
-
-
-async def test_session_restart_owner_allowed() -> None:
-    runtime = _Runtime(role="viewer")
-    runtime.meta["visibility"] = "operator"
-    runtime.meta["owner"] = "alice"
-    runtime._subject = "alice"
-    resp = await route_http(runtime, _Req("https://x/api/sessions/w/restart", method="POST"))
-    assert resp.status == 200

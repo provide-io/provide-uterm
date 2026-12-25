@@ -139,3 +139,10 @@ async def testrequest_snapshot_routes_to_ushell_and_broadcasts() -> None:
     assert ush.controls == ["snapshot_request"]
     delivered = host.delivered.get(host.ws_key(viewer), [])
     assert any(f.get("type") == "snapshot" for f in delivered)
+
+
+async def test_the_shell_of_the_object_is_asked_for_an_analysis() -> None:
+    host = _Host(worker_ws=None)
+    host._ushell = _Ushell()
+    assert await host.request_analysis()
+    assert host._ushell.controls == ["analyze"]

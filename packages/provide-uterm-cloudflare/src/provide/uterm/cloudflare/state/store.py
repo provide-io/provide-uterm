@@ -316,8 +316,8 @@ class SqliteStateStore:
             return 0
         return int(self._row_value(rows[0], "seq", 0) or 0)
 
-    def save_snapshot(self, worker_id: str, snapshot: dict[str, Any]) -> None:
-        payload = json.dumps(snapshot, ensure_ascii=True)
+    def save_snapshot(self, worker_id: str, snapshot: dict[str, Any] | None) -> None:
+        payload = None if snapshot is None else json.dumps(snapshot, ensure_ascii=True)
         now = time.time()
         self._run(
             """

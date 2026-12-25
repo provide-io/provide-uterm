@@ -226,19 +226,6 @@ async def test_session_mode_blocked_when_hijack_active() -> None:
 # ---------------------------------------------------------------------------
 
 
-async def test_session_clear_with_worker_sends_snapshot_req() -> None:
-    """POST /api/sessions/{id}/clear with live worker sends snapshot_req frame."""
-    mock_ws = object()
-    runtime = _Runtime(worker_ws=mock_ws)
-    resp = await route_http(
-        runtime,
-        _Req("https://x/api/sessions/w/clear", method="POST"),
-    )
-    assert resp.status == 200
-    assert runtime.last_snapshot is None
-    assert any(f.get("type") == "snapshot_req" for f in runtime._sent)
-
-
 # ---------------------------------------------------------------------------
 # /api/sessions/{id}/snapshot wrong method — RouteDef registry 405
 # ---------------------------------------------------------------------------

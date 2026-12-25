@@ -74,8 +74,6 @@ format, bindings and tables are the same, so that it can take over a deployment.
 | T11 | **A caller whose token names no role** | `JWT_DEFAULT_ROLE` is `operator` in the package's `wrangler.toml` | It is `viewer` in this one | Whoever was given no role should be able to do the least. | `packages/provide-uterm-ts/wrangler.toml` | `src/testing/workerd/worker.scenario.ts`, which runs with that file |
 | T12 | **Pages of events** | As many as were asked for, of any size | Also at most 8 MiB, with `has_more` where that cut something off | An object has 128 MiB, and an event may hold a whole screen. | `event-routes.ts` (`eventPage`) | `event-routes.test.ts`: *are no more at once than the object has room for* |
 | T13 | **The download of a recording** | The first 500 entries | The whole recording, up to when it was asked for | A file that ends early without saying so is taken for the whole recording. | `event-routes.ts` (`downloadRecording`) | `event-routes.test.ts`: *is downloaded whole, a line for each entry* |
-| T15 | **`analyze`** | May answer with an older analysis | Answers with what the worker says to this request | The caller asked for the state of now. | `session-routes.ts` | `session-routes.test.ts`: *is what the worker answers, and not what it said before* |
-| T16 | **`clear` and `restart`** | The old screen comes back from storage | The stored screen goes too | Clearing it is what was asked for. | `session-state.ts` | `session-routes.test.ts`: *is asked for again once it is cleared, and gone until then* |
 
 Files and tests are in `packages/provide-uterm-ts/src/cloudflare/` unless a path
 is given. Run the tests with:
