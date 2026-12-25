@@ -399,9 +399,15 @@ public sealed partial class UtermServer
             return;
         }
 
-        if (frame.GetValueOrDefault("group_id", "") is not string groupId || frame.GetValueOrDefault("data", "") is not string data)
+        if (frame.GetValueOrDefault("group_id", "") is not string groupId)
         {
-            await TellAsync(new() { ["type"] = "error", ["message"] = "invalid fanout_send" }).ConfigureAwait(false);
+            await TellAsync(new() { ["type"] = "error", ["message"] = "group_id must be a string" }).ConfigureAwait(false);
+            return;
+        }
+
+        if (frame.GetValueOrDefault("data", "") is not string data)
+        {
+            await TellAsync(new() { ["type"] = "error", ["message"] = "data must be a string" }).ConfigureAwait(false);
             return;
         }
 

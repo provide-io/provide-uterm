@@ -319,10 +319,19 @@ public sealed class FanoutPolicyTests
         Assert.Empty(worker.Inputs);
 
         using var alice = await s.BrowserAsync(s.Token("alice", "admin"));
-        foreach (var wrong in new object[] { new { type = "fanout_send", group_id = 5 }, new { type = "fanout_send", group_id = id, data = new[] { "ls" } } })
+        foreach (var (wrong, refusal) in new (object, string)[]
+                 {
+                     (new { type = "fanout_send", group_id = 5, data = 5 }, "group_id must be a string"),
+                     (new { type = "fanout_send", group_id = (string?)null, data = "ls" }, "group_id must be a string"),
+                     (new { type = "fanout_send", group_id = id, data = new[] { "ls" } }, "data must be a string"),
+                     (new { type = "fanout_send", group_id = "no-such-group", data = (string?)null }, "data must be a string"),
+                 })
         {
-            Assert.Equal("invalid fanout_send", Text((await AskAsync(alice, wrong))!.Value, "message"));
+            Assert.Equal(refusal, Text((await AskAsync(alice, wrong))!.Value, "message"));
         }
+
+        Assert.Empty(policy.Questions);
+        Assert.Empty(worker.Inputs);
 
         Assert.Null(await AskAsync(alice, new { type = "fanout_send" }));
         var sent = (await AskAsync(alice, send))!.Value;
