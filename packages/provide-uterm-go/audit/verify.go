@@ -106,6 +106,10 @@ func verifyFile(path string, head, checkpoint *Head) Result {
 	if err != nil {
 		return Result{Reason: "audit log not found"}
 	}
+	return verifyLog(log, head, checkpoint)
+}
+
+func verifyLog(log []byte, head, checkpoint *Head) Result {
 	var records []map[string]any
 	lineNo := 0
 	for line := range strings.SplitSeq(lineEnds.Replace(string(log)), "\n") {
