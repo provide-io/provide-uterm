@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from provide.telemetry import get_tracer
 
+from provide.uterm.bridge.contracts import WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON
 from provide.uterm.control_channel import encode_control_frame, encode_terminal_data
 
 if TYPE_CHECKING:
@@ -219,7 +220,7 @@ class _SessionRuntimeIoMixin:
             self.store.save_worker_generation(self.worker_id, generation)
             if old_worker is not None and old_worker is not ws:
                 with contextlib.suppress(Exception):
-                    old_worker.close(1012, "worker replaced")
+                    old_worker.close(WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON)
             return True
 
     async def activate_worker_socket(self, ws: CFWebSocket) -> bool:
@@ -228,7 +229,10 @@ class _SessionRuntimeIoMixin:
             generation = self._socket_worker_generation(ws)
             if not generation or generation != self._worker_generation:
                 with contextlib.suppress(Exception):
-                    ws.close(1008, "stale worker generation")
+                    if self._worker_generation is None:
+                        ws.close(1008, "stale worker generation")
+                    else:
+                        ws.close(WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON)
                 return False
             # A hibernation callback may wrap the same edge WebSocket in a new
             # Python proxy. The server-issued generation, not proxy identity,
