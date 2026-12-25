@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -24,7 +25,7 @@ def _safe_int(val: Any, default: int, *, min_val: int | None = None) -> int:
     """Coerce *val* to ``int``, returning *default* on failure, ``None``, or out-of-range."""
     try:
         result = int(default if val is None else val)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, OverflowError):  # an infinity is no integer
         return default
     if min_val is not None and result < min_val:
         return default
@@ -32,11 +33,12 @@ def _safe_int(val: Any, default: int, *, min_val: int | None = None) -> int:
 
 
 def _safe_float(val: Any, default: float) -> float:
-    """Coerce *val* to ``float``, returning *default* on failure or ``None``."""
+    """Coerce *val* to a finite ``float``, returning *default* on failure or ``None``."""
     try:
-        return float(default if val is None else val)
-    except (ValueError, TypeError):
+        result = float(default if val is None else val)
+    except (ValueError, TypeError, OverflowError):  # an integer may be too large for one
         return default
+    return result if math.isfinite(result) else default
 
 
 try:

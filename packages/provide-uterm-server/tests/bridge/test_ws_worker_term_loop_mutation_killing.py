@@ -395,13 +395,10 @@ async def test_ignored_control_type_logs_exact_debug_and_continues_to_next_event
 # ---------------------------------------------------------------------------
 
 
-async def test_worker_hello_mismatch_breaks_only_the_batch_not_the_whole_function(
+async def test_a_worker_whose_hello_was_refused_is_not_listened_to(
     monkeypatch: pytest.MonkeyPatch, fake_logger: _FakeLogger
 ) -> None:
-    """Kills mutmut_14 (``break`` -> ``return``): a bare ``return`` would
-    exit ``_ws_worker_term`` immediately, so the worker's next queued raw
-    message would never be read. Real code's ``break`` only exits the
-    ``for event in events`` loop; the outer ``while`` loop keeps receiving."""
+    """Its connection was closed: what it still sent is not for the viewers."""
     monkeypatch.setattr(websockets_impl, "_handle_worker_hello", _hello_fake(True))
     _install_decoder(
         monkeypatch,
@@ -415,7 +412,7 @@ async def test_worker_hello_mismatch_breaks_only_the_batch_not_the_whole_functio
 
     await _run(hub, ws)
 
-    assert hub.append_calls == [(WID, "term", {"data": "after-hello-chunk"})]
+    assert hub.append_calls == []
 
 
 async def test_worker_hello_success_continues_the_same_batch(
@@ -442,13 +439,10 @@ async def test_worker_hello_success_continues_the_same_batch(
 # ---------------------------------------------------------------------------
 
 
-async def test_frame_invalid_reject_logs_sends_closes_and_the_loop_continues(
+async def test_frame_invalid_reject_logs_sends_closes_and_ends(
     monkeypatch: pytest.MonkeyPatch, fake_logger: _FakeLogger
 ) -> None:
-    """Kills mutmut_16-18 (every argument of the reject warning log),
-    mutmut_20-23 (every argument of the ``websocket.close`` call, including
-    arity drops and literal-text mutations) and mutmut_24 (``break`` ->
-    ``return``, by the same reasoning as the hello-mismatch test above)."""
+    """Every argument of the warning and of the close, and no more is read."""
     hub = _FakeHub()
     hub.worker_frame_on_invalid = "reject"
     exc = ValueError("bad snapshot")
@@ -467,7 +461,7 @@ async def test_frame_invalid_reject_logs_sends_closes_and_the_loop_continues(
     assert fake_logger.warnings == [(_FMT_REJECT, WID, exc)]
     assert ws.sent == [encode_control_frame({"type": "error", "reason": "invalid_frame"})]
     assert ws.closes == [(1003, "invalid_frame")]
-    assert hub.append_calls == [(WID, "term", {"data": "after-reject-chunk"})]
+    assert hub.append_calls == []
 
 
 async def test_frame_invalid_reject_swallows_a_failed_send_via_suppress(

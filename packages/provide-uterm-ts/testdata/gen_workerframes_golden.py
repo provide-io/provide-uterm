@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# uv-package: provide-uterm-server
+"""Generate the differential golden corpus for the frames of a worker that nobody can read.
+
+Each row is one frame that a worker sends and what comes of it: whether the
+worker is still connected (`closed` is the code it is told otherwise), and what
+a viewer is sent. After every frame the worker sends the terminal data
+`still here`, which the viewer gets unless the worker was closed.
+
+**One bad frame ends nothing.** A frame that cannot be made into one for the
+viewers is dropped: neither the worker nor its viewers may go down with it.
+That includes a frame a viewer could not be sent, such as half of a character
+written as an escape (`"\\ud800"`), which is legal JSON and no UTF-8.
+
+**A number is a finite one.** A time that is text for infinity or for no number
+is a time like any other that cannot be read: the hub's own takes its place.
+
+**A payload that is no control JSON at all is another matter**: the stream it
+stands in is not to be trusted, and is closed with 1003. `1e999` is one of
+those (`control_channel` § `reject`).
+
+`worker` has frames of a worker's control channel, `tunnel_http` payloads of a
+tunnel's HTTP channel (a JSON object each, which goes to the viewers with
+`_channel` added) and `tunnel_control` those of its control channel. The hub's
+clock stands at `now`.
+
+Usage (from the repository root)::
+
+    uv run --package provide-uterm-server python \\
+        packages/provide-uterm-ts/testdata/gen_workerframes_golden.py
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
+from unittest.mock import patch
+
+from fastapi import APIRouter, FastAPI
+from fastapi.testclient import TestClient
+from provide.uterm.client import connect_test_ws
+from starlette.websockets import WebSocketDisconnect
+
+from provide.uterm.server.bridge.hub import TermHub
+from provide.uterm.tunnel.fastapi_routes import register_tunnel_routes
+from provide.uterm.tunnel.protocol import CHANNEL_CONTROL, CHANNEL_DATA, CHANNEL_HTTP, encode_frame
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+OUT = Path(__file__).with_name("workerframes_golden.json")
+
+NOW = 1000.0
+STILL_HERE = "still here"
+HUGE = "9" * 400
+
+# (name, payload) — the JSON text of one frame.
+WORKER: list[tuple[str, str]] = [
+    ("a snapshot", '{"type":"snapshot","screen":"a","cols":100,"rows":30,"ts":5}'),
+    ("a size that is infinite", '{"type":"snapshot","cols":1e999}'),
+    ("a size that is text for infinity", '{"type":"snapshot","cols":"Infinity","rows":"1e999"}'),
+    ("a size that is no size", '{"type":"snapshot","cols":-1,"rows":[]}'),
+    ("a cursor that is none", '{"type":"snapshot","cursor":{"x":"abc","y":0}}'),
+    ("a time beyond a double", f'{{"type":"snapshot","ts":{HUGE}}}'),
+    ("a time that is text for infinity", '{"type":"snapshot","ts":"Infinity"}'),
+    ("a time that is text for no number", '{"type":"analysis","formatted":"a","ts":"nan"}'),
+    ("a time that is text beyond a double", '{"type":"analysis","formatted":"a","ts":"1e999"}'),
+    ("half a character on the screen", '{"type":"snapshot","screen":"\\ud800"}'),
+    ("half a character in an analysis", '{"type":"analysis","formatted":"\\udfff"}'),
+    ("half a character deep in an analysis", '{"type":"analysis","formatted":"a","raw":{"a":["\\ud800"]}}'),
+    ("half a character in a status", '{"type":"status","state":"\\ud800"}'),
+    ("half a character as a key of a status", '{"type":"status","\\ud800":1}'),
+    ("two halves that are one character", '{"type":"status","state":"\\ud83d\\ude00","ts":5}'),
+    ("a type that is a list", '{"type":["snapshot"]}'),
+    ("a type that is an object", '{"type":{"a":1}}'),
+    ("no type", "{}"),
+    ("a hello with a mode that is a list", '{"type":"worker_hello","input_mode":["open"]}'),
+]
+
+TUNNEL_HTTP: list[tuple[str, str]] = [
+    ("a request", '{"type":"http_req","id":"r1"}'),
+    ("no type", '{"id":"r1"}'),
+    ("a list", "[]"),
+    ("a text", '"x"'),
+    ("null", "null"),
+    ("no JSON", "{"),
+    ("a type that is a list", '{"type":["http_req"]}'),
+    ("a type that is null", '{"type":null}'),
+    ("a number that is none", '{"type":"http_req","ms":NaN}'),
+    ("an infinite number, deep inside", '{"type":"http_req","a":[{"ms":1e999}]}'),
+    ("half a character", '{"type":"http_req","url":"\\ud800"}'),
+    ("as deep as a viewer reads", '{"type":"http_req","a":' + "[" * 31 + "]" * 31 + "}"),
+    ("deeper than a viewer reads", '{"type":"http_req","a":' + "[" * 32 + "]" * 32 + "}"),
+    ("deeper than anybody reads", "[" * 100_000),
+]
+
+TUNNEL_CONTROL: list[tuple[str, str]] = [
+    ("a snapshot", '{"type":"snapshot","screen":"a","cols":100,"rows":30,"ts":5}'),
+    ("a time beyond a double", f'{{"type":"snapshot","ts":{HUGE}}}'),
+    ("half a character on the screen", '{"type":"snapshot","screen":"\\ud800"}'),
+    ("a size that is no size", '{"type":"resize","cols":"x","rows":[]}'),
+    ("a channel that is none", '{"type":"close","channel":"x"}'),
+    ("a mode that is a list", '{"type":"open","input_mode":["open"]}'),
+    ("a type that is a list", '{"type":["snapshot"]}'),
+    ("no object", "[1]"),
+]
+
+
+def _in_text(payload: str) -> str:
+    """A payload as a frame of the control channel."""
+    return f"\x10\x02{len(payload.encode()):08x}:{payload}"
+
+
+def _row(name: str, payload: str, path: str, send: Callable[[Any, str], None], more: Callable[[Any], None]) -> Any:
+    hub = TermHub(resolve_browser_role=lambda _ws, _id: "operator", allow_workers_without_token=True)
+    tunnel = APIRouter()
+    register_tunnel_routes(hub, tunnel)
+    app = FastAPI()
+    app.include_router(hub.create_router())
+    app.include_router(tunnel)
+
+    seen: list[dict[str, Any]] = []
+    closed: int | None = None
+    with TestClient(app) as client, client.websocket_connect(path) as worker:
+        with connect_test_ws(client, "/ws/browser/w1/term") as viewer:
+            while viewer.receive_json()["type"] != "hijack_state":
+                pass
+            send(worker, payload)
+            more(worker)
+            while True:
+                frame = viewer.receive_json()
+                if frame.get("type") == "worker_disconnected" or frame.get("data") == STILL_HERE:
+                    break
+                seen.append(frame)
+        if frame.get("type") == "worker_disconnected":
+            try:
+                while True:
+                    message = worker.receive()
+                    if message["type"] == "websocket.close":
+                        closed = message["code"]
+                        break
+            except WebSocketDisconnect as exc:
+                closed = exc.code
+    return {"name": name, "payload": payload, "closed": closed, "viewer": seen}
+
+
+def _worker(name: str, payload: str) -> Any:
+    return _row(
+        name,
+        payload,
+        "/ws/worker/w1/term",
+        lambda worker, text: worker.send_text(_in_text(text)),
+        lambda worker: worker.send_text(STILL_HERE),
+    )
+
+
+def _tunnel(channel: int) -> Callable[[str, str], Any]:
+    return lambda name, payload: _row(
+        name,
+        payload,
+        "/tunnel/w1",
+        lambda worker, text: worker.send_bytes(encode_frame(channel, text.encode())),
+        lambda worker: worker.send_bytes(encode_frame(CHANNEL_DATA, STILL_HERE.encode())),
+    )
+
+
+def _build() -> dict[str, Any]:
+    """What comes of every frame."""
+    with patch("time.time", return_value=NOW):
+        return {
+            "now": NOW,
+            "still_here": STILL_HERE,
+            "worker": [_worker(*case) for case in WORKER],
+            "tunnel_http": [_tunnel(CHANNEL_HTTP)(*case) for case in TUNNEL_HTTP],
+            "tunnel_control": [_tunnel(CHANNEL_CONTROL)(*case) for case in TUNNEL_CONTROL],
+        }
+
+
+def main() -> int:
+    """Write the golden corpus and report what it covers."""
+    corpus = _build()
+    OUT.write_text(json.dumps(corpus, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
+    print(f"wrote {OUT} ({len(WORKER) + len(TUNNEL_HTTP) + len(TUNNEL_CONTROL)} frames)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

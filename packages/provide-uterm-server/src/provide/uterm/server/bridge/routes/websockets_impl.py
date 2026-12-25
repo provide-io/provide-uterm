@@ -159,17 +159,18 @@ async def _ws_worker_term(hub: TermHub, websocket: WebSocket, worker_id: str) ->
                     continue
                 msg = event.control
                 mtype = msg.get("type")
-                if mtype not in {"worker_hello", "snapshot", "analysis", "status"}:
+                # Not ``in {...}``: a type may be a list, which has no hash.
+                if mtype not in ("worker_hello", "snapshot", "analysis", "status"):
                     logger.debug("ws_worker_ignored worker_id=%s type=%r", worker_id, mtype)
                     continue
                 if mtype == "worker_hello":
                     # ``worker_hello`` carries no validated frame builder —
                     # it negotiates protocol + applies the input mode, doing
-                    # its own I/O. It can ``break`` (protocol mismatch) or
-                    # ``continue``; handle it entirely here, OUTSIDE the
+                    # its own I/O. It can end the connection (protocol mismatch)
+                    # or not; handle it entirely here, OUTSIDE the
                     # builder guard below.
                     if await _handle_worker_hello(hub, websocket, worker_id, msg):
-                        break
+                        return
                     continue
 
                 # Finding #5d (narrowed): validate the control-frame BUILDER
@@ -216,7 +217,7 @@ async def _ws_worker_term(hub: TermHub, websocket: WebSocket, worker_id: str) ->
                                 encode_control_frame({"type": "error", "reason": "invalid_frame"})
                             )
                             await websocket.close(code=1003, reason="invalid_frame")
-                        break
+                        return
                     logger.debug("ws_worker_frame_invalid_drop worker_id=%s error=%s", worker_id, exc)
                     continue
 
