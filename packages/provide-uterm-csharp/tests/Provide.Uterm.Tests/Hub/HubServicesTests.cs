@@ -215,7 +215,7 @@ public class HubServicesTests
         hub.Conn.RegisterWorker("w1", worker);
         Assert.True(hub.Conn.IsActiveWorker("w1", worker));
 
-        hub.Conn.UpdateLastSnapshot("w1", new Dictionary<string, object?> { ["screen"] = "x" });
+        hub.Conn.CommitSnapshot("w1", worker, new Dictionary<string, object?> { ["screen"] = "x" });
         Assert.Equal("x", hub.Registry.Get("w1")!.LastSnapshot!["screen"]?.ToString());
 
         var (should, wasH) = hub.Conn.DeregisterWorker("w1", worker);

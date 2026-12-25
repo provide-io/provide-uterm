@@ -41,6 +41,24 @@ internal sealed class DenyGate : IInputPolicyGate
         Task.FromResult(new PolicyDecision { Action = PolicyActions.Deny, TimeoutS = 60 });
 }
 
+/// <summary>The policy of the corpus: denies a command with <c>rm</c> in it, holds one with <c>sudo</c>, allows the rest.</summary>
+internal sealed class WordGate : IInputPolicyGate
+{
+    public string? RequestId { get; init; }
+
+    public Task<PolicyDecision> InterceptInputAsync(
+        string data,
+        PolicyContext context,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(new PolicyDecision
+        {
+            Action = data.Contains("rm", StringComparison.Ordinal) ? PolicyActions.Deny
+                : data.Contains("sudo", StringComparison.Ordinal) ? PolicyActions.Hold
+                : PolicyActions.Allow,
+            RequestId = RequestId,
+        });
+}
+
 /// <summary>Records every payload the hub forwarded to the worker.</summary>
 internal class RecordingWorker : IWorkerWs
 {
@@ -112,8 +130,12 @@ internal sealed class RecordingBrowser : IWorkerWs
 {
     private readonly List<string> _payloads = new();
 
+    /// <summary>Set to fail every further send.</summary>
+    public bool Gone { get; set; }
+
     public Task SendTextAsync(string payload, CancellationToken cancellationToken = default)
     {
+        if (Gone) return Task.FromException(new IOException("gone"));
         lock (_payloads) _payloads.Add(payload);
         return Task.CompletedTask;
     }

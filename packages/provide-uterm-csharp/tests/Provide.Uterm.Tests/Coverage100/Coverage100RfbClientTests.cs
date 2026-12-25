@@ -133,23 +133,91 @@ public sealed class Coverage100RfbClientTests
     private static string Blues(RgbaImage image) => string.Join('/', Enumerable.Range(0, image.Height)
         .Select(y => string.Concat(Enumerable.Range(0, image.Width).Select(x => image.Pixels[(((y * image.Width) + x) * 4) + 2]))));
 
+    /// <summary>A 3x3 screen whose blue reads 1 to 9, in reading order.</summary>
+    private static readonly byte[] Numbered = FakeRfbServer.FramebufferUpdate(
+        (0, 0, 3, 3, RfbClient.EncodingRaw, Enumerable.Range(1, 9).SelectMany(n => new byte[] { (byte)n, 0, 0, 0 }).ToArray()));
+
+    /// <summary>Clears the first pixel; that it was not shows the session had ended.</summary>
+    private static readonly byte[] After = FakeRfbServer.FramebufferUpdate((0, 0, 1, 1, RfbClient.EncodingRaw, new byte[4]));
+
+    private static byte[] Copy(ushort srcX, ushort srcY, ushort x, ushort y, ushort w, ushort h)
+    {
+        var source = new byte[4];
+        BinaryPrimitives.WriteUInt16BigEndian(source, srcX);
+        BinaryPrimitives.WriteUInt16BigEndian(source.AsSpan(2), srcY);
+        return FakeRfbServer.FramebufferUpdate((x, y, w, h, RfbClient.EncodingCopyRect, source));
+    }
+
+    /// <summary>The numbered screen once the client has read the messages and stopped.</summary>
+    private static async Task<RgbaImage> PlayAsync(params byte[][] messages)
+    {
+        await using var server = new FakeRfbServer
+        {
+            Width = 3,
+            Height = 3,
+            AfterInit = async (s, ct) =>
+            {
+                await s.WriteAsync(messages.Prepend(Numbered).SelectMany(m => m).ToArray(), ct);
+                s.Socket.Shutdown(SocketShutdown.Send);
+                await s.CopyToAsync(Stream.Null, ct); // until the client goes: a close with requests unread is a reset
+            },
+        };
+        await using var client = new RfbClient();
+        await client.StartAsync(new TcpClient("127.0.0.1", server.Port));
+        await client.ReadLoop!.WaitAsync(TimeSpan.FromSeconds(10));
+        return client.Screenshot();
+    }
+
     [Theory]
+    [InlineData(0, 0, 2, 2, 1, 1, "123/456/781")] // apart
     [InlineData(0, 0, 0, 1, 3, 2, "123/123/456")] // down onto itself
     [InlineData(0, 1, 0, 0, 3, 2, "456/789/789")] // up onto itself
     [InlineData(0, 0, 1, 0, 2, 3, "112/445/778")] // right onto itself
     [InlineData(1, 0, 0, 0, 2, 3, "233/566/899")] // left onto itself
-    [InlineData(0, 0, 2, 2, 3, 3, "123/456/781")] // past the edge it is copied to
-    [InlineData(2, 2, 0, 0, 3, 3, "923/456/789")] // past the edge it is copied from
-    [InlineData(5, 0, 0, 0, 1, 1, "123/456/789")] // from outside
-    [InlineData(0, 0, 0, 5, 1, 1, "123/456/789")] // to outside
-    public void A_copy_may_overlap_its_source_and_stops_at_the_edge(
-        int srcX, int srcY, int x, int y, int w, int h, string expected)
+    [InlineData(0, 0, 1, 1, 2, 2, "123/412/745")] // down and right
+    [InlineData(1, 1, 0, 0, 2, 2, "563/896/789")] // up and left
+    [InlineData(1, 0, 0, 1, 2, 2, "123/236/569")] // down and left
+    [InlineData(0, 1, 1, 0, 2, 2, "145/478/789")] // up and right
+    [InlineData(0, 0, 0, 0, 3, 3, "123/456/789")] // onto itself exactly
+    public async Task A_copy_may_overlap_its_source(
+        ushort srcX, ushort srcY, ushort x, ushort y, ushort w, ushort h, string expected)
     {
-        var tracker = new FramebufferTracker(3, 3);
-        tracker.ApplyRawUpdate(0, 0, 3, 3, Enumerable.Range(1, 9).SelectMany(n => new byte[] { 0, 0, (byte)n, 255 }).ToArray());
-        tracker.CopyRect(srcX, srcY, x, y, w, h);
-        Assert.Equal(expected, Blues(tracker.GetImage()));
+        var shot = await PlayAsync(Copy(srcX, srcY, x, y, w, h));
+        Assert.Equal(expected, Blues(shot));
+        Assert.All(Enumerable.Range(0, 9), n => Assert.Equal(255, shot.Pixels[(n * 4) + 3]));
     }
+
+    [Theory]
+    [InlineData(2, 0, 0, 0, 2, 1)] // source partly outside, to the right
+    [InlineData(0, 2, 0, 0, 1, 2)] // source partly outside, below
+    [InlineData(3, 0, 0, 0, 1, 1)] // source wholly to the right
+    [InlineData(0, 3, 0, 0, 1, 1)] // source wholly below
+    [InlineData(65535, 65535, 0, 0, 1, 1)] // source as far as can be
+    [InlineData(0, 0, 2, 0, 2, 1)] // destination partly outside, to the right
+    [InlineData(0, 0, 0, 2, 1, 2)] // destination partly outside, below
+    [InlineData(0, 0, 3, 0, 1, 1)] // destination wholly outside
+    [InlineData(0, 0, 65535, 65535, 1, 1)] // destination as far as can be
+    [InlineData(0, 0, 0, 0, 65535, 65535)] // destination as large as can be
+    public async Task A_copy_that_leaves_the_screen_ends_the_session(
+        ushort srcX, ushort srcY, ushort x, ushort y, ushort w, ushort h) =>
+        Assert.Equal("123/456/789", Blues(await PlayAsync(Copy(srcX, srcY, x, y, w, h), After)));
+
+    /// <summary>A copy names its source even when it copies nothing, and any source will do for nothing.</summary>
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(0, 1)]
+    [InlineData(1, 0)]
+    public async Task An_empty_copy_is_consumed_exactly(ushort w, ushort h) =>
+        Assert.Equal("023/456/789", Blues(await PlayAsync(Copy(9, 9, 0, 0, w, h), After)));
+
+    [Fact]
+    public async Task A_copy_cut_short_draws_nothing() =>
+        Assert.Equal("123/456/789", Blues(await PlayAsync(Copy(0, 0, 2, 2, 1, 1)[..^1])));
+
+    [Fact]
+    public async Task Pixels_sent_for_outside_the_screen_end_the_session() =>
+        Assert.Equal("123/456/789", Blues(await PlayAsync(
+            FakeRfbServer.FramebufferUpdate((2, 0, 2, 1, RfbClient.EncodingRaw, new byte[8])), After)));
 
     private static async Task LoopEndsOnAsync(byte[] message)
     {
@@ -165,6 +233,16 @@ public sealed class Coverage100RfbClientTests
         await client.StartAsync(new TcpClient("127.0.0.1", server.Port));
         await client.ReadLoop!.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.True(client.IsConnected); // the loop ends; the connection stays until disposed
+    }
+
+    /// <summary>A colour map of <paramref name="colours"/> entries, each three 16-bit values. A client that asked for true colour has no use for it.</summary>
+    private static byte[] ColourMap(ushort colours)
+    {
+        var message = new byte[6 + (colours * 6)];
+        Array.Fill(message, (byte)0xEE);
+        message[0] = 1;
+        BinaryPrimitives.WriteUInt16BigEndian(message.AsSpan(4), colours);
+        return message;
     }
 
     private static byte[] CutText(int length, byte[] text)
@@ -185,6 +263,8 @@ public sealed class Coverage100RfbClientTests
             AfterInit = async (s, ct) =>
             {
                 await s.WriteAsync(new byte[] { 2 }, ct); // Bell
+                await s.WriteAsync(ColourMap(0), ct);
+                await s.WriteAsync(ColourMap(ushort.MaxValue), ct);
                 await s.WriteAsync(CutText(0, Array.Empty<byte>()), ct);
                 await s.WriteAsync(CutText(RfbInputFilter.MaxCutText, new byte[RfbInputFilter.MaxCutText]), ct);
                 // A CopyRect names its source even when it copies nothing.
@@ -208,7 +288,7 @@ public sealed class Coverage100RfbClientTests
     [Fact]
     public async Task The_update_loop_stops_on_anything_it_cannot_parse()
     {
-        await LoopEndsOnAsync(new byte[] { 1 }); // a colour map, which true colour does not have
+        await LoopEndsOnAsync(new byte[] { 4 }); // no message has this number
         await LoopEndsOnAsync(CutText(RfbInputFilter.MaxCutText + 1, Array.Empty<byte>()));
         var tooMany = new byte[4];
         BinaryPrimitives.WriteUInt16BigEndian(tooMany.AsSpan(2), 5000);

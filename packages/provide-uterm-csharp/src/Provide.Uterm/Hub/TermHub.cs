@@ -72,6 +72,14 @@ public sealed class TermHubConfig
     /// </summary>
     public IInputPolicyGate? PolicyGate { get; set; }
 
+    /// <summary>
+    /// What to hide of a terminal, by the role of whoever reads it. Null hides
+    /// nothing from a live viewer; what is stored as events is redacted by the
+    /// default rules in any case. As in the reference, an embedder's to set: no
+    /// configuration key does.
+    /// </summary>
+    public IOutputPolicyGate? OutputPolicyGate { get; set; }
+
     public IClock? Clock { get; set; }
 }
 
@@ -91,6 +99,12 @@ public sealed partial class TermHub : ILeaseHub
     public PresenceManager Presence { get; }
     /// <summary>Live event fanout for SSE/watch long-poll (Python/Go EventBus).</summary>
     public EventBus EventBus { get; }
+
+    /// <summary>
+    /// The same events as they came, neither redacted nor cut, for the server's own
+    /// use: a fan-out compares what its members printed. Never for a reader.
+    /// </summary>
+    internal EventBus OperationBus { get; } = new();
 
     private readonly Action<string, string>? _onLog;
     private readonly Action<string, string, string?, string?, Dictionary<string, object?>?>? _onTelemetry;
@@ -168,17 +182,18 @@ public sealed partial class TermHub : ILeaseHub
             Clock);
 
         PolicyGate = config.PolicyGate ?? new NoOpPolicyGate();
+        OutputPolicyGate = config.OutputPolicyGate;
         MaxInputChars = Math.Max(100, config.MaxInputChars <= 0 ? 10000 : config.MaxInputChars);
         MaxBufferChars = Math.Max(
             MaxInputChars,
             Math.Max(100, config.MaxBufferChars <= 0 ? 40000 : config.MaxBufferChars));
 
         Approvals = new InMemoryApprovalStore(Clock);
-        // A timed-out request must let its parked browser type again. Nothing
+        // A timed-out request must let its submitter type again. Nothing
         // else ever unparks it: the browser is held until an approve, a reject,
         // or this. The store retires deadlines inline on every read and write,
         // so the release lands whether or not a sweep is running.
-        Approvals.OnExpired = ReleaseBrowserParkedFor;
+        Approvals.OnExpired = ReleaseSubmitterOf;
         State = new StateStore(
             Registry,
             SharedLock,

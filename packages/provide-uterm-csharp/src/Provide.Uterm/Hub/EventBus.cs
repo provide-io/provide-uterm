@@ -14,6 +14,8 @@ namespace Provide.Uterm.Hub;
 /// </summary>
 public sealed class EventBus
 {
+    private const int DefaultMaxMatchInputChars = 8192;
+
     private readonly int _maxQueueDepth;
     private readonly int _maxSubscribersPerWorker;
     private readonly int _maxPatternLength;
@@ -27,7 +29,7 @@ public sealed class EventBus
         int maxQueueDepth = 500,
         int maxSubscribersPerWorker = 100,
         int maxPatternLength = WatchPattern.DefaultMaxLength,
-        int maxMatchInputChars = 8192,
+        int maxMatchInputChars = DefaultMaxMatchInputChars,
         Action<string, int>? onMetric = null)
     {
         _maxQueueDepth = Math.Max(1, maxQueueDepth);
@@ -155,7 +157,8 @@ public sealed class EventBus
 
     /// <summary>
     /// Long-poll: collect up to <paramref name="maxEvents"/> for <paramref name="workerId"/>
-    /// until <paramref name="timeout"/> elapses or the worker disconnects.
+    /// until <paramref name="timeout"/> elapses or the worker disconnects. A
+    /// <paramref name="view"/> brings the pattern with it.
     /// </summary>
     public async Task<WatchResult> WatchAsync(
         string workerId,
@@ -163,10 +166,11 @@ public sealed class EventBus
         int maxEvents = 50,
         IReadOnlyCollection<string>? eventTypes = null,
         string? pattern = null,
+        EventView? view = null,
         CancellationToken cancellationToken = default)
     {
         maxEvents = Math.Clamp(maxEvents, 1, 200);
-        var (sub, unsub) = Watch(workerId, eventTypes, pattern);
+        var (sub, unsub) = Watch(workerId, eventTypes, view is null ? pattern : null);
         try
         {
             var collected = new List<Dictionary<string, object?>>();
@@ -189,6 +193,12 @@ public sealed class EventBus
                 if (item is null)
                 {
                     break; // worker disconnected
+                }
+
+                if (view is not null)
+                {
+                    item = await view.ShowAsync(item, cancellationToken).ConfigureAwait(false);
+                    if (item is null) continue; // not what the reader asked for
                 }
 
                 collected.Add(item);
@@ -230,18 +240,9 @@ public sealed class EventBus
             }
         }
 
-        if (sub.Pattern is not null)
+        if (sub.Pattern is not null && !ScreenMatches(@event, sub.Pattern, _maxMatchInputChars))
         {
-            var screen = ExtractScreen(@event);
-            if (screen.Length > _maxMatchInputChars)
-            {
-                screen = screen[.._maxMatchInputChars];
-            }
-
-            if (!sub.Pattern.IsMatch(screen))
-            {
-                return;
-            }
+            return;
         }
 
         var item = new Dictionary<string, object?>(@event) { ["worker_id"] = workerId };
@@ -279,6 +280,14 @@ public sealed class EventBus
         }
 
         sub.Channel.Writer.TryWrite(null);
+    }
+
+    /// <summary>Whether the screen an event carries matches, looking at no more than the bounded start of it.</summary>
+    internal static bool ScreenMatches(
+        Dictionary<string, object?> @event, Regex pattern, int maxMatchInputChars = DefaultMaxMatchInputChars)
+    {
+        var screen = ExtractScreen(@event);
+        return pattern.IsMatch(screen.Length > maxMatchInputChars ? screen[..maxMatchInputChars] : screen);
     }
 
     private static string ExtractScreen(Dictionary<string, object?> @event)

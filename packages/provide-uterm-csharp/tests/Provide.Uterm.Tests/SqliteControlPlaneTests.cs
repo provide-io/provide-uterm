@@ -41,8 +41,45 @@ public sealed class SqliteControlPlaneTests
     [InlineData("sqlite:///tmp/cp.db", "/tmp/cp.db")]
     [InlineData("sqlite+aiosqlite:///tmp/cp.db", "/tmp/cp.db")]
     [InlineData("/var/lib/cp.db", "/var/lib/cp.db")]
+    [InlineData("sqlite://:memory:", ":memory:")]
+    [InlineData("sqlite:///:memory:", ":memory:")]
+    [InlineData("sqlite://", ":memory:")]
+    [InlineData("sqlite:", ":memory:")]
+    [InlineData("SQLite:///tmp/db", "/tmp/db")]
+    [InlineData("sqlite:///x/y.db?mode=ro#f", "/x/y.db")]
+    [InlineData("sqlite:///C:/Users/cp.db", "C:/Users/cp.db")]
+    [InlineData("sqlite:///C:", "C:")]
+    [InlineData("sqlite://C:/Users/cp.db", "C:/Users/cp.db")]
+    [InlineData("sqlite:///a%20b/%C3%A9.db", "/a b/\u00e9.db")]
+    [InlineData("sqlite:///%25zz", "/%zz")]
+    [InlineData("sqlite:///%2541", "/%41")]
+    [InlineData("sqlite:///%4", "/%4")]
     public void ResolveDatabasePath_NormalizesUrls(string input, string expected) =>
         Assert.Equal(expected, SqliteEngine.ResolveDatabasePath(input));
+
+    /// <summary>
+    /// Every way to write a database, against testdata/controlplane_golden.json, a
+    /// copy of the TypeScript corpus gen_controlplane_golden.py records from Python.
+    /// Another database's URL is a mistake, not a file: taken as a path it made
+    /// directories named after its password, and an empty database in them.
+    /// </summary>
+    [Fact]
+    public async Task A_database_url_names_the_path_it_does_in_the_reference_or_none()
+    {
+        foreach (var row in SecurityCorpus.Rows("controlplane_golden.json", "database_url", 30))
+        {
+            var url = SecurityCorpus.Text(row, "url")!;
+            if (SecurityCorpus.Text(row, "path") is { } path)
+            {
+                Assert.Equal((url, path), (url, SqliteEngine.ResolveDatabasePath(url)));
+                continue;
+            }
+
+            var error = await Assert.ThrowsAsync<SqliteConnectionException>(() => new SqliteEngine(url).OpenAsync());
+            Assert.Equal((url, SecurityCorpus.Text(row, "error")), (url, error.Message));
+            Assert.DoesNotContain("hunter2", error.ToString(), StringComparison.Ordinal);
+        }
+    }
 
     [Fact]
     public async Task Migrate_CreatesEveryTableAndRecordsVersions()

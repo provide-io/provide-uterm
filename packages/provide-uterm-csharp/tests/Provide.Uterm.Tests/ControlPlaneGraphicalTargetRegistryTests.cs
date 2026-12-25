@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Text.Json;
 using Provide.Uterm.ControlPlane;
 using Provide.Uterm.Server;
 using Def = Provide.Uterm.Server.GraphicalTargetDefinition;
@@ -100,6 +101,37 @@ public sealed class ControlPlaneGraphicalTargetRegistryTests
 
         // The victim's row survives the failed delete.
         Assert.NotNull(await reg.GetAsync(acme, "gt-1"));
+        await CleanupAsync(engine, path);
+    }
+
+    /// <summary>Seeded targets of another tenant read as targets nobody has:
+    /// testdata/security_identity_golden.json, recorded from Python.</summary>
+    [Fact]
+    public async Task AnotherTenantsStaticTargetIsNotFound()
+    {
+        using var golden = JsonDocument.Parse(File.ReadAllText(TestData.PathTo("security_identity_golden.json")));
+        var rows = golden.RootElement.GetProperty("graphical_static_targets").EnumerateArray().ToList();
+        Assert.Equal(6, rows.Count);
+        var (durable, engine, path) = await NewAsync("sqlite");
+        foreach (IGraphicalTargetRegistry registry in new IGraphicalTargetRegistry[] { durable, new InMemoryGraphicalTargetRegistry() })
+        {
+            await registry.AddStaticAsync(Target("acme-seed", "acme"));
+            await registry.AddStaticAsync(Target("globex-seed", "globex"));
+            foreach (var row in rows)
+            {
+                var tenant = row.GetProperty("tenant").GetString()!;
+                var target = row.GetProperty("target_id").GetString()!;
+                var expected = row.GetProperty("error");
+                var raised = await Assert.ThrowsAsync<GraphicalTargetException>(
+                    () => row.GetProperty("call").GetString() == "update"
+                        ? registry.UpdateAsync(Scope(tenant), Target(target, tenant))
+                        : registry.DeleteAsync(Scope(tenant), target));
+                Assert.Equal(
+                    (row.GetRawText(), expected.GetProperty("code").GetInt32(), expected.GetProperty("message").GetString()),
+                    (row.GetRawText(), (int)raised.Code + 1, raised.Message));
+            }
+        }
+
         await CleanupAsync(engine, path);
     }
 

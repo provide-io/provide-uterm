@@ -237,8 +237,8 @@ public class GraphicalTargetsRestTests
         await reg.CreateAsync(scope, new Def { TargetId = "gt-w", TenantId = Tenant, Protocol = "memory", Width = 1, Height = 1 });
         Assert.Equal(GraphicalTargetErrorCode.Forbidden, (await Assert.ThrowsAsync<GraphicalTargetException>(async () => await reg.UpdateAsync(scope, new Def { TargetId = "gt-w", TenantId = "other", Protocol = "memory", Width = 1, Height = 1 }))).Code);
 
-        // Delete a static target the scope does not permit → Forbidden.
-        Assert.Equal(GraphicalTargetErrorCode.Forbidden,
+        // Delete a static target the scope does not permit → NotFound, as if there were none.
+        Assert.Equal(GraphicalTargetErrorCode.NotFound,
             (await Assert.ThrowsAsync<GraphicalTargetException>(async () => await reg.DeleteAsync(otherScope, "sys-t"))).Code);
     }
 

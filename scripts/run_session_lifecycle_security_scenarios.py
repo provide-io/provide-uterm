@@ -109,8 +109,6 @@ def semantic_status(scenario: dict[str, Any], backend: str) -> str:
         if operation in {"browser_quota", "governed_input"}:
             return "unsupported"
         return "served"
-    if operation == "governed_input" and backend in {"csharp"}:
-        return "unsupported"
     return "served"
 
 

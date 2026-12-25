@@ -36,6 +36,12 @@ public sealed class HijackSession
     public double AcquiredAt { get; set; }
     public double LastHeartbeat { get; set; }
     public string? AcquiredBy { get; set; }
+
+    /// <summary>The line typed a part of so far, while a policy waits for its end.</summary>
+    public string InputLine { get; set; } = "";
+
+    /// <summary>The approval that input under this lease waits for, if any.</summary>
+    public string? AwaitingApproval { get; set; }
 }
 
 /// <summary>View over dashboard-WS and REST hijack fields.</summary>

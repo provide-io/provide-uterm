@@ -16,7 +16,7 @@ public sealed class ServerFactoryControlPlaneTests
 {
     private static UtermServerConfig Config(string backend, string? dbPath)
     {
-        var cfg = new UtermServerConfig();
+        var cfg = UtermServerConfig.Default();
         cfg.ControlPlane.Backend = backend;
         cfg.ControlPlane.DatabaseUrl = dbPath;
         cfg.GraphicalTargets =

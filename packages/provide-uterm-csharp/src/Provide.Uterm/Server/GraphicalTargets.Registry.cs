@@ -219,7 +219,8 @@ public sealed class InMemoryGraphicalTargetRegistry : IGraphicalTargetRegistry
             {
                 if (!scope.Permits(staticTarget.TenantId))
                 {
-                    throw new GraphicalTargetException(GraphicalTargetErrorCode.Forbidden, "graphical target tenant scope denied");
+                    // As for one nobody has: the refusal must not say it exists.
+                    throw new GraphicalTargetException(GraphicalTargetErrorCode.NotFound, "graphical target not found");
                 }
 
                 throw new GraphicalTargetException(GraphicalTargetErrorCode.Immutable, "static graphical target is immutable");

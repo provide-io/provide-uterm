@@ -190,17 +190,23 @@ public sealed partial class UtermServer
     /// <summary>What the reference says when there is nothing to analyze.</summary>
     internal const string ConnectorOffline = "connector offline";
 
+    /// <summary>A principal that reads what a session's terminal showed, for the output policy.</summary>
+    private static PolicyContext ReadsOutput(string sessionId, Principal p) =>
+        PolicyContext.Of(sessionId, p.SubjectId, p.Roles.ToList(), "output");
+
     private async Task<IResult> HandleSessionSnapshot(HttpContext ctx, string sessionId)
     {
-        var (_, err) = await TryReadableSession(ctx, sessionId).ConfigureAwait(false);
+        var (p, err) = await TryReadableSession(ctx, sessionId).ConfigureAwait(false);
         if (err is not null) return err;
-        var snap = _deps.Hub.Router.GetLastSnapshot(sessionId);
-        return Results.Json(snap, JsonOpts);
+        var snap = await _deps.Hub.GetLastSnapshotForAsync(ReadsOutput(sessionId, p!), ctx.RequestAborted)
+            .ConfigureAwait(false);
+        // Results.Json sends an empty body for null, which no JSON client can read.
+        return snap is null ? Results.Text("null", "application/json") : Results.Json(snap, JsonOpts);
     }
 
     private async Task<IResult> HandleSessionEvents(HttpContext ctx, string sessionId)
     {
-        var (_, err) = await TryReadableSession(ctx, sessionId).ConfigureAwait(false);
+        var (p, err) = await TryReadableSession(ctx, sessionId).ConfigureAwait(false);
         if (err is not null) return err;
         var limit = 100;
         if (int.TryParse(ctx.Request.Query["limit"], out var lim))
@@ -208,7 +214,8 @@ public sealed partial class UtermServer
             limit = Math.Clamp(lim, 1, 500);
         }
 
-        var events = _deps.Hub.Router.GetRecentEvents(sessionId, limit);
+        var events = await _deps.Hub.GetRecentEventsForAsync(
+            ReadsOutput(sessionId, p!), limit, cancellationToken: ctx.RequestAborted).ConfigureAwait(false);
         return Results.Json(events, JsonOpts);
     }
 }

@@ -62,7 +62,7 @@ public sealed class ServerConfigNestedKeyTests
     /// and a regenerated corpus could be compared against a stale copy without
     /// anything looking wrong.
     /// </remarks>
-    private static string LocateGolden()
+    internal static string LocateGolden()
     {
         var parts = new[] { "packages", "provide-uterm-ts", "testdata", "configschema_golden.json" };
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
@@ -91,6 +91,13 @@ public sealed class ServerConfigNestedKeyTests
 
         Assert.Contains(offender, error.Message, StringComparison.Ordinal);
         Assert.Contains("Extra inputs are not permitted", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AdhocObserversAreOffUnlessConfigured()
+    {
+        Assert.False(LoadToml("").Auth.AllowAdhocBrowserObservers);
+        Assert.True(LoadToml("[auth]\nallow_adhoc_browser_observers = true").Auth.AllowAdhocBrowserObservers);
     }
 
     [Fact]

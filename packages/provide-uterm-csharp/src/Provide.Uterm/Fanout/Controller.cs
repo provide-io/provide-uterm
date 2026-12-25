@@ -6,6 +6,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
+using Provide.Uterm.Hub;
 using Provide.Uterm.ServerAuth;
 
 namespace Provide.Uterm.Fanout;
@@ -15,6 +16,12 @@ public interface IFanoutHub
     Task<bool> SendWorkerAsync(string workerId, IReadOnlyDictionary<string, object?> msg, CancellationToken ct = default);
     Task BroadcastAsync(string workerId, IReadOnlyDictionary<string, object?> msg, CancellationToken ct = default);
     IFanoutOutputSubscription SubscribeOutput(string workerId) => EmptyFanoutOutputSubscription.Instance;
+
+    /// <summary>
+    /// Asks for an approval of <paramref name="command"/>, on which <paramref name="release"/>
+    /// sends it. Returns the id of the request, or null where nobody can approve.
+    /// </summary>
+    string? Hold(string groupId, string command, string submitter, Func<CancellationToken, Task<ApprovalDelivery>> release) => null;
 }
 
 public interface IFanoutAuthorizer
@@ -120,6 +127,9 @@ public sealed class ControllerConfig
 {
     public IGroupStore? Store { get; set; }
     public IFanoutAuthorizer? Authorizer { get; set; }
+
+    /// <summary>Asked about each command before it is sent. Without one every command is allowed.</summary>
+    public IFanoutPolicyGate? PolicyGate { get; set; }
     public int MaxGroupSize { get; set; } = 50;
     public Func<string>? IdGen { get; set; }
     public Action<Exception>? LateFaultObserver { get; set; }
@@ -129,12 +139,13 @@ public sealed class ControllerConfig
 /// Fan-out controller: multiplex one operator's input to a group of worker sessions.
 /// Port of packages/provide-uterm-go/fanout/controller.go (standard-execution path).
 /// </summary>
-public sealed class Controller
+public sealed partial class Controller
 {
     private const int MaxErrorPatternLen = 200;
     private readonly IFanoutHub? _hub;
     private readonly IGroupStore _store;
     private readonly IFanoutAuthorizer? _authorizer;
+    private readonly IFanoutPolicyGate? _policyGate;
     private readonly int _maxGroupSize;
     private readonly Func<string> _newId;
     private readonly Action<Exception>? _lateFaultObserver;
@@ -145,6 +156,7 @@ public sealed class Controller
         _hub = hub;
         _store = cfg.Store ?? new InMemoryGroupStore();
         _authorizer = cfg.Authorizer;
+        _policyGate = cfg.PolicyGate;
         _maxGroupSize = cfg.MaxGroupSize <= 0 ? 50 : cfg.MaxGroupSize;
         _newId = cfg.IdGen ?? NewHexId;
         _lateFaultObserver = cfg.LateFaultObserver;
@@ -206,14 +218,21 @@ public sealed class Controller
         _store.GrantAccess(groupId, grantee, principal);
     }
 
-    /// <summary>Broadcast input and collect bounded output using the group's advertised mode.</summary>
-    public async Task<Result> SendAsync(
+    /// <summary>
+    /// Ask the policy, then broadcast input and collect bounded output using the
+    /// group's advertised mode. A command the policy holds is sent on its approval.
+    /// </summary>
+    public Task<Result> SendAsync(
         string groupId,
         string data,
         Principal? principal,
         int quiesceMs = 0,
         int maxResponseMs = 0,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        SendAsync(groupId, data, principal, quiesceMs, maxResponseMs, approved: false, ct);
+
+    private async Task<Result> SendAsync(
+        string groupId, string data, Principal? principal, int quiesceMs, int maxResponseMs, bool approved, CancellationToken ct)
     {
         if (principal is null || string.IsNullOrWhiteSpace(principal.SubjectId) ||
             string.Equals(principal.SubjectId, "anonymous", StringComparison.Ordinal))
@@ -245,7 +264,7 @@ public sealed class Controller
         var group = AuthorizedGroup(groupId, principal.SubjectId);
         if (group is null)
         {
-            return EmptyResult(groupId, data);
+            return Refusal(groupId, data, "fan-out group not found");
         }
         var allowed = new List<string>();
         var refused = new List<string>();
@@ -265,6 +284,11 @@ public sealed class Controller
         {
             throw new FanoutAuthorizationException("fanout member authorization failed", error);
         }
+        if (await AskPolicyAsync(groupId, data, principal, quiesceMs, maxResponseMs, approved, ct).ConfigureAwait(false) is { } stopped)
+        {
+            return stopped;
+        }
+
         var dispatchGroup = CopyGroupWithWorkers(group, allowed);
         var result = await SendGroupAsync(
             dispatchGroup, data, principal.SubjectId, quiesceMs, maxResponseMs, ct).ConfigureAwait(false);
@@ -317,14 +341,6 @@ public sealed class Controller
         copy.WorkerIds = workerIds.ToList();
         return copy;
     }
-
-    private Result EmptyResult(string groupId, string data) => new()
-    {
-        GroupId = groupId,
-        SendId = _newId(),
-        Command = data,
-        SentAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0,
-    };
 
     private async Task SendParallelAsync(
         Group group, Result result, string data, string principal, int quiesceMs,

@@ -151,7 +151,8 @@ public sealed partial class AuthorizationService
         var provider = new WebhookAuthorizationProvider(
             g.AuthzWebhookUrl!,
             g.AuthzWebhookSecret ?? "",
-            g.AuthzWebhookTimeoutS);
+            g.AuthzWebhookTimeoutS,
+            egressProxy: cfg.Security.EgressProxyUrl);
         return new AuthorizationService(provider);
     }
 

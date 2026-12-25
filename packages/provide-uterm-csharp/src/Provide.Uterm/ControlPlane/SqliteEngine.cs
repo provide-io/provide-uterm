@@ -77,6 +77,7 @@ public sealed class SqliteTx(SqliteEngine engine, SqliteTransaction inner) : ITx
 /// </summary>
 public sealed class SqliteEngine : IEngine, IAsyncDisposable
 {
+    private const string Memory = ":memory:";
     private const string SchemaVersionTable = "cp_schema_version";
 
     private readonly string _databaseUrl;
@@ -101,25 +102,68 @@ public sealed class SqliteEngine : IEngine, IAsyncDisposable
         new() { Durable = true, Sqlite = true, AuditChain = true };
 
     /// <summary>
-    /// Normalizes a configured database URL to a path. Port of
-    /// control.plane.sqlite.connection.resolve_database_path.
+    /// Resolves a configured database URL or filesystem path to a path, or
+    /// <c>:memory:</c>. Port of control.plane.sqlite.connection.resolve_database_path.
     /// </summary>
+    /// <remarks>
+    /// A URL of any other scheme is no path either. Taken for one, it makes
+    /// directories named after the parts of the URL, its password among them, and
+    /// starts on an empty database there. The error does not repeat the URL.
+    /// </remarks>
+    /// <exception cref="SqliteConnectionException">The URL is another database's, or names a host.</exception>
     public static string ResolveDatabasePath(string databaseUrl)
     {
-        if (databaseUrl is ":memory:" or "file::memory:")
+        if (databaseUrl is Memory or "file::memory:")
         {
-            return ":memory:";
+            return Memory;
         }
 
-        if (Uri.TryCreate(databaseUrl, UriKind.Absolute, out var parsed) &&
-            parsed.Scheme is "sqlite" or "sqlite+aiosqlite")
+        var colon = databaseUrl.IndexOf(':', StringComparison.Ordinal);
+        var scheme = colon < 0 ? "" : databaseUrl[..colon];
+        if (scheme.ToLowerInvariant() is not ("sqlite" or "sqlite+aiosqlite"))
         {
-            var path = Uri.UnescapeDataString(parsed.AbsolutePath);
-            return path is "" or "/:memory:" or ":memory:" ? ":memory:" : path;
+            // One letter is a Windows drive, and with a separator before the colon it is a path.
+            return colon >= 0 && scheme.Length != 1 && scheme.IndexOfAny(['/', '\\']) < 0
+                && databaseUrl.AsSpan(colon).StartsWith("://", StringComparison.Ordinal)
+                ? throw new SqliteConnectionException(
+                    "the database URL is of no kind the sqlite backend opens "
+                    + "(use a path or the 3-slash form, e.g. sqlite:///path/to/db)")
+                : databaseUrl;
         }
 
-        return databaseUrl;
+        var rest = databaseUrl[(colon + 1)..].Split('?', '#')[0];
+        var host = "";
+        if (rest.StartsWith("//", StringComparison.Ordinal))
+        {
+            var slash = rest.IndexOf('/', 2);
+            host = slash < 0 ? rest[2..] : rest[2..slash];
+            rest = slash < 0 ? "" : rest[slash..];
+        }
+
+        var path = Uri.UnescapeDataString(rest);
+        if (host == Memory)
+        {
+            return Memory;
+        }
+
+        if (IsDrive(host))
+        {
+            return host + path;
+        }
+
+        if (host.Length > 0)
+        {
+            throw new SqliteConnectionException(
+                "sqlite URL has an unsupported host component (use the 3-slash form, e.g. sqlite:///path/to/db)");
+        }
+
+        // sqlite:///C:/db has the path /C:/db; the drive is the root.
+        return path is "" or "/" + Memory or Memory ? Memory
+            : IsDrive(path[1..].Split('/', '\\')[0]) ? path[1..]
+            : path;
     }
+
+    private static bool IsDrive(string text) => text is [var letter, ':'] && char.IsAsciiLetter(letter);
 
     public async Task OpenAsync(CancellationToken ct = default)
     {
@@ -131,7 +175,7 @@ public sealed class SqliteEngine : IEngine, IAsyncDisposable
         var path = ResolveDatabasePath(_databaseUrl);
         try
         {
-            if (path != ":memory:")
+            if (path != Memory)
             {
                 var dir = Path.GetDirectoryName(Path.GetFullPath(path));
                 if (!string.IsNullOrEmpty(dir))
@@ -146,7 +190,7 @@ public sealed class SqliteEngine : IEngine, IAsyncDisposable
                 Mode = SqliteOpenMode.ReadWriteCreate,
                 // Shared cache keeps an in-memory database alive for the
                 // connection's lifetime rather than vanishing between commands.
-                Cache = path == ":memory:" ? SqliteCacheMode.Shared : SqliteCacheMode.Default,
+                Cache = path == Memory ? SqliteCacheMode.Shared : SqliteCacheMode.Default,
                 // Pooling off so Close really closes. With pooling on, disposing
                 // returns the handle to the pool, SQLite never sees a last-connection
                 // close, and the WAL is never checkpointed — leaving the .db file
@@ -163,7 +207,7 @@ public sealed class SqliteEngine : IEngine, IAsyncDisposable
                 await pragma.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
 
-            if (_wal && path != ":memory:")
+            if (_wal && path != Memory)
             {
                 await using var journal = conn.CreateCommand();
                 journal.CommandText = "PRAGMA journal_mode=WAL";

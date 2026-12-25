@@ -51,7 +51,16 @@ public sealed class ApprovalRequest
 
     /// <inheritdoc cref="OriginBrowser"/>
     public long OriginGeneration { get; set; }
+
+    /// <summary>The REST lease whose input was held, for input no browser typed.</summary>
+    public string? RestHijackId { get; set; }
+
+    /// <summary>Sends the held command, where that is not typing it into one worker: a fan-out.</summary>
+    public Func<CancellationToken, Task<ApprovalDelivery>>? Release { get; set; }
 }
+
+/// <summary>Whether an approved command reached a worker, and what went wrong if anything did.</summary>
+public readonly record struct ApprovalDelivery(bool Delivered, string? Detail = null);
 
 /// <summary>In-memory approval request store.</summary>
 public sealed class InMemoryApprovalStore
@@ -110,6 +119,8 @@ public sealed class InMemoryApprovalStore
             Revision = req.Revision,
             OriginBrowser = req.OriginBrowser,
             OriginGeneration = req.OriginGeneration,
+            RestHijackId = req.RestHijackId,
+            Release = req.Release,
         };
 
     /// <summary>
