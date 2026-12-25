@@ -20,6 +20,9 @@ mod close;
 mod error;
 mod net;
 mod options;
+mod telnet;
+mod telnet_negotiate;
+mod telnet_parse;
 mod utf8;
 
 use std::future::Future;
@@ -35,6 +38,13 @@ pub use options::{
     ConnectOptions, SshKeyAuth, SshOptions, TextEncoding, WsOptions, DEFAULT_COLS,
     DEFAULT_CONNECT_TIMEOUT, DEFAULT_MAX_MESSAGE_BYTES, DEFAULT_ROWS, DEFAULT_TERM,
     DEFAULT_WRITE_TIMEOUT, MAX_MESSAGE_BYTES_LIMIT, MAX_TIMEOUT,
+};
+pub use telnet::{TelnetTransport, MAX_RX_BUF_BYTES, MAX_TX_BACKLOG_BYTES};
+pub use telnet_negotiate::TelnetNegotiator;
+pub use telnet_parse::{
+    build_do, build_dont, build_will, build_wont, escape_iac, parse_telnet_buffer, ParsedTelnet,
+    TelnetCommand, TelnetEvent, TELNET_BINARY, TELNET_DO, TELNET_DONT, TELNET_ECHO, TELNET_IAC,
+    TELNET_NAWS, TELNET_SB, TELNET_SE, TELNET_SGA, TELNET_TTYPE, TELNET_WILL, TELNET_WONT,
 };
 pub use utf8::Utf8Decoder;
 
