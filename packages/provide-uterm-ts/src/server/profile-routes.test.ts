@@ -8,7 +8,7 @@
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
+import { beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type { Logger } from "../telemetry/index.ts";
 import { ADMIN, ask, bearer, NOW, OPERATOR, serve, VIEWER } from "../testing/served.ts";
 import type { BootstrappedServer } from "./bootstrap.ts";
@@ -259,6 +259,19 @@ describe("a session from a profile", () => {
     expect(server.registry.definition(body.session_id)?.connector_config).toEqual({});
     expect(body.recording_enabled).toBe(false);
     await ask(server, "DELETE", `/api/sessions/${body.session_id}`);
+  });
+
+  it("is unknown when it was deleted while somebody decided about it", async () => {
+    const server = build();
+    const { profile_id: id } = await saved(server, {});
+    vi.spyOn(server.hub.authorization, "canReadProfile").mockImplementationOnce(async () => {
+      await ask(server, "DELETE", `${PROFILES}/${id}`);
+      return true;
+    });
+    expect(await ask(server, "GET", `${PROFILES}/${id}`)).toEqual({
+      status: 404,
+      body: { detail: `unknown profile: ${id}` },
+    });
   });
 
   it("is refused to a viewer, and to a request without a body", async () => {
