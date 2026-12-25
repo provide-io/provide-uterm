@@ -267,3 +267,41 @@ fn tails() {
         assert_eq!(tail, rows(&case["rows"]), "{case}");
     }
 }
+
+/// Replays `manager_support/gen_report_golden.py`. A status refusal uses the
+/// envelope of a register refusal rather than the reference framework's.
+#[tokio::test]
+async fn worker_reports() {
+    let golden = include_str!("manager_support/report_golden.json");
+    let golden: Value = serde_json::from_str(golden).unwrap();
+    for route in ["register", "status"] {
+        for case in cases(&golden, route) {
+            let dir = tempfile::tempdir().unwrap();
+            let options = ManagerOptions {
+                environment: environment(&[]),
+                ..ManagerOptions::default()
+            };
+            let app = create_manager_app(config_in(&dir), options).unwrap();
+            let request = Request::post(format!("/agent/agent_001/{route}"))
+                .body(Body::from(case["body"].to_string()));
+            let response = app.router.oneshot(request.unwrap()).await.unwrap();
+            assert_eq!(response.status().as_u16(), case["status"], "{route} {case}");
+            let body = axum::body::to_bytes(response.into_body(), usize::MAX).await;
+            let body: Value = serde_json::from_slice(&body.unwrap()).unwrap();
+            if case["status"] == 422 {
+                assert_eq!(body["error"], "invalid agent status");
+                assert_eq!(body["detail"], case["detail"], "{route} {case}");
+                assert_eq!(app.manager.swarm_status().total_agents, 0);
+            } else if route == "register" {
+                let agent = app.manager.swarm_status().agents.remove(0).to_map();
+                for (field, stored) in case["stored"].as_object().unwrap() {
+                    let same = match stored.as_f64() {
+                        Some(number) => agent[field].as_f64() == Some(number),
+                        None => agent[field] == *stored,
+                    };
+                    assert!(same, "{case}: {}", agent[field]);
+                }
+            }
+        }
+    }
+}

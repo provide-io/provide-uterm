@@ -16,6 +16,7 @@ use super::commands;
 use super::http::{error_response, ok, query_param, with_status, JsonBody, MAX_BODY_BYTES};
 use super::models::{as_float, as_int, object, rows, string, AgentStatus, Object};
 use super::sandbox::is_valid_agent_id;
+use super::validate::{is_falsy, validate, REGISTER_FIELDS, STATUS_FIELDS};
 use super::{lock, AgentManager};
 
 /// Fields only an operator may set; a worker naming one is refused.
@@ -149,6 +150,12 @@ fn fleet_full(max_agents: usize) -> Response {
     error_response(StatusCode::TOO_MANY_REQUESTS, &message)
 }
 
+/// The refusal of a report with fields of the wrong type.
+fn invalid_status(problems: &[Object]) -> Response {
+    let body = object! {"error": "invalid agent status", "detail": problems};
+    with_status(StatusCode::UNPROCESSABLE_ENTITY, body)
+}
+
 async fn register(
     State(manager): Manager,
     Path(agent_id): AgentId,
@@ -157,7 +164,7 @@ async fn register(
     if !is_valid_agent_id(&agent_id) {
         return unprocessable("invalid agent_id");
     }
-    let Some(data) = body else {
+    let Some(mut data) = body else {
         return unprocessable("invalid request body");
     };
     let rejected: Vec<String> = OPERATOR_FIELDS
@@ -172,12 +179,20 @@ async fn register(
         ));
     }
 
+    if data.get("session_id").is_some_and(is_falsy) {
+        data.remove("session_id");
+    }
+    let checked = validate(&mut data, &REGISTER_FIELDS);
+
     let now = manager.now();
     let mut fleet = lock(&manager.fleet);
     let existing = fleet.agents.get(&agent_id);
     let max = manager.config.max_agents;
     if existing.is_none() && fleet.agents.len() >= max {
         return fleet_full(max);
+    }
+    if let Err(problems) = checked {
+        return invalid_status(&problems);
     }
     let created = existing.is_none();
     let mut merged = existing.map(AgentStatus::to_map).unwrap_or_default();
@@ -202,8 +217,7 @@ async fn register(
     ok(object! {"ok": true, "created": created})
 }
 
-/// Applies the fields of a report onto an agent. A field of the wrong type is
-/// treated as `null`, or ignored where `null` has no meaning.
+/// Applies the fields of a validated report onto an agent.
 fn apply_report(agent: &mut AgentStatus, mut report: Object) {
     // `0` and out-of-range values are not process ids.
     let pid = as_int(report.get("pid"));
@@ -261,9 +275,12 @@ async fn update_status(
     if !is_valid_agent_id(&agent_id) {
         return unprocessable("invalid agent_id");
     }
-    let Some(report) = body else {
+    let Some(mut report) = body else {
         return unprocessable("invalid request body");
     };
+    if let Err(problems) = validate(&mut report, &STATUS_FIELDS) {
+        return invalid_status(&problems);
+    }
     let now = manager.now();
     let mut answer = object! {"ok": true};
     {

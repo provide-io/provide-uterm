@@ -120,7 +120,7 @@ async fn workers_report_their_status() {
         "pid": 42, "started_at": 100, "stopped_at": null, "state": "running",
         "last_action": "MOVE", "last_action_time": 5, "error_message": "e",
         "error_type": "T", "error_timestamp": 9, "exit_reason": "done",
-        "recent_actions": [{"action": "X"}, "skip"], "reported_at": 100,
+        "recent_actions": [{"action": "X"}], "reported_at": 100,
         "config": "/etc/passwd", "is_hijacked": true,
     });
     let answer = fixture
@@ -146,8 +146,8 @@ async fn workers_report_their_status() {
     );
     assert_eq!(fixture.state("agent_001"), "running");
 
-    // Nothing in this one has the right type.
-    let odd = r#"{"pid": 0, "state": 5, "error_message": 1, "started_at": "x"}"#;
+    // Fields that have no meaning are ignored; `null` clears the others.
+    let odd = r#"{"pid": 0, "state": null, "error_message": null, "started_at": null}"#;
     assert_eq!(fixture.post("/agent/agent_001/status", odd).await.0, 200);
     let agent = fixture.agent("agent_001").unwrap();
     assert_eq!((agent.pid, agent.state.as_str()), (Some(42), "running"));

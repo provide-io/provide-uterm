@@ -40,6 +40,7 @@ mod server;
 mod swarm;
 mod timeseries;
 mod tools;
+mod validate;
 
 #[cfg(test)]
 mod tests;
