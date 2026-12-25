@@ -5,10 +5,7 @@
 
 package vt
 
-import (
-	"strings"
-	"unicode/utf8"
-)
+import "strings"
 
 // Control characters recognized by the stream (pyte.control).
 const (
@@ -253,8 +250,7 @@ func (st *Stream) osc(r rune) {
 			st.oscDispatch()
 			return
 		}
-		st.oscCollect(ctrlESC)
-		st.oscCollect(r)
+		st.oscCollect(string(rune(ctrlESC)) + string(r))
 		return
 	}
 	switch r {
@@ -263,14 +259,14 @@ func (st *Stream) osc(r rune) {
 	case ctrlSTC1, ctrlBEL:
 		st.oscDispatch()
 	default:
-		st.oscCollect(r)
+		st.oscCollect(string(r))
 	}
 }
 
-// oscCollect appends r to the OSC parameter unless it is full.
-func (st *Stream) oscCollect(r rune) {
-	if st.oscParam.Len()+utf8.RuneLen(r) <= maxOSCBytes {
-		st.oscParam.WriteRune(r)
+// oscCollect appends text to the OSC parameter unless it does not fit.
+func (st *Stream) oscCollect(text string) {
+	if st.oscParam.Len()+len(text) <= maxOSCBytes {
+		st.oscParam.WriteString(text)
 	}
 }
 

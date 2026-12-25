@@ -5,8 +5,8 @@
 
 package vt
 
-// Caps on state that terminal output can grow. pyte has none; real programs
-// stay far below all four, so output within them renders identically.
+// Caps on state that terminal output can grow, equal to the reference's
+// (provide.uterm._vt_limits). Real programs stay far below all four.
 const (
 	// maxSavepoints is the most cursors DECSC keeps; the oldest is dropped.
 	maxSavepoints = 1024
