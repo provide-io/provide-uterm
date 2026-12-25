@@ -346,7 +346,7 @@ export class Stream {
     }
     this.#pushParam();
     const params = this.#params;
-    const first = params[0] ?? 0;
+    const first = params[0] as number;
     const screen = this.#screen;
 
     switch (final) {
