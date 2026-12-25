@@ -255,6 +255,13 @@ describe("a failed connect to a URL with credentials in it", () => {
     expect((await failure(URL_WITH_ALL, carrying)).cause).toStrictEqual(new Error("Error: no answer"));
   });
 
+  it("shows a URL no parser takes without its credentials", async () => {
+    const url = "wss://ada:pw@h example/ws?token=s"; // pragma: allowlist secret
+    expect((await failure(url, new SyntaxError(`Invalid URL: ${url}`))).cause).toStrictEqual(
+      new Error("SyntaxError: Invalid URL: wss://h example/ws"),
+    );
+  });
+
   it("chains a cause that says nothing of it untouched", async () => {
     const cause = new Error("connect ECONNREFUSED 127.0.0.1:1");
     expect((await failure(URL_WITH_ALL, cause)).cause).toBe(cause);
