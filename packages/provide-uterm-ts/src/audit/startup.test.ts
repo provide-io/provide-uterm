@@ -83,7 +83,7 @@ describe("the last line of a log a crash cut off", () => {
     "is no part of a record if it is whole: %j",
     (line) => {
       const resumed = resumeAuditLog(bytes(whole + line), undefined);
-      expect(resumed).toMatchObject({ alarm: { reason: "malformed record" }, torn: undefined, needsLineEnd: true });
+      expect(resumed).toMatchObject({ alarm: { first_bad_seq: 2 }, torn: undefined, needsLineEnd: true });
     },
   );
 });
