@@ -7,6 +7,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Provide.Uterm.Fanout;
+using Provide.Uterm.ServerAuth;
 
 namespace Provide.Uterm.Server;
 
@@ -100,6 +101,11 @@ public sealed partial class UtermServer
             var (subscription, unsubscribe) = _hub.OperationBus.Watch(workerId, ["term", "snapshot"]);
             return new HubOutputSubscription(subscription, unsubscribe);
         }
+
+        public async Task<string> ShownToAsync(string workerId, string output, Principal reader, CancellationToken ct) =>
+            await _hub.RedactorForAsync(ReadsOutput(workerId, reader), ct).ConfigureAwait(false) is { } redactor
+                ? redactor.Redact(output)
+                : output;
 
         public string? Hold(
             string groupId, IReadOnlyList<string> members, string command, string submitter, Func<CancellationToken, Task<Hub.ApprovalDelivery>> release)
