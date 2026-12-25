@@ -11,7 +11,6 @@ import time
 from typing import Any
 
 import jwt
-import pytest
 
 from provide.uterm.server import _http
 
@@ -112,14 +111,14 @@ class TestHeaderModeTrustedProxyEnforcement:
 
 
 # ---------------------------------------------------------------------------
-# Finding #7: WebhookIdentityProvider failure mode
+# Finding #7: a WebhookIdentityProvider that fails
 # ---------------------------------------------------------------------------
 
 
-class TestWebhookIdpOnFailure:
-    """Webhook failures must default to deny, not fail-open as viewer."""
+class TestWebhookIdpFailure:
+    """Whoever the webhook cannot vouch for is nobody."""
 
-    async def test_default_on_failure_is_deny(self) -> None:
+    async def test_a_webhook_that_is_down_vouches_for_nobody(self) -> None:
         from types import SimpleNamespace
         from unittest.mock import AsyncMock, patch
 
@@ -135,30 +134,6 @@ class TestWebhookIdpOnFailure:
             result = await idp.resolve_principal(conn)  # type: ignore[arg-type]
         # Finding #7: webhook down → None (caller drops to anonymous/401).
         assert result is None
-
-    async def test_viewer_on_failure_preserves_legacy(self) -> None:
-        from types import SimpleNamespace
-        from unittest.mock import AsyncMock, patch
-
-        from provide.uterm.server.auth import WebhookIdentityProvider
-
-        idp = WebhookIdentityProvider("https://example.com/auth", on_failure="viewer")
-        conn = SimpleNamespace(headers={}, cookies={})
-        with patch("httpx2.AsyncClient") as mock_client_cls:
-            instance = AsyncMock()
-            instance.__aenter__.return_value = instance
-            instance.post = AsyncMock(side_effect=RuntimeError("network down"))
-            mock_client_cls.return_value = instance
-            result = await idp.resolve_principal(conn)  # type: ignore[arg-type]
-        assert result is not None
-        assert result.subject_id == "anonymous"
-        assert "viewer" in result.roles
-
-    def test_invalid_on_failure_rejected(self) -> None:
-        from provide.uterm.server.auth import WebhookIdentityProvider
-
-        with pytest.raises(ValueError, match="on_failure must be"):
-            WebhookIdentityProvider("https://example.com/auth", on_failure="allow")
 
 
 # ---------------------------------------------------------------------------

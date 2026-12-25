@@ -412,32 +412,6 @@
       }
     },
     {
-      "name": "an anonymous viewer fallback",
-      "overrides": {
-        "auth__webhook_idp_on_failure": "viewer"
-      },
-      "result": {
-        "audit_chain_enabled": false,
-        "auth_mode": "dev_token",
-        "bind_host": "127.0.0.1",
-        "dev_opt_outs": [
-          "auth.mode=dev_token",
-          "auth.webhook_idp_on_failure=viewer",
-          "security.block_private_connector_targets=false (connectors may reach internal hosts)"
-        ],
-        "environment": "production",
-        "idp_response_replay_protected": true,
-        "idp_signing_required": true,
-        "is_loopback": true,
-        "secure": true,
-        "warnings": [
-          "dev_token auth on a non-loopback bind is refused at startup",
-          "anonymous-viewer IDP fallback is enabled (webhook_idp_on_failure=viewer)",
-          "audit log is not tamper-evident (audit.chain_enabled=false) — enable the WORM chain for compliance"
-        ]
-      }
-    },
-    {
       "name": "ad-hoc observers",
       "overrides": {
         "auth__allow_adhoc_browser_observers": true
@@ -697,7 +671,6 @@
       "overrides": {
         "auth__allow_adhoc_browser_observers": true,
         "auth__mode": "dev_token",
-        "auth__webhook_idp_on_failure": "viewer",
         "security__block_private_connector_targets": false,
         "security__dev_mode_acknowledged": true,
         "security__mode": "dev"
@@ -709,7 +682,6 @@
         "dev_opt_outs": [
           "auth.allow_adhoc_browser_observers",
           "auth.mode=dev_token",
-          "auth.webhook_idp_on_failure=viewer",
           "security.block_private_connector_targets=false (connectors may reach internal hosts)",
           "security.dev_mode_acknowledged",
           "security.mode=dev"
@@ -722,7 +694,6 @@
         "warnings": [
           "dev_token auth on a non-loopback bind is refused at startup",
           "security.mode=dev strips HSTS/CSP/X-Frame-Options",
-          "anonymous-viewer IDP fallback is enabled (webhook_idp_on_failure=viewer)",
           "non-admins may observe unregistered (ad-hoc) workers",
           "audit log is not tamper-evident (audit.chain_enabled=false) — enable the WORM chain for compliance"
         ]

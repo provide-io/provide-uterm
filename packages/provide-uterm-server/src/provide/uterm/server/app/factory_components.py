@@ -154,7 +154,6 @@ def build_identity_provider(config: ServerConfig, api_key_store: ApiKeyStore) ->
             url=config.auth.webhook_idp_url,
             secret=config.auth.webhook_idp_secret,
             timeout_s=config.auth.webhook_idp_timeout_s,
-            on_failure=getattr(config.auth, "webhook_idp_on_failure", "deny"),
             require_signed_response=config.auth.webhook_idp_require_signed_response,
             forward_headers=frozenset(forward_headers),
             forward_cookies=frozenset(forward_cookies),

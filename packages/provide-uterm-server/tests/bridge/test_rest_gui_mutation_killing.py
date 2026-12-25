@@ -13,7 +13,7 @@ module-level helpers below and nothing else. Adding this file to the perimeter
 enforces the helpers (including ``_block_private``, which decides whether a
 private/loopback console may be dialled at all); it does NOT enforce the handler
 bodies. Un-decorating them would expose those, and would land several hundred
-mutants at once — see ``9bc4dd0c`` in CLAUDE.md for how that goes.
+mutants at once — see ``9bc4dd0c`` in AGENTS.md for how that goes.
 """
 
 from __future__ import annotations

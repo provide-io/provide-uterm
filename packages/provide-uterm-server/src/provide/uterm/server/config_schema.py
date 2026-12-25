@@ -125,13 +125,6 @@ class AuthConfig(ServerBaseModel):
     webhook_idp_url: str | None = None
     webhook_idp_secret: str | None = None
     webhook_idp_timeout_s: float = 2.0
-    # Finding #7: webhook IdP failure mode.  Before this field, *any* exception
-    # from the webhook (HTTP error, timeout, JSON parse failure, network down)
-    # produced a synthetic ``viewer`` principal — the request silently passed
-    # auth as an anonymous-equivalent viewer.  Default ``deny`` returns None
-    # so the request fails authn (411).  ``viewer`` restores the old fail-open
-    # behaviour for callers who explicitly want it.
-    webhook_idp_on_failure: Literal["deny", "viewer"] = "deny"
     # 1f: require the webhook IdP to sign its RESPONSE (secure-by-default). When
     # True the provider verifies X-Uterm-Signature over the raw response bytes
     # so a MITM/compromised transport cannot forge a principal; needs a shared

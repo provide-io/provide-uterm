@@ -6,7 +6,7 @@
 
 1f — verify the IdP RESPONSE signature (default ON): the provider must
 authenticate the webhook's JSON response, not just sign its own outbound
-request. An unsigned / forged response must fall into the on_failure path.
+request. An unsigned / forged response makes the caller nobody.
 
 1d — minimize forwarded headers/cookies: the provider must forward only a
 curated allow-list of credentials to the external IdP, never the full set of
@@ -73,7 +73,7 @@ async def test_valid_response_signature_builds_principal() -> None:
 @pytest.mark.asyncio
 @http_mock.mock
 async def test_missing_response_signature_denied() -> None:
-    idp = WebhookIdentityProvider(url=_URL, secret=_SECRET, require_signed_response=True, on_failure="deny")
+    idp = WebhookIdentityProvider(url=_URL, secret=_SECRET, require_signed_response=True)
     # Unsigned 200 response (no X-Uterm-Signature / X-Uterm-Timestamp headers).
     http_mock.post(_URL).mock(return_value=httpx2.Response(200, json={"subject_id": "x", "roles": ["admin"]}))
     principal = await idp.resolve_principal(_Conn())
@@ -83,7 +83,7 @@ async def test_missing_response_signature_denied() -> None:
 @pytest.mark.asyncio
 @http_mock.mock
 async def test_invalid_response_signature_denied() -> None:
-    idp = WebhookIdentityProvider(url=_URL, secret=_SECRET, require_signed_response=True, on_failure="deny")
+    idp = WebhookIdentityProvider(url=_URL, secret=_SECRET, require_signed_response=True)
     body = json.dumps({"subject_id": "x", "roles": ["admin"]}, separators=(",", ":")).encode()
     import time
 
@@ -105,7 +105,7 @@ async def test_invalid_response_signature_denied() -> None:
 @pytest.mark.asyncio
 @http_mock.mock
 async def test_expired_response_signature_denied() -> None:
-    idp = WebhookIdentityProvider(url=_URL, secret=_SECRET, require_signed_response=True, on_failure="deny")
+    idp = WebhookIdentityProvider(url=_URL, secret=_SECRET, require_signed_response=True)
     body = json.dumps({"subject_id": "x", "roles": ["admin"]}, separators=(",", ":")).encode()
     # Timestamp far in the past → fails freshness window in verify_webhook_signature.
     stale_ts = "1.0"
@@ -172,7 +172,7 @@ async def test_provider_with_no_secret_rejects_forged_signed_response() -> None:
     This is the non-config construction path (test/embedder) where the config
     validator never ran; the security-critical function must defend itself.
     """
-    idp = WebhookIdentityProvider(url=_URL, secret=None, require_signed_response=True, on_failure="deny")
+    idp = WebhookIdentityProvider(url=_URL, secret=None, require_signed_response=True)
     import time
 
     body = json.dumps({"subject_id": "attacker", "roles": ["admin"]}, separators=(",", ":")).encode()
@@ -187,19 +187,8 @@ async def test_provider_with_no_secret_rejects_forged_signed_response() -> None:
         )
     )
     principal = await idp.resolve_principal(_Conn())
-    # Forged response lands in the on_failure (deny) path → None, NOT an admin.
+    # Forged response makes the caller nobody → None, NOT an admin.
     assert principal is None
-
-
-@pytest.mark.asyncio
-@http_mock.mock
-async def test_invalid_response_signature_viewer_on_failure() -> None:
-    idp = WebhookIdentityProvider(url=_URL, secret=_SECRET, require_signed_response=True, on_failure="viewer")
-    http_mock.post(_URL).mock(return_value=httpx2.Response(200, json={"subject_id": "x", "roles": ["admin"]}))
-    principal = await idp.resolve_principal(_Conn())
-    assert principal is not None
-    assert principal.subject_id == "anonymous"
-    assert principal.roles == frozenset({"viewer"})
 
 
 @pytest.mark.asyncio
@@ -207,7 +196,7 @@ async def test_invalid_response_signature_viewer_on_failure() -> None:
 async def test_invalid_response_signature_emits_audit_event(monkeypatch) -> None:
     import provide.uterm.server.auth as auth_mod
 
-    idp = WebhookIdentityProvider(url=_URL, secret=_SECRET, require_signed_response=True, on_failure="deny")
+    idp = WebhookIdentityProvider(url=_URL, secret=_SECRET, require_signed_response=True)
     http_mock.post(_URL).mock(return_value=httpx2.Response(200, json={"subject_id": "x", "roles": ["admin"]}))
 
     captured: list[tuple[str, dict]] = []

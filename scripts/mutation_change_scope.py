@@ -133,7 +133,6 @@ IRRELEVANT: tuple[Irrelevant, ...] = (
         for name, reason in (
             ("README.md", "Top-level prose for people. No test, conftest or helper reads it."),
             ("CHANGELOG.md", "Top-level prose, the release notes. No test, conftest or helper reads it."),
-            ("CLAUDE.md", "Top-level prose, agent guidance. No test, conftest or helper reads it."),
             ("AGENTS.md", "Top-level prose, agent guidance. No test, conftest or helper reads it."),
             ("SECURITY.md", "Top-level prose, the security policy. No test, conftest or helper reads it."),
             (

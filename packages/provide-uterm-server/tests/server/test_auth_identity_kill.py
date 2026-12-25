@@ -14,8 +14,9 @@ import jwt
 import pytest
 
 from provide.uterm.server import auth as auth_mod
-from provide.uterm.server.auth import LocalIdentityProvider, Principal, _HeadersAndCookies
+from provide.uterm.server.auth import LocalIdentityProvider, Principal
 from provide.uterm.server.config_schema import AuthConfig
+from provide.uterm.server.models import AuthConfig
 
 _SECRET = "a-signing-value-of-thirty-two-characters"  # pragma: allowlist secret
 _ANONYMOUS = Principal(subject_id="anonymous", roles=frozenset({"viewer"}), scopes=frozenset())
@@ -58,12 +59,12 @@ def _jwt_auth(**changes: Any) -> AuthConfig:
     return AuthConfig(**({"mode": "jwt", "jwt_public_key_pem": _SECRET, "jwt_algorithms": ["HS256"]} | changes))
 
 
-def _with_key(value: str) -> _HeadersAndCookies:
-    return _HeadersAndCookies(headers={"x-api-key": value})
+def _with_key(value: str) -> SimpleNamespace:
+    return SimpleNamespace(headers={"x-api-key": value}, cookies={})
 
 
-def _bearer(token: str) -> _HeadersAndCookies:
-    return _HeadersAndCookies(headers={"authorization": f"Bearer {token}"})
+def _bearer(token: str) -> SimpleNamespace:
+    return SimpleNamespace(headers={"authorization": f"Bearer {token}"}, cookies={})
 
 
 # -- API keys -----------------------------------------------------------------
@@ -128,13 +129,15 @@ def test_a_request_without_a_key_is_no_failure(recorded: list[Any]) -> None:
     assert (keys.asked, recorded) == ([], [])
 
 
-def test_the_module_helpers_pass_everything_on() -> None:
+def test_whoever_shows_a_good_key_is_its_principal() -> None:
     auth = AuthConfig(api_keys_enabled=True)
     keys = _Keys(scopes=["operator"])
     headers = {"x-api-key": "good"}
-    direct = auth_mod._principal_from_api_key(headers, auth, keys)
+    direct = LocalIdentityProvider(auth, keys)._principal_from_api_key(headers)
     assert direct is not None and direct.subject_id == "apikey:k1"
-    assert auth_mod._resolve_principal(headers, {}, auth, keys) == direct
+    assert (
+        LocalIdentityProvider(auth, keys).resolve_principal_sync(SimpleNamespace(headers=headers, cookies={})) == direct
+    )
 
 
 # -- Tokens -------------------------------------------------------------------
@@ -193,13 +196,8 @@ def test_a_token_without_a_tenant_has_none(monkeypatch: pytest.MonkeyPatch) -> N
 
 def test_a_server_without_a_key_says_which_settings_it_lacks() -> None:
     with pytest.raises(ValueError) as refused:
-        auth_mod._resolve_jwt_key("tok", _jwt_auth(jwt_public_key_pem=None))
+        LocalIdentityProvider(_jwt_auth(jwt_public_key_pem=None))._resolve_jwt_key("tok")
     assert str(refused.value) == "jwt_public_key_pem or jwt_jwks_url must be configured in jwt mode"
-
-
-def test_the_module_helper_asks_for_the_key_of_the_token(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(LocalIdentityProvider, "_resolve_jwt_key", lambda _self, token: f"key of {token}")
-    assert auth_mod._resolve_jwt_key("tok", _jwt_auth()) == "key of tok"
 
 
 @pytest.mark.parametrize("claim", ["Operator", ["Operator", ""]])
@@ -240,7 +238,7 @@ def test_a_token_is_audited_as_what_it_turned_out_to_be(recorded: list[Any], mon
 @pytest.mark.parametrize(
     ("connection", "source"),
     [
-        (_HeadersAndCookies(headers={"X-Uterm-Role": "admin"}), ""),
+        (SimpleNamespace(headers={"X-Uterm-Role": "admin"}, cookies={}), ""),
         (SimpleNamespace(headers={}, cookies={}, client=None), ""),
         (SimpleNamespace(headers={}, cookies={}, client=("10.0.0.9", 1)), ""),
         (SimpleNamespace(headers={}, cookies={}, client=SimpleNamespace(host="10.0.0.9")), "10.0.0.9"),

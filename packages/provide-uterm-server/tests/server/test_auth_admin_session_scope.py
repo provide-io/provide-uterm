@@ -7,11 +7,12 @@
 from __future__ import annotations
 
 import time
+from types import SimpleNamespace
 
 import jwt
 import pytest
 
-from provide.uterm.server.auth import _admin_session_scope_from_claims, _resolve_principal
+from provide.uterm.server.auth import LocalIdentityProvider, _admin_session_scope_from_claims
 from provide.uterm.server.authorization import LocalAuthorizationProvider
 from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.models import AuthConfig
@@ -60,7 +61,9 @@ def test_a_token_with_a_malformed_scope_authenticates_nobody(value: object) -> N
         key=JWT_KEY,
         algorithm="HS256",
     )
-    principal = _resolve_principal({"authorization": f"Bearer {token}"}, {}, auth, None)
+    principal = LocalIdentityProvider(auth).resolve_principal_sync(
+        SimpleNamespace(headers={"authorization": f"Bearer {token}"}, cookies={})
+    )
     assert principal.subject_id == "anonymous"
     assert principal.roles == frozenset({"viewer"})
 

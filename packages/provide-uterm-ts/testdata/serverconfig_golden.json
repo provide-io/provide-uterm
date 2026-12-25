@@ -105,7 +105,6 @@
     ],
     "mode": "jwt",
     "trusted_proxy_ips": [],
-    "webhook_idp_on_failure": "deny",
     "webhook_idp_require_response_nonce": false,
     "webhook_idp_require_signed_response": true
   },

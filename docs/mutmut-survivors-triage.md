@@ -614,7 +614,7 @@ from provide.uterm.server.bridge.hub.router_impl import MessageRouter
 __all__ = ["MessageRouter"]
 ```
 
-A re-export shim — the same shape this document and CLAUDE.md exclude
+A re-export shim — the same shape this document and AGENTS.md exclude
 elsewhere as a 0-mutant non-target (`manager/process.py`). The router was split
 for the 777-LOC limit and the documented rule for that ("the extracted sibling
 module is added to `source_paths` so its mutants stay enforced") was not
@@ -629,7 +629,7 @@ applied, so the router service's real code has never been mutation-tested:
 | `router_redaction.py` | 88 | no |
 
 `approvals.py` (192 lines) is the `approval_store` service and is not listed
-either. So two of the nine refactor-#16 hub services that CLAUDE.md describes
+either. So two of the nine refactor-#16 hub services that AGENTS.md describes
 as being on the perimeter are, in practice, unenforced.
 
 ### Measured cost

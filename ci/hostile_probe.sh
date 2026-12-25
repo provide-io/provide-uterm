@@ -13,7 +13,7 @@
 set -euo pipefail
 
 # Single source of truth for where the suite reaches the server. The default
-# host/port come from TerminalDefaults (no hardcoded port — CLAUDE.md). Override
+# host/port come from TerminalDefaults (no hardcoded port — AGENTS.md). Override
 # with HOSTILE_BASE_URL=... ; `start` derives the bind from this same value.
 HOSTILE_BASE_URL="${HOSTILE_BASE_URL:-$(uv run python -c 'from provide.uterm.defaults import TerminalDefaults as T; print(f"http://{T.SERVER_HOST}:{T.SERVER_PORT}")')}"
 WORKER_ID="${HOSTILE_WORKER_ID:-provide-shell}"
@@ -23,7 +23,7 @@ SERVER_PID_FILE="/tmp/uterm-hostile.pid"
 # The availability lane authenticates legit sessions with the dev JWT the server
 # mints at startup. Pin its path so `start` (the server process) and
 # `availability` (the probe process) agree on where it lives. This is a file
-# PATH, not a secret (CLAUDE.md: no hardcoded secrets); the JWT itself is
+# PATH, not a secret (AGENTS.md: no hardcoded secrets); the JWT itself is
 # generated per-run and written 0600 by the server's dev IdP.
 export UTERM_DEV_TOKEN_PATH="${UTERM_DEV_TOKEN_PATH:-/tmp/uterm-hostile-dev-token}"
 
