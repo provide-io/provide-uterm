@@ -23,8 +23,8 @@ use crate::graphical::ControlPlaneRegistry;
 use crate::hub::{new_real_clock, InMemoryResumeStore, SharedClock};
 use crate::recording::{InMemoryStore, LocalFileStore, NullStore, Store};
 use crate::server::{
-    Server, ServerBuilder, ServerCore, SessionRegistry, WebhookOptions, WebhookRecordingStore,
-    WebhookRegistry,
+    seed_graphical_targets, Server, ServerBuilder, ServerCore, SessionRegistry, WebhookOptions,
+    WebhookRecordingStore, WebhookRegistry,
 };
 use crate::serverauth::{ApiKeyStore, DevIdpOptions};
 use crate::serverconfig::{
@@ -153,18 +153,6 @@ fn recording_store(config: &RecordingConfig) -> Result<Arc<dyn Store>, CliError>
     })
 }
 
-/// Says what is configured and not there, instead of ignoring it.
-fn warn_of_what_is_missing(config: &UtermServerConfig) {
-    let pam = config.pam.notify_socket.as_ref();
-    // SEAMS: `server`'s platform routes bring both.
-    if pam.is_some_and(|path| !path.is_empty()) {
-        warn("pam_integration_unavailable");
-    }
-    if config.graphical_targets.iter().any(|target| target.enabled) {
-        warn("graphical_target_seeding_unavailable");
-    }
-}
-
 fn open_control_plane(config: &UtermServerConfig) -> Result<Arc<dyn Engine>, CliError> {
     let url = config.control_plane.database_url.as_ref();
     let plane = PlaneConfig {
@@ -224,7 +212,6 @@ impl HostedServer {
         if let Some(mode) = &options.auth_mode {
             config.auth.mode.clone_from(mode);
         }
-        warn_of_what_is_missing(&config);
         let clock = new_real_clock();
         // Validation rewrites it.
         let declared_mode = config.auth.mode.clone();
@@ -275,8 +262,13 @@ impl HostedServer {
         let worker_token = worker_token.map(|token| token.expose().to_owned());
         sessions.attach_to(own_url(address), worker_token);
 
-        // Last of what can fail, as it is what has to be closed.
+        // Among the last of what can fail, as it is what has to be closed.
         let engine = open_control_plane(&config)?;
+        let graphical = Arc::new(ControlPlaneRegistry::new(Arc::clone(&engine)));
+        if let Err(error) = seed_graphical_targets(&config.graphical_targets, &*graphical) {
+            engine.close().map_err(failed)?;
+            return Err(failed(error));
+        }
         let profiles = FileProfileStore::new(&config.profiles.directory, Arc::clone(&clock));
         let (pam, auth_mode) = (config.pam.clone(), config.auth.mode.clone());
         let plane = &config.control_plane;
@@ -295,7 +287,7 @@ impl HostedServer {
             .declared_auth_mode(declared_mode)
             .identity(identity)
             .tunnels(tunnels)
-            .graphical(Arc::new(ControlPlaneRegistry::new(Arc::clone(&engine))))
+            .graphical(graphical)
             .profiles(Arc::new(profiles))
             .recording(recording)
             .control_plane(Arc::clone(&engine))

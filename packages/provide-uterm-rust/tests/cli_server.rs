@@ -223,6 +223,10 @@ async fn what_cannot_be_opened_or_is_not_there_stops_the_start() {
             ),
             "",
         ),
+        (
+            "[[graphical_targets]]\ntarget_id = \"g\"\nprotocol = \"rfb\"\n".to_owned(),
+            "address",
+        ),
     ] {
         let started = HostedServer::start(home.load(&more), home.options()).await;
         let error = started.expect_err("refused").to_string();
