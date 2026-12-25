@@ -17,6 +17,7 @@
  * type again.
  */
 
+import { pyEncodeReplace } from "../pycompat/index.ts";
 import { pyRoundTo } from "../pycompat/rounding.ts";
 
 /** The most body that travels in full. */
@@ -83,6 +84,68 @@ export function encodeBody(body: Uint8Array, contentType: string): EncodedBody {
   return result;
 }
 
+/**
+ * What a terminal prints and does not act on.
+ *
+ * Percent signs are among them, so text that is already percent-encoded is
+ * left as it is.
+ */
+const PRINTABLE_ASCII = /[\x20-\x7e]/;
+
+/** What stands for itself in a path: `urllib.parse.quote`'s default. */
+const PATH_SAFE = /[A-Za-z0-9_.~/-]/;
+
+/** Percent-encode every byte that is not one of the `safe` ASCII characters. */
+function quote(bytes: Uint8Array, safe: RegExp): string {
+  let quoted = "";
+  for (const byte of bytes) {
+    const character = String.fromCharCode(byte);
+    quoted += safe.test(character) ? character : `%${byte.toString(16).toUpperCase().padStart(2, "0")}`;
+  }
+  return quoted;
+}
+
+/**
+ * The path of a request as it was sent.
+ *
+ * `path` is percent-decoded: forwarding it turns `%3F` into the start of a
+ * query, and printing it hands the terminal whatever `%1B` began. So `raw` —
+ * the bytes on the wire — is what is passed on, whenever there is one.
+ */
+export function requestPath(path: string, raw?: Uint8Array): string {
+  return raw === undefined ? quote(pyEncodeReplace(path), PATH_SAFE) : quote(raw, PRINTABLE_ASCII);
+}
+
+/**
+ * Headers the proxy settles for its own connections: the client sets the first
+ * for the target and the last from the body actually sent, which an
+ * interceptor may have replaced.
+ */
+const CONNECTION_REQUEST_HEADERS: ReadonlySet<string> = new Set(["host", "transfer-encoding", "content-length"]);
+
+/** The headers of a request that are passed on to the target. */
+export function forwardedRequestHeaders(headers: Readonly<Record<string, string>>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(headers).filter(([name]) => !CONNECTION_REQUEST_HEADERS.has(name.toLowerCase())),
+  );
+}
+
+/**
+ * The header lines of a response that are passed back, one for one.
+ *
+ * Repeats stay separate, because `Set-Cookie` cannot be joined with commas.
+ * The body is passed back decoded, so a length that counted its encoded form
+ * goes with the `Content-Encoding` it belonged to.
+ */
+export function forwardedResponseHeaders(headers: Iterable<readonly [string, string]>): [string, string][] {
+  const lines = Array.from(headers, ([name, value]): [string, string] => [name, value]);
+  const dropped = new Set(["transfer-encoding", "content-encoding"]);
+  if (lines.some(([name]) => name.toLowerCase() === "content-encoding")) {
+    dropped.add("content-length");
+  }
+  return lines.filter(([name]) => !dropped.has(name.toLowerCase()));
+}
+
 /** A size somebody can read at a glance. */
 function humanSize(bytes: number): string {
   if (bytes < 1024) {
@@ -101,6 +164,9 @@ function humanSize(bytes: number): string {
  * the arrow says which it is without anybody having to parse the rest. A
  * failure at the far end is marked, because that is the line somebody is
  * looking for.
+ *
+ * The line is written to terminals, so anything in `method` or `url` that is
+ * not printable ASCII is percent-encoded.
  */
 export function formatLogLine(
   method: string,
@@ -109,14 +175,15 @@ export function formatLogLine(
   durationMs: number | undefined,
   bodySize: number,
 ): string {
+  const request = [method, url].map((text) => quote(pyEncodeReplace(text), PRINTABLE_ASCII)).join(" ");
   const size = humanSize(bodySize);
   if (status === undefined) {
-    return `→ ${method} ${url} (${size})`;
+    return `→ ${request} (${size})`;
   }
   const warn = status >= 500 ? " ⚠" : "";
   // Rounded the way Python's `%.0f` rounds — to even, so 12.5 and 11.5 are
   // both 12. A duration is not worth a divergence, but a line that differs
   // between two runtimes is a line somebody has to reconcile.
   const duration = durationMs === undefined ? "?" : `${pyRoundTo(durationMs, 0).toFixed(0)}ms`;
-  return `← ${status} ${method} ${url} (${duration}, ${size})${warn}`;
+  return `← ${status} ${request} (${duration}, ${size})${warn}`;
 }
