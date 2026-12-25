@@ -63,12 +63,9 @@ async def route_hijack(
         acquired_by = principal.subject_id if principal is not None else None
         async with runtime.input_delivery_guard():
             active = runtime.hijack.session
-            if (
-                active is not None
-                and active.owner == owner
-                and active.acquired_by is not None
-                and active.acquired_by != acquired_by
-            ):
+            # The label is the caller's own word. Only who acquired the lease
+            # renews it, and a browser's lease is nobody's to renew here.
+            if active is not None and active.owner == owner and active.acquired_by != acquired_by:
                 return json_response({"error": "owner_mismatch"}, status=409)
             result = runtime.hijack.acquire(owner, lease_s)
             if not result.ok:
