@@ -209,7 +209,7 @@ async fn replay(connector: TransportConnector, encoding: SendEncoding, case: &Va
 #[tokio::test]
 async fn telnet_sessions_replay() {
     let corpus = corpus("telnetconnector_golden.json");
-    for case in cases(&corpus, "drive_cases", 19) {
+    for case in cases(&corpus, "drive_cases", 20) {
         let connector = remote::telnet("sess-1", &config(&case["config"])).expect("built");
         replay(connector, SendEncoding::Cp437, case, "chunks").await;
     }
