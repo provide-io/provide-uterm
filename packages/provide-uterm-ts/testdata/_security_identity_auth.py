@@ -11,6 +11,8 @@ import datetime as dt
 import hashlib
 import hmac
 import json
+import os
+import tempfile
 import warnings
 from typing import Any
 from unittest import mock
@@ -22,9 +24,9 @@ from cryptography.hazmat.primitives.asymmetric import ec, padding
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from cryptography.x509.oid import NameOID
 
-from provide.uterm.server.app.auth import _validate_no_jwt_algorithm_confusion
+from provide.uterm.server.app.auth import _validate_auth_config, _validate_no_jwt_algorithm_confusion
 from provide.uterm.server.auth import _JWKS_CLIENT_CACHE, LocalIdentityProvider
-from provide.uterm.server.config import default_server_config
+from provide.uterm.server.config import config_from_mapping, default_server_config
 from provide.uterm.server.models import AuthConfig
 
 # Made for this corpus. Nothing else trusts them.
@@ -232,3 +234,109 @@ def jwks_cases() -> dict[str, Any]:
                 )
     _JWKS_CLIENT_CACHE.clear()
     return {"now": JWT_NOW, "keys": keys, "pem": pem, "secret": JWT_SECRET, "cases": cases}
+
+
+WORKER_TOKEN = "corpus-worker-bearer-value-of-forty-two-ch"  # noqa: S105
+HOSTS = ["127.0.0.1", "::1", "localhost", "LOCALHOST", " 127.0.0.1 ", "\tlocalhost\n"]
+# Each reads like a loopback address to somebody, and none is taken for one.
+ROUTABLE = ["0.0.0.0", "::", "", " ", "127.0.0.2", "[::1]", "0:0:0:0:0:0:0:1", "localhost.", "127.1", "192.0.2.1"]
+HEADER = {"mode": "header", "worker_bearer_token": WORKER_TOKEN}
+JWT = {"mode": "jwt", "worker_bearer_token": WORKER_TOKEN, "jwt_public_key_pem": JWT_SECRET}
+WEBHOOK = {**JWT, "identity_provider": "webhook", "webhook_idp_url": "https://idp.invalid/resolve"}
+JWKS_URL = "https://idp.invalid/jwks"
+PLACEHOLDERS = [
+    *("key", "token", "secret", "secret123", "dummy-token", "dummy-secret", "worker-token", "worker-secret"),
+    *("jwt-secret", "jwt-secret-key", " Secret ", "change-me", "changeme", "placeholder", "replace-me"),
+    *("REPLACE_WITH_A_REAL_VALUE_OF_ENOUGH_CHARACTERS", "replace-with", f"{'x' * 32}-ChangeMe"),
+]
+# Around the floor of 32 characters. Whitespace at the ends does not count for a
+# signing secret, and does for the other two.
+LENGTHS = ["x" * 31, "x" * 32, "x" * 31 + " ", " " + "x" * 32, "\u00e9" * 31, "\u00e9" * 32, "\U0001f511" * 31]
+
+
+def _startup_settings() -> list[tuple[str, dict[str, Any]]]:
+    """Every (bind host, auth settings) the corpus asks about."""
+    everywhere = ["127.0.0.1", "0.0.0.0"]
+    rows: list[tuple[str, dict[str, Any]]] = []
+    for host in HOSTS + ROUTABLE:
+        rows.append((host, {"mode": "dev_token"}))
+        rows.extend(
+            (host, {**HEADER, "header_mode_acknowledged": acknowledged, "trusted_proxy_ips": proxies})
+            for acknowledged in (False, True)
+            for proxies in ([], ["192.0.2.7"])
+        )
+        rows.append((host, {**JWT, "jwt_public_key_pem": "short"}))
+    for host in everywhere:
+        rows.extend((host, {**JWT, "mode": mode}) for mode in ("dev", "none", " DEV ", "None", " JWT "))
+        # No request is ever let in by these but by an API key. Startup does not
+        # look at a signing key nothing will use.
+        for mode in ("api_key", "webhook", "", "unheard-of"):
+            rows.append((host, {"mode": mode, "worker_bearer_token": WORKER_TOKEN}))
+            rows.append((host, {"mode": mode, "worker_bearer_token": WORKER_TOKEN, "jwt_public_key_pem": "short"}))
+            rows.append((host, {"mode": mode}))
+        for base in (JWT, {**HEADER, "header_mode_acknowledged": True, "trusted_proxy_ips": ["192.0.2.7"]}):
+            rows.extend((host, {**base, "worker_bearer_token": token}) for token in (None, "", " ", " " * 40))
+            rows.extend((host, {**base, "worker_bearer_token": token}) for token in PLACEHOLDERS + LENGTHS)
+        rows.extend((host, {**JWT, "jwt_public_key_pem": key}) for key in (None, "", " ", " " * 40))
+        rows.extend((host, {**JWT, "jwt_public_key_pem": key}) for key in PLACEHOLDERS + LENGTHS)
+        # The floor is for signing secrets: not for a key that is no secret.
+        rows.extend(
+            (host, {**JWT, "jwt_public_key_pem": key, "jwt_algorithms": algorithms})
+            for key in ("short", "-----BEGIN X")
+            for algorithms in (["HS512"], ["RS256"], [" hs256 "], ["RS256", "HS256"])
+        )
+        rows.extend(
+            (host, {**JWT, "jwt_algorithms": algorithms})
+            for algorithms in ([], ["none"], [" NONE "], ["HS256", "none"], ["RS256"], ["HS256", "ES256"])
+        )
+        rows.extend(
+            (host, {**JWT, "jwt_public_key_pem": key, "jwt_jwks_url": JWKS_URL, "jwt_algorithms": algorithms})
+            for key in (None, " ")
+            for algorithms in (["RS256"], ["HS256"])
+        )
+        rows.extend(
+            (host, {**WEBHOOK, "webhook_idp_secret": secret}) for secret in (None, " ", *PLACEHOLDERS, *LENGTHS)
+        )
+        # Unsigned answers need no secret; one that is there is held to the same.
+        rows.extend(
+            (host, {**WEBHOOK, "webhook_idp_require_signed_response": False, "webhook_idp_secret": secret})
+            for secret in (None, "short", "x" * 32)
+        )
+        rows.append((host, {**JWT, "webhook_idp_secret": "short"}))
+    # The switch that asks for on loopback what a routable bind always gets.
+    strict = {"require_jwt_in_production": True}
+    rows.extend(
+        ("127.0.0.1", {**settings, **strict})
+        for settings in (
+            {"mode": "dev_token"},
+            {**HEADER, "header_mode_acknowledged": True},
+            JWT,
+            {**JWT, "worker_bearer_token": "short"},
+            {**JWT, "worker_bearer_token": "changeme"},
+            {**JWT, "jwt_public_key_pem": "short"},
+            {**JWT, "jwt_public_key_pem": "changeme"},
+            {**WEBHOOK, "webhook_idp_secret": "short"},
+            {**WEBHOOK, "webhook_idp_secret": "changeme"},
+        )
+    )
+    return rows
+
+
+def _startup_case(host: str, auth: dict[str, Any]) -> dict[str, Any]:
+    error = None
+    try:
+        _validate_auth_config(config_from_mapping({"server": {"host": host}, "auth": auth}))
+    except (ValueError, RuntimeError) as exc:
+        error = str(exc)
+    for name in ("worker_bearer_token", "jwt_public_key_pem", "webhook_idp_secret"):
+        # Those as short as a word of the text are left out: they prove nothing.
+        secret = str(auth.get(name) or "").strip()
+        assert len(secret) < 16 or secret not in str(error), name
+    return {"host": host, "auth": auth, "error": error}
+
+
+def startup_cases() -> list[dict[str, Any]]:
+    with tempfile.TemporaryDirectory() as home:
+        isolated = {"HOME": home, "XDG_CACHE_HOME": f"{home}/cache", "UTERM_DEV_TOKEN_PATH": f"{home}/dev_token"}
+        with mock.patch.dict(os.environ, isolated):
+            return [_startup_case(*row) for row in _startup_settings()]

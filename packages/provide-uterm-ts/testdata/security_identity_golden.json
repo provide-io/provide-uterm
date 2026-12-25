@@ -175,6 +175,4274 @@
       "scope": null
     }
   ],
+  "auth_startup": [
+    {
+      "auth": {
+        "mode": "dev_token"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "short",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "mode": "dev_token"
+      },
+      "error": null,
+      "host": "::1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": "::1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": "::1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "::1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "::1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "short",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "::1"
+    },
+    {
+      "auth": {
+        "mode": "dev_token"
+      },
+      "error": null,
+      "host": "localhost"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": "localhost"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": "localhost"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "localhost"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "localhost"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "short",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "localhost"
+    },
+    {
+      "auth": {
+        "mode": "dev_token"
+      },
+      "error": null,
+      "host": "LOCALHOST"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": "LOCALHOST"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": "LOCALHOST"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "LOCALHOST"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "LOCALHOST"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "short",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "LOCALHOST"
+    },
+    {
+      "auth": {
+        "mode": "dev_token"
+      },
+      "error": null,
+      "host": " 127.0.0.1 "
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": " 127.0.0.1 "
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": " 127.0.0.1 "
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": " 127.0.0.1 "
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": " 127.0.0.1 "
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "short",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": " 127.0.0.1 "
+    },
+    {
+      "auth": {
+        "mode": "dev_token"
+      },
+      "error": null,
+      "host": "\tlocalhost\n"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": "\tlocalhost\n"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": "\tlocalhost\n"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "\tlocalhost\n"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "\tlocalhost\n"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "short",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "\tlocalhost\n"
+    },
+    {
+      "auth": {
+        "mode": "dev_token"
+      },
+      "error": "auth.mode='dev_token' is only permitted when server.host is a loopback address (127.0.0.1, localhost, or ::1). Got: 0.0.0.0",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' on a non-loopback bind ('0.0.0.0') requires auth.trusted_proxy_ips to be set to the source IP(s) of the trusted reverse proxy/load balancer.  Without an IP allowlist, any caller that can reach the listener can claim any role via X-Uterm-Role.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "short",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem is an HMAC shared secret shorter than 32 characters. RFC 8725 \u00a73.5 requires HS256 keys \u2265256 bits \u2014 use a longer secret or switch to an asymmetric algorithm (RS256/ES256).",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "mode": "dev_token"
+      },
+      "error": "auth.mode='dev_token' is only permitted when server.host is a loopback address (127.0.0.1, localhost, or ::1). Got: ::",
+      "host": "::"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": "::"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": "::"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' on a non-loopback bind ('::') requires auth.trusted_proxy_ips to be set to the source IP(s) of the trusted reverse proxy/load balancer.  Without an IP allowlist, any caller that can reach the listener can claim any role via X-Uterm-Role.",
+      "host": "::"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "::"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "short",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem is an HMAC shared secret shorter than 32 characters. RFC 8725 \u00a73.5 requires HS256 keys \u2265256 bits \u2014 use a longer secret or switch to an asymmetric algorithm (RS256/ES256).",
+      "host": "::"
+    },
+    {
+      "auth": {
+        "mode": "dev_token"
+      },
+      "error": "auth.mode='dev_token' is only permitted when server.host is a loopback address (127.0.0.1, localhost, or ::1). Got: ",
+      "host": ""
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": ""
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": ""
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' on a non-loopback bind ('') requires auth.trusted_proxy_ips to be set to the source IP(s) of the trusted reverse proxy/load balancer.  Without an IP allowlist, any caller that can reach the listener can claim any role via X-Uterm-Role.",
+      "host": ""
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": ""
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "short",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem is an HMAC shared secret shorter than 32 characters. RFC 8725 \u00a73.5 requires HS256 keys \u2265256 bits \u2014 use a longer secret or switch to an asymmetric algorithm (RS256/ES256).",
+      "host": ""
+    },
+    {
+      "auth": {
+        "mode": "dev_token"
+      },
+      "error": "auth.mode='dev_token' is only permitted when server.host is a loopback address (127.0.0.1, localhost, or ::1). Got: ",
+      "host": " "
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": " "
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": " "
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' on a non-loopback bind ('') requires auth.trusted_proxy_ips to be set to the source IP(s) of the trusted reverse proxy/load balancer.  Without an IP allowlist, any caller that can reach the listener can claim any role via X-Uterm-Role.",
+      "host": " "
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": " "
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "short",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem is an HMAC shared secret shorter than 32 characters. RFC 8725 \u00a73.5 requires HS256 keys \u2265256 bits \u2014 use a longer secret or switch to an asymmetric algorithm (RS256/ES256).",
+      "host": " "
+    },
+    {
+      "auth": {
+        "mode": "dev_token"
+      },
+      "error": "auth.mode='dev_token' is only permitted when server.host is a loopback address (127.0.0.1, localhost, or ::1). Got: 127.0.0.2",
+      "host": "127.0.0.2"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": "127.0.0.2"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": "127.0.0.2"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' on a non-loopback bind ('127.0.0.2') requires auth.trusted_proxy_ips to be set to the source IP(s) of the trusted reverse proxy/load balancer.  Without an IP allowlist, any caller that can reach the listener can claim any role via X-Uterm-Role.",
+      "host": "127.0.0.2"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.2"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "short",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem is an HMAC shared secret shorter than 32 characters. RFC 8725 \u00a73.5 requires HS256 keys \u2265256 bits \u2014 use a longer secret or switch to an asymmetric algorithm (RS256/ES256).",
+      "host": "127.0.0.2"
+    },
+    {
+      "auth": {
+        "mode": "dev_token"
+      },
+      "error": "auth.mode='dev_token' is only permitted when server.host is a loopback address (127.0.0.1, localhost, or ::1). Got: [::1]",
+      "host": "[::1]"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": "[::1]"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": "[::1]"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' on a non-loopback bind ('[::1]') requires auth.trusted_proxy_ips to be set to the source IP(s) of the trusted reverse proxy/load balancer.  Without an IP allowlist, any caller that can reach the listener can claim any role via X-Uterm-Role.",
+      "host": "[::1]"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "[::1]"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "short",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem is an HMAC shared secret shorter than 32 characters. RFC 8725 \u00a73.5 requires HS256 keys \u2265256 bits \u2014 use a longer secret or switch to an asymmetric algorithm (RS256/ES256).",
+      "host": "[::1]"
+    },
+    {
+      "auth": {
+        "mode": "dev_token"
+      },
+      "error": "auth.mode='dev_token' is only permitted when server.host is a loopback address (127.0.0.1, localhost, or ::1). Got: 0:0:0:0:0:0:0:1",
+      "host": "0:0:0:0:0:0:0:1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": "0:0:0:0:0:0:0:1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": "0:0:0:0:0:0:0:1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' on a non-loopback bind ('0:0:0:0:0:0:0:1') requires auth.trusted_proxy_ips to be set to the source IP(s) of the trusted reverse proxy/load balancer.  Without an IP allowlist, any caller that can reach the listener can claim any role via X-Uterm-Role.",
+      "host": "0:0:0:0:0:0:0:1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "0:0:0:0:0:0:0:1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "short",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem is an HMAC shared secret shorter than 32 characters. RFC 8725 \u00a73.5 requires HS256 keys \u2265256 bits \u2014 use a longer secret or switch to an asymmetric algorithm (RS256/ES256).",
+      "host": "0:0:0:0:0:0:0:1"
+    },
+    {
+      "auth": {
+        "mode": "dev_token"
+      },
+      "error": "auth.mode='dev_token' is only permitted when server.host is a loopback address (127.0.0.1, localhost, or ::1). Got: localhost.",
+      "host": "localhost."
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": "localhost."
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": "localhost."
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' on a non-loopback bind ('localhost.') requires auth.trusted_proxy_ips to be set to the source IP(s) of the trusted reverse proxy/load balancer.  Without an IP allowlist, any caller that can reach the listener can claim any role via X-Uterm-Role.",
+      "host": "localhost."
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "localhost."
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "short",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem is an HMAC shared secret shorter than 32 characters. RFC 8725 \u00a73.5 requires HS256 keys \u2265256 bits \u2014 use a longer secret or switch to an asymmetric algorithm (RS256/ES256).",
+      "host": "localhost."
+    },
+    {
+      "auth": {
+        "mode": "dev_token"
+      },
+      "error": "auth.mode='dev_token' is only permitted when server.host is a loopback address (127.0.0.1, localhost, or ::1). Got: 127.1",
+      "host": "127.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": "127.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": "127.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' on a non-loopback bind ('127.1') requires auth.trusted_proxy_ips to be set to the source IP(s) of the trusted reverse proxy/load balancer.  Without an IP allowlist, any caller that can reach the listener can claim any role via X-Uterm-Role.",
+      "host": "127.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "short",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem is an HMAC shared secret shorter than 32 characters. RFC 8725 \u00a73.5 requires HS256 keys \u2265256 bits \u2014 use a longer secret or switch to an asymmetric algorithm (RS256/ES256).",
+      "host": "127.1"
+    },
+    {
+      "auth": {
+        "mode": "dev_token"
+      },
+      "error": "auth.mode='dev_token' is only permitted when server.host is a loopback address (127.0.0.1, localhost, or ::1). Got: 192.0.2.1",
+      "host": "192.0.2.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": "192.0.2.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": false,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' requires auth.header_mode_acknowledged=true. This mode trusts X-Principal/X-Role from all callers \u2014 only safe behind a reverse proxy.",
+      "host": "192.0.2.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.mode='header' on a non-loopback bind ('192.0.2.1') requires auth.trusted_proxy_ips to be set to the source IP(s) of the trusted reverse proxy/load balancer.  Without an IP allowlist, any caller that can reach the listener can claim any role via X-Uterm-Role.",
+      "host": "192.0.2.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "192.0.2.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "short",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem is an HMAC shared secret shorter than 32 characters. RFC 8725 \u00a73.5 requires HS256 keys \u2265256 bits \u2014 use a longer secret or switch to an asymmetric algorithm (RS256/ES256).",
+      "host": "192.0.2.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "dev",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "AUTH_MODE=dev and 'none' have been removed for security reasons. Use 'dev_token' for local development or 'jwt' for production.",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "none",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "AUTH_MODE=dev and 'none' have been removed for security reasons. Use 'dev_token' for local development or 'jwt' for production.",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": " DEV ",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "AUTH_MODE=dev and 'none' have been removed for security reasons. Use 'dev_token' for local development or 'jwt' for production.",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "None",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "AUTH_MODE=dev and 'none' have been removed for security reasons. Use 'dev_token' for local development or 'jwt' for production.",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": " JWT ",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "mode": "api_key",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "short",
+        "mode": "api_key",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "mode": "api_key"
+      },
+      "error": "auth.worker_bearer_token is required when auth.mode='api_key'",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "mode": "webhook",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "short",
+        "mode": "webhook",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "mode": "webhook"
+      },
+      "error": "auth.worker_bearer_token is required when auth.mode='webhook'",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "mode": "",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "short",
+        "mode": "",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "mode": ""
+      },
+      "error": "auth.worker_bearer_token is required when auth.mode=''",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "mode": "unheard-of",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "short",
+        "mode": "unheard-of",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "mode": "unheard-of"
+      },
+      "error": "auth.worker_bearer_token is required when auth.mode='unheard-of'",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": null
+      },
+      "error": "auth.worker_bearer_token is required when auth.mode='jwt'",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": ""
+      },
+      "error": "auth.worker_bearer_token is required when auth.mode='jwt'",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": " "
+      },
+      "error": "auth.worker_bearer_token is required when auth.mode='jwt'",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "                                        "
+      },
+      "error": "auth.worker_bearer_token is required when auth.mode='jwt'",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "key"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "token"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "secret"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "secret123"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "dummy-token"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "dummy-secret"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "worker-token"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "worker-secret"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "jwt-secret"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "jwt-secret-key"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": " Secret "
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "change-me"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "changeme"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "placeholder"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "replace-me"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "REPLACE_WITH_A_REAL_VALUE_OF_ENOUGH_CHARACTERS"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "replace-with"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-ChangeMe"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx "
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": " xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": null
+      },
+      "error": "auth.worker_bearer_token is required when auth.mode='header'",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": ""
+      },
+      "error": "auth.worker_bearer_token is required when auth.mode='header'",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": " "
+      },
+      "error": "auth.worker_bearer_token is required when auth.mode='header'",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "                                        "
+      },
+      "error": "auth.worker_bearer_token is required when auth.mode='header'",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "key"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "token"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "secret"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "secret123"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "dummy-token"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "dummy-secret"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "worker-token"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "worker-secret"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "jwt-secret"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "jwt-secret-key"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": " Secret "
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "change-me"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "changeme"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "placeholder"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "replace-me"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "REPLACE_WITH_A_REAL_VALUE_OF_ENOUGH_CHARACTERS"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "replace-with"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-ChangeMe"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx "
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": " xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": null,
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "configure auth.jwt_public_key_pem or auth.jwt_jwks_url when auth.mode='jwt'",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "configure auth.jwt_public_key_pem or auth.jwt_jwks_url when auth.mode='jwt'",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": " ",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "configure auth.jwt_public_key_pem or auth.jwt_jwks_url when auth.mode='jwt'",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "                                        ",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "configure auth.jwt_public_key_pem or auth.jwt_jwks_url when auth.mode='jwt'",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "key",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "token",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "secret",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "secret123",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "dummy-token",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "dummy-secret",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "worker-token",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "worker-secret",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "jwt-secret",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "jwt-secret-key",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": " Secret ",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "change-me",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "changeme",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "placeholder",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "replace-me",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "REPLACE_WITH_A_REAL_VALUE_OF_ENOUGH_CHARACTERS",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "replace-with",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-ChangeMe",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": " xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          "HS512"
+        ],
+        "jwt_public_key_pem": "short",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          "RS256"
+        ],
+        "jwt_public_key_pem": "short",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          " hs256 "
+        ],
+        "jwt_public_key_pem": "short",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          "RS256",
+          "HS256"
+        ],
+        "jwt_public_key_pem": "short",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_algorithms must not combine HMAC (HS256/HS384/HS512) with asymmetric algorithms or an asymmetric verification key (PEM public key / JWKS URL). Accepting both enables JWT algorithm-confusion forgery \u2014 use only HMAC or only asymmetric algorithms.",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          "HS512"
+        ],
+        "jwt_public_key_pem": "-----BEGIN X",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_algorithms must not combine HMAC (HS256/HS384/HS512) with asymmetric algorithms or an asymmetric verification key (PEM public key / JWKS URL). Accepting both enables JWT algorithm-confusion forgery \u2014 use only HMAC or only asymmetric algorithms.",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          "RS256"
+        ],
+        "jwt_public_key_pem": "-----BEGIN X",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          " hs256 "
+        ],
+        "jwt_public_key_pem": "-----BEGIN X",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_algorithms must not combine HMAC (HS256/HS384/HS512) with asymmetric algorithms or an asymmetric verification key (PEM public key / JWKS URL). Accepting both enables JWT algorithm-confusion forgery \u2014 use only HMAC or only asymmetric algorithms.",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          "RS256",
+          "HS256"
+        ],
+        "jwt_public_key_pem": "-----BEGIN X",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_algorithms must not combine HMAC (HS256/HS384/HS512) with asymmetric algorithms or an asymmetric verification key (PEM public key / JWKS URL). Accepting both enables JWT algorithm-confusion forgery \u2014 use only HMAC or only asymmetric algorithms.",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [],
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_algorithms must not be empty when auth.mode='jwt'",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          "none"
+        ],
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "'none' is not permitted in auth.jwt_algorithms",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          " NONE "
+        ],
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "'none' is not permitted in auth.jwt_algorithms",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          "HS256",
+          "none"
+        ],
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "'none' is not permitted in auth.jwt_algorithms",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          "RS256"
+        ],
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          "HS256",
+          "ES256"
+        ],
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_algorithms must not combine HMAC (HS256/HS384/HS512) with asymmetric algorithms or an asymmetric verification key (PEM public key / JWKS URL). Accepting both enables JWT algorithm-confusion forgery \u2014 use only HMAC or only asymmetric algorithms.",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          "RS256"
+        ],
+        "jwt_jwks_url": "https://idp.invalid/jwks",
+        "jwt_public_key_pem": null,
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          "HS256"
+        ],
+        "jwt_jwks_url": "https://idp.invalid/jwks",
+        "jwt_public_key_pem": null,
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_algorithms must not combine HMAC (HS256/HS384/HS512) with asymmetric algorithms or an asymmetric verification key (PEM public key / JWKS URL). Accepting both enables JWT algorithm-confusion forgery \u2014 use only HMAC or only asymmetric algorithms.",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          "RS256"
+        ],
+        "jwt_jwks_url": "https://idp.invalid/jwks",
+        "jwt_public_key_pem": " ",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          "HS256"
+        ],
+        "jwt_jwks_url": "https://idp.invalid/jwks",
+        "jwt_public_key_pem": " ",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_algorithms must not combine HMAC (HS256/HS384/HS512) with asymmetric algorithms or an asymmetric verification key (PEM public key / JWKS URL). Accepting both enables JWT algorithm-confusion forgery \u2014 use only HMAC or only asymmetric algorithms.",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": null,
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "Value error, requiring a signed IdP response needs auth.webhook_idp_secret; set the secret or set auth.webhook_idp_require_signed_response=false to disable verification",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": " ",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "Value error, requiring a signed IdP response needs auth.webhook_idp_secret; set the secret or set auth.webhook_idp_require_signed_response=false to disable verification",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "key",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "token",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "secret",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "secret123",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "dummy-token",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "dummy-secret",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "worker-token",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "worker-secret",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "jwt-secret",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "jwt-secret-key",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": " Secret ",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "change-me",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "changeme",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "placeholder",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "replace-me",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "REPLACE_WITH_A_REAL_VALUE_OF_ENOUGH_CHARACTERS",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "replace-with",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-ChangeMe",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": " xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_require_signed_response": false,
+        "webhook_idp_secret": null,
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_require_signed_response": false,
+        "webhook_idp_secret": "short",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_require_signed_response": false,
+        "webhook_idp_secret": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "short",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "dev",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "AUTH_MODE=dev and 'none' have been removed for security reasons. Use 'dev_token' for local development or 'jwt' for production.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "none",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "AUTH_MODE=dev and 'none' have been removed for security reasons. Use 'dev_token' for local development or 'jwt' for production.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": " DEV ",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "AUTH_MODE=dev and 'none' have been removed for security reasons. Use 'dev_token' for local development or 'jwt' for production.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "None",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "AUTH_MODE=dev and 'none' have been removed for security reasons. Use 'dev_token' for local development or 'jwt' for production.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": " JWT ",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "mode": "api_key",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "short",
+        "mode": "api_key",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "mode": "api_key"
+      },
+      "error": "auth.worker_bearer_token is required when auth.mode='api_key'",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "mode": "webhook",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "short",
+        "mode": "webhook",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "mode": "webhook"
+      },
+      "error": "auth.worker_bearer_token is required when auth.mode='webhook'",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "mode": "",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "short",
+        "mode": "",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "mode": ""
+      },
+      "error": "auth.worker_bearer_token is required when auth.mode=''",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "mode": "unheard-of",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "short",
+        "mode": "unheard-of",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "mode": "unheard-of"
+      },
+      "error": "auth.worker_bearer_token is required when auth.mode='unheard-of'",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": null
+      },
+      "error": "auth.worker_bearer_token is required when auth.mode='jwt'",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": ""
+      },
+      "error": "auth.worker_bearer_token is required when auth.mode='jwt'",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": " "
+      },
+      "error": "auth.worker_bearer_token is required when auth.mode='jwt'",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "                                        "
+      },
+      "error": "auth.worker_bearer_token is required when auth.mode='jwt'",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "key"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='jwt'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "token"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='jwt'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "secret"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='jwt'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "secret123"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='jwt'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "dummy-token"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='jwt'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "dummy-secret"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='jwt'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "worker-token"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='jwt'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "worker-secret"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='jwt'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "jwt-secret"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='jwt'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "jwt-secret-key"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='jwt'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": " Secret "
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='jwt'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "change-me"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='jwt'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "changeme"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='jwt'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "placeholder"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='jwt'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "replace-me"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='jwt'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "REPLACE_WITH_A_REAL_VALUE_OF_ENOUGH_CHARACTERS"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='jwt'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "replace-with"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='jwt'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-ChangeMe"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='jwt'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "error": "auth.worker_bearer_token is shorter than 32 characters when auth.mode='jwt' on a non-loopback host. Use at least 32 chars of high-entropy material (e.g. `python -c 'import secrets; print(secrets.token_urlsafe(32))'`).",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx "
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": " xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9"
+      },
+      "error": "auth.worker_bearer_token is shorter than 32 characters when auth.mode='jwt' on a non-loopback host. Use at least 32 chars of high-entropy material (e.g. `python -c 'import secrets; print(secrets.token_urlsafe(32))'`).",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11"
+      },
+      "error": "auth.worker_bearer_token is shorter than 32 characters when auth.mode='jwt' on a non-loopback host. Use at least 32 chars of high-entropy material (e.g. `python -c 'import secrets; print(secrets.token_urlsafe(32))'`).",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": null
+      },
+      "error": "auth.worker_bearer_token is required when auth.mode='header'",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": ""
+      },
+      "error": "auth.worker_bearer_token is required when auth.mode='header'",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": " "
+      },
+      "error": "auth.worker_bearer_token is required when auth.mode='header'",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "                                        "
+      },
+      "error": "auth.worker_bearer_token is required when auth.mode='header'",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "key"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='header'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "token"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='header'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "secret"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='header'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "secret123"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='header'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "dummy-token"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='header'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "dummy-secret"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='header'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "worker-token"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='header'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "worker-secret"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='header'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "jwt-secret"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='header'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "jwt-secret-key"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='header'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": " Secret "
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='header'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "change-me"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='header'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "changeme"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='header'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "placeholder"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='header'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "replace-me"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='header'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "REPLACE_WITH_A_REAL_VALUE_OF_ENOUGH_CHARACTERS"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='header'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "replace-with"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='header'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-ChangeMe"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='header'. Set a high-entropy runtime token.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "error": "auth.worker_bearer_token is shorter than 32 characters when auth.mode='header' on a non-loopback host. Use at least 32 chars of high-entropy material (e.g. `python -c 'import secrets; print(secrets.token_urlsafe(32))'`).",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx "
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": " xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9"
+      },
+      "error": "auth.worker_bearer_token is shorter than 32 characters when auth.mode='header' on a non-loopback host. Use at least 32 chars of high-entropy material (e.g. `python -c 'import secrets; print(secrets.token_urlsafe(32))'`).",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "trusted_proxy_ips": [
+          "192.0.2.7"
+        ],
+        "worker_bearer_token": "\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11"
+      },
+      "error": "auth.worker_bearer_token is shorter than 32 characters when auth.mode='header' on a non-loopback host. Use at least 32 chars of high-entropy material (e.g. `python -c 'import secrets; print(secrets.token_urlsafe(32))'`).",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": null,
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "configure auth.jwt_public_key_pem or auth.jwt_jwks_url when auth.mode='jwt'",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "configure auth.jwt_public_key_pem or auth.jwt_jwks_url when auth.mode='jwt'",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": " ",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "configure auth.jwt_public_key_pem or auth.jwt_jwks_url when auth.mode='jwt'",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "                                        ",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "configure auth.jwt_public_key_pem or auth.jwt_jwks_url when auth.mode='jwt'",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "key",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem uses a known placeholder value when auth.mode='jwt'. Set a real JWT public key or HS256 shared secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "token",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem uses a known placeholder value when auth.mode='jwt'. Set a real JWT public key or HS256 shared secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "secret",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem uses a known placeholder value when auth.mode='jwt'. Set a real JWT public key or HS256 shared secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "secret123",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem uses a known placeholder value when auth.mode='jwt'. Set a real JWT public key or HS256 shared secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "dummy-token",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem uses a known placeholder value when auth.mode='jwt'. Set a real JWT public key or HS256 shared secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "dummy-secret",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem uses a known placeholder value when auth.mode='jwt'. Set a real JWT public key or HS256 shared secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "worker-token",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem uses a known placeholder value when auth.mode='jwt'. Set a real JWT public key or HS256 shared secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "worker-secret",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem uses a known placeholder value when auth.mode='jwt'. Set a real JWT public key or HS256 shared secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "jwt-secret",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem uses a known placeholder value when auth.mode='jwt'. Set a real JWT public key or HS256 shared secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "jwt-secret-key",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem uses a known placeholder value when auth.mode='jwt'. Set a real JWT public key or HS256 shared secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": " Secret ",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem uses a known placeholder value when auth.mode='jwt'. Set a real JWT public key or HS256 shared secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "change-me",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem uses a known placeholder value when auth.mode='jwt'. Set a real JWT public key or HS256 shared secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "changeme",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem uses a known placeholder value when auth.mode='jwt'. Set a real JWT public key or HS256 shared secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "placeholder",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem uses a known placeholder value when auth.mode='jwt'. Set a real JWT public key or HS256 shared secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "replace-me",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem uses a known placeholder value when auth.mode='jwt'. Set a real JWT public key or HS256 shared secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "REPLACE_WITH_A_REAL_VALUE_OF_ENOUGH_CHARACTERS",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem uses a known placeholder value when auth.mode='jwt'. Set a real JWT public key or HS256 shared secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "replace-with",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem uses a known placeholder value when auth.mode='jwt'. Set a real JWT public key or HS256 shared secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-ChangeMe",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem uses a known placeholder value when auth.mode='jwt'. Set a real JWT public key or HS256 shared secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem is an HMAC shared secret shorter than 32 characters. RFC 8725 \u00a73.5 requires HS256 keys \u2265256 bits \u2014 use a longer secret or switch to an asymmetric algorithm (RS256/ES256).",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem is an HMAC shared secret shorter than 32 characters. RFC 8725 \u00a73.5 requires HS256 keys \u2265256 bits \u2014 use a longer secret or switch to an asymmetric algorithm (RS256/ES256).",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": " xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem is an HMAC shared secret shorter than 32 characters. RFC 8725 \u00a73.5 requires HS256 keys \u2265256 bits \u2014 use a longer secret or switch to an asymmetric algorithm (RS256/ES256).",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem is an HMAC shared secret shorter than 32 characters. RFC 8725 \u00a73.5 requires HS256 keys \u2265256 bits \u2014 use a longer secret or switch to an asymmetric algorithm (RS256/ES256).",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          "HS512"
+        ],
+        "jwt_public_key_pem": "short",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem is an HMAC shared secret shorter than 32 characters. RFC 8725 \u00a73.5 requires HS256 keys \u2265256 bits \u2014 use a longer secret or switch to an asymmetric algorithm (RS256/ES256).",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          "RS256"
+        ],
+        "jwt_public_key_pem": "short",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          " hs256 "
+        ],
+        "jwt_public_key_pem": "short",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem is an HMAC shared secret shorter than 32 characters. RFC 8725 \u00a73.5 requires HS256 keys \u2265256 bits \u2014 use a longer secret or switch to an asymmetric algorithm (RS256/ES256).",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          "RS256",
+          "HS256"
+        ],
+        "jwt_public_key_pem": "short",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem is an HMAC shared secret shorter than 32 characters. RFC 8725 \u00a73.5 requires HS256 keys \u2265256 bits \u2014 use a longer secret or switch to an asymmetric algorithm (RS256/ES256).",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          "HS512"
+        ],
+        "jwt_public_key_pem": "-----BEGIN X",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_algorithms must not combine HMAC (HS256/HS384/HS512) with asymmetric algorithms or an asymmetric verification key (PEM public key / JWKS URL). Accepting both enables JWT algorithm-confusion forgery \u2014 use only HMAC or only asymmetric algorithms.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          "RS256"
+        ],
+        "jwt_public_key_pem": "-----BEGIN X",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          " hs256 "
+        ],
+        "jwt_public_key_pem": "-----BEGIN X",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_algorithms must not combine HMAC (HS256/HS384/HS512) with asymmetric algorithms or an asymmetric verification key (PEM public key / JWKS URL). Accepting both enables JWT algorithm-confusion forgery \u2014 use only HMAC or only asymmetric algorithms.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          "RS256",
+          "HS256"
+        ],
+        "jwt_public_key_pem": "-----BEGIN X",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_algorithms must not combine HMAC (HS256/HS384/HS512) with asymmetric algorithms or an asymmetric verification key (PEM public key / JWKS URL). Accepting both enables JWT algorithm-confusion forgery \u2014 use only HMAC or only asymmetric algorithms.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [],
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_algorithms must not be empty when auth.mode='jwt'",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          "none"
+        ],
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "'none' is not permitted in auth.jwt_algorithms",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          " NONE "
+        ],
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "'none' is not permitted in auth.jwt_algorithms",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          "HS256",
+          "none"
+        ],
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "'none' is not permitted in auth.jwt_algorithms",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          "RS256"
+        ],
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          "HS256",
+          "ES256"
+        ],
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_algorithms must not combine HMAC (HS256/HS384/HS512) with asymmetric algorithms or an asymmetric verification key (PEM public key / JWKS URL). Accepting both enables JWT algorithm-confusion forgery \u2014 use only HMAC or only asymmetric algorithms.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          "RS256"
+        ],
+        "jwt_jwks_url": "https://idp.invalid/jwks",
+        "jwt_public_key_pem": null,
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          "HS256"
+        ],
+        "jwt_jwks_url": "https://idp.invalid/jwks",
+        "jwt_public_key_pem": null,
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_algorithms must not combine HMAC (HS256/HS384/HS512) with asymmetric algorithms or an asymmetric verification key (PEM public key / JWKS URL). Accepting both enables JWT algorithm-confusion forgery \u2014 use only HMAC or only asymmetric algorithms.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          "RS256"
+        ],
+        "jwt_jwks_url": "https://idp.invalid/jwks",
+        "jwt_public_key_pem": " ",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_algorithms": [
+          "HS256"
+        ],
+        "jwt_jwks_url": "https://idp.invalid/jwks",
+        "jwt_public_key_pem": " ",
+        "mode": "jwt",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_algorithms must not combine HMAC (HS256/HS384/HS512) with asymmetric algorithms or an asymmetric verification key (PEM public key / JWKS URL). Accepting both enables JWT algorithm-confusion forgery \u2014 use only HMAC or only asymmetric algorithms.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": null,
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "Value error, requiring a signed IdP response needs auth.webhook_idp_secret; set the secret or set auth.webhook_idp_require_signed_response=false to disable verification",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": " ",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "Value error, requiring a signed IdP response needs auth.webhook_idp_secret; set the secret or set auth.webhook_idp_require_signed_response=false to disable verification",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "key",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_secret uses a known placeholder value. Set a high-entropy runtime secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "token",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_secret uses a known placeholder value. Set a high-entropy runtime secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "secret",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_secret uses a known placeholder value. Set a high-entropy runtime secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "secret123",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_secret uses a known placeholder value. Set a high-entropy runtime secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "dummy-token",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_secret uses a known placeholder value. Set a high-entropy runtime secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "dummy-secret",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_secret uses a known placeholder value. Set a high-entropy runtime secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "worker-token",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_secret uses a known placeholder value. Set a high-entropy runtime secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "worker-secret",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_secret uses a known placeholder value. Set a high-entropy runtime secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "jwt-secret",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_secret uses a known placeholder value. Set a high-entropy runtime secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "jwt-secret-key",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_secret uses a known placeholder value. Set a high-entropy runtime secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": " Secret ",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_secret uses a known placeholder value. Set a high-entropy runtime secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "change-me",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_secret uses a known placeholder value. Set a high-entropy runtime secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "changeme",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_secret uses a known placeholder value. Set a high-entropy runtime secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "placeholder",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_secret uses a known placeholder value. Set a high-entropy runtime secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "replace-me",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_secret uses a known placeholder value. Set a high-entropy runtime secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "REPLACE_WITH_A_REAL_VALUE_OF_ENOUGH_CHARACTERS",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_secret uses a known placeholder value. Set a high-entropy runtime secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "replace-with",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_secret uses a known placeholder value. Set a high-entropy runtime secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx-ChangeMe",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_secret uses a known placeholder value. Set a high-entropy runtime secret.",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_secret is shorter than 32 characters when auth.identity_provider='webhook' on a non-loopback host. Use at least 32 chars of high-entropy material (e.g. `python -c 'import secrets; print(secrets.token_urlsafe(32))'`).",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx ",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": " xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_secret is shorter than 32 characters when auth.identity_provider='webhook' on a non-loopback host. Use at least 32 chars of high-entropy material (e.g. `python -c 'import secrets; print(secrets.token_urlsafe(32))'`).",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_secret is shorter than 32 characters when auth.identity_provider='webhook' on a non-loopback host. Use at least 32 chars of high-entropy material (e.g. `python -c 'import secrets; print(secrets.token_urlsafe(32))'`).",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_require_signed_response": false,
+        "webhook_idp_secret": null,
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_require_signed_response": false,
+        "webhook_idp_secret": "short",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_secret is shorter than 32 characters when auth.identity_provider='webhook' on a non-loopback host. Use at least 32 chars of high-entropy material (e.g. `python -c 'import secrets; print(secrets.token_urlsafe(32))'`).",
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_require_signed_response": false,
+        "webhook_idp_secret": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "webhook_idp_secret": "short",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "0.0.0.0"
+    },
+    {
+      "auth": {
+        "mode": "dev_token",
+        "require_jwt_in_production": true
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "header_mode_acknowledged": true,
+        "mode": "header",
+        "require_jwt_in_production": true,
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "require_jwt_in_production": true,
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": null,
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "require_jwt_in_production": true,
+        "worker_bearer_token": "short"
+      },
+      "error": "auth.worker_bearer_token is shorter than 32 characters when auth.mode='jwt' on a non-loopback host. Use at least 32 chars of high-entropy material (e.g. `python -c 'import secrets; print(secrets.token_urlsafe(32))'`).",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "require_jwt_in_production": true,
+        "worker_bearer_token": "changeme"
+      },
+      "error": "auth.worker_bearer_token uses a known placeholder value when auth.mode='jwt'. Set a high-entropy runtime token.",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "short",
+        "mode": "jwt",
+        "require_jwt_in_production": true,
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem is an HMAC shared secret shorter than 32 characters. RFC 8725 \u00a73.5 requires HS256 keys \u2265256 bits \u2014 use a longer secret or switch to an asymmetric algorithm (RS256/ES256).",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "jwt_public_key_pem": "changeme",
+        "mode": "jwt",
+        "require_jwt_in_production": true,
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.jwt_public_key_pem uses a known placeholder value when auth.mode='jwt'. Set a real JWT public key or HS256 shared secret.",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "require_jwt_in_production": true,
+        "webhook_idp_secret": "short",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_secret is shorter than 32 characters when auth.identity_provider='webhook' on a non-loopback host. Use at least 32 chars of high-entropy material (e.g. `python -c 'import secrets; print(secrets.token_urlsafe(32))'`).",
+      "host": "127.0.0.1"
+    },
+    {
+      "auth": {
+        "identity_provider": "webhook",
+        "jwt_public_key_pem": "a shared secret of more than thirty-two characters",
+        "mode": "jwt",
+        "require_jwt_in_production": true,
+        "webhook_idp_secret": "changeme",
+        "webhook_idp_url": "https://idp.invalid/resolve",
+        "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
+      },
+      "error": "auth.webhook_idp_secret uses a known placeholder value. Set a high-entropy runtime secret.",
+      "host": "127.0.0.1"
+    }
+  ],
   "fanout_release": [
     {
       "command": "ls\n",

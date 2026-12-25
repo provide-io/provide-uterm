@@ -35,6 +35,11 @@ differently admits somebody the reference refuses.
   registered session; null is a refusal (close code 1008). An admin whose
   ``admin_session_scope`` is set is not a global one, whatever it names.
   ``observers`` is ``auth.allow_adhoc_browser_observers``.
+* ``auth_startup``: whether a server with these ``auth`` settings, all others at
+  their defaults, starts on this bind ``host``; ``error`` is null when it does.
+  Loopback is three names, whatever their case and the space around them, and
+  everything else is routable, unreadable hosts included. A secret that is blank
+  is missing. No error holds a secret.
 * ``fanout_release``: a fan-out the policy held, approved once the policy says
   ``now``. It is asked again; only a deny keeps the command from the members,
   since holding is what the approval answers. ``typed`` is what they received.
@@ -74,7 +79,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from _security_identity_auth import jwks_cases, jwt_cases
+from _security_identity_auth import jwks_cases, jwt_cases, startup_cases
 from fastapi import Request, WebSocketException
 from fastapi.responses import JSONResponse
 from provide.uterm.gateway._ssh_handler import _make_no_auth_server_class
@@ -555,6 +560,7 @@ def main() -> None:
             "cases": [asyncio.run(_gate_answer_case(*case)) for case in GATE_ANSWERS],
         },
         "adhoc_worker": _adhoc_cases(),
+        "auth_startup": startup_cases(),
         "fanout_release": [asyncio.run(_release_case(*case)) for case in RELEASES],
         "graphical_static_targets": [
             _graphical_case(call, target_id)
