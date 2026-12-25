@@ -305,30 +305,6 @@ pub(crate) fn is_metadata_address(ip: IpAddr) -> bool {
     METADATA_IPS.contains(&effective(ip))
 }
 
-/// The URL as it may be logged: without user, password, query and fragment.
-pub(super) fn loggable_url(url: &str) -> String {
-    if url.is_empty() {
-        return String::new();
-    }
-    let Ok(parsed) = Url::parse(url) else {
-        return "<invalid URL>".to_owned();
-    };
-    let hides = !parsed.username().is_empty()
-        || parsed.password().is_some()
-        || parsed.query().is_some()
-        || parsed.fragment().is_some();
-    if hides {
-        let host = parsed.host_str().unwrap_or_default();
-        let port = parsed
-            .port()
-            .map(|port| format!(":{port}"))
-            .unwrap_or_default();
-        format!("{}://{host}{port}{}", parsed.scheme(), parsed.path())
-    } else {
-        url.to_owned()
-    }
-}
-
 /// Whether a host follows the `//` of a URL. The parser takes the path of
 /// `https:///decide` for one, and supplies slashes that are missing.
 pub(crate) fn names_a_host(url: &str) -> bool {

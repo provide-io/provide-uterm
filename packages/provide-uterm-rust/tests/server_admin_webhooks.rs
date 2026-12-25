@@ -164,6 +164,29 @@ async fn webhooks_are_registered_listed_and_removed() {
     rig.server.stop().await;
 }
 
+/// Nobody who lists a webhook is told what its endpoint is called with.
+#[tokio::test]
+async fn an_endpoints_credentials_are_used_and_not_shown() {
+    let mut receiver = Receiver::start(|_| status(204)).await;
+    let rig = rig(config(), Names::of(&[])).await;
+    let port = receiver.port;
+    let url = format!("http://ops:hunter2@127.0.0.1:{port}/hook?key=hunter2"); // pragma: allowlist secret
+    let made = rig.register(&json!({"url": url})).await;
+    assert_eq!(made.status, 200, "{}", made.body);
+    let shown = format!("http://***@127.0.0.1:{port}/hook?***");
+    assert_eq!(made.json()["url"], shown);
+    let path = "/api/sessions/demo/webhooks";
+    let listed = rig.server.get(path, &rig.server.tokens.operator).await;
+    assert_eq!(listed.json()["webhooks"][0]["url"], shown);
+    rig.publish(json!({"type": "snapshot", "data": {}}));
+    let received = receiver.next().await;
+    assert_eq!(received.target, "/hook?key=hunter2");
+    // `ops:hunter2`
+    let sent = received.header("authorization");
+    assert_eq!(sent, Some("Basic b3BzOmh1bnRlcjI=")); // pragma: allowlist secret
+    rig.server.stop().await;
+}
+
 /// Go `TestWebhookRegistryRejectsBadInput`; the messages are Python's.
 #[tokio::test]
 async fn what_a_webhook_needs() {

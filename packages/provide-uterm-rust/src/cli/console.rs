@@ -85,22 +85,9 @@ pub(super) fn printable(text: &str) -> String {
     out
 }
 
-/// A URL without its userinfo, query and fragment, any of which can hold a
-/// token, and safe to show.
+/// A URL with whatever may be a secret masked, and safe to show.
 pub(super) fn display_url(url: &str) -> String {
-    let base = url.split(['?', '#']).next().unwrap_or_default();
-    let shown = match base.split_once("://") {
-        Some((scheme, rest)) => {
-            let (authority, path) = rest
-                .find('/')
-                .and_then(|at| rest.split_at_checked(at))
-                .unwrap_or((rest, ""));
-            let host = authority.rsplit('@').next().unwrap_or_default();
-            format!("{scheme}://{host}{path}")
-        }
-        None => base.to_owned(),
-    };
-    printable(&shown)
+    printable(&crate::pycompat::display_url(url))
 }
 
 #[cfg(test)]
@@ -140,8 +127,11 @@ mod tests {
     #[test]
     fn a_url_is_shown_without_what_may_be_a_secret() {
         assert_eq!(display_url("wss://h/ws/term"), "wss://h/ws/term");
-        assert_eq!(display_url("wss://u:p@h:1/ws?token=t#f"), "wss://h:1/ws");
-        assert_eq!(display_url("wss://h?token=t"), "wss://h");
+        assert_eq!(
+            display_url("wss://u:p@h:1/ws?token=t#f"),
+            "wss://***@h:1/ws?***#***"
+        );
+        assert_eq!(display_url("wss://h?token=t"), "wss://h?***");
         assert_eq!(display_url("nonsense\u{7}"), "nonsense\\u{7}");
     }
 }

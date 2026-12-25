@@ -15,10 +15,10 @@ use std::time::Duration;
 use url::{Host, Url};
 
 use super::egress::{
-    addresses_in_host, is_localhost, is_metadata_address, is_this_machine, loggable_url,
-    names_a_host, EgressError, Resolver, EGRESS_RESOLVE_TIMEOUT_S, LOCALHOST, METADATA_HOST,
+    addresses_in_host, is_localhost, is_metadata_address, is_this_machine, names_a_host,
+    EgressError, Resolver, EGRESS_RESOLVE_TIMEOUT_S, LOCALHOST, METADATA_HOST,
 };
-use crate::pycompat::str_repr;
+use crate::pycompat::{display_url, str_repr};
 use crate::serverconfig::EgressProxy;
 
 /// How requests to webhooks leave this machine.
@@ -172,7 +172,7 @@ impl Egress {
             None => Err(NoRoute::NoHost),
         };
         found.map_err(|error| {
-            let target = str_repr(&loggable_url(url));
+            let target = str_repr(&display_url(url));
             EgressError::Blocked(match error {
                 NoRoute::NoHost => format!("webhook target {target} has no host"),
                 NoRoute::Blocked => {

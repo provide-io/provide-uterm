@@ -12,7 +12,6 @@ use axum::http::HeaderValue;
 use serde_json::{json, Map, Value};
 use subtle::ConstantTimeEq;
 
-use super::egress::loggable_url;
 use super::outbound::{
     signed_headers, timeout_from, HttpClient, Reply, WebhookError, SIGNATURE_HEADER,
     TIMESTAMP_HEADER,
@@ -26,7 +25,7 @@ use super::signing::{
 };
 use super::{object, warn};
 use crate::hub::SharedClock;
-use crate::pycompat::{dumps, loads, str_value, strip, DumpsOptions};
+use crate::pycompat::{display_url, dumps, loads, str_value, strip, DumpsOptions};
 use crate::serverconfig::{IdpFailure, Secret};
 
 const NONCE_HEADER: &str = "x-uterm-nonce";
@@ -237,7 +236,7 @@ impl IdentityProvider for WebhookIdentityProvider {
             Ok(principal) => return Ok(Some(principal)),
             Err(error) => error.to_string(),
         };
-        let url = loggable_url(&self.options.url);
+        let url = display_url(&self.options.url);
         let on_failure = self.options.on_failure;
         warn(&format!(
             "webhook_auth_failed url={url} error={error} on_failure={on_failure}"

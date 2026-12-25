@@ -13,7 +13,6 @@ use async_trait::async_trait;
 use proptest::prelude::*;
 use serde_json::json;
 
-use super::super::egress::loggable_url;
 use super::super::*;
 use super::{clock, shared, Fixed};
 use crate::serverconfig::ConnectorConfig;
@@ -164,21 +163,6 @@ async fn a_slow_resolver_is_given_up_on() {
 async fn the_system_resolver_finds_loopback() {
     let found = SystemResolver.resolve("localhost").await.unwrap();
     assert!(!found.is_empty() && found.iter().all(IpAddr::is_loopback));
-}
-
-#[test]
-fn logged_urls_hold_no_credentials() {
-    for (url, logged) in [
-        ("https://idp.example/hook", "https://idp.example/hook"),
-        (
-            "https://idp.example:8443/hook?key=s#f",
-            "https://idp.example:8443/hook",
-        ),
-        ("https://u@idp.example/", "https://idp.example/"),
-        ("nonsense?key=s", "<invalid URL>"),
-    ] {
-        assert_eq!(loggable_url(url), logged);
-    }
 }
 
 /// Parts of a reserved IPv6 block are on the internet, and the rest is not.

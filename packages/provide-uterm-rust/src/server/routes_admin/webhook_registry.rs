@@ -16,6 +16,7 @@ use tokio::sync::oneshot;
 use super::webhook_delivery::{Address, Courier, Ended, SharedCourier};
 use super::webhook_guard::WebhookGuard;
 use crate::hub::{new_real_clock, EventReader, MetricFn, SharedClock, TermHub, WatchError};
+use crate::pycompat::display_url;
 use crate::server::{ServerCore, WebhookManager, WebhookRejected, WebhookRequest};
 use crate::serverauth::{Egress, SystemResolver, Trace};
 use crate::serverconfig::{is_loopback_host, UtermServerConfig};
@@ -253,7 +254,7 @@ impl WebhookManager for WebhookRegistry {
         let document = json!({
             "webhook_id": webhook_id,
             "session_id": request.session_id,
-            "url": request.url,
+            "url": display_url(&request.url),
             "event_types": (!types.is_empty()).then_some(types),
             "pattern": request.pattern,
         });
