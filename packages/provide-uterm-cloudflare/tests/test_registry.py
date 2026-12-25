@@ -6,6 +6,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
+from cf_js_values import JsNull
 from provide.uterm.cloudflare.state.registry import get_kv_session, list_kv_sessions, update_kv_session
 
 
@@ -16,8 +17,8 @@ def _make_kv() -> SimpleNamespace:
     async def put(key: str, value: str, **_kwargs: object) -> None:
         store[key] = value
 
-    async def get(key: str) -> str | None:
-        return store.get(key)
+    async def get(key: str) -> str | JsNull:
+        return store.get(key, JsNull())
 
     async def delete(key: str) -> None:
         store.pop(key, None)
@@ -49,16 +50,6 @@ async def test_update_kv_session_writes_on_connect() -> None:
     assert data["session_id"] == "worker-1"
     assert data["connected"] is True
     assert data["hijacked"] is False
-
-
-@pytest.mark.asyncio
-async def test_update_kv_session_deletes_on_disconnect() -> None:
-    kv = _make_kv()
-    env = SimpleNamespace(SESSION_REGISTRY=kv)
-    await update_kv_session(env, "worker-1", connected=True)
-    assert "session:worker-1" in kv._store
-    await update_kv_session(env, "worker-1", connected=False)
-    assert "session:worker-1" not in kv._store
 
 
 @pytest.mark.asyncio

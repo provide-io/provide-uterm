@@ -570,6 +570,21 @@ describe("a program of this machine's", () => {
     expect(await screen(connector, "got typed")).not.toMatch(/typed[\s\S]*typed/);
   });
 
+  it("sees nothing of the server's secrets", async () => {
+    vi.stubEnv("UTERM_WORKER_BEARER_TOKEN", "the-servers-own");
+    vi.stubEnv("LC_TIME", "C");
+    const connector = program('echo "[$UTERM_WORKER_BEARER_TOKEN$MINE$LC_TIME]"', { env: { MINE: "mine-" } });
+    await connector.start().finally(() => vi.unstubAllEnvs());
+    await screen(connector, "[mine-C]");
+  });
+
+  it("does not echo what is typed before it runs", async () => {
+    const connector = program('read line; echo "got $line"');
+    await connector.start();
+    await connector.handleInput("early\n");
+    expect(await screen(connector, "got early")).toBe("got early\r\n");
+  });
+
   it("is ended with its session, asked or not", async () => {
     const connector = program('trap "" HUP; echo $$; while :; do sleep 0.05; done');
     await connector.start();

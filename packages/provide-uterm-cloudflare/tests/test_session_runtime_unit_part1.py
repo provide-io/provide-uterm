@@ -12,6 +12,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from cf_js_values import JsNull
 from cf_tokens import JWKS_URL, signed
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
 from provide.uterm.cloudflare.state.store import LeaseRecord
@@ -34,7 +35,7 @@ def _make_ctx(worker_id: str = "test-worker"):
             sql=SimpleNamespace(exec=conn.execute),
             setAlarm=lambda ms: None,
         ),
-        id=SimpleNamespace(name=lambda: worker_id),
+        id=SimpleNamespace(name=worker_id),
         getWebSockets=list,
     )
 
@@ -119,35 +120,26 @@ class _MockRequest:
 
 def test_constructor_missing_sql_raises() -> None:
     """Line 44: ctx without storage.sql.exec → RuntimeError."""
-    ctx = SimpleNamespace(storage=SimpleNamespace(), id=SimpleNamespace(name=lambda: "w"))
+    ctx = SimpleNamespace(storage=SimpleNamespace(), id=SimpleNamespace(name="w"))
     with pytest.raises(RuntimeError, match="sqlite storage"):
         SessionRuntime(ctx, _make_env())
 
 
-def test_constructor_derives_worker_id() -> None:
-    """Lines 59-63: _derive_worker_id uses ctx.id.name()."""
+def test_the_object_is_named_after_its_session() -> None:
+    assert _make_runtime("my-worker").worker_id == "my-worker"
+
+
+def test_an_object_that_is_not_told_its_name_looks_into_its_database() -> None:
     rt = _make_runtime("my-worker")
-    assert rt.worker_id == "my-worker"
+    rt._record_runtime_activation()
+    rt.ctx.id = SimpleNamespace()
+    assert SessionRuntime(rt.ctx, _make_env()).worker_id == "my-worker"
 
 
-def test_derive_worker_id_non_callable_name() -> None:
-    """Lines 66-70: ctx.id.name is not callable → 'default'."""
+def test_an_object_that_nobody_was_let_into_waits_for_a_request() -> None:
     ctx = _make_ctx("any")
-    ctx.id = SimpleNamespace(name="not-callable")
-    rt = SessionRuntime(ctx, _make_env())
-    assert rt.worker_id == "default"
-
-
-def test_derive_worker_id_name_raises() -> None:
-    """Lines 64-70: ctx.id.name() raises → 'default'."""
-
-    def bad_name() -> str:
-        raise RuntimeError("failed")
-
-    ctx = _make_ctx("any")
-    ctx.id = SimpleNamespace(name=bad_name)
-    rt = SessionRuntime(ctx, _make_env())
-    assert rt.worker_id == "default"
+    ctx.id = SimpleNamespace(name=None)
+    assert SessionRuntime(ctx, _make_env()).worker_id == "default"
 
 
 # ---------------------------------------------------------------------------
@@ -207,12 +199,12 @@ def test_restore_state_with_input_mode() -> None:
 def test_restore_state_with_deleted_tombstone() -> None:
     """A deleted session restores as deleted instead of reviving state."""
     rt = _make_runtime("w1")
-    rt.store.mark_deleted("w1")
+    rt.store.erase("w1", 1_000.0)
     rt.lifecycle_state = "running"
     rt._deleted_at = None
     rt._restore_state()
     assert rt.lifecycle_state == "deleted"
-    assert rt._deleted_at is not None
+    assert rt._deleted_at == 1_000.0
 
 
 def test_restore_state_ignores_runtime_null_tombstone(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -275,7 +267,7 @@ async def test_ensure_meta_loads_from_kv() -> None:
 
     class _FakeKV:
         async def get(self, key):
-            return kv_data if key == "session:w1" else None
+            return kv_data if key == "session:w1" else JsNull()
 
     rt.env.SESSION_REGISTRY = _FakeKV()
     await rt._ensure_entry()
@@ -322,7 +314,7 @@ async def test_ensure_meta_idempotent() -> None:
 
         async def get(self, _key):
             _FakeKV.call_count += 1
-            return
+            return JsNull()
 
     rt.env.SESSION_REGISTRY = _FakeKV()
     await rt._ensure_entry()

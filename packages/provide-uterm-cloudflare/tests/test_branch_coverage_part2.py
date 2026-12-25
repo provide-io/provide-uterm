@@ -32,7 +32,7 @@ def _make_ctx(worker_id: str = "test-worker") -> SimpleNamespace:
             sql=SimpleNamespace(exec=conn.execute),
             setAlarm=lambda ms: None,
         ),
-        id=SimpleNamespace(name=lambda: worker_id),
+        id=SimpleNamespace(name=worker_id),
         getWebSockets=list,
         acceptWebSocket=lambda ws: None,
     )
@@ -114,8 +114,8 @@ async def test_acquire_renewal_skips_pause() -> None:
         def input_delivery_guard(self):
             return nullcontext()
 
-        async def resolve_principal(self, _request: object) -> tuple[None, None]:
-            return None, None
+        async def browser_subject_for_request(self, _request: object) -> None:
+            return None
 
         async def browser_role_for_request(self, req):
             return "admin"
@@ -255,7 +255,7 @@ def test_persist_lease_no_set_alarm_does_not_raise() -> None:
             sql=SimpleNamespace(exec=conn.execute),
             # No setAlarm attribute → callable(getattr(..., "setAlarm", None)) is False
         ),
-        id=SimpleNamespace(name=lambda: "w1"),
+        id=SimpleNamespace(name="w1"),
         getWebSockets=list,
         acceptWebSocket=lambda ws: None,
     )
@@ -285,7 +285,7 @@ async def test_alarm_worker_connected_no_set_alarm() -> None:
             sql=SimpleNamespace(exec=conn.execute),
             # No setAlarm attribute → getattr returns None
         ),
-        id=SimpleNamespace(name=lambda: "w1"),
+        id=SimpleNamespace(name="w1"),
         getWebSockets=list,
         acceptWebSocket=lambda ws: None,
     )
@@ -319,7 +319,7 @@ async def test_alarm_no_worker_active_hijack_no_set_alarm() -> None:
             sql=SimpleNamespace(exec=conn.execute),
             # No setAlarm attribute → inner if is False → 494->exit
         ),
-        id=SimpleNamespace(name=lambda: "w1"),
+        id=SimpleNamespace(name="w1"),
         getWebSockets=list,
         acceptWebSocket=lambda ws: None,
     )

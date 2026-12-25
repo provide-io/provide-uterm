@@ -63,10 +63,10 @@ fn modes() {
         ("dev_token", "127.0.0.2", "server.host"),
         ("dev", "127.0.0.1", "auth.mode"),
         ("none", "127.0.0.1", "auth.mode"),
-        ("", "127.0.0.1", "ok"),
+        ("", "127.0.0.1", "auth.mode"),
         ("api_key", PUBLIC, "ok"),
         ("webhook", PUBLIC, "ok"),
-        ("oauth", "127.0.0.1", "ok"),
+        ("oauth", "127.0.0.1", "auth.mode"),
         ("header", "127.0.0.1", "auth.header_mode_acknowledged"),
     ] {
         assert_eq!(refused(config(mode, host)), field, "{mode} on {host}");

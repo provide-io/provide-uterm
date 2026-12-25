@@ -19,6 +19,7 @@
  */
 
 import { PatternDetector } from "../annotation/index.ts";
+import { type ControlPlane, MemoryControlPlane } from "../controlplane/index.ts";
 import { effectiveAllowLoopbackDestinations, type WebhookEgressConfig } from "../egress/index.ts";
 import { pyStrip } from "../pycompat/index.ts";
 import { type AuthSettings, applyCfAccessTeamDomain, type DevIdpAuthConfig, setupDevIdp } from "../serverauth/index.ts";
@@ -33,6 +34,7 @@ import {
 } from "../serverconfig/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { createServerApp, type ServerApp } from "./app.ts";
+import type { AuditChainSettings } from "./audit-log.ts";
 import {
   authModeComplaint,
   authSecretsComplaint,
@@ -214,6 +216,16 @@ function checkedConfig(options: BootstrapOptions): Record<string, unknown> {
   return coerceServerConfig(merged);
 }
 
+/** How the audit chain is kept, if one is. The schema has seen to the file's name. */
+function auditChainSettings(
+  config: Readonly<Record<string, unknown>>,
+  heads: ControlPlane,
+): AuditChainSettings | undefined {
+  const { chain_enabled: isKept, chain_file: path } = section(config, "audit");
+  const checkpointEveryS = section(config, "control_plane").reap_interval_s as number;
+  return isKept ? { path: path as string, heads, checkpointEveryS } : undefined;
+}
+
 /** The gate for the operator's policy engine, if one is configured. */
 function webhookInputPolicy(
   config: Readonly<Record<string, unknown>>,
@@ -339,6 +351,7 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     startupTime: (options.now ?? (() => Date.now() / 1000))(),
     now: options.now,
     logger: options.logger,
+    auditChain: auditChainSettings(config, new MemoryControlPlane()),
     securityHeaders: resolveSecurityHeaders(security),
     allowedOrigins: section(config, "server").allowed_origins as string[],
     allowAdhocBrowserObservers: section(config, "auth").allow_adhoc_browser_observers as boolean,

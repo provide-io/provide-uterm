@@ -12,6 +12,7 @@ from provide.uterm.cloudflare.do.session_runtime.auth import _AuthMixin
 class Reader:
     """Somebody without a name and without a link, unless the double says otherwise."""
 
+    meta: dict[str, object]
     may_read_session = _AuthMixin.may_read_session
 
     async def browser_role_for_request(self, _request: object) -> str:
@@ -19,6 +20,12 @@ class Reader:
 
     def _share_role_for_request(self, _request: object) -> str | None:
         return None
+
+    async def may_manage_session(self, request: object) -> bool:
+        """As the real one, for a caller who has no link."""
+        subject = await self.browser_subject_for_request(request)
+        owns = subject is not None and subject == self.meta.get("owner")
+        return owns or await self.browser_role_for_request(request) == "admin"
 
     async def browser_subject_for_request(self, _request: object) -> str | None:
         return None

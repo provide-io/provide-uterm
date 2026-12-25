@@ -26,20 +26,20 @@ if TYPE_CHECKING:
     from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
     from provide.uterm.cloudflare.cf_types import CFWebSocket, DurableObject
     from provide.uterm.cloudflare.config import CloudflareConfig
-    from provide.uterm.cloudflare.state.registry import is_described, kv_text
+    from provide.uterm.cloudflare.state.registry import is_described, is_outdated, kv_text
     from provide.uterm.cloudflare.state.store import SqliteStateStore
 else:
     try:
         from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
         from provide.uterm.cloudflare.cf_types import CFWebSocket, DurableObject
         from provide.uterm.cloudflare.config import CloudflareConfig
-        from provide.uterm.cloudflare.state.registry import is_described, kv_text
+        from provide.uterm.cloudflare.state.registry import is_described, is_outdated, kv_text
         from provide.uterm.cloudflare.state.store import SqliteStateStore
     except Exception:  # pragma: no cover
         from bridge.hijack import HijackCoordinator
         from cf_types import CFWebSocket, DurableObject
         from config import CloudflareConfig
-        from state.registry import is_described, kv_text
+        from state.registry import is_described, is_outdated, kv_text
         from state.store import SqliteStateStore
 
 from .auth import _AuthMixin
@@ -117,6 +117,8 @@ class SessionRuntime(
             "owner": None,
         }
         self._meta_stored = False
+        # When the Worker last changed the tunnel's tokens, as it said itself.
+        self._credentials_at = 0.0
         # BLAKE2b digests of the tunnel-issued bearer tokens. The plain
         # values exist only in the JSON response of the create/rotate API;
         # the DO never sees them in cleartext. See provide.uterm.tunnel.
@@ -148,15 +150,16 @@ class SessionRuntime(
         self._ushell_started: bool = False
 
         self._restore_state()
+        self.recall_sockets()
 
     def _derive_worker_id(self) -> str:
-        name = getattr(getattr(self.ctx, "id", object()), "name", None)
-        if callable(name):
-            try:
-                return str(name())
-            except Exception as exc:
-                logger.debug("failed to derive worker_id from durable object name: %s", exc)
-        return "default"  # fallback: hex-ID addressed DO, not name-addressed
+        """Whose session this is: the object is named after it.
+
+        A runtime of an older date does not tell an alarm the name. Whoever was
+        let in left it in the database, and before that a request brings it.
+        """
+        name = getattr(getattr(self.ctx, "id", None), "name", None)
+        return name if isinstance(name, str) and name else self.store.stored_worker_id() or "default"
 
     async def _ensure_entry(self) -> None:
         """Take over what the registry says of this session, if it is time to ask.
@@ -164,8 +167,10 @@ class SessionRuntime(
         The entry holds the digests of the tunnel's tokens and what the session
         is. The digests are read anew every ``_ENTRY_TTL_S``, which is how long
         a revoked token goes on working here: revoking writes nulls over them.
-        An entry that is not there, or cannot be read, revokes nothing, and what
-        was known last stands.
+        An entry that is not there is a session that was deleted, and its tokens
+        end as well. One that cannot be read says nothing, and what was known
+        last stands. Whoever is in already stays in: a token is judged when a
+        socket opens.
 
         What the session is, is learned once and changed here from then on. As
         long as nobody said, the session is private and nobody's. That is an
@@ -180,12 +185,7 @@ class SessionRuntime(
             self._entry_due_at = now + _ENTRY_RETRY_S
             return
         self._entry_due_at = now + _ENTRY_TTL_S
-        self._tunnel_worker_token_hash = str(entry.get("worker_token_hash") or "") or None
-        self._share_token_hash = str(entry.get("share_token_hash") or "") or None
-        self._control_token_hash = str(entry.get("control_token_hash") or "") or None
-        self._issued_ip = str(entry.get("issued_ip") or "") or None
-        exp = entry.get("expires_at")
-        self._session_expires_at = float(exp) if isinstance(exp, (int, float)) else None
+        self._learn_credentials(entry)
         if is_described(self.meta):
             return
         if not is_described(entry):
@@ -201,6 +201,14 @@ class SessionRuntime(
             "owner": entry.get("owner"),
         }
 
+    def _learn_credentials(self, entry: dict[str, Any]) -> None:
+        self._tunnel_worker_token_hash = str(entry.get("worker_token_hash") or "") or None
+        self._share_token_hash = str(entry.get("share_token_hash") or "") or None
+        self._control_token_hash = str(entry.get("control_token_hash") or "") or None
+        self._issued_ip = str(entry.get("issued_ip") or "") or None
+        exp = entry.get("expires_at")
+        self._session_expires_at = float(exp) if isinstance(exp, (int, float)) else None
+
     def _admit(self) -> None:
         """Put away what only counts for whoever was let in.
 
@@ -212,16 +220,19 @@ class SessionRuntime(
             self._meta_stored = True
 
     async def _read_entry(self) -> dict[str, Any] | None:
-        """This session's entry in the registry, or ``None`` if there is none to be had."""
+        """This session's entry in the registry, ``{}`` if it has none, ``None`` if nobody can say."""
         self._registry_unreadable = False
         kv = getattr(self.env, "SESSION_REGISTRY", None)
         if kv is None:
             return None
         try:
             raw = await kv_text(kv, f"session:{self.worker_id}")
-            entry = json.loads(raw) if raw is not None else None
+            entry = json.loads(raw) if raw is not None else {}
         except Exception as exc:
             logger.warning("registry entry unreadable worker_id=%s: %s", self.worker_id, exc)
             self._registry_unreadable = True
             return None
-        return entry if isinstance(entry, dict) else None
+        if isinstance(entry, dict) and is_outdated(entry, self._credentials_at):
+            self._registry_unreadable = True
+            return None
+        return entry if isinstance(entry, dict) else {}

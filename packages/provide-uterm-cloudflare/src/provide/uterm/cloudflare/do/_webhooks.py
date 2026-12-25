@@ -25,10 +25,12 @@ import hashlib
 import hmac
 import json
 import logging
-import re
 import time
 import uuid
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
+from urllib.parse import urlparse
+
+from provide.uterm.cloudflare.api._patterns import compile_filter
 
 try:
     from provide.uterm.cloudflare.do._webhook_crypto import decrypt_secret, encrypt_secret
@@ -46,59 +48,44 @@ if TYPE_CHECKING:
 # Injected at module level in tests to avoid CF-only js.fetch dependency.
 _outbound_fetch: Any = None
 
-# Literal hosts / prefixes rejected as webhook destinations (SSRF floor).
-_BLOCKED_WEBHOOK_HOSTS = frozenset(
-    {
-        "localhost",
-        "metadata.google.internal",
-        "metadata",
-    }
-)
-_BLOCKED_WEBHOOK_PREFIXES = (
-    "127.",
-    "10.",
-    "192.168.",
-    "169.254.",
-    "0.",
-    "100.64.",
-    "100.100.100.",
-)
+# The longest pattern that a screen has to match.
+_MAX_PATTERN_CHARS = 256
 
 
-def _validate_webhook_url(url: str) -> str | None:
-    """Return an error message if *url* is not an allowed webhook destination.
+def _url_problem(url: str) -> str | None:
+    """Why nothing may be sent to *url*, or ``None``.
 
-    Requires ``https://`` and rejects obvious loopback / link-local / private
-    / cloud-metadata hostnames. Full DNS-based egress is enforced server-side
-    on FastAPI; CF edge applies this lightweight preflight only.
+    An address is judged by the guard that the hosted server's connections go
+    through, whatever way it is spelt. Where a name leads to cannot be asked
+    here. Cloudflare connects a Worker to no private address.
     """
-    from urllib.parse import urlparse
+    # Imported here: see _shown_url.
+    from provide.uterm.server._net import addresses_in_host
+    from provide.uterm.server.egress import assert_ip_allowed
 
     try:
         parsed = urlparse(url)
-    except Exception:
+    except ValueError:
         return "url is not a valid URL"
-    if parsed.scheme.lower() != "https":
+    if parsed.scheme != "https":
         return "url must use https"
-    host = (parsed.hostname or "").lower().strip("[]")
+    host = parsed.hostname
     if not host:
         return "url host is required"
-    if host in _BLOCKED_WEBHOOK_HOSTS:
-        return "url host is not allowed"
-    if host.startswith(_BLOCKED_WEBHOOK_PREFIXES):
-        return "url host is not allowed"
-    # IPv6 link-local / ULA
-    if host == "::1" or host.startswith(("fe80:", "fc", "fd")):
+    try:
+        # fetch reads a backslash as a slash, so that the host ends there.
+        if "\\" in parsed.netloc:
+            raise ValueError
+        addresses = addresses_in_host(host)
+        for address in addresses:
+            assert_ip_allowed(address, block_private=True)
+        # A name of a single part is one of the network that asks for it.
+        if not addresses and "." not in host.removesuffix("."):
+            raise ValueError
+    except ValueError:
         return "url host is not allowed"
     return None
 
-
-# Cap the admin-supplied webhook screen-match pattern. fire_webhooks runs
-# re.search(pattern, screen) on every snapshot; an unbounded or pathological
-# pattern could burn the Durable Object's 50ms CPU budget. Bounding the length
-# (and rejecting un-compilable patterns) at registration limits that, and the
-# CF runtime's hard CPU ceiling backstops the rest.
-_MAX_WEBHOOK_PATTERN_LEN = 256
 
 # Per-delivery wall-clock cap. workerd exposes no fetch timeout we can rely on, so
 # each POST is bounded by asyncio.wait_for. Combined with off-critical-path
@@ -186,10 +173,16 @@ async def fire_webhooks(
         pat = wh.get("pattern")
         if pat and event_type == "snapshot":
             try:
-                if not re.search(pat, screen):
+                if compile_filter(pat, _MAX_PATTERN_CHARS).search(screen) is None:
                     continue
-            except re.error:
+            except ValueError as exc:
+                logger.warning("webhook_pattern_not_used webhook=%s reason=%s", wh["webhook_id"], exc)
                 continue
+        # What was registered before may have been let through by less.
+        problem = _url_problem(wh["url"])
+        if problem is not None:
+            logger.warning("webhook_not_allowed url=%s reason=%s", _shown_url(wh["url"]), problem)
+            continue
 
         payload = {
             "webhook_id": wh["webhook_id"],
@@ -231,23 +224,26 @@ async def route_webhooks(
         hook_url = payload.get("url")
         if not hook_url or not isinstance(hook_url, str):
             return json_response({"error": "url is required"}, status=422)
-        # HTTPS only; reject obvious SSRF destinations (metadata / loopback / private).
-        url_err = _validate_webhook_url(hook_url)
+        url_err = _url_problem(hook_url)
         if url_err is not None:
             return json_response({"error": url_err}, status=422)
         event_types = payload.get("event_types")
-        if event_types is not None and not isinstance(event_types, list):
-            return json_response({"error": "event_types must be a list"}, status=422)
+        if event_types is not None and not (
+            isinstance(event_types, list) and all(isinstance(item, str) for item in event_types)
+        ):
+            return json_response({"error": "event_types must be a list of strings"}, status=422)
         pattern = payload.get("pattern")
         if pattern is not None:
-            if not isinstance(pattern, str) or len(pattern) > _MAX_WEBHOOK_PATTERN_LEN:
-                return json_response({"error": "pattern must be a string <= 256 chars"}, status=422)
             try:
-                re.compile(pattern)
-            except re.error:
-                return json_response({"error": "pattern is not a valid regex"}, status=422)
+                if not isinstance(pattern, str):
+                    raise ValueError("not a string")
+                compile_filter(pattern, _MAX_PATTERN_CHARS)
+            except ValueError as exc:
+                return json_response({"error": f"invalid pattern: {exc}"}, status=422)
+        secret_raw = payload.get("secret") or None
+        if secret_raw is not None and not isinstance(secret_raw, str):
+            return json_response({"error": "secret must be a string"}, status=422)
         wh_id = uuid.uuid4().hex
-        secret_raw = cast("str | None", payload.get("secret"))
         secret_stored = await encrypt_secret(getattr(runtime, "env", None), secret_raw) if secret_raw else None
         runtime.store.save_webhook(
             wh_id,

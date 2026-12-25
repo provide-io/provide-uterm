@@ -14,9 +14,12 @@
  * is a parameter, which is what makes each of them assertable on its own.
  */
 
+import { digestsMatch } from "../serverauth/digests.ts";
 import { verifyToken } from "../serverauth/index.ts";
-import type { JwtConfig } from "./config.ts";
+import type { CloudflareConfig, JwtConfig } from "./config.ts";
+import { readCookie } from "./http.ts";
 import { extractBearerOrCookie, JwtValidationError, type Principal, resolveRole } from "./jwt.ts";
+import type { SessionEntry } from "./session-entry.ts";
 
 /** The roles a share cookie can carry. */
 const CONTROL_ROLE = "admin";
@@ -51,36 +54,44 @@ export interface SessionAuthContext {
   owner?: string | undefined;
 }
 
-/** Read one cookie from a request's `Cookie` header. */
-export function readCookie(header: string, name: string): string | undefined {
-  for (const part of header.split(";")) {
-    const trimmed = part.trim();
-    const separator = trimmed.indexOf("=");
-    if (separator === -1) {
-      continue;
-    }
-    if (trimmed.slice(0, separator).trim() === name) {
-      const value = trimmed.slice(separator + 1).trim();
-      if (value !== "") {
-        return value;
-      }
-    }
-  }
-  return undefined;
-}
-
 /** A request, as much of one as these decisions read. */
 export interface AuthRequest {
-  headers?: { get(name: string): string | null | undefined } | undefined;
+  headers: Pick<Headers, "get">;
 }
 
-/** Read a header, or nothing if the request cannot answer. */
-function header(request: AuthRequest, name: string): string {
-  try {
-    return String(request.headers?.get(name) ?? "");
-  } catch {
-    return "";
+/** What a decision about a caller of a session is made from. */
+export function sessionAuthContext(
+  workerId: string,
+  { jwt, tunnel_ip_binding }: CloudflareConfig,
+  { controlTokenHash, shareTokenHash, expiresAt, issuedIp }: SessionEntry,
+  owner?: string,
+): SessionAuthContext {
+  return {
+    workerId,
+    jwt,
+    controlTokenHash,
+    shareTokenHash,
+    expiresAt,
+    issuedIp,
+    ipBinding: tunnel_ip_binding,
+    owner,
+  };
+}
+
+/** Whether a request carries the deployment's worker token, or that of this session's tunnel. */
+export function hasWorkerToken(
+  request: AuthRequest,
+  config: CloudflareConfig,
+  { workerTokenHash }: SessionEntry,
+): boolean {
+  const token = extractBearerOrCookie(request);
+  if (token === undefined) {
+    return false;
   }
+  return (
+    digestsMatch(token, config.worker_bearer_token as string) ||
+    (workerTokenHash !== undefined && verifyToken(token, workerTokenHash))
+  );
 }
 
 /**
@@ -98,46 +109,30 @@ export function shareRoleForRequest(
   context: SessionAuthContext,
   now: number,
 ): string | undefined {
-  const cookies = header(request, "cookie") || header(request, "Cookie");
-  const token = readCookie(cookies, shareCookieName(context.workerId));
+  const token = readCookie(request.headers.get("Cookie"), shareCookieName(context.workerId));
   if (token === undefined) {
     return undefined;
   }
 
   // Compared against digests, not tokens: the object holds hashes so that a
   // disclosure leaks nothing usable.
-  // The presence tests cannot change an answer — an absent digest verifies
-  // nothing, because an empty stored hash already refuses — and are here so
-  // "no token was issued" reads as a fact about the session rather than as a
-  // property of the comparison.
   let role: string | undefined;
   if (context.controlTokenHash !== undefined && verifyToken(token, context.controlTokenHash)) {
     role = CONTROL_ROLE;
   } else if (context.shareTokenHash !== undefined && verifyToken(token, context.shareTokenHash)) {
     role = SHARE_ROLE;
   }
-  // Returning early cannot change an answer either: the checks below only
-  // ever return undefined, and the function ends by returning this same
-  // value. Kept because the checks that follow are about a role that exists,
-  // and running them against nothing reads as though they might grant one.
-  if (role === undefined) {
-    return undefined;
-  }
 
   // Stamped at issuance. A cookie outliving its tunnel would keep a revoked
   // share working against the object directly.
-  if (context.expiresAt !== undefined && now > context.expiresAt) {
+  if (now > (context.expiresAt ?? Number.POSITIVE_INFINITY)) {
     return undefined;
   }
 
-  if (context.ipBinding === true) {
-    const issued = context.issuedIp ?? "";
-    const client = header(request, "CF-Connecting-IP");
-    // Only enforced where an address was recorded: a tunnel issued before
-    // binding was switched on has nothing to compare against.
-    if (issued !== "" && client !== issued) {
-      return undefined;
-    }
+  // Only enforced where an address was recorded: a tunnel issued before
+  // binding was switched on has nothing to compare against.
+  if (context.ipBinding === true && context.issuedIp !== undefined && context.issuedIp !== "") {
+    return request.headers.get("CF-Connecting-IP") === context.issuedIp ? role : undefined;
   }
   return role;
 }
@@ -158,7 +153,7 @@ export function elevateOwner(jwtRole: string, owner: string | undefined, subject
   }
   // An owner recorded as nothing is not an owner, and a subject of nothing
   // does not match one.
-  return owner !== undefined && owner !== "" && subject === owner ? "operator" : jwtRole;
+  return owner !== "" && subject === owner ? "operator" : jwtRole;
 }
 
 /**

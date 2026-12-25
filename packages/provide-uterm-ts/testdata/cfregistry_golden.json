@@ -369,62 +369,6 @@
         "worker_token": "wt"
       },
       "kwargs": {
-        "connected": false,
-        "remove_offline": false
-      },
-      "name": "over an existing entry while disconnecting",
-      "stored": {
-        "auto_start": false,
-        "connected": false,
-        "connector_type": "telnet",
-        "control_invite_token": "one-time-control",
-        "control_token_hash": "sha256:def",
-        "created_at": 1000.0,
-        "display_name": "the old name",
-        "expires_at": 2000.0,
-        "hijacked": false,
-        "input_mode": "hijack",
-        "last_error": null,
-        "lifecycle_state": "stopped",
-        "owner": "alice",
-        "recording_available": false,
-        "recording_enabled": true,
-        "revoked": false,
-        "session_id": "w1",
-        "share_invite_token": "one-time-share",
-        "share_token_hash": "sha256:abc",
-        "tags": [
-          "a"
-        ],
-        "visibility": "private",
-        "worker_token": "wt"
-      }
-    },
-    {
-      "calls": [
-        "get:session:w1",
-        "put:session:w1"
-      ],
-      "initial": {
-        "connected": true,
-        "connector_type": "telnet",
-        "control_invite_token": "one-time-control",
-        "control_token_hash": "sha256:def",
-        "created_at": 1000.0,
-        "display_name": "the old name",
-        "expires_at": 2000.0,
-        "owner": "alice",
-        "revoked": false,
-        "session_id": "w1",
-        "share_invite_token": "one-time-share",
-        "share_token_hash": "sha256:abc",
-        "tags": [
-          "a"
-        ],
-        "visibility": "private",
-        "worker_token": "wt"
-      },
-      "kwargs": {
         "connected": null
       },
       "name": "inheriting the connected flag",
@@ -485,35 +429,6 @@
     },
     {
       "calls": [
-        "delete:session:w1"
-      ],
-      "initial": {
-        "connected": true,
-        "connector_type": "telnet",
-        "control_invite_token": "one-time-control",
-        "control_token_hash": "sha256:def",
-        "created_at": 1000.0,
-        "display_name": "the old name",
-        "expires_at": 2000.0,
-        "owner": "alice",
-        "revoked": false,
-        "session_id": "w1",
-        "share_invite_token": "one-time-share",
-        "share_token_hash": "sha256:abc",
-        "tags": [
-          "a"
-        ],
-        "visibility": "private",
-        "worker_token": "wt"
-      },
-      "kwargs": {
-        "connected": false
-      },
-      "name": "disconnecting removes the entry",
-      "stored": null
-    },
-    {
-      "calls": [
         "get:session:w1",
         "put:session:w1"
       ],
@@ -537,10 +452,9 @@
         "worker_token": "wt"
       },
       "kwargs": {
-        "connected": false,
-        "remove_offline": false
+        "connected": false
       },
-      "name": "disconnecting without removing",
+      "name": "disconnecting",
       "stored": {
         "auto_start": false,
         "connected": false,
@@ -566,6 +480,213 @@
         ],
         "visibility": "private",
         "worker_token": "wt"
+      }
+    },
+    {
+      "calls": [
+        "get:session:w1",
+        "put:session:w1"
+      ],
+      "initial": {
+        "connected": true,
+        "session_id": "w1",
+        "worker_token_hash": "wh"
+      },
+      "kwargs": {
+        "connected": false
+      },
+      "name": "disconnecting from a session with nothing but tokens",
+      "stored": {
+        "auto_start": false,
+        "connected": false,
+        "connector_type": "unknown",
+        "created_at": 0.0,
+        "display_name": "w1",
+        "hijacked": false,
+        "input_mode": "hijack",
+        "last_error": null,
+        "lifecycle_state": "stopped",
+        "recording_available": false,
+        "recording_enabled": true,
+        "session_id": "w1",
+        "tags": [],
+        "worker_token_hash": "wh"
+      }
+    },
+    {
+      "calls": [
+        "get:session:w1",
+        "delete:session:w1"
+      ],
+      "initial": {
+        "connected": true,
+        "session_id": "w1"
+      },
+      "kwargs": {
+        "connected": false
+      },
+      "name": "disconnecting from a session that nobody described",
+      "stored": null
+    },
+    {
+      "calls": [
+        "get:session:w1"
+      ],
+      "initial": null,
+      "kwargs": {
+        "connected": false
+      },
+      "name": "disconnecting from a session that was deleted",
+      "stored": null
+    },
+    {
+      "calls": [
+        "get:session:w1"
+      ],
+      "initial": {
+        "connected": true,
+        "connector_type": "telnet",
+        "control_invite_token": "one-time-control",
+        "control_token_hash": "sha256:def",
+        "created_at": 1000.0,
+        "display_name": "the old name",
+        "expires_at": 2000.0,
+        "owner": "alice",
+        "revoked": false,
+        "session_id": "w1",
+        "share_invite_token": "one-time-share",
+        "share_token_hash": "sha256:abc",
+        "tags": [
+          "a"
+        ],
+        "visibility": "private",
+        "worker_token": "wt"
+      },
+      "kwargs": {
+        "connected": true,
+        "credentials_at": 1500.0
+      },
+      "name": "over an entry from before its tokens changed",
+      "stored": {
+        "connected": true,
+        "connector_type": "telnet",
+        "control_invite_token": "one-time-control",
+        "control_token_hash": "sha256:def",
+        "created_at": 1000.0,
+        "display_name": "the old name",
+        "expires_at": 2000.0,
+        "owner": "alice",
+        "revoked": false,
+        "session_id": "w1",
+        "share_invite_token": "one-time-share",
+        "share_token_hash": "sha256:abc",
+        "tags": [
+          "a"
+        ],
+        "visibility": "private",
+        "worker_token": "wt"
+      }
+    },
+    {
+      "calls": [
+        "get:session:w1",
+        "put:session:w1"
+      ],
+      "initial": {
+        "connected": true,
+        "connector_type": "telnet",
+        "control_invite_token": "one-time-control",
+        "control_token_hash": "sha256:def",
+        "created_at": 1000.0,
+        "credentials_at": 1500.0,
+        "display_name": "the old name",
+        "expires_at": 2000.0,
+        "owner": "alice",
+        "revoked": false,
+        "session_id": "w1",
+        "share_invite_token": "one-time-share",
+        "share_token_hash": "sha256:abc",
+        "tags": [
+          "a"
+        ],
+        "visibility": "private",
+        "worker_token": "wt"
+      },
+      "kwargs": {
+        "connected": true,
+        "credentials_at": 1500.0
+      },
+      "name": "over an entry with the tokens of now",
+      "stored": {
+        "auto_start": false,
+        "connected": true,
+        "connector_type": "telnet",
+        "control_invite_token": "one-time-control",
+        "control_token_hash": "sha256:def",
+        "created_at": 1000.0,
+        "credentials_at": 1500.0,
+        "display_name": "the old name",
+        "expires_at": 2000.0,
+        "hijacked": false,
+        "input_mode": "hijack",
+        "last_error": null,
+        "lifecycle_state": "running",
+        "owner": "alice",
+        "recording_available": false,
+        "recording_enabled": true,
+        "revoked": false,
+        "session_id": "w1",
+        "share_invite_token": "one-time-share",
+        "share_token_hash": "sha256:abc",
+        "tags": [
+          "a"
+        ],
+        "visibility": "private",
+        "worker_token": "wt"
+      }
+    },
+    {
+      "calls": [
+        "get:session:w1"
+      ],
+      "initial": {
+        "auto_start": false,
+        "connected": false,
+        "connector_type": "unknown",
+        "created_at": 0.0,
+        "display_name": "w1",
+        "hijacked": false,
+        "input_mode": "open",
+        "last_error": null,
+        "lifecycle_state": "stopped",
+        "owner": "alice",
+        "recording_available": false,
+        "recording_enabled": true,
+        "session_id": "w1",
+        "tags": [],
+        "visibility": "private"
+      },
+      "kwargs": {
+        "connected": false,
+        "input_mode": "open"
+      },
+      "name": "with nothing new to say",
+      "stored": {
+        "auto_start": false,
+        "connected": false,
+        "connector_type": "unknown",
+        "created_at": 0.0,
+        "display_name": "w1",
+        "hijacked": false,
+        "input_mode": "open",
+        "last_error": null,
+        "lifecycle_state": "stopped",
+        "owner": "alice",
+        "recording_available": false,
+        "recording_enabled": true,
+        "session_id": "w1",
+        "tags": [],
+        "visibility": "private"
       }
     }
   ]

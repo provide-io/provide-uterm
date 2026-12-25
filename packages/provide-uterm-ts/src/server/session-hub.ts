@@ -44,9 +44,11 @@ import {
   redactEventsForRecipient,
   redactForRecipient,
   StateStore,
+  WORKER_SEND_TIMEOUT_S,
   WorkerRegistry,
   type WorkerSocket,
   type WorkerTermState,
+  withTimeout,
 } from "../hub/index.ts";
 import { RateLimiter } from "../ratelimit/index.ts";
 import { digestsMatch, type ServerPrincipal } from "../serverauth/index.ts";
@@ -428,7 +430,8 @@ export class SessionHub {
    * Reports whether there was anybody to send it to, which is what separates
    * "the worker refused" from "there is no worker" at every call site above.
    * A socket that throws is treated as gone: the reference's own reading, and
-   * the alternative is a hub that keeps addressing a closed connection.
+   * the alternative is a hub that keeps addressing a closed connection. So is
+   * one that does not take the message in time, or whoever asked would wait on it.
    */
   async sendWorker(workerId: string, message: Record<string, unknown>): Promise<boolean> {
     const socket = this.registry.get(workerId)?.workerWs;
@@ -436,7 +439,7 @@ export class SessionHub {
       return false;
     }
     try {
-      await socket.sendText(encodeWorkerFrame(message));
+      await withTimeout(socket.sendText(encodeWorkerFrame(message)), WORKER_SEND_TIMEOUT_S);
     } catch {
       return false;
     }
@@ -574,13 +577,10 @@ export class SessionHub {
     if (!held) {
       return false;
     }
-    await this.sendWorker(workerId, {
-      type: "control",
-      action: "resume",
-      owner,
-      lease_s: 0,
-      ts: this.#wallNow(),
-    });
+    const resume = { type: "control", action: "resume", owner, lease_s: 0, ts: this.#wallNow() };
+    if (!(await this.sendWorker(workerId, resume))) {
+      this.logger.warn({ worker_id: workerId }, "force_release_resume_unsent");
+    }
     this.store.notifyHijackChanged(workerId, { enabled: false });
     await this.router.broadcastHijackState(workerId);
     return true;

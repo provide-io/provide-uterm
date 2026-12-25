@@ -5,10 +5,14 @@
 
 /** What the server does without being asked. */
 
-import type { AppServices, BackgroundService } from "./feature.ts";
+import type { AppServices, Stop } from "./feature.ts";
 
 /** Do `run` every `seconds`, one at a time. One that fails is logged, and the next is due as usual. */
-export function every(name: string, seconds: number, run: (app: AppServices) => Promise<void>): BackgroundService {
+export function every(
+  name: string,
+  seconds: number,
+  run: (app: AppServices) => Promise<void>,
+): (app: AppServices) => Stop {
   return (app) => {
     let running: Promise<void> | undefined;
     const timer = setInterval(() => {

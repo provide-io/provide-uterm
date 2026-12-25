@@ -81,3 +81,22 @@ curl -s -X PATCH -H "Authorization: Bearer $UTERM_JWT" -H "Content-Type: applica
 
 A browser that is watching already keeps watching. Only
 `DELETE /api/sessions/{id}`, which ends the session for good, closes its socket.
+
+## Operator action — sessions deleted before deleting erased them
+
+`DELETE /api/sessions/{id}` erases what the session's object stored: the events,
+which are its recording, the last screen, the description, resume tokens, and
+webhooks with their signing keys. Until the fix "erase a session that is deleted"
+all but the screen stayed in the object's database for good, without anybody
+being able to read it over the API.
+
+An object erases what is left the next time it is asked for anything. That a
+session was deleted is not listed anywhere, so take the ids from your own logs
+and ask for each one as an admin. The answer is `404`:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $UTERM_JWT" "$UTERM_URL/api/sessions/{id}"
+```
+
+Replace a signing key that you use elsewhere too. Cloudflare's point-in-time
+recovery of a SQLite-backed object keeps its earlier contents for up to 30 days.

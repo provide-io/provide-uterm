@@ -197,9 +197,10 @@ async fn an_unknown_mode_is_an_error() {
     assert_eq!(error.to_string(), "unknown auth mode: 'none'");
 }
 
-/// Whatever the mode is called, only `jwt` believes a token.
+/// Whatever the mode is called, only `jwt` believes a token. In the modes for
+/// keys its bearer is nobody; in one that does not exist there is no answer.
 #[tokio::test]
-async fn an_unknown_mode_takes_api_keys_only() {
+async fn any_other_mode_takes_api_keys_only() {
     let keys = Arc::new(ApiKeyStore::new(clock()));
     let (key, _) = keys
         .create_for_tenant("acme", "ci", scopes(&["viewer"]), None)
@@ -213,7 +214,9 @@ async fn an_unknown_mode_takes_api_keys_only() {
         let provider =
             LocalIdentityProvider::new(auth, Some(keys.clone()), loopback(), clock(), None);
         for request in [AuthRequest::default(), bearer(&token(json!({})))] {
-            assert!(provider.resolve(&request).await.is_err(), "{mode:?}");
+            let caller = provider.resolve(&request).await.ok();
+            let known = ["api_key", "webhook"].contains(&mode);
+            assert_eq!(caller, known.then(anonymous), "{mode:?}");
         }
         let request = AuthRequest::default().with_header("X-API-Key", key.expose());
         let caller = resolve(&provider, &request).await;

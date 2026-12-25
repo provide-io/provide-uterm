@@ -12,9 +12,11 @@ import {
   scanEventsForResume,
   WorkerCapacityError,
   WorkerRegistry,
+  WorkerReplacedError,
   WorkerTermState,
+  workerArrival,
 } from "./index.ts";
-import type { Connection, InputMode } from "./models.ts";
+import type { Connection, InputMode, WorkerSocket } from "./models.ts";
 
 interface HubConnectionGolden {
   now: number;
@@ -28,6 +30,12 @@ interface HubConnectionGolden {
     session_after: number | null;
     owner_cleared: boolean;
     worker_attached: boolean;
+  }>;
+  arrivals: Array<{
+    name: string;
+    steps: Array<{ action: "register" | "end"; connection: string; arrival: number | null }>;
+    refused: string[];
+    stands: string;
   }>;
   worker_caps: Array<{
     name: string;
@@ -149,6 +157,35 @@ function stateFor(restExpiry: number | null, hasOwner: boolean): WorkerTermState
 }
 
 describe("ConnectionManager.registerWorker", () => {
+  it.each(golden.arrivals)("$name", ({ steps, refused, stands }) => {
+    const { hub, manager } = build();
+    const sockets = new Map(["a", "b", "c"].map((name) => [name, socket(name)]));
+    const turnedAway: string[] = [];
+    for (const { action, connection, arrival } of steps) {
+      const ws = sockets.get(connection) as WorkerSocket;
+      if (action === "end") {
+        manager.deregisterWorker("w1", ws);
+        continue;
+      }
+      try {
+        manager.registerWorker("w1", ws, arrival as number);
+      } catch (error) {
+        expect(error).toBeInstanceOf(WorkerReplacedError);
+        turnedAway.push(connection);
+      }
+    }
+    expect(turnedAway).toEqual(refused);
+    expect(hub.registry.get("w1")?.workerWs).toBe(sockets.get(stands));
+  });
+
+  it("takes a connection that says nothing of when it arrived for the newest", () => {
+    const { hub, manager } = build();
+    const [first, second] = [socket("first"), socket("second")];
+    manager.registerWorker("w1", first, workerArrival());
+    manager.registerWorker("w1", second);
+    expect(hub.registry.get("w1")?.workerWs).toBe(second);
+  });
+
   it.each(golden.registers)("$name", (record) => {
     // A worker socket dropping is routine — a Durable Object rotating, a
     // manager restarting, a blip — so a reconnect must not invalidate a lease
