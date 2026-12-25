@@ -64,8 +64,8 @@ public sealed class McpToolGoldenTests
     [Fact]
     public void Patterns_are_refused_as_the_reference_refuses_them()
     {
-        Assert.Equal(Golden("mcpguards_golden.json").GetProperty("max_pattern_length").GetInt32(), McpGuards.MaxPatternLength);
-        Assert.Equal(Golden("mcppolicy_golden.json").GetProperty("max_user_pattern_len").GetInt32(), McpGuards.MaxPatternLength);
+        Assert.Equal(McpGuards.MaxPatternLength, Golden("mcpguards_golden.json").GetProperty("max_pattern_length").GetInt32());
+        Assert.Equal(McpGuards.MaxPatternLength, Golden("mcppolicy_golden.json").GetProperty("max_user_pattern_len").GetInt32());
         foreach (var row in Rows("mcpguards_golden.json", "catastrophic", 50))
         {
             Assert.Equal(
