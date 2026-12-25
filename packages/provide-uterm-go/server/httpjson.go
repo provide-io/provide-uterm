@@ -244,26 +244,6 @@ func wholeNumber(body map[string]any, key string) (*int, error) {
 	return &whole, nil
 }
 
-// millisecondsField reads an optional duration body field as wholeNumber does,
-// and refuses one that no clock can wait for. Port of fanout/_routes._milliseconds.
-func millisecondsField(body map[string]any, key string) (*int, error) {
-	const past64Bits = 1 << 63
-	if number, err := anyWholeNumber(body, key); err == nil && number != nil && math.Abs(*number) >= past64Bits {
-		return nil, errors.New(key + " must be a whole number")
-	}
-	return wholeNumber(body, key)
-}
-
-// textField reads a text body field, empty when absent; the error is the 422
-// detail for anything else in it, null included. Port of fanout/_routes._text.
-func textField(body map[string]any, key string) (string, error) {
-	text, isText := body[key].(string)
-	if _, given := body[key]; given && !isText {
-		return "", errors.New(key + " must be a string")
-	}
-	return text, nil
-}
-
 // anyWholeNumber is the number that wholeNumber reads, before it is bounded.
 func anyWholeNumber(body map[string]any, key string) (*float64, error) {
 	var number float64

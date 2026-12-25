@@ -8,11 +8,17 @@ package server
 import (
 	"cmp"
 	"errors"
+	"fmt"
+	"math"
 	"net/http"
+	"regexp"
+	"slices"
+	"unicode/utf8"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/fanout"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
 const (
@@ -46,15 +52,61 @@ func (s *Server) fanoutAdmin(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// What a group and a send may ask for. Port of the limits in fanout/_routes.
+const (
+	// longestWaitMS is the longest a send may wait for a member.
+	longestWaitMS = 600_000
+	// longestGroupName and longestGrantee are in characters.
+	longestGroupName = 200
+	longestGrantee   = 1024
+)
+
+// memberID is a session id, spelled in the letters of any language.
+var memberID = regexp.MustCompile(`^[\p{L}\p{N}_\-]+$`)
+
+// millisecondsField reads an optional duration body field as wholeNumber does,
+// and refuses one that is longer than a send may wait. Port of
+// fanout/_routes._milliseconds.
+func millisecondsField(body map[string]any, key string) (*int, error) {
+	const past64Bits = 1 << 63
+	if number, err := anyWholeNumber(body, key); err == nil && number != nil && math.Abs(*number) >= past64Bits {
+		return nil, errors.New(key + " must be a whole number")
+	}
+	value, err := wholeNumber(body, key)
+	if value != nil && (*value < 0 || *value > longestWaitMS) {
+		return nil, fmt.Errorf("%s must be a whole number from 0 to %d", key, longestWaitMS)
+	}
+	return value, err
+}
+
+// textField reads a text body field of at most longest characters, empty when
+// absent; the error is the 422 detail for anything else in it, null included.
+// Port of fanout/_routes._text.
+func textField(body map[string]any, key string, longest int) (string, error) {
+	text, isText := body[key].(string)
+	if _, given := body[key]; given && !isText {
+		return "", errors.New(key + " must be a string")
+	}
+	if utf8.RuneCountInString(text) > longest {
+		return "", fmt.Errorf("%s must be a string of at most %d characters", key, longest)
+	}
+	return text, nil
+}
+
 // groupFromBody is the group that body asks for, or which of its fields is of the
-// wrong type. null stands for the default of a number and of the error pattern.
+// wrong type or out of range. null stands for the default of a number and of the error pattern.
 func groupFromBody(body map[string]any) (*fanout.Group, error) {
 	members, given := body["worker_ids"]
 	workerIDs, isList := StringList(members)
 	if given && !isList {
 		return nil, errors.New("worker_ids must be a list of strings")
 	}
-	name, err := textField(body, "name")
+	if slices.ContainsFunc(workerIDs, func(id string) bool {
+		return !memberID.MatchString(id) || len(id) > serverconfig.MaxSessionIDBytes
+	}) {
+		return nil, errors.New("worker_ids must be a list of session ids")
+	}
+	name, err := textField(body, "name", longestGroupName)
 	if err != nil {
 		return nil, err
 	}
@@ -75,6 +127,9 @@ func groupFromBody(body map[string]any) (*fanout.Group, error) {
 	threshold, badThreshold := finiteNumber(body, "divergence_threshold")
 	if err := cmp.Or(badQuiesce, badMax, badThreshold); err != nil {
 		return nil, err
+	}
+	if threshold != nil && (*threshold < 0 || *threshold > 1) {
+		return nil, errors.New("divergence_threshold must be a number from 0 to 1")
 	}
 	group := &fanout.Group{
 		Name: name, WorkerIDs: append([]string{}, workerIDs...), Mode: "parallel", StopOnFirstError: stop,
@@ -214,7 +269,7 @@ func (s *Server) handleFanoutSend(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	data, badData := textField(body, "data")
+	data, badData := textField(body, "data", math.MaxInt)
 	quiesceMS, badQuiesce := millisecondsField(body, "quiesce_ms")
 	maxResponseMS, badMax := millisecondsField(body, "max_response_ms")
 	if err := cmp.Or(badData, badQuiesce, badMax); err != nil {
@@ -257,7 +312,7 @@ func (s *Server) handleFanoutGrant(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	grantee, err := textField(body, "grantee")
+	grantee, err := textField(body, "grantee", longestGrantee)
 	if err != nil {
 		detailError(w, http.StatusUnprocessableEntity, err.Error())
 		return
