@@ -7,7 +7,11 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
 )
 
 // writeJSON serializes v as JSON with the given status code. It matches the
@@ -98,6 +102,7 @@ func decodeJSONBody(r *http.Request) (map[string]any, bool) {
 		return map[string]any{}, true
 	}
 	dec := json.NewDecoder(r.Body)
+	dec.UseNumber()
 	var m map[string]any
 	if err := dec.Decode(&m); err != nil {
 		// EOF (empty body) is treated as an empty object, matching the
@@ -111,5 +116,56 @@ func decodeJSONBody(r *http.Request) (map[string]any, bool) {
 	if m == nil {
 		m = map[string]any{}
 	}
-	return m, true
+	return plainNumbers(m).(map[string]any), true
+}
+
+// plainNumbers replaces each number in a decoded body, in place, with its
+// float64. One past the largest double stays the json.Number it was written as,
+// which no field reads as a number.
+func plainNumbers(value any) any {
+	switch v := value.(type) {
+	case json.Number:
+		if f, err := v.Float64(); err == nil {
+			return f
+		}
+	case map[string]any:
+		for key, item := range v {
+			v[key] = plainNumbers(item)
+		}
+	case []any:
+		for i, item := range v {
+			v[i] = plainNumbers(item)
+		}
+	}
+	return value
+}
+
+// maxWholeNumber bounds what wholeNumber returns, so that the callers' own
+// arithmetic on it cannot overflow. Nothing they read is anywhere near it.
+const maxWholeNumber = 1 << 53
+
+var wholeNumberText = regexp.MustCompile(`^[+-]?[0-9]+(_[0-9]+)*$`)
+
+// wholeNumber reads an optional integer body field: absent and null both mean
+// it was not given, a fraction is truncated, and digits given as text count. The
+// error is the 422 detail for anything else. Port of routes/_helpers.whole_number.
+func wholeNumber(body map[string]any, key string) (*int, error) {
+	var number float64
+	switch v := body[key].(type) {
+	case nil:
+		return nil, nil
+	case float64:
+		number = v
+	case string:
+		text := strings.TrimSpace(v)
+		if !wholeNumberText.MatchString(text) {
+			return nil, errors.New(key + " must be a whole number")
+		}
+		// Digits alone always parse; past the largest double they are ±Inf.
+		number, _ = strconv.ParseFloat(strings.ReplaceAll(text, "_", ""), 64)
+	default:
+		return nil, errors.New(key + " must be a whole number")
+	}
+	whole := int(max(-maxWholeNumber, min(maxWholeNumber, number)))
+	return &whole, nil
 }
