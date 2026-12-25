@@ -123,7 +123,9 @@ func hijackReadTool(c UtermClient, auth *AuthorizationContext) server.ServerTool
 
 func hijackSendTool(c UtermClient, auth *AuthorizationContext) server.ServerTool {
 	tool := mcpgo.NewTool("hijack_send",
-		mcpgo.WithDescription("Send input to a hijacked worker, optionally guarded by prompt/regex."),
+		mcpgo.WithDescription("Send input to a hijacked worker, optionally guarded by prompt/regex. "+
+			"success means the keys were typed. Keys that are held for approval or kept until the line is "+
+			"complete are not, and status and message say so."),
 		mcpgo.WithString("worker_id", mcpgo.Required()),
 		mcpgo.WithString("hijack_id", mcpgo.Required()),
 		mcpgo.WithString("keys", mcpgo.Required(), mcpgo.Description("Keystrokes to send (escape sequences supported).")),
@@ -149,7 +151,7 @@ func hijackSendTool(c UtermClient, auth *AuthorizationContext) server.ServerTool
 			TimeoutMS:      req.GetInt("timeout_ms", 2000),
 			PollIntervalMS: req.GetInt("poll_interval_ms", 120),
 		})
-		return resultFromObject(m, err)
+		return sendResult(m, err)
 	}
 	return server.ServerTool{Tool: tool, Handler: auth.guard("hijack_send", fn)}
 }

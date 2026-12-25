@@ -7,6 +7,7 @@ package client
 
 import (
 	"context"
+	"fmt"
 	"net/url"
 	"strconv"
 	"time"
@@ -80,7 +81,8 @@ type SendOptions struct {
 }
 
 // Send sends input to a hijacked worker, optionally guarded by a prompt-id or
-// regex expectation.
+// regex expectation. A nil error means that the keys were typed: a server with an
+// input policy may take them and hold them, which is an [APIError] that IsHeld.
 func (c *HijackClient) Send(ctx context.Context, workerID, hijackID string, opts SendOptions) (map[string]any, error) {
 	path, err := c.hp(workerID, hijackID)
 	if err != nil {
@@ -97,7 +99,15 @@ func (c *HijackClient) Send(ctx context.Context, workerID, hijackID string, opts
 	if opts.ExpectRegex != "" {
 		body["expect_regex"] = opts.ExpectRegex
 	}
-	return c.requestObject(ctx, "POST", path+"/send", body, nil, 0)
+	status, answer, err := c.doRequest(ctx, "POST", path+"/send", body, nil, 0)
+	if err != nil {
+		return nil, err
+	}
+	fields := object(answer)
+	if fields["ok"] == false {
+		return nil, &APIError{StatusCode: status, Body: fields, Message: fmt.Sprint(fields["status"])}
+	}
+	return fields, nil
 }
 
 // Step single-steps a hijacked worker loop.
@@ -290,5 +300,6 @@ func (c *HijackClient) QuickConnect(ctx context.Context, connectorType string, o
 // Post is a generic POST helper for API paths not covered by a dedicated
 // method.
 func (c *HijackClient) Post(ctx context.Context, path string, body map[string]any) (any, error) {
-	return c.doRequest(ctx, "POST", path, body, nil, 0)
+	_, answer, err := c.doRequest(ctx, "POST", path, body, nil, 0)
+	return answer, err
 }
