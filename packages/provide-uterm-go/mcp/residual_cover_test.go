@@ -29,12 +29,6 @@ func TestBodyIsRepeatedUnitEmptyBody(t *testing.T) {
 	}
 }
 
-func TestPyStrReprEscapesCarriageReturn(t *testing.T) {
-	if got := pyStrRepr("a\rb"); got != `'a\rb'` {
-		t.Fatalf("pyStrRepr = %q", got)
-	}
-}
-
 func TestHijackHeartbeatDispatch(t *testing.T) {
 	f, tools := hijackFixture()
 	res := invoke(t, findTool(t, tools, "hijack_heartbeat"), map[string]any{

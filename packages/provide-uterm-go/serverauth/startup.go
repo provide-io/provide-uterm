@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -35,6 +36,9 @@ func refuse(format string, args ...any) error { return fmt.Errorf(format, args..
 const highEntropy = "Use at least 32 chars of high-entropy material " +
 	"(e.g. `python -c 'import secrets; print(secrets.token_urlsafe(32))'`)."
 
+// authModes are the values of auth.mode.
+var authModes = []string{"dev_token", "jwt", "header", "api_key", "webhook"}
+
 // ValidateStartup refuses a configuration under which the server would let in
 // callers that it should not. Its errors name settings, never their values. Port
 // of _validate_auth_config, _validate_security_config and
@@ -47,6 +51,8 @@ func ValidateStartup(cfg *serverconfig.UtermServerConfig) error {
 	case mode == "dev" || mode == "none":
 		return refuse("AUTH_MODE=dev and 'none' have been removed for security reasons. " +
 			"Use 'dev_token' for local development or 'jwt' for production.")
+	case !slices.Contains(authModes, mode):
+		return refuse("auth.mode must be one of '%s'; got: %s", strings.Join(authModes, "', '"), screen.PyStrRepr(mode))
 	case mode == "header" && !cfg.Auth.HeaderModeAcknowledged:
 		return refuse("auth.mode='header' requires auth.header_mode_acknowledged=true. " +
 			"This mode trusts X-Principal/X-Role from all callers — only safe behind a reverse proxy.")

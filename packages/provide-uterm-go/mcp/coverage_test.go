@@ -148,12 +148,3 @@ func TestUnescapeUnicode(t *testing.T) {
 		t.Fatalf("bad unicode kept literal: %q", got)
 	}
 }
-
-func TestPyStrReprControlChars(t *testing.T) {
-	if got := pyStrRepr("\x00\x7f"); got != `'\x00\x7f'` {
-		t.Fatalf("control repr: %q", got)
-	}
-	if got := pyStrRepr(`a\b`); got != `'a\\b'` {
-		t.Fatalf("backslash repr: %q", got)
-	}
-}
