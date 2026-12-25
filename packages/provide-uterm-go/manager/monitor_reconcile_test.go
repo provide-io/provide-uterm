@@ -327,7 +327,7 @@ func TestStopProcessTreeForcesKill(t *testing.T) {
 	m.mu.Unlock()
 	// The child ignores SIGTERM, so the graceful wait times out and the tree
 	// is force-killed with SIGKILL.
-	m.PM.stopProcessTree("agent_001", proc, 0, 100*time.Millisecond)
+	m.PM.stopProcessTree("agent_001", proc, 100*time.Millisecond)
 	if err := proc.WaitExit(2 * time.Second); err != nil {
 		t.Fatalf("process still alive after force kill: %v", err)
 	}

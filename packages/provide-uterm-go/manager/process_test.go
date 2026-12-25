@@ -197,10 +197,10 @@ func TestScopeWorkerTokens(t *testing.T) {
 	}
 }
 
-func TestStopProcessTreeFallbackPid(t *testing.T) {
+func TestStopProcessTreeWithoutProcess(t *testing.T) {
 	m := testManager(t, sleepCmd("30"))
-	// A resolved pid <= 0 is a no-op.
-	m.PM.stopProcessTree("agent_x", nil, 0, 10*time.Millisecond)
+	// Nothing was started, so there is nothing to stop.
+	m.PM.stopProcessTree("agent_x", nil, 10*time.Millisecond)
 }
 
 func TestSpawnSwarmPreRegistersAndSpawns(t *testing.T) {
