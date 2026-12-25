@@ -61,7 +61,7 @@ func refusal(decision hub.PolicyDecision) string {
 func approvalWorker(groupID string) string { return "group:" + groupID }
 
 // hold keeps d until somebody decides it.
-func (c *Controller) hold(d *dispatch) Result {
+func (c *Controller) hold(ctx context.Context, d *dispatch) Result {
 	now := c.clock.Wall()
 	request := &hub.ApprovalRequest{
 		ID: c.newID(), WorkerID: approvalWorker(d.group.GroupID), SubmitterID: d.principal.SubjectID,
@@ -70,6 +70,16 @@ func (c *Controller) hold(d *dispatch) Result {
 	}
 	if c.approvals == nil || !c.approvals.Add(request) {
 		return c.refusedResult(d.group.GroupID, d.command, noApprovalStore)
+	}
+	// A group has no events of its own; those of the sessions it would type in
+	// are what somebody who decides about them reads.
+	const shown = 500
+	command := []rune(d.command)
+	for _, workerID := range d.group.WorkerIDs {
+		_, _ = c.hub.AppendEventData(ctx, workerID, "terminal.fanout.hold", map[string]any{
+			"group_id": d.group.GroupID, "command": string(command[:min(len(command), shown)]),
+			"request_id": request.ID, "principal": d.principal.SubjectID,
+		})
 	}
 	result := c.emptyResult(d.group.GroupID, d.command)
 	result.SendID, result.ApprovalID = request.ID, request.ID

@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/capturestate"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
 
@@ -36,7 +37,7 @@ import (
 // and its visibility with it, once it has ended. A share viewer never,
 // whatever its roles.
 
-func (s *Server) registerPreviousSessionRoutes(mux *http.ServeMux) {
+func (s *Server) registerPreviousSessionRoutes(mux *routetable.Table) {
 	mux.HandleFunc("GET /api/previous-sessions", s.authenticated(s.handleListPreviousSessions))
 	mux.HandleFunc("GET /api/previous-sessions/{session_id}", s.authenticated(s.handleGetPreviousSession))
 	mux.HandleFunc("PATCH /api/previous-sessions/{session_id}", s.authenticated(s.handleUpdatePreviousSession))

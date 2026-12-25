@@ -46,26 +46,15 @@ _REPLAY_CACHE_MAX_ENTRIES = 4096
 
 
 class _BoundedReplayCache:
-    """Bounded, TTL-evicted cache of recently-seen response signatures.
+    """The verified response signatures seen lately, oldest first.
 
-    L9 replay protection (layer 1): records each verified IdP response
-    ``signature`` against the wall-clock time it was first seen. A signature
-    presented again while its first-seen timestamp is still within the
-    freshness window (``max_age_s`` — the same window the response-signature
-    timestamp check uses) is reported as a replay.
+    L9 replay protection (layer 1): a signature's digest seen again within
+    ``max_age_s`` of the first time is a replay. Bounded in time and number;
+    past ``max_entries`` the oldest goes, and could be replayed for as long as
+    its timestamp is still good.
 
-    Bounded two ways so an attacker cannot grow it without limit: stale
-    entries (older than ``max_age_s``) are purged on every insert, and the
-    structure is hard-capped at ``max_entries`` with oldest-first eviction
-    (``OrderedDict`` FIFO). A signature is only meaningful for one freshness
-    window anyway, so eviction never weakens protection — a replay outside the
-    window is independently rejected by the signature timestamp check.
-
-    HA caveat: this cache is PER PROVIDER INSTANCE (per process). It does not
-    protect a multi-node / HA deployment where a captured response could be
-    replayed against a *different* instance. The optional nonce binding
-    (``require_response_nonce``) covers that case by binding the response to a
-    per-request nonce.
+    It is per process. A response replayed to another node is caught only by the
+    nonce binding (``require_response_nonce``), and so is one flushed out here.
     """
 
     def __init__(self, max_age_s: float, max_entries: int = _REPLAY_CACHE_MAX_ENTRIES) -> None:
@@ -148,19 +137,17 @@ class WebhookIdentityProvider(IdentityProvider):
         # by the per-instance replay cache (layer 1). Set True for HA / strict
         # request↔response binding where the per-instance cache isn't shared.
         self.require_response_nonce = require_response_nonce
-        # L9 layer 1: per-instance bounded replay cache keyed on the response
-        # signature, windowed to the same freshness horizon the signature check
-        # uses so the two reject overlapping (but together cover the full
-        # threat: in-window verbatim replay AND out-of-window stale timestamp).
+        # L9 layer 1. A signature is good from one freshness window before its
+        # timestamp until one after, so this long after it was first seen, too.
         from provide.uterm.server.webhook_signing import _DEFAULT_MAX_AGE_S
 
-        self._replay_cache = _BoundedReplayCache(max_age_s=_DEFAULT_MAX_AGE_S)
+        self._replay_cache = _BoundedReplayCache(max_age_s=2 * _DEFAULT_MAX_AGE_S)
 
     async def resolve_principal(self, connection: Request | WebSocket) -> Principal | None:
         import json
 
         from provide.uterm.server import _http
-        from provide.uterm.server.webhook_signing import build_webhook_signature, verify_webhook_signature
+        from provide.uterm.server.webhook_signing import build_webhook_signature, verified_digest
 
         all_headers = dict(getattr(connection, "headers", {}))
         all_cookies = dict(getattr(connection, "cookies", {}))
@@ -198,66 +185,66 @@ class WebhookIdentityProvider(IdentityProvider):
         inject_trace_context(req_headers)
 
         try:
-            from provide.uterm.server.egress import assert_webhook_target_allowed
+            resp = await _http.send_checked(
+                "POST",
+                self.url,
+                timeout=self.timeout_s,
+                egress_proxy_url=self._egress_proxy_url,
+                content=body,
+                headers=req_headers,
+            )
+            if not resp.ok:
+                raise ValueError(f"HTTP {resp.status_code}")
 
-            route = await assert_webhook_target_allowed(self.url, egress_proxy_url=self._egress_proxy_url)
-            async with _http.async_client(timeout=self.timeout_s, route=route) as client:
-                resp = await client.post(self.url, content=body, headers=req_headers)
-                resp.raise_for_status()
-
-                # 1f: authenticate the RESPONSE itself. Verify the HMAC signature
-                # over the RAW response bytes (resp.content) BEFORE trusting any
-                # of its fields — a MITM/compromised transport could otherwise
-                # forge a principal. A failed check raises into the except below
-                # so the on_failure (deny/viewer) + audit path fires. The
-                # principal is then built from json.loads(resp.content) so the
-                # parsed data and the verified bytes can never diverge.
-                if self.require_signed_response and not verify_webhook_signature(
-                    self.secret or "",
+            # 1f: authenticate the RESPONSE itself. Verify the HMAC signature
+            # over the RAW response bytes (resp.content) BEFORE trusting any
+            # of its fields — a MITM/compromised transport could otherwise
+            # forge a principal. A failed check raises into the except below
+            # so the on_failure (deny/viewer) + audit path fires. The
+            # principal is then built from json.loads(resp.content) so the
+            # parsed data and the verified bytes can never diverge.
+            if self.require_signed_response:
+                now = time.time()
+                digest = verified_digest(
+                    self.secret,
                     resp.content,
                     resp.headers.get("X-Uterm-Signature"),
                     resp.headers.get("X-Uterm-Timestamp"),
-                ):
+                    now=now,
+                )
+                if digest is None:
                     raise ValueError("webhook IdP response signature verification failed")
-
-                # L9 layer 1: reject a verbatim replay. A signature is only valid
-                # for one freshness window, so an attacker can only replay a
-                # captured (signature, timestamp) pair while the signature check
-                # above still accepts it — exactly the window this cache covers.
-                # The first delivery records the signature; an identical signature
-                # presented again within the window is a replay → rejected. (Skip
-                # when there is no signature header to key on; the verbatim-replay
-                # vector only exists once a response is signed.)
-                resp_sig = resp.headers.get("X-Uterm-Signature")
-                if resp_sig and self._replay_cache.seen_or_record(resp_sig, now=time.time()):
+                # L9 layer 1. By the digest, not the header, which whoever
+                # replays an answer may spell in another way that verifies.
+                if self._replay_cache.seen_or_record(digest, now=now):
                     raise ValueError("webhook IdP response replay detected")
 
-                data = json.loads(resp.content)
+            data = json.loads(resp.content)
 
-                # L9 layer 2/3: bind the response to this request via the nonce.
-                # ``echoed`` is what the IdP returned in its signed body.
-                #   * require_response_nonce=True → the echo MUST be present and
-                #     match (else reject) — strict request↔response binding.
-                #   * require_response_nonce=False → a present echo must still
-                #     match (a present-but-wrong nonce is an attack → reject); an
-                #     absent echo falls through to the replay-cache protection.
-                echoed = data.get("nonce")
-                if self.require_response_nonce:
-                    if echoed is None or not hmac.compare_digest(str(echoed), nonce):
-                        raise ValueError("webhook IdP response nonce missing or mismatched")
-                elif echoed is not None and not hmac.compare_digest(str(echoed), nonce):
-                    raise ValueError("webhook IdP response nonce mismatched")
+            # L9 layer 2/3: bind the response to this request via the nonce.
+            # ``echoed`` is what the IdP returned in its signed body.
+            #   * require_response_nonce=True → the echo MUST be present and
+            #     match (else reject) — strict request↔response binding.
+            #   * require_response_nonce=False → a present echo must still
+            #     match (a present-but-wrong nonce is an attack → reject); an
+            #     absent echo falls through to the replay-cache protection.
+            echoed = data.get("nonce")
+            if self.require_response_nonce:
+                if echoed is None or not hmac.compare_digest(str(echoed), nonce):
+                    raise ValueError("webhook IdP response nonce missing or mismatched")
+            elif echoed is not None and not hmac.compare_digest(str(echoed), nonce):
+                raise ValueError("webhook IdP response nonce mismatched")
 
-                # Filter roles to the known allow-list: a compromised or
-                # MITM'd IDP webhook must not be able to mint a privileged role
-                # (e.g. admin) outside the recognised set.
-                return Principal(
-                    subject_id=data["subject_id"],
-                    roles=_filter_known_roles(data.get("roles", [_DEFAULT_ROLE])),
-                    scopes=frozenset(data.get("scopes", [])),
-                    claims=data.get("claims", {}),
-                    display_name=data.get("display_name"),
-                )
+            # Filter roles to the known allow-list: a compromised or
+            # MITM'd IDP webhook must not be able to mint a privileged role
+            # (e.g. admin) outside the recognised set.
+            return Principal(
+                subject_id=data["subject_id"],
+                roles=_filter_known_roles(data.get("roles", [_DEFAULT_ROLE])),
+                scopes=frozenset(data.get("scopes", [])),
+                claims=data.get("claims", {}),
+                display_name=data.get("display_name"),
+            )
         except Exception as exc:
             shown, error = display_url(self.url), _http.error_text(exc)
             logger.warning(

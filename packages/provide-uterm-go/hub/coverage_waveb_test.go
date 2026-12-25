@@ -40,7 +40,7 @@ func TestFacadeThinDelegators(t *testing.T) {
 	if _, err := h.SetWorkerHello(bg(), "w1", InputModeHijack, nil); err != nil {
 		t.Fatal(err)
 	}
-	h.UpdateLastSnapshot(bg(), "w1", map[string]any{"screen": "s"})
+	h.CommitSnapshot("w1", worker, map[string]any{"screen": "s"})
 	_ = h.ActivateBrowserBroadcasts(bg(), "w1", ws)
 
 	// Lease facades.

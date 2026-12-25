@@ -93,8 +93,15 @@ const maxRecordDepth = 64
 
 // Verify verifies an on-disk JSONL audit log. Every log gets a verdict:
 // a line that is not UTF-8, not JSON, holds a lone surrogate or nests deeper
-// than maxRecordDepth is an "unparseable line". Mirrors verify_audit_log.
-func Verify(path string, head *Head) Result {
+// than maxRecordDepth is an "unparseable line". With a head, the log has to end
+// at it. Mirrors verify_audit_log.
+func Verify(path string, head *Head) Result { return verifyFile(path, head, nil) }
+
+// VerifyThrough is Verify for a log that once ended at checkpoint and may have
+// gone on since: one of its records has to be that one.
+func VerifyThrough(path string, checkpoint *Head) Result { return verifyFile(path, nil, checkpoint) }
+
+func verifyFile(path string, head, checkpoint *Head) Result {
 	log, err := os.ReadFile(path) //nolint:gosec // path is an operator-supplied audit log
 	if err != nil {
 		return Result{Reason: "audit log not found"}
@@ -118,7 +125,7 @@ func Verify(path string, head *Head) Result {
 		}
 		records = append(records, rec)
 	}
-	return verifyRecords(records, head)
+	return verifyRecords(records, head, checkpoint)
 }
 
 // errDuplicateField: a JSON object names one field twice.
@@ -226,14 +233,16 @@ func decodeUnique(dec *json.Decoder) (any, error) {
 // chain. Mirrors verify_records: the first record establishes the starting
 // sequence; thereafter seq must strictly increment by 1, each prev_hash must
 // equal the running hash, and each record_hash must equal the recomputed
-// canonical hash. On the FIRST failure a non-ok result is returned.
-func verifyRecords(records []map[string]any, head *Head) Result {
+// canonical hash. On the FIRST failure a non-ok result is returned. The last
+// record has to be head, and some record checkpoint, where they are given.
+func verifyRecords(records []map[string]any, head, checkpoint *Head) Result {
 	prev := GenesisHash
 	var expectedSeq int64
 	haveExpected := false
 	count := 0
 	var lastSeq *int64
 	var lastHash *string
+	passed := checkpoint == nil
 
 	for _, record := range records {
 		count++
@@ -266,16 +275,17 @@ func verifyRecords(records []map[string]any, head *Head) Result {
 		prev = rh
 		sc := seq
 		lastSeq, lastHash = &sc, &rh
+		passed = passed || *checkpoint == Head{seq, rh}
 		expectedSeq++
 	}
 
 	if head != nil {
-		match := lastSeq != nil && lastHash != nil && *lastSeq == head.Seq && *lastHash == head.Hash
-		if !match {
-			return Result{
-				Count: count, HeadSeq: lastSeq, HeadHash: lastHash, FirstBadSeq: lastSeq,
-				Reason: "head mismatch — log truncated or rolled back",
-			}
+		passed = passed && lastSeq != nil && Head{*lastSeq, *lastHash} == *head
+	}
+	if !passed {
+		return Result{
+			Count: count, HeadSeq: lastSeq, HeadHash: lastHash, FirstBadSeq: lastSeq,
+			Reason: "head mismatch — log truncated or rolled back",
 		}
 	}
 	return Result{OK: true, Count: count, HeadSeq: lastSeq, HeadHash: lastHash}

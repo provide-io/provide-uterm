@@ -70,6 +70,8 @@ logger = logging.getLogger(__name__)
 # finishes, then discarded. See _resolve_owner_via_hook.
 _hook_tasks: set[asyncio.Task[None]] = set()
 
+_RELAY_TIMEOUT_S = 5.0
+
 _TTY_SLUG_RE = re.compile(r"[^a-zA-Z0-9]+")
 
 
@@ -81,21 +83,20 @@ async def _forward_to_relay(
     from provide.uterm.server import _http
 
     try:
-        from provide.uterm.server.egress import assert_webhook_target_allowed
-
         # L11: guard the outbound POST against SSRF/exfiltration before sending —
         # a relay_url pointing at a cloud-metadata IP (or a rebound internal host)
         # would otherwise leak PAM event data + the relay bearer token. On a
         # blocked target this raises EgressBlockedError, which the except below
         # already swallows (log + skip the POST), so the PAM loop never crashes.
-        route = await assert_webhook_target_allowed(relay_url, egress_proxy_url=egress_proxy_url)
-
-        async with _http.async_client(timeout=5.0, route=route) as client:
-            await client.post(
-                url,
-                json=event_json,
-                headers={"Authorization": f"Bearer {relay_token}"},
-            )
+        await _http.send_checked(
+            "POST",
+            url,
+            timeout=_RELAY_TIMEOUT_S,
+            egress_proxy_url=egress_proxy_url,
+            read=False,
+            json=event_json,
+            headers={"Authorization": f"Bearer {relay_token}"},
+        )
     except Exception as exc:
         logger.warning("pam_relay_forward_failed url=%s error=%s", display_url(url), _http.error_text(exc))
 
@@ -108,27 +109,26 @@ async def _create_relay_tunnel(
     from provide.uterm.server import _http
 
     try:
-        from provide.uterm.server.egress import assert_webhook_target_allowed
-
         # L11: same egress guard as _forward_to_relay — refuse to POST tunnel
         # provisioning (which carries the relay bearer token) to a metadata IP or
         # rebound internal host. EgressBlockedError lands in the except below,
         # which logs and returns None — the existing failure path for this call.
-        route = await assert_webhook_target_allowed(relay_url, egress_proxy_url=egress_proxy_url)
-
-        async with _http.async_client(timeout=5.0, route=route) as client:
-            resp = await client.post(
-                url,
-                json={
-                    "session_id": session_id,
-                    "display_name": display_name,
-                    "tunnel_type": "terminal",
-                },
-                headers={"Authorization": f"Bearer {relay_token}"},
-            )
-            resp.raise_for_status()
-            data = resp.json()
-            return str(data["worker_token"]), str(data["ws_endpoint"])
+        resp = await _http.send_checked(
+            "POST",
+            url,
+            timeout=_RELAY_TIMEOUT_S,
+            egress_proxy_url=egress_proxy_url,
+            json={
+                "session_id": session_id,
+                "display_name": display_name,
+                "tunnel_type": "terminal",
+            },
+            headers={"Authorization": f"Bearer {relay_token}"},
+        )
+        if not resp.ok:
+            raise ValueError(f"HTTP {resp.status_code}")
+        data = resp.json()
+        return str(data["worker_token"]), str(data["ws_endpoint"])
     except Exception as exc:
         logger.warning("create_relay_tunnel_failed url=%s error=%s", display_url(url), _http.error_text(exc))
         return None
@@ -398,7 +398,7 @@ async def _on_open(
             worker_token, ws_endpoint = result
             connector = _get_connector(registry, session_id)
             if connector is not None:
-                bridge = PamTunnelBridge(ws_endpoint, worker_token, connector)
+                bridge = PamTunnelBridge(ws_endpoint, worker_token, connector, egress_proxy_url=egress_proxy_url)
                 try:
                     await bridge.start()
                     bridges[session_id] = bridge

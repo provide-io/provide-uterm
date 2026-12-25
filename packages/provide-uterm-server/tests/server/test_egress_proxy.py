@@ -8,23 +8,17 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import datetime as dt
 import json
 import logging
 import re
 import socket
-import ssl
 import time
-from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx2
 import pytest
-from cryptography import x509
-from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec
 
 from provide.uterm.server import _http, egress, pam_integration
 from provide.uterm.server._net import EgressRoute
@@ -32,10 +26,11 @@ from provide.uterm.server.app.factory_sweeps import node_registry_heartbeat
 from provide.uterm.server.config import config_from_mapping
 from provide.uterm.server.models import PamConfig, SecurityConfig, ServerConfig
 from provide.uterm.server.webhooks import WebhookConfig, WebhookManager
+from tests.helpers.loopback_proxy import Proxy, Target, listening, server_tls
 from tests.helpers.operator_webhooks import OPERATOR_WEBHOOKS
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    pass
 
 _NAME = "hook.example"
 _SETTING = "http://proxy.example:3128"
@@ -47,99 +42,6 @@ def _no_retries_and_no_dns(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("provide.uterm.server.webhooks._RETRY_DELAYS", ())
     # A proxy-only network: no target name resolves here.
     monkeypatch.setattr(egress, "_resolve_cached", AsyncMock(side_effect=socket.gaierror("no such host")))
-
-
-async def _head(reader: asyncio.StreamReader) -> str:
-    return (await reader.readuntil(b"\r\n\r\n")).decode()
-
-
-class _Target:
-    """A server that keeps the requests it got."""
-
-    def __init__(self) -> None:
-        self.requests: list[str] = []
-        self.port = 0
-
-    async def serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        self.requests.append(await _head(reader))
-        writer.write(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
-        await writer.drain()
-        writer.close()
-
-
-class _Proxy(_Target):
-    """A forward proxy that takes every request to ``upstream``, whatever it names."""
-
-    def __init__(self, upstream: _Target, *, refuse: bool = False) -> None:
-        super().__init__()
-        self._upstream = upstream
-        self._refuse = refuse
-
-    async def serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        head = await _head(reader)
-        self.requests.append(head)
-        if self._refuse:
-            writer.write(b"HTTP/1.1 407 Proxy Authentication Required\r\nContent-Length: 0\r\n\r\n")
-            await writer.drain()
-            writer.close()
-            return
-        up_reader, up_writer = await asyncio.open_connection("127.0.0.1", self._upstream.port)
-        if head.startswith("CONNECT "):
-            writer.write(b"HTTP/1.1 200 Connection established\r\n\r\n")
-        else:
-            up_writer.write(head.encode())
-
-        async def pump(source: asyncio.StreamReader, sink: asyncio.StreamWriter) -> None:
-            while data := await source.read(65536):
-                sink.write(data)
-                await sink.drain()
-            sink.close()
-
-        await asyncio.gather(pump(reader, up_writer), pump(up_reader, writer), return_exceptions=True)
-
-
-@asynccontextmanager
-async def _listening(*servers: _Target, tls: ssl.SSLContext | None = None) -> AsyncIterator[None]:
-    """Run the servers on free loopback ports; ``tls`` applies to the first."""
-    started = []
-    for index, server in enumerate(servers):
-        listener = await asyncio.start_server(server.serve, "127.0.0.1", 0, ssl=tls if index == 0 else None)
-        server.port = listener.sockets[0].getsockname()[1]
-        started.append(listener)
-    try:
-        yield
-    finally:
-        for listener in started:
-            listener.close()
-
-
-def _server_tls(directory: Path, name: str, monkeypatch: pytest.MonkeyPatch) -> ssl.SSLContext:
-    """A TLS identity for *name* that the client trusts."""
-    key = ec.generate_private_key(ec.SECP256R1())
-    subject = x509.Name([x509.NameAttribute(x509.NameOID.COMMON_NAME, name)])
-    now = dt.datetime.now(dt.UTC)
-    certificate = (
-        x509.CertificateBuilder()
-        .subject_name(subject)
-        .issuer_name(subject)
-        .public_key(key.public_key())
-        .serial_number(x509.random_serial_number())
-        .not_valid_before(now - dt.timedelta(hours=1))
-        .not_valid_after(now + dt.timedelta(hours=1))
-        .add_extension(x509.SubjectAlternativeName([x509.DNSName(name)]), critical=False)
-        .sign(key, hashes.SHA256())
-    )
-    pem = directory / "server.pem"
-    pem.write_bytes(
-        key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
-        + certificate.public_bytes(serialization.Encoding.PEM)
-    )
-    trusted = directory / "ca.pem"
-    trusted.write_bytes(certificate.public_bytes(serialization.Encoding.PEM))
-    monkeypatch.setenv("SSL_CERT_FILE", str(trusted))
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(pem)
-    return context
 
 
 async def _deliver(url: str, proxy: str | None, **options: Any) -> dict[str, int]:
@@ -156,9 +58,9 @@ async def _deliver(url: str, proxy: str | None, **options: Any) -> dict[str, int
 
 
 async def test_https_goes_through_a_connect_tunnel(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    target = _Target()
-    proxy = _Proxy(target)
-    async with _listening(target, proxy, tls=_server_tls(tmp_path, _NAME, monkeypatch)):
+    target = Target()
+    proxy = Proxy(target)
+    async with listening(target, proxy, tls=server_tls(tmp_path, _NAME, monkeypatch)):
         assert await _deliver(f"https://{_NAME}/in", f"http://127.0.0.1:{proxy.port}") == {}
     [connect] = proxy.requests
     assert connect.startswith(f"CONNECT {_NAME}:443 HTTP/1.1\r\n")
@@ -168,9 +70,9 @@ async def test_https_goes_through_a_connect_tunnel(tmp_path: Path, monkeypatch: 
 
 
 async def test_an_ipv6_target_is_bracketed_for_the_proxy() -> None:
-    target = _Target()
-    proxy = _Proxy(target, refuse=True)
-    async with _listening(target, proxy):
+    target = Target()
+    proxy = Proxy(target, refuse=True)
+    async with listening(target, proxy):
         for url in ("https://[2606:2800:220:1::1]/in", "http://[2606:2800:220:1::1]:8080/in"):
             await _deliver(url, f"http://127.0.0.1:{proxy.port}")
     assert [request.split(" HTTP/")[0] for request in proxy.requests] == [
@@ -182,10 +84,10 @@ async def test_an_ipv6_target_is_bracketed_for_the_proxy() -> None:
 async def test_a_proxy_reached_over_tls_is_verified_by_its_own_name(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    target = _Target()
-    proxy = _Proxy(target)
-    async with _listening(target):
-        async with _listening(proxy, tls=_server_tls(tmp_path, "proxy.example", monkeypatch)):
+    target = Target()
+    proxy = Proxy(target)
+    async with listening(target):
+        async with listening(proxy, tls=server_tls(tmp_path, "proxy.example", monkeypatch)):
             with patch.object(egress, "_resolve_cached", AsyncMock(return_value=("127.0.0.1",))):
                 assert await _deliver(f"http://{_NAME}/in", f"https://proxy.example:{proxy.port}") == {}
                 counted = await _deliver(f"http://{_NAME}/in", f"https://other.example:{proxy.port}")
@@ -195,18 +97,18 @@ async def test_a_proxy_reached_over_tls_is_verified_by_its_own_name(
 
 async def test_the_tunnel_ends_at_the_named_target_or_nowhere(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The proxy hands the tunnel to somebody else, who has a certificate for another name."""
-    target = _Target()
-    proxy = _Proxy(target)
-    async with _listening(target, proxy, tls=_server_tls(tmp_path, "other.example", monkeypatch)):
+    target = Target()
+    proxy = Proxy(target)
+    async with listening(target, proxy, tls=server_tls(tmp_path, "other.example", monkeypatch)):
         counted = await _deliver(f"https://{_NAME}/in", f"http://127.0.0.1:{proxy.port}")
     assert counted == {"webhook_delivery_giving_up_total": 1}
     assert target.requests == []
 
 
 async def test_plain_http_is_requested_from_the_proxy() -> None:
-    target = _Target()
-    proxy = _Proxy(target)
-    async with _listening(target, proxy):
+    target = Target()
+    proxy = Proxy(target)
+    async with listening(target, proxy):
         assert await _deliver(f"http://{_NAME}:8080/in?a=b", f"http://127.0.0.1:{proxy.port}") == {}
     [request] = proxy.requests
     assert request.startswith(f"POST http://{_NAME}:8080/in?a=b HTTP/1.1\r\n")
@@ -214,9 +116,9 @@ async def test_plain_http_is_requested_from_the_proxy() -> None:
 
 @pytest.mark.parametrize("caller", OPERATOR_WEBHOOKS)
 async def test_every_operator_webhook_uses_it(caller: str) -> None:
-    target = _Target()
-    proxy = _Proxy(target)
-    async with _listening(target, proxy):
+    target = Target()
+    proxy = Proxy(target)
+    async with listening(target, proxy):
         options = {"egress_proxy_url": f"http://127.0.0.1:{proxy.port}"}
         await asyncio.wait_for(OPERATOR_WEBHOOKS[caller](f"http://{_NAME}:8080/in", options), timeout=10)
     assert [request.split(" ")[1].startswith(f"http://{_NAME}:8080/in") for request in proxy.requests] == [True]
@@ -226,11 +128,11 @@ async def test_the_credentials_are_sent_to_the_proxy_and_never_logged(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     caplog.set_level(logging.DEBUG)
-    target = _Target()
-    proxy = _Proxy(target)
-    refusing = _Proxy(target, refuse=True)
+    target = Target()
+    proxy = Proxy(target)
+    refusing = Proxy(target, refuse=True)
     setting = "http://ops:hunter%402@127.0.0.1"  # pragma: allowlist secret
-    async with _listening(target, proxy, refusing, tls=_server_tls(tmp_path, _NAME, monkeypatch)):
+    async with listening(target, proxy, refusing, tls=server_tls(tmp_path, _NAME, monkeypatch)):
         assert await _deliver(f"https://{_NAME}/in", f"{setting}:{proxy.port}") == {}
         await _deliver(f"https://{_NAME}/in", f"{setting}:{refusing.port}")
         # A proxy that is not there.
@@ -248,8 +150,8 @@ async def test_the_credentials_are_sent_to_the_proxy_and_never_logged(
 @pytest.mark.parametrize("scheme", ["http", "https"])
 async def test_no_direct_connection_when_the_proxy_is_down(scheme: str) -> None:
     """The target is up and its name resolves; only the proxy is missing."""
-    target = _Target()
-    async with _listening(target):
+    target = Target()
+    async with listening(target):
         with patch.object(egress, "_resolve_cached", AsyncMock(return_value=("127.0.0.1",))):
             counted = await _deliver(f"{scheme}://{_NAME}:{target.port}/in", "http://127.0.0.1:1")
     assert counted == {"webhook_delivery_giving_up_total": 1}
@@ -267,9 +169,9 @@ async def test_a_proxy_name_that_leads_nowhere_good_is_an_unreachable_proxy(answ
 
 
 async def test_the_proxy_is_dialled_at_the_address_that_was_checked() -> None:
-    target = _Target()
-    proxy = _Proxy(target)
-    async with _listening(target, proxy):
+    target = Target()
+    proxy = Proxy(target)
+    async with listening(target, proxy):
         # The first of its addresses refuses the connection.
         lookup = AsyncMock(return_value=("::1", "127.0.0.1"))
         with patch.object(egress, "_resolve_cached", lookup):
@@ -297,8 +199,8 @@ _REFUSED = [
 
 @pytest.mark.parametrize("host", _REFUSED)
 async def test_a_metadata_literal_never_reaches_the_proxy(host: str) -> None:
-    proxy = _Proxy(_Target())
-    async with _listening(proxy):
+    proxy = Proxy(Target())
+    async with listening(proxy):
         url = f"http://{host}/latest"
         setting = f"http://127.0.0.1:{proxy.port}"
         assert await _deliver(url, setting) == {"webhook_delivery_blocked_total": 1}
@@ -326,10 +228,10 @@ async def test_the_scheme_and_host_rules_hold_with_a_proxy(url: str) -> None:
 async def test_a_proxy_from_the_environment_is_ignored(
     caller: str, setting: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    target = _Target()
-    chosen = _Proxy(target)
-    hostile = _Proxy(target)
-    async with _listening(target, chosen, hostile):
+    target = Target()
+    chosen = Proxy(target)
+    hostile = Proxy(target)
+    async with listening(target, chosen, hostile):
         for name in _AMBIENT:
             monkeypatch.setenv(name, f"http://127.0.0.1:{hostile.port}")
             monkeypatch.setenv(name.upper(), f"http://127.0.0.1:{hostile.port}")
@@ -352,9 +254,9 @@ async def test_a_proxy_from_the_environment_is_ignored(
 
 @pytest.mark.parametrize("host", ["127.0.0.1", "localhost", "app.localhost", "LOCALHOST."])
 async def test_a_permitted_loopback_destination_is_dialled_directly(host: str) -> None:
-    target = _Target()
-    proxy = _Proxy(target)
-    async with _listening(target, proxy):
+    target = Target()
+    proxy = Proxy(target)
+    async with listening(target, proxy):
         url = f"http://{host}:{target.port}/in"
         setting = f"http://127.0.0.1:{proxy.port}"
         manager = WebhookManager(egress_proxy_url=setting, allow_loopback_destinations=True)
@@ -391,9 +293,9 @@ async def test_registration_does_not_resolve_a_name_the_proxy_will() -> None:
 
 
 async def test_a_pooled_client_closes_its_proxy_connections() -> None:
-    target = _Target()
-    proxy = _Proxy(target)
-    async with _listening(target, proxy):
+    target = Target()
+    proxy = Proxy(target)
+    async with listening(target, proxy):
         client = _http.async_client(timeout=5.0, route=EgressRoute())
         route = EgressRoute(("127.0.0.1",), f"http://127.0.0.1:{proxy.port}")
         for _ in range(2):
@@ -437,8 +339,8 @@ async def test_discovery_heartbeats_are_given_it(monkeypatch: pytest.MonkeyPatch
 async def test_a_pam_login_reports_through_it(monkeypatch: pytest.MonkeyPatch) -> None:
     """From the config to the owner hook and the relay, for the open and the close."""
     pam_listener = pytest.importorskip("provide.uterm.pty.pam_listener")
-    target = _Target()
-    proxy = _Proxy(target)
+    target = Target()
+    proxy = Proxy(target)
     login = {"username": "alice", "tty": "/dev/pts/3", "pid": 1234, "mode": "capture"}
     capture_socket = "/run/uterm/uterm-cap-1234.sock"
 
@@ -454,7 +356,7 @@ async def test_a_pam_login_reports_through_it(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setattr(pam_listener, "PamNotifyListener", Listener)
     monkeypatch.setattr(pam_integration, "capture_socket_allowed", lambda *_args: True)
     registry = MagicMock(create_session=AsyncMock(), delete_session=AsyncMock(), update_session=AsyncMock())
-    async with _listening(target, proxy):
+    async with listening(target, proxy):
         config = ServerConfig(
             pam=PamConfig(
                 notify_socket="/run/uterm/notify.sock",

@@ -356,7 +356,8 @@ class TermBridge:
     async def _run(self) -> None:
         try:
             import websockets
-            from websockets.exceptions import InvalidProxy, InvalidURI
+
+            from provide.uterm.transports.ws_dial import unquoted
         except ImportError:  # pragma: no cover
             logger.warning("term_bridge_no_websockets worker_id=%s", self._worker_id)
             return
@@ -374,13 +375,16 @@ class TermBridge:
                 # future websockets default change doesn't silently regress.
                 # ping_timeout=20 is more forgiving than the 20s default for
                 # slow LAN/WAN paths.
-                async with websockets.connect(
-                    url,
-                    max_size=self._max_ws_message_bytes,
-                    ping_interval=TerminalDefaults.WS_PING_INTERVAL,
-                    ping_timeout=TerminalDefaults.WS_PING_TIMEOUT,
-                    close_timeout=TerminalDefaults.WS_CLOSE_TIMEOUT,
-                ) as ws:
+                async with (
+                    unquoted(url),
+                    websockets.connect(
+                        url,
+                        max_size=self._max_ws_message_bytes,
+                        ping_interval=TerminalDefaults.WS_PING_INTERVAL,
+                        ping_timeout=TerminalDefaults.WS_PING_TIMEOUT,
+                        close_timeout=TerminalDefaults.WS_CLOSE_TIMEOUT,
+                    ) as ws,
+                ):
                     attempt = 0  # reset backoff on successful connect
                     await self._handle_connection(ws)
             except asyncio.CancelledError:
@@ -389,8 +393,7 @@ class TermBridge:
                 logger.warning(
                     "term_bridge_disconnected worker_id=%s error=%s attempt=%d",
                     self._worker_id,
-                    # These two quote the URL they refuse.
-                    type(exc).__name__ if isinstance(exc, (InvalidURI, InvalidProxy)) else exc,
+                    exc,
                     attempt,
                 )
                 # Permanent failures (auth rejected, wrong URL) will never resolve

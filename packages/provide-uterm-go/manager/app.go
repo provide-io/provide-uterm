@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 )
 
 // Server wires an AgentManager to an http.ServeMux, mirroring the FastAPI app
@@ -19,6 +20,7 @@ import (
 type Server struct {
 	M      *AgentManager
 	getenv func(string) string
+	routes *routetable.Table
 }
 
 // AppOptions configures CreateManagerApp.
@@ -102,7 +104,8 @@ func CreateManagerApp(cfg ManagerConfig, opts AppOptions) (*Server, http.Handler
 // an http.Handler, not the *ServeMux, precisely so that wrapper cannot be
 // dropped by a caller that mounts the routes itself.
 func (s *Server) Routes() http.Handler {
-	mux := http.NewServeMux()
+	mux := routetable.New()
+	s.routes = mux
 	// Health + swarm control (spawn.py).
 	mux.HandleFunc("GET /health", s.handleHealth)
 	mux.HandleFunc("POST /swarm/spawn", s.handleSpawn)
@@ -135,7 +138,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /agent/{agent_id}/events", s.handleAgentEvents)
 	// Worker status self-report (agent_update.py).
 	mux.HandleFunc("POST /agent/{agent_id}/status", s.handleUpdateStatus)
-	return routeFallback(mux)
+	return routeFallback(mux.ServeMux)
 }
 
 // corsMiddleware applies a credentialed CORS policy for the given allowlist.

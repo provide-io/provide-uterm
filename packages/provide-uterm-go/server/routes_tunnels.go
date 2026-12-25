@@ -8,6 +8,8 @@ package server
 import (
 	"net/http"
 	"strings"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 )
 
 // registerTunnelRoutes wires POST /api/connect (quick-connect) plus the full
@@ -15,7 +17,7 @@ import (
 // consumer from app/routes_wiring.py. The lifecycle routes are registered by
 // registerTunnelLifecycleRoutes (routes_tunnels_full.go), backed by the tunnel
 // package (BLAKE2b token hashing, one-time invites, share cookies).
-func (s *Server) registerTunnelRoutes(mux *http.ServeMux) {
+func (s *Server) registerTunnelRoutes(mux *routetable.Table) {
 	mux.HandleFunc("POST /api/connect", s.authenticated(s.handleQuickConnect))
 	s.registerTunnelLifecycleRoutes(mux)
 }

@@ -57,6 +57,7 @@ IDS: list[tuple[str, str]] = [
     ("a fragment", "a#b"),
     ("a space", "a b"),
     ("a newline", "a\nb"),
+    ("a newline after it", "a\n"),
     ("a null byte", "a\x00b"),
     ("a colon", "a:b"),
     ("an at sign", "a@b"),

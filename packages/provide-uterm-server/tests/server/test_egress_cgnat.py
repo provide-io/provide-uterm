@@ -40,12 +40,12 @@ import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
 
-from provide.uterm.server import create_server_app, default_server_config
+from provide.uterm.server import _http, create_server_app, default_server_config
 from provide.uterm.server.config import config_from_mapping
 from provide.uterm.server.egress import EgressBlockedError, assert_connector_target_allowed, assert_ip_allowed
 
@@ -145,17 +145,9 @@ def test_cgnat_hostname_refused_at_registration() -> None:
         assert resp.json()["detail"] == GUARD_MESSAGE
 
 
-def _post_mock() -> tuple[MagicMock, AsyncMock]:
-    """Return (stub ``httpx2.AsyncClient`` class, its ``post`` AsyncMock)."""
-    response = MagicMock(name="response")
-    response.is_success = True
-    response.status_code = 200
-    post = AsyncMock(name="post", return_value=response)
-    http = MagicMock(name="client")
-    http.__aenter__ = AsyncMock(return_value=http)
-    http.__aexit__ = AsyncMock(return_value=False)
-    http.post = post
-    return MagicMock(name="AsyncClient", return_value=http), post
+def _post_mock() -> AsyncMock:
+    """Stands in for the request itself, with a receiver that takes every event."""
+    return AsyncMock(name="send_checked", return_value=_http.Answer(200))
 
 
 @pytest.mark.parametrize(("resolved", "delivers"), [("100.64.0.1", False), ("93.184.216.34", True)])
@@ -176,9 +168,9 @@ def test_cgnat_rebind_refused_at_delivery(resolved: str, delivers: bool) -> None
         metrics = client.app.state.uterm_metrics  # type: ignore[union-attr]
         cfg = manager.get_webhook(resp.json()["webhook_id"])
 
-        client_cls, post = _post_mock()
+        post = _post_mock()
         with (
-            patch("httpx2.AsyncClient", client_cls),
+            patch("provide.uterm.server.webhooks._http.send_checked", post),
             patch.object(manager, "_resolver", lambda _host: (resolved,)),
         ):
             asyncio.run(manager._deliver(cfg, {"type": "snapshot"}))

@@ -179,6 +179,10 @@ func (h *semanticHub) Broadcast(_ context.Context, workerID string, message map[
 	return nil
 }
 
+func (*semanticHub) AppendEventData(context.Context, string, string, map[string]any) (map[string]any, error) {
+	return nil, nil
+}
+
 func (h *semanticHub) EventBus() *hub.EventBus { return h.bus }
 
 // semanticRouteSocket is a worker or an observer of the served scenarios. It says

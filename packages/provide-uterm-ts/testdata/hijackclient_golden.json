@@ -115,6 +115,12 @@
       "error": "invalid worker_id: 'a\\nb'"
     },
     {
+      "name": "a newline after it",
+      "id": "a\n",
+      "ok": false,
+      "error": "invalid worker_id: 'a\\n'"
+    },
+    {
       "name": "a null byte",
       "id": "a\u0000b",
       "ok": false,

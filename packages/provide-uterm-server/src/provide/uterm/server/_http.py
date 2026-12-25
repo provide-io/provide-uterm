@@ -27,8 +27,10 @@ Callers should not import the underlying HTTP library directly.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
-from dataclasses import dataclass
+from contextlib import nullcontext
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import httpcore2
@@ -65,9 +67,9 @@ logging.getLogger("httpx2").addFilter(_WithoutCredentials())
 
 
 def error_text(exc: Exception) -> str:
-    """What *exc* says, for a log: without the URL two of the library's errors quote."""
-    if isinstance(exc, httpx2.HTTPStatusError):
-        return f"HTTP {exc.response.status_code}"
+    """What *exc* says, for a log: without the URL one of the library's errors quotes."""
+    if isinstance(exc, TimeoutError):
+        return "timed out"
     if isinstance(exc, httpx2.InvalidURL):
         return type(exc).__name__
     return str(exc)
@@ -232,11 +234,29 @@ class Answer:
     """What :func:`send_checked` got back."""
 
     status_code: int
-    content: bytes
+    content: bytes = b""
+    headers: httpx2.Headers = field(default_factory=httpx2.Headers)
+
+    @property
+    def ok(self) -> bool:
+        """Whether the request was carried out."""
+        return 200 <= self.status_code < 300
+
+    def json(self) -> Any:
+        """The answer's body, read as JSON."""
+        return json.loads(self.content)
 
 
 async def send_checked(
-    method: str, url: str, *, timeout: float, egress_proxy_url: str | None = None, **kwargs: Any
+    method: str,
+    url: str,
+    *,
+    timeout: float,
+    egress_proxy_url: str | None = None,
+    route: EgressRoute | None = None,
+    client: httpx2.AsyncClient | None = None,
+    read: bool = True,
+    **kwargs: Any,
 ) -> Answer:
     """Send one request to a URL the operator configured, and read a small answer.
 
@@ -245,14 +265,21 @@ async def send_checked(
     it, from the name lookup to the last byte: ``TimeoutError`` when it is over.
     An answer longer than ``MAX_ANSWER_BYTES``, or a compressed one, which could
     be short and still fill the memory, is a ``ValueError``.
+
+    *route* is one the guard gave the caller for this URL already. A *client* is
+    a pooled one, which stays open. Without *read* the status is all of the
+    answer: whatever follows it is left with the sender.
     """
     headers = {**kwargs.pop("headers", {}), "Accept-Encoding": "identity"}
     async with asyncio.timeout(timeout):
-        route = await assert_webhook_target_allowed(url, egress_proxy_url=egress_proxy_url)
+        if route is None:
+            route = await assert_webhook_target_allowed(url, egress_proxy_url=egress_proxy_url)
         async with (
-            async_client(timeout=timeout, route=route) as client,
-            client.stream(method, url, headers=headers, follow_redirects=False, **kwargs) as resp,
+            nullcontext(client) if client is not None else async_client(timeout=timeout, route=route) as used,
+            used.stream(method, url, headers=headers, follow_redirects=False, extensions=via(route), **kwargs) as resp,
         ):
+            if not read:
+                return Answer(resp.status_code, headers=resp.headers)
             if resp.headers.get("Content-Encoding", "identity") != "identity":
                 raise ValueError("the answer is compressed, which was not asked for")
             content = bytearray()
@@ -260,4 +287,4 @@ async def send_checked(
                 content += chunk
                 if len(content) > MAX_ANSWER_BYTES:
                     raise ValueError(f"the answer is longer than {MAX_ANSWER_BYTES} bytes")
-            return Answer(resp.status_code, bytes(content))
+            return Answer(resp.status_code, bytes(content), resp.headers)

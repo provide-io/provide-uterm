@@ -202,6 +202,21 @@ MODEL_CASES: list[tuple[str, Any, dict[str, Any]]] = [
 PAM_OWNER_CASES: list[tuple[str, dict[str, Any]]] = [
     ("the hook with no url", {"capture_owner": "hook", "capture_owner_hook_secret": "s"}),
     ("the hook with no secret", {"capture_owner": "hook", "capture_owner_hook_url": "https://owner.example/ask"}),
+    *(
+        (
+            f"the hook with {name} secret",
+            {
+                "capture_owner": "hook",
+                "capture_owner_hook_url": "https://owner.example/ask",
+                "capture_owner_hook_secret": secret,
+            },
+        )
+        for name, secret in (("an empty", ""), ("a blank", " \t"))
+    ),
+    (
+        "the hook with an empty url",
+        {"capture_owner": "hook", "capture_owner_hook_url": "", "capture_owner_hook_secret": "s"},
+    ),
     (
         "the hook with a url and a secret",
         {

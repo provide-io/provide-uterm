@@ -67,6 +67,8 @@ type Hub interface {
 	SendWorker(ctx context.Context, workerID string, msg map[string]any) (bool, error)
 	// Broadcast delivers msg to all browser observers of workerID.
 	Broadcast(ctx context.Context, workerID string, msg map[string]any) error
+	// AppendEventData appends an event to those of workerID.
+	AppendEventData(ctx context.Context, workerID, eventType string, data map[string]any) (map[string]any, error)
 	// EventBus returns the hub's event bus (nil when unconfigured).
 	EventBus() *hub.EventBus
 }
@@ -224,7 +226,7 @@ func (c *Controller) Send(
 	case "allow":
 		return c.dispatch(ctx, d), nil
 	case "hold":
-		return c.hold(d), nil
+		return c.hold(ctx, d), nil
 	default:
 		return c.refusedResult(groupID, data, refusal(decision)), nil
 	}

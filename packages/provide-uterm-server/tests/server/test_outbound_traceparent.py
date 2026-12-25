@@ -121,10 +121,10 @@ async def test_webhook_delivery_includes_traceparent_end_to_end() -> None:
     async def _mock_post(*args: Any, **kwargs: Any) -> MagicMock:
         captured_headers.append(dict(kwargs.get("headers", {})))
         resp = MagicMock()
-        resp.is_success = True
+        resp.ok = True
         return resp
 
-    with patch("httpx2.AsyncClient.post", new=AsyncMock(side_effect=_mock_post)), _active_span():
+    with patch("provide.uterm.server._http.send_checked", new=AsyncMock(side_effect=_mock_post)), _active_span():
         await manager._deliver(cfg, {"type": "snapshot", "data": {"screen": "$ traced"}})
 
     assert captured_headers

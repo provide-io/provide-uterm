@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/processgroup"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pty"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
@@ -352,8 +353,8 @@ func (p *PamIntegration) forwardToRelay(ctx context.Context, event map[string]an
 	_ = resp.Body.Close()
 }
 
-// procStat is pty.ProcStat, swappable in tests: not every host has /proc.
-var procStat = pty.ProcStat
+// procStat is processgroup.ProcStat, swappable in tests: not every host has /proc.
+var procStat = processgroup.ProcStat
 
 // startTicksField is where the start time (field 22 of /proc/<pid>/stat) is
 // among the fields after the command name.

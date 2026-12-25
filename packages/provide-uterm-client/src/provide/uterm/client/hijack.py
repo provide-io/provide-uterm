@@ -36,7 +36,7 @@ log = get_logger(__name__)
 # resolve the URL to a *different* server route, escaping the per-method authz
 # model. Allow dotted ids (e.g. ``session.1``) but reject the bare traversal
 # segments.
-_ID_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+_ID_RE = re.compile(r"[A-Za-z0-9._-]+")
 
 
 def _safe_id(value: str, kind: str = "id") -> str:
@@ -44,7 +44,7 @@ def _safe_id(value: str, kind: str = "id") -> str:
 
     Prevents request-path injection / route forging from caller-supplied ids.
     """
-    if not value or value in (".", "..") or not _ID_RE.match(value):
+    if not value or value in (".", "..") or not _ID_RE.fullmatch(value):
         raise ValueError(f"invalid {kind}: {value!r}")
     return value
 

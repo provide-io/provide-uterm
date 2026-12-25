@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	jwt "github.com/golang-jwt/jwt/v5"
@@ -201,3 +203,24 @@ func headerMap(h []HeaderPair) map[string]string {
 }
 
 // --- egress webhook guard ---
+
+// Requests are authenticated side by side: one of those that bring the same
+// signature is the first, and all others are replays.
+func TestReplayCacheIsAskedByManyAtOnce(t *testing.T) {
+	c := newBoundedReplayCache(300.0, 64)
+	var first atomic.Int64
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Go(func() {
+			for i := range 64 {
+				if !c.seenOrRecord("sig-"+itoa(i), 1000.0) {
+					first.Add(1)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if first.Load() != 64 {
+		t.Errorf("%d signatures were first seen, of 64", first.Load())
+	}
+}

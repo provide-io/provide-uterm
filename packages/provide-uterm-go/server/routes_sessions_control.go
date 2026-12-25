@@ -10,11 +10,12 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
 // registerSessionControlRoutes wires the per-session control + read routes.
-func (s *Server) registerSessionControlRoutes(mux *http.ServeMux) {
+func (s *Server) registerSessionControlRoutes(mux *routetable.Table) {
 	mux.HandleFunc("POST /api/sessions/{session_id}/connect", s.authenticated(s.handleConnectSession))
 	mux.HandleFunc("POST /api/sessions/{session_id}/disconnect", s.authenticated(s.handleDisconnectSession))
 	mux.HandleFunc("POST /api/sessions/{session_id}/restart", s.authenticated(s.handleRestartSession))

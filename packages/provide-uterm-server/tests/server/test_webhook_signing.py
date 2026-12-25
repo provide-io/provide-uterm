@@ -42,3 +42,7 @@ def test_a_signed_json_object_cannot_be_split_anywhere_else() -> None:
     assert reread == [b'25.{"allow": true, "x": 1.5}']
     with pytest.raises(json.JSONDecodeError):
         json.loads(reread[0])
+
+
+def test_a_signature_that_is_not_ascii_is_wrong_and_not_an_error() -> None:
+    assert verify_webhook_signature(_SECRET, b"{}", "sha256=\u00e9", str(_NOW), now=_NOW) is False

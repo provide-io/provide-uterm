@@ -13,13 +13,14 @@ import (
 	"unicode/utf8"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 )
 
 // registerRecordingRoutes wires the read-only session recording routes. Port of
 // the recording endpoints in routes/sessions.py. Reads flow through the
 // recording.Store in Deps.Recording (a NullStore when unconfigured), gated by
 // CanReadRecording after the session-exists check.
-func (s *Server) registerRecordingRoutes(mux *http.ServeMux) {
+func (s *Server) registerRecordingRoutes(mux *routetable.Table) {
 	mux.HandleFunc("GET /api/sessions/{session_id}/recording", s.authenticated(s.handleRecordingMeta))
 	mux.HandleFunc("GET /api/sessions/{session_id}/recording/entries", s.authenticated(s.handleRecordingEntries))
 	mux.HandleFunc("GET /api/sessions/{session_id}/recording/download", s.authenticated(s.handleRecordingDownload))

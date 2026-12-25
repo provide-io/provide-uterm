@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import unquote, urlparse
 
 from provide.telemetry import get_tracer
+from provide.uterm.same_secret import same_secret
 
 from provide.uterm.bridge.contracts import (
     CURRENT_PROTOCOL_VERSION,
@@ -253,7 +254,7 @@ class _FetchMixin:
             token = extract_bearer_or_cookie(request)
             valid_worker_token = False
             auth_type = "none"
-            if token and secrets.compare_digest(token, self.config.worker_bearer_token):
+            if token and same_secret(token, self.config.worker_bearer_token):
                 valid_worker_token = True
                 auth_type = "global_bearer"
             # Constant-time hash compare against the stored BLAKE2b digest.

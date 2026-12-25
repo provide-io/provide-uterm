@@ -75,7 +75,11 @@ class SessionDefinition(ServerBaseModel):
             if session_id:
                 data["display_name"] = session_id
         known_fields = set(cls.model_fields)
-        connector_config = dict(data.get("connector_config", {}))
+        given = data.get("connector_config", {})
+        if not isinstance(given, dict):
+            # Not its value: it may be a credential written in the wrong place.
+            raise ValueError(f"invalid connector_config for {data.get('session_id')}: it must be a table")
+        connector_config = dict(given)
         for key in list(data):
             if key in known_fields:
                 continue
@@ -132,7 +136,7 @@ class SessionDefinition(ServerBaseModel):
     @field_validator("input_mode", mode="before")
     @classmethod
     def _validate_input_mode(cls, value: Any, info: Any) -> Any:
-        if value not in {"hijack", "open"}:
+        if value not in ("hijack", "open"):
             session_id = ""
             if isinstance(info.data, dict):
                 session_id = str(info.data.get("session_id", "")).strip()
@@ -142,7 +146,7 @@ class SessionDefinition(ServerBaseModel):
     @field_validator("visibility", mode="before")
     @classmethod
     def _validate_visibility(cls, value: Any, info: Any) -> Any:
-        if value not in {"public", "operator", "private"}:
+        if value not in ("public", "operator", "private"):
             session_id = ""
             if isinstance(info.data, dict):
                 session_id = str(info.data.get("session_id", "")).strip()

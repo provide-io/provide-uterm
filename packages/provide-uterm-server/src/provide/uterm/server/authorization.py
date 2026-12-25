@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING, Any, Protocol, cast, runtime_checkable
 
 from provide.uterm.server import _http
 from provide.uterm.server._net import EgressRoute
-from provide.uterm.server.egress import assert_webhook_target_allowed
 from provide.uterm.server.webhook_signing import build_webhook_signature, response_signature_ok
 
 if TYPE_CHECKING:
@@ -306,13 +305,19 @@ class WebhookAuthorizationProvider:
             headers["X-Uterm-Signature"] = build_webhook_signature(self.secret, body, ts)
         return headers
 
-    async def _post(self, body: bytes) -> _http.Response:
-        """POST *body*, signed, to the addresses the egress guard passed."""
-        route = await assert_webhook_target_allowed(self.url, egress_proxy_url=self._egress_proxy_url)
-        headers = self._signed_headers(body)
-        return await self._client.post(self.url, content=body, headers=headers, extensions=_http.via(route))
+    async def _post(self, body: bytes) -> _http.Answer:
+        """POST *body*, signed, to the addresses the egress guard passes."""
+        return await _http.send_checked(
+            "POST",
+            self.url,
+            timeout=self.timeout,
+            egress_proxy_url=self._egress_proxy_url,
+            client=self._client,
+            content=body,
+            headers=self._signed_headers(body),
+        )
 
-    def _response_signature_ok(self, resp: _http.Response) -> bool:
+    def _response_signature_ok(self, resp: _http.Answer) -> bool:
         return not self.require_signed_response or response_signature_ok(self.secret, resp)
 
     async def _check(self, principal: Principal, action: str, **context: Any) -> bool:

@@ -14,6 +14,7 @@ Registers:
 
 from __future__ import annotations
 
+import re
 import time
 import uuid
 from dataclasses import asdict
@@ -29,7 +30,9 @@ from provide.telemetry import get_logger
 from provide.uterm.server.audit import audit_event
 from provide.uterm.server.bridge.fanout._controller import FanOutGroupRejectedError
 from provide.uterm.server.bridge.fanout._models import FanOutGroup
+from provide.uterm.server.bridge.hub.ext import _governance_redactor
 from provide.uterm.server.bridge.rest_helpers import PromptRegexError
+from provide.uterm.server.config_schema_session import MAX_SESSION_ID_BYTES
 from provide.uterm.server.routes._helpers import finite_number, whole_number
 
 if TYPE_CHECKING:
@@ -37,6 +40,12 @@ if TYPE_CHECKING:
     from provide.uterm.server.bridge.hub import TermHub
 
 logger = get_logger(__name__)
+
+#: The longest a send may wait for a member, in milliseconds.
+_LONGEST_WAIT_MS = 600_000
+#: The longest group name, and the longest subject a group is shared with, in characters.
+_LONGEST_NAME = 200
+_LONGEST_GRANTEE = 1024
 
 
 async def _require_global_admin(request: Request) -> Any:
@@ -65,20 +74,36 @@ async def _json_object(request: Request) -> dict[str, Any]:
     return body
 
 
-def _text(body: dict[str, Any], key: str) -> str:
-    """The text field *key*, empty when absent; anything else in it is a 422."""
+def _text(body: dict[str, Any], key: str, longest: int | None = None) -> str:
+    """The text field *key*, empty when absent; anything else in it, or too much, is a 422."""
     value = body.get(key, "")
     if not isinstance(value, str):
         raise HTTPException(status_code=422, detail=f"{key} must be a string")
+    if longest is not None and len(value) > longest:
+        raise HTTPException(status_code=422, detail=f"{key} must be a string of at most {longest} characters")
     return value
 
 
 def _milliseconds(body: dict[str, Any], key: str) -> int | None:
-    """The optional duration *key*; a 422 for one no clock can wait for."""
+    """The optional duration *key*, at most the longest a send may wait."""
     value = whole_number(body, key)
     if value is not None and value.bit_length() > 63:
         raise HTTPException(status_code=422, detail=f"{key} must be a whole number")
+    if value is not None and not 0 <= value <= _LONGEST_WAIT_MS:
+        raise HTTPException(status_code=422, detail=f"{key} must be a whole number from 0 to {_LONGEST_WAIT_MS}")
     return value
+
+
+def _fraction(body: dict[str, Any], key: str) -> float | None:
+    """The optional number *key*, from 0 to 1."""
+    value = finite_number(body, key)
+    if value is not None and not 0 <= value <= 1:
+        raise HTTPException(status_code=422, detail=f"{key} must be a number from 0 to 1")
+    return value
+
+
+def _is_session_id(value: str) -> bool:
+    return re.fullmatch(r"[\w\-]+", value) is not None and len(value.encode()) <= MAX_SESSION_ID_BYTES
 
 
 def _get_controller(hub: TermHub) -> FanOutController:
@@ -102,7 +127,9 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
         worker_ids = body.get("worker_ids", [])
         if not isinstance(worker_ids, list) or not all(isinstance(worker_id, str) for worker_id in worker_ids):
             raise HTTPException(status_code=422, detail="worker_ids must be a list of strings")
-        name = _text(body, "name")
+        if not all(map(_is_session_id, worker_ids)):
+            raise HTTPException(status_code=422, detail="worker_ids must be a list of session ids")
+        name = _text(body, "name", _LONGEST_NAME)
         mode = body.get("mode", "parallel")
         if mode not in ("parallel", "sequential"):
             raise HTTPException(status_code=422, detail="mode must be parallel or sequential")
@@ -114,7 +141,7 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
             raise HTTPException(status_code=422, detail="error_pattern must be a string")
         quiesce_ms = _milliseconds(body, "quiesce_ms")
         max_response_ms = _milliseconds(body, "max_response_ms")
-        divergence_threshold = finite_number(body, "divergence_threshold")
+        divergence_threshold = _fraction(body, "divergence_threshold")
 
         # A controller that cannot judge access does not get to admit members
         # on the strength of the checks that remain.
@@ -208,10 +235,12 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
             quiesce_ms=quiesce_ms,
             max_response_ms=max_response_ms,
         )
+        # Redacted whole: a cut could leave part of a secret that no rule knows.
+        command = _governance_redactor().redact(data)[:120]
         audit_event(
             "fanout.send",
             principal=principal.subject_id,
-            detail={"group_id": group_id, "send_id": result.send_id, "command": data[:120]},
+            detail={"group_id": group_id, "send_id": result.send_id, "command": command},
         )
         logger.info("fanout_send group_id=%s send_id=%s principal=%s", group_id, result.send_id, principal.subject_id)
         return {
@@ -237,7 +266,7 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
         if existing.created_by != principal.subject_id:
             return JSONResponse({"error": "only the group creator can grant access"}, status_code=403)
         body = await _json_object(request)
-        grantee = _text(body, "grantee")
+        grantee = _text(body, "grantee", _LONGEST_GRANTEE)
         await ctrl.grant_access(group_id, grantee, principal=principal.subject_id)
         audit_event(
             "fanout.grant_access",

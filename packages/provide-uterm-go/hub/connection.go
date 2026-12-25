@@ -5,7 +5,11 @@
 
 package hub
 
-import "context"
+import (
+	"context"
+	"crypto/subtle"
+	"strings"
+)
 
 // ConnectionManager owns the worker/browser connection-churn surface: the REST
 // rate-limit gates, worker WS lifecycle (register/deregister/hello/tunnel-flag/
@@ -46,6 +50,27 @@ func (c *ConnectionManager) AllowRESTSendFor(clientID string) bool {
 
 // WorkerToken returns the configured worker bearer token. Port of worker_token.
 func (c *ConnectionManager) WorkerToken() *string { return c.hub.workerToken }
+
+// IsWorkerToken reports whether provided is the worker bearer token; it never is
+// when there is none, which a blank one is. Port of is_worker_token.
+func (c *ConnectionManager) IsWorkerToken(provided string) bool {
+	return c.hasWorkerToken() && subtle.ConstantTimeCompare([]byte(provided), []byte(*c.hub.workerToken)) == 1
+}
+
+// AdmitsWorker reports whether a peer that presents provided may register a
+// worker. Without a token anybody who reaches the hub could, and a worker answers
+// for its session, so the program that builds the hub has to ask for that. Port
+// of admits_worker.
+func (c *ConnectionManager) AdmitsWorker(provided string) bool {
+	if c.hasWorkerToken() {
+		return c.IsWorkerToken(provided)
+	}
+	return c.hub.allowWorkersWithoutToken
+}
+
+func (c *ConnectionManager) hasWorkerToken() bool {
+	return c.hub.workerToken != nil && strings.TrimSpace(*c.hub.workerToken) != ""
+}
 
 // -- Worker connection lifecycle ---------------------------------------------
 
@@ -182,17 +207,6 @@ func (c *ConnectionManager) SetWorkerHello(ctx context.Context, workerID, mode s
 		}
 		hub.lock.Unlock()
 		return true, nil
-	}
-}
-
-// UpdateLastSnapshot stores snapshot as the most recent snapshot for workerID.
-// Port of update_last_snapshot.
-func (c *ConnectionManager) UpdateLastSnapshot(_ context.Context, workerID string, snapshot map[string]any) {
-	hub := c.hub
-	hub.lock.Lock()
-	defer hub.lock.Unlock()
-	if st := hub.registry.Get(workerID); st != nil {
-		st.LastSnapshot = snapshot
 	}
 }
 

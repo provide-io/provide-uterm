@@ -460,6 +460,14 @@ func (m *WebhookRegistry) Unregister(webhookID string) bool {
 	return true
 }
 
+// UnregisterSession drops every webhook of a session that is gone, so that a
+// later one of the same name does not send its events to them.
+func (m *WebhookRegistry) UnregisterSession(sessionID string) {
+	for _, webhook := range m.ListWebhooks(sessionID) {
+		m.Unregister(webhook["webhook_id"].(string))
+	}
+}
+
 // Shutdown releases every delivery loop and clears the registry, then waits for
 // the loops to exit so a caller can be sure nothing will POST after it returns.
 // Never call it from a delivery loop.

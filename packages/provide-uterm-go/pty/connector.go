@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/processgroup"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
@@ -393,10 +394,10 @@ func (c *PTYConnector) Stop(ctx context.Context) error {
 	return nil
 }
 
-// reapChild waits up to the grace window for the child to exit, then escalates
-// to SIGKILL and blocks until reaped — so no zombie is left behind. Port of the
-// WNOHANG → grace-poll → SIGKILL escalation in PTYConnector.stop /
-// _reap_within_grace.
+// reapChild waits up to the grace window for the child to exit, then escalates to
+// SIGKILL for its whole process group and blocks until the child is reaped and
+// nobody is left. Port of the WNOHANG → grace-poll → SIGKILL escalation in
+// PTYConnector.stop / _reap_within_grace.
 func (c *PTYConnector) reapChild(child *spawnedChild, waitDone chan struct{}) {
 	if waitDone == nil {
 		return
@@ -406,8 +407,11 @@ func (c *PTYConnector) reapChild(child *spawnedChild, waitDone chan struct{}) {
 		return
 	case <-time.After(stopGraceWindow):
 	}
-	if child.cmd.Process != nil {
-		_ = child.cmd.Process.Kill() // SIGKILL
+	if process := child.cmd.Process; process != nil {
+		// The child leads a session, so its process group is its own.
+		_ = processgroup.Signal(process.Pid, syscall.SIGKILL)
+		_ = process.Kill()
+		defer processgroup.KillTheRest(process.Pid)
 	}
 	<-waitDone
 }

@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import re
-import secrets
 import time
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, cast
@@ -18,6 +17,7 @@ from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSock
 from starlette.requests import HTTPConnection  # noqa: TC002
 
 from provide.telemetry import get_logger
+from provide.uterm.same_secret import same_secret
 from provide.uterm.server.api_keys import ApiKeyStore
 from provide.uterm.server.app.auth import (
     _is_loopback_host,
@@ -286,7 +286,7 @@ def create_server_app(
             and str(connection.scope.get("path", "")).startswith("/ws/worker/")
         ):
             token = extract_bearer_token(connection.headers)
-            if secrets.compare_digest(token or "", config.auth.worker_bearer_token or ""):
+            if same_secret(token or "", config.auth.worker_bearer_token):
                 connection.state.uterm_principal = Principal(
                     subject_id="worker", roles=frozenset({"admin"}), scopes=frozenset({"*"})
                 )
@@ -498,6 +498,7 @@ def create_server_app(
         default_visibility=config.security.default_session_visibility,
         capture_state=capture_state,
         capture_socket_mode=config.pam.capture_socket_mode,
+        on_removed=webhook_manager.forget_session,
     )
     profile_store = FileProfileStore(config.profiles.directory)
     # Seed the tenant-scoped graphical-target registry from config. Enabled
