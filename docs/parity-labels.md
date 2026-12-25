@@ -83,7 +83,7 @@ backend anywhere in this repository.
 | Python (FastAPI) | `served` — the reference | `live-matrix` and `multi-backend-playwright` CI jobs (`python`); the default pytest testpaths |
 | Go | `served` | `live-matrix` and `multi-backend-playwright` (`go`); `go-quality`; `ci/docker_language_smoke.sh` |
 | C# | `served` | `live-matrix` and `multi-backend-playwright` (`csharp`); `csharp-quality`; `ci/docker_language_smoke.sh` |
-| Rust (`packages/provide-uterm-rust`) | `served` | `live-matrix` (`rust`); `rust-quality`, whose `tests/livedriver_scenarios.rs` runs the committed live scenarios. Not in `multi-backend-playwright`, `ci/docker_language_smoke.sh`, or the fan-out and session-lifecycle scenario runners, so per-control cells cite the crate's own tests |
+| Rust (`packages/provide-uterm-rust`) | `served` | `live-matrix` (`rust`); `rust-quality`, whose `tests/livedriver_scenarios.rs` runs the committed live scenarios; `ci/docker_language_smoke.sh`. Not in `multi-backend-playwright` or the fan-out and session-lifecycle scenario runners, so per-control cells cite the crate's own tests |
 | Cloudflare (Worker + Durable Object) | `served` | `packages/provide-uterm-cloudflare/tests` in the default pytest testpaths; `.ci/check_cf_vendor_tree.sh`; the `cf` service in `docker/docker-compose.yml` |
 | TypeScript (`packages/provide-uterm-ts`) | `partial` — libraries complete and differentially tested; the Node server mounts four session capabilities, the operational probes, and the REST hijack lease actions, and nothing else | `npm-quality` and `ts-mutation-gate`; deliberately **absent** from the `live-matrix` and `multi-backend-playwright` backend matrices in `.github/workflows/ci.yml` |
 
