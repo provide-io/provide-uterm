@@ -51,7 +51,7 @@ async function snapshot(app: AppServices, call: RouteCall): Promise<Response> {
   if (query.errors.length > 0) {
     return validationFailure(query.errors);
   }
-  const session = readableSession(app, call);
+  const session = await readableSession(app, call);
   if (session instanceof Response) {
     return session;
   }

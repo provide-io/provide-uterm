@@ -13,6 +13,8 @@
  * compromised issuer cannot mint `superuser`.
  */
 
+import { pyStr, pyStrip } from "../pycompat/index.ts";
+
 /** The only roles this server recognises. */
 export const KNOWN_ROLES: readonly string[] = ["viewer", "operator", "admin"];
 
@@ -49,8 +51,8 @@ function claimedRoles(roles: unknown): Iterable<unknown> {
 export function filterKnownRoles(roles: unknown): ReadonlySet<string> {
   const allowed = new Set<string>();
   for (const role of claimedRoles(roles)) {
-    const cleaned = String(role).trim().toLowerCase();
-    if (cleaned !== "" && KNOWN.has(cleaned)) {
+    const cleaned = pyStrip(pyStr(role)).toLowerCase();
+    if (KNOWN.has(cleaned)) {
       allowed.add(cleaned);
     }
   }

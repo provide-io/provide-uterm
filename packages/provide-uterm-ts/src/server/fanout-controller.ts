@@ -6,7 +6,7 @@
 /** What sends to the groups of an application, and who may be sent to. */
 
 import { FanOutController } from "../fanout/index.ts";
-import { type AuthorizablePrincipal, isAdmin } from "./authorization.ts";
+import type { AuthorizablePrincipal } from "./authorization.ts";
 import { SessionFanOutHub } from "./fanout-hub.ts";
 import { WebhookFanOutPolicyGate } from "./fanout-policy.ts";
 import { type AppServices, perApp, type RouteCall } from "./feature.ts";
@@ -25,7 +25,7 @@ export const fanOutControllerOf = perApp((app) => {
   const controller = new FanOutController({
     hub,
     now: app.clock,
-    isGlobalAdmin: async (principal) => isAdmin(principal),
+    isGlobalAdmin: (principal) => app.hub.authorization.isAdmin(principal),
     resolveSession: async (workerId) => app.registry.definition(workerId),
     canReadSession: sessionReader(app),
     allowUnknownMembers: app.config.fanout_allow_unknown_members as boolean,

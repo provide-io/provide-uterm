@@ -8,13 +8,13 @@ import { loadGolden } from "../testing/golden.ts";
 import {
   DEPTH_LIMIT_MARKER,
   isSensitiveKey,
+  keySegments,
   makeRedactor,
+  NON_SECRET_KEY_SUFFIXES,
   REDACT_MAX_DEPTH,
   redactStructure,
   redactText,
   SENSITIVE_KEY_MARKER,
-  keySegments,
-  NON_SECRET_KEY_SUFFIXES,
   SENSITIVE_KEY_PAIRS,
   SENSITIVE_KEY_SEGMENTS,
 } from "./index.ts";

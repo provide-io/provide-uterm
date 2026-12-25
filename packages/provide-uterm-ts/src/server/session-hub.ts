@@ -26,6 +26,7 @@
  */
 
 import {
+  type BrowserRole,
   ConnectionManager,
   clampLease,
   encodeWorkerFrame,
@@ -34,8 +35,10 @@ import {
   InMemoryApprovalStore,
   InMemoryResumeStore,
   type InputMode,
+  KeystrokeTracker,
   MessageRouter,
   type OutputRules,
+  type OwnedSendFailure,
   PollingCoordinator,
   PresenceManager,
   type ResumeSession,
@@ -54,10 +57,14 @@ import { RateLimiter } from "../ratelimit/index.ts";
 import { digestsMatch, type ServerPrincipal } from "../serverauth/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { ApprovalFlow } from "./approval-flow.ts";
+import type { AuthorizationProvider } from "./authorization-provider.ts";
+import { Authorization } from "./authorization-service.ts";
 import { EventLog, type StoredEvent } from "./event-log.ts";
 import { HeldInput } from "./held-input.ts";
 import type { InputPolicyGate } from "./input-policy.ts";
 import { type OutputPolicy, type Reader, rulesOf } from "./output-policy.ts";
+import { policyRole, type RoleHolder } from "./policy-role.ts";
+import type { TelemetryEvent, TelemetrySink } from "./telemetry-webhook.ts";
 import type { BrowserPeer } from "./ws/browser-peer.ts";
 import type { BrowserJoinHook, BrowserLeaveHook, BrowserMessageHook } from "./ws/browser-socket.ts";
 
@@ -109,6 +116,12 @@ export interface SessionHubOptions {
   rejectInvalidWorkerFrames?: boolean | undefined;
   /** Messages per second one browser may type. */
   browserRate?: number | undefined;
+  /** Who decides what callers may do. The server's own rules unless something else is given. */
+  authorization?: AuthorizationProvider | undefined;
+  /** Who is told what happens to sessions. Nobody unless somebody is named. */
+  telemetry?: TelemetrySink | undefined;
+  /** Tell the policies a caller's own role, and not one its token's claims assert: `auth.delegate_roles`. */
+  delegateRoles?: boolean | undefined;
   /** Where resume tokens are kept. In this process unless a store is given. */
   resumeStore?: ResumeTokenStore | undefined;
   /** Whether a browser may come back to the session its token was made for. */
@@ -222,6 +235,8 @@ export class SessionHub {
   readonly approvalFlow: ApprovalFlow;
   /** What browsers type while a command of theirs waits. */
   readonly heldInput = new HeldInput(SESSION_HUB_MAX_BUFFER_CHARS);
+  /** When each browser typed. */
+  readonly keystrokes: KeystrokeTracker;
   /** The tokens browsers come back with. */
   readonly resume: ResumeTokens;
   /** Asked, in order, before a browser's message is handled here. */
@@ -234,6 +249,10 @@ export class SessionHub {
   readonly browserLeaveHooks: BrowserLeaveHook[] = [];
   /** Messages per second one browser may type. */
   readonly browserRate: number;
+  /** Who decides what callers may do. */
+  readonly authorization: Authorization;
+  /** Who is told what happens to sessions, if anybody is. */
+  readonly telemetry: TelemetrySink | undefined;
   /** How many browsers, and how many event streams, one principal may hold. */
   readonly maxConnectionsPerPrincipal: number;
   /** What the output policy hides from a reader. Unset when there is none. */
@@ -254,15 +273,18 @@ export class SessionHub {
     this.#wallNow = wallNow;
     this.#sleep = options.sleep ?? realSleep;
     this.inputPolicy = options.inputPolicy;
+    this.keystrokes = new KeystrokeTracker({ now });
     this.events = new EventLog(this.registry, wallNow);
     this.approvals = new InMemoryApprovalStore({ now: wallNow });
     this.approvalFlow = new ApprovalFlow(this);
     this.approvals.onExpired = (request) => this.approvalFlow.expire(request);
     this.#options = options;
     this.logger = options.logger ?? getLogger("provide.uterm.server.session_hub");
+    this.telemetry = options.telemetry;
+    this.authorization = new Authorization(options.authorization);
     this.browserRate = options.browserRate ?? SESSION_HUB_BROWSER_RATE;
     this.maxConnectionsPerPrincipal = options.maxConnectionsPerPrincipal ?? SESSION_HUB_MAX_CONNECTIONS_PER_PRINCIPAL;
-    this.outputRules = rulesOf(options.outputPolicy);
+    this.outputRules = rulesOf(options.outputPolicy, (caller) => this.policyRole(caller));
     const outputRules = this.outputRules === undefined ? {} : { outputRules: this.outputRules };
     this.rejectsInvalidWorkerFrames = options.rejectInvalidWorkerFrames ?? false;
     this.allowStaleOwnerRoleResume = options.allowStaleOwnerRoleResume ?? false;
@@ -334,6 +356,7 @@ export class SessionHub {
         broadcastHijackState: (workerId) => this.router.broadcastHijackState(workerId),
         appendEvent: (workerId, eventType) => this.appendEvent(workerId, eventType),
         pruneIfIdle: (workerId) => this.pruneIfIdle(workerId),
+        leaseExpired: (workerId, kind) => this.report("hijack.expired", workerId, { metadata: { hijack_type: kind } }),
         recheckAndResume: (workerId, at) => this.lease.recheckAndResume(workerId, at),
       },
       dashboardLeaseSeconds: SESSION_HUB_DASHBOARD_LEASE_S,
@@ -364,6 +387,11 @@ export class SessionHub {
       now,
       createResumeToken: (workerId, role, ws) => this.resume.issue(workerId, role, ws),
     });
+  }
+
+  /** Which role of a caller the policies are told. */
+  policyRole(caller: RoleHolder): BrowserRole {
+    return policyRole(caller, this.#options.delegateRoles ?? true);
   }
 
   /** Whether a worker that presents `token` is let in. A blank one is none. */
@@ -397,6 +425,37 @@ export class SessionHub {
       peer.close(code, reason);
     }
     return leaving.length;
+  }
+
+  /** Tell whoever is told what happens to sessions, if anybody is. */
+  report(
+    event: string,
+    workerId: string,
+    { principal = null, role = null, metadata = {} }: Partial<Pick<TelemetryEvent, "principal" | "role" | "metadata">>,
+  ): void {
+    this.telemetry?.emit({
+      event_type: event,
+      worker_id: workerId,
+      principal,
+      role,
+      metadata,
+      timestamp: this.wallNow(),
+    });
+  }
+
+  /** Send what `peer` typed under `generation`, if that is still how things are. */
+  async sendTyped(
+    workerId: string,
+    data: string,
+    peer: BrowserPeer,
+    generation: number,
+  ): Promise<OwnedSendFailure | undefined> {
+    const message = { type: "input", data, ts: this.wallNow() };
+    const failure = await this.lease.sendOwned(workerId, message, peer, generation);
+    if (failure === undefined) {
+      this.keystrokes.record(peer);
+    }
+    return failure;
   }
 
   /** Send one frame to every browser of a worker. */
@@ -608,9 +667,25 @@ export class SessionHub {
     }
   }
 
+  /** Attach `socket` as the worker for `workerId`, and say whether the one before was held. */
+  joinWorker(workerId: string, socket: WorkerSocket, arrival?: number): boolean {
+    const wasHijacked = this.connections.registerWorker(workerId, socket, arrival);
+    this.report("session.registered", workerId, { metadata: { session_type: "worker" } });
+    return wasHijacked;
+  }
+
+  /** Take the dashboard lease from `peer`, if it holds it. */
+  async releaseDashboard(workerId: string, peer: BrowserPeer): Promise<{ ok: boolean; restActive: boolean }> {
+    const released = await this.lease.tryReleaseWs(workerId, peer);
+    if (released.ok) {
+      this.report("hijack.released", workerId, { metadata: { hijack_type: "dashboard" } });
+    }
+    return released;
+  }
+
   /** Attach `socket` as the worker for `workerId`, in `mode`, and say whether the one before was held. */
   registerWorker(workerId: string, socket: WorkerSocket, mode: InputMode): boolean {
-    const wasHijacked = this.connections.registerWorker(workerId, socket);
+    const wasHijacked = this.joinWorker(workerId, socket);
     this.connections.setWorkerHello(workerId, mode);
     return wasHijacked;
   }

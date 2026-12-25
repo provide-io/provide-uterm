@@ -18,8 +18,8 @@ import {
   peerFrom,
   type RunningSshServer,
   resolveSshServerOptions,
-  type SshConnectionHandler,
   type SshClient,
+  type SshConnectionHandler,
   startSshServer,
 } from "./index.ts";
 

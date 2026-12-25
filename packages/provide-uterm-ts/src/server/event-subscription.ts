@@ -11,8 +11,8 @@
  * and by size, and the oldest goes first.
  */
 
-import { redactEventsForRecipient, validatePatternSafety } from "../hub/index.ts";
-import { compilePyPattern } from "../pycompat/index.ts";
+import { redactEventsForRecipient } from "../hub/index.ts";
+import { type BoundedPattern, compileBounded } from "../patterns/index.ts";
 import type { StoredEvent } from "./event-log.ts";
 import type { Reader } from "./output-policy.ts";
 import type { SessionHub } from "./session-hub.ts";
@@ -26,8 +26,8 @@ export const MAX_QUEUED_BYTES = 1024 * 1024;
 /** How many may watch one worker. */
 export const MAX_WATCHERS_PER_WORKER = 100;
 
-/** How much of a screen a pattern is looked for in, in characters. */
-const MAX_MATCHED_CHARS = 8192;
+/** The longest pattern that somebody wants screens watched for, in characters. */
+const MAX_PATTERN_LENGTH = 256;
 
 /** More watch a worker than may. */
 export class TooManyWatchersError extends Error {}
@@ -39,7 +39,7 @@ export interface EventFilter {
   /** Only events of these types. All of them when not given. */
   types?: ReadonlySet<string> | undefined;
   /** Only events whose screen this occurs in. */
-  pattern?: RegExp | undefined;
+  pattern?: BoundedPattern | undefined;
   /** Go on with the next worker when one goes, and never be `"ended"` by that. */
   everyWorker?: boolean | undefined;
 }
@@ -50,17 +50,15 @@ export type Awaited = { event: Item } | "ended" | "timed out";
 /**
  * A pattern somebody wants screens watched for.
  *
- * @throws {Error} When it is none, or one that could be searched for for ever.
+ * @throws {PatternError} When it is none, or one that could be searched for for ever.
  */
-export function compileWatchPattern(pattern: string): RegExp {
-  validatePatternSafety(pattern);
-  return compilePyPattern(pattern);
+export function compileWatchPattern(pattern: string): BoundedPattern {
+  return compileBounded(pattern, MAX_PATTERN_LENGTH);
 }
 
 /** Whether `pattern` occurs in the screen of `event`. One without has an empty one. */
-function screenMatches(event: Item, pattern: RegExp): boolean {
-  const screen = String((event.data as Item).screen ?? "");
-  return screen.slice(0, MAX_MATCHED_CHARS).search(pattern) !== -1;
+function screenMatches(event: Item, pattern: BoundedPattern): boolean {
+  return pattern.isAtTheBeginningOf(String((event.data as Item).screen ?? ""));
 }
 
 const ENCODER = new TextEncoder();

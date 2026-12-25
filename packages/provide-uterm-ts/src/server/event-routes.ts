@@ -11,6 +11,7 @@
  * `provide.uterm.server.routes.sessions` and of `routes.sse`.
  */
 
+import type { PatternError } from "../patterns/index.ts";
 import type { OpenStream } from "./event-streams.ts";
 import {
   type Awaited,
@@ -45,8 +46,8 @@ function subscribed(
   if (pattern !== undefined) {
     try {
       filter.pattern = compileWatchPattern(pattern);
-    } catch {
-      return refusal(422, "pattern is not a valid regex");
+    } catch (error) {
+      return refusal(422, `invalid pattern: ${(error as PatternError).message}`);
     }
   }
   const open = app.streams.open(call.principal, sessionId, kind);
@@ -68,7 +69,7 @@ async function recent(app: AppServices, call: RouteCall): Promise<Response> {
   if (query.errors.length > 0) {
     return validationFailure(query.errors);
   }
-  const session = readableSession(app, call);
+  const session = await readableSession(app, call);
   return session instanceof Response
     ? session
     : Response.json(await app.hub.recentEvents(session.session_id, limit, call));
@@ -84,7 +85,7 @@ async function watch(app: AppServices, call: RouteCall): Promise<Response> {
   if (query.errors.length > 0) {
     return validationFailure(query.errors);
   }
-  const session = readableSession(app, call);
+  const session = await readableSession(app, call);
   if (session instanceof Response) {
     return session;
   }
@@ -132,7 +133,7 @@ async function stream(app: AppServices, call: RouteCall): Promise<Response> {
   if (query.errors.length > 0) {
     return validationFailure(query.errors);
   }
-  const session = readableSession(app, call);
+  const session = await readableSession(app, call);
   if (session instanceof Response) {
     return session;
   }
