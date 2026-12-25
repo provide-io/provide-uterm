@@ -24,7 +24,8 @@ import { WebSocket } from "ws";
 import { ControlFrameDecoder, encodeControlFrame } from "../control-channel/index.ts";
 import { replacePrivateFile } from "../file-io/index.ts";
 import { DEV_TOKEN_PATH_ENV, devTokenPath } from "../server/dev-token-file.ts";
-import { runServer, SERVER_USAGE, TEST_MODE_ENV, TEST_MODE_WARNING } from "./server.ts";
+import { runUterm } from "./main.ts";
+import { SERVER_USAGE, TEST_MODE_ENV, TEST_MODE_WARNING } from "./server.ts";
 
 let directory: string;
 let tokenPath: string;
@@ -52,9 +53,10 @@ function start(argv: string[], { config, env = {} }: { config?: string; env?: Re
     writeFileSync(path, config);
     args.push("--config", path);
   }
-  const code = runServer(args, {
+  const code = runUterm(["server", ...args], {
     env: { [DEV_TOKEN_PATH_ENV]: tokenPath, ...env },
     say: (line) => said.push(line),
+    print: () => undefined,
     until: () => {
       ready();
       return stopped;

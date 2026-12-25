@@ -82,6 +82,9 @@ It does **not** serve:
 
 Some of these exist here as tested libraries.
 
+`uterm-ts audit verify PATH` checks an audit log against its hash chain, and with
+`--expected-seq` and `--expected-hash` that it ends where it should.
+
 ### Adding to it
 
 Each part is a `ServerFeature` in a file of its own, with its routes, its
