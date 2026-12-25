@@ -368,10 +368,7 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         severity = str(payload.get("severity", "info"))
         if severity not in ("info", "warning", "high", "critical"):
             raise HTTPException(status_code=400, detail=f"invalid severity: {severity}")
-        reg = registry(request)
-        runtime = reg.get_runtime(session_id)
-        if runtime is None:
-            raise HTTPException(status_code=404, detail=f"no active runtime for session: {session_id}")
+        runtime = registry(request).get_runtime(session_id)
         annotation_data: dict[str, Any] = {
             "label": label,
             "description": str(payload.get("description", "")),
@@ -379,7 +376,7 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
             "source": "agent",
             "principal": p.subject_id,
         }
-        if runtime._logger is not None:
+        if runtime is not None and runtime._logger is not None:
             await runtime._logger.log_event("annotation", annotation_data)
         # Publish to EventBus so live browser observers see annotations in real-time.
         # The hub redacts annotation events before they enter the ring (the
