@@ -145,7 +145,7 @@ fn ssh() -> SshOptions {
 fn ssh_options_are_checked() {
     type Change = fn(&mut SshOptions);
     ssh().validate().unwrap();
-    let cases: [(&str, Change); 8] = [
+    let cases: [(&str, Change); 9] = [
         ("ssh.known_hosts_files", |o| {
             o.insecure_skip_host_key_verify = false;
         }),
@@ -159,11 +159,14 @@ fn ssh_options_are_checked() {
         ("ssh.password", |o| {
             o.password = Some("x".repeat(MAX_CREDENTIAL_BYTES + 1));
         }),
-        ("ssh.key", |o| {
-            o.key = Some(SshKeyAuth {
+        ("ssh.keys", |o| {
+            o.keys = vec![SshKeyAuth {
                 private_key_pem: vec![0; MAX_PRIVATE_KEY_BYTES + 1],
                 passphrase: None,
-            });
+            }];
+        }),
+        ("ssh.keys", |o| {
+            o.keys = vec![SshKeyAuth::default(); MAX_PRIVATE_KEYS + 1];
         }),
     ];
     for (name, change) in cases {
@@ -183,10 +186,10 @@ fn debug_output_shows_no_secret() {
         },
         ssh: SshOptions {
             password: Some("hunter2".to_owned()),
-            key: Some(SshKeyAuth {
+            keys: vec![SshKeyAuth {
                 private_key_pem: b"hunter2".to_vec(),
                 passphrase: Some("hunter2".to_owned()),
-            }),
+            }],
             ..ssh()
         },
         ..ConnectOptions::default()

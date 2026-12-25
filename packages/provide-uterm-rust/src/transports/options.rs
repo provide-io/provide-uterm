@@ -5,12 +5,15 @@
 
 use std::fmt;
 use std::path::PathBuf;
+use std::sync::atomic::AtomicU64;
+use std::sync::Arc;
 use std::time::Duration;
 
 use tokio_tungstenite::tungstenite::http::{HeaderName, HeaderValue, Uri};
 
 use super::error::TransportError;
 use super::net::join_host_port;
+use crate::screen::decode_cp437;
 
 /// Fallback terminal column count.
 pub const DEFAULT_COLS: u16 = 80;
@@ -36,6 +39,8 @@ const MAX_URL_BYTES: usize = 8 * 1024;
 const MAX_HEADERS: usize = 64;
 const MAX_HEADER_VALUE_BYTES: usize = 8 * 1024;
 const MAX_KNOWN_HOSTS_FILES: usize = 16;
+/// Most private keys one connection may try.
+pub const MAX_PRIVATE_KEYS: usize = 16;
 const MAX_PRIVATE_KEY_BYTES: usize = 64 * 1024;
 const MAX_CREDENTIAL_BYTES: usize = 1024;
 
@@ -65,6 +70,26 @@ impl TextEncoding {
     }
 }
 
+/// What the payload of an incoming WebSocket BINARY frame is taken for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BinaryEncoding {
+    /// Terminal bytes, passed on as they are.
+    #[default]
+    Raw,
+    /// Code page 437, passed on as UTF-8. With [`TextEncoding::Utf8`] this
+    /// makes one UTF-8 stream of both kinds of frame.
+    Cp437,
+}
+
+impl BinaryEncoding {
+    pub(super) fn decode(self, data: &[u8]) -> Vec<u8> {
+        match self {
+            Self::Raw => data.to_vec(),
+            Self::Cp437 => decode_cp437(data).into_bytes(),
+        }
+    }
+}
+
 /// WebSocket-specific options.
 #[derive(Clone)]
 pub struct WsOptions {
@@ -79,6 +104,11 @@ pub struct WsOptions {
     pub send_binary: bool,
     /// How incoming TEXT frames become bytes.
     pub text_encoding: TextEncoding,
+    /// What incoming BINARY frames hold.
+    pub binary_encoding: BinaryEncoding,
+    /// Raised by the payload size of every message received, as it was on the
+    /// wire.
+    pub received_bytes: Option<Arc<AtomicU64>>,
     /// Bound on one incoming message; a larger one closes the connection.
     pub max_message_bytes: usize,
     /// PEM certificates to trust for `wss://` besides the platform's own, for
@@ -94,6 +124,8 @@ impl Default for WsOptions {
             headers: Vec::new(),
             send_binary: false,
             text_encoding: TextEncoding::default(),
+            binary_encoding: BinaryEncoding::default(),
+            received_bytes: None,
             max_message_bytes: DEFAULT_MAX_MESSAGE_BYTES,
             extra_roots_pem: Vec::new(),
         }
@@ -111,6 +143,7 @@ impl fmt::Debug for WsOptions {
             .field("header_names", &names)
             .field("send_binary", &self.send_binary)
             .field("text_encoding", &self.text_encoding)
+            .field("binary_encoding", &self.binary_encoding)
             .field("max_message_bytes", &self.max_message_bytes)
             .finish_non_exhaustive()
     }
@@ -249,10 +282,10 @@ impl fmt::Debug for SshKeyAuth {
 pub struct SshOptions {
     /// Login user.
     pub user: String,
-    /// Password authentication, tried after the key.
+    /// Password authentication, tried after the keys.
     pub password: Option<String>,
-    /// Public-key authentication.
-    pub key: Option<SshKeyAuth>,
+    /// Public-key authentication, each key tried in turn.
+    pub keys: Vec<SshKeyAuth>,
     /// OpenSSH `known_hosts` files to verify the server against. With none,
     /// and no explicit opt-out below, `connect` refuses rather than trusting
     /// an unknown host.
@@ -267,7 +300,7 @@ impl fmt::Debug for SshOptions {
         f.debug_struct("SshOptions")
             .field("user", &self.user)
             .field("password", &self.password.as_ref().map(|_| "[redacted]"))
-            .field("key", &self.key)
+            .field("keys", &self.keys)
             .field("known_hosts_files", &self.known_hosts_files)
             .field(
                 "insecure_skip_host_key_verify",
@@ -282,8 +315,8 @@ impl SshOptions {
         self.password.as_deref().filter(|p| !p.is_empty())
     }
 
-    pub(super) fn key(&self) -> Option<&SshKeyAuth> {
-        self.key.as_ref().filter(|k| !k.private_key_pem.is_empty())
+    pub(super) fn keys(&self) -> impl Iterator<Item = &SshKeyAuth> {
+        self.keys.iter().filter(|k| !k.private_key_pem.is_empty())
     }
 
     pub(super) fn validate(&self) -> Result<(), TransportError> {
@@ -309,7 +342,7 @@ impl SshOptions {
                 "must be a non-empty name",
             ));
         }
-        if self.password().is_none() && self.key().is_none() {
+        if self.password().is_none() && self.keys().next().is_none() {
             return Err(TransportError::invalid(
                 "ssh.password",
                 "no authentication method (set a password or a key)",
@@ -321,11 +354,17 @@ impl SshOptions {
         {
             return Err(TransportError::invalid("ssh.password", "too long"));
         }
+        if self.keys.len() > MAX_PRIVATE_KEYS {
+            return Err(TransportError::invalid(
+                "ssh.keys",
+                format!("more than {MAX_PRIVATE_KEYS} keys"),
+            ));
+        }
         if self
-            .key()
-            .is_some_and(|k| k.private_key_pem.len() > MAX_PRIVATE_KEY_BYTES)
+            .keys()
+            .any(|k| k.private_key_pem.len() > MAX_PRIVATE_KEY_BYTES)
         {
-            return Err(TransportError::invalid("ssh.key", "too long"));
+            return Err(TransportError::invalid("ssh.keys", "too long"));
         }
         Ok(())
     }

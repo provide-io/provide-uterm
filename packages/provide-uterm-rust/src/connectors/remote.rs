@@ -12,22 +12,24 @@
 //! key verification.
 
 use std::net::IpAddr;
+use std::sync::atomic::AtomicU64;
 use std::sync::Arc;
 
 use serde_json::{Map, Value};
 
 use super::base::{Label, TransportConnector};
-use super::config::{invalid, Config};
+use super::config::{invalid, Config, MAX_TEXT_BYTES};
 use super::peer::{check_peer, check_target};
-use super::wsurl::WsUrl;
+use super::wsurl::{Credentials, WsUrl};
 use super::{ConnectorError, EgressBlocked};
 use crate::defaults::{SSH_REMOTE_PORT, TELNET_HOST, TELNET_REMOTE_PORT, WS_OPEN_TIMEOUT};
-use crate::emulator::InvalidSize;
+use crate::emulator::{Encoding, InvalidSize};
 use crate::pycompat::str_repr;
 use crate::termsession::{Options, SendEncoding, TransportSession};
 use crate::transports::{
-    ConnectOptions, ConnectionTransport, SshKeyAuth, SshOptions, SshTransport, TelnetTransport,
-    TransportError, WebSocketTransport, WsOptions,
+    load_ssh_key, BinaryEncoding, ConnectOptions, ConnectionTransport, SshKeyAuth, SshOptions,
+    SshTransport, TelnetTransport, TextEncoding, TransportError, WebSocketTransport, WsOptions,
+    MAX_PRIVATE_KEYS,
 };
 
 type Built = Result<TransportConnector, ConnectorError>;
@@ -56,6 +58,8 @@ pub(super) struct Target {
     pub(super) port: u16,
     pub(super) options: ConnectOptions,
     pub(super) block_internal: bool,
+    /// Why it cannot be dialed at all, if it cannot.
+    pub(super) refusal: Option<&'static str>,
 }
 
 impl Target {
@@ -69,6 +73,9 @@ impl Target {
     /// Connects, unless the target is off limits. A connection that reached
     /// such an address after all is closed before anything is read from it.
     pub(super) async fn dial(&self, transport: &impl Dialer) -> Result<(), TransportError> {
+        if let Some(refusal) = self.refusal {
+            return Err(TransportError::Other(refusal.to_owned()));
+        }
         check_target(&self.host, self.block_internal)
             .await
             .map_err(|blocked| self.blocked(blocked))?;
@@ -94,12 +101,13 @@ impl Target {
     }
 }
 
-/// A session with `target`, drawn in CP437 as the reference draws a remote
-/// host's.
+/// A session with `target`, what it receives being drawn in
+/// `receive_encoding`.
 pub(super) fn session_with<T: Dialer>(
     transport: T,
     target: Arc<Target>,
     send_encoding: SendEncoding,
+    receive_encoding: Encoding,
 ) -> Result<Arc<TransportSession>, InvalidSize> {
     let transport = Arc::new(transport);
     let dialed = Arc::clone(&transport);
@@ -107,6 +115,7 @@ pub(super) fn session_with<T: Dialer>(
         cols: target.options.cols,
         rows: target.options.rows,
         send_encoding,
+        receive_encoding,
         ..Options::default()
     };
     let connect = Box::new(move || {
@@ -142,6 +151,7 @@ pub(super) fn telnet(session_id: &str, config: &Map<String, Value>) -> Built {
         port,
         options: ConnectOptions::default(),
         block_internal: block_internal(&config)?,
+        refusal: None,
     });
     let label = Label {
         session_id: session_id.to_owned(),
@@ -153,6 +163,7 @@ pub(super) fn telnet(session_id: &str, config: &Map<String, Value>) -> Built {
             TelnetTransport::new(),
             Arc::clone(&target),
             SendEncoding::Cp437,
+            Encoding::Cp437,
         )
     };
     Ok(TransportConnector::new(
@@ -162,11 +173,12 @@ pub(super) fn telnet(session_id: &str, config: &Map<String, Value>) -> Built {
     ))
 }
 
-const SSH_KEYS: [&str; 9] = [
+pub(super) const SSH_KEYS: [&str; 10] = [
     "host",
     "port",
     "username",
     "password",
+    "client_keys",
     "client_key",
     "client_key_data",
     "client_key_path",
@@ -174,17 +186,56 @@ const SSH_KEYS: [&str; 9] = [
     "insecure_no_host_check",
 ];
 
-pub(super) fn ssh(session_id: &str, config: &Map<String, Value>) -> Built {
-    let config = Config::new("ssh", config, &with_common(&SSH_KEYS))?;
+/// The private keys to log in with. Only keys themselves: text that is not one
+/// may be the name of a file, which is not for a session's creator to have the
+/// server read.
+fn client_keys(config: &Config<'_>) -> Result<Vec<SshKeyAuth>, ConnectorError> {
+    let listed = match config.get("client_keys") {
+        Some(Value::Array(keys)) => keys.iter().collect(),
+        Some(key) => vec![key],
+        None => Vec::new(),
+    };
+    let listed = listed.into_iter().map(|key| ("client_keys", key));
+    let single = ["client_key", "client_key_data"]
+        .into_iter()
+        .filter_map(|name| Some((name, config.get(name)?)));
+    let mut keys = Vec::new();
+    for (name, value) in listed.chain(single).filter(|(_, value)| !value.is_null()) {
+        if keys.len() == MAX_PRIVATE_KEYS {
+            return Err(invalid(format!(
+                "ssh connector_config holds more than {MAX_PRIVATE_KEYS} client keys"
+            )));
+        }
+        let key = value.as_str().filter(|text| text.len() <= MAX_TEXT_BYTES);
+        let key = key.map(|text| SshKeyAuth {
+            private_key_pem: text.as_bytes().to_vec(),
+            passphrase: None,
+        });
+        let key = key.filter(|key| load_ssh_key(key).is_ok()).ok_or_else(|| {
+            invalid(format!(
+                "ssh connector_config.{name} must be private key material"
+            ))
+        })?;
+        keys.push(key);
+    }
+    Ok(keys)
+}
+
+/// How to log in, and what to hold the host to.
+pub(super) fn ssh_options(
+    session_id: &str,
+    host: &str,
+    config: &Config<'_>,
+) -> Result<SshOptions, ConnectorError> {
     if config.get("client_key_path").is_some() {
         return Err(invalid(
             "ssh connector_config.client_key_path is not supported",
         ));
     }
-    let host = config.text("host")?.unwrap_or(TELNET_HOST);
+    let keys = client_keys(config)?;
     let known_hosts = config.text("known_hosts")?;
-    // Only a real `true` turns the check off. The reference takes any truthy
-    // value, so that the string "false" turns it off too.
+    // Only a real `true` turns the check off: any truthy value would include
+    // the string "false". A file to check against is used all the same.
     let insecure = config.get("insecure_no_host_check") == Some(&Value::Bool(true));
     if known_hosts.is_none() && !insecure {
         return Err(invalid(format!(
@@ -194,23 +245,24 @@ pub(super) fn ssh(session_id: &str, config: &Map<String, Value>) -> Built {
             str_repr(session_id)
         )));
     }
-    let port = config.number("port", SSH_REMOTE_PORT, u16::MAX)?;
-    let user = config.text("username")?.unwrap_or(DEFAULT_SSH_USER);
-    // The key itself, never the name of a file holding one.
-    let key = match config.text("client_key")? {
-        Some(key) => Some(key),
-        None => config.text("client_key_data")?,
-    };
-    let ssh = SshOptions {
-        user: user.to_owned(),
+    Ok(SshOptions {
+        user: config
+            .text("username")?
+            .unwrap_or(DEFAULT_SSH_USER)
+            .to_owned(),
         password: config.text("password")?.map(str::to_owned),
-        key: key.map(|key| SshKeyAuth {
-            private_key_pem: key.as_bytes().to_vec(),
-            passphrase: None,
-        }),
+        keys,
         known_hosts_files: known_hosts.map(Into::into).into_iter().collect(),
-        insecure_skip_host_key_verify: insecure,
-    };
+        insecure_skip_host_key_verify: known_hosts.is_none(),
+    })
+}
+
+pub(super) fn ssh(session_id: &str, config: &Map<String, Value>) -> Built {
+    let config = Config::new("ssh", config, &with_common(&SSH_KEYS))?;
+    let host = config.text("host")?.unwrap_or(TELNET_HOST);
+    let ssh = ssh_options(session_id, host, &config)?;
+    let user = ssh.user.clone();
+    let port = config.number("port", SSH_REMOTE_PORT, u16::MAX)?;
     let target = Arc::new(Target {
         host: host.to_owned(),
         port,
@@ -219,6 +271,7 @@ pub(super) fn ssh(session_id: &str, config: &Map<String, Value>) -> Built {
             ..ConnectOptions::default()
         },
         block_internal: block_internal(&config)?,
+        refusal: None,
     });
     let label = Label {
         session_id: session_id.to_owned(),
@@ -226,10 +279,17 @@ pub(super) fn ssh(session_id: &str, config: &Map<String, Value>) -> Built {
         upstream: vec![
             ("host", host.to_owned()),
             ("port", port.to_string()),
-            ("user", user.to_owned()),
+            ("user", user),
         ],
     };
-    let build = move || session_with(SshTransport::new(), Arc::clone(&target), SendEncoding::Utf8);
+    let build = move || {
+        session_with(
+            SshTransport::new(),
+            Arc::clone(&target),
+            SendEncoding::Utf8,
+            Encoding::Cp437,
+        )
+    };
     Ok(TransportConnector::new(
         label,
         config.input_mode()?,
@@ -244,9 +304,21 @@ pub(super) fn websocket(session_id: &str, config: &Map<String, Value>) -> Built 
         // Told apart from none, as in the reference.
         Some(_) => WsUrl::parse(config.text("url")?.unwrap_or_default())?,
     };
-    let authorization = url
-        .authorization
-        .map(|value| ("Authorization".to_owned(), value));
+    websocket_to(session_id, &config, url)
+}
+
+/// The connector for `url`, checked already. A text frame is text and a binary
+/// one CP437, so that a session is a stream of UTF-8.
+pub(super) fn websocket_to(session_id: &str, config: &Config<'_>, url: WsUrl) -> Built {
+    let (authorization, refusal) = match url.credentials {
+        Credentials::None => (None, None),
+        Credentials::Basic(value) => (Some(("Authorization".to_owned(), value)), None),
+        Credentials::Incomplete => {
+            let refusal = "websocket connector_config.url has a user name without a password";
+            (None, Some(refusal))
+        }
+    };
+    let received = Arc::new(AtomicU64::new(0));
     let target = Arc::new(Target {
         host: url.host,
         port: 0,
@@ -255,11 +327,15 @@ pub(super) fn websocket(session_id: &str, config: &Map<String, Value>) -> Built 
             ws: WsOptions {
                 url: Some(url.dial),
                 headers: authorization.into_iter().collect(),
+                text_encoding: TextEncoding::Utf8,
+                binary_encoding: BinaryEncoding::Cp437,
+                received_bytes: Some(Arc::clone(&received)),
                 ..WsOptions::default()
             },
             ..ConnectOptions::default()
         },
-        block_internal: block_internal(&config)?,
+        block_internal: block_internal(config)?,
+        refusal,
     });
     let label = Label {
         session_id: session_id.to_owned(),
@@ -271,11 +347,9 @@ pub(super) fn websocket(session_id: &str, config: &Map<String, Value>) -> Built 
             WebSocketTransport::new(),
             Arc::clone(&target),
             SendEncoding::Utf8,
+            Encoding::Utf8,
         )
     };
-    Ok(TransportConnector::new(
-        label,
-        config.input_mode()?,
-        Box::new(build),
-    ))
+    let connector = TransportConnector::new(label, config.input_mode()?, Box::new(build));
+    Ok(connector.counted_by(received))
 }

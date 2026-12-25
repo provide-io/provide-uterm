@@ -3,6 +3,7 @@
 
 //! WebSocket client (port of `transports/websocket.go`).
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -25,8 +26,8 @@ use super::close::{
 use super::error::TransportError;
 use super::net::{dial, lock, raised, within, CloseSignal, Deadline};
 use super::options::{
-    redact_url, validate_max_bytes, validate_target, ConnectOptions, TextEncoding, WsOptions,
-    MAX_MESSAGE_BYTES_LIMIT,
+    redact_url, validate_max_bytes, validate_target, BinaryEncoding, ConnectOptions, TextEncoding,
+    WsOptions, MAX_MESSAGE_BYTES_LIMIT,
 };
 use super::ws_tls::client_config;
 use super::{ConnectionTransport, TransportFuture};
@@ -62,9 +63,16 @@ pub struct WebSocketTransport {
     connection: Mutex<Option<Arc<Connection>>>,
 }
 
+/// The payload of one message, decoded, and its size on the wire.
+struct Payload {
+    data: Vec<u8>,
+    wire_bytes: usize,
+}
+
 struct Connection {
     shared: Arc<Shared>,
-    messages: AsyncMutex<mpsc::Receiver<Vec<u8>>>,
+    messages: AsyncMutex<mpsc::Receiver<Payload>>,
+    received_bytes: Option<Arc<AtomicU64>>,
     /// Tells the reader task to stop; so does dropping it.
     quit: watch::Sender<bool>,
     send_binary: bool,
@@ -141,9 +149,9 @@ fn stop_from_error(error: WsError) -> Stop {
 async fn read_loop(
     mut stream: SplitStream<Socket>,
     shared: Arc<Shared>,
-    messages: mpsc::Sender<Vec<u8>>,
+    messages: mpsc::Sender<Payload>,
     mut quit: watch::Receiver<bool>,
-    encoding: TextEncoding,
+    (text_encoding, binary_encoding): (TextEncoding, BinaryEncoding),
 ) {
     let stop = loop {
         let item = tokio::select! {
@@ -151,9 +159,15 @@ async fn read_loop(
             () = raised(&mut quit) => break Stop::Quit,
             item = stream.next() => item,
         };
-        let data = match item {
-            Some(Ok(Message::Text(text))) => encoding.encode(text.as_str()),
-            Some(Ok(Message::Binary(data))) => data.to_vec(),
+        let payload = match item {
+            Some(Ok(Message::Text(text))) => Payload {
+                data: text_encoding.encode(text.as_str()),
+                wire_bytes: text.len(),
+            },
+            Some(Ok(Message::Binary(data))) => Payload {
+                data: binary_encoding.decode(&data),
+                wire_bytes: data.len(),
+            },
             Some(Ok(Message::Close(frame))) => {
                 break Stop::Closed(frame.map_or(
                     WsCloseFrame {
@@ -174,7 +188,7 @@ async fn read_loop(
         tokio::select! {
             biased;
             () = raised(&mut quit) => break Stop::Quit,
-            delivered = messages.send(data) => {
+            delivered = messages.send(payload) => {
                 if delivered.is_err() {
                     break Stop::Quit;
                 }
@@ -332,7 +346,13 @@ impl WebSocketTransport {
         let next = async { connection.messages.lock().await.recv().await };
         match Deadline::after(timeout).limit(next).await {
             None => Ok(Vec::new()),
-            Some(Some(message)) => Ok(message),
+            Some(Some(payload)) => {
+                if let Some(total) = &connection.received_bytes {
+                    let size = u64::try_from(payload.wire_bytes).unwrap_or(u64::MAX);
+                    total.fetch_add(size, Ordering::Relaxed);
+                }
+                Ok(payload.data)
+            }
             Some(None) => {
                 let close = connection.shared.over.wait().await;
                 Err(self.closed(&connection, close).into())
@@ -379,11 +399,12 @@ impl ConnectionTransport for WebSocketTransport {
                 Arc::clone(&shared),
                 deliver,
                 quit.subscribe(),
-                options.ws.text_encoding,
+                (options.ws.text_encoding, options.ws.binary_encoding),
             ));
             let connection = Arc::new(Connection {
                 shared,
                 messages: AsyncMutex::new(messages),
+                received_bytes: options.ws.received_bytes.clone(),
                 quit,
                 send_binary: options.ws.send_binary,
                 write_timeout: options.write_timeout,

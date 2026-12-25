@@ -44,14 +44,15 @@ pub use close::{
 pub use error::{BoxError, RetryPhase, TransportError};
 pub use known_hosts::KnownHosts;
 pub use options::{
-    ConnectOptions, SshKeyAuth, SshOptions, TextEncoding, WsOptions, DEFAULT_COLS,
+    BinaryEncoding, ConnectOptions, SshKeyAuth, SshOptions, TextEncoding, WsOptions, DEFAULT_COLS,
     DEFAULT_CONNECT_TIMEOUT, DEFAULT_MAX_MESSAGE_BYTES, DEFAULT_ROWS, DEFAULT_TERM,
-    DEFAULT_WRITE_TIMEOUT, MAX_MESSAGE_BYTES_LIMIT, MAX_TIMEOUT,
+    DEFAULT_WRITE_TIMEOUT, MAX_MESSAGE_BYTES_LIMIT, MAX_PRIVATE_KEYS, MAX_TIMEOUT,
 };
 pub use reconnect::{
     ReconnectHook, ReconnectPolicy, ReconnectingOptions, ReconnectingTransport, RetryableFn,
     SleepFn, TransportFactory, MAX_RETRIES_LIMIT,
 };
+pub(crate) use ssh::load_key as load_ssh_key;
 pub use ssh::SshTransport;
 pub use stream::{TextSink, TextSource, WebSocketStreamReader, WebSocketStreamWriter};
 pub use stream::{MAX_PENDING_WRITE_BYTES, MAX_READ_BYTES};
