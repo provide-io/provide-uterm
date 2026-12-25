@@ -24,8 +24,6 @@ provide-uterm = { path = ".." }
 russh = { version = "0.67", default-features = false, features = ["aws-lc-rs"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
 tokio = { version = "1", features = ["io-util", "net", "rt", "time"] }
-tokio = { version = "1", features = ["io-util", "rt", "time"] }
-tokio = { version = "1", features = ["rt", "time"] }
 
 [[bin]]
 name = "annotation_pattern"
