@@ -151,22 +151,33 @@ describe("a body that is not an object", () => {
     unusable: { name: string; path: string; body: string; status: number; detail: string | null }[];
   }>("security_requests_golden.json").unusable.filter(({ path }) => path.startsWith("/api/fanout/"));
 
-  it("is recorded this many ways", () => expect(unusable).toHaveLength(13));
+  /** What a body is to a parser that reads the two words JSON does not have, or nothing if it is not JSON. */
+  function parsed(body: string): unknown {
+    try {
+      return JSON.parse(body.replace(/(NaN|-Infinity)(?=\})/, '"<$1>"'), (_key, value: unknown) => {
+        const word = /^<(.*)>$/.exec(String(value))?.[1];
+        return word === undefined ? value : Number(word);
+      });
+    } catch {
+      return undefined;
+    }
+  }
+
+  it("is recorded this many ways", () => expect(unusable).toHaveLength(64));
 
   it.each(unusable)("$name", async ({ path, body, status, detail }) => {
-    const { routes, controller } = harness();
+    const { routes, controller } = harness({ readable: ["w1", "s1"] });
     controller.groups.set(
       "g1",
       fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1"], createdBy: PRINCIPAL, createdAt: 1 }),
     );
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(body);
-    } catch {
-      parsed = undefined;
-    }
-    const asked = request(PRINCIPAL, parsed);
-    const response = path.endsWith("/send") ? await routes.sendToGroup(asked, "g1") : await routes.createGroup(asked);
+    const asked = request(PRINCIPAL, parsed(body));
+    const served = {
+      groups: () => routes.createGroup(asked),
+      send: () => routes.sendToGroup(asked, "g1"),
+      grants: () => routes.grantAccess(asked, "g1"),
+    };
+    const response = await served[path.split("/").at(-1) as keyof typeof served]();
     expect(response.status).toBe(status);
     if (detail !== null) {
       expect(response.body).toStrictEqual({ detail });
@@ -352,6 +363,23 @@ describe("sending to a group", () => {
     const { routes, controller } = withGroup();
     await routes.sendToGroup(request(PRINCIPAL, { data: "x", quiesce_ms: 50, max_response_ms: 900 }), "g1");
     expect(controller.calls.at(-1)).toStrictEqual(["send", "g1", "x", PRINCIPAL, 50, 900]);
+  });
+
+  it.each([
+    [{ quiesce_ms: "50", max_response_ms: " 9_00 " }, [50, 900]],
+    [{ quiesce_ms: 50.9, max_response_ms: 0 }, [50, 0]],
+    [{ quiesce_ms: null, max_response_ms: null }, [null, null]],
+    [{ quiesce_ms: -(2 ** 62), max_response_ms: 2 ** 62 }, [-(2 ** 62), 2 ** 62]],
+  ])("reads the timings of %j as the reference does", async (timings, read) => {
+    const { routes, controller } = withGroup();
+    await routes.sendToGroup(request(PRINCIPAL, { data: "x", ...timings }), "g1");
+    expect(controller.calls.at(-1)?.slice(4)).toStrictEqual(read);
+  });
+
+  it("lets a failure that is not the caller's through", async () => {
+    const { routes, controller } = withGroup();
+    controller.send = () => Promise.reject(new Error("the store is down"));
+    await expect(routes.sendToGroup(request(PRINCIPAL, { data: "x" }), "g1")).rejects.toThrow("the store is down");
   });
 
   it("leaves the timings unset when the caller gives none", async () => {

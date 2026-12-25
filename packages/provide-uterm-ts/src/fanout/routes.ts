@@ -23,7 +23,8 @@
 import { PromptRegexError } from "../hub/index.ts";
 import type { AuthorizablePrincipal } from "../server/authorization.ts";
 import { FanOutGroupRejectedError } from "./controller.ts";
-import { type FanOutGroup, type FanOutMode, type FanOutResult, fanOutGroup } from "./models.ts";
+import { type FanOutGroup, type FanOutResult, fanOutGroup } from "./models.ts";
+import { fieldsOf, groupFields, millisecondsField, textField, UnusableBodyError } from "./request-fields.ts";
 
 /** A request, as much of one as these handlers read. */
 export interface FanoutRequest {
@@ -121,45 +122,10 @@ const GROUP_ID_CHARS = 32;
 
 /** Group defaults, applied when the body leaves a field out. */
 const DEFAULTS = {
-  mode: "parallel" as FanOutMode,
-  stopOnFirstError: false,
   quiesceMs: 500,
   maxResponseMs: 10_000,
   divergenceThreshold: 0.8,
 };
-
-/** The request body, which must be a JSON object; anything else is a 422. */
-function jsonObject(body: unknown): Record<string, unknown> | undefined {
-  return typeof body === "object" && body !== null && !Array.isArray(body)
-    ? (body as Record<string, unknown>)
-    : undefined;
-}
-
-/** A body's field, when it is of the expected shape. */
-function field<T>(body: Record<string, unknown>, name: string, guard: (value: unknown) => value is T): T | undefined {
-  const value = body[name];
-  return guard(value) ? value : undefined;
-}
-
-/** Whether a value is a string. */
-function isString(value: unknown): value is string {
-  return typeof value === "string";
-}
-
-/** Whether a value is a number. */
-function isNumber(value: unknown): value is number {
-  return typeof value === "number";
-}
-
-/** Whether a value is a boolean. */
-function isBoolean(value: unknown): value is boolean {
-  return typeof value === "boolean";
-}
-
-/** Whether a value is an array of strings. */
-function isStringArray(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every(isString);
-}
 
 /** A hex identifier, the shape the reference's `uuid4().hex` produces. */
 function randomId(): string {
@@ -177,19 +143,18 @@ function refusal(status: number, message: string): RouteResponse {
   return { status, body: { error: message } };
 }
 
-/** The refusal of a body that cannot be used, in the shape of the reference's framework. */
-function unusable(detail: string): RouteResponse {
-  return { status: 422, body: { detail } };
+/** A handler whose caller is told, with a 422 in the shape of the reference's framework, what is wrong with a body. */
+function namingUnusable<Args extends unknown[]>(
+  handler: (...args: Args) => Promise<RouteResponse>,
+): (...args: Args) => Promise<RouteResponse> {
+  return (...args) =>
+    handler(...args).catch((error: unknown) => {
+      if (error instanceof UnusableBodyError) {
+        return { status: 422, body: { detail: error.message } };
+      }
+      throw error;
+    });
 }
-
-/** What a body that is not a JSON object is refused with. */
-const NOT_AN_OBJECT = unusable("request body must be a JSON object");
-
-/** What a body that names its members as anything but a list of strings is refused with. */
-const NOT_WORKER_IDS = unusable("worker_ids must be a list of strings");
-
-/** What a body whose input is not text is refused with. */
-const NOT_DATA = unusable("data must be a string");
 
 /** Build the fan-out route handlers. */
 export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
@@ -234,7 +199,7 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
     (candidate as RouteResponse).status !== undefined;
 
   return {
-    async createGroup(request: FanoutRequest): Promise<RouteResponse> {
+    createGroup: namingUnusable(async (request: FanoutRequest): Promise<RouteResponse> => {
       const authorized = await authorize(request);
       if (isRefusal(authorized)) {
         return authorized;
@@ -244,17 +209,8 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
         return ctrl;
       }
       const principal = authorized.subject_id;
-      const body = jsonObject(request.body);
-      if (body === undefined) {
-        return NOT_AN_OBJECT;
-      }
-      // Left out is no members; given as something else is a mistake, and not
-      // a group without members.
-      const { worker_ids: workerIds = [] } = body;
-      if (!isStringArray(workerIds)) {
-        return NOT_WORKER_IDS;
-      }
-      const name = field(body, "name", isString) ?? "";
+      const asked = groupFields(fieldsOf(request.body));
+      const { workerIds, name, errorPattern } = asked;
 
       // A controller that cannot judge access does not get to admit members
       // on the strength of the checks that remain.
@@ -287,19 +243,18 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
         }
       }
 
-      const errorPattern = field(body, "error_pattern", isString);
       const group = fanOutGroup({
         groupId: newId(),
         name,
-        workerIds: [...workerIds],
+        workerIds,
         createdBy: principal,
         createdAt: now(),
-        mode: (field(body, "mode", isString) ?? DEFAULTS.mode) as FanOutMode,
-        stopOnFirstError: field(body, "stop_on_first_error", isBoolean) ?? DEFAULTS.stopOnFirstError,
+        mode: asked.mode,
+        stopOnFirstError: asked.stopOnFirstError,
         ...(errorPattern === undefined ? {} : { errorPattern }),
-        quiesceMs: field(body, "quiesce_ms", isNumber) ?? DEFAULTS.quiesceMs,
-        maxResponseMs: field(body, "max_response_ms", isNumber) ?? DEFAULTS.maxResponseMs,
-        divergenceThreshold: field(body, "divergence_threshold", isNumber) ?? DEFAULTS.divergenceThreshold,
+        quiesceMs: asked.quiesceMs ?? DEFAULTS.quiesceMs,
+        maxResponseMs: asked.maxResponseMs ?? DEFAULTS.maxResponseMs,
+        divergenceThreshold: asked.divergenceThreshold ?? DEFAULTS.divergenceThreshold,
       });
 
       let groupId: string;
@@ -318,7 +273,7 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
       }
       record("fanout.create_group", principal, { group_id: groupId, name });
       return { status: 200, body: { group_id: groupId, name, session_count: workerIds.length } };
-    },
+    }),
 
     async listGroups(request: FanoutRequest): Promise<RouteResponse> {
       const authorized = await authorize(request);
@@ -369,7 +324,7 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
       return { status: 204, body: null };
     },
 
-    async sendToGroup(request: FanoutRequest, groupId: string): Promise<RouteResponse> {
+    sendToGroup: namingUnusable(async (request: FanoutRequest, groupId: string): Promise<RouteResponse> => {
       const authorized = await authorize(request);
       if (isRefusal(authorized)) {
         return authorized;
@@ -383,19 +338,13 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
       if (existing === undefined) {
         return refusal(404, "group not found");
       }
-      const body = jsonObject(request.body);
-      if (body === undefined) {
-        return NOT_AN_OBJECT;
-      }
-      const { data = "" } = body;
-      if (!isString(data)) {
-        return NOT_DATA;
-      }
+      const fields = fieldsOf(request.body);
+      const data = textField(fields, "data");
       // Left unset rather than defaulted: unset means "use the group's own",
       // which is not the same as zero.
       const result = await ctrl.send(groupId, data, authorized, {
-        quiesceMs: field(body, "quiesce_ms", isNumber),
-        maxResponseMs: field(body, "max_response_ms", isNumber),
+        quiesceMs: millisecondsField(fields, "quiesce_ms"),
+        maxResponseMs: millisecondsField(fields, "max_response_ms"),
       });
       record("fanout.send", principal, {
         group_id: groupId,
@@ -425,9 +374,9 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
           approval_id: result.approvalId,
         },
       };
-    },
+    }),
 
-    async grantAccess(request: FanoutRequest, groupId: string): Promise<RouteResponse> {
+    grantAccess: namingUnusable(async (request: FanoutRequest, groupId: string): Promise<RouteResponse> => {
       const authorized = await authorize(request);
       if (isRefusal(authorized)) {
         return authorized;
@@ -444,14 +393,10 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
       if (existing.createdBy !== principal) {
         return refusal(403, "only the group creator can grant access");
       }
-      const body = jsonObject(request.body);
-      if (body === undefined) {
-        return NOT_AN_OBJECT;
-      }
-      const grantee = field(body, "grantee", isString) ?? "";
+      const grantee = textField(fieldsOf(request.body), "grantee");
       await ctrl.grantAccess(groupId, grantee, principal);
       record("fanout.grant_access", principal, { group_id: groupId, grantee });
       return { status: 204, body: null };
-    },
+    }),
   };
 }

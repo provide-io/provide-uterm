@@ -36,6 +36,31 @@ describe("creating a group", () => {
     }).toStrictEqual(golden.create_defaults.group);
   });
 
+  it.each([
+    [
+      { error_pattern: null, quiesce_ms: null, max_response_ms: null, divergence_threshold: null },
+      [undefined, 500, 10_000, 0.8],
+    ],
+    [{ error_pattern: "E", quiesce_ms: "100", max_response_ms: 0, divergence_threshold: 0 }, ["E", 100, 0, 0]],
+    [{ quiesce_ms: 1.9, divergence_threshold: " 5e-1 " }, [undefined, 1, 10_000, 0.5]],
+  ])("keeps %j as the reference does", async (fields, kept) => {
+    const { routes, controller } = harness();
+    expect((await routes.createGroup(request(PRINCIPAL, fields))).status).toBe(200);
+    const group = [...controller.groups.values()][0] as FanOutGroup;
+    expect([group.errorPattern, group.quiesceMs, group.maxResponseMs, group.divergenceThreshold]).toStrictEqual(kept);
+  });
+
+  it("names the first field that is wrong", async () => {
+    const { routes } = harness();
+    const wrong = { grantee: 1, divergence_threshold: "x", max_response_ms: "x", quiesce_ms: "x", mode: "x", name: 1 };
+    expect((await routes.createGroup(request(PRINCIPAL, wrong))).body).toStrictEqual({
+      detail: "name must be a string",
+    });
+    // Before anybody's access is looked at.
+    const unready = harness({ authorizationReady: false });
+    expect((await unready.routes.createGroup(request(PRINCIPAL, { mode: "x" }))).status).toBe(422);
+  });
+
   it("carries every field through when they are given", async () => {
     const { routes, controller } = harness();
     const response = await routes.createGroup(

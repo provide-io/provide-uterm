@@ -13,9 +13,8 @@
 /**
  * How a group's sessions are driven.
  *
- * Left open rather than a closed union: the reference accepts any string and
- * the controller is what gives a mode meaning, so narrowing it here would
- * reject a configuration the Python server accepts.
+ * Left open rather than a closed union, as the reference's record is: the
+ * controller is what gives a mode meaning. The API takes only the two it has.
  */
 export type FanOutMode = string;
 
