@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use url::{Host, Url};
 
-use crate::serverauth::{assert_ip_allowed, Resolver, EGRESS_RESOLVE_TIMEOUT_S};
+use crate::serverauth::{assert_ip_allowed, names_a_host, Resolver, EGRESS_RESOLVE_TIMEOUT_S};
 
 /// The longest URL accepted, in bytes.
 const MAX_URL_BYTES: usize = 8192;
@@ -101,12 +101,11 @@ impl WebhookGuard {
 /// one connected to. The parser would supply slashes that are missing, which
 /// the reference takes for a missing host.
 fn parse(text: &str) -> Result<Url, Refused> {
-    let (scheme, rest) = text.split_once(':').ok_or(Refused::Scheme)?;
+    let (scheme, _) = text.split_once(':').ok_or(Refused::Scheme)?;
     if !["http", "https"].contains(&scheme.to_ascii_lowercase().as_str()) {
         return Err(Refused::Scheme);
     }
-    let authority = rest.strip_prefix("//").ok_or(Refused::NoHost)?;
-    if authority.is_empty() || authority.starts_with(['/', '\\', '?', '#']) {
+    if !names_a_host(text) {
         return Err(Refused::NoHost);
     }
     if text.len() > MAX_URL_BYTES {

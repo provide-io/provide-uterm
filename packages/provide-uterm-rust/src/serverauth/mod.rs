@@ -54,6 +54,7 @@ pub use devidp::{
     dev_token_path, read_dev_token, setup_dev_idp, DevIdpError, DevIdpOptions, DEV_TOKEN_PATH_ENV,
     DEV_TOKEN_TTL_S,
 };
+pub(crate) use egress::names_a_host;
 pub use egress::{
     assert_connector_target_allowed, assert_ip_allowed, assert_session_egress_allowed,
     assert_webhook_target_allowed, CachingResolver, EgressError, Resolver, SystemResolver,

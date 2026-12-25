@@ -595,12 +595,22 @@ async fn egress() {
             assert_eq!(message(checked), case[field], "{host}");
         }
     }
+    assert_eq!(cases(&golden, "webhooks").len(), 11);
     for case in cases(&golden, "webhooks") {
         let checked = assert_webhook_target_allowed(text(&case["url"]), &Recorded).await;
         assert_eq!(message(checked), case["blocked"], "{}", case["name"]);
     }
-    for url in ["", "policy.example.org/decide"] {
-        assert_eq!(assert_webhook_target_allowed(url, &Recorded).await, Ok(()));
+    for url in [
+        "policy.example.org/decide",
+        "https:policy.example.org/decide",
+        "https://",
+        "https://?q",
+        "https://user@/decide",
+        "https:/\\policy.example.org/",
+    ] {
+        let refused = assert_webhook_target_allowed(url, &Recorded).await;
+        let refused = refused.unwrap_err().to_string();
+        assert!(refused.ends_with(" has no host"), "{url}: {refused}");
     }
     for ip in cases(&golden, "metadata_ips") {
         assert!(assert_ip_allowed(text(ip), false).is_err());

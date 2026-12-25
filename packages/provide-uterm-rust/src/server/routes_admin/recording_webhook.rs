@@ -18,7 +18,9 @@ use url::{Host, Url};
 use super::outbound::{pinned_client, read_capped, OutboundError};
 use crate::pycompat::{dumps, DumpsOptions};
 use crate::recording::{Event, Meta, Query, Result, Store};
-use crate::serverauth::{assert_ip_allowed, Resolver, SystemResolver, EGRESS_RESOLVE_TIMEOUT_S};
+use crate::serverauth::{
+    assert_ip_allowed, names_a_host, Resolver, SystemResolver, EGRESS_RESOLVE_TIMEOUT_S,
+};
 use crate::serverconfig::{RecordingConfig, Secret};
 
 /// Writes that may wait for the endpoint, and their bytes.
@@ -84,6 +86,9 @@ impl Endpoint {
         request: impl FnOnce(reqwest::Client) -> RequestBuilder,
     ) -> std::result::Result<reqwest::Response, OutboundError> {
         let refused = |why: &str| OutboundError(why.to_owned());
+        if !names_a_host(&self.url) {
+            return Err(refused("the URL has no host"));
+        }
         let addresses: Vec<IpAddr> = match url.host() {
             None => return Err(refused("the URL has no host")),
             Some(Host::Ipv4(ip)) => vec![ip.into()],

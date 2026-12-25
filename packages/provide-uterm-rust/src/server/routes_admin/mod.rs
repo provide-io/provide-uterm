@@ -25,6 +25,8 @@ mod webhooks;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod webhook_dials;
 
 pub use recording_webhook::WebhookRecordingStore;
 pub use webhook_registry::{ShareCheck, WebhookOptions, WebhookRegistry};

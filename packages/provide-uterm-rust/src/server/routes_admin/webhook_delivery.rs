@@ -186,7 +186,7 @@ fn headers(secret: Option<&Secret>, body: &[u8], now: f64) -> Option<HeaderMap> 
 }
 
 /// One attempt. The answer's body is never read.
-async fn send(
+pub(super) async fn send(
     destination: &Destination,
     headers: HeaderMap,
     body: String,

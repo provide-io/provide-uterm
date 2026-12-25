@@ -172,6 +172,8 @@ async fn metadata_services_are_never_asked() {
         .iter()
         .map(|name| format!("http://{name}.example:{port}"))
         .collect();
+    // The parser would take the path for the host.
+    urls.push(format!("http:///127.0.0.1:{port}"));
     let golden = golden("egress");
     let cases = golden["webhooks"].as_array().unwrap();
     let literal = |case: &&Value| !case["blocked"].is_null();
@@ -181,7 +183,7 @@ async fn metadata_services_are_never_asked() {
             .filter(literal)
             .map(|case| case["url"].as_str().unwrap().to_owned()),
     );
-    assert_eq!(urls.len(), 5 + 6);
+    assert_eq!(urls.len(), 6 + 9);
     for url in urls {
         let store = store(&url, None, names.clone());
         store.end_session("s1").unwrap();
