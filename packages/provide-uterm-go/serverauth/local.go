@@ -119,6 +119,11 @@ func ExtractBearerToken(req *Request) string {
 
 // PrincipalFromHeaderAuth ports _principal_from_header_auth.
 func (p *LocalIdentityProvider) PrincipalFromHeaderAuth(req *Request) *Principal {
+	if req.HasHeader(p.Auth.PrincipalHeader) || req.HasHeader(p.Auth.RoleHeader) || req.HasHeader(p.Auth.TenantHeader) {
+		// The proxy has spoken for this caller. Cookies are the caller's own
+		// claim, so what the proxy left out stays absent.
+		req = &Request{Headers: req.Headers}
+	}
 	principal := firstNonEmpty(req.Header(p.Auth.PrincipalHeader), req.Cookie(p.Auth.PrincipalCookie), "anonymous")
 	roleRaw := firstNonEmpty(req.Header(p.Auth.RoleHeader), req.Cookie(p.Auth.RoleCookie), "")
 	rawTenant := firstNonEmpty(req.Header(p.Auth.TenantHeader), req.Cookie(p.Auth.TenantCookie))

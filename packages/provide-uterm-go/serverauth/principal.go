@@ -112,19 +112,30 @@ type Request struct {
 // Header returns the header value for key, matched case-insensitively (parity
 // with Starlette's lower-cased header mapping).
 func (r *Request) Header(key string) string {
+	value, _ := r.lookupHeader(key)
+	return value
+}
+
+// HasHeader reports whether the header arrived at all, even with an empty value.
+func (r *Request) HasHeader(key string) bool {
+	_, ok := r.lookupHeader(key)
+	return ok
+}
+
+func (r *Request) lookupHeader(key string) (string, bool) {
 	if r == nil || r.Headers == nil {
-		return ""
+		return "", false
 	}
 	if v, ok := r.Headers[key]; ok {
-		return v
+		return v, true
 	}
 	lk := strings.ToLower(key)
 	for k, v := range r.Headers {
 		if strings.ToLower(k) == lk {
-			return v
+			return v, true
 		}
 	}
-	return ""
+	return "", false
 }
 
 // Cookie returns a stripped, non-empty cookie value or "" (mirrors
