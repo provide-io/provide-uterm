@@ -9,6 +9,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { noopLogger } from "../telemetry/index.ts";
+import { loadGolden } from "../testing/golden.ts";
 import { JWT_AUTH } from "../testing/jwt-auth.ts";
 import { ADMIN, ask, bearer, OPERATOR, serve } from "../testing/served.ts";
 import { type FakeSocket, joinBrowser, joinWorker, known, WORKER_TOKEN } from "../testing/socket-harness.ts";
@@ -17,6 +18,9 @@ import type { BootstrapOptions } from "./bootstrap.ts";
 type Document = Record<string, unknown>;
 
 const OTHER_ADMIN = bearer("otto", ["admin"]);
+const { audit_over_socket: OVER_SOCKET } = loadGolden<{
+  audit_over_socket: { data: string; records: { event: string; detail: Document }[] };
+}>("fanout_routes_golden.json");
 const HEX_ID = /^[0-9a-f]{32}$/;
 const GROUPS = "/api/fanout/groups";
 
@@ -220,7 +224,7 @@ describe("a command for a group from a browser", () => {
     const id = await group();
     const page = await browser();
     answering({ a: "same", b: "same" });
-    const command = "mysql --password=hunter2 prod\r"; // pragma: allowlist secret
+    const { data: command, records } = OVER_SOCKET;
     await page.say({ type: "fanout_send", group_id: id, data: command });
     await vi.waitFor(() => expect(page.of("fanout_result")).toHaveLength(1));
     const [result] = page.of("fanout_result");
@@ -244,13 +248,16 @@ describe("a command for a group from a browser", () => {
       approval_id: null,
     });
     expect([typed("a"), typed("b")]).toEqual([[command], [command]]);
-    expect(audited.at(-1)).toEqual({
-      action: "fanout.send",
-      principal: "root",
-      session_id: "",
-      source_ip: "198.51.100.7",
-      detail: { group_id: id, send_id: result?.send_id, command: "mysql --[PASSWORD_REDACTED] prod\r" },
-    });
+    const ids = { group_id: id, send_id: result?.send_id };
+    expect(audited.filter(({ action }) => action === "fanout.send")).toEqual(
+      records.map(({ event: action, detail }) => ({
+        action,
+        principal: "root",
+        session_id: "",
+        source_ip: "198.51.100.7",
+        detail: { ...detail, ...ids },
+      })),
+    );
   });
 
   it("says nothing about a group that is not theirs, nor about one that is not there", async () => {
