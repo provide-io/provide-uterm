@@ -106,11 +106,15 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
         return true;
     }
 
-    /// <summary>Take the worker away again, as a dropped WebSocket would.</summary>
-    public void Detach()
+    /// <summary>
+    /// Take the worker away again, as a dropped WebSocket would: those who watch are
+    /// told, and with nobody watching the hub keeps nothing of it.
+    /// </summary>
+    public async Task DetachAsync()
     {
-        _hub.Conn.DeregisterWorker(_workerId, this);
         Abort();
+        await _hub.Conn.ReconcileWorkerDisconnectAsync(_workerId, this).ConfigureAwait(false);
+        _hub.Router.PruneIfIdle(_workerId);
     }
 
     public bool IsActive

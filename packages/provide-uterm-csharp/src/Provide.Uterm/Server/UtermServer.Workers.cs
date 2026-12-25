@@ -132,11 +132,11 @@ public sealed partial class UtermServer
     /// session that still presented a worker could be leased — and would report
     /// itself connected, the hub having a live worker for it.
     /// </summary>
-    private void StopLiveConnector(string sessionId)
+    private async Task StopLiveConnectorAsync(string sessionId)
     {
         if (_workerLinks.TryRemove(sessionId, out var link))
         {
-            link.Detach();
+            await link.DetachAsync().ConfigureAwait(false);
         }
 
         if (_liveConnectors.TryRemove(sessionId, out var connector) && connector is Shell.UshellConnector ushell)

@@ -101,7 +101,7 @@ public sealed partial class UtermServer
     {
         var (_, _, err) = await TryGatedSession(ctx, sessionId, "session.control.connect").ConfigureAwait(false);
         if (err is not null) return err;
-        StopLiveConnector(sessionId);
+        await StopLiveConnectorAsync(sessionId).ConfigureAwait(false);
         return StatusOrNotFound(sessionId, _deps.Registry.StopSession(sessionId));
     }
 
@@ -110,7 +110,7 @@ public sealed partial class UtermServer
     {
         var (_, def, err) = await TryGatedSession(ctx, sessionId, "session.control.connect").ConfigureAwait(false);
         if (err is not null) return err;
-        StopLiveConnector(sessionId);
+        await StopLiveConnectorAsync(sessionId).ConfigureAwait(false);
         var st = _deps.Registry.RestartSession(sessionId);
         if (st is not null && def is not null)
         {
