@@ -53,6 +53,10 @@ differently admits somebody the reference refuses.
   Loopback is three names, whatever their case and the space around them, and
   everything else is routable, unreadable hosts included. A secret that is blank
   is missing. No error holds a secret.
+* ``fanout_hold``: the events of each session of a group after ``principal`` sent
+  ``command`` and the policy held it. The group itself has none. A session in
+  ``unreadable`` is one the sender may not read, which the command would not
+  reach either. ``data`` has the answer's approval id also, as ``request_id``.
 * ``fanout_release``: a fan-out the policy held, approved once the policy says
   ``now``. It is asked again; only a deny keeps the command from the members,
   since holding is what the approval answers. ``typed`` is what they received.
@@ -471,6 +475,34 @@ async def _lease_case(name: str, acquirer: str | None, releaser: str, admin: boo
     }
 
 
+async def _hold_case() -> dict[str, Any]:
+    gate = mock.Mock(intercept_fanout=mock.AsyncMock(return_value=PolicyDecision(action="hold")))
+    hub = TermHub()
+    members = ["w1", "w2", "secret"]
+    for worker_id in members:
+        await hub.register_worker(worker_id, mock.AsyncMock())
+    controller = FanOutController(
+        hub,
+        fanout_policy_gate=gate,
+        is_global_admin=mock.AsyncMock(return_value=True),
+        resolve_session=mock.AsyncMock(side_effect=lambda worker_id: worker_id),
+        can_read_session=mock.AsyncMock(side_effect=lambda _principal, session: session != "secret"),
+    )
+    alice = Principal(subject_id="alice", roles=frozenset({"admin"}))
+    group = FanOutGroup(group_id="g1", name="g", worker_ids=members, created_by="alice", created_at=0.0)
+    await controller.create_group(group, principal=alice)
+    command = "echo " + "x" * 600 + "\n"
+    held = await controller.send("g1", command, principal=alice)
+    events: dict[str, list[dict[str, Any]]] = {}
+    for worker_id in members:
+        events[worker_id] = []
+        for event in await hub.get_recent_events(worker_id, 10):
+            if event["type"] == "terminal.fanout.hold":
+                assert event["data"].pop("request_id") == held.approval_id
+                events[worker_id].append({"type": event["type"], "data": event["data"]})
+    return {"principal": "alice", "group_id": "g1", "unreadable": ["secret"], "command": command, "events": events}
+
+
 # (action, reason) of the policy by the time of the approval.
 RELEASES: list[tuple[str, str | None]] = [("allow", None), ("hold", None), ("deny", "frozen"), ("deny", None)]
 
@@ -574,6 +606,7 @@ def main() -> None:
         },
         "adhoc_worker": _adhoc_cases(),
         "auth_startup": startup_cases(),
+        "fanout_hold": asyncio.run(_hold_case()),
         "fanout_release": [asyncio.run(_release_case(*case)) for case in RELEASES],
         "graphical_static_targets": [
             _graphical_case(call, target_id)

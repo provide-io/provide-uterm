@@ -596,12 +596,41 @@ async def test_fanout_audit_trail(controller, hub, gate):
 
     await controller.send(group_id, "sensitive-task", principal=ADMIN)
 
-    # Verify terminal.fanout.hold event
+    # The hold is announced where the session's own events are.
     hold_events = [e for e in hub.events if e[1] == "terminal.fanout.hold"]
     assert len(hold_events) == 1
-    assert hold_events[0][0] == f"group:{group_id}"
+    assert hold_events[0][0] == "w1"
     assert hold_events[0][2]["command"] == "sensitive-task"
     assert hold_events[0][2]["principal"] == "admin"
+
+
+async def test_a_held_command_is_announced_to_every_session_it_would_reach(gate) -> None:
+    """In events somebody can read: a group has none."""
+    hub = TermHub()
+    for worker_id in ("w1", "w2", "secret"):
+        await hub.register_worker(worker_id, MagicMock())
+    controller = FanOutController(
+        hub=hub,
+        fanout_policy_gate=gate,
+        is_global_admin=AsyncMock(return_value=True),
+        resolve_session=AsyncMock(side_effect=lambda worker_id: worker_id),
+        can_read_session=AsyncMock(side_effect=lambda _principal, session: session != "secret"),
+    )
+    members = ["w1", "w2", "secret"]
+    await controller.create_group(
+        FanOutGroup(group_id="g", name="G", worker_ids=members, created_by="admin", created_at=0.0), principal="admin"
+    )
+    gate.next_decision = PolicyDecision(action="hold")
+    held = await controller.send("g", "x" * 501, principal=ADMIN)
+
+    announced = {
+        worker_id: [
+            e["data"] for e in await hub.get_recent_events(worker_id, 10) if e["type"] == "terminal.fanout.hold"
+        ]
+        for worker_id in members
+    }
+    hold = {"group_id": "g", "command": "x" * 500, "request_id": held.approval_id, "principal": "admin"}
+    assert announced == {"w1": [hold], "w2": [hold], "secret": []}
 
 
 @pytest.mark.asyncio

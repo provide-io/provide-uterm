@@ -311,16 +311,19 @@ class FanOutController:
                 group_id=group_id,
                 is_fanout=True,
             )
-            await self._hub.append_event(
-                f"group:{group_id}",
-                "terminal.fanout.hold",
-                {
-                    "group_id": group_id,
-                    "command": data[:500],
-                    "request_id": request_id,
-                    "principal": principal.subject_id,
-                },
-            )
+            # A group has no events of its own; those of the sessions it would
+            # type in are what somebody who decides about them reads.
+            for worker_id in group.worker_ids:
+                await self._hub.append_event(
+                    worker_id,
+                    "terminal.fanout.hold",
+                    {
+                        "group_id": group_id,
+                        "command": data[:500],
+                        "request_id": request_id,
+                        "principal": principal.subject_id,
+                    },
+                )
             hub_approvals = getattr(self._hub, "approval_store", None)
             if hub_approvals is None:
                 msg = "fan-out approval store is unavailable"
