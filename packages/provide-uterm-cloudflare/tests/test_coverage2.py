@@ -14,6 +14,7 @@ from types import SimpleNamespace
 
 import jwt
 import pytest
+from cf_js_values import JsNull
 from provide.uterm.cloudflare.auth.jwt import JwtValidationError, decode_jwt
 from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
 from provide.uterm.cloudflare.config import JwtConfig
@@ -221,22 +222,15 @@ async def _make_failing_kv(fail_on: str) -> SimpleNamespace:
             raise RuntimeError("simulated list failure")
         return SimpleNamespace(keys=[])
 
-    async def get(key: str) -> str | None:
+    async def get(key: str) -> str | JsNull:
         if fail_on == "get":
             raise RuntimeError("simulated get failure")
-        return None
+        return JsNull()
 
     return SimpleNamespace(put=put, get=get, delete=delete, list=list_keys)
 
 
 class TestRegistryErrorPaths:
-    async def test_kv_delete_failure_is_silenced(self) -> None:
-        """Lines 46-47: kv.delete raises → logged, no exception propagated."""
-        kv = await _make_failing_kv("delete")
-        env = SimpleNamespace(SESSION_REGISTRY=kv)
-        # Should not raise
-        await update_kv_session(env, "w1", connected=False)
-
     async def test_kv_put_failure_is_silenced(self) -> None:
         """Lines 70-71: kv.put raises → logged, no exception propagated."""
         kv = await _make_failing_kv("put")
@@ -258,8 +252,8 @@ class TestRegistryErrorPaths:
         async def put(key: str, value: str, **_kw: object) -> None:
             store[key] = value
 
-        async def get(key: str) -> str | None:
-            return store.get(key)
+        async def get(key: str) -> str | JsNull:
+            return store.get(key, JsNull())
 
         async def delete(key: str) -> None:
             store.pop(key, None)
@@ -283,7 +277,7 @@ class TestRegistryErrorPaths:
         async def put(key: str, value: str, **_kw: object) -> None:
             store[key] = value
 
-        async def get(key: str) -> str | None:
+        async def get(key: str) -> str | JsNull:
             raise RuntimeError("simulated get failure")
 
         async def delete(key: str) -> None:
@@ -315,8 +309,8 @@ class TestRegistryErrorPaths:
         async def put(key: str, value: str, **_kw: object) -> None:
             store[key] = value
 
-        async def get(key: str) -> str | None:
-            return store.get(key)
+        async def get(key: str) -> str | JsNull:
+            return store.get(key, JsNull())
 
         async def list_keys(*, prefix: str = "") -> SimpleNamespace:
             return SimpleNamespace(keys=[{"name": "session:w1"}])

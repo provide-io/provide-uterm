@@ -66,7 +66,7 @@ def _make_runtime(worker_id: str = "hib-w1") -> SessionRuntime:
             sql=SimpleNamespace(exec=conn.execute),
             setAlarm=lambda ms: None,
         ),
-        id=SimpleNamespace(name=lambda: worker_id),
+        id=SimpleNamespace(name=worker_id),
         getWebSockets=lambda: list(live_sockets),
         _live=live_sockets,
     )
@@ -173,13 +173,12 @@ async def test_hibernate_wake_rebuilds_browser_owner_and_worker_generation() -> 
     warm_activation_seq = rt._runtime_activation_seq
     assert warm_activation_seq >= 1
 
-    # Workerd may reconstruct the object with an unnamed/default DO id. The
-    # first socket callback must recover the real worker id from its attachment
-    # before loading SQLite state.
-    rt.ctx.id = SimpleNamespace(name=lambda: "default")
+    # A runtime of an older date wakes the object without its name. The database
+    # knows it, so that nothing has to happen first.
+    rt.ctx.id = SimpleNamespace()
     cold = SessionRuntime(rt.ctx, rt.env)
-    assert cold.worker_id == "default"
-    assert cold.hijack.session is None
+    assert cold.worker_id == "hib-owner"
+    assert cold.hijack.session is not None
 
     await cold.webSocketMessage(worker, frame_json("worker_hello", input_mode="hijack"))  # type: ignore[arg-type]
     worker.sent.clear()
@@ -233,24 +232,3 @@ def test_resume_config_from_env() -> None:
     assert cfg.resume_ttl_s == 90
     assert cfg.resume_enabled is False
     assert cfg.hijack_lease_s == 180
-
-
-@pytest.mark.asyncio
-async def test_hibernate_websocket_open_resume_disabled() -> None:
-    """Hibernation restore hello path with RESUME_ENABLED=0.
-
-    Covers lifecycle.py branches when resume is off: no token mint, no
-    resume_token field on hello (``if _resume_on`` false arms).
-    """
-    rt = _make_runtime("hib-resume-off")
-    rt.config.resume_enabled = False
-    # Socket not pre-registered → already_initialized=False (hibernate path).
-    ws = _HibernatableWs(f"browser:viewer:{rt.worker_id}")
-    await rt.webSocketOpen(ws)  # type: ignore[arg-type]
-
-    assert ws.sent, "hello must still be sent when resume is disabled"
-    hello = _decode(ws.sent[0])
-    assert hello["type"] == "hello"
-    assert hello.get("resume_supported") is False
-    assert "resume_token" not in hello
-    assert rt.browser_resume_tokens == {}

@@ -183,9 +183,6 @@ def _record_session_state() -> dict[str, Any]:
     store.clear_lease("w1")
     after_clear = store.load_session("w1")
 
-    store.mark_deleted("w1")
-    after_delete = store.load_session("w1")
-
     # A lease saved onto a fresh worker id, so the row is created rather than
     # updated — the insert and the update paths differ.
     store.save_lease(LeaseRecord(worker_id="w2", hijack_id="h2", owner="bob", lease_expires_at=NOW + 30))
@@ -199,6 +196,11 @@ def _record_session_state() -> dict[str, Any]:
     store.save_snapshot("w4", {"screen": "x"})
     snapshot_only = store.load_session("w4")
 
+    # Last, because nothing is written after it.
+    store.erase("w1", NOW)
+    after_delete = store.load_session("w1")
+    store.save_input_mode("w1", "observe")
+
     return {
         "missing": missing,
         "after_lease": after_lease,
@@ -207,6 +209,8 @@ def _record_session_state() -> dict[str, Any]:
         "after_clear": _without_deleted(after_clear),
         "after_delete_has_timestamp": after_delete is not None and after_delete["deleted_at"] is not None,
         "after_delete_keeps_row": _row_count(connection, "session_state") > 0,
+        "after_delete_row": store.load_session("w1"),
+        "after_delete_others": [store.load_session(name) for name in ("w2", "w3", "w4")],
         "fresh_worker": fresh,
         "mode_only": mode_only,
         "snapshot_only": snapshot_only,

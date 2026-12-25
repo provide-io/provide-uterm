@@ -197,8 +197,8 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "governance.telemetry_webhook_timeout_s": warned("it sends no telemetry"),
   "governance.external_connectors": warned("the program that starts the server registers connectors"),
 
-  "audit.chain_enabled": refused("it keeps no audit chain"),
-  "audit.chain_file": warned("it keeps no audit chain"),
+  "audit.chain_enabled": applied("whether what is done is written to a chain of records as well"),
+  "audit.chain_file": applied("the file of that chain"),
 
   fanout_allow_unknown_members: applied("whether a group may hold sessions that are not there"),
 

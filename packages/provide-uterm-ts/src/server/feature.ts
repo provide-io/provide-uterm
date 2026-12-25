@@ -16,6 +16,7 @@
 import { API_ROUTES, type HttpMethod, type RouteDef } from "../api-routes/index.ts";
 import type { ServerPrincipal } from "../serverauth/index.ts";
 import type { ServerAppOptions } from "./app.ts";
+import type { AuditLog } from "./audit-log.ts";
 import type { EventStreams } from "./event-streams.ts";
 import { routeGuard, SESSION_IN_PATH } from "./route-binding.ts";
 import type { ShareViewerRevocations } from "./viewer-revocation.ts";
@@ -23,6 +24,8 @@ import type { SocketHandler } from "./ws/connection.ts";
 
 /** What every handler may use. One per application. */
 export interface AppServices extends ServerAppOptions {
+  /** Where it is written down who did what. */
+  audit: AuditLog;
   /** The share viewers whose access was taken back. */
   revocations: ShareViewerRevocations;
   /** The event streams that are open. */
@@ -101,9 +104,13 @@ export function sharedRoute(capability: string, handle: FeatureRoute["handle"]):
 /**
  * Something done for as long as the server runs.
  *
- * Called once it listens. What is returned ends it, and resolves when it has.
+ * Called before anything is served. What is returned ends it, and resolves when
+ * it has.
  */
-export type BackgroundService = (app: AppServices) => () => Promise<void>;
+export type BackgroundService = (app: AppServices) => Stop | Promise<Stop>;
+
+/** Ends something, and resolves when it has ended. */
+export type Stop = () => Promise<void>;
 
 /** One part of the server. */
 export interface ServerFeature {

@@ -8,12 +8,30 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from provide.telemetry import get_logger
+from provide.uterm.server._http import error_text
 from provide.uterm.server.bridge.hub.event_bus import _compile_pattern, screen_matches
 from provide.uterm.server.bridge.hub.redaction import StreamRedactor
+from provide.uterm.server.bridge.hub.refusals import OutputPolicyUnavailableError
 from provide.uterm.server.bridge.hub.router_redaction import CONTENT_EVENT_TYPES, redact_event
 
 if TYPE_CHECKING:
     from provide.uterm.server.bridge.hub.ext import OutputPolicyGate, PolicyContext
+
+logger = get_logger(__name__)
+
+
+async def policy_redactor(gate: OutputPolicyGate, context: PolicyContext) -> StreamRedactor | None:
+    """What the output policy hides from the reader of *context*; ``None`` for nothing.
+
+    Raises :class:`OutputPolicyUnavailableError` when the policy cannot be asked.
+    """
+    try:
+        rules = await gate.get_redaction_rules(context)
+    except Exception as exc:
+        logger.warning("output_policy_failed worker_id=%s error=%s", context.worker_id, error_text(exc))
+        raise OutputPolicyUnavailableError from exc
+    return StreamRedactor(rules) if rules else None
 
 
 class EventView:
@@ -32,7 +50,7 @@ class EventView:
     async def show(self, event: dict[str, Any]) -> dict[str, Any] | None:
         """*event* as the reader may see it, or ``None`` if its pattern does not match that."""
         if event["type"] in CONTENT_EVENT_TYPES:
-            rules = await self._gate.get_redaction_rules(self._context)
-            if rules:
-                event = redact_event(event, StreamRedactor(rules))
+            redactor = await policy_redactor(self._gate, self._context)
+            if redactor is not None:
+                event = redact_event(event, redactor)
         return event if self._pattern is None or screen_matches(event, self._pattern) else None

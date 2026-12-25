@@ -115,7 +115,7 @@ describe("the connection to a console", () => {
   it("ends with the session, with the server, and with another console in its place", async () => {
     const { endpoint, sockets } = await listeningConsole();
     const server = build(endpoint);
-    const stop = server.app.start();
+    const stop = await server.app.start();
     const attached = async () => {
       expect(await attach(server)).toEqual(ATTACHED);
       return once(sockets.at(-1) as (typeof sockets)[0], "close");

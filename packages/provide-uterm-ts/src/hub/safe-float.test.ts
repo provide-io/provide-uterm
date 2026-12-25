@@ -65,17 +65,8 @@ describe("coercing a number off the wire", () => {
     expect(Number("0x10")).toBe(16);
   });
 
-  it("takes the three names the host does not", () => {
-    // Which a client can send, and which JSON cannot carry — so they arrive
-    // as strings.
-    expect(safeFloat("inf", 2.5)).toBe(Number.POSITIVE_INFINITY);
-    expect(safeFloat("-inf", 2.5)).toBe(Number.NEGATIVE_INFINITY);
-    expect(safeFloat("nan", 2.5)).toBeNaN();
-    expect(Number("inf")).toBeNaN();
-  });
-
-  it("reads a name in any case", () => {
-    expect(safeFloat("INFINITY", 2.5)).toBe(Number.POSITIVE_INFINITY);
+  it.each(["inf", "-INFINITY", "nan", "1e999"])("takes %s for no number", (name) => {
+    expect(safeFloat(name, 2.5)).toBe(2.5);
   });
 
   it("accepts the spacing and separators a person writes", () => {

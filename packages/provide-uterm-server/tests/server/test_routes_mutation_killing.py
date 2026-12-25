@@ -2915,7 +2915,8 @@ class TestSseRoutes:
         reg = MagicMock()
         reg.get_definition = AsyncMock(return_value=None)
         req = _request(
-            app_state={"uterm_registry": reg, "uterm_authz": MagicMock()}, state={"uterm_principal": object()}
+            app_state={"uterm_registry": reg, "uterm_authz": MagicMock(), "uterm_hub": MagicMock()},
+            state={"uterm_principal": object()},
         )
         with pytest.raises(HTTPException) as exc:
             await ep(req, "ghost")
@@ -2928,7 +2929,10 @@ class TestSseRoutes:
         reg.get_definition = AsyncMock(return_value=SimpleNamespace())
         az = MagicMock()
         az.can_read_session = AsyncMock(return_value=False)
-        req = _request(app_state={"uterm_registry": reg, "uterm_authz": az}, state={"uterm_principal": object()})
+        req = _request(
+            app_state={"uterm_registry": reg, "uterm_authz": az, "uterm_hub": MagicMock()},
+            state={"uterm_principal": object()},
+        )
         with pytest.raises(HTTPException) as exc:
             await ep(req, "s1")
         assert exc.value.status_code == 403
@@ -2947,7 +2951,10 @@ class TestSseRoutes:
         reg.stream_session_events = MagicMock(return_value=_gen())
         az = MagicMock()
         az.can_read_session = AsyncMock(return_value=True)
-        req = _request(app_state={"uterm_registry": reg, "uterm_authz": az}, state={"uterm_principal": object()})
+        req = _request(
+            app_state={"uterm_registry": reg, "uterm_authz": az, "uterm_hub": MagicMock()},
+            state={"uterm_principal": object()},
+        )
         resp = await ep(req, "s1", event_types="a, b ,,c", pattern="p")
         assert isinstance(resp, StreamingResponse)
         assert resp.media_type == "text/event-stream"
@@ -2966,7 +2973,10 @@ class TestSseRoutes:
         reg.stream_session_events = MagicMock(return_value=_gen())
         az = MagicMock()
         az.can_read_session = AsyncMock(return_value=True)
-        req = _request(app_state={"uterm_registry": reg, "uterm_authz": az}, state={"uterm_principal": object()})
+        req = _request(
+            app_state={"uterm_registry": reg, "uterm_authz": az, "uterm_hub": MagicMock()},
+            state={"uterm_principal": object()},
+        )
         await ep(req, "s1")
         assert reg.stream_session_events.call_args.kwargs["event_types"] is None
 

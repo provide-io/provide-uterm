@@ -42,7 +42,7 @@ from unittest import mock
 
 from fastapi import WebSocketException
 
-from provide.uterm.server.bridge.hub.connection import ConnectionManager, WorkerReplacedError
+from provide.uterm.server.bridge.hub.connection import ConnectionManager, WorkerReplacedError, close_replaced
 from provide.uterm.server.bridge.hub.registry import WorkerRegistry
 from provide.uterm.server.bridge.hub.store import StateStore
 from provide.uterm.server.bridge.models import HijackSession, WorkerTermState
@@ -118,8 +118,12 @@ class _WS:
 
     def __init__(self, name: str, principal: Any = None) -> None:
         self.name = name
+        self.closed: list[dict[str, Any]] = []
         if principal is not None:
             self.state = _WSState(principal)
+
+    async def close(self, code: int, reason: str) -> None:
+        self.closed.append({"code": code, "reason": reason})
 
     def __repr__(self) -> str:
         return self.name
@@ -243,6 +247,8 @@ async def _arrival_record() -> list[dict[str, Any]]:
                 await manager.register_worker("w1", ws, arrival=arrival)
             except WorkerReplacedError:
                 refused.append(connection)
+                await close_replaced(ws)  # as both routes do
+            await asyncio.gather(*hub._background_tasks)
         stands = hub.registry._workers["w1"].worker_ws
         records.append(
             {
@@ -250,6 +256,7 @@ async def _arrival_record() -> list[dict[str, Any]]:
                 "steps": [{"action": a, "connection": c, "arrival": n} for a, c, n in steps],
                 "refused": refused,
                 "stands": next(connection for connection, ws in sockets.items() if ws is stands),
+                "closed": {connection: ws.closed for connection, ws in sockets.items() if ws.closed},
             }
         )
     return records

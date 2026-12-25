@@ -12,13 +12,11 @@ from __future__ import annotations
 
 import json
 import logging
-import sys
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import patch
 
 import pytest
-from cf_session_doubles import ORIGIN, Edge, Registry, js_request_modules, request, signed_in
+from cf_session_doubles import ORIGIN, Edge, Registry, request, signed_in
 from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.entry import Default
 
@@ -48,9 +46,8 @@ async def test_a_share_link_lets_its_guest_in() -> None:
         return edges[name].runtime
 
     worker, tunnel_id, link = await _share_link(registry, SimpleNamespace(idFromName=str, get=get))
-    with patch.dict(sys.modules, js_request_modules()):
-        opened = await worker.fetch(request(link))
-        again = await worker.fetch(request(link))
+    opened = await worker.fetch(request(link))
+    again = await worker.fetch(request(link))
     assert opened.status == 302
     assert opened.headers["Set-Cookie"].startswith(f"uterm_tunnel_{tunnel_id}=")
     assert again.status == 404

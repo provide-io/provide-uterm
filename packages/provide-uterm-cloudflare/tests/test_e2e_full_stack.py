@@ -221,7 +221,7 @@ async def test_hosted_runtime_snapshot_reaches_browser(wrangler_server: str) -> 
     )
     try:
         async with _ws_connect(browser_uri) as browser_ws:
-            # Drain hello frames sent by fetch() and webSocketOpen before runtime starts.
+            # Drain hello frames sent by fetch() before runtime starts.
             await _drain_until(browser_ws, "hello", max_frames=5, timeout=5.0)
             # Start runtime — shell connector sends initial snapshot over worker WS;
             # the DO broadcasts it to all connected browsers (broadcast_worker_frame).
@@ -278,7 +278,7 @@ async def test_two_browsers_receive_same_snapshot(wrangler_server: str) -> None:
         _ws_connect(browser_uri) as browser_a,
         _ws_connect(browser_uri) as browser_b,
     ):
-        # Drain hello frames (fetch() + webSocketOpen) from both browsers.
+        # Drain hello frames (from fetch()) from both browsers.
         await _drain_until(browser_a, "hello", max_frames=5, timeout=5.0)
         await _drain_until(browser_b, "hello", max_frames=5, timeout=5.0)
 

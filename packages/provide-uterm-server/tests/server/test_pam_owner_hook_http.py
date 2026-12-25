@@ -269,3 +269,10 @@ async def test_the_egress_guard_chooses_where_the_request_goes(monkeypatch: pyte
     guard.side_effect = EgressBlockedError("metadata")
     with pytest.raises(HookError, match="^egress_blocked$"):
         await _call(None)
+
+
+async def test_an_answer_the_client_cannot_read_is_refused() -> None:
+    post = AsyncMock(side_effect=ValueError("not HTTP"))
+    with pytest.raises(HookError) as refused:
+        await _call(post)
+    assert refused.value.reason == "body_unparseable"

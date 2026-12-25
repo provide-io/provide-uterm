@@ -29,7 +29,7 @@ from provide.uterm.server.bridge.frames import (
     make_worker_connected_frame,
     make_worker_disconnected_frame,
 )
-from provide.uterm.server.bridge.hub.connection import WorkerReplacedError, worker_arrivals
+from provide.uterm.server.bridge.hub.connection import WorkerReplacedError, close_replaced, worker_arrivals
 from provide.uterm.server.bridge.routes.websockets_worker import _build_worker_frame
 from provide.uterm.tunnel.protocol import (
     CHANNEL_DATA,
@@ -90,8 +90,7 @@ def register_tunnel_routes(hub: TermHub, router: APIRouter) -> None:
             prev_was_hijacked = await hub.register_worker(worker_id, websocket, is_tunnel_worker=True, arrival=arrival)
         except WorkerReplacedError:
             logger.info("worker_replaced_before_registration worker_id=%s", worker_id)
-            with suppress(Exception):
-                await websocket.close()
+            await close_replaced(websocket)
             return
         registry = getattr(getattr(app, "state", object()), "uterm_registry", None)
         if registry is not None:
@@ -112,8 +111,7 @@ def register_tunnel_routes(hub: TermHub, router: APIRouter) -> None:
                 if len(raw) < 2:
                     continue
                 if not await hub.is_active_worker(worker_id, websocket):  # pragma: no cover
-                    with suppress(Exception):
-                        await websocket.close()
+                    await close_replaced(websocket)
                     break
 
                 frame = decode_frame(raw)
@@ -147,7 +145,9 @@ def register_tunnel_routes(hub: TermHub, router: APIRouter) -> None:
             with suppress(asyncio.CancelledError):
                 await cleanup_task
             should_broadcast, was_hijacked = await hub.deregister_worker(worker_id, websocket)
-            if registry is not None:
+            state = hub.registry.get(worker_id)
+            if registry is not None and (state is None or state.worker_ws is None):
+                # Not when this one gave way: the later one is connected.
                 await registry.set_tunnel_connected(worker_id, False)
             if should_broadcast:
                 hub.metric("ws_disconnect_total")

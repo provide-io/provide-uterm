@@ -5,7 +5,6 @@
 
 /** The record of who did what. */
 
-import { getLogger } from "../telemetry/index.ts";
 import type { AppServices, RouteCall } from "./feature.ts";
 import { UNKNOWN_CLIENT } from "./hijack-routes.ts";
 
@@ -17,15 +16,11 @@ export function auditEvent(
   sessionId: string,
   detail: Readonly<Record<string, unknown>> = {},
 ): void {
-  const logger = app.logger ?? getLogger("provide.uterm.server.audit");
-  logger.info(
-    {
-      action,
-      principal: call.principal.subject_id,
-      session_id: sessionId,
-      source_ip: call.clientAddress ?? UNKNOWN_CLIENT,
-      detail,
-    },
-    "audit_event",
-  );
+  app.audit.record({
+    action,
+    principal: call.principal.subject_id,
+    sessionId,
+    sourceIp: call.clientAddress ?? UNKNOWN_CLIENT,
+    detail,
+  });
 }

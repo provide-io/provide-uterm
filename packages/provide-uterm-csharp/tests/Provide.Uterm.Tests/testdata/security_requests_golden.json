@@ -732,6 +732,72 @@
       "status": 422
     }
   ],
+  "unanswerable": [
+    {
+      "body": "{\"label\": \"deploy\"}",
+      "detail": null,
+      "method": "POST",
+      "path": "/api/sessions/s1/annotate",
+      "state": "plain",
+      "status": 200
+    },
+    {
+      "body": null,
+      "detail": "output policy unavailable",
+      "method": "GET",
+      "path": "/api/sessions/s1/snapshot",
+      "state": "policy fails",
+      "status": 503
+    },
+    {
+      "body": null,
+      "detail": "output policy unavailable",
+      "method": "GET",
+      "path": "/api/sessions/s1/events",
+      "state": "policy fails",
+      "status": 503
+    },
+    {
+      "body": null,
+      "detail": "output policy unavailable",
+      "method": "GET",
+      "path": "/worker/s1/hijack/{lease}/snapshot",
+      "state": "policy fails",
+      "status": 503
+    },
+    {
+      "body": null,
+      "detail": "output policy unavailable",
+      "method": "GET",
+      "path": "/worker/s1/hijack/{lease}/events",
+      "state": "policy fails",
+      "status": 503
+    },
+    {
+      "body": null,
+      "detail": "too many watchers of this session",
+      "method": "GET",
+      "path": "/api/sessions/s1/events/watch?timeout_ms=100",
+      "state": "watched by all",
+      "status": 429
+    },
+    {
+      "body": null,
+      "detail": "too many watchers of this session",
+      "method": "GET",
+      "path": "/api/sessions/s1/events/stream",
+      "state": "watched by all",
+      "status": 429
+    },
+    {
+      "body": "{\"url\": \"https://8.8.8.8/hook\"}",
+      "detail": "too many watchers of this session",
+      "method": "POST",
+      "path": "/api/sessions/s1/webhooks",
+      "state": "watched by all",
+      "status": 429
+    }
+  ],
   "unusable": [
     {
       "body": null,

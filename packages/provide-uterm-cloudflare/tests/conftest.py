@@ -22,6 +22,7 @@ import urllib.error
 import urllib.request
 import warnings
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -66,6 +67,56 @@ def _the_key_set_is_known(monkeypatch: pytest.MonkeyPatch) -> None:
     from provide.uterm.cloudflare.auth import jwt as worker_jwt
 
     monkeypatch.setitem(worker_jwt._JWKS_CACHE, JWKS_URL, (float("inf"), JWKS))
+
+
+def _have_doubles_answer_as_the_edge_does() -> list[str]:
+    """Take down every key that a double of the registry answers with ``None``.
+
+    The edge gives JavaScript's ``null`` for a key that is not there, and never
+    ``None``. A double that did hid what the Worker made of the null. All of the
+    Worker reads through ``kv_text``, which is wrapped here before a module
+    takes it over by name.
+    """
+    from provide.uterm.cloudflare.state import registry
+
+    answered_none: list[str] = []
+    read = registry.kv_text
+
+    class Watched:
+        def __init__(self, kv: object) -> None:
+            self._kv = kv
+
+        async def get(self, key: str) -> object:
+            raw = await self._kv.get(key)
+            if raw is None:
+                answered_none.append(key)
+            return raw
+
+    async def kv_text(kv: object, key: str) -> str | None:
+        return await read(Watched(kv), key)
+
+    registry.kv_text = kv_text
+    return answered_none
+
+
+_ANSWERED_NONE = _have_doubles_answer_as_the_edge_does()
+
+
+@pytest.fixture(autouse=True)
+def _the_registry_answers_as_the_edge_does():
+    _ANSWERED_NONE.clear()
+    yield
+    assert _ANSWERED_NONE == [], "a double of the registry gave None for a missing key; use cf_js_values.JsNull()"
+
+
+@pytest.fixture(autouse=True)
+def _requests_are_made_as_at_the_edge(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have ``js.Request``, which is a class of JavaScript and not to be called."""
+    from cf_js_values import JsRequest, to_js
+
+    monkeypatch.setitem(sys.modules, "js", SimpleNamespace(Request=JsRequest))
+    monkeypatch.setitem(sys.modules, "pyodide", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "pyodide.ffi", SimpleNamespace(to_js=to_js))
 
 
 _E2E_PORT = 8989

@@ -5,6 +5,7 @@ import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from cf_js_values import JsNull
 from cf_session_doubles import Registry
 from cf_tokens import JWKS_URL
 
@@ -114,7 +115,7 @@ async def test_consume_tunnel_invite_rejects_missing_entry() -> None:
     from provide.uterm.cloudflare.api._tunnel_api import consume_tunnel_invite
 
     kv = MagicMock()
-    kv.get = AsyncMock(return_value=None)
+    kv.get = AsyncMock(return_value=JsNull())
     request = SimpleNamespace(url="https://example.invalid/s/tunnel-abc?invite=abc")
     env = SimpleNamespace(SESSION_REGISTRY=kv)
 

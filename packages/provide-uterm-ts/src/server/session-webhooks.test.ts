@@ -262,7 +262,7 @@ describe("what a webhook is sent", () => {
 describe("the end of a webhook", () => {
   it("comes with the end of the server", async () => {
     const { server, worker } = await build();
-    const stop = server.app.start();
+    const stop = await server.app.start();
     await ask(server, "POST", HOOKS, { url });
     await stop();
     await show(worker, "too late");

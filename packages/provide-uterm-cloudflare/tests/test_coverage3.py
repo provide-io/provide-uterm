@@ -45,7 +45,7 @@ def _make_ctx(worker_id: str = "test-worker"):
             sql=SimpleNamespace(exec=conn.execute),
             setAlarm=lambda ms: None,
         ),
-        id=SimpleNamespace(name=lambda: worker_id),
+        id=SimpleNamespace(name=worker_id),
         getWebSockets=list,
     )
 
@@ -369,46 +369,20 @@ async def test_browser_subject_for_request_returns_none_on_jwt_error() -> None:
 
 
 # ---------------------------------------------------------------------------
-# do/session_runtime.py — webSocketOpen browser with existing last_snapshot (line 308)
+# do/session_runtime.py — join of a browser with existing last_snapshot (line 308)
 # ---------------------------------------------------------------------------
 
 
 async def test_websocket_open_browser_sends_last_snapshot() -> None:
-    """webSocketOpen sends last_snapshot to browser when one exists."""
+    """join sends last_snapshot to browser when one exists."""
     rt = _make_runtime()
     snapshot = {"type": "snapshot", "screen": "hello", "ts": time.time()}
     rt.last_snapshot = snapshot
 
     ws = _AsyncWs(attachment="browser:admin:test-worker")
-    await rt.webSocketOpen(ws)
+    await rt.join(ws, "browser", "admin")
 
     sent = _decode_control_frames(ws.sent)
     types = [m["type"] for m in sent]
     assert "hello" in types
     assert "snapshot" in types
-
-
-# ---------------------------------------------------------------------------
-# do/session_runtime.py — webSocketOpen skips hello when fetch() already sent it
-# ---------------------------------------------------------------------------
-
-
-async def test_websocket_open_skips_hello_when_already_initialized() -> None:
-    """webSocketOpen emits exactly one hello per connection.
-
-    When the socket was registered by fetch() before the 101 upgrade (the normal
-    non-hibernation path), webSocketOpen() must not send a second hello frame.
-    """
-    rt = _make_runtime()
-    ws = _AsyncWs(attachment="browser:admin:test-worker")
-
-    # Simulate fetch() registering the socket in browser_sockets (and sending the first hello).
-    ws_id = rt.ws_key(ws)
-    rt.browser_sockets[ws_id] = ws  # type: ignore[assignment]
-
-    await rt.webSocketOpen(ws)
-
-    sent = _decode_control_frames(ws.sent)
-    hello_frames = [m for m in sent if m.get("type") == "hello"]
-    # webSocketOpen must NOT add a second hello — fetch() already sent one.
-    assert len(hello_frames) == 0

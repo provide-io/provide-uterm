@@ -115,12 +115,22 @@ MATCH_CASES: list[tuple[str, str]] = [
     ("GET", "/api/sessions/a/b"),
     ("GET", "/api/sessions/" + "x" * 64),
     ("GET", "/api/sessions/" + "x" * 65),
+    ("GET", "/api/sessions/" + "x" * 200),
+    ("GET", "/api/sessions/" + "x" * 201),
+    ("GET", "/api/profiles/" + "x" * 64),
+    ("GET", "/api/profiles/" + "x" * 65),
     ("GET", "/api/sessions/w-1_2"),
     # A newline, which an unanchored or multiline matcher would let through.
     ("GET", "/api/sessions/w1\n"),
     ("GET", "/api/sessions/w1\nx"),
     ("GET", "\n/api/sessions/w1"),
-    # Unicode digits, which are not the ASCII alphabet the parameter allows.
+    # A session is named in any script; an id that the server makes is not.
+    ("GET", "/api/sessions/späher"),
+    ("GET", "/api/sessions/日本"),
+    ("GET", "/api/sessions/café"),
+    ("GET", "/api/profiles/späher"),
+    ("GET", "/api/profiles/٣"),
+    ("GET", "/api/sessions/s1/webhooks/٣"),
     ("GET", "/api/sessions/٣"),
     ("GET", "/api/sessions/ｗ1"),  # noqa: RUF001 - a full-width w, which is the point
 ]
@@ -183,7 +193,10 @@ INTERSECT_CASES: list[tuple[str, str, str]] = [
     # sees one order leaves the other untested.
     ("a plain segment declared before a parameter", "/api/things/latest", "/api/things/{session_id}"),
     ("a dotted segment declared before a parameter", "/api/things/all.json", "/api/things/{session_id}"),
-    ("a parameter against a longer static segment", "/api/things/{session_id}", "/api/things/" + "x" * 65),
+    ("a parameter against a longer static segment", "/api/things/{session_id}", "/api/things/" + "x" * 201),
+    ("a session against a segment of 65", "/api/things/{session_id}", "/api/things/" + "x" * 65),
+    ("a made id against a segment of 65", "/api/things/{tunnel_id}", "/api/things/" + "x" * 65),
+    ("a segment of 65 before a made id", "/api/things/" + "x" * 65, "/api/things/{tunnel_id}"),
     ("identical templates", "/api/things", "/api/things"),
     # Two static segments differing only in case are two different paths, so
     # a case-insensitive comparison would refuse a legitimate pair.

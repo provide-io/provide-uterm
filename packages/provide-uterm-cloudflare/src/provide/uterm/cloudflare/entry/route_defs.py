@@ -19,6 +19,16 @@ async def _sessions(request: object, env: object, config: CloudflareConfig, _par
     return await _api_sessions(request, env, config)
 
 
+async def _sessions_create(
+    _request: object, _env: object, _config: CloudflareConfig, _params: Mapping[str, str]
+) -> Response:
+    """Creating a session is starting its connector, and none can run here.
+
+    POST /api/connect describes a session whose worker comes from elsewhere.
+    """
+    return json_response({"error": "session_create_unsupported", "supported": False}, status=501)
+
+
 async def _connect(request: object, env: object, config: CloudflareConfig, _params: Mapping[str, str]) -> Response:
     from provide.uterm.cloudflare.entry.handlers import _api_connect
 
@@ -57,7 +67,7 @@ async def _profiles(request: object, env: object, config: CloudflareConfig, _par
 
 GLOBAL_CAPABILITIES: dict[str, GlobalHandler] = {
     "sessions.list": _sessions,
-    "sessions.create": _sessions,
+    "sessions.create": _sessions_create,
     "sessions.bulk_delete": _sessions,
     "tunnels.connect": _connect,
     "tunnels.create": _tunnels,

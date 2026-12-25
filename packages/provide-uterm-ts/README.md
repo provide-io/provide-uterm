@@ -60,6 +60,11 @@ It serves:
   `--frontend-dir` names;
 - `/api/health`, `/healthz` and `/readyz`.
 
+With `audit.chain_enabled` it writes down who did what in `audit.chain_file`, each
+record chained to the one before, and checks that file at every start. It keeps
+its state in memory, so it cannot tell that the last records were cut off while
+it was not running.
+
 A session runs on the `shell`, `telnet`, `ssh`, `websocket` or `pty` connector,
 and reaches only the hosts the egress rules of `[security]` allow. The `pty`
 connector starts programs as the server's own user: another account, a PAM
@@ -73,7 +78,7 @@ It does **not** serve:
   except the recordings;
 - `header`, `api_key` and webhook authentication, key sets, and any token
   algorithm but HS256;
-- authorization, behavioral, telemetry and registry webhooks, and the audit chain.
+- authorization, behavioral, telemetry and registry webhooks.
 
 Some of these exist here as tested libraries.
 
@@ -115,7 +120,6 @@ refused:
 | `governance.behavioral_audit_url` | audits nobody's behavior |
 | `governance.telemetry_webhook_url` | sends no telemetry |
 | `governance.registry_webhook_url` | announces itself to no registry |
-| `audit.chain_enabled` | keeps no audit chain |
 | `control_plane.backend` | keeps its state in memory only |
 | `recording.store_type` other than `local`, `memory` and `null` | delivers no recording to a webhook |
 | `recording.retention_s` | deletes no old recording |

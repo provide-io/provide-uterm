@@ -64,9 +64,6 @@ class _Runtime(Reader):
     def input_delivery_guard(self):
         return nullcontext()
 
-    async def resolve_principal(self, _request: object) -> tuple[None, None]:
-        return None, None
-
     async def browser_role_for_request(self, request: object) -> str:
         return self._role
 

@@ -33,7 +33,7 @@ const IDLE: Omit<ServerApp, "handle"> = {
   ready: true,
   routes: [],
   upgrade: async () => Response.json({ detail: "Not Found" }, { status: 404 }),
-  start: () => async () => undefined,
+  start: async () => async () => undefined,
 };
 
 /** An application that answers with whatever it was asked. */

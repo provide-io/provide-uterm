@@ -16,6 +16,7 @@ from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from cf_js_values import JsNull
 from cf_tokens import JWKS_URL
 from provide.uterm.api_routes import API_ROUTES, RouteScope
 from provide.uterm.cloudflare.entry import Default
@@ -70,7 +71,7 @@ async def test_the_worker_lets_a_stranger_have_only_what_is_listed(stranger: str
         JWT_JWKS_URL=JWKS_URL,
         WORKER_BEARER_TOKEN="w" * 40,
         SESSION_RUNTIME=SimpleNamespace(idFromName=lambda name: name, get=lambda _id: durable_object),
-        SESSION_REGISTRY=SimpleNamespace(get=AsyncMock(return_value=None)),
+        SESSION_REGISTRY=SimpleNamespace(get=AsyncMock(return_value=JsNull())),
     )
     worker = Default()
     worker.env = env
