@@ -160,6 +160,34 @@ public sealed class Coverage100GatewayTests
         await ok.Task.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
+    /// <summary>Stopped just when it has taken a client and is about to wait for the next.</summary>
+    [Fact]
+    public async Task An_accept_loop_between_two_clients_can_be_stopped()
+    {
+        var loop = new TcpAcceptLoop();
+        var taken = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var goOn = new ManualResetEventSlim();
+        var port = loop.Start(
+            "127.0.0.1",
+            0,
+            () =>
+            {
+                taken.TrySetResult();
+                goOn.Wait();
+                return null;
+            },
+            CancellationToken.None);
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, port);
+        await taken.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var stopped = loop.StopAsync();
+        goOn.Set();
+        await stopped;
+        using var late = new TcpClient();
+        await Assert.ThrowsAsync<SocketException>(() => late.ConnectAsync(IPAddress.Loopback, port));
+    }
+
     private static int FreePort()
     {
         var l = new TcpListener(IPAddress.Loopback, 0);
