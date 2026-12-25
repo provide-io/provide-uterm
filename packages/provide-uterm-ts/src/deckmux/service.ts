@@ -271,8 +271,13 @@ export class DeckMuxPresence {
 
   /** Hold keystrokes from somebody who does not have control. */
   async #onQueuedInput(workerId: string, userId: string, message: Record<string, unknown>): Promise<void> {
+    // A message without keys queues nothing; what is no text is no keystroke,
+    // and is dropped with nothing said of it.
+    const rawKeys = message.keys === undefined ? "" : message.keys;
+    if (typeof rawKeys !== "string") {
+      return;
+    }
     const store = this.getPresenceStore(workerId);
-    const rawKeys = typeof message.keys === "string" ? message.keys : "";
     const display = this.getTransferManager(workerId).queueKeystroke(userId, rawKeys);
     store.update(userId, { queued_keys: display });
     const user = store.get(userId);
