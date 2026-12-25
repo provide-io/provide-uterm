@@ -9,9 +9,7 @@
  * Port of the reference's `tests/server/test_viewer_revocation.py`. A share
  * viewer is a `share:{session_id}:...` subject holding only the viewer role;
  * `POST /api/sessions/{id}/viewers/revoke` records a cutoff and every such
- * token issued at or before it is refused from then on. This server binds no
- * browser WebSocket, so there are never live sockets to close and `closed` is
- * always zero — but the refusal on every read path is the same.
+ * token issued at or before it is refused from then on, on every read path.
  */
 
 import { describe, expect, it } from "vitest";

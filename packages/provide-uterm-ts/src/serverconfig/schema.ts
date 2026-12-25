@@ -463,13 +463,8 @@ const TOP_LEVEL_RULES: Readonly<Record<string, FieldRule>> = {
   // The browser ceiling shares the rule because it shares the bucket: same
   // burst-equals-rate relationship, so the same floor follows. In the reference
   // it is the more dangerous of the three — `RateLimiter.__init__` clamps the
-  // REST rates, but the browser rate reaches `TokenBucket` unclamped from
-  // `websockets_impl`, so a configured 0 denied every browser message for the
-  // life of the process. This port cannot reach that state by a different
-  // route: it binds no WebSocket, so nothing consumes the value at all and no
-  // browser bucket is ever minted from it. The refusal is here for parity and
-  // for the day a browser transport lands — a value that already means "never"
-  // must not be sitting in a config file waiting to take effect.
+  // REST rates, but the browser rate reaches `TokenBucket` unclamped, so a
+  // configured 0 would deny every browser message for the life of the process.
   browser_rate_limit_per_sec: (value) => rateComplaint("browser_rate_limit_per_sec", value),
   max_workers: (value) => notBelow(value, 1, `max_workers must be >= 1, got: ${value as number}`),
   // Refused at load rather than at the first request: a server that boots with
