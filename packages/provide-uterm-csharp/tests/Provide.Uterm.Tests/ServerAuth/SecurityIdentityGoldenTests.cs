@@ -131,6 +131,44 @@ public sealed class SecurityIdentityGoldenTests
         }
     }
 
+    private sealed class SignedAnswer(JsonElement row) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var answer = new HttpResponseMessage((HttpStatusCode)row.GetProperty("status").GetInt32())
+            {
+                Content = new StringContent(row.GetProperty("body").GetString()!),
+            };
+            foreach (var header in row.GetProperty("headers").EnumerateObject())
+            {
+                answer.Headers.TryAddWithoutValidation(header.Name, header.Value.GetString());
+            }
+
+            return Task.FromResult(answer);
+        }
+    }
+
+    [Fact]
+    public void A_browser_role_comes_only_from_a_signed_webhook_answer()
+    {
+        var section = Golden.GetProperty("webhook_browser_role");
+        var cases = section.GetProperty("cases").EnumerateArray().ToList();
+        Assert.Equal(10, cases.Count);
+        foreach (var row in cases)
+        {
+            using var http = new HttpClient(new SignedAnswer(row));
+            using var provider = new WebhookAuthorizationProvider(
+                "http://policy.invalid/", row.GetProperty("secret").GetString() ?? "", 2, http)
+            {
+                Now = () => section.GetProperty("now").GetDouble(),
+            };
+            var role = provider.ResolveBrowserRole(
+                new Principal { SubjectId = "alice", Roles = StringSet.Of("viewer") },
+                new SessionDefinition { SessionId = "s1" });
+            Assert.Equal((Name(row), row.GetProperty("role").GetString()), (Name(row), role));
+        }
+    }
+
     [Fact]
     public void A_signature_is_fresh_only_at_a_finite_instant()
     {
