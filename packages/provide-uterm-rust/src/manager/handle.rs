@@ -11,27 +11,18 @@ use tokio::process::{Child, Command};
 use tokio::sync::watch;
 
 use super::BoxFuture;
+use crate::processgroup;
+pub use crate::processgroup::GroupSignal;
 
 /// How long group members that outlive a stopped leader get to finish their
 /// own clean-up before they are killed.
 const STRAGGLER_GRACE: Duration = Duration::from_millis(500);
 const STRAGGLER_POLL: Duration = Duration::from_millis(20);
-/// How long a group that was sent `SIGKILL` is watched until nobody is left.
-const KILLED_GRACE: Duration = Duration::from_secs(10);
 
 /// The process did not exit within the time given.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("process did not exit within timeout")]
 pub struct WaitTimeout;
-
-/// A signal sent to a whole process group.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum GroupSignal {
-    /// Ask it to exit (`SIGTERM`).
-    Terminate,
-    /// Kill it (`SIGKILL`).
-    Kill,
-}
 
 /// A spawned worker. A trait so tests can script one.
 pub trait ProcessHandle: Send + Sync {
@@ -89,19 +80,7 @@ async fn reap(pid: i32, mut child: Child, exit: watch::Sender<Option<i32>>) {
     let code = status.as_ref().ok().and_then(ExitStatus::code);
     if exit.send(Some(code.unwrap_or(-1))).is_err() {
         // The handle was dropped first, which killed the group.
-        kill_the_rest(pid).await;
-    }
-}
-
-/// Kills a group until nobody is left in it. A signal reaches the processes a
-/// group has at one moment. The child of one that is forking just then is not
-/// among them, and lives on when its parent dies (seen on macOS: the kernel
-/// completes the fork). While it does, the group's number is not given away.
-async fn kill_the_rest(leader: i32) {
-    let deadline = tokio::time::Instant::now() + KILLED_GRACE;
-    while group::signal(leader, GroupSignal::Kill).is_ok() && tokio::time::Instant::now() < deadline
-    {
-        tokio::time::sleep(STRAGGLER_POLL).await;
+        processgroup::kill_the_rest(pid).await;
     }
 }
 
@@ -131,15 +110,15 @@ impl ProcessHandle for ManagedProcess {
         if self.poll().is_some() {
             return Err(io::Error::from(io::ErrorKind::NotFound));
         }
-        group::signal(self.pid, signal)
+        processgroup::signal(self.pid, signal)
     }
 
     fn finish_group(&self) -> BoxFuture<'_, ()> {
         Box::pin(async move {
             let deadline = tokio::time::Instant::now() + STRAGGLER_GRACE;
-            while group::is_alive(self.pid) {
+            while processgroup::is_alive(self.pid) {
                 if tokio::time::Instant::now() >= deadline {
-                    kill_the_rest(self.pid).await;
+                    processgroup::kill_the_rest(self.pid).await;
                     return;
                 }
                 tokio::time::sleep(STRAGGLER_POLL).await;
@@ -153,49 +132,5 @@ impl Drop for ManagedProcess {
         // Fails when the process has exited, which is what was wanted. The
         // reaper sees to whoever this one misses.
         let _ = self.signal_group(GroupSignal::Kill);
-    }
-}
-
-#[cfg(unix)]
-mod group {
-    use std::io;
-
-    use nix::sys::signal::{killpg, Signal};
-    use nix::unistd::{getpgrp, Pid};
-
-    use super::GroupSignal;
-
-    /// Refuses the groups that must never be signalled: `init`'s (`kill(-1)`
-    /// reaches every process) and the manager's own.
-    pub(super) fn signal(leader: i32, signal: GroupSignal) -> io::Result<()> {
-        if leader <= 1 || leader == getpgrp().as_raw() {
-            return Err(io::Error::from(io::ErrorKind::PermissionDenied));
-        }
-        let signal = match signal {
-            GroupSignal::Terminate => Signal::SIGTERM,
-            GroupSignal::Kill => Signal::SIGKILL,
-        };
-        Ok(killpg(Pid::from_raw(leader), signal)?)
-    }
-
-    pub(super) fn is_alive(leader: i32) -> bool {
-        leader > 1 && killpg(Pid::from_raw(leader), None).is_ok()
-    }
-}
-
-/// Process groups are a Unix notion; elsewhere only `kill_on_drop` applies,
-/// as in the Go port.
-#[cfg(not(unix))]
-mod group {
-    use std::io;
-
-    use super::GroupSignal;
-
-    pub(super) fn signal(_: i32, _: GroupSignal) -> io::Result<()> {
-        Err(io::Error::from(io::ErrorKind::Unsupported))
-    }
-
-    pub(super) fn is_alive(_: i32) -> bool {
-        false
     }
 }
