@@ -37,7 +37,7 @@ interface ChainGolden {
 const golden = loadGolden<ChainGolden>("auditchain_golden.json");
 
 /** The result in the shape the corpus records. */
-function recorded(result: ReturnType<typeof verifyRecords>) {
+function recorded(result: ReturnType<typeof verifyAuditLog>) {
   return {
     ok: result.ok,
     count: result.count,
