@@ -24,7 +24,7 @@ internal enum SettingHandling
 internal sealed record Setting(SettingKind Kind, SettingHandling Handling)
 {
     /// <summary>Why it has no effect. Read by an operator, after the setting's name.</summary>
-    public string Reason { get; init; } = "";
+    public string? Reason { get; init; }
 
     /// <summary>What it is when nobody sets it. Kept for those that have no effect, which nothing else holds.</summary>
     public object? Default { get; init; }

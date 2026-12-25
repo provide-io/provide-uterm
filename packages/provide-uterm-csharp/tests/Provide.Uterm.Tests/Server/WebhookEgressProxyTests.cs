@@ -375,12 +375,23 @@ public sealed class WebhookEgressProxyTests
     }
 
     [Theory]
+    [InlineData("http://169.254.169.254/latest", "169.254.169.254")]
+    [InlineData("http://2852039166/latest", "169.254.169.254")]
+    public async Task A_target_that_no_proxy_may_be_asked_for_is_named(string url, string host)
+    {
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => EgressGuard.AssertWebhookTargetAllowedAsync(url, EgressProxy.Parse("http://proxy.example:3128")));
+        Assert.Equal($"webhook host '{host}' is not allowed", refused.Message);
+    }
+
+    [Theory]
     [InlineData("169.254.169.254")]
+    [InlineData("10.0.0.1 169.254.169.254")]
     [InlineData(null)]
     public async Task A_proxy_whose_name_has_no_address_to_use_is_not_dialled(string? address)
     {
         await WithResolverAsync(
-            _ => address is null ? throw new SocketException() : [IPAddress.Parse(address)],
+            _ => address is null ? throw new SocketException() : [.. address.Split(' ').Select(IPAddress.Parse)],
             async () =>
             {
                 var route = await EgressGuard.AssertWebhookTargetAllowedAsync(

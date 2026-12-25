@@ -34,7 +34,8 @@ internal sealed class JwksClient(string url, EgressProxy? egressProxy = null, Ht
 
     private readonly IClock _clock = clock ?? new RealClock();
     private readonly HttpClient _http = httpClient ?? new(PinnedHttp.CreateHandler(FetchTimeout, egressProxy));
-    private readonly SemaphoreSlim _fetching = new(1, 1);
+    private readonly Lock _lock = new();
+    private Task _turn = Task.CompletedTask;
     private volatile KeySet? _held;
     private double? _failedAt;
 
@@ -42,31 +43,38 @@ internal sealed class JwksClient(string url, EgressProxy? egressProxy = null, Ht
 
     /// <summary>The key <paramref name="kid"/> names, fetching the set when it may have changed.</summary>
     /// <exception cref="SecurityTokenException">There is none, or it could not be fetched.</exception>
-    public async Task<SecurityKey> KeyAsync(string? kid, CancellationToken cancellationToken = default)
+    public async Task<SecurityKey> KeyAsync(string kid, CancellationToken cancellationToken = default)
     {
         // A key that is held needs no turn: a slow issuer keeps nobody waiting whose key is known.
-        if (Fresh() is { } held && held.Keys.TryGetValue(kid ?? "", out var known)) return known;
-        await _fetching.WaitAsync(cancellationToken).ConfigureAwait(false);
-        try
+        if (Fresh() is { } held && held.Keys.TryGetValue(kid, out var known)) return known;
+        Task<SecurityKey> turn;
+        lock (_lock)
         {
-            var set = Fresh() ?? await FetchAsync().ConfigureAwait(false);
-            if (!set.Keys.ContainsKey(kid ?? "") && _clock.Monotonic() - set.FetchedAt >= CooldownS)
-            {
-                set = await FetchAsync().ConfigureAwait(false);
-            }
+            var before = _turn;
+            _turn = turn = Task.Run(() => FindAsync(before, kid), CancellationToken.None);
+        }
 
-            return set.Keys.GetValueOrDefault(kid ?? "")
-                ?? throw new SecurityTokenException("the issuer publishes no signing key with the token's key id");
-        }
-        finally
+        // Who leaves stops waiting, and no more: their turn goes on, for whoever is behind them.
+        return await turn.WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>One turn: only one at a time asks the issuer, and the next sees what it answered.</summary>
+    private async Task<SecurityKey> FindAsync(Task before, string kid)
+    {
+        await before.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        var set = Fresh() ?? await FetchAsync().ConfigureAwait(false);
+        if (!set.Keys.ContainsKey(kid) && _clock.Monotonic() - set.FetchedAt >= CooldownS)
         {
-            _fetching.Release();
+            set = await FetchAsync().ConfigureAwait(false);
         }
+
+        return set.Keys.GetValueOrDefault(kid)
+            ?? throw new SecurityTokenException("the issuer publishes no signing key with the token's key id");
     }
 
     private KeySet? Fresh() => _held is { } held && _clock.Monotonic() - held.FetchedAt <= LifespanS ? held : null;
 
-    /// <summary>Fetch the set. The caller's own cancellation does not reach here, or leaving early would fail it for all.</summary>
+    /// <summary>Fetch the set, whoever asked for it: a caller that left early would otherwise fail it for all.</summary>
     private async Task<KeySet> FetchAsync()
     {
         if (_failedAt is { } failed && _clock.Monotonic() - failed < FailureBackoffS)
@@ -124,7 +132,7 @@ internal sealed class JwksClient(string url, EgressProxy? egressProxy = null, Ht
     }
 
     /// <summary>
-    /// The key a JWK holds, or null for one of no use here. A symmetric key that
+    /// The key a JWK holds, or null (or an error) for one of no use here. A symmetric key that
     /// spells a public key is of none: anybody can sign with it.
     /// </summary>
     private static SecurityKey? FromJwk(JwkKey k)
@@ -132,7 +140,11 @@ internal sealed class JwksClient(string url, EgressProxy? egressProxy = null, Ht
         switch (k.Kty)
         {
             case "RSA":
-                return RsaFromJwk(k);
+                return new RsaSecurityKey(RSA.Create(new RSAParameters
+                {
+                    Modulus = Base64UrlEncoder.DecodeBytes(k.N),
+                    Exponent = Base64UrlEncoder.DecodeBytes(k.E),
+                }));
             case "EC" when k is { Crv: "P-256" or "P-384" or "P-521", X: not null, Y: not null }:
                 return JwtKeys.FromPoint(
                     k.Crv.Replace("P-", "nistp", StringComparison.Ordinal),
@@ -143,16 +155,6 @@ internal sealed class JwksClient(string url, EgressProxy? egressProxy = null, Ht
             default:
                 return null;
         }
-    }
-
-    private static RsaSecurityKey? RsaFromJwk(JwkKey k)
-    {
-        if (string.IsNullOrEmpty(k.N) || string.IsNullOrEmpty(k.E)) return null;
-        return new RsaSecurityKey(RSA.Create(new RSAParameters
-        {
-            Modulus = Base64UrlEncoder.DecodeBytes(k.N),
-            Exponent = Base64UrlEncoder.DecodeBytes(k.E),
-        }));
     }
 
     /// <summary>Single JWK entry.</summary>

@@ -200,7 +200,7 @@ public sealed class LocalIdentityProvider : IAuthenticator
         // The issuer's published keys first (Cloudflare Access), else the public key or the shared secret.
         var key = Jwks is null
             ? JwtKeys.FromText(_auth.JwtPublicKeyPem!)
-            : await Jwks.KeyAsync(handler.ReadJwtToken(token).Header.Kid, cancellationToken).ConfigureAwait(false);
+            : await Jwks.KeyAsync(handler.ReadJwtToken(token).Header.Kid ?? "", cancellationToken).ConfigureAwait(false);
         var now = UtcNow();
         var skew = TimeSpan.FromSeconds(Math.Max(0, _auth.ClockSkewSeconds));
         var parameters = new TokenValidationParameters

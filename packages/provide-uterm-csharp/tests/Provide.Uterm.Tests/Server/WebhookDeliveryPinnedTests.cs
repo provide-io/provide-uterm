@@ -120,7 +120,7 @@ public sealed class WebhookDeliveryPinnedTests
             bus.Enqueue("s", new Dictionary<string, object?> { ["type"] = "snapshot" });
             if (answered is null)
             {
-                Assert.Equal(WebhookManager.DeliveryBlockedMetric, await refused.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+                Assert.Equal(WebhookManager.DeliveryBlockedMetric, await refused.Task.WaitAsync(WebhookEgressPolicy.DeliveryResolveTimeout / 2));
             }
             else
             {
