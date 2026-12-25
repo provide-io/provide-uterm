@@ -16,13 +16,11 @@
  * The reference repeats several values that live elsewhere in the codebase,
  * because the Cloudflare package is separate and may not import from the
  * server or the core. There is one package here, so the shared ones are
- * imported: the DeckMux idle window, CPython's own numeric parsing, and what
- * counts as a public key.
+ * imported: the DeckMux idle window and CPython's own numeric parsing.
  */
 
 import { DEFAULT_AUTO_TRANSFER_IDLE_S } from "../deckmux/index.ts";
 import { pyFloat, pyInt, pyStrip } from "../pycompat/index.ts";
-import { HMAC_ALGORITHMS, isPublicKeyText } from "../serverauth/public-key.ts";
 
 /** JWT settings. */
 export interface JwtConfig {
@@ -88,8 +86,11 @@ export interface CloudflareConfig {
 /** Raised when a configuration must not be started with. */
 export class CloudflareConfigError extends Error {}
 
+/** The only algorithm the Worker's Web Crypto path verifies. */
+const JWT_ALGORITHM = "RS256";
+
 /**
- * The shortest worker bearer token, or HMAC secret, that will be accepted.
+ * The shortest worker bearer token that will be accepted.
  *
  * Thirty-two characters is roughly 128 bits of entropy across the common
  * encodings — raw bytes, hex, base64.
@@ -132,58 +133,50 @@ const PLACEHOLDER_SECRET_MARKERS: readonly string[] = [
 const TRUTHY: ReadonlySet<string> = new Set(["1", "true", "yes", "y", "on"]);
 
 /**
- * Refuse a placeholder or low-entropy value of a setting that is a secret.
+ * Refuse a placeholder or low-entropy worker bearer token.
  *
  * Applied unconditionally, not only in production: a Worker is always
- * internet-facing, so the token workers present and the secret JWTs are signed
- * with are an edge auth boundary whatever the environment claims.
+ * internet-facing, so the token is an edge auth boundary whatever the
+ * environment claims.
  *
- * @throws {CloudflareConfigError} On a known placeholder or a short secret.
+ * @throws {CloudflareConfigError} On a known placeholder or a short token.
  */
-function rejectWeakSecret(name: string, value: string, purpose: string): void {
+function rejectWeakWorkerToken(value: string): void {
   const text = pyStrip(value);
   const lowered = text.toLowerCase();
   if (PLACEHOLDER_SECRET_VALUES.has(lowered) || PLACEHOLDER_SECRET_MARKERS.some((marker) => lowered.includes(marker))) {
     throw new CloudflareConfigError(
-      `${name} uses a known placeholder value. Set a high-entropy runtime ` +
+      "WORKER_BEARER_TOKEN uses a known placeholder value. Set a high-entropy runtime " +
         "token (e.g. `python -c 'import secrets; print(secrets.token_urlsafe(32))'`).",
     );
   }
   if ([...text].length < MIN_SECRET_CHARS) {
     throw new CloudflareConfigError(
-      `${name} must be at least ${MIN_SECRET_CHARS} characters of ` +
-        `high-entropy material. CF Workers are always internet-facing, so the ${purpose}`,
+      `WORKER_BEARER_TOKEN must be at least ${MIN_SECRET_CHARS} characters of ` +
+        "high-entropy material. CF Workers are always internet-facing, so the " +
+        "worker bearer token is an edge auth boundary — use a long random token.",
     );
   }
 }
 
-/** Whether `algorithm` signs with a shared secret. */
-const isHmac = (algorithm: string): boolean => HMAC_ALGORITHMS.has(algorithm);
-
 /**
- * Refuse a JWT configuration that invites algorithm confusion.
+ * Refuse settings with which the Worker would answer every token with a 401.
  *
- * With an HS* algorithm configured alongside an asymmetric algorithm, a JWKS
- * URL, or an asymmetric public key, a token can be forged by using the public
- * key bytes as the HMAC secret. The deployment looks fine and accepts forged
- * tokens, so the combination is refused loudly at startup.
+ * It verifies RS256 alone, and with the keys of a JWKS URL alone.
  *
- * @throws {CloudflareConfigError} On such a combination.
+ * @throws {CloudflareConfigError} On another algorithm, or a pinned key with
+ *   no URL.
  */
-function rejectJwtAlgorithmConfusion(
-  algorithms: readonly string[],
-  publicKeyPem: string | null,
-  jwksUrl: string | null,
-): void {
-  if (!algorithms.some(isHmac)) {
-    return;
-  }
-  const hasAsymmetricAlgorithm = !algorithms.every(isHmac);
-  const hasAsymmetricKey = (jwksUrl !== null && jwksUrl !== "") || isPublicKeyText(publicKeyPem ?? "");
-  if (hasAsymmetricAlgorithm || hasAsymmetricKey) {
+function rejectUnverifiableJwtSettings(jwt: JwtConfig): void {
+  if (jwt.algorithms.some((algorithm) => algorithm !== JWT_ALGORITHM)) {
     throw new CloudflareConfigError(
-      "JWT_ALGORITHMS must not combine HMAC (HS*) with asymmetric algorithms " +
-        "or an asymmetric public key / JWKS URL (algorithm-confusion risk)",
+      `JWT_ALGORITHMS must be ${JWT_ALGORITHM}, the only algorithm the worker verifies ` +
+        `(got: ${jwt.algorithms.join(",")})`,
+    );
+  }
+  if (jwt.public_key_pem !== null && jwt.jwks_url === null) {
+    throw new CloudflareConfigError(
+      "JWT_PUBLIC_KEY_PEM is not enough: the worker reads its keys from JWT_JWKS_URL alone",
     );
   }
 }
@@ -300,8 +293,8 @@ function readRoleMap(raw: string | null): Record<string, string> {
  * Read a configuration from a Worker environment.
  *
  * @throws {CloudflareConfigError} On any configuration that must not be
- *   started with — a weak secret, an open auth mode, a JWT setup that
- *   invites algorithm confusion, or a numeric setting that is not a number.
+ *   started with — a weak token, an open auth mode, token settings the Worker
+ *   cannot verify, or a numeric setting that is not a number.
  */
 export function configFromEnv(env: unknown): CloudflareConfig {
   const defaults = defaultConfig();
@@ -325,7 +318,7 @@ export function configFromEnv(env: unknown): CloudflareConfig {
     .split(",")
     .map((part) => part.trim())
     .filter((part) => part !== "");
-  // Whitespace is no key: as an HMAC secret, anybody could guess it.
+  // Whitespace is no key.
   const pinned = get("JWT_PUBLIC_KEY_PEM") ?? "";
   const publicKeyPem = pyStrip(pinned) === "" ? null : pinned;
   const jwksUrl = get("JWT_JWKS_URL") || null;
@@ -345,25 +338,13 @@ export function configFromEnv(env: unknown): CloudflareConfig {
     jwt_role_map: readRoleMap(get("JWT_ROLE_MAP")),
     jwt_service_token_admin: readBoolean(get("JWT_SERVICE_TOKEN_ADMIN"), false),
   };
-  rejectJwtAlgorithmConfusion(jwt.algorithms, jwt.public_key_pem, jwt.jwks_url);
-  // Whoever guesses the secret of an HMAC signs tokens for anybody.
-  if (publicKeyPem !== null && jwt.algorithms.some(isHmac)) {
-    rejectWeakSecret(
-      "JWT_PUBLIC_KEY_PEM",
-      publicKeyPem,
-      "secret tokens are signed with is an edge auth boundary — use a long random secret.",
-    );
-  }
+  rejectUnverifiableJwtSettings(jwt);
 
   const workerBearerToken = get("WORKER_BEARER_TOKEN") || null;
   if (workerBearerToken === null) {
     throw new CloudflareConfigError("WORKER_BEARER_TOKEN is required when AUTH_MODE='jwt'");
   }
-  rejectWeakSecret(
-    "WORKER_BEARER_TOKEN",
-    workerBearerToken,
-    "worker bearer token is an edge auth boundary — use a long random token.",
-  );
+  rejectWeakWorkerToken(workerBearerToken);
 
   const securityModeRaw = (get("SECURITY_MODE") ?? "strict").trim().toLowerCase() || "strict";
   // Unrecognised falls back to the safe end, so a typo cannot quietly loosen

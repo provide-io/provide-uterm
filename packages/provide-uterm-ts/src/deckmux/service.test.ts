@@ -53,6 +53,8 @@ interface ServiceGolden {
     broadcast_on_queue: Broadcast[];
     broadcast_on_arrow: Broadcast[];
     broadcast_on_no_keys: Broadcast[];
+    broadcast_on_no_text: { keys: unknown; broadcast: Broadcast[] }[];
+    broadcast_after_no_text: Broadcast[];
     broadcast_from_a_stranger: Broadcast[];
   };
   control: {
@@ -423,6 +425,15 @@ describe("keystrokes from somebody who cannot type yet", () => {
 
     await service.handleMessage("w1", socket(), { type: "queued_input", keys: "rm" });
     expect(hub.drain()).toStrictEqual(golden.queue.broadcast_from_a_stranger);
+
+    // What is no text is dropped, and leaves the queue as it was.
+    expect(golden.queue.broadcast_on_no_text).toHaveLength(8);
+    for (const { keys, broadcast } of golden.queue.broadcast_on_no_text) {
+      await service.handleMessage("w1", ws, { type: "queued_input", keys });
+      expect(hub.drain()).toStrictEqual(broadcast);
+    }
+    await service.handleMessage("w1", ws, { type: "queued_input", keys: "!" });
+    expect(hub.drain()).toStrictEqual(golden.queue.broadcast_after_no_text);
   });
 
   it("shows the others what is being typed at them", () => {

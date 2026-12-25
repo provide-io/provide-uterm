@@ -143,15 +143,6 @@ export const CAPTURE_SOCKET_MODE = 0o600;
  */
 export const CAPTURE_SOCKET_MODES: readonly number[] = [CAPTURE_SOCKET_MODE, 0o660];
 
-/**
- * The umask the socket is bound under.
- *
- * Bound under it rather than chmod'd after: a post-bind `chmod` leaves a
- * window in which the socket exists at the default mode and any local user can
- * connect to it — and this socket carries everything typed and shown.
- */
-export const CAPTURE_BIND_UMASK = 0o177;
-
 /** One frame off the capture socket. */
 export interface CaptureFrame {
   channel: number;

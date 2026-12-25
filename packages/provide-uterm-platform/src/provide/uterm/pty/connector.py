@@ -6,18 +6,22 @@ from __future__ import annotations
 
 import asyncio
 import codecs
+import contextlib
 import fcntl
 import hashlib
 import os
 import pty
 import shutil
 import signal
+import struct
 import sys
 import tempfile
 import termios
 import time
 from pathlib import Path
 from typing import Any
+
+from provide.telemetry import get_logger
 
 from provide.uterm.pty._build import get_capture_lib_path
 from provide.uterm.pty._validate import (
@@ -26,8 +30,11 @@ from provide.uterm.pty._validate import (
     validate_username,
 )
 from provide.uterm.pty.capture import CaptureSocket
+from provide.uterm.pty.environment import child_environment
 from provide.uterm.pty.pam import PamSession
 from provide.uterm.pty.uid_map import ResolvedUser, UidMap
+
+logger = get_logger(__name__)
 
 _VALID_CONFIG_KEYS = frozenset(
     {
@@ -56,6 +63,9 @@ _VALID_MODES = frozenset({"open", "hijack"})
 # graceful SIGTERM→wait→SIGKILL escalation (manager/process_impl _stop_process_tree).
 _STOP_GRACE_POLLS = 20
 _STOP_GRACE_POLL_S = 0.05
+
+# Input that waits for a program to read it. What does not fit is dropped.
+_MAX_WAITING_INPUT = 1024 * 1024
 
 
 def _register() -> None:
@@ -119,15 +129,24 @@ class PTYConnector:
 
         self._uid_map = UidMap()
         self._master_fd: int | None = None
+        # The child's end of the terminal, open here too for as long as the child is
+        # there: macOS drops the last output of a program 0.6 s after its end when
+        # nobody has read it and nobody else has the terminal open.
+        self._slave_fd: int | None = None
         self._child_pid: int | None = None
         self._connected = False
+        # Somebody holds the hijack. That stops nothing here: the hub lets only the
+        # holder type then, who types to this program and reads what it answers.
         self._paused = False
         # Tier-A output backpressure: when the hub/DO signals ``flow_pause`` we stop
         # reading the PTY master so the kernel buffer fills and the child blocks on
-        # write() (XOFF). Distinct from hijack ``_paused`` so the two never interfere.
+        # write() (XOFF).
         # See docs/ard-cloudflare-backpressure.md.
         self._flow_paused = False
         self._buffer = ""
+        # Typed, and not taken in by the terminal yet: it holds a few KB until the
+        # program reads them.
+        self._input = bytearray()
         # Persistent incremental UTF-8 decoder: os.read(..., 4096) can split a
         # multibyte sequence at the read boundary. A per-call
         # bytes.decode(errors="replace") would turn each fragment into U+FFFD and
@@ -169,27 +188,23 @@ class PTYConnector:
             self._capture_socket = CaptureSocket(capture_path)
             await self._capture_socket.start()
 
-        env = dict(os.environ)
-        env.update(pam_env)
-        if resolved:
-            env.setdefault("HOME", resolved.home)
-            env.setdefault("SHELL", resolved.shell)  # nosec B604
-            env.setdefault("USER", resolved.name)
-            env.setdefault("LOGNAME", resolved.name)
-        env.update(self._extra_env)
-        if capture_path:
-            env["UTERM_CAPTURE_SOCKET"] = capture_path
-            lib_path = get_capture_lib_path()
-            if lib_path:
-                if sys.platform == "darwin":
-                    env["DYLD_INSERT_LIBRARIES"] = str(lib_path)
-                    env["DYLD_FORCE_FLAT_NAMESPACE"] = "1"
-                else:
-                    env["LD_PRELOAD"] = str(lib_path)
+        library = get_capture_lib_path() if capture_path else None
+        env = child_environment(
+            os.environ,
+            pam=pam_env,
+            user=resolved,
+            configured=self._extra_env,
+            capture_socket=capture_path,
+            capture_library=str(library) if library else None,
+            platform=sys.platform,
+        )
 
         master_fd, slave_fd = pty.openpty()
         fl = fcntl.fcntl(master_fd, fcntl.F_GETFL)
         fcntl.fcntl(master_fd, fcntl.F_SETFL, fl | os.O_NONBLOCK)
+
+        rows, cols = (min(max(cells, 0), 0xFFFF) for cells in (self._rows, self._cols))
+        fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
         # Disable local echo: input written by the server is not reflected back
         # in the master's read stream (the frontend renders its own echo).
@@ -208,8 +223,8 @@ class PTYConnector:
             self._child_exec(master_fd, slave_fd, resolved, env)
         else:
             # ── parent ─────────────────────────────────────────────────────
-            os.close(slave_fd)
             self._master_fd = master_fd
+            self._slave_fd = slave_fd
             self._child_pid = pid
             self._connected = True
 
@@ -252,13 +267,29 @@ class PTYConnector:
 
     def _close_master(self) -> None:
         """Close the PTY master fd if open and clear the handle (idempotent)."""
-        if self._master_fd is not None:
+        self._master_fd = self._closed(self._master_fd)
+
+    def _close_slave(self) -> None:
+        """Close the server's copy of the child's end if open (idempotent)."""
+        self._slave_fd = self._closed(self._slave_fd)
+
+    @staticmethod
+    def _closed(fd: int | None) -> None:
+        if fd is not None:
+            # Best-effort close during teardown; an already-closed fd is fine.
+            with contextlib.suppress(OSError):
+                os.close(fd)
+
+    def _child_has_ended(self) -> bool:
+        if self._child_pid is not None:
             try:
-                os.close(self._master_fd)
-            except OSError:
-                # Best-effort close during teardown; an already-closed fd is fine.
-                pass
-            self._master_fd = None
+                pid, _ = os.waitpid(self._child_pid, os.WNOHANG)
+            except ChildProcessError:
+                pid = self._child_pid  # reaped elsewhere
+            if pid == 0:
+                return False
+            self._child_pid = None  # its pid may be another program's from now on
+        return True
 
     async def stop(self) -> None:
         if self._child_pid is not None:
@@ -272,7 +303,10 @@ class PTYConnector:
             # and do a final blocking wait so no zombie is left behind. A zombie
             # child of the mutmut stats/clean-run phase would be caught by the
             # mutmut fork loop's os.wait() as an unregistered PID → KeyError.
+            # The slave last: a program that has ended may still wait for its
+            # output to be read, and closing the master ends that.
             self._close_master()
+            self._close_slave()
             try:
                 pid_reaped, _ = os.waitpid(self._child_pid, os.WNOHANG)
             except ChildProcessError:
@@ -299,6 +333,7 @@ class PTYConnector:
             self._child_pid = None
 
         self._close_master()
+        self._close_slave()
 
         if self._capture_socket is not None:
             await self._capture_socket.stop()
@@ -338,7 +373,8 @@ class PTYConnector:
         return self._connected and self._master_fd is not None
 
     async def poll_messages(self) -> list[dict[str, Any]]:
-        if not self.is_connected() or self._paused or self._flow_paused:
+        self._write_input()
+        if not self.is_connected() or self._flow_paused:
             return []
         data = self._read_master()
         if data:
@@ -351,15 +387,28 @@ class PTYConnector:
         return []
 
     async def handle_input(self, data: str) -> list[dict[str, Any]]:
-        if self.is_connected() and self._master_fd is not None and not self._paused:
+        typed = data.encode("utf-8", errors="replace")
+        if len(self._input) + len(typed) > _MAX_WAITING_INPUT:
+            logger.warning("pty_input_dropped session_id=%s bytes=%d", self._session_id, len(typed))
+        elif self.is_connected():
+            self._input += typed
+            self._write_input()
+        return [self._snapshot()]
+
+    def _write_input(self) -> None:
+        """Write what the terminal takes in; the rest waits for the next poll."""
+        while self._input and self.is_connected() and self._master_fd is not None:
             try:
-                os.write(self._master_fd, data.encode("utf-8"))
+                written = os.write(self._master_fd, bytes(self._input[:4096]))  # pragma: no mutate
+            except BlockingIOError:
+                return
             except OSError:
                 # The PTY master flips to EIO/EPIPE the instant the child exits.
                 # Mirror _read_master: mark disconnected instead of letting the
                 # write raise out into the bridge run-loop as an unclean error.
                 self._connected = False
-        return [self._snapshot()]
+            else:
+                del self._input[:written]
 
     async def handle_control(self, action: str) -> list[dict[str, Any]]:
         if action == "pause":
@@ -402,6 +451,18 @@ class PTYConnector:
         return [self._snapshot()]
 
     def _read_master(self) -> bytes:
+        data = self._read_available()
+        if data or self._slave_fd is None or not self._child_has_ended():
+            return data
+        # The child is gone. What it wrote after the read above is still there;
+        # then the terminal ends as soon as nobody has it open, the server included.
+        data = self._read_available()
+        if not data:
+            self._close_slave()
+            data = self._read_available()
+        return data
+
+    def _read_available(self) -> bytes:
         if self._master_fd is None:
             return b""
         try:
@@ -412,7 +473,7 @@ class PTYConnector:
             self._connected = False
             return b""
         if not data:
-            # EOF on the PTY master: the child has closed the slave (exited).
+            # EOF on the PTY master: nobody has the slave open any more.
             # Linux raises EIO here (handled above); macOS instead returns b"",
             # so without this branch is_connected() would never flip and the
             # session would look alive after the child is gone. The master fd is

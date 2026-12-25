@@ -6,6 +6,7 @@
 /** What is said of a log that cannot be read: a verdict, never an error. */
 
 import { describe, expect, it } from "vitest";
+import { asPyFloat } from "../pycompat/index.ts";
 import { loadGolden } from "../testing/golden.ts";
 import {
   type AuditRecord,
@@ -26,7 +27,7 @@ const record = golden.chain[0] as AuditRecord;
 const line = JSON.stringify(record);
 
 describe("a log that cannot be read", () => {
-  it("replays every row", () => expect(golden.unreadable).toHaveLength(11));
+  it("replays every row", () => expect(golden.unreadable).toHaveLength(16));
 
   it("nests as deep as the reference lets it", () => expect(MAX_RECORD_DEPTH).toBe(golden.max_record_depth));
 
@@ -83,5 +84,11 @@ describe("a record that has no canonical form", () => {
 
   it("is malformed when it holds what JSON cannot say", () => {
     expect(verifyRecords([{ ...record, detail: 1n }])).toMatchObject(refused);
+  });
+
+  it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])("is malformed when it holds %s", (n) => {
+    for (const planted of [{ detail: { n } }, { detail: { n: asPyFloat(n) } }, { ts: n }]) {
+      expect(verifyRecords([{ ...record, ...planted }])).toMatchObject(refused);
+    }
   });
 });

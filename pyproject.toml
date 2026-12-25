@@ -298,6 +298,7 @@ max_average = "A"
 [tool.mutmut]
 source_paths = [
     "src/provide/uterm/pty/connector.py",
+    "src/provide/uterm/pty/environment.py",
     "src/provide/uterm/control_channel.py",
     "src/provide/uterm/control_channel_builders.py",
     "src/provide/uterm/control_channel_patterns.py",
@@ -647,6 +648,8 @@ pytest_add_cli_args_test_selection = [
     "packages/provide-uterm-platform/tests/pty/test_connector_io.py",
     "packages/provide-uterm-platform/tests/pty/test_connector_stop.py",
     "packages/provide-uterm-platform/tests/pty/test_connector_child.py",
+    "packages/provide-uterm-platform/tests/pty/test_child_environment.py",
+    "packages/provide-uterm-platform/tests/pty/test_last_output.py",
     # Fork-free parent-side mutation coverage for connector.py — replaces the
     # mutant-killing the real-fork integration tests provide (those are skipped
     # during a mutation run by the pty conftest, to keep real children out of

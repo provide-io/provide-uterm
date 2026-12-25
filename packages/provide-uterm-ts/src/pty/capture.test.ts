@@ -6,7 +6,6 @@
 import { describe, expect, it } from "vitest";
 import { loadGolden, loadSpec } from "../testing/golden.ts";
 import {
-  CAPTURE_BIND_UMASK,
   CAPTURE_HEADER_SIZE,
   CAPTURE_QUEUE_MAXSIZE,
   CAPTURE_SOCKET_MODE,
@@ -42,7 +41,6 @@ interface CaptureGolden {
   max_frame_bytes: number;
   queue_maxsize: number;
   socket_mode: number;
-  bind_umask: number;
   socket_modes: number[];
   header_size: number;
   streams: StreamCase[];
@@ -270,12 +268,9 @@ describe("a reader that has fallen behind", () => {
 
 describe("the socket it listens on", () => {
   it("is created at the mode the reference creates it at", () => {
-    // This socket carries everything typed and shown, so the window a
-    // post-bind chmod would leave is not one to have.
+    // This socket carries everything typed and shown.
     expect(CAPTURE_SOCKET_MODE).toBe(golden.socket_mode);
-    expect(CAPTURE_BIND_UMASK).toBe(golden.bind_umask);
     expect(CAPTURE_SOCKET_MODE).toBe(0o600);
-    expect(CAPTURE_BIND_UMASK & CAPTURE_SOCKET_MODE).toBe(0);
   });
 
   it("may be created owner-only or owner-and-group, as the reference allows, and no wider", () => {

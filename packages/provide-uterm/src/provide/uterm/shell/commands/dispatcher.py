@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from provide.telemetry import get_logger
+
 from provide.uterm.shell._output import (
     BOLD,
     PROMPT,
@@ -28,6 +30,8 @@ from provide.uterm.shell.commands.storage import cmd_storage
 
 if TYPE_CHECKING:
     from provide.uterm.shell.commands.types import AnimatedResult
+
+logger = get_logger(__name__)
 
 
 class CommandDispatcher:
@@ -61,6 +65,15 @@ class CommandDispatcher:
         parts = line.split(None, 1)
         cmd = parts[0].lower()
         arg = parts[1].strip() if len(parts) > 1 else ""
+        try:
+            return await self._run(cmd, arg)
+        # What a command raises must not reach the session, whose loop it would
+        # end. SystemExit would end the whole server.
+        except (Exception, SystemExit) as exc:
+            logger.warning("ushell_command_failed", command=cmd, error=type(exc).__name__)
+            return [error_msg(f"{cmd} failed: {str(exc) or type(exc).__name__}") + PROMPT]
+
+    async def _run(self, cmd: str, arg: str) -> list[str] | AnimatedResult:
 
         if cmd in {"exit", "quit", "\x04"}:
             return [info_msg("Goodbye.\r\n") + PROMPT]
