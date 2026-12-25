@@ -39,6 +39,14 @@ export interface AttachedSocket {
 /** What an attachment that is JSON begins with. */
 export const ATTACHMENT_PREFIX = "uterm-v2:";
 
+/** What the attachment of a tunnel's agent says that it speaks. */
+const TUNNEL = "tunnel";
+
+/** Whether this is the agent of a tunnel. */
+export function isTunnel(socket: AttachedSocket): boolean {
+  return attachmentFields(socket).transport === TUNNEL;
+}
+
 /** Everything about a connection that has to outlive the runtime's memory. */
 export interface SocketIdentity {
   kind: SocketKind;
@@ -52,6 +60,8 @@ export interface SocketIdentity {
   workerGeneration?: string | undefined;
   /** The hijack this browser holds. */
   hijackId?: string | undefined;
+  /** Whether this worker is the agent of a tunnel, which speaks in bytes. */
+  tunnel?: boolean;
 }
 
 /** The three kinds of connection. */
@@ -225,6 +235,7 @@ export function encodeAttachment(identity: SocketIdentity): string {
     resume_token: identity.resumeToken ?? null,
     worker_generation: identity.workerGeneration ?? null,
     hijack_id: identity.hijackId ?? null,
+    ...(identity.tunnel ? { transport: TUNNEL } : {}),
   };
   return ATTACHMENT_PREFIX + pyJsonDumps(value);
 }

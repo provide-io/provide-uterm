@@ -26,6 +26,8 @@ import {
   type BrowserRole,
   browserRole,
   encodeAttachment,
+  isTunnel,
+  type SocketIdentity,
   type SocketKind,
   socketKind,
 } from "./attachment.ts";
@@ -44,6 +46,7 @@ import {
 import { randomId, SessionState } from "./session-state.ts";
 import { SocketRegistry, wsKey } from "./socket-registry.ts";
 import type { SessionEvent } from "./store.ts";
+import { frameForTunnel } from "./tunnel-socket.ts";
 import { WebhookDeliveries } from "./webhook-delivery.ts";
 import { type DurableObjectContext, monotonicNow, type RuntimeSocket, type WorkerEnv, wallNow } from "./workerd.ts";
 import { frameForWire } from "./ws-send.ts";
@@ -200,15 +203,16 @@ export class Session {
   /**
    * Accept a socket and tell it, and everybody else, what it is there for.
    *
+   * @param tunnel Whether this worker is the agent of a tunnel.
    * @returns Whether it was taken. A worker is not when the session is hijacked
    *   and it cannot be told so.
    */
-  async join(socket: RuntimeSocket, kind: SocketKind, role: BrowserRole): Promise<boolean> {
+  async join(socket: RuntimeSocket, kind: SocketKind, role: BrowserRole, tunnel = false): Promise<boolean> {
     this.#ctx.acceptWebSocket(socket);
     const { resume_enabled: resumeEnabled, resume_ttl_s: resumeTtlS } = this.config;
     const resumeToken = kind === "browser" && resumeEnabled ? randomId(RESUME_TOKEN_BYTES) : undefined;
     this.attach(socket, kind, role, randomId(), { resumeToken });
-    if (kind === "worker" && !this.#installWorker(socket)) {
+    if (kind === "worker" && !this.#installWorker(socket, tunnel)) {
       return false;
     }
     const actions = onSocketOpen({
@@ -351,19 +355,19 @@ export class Session {
   }
 
   /** Make this the worker that is listened to, in the place of any other. */
-  #installWorker(socket: RuntimeSocket): boolean {
+  #installWorker(socket: RuntimeSocket, tunnel: boolean): boolean {
+    const generation = randomId();
+    this.attach(socket, "worker", "admin", `worker-${generation}`, { workerGeneration: generation, tunnel });
     const active = this.state.hijack.session;
     if (active !== undefined) {
       const lease = Math.max(1, Math.trunc(active.leaseExpiresAt - monotonicNow()));
       // Before it counts as the worker: a new one is not paused yet, and what
       // it does until it is would be nobody's.
-      if (!trySend(socket, frameForWire(controlFrame("pause", active.owner, lease)))) {
+      if (!tellWorker(socket, controlFrame("pause", active.owner, lease))) {
         tryClose(socket, 1011, "failed to restore active lease");
         return false;
       }
     }
-    const generation = randomId();
-    this.attach(socket, "worker", "admin", `worker-${generation}`, { workerGeneration: generation });
     const before = this.worker;
     this.registry.register(socket, "worker");
     this.state.workerGeneration = generation;
@@ -379,7 +383,7 @@ export class Session {
     kind: SocketKind,
     role: BrowserRole,
     socketId: string,
-    more: { resumeToken?: string | undefined; workerGeneration?: string; hijackId?: string | undefined },
+    more: Omit<SocketIdentity, "kind" | "role" | "workerId" | "socketId">,
   ): void {
     socket.serializeAttachment(encodeAttachment({ kind, role, workerId: this.state.workerId, socketId, ...more }));
   }
@@ -490,7 +494,7 @@ export class Session {
     if (worker === undefined) {
       return false;
     }
-    if (trySend(worker, frameForWire(frame))) {
+    if (tellWorker(worker, frame)) {
       return true;
     }
     tryClose(worker, 1011, "worker send failed");
@@ -606,13 +610,19 @@ function isOpen(socket: RuntimeSocket): boolean {
 }
 
 /** Send, and say whether that worked. */
-function trySend(socket: RuntimeSocket, message: string): boolean {
+function trySend(socket: RuntimeSocket, message: string | Uint8Array): boolean {
   try {
     socket.send(message);
     return true;
   } catch {
     return false;
   }
+}
+
+/** Send a worker a frame, the way it speaks. One that it has no use for is as good as sent. */
+function tellWorker(worker: RuntimeSocket, frame: Record<string, unknown>): boolean {
+  const message = isTunnel(worker) ? frameForTunnel(frame) : frameForWire(frame);
+  return message === undefined || trySend(worker, message);
 }
 
 /** Close a socket that may be closed already. */

@@ -14,7 +14,7 @@
  * deployment can go from one to the other with its sessions.
  */
 
-import { type BrowserRole, type SocketKind, socketKind } from "./attachment.ts";
+import { type BrowserRole, isTunnel, type SocketKind, socketKind } from "./attachment.ts";
 import { type CloudflareConfig, configFromEnv } from "./config.ts";
 import { isCrossSite, isStateChanging, isUpgrade, jsonResponse, notFound } from "./http.ts";
 import { requirePrincipal } from "./principal.ts";
@@ -26,6 +26,7 @@ import { INVITE_REDEEM_PREFIX, lazyWorkerId } from "./session-fetch.ts";
 import { handleInternalRequest } from "./session-internal.ts";
 import { handleMessage } from "./session-messages.ts";
 import { handleSessionRequest } from "./session-routes.ts";
+import { handleTunnelMessage } from "./tunnel-socket.ts";
 import { type DurableObjectContext, type RuntimeSocket, type WorkerEnv, wallAt, wallNow } from "./workerd.ts";
 
 /** The status of an answer that turns a request into a WebSocket. */
@@ -45,11 +46,15 @@ interface WorkerdGlobals {
   WebSocketPair: new () => { 0: unknown; 1: RuntimeSocket };
 }
 
+/** Where the agent of a tunnel comes to. */
+const TUNNEL_PREFIX = "/tunnel/";
+
 /** What each path is a socket for. */
 const SOCKET_PATHS: ReadonlyArray<readonly [string, SocketKind]> = [
   ["/ws/browser/", "browser"],
   ["/ws/worker/", "worker"],
   ["/ws/raw/", "raw"],
+  [TUNNEL_PREFIX, "worker"],
 ];
 
 /** Whoever is at the other end of a worker's socket. */
@@ -108,7 +113,7 @@ export class SessionRuntime {
       return jsonResponse({ error: "forbidden" }, 403);
     }
     state.activate();
-    return await this.#upgrade(kind, caller.role);
+    return await this.#upgrade(kind, caller.role, path.startsWith(TUNNEL_PREFIX));
   }
 
   /** Take a message off a socket. */
@@ -128,6 +133,14 @@ export class SessionRuntime {
       }
       const data = typeof message === "string" ? message : Buffer.from(message).toString("latin1");
       await this.#session.exclusive(() => this.#session.typeIn(data));
+      return;
+    }
+    if (isTunnel(socket)) {
+      if (typeof message === "string") {
+        tryClose(socket, 1003, "binary expected");
+        return;
+      }
+      await handleTunnelMessage(this.#session, new Uint8Array(message));
       return;
     }
     if (typeof message !== "string") {
@@ -215,10 +228,10 @@ export class SessionRuntime {
   }
 
   /** Answer with the other end of a socket that is taken in here. */
-  async #upgrade(kind: SocketKind, role: BrowserRole): Promise<Response> {
+  async #upgrade(kind: SocketKind, role: BrowserRole, tunnel: boolean): Promise<Response> {
     const { WebSocketPair } = globalThis as unknown as WorkerdGlobals;
     const { 0: client, 1: server } = new WebSocketPair();
-    if (!(await this.#session.join(server, kind, role))) {
+    if (!(await this.#session.join(server, kind, role, tunnel))) {
       return jsonResponse({ error: "worker replacement rejected" }, 409);
     }
     if (kind === "worker") {

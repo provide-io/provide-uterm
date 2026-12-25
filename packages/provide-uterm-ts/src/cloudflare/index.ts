@@ -46,6 +46,7 @@ export * from "./sse.ts";
 export * from "./store.ts";
 export * from "./store-schema.ts";
 export * from "./tunnel-routes.ts";
+export * from "./tunnel-socket.ts";
 export * from "./webhook-crypto.ts";
 export * from "./webhook-delivery.ts";
 export * from "./webhook-routes.ts";

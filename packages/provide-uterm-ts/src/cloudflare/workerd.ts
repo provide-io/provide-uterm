@@ -16,7 +16,7 @@ import type { RegistryEnv } from "./registry.ts";
 export interface RuntimeSocket {
   /** Absent from a socket that cannot say; 1 is open. */
   readonly readyState?: number;
-  send(data: string): void;
+  send(data: string | Uint8Array): void;
   close(code?: number, reason?: string): void;
   serializeAttachment(attachment: unknown): void;
   deserializeAttachment(): unknown;

@@ -216,6 +216,15 @@ export class SessionState {
     this.store.saveSnapshot(this.workerId, snapshot ?? null);
   }
 
+  /**
+   * Take what a tunnel shows for the last screen, for as long as this runtime lasts.
+   *
+   * It is put together anew with every piece, which is too often to store it.
+   */
+  showing(snapshot: Snapshot): void {
+    this.#snapshot = snapshot;
+  }
+
   /** End the session. What is left of it says that it was deleted. */
   markDeleted(): void {
     this.lifecycle = "deleted";
