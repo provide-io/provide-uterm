@@ -130,6 +130,16 @@ function group(workerIds: string[], overrides: Partial<FanOutGroup> = {}): FanOu
   };
 }
 
+const { fanout_hold: FANOUT_HOLD } = loadGolden<{
+  fanout_hold: Array<{
+    principal: string;
+    group_id: string;
+    unreadable: string[];
+    command: string;
+    events: Record<string, { type: string; data: Record<string, unknown> }[]>;
+  }>;
+}>("security_identity_golden.json");
+
 describe("FanOutController member admission", () => {
   it("splits members into the readable and the refused", async () => {
     // The create route's admission check: a member the principal cannot read
@@ -412,18 +422,10 @@ describe("FanOutController policy", () => {
     expect(hub.approvals).toHaveLength(1);
   });
 
-  it("audits the hold in the log of every session it would type in", async () => {
+  it.each(FANOUT_HOLD)("audits the hold in the log of every session it would type in: $group_id", async (hold) => {
     // A held command is a security event; it has to be in the log whether or
     // not anyone ever approves it, and where those who decide about it read.
-    const { fanout_hold: hold } = loadGolden<{
-      fanout_hold: {
-        principal: string;
-        group_id: string;
-        unreadable: string[];
-        command: string;
-        events: Record<string, { type: string; data: Record<string, unknown> }[]>;
-      };
-    }>("security_identity_golden.json");
+    // Its secrets are not, wherever the cut falls.
     const { controller, hub } = build({
       policyGate: { interceptFanout: async () => ({ action: "hold" }) },
       canReadSession: async (_principal, definition) =>
