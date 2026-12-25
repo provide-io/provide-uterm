@@ -17,7 +17,7 @@ use serde_json::{json, Map, Value};
 
 use super::{
     announce, canonical_payload, compute_record_hash, parse_record, torn, verify_audit_log_through,
-    ExpectedHead, GENESIS_HASH, MAX_AUDIT_LINE_BYTES,
+    ExpectedHead, GENESIS_HASH,
 };
 use crate::controlplane::{ControlPlaneError, Engine};
 use crate::hub::SharedClock;
@@ -340,7 +340,7 @@ fn sealed(record: Map<String, Value>) -> Option<(String, String)> {
     let (line, hash) = seal(record);
     let read = parse_record(line.trim_end_matches('\n'))?;
     let found = compute_record_hash(&canonical_payload(read.as_object()?));
-    (found == hash && line.len() <= MAX_AUDIT_LINE_BYTES).then_some((line, hash))
+    (found == hash).then_some((line, hash))
 }
 
 /// An event of the log's own.

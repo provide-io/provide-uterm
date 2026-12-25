@@ -38,9 +38,6 @@ pub const RECORD_KEYS: [&str; 10] = [
     HASH_KEY,
 ];
 
-/// Longest line read from a log. The reference has no bound.
-pub const MAX_AUDIT_LINE_BYTES: usize = 16 * 1024 * 1024;
-
 /// How deep a line may nest, the record itself being 1.
 pub const MAX_RECORD_DEPTH: usize = 64;
 
@@ -357,11 +354,6 @@ struct Lines<R> {
     reader: R,
 }
 
-enum Line {
-    Text(Vec<u8>),
-    TooLong,
-}
-
 impl<R: BufRead> Lines<R> {
     /// What can be read now, empty at the end. A read that a signal broke off
     /// is made again.
@@ -380,20 +372,16 @@ impl<R: BufRead> Lines<R> {
         self.reader.fill_buf()
     }
 
-    fn next(&mut self) -> io::Result<Option<Line>> {
+    fn next(&mut self) -> io::Result<Option<Vec<u8>>> {
         let mut line = Vec::new();
         loop {
             let available = self.available()?;
             if available.is_empty() {
-                return Ok((!line.is_empty()).then_some(Line::Text(line)));
+                return Ok((!line.is_empty()).then_some(line));
             }
             let end = available.iter().position(|b| matches!(b, b'\n' | b'\r'));
             let taken = available.get(..end.unwrap_or(available.len()));
-            let taken = taken.unwrap_or_default();
-            if taken.len() > MAX_AUDIT_LINE_BYTES.saturating_sub(line.len()) {
-                return Ok(Some(Line::TooLong));
-            }
-            line.extend_from_slice(taken);
+            line.extend_from_slice(taken.unwrap_or_default());
             let Some(end) = end else {
                 let read = available.len();
                 self.reader.consume(read);
@@ -404,7 +392,7 @@ impl<R: BufRead> Lines<R> {
             if carriage && self.available()?.first() == Some(&b'\n') {
                 self.reader.consume(1);
             }
-            return Ok(Some(Line::Text(line)));
+            return Ok(Some(line));
         }
     }
 }
@@ -465,14 +453,10 @@ pub(super) fn verify_lines(
     let mut number: i128 = 0;
     while let Some(line) = lines.next()? {
         number = number.saturating_add(1);
-        let text = match &line {
-            Line::Text(bytes) => std::str::from_utf8(bytes).ok(),
-            Line::TooLong => None,
-        };
-        let record = match text.map(strip) {
-            Some("") => continue,
-            Some(text) => read_line(text),
-            None => Err(BadLine::NotJson),
+        let record = match std::str::from_utf8(&line).map(strip) {
+            Ok("") => continue,
+            Ok(text) => read_line(text),
+            Err(_) => Err(BadLine::NotJson),
         };
         match record {
             Ok(record) => verifier.push(&record),

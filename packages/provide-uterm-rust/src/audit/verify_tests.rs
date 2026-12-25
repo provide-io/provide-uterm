@@ -9,8 +9,8 @@ use serde_json::{json, Value};
 use super::super::canonical::{canonical_payload, compute_record_hash};
 use super::{
     parse_record, verify_audit_log, verify_audit_log_through, verify_lines, verify_records,
-    ChainVerifier, ExpectedHead, VerifyResult, GENESIS_HASH, HASH_KEY, MAX_AUDIT_LINE_BYTES,
-    MAX_NAMED_DEPTH, MAX_RECORD_DEPTH,
+    ChainVerifier, ExpectedHead, VerifyResult, GENESIS_HASH, HASH_KEY, MAX_NAMED_DEPTH,
+    MAX_RECORD_DEPTH,
 };
 
 fn golden() -> Value {
@@ -250,16 +250,6 @@ fn a_line_that_is_not_json_is_reported_by_number() {
             (false, 1, Some(3))
         );
     }
-}
-
-#[test]
-fn a_line_without_an_end_is_not_read_to_it() {
-    let endless = std::io::BufReader::new(std::io::Read::take(
-        std::io::repeat(b' '),
-        MAX_AUDIT_LINE_BYTES as u64 * 1000,
-    ));
-    let result = verify_lines(endless, ChainVerifier::default(), None).unwrap();
-    assert_eq!(reason(&result), "unparseable line 1");
 }
 
 #[test]

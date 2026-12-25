@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use tempfile::TempDir;
 
 use super::{write_line, AuditChain, AuditEvent, LogFile};
-use crate::audit::{verify_audit_log, ExpectedHead, VerifyResult, MAX_AUDIT_LINE_BYTES};
+use crate::audit::{verify_audit_log, ExpectedHead, VerifyResult};
 use crate::controlplane::memory::MemoryEngine;
 use crate::controlplane::{Config, Engine};
 use crate::hub::ManualClock;
@@ -176,15 +176,40 @@ fn a_record_that_was_cut_off_is_on_record() {
     }
 }
 
-/// What is there and is no log is left alone.
+/// More than fits in anybody's buffer: whatever is written verifies, whole.
 #[test]
-fn a_line_longer_than_any_record_is_not_cut_off() {
+fn a_long_record_is_one_like_any_other() {
     let log = Log::new();
-    let begin = b"{\"seq\":1,\"ts\":".iter().copied();
-    let endless = begin.chain(std::iter::repeat_n(b' ', MAX_AUDIT_LINE_BYTES));
-    std::fs::write(log.path(), endless.collect::<Vec<u8>>()).unwrap();
+    let text = "\u{e9}x".repeat(6 << 20);
+    let chain = log.chain();
+    for detail in [json!({"text": text}), json!({})] {
+        chain.append(&event(detail)).unwrap();
+    }
+    chain.checkpoint().unwrap();
+    assert!(std::fs::metadata(log.path()).unwrap().len() > 17 << 20);
+    let verdict = log.verify();
+    assert!(verdict.ok, "{verdict:?}");
+    assert_eq!(log.lines()[0]["detail"]["text"], text);
     let found = log.chain().verified().unwrap();
-    assert!(found.alarm.is_some() && found.cut.is_none());
+    assert!(found.alarm.is_none() && found.cut.is_none());
+    assert_eq!(found.head.seq, 2);
+}
+
+/// The beginning of a long one is found by its beginning, too.
+#[test]
+fn a_long_record_that_was_cut_off_is_cut_off_whole() {
+    for length in [0, 1, 64 << 10, 17 << 20] {
+        let log = Log::new();
+        log.chain().append(&event(json!({}))).unwrap();
+        let before = std::fs::read(log.path()).unwrap();
+        let mut torn = b"{\"seq\":2,\"ts\":".to_vec();
+        torn.extend(std::iter::repeat_n(b'1', length));
+        std::fs::write(log.path(), [&before[..], &torn].concat()).unwrap();
+        let found = log.chain().verified().unwrap();
+        assert!(found.alarm.is_none(), "{length}");
+        assert_eq!(found.cut.map(String::into_bytes), Some(torn));
+        assert_eq!(std::fs::read(log.path()).unwrap(), before);
+    }
 }
 
 /// A value as the parser would have it if it went any deeper.

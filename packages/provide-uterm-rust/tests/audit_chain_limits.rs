@@ -7,20 +7,30 @@
 
 use std::io::Write as _;
 
-use provide_uterm::audit::{parse_record, verify_audit_log, ChainVerifier, MAX_AUDIT_LINE_BYTES};
+use provide_uterm::audit::{
+    compute_record_hash, parse_record, verify_audit_log, ChainVerifier, GENESIS_HASH,
+};
 use serde_json::json;
 
+/// A record of the reference with 17 MiB of text, which is made as `CPython`
+/// writes it: `json.dumps(record, separators=(",", ":"), ensure_ascii=False)`.
 #[test]
-fn the_longest_line_is_read_and_a_longer_one_is_not() {
-    assert_eq!(MAX_AUDIT_LINE_BYTES, 16_777_216);
+fn a_record_of_any_length_is_read() {
+    let text = "x".repeat(17 << 20);
+    // The keys sorted, without the hash.
+    let hashed = format!(
+        r#"{{"action":"a","detail":{{"text":"{text}"}},"mono_ns":1,"prev_hash":"{GENESIS_HASH}","principal":"p","seq":1,"session_id":"s","source_ip":"","ts":1.5}}"#
+    );
+    let hash = compute_record_hash(hashed.as_bytes());
     let mut log = tempfile::NamedTempFile::new().unwrap();
-    // A blank line, which does not count, as long as a line may be.
-    log.write_all(&vec![b' '; MAX_AUDIT_LINE_BYTES]).unwrap();
+    writeln!(
+        log,
+        r#"{{"seq":1,"ts":1.5,"mono_ns":1,"action":"a","principal":"p","session_id":"s","source_ip":"","detail":{{"text":"{text}"}},"prev_hash":"{GENESIS_HASH}","record_hash":"{hash}"}}"#
+    )
+    .unwrap();
     let result = verify_audit_log(log.path(), None).unwrap();
-    assert_eq!((result.ok, result.reason), (true, None));
-    log.write_all(b" ").unwrap();
-    let result = verify_audit_log(log.path(), None).unwrap();
-    assert_eq!(result.reason.as_deref(), Some("unparseable line 1"));
+    assert_eq!((result.ok, result.count, result.reason), (true, 1, None));
+    assert_eq!(result.head_hash, Some(hash));
 }
 
 #[test]
