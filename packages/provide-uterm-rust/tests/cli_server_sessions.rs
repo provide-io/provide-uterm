@@ -53,6 +53,51 @@ async fn a_recording_read_at_once_has_the_output() {
     server.stop().await;
 }
 
+/// Whichever way a recording is read, by the reference's corpus. Each has a
+/// server of its own, so that no other reader wrote it out before.
+#[tokio::test]
+async fn a_recording_is_written_out_before_it_is_read() {
+    let corpus = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../provide-uterm-ts/testdata/security_output_golden.json"
+    );
+    let corpus = std::fs::read_to_string(corpus).expect("the corpus");
+    let corpus: Value = serde_json::from_str(&corpus).expect("JSON");
+    let cases = corpus["recording_reads"].as_array().expect("cases");
+    assert_eq!(cases.len(), 2);
+    for case in cases {
+        let home = Home::new();
+        let server = home.serve(RECORDED).await;
+        hosted_kit::within(wait_ready(&server.sessions)).await;
+        let note = Some(json!({"label": "note"}));
+        let noted = server.call("POST", "/api/sessions/main/annotate", note);
+        assert_eq!(noted.await.0, 200);
+        let read = case["read"].as_str().expect("a way");
+        let path = format!("/api/sessions/main/recording/{read}");
+        let bearer = format!("Bearer {}", server.token);
+        let headers = [("authorization", bearer.as_str())];
+        let (status, _, body) = hosted_kit::ask(&server.url, "GET", &path, &headers, None).await;
+        assert_eq!(status, 200, "{read}: {body}");
+        let entries: Vec<Value> = if read == "download" {
+            let lines = body.lines().map(serde_json::from_str);
+            lines.collect::<Result<_, _>>().expect("JSON lines")
+        } else {
+            serde_json::from_str(&body).expect("entries")
+        };
+        // The connector's own output lies between them.
+        let shown: Vec<&str> = entries
+            .iter()
+            .filter_map(|entry| match entry["event"].as_str() {
+                Some("annotation") => Some("note"),
+                Some("log_start") => Some("log_start"),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(case["events"], json!(shown), "{read}");
+        server.stop().await;
+    }
+}
+
 #[tokio::test]
 async fn a_tunnel_is_connected_while_its_agent_is() {
     let home = Home::new();
