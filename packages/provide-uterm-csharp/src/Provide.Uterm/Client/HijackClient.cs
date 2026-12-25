@@ -167,15 +167,11 @@ public sealed class HijackClient : IDisposable
     public Task<Dictionary<string, object?>> Send(string workerId, string hijackId, string keys, string? expectPromptId = null, string? expectRegex = null, int timeoutMs = 2000, int pollIntervalMs = 120, CancellationToken ct = default) =>
         SendAsync(workerId, hijackId, keys, expectPromptId, expectRegex, timeoutMs, pollIntervalMs, ct);
 
-    public Task<Dictionary<string, object?>> StepAsync(string workerId, string hijackId, int steps = 1, CancellationToken ct = default) =>
-        RequestObjectAsync(HttpMethod.Post, Hp(workerId, hijackId) + "/step",
-            new Dictionary<string, object?> { ["steps"] = steps }, ct);
+    public Task<Dictionary<string, object?>> StepAsync(string workerId, string hijackId, CancellationToken ct = default) =>
+        RequestObjectAsync(HttpMethod.Post, Hp(workerId, hijackId) + "/step", null, ct);
 
     public Task<Dictionary<string, object?>> Step(string workerId, string hijackId, CancellationToken ct = default) =>
-        StepAsync(workerId, hijackId, 1, ct);
-
-    public Task<Dictionary<string, object?>> Step(string workerId, string hijackId, int steps, CancellationToken ct = default) =>
-        StepAsync(workerId, hijackId, steps, ct);
+        StepAsync(workerId, hijackId, ct);
 
     public Task<Dictionary<string, object?>> ReleaseAsync(string workerId, string hijackId, CancellationToken ct = default) =>
         RequestObjectAsync(HttpMethod.Post, Hp(workerId, hijackId) + "/release", null, ct);
@@ -378,22 +374,20 @@ public sealed class HijackClient : IDisposable
 
         using var resp = await _http.SendAsync(req, cts.Token).ConfigureAwait(false);
         var raw = await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
-        object? parsed = null;
-        if (!string.IsNullOrWhiteSpace(raw))
+        object? parsed;
+        try
         {
-            try
-            {
-                using var doc = JsonDocument.Parse(raw);
-                // One decoding for every JSON shape: an object becomes a
-                // dictionary, an array a list, and a scalar itself. Decoding
-                // only objects and handing back the undecoded bytes for
-                // everything else made a null body arrive as the string "null".
-                parsed = JsonElementToObject(doc.RootElement.Clone());
-            }
-            catch
-            {
-                parsed = raw;
-            }
+            using var doc = JsonDocument.Parse(raw);
+            // One decoding for every JSON shape: an object becomes a
+            // dictionary, an array a list, and a scalar itself. Decoding
+            // only objects and handing back the undecoded bytes for
+            // everything else made a null body arrive as the string "null".
+            parsed = JsonElementToObject(doc.RootElement.Clone());
+        }
+        catch (JsonException)
+        {
+            // No JSON, or no body at all.
+            parsed = new Dictionary<string, object?> { ["raw"] = raw };
         }
 
         if (!resp.IsSuccessStatusCode)

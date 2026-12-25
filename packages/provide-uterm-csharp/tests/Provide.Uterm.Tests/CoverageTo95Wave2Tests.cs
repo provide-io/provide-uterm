@@ -278,7 +278,6 @@ public class CoverageTo95Wave2Tests
 
         _ = await client.Heartbeat("w", "h");
         _ = await client.Step("w", "h");
-        _ = await client.Step("w", "h", 2);
         _ = await client.Release("w", "h");
         _ = await client.Snapshot("w", "h");
         _ = await client.Snapshot("w");
