@@ -7,6 +7,8 @@ package server
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
@@ -17,23 +19,24 @@ const (
 	approvalSweepInterval     = 30 * time.Second
 	idleSweepInterval         = 60 * time.Second
 	sessionSweepInterval      = 300 * time.Second
+	recordingSweepInterval    = 300 * time.Second
 	tunnelInviteSweepInterval = 60 * time.Second
 )
 
 // StartSweeps launches the background maintenance goroutines. They run until ctx
 // is cancelled; Shutdown waits for them via sweepWG. Idempotent.
-//
-// Deviation: the recording-retention and control-plane-reap sweeps are not
-// launched here — they depend on infrastructure (recording directory,
-// control-plane engine) outside this HTTP layer's dependency set. The
-// node-registry heartbeat IS launched (its inputs — governance config, hub
-// counts, egress guard — are all available to the server).
 func (s *Server) StartSweeps(ctx context.Context) {
 	s.sweepOnce.Do(func() {
 		s.launchSweep(ctx, approvalSweepInterval, s.sweepApprovals)
 		s.launchSweep(ctx, idleSweepInterval, s.sweepIdleSessions)
 		s.launchSweep(ctx, sessionSweepInterval, s.sweepExpiredSessions)
 		s.launchSweep(ctx, tunnelInviteSweepInterval, s.sweepTunnelInvites)
+		if s.cfg.Recording.RetentionS > 0 && s.cfg.Recording.StoreType == "local" {
+			s.launchSweep(ctx, recordingSweepInterval, s.sweepRecordings)
+		}
+		if s.deps.Reap != nil {
+			s.launchSweep(ctx, time.Duration(s.cfg.ControlPlane.ReapIntervalS)*time.Second, s.reapControlPlane)
+		}
 		s.startNodeRegistryHeartbeat(ctx)
 	})
 }
@@ -118,5 +121,45 @@ func (s *Server) sweepExpiredSessions(ctx context.Context) {
 		if now-*st.StoppedAt >= retention {
 			_ = s.deps.Registry.DeleteSession(ctx, st.SessionID)
 		}
+	}
+}
+
+// sweepRecordings deletes the recordings that were last written to longer ago
+// than recording.retention_s. Port of sweep_expired_recordings.
+func (s *Server) sweepRecordings(context.Context) {
+	now := s.clock.Wall()
+	// No directory is one that nothing was recorded into.
+	entries, _ := os.ReadDir(s.cfg.Recording.Directory)
+	for _, entry := range entries {
+		if filepath.Ext(entry.Name()) != ".jsonl" {
+			continue
+		}
+		path := filepath.Join(s.cfg.Recording.Directory, entry.Name())
+		info, err := os.Stat(path)
+		if err != nil {
+			continue // Gone since it was listed.
+		}
+		age := now - float64(info.ModTime().UnixNano())/1e9
+		if age < float64(s.cfg.Recording.RetentionS) {
+			continue
+		}
+		if err := os.Remove(path); err != nil {
+			s.logger.Error("recording_retention_sweep_error", "path", path, "error", err)
+			continue
+		}
+		s.logger.Info("recording_retention_sweep", "path", path, "age_s", int(age))
+	}
+}
+
+// reapControlPlane deletes the control-plane rows that expired or were deleted
+// longer ago than control_plane.reap_retention_s. Port of
+// sweep_control_plane_reap.
+func (s *Server) reapControlPlane(ctx context.Context) {
+	deleted, err := s.deps.Reap(ctx, s.clock.Wall(), s.cfg.ControlPlane.ReapRetentionS)
+	if err != nil {
+		s.logger.Error("control_plane_reap_error", "error", err)
+	}
+	if deleted > 0 {
+		s.logger.Info("control_plane_reap", "deleted_rows", deleted)
 	}
 }

@@ -323,6 +323,8 @@ func buildServerFromConfig(
 		Logger:           logger,
 		Recording:        recordings,
 		CaptureState:     captureState,
+		Profiles:         serverconfig.NewFileProfileStore(cfg.Profiles.Directory),
+		Reap:             engine.Reap,
 		FrontendDir:      frontendDir,
 		// The one boot step: bring up the auto_start sessions once the socket is
 		// bound. Every way of starting this server goes through Serve, so no

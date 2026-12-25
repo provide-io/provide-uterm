@@ -100,6 +100,9 @@ type Deps struct {
 	FrontendDir string
 	// Logger is the base structured logger. nil → the telemetry logger.
 	Logger *slog.Logger
+	// Reap deletes the control-plane rows that ended longer than retentionS
+	// before now, and says how many. nil → nothing to delete.
+	Reap func(ctx context.Context, now float64, retentionS int) (int, error)
 	// OnStarted is everything that has to happen once the server is listening
 	// but before it serves its first request — in practice, bringing up the
 	// auto_start sessions. Keeping it here is what stops the two ways of
