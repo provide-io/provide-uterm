@@ -121,6 +121,11 @@ func applySessions(cfg *UtermServerConfig, data map[string]any) error {
 	return nil
 }
 
+// PlainGraphicalTarget is what a [[graphical_targets]] entry is that says nothing.
+func PlainGraphicalTarget() GraphicalTargetConfig {
+	return GraphicalTargetConfig{Protocol: "rfb", Enabled: true, Width: 640, Height: 480}
+}
+
 // applyGraphicalTargets reads [[graphical_targets]]. A blank target_id is left
 // blank (SeedGraphicalTargets assigns one).
 func applyGraphicalTargets(cfg *UtermServerConfig, data map[string]any) error {
@@ -135,7 +140,7 @@ func applyGraphicalTargets(cfg *UtermServerConfig, data map[string]any) error {
 	cfg.GraphicalTargets = make([]GraphicalTargetConfig, len(list))
 	for i, entry := range list {
 		target := &cfg.GraphicalTargets[i]
-		*target = GraphicalTargetConfig{Protocol: "rfb", Enabled: true, Width: 640, Height: 480}
+		*target = PlainGraphicalTarget()
 		if err := setValue(reflect.ValueOf(target).Elem(), entry, fmt.Sprintf("graphical_targets[%d]", i)); err != nil {
 			return err
 		}

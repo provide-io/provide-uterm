@@ -42,6 +42,20 @@ type SessionDefinition struct {
 	KeystrokeQueue    string         `json:"keystroke_queue"`
 }
 
+// PlainSession is what a [[sessions]] entry is that says nothing.
+func PlainSession() SessionDefinition {
+	return SessionDefinition{
+		InputMode:         "open",
+		AutoStart:         true,
+		Tags:              []string{},
+		CreatedAt:         time.Now().UTC(),
+		Visibility:        "public",
+		AutoTransferIdleS: 30,
+		KeystrokeQueue:    "display",
+		ConnectorType:     "shell",
+	}
+}
+
 // newDefaultShellSession mirrors the provide-shell default session.
 func newDefaultShellSession() SessionDefinition {
 	return SessionDefinition{
@@ -79,16 +93,7 @@ func sessionFromMapping(value map[string]any, at string) (SessionDefinition, err
 	if err != nil {
 		return SessionDefinition{}, err
 	}
-	sd := SessionDefinition{
-		InputMode:         "open",
-		AutoStart:         true,
-		Tags:              []string{},
-		CreatedAt:         time.Now().UTC(),
-		Visibility:        "public",
-		AutoTransferIdleS: 30,
-		KeystrokeQueue:    "display",
-		ConnectorType:     "shell",
-	}
+	sd := PlainSession()
 	// These two are looked at before their type is.
 	inputMode, setsInputMode := data["input_mode"]
 	visibility, setsVisibility := data["visibility"]
