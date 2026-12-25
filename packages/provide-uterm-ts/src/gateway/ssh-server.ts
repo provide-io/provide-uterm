@@ -21,14 +21,13 @@ import type { Server as SshServerType } from "ssh2";
 import ssh2 from "ssh2";
 import { BIND_ALL, SSH_PORT } from "../defaults/index.ts";
 import { type SshProcess, SshStreamReader, SshStreamWriter } from "../transports/index.ts";
+import { ClientAuthentication, type ClientAuthOptions, type SshClient } from "./client-auth.ts";
 import { getOrCreateHostKey } from "./host-key.ts";
 import {
   assertAuthenticationConfigured,
   ConnectionLimiter,
   type ConnectionSlot,
   DEFAULT_MAX_CONNECTIONS_PER_IP,
-  validatePassword,
-  validatePublicKey,
 } from "./ssh-policy.ts";
 
 // `ssh2` is CommonJS. Node's native ESM loader exposes its complete API on
@@ -36,11 +35,15 @@ import {
 // the declaration package models the CommonJS properties as named exports.
 const { Server } = ssh2;
 
-/** What a session does with its two halves. */
-export type SshConnectionHandler = (reader: SshStreamReader, writer: SshStreamWriter) => Promise<void>;
+/** What a session does with its two halves, and for whom. */
+export type SshConnectionHandler = (
+  reader: SshStreamReader,
+  writer: SshStreamWriter,
+  client: SshClient,
+) => Promise<void>;
 
 /** How to start the server. */
-export interface SshServerOptions {
+export interface SshServerOptions extends ClientAuthOptions {
   /** The bind address. Anything but loopback needs a validator or an opt-in. */
   host?: string;
   /** The port, or zero to take whatever the system gives. */
@@ -48,8 +51,6 @@ export interface SshServerOptions {
   /** Where the host key lives. */
   hostKeyDir: string;
   maxConnectionsPerIp?: number;
-  credentialsValidator?: (user: string, password: string) => boolean;
-  publicKeyValidator?: (user: string, key: unknown) => boolean;
   /** Explicitly permit accepting any credential on a public bind. */
   allowUnauthenticated?: boolean;
   /** Told when a connection is refused or a session fails. */
@@ -215,23 +216,24 @@ export async function startSshServer(
     // otherwise one aborted attempt would hold a slot for the process's life.
     client.once("close", () => slot.release());
 
+    const authentication = new ClientAuthentication(options);
     client.on("authentication", (context) => {
-      const accepted =
-        context.method === "password"
-          ? validatePassword(context.username, context.password, options.credentialsValidator)
-          : context.method === "publickey"
-            ? validatePublicKey(context.username, context.key, options.publicKeyValidator)
-            : // Any other method — keyboard-interactive, none — is accepted
-              // only where nothing is being checked at all, which
-              // `assertAuthenticationConfigured` has already confined to a
-              // loopback bind or an explicit opt-in.
-              options.credentialsValidator === undefined && options.publicKeyValidator === undefined;
-      if (accepted) {
-        context.accept();
-        return;
-      }
-      report("authentication_rejected", { user: context.username, method: context.method });
-      context.reject();
+      const { username: user, method } = context;
+      authentication
+        .accepts(context)
+        .catch((error: unknown) => {
+          // A key resolver that fails has vouched for nobody.
+          report("authentication_failed", { user, method, error: (error as Error).message });
+          return false;
+        })
+        .then((accepted) => {
+          if (accepted) {
+            context.accept();
+            return;
+          }
+          report("authentication_rejected", { user, method });
+          context.reject();
+        });
     });
 
     client.on("session", (accept) => {
@@ -239,7 +241,8 @@ export async function startSshServer(
       const start = (accepter: () => Channel): void => {
         const channel = accepter();
         const process = processFor(channel, peer);
-        void handler(new SshStreamReader(process), new SshStreamWriter(process)).catch((error: unknown) => {
+        const session = handler(new SshStreamReader(process), new SshStreamWriter(process), authentication.client);
+        void session.catch((error: unknown) => {
           // A handler that throws ends its own session and nothing else: one
           // session's failure must not take the server down.
           report("session_failed", { error: (error as Error).message, peer: peer?.[0] });
