@@ -67,6 +67,18 @@ describe("building the frame a worker's snapshot becomes", () => {
     });
   });
 
+  it.each([
+    [{ load: Number.NaN }, "a number that is not finite"],
+    [{ text: "\ud800" }, "half a character"],
+    [{ "\udfff": 1 }, "half a character"],
+  ])("refuses what no viewer can be sent, %j, also from a connector of this process", async (raw, problem) => {
+    const { source, seen } = connected();
+    for (const type of ["analysis", "status"]) {
+      await expect(acceptWorkerFrame(source, { type, raw })).rejects.toThrow(new InvalidWorkerFrameError(problem));
+    }
+    expect(seen).toEqual([]);
+  });
+
   it("refuses a size that would render as nothing, rather than passing it on", () => {
     const frame = workerSnapshotFrame({ cols: 0, rows: "many", ts: "soon" }, 7);
     expect(frame).toMatchObject({ cols: 80, rows: 25, ts: 7 });

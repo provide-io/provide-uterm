@@ -19,9 +19,15 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { ControlFrameDecoder } from "../control-channel/index.ts";
-import type { WorkerSocket } from "../hub/index.ts";
+import { WORKER_SEND_TIMEOUT_S, type WorkerSocket } from "../hub/index.ts";
+import type { Logger } from "../telemetry/index.ts";
 import { loadGolden, must } from "../testing/golden.ts";
-import { SESSION_HUB_REST_ACQUIRE_RATE, SESSION_HUB_REST_SEND_RATE, SessionHub } from "./session-hub.ts";
+import {
+  SESSION_HUB_REST_ACQUIRE_RATE,
+  SESSION_HUB_REST_SEND_RATE,
+  SessionHub,
+  type SessionHubOptions,
+} from "./session-hub.ts";
 
 /** A worker socket that records every frame the hub sent it. */
 function worker(): WorkerSocket & { sent: Record<string, unknown>[] } {
@@ -40,11 +46,12 @@ function worker(): WorkerSocket & { sent: Record<string, unknown>[] } {
 }
 
 /** A hub with a clock that only moves when a test moves it. */
-function hubWithClock() {
+function hubWithClock(options: SessionHubOptions = {}) {
   const clock = { mono: 1000, wall: 1_700_000_000 };
   const hub = new SessionHub({
     now: () => clock.mono,
     wallNow: () => clock.wall,
+    ...options,
     sleep: async (seconds) => {
       clock.mono += seconds;
     },
@@ -53,8 +60,9 @@ function hubWithClock() {
 }
 
 /** A hub with a worker already attached, which is what a lease needs. */
-function attached(workerId = "w1") {
-  const { hub, clock } = hubWithClock();
+function attached(options: SessionHubOptions = {}) {
+  const workerId = "w1";
+  const { hub, clock } = hubWithClock(options);
   const socket = worker();
   hub.registerWorker(workerId, socket, "hijack");
   return { hub, clock, socket, workerId };
@@ -281,6 +289,23 @@ describe("forcing a lease off", () => {
     expect(socket.sent).toEqual([{ type: "control", action: "resume", owner: "held", lease_s: 0, ts: 1_700_000_000 }]);
     expect(hub.registry.get(workerId)?.hijackSession).toBeUndefined();
     expect(hub.registry.get(workerId)?.hijackOwner).toBeUndefined();
+  });
+
+  it("does not wait for a worker that takes nothing in", async () => {
+    vi.useFakeTimers();
+    const warn = vi.fn();
+    const { hub, workerId, socket, clock } = attached({ logger: { warn } as unknown as Logger });
+    await hub.lease.tryAcquireRest(workerId, { owner: "held", leaseSeconds: 60, hijackId: "h", now: clock.mono });
+    socket.sendText = () => new Promise(() => {});
+    const released = hub.forceReleaseHijack(workerId);
+    await vi.advanceTimersByTimeAsync(WORKER_SEND_TIMEOUT_S * 1000);
+    expect(await released).toBe(true);
+    expect(warn).toHaveBeenCalledWith({ worker_id: workerId }, "force_release_resume_unsent");
+    // Nor does one who wants the lease.
+    const wanted = hub.lease.tryAcquireRest(workerId, { owner: "o", leaseSeconds: 60, hijackId: "i", now: clock.mono });
+    await vi.advanceTimersByTimeAsync(WORKER_SEND_TIMEOUT_S * 1000);
+    expect(await wanted).toEqual({ ok: false, reason: "no_worker" });
+    vi.useRealTimers();
   });
 
   it("clears a dashboard hold that no REST lease accompanies", async () => {
