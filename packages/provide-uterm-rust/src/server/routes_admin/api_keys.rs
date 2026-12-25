@@ -16,9 +16,9 @@ use axum::response::Response;
 use axum::routing::{delete, get};
 use serde_json::{json, Map, Value};
 
-use super::python_int;
 use crate::pycompat::{str_value, strip};
 use crate::server::audit::{Audit, SourceIp};
+use crate::server::body::whole_number;
 use crate::server::pathvalidate::path_params;
 use crate::server::{
     json_response, AdminPrincipal, ApiError, AppState, AuthPrincipal, BodyShape, JsonBody,
@@ -84,7 +84,7 @@ impl NewKey {
         Ok(Self {
             name: name.to_owned(),
             scopes,
-            expires_in_s: lifetime(body.get("expires_in_s"))?,
+            expires_in_s: lifetime(body)?,
         })
     }
 }
@@ -121,24 +121,11 @@ fn scopes(body: &Map<String, Value>) -> Result<BTreeSet<String>, ApiError> {
     )))
 }
 
-/// How long a key lives, in whole seconds; `None` for ever. Python takes
-/// whatever `int()` does and fails on the rest, which here is refused.
-fn lifetime(value: Option<&Value>) -> Result<Option<u64>, ApiError> {
-    let seconds = match value {
-        None | Some(Value::Null) => return Ok(None),
-        Some(Value::Bool(yes)) => Some(i64::from(*yes)),
-        Some(Value::String(text)) => python_int(text),
-        Some(Value::Number(number)) => python_int(&number.to_string()).or_else(|| {
-            let seconds = number.as_f64().filter(|seconds| seconds.is_finite())?;
-            // `int()` drops the fraction. The cast saturates.
-            #[allow(clippy::cast_possible_truncation)]
-            let seconds = seconds as i64;
-            Some(seconds)
-        }),
-        Some(_) => None,
+/// How long a key lives, in whole seconds; `None` for ever.
+fn lifetime(body: &Map<String, Value>) -> Result<Option<u64>, ApiError> {
+    let Some(seconds) = whole_number(body, "expires_in_s")? else {
+        return Ok(None);
     };
-    let seconds =
-        seconds.ok_or_else(|| ApiError::unprocessable("expires_in_s must be an integer"))?;
     u64::try_from(seconds)
         .ok()
         .filter(|seconds| *seconds >= MIN_LIFETIME_S)
@@ -261,31 +248,35 @@ mod tests {
 
     #[test]
     fn lifetimes_are_what_int_makes_of_them() {
-        // uv run python -c "for v in (60, 60.9, '90', ' 1_00 ', 0, -1, True, 59.9): print(int(v))"
+        // uv run python -c "for v in (60, 60.9, '90', ' 1_00 ', 0, -1, 59.9): print(int(v))"
+        let lifetime = |sent: &Value| {
+            let body = Map::from_iter([("expires_in_s".to_owned(), sent.clone())]);
+            super::lifetime(&body).map_err(|error| error.body()["detail"].clone())
+        };
         for (sent, seconds) in [
             (json!(60), 60),
             (json!(60.9), 60),
             (json!("90"), 90),
             (json!(" 1_00 "), 100),
         ] {
-            assert_eq!(lifetime(Some(&sent)).unwrap(), Some(seconds), "{sent}");
+            assert_eq!(lifetime(&sent), Ok(Some(seconds)), "{sent}");
         }
-        for short in [json!(0), json!(-1), json!(true), json!(59.9), json!("5")] {
-            let error = lifetime(Some(&short)).unwrap_err();
-            assert_eq!(
-                error.body(),
-                &json!({"detail": "expires_in_s must be >= 60"})
-            );
+        for short in [json!(0), json!(-1), json!(59.9), json!("5")] {
+            let refused = Err(json!("expires_in_s must be >= 60"));
+            assert_eq!(lifetime(&short), refused, "{short}");
         }
-        for bad in [json!("soon"), json!([]), json!({}), json!("1.5")] {
-            let error = lifetime(Some(&bad)).unwrap_err();
-            assert_eq!(
-                error.body(),
-                &json!({"detail": "expires_in_s must be an integer"})
-            );
+        for bad in [
+            json!("soon"),
+            json!([]),
+            json!({}),
+            json!("1.5"),
+            json!(true),
+        ] {
+            let refused = Err(json!("expires_in_s must be a whole number"));
+            assert_eq!(lifetime(&bad), refused, "{bad}");
         }
-        assert_eq!(lifetime(None).unwrap(), None);
-        assert_eq!(lifetime(Some(&Value::Null)).unwrap(), None);
+        assert_eq!(lifetime(&Value::Null), Ok(None));
+        assert_eq!(super::lifetime(&Map::new()).unwrap(), None);
     }
 
     fn any_json() -> impl Strategy<Value = Value> {

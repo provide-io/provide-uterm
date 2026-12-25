@@ -78,13 +78,14 @@ struct Fields(Map<String, Value>);
 impl Fields {
     async fn read(request: Request) -> Result<Self, ApiError> {
         let body = JsonBody::from_request(request, &()).await;
+        let unusable = || ApiError::unprocessable("request body must be a JSON object");
         let body = body.map_err(|error| match error.status() {
-            StatusCode::UNPROCESSABLE_ENTITY => unprocessable("invalid request body"),
+            StatusCode::UNPROCESSABLE_ENTITY => unusable(),
             _ => error,
         })?;
         match body.value() {
             Some(Value::Object(fields)) => Ok(Self(fields.clone())),
-            _ => Err(unprocessable("invalid request body")),
+            _ => Err(unusable()),
         }
     }
 

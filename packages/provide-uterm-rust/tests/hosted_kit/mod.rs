@@ -153,9 +153,20 @@ pub async fn ask(
     headers: &[(&str, &str)],
     body: Option<Value>,
 ) -> (u16, String, String) {
+    let body = body.map(|body| body.to_string()).unwrap_or_default();
+    ask_text(url, method, path, headers, &body).await
+}
+
+/// The same for a body that need not be JSON.
+pub async fn ask_text(
+    url: &str,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: &str,
+) -> (u16, String, String) {
     let address = url.strip_prefix("http://").expect("http");
     let mut stream = TcpStream::connect(address).await.expect("connected");
-    let body = body.map(|body| body.to_string()).unwrap_or_default();
     let headers: Vec<String> = headers
         .iter()
         .map(|(name, value)| format!("{name}: {value}\r\n"))

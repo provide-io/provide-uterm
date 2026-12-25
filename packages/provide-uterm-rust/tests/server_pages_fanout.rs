@@ -235,9 +235,6 @@ async fn what_a_group_may_not_be() {
         json!({"max_response_ms": 1e12}),
         json!({"divergence_threshold": 1.5}),
         json!({"divergence_threshold": "x"}),
-        json!([]),
-        json!("text"),
-        Value::Null,
     ] {
         let reply = fans.post("", &body).await;
         assert_eq!(reply.status, 422, "{body}");

@@ -40,28 +40,3 @@ pub(crate) fn routes(state: &AppState) -> RouteGroup {
     let group = webhooks::routes(group);
     recording::routes(group)
 }
-
-/// `int(text)`: surrounding space, a sign, and single underscores between
-/// digits are fine. One that does not fit counts as the nearest that does.
-fn python_int(text: &str) -> Option<i64> {
-    let text = crate::pycompat::strip(text);
-    let (negative, digits) = match text.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, text.strip_prefix('+').unwrap_or(text)),
-    };
-    let mut value: i64 = 0;
-    let mut after_digit = false;
-    for byte in digits.bytes() {
-        match byte {
-            b'0'..=b'9' => {
-                value = value
-                    .saturating_mul(10)
-                    .saturating_add(i64::from(byte - b'0'));
-                after_digit = true;
-            }
-            b'_' if after_digit => after_digit = false,
-            _ => return None,
-        }
-    }
-    after_digit.then_some(if negative { -value } else { value })
-}

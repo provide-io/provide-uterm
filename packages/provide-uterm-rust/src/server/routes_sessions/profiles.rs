@@ -14,6 +14,7 @@ use super::blocking;
 use super::crud::not_created;
 use crate::pycompat::{str_value, strip, truthy};
 use crate::server::audit::{Audit, SourceIp};
+use crate::server::body::whole_number;
 use crate::server::{
     json_response, ApiError, AppState, AuthPrincipal, BodyShape, JsonBody, PathId, SERVER_FAILED,
 };
@@ -114,20 +115,6 @@ fn new_id(prefix: &str) -> String {
     format!("{prefix}-{short}")
 }
 
-/// Python's `int(value)`; `None` for what it refuses.
-fn whole(value: &Value) -> Option<i64> {
-    match value {
-        Value::Bool(value) => Some(i64::from(*value)),
-        Value::Number(number) => number.as_i64().or_else(|| {
-            let number = number.as_f64()?;
-            #[allow(clippy::cast_possible_truncation)] // in range by the check
-            (number.abs() < 1e15).then_some(number as i64)
-        }),
-        Value::String(text) => strip(text).parse().ok(),
-        _ => None,
-    }
-}
-
 /// The profile a body describes, for whoever is saving it.
 fn described(
     body: &Map<String, Value>,
@@ -144,9 +131,7 @@ fn described(
         value.unwrap_or_else(|| default.to_owned())
     };
     let name = given("name").map_or_else(|| "Unnamed".to_owned(), str_value);
-    let port = given("port").map(|port| {
-        whole(port).ok_or_else(|| ApiError::unprocessable("port: must be a whole number"))
-    });
+    let port = given("port").map(|_| whole_number(body, "port"));
     let tags = body.get("tags").and_then(Value::as_array);
     let tags = tags.map_or(&[][..], Vec::as_slice).iter().map(str_value);
     let tags: Vec<String> = tags
@@ -159,7 +144,7 @@ fn described(
         "name": strip(&name),
         "connector_type": or_default("connector_type", "ssh"),
         "host": text("host"),
-        "port": port.transpose()?,
+        "port": port.transpose()?.flatten(),
         "username": text("username"),
         "tags": tags,
         "input_mode": or_default("input_mode", "open"),
@@ -169,7 +154,7 @@ fn described(
         "updated_at": now,
     });
     ConnectionProfile::from_value(&ConfigValue::from(&profile))
-        .map_err(|error| ApiError::unprocessable(error.to_string()))
+        .map_err(|error| ApiError::unprocessable(error.message()))
 }
 
 pub(super) async fn create(

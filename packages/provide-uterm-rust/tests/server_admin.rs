@@ -299,7 +299,7 @@ async fn what_a_new_key_needs() {
         (
             // `int("soon")` makes the reference answer 500, and Go ignores it.
             json!({"name": "k", "scopes": ["admin"], "expires_in_s": "soon"}),
-            "expires_in_s must be an integer",
+            "expires_in_s must be a whole number",
         ),
     ] {
         let reply = create(&server, admin, body.clone()).await;

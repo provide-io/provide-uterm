@@ -8,8 +8,8 @@ use std::sync::Arc;
 use proptest::prelude::*;
 
 use super::approvals::{sweep, SWEEP_INTERVAL};
-use super::python_int;
 use crate::hub::{ApprovalRequest, ApprovalStatus, Clock as _, ManualClock};
+use crate::server::body::python_int;
 use crate::server::{MemoryRegistry, ServerBuilder, ServerCore};
 use crate::serverconfig::UtermServerConfig;
 
