@@ -352,3 +352,75 @@ fn token_encoding_is_canonical() {
     let error = read(&format!("{token}==")).unwrap_err();
     assert_eq!(error.to_string(), "Invalid crypto padding");
 }
+
+/// A P-521 key has no algorithm here, and is not taken for one that has.
+#[test]
+fn an_unsupported_curve_is_refused() {
+    let key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P521_SHA512).unwrap();
+    let read = JwtVerifier::from_key_text(&key.public_key_pem());
+    assert!(matches!(read, Err(JwtError::InvalidKey(_))), "{read:?}");
+}
+
+#[test]
+fn elliptic_keys_in_a_set() {
+    let encode = |bytes: &[u8]| URL_SAFE_NO_PAD.encode(bytes);
+    for (kind, curve, algorithm) in [
+        (&rcgen::PKCS_ECDSA_P256_SHA256, "P-256", Algorithm::ES256),
+        (&rcgen::PKCS_ECDSA_P384_SHA384, "P-384", Algorithm::ES384),
+        (&rcgen::PKCS_ED25519, "Ed25519", Algorithm::EdDSA),
+    ] {
+        let key = KeyPair::generate_for(kind).unwrap();
+        let raw = key.public_key_raw();
+        let jwk = if algorithm == Algorithm::EdDSA {
+            json!({"kty": "OKP", "crv": curve, "x": encode(raw)})
+        } else {
+            let (x, y) = raw[1..].split_at(raw.len() / 2);
+            json!({"kty": "EC", "crv": curve, "x": encode(x), "y": encode(y)})
+        };
+        let verifier = JwtVerifier::from_jwk(jwk.as_object().unwrap()).expect(curve);
+        let token = sign(&key, algorithm, None, json!({}));
+        let read = verifier.decode(&token, &options(&["ES256", "ES384", "EdDSA"]), NOW);
+        assert!(read.is_ok(), "{curve}");
+    }
+}
+
+/// A set is good for less than its lifespan, not for all of it.
+#[tokio::test]
+async fn a_set_is_fetched_again_when_its_time_is_up() {
+    let key = rsa();
+    let (auth, _, fetches) = issuer(json!([jwk("one", &key)])).await;
+    let clock = clock();
+    let provider = LocalIdentityProvider::new(auth, None, shared(&clock), None);
+    let token = sign(&key, Algorithm::RS256, Some("one"), json!({}));
+    for (now, fetched) in [(1000.0, 1), (1299.0, 1), (1300.0, 2)] {
+        clock.set_monotonic(now);
+        assert!(provider.principal_from_jwt(&token).await.is_ok());
+        assert_eq!(fetches.load(Ordering::SeqCst), fetched, "{now}");
+    }
+}
+
+/// The leeway counts to the second, on the side of the token.
+#[test]
+fn a_token_is_good_from_nbf_until_before_exp() {
+    let verifier = JwtVerifier::from_key_text(KEY).unwrap();
+    let mut options = options(&["HS256"]);
+    options.leeway = 10.0;
+    for (name, value, verdict) in [
+        ("iat", json!(1010), Ok(())),
+        ("iat", json!(1011), Err(JwtError::Immature("iat"))),
+        ("nbf", json!(995), Ok(())),
+        ("nbf", json!(1010), Ok(())),
+        ("nbf", json!(1011), Err(JwtError::Immature("nbf"))),
+        ("exp", json!(991), Ok(())),
+        ("exp", json!(990), Err(JwtError::Expired)),
+        // The reference reads `true` as 1, a second into 1970.
+        ("nbf", json!(true), Ok(())),
+        ("exp", json!(true), Err(JwtError::Expired)),
+    ] {
+        let mut changes = Map::from_iter([("iat".to_owned(), json!(1000))]);
+        changes.insert("exp".to_owned(), json!(2000));
+        changes.insert(name.to_owned(), value.clone());
+        let read = verifier.decode(&token(Value::Object(changes)), &options, 1000.0);
+        assert_eq!(read.map(drop), verdict, "{name} {value}");
+    }
+}

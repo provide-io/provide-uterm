@@ -6,6 +6,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures_util::future::BoxFuture;
 use futures_util::{SinkExt as _, StreamExt as _};
 use serde_json::json;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
@@ -13,7 +14,7 @@ use tokio_tungstenite::tungstenite::Message;
 
 use super::hub::{object, soon, until, FakeHub, FakeSession, FakeWorker, WAIT};
 use crate::bridge::worker_link::Outbound;
-use crate::bridge::{lock, BridgeConfig, TermBridge};
+use crate::bridge::{lock, BoxError, BridgeConfig, Session, TermBridge, Worker};
 use crate::controlchannel::Chunk;
 
 /// The Go `TestTermBridgeEndToEnd`.
@@ -280,4 +281,55 @@ async fn a_quiet_hub_is_kept() {
     }
     assert!(worker.hijacks().is_empty());
     bridge.stop().await;
+}
+
+/// A frame larger than the protocol allows would cost the connection; it is
+/// left out, and what follows still arrives.
+#[tokio::test]
+async fn an_oversized_frame_is_left_out() {
+    let hub = FakeHub::new().await;
+    let bridge = hub.bridge(Arc::default());
+    bridge.start().await.unwrap();
+    let mut peer = hub.accept().await;
+    peer.next_control("worker_hello").await;
+    let large = json!({"type": "status", "text": "x".repeat(1 << 20)});
+    assert!(bridge.inner.offer(Outbound::Control(object(large))));
+    assert!(bridge.inner.offer(Outbound::Term("after".into())));
+    assert_eq!(peer.next().await, Chunk::Data("after".into()));
+    bridge.stop().await;
+}
+
+/// A worker whose resume never returns.
+struct Stuck;
+
+impl Worker for Stuck {
+    fn session(&self) -> Option<Arc<dyn Session>> {
+        None
+    }
+
+    fn set_hijacked(&self, _: bool) -> BoxFuture<'_, Result<(), BoxError>> {
+        Box::pin(std::future::pending())
+    }
+
+    fn request_step(&self) -> BoxFuture<'_, Result<(), BoxError>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// A worker that hangs while being resumed cannot hold the bridge open.
+#[tokio::test]
+async fn a_stuck_worker_does_not_stop_the_stop() {
+    let hub = FakeHub::new().await;
+    let config = BridgeConfig::new(Arc::new(Stuck), "w1", hub.url.as_str());
+    let bridge = TermBridge::new(config).unwrap();
+    bridge.start().await.unwrap();
+    let mut peer = hub.accept().await;
+    peer.next_control("worker_hello").await;
+    // The paused clock runs ahead whenever everything is idle.
+    tokio::time::pause();
+    let started = tokio::time::Instant::now();
+    bridge.stop().await;
+    let waited = started.elapsed().as_secs();
+    assert!((10..=13).contains(&waited), "{waited}");
+    assert!(!bridge.is_running().await);
 }

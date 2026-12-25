@@ -37,6 +37,11 @@ enum Shell {
     EofOnly,
     Close,
     Disconnect,
+    /// Never takes what it is sent.
+    Stall,
+    /// Closes the channel, or answers with this much output, instead of
+    /// answering the request.
+    Unanswered(usize),
 }
 
 /// How the server behaves.
@@ -132,7 +137,12 @@ impl server::Handler for Server {
         if self.behaviour.refuse_shell {
             return session.channel_failure(channel);
         }
-        // Output ahead of the reply must not be lost.
+        if let Shell::Unanswered(output) = self.behaviour.shell {
+            session.data(channel, vec![b'x'; output])?;
+            return session.close(channel);
+        }
+        // Output ahead of the reply must not be lost, nor stderr break it.
+        session.extended_data(channel, 1, &b"aside "[..])?;
         session.data(channel, &b"early "[..])?;
         session.channel_success(channel)?;
         match &self.behaviour.shell {
@@ -148,6 +158,7 @@ impl server::Handler for Server {
             }
             Shell::EofOnly => session.eof(channel),
             Shell::Close => session.close(channel),
+            Shell::Stall | Shell::Unanswered(_) => Ok(()),
             Shell::Disconnect => {
                 *self.handle.lock().unwrap() = Some(session.handle());
                 Ok(())
@@ -161,6 +172,9 @@ impl server::Handler for Server {
         data: &[u8],
         session: &mut Session,
     ) -> Result<(), Self::Error> {
+        if matches!(self.behaviour.shell, Shell::Stall) {
+            return std::future::pending().await;
+        }
         session.data(channel, data.to_vec())
     }
 
@@ -180,6 +194,12 @@ impl server::Handler for Server {
     async fn channel_close(&mut self, _: ChannelId, _: &mut Session) -> Result<(), Self::Error> {
         self.tell("channel closed");
         Ok(())
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.tell("connection over");
     }
 }
 
@@ -444,6 +464,15 @@ async fn a_refused_request_fails_the_connect() {
             refuse_shell: true,
             ..Behaviour::default()
         },
+        Behaviour {
+            shell: Shell::Unanswered(0),
+            ..Behaviour::default()
+        },
+        Behaviour {
+            // More than is kept while waiting for the answer.
+            shell: Shell::Unanswered((1 << 20) + 1),
+            ..Behaviour::default()
+        },
     ] {
         let server = serve(behaviour).await;
         let error = try_connect(server.port, &options()).await.err().unwrap();
@@ -621,4 +650,88 @@ async fn a_server_that_never_speaks_times_out() {
         matches!(error, TransportError::ConnectTimeout { .. }),
         "{error:?}"
     );
+}
+
+#[tokio::test]
+async fn a_peer_that_takes_nothing_cannot_block_forever() {
+    let server = serve(Behaviour {
+        shell: Shell::Stall,
+        ..Behaviour::default()
+    })
+    .await;
+    let options = ConnectOptions {
+        write_timeout: Duration::from_millis(200),
+        ..options()
+    };
+    let transport = try_connect(server.port, &options).await.unwrap();
+    let data = vec![b'x'; 1 << 20];
+    let fill = async {
+        loop {
+            // Fills the channel's window, then stalls.
+            if let Err(error) = transport.send(&data).await {
+                return error;
+            }
+        }
+    };
+    let error = tokio::time::timeout(SOON, fill).await.unwrap();
+    assert!(error.to_string().contains("write timeout"), "{error}");
+    assert!(!transport.is_connected());
+}
+
+#[tokio::test]
+async fn bad_arguments_and_no_connection_are_refused() {
+    let server = serve(Behaviour::default()).await;
+    let transport = SshTransport::new();
+    for unconnected in [
+        transport.send(b"x").await.unwrap_err(),
+        transport.set_size(80, 24).await.unwrap_err(),
+        transport.receive(1, SOON).await.unwrap_err(),
+    ] {
+        assert!(matches!(unconnected, TransportError::NotConnected));
+    }
+    for (host, options) in [
+        ("", options()),
+        (
+            "127.0.0.1",
+            ConnectOptions {
+                cols: 0,
+                ..options()
+            },
+        ),
+        (
+            "127.0.0.1",
+            ConnectOptions {
+                ssh: SshOptions::default(),
+                ..options()
+            },
+        ),
+    ] {
+        let refused = transport.connect(host, server.port, &options).await;
+        assert!(refused.is_err(), "{host:?}");
+    }
+    transport
+        .connect("127.0.0.1", server.port, &options())
+        .await
+        .unwrap();
+    assert!(transport.set_size(0, 24).await.is_err());
+    assert!(transport.receive(0, SOON).await.is_err());
+    // None of them cost the connection.
+    assert!(transport.is_connected());
+}
+
+/// Two connects at once leave one connection, and the other is closed.
+#[tokio::test]
+async fn racing_connects_leave_one_connection() {
+    let mut server = serve(Behaviour::default()).await;
+    let transport = SshTransport::new();
+    let options = options();
+    let (first, second) = tokio::join!(
+        transport.connect("127.0.0.1", server.port, &options),
+        transport.connect("127.0.0.1", server.port, &options),
+    );
+    first.unwrap();
+    second.unwrap();
+    server.event("connection over").await;
+    assert!(transport.is_connected());
+    read_until(&transport, b"early hello").await;
 }

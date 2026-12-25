@@ -231,7 +231,9 @@ fn jwt_keys_and_algorithms_must_fit() {
 
 #[test]
 fn relaxed_settings_stay_on_loopback() {
-    let cases: [(Change, &str); 4] = [
+    let cases: [(Change, &str); 5] = [
+        // Which answers must be signed is nothing to a server that asks nobody.
+        (|c| c.auth.webhook_idp_require_signed_response = false, "ok"),
         (|c| c.security.mode = SecurityMode::Dev, "security.mode"),
         (
             |c| c.auth.webhook_idp_on_failure = IdpFailure::Viewer,
@@ -288,4 +290,30 @@ fn a_dev_token_start_is_a_jwt_one() {
     config.auth.mode = "dev_token".to_owned();
     let error = validate_auth_config(&mut config, &bad).unwrap_err();
     assert_eq!(error.field(), None);
+}
+
+/// Refusals that name the same setting say what is wrong with it.
+#[test]
+fn refusals_say_what_is_wrong() {
+    let public_key = |key: &str| {
+        let mut config = config("jwt", PUBLIC);
+        config.auth.jwt_public_key_pem = Some(Secret::from(key));
+        config
+    };
+    for (mut config, message) in [
+        (config("dev", "127.0.0.1"), "have been removed"),
+        (config("none", "127.0.0.1"), "have been removed"),
+        (config("oauth", "127.0.0.1"), "unknown auth mode: 'oauth'"),
+        (public_key("jwt-secret"), "known placeholder"),
+        (public_key("hunter2"), "HMAC shared secret shorter than 32"),
+    ] {
+        let error = validate_auth_config(&mut config, &DevIdpOptions::default()).unwrap_err();
+        assert!(error.to_string().contains(message), "{error}");
+    }
+    // A key that is not used is not judged.
+    let mut header = config("header", PUBLIC);
+    header.auth.header_mode_acknowledged = true;
+    header.auth.trusted_proxy_ips = vec!["10.0.0.1".to_owned()];
+    header.auth.jwt_public_key_pem = Some(Secret::from("jwt-secret"));
+    assert_eq!(refused(header), "ok");
 }

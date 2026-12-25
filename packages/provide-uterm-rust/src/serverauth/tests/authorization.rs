@@ -172,3 +172,29 @@ proptest! {
         prop_assert!(!narrowed || scoped.iter().all(|one| scopes.contains(one.as_str())));
     }
 }
+
+/// What the service passes on is the provider's answer, no less than yes and
+/// no more than no.
+#[tokio::test]
+async fn the_service_answers_as_its_provider_does() {
+    let service = AuthorizationService::default();
+    let owned = session(Some("bob"), Visibility::Private);
+    let (bob, eve) = (who("bob", Role::Operator), who("eve", Role::Viewer));
+    for (principal, capable, owner) in [(&bob, true, true), (&eve, false, false)] {
+        let capability = Capability::SessionCreate;
+        assert_eq!(service.has_capability(principal, capability).await, capable);
+        let provider = LocalAuthorizationProvider;
+        assert_eq!(
+            provider.has_capability(principal, capability).await,
+            capable
+        );
+        assert_eq!(service.is_owner(principal, &owned).await, owner);
+        assert_eq!(service.has_role(principal, Role::Operator), capable);
+        assert!(!service.has_role(principal, Role::Admin));
+    }
+    assert_eq!(
+        Capability::SessionCreate.to_string(),
+        "session.control.create"
+    );
+    assert_eq!(Role::Admin.to_string(), "admin");
+}

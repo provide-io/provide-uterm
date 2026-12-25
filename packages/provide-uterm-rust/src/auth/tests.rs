@@ -52,19 +52,48 @@ fn fingerprint_errors() {
 
 #[tokio::test]
 async fn size_caps() {
-    let big = vec![b'a'; MAX_KEY_BYTES + 1];
-    assert!(matches!(fingerprint(&big), Err(AuthError::TooLarge)));
-    let line = "a".repeat(MAX_KEY_BYTES + 1);
+    // The limits themselves, and that exactly the limit is accepted.
+    assert_eq!((MAX_KEY_BYTES, MAX_KEYS_FILE_BYTES), (65_536, 16_777_216));
+    let mut key = vec![b'a'; MAX_KEY_BYTES];
+    assert!(fingerprint(&key).is_ok());
+    key.push(b'a');
+    assert!(matches!(fingerprint(&key), Err(AuthError::TooLarge)));
+    let mut line = format!("{TEST_KEY} ");
+    line.push_str(&"c".repeat(MAX_KEY_BYTES - line.len()));
+    assert!(parse_authorized_keys_line(&line).is_ok());
+    line.push('c');
     let parsed = parse_authorized_keys_line(&line);
     assert!(matches!(parsed, Err(AuthError::TooLarge)));
+
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("authorized_keys");
     let file = std::fs::File::create(&path).expect("create");
+    let resolver = AuthorizedKeysFileResolver::new(path);
+    file.set_len(MAX_KEYS_FILE_BYTES).expect("grow");
+    let got = resolver.resolve(TEST_FP, b"", "").await;
+    assert!(got.expect("a full file").is_none());
     file.set_len(MAX_KEYS_FILE_BYTES + 1).expect("grow");
-    let got = AuthorizedKeysFileResolver::new(path)
-        .resolve(TEST_FP, b"", "")
-        .await;
+    let got = resolver.resolve(TEST_FP, b"", "").await;
     assert!(matches!(got, Err(AuthError::TooLarge)));
+}
+
+/// Only a missing file means "no keys": one that cannot be read is an error,
+/// not an empty list.
+#[tokio::test]
+async fn an_unreadable_file_is_not_an_empty_one() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let missing = AuthorizedKeysFileResolver::new(dir.path().join("none"));
+    assert!(missing
+        .resolve(TEST_FP, b"", "")
+        .await
+        .expect("none")
+        .is_none());
+    let file = dir.path().join("file");
+    std::fs::write(&file, "").expect("write");
+    // Opening a path through a plain file fails, and not with "not found".
+    let below = AuthorizedKeysFileResolver::new(file.join("keys"));
+    let got = below.resolve(TEST_FP, b"", "").await;
+    assert!(matches!(got, Err(AuthError::Io(_))));
 }
 
 #[tokio::test]

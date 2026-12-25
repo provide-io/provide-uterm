@@ -372,3 +372,67 @@ fn token_endpoint_and_name_resolution() {
     assert_eq!(share_display_name("mine"), "mine");
     assert!(share_display_name("").contains('@'));
 }
+
+/// Neither a peer that stops reading nor one that is gone can hold a sender,
+/// and the client knows afterwards that it has no connection.
+#[tokio::test]
+async fn a_send_that_cannot_finish_ends_the_connection() {
+    for stalled in [true, false] {
+        let (url, mut peers) = tunnel_server(0).await;
+        let client = Client::new(&url, "")
+            .and_then(|client| {
+                client.with_options(ClientOptions {
+                    write_timeout: Duration::from_millis(200),
+                    ..ClientOptions::default()
+                })
+            })
+            .expect("client");
+        within(client.connect()).await.expect("connect");
+        let mut peer = Some(within(peers.recv()).await.expect("peer"));
+        if !stalled {
+            peer = None;
+        }
+        let error = within(async {
+            loop {
+                if let Err(error) = client.send_raw(vec![0; 1 << 20]).await {
+                    return error;
+                }
+            }
+        })
+        .await;
+        match error {
+            ClientError::Timeout("send") => assert!(stalled),
+            ClientError::Transport(_) => assert!(!stalled),
+            other => panic!("{other:?}"),
+        }
+        assert!(!client.connected());
+        assert!(matches!(
+            client.send_raw(vec![0]).await,
+            Err(ClientError::NotConnected)
+        ));
+        drop(peer);
+    }
+}
+
+/// `wss` is TLS or nothing: a server that speaks plainly is not talked to.
+#[tokio::test]
+async fn a_secure_url_is_never_downgraded() {
+    let (url, mut peers) = tunnel_server(0).await;
+    let client = Client::new(&url.replacen("ws:", "wss:", 1), "tok").expect("client");
+    within(client.connect()).await.expect_err("no TLS there");
+    assert!(!client.connected());
+    assert!(peers.try_recv().is_err());
+}
+
+/// The connection vanishing without a close is an error, not silence.
+#[tokio::test]
+async fn a_dropped_connection_is_reported() {
+    let (client, peer) = connected("").await;
+    drop(peer);
+    let error = within(client.recv()).await.expect_err("gone");
+    assert!(
+        matches!(error, ClientError::Transport(_) | ClientError::NotConnected),
+        "{error:?}"
+    );
+    assert!(!client.connected());
+}

@@ -9,7 +9,7 @@
 //!
 //! ```text
 //! uv run --package provide-uterm-client python \
-//!     packages/provide-uterm-rust/tests/mcp_gen_python_golden.py
+//!     packages/provide-uterm-rust/tests/testdata/gen_mcp_python_golden.py
 //! ```
 
 // Reason: helpers outside a #[test] function assert by panicking as well.
@@ -31,7 +31,7 @@ macro_rules! golden {
 }
 
 fn python() -> Value {
-    golden!("/tests/mcp_python_golden.json")
+    golden!("/tests/testdata/mcp_python_golden.json")
 }
 
 fn arguments(case: &Value) -> Map<String, Value> {

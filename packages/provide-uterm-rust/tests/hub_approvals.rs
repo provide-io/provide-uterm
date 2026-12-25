@@ -610,3 +610,57 @@ async fn a_replay_is_not_interrupted() {
     assert_eq!(typing.await.unwrap(), Ok(InputOutcome::Sent));
     assert_eq!(desk.wire.data(), "sudo a\rls\rid\rpwd\r");
 }
+
+/// A decision that dies on the way refuses the command and lets the browser
+/// type again, rather than leave both waiting for ever.
+#[tokio::test]
+async fn a_decision_that_dies_is_a_refusal() {
+    let desk = desk().await;
+    let hub = &desk.kit.hub;
+    let id = desk.hold("sudo a\r").await;
+    let gate = desk.wire.stall();
+    let (deciding, wanted) = (hub.clone(), id.clone());
+    let deciding =
+        blocked(async move { deciding.resolve_approval(&wanted, true, None, None).await }).await;
+    assert!(hub.is_browser_parked(&desk.ws));
+    // The fake worker panics when it can never write again.
+    gate.close();
+    assert_eq!(deciding.await.unwrap(), None);
+    let status = hub.approvals().get(&id).unwrap().status;
+    assert_eq!(status, ApprovalStatus::Refused);
+    assert!(!hub.is_browser_parked(&desk.ws));
+}
+
+/// A REST client's held command is delivered under the lease it was typed
+/// under, and under no later one.
+#[tokio::test]
+async fn a_rest_command_needs_the_lease_it_was_held_under() {
+    for (is_taken_anew, status) in [
+        (false, ApprovalStatus::Approved),
+        (true, ApprovalStatus::Refused),
+    ] {
+        let desk = desk().await;
+        let hub = &desk.kit.hub;
+        hub.release_ws_hijack("w", &desk.ws).await.unwrap();
+        let lease = || RestHijackRequest {
+            owner: "op".to_owned(),
+            lease_s: 90,
+            hijack_id: "h1".to_owned(),
+            acquired_by: None,
+        };
+        hub.try_acquire_rest_hijack("w", lease()).await.unwrap();
+        desk.wire.take();
+        let held = hub.submit_rest_input("w", "h1", &desk.ws, "sudo a\r").await;
+        let Ok(RestInputOutcome::Held { request_id, .. }) = held else {
+            panic!("{held:?}");
+        };
+        if is_taken_anew {
+            desk.kit
+                .edit("w", |st| st.ownership_generation += 1_000_000);
+        }
+        let resolved = hub.resolve_approval(&request_id, true, None, None).await;
+        assert_eq!(resolved.unwrap().status, status);
+        let delivered = if is_taken_anew { "" } else { "sudo a\r" };
+        assert_eq!(desk.wire.data(), delivered);
+    }
+}

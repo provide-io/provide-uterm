@@ -34,6 +34,9 @@ the VERSION files are: they were enforced only by
 Python-side change that never runs vitest could leave them behind with this gate
 green.
 
+The Rust port's Cargo.toml carries the version as a literal too, and so do the
+crate's own entries in its two lock files (its own and the fuzz harness's).
+
 Run with no arguments to report drift (this is what the quality gate does);
 ``--fix`` rewrites the drifted references in place. Stdlib only.
 """
@@ -56,6 +59,16 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 #: skipped, because a check that quietly stops looking is worse than no check.
 SERVER_VERSION_FILE = Path("packages/provide-uterm-ts/src/server/bootstrap.ts")
 SERVER_VERSION_PATTERN = re.compile(r'^(export const SERVER_VERSION = ")(?P<version>[^"]*)(";)$', re.M)
+
+#: The Rust crate, and the two lock files that record its version. Named rather
+#: than searched for, for the reason SERVER_VERSION_FILE is.
+RUST_MANIFEST = Path("packages/provide-uterm-rust/Cargo.toml")
+RUST_LOCKS = (RUST_MANIFEST.with_name("Cargo.lock"), RUST_MANIFEST.with_name("fuzz") / "Cargo.lock")
+RUST_CRATE = "provide-uterm"
+CARGO_MANIFEST_PATTERN = re.compile(r'^(\[package\]\n(?:(?!\[).*\n)*?version = ")(?P<version>[^"]*)(")$', re.M)
+CARGO_LOCK_PATTERN = re.compile(
+    rf'^(\[\[package\]\]\nname = "{re.escape(RUST_CRATE)}"\nversion = ")(?P<version>[^"]*)(")$', re.M
+)
 
 
 def workspace_members(root: Path) -> dict[str, Path]:
@@ -207,6 +220,37 @@ def server_version_drift(root: Path, version: str, *, fix: bool) -> list[str]:
     return [f'{SERVER_VERSION_FILE}:{line_no}: SERVER_VERSION = "{match["version"]}" — expected {version}']
 
 
+def cargo_version_drift(root: Path, version: str, *, fix: bool) -> list[str]:
+    """Report (and optionally repin) the Rust crate's version and its lock entries.
+
+    Unlike package-lock.json, ``--fix`` rewrites the locks too: a path crate's
+    lock entry is its name and version and carries no checksum, so the edit is
+    exactly what ``cargo update --workspace --offline`` writes, and ``--locked``
+    builds would fail until it was made.
+
+    As with SERVER_VERSION, a missing file or entry is reported, not skipped.
+    """
+    drifted: list[str] = []
+    for relative in (RUST_MANIFEST, *RUST_LOCKS):
+        path = root / relative
+        if not path.is_file():
+            drifted.append(f"{relative}: expected to carry the {RUST_CRATE} crate's version, but the file is missing")
+            continue
+        text = path.read_text(encoding="utf-8")
+        pattern = CARGO_MANIFEST_PATTERN if relative == RUST_MANIFEST else CARGO_LOCK_PATTERN
+        match = pattern.search(text)
+        if match is None:
+            drifted.append(f"{relative}: no version for the {RUST_CRATE} crate — has it been renamed?")
+            continue
+        if match["version"] == version:
+            continue
+        line_no = text[: match.start("version")].count("\n") + 1
+        drifted.append(f'{relative}:{line_no}: version = "{match["version"]}" — expected {version}')
+        if fix:
+            path.write_text(text[: match.start("version")] + version + text[match.end("version") :], encoding="utf-8")
+    return drifted
+
+
 def root_version_drift(pyproject: Path, version: str, *, fix: bool) -> list[str]:
     """Report (and optionally repin) the workspace root's own literal version.
 
@@ -252,6 +296,7 @@ def main() -> int:
     drifted += version_file_drift(REPO_ROOT, version, fix=args.fix)
     drifted += npm_manifest_drift(REPO_ROOT, version, fix=args.fix)
     drifted += server_version_drift(REPO_ROOT, version, fix=args.fix)
+    drifted += cargo_version_drift(REPO_ROOT, version, fix=args.fix)
     for pyproject in scanned:
         original = pyproject.read_text(encoding="utf-8")
         for line_no, line in enumerate(original.splitlines(), start=1):

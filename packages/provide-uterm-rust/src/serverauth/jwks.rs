@@ -155,7 +155,7 @@ fn find(keys: &Keys, kid: &str) -> Option<JwtVerifier> {
 
 /// The named keys of a set that are for signing and of a kind supported here.
 /// The others are passed over, as they may serve other clients.
-fn signing_keys(mut set: Map<String, Value>) -> Keys {
+pub(super) fn signing_keys(mut set: Map<String, Value>) -> Keys {
     let Some(Value::Array(keys)) = set.remove("keys") else {
         return Vec::new();
     };

@@ -598,6 +598,24 @@ async fn sessions_per_connection_are_limited() {
 }
 
 #[tokio::test]
+async fn a_new_size_and_a_closed_channel_leave_the_connection_usable() {
+    let mut upstream = Upstream::start().await;
+    let gateway = start(&upstream.url, |_| {}).await;
+    let client = gateway.login().await;
+    for text in [b"one", b"two"] {
+        let mut channel = shell(&client).await;
+        expect_reply(&mut channel, true).await;
+        let mut peer = upstream.peer().await;
+        peer.hello().await;
+        channel.window_change(100, 40, 0, 0).await.unwrap();
+        channel.data(&text[..]).await.unwrap();
+        peer.expect(text).await;
+        channel.close().await.unwrap();
+        peer.expect_hangup().await;
+    }
+}
+
+#[tokio::test]
 async fn reconnects_with_a_banner() {
     let mut upstream = Upstream::start().await;
     let gateway = start(&upstream.url, |_| {}).await;

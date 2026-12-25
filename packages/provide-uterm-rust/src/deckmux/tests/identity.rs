@@ -363,3 +363,10 @@ fn fields_cannot_be_recut_under_one_signature() {
     recut.insert("signature".into(), whole["signature"].clone());
     assert_eq!(parse_identity_frame(&recut, Some(b"k")), None);
 }
+
+/// The claims bound: six bytes of escape for each byte of the reference's 1 MiB
+/// frame.
+#[test]
+fn claims_are_bounded() {
+    assert_eq!(crate::deckmux::identity::MAX_CLAIMS_BYTES, 6_291_456);
+}

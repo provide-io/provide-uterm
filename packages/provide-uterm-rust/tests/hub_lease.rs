@@ -498,6 +498,13 @@ async fn hijack_ids_are_validated() {
         assert_eq!(got, Err(HijackDenied::InvalidHijackId));
     }
     assert!(wire.raw().is_empty());
+    let longest = "x".repeat(128);
+    let got = kit
+        .hub
+        .try_acquire_rest_hijack("w", request(&longest))
+        .await;
+    assert_eq!(got.unwrap().hijack_id, longest);
+    kit.edit("w", |st| st.hijack_session = None);
     let absurd = RestHijackRequest {
         lease_s: i64::MAX,
         ..request("h")

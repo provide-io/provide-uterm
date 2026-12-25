@@ -179,6 +179,22 @@ fn logged_urls_hold_no_credentials() {
     }
 }
 
+/// Parts of a reserved IPv6 block are on the internet, and the rest is not.
+#[test]
+fn the_public_parts_of_a_reserved_block_are_reachable() {
+    for (ip, internal) in [
+        ("2001:1::1", false),
+        ("2001:1::9", true),
+        ("2001:db8::1", true),
+        ("2606:4700::1111", false),
+        ("::1", true),
+        ("::", true),
+    ] {
+        assert_eq!(assert_ip_allowed(ip, true).is_err(), internal, "{ip}");
+        assert!(assert_ip_allowed(ip, false).is_ok(), "{ip}");
+    }
+}
+
 proptest! {
     #[test]
     fn every_wrapping_of_metadata_is_refused(high in any::<u16>(), rest in any::<u64>()) {

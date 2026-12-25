@@ -274,3 +274,87 @@ fn limits_are_enforced() {
         Err(RedactionError::TooManyRules)
     ));
 }
+
+#[test]
+fn as_many_patterns_as_allowed_and_no_more() {
+    let patterns = vec!["x"; MAX_RULES];
+    assert!(make_redactor(&patterns).is_ok());
+    let patterns = vec!["x"; MAX_RULES + 1];
+    assert!(matches!(
+        make_redactor(&patterns),
+        Err(RedactionError::TooManyRules)
+    ));
+}
+
+/// The stand-ins are for classes alone: a pattern that names a separator finds
+/// that separator, and one with characters of its own is matched as written.
+#[test]
+fn a_named_character_is_matched_as_itself() {
+    let redactor = make_redactor(&[r"\x1d+"]).unwrap();
+    assert_eq!(redactor("a\x1d\x1db\x0b"), "a[REDACTED]b\x0b");
+    let redactor = make_redactor(&["\\w\u{203f}"]).unwrap();
+    assert_eq!(redactor("a\u{203f}b"), "[REDACTED]b");
+}
+
+#[test]
+fn the_first_match_is_found_in_the_original_text() {
+    let pattern = PyPattern::new(r"b\s\w").unwrap();
+    // Found through stand-ins, returned as it was.
+    assert_eq!(pattern.find("ab\x1cé b c"), Some("b\x1cé"));
+    assert_eq!(pattern.find("abc"), None);
+}
+
+/// Python's `(a)|(b)`: the earliest match is taken, and of two that start
+/// together the rule listed first.
+#[test]
+fn the_earliest_match_wins_then_the_first_rule() {
+    let redactor = rules(&[("b", "<b>"), ("a", "<a>")]);
+    assert_eq!(redactor.redact("ab ba"), "<a><b> <b><a>");
+    let redactor = rules(&[("a", "<short>"), ("ab", "<long>")]);
+    assert_eq!(redactor.redact("ab"), "<short>b");
+}
+
+/// Stand-ins made for one rule are not what another is matched against.
+#[test]
+fn a_rule_without_classes_sees_the_original_text() {
+    let redactor = rules(&[(r"\bkey", "<key>"), (r"\x1d", "<gs>")]);
+    assert_eq!(redactor.redact("\x1dkey"), "<gs><key>");
+}
+
+/// Python has no nested classes: a bracket in a class is a bracket.
+#[test]
+fn a_bracket_in_a_class_is_literal() {
+    let redactor = rules(&[("[a[^]+", "*")]);
+    assert_eq!(redactor.redact("xa[^b]"), "x*b]");
+    let redactor = rules(&[("[^[]+", "*"), ("[]]", "-")]);
+    assert_eq!(redactor.redact("a[b"), "*[*");
+}
+
+/// Python folds the dotted and dotless i to `i`, under `(?i)` and nowhere else.
+#[test]
+fn only_an_ignored_case_folds_the_turkish_i() {
+    for (pattern, matched, untouched) in [
+        ("(?i)(i)x", "ıxİx", "yx"),
+        ("(?i)[(]i", "(ı(I", "(j"),
+        ("(?i)[A-Z]", "ızİ", "1"),
+        ("(?i)[A-F]", "aF", "ıİz"),
+        ("[A-Z]", "IQ", "iıİ"),
+        ("(i)", "i", "Iı"),
+        ("(?i)A-Z", "a-zA-Z", "İıx"),
+        ("A-Z", "A-Z", "a-z"),
+    ] {
+        let redactor = rules(&[(pattern, "")]);
+        assert_eq!(redactor.redact(matched), "", "{pattern}");
+        assert_eq!(redactor.redact(untouched), untouched, "{pattern}");
+    }
+}
+
+#[test]
+fn a_pattern_may_be_as_long_as_the_limit() {
+    let longest = "a".repeat(MAX_PATTERN_BYTES);
+    assert!(PyPattern::new(&longest).is_ok());
+    assert!(matches!(
+        PyPattern::new(&format!("{longest}a")),
+        Err(RedactionError::PatternTooLong)
+    ));
+}

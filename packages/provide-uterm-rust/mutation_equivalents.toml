@@ -1,0 +1,147 @@
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# Documented equivalent mutants of the Rust mutation gate (ci/mutation_gate.py):
+# those no test can tell from the original, because the program behaves the same.
+# "I could not write a test" is not a reason; that is a missing test.
+#
+# An entry is keyed by content, like the other ports', so that an edit elsewhere
+# in the file does not invalidate it and an edit to the line does:
+#
+#   file         perimeter file
+#   function     as cargo-mutants names it, "" at module level
+#   code         the source line, stripped
+#   original     the text replaced ("<body>" for a whole function body)
+#   replacement  what replaced it
+#   occurrence   1-based among mutants alike in all of the above (default 1)
+#   reason       why the two behave the same
+#   hangs        true for a mutant that is not equivalent but never returns. The
+#                tests notice by not ending, which is a timeout, and the entry
+#                excuses that and nothing else: one that survives still fails
+
+[[equivalent]]
+file = "src/controlchannel/mod.rs"
+function = "parse_header"
+code = "Some((acc << 4) | usize::from(digit))"
+original = "|"
+replacement = "^"
+reason = "The shift leaves the low four bits zero and a digit has only those, so no bit is set on both sides."
+
+[[equivalent]]
+file = "src/deckmux/presence.rs"
+function = "UserPresence::set"
+code = '"last_activity_at" => self.last_activity_at = value.as_f64().unwrap_or_default(),'
+original = '"last_activity_at" => self.last_activity_at = value.as_f64().unwrap_or_default(),'
+replacement = ""
+reason = "The only caller sets the field to the current time right after, as the reference does."
+
+[[equivalent]]
+file = "src/deckmux/transfer.rs"
+function = "TransferManager::queue_keystroke"
+code = ".nth(MAX_QUEUE_LENGTH - 1)"
+original = "-"
+replacement = "+"
+reason = "Only bounds what is copied, by two characters more; the buffer is cut to MAX_QUEUE_LENGTH below."
+
+[[equivalent]]
+file = "src/deckmux/transfer.rs"
+function = "TransferManager::queue_keystroke"
+code = ".nth(MAX_QUEUE_LENGTH - 1)"
+original = "-"
+replacement = "/"
+reason = "Only bounds what is copied, by one character more; the buffer is cut to MAX_QUEUE_LENGTH below."
+
+[[equivalent]]
+file = "src/deckmux/protocol.rs"
+function = "encode_keys_display"
+code = "i += 3;"
+original = "+="
+replacement = "*="
+hangs = true
+reason = "The scan never leaves the first character."
+
+[[equivalent]]
+file = "src/deckmux/protocol.rs"
+function = "encode_keys_display"
+code = "i += 1;"
+original = "+="
+replacement = "*="
+hangs = true
+reason = "The scan never leaves the first character."
+
+[[equivalent]]
+file = "src/redaction/pattern.rs"
+function = "substitute"
+code = "Some(found) => found.is_some_and(|(start, _)| start < pos),"
+original = "<"
+replacement = "=="
+hangs = true
+reason = "A match already replaced is taken for the next one, over and over."
+
+[[equivalent]]
+file = "src/redaction/pattern.rs"
+function = "substitute"
+code = "Some(found) => found.is_some_and(|(start, _)| start < pos),"
+original = "<"
+replacement = "<="
+reason = "A match that starts at the position searched from is found there again."
+
+[[equivalent]]
+file = "src/redaction/pattern.rs"
+function = "substitute"
+code = "Some(found) => found.is_some_and(|(start, _)| start < pos),"
+original = "<"
+replacement = ">"
+hangs = true
+reason = "A match already replaced is taken for the next one, over and over."
+
+[[equivalent]]
+file = "src/redaction/pattern.rs"
+function = "substitute"
+code = "Some(c) => pos = end + c.len_utf8(),"
+original = "+"
+replacement = "*"
+hangs = true
+reason = "After an empty match at the start the search does not move on."
+
+[[equivalent]]
+file = "src/redaction/pattern.rs"
+function = "translate"
+code = "']' if in_class => {"
+original = "in_class"
+replacement = "true"
+reason = "Outside a class the arm writes the bracket and clears a flag that is clear, as the default arm does."
+
+[[equivalent]]
+file = "src/redaction/pattern.rs"
+function = "translate"
+code = "':' | ')' | '=' | '!' | '<' if in_flags => {"
+original = "in_flags"
+replacement = "true"
+reason = "Outside a group's flags the arm writes the character and clears a flag that is clear, as the default arm does."
+
+[[equivalent]]
+file = "src/serverauth/egress.rs"
+function = "embedded_ipv4"
+code = "[0, 0, 0, 0, 0, 0, 0, 0 | 1] => None,"
+original = "[0, 0, 0, 0, 0, 0, 0, 0 | 1] => None,"
+replacement = ""
+reason = "`::` and `::1` then read as 0.0.0.0 and 0.0.0.1, which the policy judges as it does them: internal, no metadata."
+
+[[equivalent]]
+file = "src/serverauth/signing.rs"
+function = "ReplayCache::seen_or_record"
+code = "while self.order.len() > self.max_entries {"
+original = ">"
+replacement = "<"
+hangs = true
+reason = "The first signature recorded is evicted, and an empty cache stays below its bound for ever."
+
+[[equivalent]]
+file = "src/serverauth/signing.rs"
+function = "ReplayCache::evict_oldest"
+code = "if let Some(oldest) = self.order.pop_front() {"
+original = "<body>"
+replacement = "()"
+hangs = true
+reason = "Nothing leaves the cache, so neither eviction loop ends."

@@ -139,6 +139,13 @@ mod tests {
         assert_eq!(inject("lease456", "admin"), Ok(()));
     }
 
+    /// A viewer is a known role with no power; anything else is no role.
+    #[test]
+    fn roles_are_ranked() {
+        let ranks = ["viewer", "operator", "admin", "root", ""].map(role_rank);
+        assert_eq!(ranks, [Some(0), Some(1), Some(2), None, None]);
+    }
+
     #[test]
     fn unknown_operation() {
         let err = Strict.can_perform("nope", "admin", true, true).unwrap_err();

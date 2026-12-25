@@ -61,6 +61,8 @@ mod socket;
 mod store;
 mod store_policy;
 mod termhub;
+#[cfg(test)]
+mod tests;
 
 pub use approvals::{
     ApprovalAddError, ApprovalRequest, ApprovalStatus, InMemoryApprovalStore, InvalidFinalStatus,

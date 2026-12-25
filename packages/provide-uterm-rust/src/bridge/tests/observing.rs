@@ -204,6 +204,45 @@ async fn a_failing_observer_ends_the_connection_before_the_bridge_acts() {
     }
 }
 
+/// The greeting is recorded like the rest: what cannot be recorded ends the
+/// connection before anything else is said over it.
+#[tokio::test]
+async fn an_unrecorded_greeting_ends_the_connection() {
+    let hub = FakeHub::new().await;
+    let (worker, session) = FakeWorker::with(FakeSession::showing(json!({"screen": "S"})));
+    let observer = recorder("frame_sent");
+    let bridge = hub.bridge_with(worker, |c| c.observer = Some(observer.clone()));
+    bridge.start().await.unwrap();
+    let _peer = hub.accept().await;
+    observer.saw("ended recording store down").await;
+    bridge.stop().await;
+    session.fire(json!({}), b"out");
+    let calls = observer.calls();
+    let sent = |line: &&String| line.starts_with("sent ");
+    assert!(calls
+        .iter()
+        .filter(sent)
+        .all(|line| line == "sent \"worker_hello\""));
+}
+
+/// A hub that goes away without a word is a failure, unlike stopping.
+#[tokio::test]
+async fn a_hub_that_vanishes_is_reported() {
+    let hub = FakeHub::new().await;
+    let (worker, _session) = FakeWorker::with(FakeSession::showing(json!({"screen": "S"})));
+    let observer = recorder("");
+    let bridge = hub.bridge_with(worker, |c| c.observer = Some(observer.clone()));
+    bridge.start().await.unwrap();
+    let mut peer = hub.accept().await;
+    peer.next_control("worker_hello").await;
+    drop(peer);
+    let failed = |call: &String| call.starts_with("ended ");
+    until("a failure", || observer.calls().iter().any(failed)).await;
+    // And the bridge comes back.
+    hub.accept().await.next_control("worker_hello").await;
+    bridge.stop().await;
+}
+
 #[tokio::test]
 async fn a_recorded_session_is_offered_its_screen_without_sending_it() {
     for record in [true, false] {

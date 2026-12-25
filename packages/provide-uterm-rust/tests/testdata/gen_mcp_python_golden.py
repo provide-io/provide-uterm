@@ -16,7 +16,7 @@ argument spellings a model gets wrong.
 Usage (from the repository root)::
 
     uv run --package provide-uterm-client python \\
-        packages/provide-uterm-rust/tests/mcp_gen_python_golden.py
+        packages/provide-uterm-rust/tests/testdata/gen_mcp_python_golden.py
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ from pydantic import ValidationError
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE / "mcp_python_golden.json"
-CORPORA = HERE.parents[1] / "provide-uterm-ts" / "testdata"
+CORPORA = HERE.parents[2] / "provide-uterm-ts" / "testdata"
 
 _IDS = {"worker_id": "w-1", "hijack_id": "h-1"}
 _CLICK = {**_IDS, "x": 1, "y": 2}

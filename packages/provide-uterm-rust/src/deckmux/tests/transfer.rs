@@ -163,3 +163,13 @@ fn queued_users_are_capped_and_hidden_from_debug() {
     assert_eq!(tm.flush_queue("first"), "");
     assert_eq!(tm.flush_queue("0"), "a");
 }
+
+/// Queued keys may be a password.
+#[test]
+fn debug_counts_what_is_queued() {
+    let tm = manager(30.0);
+    tm.queue_keystroke("u1", "hunter2");
+    let printed = format!("{tm:?}");
+    assert!(printed.contains("queued_users: 1") && printed.contains("warning_sent: false"));
+    assert!(!printed.contains("hunter2"));
+}

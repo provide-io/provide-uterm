@@ -123,6 +123,43 @@ async fn a_capture_is_a_connector_like_any_other() {
     assert!(!captured.connector.is_connected());
 }
 
+#[tokio::test]
+async fn a_capture_can_be_paused_and_switched_and_only_watched() {
+    let captured = captured(&json!({"input_mode": "hijack"}));
+    captured.start().await;
+    let connector = &captured.connector;
+    assert!(connector.analysis().contains("paused: False"));
+    connector.handle_control("pause");
+    assert!(connector.analysis().contains("paused: True"));
+    // Opening ends the pause.
+    connector.set_mode("open").expect("a mode");
+    let analysis = connector.analysis();
+    assert!(analysis.contains("input_mode: open") && analysis.contains("paused: False"));
+    assert!(matches!(
+        connector.set_mode("shared"),
+        Err(super::super::ConnectorError::InvalidMode(mode)) if mode == "shared"
+    ));
+    // It was given no keystroke socket, which makes it one to watch.
+    connector.handle_input("ls\r").await.expect("dropped");
+    connector.stop().await.expect("stop");
+}
+
+/// A program may claim a size the emulator has no room for; the screen stays.
+#[tokio::test]
+async fn an_impossible_size_is_ignored() {
+    let captured = captured(&json!({"cols": 80, "rows": 24}));
+    captured.start().await;
+    write(
+        &captured.socket,
+        &[geometry(60_000, 24), frame(CHANNEL_STDOUT, b"still here")],
+    )
+    .await;
+    captured.shows("still here").await;
+    let snapshot = captured.connector.snapshot();
+    assert_eq!((snapshot.cols, snapshot.rows), (80, 24));
+    captured.connector.stop().await.expect("stop");
+}
+
 #[test]
 fn a_bad_capture_configuration_is_refused() {
     for (value, want) in [
