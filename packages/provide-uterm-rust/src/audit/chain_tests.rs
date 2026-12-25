@@ -212,6 +212,27 @@ fn a_long_record_that_was_cut_off_is_cut_off_whole() {
     }
 }
 
+/// Half a character is left by a write that stopped, other bytes are not.
+#[test]
+fn a_record_may_be_cut_off_inside_a_character() {
+    let golden = golden();
+    let cases = golden["torn_bytes"].as_array().unwrap();
+    assert_eq!(cases.len(), 7);
+    for case in cases {
+        let bytes = |key: &str| hex::decode(case[key].as_str().unwrap()).unwrap();
+        let log = Log::left(case);
+        std::fs::write(log.path(), bytes("lines_hex")).unwrap();
+        let found = log.chain().verified().unwrap();
+        let alarm = found.alarm.map(|alarm| alarm.detail["reason"].clone());
+        let name = &case["name"];
+        assert_eq!(json!(alarm), case["alarm"], "{name}");
+        assert_eq!(found.head.seq, case["resumed_seq"], "{name}");
+        assert_eq!(json!(found.cut), case["cut"], "{name}");
+        let left = std::fs::read(log.path()).unwrap();
+        assert_eq!(left, bytes("log_hex"), "{name}");
+    }
+}
+
 /// A value as the parser would have it if it went any deeper.
 fn as_deep_as_it_is(text: &str) -> Value {
     loads(text).unwrap_or_else(|_| {

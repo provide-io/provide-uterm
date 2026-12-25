@@ -311,6 +311,23 @@ fn nests_deeper(value: &Value, levels: usize) -> bool {
     }
 }
 
+/// Whether a number is one that JSON knows: `1e999` is infinite to who reads it.
+fn is_finite(number: &serde_json::Number) -> bool {
+    let text = number.to_string();
+    // An integer may have any size.
+    !text.contains(['.', 'e', 'E']) || text.parse::<f64>().is_ok_and(f64::is_finite)
+}
+
+/// Whether `value` has a number that is not finite.
+fn has_infinity(value: &Value) -> bool {
+    match value {
+        Value::Number(number) => !is_finite(number),
+        Value::Array(items) => items.iter().any(has_infinity),
+        Value::Object(fields) => fields.values().any(has_infinity),
+        _ => false,
+    }
+}
+
 /// Why a line of a log holds no record. The text is the start of the reason.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 enum BadLine {
@@ -338,12 +355,13 @@ fn read_line(line: &str) -> Result<Value, BadLine> {
     }
     value
         .ok()
-        .filter(|value| !nests_deeper(value, MAX_RECORD_DEPTH))
+        .filter(|value| !nests_deeper(value, MAX_RECORD_DEPTH) && !has_infinity(value))
         .ok_or(BadLine::NotJson)
 }
 
 /// Parses one line of a log; `None` if it is not JSON, names a field twice,
-/// holds a lone surrogate or nests deeper than [`MAX_RECORD_DEPTH`].
+/// holds a lone surrogate or a number that is not finite, or nests deeper than
+/// [`MAX_RECORD_DEPTH`].
 #[must_use]
 pub fn parse_record(line: &str) -> Option<Value> {
     read_line(line).ok()

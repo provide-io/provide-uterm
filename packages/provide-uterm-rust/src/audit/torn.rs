@@ -82,11 +82,14 @@ fn is_torn(
     let seq = before.head_seq.unwrap_or(0).saturating_add(1);
     let begin = format!("{{\"seq\":{seq},\"ts\":");
     let begins = last.iter().zip(begin.as_bytes()).all(|(a, b)| a == b);
-    Ok(before.ok && begins && !is_json(last))
+    Ok(before.ok && begins && may_go_on(last))
 }
 
-/// Whether `data` is whole, if not right; a part of an object never is.
-fn is_json(data: &[u8]) -> bool {
-    std::str::from_utf8(data)
-        .is_ok_and(|text| serde_json::from_str::<IgnoredAny>(&spelled_out(text)).is_ok())
+/// Whether `data` may be a part of an object that was written to here: no whole
+/// JSON, and only its last character may be cut.
+fn may_go_on(data: &[u8]) -> bool {
+    match std::str::from_utf8(data) {
+        Ok(text) => serde_json::from_str::<IgnoredAny>(&spelled_out(text)).is_err(),
+        Err(error) => error.error_len().is_none(),
+    }
 }

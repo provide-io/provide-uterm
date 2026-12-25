@@ -138,7 +138,7 @@ fn what_cannot_be_read_is_judged_as_the_reference_judges_it() {
     let golden = golden();
     assert_eq!(golden["max_record_depth"], MAX_RECORD_DEPTH);
     let cases = golden["unreadable"].as_array().unwrap();
-    assert_eq!(cases.len(), 11);
+    assert_eq!(cases.len(), 16);
     for case in cases {
         let log = hex::decode(case["bytes_hex"].as_str().unwrap()).unwrap();
         let got = verify_lines(&log[..], ChainVerifier::default(), None).unwrap();
