@@ -352,7 +352,10 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
         """The config a connector is actually given: the stored one, plus the mode."""
         effective = {**connector_config, "input_mode": self.definition.input_mode}
         if self.definition.connector_type in {"ssh", "telnet", "websocket"}:
-            effective["block_private_connector_targets"] = self._block_private_connector_targets
+            # A session may ask for the block; it cannot lift the server's.
+            effective["block_private_connector_targets"] = self._block_private_connector_targets or bool(
+                connector_config.get("block_private_connector_targets")
+            )
         if self.definition.connector_type == "pty_capture":
             # The server's, over anything the stored config says: who may
             # connect to a socket this server binds is not a session's to widen.

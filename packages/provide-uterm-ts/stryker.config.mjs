@@ -45,6 +45,8 @@ export default {
     "src/egress/webhook-url.ts",
     "src/hub/store.ts",
     "src/server/bootstrap.ts",
+    "src/server/config-guards.ts",
+    "src/server/setting-support.ts",
     "src/serverconfig/defaults.ts",
     "src/serverconfig/loader.ts",
     "src/serverconfig/posture.ts",

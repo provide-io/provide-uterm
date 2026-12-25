@@ -543,7 +543,11 @@ def _require_secure_url(url: str | None, field_name: str) -> None:
     """
     if not url:
         return
-    parsed = urlparse(url)
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        # Not chained: urllib may quote the user info.
+        raise ValueError(f"{field_name} is not a valid URL") from None
     if parsed.scheme == "https":
         return
     if parsed.scheme != "http":

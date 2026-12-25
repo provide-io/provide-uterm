@@ -877,7 +877,7 @@ jobs:
       # Every client against every server. Prints every gap before it runs.
       - run: bash ci/live_matrix.sh
 
-  # Multi-backend Playwright parity: real python/go/csharp servers under
+  # Multi-backend Playwright parity: real python/go/csharp/rust servers under
   # UTERM_TEST_MODE=1. Smoke of the heavy suite (hijack + deckmux + resume +
   # color static palettes). Keeps default PT CI fast (in-process python).
   multi-backend-playwright:
@@ -886,33 +886,48 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        backend: [python, go, csharp]
+        backend: [python, go, csharp, rust]
     steps:
+      # The repository, with the suites and every backend.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      # Python and its dependencies run the tests, whatever the backend.
       - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884  # v10.3.0
+      # The oldest Python supported.
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
         with:
           python-version: "3.11"
+      # Node builds the frontend the browser loads.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
         with:
           node-version-file: ".nvmrc"
+      # Toolchain of the Go backend.
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e  # v7.0.0
         if: matrix.backend == 'go'
         with:
           go-version-file: "packages/provide-uterm-go/go.mod"
           cache-dependency-path: "packages/provide-uterm-go/go.sum"
+      # Toolchain of the C# backend.
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68  # v6.0.0
         if: matrix.backend == 'csharp'
         with:
           dotnet-version: "10.0.x"
+      # Frontend dependencies, as locked.
       - run: npm ci
+      # The assets are gitignored build output, so a checkout has none.
       - run: npm run build:frontend
+      # Test dependencies, as locked.
       - run: uv sync --frozen --group dev
+      # The browser, and the system libraries it needs.
       - run: uv run playwright install chromium --with-deps
       # Pre-build C# server so first test does not pay `dotnet run` cold start.
       - name: Prebuild C# server
         if: matrix.backend == 'csharp'
         run: dotnet build packages/provide-uterm-csharp/cmd/Uterm/Uterm.csproj -c Release
+      # The harness runs the Rust server as a built binary only: a first build
+      # takes minutes, which no start-up wait has.
+      - name: Prebuild the Rust server
+        if: matrix.backend == 'rust'
+        run: make -C packages/provide-uterm-rust build-server
       # Split multi-backend into two pytest processes so session-scoped dual-mode
       # servers + WorkerController load cannot starve later handshakes (stderr-pipe
       # freeze + zombie connect retries). Hijack+chaos first (load-bearing).
@@ -933,6 +948,7 @@ jobs:
           -m "playwright and not slow"
           --no-cov -q --tb=line
           -k "not nyan and not plasma and not telnet"
+      # The second half: palettes, wire parity, reconnect and frame decoding.
       - name: Multi-backend Playwright extras (${{ matrix.backend }})
         env:
           UTERM_TEST_BACKEND: ${{ matrix.backend }}
@@ -948,8 +964,8 @@ jobs:
           -m "playwright and not slow"
           --no-cov -q --tb=line
           -k "not nyan and not plasma and not telnet"
-      # Inspect: dual-mode real /tunnel on all backends. Terminal-proxy: Python-only
-      # (explicit product-gap skip on go/csharp). MULTI_BACKEND for inspect tunnel path.
+      # Inspect: dual-mode real /tunnel on all backends. Terminal-proxy: python and
+      # rust (explicit product-gap skip on go/csharp). MULTI_BACKEND for inspect tunnel path.
       - name: Inspect + terminal-proxy Playwright
         env:
           UTERM_TEST_BACKEND: ${{ matrix.backend }}

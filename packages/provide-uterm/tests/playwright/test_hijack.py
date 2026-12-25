@@ -31,6 +31,7 @@ import uuid
 from playwright.sync_api import Page, expect
 
 from ..conftest import WorkerController  # noqa: TID252
+from .ui_routes import install_multi_backend_routes, multi_backend_env
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -44,16 +45,9 @@ def _uid() -> str:
 
 def _navigate(page: Page, base_url: str, worker_id: str) -> None:
     """Navigate *page* to the test widget page for *worker_id*."""
-    import os
-
     # Multi-backend: serve test HTML + /ui via page.route (production servers
     # do not ship /test-page; UI assets may also be route-fulfilled).
-    if os.environ.get("UTERM_MULTI_BACKEND") or os.environ.get("UTERM_TEST_BACKEND", "python") in (
-        "go",
-        "csharp",
-    ):
-        from .ui_routes import install_multi_backend_routes
-
+    if multi_backend_env():
         install_multi_backend_routes(page)
     page.goto(f"{base_url}/test-page/{worker_id}", wait_until="domcontentloaded")
 

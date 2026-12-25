@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from provide.telemetry import get_logger
+from provide.uterm.control.plane.sqlite.connection import resolve_database_path
 from provide.uterm.server.app.factory_sweeps import _detect_multi_replica_environment
 from provide.uterm.server.audit_chain import GENESIS_HASH, AuditChain, verify_audit_log
 from provide.uterm.server.auth import LocalIdentityProvider, WebhookIdentityProvider
@@ -118,7 +119,8 @@ def log_durability_posture(config: ServerConfig) -> None:
             "persisted to %s. Session records, approvals, and hijack leases are in-memory and lost on restart; "
             "tunnel tokens, webhook registrations, fan-out groups, and live runtime state also remain process-local; "
             "see /api/durability/capabilities.",
-            config.control_plane.database_url,
+            # Never the URL: this refuses one of another kind, which may hold a password.
+            resolve_database_path(config.control_plane.database_url or ":memory:"),
         )
 
 

@@ -82,7 +82,8 @@ mount_terminal_ui(app)  # serves at /terminal
 
 > FastAPI `mount_terminal_ui` / `WsTerminalProxy` is a **Python embedding helper**.
 > Go, C# and Rust ship the same wire path via `uterm proxy` (permanent de-scope of the
-> FastAPI mount in those ports — not the multi-backend hub).
+> FastAPI mount in those ports — not the multi-backend hub); Rust's also serves the
+> terminal page with `--frontend-dir`.
 
 ### Run the reference server
 

@@ -382,6 +382,20 @@ def test_jwt_config_rejects_hs_combined_with_asymmetric_alg() -> None:
         )
 
 
+@pytest.mark.parametrize("key", ["ssh-rsa AAAA", "\n ssh-ed25519 AAAA", "ecdsa-sha2-nistp256 AAAA", "a\n-----BEGIN X"])
+def test_jwt_config_rejects_hs_with_any_public_key_text(key: str) -> None:
+    from provide.uterm.cloudflare.config import CloudflareConfig
+
+    env = {
+        "AUTH_MODE": "jwt",
+        "JWT_ALGORITHMS": "HS256",
+        "JWT_PUBLIC_KEY_PEM": key,
+        "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
+    }
+    with pytest.raises(ValueError, match=r"must not combine HMAC"):
+        CloudflareConfig.from_env(env)
+
+
 def test_jwt_config_allows_pure_asymmetric_with_key() -> None:
     """Asymmetric-only algorithms with a PEM key are fine."""
     from provide.uterm.cloudflare.config import CloudflareConfig

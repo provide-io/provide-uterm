@@ -602,14 +602,14 @@ describe("bootstrapping", () => {
     expect(token).not.toBe("");
   });
 
-  it("takes the configured sessions, and the control-plane backend health reports", async () => {
+  it("takes the configured sessions, and health reports where the state is kept", async () => {
     const { app, registry } = bootstrapServer({
       authMode: "jwt",
-      document: { control_plane: { backend: "sqlite" }, sessions: [{ session_id: "one" }] },
+      document: { sessions: [{ session_id: "one" }] },
     });
     expect(registry.definitions().map((one) => one.session_id)).toEqual(["one"]);
     const health = (await (await app.handle(new Request(`${BASE}/api/health`))).json()) as Record<string, unknown>;
-    expect(health.control_plane_backend).toBe("sqlite");
+    expect(health.control_plane_backend).toBe("memory");
     expect(health.active_sessions).toBe(1);
   });
 
