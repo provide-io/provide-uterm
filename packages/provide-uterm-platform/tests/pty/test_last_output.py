@@ -14,7 +14,8 @@ from unittest.mock import patch
 import pytest
 
 from provide.uterm.pty.connector import PTYConnector
-from tests.pty._connector_helpers import make_connector
+
+from ._connector_helpers import make_connector
 
 
 async def _read_to_the_end(connector: PTYConnector) -> str:
