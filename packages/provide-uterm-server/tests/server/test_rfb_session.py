@@ -35,6 +35,7 @@ from provide.uterm.server.rfb_session import (
     encode_key_event,
     encode_pointer_event,
 )
+from provide.uterm.vnc import MAX_CUT_TEXT
 
 
 def _server_init(width: int, height: int, name: bytes = b"") -> bytes:
@@ -297,10 +298,36 @@ def test_too_many_rectangles_is_refused_before_the_loop() -> None:
     assert session._closed.is_set()
 
 
-def test_an_unhandled_server_message_ends_the_loop_rather_than_guessing() -> None:
-    # Bell (2) carries no length; skipping it blindly would desynchronise.
-    session = _settled(bytes([2]))
+def _cut_text(length: int) -> bytes:
+    return bytes([3, 0, 0, 0]) + struct.pack(">I", length)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        pytest.param(bytes([2]), id="a bell"),
+        pytest.param(_cut_text(3) + b"abc", id="a copied selection"),
+        pytest.param(_cut_text(0), id="an empty selection"),
+        pytest.param(_cut_text(MAX_CUT_TEXT) + bytes(MAX_CUT_TEXT), id="as long a selection as is read"),
+    ],
+)
+def test_messages_without_pixels_do_not_freeze_the_screen(message: bytes) -> None:
+    # Only the two updates are answered.
+    assert _played(_NUMBERED, message, _AFTER) == ("023/456/789", [255] * 9, 2)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        pytest.param(_cut_text(MAX_CUT_TEXT + 1) + bytes(MAX_CUT_TEXT + 1), id="too long a selection"),
+        pytest.param(bytes([1]), id="a colour map, for a format we did not ask for"),
+        pytest.param(bytes([200]), id="an unknown message"),
+    ],
+)
+def test_a_message_we_cannot_read_past_ends_the_session(message: bytes) -> None:
+    session = _settled(_NUMBERED + message + _AFTER, 3, 3)
     assert session._closed.is_set()
+    assert session.screenshot().pixels[2] == 1
 
 
 def test_input_is_written_to_the_wire_and_refused_after_close() -> None:
