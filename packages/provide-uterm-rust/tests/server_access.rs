@@ -13,7 +13,9 @@ mod server_support;
 
 use provide_uterm::manager::ManagerConfig;
 use provide_uterm::serverconfig::UtermServerConfig;
-use server_support::{config, TestServer};
+use server_support::{config, golden, TestServer};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::TcpStream;
 
 /// Open to anyone.
 const PUBLIC: &[&str] = &[
@@ -191,4 +193,34 @@ fn the_manager_is_open_at_the_listed_paths_only() {
     let defaults = ManagerConfig::default();
     assert_eq!(defaults.auth_public_paths, MANAGER_PATHS);
     assert_eq!(defaults.auth_public_prefixes, MANAGER_PREFIXES);
+}
+
+/// A token that is not ASCII is as wrong as any other.
+#[tokio::test]
+async fn a_worker_with_a_wrong_token_is_refused() {
+    let rows = golden("security_identity")["worker_token_refusals"].clone();
+    let rows = rows.as_array().unwrap();
+    assert_eq!(rows.len(), 6);
+    let server = TestServer::start(config()).await;
+    for row in rows {
+        let (path, presented) = (&row["path"], row["presented"].as_str().unwrap());
+        let mut request = format!(
+            "GET {} HTTP/1.1\r\nHost: {}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\
+             Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\n\
+             Authorization: Bearer ",
+            path.as_str().unwrap(),
+            server.address
+        )
+        .into_bytes();
+        // As Latin-1, one byte for each.
+        request.extend(presented.chars().map(|c| u8::try_from(c).unwrap()));
+        request.extend(b"\r\n\r\n");
+        let mut stream = TcpStream::connect(server.address).await.unwrap();
+        stream.write_all(&request).await.unwrap();
+        let mut status = [0; 12];
+        stream.read_exact(&mut status).await.unwrap();
+        let want = format!("HTTP/1.1 {}", row["status"]);
+        assert_eq!(String::from_utf8_lossy(&status), want, "{row}");
+    }
+    server.stop().await;
 }
