@@ -30,7 +30,7 @@
 
 import type { OutboundWay } from "../egress/index.ts";
 import { ANONYMOUS_SUBJECT, ApiKeyStore } from "../serverauth/index.ts";
-import { coerceServerConfig, SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
+import { coerceServerConfig, SERVER_CONFIG_DEFAULTS, type SecurityPosture } from "../serverconfig/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { type AuditChainSettings, AuditLog } from "./audit-log.ts";
 import { EventStreams } from "./event-streams.ts";
@@ -39,6 +39,7 @@ import { FEATURES } from "./features.ts";
 import { healthReport, livenessReport, readinessReport } from "./health.ts";
 import type { RecordingAccess } from "./recording-routes.ts";
 import { identityProviderFor, type RequestAuthSettings, upgradePrincipal } from "./request-auth.ts";
+import { loggedRequest } from "./request-log.ts";
 import { matchesShape } from "./route-binding.ts";
 import { pathParams, routesAt } from "./server-routes.ts";
 import type { SessionHub } from "./session-hub.ts";
@@ -83,6 +84,10 @@ export interface ServerAppOptions {
   testMode?: boolean | undefined;
   /** The whole configuration, as the schema reads it. The defaults unless given. */
   config?: Readonly<Record<string, unknown>> | undefined;
+  /** Every counter there is, live. */
+  metrics?: ReadonlyMap<string, number> | undefined;
+  /** What the server says about its own settings. Read off `config` unless given. */
+  posture?: SecurityPosture | undefined;
   /** Let session webhooks go to this machine: the effective permission, which only bootstrap works out. */
   allowLoopbackDestinations?: boolean | undefined;
   /** What every response carries besides its own headers. */
@@ -176,9 +181,10 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   }
   const origins = new OriginGate(options.allowedOrigins ?? []);
   const logger = options.logger ?? getLogger("provide.uterm.server.viewers");
+  const requestLogger = options.logger ?? getLogger("provide.uterm.server.http");
 
   async function handle(request: Request, clientAddress?: string): Promise<Response> {
-    return secured(await answer(request, clientAddress));
+    return secured(await loggedRequest(request, () => answer(request, clientAddress), options.hub, requestLogger));
   }
 
   /** Every answer carries these, whatever it is. */

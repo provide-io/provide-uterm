@@ -385,7 +385,7 @@ describe("POST /api/sessions/{id}/viewers/revoke", () => {
 
   it("audits a cutoff the cap evicts, naming the session and the principal", async () => {
     const records: Array<[Record<string, unknown>, string | undefined]> = [];
-    const logger: Logger = { ...noopLogger, info: (obj, msg) => records.push([obj, msg]) };
+    const logger: Logger = { ...noopLogger, info: (obj, msg) => msg !== "http_request" && records.push([obj, msg]) };
     const app = buildApp(() => 1_700_000_100, logger);
     const original = ShareViewerRevocations.prototype.revoke;
     ShareViewerRevocations.prototype.revoke = function (this: ShareViewerRevocations, ...args) {

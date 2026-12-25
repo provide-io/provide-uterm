@@ -237,7 +237,7 @@ describe("a stream of events", () => {
     const logger = {
       trace: quiet,
       debug: quiet,
-      info: (it: { action?: string }) => void (it.action !== "auth.success" && records.push(it)),
+      info: (it: { action?: string }) => void (!["auth.success", undefined].includes(it.action) && records.push(it)),
       warn: quiet,
       error: quiet,
     };

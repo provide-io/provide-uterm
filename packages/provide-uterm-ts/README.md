@@ -68,8 +68,7 @@ sign-in and the capture library are refused.
 It does **not** serve:
 
 - tunnels and share links, fan-out, graphical consoles, connection profiles,
-  session webhooks, DeckMux presence, `/api/metrics`, `/api/security-posture` or
-  the web interface;
+  session webhooks, DeckMux presence or the web interface;
 - PAM capture, previous sessions, or any state that outlives the process
   except the recordings;
 - the registry webhook.

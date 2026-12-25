@@ -26,11 +26,11 @@ this matrix from Node, over HTTP and WebSockets:
 | Viewers and approvals | `viewers/revoke`, `/api/approvals` with `approve` and `reject` |
 | API keys | create, list and revoke under `/api/keys` |
 | Probes | `/api/health`, `/healthz`, `/readyz` |
+| Operations | `/api/metrics`, `/api/metrics/prometheus`, `/api/security-posture`; the counters need credentials too |
 
 Sessions run on the `shell`, `telnet`, `ssh`, `websocket` and `pty` connectors.
 It does not serve fan-out, tunnels and share links, graphical consoles,
-connection profiles, session webhooks, DeckMux presence, metrics, the security
-posture, sessions kept across a restart, PAM capture, or the web interface. It
+connection profiles, session webhooks, DeckMux presence, sessions kept across a restart, PAM capture, or the web interface. It
 authenticates in every mode of the reference, webhook included. It refuses to start
 with a setting whose protection it does not implement; the
 [package README](../packages/provide-uterm-ts/README.md#settings) lists them.

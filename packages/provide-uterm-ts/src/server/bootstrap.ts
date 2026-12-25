@@ -25,8 +25,10 @@ import { pyStrip } from "../pycompat/index.ts";
 import { type AuthSettings, applyCfAccessTeamDomain, type DevIdpAuthConfig, setupDevIdp } from "../serverauth/index.ts";
 import {
   coerceServerConfig,
+  computeSecurityPosture,
   deepMerge,
   normalizeDocument,
+  type PostureConfig,
   resolveSecurityHeaders,
   SERVER_CONFIG_DEFAULTS,
   type SecurityHeaderConfig,
@@ -45,6 +47,7 @@ import {
 } from "./config-guards.ts";
 import { registerHostedConnectors } from "./connect/index.ts";
 import { type InputPolicyGate, WebhookInputPolicyGate } from "./input-policy.ts";
+import { INITIAL_METRICS } from "./operations.ts";
 import type { OutputPolicy } from "./output-policy.ts";
 import { SessionHub } from "./session-hub.ts";
 import { SessionLifecycle } from "./session-lifecycle.ts";
@@ -156,12 +159,9 @@ export interface BootstrappedServer {
    * sees each increment as it happens, which is what a `/api/metrics` handler
    * would need and what a test needs to assert a counter was observed at all.
    *
-   * Counters appear when they are first emitted, where the reference pre-seeds
-   * every known name at zero. The reference has to: it serves `/api/metrics`
-   * and `/api/metrics/prometheus`, and an absent name there would read as a
-   * counter that does not exist rather than one that has not fired. This port
-   * serves neither route yet, so nothing is owed the zeros, and a map holding
-   * only what actually happened cannot claim a counter this port never emits.
+   * Every known name is there from the start, at zero: `/api/metrics` serves
+   * this, and an absent name there would read as a counter that does not exist
+   * rather than one that has not fired.
    */
   metrics: ReadonlyMap<string, number>;
   /**
@@ -268,6 +268,7 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
   // with a setting everywhere comes before what is missing here.
   const logger = options.logger ?? getLogger("provide.uterm.server.config");
   const unserved = refuseUnservedSettings(config, logger);
+  const declaredAuthMode = auth.mode;
   let token = "";
   if (auth.mode === "dev_token") {
     // Rewrites `auth` in place, leaving the mode as `jwt`: from here on there
@@ -312,7 +313,7 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
   // sink is not optional decoration: the store discards every counter when it
   // has none, so a hosted server that left this out would emit its whole
   // metrics surface into nothing while every call site still read correctly.
-  const metrics = new Map<string, number>();
+  const metrics = new Map(INITIAL_METRICS.map((name) => [name, 0]));
   const clock = options.now ?? (() => Date.now() / 1000);
   const policyEngine = governanceWebhook({ config, outbound: options.outbound, clock }, "authz_webhook");
   const fleet = governanceWebhook({ config, outbound: options.outbound, clock }, "telemetry_webhook");
@@ -365,6 +366,12 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
   // Read off the merged document, so a deployment that never mentioned
   // `[webhooks]` still gets the reference's own default and the bind term.
   const allowLoopbackDestinations = effectiveAllowLoopbackDestinations(config as unknown as WebhookEgressConfig);
+  const posture = computeSecurityPosture({
+    ...config,
+    auth: { ...auth, _declared_auth_mode: declaredAuthMode },
+  } as unknown as PostureConfig);
+  const { environment, bind_host, auth_mode, dev_opt_outs, secure } = posture;
+  logger.info({ environment, bind_host, auth_mode, dev_opt_outs, secure }, "security_posture");
   const app = createServerApp({
     registry,
     auth,
@@ -382,6 +389,8 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     allowAdhocBrowserObservers: section(config, "auth").allow_adhoc_browser_observers as boolean,
     testMode: options.testMode,
     config,
+    metrics,
+    posture,
     allowLoopbackDestinations,
     outbound: options.outbound,
   });
