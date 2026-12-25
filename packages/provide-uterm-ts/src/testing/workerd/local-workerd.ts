@@ -130,8 +130,13 @@ export class LocalWorkerd {
     }
   }
 
-  /** Start it, with some of its settings changed. */
-  static async start(settings: Record<string, string> = {}): Promise<LocalWorkerd> {
+  /**
+   * Start it, with some of its settings changed.
+   *
+   * @param script - Another Worker than the one that is deployed, from the
+   *   package's root.
+   */
+  static async start(settings: Record<string, string> = {}, script?: string): Promise<LocalWorkerd> {
     const jwks = JSON.stringify(await publicKeys());
     const identityProvider = createServer((_, response) => {
       response.setHeader("Content-Type", "application/json").end(jwks);
@@ -146,6 +151,7 @@ export class LocalWorkerd {
       [
         wrangler,
         "dev",
+        ...(script === undefined ? [] : [script]),
         "--local",
         ...["--ip", LOOPBACK, "--port", "0", "--inspector-port", "0", "--persist-to", state],
         ...["--show-interactive-dev-session", "false"],
@@ -199,7 +205,11 @@ export class LocalWorkerd {
   async ask(path: string, { method = "GET", token, headers = {}, body }: Call = {}): Promise<Response> {
     return await fetch(`${this.#origin}${path}`, {
       method,
-      headers: { ...headers, ...(token === undefined ? {} : { Authorization: `Bearer ${token}` }) },
+      headers: {
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...headers,
+        ...(token === undefined ? {} : { Authorization: `Bearer ${token}` }),
+      },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
   }
