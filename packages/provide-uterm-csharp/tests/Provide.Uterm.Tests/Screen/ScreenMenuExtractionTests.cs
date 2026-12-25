@@ -61,6 +61,13 @@ public class ScreenMenuExtractionTests
                 .Select(option => (option[0].GetString()!, option[1].GetString()!)));
             Assert.Equal((screen, expected), (screen, Scan(screen, pattern)));
         }
+
+        foreach (var row in golden.RootElement.GetProperty("menu_scan").EnumerateArray())
+        {
+            var screen = row[0].GetString()!;
+            var expected = Text(row[1].EnumerateArray().Select(option => (option[0].GetString()!, option[1].GetString()!)));
+            Assert.Equal((screen, expected), (screen, Scan(screen)));
+        }
     }
 
     // Backtracking takes about n^3/6 steps on the first of these, which at this

@@ -121,6 +121,18 @@ public sealed class DeckMuxWireGoldenTests
         Assert.Equal($"{{\"n\":{expected}}}", CanonicalJson.Serialize(FromWire($"{{\"n\": {literal}}}")));
     }
 
+    [Fact]
+    public void Wire_values_print_as_the_reference_prints_them()
+    {
+        using var golden = JsonDocument.Parse(File.ReadAllText(TestData.PathTo("pyjson_golden.json")));
+        foreach (var row in golden.RootElement.GetProperty("wire").EnumerateArray())
+        {
+            var raw = row.GetProperty("raw").GetString()!;
+            var canonical = row.GetProperty("canonical").GetString()!;
+            Assert.Equal((raw, $"{{\"v\":{canonical}}}"), (raw, CanonicalJson.Serialize(FromWire($"{{\"v\": {raw}}}"))));
+        }
+    }
+
     private sealed class RecordingBroadcaster : IDeckMuxBroadcaster
     {
         public List<string> Sent { get; } = [];
