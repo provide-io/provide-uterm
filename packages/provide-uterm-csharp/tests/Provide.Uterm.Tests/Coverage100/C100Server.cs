@@ -213,15 +213,6 @@ internal sealed class C100Server : IAsyncDisposable
     public static async Task<JsonElement> ReadJsonAsync(HttpResponseMessage resp) =>
         JsonDocument.Parse(await resp.Content.ReadAsStringAsync()).RootElement.Clone();
 
-    public static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var port = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return port;
-    }
-
     public async ValueTask DisposeAsync()
     {
         await Server.DisposeAsync();

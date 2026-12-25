@@ -291,10 +291,7 @@ public sealed class WebSocketFragmentationIntegrationTests
         IWorkerWs? existingWorker = null,
         Action<string, int, bool>? fragmentObserved = null)
     {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
+        var port = FreePort();
 
         var cfg = UtermServerConfig.Default();
         cfg.Server.Host = "127.0.0.1";

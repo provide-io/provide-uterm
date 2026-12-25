@@ -45,15 +45,6 @@ public sealed class ServerIntegrationViewerRevocationTests
         }
     }
 
-    private static int FreePort()
-    {
-        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
-    }
-
     internal static async Task<(UtermServer Server, int Port)> BootAsync() =>
         await BootAsync(new AuthorizationService());
 

@@ -33,14 +33,6 @@ namespace Provide.Uterm.Tests;
 /// <summary>Second wave: residual modules to clear 95% line floor.</summary>
 public class CoverageTo95Wave2Tests
 {
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var p = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return p;
-    }
 
     [Fact]
     public void ControlChannel_WriteValue_AllBranches()

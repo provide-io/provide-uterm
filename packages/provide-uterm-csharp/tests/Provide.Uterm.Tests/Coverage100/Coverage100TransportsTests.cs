@@ -154,7 +154,7 @@ public sealed class Coverage100TransportsTests
     {
         await using var tr = new WebSocketTransport();
         // Nothing listens there: the derived wss:// URL is dialled and refused.
-        await Assert.ThrowsAnyAsync<Exception>(() => tr.ConnectAsync("127.0.0.1", C100Server.FreePort(), new ConnectOptions()));
+        await Assert.ThrowsAnyAsync<Exception>(() => tr.ConnectAsync("127.0.0.1", FreePort(), new ConnectOptions()));
         Assert.False(tr.IsConnected());
     }
 

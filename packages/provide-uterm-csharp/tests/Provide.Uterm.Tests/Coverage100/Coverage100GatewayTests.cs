@@ -100,10 +100,7 @@ public sealed class Coverage100GatewayTests
     [Fact]
     public async Task Connect_failure_to_a_closed_port_propagates()
     {
-        var probe = new TcpListener(IPAddress.Loopback, 0);
-        probe.Start();
-        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
+        var port = FreePort();
         await Assert.ThrowsAnyAsync<Exception>(() =>
             GatewayDrive.RunAsync(new ScriptedDuplexStream(), $"ws://127.0.0.1:{port}/ws"));
     }
@@ -186,15 +183,6 @@ public sealed class Coverage100GatewayTests
         await stopped;
         using var late = new TcpClient();
         await Assert.ThrowsAsync<SocketException>(() => late.ConnectAsync(IPAddress.Loopback, port));
-    }
-
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var port = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return port;
     }
 
     private static async Task AssertClosedByServerAsync(int port)

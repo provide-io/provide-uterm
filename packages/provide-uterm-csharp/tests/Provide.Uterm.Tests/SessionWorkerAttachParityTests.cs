@@ -30,14 +30,6 @@ namespace Provide.Uterm.Tests;
 /// </summary>
 public sealed class SessionWorkerAttachParityTests
 {
-    private static int FreePort()
-    {
-        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
-    }
 
     private static async Task<(UtermServer Server, HttpClient Http, int Port)> StartAsync()
     {

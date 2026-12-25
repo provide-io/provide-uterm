@@ -37,15 +37,6 @@ public sealed class ServerIntegrationHostRestTests
         return def;
     }
 
-    private static int FreePort()
-    {
-        var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        l.Start();
-        var p = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return p;
-    }
-
     private static async Task<(UtermServer Server, HttpClient Http, string Token, TermHub Hub)> StartAsync()
     {
         var port = FreePort();

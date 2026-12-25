@@ -108,7 +108,7 @@ public sealed class Coverage100CliTests
     [Fact]
     public void Listen_hands_each_telnet_client_to_the_gateway_pump()
     {
-        var port = C100Server.FreePort();
+        var port = FreePort();
         var o = new StringWriter();
         var code = WithWait(
             () =>
@@ -128,7 +128,7 @@ public sealed class Coverage100CliTests
 
                 Assert.Equal(0, n);
             },
-            () => Root.Execute(new[] { "listen", $"ws://127.0.0.1:{C100Server.FreePort()}/ws", "--host", "127.0.0.1", "--port", port.ToString() }, o, o));
+            () => Root.Execute(new[] { "listen", $"ws://127.0.0.1:{FreePort()}/ws", "--host", "127.0.0.1", "--port", port.ToString() }, o, o));
         Assert.Equal(0, code);
         Assert.Contains("telnet gateway", o.ToString(), StringComparison.Ordinal);
     }
@@ -161,7 +161,7 @@ public sealed class Coverage100CliTests
         try
         {
             var o = new StringWriter();
-            Assert.Equal(0, Root.Execute(new[] { "server", "--host", "127.0.0.1", "--port", C100Server.FreePort().ToString(), "--once" }, o, o));
+            Assert.Equal(0, Root.Execute(new[] { "server", "--host", "127.0.0.1", "--port", FreePort().ToString(), "--once" }, o, o));
             Assert.Contains(TestModeBanner.Warning, o.ToString(), StringComparison.Ordinal);
         }
         finally
@@ -175,7 +175,7 @@ public sealed class Coverage100CliTests
     [Fact]
     public async Task Manager_handler_fault_answers_500_and_survives_a_500_that_cannot_be_written()
     {
-        var mgr = new AgentManager(new ManagerConfig { Host = "127.0.0.1", Port = C100Server.FreePort() });
+        var mgr = new AgentManager(new ManagerConfig { Host = "127.0.0.1", Port = FreePort() });
         await using var server = new ManagerServer(mgr);
         var statuses = new List<int>();
         server.WriteResponse = (ctx, status, _) =>

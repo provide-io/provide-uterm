@@ -196,7 +196,7 @@ public sealed class Coverage100ServerMiscTests
         await using var target = new TinyHttpServer(n => n == 1 ? 500 : 200);
         var cfg = UtermServerConfig.Default();
         cfg.Server.Host = "127.0.0.1";
-        cfg.Server.Port = C100Server.FreePort();
+        cfg.Server.Port = FreePort();
         cfg.Auth.Mode = "jwt";
         cfg.Auth.JwtPublicKeyPem = "factory-secret-factory-secret-factory-secret";
         cfg.Auth.WorkerBearerToken = "factory-worker";

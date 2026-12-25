@@ -292,13 +292,4 @@ public class LiveParityPhase2Tests
         tr.MaxMessageBytes = 0;
         Assert.Equal(WebSocketTransport.DefaultMaxMessageBytes, tr.MaxMessageBytes);
     }
-
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var p = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return p;
-    }
 }

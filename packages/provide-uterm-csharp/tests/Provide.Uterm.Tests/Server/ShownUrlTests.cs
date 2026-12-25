@@ -174,7 +174,7 @@ public sealed class ShownUrlTests
     {
         using var said = new StringWriter();
         using var errors = new StringWriter();
-        var code = Root.Execute([.. args, args[0] == "proxy" ? "--bind" : "--host", "127.0.0.1", "--port", $"{Coverage100.C100Server.FreePort()}", "--once"], said, errors);
+        var code = Root.Execute([.. args, args[0] == "proxy" ? "--bind" : "--host", "127.0.0.1", "--port", $"{FreePort()}", "--once"], said, errors);
         Assert.Equal((0, ""), (code, errors.ToString()));
         Assert.Contains("ws://***@127.0.0.1:9/ws?***", said.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain(Password, said.ToString(), StringComparison.Ordinal);

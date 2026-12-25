@@ -26,14 +26,6 @@ namespace Provide.Uterm.Tests;
 /// <summary>Final push from ~94.5% to ≥95%.</summary>
 public class CoverageTo95Wave4Tests
 {
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var p = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return p;
-    }
 
     [Fact]
     public async Task Recording_InMemoryOffset_And_LocalFileLazyOpen()

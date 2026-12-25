@@ -397,15 +397,6 @@ public class GuiRestAndPngTests
         return ((int)resp.StatusCode, await resp.Content.ReadAsStringAsync());
     }
 
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var port = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return port;
-    }
-
     private const string TestTenant = "acme";
 
     private static async Task<string> CreateGraphicalTargetAsync(

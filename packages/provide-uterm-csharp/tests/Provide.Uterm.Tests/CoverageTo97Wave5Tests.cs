@@ -27,14 +27,6 @@ namespace Provide.Uterm.Tests;
 /// <summary>Push gate coverage from ~95% toward Go's ~97% floor.</summary>
 public class CoverageTo97Wave5Tests
 {
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var p = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return p;
-    }
 
     [Fact]
     public void VtStream_C1_Escape_Osc_And_DispatchEscape()

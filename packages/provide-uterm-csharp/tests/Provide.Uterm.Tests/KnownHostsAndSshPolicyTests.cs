@@ -127,7 +127,7 @@ public class KnownHostsAndSshPolicyTests
     {
         // Closed port → connection error after host-key policy allows insecure.
         var tr = new SshTransport();
-        var closed = FreeClosedPort();
+        var closed = FreePort();
         await Assert.ThrowsAnyAsync<Exception>(() =>
             tr.ConnectAsync("127.0.0.1", closed, new ConnectOptions
             {
@@ -203,7 +203,7 @@ public class KnownHostsAndSshPolicyTests
         e = new StringWriter();
         o = new StringWriter();
         // --once with insecure should start and stop without connecting SSH
-        var port = FreeClosedPort();
+        var port = FreePort();
         code = Provide.Uterm.Cli.Root.Execute(
             new[]
             {
@@ -212,14 +212,5 @@ public class KnownHostsAndSshPolicyTests
             }, o, e);
         Assert.Equal(0, code);
         Assert.Contains("proxy ready", o.ToString(), StringComparison.OrdinalIgnoreCase);
-    }
-
-    private static int FreeClosedPort()
-    {
-        var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        l.Start();
-        var port = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return port;
     }
 }

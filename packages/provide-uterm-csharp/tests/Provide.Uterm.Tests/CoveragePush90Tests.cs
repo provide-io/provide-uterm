@@ -130,14 +130,10 @@ public class CoveragePush90Tests
         Assert.NotEmpty(alias.Feed("z"));
     }
 
-
     [Fact]
     public async Task ManagerServer_Auth_Stop_Delete_NotFound()
     {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
+        var port = FreePort();
 
         var mgr = new AgentManager(new ManagerConfig
         {
@@ -193,15 +189,6 @@ public class CoveragePush90Tests
         Assert.Equal(0, ManagerHost.Run(["--version"]));
         Assert.Equal(0, ManagerHost.Run(["--once", "--host", "127.0.0.1", "--port", "0"]));
         Assert.Equal(0, await ManagerProgram.RunAsync(["help"]));
-    }
-
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var port = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return port;
     }
 
     [Fact]

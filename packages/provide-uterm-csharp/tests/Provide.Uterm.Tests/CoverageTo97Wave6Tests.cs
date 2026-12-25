@@ -39,15 +39,6 @@ public class CoverageTo97Wave6Tests : IDisposable
         ManagerProgram.WaitForCancel = _prevMgrWait;
     }
 
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var p = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return p;
-    }
-
     [Fact]
     public void Cli_NonOnce_Paths_Via_WaitForCancel_Hook()
     {
