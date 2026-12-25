@@ -88,6 +88,7 @@ def _principal(subject_id: str = "alice") -> SimpleNamespace:
 def _authz(*, can_create: bool = True) -> MagicMock:
     az = MagicMock(name="authz")
     az.can_create_session = AsyncMock(return_value=can_create)
+    az.can_use_connector = AsyncMock(side_effect=lambda _p, connector_type: connector_type != "ushell")
     return az
 
 
@@ -166,6 +167,17 @@ class TestQuickConnectAuthorization:
         await _run_connect({}, authz_obj=az, principal=principal)
 
         az.can_create_session.assert_awaited_once_with(principal)
+        az.can_use_connector.assert_awaited_once_with(principal, "ssh")
+
+    async def test_a_kind_for_admins_is_a_403(self) -> None:
+        reg = _registry()
+        req = _request(registry=reg, authz_obj=_authz())
+
+        with pytest.raises(HTTPException) as exc:
+            await _handler()(req, {"connector_type": " ushell "})
+
+        assert (exc.value.status_code, exc.value.detail) == (403, "insufficient privileges")
+        reg.create_session.assert_not_awaited()
 
 
 # ===========================================================================

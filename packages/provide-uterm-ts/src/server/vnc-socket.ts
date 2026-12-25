@@ -17,7 +17,7 @@ import { dialConsole } from "../gui/index.ts";
 import { canInject } from "../policy/index.ts";
 import type { ServerPrincipal } from "../serverauth/index.ts";
 import { type ByteSource, DEFAULT_UPDATE_DRIVE_INTERVAL_S, runHumanRelay } from "../vnc/index.ts";
-import { canMutateSession, highestRole } from "./authorization.ts";
+import { highestRole } from "./authorization.ts";
 import { type AppServices, type RouteCall, refusal, type ServerFeature } from "./feature.ts";
 import { graphicalTargetsOf } from "./graphical-target-routes.ts";
 import { blocksPrivate } from "./gui-routes.ts";
@@ -36,7 +36,12 @@ export const CONSOLE_WRITE_TIMEOUT_MS = 10_000;
 const NO_BYTE = /[^\0-\xff]/;
 
 /** Why `principal` may not have the console, or nothing. */
-function refused(app: AppServices, principal: ServerPrincipal, workerId: string, hijackId: string): string | undefined {
+async function refused(
+  app: AppServices,
+  principal: ServerPrincipal,
+  workerId: string,
+  hijackId: string,
+): Promise<string | undefined> {
   if (highestRole(principal) === "viewer") {
     return "insufficient privileges";
   }
@@ -48,7 +53,8 @@ function refused(app: AppServices, principal: ServerPrincipal, workerId: string,
     return "hijack lease not owned by caller";
   }
   const session = app.registry.definition(workerId);
-  return session !== undefined && canMutateSession(principal, session, "graphical.session.attach")
+  return session !== undefined &&
+    (await app.hub.authorization.canMutateSession(principal, session, "graphical.session.attach"))
     ? undefined
     : "insufficient privileges";
 }
@@ -107,7 +113,7 @@ function openRelay(app: AppServices, { params, url, principal }: RouteCall): Soc
   const { logger } = app.hub;
   const targetId = lastQueryValue(url.searchParams, "target_id");
   return async (connection) => {
-    const reason = refused(app, principal, workerId, hijackId);
+    const reason = await refused(app, principal, workerId, hijackId);
     if (reason !== undefined) {
       logger.info({ worker_id: workerId, reason }, "gui_vnc_denied");
       connection.close(NOT_ALLOWED, reason);

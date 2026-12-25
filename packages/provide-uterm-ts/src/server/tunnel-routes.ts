@@ -1,0 +1,223 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+/**
+ * Sessions made in one request: a connection to somewhere, and a tunnel by which
+ * somebody shares a session of their own machine.
+ *
+ * Port of the Python module `provide.uterm.server.routes.tunnels` and of the
+ * short links of `provide.uterm.server.app.routes_wiring`.
+ */
+
+import { randomUUID } from "node:crypto";
+import { pyTruthy } from "../connectors/overlay.ts";
+import { pyStr, pyStrip } from "../pycompat/index.ts";
+import { auditEvent } from "./audit-event.ts";
+import {
+  type AppServices,
+  malformedId,
+  type RouteCall,
+  refusal,
+  type ServerFeature,
+  settingsOf,
+  sharedRoute,
+} from "./feature.ts";
+import { mountPrefix } from "./page-html.ts";
+import { publicBaseUrl } from "./public-url.ts";
+import { jsonObject, wholeNumber } from "./request-body.ts";
+import { answered, INSUFFICIENT_PRIVILEGES } from "./session-access.ts";
+import { linkCookie } from "./share-link.ts";
+import { type TunnelGrant, type TunnelSettings, tunnelsOf } from "./tunnels.ts";
+
+/** What a request may say of the session. All the rest is for its connector. */
+const SESSION_FIELDS = new Set([
+  "connector_type",
+  "display_name",
+  "input_mode",
+  "tags",
+  "auto_start",
+  "visibility",
+  "owner",
+  "recording_enabled",
+  "ephemeral",
+]);
+
+/** The shortest a tunnel's tokens may live, in seconds, and the longest as a multiple of the setting. */
+const MIN_TTL_S = 60;
+const MAX_TTL_FACTOR = 24;
+
+const text = (value: unknown): string => pyStrip(pyStr(value));
+const newId = (prefix: string): string => `${prefix}-${randomUUID().replaceAll("-", "").slice(0, 12)}`;
+const appPrefix = (app: AppServices): string => mountPrefix(settingsOf<{ app_path: string }>(app, "ui").app_path);
+
+/** The body of a request from somebody who may make sessions, or the refusal. */
+async function wanted(
+  app: AppServices,
+  { principal, request }: RouteCall,
+): Promise<Record<string, unknown> | Response> {
+  return (await app.hub.authorization.canCreateSession(principal))
+    ? jsonObject(request)
+    : refusal(403, INSUFFICIENT_PRIVILEGES);
+}
+
+/** `POST /api/connect`: a session of the caller's that lasts as long as somebody looks at it. */
+async function quickConnect(app: AppServices, call: RouteCall): Promise<Response> {
+  const body = await wanted(app, call);
+  if (body instanceof Response) {
+    return body;
+  }
+  const { connector_type = "ssh", input_mode = "open", display_name, tags, recording_enabled } = body;
+  const connectorType = text(connector_type);
+  const sessionId = newId("connect");
+  const session = {
+    session_id: sessionId,
+    display_name: (pyTruthy(display_name) && text(display_name)) || connectorType,
+    connector_type: connectorType,
+    connector_config: Object.fromEntries(Object.entries(body).filter(([name]) => !SESSION_FIELDS.has(name))),
+    input_mode: text(input_mode),
+    tags: Array.isArray(tags) ? tags.map(text).filter((tag) => tag !== "") : [],
+    auto_start: true,
+    ephemeral: true,
+    visibility: "private",
+    owner: call.principal.subject_id,
+    ...(pyTruthy(recording_enabled) && { recording_enabled: true }),
+  };
+  return answered(async () => {
+    const status = await app.sessions.create(session);
+    // Nothing of what the connector was given: it may be a password.
+    auditEvent(app, call, "session.create", sessionId, { connector_type: connectorType, ephemeral: true });
+    return { url: `${appPrefix(app)}/session/${sessionId}`, ...status };
+  });
+}
+
+/** What the program that shares is told, once. */
+function links(app: AppServices, call: RouteCall, tunnelId: string, grant: TunnelGrant) {
+  const base = publicBaseUrl(app, call);
+  return {
+    ws_endpoint: `${base.replace(/^http/, "ws")}/tunnel/${tunnelId}`,
+    worker_token: grant.workerToken,
+    share_url: `${base}/s/${tunnelId}?invite=${grant.shareInvite}`,
+    control_url: `${base}/s/${tunnelId}?invite=${grant.controlInvite}`,
+    expires_at: grant.expiresAt,
+  };
+}
+
+/** `POST /api/tunnels`: a session that a program elsewhere shares, and the links to it. */
+async function createTunnel(app: AppServices, call: RouteCall): Promise<Response> {
+  const body = await wanted(app, call);
+  if (body instanceof Response) {
+    return body;
+  }
+  const { token_ttl_s: defaultTtlS } = settingsOf<TunnelSettings>(app, "tunnel");
+  const asked = wholeNumber(body, "ttl_s");
+  if (asked instanceof Response) {
+    return asked;
+  }
+  const ttlS = Math.max(MIN_TTL_S, Math.min(asked ?? defaultTtlS, defaultTtlS * MAX_TTL_FACTOR));
+  const { tunnel_type = "terminal", display_name } = body;
+  const type = text(tunnel_type);
+  const name = pyTruthy(display_name) ? text(display_name) : "tunnel";
+  const tunnelId = newId("tunnel");
+  return answered(async () => {
+    // The caller's own, and private: whoever else is to see it needs a link.
+    const session = {
+      session_id: tunnelId,
+      display_name: name,
+      connector_type: "websocket",
+      connector_config: { tunnel_type: type },
+      input_mode: "open",
+      auto_start: false,
+      ephemeral: true,
+      owner: call.principal.subject_id,
+      visibility: "private",
+      recording_enabled: true,
+    };
+    await app.sessions.create(session, { dials: false });
+    const grant = tunnelsOf(app).open(tunnelId, { type, ttlS, clientAddress: call.clientAddress });
+    auditEvent(app, call, "tunnel.create", tunnelId, { tunnel_type: type, ttl_s: ttlS });
+    return { tunnel_id: tunnelId, display_name: name, tunnel_type: type, ...links(app, call, tunnelId, grant) };
+  });
+}
+
+/** Whether the caller administers the server or owns a session. */
+async function manages({ hub, registry }: AppServices, { principal }: RouteCall, sessionId: string): Promise<boolean> {
+  const session = registry.definition(sessionId);
+  return (
+    session === undefined ||
+    (await hub.authorization.isAdmin(principal)) ||
+    (await hub.authorization.isOwner(principal, session))
+  );
+}
+
+/** `DELETE /api/tunnels/{tunnel_id}/tokens`: whoever has a link does not get in with it any more. */
+async function revokeTokens(app: AppServices, call: RouteCall): Promise<Response> {
+  const tunnelId = call.params.tunnel_id as string;
+  if (!(await manages(app, call, tunnelId))) {
+    return refusal(403, INSUFFICIENT_PRIVILEGES);
+  }
+  const found = tunnelsOf(app).end(tunnelId);
+  app.hub.logger.info({ session_id: tunnelId, found }, "tunnel_token_revoked");
+  auditEvent(app, call, "tunnel.tokens.revoke", tunnelId);
+  return Response.json({ ok: true, session_id: tunnelId });
+}
+
+/** `POST /api/tunnels/{tunnel_id}/tokens/rotate`: new links and a new token, and the old ones are worth nothing. */
+async function rotateTokens(app: AppServices, call: RouteCall): Promise<Response> {
+  const tunnelId = call.params.tunnel_id as string;
+  if (app.registry.definition(tunnelId) === undefined) {
+    return refusal(404, `unknown session: ${tunnelId}`);
+  }
+  if (!(await manages(app, call, tunnelId))) {
+    return refusal(403, INSUFFICIENT_PRIVILEGES);
+  }
+  const type = tunnelsOf(app).typeOf(tunnelId);
+  if (type === undefined) {
+    return refusal(404, `no tunnel tokens for ${tunnelId}`);
+  }
+  const { token_ttl_s: ttlS } = settingsOf<TunnelSettings>(app, "tunnel");
+  const grant = tunnelsOf(app).open(tunnelId, { type, ttlS, clientAddress: call.clientAddress });
+  auditEvent(app, call, "tunnel.tokens.rotate", tunnelId);
+  return Response.json({ tunnel_id: tunnelId, ...links(app, call, tunnelId, grant) });
+}
+
+/** `GET /s/{session_id}`: use up the invite of a link, and go to the page it is for without it. */
+async function shortLink(app: AppServices, { params, url }: RouteCall): Promise<Response> {
+  const sessionId = params.session_id as string;
+  const malformed = malformedId(sessionId);
+  if (malformed !== undefined) {
+    return malformed;
+  }
+  const tunnels = tunnelsOf(app);
+  let page = tunnels.typeOf(sessionId) === "http" ? "inspect" : "session";
+  const headers = new Headers();
+  const sent = url.searchParams.get("invite");
+  if (sent) {
+    const invite = tunnels.redeem(sessionId, sent);
+    if (invite === undefined) {
+      return refusal(403, "invalid or expired invite");
+    }
+    if (invite.role === "operator") {
+      page = "operator";
+    }
+    // Only the configuration says whether it is for encrypted connections, and never a header.
+    const { cookie_secure: secure, cookie_samesite: sameSite } = settingsOf<TunnelSettings>(app, "tunnel");
+    headers.set(
+      "set-cookie",
+      `${linkCookie(sessionId)}=${invite.tunnelToken}; HttpOnly; Path=/; SameSite=${sameSite}${secure ? "; Secure" : ""}`,
+    );
+  }
+  headers.set("location", `${appPrefix(app)}/${page}/${encodeURIComponent(sessionId)}`);
+  return new Response(null, { status: 302, headers });
+}
+
+export const TUNNELS: ServerFeature = {
+  routes: [
+    sharedRoute("tunnels.connect", quickConnect),
+    sharedRoute("tunnels.create", createTunnel),
+    sharedRoute("tunnels.revoke_token", revokeTokens),
+    sharedRoute("tunnels.rotate_token", rotateTokens),
+    { method: "GET", template: "/s/{session_id}", public: true, handle: shortLink },
+  ],
+};

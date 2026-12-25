@@ -24,6 +24,9 @@ import { handleHijackRequest } from "./hijack-routes.ts";
 /** Open to anyone. */
 const PUBLIC = ["GET /api/health", "GET /healthz", "GET /readyz"];
 
+/** Open to anyone, and leads to a page that is not. */
+const SHORT_LINK = ["GET /s/{session_id}"];
+
 /** Open to anyone, for a server that was told where the frontend is. */
 const FILES = ["GET /_terminal/{*path}", "HEAD /_terminal/{*path}"];
 
@@ -31,16 +34,22 @@ const FILES = ["GET /_terminal/{*path}", "HEAD /_terminal/{*path}"];
 const GUARDED = [
   "DELETE /api/fanout/groups/{group_id}",
   "DELETE /api/graphical-targets/{target_id}",
+  "DELETE /api/keys/{key_id}",
   "DELETE /api/profiles/{profile_id}",
   "DELETE /api/sessions",
   "DELETE /api/sessions/{session_id}",
   "DELETE /api/sessions/{session_id}/webhooks/{webhook_id}",
+  "DELETE /api/tunnels/{tunnel_id}/tokens",
   "GET /api/approvals",
   "GET /api/fanout/groups",
   "GET /api/graphical-targets",
   "GET /api/graphical-targets/{target_id}",
+  "GET /api/keys",
+  "GET /api/metrics",
+  "GET /api/metrics/prometheus",
   "GET /api/profiles",
   "GET /api/profiles/{profile_id}",
+  "GET /api/security-posture",
   "GET /api/sessions",
   "GET /api/sessions/{session_id}",
   "GET /api/sessions/{session_id}/events",
@@ -63,10 +72,12 @@ const GUARDED = [
   "PATCH /api/sessions/{session_id}",
   "POST /api/approvals/{request_id}/approve",
   "POST /api/approvals/{request_id}/reject",
+  "POST /api/connect",
   "POST /api/fanout/groups",
   "POST /api/fanout/groups/{group_id}/grants",
   "POST /api/fanout/groups/{group_id}/send",
   "POST /api/graphical-targets",
+  "POST /api/keys",
   "POST /api/profiles",
   "POST /api/profiles/{profile_id}/connect",
   "POST /api/sessions",
@@ -79,6 +90,8 @@ const GUARDED = [
   "POST /api/sessions/{session_id}/restart",
   "POST /api/sessions/{session_id}/viewers/revoke",
   "POST /api/sessions/{session_id}/webhooks",
+  "POST /api/tunnels",
+  "POST /api/tunnels/{tunnel_id}/tokens/rotate",
   "POST /worker/{worker_id}/disconnect_worker",
   "POST /worker/{worker_id}/gui/attach",
   "POST /worker/{worker_id}/hijack/acquire",
@@ -142,9 +155,10 @@ describe("a caller nobody knows", () => {
   ])("gets what is public with %s, and a 401 from everything else", async (_name, headers) => {
     const seen = await walk(headers);
     expect(seen.get(200)).toEqual(PUBLIC);
+    expect(seen.get(302)).toEqual(SHORT_LINK);
     expect(seen.get(401)).toEqual([...GUARDED, ...SOCKETS]);
     // The other methods of the same paths.
-    expect([...seen.keys()].sort()).toEqual([200, 401, 404, 405]);
+    expect([...seen.keys()].sort()).toEqual([200, 302, 401, 404, 405]);
     // Files, of which there is none by that name.
     expect(seen.get(404)).toEqual(FILES);
   });
@@ -170,7 +184,7 @@ describe("a caller nobody knows", () => {
   it("is not told whether an id is well formed", async () => {
     const seen = await walk({}, "not%20an%20id");
     expect(seen.get(401)).toEqual([...GUARDED, ...SOCKETS]);
-    expect(seen.get(422)).toBeUndefined();
+    expect(seen.get(422)).toEqual(SHORT_LINK);
   });
 });
 
@@ -212,12 +226,16 @@ describe("a session whose name is not in ASCII", () => {
     ["POST", `/worker/${S}/input_mode`, 422],
     ["POST", `/worker/${S}/disconnect_worker`, 404],
     ["POST", `/api/sessions/${S}/viewers/revoke`, 200],
+    ["GET", `/api/sessions/${S}`, 200],
+    ["GET", `/api/sessions/${S}/snapshot`, 200],
     // Two segments in one, and a name that is none.
     ["POST", "/worker/a%2Fb/hijack/acquire", 422],
     ["POST", "/worker/a.b/disconnect_worker", 422],
     ["POST", "/worker/%FF/input_mode", 422],
+    ["GET", "/api/sessions/a%2Fb", 422],
+    ["GET", "/api/sessions/%FF", 422],
   ])("is reached by it: %s %s", async (method, path, status) => {
     const server = serve([{ session_id: "café_端末" }]);
-    expect((await ask(server, method, path, {})).status).toBe(status);
+    expect((await ask(server, method, path, method === "GET" ? undefined : {})).status).toBe(status);
   });
 });

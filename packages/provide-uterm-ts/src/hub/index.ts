@@ -17,7 +17,6 @@ export * from "./frames.ts";
 export * from "./lease.ts";
 export * from "./models.ts";
 export * from "./output-redaction.ts";
-export * from "./pattern-safety.ts";
 export * from "./polling.ts";
 export * from "./presence.ts";
 export * from "./registry.ts";

@@ -18,7 +18,7 @@ function route(method: FeatureRoute["method"], path: string): FeatureRoute {
   return {
     method,
     template: `/worker/{worker_id}/${path}`,
-    async handle({ hub, registry, revocations }, { request, principal, clientAddress }) {
+    async handle({ hub, registry }, { request, principal, clientAddress }) {
       // Present, because the path is one of these.
       return (await handleHijackRequest(request, {
         hub,
@@ -26,7 +26,6 @@ function route(method: FeatureRoute["method"], path: string): FeatureRoute {
         principal,
         authenticated: true,
         clientAddress,
-        revocations,
       })) as Response;
     },
   };

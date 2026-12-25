@@ -5,7 +5,7 @@
 
 /** Reading what a request carries. */
 
-import { pyFloat } from "../pycompat/index.ts";
+import { pyFloat, pyInt } from "../pycompat/index.ts";
 import { refusal } from "./feature.ts";
 
 /** A JSON string, which stays as it is, or a number that Python writes and JSON does not have. */
@@ -45,4 +45,13 @@ export function finiteNumber(payload: Readonly<Record<string, unknown>>, key: st
   }
   const value = typeof raw === "string" ? pyFloat(raw) : raw;
   return typeof value === "number" && Number.isFinite(value) ? value : refusal(422, `${key} must be a finite number`);
+}
+
+/** An optional whole number, as Python's `int()` reads it, or the refusal. A flag is none anybody meant. */
+export function wholeNumber(payload: Readonly<Record<string, unknown>>, key: string): number | undefined | Response {
+  const raw = payload[key] ?? undefined;
+  if (raw === undefined) {
+    return undefined;
+  }
+  return (typeof raw === "boolean" ? undefined : pyInt(raw)) ?? refusal(422, `${key} must be a whole number`);
 }

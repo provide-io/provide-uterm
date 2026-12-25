@@ -106,9 +106,16 @@ export interface RevocablePrincipal extends AuthorizablePrincipal {
   claims?: Readonly<Record<string, unknown>> | undefined;
 }
 
-/** Whether a principal is a read-only share grant for one session. */
+/**
+ * Whether a principal is a read-only share grant for one session.
+ *
+ * Whoever holds a tunnel's link is none: a link has a revocation of its own, the
+ * rotation of the tunnel's tokens, and a cutoff would refuse the new link too.
+ */
 export function isShareViewer(principal: AuthorizablePrincipal, sessionId: string): boolean {
   return (
+    principal.tunnel_share !== true &&
+    principal.link === undefined &&
     (principal.admin_session_scope ?? null) === null &&
     principal.subject_id.startsWith(`share:${sessionId}:`) &&
     [...principal.roles].every((role) => role === "viewer")

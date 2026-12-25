@@ -10,6 +10,8 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
+import pytest
+
 from provide.uterm.shell.commands import CommandDispatcher
 
 
@@ -88,33 +90,14 @@ async def test_dispatch_strips_whitespace():
 
 
 # ---------------------------------------------------------------------------
-# py command
+# No command evaluates code
 # ---------------------------------------------------------------------------
 
 
-async def test_cmd_py_no_arg():
-    d = make_dispatcher()
-    frames = await d.dispatch("py")
-    assert "usage: py" in first_data(frames)
-
-
-async def test_cmd_py_expression():
-    d = make_dispatcher()
-    frames = await d.dispatch("py 2+2")
-    assert "4" in first_data(frames)
-
-
-async def test_cmd_py_no_output_shows_ok():
-    d = make_dispatcher()
-    frames = await d.dispatch("py None")
-    assert "ok" in first_data(frames)
-
-
-async def test_cmd_py_statement():
-    d = make_dispatcher()
-    frames = await d.dispatch("py x = 5")
-    # assignment → no result, shows "ok"
-    assert "ok" in first_data(frames)
+@pytest.mark.parametrize("line", ["py", "py 2+2", "PY print(1)", "python 2+2", "eval 2+2", "exec x = 1"])
+async def test_no_command_evaluates_code(line):
+    data = first_data(await make_dispatcher().dispatch(line))
+    assert f"unknown command: {line.split()[0].lower()!r}" in data
 
 
 # ---------------------------------------------------------------------------
@@ -220,11 +203,10 @@ async def test_help_cmd_kv():
     assert "usage" not in first_data(frames).lower() or "kv list" in first_data(frames)
 
 
-async def test_help_cmd_py():
+async def test_help_does_not_know_py():
     d = make_dispatcher()
-    frames = await d.dispatch("help py")
-    data = first_data(frames)
-    assert "py" in data
+    assert "no help for 'py'" in first_data(await d.dispatch("help py"))
+    assert "py <expr>" not in first_data(await d.dispatch("help"))
 
 
 async def test_help_cmd_bogus():

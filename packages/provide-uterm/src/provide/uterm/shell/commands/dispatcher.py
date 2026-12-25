@@ -19,12 +19,10 @@ from provide.uterm.shell._output import (
     heading,
     info_msg,
 )
-from provide.uterm.shell._sandbox import Sandbox
 from provide.uterm.shell.commands.cast import cmd_cast
 from provide.uterm.shell.commands.fetch import cmd_fetch
 from provide.uterm.shell.commands.help import _COMMAND_HELP, _HELP
 from provide.uterm.shell.commands.kv import cmd_kv, cmd_sessions, cmd_sessions_kill
-from provide.uterm.shell.commands.py import cmd_py
 from provide.uterm.shell.commands.render import cmd_render
 from provide.uterm.shell.commands.storage import cmd_storage
 
@@ -46,14 +44,10 @@ class CommandDispatcher:
                      CF env object with KV/DO bindings.
                  ``storage``
                      DO storage object (ctx.storage).
-
-        sandbox: :class:`~provide.uterm.shell._sandbox.Sandbox` instance
-                 for ``py`` commands.  A fresh one is created if omitted.
     """
 
-    def __init__(self, ctx: dict[str, Any], sandbox: Sandbox | None = None) -> None:
+    def __init__(self, ctx: dict[str, Any]) -> None:
         self._ctx = ctx
-        self._sandbox = sandbox or Sandbox({"ctx": ctx})
 
     async def dispatch(self, line: str) -> list[str] | AnimatedResult:
         """Process a completed *line* and return a list of raw output strings."""
@@ -89,9 +83,6 @@ class CommandDispatcher:
         if cmd == "clear":
             return ["\x1b[2J\x1b[H" + PROMPT]
 
-        if cmd == "py":
-            return await self._cmd_py(arg)
-
         if cmd == "sessions":
             if arg.startswith("kill ") or arg == "kill":
                 return await self._cmd_sessions_kill(arg[5:].strip() if arg.startswith("kill ") else "")
@@ -120,9 +111,6 @@ class CommandDispatcher:
     # ------------------------------------------------------------------
     # Command implementations — thin wrappers around topical submodules
     # ------------------------------------------------------------------
-
-    async def _cmd_py(self, source: str) -> list[str]:
-        return await cmd_py(self._sandbox, source)
 
     async def _cmd_sessions(self) -> list[str]:
         return await cmd_sessions(self._ctx)

@@ -95,11 +95,11 @@ function mounted(app: AppServices): FeatureRoute[] {
   // Read once: the names in it change with a build, and a build with a restart.
   const build = frontendDir === undefined ? { vite: undefined, vanilla: undefined } : readBuild(frontendDir, logger);
 
-  function show(kind: PageKind, call: RouteCall): Response {
+  async function show(kind: PageKind, call: RouteCall): Promise<Response> {
     const sessionId = call.params.session_id;
     let title = serverTitle;
     if (sessionId !== undefined) {
-      const session = malformedId(sessionId) ?? readableSession(app, call);
+      const session = malformedId(sessionId) ?? (await readableSession(app, call));
       if (session instanceof Response) {
         return session;
       }
@@ -117,7 +117,7 @@ function mounted(app: AppServices): FeatureRoute[] {
     ([path, kind]): FeatureRoute => ({
       method: "GET",
       template: literal(ui.app_path) + path,
-      handle: async (_app, call) => show(kind, call),
+      handle: (_app, call) => show(kind, call),
     }),
   );
   if (frontendDir === undefined) {

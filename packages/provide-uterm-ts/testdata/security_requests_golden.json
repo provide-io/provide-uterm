@@ -3143,5 +3143,1009 @@
       "sessions": [],
       "status": 200
     }
-  ]
+  ],
+  "ushell": {
+    "cases": [
+      {
+        "link": "share",
+        "listed": null,
+        "profiles": null,
+        "role": null,
+        "statuses": [
+          403,
+          403,
+          403,
+          403,
+          401,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          401,
+          401,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401
+        ],
+        "who": {}
+      },
+      {
+        "link": "share",
+        "listed": [],
+        "profiles": [],
+        "role": null,
+        "statuses": [
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403
+        ],
+        "who": {
+          "x-uterm-principal": "bob",
+          "x-uterm-role": "viewer"
+        }
+      },
+      {
+        "link": "share",
+        "listed": [],
+        "profiles": [],
+        "role": null,
+        "statuses": [
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403
+        ],
+        "who": {
+          "x-uterm-principal": "bob",
+          "x-uterm-role": "operator"
+        }
+      },
+      {
+        "link": "share",
+        "listed": [],
+        "profiles": [],
+        "role": null,
+        "statuses": [
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403
+        ],
+        "who": {
+          "x-uterm-principal": "alice",
+          "x-uterm-role": "operator"
+        }
+      },
+      {
+        "link": "share",
+        "listed": [
+          "s1",
+          "s2"
+        ],
+        "profiles": [
+          "p1"
+        ],
+        "role": "admin",
+        "statuses": [
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          404,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200
+        ],
+        "who": {
+          "x-uterm-principal": "carol",
+          "x-uterm-role": "admin"
+        }
+      },
+      {
+        "link": "control",
+        "listed": null,
+        "profiles": null,
+        "role": null,
+        "statuses": [
+          403,
+          403,
+          403,
+          403,
+          401,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          401,
+          401,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401
+        ],
+        "who": {}
+      },
+      {
+        "link": "control",
+        "listed": [],
+        "profiles": [],
+        "role": null,
+        "statuses": [
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403
+        ],
+        "who": {
+          "x-uterm-principal": "bob",
+          "x-uterm-role": "viewer"
+        }
+      },
+      {
+        "link": "control",
+        "listed": [],
+        "profiles": [],
+        "role": null,
+        "statuses": [
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403
+        ],
+        "who": {
+          "x-uterm-principal": "bob",
+          "x-uterm-role": "operator"
+        }
+      },
+      {
+        "link": "control",
+        "listed": [],
+        "profiles": [],
+        "role": null,
+        "statuses": [
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403
+        ],
+        "who": {
+          "x-uterm-principal": "alice",
+          "x-uterm-role": "operator"
+        }
+      },
+      {
+        "link": "control",
+        "listed": [
+          "s1",
+          "s2"
+        ],
+        "profiles": [
+          "p1"
+        ],
+        "role": "admin",
+        "statuses": [
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          404,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200
+        ],
+        "who": {
+          "x-uterm-principal": "carol",
+          "x-uterm-role": "admin"
+        }
+      },
+      {
+        "link": null,
+        "listed": null,
+        "profiles": null,
+        "role": null,
+        "statuses": [
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401,
+          401
+        ],
+        "who": {}
+      },
+      {
+        "link": null,
+        "listed": [],
+        "profiles": [],
+        "role": null,
+        "statuses": [
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403
+        ],
+        "who": {
+          "x-uterm-principal": "bob",
+          "x-uterm-role": "viewer"
+        }
+      },
+      {
+        "link": null,
+        "listed": [],
+        "profiles": [],
+        "role": null,
+        "statuses": [
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403
+        ],
+        "who": {
+          "x-uterm-principal": "bob",
+          "x-uterm-role": "operator"
+        }
+      },
+      {
+        "link": null,
+        "listed": [],
+        "profiles": [],
+        "role": null,
+        "statuses": [
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403,
+          403
+        ],
+        "who": {
+          "x-uterm-principal": "alice",
+          "x-uterm-role": "operator"
+        }
+      },
+      {
+        "link": null,
+        "listed": [
+          "s1",
+          "s2"
+        ],
+        "profiles": [
+          "p1"
+        ],
+        "role": "admin",
+        "statuses": [
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          404,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200,
+          200
+        ],
+        "who": {
+          "x-uterm-principal": "carol",
+          "x-uterm-role": "admin"
+        }
+      }
+    ],
+    "requests": [
+      {
+        "body": null,
+        "method": "GET",
+        "path": "/api/sessions/s1"
+      },
+      {
+        "body": null,
+        "method": "GET",
+        "path": "/api/sessions/s1/snapshot"
+      },
+      {
+        "body": null,
+        "method": "GET",
+        "path": "/api/sessions/s1/events"
+      },
+      {
+        "body": null,
+        "method": "GET",
+        "path": "/api/sessions/s1/recording"
+      },
+      {
+        "body": null,
+        "method": "GET",
+        "path": "/api/sessions/s2"
+      },
+      {
+        "body": {
+          "input_mode": "open"
+        },
+        "method": "POST",
+        "path": "/api/sessions/s1/mode"
+      },
+      {
+        "body": {
+          "owner": "me"
+        },
+        "method": "POST",
+        "path": "/worker/s1/hijack/acquire"
+      },
+      {
+        "body": {},
+        "method": "POST",
+        "path": "/worker/s1/hijack/{lease}/release"
+      },
+      {
+        "body": {
+          "visibility": "public"
+        },
+        "method": "PATCH",
+        "path": "/api/sessions/s1"
+      },
+      {
+        "body": {
+          "owner": "bob"
+        },
+        "method": "PATCH",
+        "path": "/api/sessions/s1"
+      },
+      {
+        "body": null,
+        "method": "DELETE",
+        "path": "/api/sessions/s1"
+      },
+      {
+        "body": {},
+        "method": "POST",
+        "path": "/api/sessions/s1/connect"
+      },
+      {
+        "body": {},
+        "method": "POST",
+        "path": "/api/sessions/s1/disconnect"
+      },
+      {
+        "body": {},
+        "method": "POST",
+        "path": "/api/sessions/s1/restart"
+      },
+      {
+        "body": {},
+        "method": "POST",
+        "path": "/api/sessions/s1/clear"
+      },
+      {
+        "body": {},
+        "method": "POST",
+        "path": "/api/sessions/s1/analyze"
+      },
+      {
+        "body": {
+          "label": "x"
+        },
+        "method": "POST",
+        "path": "/api/sessions/s1/annotate"
+      },
+      {
+        "body": null,
+        "method": "GET",
+        "path": "/api/sessions/s1/webhooks"
+      },
+      {
+        "body": {
+          "url": "https://8.8.8.8/hook"
+        },
+        "method": "POST",
+        "path": "/api/sessions/s1/webhooks"
+      },
+      {
+        "body": null,
+        "method": "DELETE",
+        "path": "/api/sessions/s1/webhooks/w1"
+      },
+      {
+        "body": null,
+        "method": "POST",
+        "path": "/api/sessions/s1/viewers/revoke"
+      },
+      {
+        "body": {},
+        "method": "POST",
+        "path": "/api/tunnels/s1/tokens/rotate"
+      },
+      {
+        "body": null,
+        "method": "DELETE",
+        "path": "/api/tunnels/s1/tokens"
+      },
+      {
+        "body": null,
+        "method": "GET",
+        "path": "/api/sessions/s1/events/watch?timeout_ms=100"
+      },
+      {
+        "body": null,
+        "method": "GET",
+        "path": "/worker/s1/hijack/{lease}/snapshot"
+      },
+      {
+        "body": null,
+        "method": "GET",
+        "path": "/worker/s1/hijack/{lease}/events"
+      },
+      {
+        "body": {
+          "keys": "help\r"
+        },
+        "method": "POST",
+        "path": "/worker/s1/hijack/{lease}/send"
+      },
+      {
+        "body": {},
+        "method": "POST",
+        "path": "/worker/s1/hijack/{lease}/step"
+      },
+      {
+        "body": {},
+        "method": "POST",
+        "path": "/worker/s1/hijack/{lease}/heartbeat"
+      },
+      {
+        "body": {
+          "input_mode": "open"
+        },
+        "method": "POST",
+        "path": "/worker/s1/input_mode"
+      },
+      {
+        "body": {
+          "worker_ids": [
+            "s1"
+          ]
+        },
+        "method": "POST",
+        "path": "/api/fanout/groups"
+      },
+      {
+        "body": {
+          "connector_type": "ushell",
+          "session_id": "s3"
+        },
+        "method": "POST",
+        "path": "/api/sessions"
+      },
+      {
+        "body": {
+          "connector_type": "ushell"
+        },
+        "method": "POST",
+        "path": "/api/connect"
+      },
+      {
+        "body": {
+          "connector_type": " ushell "
+        },
+        "method": "POST",
+        "path": "/api/connect"
+      },
+      {
+        "body": {
+          "connector_type": "ushell",
+          "name": "x"
+        },
+        "method": "POST",
+        "path": "/api/profiles"
+      },
+      {
+        "body": null,
+        "method": "GET",
+        "path": "/api/profiles/p1"
+      },
+      {
+        "body": {
+          "name": "y"
+        },
+        "method": "PUT",
+        "path": "/api/profiles/p1"
+      },
+      {
+        "body": {},
+        "method": "POST",
+        "path": "/api/profiles/p1/connect"
+      },
+      {
+        "body": null,
+        "method": "DELETE",
+        "path": "/api/profiles/p1"
+      }
+    ]
+  }
 }

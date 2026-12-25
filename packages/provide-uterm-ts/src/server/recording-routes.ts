@@ -27,11 +27,10 @@
 import { realpathSync } from "node:fs";
 import { basename, relative, sep } from "node:path";
 import type { RecordingStore } from "../recording/index.ts";
-import type { ServerPrincipal } from "../serverauth/index.ts";
-import { canReadSession, hasCapability } from "./authorization.ts";
 import { type AppServices, type RouteCall, refusal, type ServerFeature, sharedRoute } from "./feature.ts";
 import { fileResponse } from "./file-response.ts";
 import { checkInt, checkString, lastQueryValue, type QueryError, validationFailure } from "./query-params.ts";
+import { sessionFor } from "./session-access.ts";
 import type { SessionDefinition, SessionRuntimeStatus } from "./session-status.ts";
 
 /** Where recordings are, and how to make what is buffered readable. */
@@ -42,14 +41,6 @@ export interface RecordingAccess {
   readonly recordingDirectory: string;
   /** Write out what a session's recording has buffered. */
   flushRecording(sessionId: string): Promise<void>;
-}
-
-/** The capability that reading a recording needs beyond reading its session. */
-export const RECORDING_READ_CAPABILITY = "session.recording.read";
-
-/** The reference's `can_read_recording`. */
-export function canReadRecording(principal: ServerPrincipal, session: SessionDefinition): boolean {
-  return canReadSession(principal, session) && hasCapability(principal, RECORDING_READ_CAPABILITY);
 }
 
 /** The page size when none is asked for, the reference's `Query` default. */
@@ -125,20 +116,13 @@ function resolvesInside(path: string | null, directory: string): boolean {
 }
 
 /** The session a route names, or the refusal for why its recording cannot be read. */
-function readable(app: AppServices, { params, principal }: RouteCall): SessionDefinition | Response {
-  const sessionId = params.session_id as string;
-  const definition = app.registry.definition(sessionId);
-  if (definition === undefined) {
-    return refusal(404, `unknown session: ${sessionId}`);
-  }
-  if (!canReadRecording(principal, definition) || app.revocations.revoked(principal, sessionId)) {
-    return refusal(403, "insufficient privileges");
-  }
-  return definition;
+function readable(app: AppServices, call: RouteCall): Promise<SessionDefinition | Response> {
+  const { principal } = call;
+  return sessionFor(app, call, (session) => app.hub.authorization.canReadRecording(principal, session));
 }
 
 async function meta(app: AppServices, call: RouteCall): Promise<Response> {
-  const definition = readable(app, call);
+  const definition = await readable(app, call);
   if (definition instanceof Response) {
     return definition;
   }
@@ -154,7 +138,7 @@ async function entries(app: AppServices, call: RouteCall): Promise<Response> {
   if (Array.isArray(query)) {
     return validationFailure(query);
   }
-  const definition = readable(app, call);
+  const definition = await readable(app, call);
   if (definition instanceof Response) {
     return definition;
   }
@@ -163,7 +147,7 @@ async function entries(app: AppServices, call: RouteCall): Promise<Response> {
 }
 
 async function download(app: AppServices, call: RouteCall): Promise<Response> {
-  const definition = readable(app, call);
+  const definition = await readable(app, call);
   if (definition instanceof Response) {
     return definition;
   }

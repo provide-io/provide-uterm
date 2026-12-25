@@ -544,3 +544,66 @@ describe("the REST rate ceilings the hub runs on", () => {
     expect(budget(() => hub.limiter.allowRestAcquire("a"))).toBe(1);
   });
 });
+
+describe("a browser that is being let in", () => {
+  interface StateRow {
+    name: string;
+    steps: string[];
+    released: Record<string, unknown>[];
+  }
+  const { startup_states: rows } = loadGolden<{ startup_states: StateRow[] }>("security_output_golden.json");
+
+  /** What `steps` do to the worker w1, whose driver is the browser `driver`. */
+  async function run(hub: SessionHub, driver: WorkerSocket, steps: readonly string[]): Promise<void> {
+    for (const step of steps) {
+      if (step === "hijack") {
+        await hub.lease.tryAcquireWs("w1", driver);
+        await hub.router.broadcastHijackState("w1");
+      } else if (step === "release") {
+        await hub.lease.tryReleaseWs("w1", driver);
+        await hub.router.broadcastHijackState("w1");
+      } else if (step === "open" || step === "hijack mode") {
+        await hub.setInputMode("w1", step === "open" ? "open" : "hijack");
+      } else {
+        await hub.router.broadcast("w1", { type: step });
+      }
+    }
+  }
+
+  it.each(rows)("is told at the end what happened meanwhile: $name", async ({ steps, released }) => {
+    const { hub } = hubWithClock();
+    const [driver, late] = [worker(), worker()];
+    await hub.connections.registerWorker("w1", worker());
+    await hub.connections.registerBrowser("w1", driver, "admin");
+    await hub.connections.registerBrowser("w1", late, "viewer", { deferBroadcast: true });
+    await run(hub, driver, steps);
+    expect(late.sent).toEqual([]);
+    await hub.connections.activateBrowserBroadcasts("w1", late);
+    const told = late.sent.map(({ ts: _ts, ...frame }) =>
+      typeof frame.lease_expires_at === "number" ? { ...frame, lease_expires_at: "a time" } : frame,
+    );
+    expect(told).toEqual(released);
+  });
+
+  it("is told that the session is its own, if it is", async () => {
+    const { hub } = hubWithClock();
+    const late = worker();
+    await hub.connections.registerWorker("w1", worker());
+    await hub.connections.registerBrowser("w1", late, "admin", { deferBroadcast: true });
+    await run(hub, late, ["hijack"]);
+    await hub.connections.activateBrowserBroadcasts("w1", late);
+    expect(late.sent).toMatchObject([{ type: "hijack_state", owner: "me" }]);
+  });
+
+  it("is told nothing of a worker that nobody knows any more", async () => {
+    const { hub } = hubWithClock();
+    const [driver, late] = [worker(), worker()];
+    await hub.connections.registerWorker("w1", worker());
+    await hub.connections.registerBrowser("w1", driver, "admin");
+    await hub.connections.registerBrowser("w1", late, "viewer", { deferBroadcast: true });
+    await run(hub, driver, ["hijack"]);
+    vi.spyOn(hub.registry, "get").mockReturnValue(undefined);
+    await hub.connections.activateBrowserBroadcasts("w1", late);
+    expect(late.sent).toEqual([]);
+  });
+});
