@@ -19,6 +19,7 @@
  * for something in between.
  */
 
+import type { HijackSession } from "../hub/index.ts";
 import { TokenBucket } from "../ratelimit/ratelimit.ts";
 import {
   attachmentFields,
@@ -30,7 +31,7 @@ import {
 } from "./attachment.ts";
 import type { CloudflareConfig } from "./config.ts";
 import { FlowController, PAUSE } from "./flow-control.ts";
-import { updateKvSession } from "./registry.ts";
+import { KV_REFRESH_S, updateKvSession } from "./registry.ts";
 import { SessionEntry } from "./session-entry.ts";
 import { broadcastHijackState, type HijackStateInput, hijackStateFrame } from "./session-io.ts";
 import {
@@ -161,10 +162,15 @@ export class Session {
     return `${BROWSER_OWNER}${this.registry.resumeTokens.get(id) ?? id}`;
   }
 
+  /** The lease of the hijack, if this is the browser that holds it. */
+  leaseOf(socket: RuntimeSocket): HijackSession | undefined {
+    const active = this.state.hijack.session;
+    return this.registry.hijackOwners.get(wsKey(socket)) === active?.hijackId ? active : undefined;
+  }
+
   /** Whether this browser holds the hijack. */
   holdsHijack(socket: RuntimeSocket): boolean {
-    const active = this.state.hijack.session;
-    return active !== undefined && this.registry.hijackOwners.get(wsKey(socket)) === active.hijackId;
+    return this.leaseOf(socket) !== undefined;
   }
 
   /** Whether this is the worker that is listened to. */
@@ -225,12 +231,8 @@ export class Session {
     return true;
   }
 
-  /**
-   * Let a socket go, and everything that was its own.
-   *
-   * @param stays As for {@link dropWorker}.
-   */
-  async leave(socket: RuntimeSocket, event: "close" | "error", stays = false): Promise<void> {
+  /** Let a socket go, and everything that was its own. */
+  async leave(socket: RuntimeSocket, event: "close" | "error"): Promise<void> {
     if (this.#gone.has(socket)) {
       return;
     }
@@ -248,22 +250,15 @@ export class Session {
       now: wallNow(),
     };
     this.state.lifecycle = lifecycleStateAfter(event, departure) ?? this.state.lifecycle;
-    await this.#carryOut(socket, event === "close" ? onSocketClose(departure) : onSocketError(departure), stays);
+    await this.#carryOut(socket, event === "close" ? onSocketClose(departure) : onSocketError(departure));
   }
 
-  /**
-   * Send the worker away, if there is one.
-   *
-   * @param stays Whether the registry goes on listing the session. With its
-   *   entry it would lose what lets the agent of a tunnel come back.
-   */
-  async dropWorker(reason: string, stays = false): Promise<boolean> {
+  /** Send the worker away. @returns Whether there was one. */
+  async dropWorker(reason: string): Promise<boolean> {
     const { worker } = this;
     if (worker !== undefined) {
       tryClose(worker, 1001, reason);
-      await this.leave(worker, "close", stays);
-    } else if (stays) {
-      await this.updateRegistry(false, stays);
+      await this.leave(worker, "close");
     }
     return worker !== undefined;
   }
@@ -280,7 +275,7 @@ export class Session {
   }
 
   /** Do what was decided about a socket. */
-  async #carryOut(socket: RuntimeSocket, actions: readonly LifecycleAction[], stays = false): Promise<void> {
+  async #carryOut(socket: RuntimeSocket, actions: readonly LifecycleAction[]): Promise<void> {
     for (const action of actions) {
       switch (action.kind) {
         case "restore_browser_identity":
@@ -332,7 +327,7 @@ export class Session {
           this.registry.remove(socket);
           break;
         case "update_kv":
-          await this.updateRegistry(action.connected, stays);
+          await this.updateRegistry(action.connected);
           break;
       }
     }
@@ -342,8 +337,8 @@ export class Session {
   async #removeBrowser(socket: RuntimeSocket, held: boolean): Promise<void> {
     if (held) {
       await this.exclusive(async () => {
-        const active = this.state.hijack.session;
-        if (active !== undefined && this.holdsHijack(socket)) {
+        const active = this.leaseOf(socket);
+        if (active !== undefined) {
           await this.endHijack(active.hijackId, "browser_disconnected");
         }
       });
@@ -565,21 +560,24 @@ export class Session {
    *
    * What the session is goes along, so that has to be known: written from an
    * assumption, it would stand in the place of what the registry really has.
+   * The alarm writes it if that does not work now.
    *
    * @param connected Null leaves it as it is there.
-   * @param stays Whether a session without a worker goes on being listed.
    */
-  async updateRegistry(connected: boolean | null, stays = false): Promise<void> {
-    await updateKvSession(this.env, this.state.workerId, {
+  async updateRegistry(connected: boolean | null): Promise<void> {
+    const done = await updateKvSession(this.env, this.state.workerId, {
       connected,
       hijacked: this.state.hijack.session !== undefined,
       input_mode: this.state.inputMode,
       recording_available: this.state.store.currentEventSeq(this.state.workerId) > 0,
       meta: this.state.meta,
-      remove_offline: !stays,
+      credentials_at: this.state.credentialsAt,
       // A deleted session's is not to come back.
       still: () => !this.state.deleted,
     });
+    if (!done) {
+      this.state.wakeAt(wallNow() + KV_REFRESH_S);
+    }
   }
 }
 

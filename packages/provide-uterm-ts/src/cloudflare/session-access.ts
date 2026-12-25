@@ -13,6 +13,7 @@
 import { pyStr } from "../pycompat/index.ts";
 import type { BrowserRole } from "./attachment.ts";
 import { readText } from "./body.ts";
+import { compileFilter, type FilterError } from "./guards.ts";
 import { jsonResponse } from "./http.ts";
 import { decodeJwt } from "./jwt-verify.ts";
 import type { SessionMeta } from "./registry.ts";
@@ -33,6 +34,8 @@ export interface Caller {
   subject: string | undefined;
   /** Whether the role is that of a link to this session, and not their own. */
   guest: boolean;
+  /** Whether they signed in as an admin of the deployment, whatever link they hold. */
+  admin: boolean;
 }
 
 /** What a session's routes have to go by. */
@@ -50,10 +53,13 @@ export type SessionHandler = (
 
 /** Who sent a request that was let in. */
 export async function callerOf(request: Request, context: SessionAuthContext): Promise<Caller> {
+  const now = wallNow();
+  const withoutLinks = { ...context, controlTokenHash: undefined, shareTokenHash: undefined };
   return {
-    guest: shareRoleForRequest(request, context, wallNow()) !== undefined,
-    role: (await browserRoleForRequest(request, context, decodeJwt, wallNow())) as BrowserRole,
+    guest: shareRoleForRequest(request, context, now) !== undefined,
+    role: (await browserRoleForRequest(request, context, decodeJwt, now)) as BrowserRole,
     subject: await browserSubjectForRequest(request, context, decodeJwt),
+    admin: (await browserRoleForRequest(request, withoutLinks, decodeJwt, now)) === "admin",
   };
 }
 
@@ -75,13 +81,14 @@ export function mayRead(caller: Caller, meta: SessionMeta): boolean {
 }
 
 /**
- * Whether somebody may change what a session is.
+ * Whether somebody may say what becomes of a session and its output.
  *
- * An operator who sees it may not, and neither may a guest: a control link is
+ * Its owner may and an admin of the deployment, by who they are. A link counts
+ * for nothing here, neither for its holder nor against them: a control link is
  * for typing in the session, not for giving it away.
  */
 export function mayChange(caller: Caller, meta: SessionMeta): boolean {
-  return (caller.role === "admin" && !caller.guest) || owns(caller, meta);
+  return caller.admin || owns(caller, meta);
 }
 
 /** That something is not done, as the caller is told. */
@@ -112,6 +119,15 @@ export function requireAdmin({ role }: Caller): void {
 export function requireChange({ session, caller }: SessionRequest, error = "owner or admin role required"): void {
   if (!mayChange(caller, session.state.meta)) {
     throw new Refusal(403, error);
+  }
+}
+
+/** The pattern that a caller wants events chosen by. */
+export function requireFilter(pattern: string, maxLength: number): RegExp {
+  try {
+    return compileFilter(pattern, maxLength);
+  } catch (error) {
+    throw new Refusal(422, `invalid pattern: ${(error as FilterError).message}`);
   }
 }
 

@@ -226,9 +226,13 @@ describe("what the next runtime finds", () => {
     const ctx = new FakeContext("s1");
     const subject = state(ctx);
     subject.inputMode = "open";
-    subject.store.markDeleted("s1");
+    subject.store.appendEvent("s1", "term", { type: "term", data: "shown" });
+    // As the Python Worker once left it.
+    ctx.db.exec("UPDATE session_state SET deleted_at = 1");
     const next = state(ctx.evict());
     expect(next.deleted).toBe(true);
     expect(next.inputMode).toBe("hijack");
+    expect(ctx.rows("session_events")).toBe(0);
+    expect(next.store.loadSession("s1")?.deleted_at).toBe(1);
   });
 });

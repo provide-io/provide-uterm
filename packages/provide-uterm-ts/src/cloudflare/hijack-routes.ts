@@ -21,7 +21,15 @@ import { eventPage } from "./event-routes.ts";
 import { compileGuard } from "./guards.ts";
 import { jsonResponse, notFound } from "./http.ts";
 import type { Session } from "./session.ts";
-import { type Caller, Refusal, readPayload, requireAdmin, type SessionRequest, textField } from "./session-access.ts";
+import {
+  type Caller,
+  mayChange,
+  Refusal,
+  readPayload,
+  requireAdmin,
+  type SessionRequest,
+  textField,
+} from "./session-access.ts";
 import { pollUntil, wallAt } from "./workerd.ts";
 
 /** A session's route for admins, and what of the hijack it is for, if that. */
@@ -69,15 +77,14 @@ function requireOwn(session: Session, { subject }: Caller): void {
 }
 
 /**
- * Turn away a guest from a hijack that somebody took who signed in.
+ * Turn away whoever may not end a hijack whose id they have.
  *
- * Every caller of these routes is an admin. Whoever signed in as one is one of
- * the whole deployment, and may end what others started. A guest with a
- * control link is one of this session, by grace of somebody else.
+ * Whoever took it may, and whoever may change the session. What a guest took
+ * who did not sign in goes by its id.
  */
-function requireRelease(session: Session, { subject, guest }: Caller): void {
+function requireRelease(session: Session, caller: Caller): void {
   const by = session.state.hijack.session?.acquiredBy ?? undefined;
-  if (guest && by !== undefined && by !== subject) {
+  if (by !== undefined && by !== caller.subject && !mayChange(caller, session.state.meta)) {
     throw new Refusal(403, "not_lease_owner");
   }
 }

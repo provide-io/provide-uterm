@@ -11,10 +11,9 @@
  */
 
 import { pyInt, pyStr } from "../pycompat/index.ts";
-import { compileFilter } from "./guards.ts";
 import { jsonResponse } from "./http.ts";
 import type { Session } from "./session.ts";
-import { Refusal, type SessionHandler } from "./session-access.ts";
+import { requireFilter, type SessionHandler } from "./session-access.ts";
 import { routeSse } from "./sse.ts";
 import type { SessionEvent } from "./store.ts";
 
@@ -62,10 +61,7 @@ export const events: SessionHandler = async ({ session, url }) =>
 export const watchEvents: SessionHandler = async ({ session, url: { searchParams: query } }) => {
   const { store, workerId } = session.state;
   const pattern = query.get("pattern") ?? "";
-  const filter = compileFilter(pattern, MAX_WATCH_PATTERN_CHARS);
-  if (filter === undefined) {
-    throw new Refusal(422, "invalid pattern");
-  }
+  const filter = requireFilter(pattern, MAX_WATCH_PATTERN_CHARS);
   const types = new Set((query.get("event_types") ?? "").split(",").filter((type) => type !== ""));
   const found = store
     .listEventsSince(workerId, 0, count(query.get("max_events"), WATCH), MAX_EVENT_PAGE_CHARS)

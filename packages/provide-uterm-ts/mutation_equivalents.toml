@@ -383,6 +383,18 @@ key, nothing exports it, and it does not leave `verifyRs256`: the only use is \
 """
 
 [[equivalent]]
+file = "src/cloudflare/session-messages.ts"
+mutator = "EqualityOperator"
+code = 'if (!session.allows(socket, frame.type === "input" ? "input" : "control")) {'
+original = 'frame.type === "input"'
+replacement = 'frame.type !== "input"'
+reason = """\
+Swaps the names of the two budgets a browser has. Both are of the same size, and \
+nothing else asks for either, so typing is still counted for itself and everything \
+besides for itself.\
+"""
+
+[[equivalent]]
 file = "src/cloudflare/session-runtime.ts"
 mutator = "StringLiteral"
 code = 'await this.#session.leave(socket, "error");'
