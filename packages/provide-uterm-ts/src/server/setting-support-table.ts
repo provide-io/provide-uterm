@@ -46,7 +46,6 @@ const warned = (reason: string): SettingSupport => ({ handling: "warned", reason
 const NO_HEADER_AUTH = "it does not serve auth.mode='header'";
 const NO_COOKIES = "of all cookies it reads auth.token_cookie only";
 const NO_WEBHOOK_IDP = "it does not serve auth.identity_provider='webhook'";
-const NO_PRESENCE = "it tells no browser who else is in its session";
 const NO_TUNNELS = "it serves no tunnel sharing";
 const NO_UI = "it serves no web interface";
 const NO_PAM = "it serves no PAM integration";
@@ -214,9 +213,9 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "sessions.owner": applied("whose it is"),
   "sessions.visibility": applied("who may see it"),
   "sessions.ephemeral": applied("whether it goes with its last browser"),
-  "sessions.presence": warned(NO_PRESENCE),
-  "sessions.auto_transfer_idle_s": warned(NO_PRESENCE),
-  "sessions.keystroke_queue": warned(NO_PRESENCE),
+  "sessions.presence": warned("every session shows who is in it"),
+  "sessions.auto_transfer_idle_s": warned("it is 30 seconds for every session"),
+  "sessions.keystroke_queue": warned("queued keys are shown and not typed, in every session"),
 
   graphical_targets: warned("it serves no graphical consoles"),
 

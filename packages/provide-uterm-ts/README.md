@@ -48,6 +48,7 @@ It serves:
   `/api/approvals`;
 - fan-out: the groups under `/api/fanout/groups` and what is sent to them, over
   HTTP and with `fanout_send` on a browser's socket;
+- DeckMux presence: who is in a session, what they look at and who drives;
 - `/api/health`, `/healthz` and `/readyz`.
 
 A session runs on the `shell`, `telnet`, `ssh`, `websocket` or `pty` connector,
@@ -58,7 +59,7 @@ sign-in and the capture library are refused.
 It does **not** serve:
 
 - tunnels and share links, graphical consoles, connection profiles,
-  session webhooks, DeckMux presence, `/api/metrics`, `/api/security-posture` or
+  session webhooks, `/api/metrics`, `/api/security-posture` or
   the web interface;
 - PAM capture, previous sessions, or any state that outlives the process
   except the recordings;

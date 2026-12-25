@@ -57,7 +57,7 @@ import { HeldInput } from "./held-input.ts";
 import type { InputPolicyGate } from "./input-policy.ts";
 import { type OutputPolicy, type Reader, rulesOf } from "./output-policy.ts";
 import type { BrowserPeer } from "./ws/browser-peer.ts";
-import type { BrowserMessageHook } from "./ws/browser-socket.ts";
+import type { BrowserJoinHook, BrowserLeaveHook, BrowserMessageHook } from "./ws/browser-socket.ts";
 
 /** How long a dashboard holds a worker without a sign of life, in seconds — the reference's bound. */
 export const SESSION_HUB_DASHBOARD_LEASE_S = 45;
@@ -224,6 +224,12 @@ export class SessionHub {
   readonly resume: ResumeTokens;
   /** Asked, in order, before a browser's message is handled here. */
   readonly browserMessageHooks: BrowserMessageHook[] = [];
+  /** What a browser's first hello says besides: what the parts of the server have to offer it. */
+  readonly offers: Record<string, unknown> = {};
+  /** Told of a browser once it was greeted and before it is shown the screen. */
+  readonly browserJoinHooks: BrowserJoinHook[] = [];
+  /** Told of a browser as it goes. It is no longer among those of its session. */
+  readonly browserLeaveHooks: BrowserLeaveHook[] = [];
   /** Messages per second one browser may type. */
   readonly browserRate: number;
   /** How many browsers, and how many event streams, one principal may hold. */

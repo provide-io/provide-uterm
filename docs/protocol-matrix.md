@@ -25,20 +25,20 @@ this matrix from Node, over HTTP and WebSockets:
 | Worker control | `/worker/{id}/input_mode`, `/worker/{id}/disconnect_worker` |
 | Viewers and approvals | `viewers/revoke`, `/api/approvals` with `approve` and `reject` |
 | Fan-out | the five routes under `/api/fanout/groups`, `fanout_send` on the browser socket |
+| DeckMux presence | `presence_sync`, `presence_update`, `presence_leave`, `queued_input`, `control_request`, `control_transfer` on the browser socket |
 | Probes | `/api/health`, `/healthz`, `/readyz` |
 
 Sessions run on the `shell`, `telnet`, `ssh`, `websocket` and `pty` connectors.
-It does not serve tunnels and share links, graphical consoles,
-connection profiles, session webhooks, DeckMux presence, metrics, the security
-posture, sessions kept across a restart, PAM capture, or the web interface, and
-it authenticates with `dev_token` and `jwt` (HS256) only. It refuses to start
+It does not serve tunnels and share links, graphical consoles, connection
+profiles, session webhooks, metrics, the security posture, sessions kept across
+a restart, PAM capture, or the web interface, and it authenticates with `dev_token` and `jwt` (HS256) only. It refuses to start
 with a setting whose protection it does not implement; the
 [package README](../packages/provide-uterm-ts/README.md#settings) lists them.
 
 It is a server of the live matrix (`conformance/live`), and
 `UTERM_TEST_BACKEND=typescript` runs the browser suites against it. Those of
-hijack, resume, recovery and reconnection pass; the ones that need DeckMux
-presence, a tunnel, `uterm proxy` or the web interface wait for those surfaces,
+hijack, resume, recovery, reconnection and DeckMux pass; the ones that need a
+tunnel, `uterm proxy` or the web interface wait for those surfaces,
 and so does its place in the CI job `multi-backend-playwright`.
 
 ## Multi-session fan-out
