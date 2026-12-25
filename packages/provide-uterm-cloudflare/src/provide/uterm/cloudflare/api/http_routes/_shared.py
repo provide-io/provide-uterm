@@ -165,20 +165,6 @@ _MAX_PROMPT_POLL_S = 30.0
 _MAX_REGEX_LEN = MAX_EXPECT_REGEX_LEN
 
 
-def _safe_int(val: object, default: int, *, min_val: int | None = None, max_val: int | None = None) -> int:
-    """Coerce *val* to ``int``, returning *default* on failure or ``None``."""
-    raw: Any = default if val is None else val
-    try:
-        result = int(raw)
-    except (ValueError, TypeError):
-        return default
-    if min_val is not None:
-        result = max(result, min_val)
-    if max_val is not None:
-        result = min(result, max_val)
-    return result
-
-
 def _extract_hijack_id(path: str) -> str | None:
     m = _HIJACK_ID_RE.search(path)
     return m.group(1) if m else None
@@ -188,7 +174,7 @@ def _parse_lease_s(payload: dict[str, object], *, default: int = 60) -> tuple[in
     value: Any = payload.get("lease_s", default)
     try:
         parsed = int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None, "lease_s must be an integer"
     return max(_MIN_LEASE_S, min(parsed, _MAX_LEASE_S)), None
 

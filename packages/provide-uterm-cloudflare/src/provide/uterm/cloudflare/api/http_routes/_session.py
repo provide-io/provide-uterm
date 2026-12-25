@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlparse
 
 from provide.uterm.api_routes import API_ROUTES, RouteDef, RouteRegistry, RouteScope
+from provide.uterm.cloudflare.api._numbers import int_or
 from provide.uterm.cloudflare.api._patterns import compile_filter
 from provide.uterm.cloudflare.api._redaction_rules import redact
 from provide.uterm.cloudflare.state.registry import is_described
@@ -18,7 +19,6 @@ from provide.uterm.cloudflare.state.registry import is_described
 from ._recording import route_recording
 from ._shared import (
     _extract_prompt_id,
-    _safe_int,
     _session_status_item,
     _wait_for_analysis,
 )
@@ -83,8 +83,8 @@ async def _events(
     runtime: RuntimeProtocol, _request: object, _path: str, url: str, _route: RouteDef, _params: Mapping[str, str]
 ) -> object:
     qs = parse_qs(urlparse(url).query)
-    after_seq = _safe_int(qs.get("after_seq", ["0"])[0], 0)
-    limit = _safe_int(qs.get("limit", ["100"])[0], 100, min_val=1, max_val=500)
+    after_seq = int_or(0, qs.get("after_seq", ["0"])[0])
+    limit = int_or(100, qs.get("limit", ["100"])[0], min_val=1, max_val=500)
     rows = runtime.store.list_events_since(runtime.worker_id, after_seq, limit)
     latest_seq = runtime.store.current_event_seq(runtime.worker_id)
     min_event_seq = runtime.store.min_event_seq(runtime.worker_id)
@@ -105,7 +105,7 @@ async def _events_watch(
 ) -> object:
     """Return an immediate event batch; DO hibernation cannot safely long-poll."""
     qs = parse_qs(urlparse(url).query)
-    max_events = _safe_int(qs.get("max_events", ["50"])[0], 50, min_val=1, max_val=200)
+    max_events = int_or(50, qs.get("max_events", ["50"])[0], min_val=1, max_val=200)
     events = runtime.store.list_events_since(runtime.worker_id, 0, max_events)
     event_types = {item for item in qs.get("event_types", [""])[0].split(",") if item}
     if event_types:

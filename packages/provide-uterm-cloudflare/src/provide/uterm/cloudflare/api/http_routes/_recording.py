@@ -20,7 +20,7 @@ import json
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlparse
 
-from ._shared import _safe_int
+from provide.uterm.cloudflare.api._numbers import int_or
 
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.cf_types import json_response
@@ -72,9 +72,9 @@ def _recording_meta(runtime: RuntimeProtocol, session_id: str) -> object:
 
 def _recording_entries(runtime: RuntimeProtocol, _session_id: str, url: str) -> object:
     qs = parse_qs(urlparse(url).query)
-    limit = _safe_int(qs.get("limit", [None])[0], 200, min_val=1, max_val=500)
+    limit = int_or(200, qs.get("limit", [None])[0], min_val=1, max_val=500)
     raw_offset = qs.get("offset", [None])[0]
-    offset: int | None = None if raw_offset is None else _safe_int(raw_offset, 0, min_val=0)
+    offset: int | None = None if raw_offset is None else int_or(0, raw_offset, min_val=0)
     event = qs.get("event", [None])[0]
 
     entries = runtime.store.list_recording_entries(

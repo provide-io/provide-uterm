@@ -9,6 +9,8 @@ import re
 from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlparse
 
+from provide.uterm.cloudflare.api._numbers import int_or
+
 from ._shared import (
     _MAX_INPUT_CHARS,
     _MAX_REGEX_LEN,
@@ -18,7 +20,6 @@ from ._shared import (
     _extract_prompt_id,
     _mono_to_wall,
     _parse_lease_s,
-    _safe_int,
     _wait_for_prompt,
     build_hijack_events_response,
     build_hijack_snapshot_response,
@@ -212,8 +213,8 @@ async def route_hijack(
         if session is None or session.hijack_id != hijack_id:
             return json_response({"error": "invalid or expired hijack session"}, status=404)
         qs = parse_qs(urlparse(url).query)
-        after_seq = _safe_int(qs.get("after_seq", ["0"])[0], 0)
-        limit = _safe_int(qs.get("limit", ["100"])[0], 100, min_val=1, max_val=500)
+        after_seq = int_or(0, qs.get("after_seq", ["0"])[0])
+        limit = int_or(100, qs.get("limit", ["100"])[0], min_val=1, max_val=500)
         rows = runtime.store.list_events_since(runtime.worker_id, after_seq, limit)
         latest_seq = runtime.store.current_event_seq(runtime.worker_id)
         min_event_seq = runtime.store.min_event_seq(runtime.worker_id)
@@ -302,8 +303,8 @@ async def _handle_hijack_send(
             runtime,
             expect_prompt_id=expect_prompt_id,
             expect_regex=expect_regex_obj,
-            timeout_ms=_safe_int(payload.get("timeout_ms"), 5_000, min_val=100, max_val=_MAX_TIMEOUT_MS),
-            poll_interval_ms=_safe_int(payload.get("poll_interval_ms"), 200, min_val=50, max_val=5_000),
+            timeout_ms=int_or(5_000, payload.get("timeout_ms"), min_val=100, max_val=_MAX_TIMEOUT_MS),
+            poll_interval_ms=int_or(200, payload.get("poll_interval_ms"), min_val=50, max_val=5_000),
         )
         if not matched:
             return json_response(
