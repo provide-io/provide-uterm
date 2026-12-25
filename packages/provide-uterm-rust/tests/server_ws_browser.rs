@@ -376,8 +376,8 @@ async fn presence() {
         let frame = format!("\u{10}\u{2}{:08x}:{frame}", frame.len());
         let mut hostile = browser(&server, "s", &server.tokens.operator).await.0;
         hostile.raw(&frame).await;
-        let _ = hostile.socket.close(None).await;
-        hostile.end().await;
+        let ended = hostile.end().await;
+        assert_eq!(ended, Some((1003, "invalid control json".to_owned())));
     }
     let gone = second.socket.close(None).await;
     assert!(gone.is_ok());

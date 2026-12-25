@@ -21,17 +21,6 @@ fn invalid<T>(field: &'static str, problem: &'static str) -> Result<T, InvalidFr
     Err(InvalidFrame { field, problem })
 }
 
-/// Whether every number in `value` is one JSON can carry back out. `1e999` is
-/// read as infinity, written as `Infinity`, and no browser reads that.
-pub(in crate::server) fn is_finite(value: &Value) -> bool {
-    match value {
-        Value::Number(number) => number.as_f64().is_some_and(f64::is_finite),
-        Value::Array(items) => items.iter().all(is_finite),
-        Value::Object(fields) => fields.values().all(is_finite),
-        _ => true,
-    }
-}
-
 /// `_safe_float`: a number, a flag or a text that reads as one; never anything
 /// that is not finite.
 fn safe_float(value: Option<&Value>, default: f64) -> f64 {
@@ -152,9 +141,6 @@ pub(super) enum WorkerFrame {
 /// Checks and rebuilds a frame. `Ok(None)` is a type workers have no business
 /// sending.
 pub(super) fn build(message: Event, now: f64) -> Result<Option<WorkerFrame>, InvalidFrame> {
-    if !message.values().all(is_finite) {
-        return invalid("frame", "not a finite number");
-    }
     let kind = message.get("type").and_then(Value::as_str);
     Ok(Some(match kind {
         Some("snapshot") => WorkerFrame::Snapshot(snapshot(&message, now)?),

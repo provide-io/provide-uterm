@@ -13,8 +13,8 @@
 //!
 //! - A message over the size limit ends the connection with 1009 instead of
 //!   being skipped, which left the stream without its framing.
-//! - `GET .../snapshot` and `GET .../events` give each caller what the output
-//!   policy lets that caller read.
+//! - `GET .../events` gives each caller what the output policy lets that caller
+//!   read, as `GET .../snapshot` does.
 //! - `POST .../send` is judged by the input policy like a browser's typing.
 //! - A failing output policy costs the frame it was asked about, not the
 //!   worker's connection.
@@ -38,7 +38,6 @@ use std::sync::Arc;
 use axum::routing::{get, post};
 use axum::Extension;
 
-pub(super) use frames::is_finite;
 pub(super) use keepalive::{finish, housekeeping, Activity, Ending};
 
 use super::routes::RouteGroup;

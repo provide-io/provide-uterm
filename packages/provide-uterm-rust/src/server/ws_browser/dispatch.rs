@@ -13,7 +13,6 @@ use crate::frames::{make_heartbeat_ack_frame, make_pong_frame};
 use crate::hub::{Event, RateError, TermHub, TokenBucket};
 use crate::pycompat::str_value;
 use crate::server::log_warn;
-use crate::server::ws_worker::is_finite;
 
 /// How much a connection may send: typing and everything else apart, so that
 /// neither starves the other.
@@ -55,14 +54,6 @@ impl Browser {
                 self.worker_id
             ));
             return self.tell("rate_limited").await;
-        }
-        // Presence and HTTP control are passed on, where others must read them.
-        if !frame.values().all(is_finite) {
-            log_warn(&format!(
-                "ws_browser_frame_invalid worker_id={} type={kind:?}",
-                self.worker_id
-            ));
-            return Ok(());
         }
         match kind {
             "resume" => self.resume(&frame).await,
