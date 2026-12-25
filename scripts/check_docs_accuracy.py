@@ -319,7 +319,7 @@ def _structural_claim_violations(root: Path) -> list[str]:
     readme = root / "README.md"
 
     # --- 3. Package count ---
-    # Count packages/ subdirectories and compare to CLAUDE.md's "N packages under packages/" claim.
+    # Count packages/ subdirectories and compare to AGENTS.md's "N packages under packages/" claim.
     #
     # Submodules under packages/ are NOT this repo's packages. provide-telemetry
     # is vendored there as a git submodule -- a dependency that happens to live
@@ -327,19 +327,21 @@ def _structural_claim_violations(root: Path) -> list[str]:
     # the submodule was added, about a package the sentence was never claiming
     # and the table beneath it does not list. Read .gitmodules rather than
     # hardcoding the name, so the next vendored submodule needs no edit here.
-    claude_md = root / "CLAUDE.md"
-    if claude_md.exists():
+    agents_md = root / "AGENTS.md"
+    if not agents_md.exists():
+        violations.append(f"{agents_md}: missing, so its package count and auth modes cannot be checked")
+    else:
         submodules = submodule_dirs(root)
         actual_pkg_count = sum(1 for p in (root / "packages").iterdir() if p.is_dir() and p.resolve() not in submodules)
-        claude_text = claude_md.read_text(encoding="utf-8")
-        pkg_count_match = re.search(r"(\d+)\s+packages?\s+under\s+[`']?packages/[`']?", claude_text)
+        agents_text = agents_md.read_text(encoding="utf-8")
+        pkg_count_match = re.search(r"(\d+)\s+packages?\s+under\s+[`']?packages/[`']?", agents_text)
         if pkg_count_match:
             doc_pkg_count = int(pkg_count_match.group(1))
             if doc_pkg_count != actual_pkg_count:
-                for line_no, line in enumerate(claude_text.splitlines(), start=1):
+                for line_no, line in enumerate(agents_text.splitlines(), start=1):
                     if pkg_count_match.group(0) in line:
                         violations.append(
-                            f"{claude_md}:{line_no}: says {doc_pkg_count} packages under packages/,"
+                            f"{agents_md}:{line_no}: says {doc_pkg_count} packages under packages/,"
                             f" found {actual_pkg_count} directories"
                         )
                         break
@@ -377,19 +379,19 @@ def _structural_claim_violations(root: Path) -> list[str]:
 
     # --- 6. Auth modes documented AND implemented ---
     # The supported auth modes are a security contract. Catch drift in EITHER
-    # direction: each canonical mode must be both documented on CLAUDE.md's
+    # direction: each canonical mode must be both documented on AGENTS.md's
     # "Auth modes" line and referenced (as a quoted literal) in the server auth
     # source. Complements check #5 (which guards against the removed `dev`/`none`
     # modes reappearing).
     auth_modes = ("dev_token", "jwt", "header", "api_key", "webhook")
     server_auth_src = root / "packages/provide-uterm-server/src/provide/uterm/server"
-    if claude_md.exists() and server_auth_src.is_dir():
-        claude_text = claude_md.read_text(encoding="utf-8")
-        auth_line = next((ln for ln in claude_text.splitlines() if "Auth modes:" in ln), "")
+    if agents_md.exists() and server_auth_src.is_dir():
+        agents_text = agents_md.read_text(encoding="utf-8")
+        auth_line = next((ln for ln in agents_text.splitlines() if "Auth modes:" in ln), "")
         src_blob = "\n".join(p.read_text(encoding="utf-8", errors="replace") for p in server_auth_src.rglob("*.py"))
         for mode in auth_modes:
             if f"`{mode}`" not in auth_line:
-                violations.append(f"{claude_md}: 'Auth modes' line does not document the '{mode}' auth mode")
+                violations.append(f"{agents_md}: 'Auth modes' line does not document the '{mode}' auth mode")
             if f'"{mode}"' not in src_blob and f"'{mode}'" not in src_blob:
                 violations.append(
                     f"{server_auth_src}: auth mode '{mode}' is documented but not referenced in the server auth source"

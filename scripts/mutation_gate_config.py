@@ -288,7 +288,7 @@ BRIDGE_HUB_MUTATION_TESTS: Final[tuple[str, ...]] = (
     "packages/provide-uterm-server/tests/bridge/hub/test_router.py",
     "packages/provide-uterm-server/tests/bridge/test_heuristics.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_router_behavioral_kill.py",
-    # approvals.py — the approval_store service. CLAUDE.md describes it as one of
+    # approvals.py — the approval_store service. AGENTS.md describes it as one of
     #   the nine hub services on the perimeter; it was never in source_paths.
     "packages/provide-uterm-server/tests/bridge/test_approvals.py",
     "packages/provide-uterm-server/tests/bridge/test_approval_claim.py",
