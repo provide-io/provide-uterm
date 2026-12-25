@@ -63,13 +63,15 @@ impl TermHub {
     fn release_origin(&self, request: &ApprovalRequest) {
         if let Some(ws) = &request.origin_browser {
             self.release_parked(ws, request.revision);
+        } else {
+            self.release_rest_parked(&request.worker_id, request.revision);
         }
     }
 
     /// Carries out a decision about a pending request, once: later or
     /// concurrent decisions, and one that comes too late, get `None`.
     ///
-    /// An approved command is delivered if its browser may still type, followed
+    /// An approved command is delivered if its sender may still type, followed
     /// by what the browser typed meanwhile, which is judged like any input. A
     /// rejected one is announced to the browsers. The caller checks that
     /// `resolver` is an admin and not the submitter. Fan-out requests belong to
@@ -146,13 +148,21 @@ impl TermHub {
     /// so that nobody else's input comes between.
     async fn deliver_approved(&self, request: &ApprovalRequest) -> (bool, Option<&'static str>) {
         let worker_id = request.worker_id.as_str();
-        let (Some(ws), Some(generation)) = (&request.origin_browser, request.origin_generation)
-        else {
+        let Some(generation) = request.origin_generation else {
             return (false, Some("invalid_owner"));
         };
-        let claim = InputClaim::Browser {
-            ws: ws.clone(),
-            generation: Some(generation),
+        let claim = if let Some(ws) = &request.origin_browser {
+            InputClaim::Browser {
+                ws: ws.clone(),
+                generation: Some(generation),
+            }
+        } else if let Some(hijack_id) = self.rest_lease_parked_for(worker_id, request.revision) {
+            InputClaim::Rest {
+                hijack_id,
+                generation: Some(generation),
+            }
+        } else {
+            return (false, Some("invalid_owner"));
         };
         let reserved = match self.reserve_input(worker_id, &claim).await {
             Ok(reserved) => reserved,
@@ -170,7 +180,11 @@ impl TermHub {
         {
             return (false, Some("no_worker"));
         }
-        let detail = self.replay_held(request, ws, generation, &reserved).await;
+        // Nothing is kept for a REST client.
+        let detail = match &request.origin_browser {
+            Some(ws) => self.replay_held(request, ws, generation, &reserved).await,
+            None => None,
+        };
         for notice in reserved.finish() {
             self.announce_pending(worker_id, &notice).await;
         }

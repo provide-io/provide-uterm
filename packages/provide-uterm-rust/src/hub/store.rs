@@ -22,7 +22,7 @@ pub fn clamp_lease(seconds: i64) -> u32 {
 /// Adds `data` to `line` and takes the whole buffer once it contains a line
 /// ending. A buffer that would exceed `max_chars` is thrown away, newline or
 /// not.
-fn buffer_line(line: &mut String, data: &str, max_chars: usize) -> Option<String> {
+pub(super) fn buffer_line(line: &mut String, data: &str, max_chars: usize) -> Option<String> {
     let mut buffered = std::mem::take(line);
     buffered.push_str(data);
     if longer_than(&buffered, max_chars) {

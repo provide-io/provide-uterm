@@ -14,6 +14,7 @@ use super::errors::InvalidInputModeError;
 use super::eventbus::Event;
 use super::ext::Role;
 use super::reservation::Slot;
+use super::rest_input::RestInput;
 use super::socket::{BrowserConn, WorkerConn};
 use crate::bridge::InputMode;
 use crate::gui::GraphicalSession;
@@ -176,6 +177,8 @@ pub struct WorkerTermState {
     pub is_tunnel_worker: bool,
     /// The graphical console attached to the session.
     pub graphical_session: Option<Arc<dyn GraphicalSession>>,
+    /// What the REST lease has typed and is not delivered yet.
+    pub(super) rest_input: RestInput,
     /// Held while a transition does I/O outside the lock.
     pub(super) slot: Option<Slot>,
 }
@@ -215,6 +218,7 @@ impl WorkerTermState {
             protocol_version: None,
             is_tunnel_worker: false,
             graphical_session: None,
+            rest_input: RestInput::default(),
             slot: None,
         }
     }

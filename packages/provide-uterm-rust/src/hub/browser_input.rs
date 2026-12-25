@@ -7,7 +7,7 @@
 
 use serde_json::json;
 
-use super::approvals::{ApprovalAddError, ApprovalRequest, ApprovalStatus};
+use super::approvals::ApprovalRequest;
 use super::encode::{encode_error, object};
 use super::errors::{HubError, OwnedInputDenied};
 use super::eventbus::Event;
@@ -119,7 +119,11 @@ impl TermHub {
         self.judge(data, &context).await
     }
 
-    async fn judge(&self, data: &str, context: &PolicyContext) -> Result<PolicyDecision, HubError> {
+    pub(super) async fn judge(
+        &self,
+        data: &str,
+        context: &PolicyContext,
+    ) -> Result<PolicyDecision, HubError> {
         match &self.config().policy_gate {
             Some(gate) => Ok(gate.intercept_input(data, context).await?),
             None => Ok(PolicyDecision::allow()),
@@ -172,28 +176,13 @@ impl TermHub {
         generation: u64,
         submitter_id: String,
     ) -> Result<(String, Event), HubError> {
-        let request_id = decision
-            .request_id
-            .clone()
-            .filter(|id| !id.is_empty())
-            .unwrap_or_else(|| self.new_id());
-        let created_at = self.wall();
-        let timeout_s = u32::try_from(decision.timeout_s.max(0)).unwrap_or(u32::MAX);
-        let expires_at = created_at + f64::from(timeout_s);
         let request = ApprovalRequest {
-            id: request_id.clone(),
-            worker_id: worker_id.to_owned(),
-            submitter_id,
-            command: command.to_owned(),
-            status: ApprovalStatus::Pending,
-            created_at,
-            expires_at,
-            group_id: None,
-            is_fanout: false,
-            revision: 0,
             origin_browser: Some(ws.clone()),
             origin_generation: Some(generation),
+            ..self.approval_request(worker_id, command, decision, submitter_id)
         };
+        let request_id = request.id.clone();
+        let notice = Self::pending_notice(&request);
         let now = self.monotonic();
         {
             let mut state = self.registry.lock();
@@ -205,19 +194,19 @@ impl TermHub {
             });
             let record = state.browsers.get_mut(ws).filter(|_| may_type);
             let record = record.ok_or(HubError::ApprovalOwnershipInvalid)?;
-            let revision = self.approvals().add(request).map_err(|e| match e {
-                ApprovalAddError::DuplicateId => HubError::ApprovalDuplicateId,
-                ApprovalAddError::Full => HubError::ApprovalCapacity,
-            })?;
-            record.parked = Some(revision);
+            record.parked = Some(self.file(request)?);
         }
-        let notice = object(json!({
-            "type": "approval_pending",
-            "command": command,
-            "request_id": request_id,
-            "expires_at": expires_at,
-        }));
         Ok((request_id, notice))
+    }
+
+    /// The frame that announces `request`.
+    pub(super) fn pending_notice(request: &ApprovalRequest) -> Event {
+        object(json!({
+            "type": "approval_pending",
+            "command": request.command,
+            "request_id": request.id,
+            "expires_at": request.expires_at,
+        }))
     }
 
     /// Takes the input held for the approval `revision`. When there is none the

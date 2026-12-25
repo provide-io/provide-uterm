@@ -15,6 +15,7 @@
 //!   being skipped, which left the stream without its framing.
 //! - `GET .../snapshot` and `GET .../events` give each caller what the output
 //!   policy lets that caller read.
+//! - `POST .../send` is judged by the input policy like a browser's typing.
 //! - A failing output policy costs the frame it was asked about, not the
 //!   worker's connection.
 //! - An RFB console is dialled at the address the egress rules approved.

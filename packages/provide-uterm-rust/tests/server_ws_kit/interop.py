@@ -117,7 +117,7 @@ async def over_rest(api: HijackClient, worker: Worker) -> None:
     await good(api.heartbeat("s", lease_id, lease_s=600))
     await good(api.step("s", lease_id))
     await eventually("a step", lambda: worker.steps == 1)
-    await good(api.send("s", lease_id, keys="over-rest"))
+    await good(api.send("s", lease_id, keys="over-rest\r"))
 
     async def shown() -> bool:
         body = await good(api.snapshot("s", lease_id))
