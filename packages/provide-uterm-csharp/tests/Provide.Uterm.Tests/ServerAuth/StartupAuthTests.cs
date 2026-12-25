@@ -133,13 +133,11 @@ public sealed class StartupAuthTests
     /// <summary>
     /// Such a server starts, as in Python, and lets in whoever holds an API key.
     /// It never takes a token, though it is given one that a jwt server accepts:
-    /// everybody else is told, as there, that the server is at fault.
+    /// everybody else is nobody.
     /// </summary>
     [Theory]
     [InlineData("api_key")]
     [InlineData("webhook")]
-    [InlineData("unheard-of")]
-    [InlineData("")]
     public async Task A_mode_without_tokens_accepts_only_an_API_key(string mode)
     {
         var config = UtermServerConfig.Default();
@@ -161,8 +159,17 @@ public sealed class StartupAuthTests
 
             var (key, _) = server.ApiKeysForTests.Create("ops", StringSet.Of("admin"), tenantId: "acme");
             Assert.Equal(200, await Status("X-API-Key", key));
-            Assert.Equal(500, await Status("Authorization", "Bearer " + token));
-            Assert.Equal(500, await Status("Cookie", $"{config.Auth.TokenCookie}={token}"));
+            Assert.Equal(401, await Status("Authorization", "Bearer " + token));
+            Assert.Equal(401, await Status("Cookie", $"{config.Auth.TokenCookie}={token}"));
         }
+    }
+
+    /// <summary>A program may build its provider without the checks of a server.</summary>
+    [Fact]
+    public async Task A_mode_nobody_knows_is_an_error()
+    {
+        var provider = new LocalIdentityProvider(new AuthConfig { Mode = "unheard-of" });
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => provider.AuthenticateAsync(new AuthRequest()));
+        Assert.Equal("unknown auth mode: \"unheard-of\"", refused.Message);
     }
 }

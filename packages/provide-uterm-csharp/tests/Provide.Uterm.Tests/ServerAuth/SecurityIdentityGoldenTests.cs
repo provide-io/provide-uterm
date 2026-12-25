@@ -13,6 +13,7 @@ using Provide.Uterm.Redaction;
 using Provide.Uterm.Server;
 using Provide.Uterm.ServerAuth;
 using Provide.Uterm.ServerConfig;
+using Provide.Uterm.Tests.Coverage100;
 
 namespace Provide.Uterm.Tests.ServerAuth;
 
@@ -37,6 +38,37 @@ public sealed class SecurityIdentityGoldenTests
 
     private static Dictionary<string, string> Strings(JsonElement map) =>
         map.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()!);
+
+    /// <summary>In a mode of its own a caller without a good key is nobody, and no error of the server.</summary>
+    [Fact]
+    public async Task A_mode_without_tokens_admits_keys_alone()
+    {
+        await using var server = await C100Server.StartAsync();
+        var key = server.Deps.ApiKeys.CreateForTenant("t1", "corpus", ["admin"]).RawKey;
+        foreach (var row in Rows("auth_modes", 10))
+        {
+            server.Config.Auth.Mode = row.GetProperty("mode").GetString()!;
+            using var http = server.Http();
+            foreach (var (name, value) in Strings(row.GetProperty("headers")))
+            {
+                http.DefaultRequestHeaders.Add(name, value.Replace("{key}", key, StringComparison.Ordinal));
+            }
+
+            using var answer = await http.GetAsync("/api/sessions");
+            Assert.Equal((row.ToString(), row.GetProperty("status").GetInt32()), (row.ToString(), (int)answer.StatusCode));
+        }
+    }
+
+    [Fact]
+    public void A_share_link_is_good_for_the_pages_wherever_they_are()
+    {
+        foreach (var row in Rows("share_paths", 55))
+        {
+            Assert.Equal(
+                (row.ToString(), row.GetProperty("session").GetString()),
+                (row.ToString(), UtermServer.ShareSession(row.GetProperty("path").GetString()!, row.GetProperty("app_path").GetString())));
+        }
+    }
 
     [Fact]
     public async Task Header_mode_believes_cookies_only_when_the_proxy_said_nothing()
