@@ -146,3 +146,21 @@ func TestHealthListsTheCaptureSocketModeOnlyWhenItIsOwnerAndGroup(t *testing.T) 
 		}
 	}
 }
+
+// A client that reads one of these leaves the matter to the server, so only
+// what the server does is listed.
+func TestHealthListsWhatACaptureServerDoes(t *testing.T) {
+	for owner, want := range map[string][]any{
+		"pam_user": {"viewers.revoke.subject", "sessions.capture.owner.pam_user", "capture.input"},
+		"hook":     {"viewers.revoke.subject", "capture.input"},
+		"none":     {"viewers.revoke.subject", "capture.input"},
+	} {
+		ts := newTestServer(t, func(cfg *serverconfig.UtermServerConfig, _ *Deps) {
+			cfg.Pam.Mode, cfg.Pam.CaptureOwner = "capture", owner
+		})
+		ts.srv.MarkReady()
+		if got := decode(t, ts.do("GET", "/api/health", "", nil).Body.Bytes())["features"]; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: features %v", owner, got)
+		}
+	}
+}

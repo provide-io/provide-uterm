@@ -13,7 +13,6 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -116,6 +115,9 @@ func (p *PamIntegration) Run(ctx context.Context) error {
 	listener, err := pty.NewPamNotifyListener(*p.cfg.NotifySocket, uids)
 	if err != nil {
 		return err
+	}
+	if p.cfg.CaptureOwner == "hook" {
+		p.logger.Warn("pam_capture_owner_hook_unsupported")
 	}
 	if err := listener.Start(ctx, p.handle); err != nil {
 		return err
@@ -220,7 +222,7 @@ func (p *PamIntegration) createCaptureSession(ctx context.Context, ev pty.PamEve
 	if !p.captureSocketConfined(ev.CaptureSocket) {
 		return
 	}
-	p.safeCreate(ctx, map[string]any{
+	payload := map[string]any{
 		"session_id":       sessionID,
 		"display_name":     ev.Username + " (" + ttyOrPam(ev.TTY) + ") [live]",
 		"connector_type":   "pty_capture",
@@ -235,7 +237,13 @@ func (p *PamIntegration) createCaptureSession(ctx context.Context, ev pty.PamEve
 		"ephemeral":  false,
 		"tags":       []any{"pam", "capture", ev.Username},
 		"visibility": "operator",
-	})
+	}
+	// Who logged in owns the session, unless the operator says otherwise. A
+	// session without an owner waits for an admin to give it one.
+	if p.cfg.CaptureOwner == "pam_user" {
+		payload["owner"] = ev.Username
+	}
+	p.safeCreate(ctx, payload)
 }
 
 // filepathAbs / filepathRel are filepath.Abs / filepath.Rel, swappable in
@@ -328,34 +336,22 @@ func (p *PamIntegration) forwardToRelay(ctx context.Context, event map[string]an
 	_ = resp.Body.Close()
 }
 
-// procStartTicks returns when pid started, in clock ticks since boot (field 22
-// of /proc/<pid>/stat), or false when /proc will not say. The command name
-// before it is in parentheses and may itself hold spaces and parentheses;
-// every field after the LAST ")" is fixed, which puts the start time at offset
-// 19 there. Port of _process_start_ticks.
-func procStartTicks(pid int) (int64, bool) {
-	if pid <= 0 {
-		return 0, false
-	}
-	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
-	if err != nil {
-		return 0, false
-	}
-	return statStartTicks(string(raw))
-}
+// procStat is pty.ProcStat, swappable in tests: not every host has /proc.
+var procStat = pty.ProcStat
 
-// statStartTicks parses the start time out of a /proc/<pid>/stat line, or
-// reports false for a line too short or malformed to hold one.
-func statStartTicks(text string) (int64, bool) {
-	fields := strings.Fields(text[strings.LastIndex(text, ")")+1:])
-	if len(fields) < 20 {
+// startTicksField is where the start time (field 22 of /proc/<pid>/stat) is
+// among the fields after the command name.
+const startTicksField = 19
+
+// procStartTicks returns when pid started, in clock ticks since boot, or false
+// when /proc will not say. Port of _process_start_ticks.
+func procStartTicks(pid int) (int64, bool) {
+	fields, ok := procStat(pid)
+	if !ok || len(fields) <= startTicksField {
 		return 0, false
 	}
-	ticks, err := strconv.ParseInt(fields[19], 10, 64)
-	if err != nil {
-		return 0, false
-	}
-	return ticks, true
+	ticks, err := strconv.ParseInt(fields[startTicksField], 10, 64)
+	return ticks, err == nil
 }
 
 // pamProcessStartTicks is procStartTicks, swappable in tests.
