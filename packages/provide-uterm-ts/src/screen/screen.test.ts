@@ -167,6 +167,11 @@ describe("extractMenuOptions", () => {
     expect(extractMenuOptions("A=Move", "([A-Z])=(\\w+)")).toStrictEqual([["A", "Move"]]);
   });
 
+  it("drops an empty description under a custom pattern too", () => {
+    // extract_menu_options("A=Move B= ", r"([A-Z])=(\w+| )") in the reference.
+    expect(extractMenuOptions("A=Move B= ", "([A-Z])=(\\w+| )")).toStrictEqual([["A", "Move"]]);
+  });
+
   it("returns nothing for an invalid pattern rather than raising", () => {
     expect(extractMenuOptions("<A> Move", "([A-Z]")).toStrictEqual([]);
   });
