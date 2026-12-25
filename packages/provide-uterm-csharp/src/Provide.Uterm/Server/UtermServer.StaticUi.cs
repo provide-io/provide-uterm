@@ -38,7 +38,7 @@ public sealed partial class UtermServer
         // Cast, or a handler of the context alone counts as one that writes its own answer.
         app.MapGet(pages + "/", (Delegate)((HttpContext ctx) => ServerPage(ctx, "dashboard")));
         app.MapGet(pages + "/connect", (Delegate)((HttpContext ctx) => ServerPage(ctx, "connect")));
-        foreach (var kind in new[] { "session", "operator", "replay" })
+        foreach (var kind in new[] { "session", "operator", "replay", "inspect" })
         {
             app.MapGet($"{pages}/{kind}/{{sessionId}}", (HttpContext ctx, string sessionId) => SessionPage(ctx, kind, sessionId));
         }

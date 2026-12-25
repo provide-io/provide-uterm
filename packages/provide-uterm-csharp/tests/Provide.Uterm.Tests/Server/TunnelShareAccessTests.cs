@@ -72,6 +72,7 @@ public sealed partial class TunnelShareAccessTests
 
     [Theory]
     [InlineData(false, "terminal", "session", "viewer")]
+    [InlineData(false, "http", "inspect", "viewer")]
     [InlineData(true, "terminal", "operator", "operator")]
     [InlineData(true, "http", "operator", "operator")]
     public async Task A_link_opens_its_page(bool control, string type, string page, string role)

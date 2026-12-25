@@ -136,6 +136,7 @@ public sealed class PagesTests : IDisposable
     [InlineData("/app/session/demo", """{"page_kind":"session","title":"Demo","app_path":"/app","assets_path":"/ui","session_id":"demo","surface":"user","share_role":null}""", "user")]
     [InlineData("/app/operator/demo", """{"page_kind":"operator","title":"Demo","app_path":"/app","assets_path":"/ui","session_id":"demo","surface":"operator","share_role":null}""", "operator")]
     [InlineData("/app/replay/demo", """{"page_kind":"replay","title":"Demo","app_path":"/app","assets_path":"/ui","session_id":"demo","surface":"operator","share_role":null}""", "operator")]
+    [InlineData("/app/inspect/demo", """{"page_kind":"inspect","title":"Demo","app_path":"/app","assets_path":"/ui","session_id":"demo","surface":"operator","share_role":null}""", "operator")]
     public async Task Each_page_says_what_it_is_and_who_opened_it(string path, string data, string surface)
     {
         await using var s = await Serve(null, cfg =>
@@ -191,6 +192,10 @@ public sealed class PagesTests : IDisposable
     [InlineData(null, "/app/", 401, "authentication required")]
     [InlineData(null, "/app/connect", 401, "authentication required")]
     [InlineData(null, "/app/session/demo", 401, "authentication required")]
+    [InlineData("admin", "/app/inspect/nowhere", 404, "unknown session: nowhere")]
+    [InlineData("admin", "/app/inspect/bad!id", 422, "invalid session_id")]
+    [InlineData("mallory", "/app/inspect/hidden", 403, "insufficient privileges")]
+    [InlineData(null, "/app/inspect/demo", 401, "authentication required")]
     public async Task A_page_is_refused_like_the_session_it_shows(string? subject, string path, int status, string detail)
     {
         await using var s = await Serve(null, cfg => cfg.Sessions.Add(new SessionDefinition

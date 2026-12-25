@@ -236,7 +236,7 @@ public sealed partial class ServerIntegrationControlPlaneRestTests
             insp.EnsureSuccessStatusCode();
             var html = await insp.Content.ReadAsStringAsync();
             Assert.Contains("page_kind", html);
-            Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync("/app/inspect/bad!id")).StatusCode);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, (await http.GetAsync("/app/inspect/bad!id")).StatusCode);
 
             // Share invalid session id
             Assert.Equal(HttpStatusCode.UnprocessableEntity,

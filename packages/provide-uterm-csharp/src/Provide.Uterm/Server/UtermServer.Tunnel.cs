@@ -25,7 +25,6 @@ public sealed partial class UtermServer
     private void MapTunnelRoutes(WebApplication app)
     {
         app.Map("/tunnel/{workerId}", HandleTunnelWs);
-        app.MapGet("/app/inspect/{sessionId}", HandleInspectPage);
         // Host lifecycle REST (create/list/rotate/revoke + share consumer).
         app.MapPost("/api/tunnels", (Delegate)HandleCreateTunnel);
         app.MapGet("/api/tunnels", (Delegate)HandleListTunnels);
@@ -290,15 +289,6 @@ public sealed partial class UtermServer
 
         return Results.Redirect(target);
     }
-
-    /// <summary>
-    /// The inspect page, which asks nobody who they are (the socket it opens
-    /// does) and so names no session but the one in its address.
-    /// </summary>
-    private IResult HandleInspectPage(HttpContext ctx, string sessionId) =>
-        SafeId.IsMatch(sessionId)
-            ? Html(_pages.Page(_deps.Config.Ui, "inspect", "Inspect " + sessionId, new PageSession(sessionId, "operator", null)))
-            : Results.NotFound();
 
     private async Task HandleTunnelWs(HttpContext ctx, string workerId)
     {
