@@ -10,9 +10,11 @@ import hashlib
 import hmac
 import json
 import sqlite3
+import sys
 import time
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from provide.uterm.cloudflare.do._webhooks import (
@@ -93,7 +95,21 @@ async def test_deliver_webhook_posts_payload() -> None:
     assert "content-type" in calls[0][2]
 
 
-@pytest.mark.asyncio
+async def test_deliver_webhook_hands_fetch_headers_that_it_can_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A dict among the arguments of ``js.fetch`` ends the interpreter."""
+    fetch = AsyncMock()
+    monkeypatch.setitem(sys.modules, "js", SimpleNamespace(fetch=fetch))
+    monkeypatch.setitem(sys.modules, "pyodide", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "pyodide.ffi", SimpleNamespace(to_js=lambda value: ("js", value)))
+    await _deliver_webhook("https://example.com/hook", {}, None)
+    assert fetch.await_args.args == ("https://example.com/hook",)
+    assert fetch.await_args.kwargs == {
+        "method": "POST",
+        "headers": ("js", [("content-type", "application/json")]),
+        "body": "{}",
+    }
+
+
 async def test_deliver_webhook_hmac_signature() -> None:
     calls: list[tuple[str, dict, dict]] = []
 

@@ -123,16 +123,23 @@ async def _deliver_webhook(
     *,
     _fetch: Any = None,
 ) -> None:
-    """POST *payload* to *url*.  Uses *_fetch* if provided, else ``js.fetch``."""
+    """POST *payload* to *url*.
+
+    Uses *_fetch* if provided, else ``js.fetch``.
+    """
     fetch_fn = _fetch or _outbound_fetch
     if fetch_fn is None:
         try:
             import js  # type: ignore[import-not-found]  # CF flat path  # ty:ignore[unresolved-import]
-
-            fetch_fn = js.fetch  # pragma: no cover
+            from pyodide.ffi import to_js  # ty:ignore[unresolved-import]
         except ImportError:
             logger.debug("outbound fetch unavailable — skipping webhook delivery")
             return
+
+        def fetch_fn(url: str, *, headers: dict[str, str], **options: str) -> Any:
+            # As a list of pairs: a Python dict is not one that fetch can read,
+            # and its TypeError is fatal to the whole interpreter.
+            return js.fetch(url, headers=to_js(list(headers.items())), **options)
 
     body = json.dumps(payload, ensure_ascii=True)
     headers: dict[str, str] = {"content-type": "application/json"}
