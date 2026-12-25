@@ -13,7 +13,7 @@
  * changes nothing at all.
  */
 
-import { pyJsonDumps } from "../pycompat/index.ts";
+import { PyFloat, PyInt, pyJsonDumps } from "../pycompat/index.ts";
 import { makePresenceSync } from "./protocol.ts";
 
 /**
@@ -36,12 +36,17 @@ const VALIDATED = new Set(VALIDATED_PRESENCE_FIELDS);
 /** The other fields a browser sets, which are held to the size cap alone. */
 const SIZE_CAPPED = new Set(["scroll_line", "scroll_range", "total_lines", "typing", "cols", "rows"]);
 
+/** Whether a value is a number the decoder marked, which is not a container. */
+function isMarkedNumber(value: unknown): value is PyFloat | PyInt {
+  return value instanceof PyFloat || value instanceof PyInt;
+}
+
 /** What Python's `list(value)` can take, for the one field `to_dict` lists. */
 function pyList(value: unknown): unknown[] | undefined {
   if (typeof value === "string" || Array.isArray(value)) {
     return [...value];
   }
-  return typeof value === "object" && value !== null ? Object.keys(value) : undefined;
+  return typeof value === "object" && value !== null && !isMarkedNumber(value) ? Object.keys(value) : undefined;
 }
 
 /**
@@ -140,6 +145,9 @@ function stringifyUnsupported(value: unknown): unknown {
   if (value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
     return value;
   }
+  if (isMarkedNumber(value)) {
+    return value;
+  }
   if (Array.isArray(value)) {
     return value.map(stringifyUnsupported);
   }
@@ -161,7 +169,7 @@ export function validatePresenceDict(field: string, value: unknown): void {
   if (value === undefined || value === null) {
     return;
   }
-  if (typeof value !== "object" || Array.isArray(value)) {
+  if (typeof value !== "object" || Array.isArray(value) || isMarkedNumber(value)) {
     throw new Error(`invalid presence ${field}: must be a dict or None`);
   }
   const keys = Object.keys(value as Record<string, unknown>).length;

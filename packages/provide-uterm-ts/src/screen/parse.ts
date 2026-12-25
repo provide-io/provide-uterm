@@ -11,7 +11,7 @@
  * package `screen`.
  */
 
-import { compilePyPattern } from "../pycompat/index.ts";
+import { compilePyPattern, PY_SPACE_CLASS, pySplitLines, pyStrip } from "../pycompat/index.ts";
 import { scanMenuOptions } from "./menu-scan.ts";
 
 /*
@@ -61,8 +61,11 @@ const BARE_SGR_LINE_PREFIX_PATTERN = /^(?:\d{1,3}(?:;\d{1,3})*)m(?=[A-Z<])/gm;
 /** An angle-bracket action tag, bounded so it cannot swallow a screen. */
 const ACTION_TAG_PATTERN = /<([^<>\r\n]{1,80})>/g;
 
-/** Default numbered-list pattern: `1. Item` or `1) Item`. */
-const DEFAULT_NUMBERED_PATTERN = "^\\s*(\\d+)[\\.\\)]\\s+(.+)$";
+/**
+ * Default numbered-list pattern, `1. Item` or `1) Item`: the reference's
+ * `^\s*(\d+)[\.\)]\s+(.+)$`, with `\s` and `\d` as CPython reads them.
+ */
+const DEFAULT_NUMBERED_PATTERN = new RegExp(`^${PY_SPACE_CLASS}*(\\p{Nd}+)[.)]${PY_SPACE_CLASS}+(.+)$`, "u");
 
 /**
  * Normalise terminal text for robust prompt and context parsing.
@@ -207,17 +210,17 @@ export function extractNumberedList(screen: string, pattern?: string): Array<[st
   const options: Array<[string, string]> = [];
   let compiled: RegExp;
   try {
-    compiled = compilePyPattern(pattern ?? DEFAULT_NUMBERED_PATTERN);
+    compiled = pattern === undefined ? DEFAULT_NUMBERED_PATTERN : compilePyPattern(pattern);
   } catch {
     return options;
   }
-  for (const line of screen.split("\n")) {
+  for (const line of pySplitLines(screen)) {
     const match = compiled.exec(line);
     compiled.lastIndex = 0;
     if (match === null) {
       continue;
     }
-    const description = (match[2] as string).trim();
+    const description = pyStrip(match[2] as string);
     if (description !== "") {
       options.push([match[1] as string, description]);
     }

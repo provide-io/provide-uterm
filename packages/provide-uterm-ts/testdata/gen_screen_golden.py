@@ -158,6 +158,20 @@ def _menu_scan_inputs() -> list[str]:
     return list(dict.fromkeys(inputs))
 
 
+def _numbered_line_inputs() -> list[str]:
+    """Every string ``str.splitlines`` could end a line at, and some it does not.
+
+    Kept apart from ``numbered_list`` because other ports replay that section.
+    """
+    breaks = ["\n", "\r\n", "\r", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
+    inputs = [f"1. a{b}2. b" for b in [*breaks, "\x1f", "\xa0", "\ufeff", "\t"]]
+    inputs.extend(f"1. a{b}{b}2) b{b}" for b in breaks)
+    # The whitespace Python and ECMAScript disagree on, around a description.
+    inputs.extend(f"1.{s}a{s}" for s in ("\x1f", "\ufeff", "\xa0"))
+    inputs.extend(["1. \ufeff", "1. \x1f", "1. a\n\r2. b", "\r\n", "\u0661. a"])
+    return inputs
+
+
 def _numbered_inputs() -> list[tuple[str, str | None]]:
     """(screen, pattern) for the numbered-list extractor."""
     return [
@@ -218,6 +232,7 @@ def main() -> int:
             {"screen": s, "pattern": p, "out": [list(o) for o in extract_numbered_list(s, p)]}
             for (s, p) in _numbered_inputs()
         ],
+        "numbered_lines": [[s, extract_numbered_list(s)] for s in _numbered_line_inputs()],
         "key_values": [
             {"screen": s, "patterns": p, "out": extract_key_value_pairs(s, p)} for (s, p) in _key_value_inputs()
         ],
