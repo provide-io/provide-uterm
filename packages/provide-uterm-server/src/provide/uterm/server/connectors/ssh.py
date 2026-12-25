@@ -186,7 +186,13 @@ class SshSessionConnector(SessionConnector):
             password=self._password,
             known_hosts=self._known_hosts,
             config=[],
-            client_keys=self._client_keys,
+            # This runs as the server's own user, on behalf of whoever wrote the
+            # session config: only the credentials in that config may be used.
+            # An empty key list would make asyncssh load ~/.ssh/id_*, so no keys
+            # is None; the agent and Kerberos are asked unless told otherwise.
+            client_keys=self._client_keys or None,
+            agent_path=None,
+            gss_host=None,
             encoding=None,
             connect_timeout=30,
         )

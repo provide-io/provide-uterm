@@ -46,17 +46,73 @@
       "strict_blocked": false
     }
   ],
+  "ssh_credentials": [
+    {
+      "client_keys": [],
+      "name": "nothing configured",
+      "offered": {
+        "agent": false,
+        "kerberos": false,
+        "keys": [],
+        "password": null
+      },
+      "password": null
+    },
+    {
+      "client_keys": [],
+      "name": "a password",
+      "offered": {
+        "agent": false,
+        "kerberos": false,
+        "keys": [],
+        "password": "session-password"
+      },
+      "password": "session-password"
+    },
+    {
+      "client_keys": [
+        "session-a"
+      ],
+      "name": "one key",
+      "offered": {
+        "agent": false,
+        "kerberos": false,
+        "keys": [
+          "session-a"
+        ],
+        "password": null
+      },
+      "password": null
+    },
+    {
+      "client_keys": [
+        "session-a",
+        "session-b"
+      ],
+      "name": "two keys and a password",
+      "offered": {
+        "agent": false,
+        "kerberos": false,
+        "keys": [
+          "session-a",
+          "session-b"
+        ],
+        "password": "session-password"
+      },
+      "password": "session-password"
+    }
+  ],
   "vnc_upstream": {
     "cases": [
       {
         "block_private": false,
-        "dialled": "198.51.100.7:5900",
+        "dialled": "93.184.216.34:5900",
         "target_id": "acme-public",
         "tenant": "acme"
       },
       {
         "block_private": true,
-        "dialled": null,
+        "dialled": "93.184.216.34:5900",
         "target_id": "acme-public",
         "tenant": "acme"
       },
@@ -68,7 +124,7 @@
       },
       {
         "block_private": false,
-        "dialled": "198.51.100.9:5900",
+        "dialled": "93.184.216.35:5900",
         "target_id": "globex-public",
         "tenant": "globex"
       },
@@ -141,14 +197,14 @@
     ],
     "resolver": {
       "console.acme.example": [
-        "198.51.100.7"
+        "93.184.216.34"
       ],
       "inside.acme.example": [
         "10.0.0.7"
       ],
       "nowhere.acme.example": [],
       "rebound.acme.example": [
-        "198.51.100.7",
+        "93.184.216.34",
         "169.254.169.254"
       ]
     },
@@ -189,7 +245,7 @@
         "tenant_id": "acme"
       },
       {
-        "endpoint": "198.51.100.9:5900",
+        "endpoint": "93.184.216.35:5900",
         "protocol": "rfb",
         "target_id": "globex-public",
         "tenant_id": "globex"
