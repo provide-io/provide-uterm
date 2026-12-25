@@ -14,7 +14,7 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use provide_uterm::cli::{run, wait_ready, CliError, Console, HostedOptions, HostedServer};
+use provide_uterm::cli::{run, wait_ready, Console, HostedOptions, HostedServer};
 use provide_uterm::server::SessionRegistry as _;
 use provide_uterm::serverconfig::{load_server_config, LoadOptions, UtermServerConfig};
 use serde_json::Value;
@@ -95,9 +95,17 @@ const NO_SESSIONS: &str = "[[sessions]]\nsession_id = \"idle\"\nauto_start = fal
 
 /// The status and the JSON of `path` at the server at `url`.
 async fn get(url: &str, path: &str) -> (u16, Value) {
+    get_as(url, path, "").await
+}
+
+/// The same, presenting `token`.
+async fn get_as(url: &str, path: &str, token: &str) -> (u16, Value) {
     let address = url.strip_prefix("http://").expect("http");
     let mut stream = TcpStream::connect(address).await.expect("connected");
-    let request = format!("GET {path} HTTP/1.1\r\nhost: {address}\r\nconnection: close\r\n\r\n");
+    let request = format!(
+        "GET {path} HTTP/1.1\r\nhost: {address}\r\nauthorization: Bearer {token}\r\n\
+         connection: close\r\n\r\n"
+    );
     stream.write_all(request.as_bytes()).await.expect("sent");
     let mut answer = String::new();
     let read = stream.read_to_string(&mut answer);
@@ -220,11 +228,6 @@ async fn what_cannot_be_opened_or_is_not_there_stops_the_start() {
         let error = started.expect_err("refused").to_string();
         assert!(!error.is_empty() && error.contains(reason), "{error}");
     }
-    let mut config = home.load("");
-    config.recording.store_type = provide_uterm::serverconfig::RecordingStoreType::Webhook;
-    config.recording.webhook_url = Some("https://recordings.example.org".to_owned());
-    let started = HostedServer::start(config, home.options()).await;
-    assert!(matches!(started, Err(CliError::NotAvailable(_))));
 }
 
 #[tokio::test]
@@ -269,4 +272,21 @@ async fn a_server_with_nothing_to_wait_for_is_ready() {
         .expect("started");
     let ready = wait_ready(server.sessions());
     tokio::time::timeout(WAIT, ready).await.expect("ready");
+}
+
+/// The routes are the server's; what they work with is brought here.
+#[tokio::test]
+async fn a_server_can_deliver_to_webhooks() {
+    let home = Home::new();
+    let server = HostedServer::start(home.load(NO_SESSIONS), home.options())
+        .await
+        .expect("started");
+    let url = server.base_url();
+    let token = server.token().expect("a token").expose().to_owned();
+    let stop = CancellationToken::new();
+    let serving = tokio::spawn(server.serve(stop.clone().cancelled_owned()));
+    let (status, body) = get_as(&url, "/api/sessions/idle/webhooks", &token).await;
+    assert_eq!(status, 200, "{body}");
+    stop.cancel();
+    serving.await.expect("no panic").expect("closed cleanly");
 }

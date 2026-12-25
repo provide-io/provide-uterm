@@ -95,6 +95,7 @@ impl Served {
             .arg(&config)
             .env_remove("UTERM_DEV_TOKEN_PATH")
             .env("TMPDIR", dir)
+            .env("HOME", dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -172,6 +173,8 @@ async fn a_server_is_announced_and_goes_with_its_input() {
     let names = left.map(|entry| entry.expect("an entry").file_name());
     let tokens = names.filter(|n| n.to_string_lossy().starts_with("uterm-live-driver"));
     assert_eq!(tokens.count(), 0, "the token went, too");
+    let home = dir.path().join(".cache");
+    assert!(!home.exists(), "a developer's own token is left alone");
 }
 
 #[cfg(unix)]

@@ -22,7 +22,10 @@ use crate::controlplane::{bootstrap, Backend, Config as PlaneConfig, Engine};
 use crate::graphical::ControlPlaneRegistry;
 use crate::hub::{new_real_clock, InMemoryResumeStore, SharedClock};
 use crate::recording::{InMemoryStore, LocalFileStore, NullStore, Store};
-use crate::server::{Server, ServerBuilder, ServerCore, SessionRegistry};
+use crate::server::{
+    Server, ServerBuilder, ServerCore, SessionRegistry, WebhookOptions, WebhookRecordingStore,
+    WebhookRegistry,
+};
 use crate::serverauth::{ApiKeyStore, DevIdpOptions};
 use crate::serverconfig::{
     ControlPlaneBackend, FileProfileStore, RecordingConfig, RecordingStoreType, Secret,
@@ -141,9 +144,8 @@ fn recording_store(config: &RecordingConfig) -> Result<Arc<dyn Store>, CliError>
         RecordingStoreType::Memory => Arc::new(InMemoryStore::new()),
         RecordingStoreType::Null => Arc::new(NullStore),
         RecordingStoreType::Webhook if url.is_some() => {
-            // SEAM: `server::WebhookRecordingStore`. Falling back to files would
-            // leave what was to go elsewhere on this disk.
-            return Err(CliError::NotAvailable("recording.store_type = \"webhook\""));
+            let store = WebhookRecordingStore::from_config(config).map_err(failed)?;
+            Arc::new(store.ok_or_else(|| failed("recording.webhook_url is not there"))?)
         }
         RecordingStoreType::Local | RecordingStoreType::Webhook => {
             Arc::new(LocalFileStore::new(&config.directory))
@@ -285,7 +287,11 @@ impl HostedServer {
         };
         let registry: Arc<dyn SessionRegistry> = Arc::new(sessions.clone());
         let starting = sessions.clone();
+        let shares = Arc::<MemStore>::clone(&tunnels);
+        let options_for_webhooks = WebhookOptions::for_server(&config, &core, shares);
+        let webhooks = WebhookRegistry::new(core.hub.clone(), options_for_webhooks);
         let mut builder = ServerBuilder::new(config, core, registry)
+            .webhooks(Arc::new(webhooks))
             .declared_auth_mode(declared_mode)
             .identity(identity)
             .tunnels(tunnels)
@@ -482,6 +488,7 @@ mod tests {
         assert!(exists(RecordingStoreType::Local, None).expect("a store"));
         // Without a URL it is the files.
         assert!(exists(RecordingStoreType::Webhook, Some("")).expect("a store"));
-        assert!(exists(RecordingStoreType::Webhook, Some("https://x")).is_err());
+        // With one, none is written here.
+        assert!(!exists(RecordingStoreType::Webhook, Some("https://127.0.0.1")).expect("a store"));
     }
 }
