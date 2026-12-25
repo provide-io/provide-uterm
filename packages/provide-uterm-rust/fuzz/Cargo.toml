@@ -59,6 +59,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "audit_chain"
+path = "fuzz_targets/audit_chain.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "auth_authorized_keys"
 path = "fuzz_targets/auth_authorized_keys.rs"
 test = false
@@ -89,13 +96,6 @@ bench = false
 [[bin]]
 name = "channels_hello"
 path = "fuzz_targets/channels_hello.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "audit_chain"
-path = "fuzz_targets/audit_chain.rs"
 test = false
 doc = false
 bench = false
