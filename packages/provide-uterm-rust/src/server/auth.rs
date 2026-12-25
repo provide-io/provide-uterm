@@ -16,7 +16,6 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use percent_encoding::percent_decode_str;
 use serde_json::{json, Map, Value};
-use subtle::ConstantTimeEq as _;
 
 use super::error::ApiError;
 use super::pathvalidate::{invalid_worker_params, path_params};
@@ -157,14 +156,10 @@ async fn configured(state: &AppState, request: &AuthRequest) -> Option<Principal
     principal.filter(|principal| principal.subject_id != ANONYMOUS)
 }
 
-/// The worker whose shared bearer token this is.
+/// The worker the hub admits with this request's bearer token.
 fn worker(state: &AppState, path: &str, request: &AuthRequest) -> Option<Principal> {
-    let expected = state.config.auth.worker_bearer_token.as_ref()?.expose();
-    if expected.is_empty() || !path.starts_with("/ws/worker/") {
-        return None;
-    }
-    let token = extract_bearer_token(request)?;
-    if !bool::from(token.as_bytes().ct_eq(expected.as_bytes())) {
+    let token = extract_bearer_token(request).unwrap_or_default();
+    if !path.starts_with("/ws/worker/") || !state.hub.admits_worker(token) {
         return None;
     }
     let mut principal = Principal::new("worker", [Role::Admin]);
