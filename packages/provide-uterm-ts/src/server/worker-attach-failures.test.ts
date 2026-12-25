@@ -17,10 +17,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionConnector, WorkerMessage } from "../connectors/index.ts";
 import { encodeControlFrame } from "../control-channel/index.ts";
+import type { WorkerSocket } from "../hub/index.ts";
 import { InMemoryRecordingStore, type RecordingEvent } from "../recording/index.ts";
 import { SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
 import { type Logger, type LogRecord, setLogSink } from "../telemetry/index.ts";
-import type { WorkerSocket } from "../hub/index.ts";
 import { SessionHub } from "./session-hub.ts";
 import { recordingSettingsFrom, SessionRecording } from "./session-recording.ts";
 import {

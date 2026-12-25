@@ -191,9 +191,9 @@ function checkedSection(config: Readonly<Record<string, unknown>>, name: string,
 /** The gate for the operator's policy engine, if one is configured. */
 function webhookInputPolicy(
   config: Readonly<Record<string, unknown>>,
+  security: Readonly<Record<string, unknown>>,
   now: BootstrapOptions["now"],
 ): InputPolicyGate | undefined {
-  const security = checkedSection(config, "security", "SecurityConfig");
   const governance = checkedSection(config, "governance", "GovernanceConfig");
   const url = governance.policy_webhook_url as string | null;
   if (!url) {
@@ -269,7 +269,8 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
   );
 
   // Built even when an embedder brings its own: a bad setting stops the server.
-  const configuredPolicy = webhookInputPolicy(config, options.now);
+  const security = checkedSection(config, "security", "SecurityConfig");
+  const configuredPolicy = webhookInputPolicy(config, security, options.now);
 
   // The hub is built before the application and the runtimes because both hold
   // it: the lease routes arbitrate through it, and a session that starts
@@ -305,6 +306,7 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     // One detector for every session, as the reference's factory builds it:
     // it is stateless, and each recording wraps it in streams of its own.
     detector: new PatternDetector(),
+    blockPrivateConnectorTargets: security.block_private_connector_targets as boolean,
   });
   const app = createServerApp({
     registry,
