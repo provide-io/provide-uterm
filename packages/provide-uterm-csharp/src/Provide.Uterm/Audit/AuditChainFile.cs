@@ -4,6 +4,7 @@
 //
 
 using System.Diagnostics;
+using System.Buffers;
 using System.Text;
 using System.Text.Json;
 using Provide.Uterm.CtrlMsg;
@@ -181,10 +182,17 @@ internal sealed class AuditChainFile(string path, long seq = 0, string lastHash 
 
     /// <summary>
     /// Whether a line that begins like a record is not a part of one: it ends the
-    /// object it begins with, or it nests deeper than a record does.
+    /// object it begins with, it nests deeper than a record does, or it holds bytes that
+    /// are no UTF-8, but for a last character that was cut.
     /// </summary>
     private static bool IsNoPart(byte[] line)
     {
+        for (var at = 0; at < line.Length;)
+        {
+            if (Rune.DecodeFromUtf8(line.AsSpan(at), out _, out var read) == OperationStatus.InvalidData) return true;
+            at += read;
+        }
+
         var (depth, inString) = (0, false);
         for (var i = 0; i < line.Length; i++)
         {

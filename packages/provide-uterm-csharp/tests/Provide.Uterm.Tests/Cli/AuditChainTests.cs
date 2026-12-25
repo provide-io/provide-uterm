@@ -57,7 +57,7 @@ public class AuditChainTests
         foreach (var row in rows)
         {
             var records = row.GetProperty("records").EnumerateArray()
-                .Select(ControlChannelCodec.JsonElementToDictionary).ToList();
+                .Select(one => ControlChannelCodec.JsonElementToDictionary(one)).ToList();
             var expected = row.GetProperty("expected_head");
             var head = expected.ValueKind == JsonValueKind.Null
                 ? null
@@ -82,7 +82,7 @@ public class AuditChainTests
     {
         Assert.Equal(AuditChain.MaxRecordDepth, Golden.GetProperty("max_record_depth").GetInt32());
         var rows = Golden.GetProperty("unreadable").EnumerateArray().ToList();
-        Assert.Equal(11, rows.Count);
+        Assert.Equal(16, rows.Count);
         foreach (var row in rows)
         {
             AssertResult(row, VerifyBytes(Convert.FromHexString(row.GetProperty("bytes_hex").GetString()!)));
