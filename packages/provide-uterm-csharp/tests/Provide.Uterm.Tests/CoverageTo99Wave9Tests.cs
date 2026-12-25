@@ -205,13 +205,6 @@ public class CoverageTo99Wave9Tests : IDisposable
         lb.Feed("\x1bZx"); // ConsumeEscape unknown → L172
         _ = lb.TakeEcho();
 
-        // Audit ToLong int/double arms
-        var r0 = AuditChain.MakeRecord(0, "");
-        r0["seq"] = 0; // int
-        var r1 = AuditChain.MakeRecord(1, Convert.ToString(r0["record_hash"]) ?? "");
-        r1["seq"] = 1.0; // double
-        _ = AuditChain.VerifyRecords(new List<Dictionary<string, object?>> { r0, r1 });
-
         // Config ToInt string + float paths
         var tmp = Path.Combine(Path.GetTempPath(), "w9cfg-" + Guid.NewGuid().ToString("N") + ".toml");
         File.WriteAllText(tmp, """
@@ -287,11 +280,6 @@ public class CoverageTo99Wave9Tests : IDisposable
         {
             File.Delete(tmp2);
         }
-
-        // Audit Convert.ToInt64 residual
-        var rBad = AuditChain.MakeRecord(0, "");
-        rBad["seq"] = "0";
-        _ = AuditChain.VerifyRecords(new List<Dictionary<string, object?>> { rBad });
     }
 
     [Fact]

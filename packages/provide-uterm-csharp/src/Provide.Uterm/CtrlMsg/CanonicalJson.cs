@@ -11,19 +11,24 @@ namespace Provide.Uterm.CtrlMsg;
 
 /// <summary>
 /// Serialises values exactly as CPython's
-/// json.dumps(v, sort_keys=True, separators=(",", ":")) with ensure_ascii=True.
+/// json.dumps(v, sort_keys=True, separators=(",", ":")).
 /// Load-bearing for identity-frame HMAC signatures.
 /// </summary>
 public static class CanonicalJson
 {
-    public static string Serialize(object? v)
+    /// <param name="v">The value to write.</param>
+    /// <param name="ensureAscii">
+    /// CPython's <c>ensure_ascii</c>. The identity frames are signed with it on;
+    /// the audit chain is hashed with it off, so its text stays as it was written.
+    /// </param>
+    public static string Serialize(object? v, bool ensureAscii = true)
     {
         var b = new StringBuilder();
-        Encode(b, v);
+        Encode(b, v, ensureAscii);
         return b.ToString();
     }
 
-    private static void Encode(StringBuilder b, object? v)
+    private static void Encode(StringBuilder b, object? v, bool ensureAscii)
     {
         switch (v)
         {
@@ -34,7 +39,7 @@ public static class CanonicalJson
                 b.Append(x ? "true" : "false");
                 break;
             case string s:
-                EncodeString(b, s);
+                EncodeString(b, s, ensureAscii);
                 break;
             case byte or sbyte or short or ushort or int or uint:
                 b.Append(Convert.ToInt64(v, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture));
@@ -55,13 +60,13 @@ public static class CanonicalJson
                 b.Append(PyFloatRepr((double)m));
                 break;
             case JsonElement je:
-                EncodeJsonElement(b, je);
+                EncodeJsonElement(b, je, ensureAscii);
                 break;
             case IReadOnlyDictionary<string, object?> map:
-                EncodeMap(b, map);
+                EncodeMap(b, map, ensureAscii);
                 break;
             case IDictionary<string, object?> map:
-                EncodeMap(b, map);
+                EncodeMap(b, map, ensureAscii);
                 break;
             case System.Collections.IDictionary dict:
             {
@@ -71,18 +76,18 @@ public static class CanonicalJson
                     converted[Convert.ToString(e.Key, CultureInfo.InvariantCulture)!] = e.Value;
                 }
 
-                EncodeMap(b, converted);
+                EncodeMap(b, converted, ensureAscii);
                 break;
             }
             case System.Collections.IEnumerable list when v is not string:
-                EncodeList(b, list);
+                EncodeList(b, list, ensureAscii);
                 break;
             default:
                 throw new ArgumentException($"ctrlmsg: cannot canonically encode value of type {v.GetType()}");
         }
     }
 
-    private static void EncodeJsonElement(StringBuilder b, JsonElement je)
+    private static void EncodeJsonElement(StringBuilder b, JsonElement je, bool ensureAscii)
     {
         switch (je.ValueKind)
         {
@@ -96,7 +101,7 @@ public static class CanonicalJson
                 b.Append("false");
                 break;
             case JsonValueKind.String:
-                EncodeString(b, je.GetString() ?? "");
+                EncodeString(b, je.GetString() ?? "", ensureAscii);
                 break;
             case JsonValueKind.Number:
             {
@@ -124,9 +129,9 @@ public static class CanonicalJson
                         b.Append(',');
                     }
 
-                    EncodeString(b, keys[i]);
+                    EncodeString(b, keys[i], ensureAscii);
                     b.Append(':');
-                    EncodeJsonElement(b, je.GetProperty(keys[i]));
+                    EncodeJsonElement(b, je.GetProperty(keys[i]), ensureAscii);
                 }
 
                 b.Append('}');
@@ -144,7 +149,7 @@ public static class CanonicalJson
                     }
 
                     first = false;
-                    EncodeJsonElement(b, item);
+                    EncodeJsonElement(b, item, ensureAscii);
                 }
 
                 b.Append(']');
@@ -167,7 +172,7 @@ public static class CanonicalJson
         static int Rank(char c) => char.IsSurrogate(c) ? c + 0x10000 : c;
     });
 
-    private static void EncodeMap(StringBuilder b, IEnumerable<KeyValuePair<string, object?>> map)
+    private static void EncodeMap(StringBuilder b, IEnumerable<KeyValuePair<string, object?>> map, bool ensureAscii)
     {
         var pairs = map.OrderBy(kv => kv.Key, CodePointOrder).ToList();
         b.Append('{');
@@ -178,15 +183,15 @@ public static class CanonicalJson
                 b.Append(',');
             }
 
-            EncodeString(b, pairs[i].Key);
+            EncodeString(b, pairs[i].Key, ensureAscii);
             b.Append(':');
-            Encode(b, pairs[i].Value);
+            Encode(b, pairs[i].Value, ensureAscii);
         }
 
         b.Append('}');
     }
 
-    private static void EncodeList(StringBuilder b, System.Collections.IEnumerable list)
+    private static void EncodeList(StringBuilder b, System.Collections.IEnumerable list, bool ensureAscii)
     {
         b.Append('[');
         var first = true;
@@ -198,13 +203,13 @@ public static class CanonicalJson
             }
 
             first = false;
-            Encode(b, e);
+            Encode(b, e, ensureAscii);
         }
 
         b.Append(']');
     }
 
-    private static void EncodeString(StringBuilder b, string s)
+    private static void EncodeString(StringBuilder b, string s, bool ensureAscii)
     {
         b.Append('"');
         foreach (var r in s)
@@ -233,7 +238,7 @@ public static class CanonicalJson
                     b.Append("\\f");
                     break;
                 default:
-                    if (r is >= ' ' and <= '~')
+                    if (r >= ' ' && (r <= '~' || !ensureAscii))
                     {
                         b.Append(r);
                     }

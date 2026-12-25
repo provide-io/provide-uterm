@@ -269,27 +269,6 @@ public class CoverageTo97Wave7Tests
     }
 
     [Fact]
-    public void Audit_ToLong_ViaVerify_JsonElementSeq()
-    {
-        var r0 = AuditChain.MakeRecord(0, "");
-        var json = System.Text.Json.JsonSerializer.Serialize(new[] { r0 });
-        using var doc = System.Text.Json.JsonDocument.Parse(json);
-        var list = new List<Dictionary<string, object?>>();
-        foreach (var el in doc.RootElement.EnumerateArray())
-        {
-            var d = new Dictionary<string, object?>();
-            foreach (var p in el.EnumerateObject())
-            {
-                d[p.Name] = p.Value.Clone();
-            }
-
-            list.Add(d);
-        }
-
-        _ = AuditChain.VerifyRecords(list);
-    }
-
-    [Fact]
     public void Proxy_Once_Health_IsRealBind()
     {
         using var o = new StringWriter();

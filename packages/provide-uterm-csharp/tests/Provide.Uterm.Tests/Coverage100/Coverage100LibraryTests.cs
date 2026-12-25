@@ -92,14 +92,17 @@ public sealed class Coverage100LibraryTests
     }
 
     [Fact]
-    public void Audit_verify_accepts_double_seq_and_rejects_an_unencodable_detail()
+    public void Audit_verify_takes_only_an_integer_seq_and_an_encodable_detail()
     {
         var rec = AuditChain.MakeRecord(1, AuditChain.GenesisHash);
-        rec["seq"] = 1.0;
+        rec["seq"] = 1; // an int, where a log read back holds a long
         rec["record_hash"] = AuditChain.ComputeRecordHash(AuditChain.CanonicalPayload(rec));
         var ok = AuditChain.VerifyRecords(new List<Dictionary<string, object?>> { rec });
         Assert.True(ok.Ok);
         Assert.Equal(1, ok.HeadSeq);
+
+        rec["seq"] = 1.0;
+        Assert.Equal("malformed record", AuditChain.VerifyRecords(new List<Dictionary<string, object?>> { rec }).Reason);
 
         var bad = AuditChain.MakeRecord(1, AuditChain.GenesisHash);
         bad["detail"] = new object();
