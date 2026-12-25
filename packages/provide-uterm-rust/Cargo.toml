@@ -120,7 +120,7 @@ libc = "0.2"
 # child a controlling terminal (fork and pre_exec are unsafe).
 portable-pty = "0.9"
 rustix = { version = "1", features = ["fs", "process", "pty", "stdio", "system", "termios", "thread"] }
-nix = { version = "0.31", default-features = false, features = ["process", "signal", "user"] }
+nix = { version = "0.31", default-features = false, features = ["user"] }
 pty-process = { version = "0.5", features = ["async"] }
 tempfile = "3"
 
