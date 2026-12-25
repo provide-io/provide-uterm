@@ -60,3 +60,13 @@ export function wallNow(): number {
 export function monotonicNow(): number {
   return performance.now() / 1000;
 }
+
+/** When it will be that time on the other clock, in seconds since the epoch. */
+export function wallAt(monotonic: number): number {
+  return monotonic + (wallNow() - monotonicNow());
+}
+
+/** Wait, while the object goes on with whatever else there is. */
+export async function sleep(milliseconds: number): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, milliseconds));
+}

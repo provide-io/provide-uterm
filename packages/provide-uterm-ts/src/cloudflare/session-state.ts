@@ -26,9 +26,9 @@ import type { CloudflareConfig } from "./config.ts";
 import type { SessionMeta } from "./registry.ts";
 import type { SessionEntry } from "./session-entry.ts";
 import { UNKNOWN_WORKER_ID } from "./session-fetch.ts";
-import { monoToWall, wallToMono } from "./session-io.ts";
+import { wallToMono } from "./session-io.ts";
 import { SqliteStateStore } from "./store.ts";
-import { type DurableObjectContext, monotonicNow, wallNow } from "./workerd.ts";
+import { type DurableObjectContext, monotonicNow, wallAt, wallNow } from "./workerd.ts";
 
 /** How input reaches a session. */
 export type SessionInputMode = "hijack" | "open";
@@ -213,7 +213,7 @@ export class SessionState {
 
   /** Put a lease away, and see to it that its end is noticed. */
   persistLease(session: HijackSession): void {
-    const expiresAt = monoToWall(session.leaseExpiresAt, wallNow(), monotonicNow()) as number;
+    const expiresAt = wallAt(session.leaseExpiresAt);
     this.store.saveLease({
       workerId: this.workerId,
       hijackId: session.hijackId,

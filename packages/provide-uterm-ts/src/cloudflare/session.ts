@@ -243,6 +243,17 @@ export class Session {
     await this.#carryOut(socket, event === "close" ? onSocketClose(departure) : onSocketError(departure));
   }
 
+  /** Send the worker away, if there is one. */
+  async dropWorker(reason: string): Promise<boolean> {
+    const { worker } = this;
+    if (worker === undefined) {
+      return false;
+    }
+    tryClose(worker, 1001, reason);
+    await this.leave(worker, "close");
+    return true;
+  }
+
   /** Do what was decided about a socket. */
   async #carryOut(socket: RuntimeSocket, actions: readonly LifecycleAction[]): Promise<void> {
     for (const action of actions) {

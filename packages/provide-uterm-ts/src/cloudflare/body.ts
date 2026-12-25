@@ -69,7 +69,7 @@ export async function readBody(request: Request, fields: BodyFields): Promise<Bo
 }
 
 /** A body's text, or nothing of one that is too long. */
-async function readText(request: Request): Promise<string | undefined> {
+export async function readText(request: Request): Promise<string | undefined> {
   const chunks: Uint8Array[] = [];
   let length = 0;
   for await (const chunk of (request.body ?? []) as AsyncIterable<Uint8Array>) {

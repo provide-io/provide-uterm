@@ -115,6 +115,9 @@ export function request(path: string, { method = "GET", token, headers = {}, bod
   if (token !== undefined) {
     sent.set("Authorization", `Bearer ${token}`);
   }
+  if (body !== undefined && !sent.has("Content-Type")) {
+    sent.set("Content-Type", "application/json");
+  }
   return new Request(`${ORIGIN}${path}`, {
     method,
     headers: sent,

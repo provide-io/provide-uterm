@@ -18,22 +18,17 @@ import { digestsMatch } from "../serverauth/digests.ts";
 import { verifyToken } from "../serverauth/token-hash.ts";
 import { type BrowserRole, type SocketKind, socketKind } from "./attachment.ts";
 import { type CloudflareConfig, configFromEnv } from "./config.ts";
-import { isCrossSite, isUpgrade, jsonResponse, notFound } from "./http.ts";
+import { isCrossSite, isStateChanging, isUpgrade, jsonResponse, notFound } from "./http.ts";
 import { extractBearerOrCookie } from "./jwt.ts";
-import { decodeJwt } from "./jwt-verify.ts";
 import { requirePrincipal } from "./principal.ts";
 import { KV_REFRESH_S } from "./registry.ts";
 import { Session, tryClose } from "./session.ts";
-import {
-  browserRoleForRequest,
-  browserSubjectForRequest,
-  type SessionAuthContext,
-  shareRoleForRequest,
-} from "./session-auth.ts";
+import { callerOf, mayRead } from "./session-access.ts";
+import { type SessionAuthContext, shareRoleForRequest } from "./session-auth.ts";
 import { lazyWorkerId } from "./session-fetch.ts";
-import { monoToWall } from "./session-io.ts";
 import { handleMessage } from "./session-messages.ts";
-import { type DurableObjectContext, monotonicNow, type RuntimeSocket, type WorkerEnv, wallNow } from "./workerd.ts";
+import { handleSessionRequest } from "./session-routes.ts";
+import { type DurableObjectContext, type RuntimeSocket, type WorkerEnv, wallAt, wallNow } from "./workerd.ts";
 
 /** The status of an answer that turns a request into a WebSocket. */
 const SWITCHING_PROTOCOLS = 101;
@@ -75,7 +70,8 @@ export class SessionRuntime {
   async fetch(request: Request): Promise<Response> {
     const { state, entry } = this.#session;
     state.name(lazyWorkerId(state.workerId, request.url));
-    const path = new URL(request.url).pathname;
+    const url = new URL(request.url);
+    const path = url.pathname;
     const kind = isUpgrade(request.headers) ? socketFor(path) : undefined;
 
     // Whoever is not let in changes nothing here, and learns nothing.
@@ -84,16 +80,25 @@ export class SessionRuntime {
     if (refusal !== undefined) {
       return refusal;
     }
-    if (state.deleted || kind === undefined) {
+    if (state.deleted) {
       return notFound(path);
+    }
+    // An upgrade is a GET, and it changes something all the same.
+    if ((kind === "browser" || isStateChanging(request.method)) && isCrossSite(request)) {
+      return jsonResponse({ error: "cross_site_blocked" }, 403);
     }
     state.activate();
     state.describe(entry);
-    if (kind !== "browser") {
+    if (kind === "worker" || kind === "raw") {
       return await this.#upgrade(kind, "admin");
     }
-    const role = await this.#browserRole(request);
-    return typeof role === "string" ? await this.#upgrade(kind, role) : role;
+    const caller = await callerOf(request, this.#auth());
+    if (kind === undefined) {
+      return await handleSessionRequest({ session: this.#session, request, url, caller });
+    }
+    return mayRead(caller, state.meta)
+      ? await this.#upgrade(kind, caller.role)
+      : jsonResponse({ error: "forbidden" }, 403);
   }
 
   /** Take a message off a socket. */
@@ -152,8 +157,7 @@ export class SessionRuntime {
       await session.broadcastHijackState();
     }
     const active = state.hijack.session;
-    const wakeups =
-      active === undefined ? [] : [monoToWall(active.leaseExpiresAt, wallNow(), monotonicNow()) as number];
+    const wakeups = active === undefined ? [] : [wallAt(active.leaseExpiresAt)];
     if (session.worker !== undefined) {
       await session.updateRegistry(true);
       wakeups.push(wallNow() + KV_REFRESH_S);
@@ -211,25 +215,6 @@ export class SessionRuntime {
       digestsMatch(token, this.#config.worker_bearer_token as string) ||
       (tunnelHash !== undefined && verifyToken(token, tunnelHash))
     );
-  }
-
-  /** The role a browser is connected with, or the answer for one that may not watch. */
-  async #browserRole(request: Request): Promise<BrowserRole | Response> {
-    // An upgrade is a GET, which no other check for another site's pages sees.
-    if (isCrossSite(request)) {
-      return jsonResponse({ error: "cross_site_blocked" }, 403);
-    }
-    const context = this.#auth();
-    const role = (await browserRoleForRequest(request, context, decodeJwt, wallNow())) as BrowserRole;
-    const { visibility } = this.#session.state.meta;
-    if (visibility === "public" || role === "admin" || (visibility === "operator" && role === "operator")) {
-      return role;
-    }
-    const subject = await browserSubjectForRequest(request, context, decodeJwt);
-    if (subject !== undefined && subject === context.owner) {
-      return role;
-    }
-    return jsonResponse({ error: "forbidden" }, 403);
   }
 
   /** Answer with the other end of a socket that is taken in here. */

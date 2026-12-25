@@ -18,11 +18,10 @@ import { makeHeartbeatAckFrame } from "../frames/builders.ts";
 import type { BrowserRole } from "./attachment.ts";
 import { type FrameProtocolError, parseStream, type SessionFrame } from "./frame-stream.ts";
 import { BROWSER_OWNER, RESUME_TOKEN_BYTES, type Session, tryClose } from "./session.ts";
-import { monoToWall } from "./session-io.ts";
 import { buildHelloFrame } from "./session-lifecycle.ts";
 import { randomId } from "./session-state.ts";
 import { wsKey } from "./socket-registry.ts";
-import { monotonicNow, type RuntimeSocket, wallNow } from "./workerd.ts";
+import { monotonicNow, type RuntimeSocket, wallAt, wallNow } from "./workerd.ts";
 
 /** The roles, by what each may do. */
 const ROLE_RANK: Readonly<Record<string, number>> = { viewer: 0, operator: 1, admin: 2 };
@@ -278,8 +277,7 @@ async function keepHijack(session: Session, socket: RuntimeSocket): Promise<void
     return active.leaseExpiresAt;
   });
   if (expiresAt !== undefined) {
-    const wall = monoToWall(expiresAt, wallNow(), monotonicNow()) as number;
-    session.send(socket, { ...makeHeartbeatAckFrame(wall, { ts: wallNow() }) });
+    session.send(socket, { ...makeHeartbeatAckFrame(wallAt(expiresAt), { ts: wallNow() }) });
     await session.broadcastHijackState();
   }
 }

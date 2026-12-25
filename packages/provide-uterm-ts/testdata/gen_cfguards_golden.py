@@ -87,6 +87,7 @@ PATTERNS = [
     "(",
     ")",
     "*a",
+    "a\\",
     "a" * MAX_EXPECT_REGEX_LEN,
     "a" * (MAX_EXPECT_REGEX_LEN + 1),
     "+" * (MAX_EXPECT_REGEX_LEN + 1),
