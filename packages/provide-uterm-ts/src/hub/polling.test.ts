@@ -117,6 +117,40 @@ describe("PollingCoordinator.waitForSnapshot", () => {
   });
 });
 
+describe("PollingCoordinator.waitForSnapshot, for a caller that was served before", () => {
+  it("returns a frame pushed just before the call", async () => {
+    // Older than the request, and still one the caller has not had.
+    const { hub, state, polling } = build({ ts: 999.95, event_seq: 1 });
+    expect(await polling.waitForSnapshot("w1", 100, { afterEventSeq: 0 })).toBe(state.lastSnapshot);
+    expect(hub.snapshotRequests).toStrictEqual(["w1"]);
+    expect(hub.sleeps).toStrictEqual([]);
+  });
+
+  it("waits for a frame after the one the caller had, whatever its clock says", async () => {
+    const { hub, state, polling } = build({ ts: 9999, event_seq: 4 });
+    expect(await polling.waitForSnapshot("w1", 100, { afterEventSeq: 4 })).toBeUndefined();
+    hub.onSleep = () => {
+      state.lastSnapshot = { ts: 0, event_seq: 5 };
+    };
+    expect(await polling.waitForSnapshot("w1", 100, { afterEventSeq: 4 })).toStrictEqual({ ts: 0, event_seq: 5 });
+  });
+
+  it.each([undefined, true, "7"])("goes by the clock for a frame numbered %j", async (event_seq) => {
+    const { state, polling } = build({ ts: 999, event_seq });
+    expect(await polling.waitForSnapshot("w1", 100, { afterEventSeq: 0 })).toBeUndefined();
+    state.lastSnapshot = { ts: 9999, event_seq };
+    expect(await polling.waitForSnapshot("w1", 100, { afterEventSeq: 0 })).toBe(state.lastSnapshot);
+  });
+
+  it("looks once more when the time is up", async () => {
+    const { hub, state, polling } = build();
+    hub.onSleep = () => {
+      state.lastSnapshot = { ts: 0, event_seq: 1 };
+    };
+    expect(await polling.waitForSnapshot("w1", 50, { afterEventSeq: 0 })).toBe(state.lastSnapshot);
+  });
+});
+
 describe("PollingCoordinator.waitForGuard", () => {
   it("refuses an unsafe guard without polling at all", async () => {
     // The refusal has to come back to the caller as a reason, not as a
