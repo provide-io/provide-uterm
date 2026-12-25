@@ -206,37 +206,37 @@ class TestApiKeyPrincipalRoles:
 
     def test_empty_scopes_rejected(self) -> None:
         """Finding #3: a key minted with no scope must be rejected (was: admin)."""
-        from provide.uterm.server.auth import _principal_from_api_key
+        from provide.uterm.server.auth import LocalIdentityProvider
         from provide.uterm.server.models import AuthConfig
 
         store = ApiKeyStore()
         raw_key, _record = store.create_for_tenant("acme", "admin-key")  # valid tenant, no scopes
         auth = AuthConfig(api_keys_enabled=True, mode="dev_token")
-        principal = _principal_from_api_key({"x-api-key": raw_key}, auth, store)
+        principal = LocalIdentityProvider(auth, store)._principal_from_api_key({"x-api-key": raw_key})
         # An empty-scope key used to silently authenticate as admin; now it is
         # treated as an unknown key and rejected.
         assert principal is None
 
     def test_admin_scope_gets_admin(self) -> None:
-        from provide.uterm.server.auth import _principal_from_api_key
+        from provide.uterm.server.auth import LocalIdentityProvider
         from provide.uterm.server.models import AuthConfig
 
         store = ApiKeyStore()
         raw_key, _record = store.create_for_tenant("acme", "admin-key", scopes=frozenset({"admin"}))
         auth = AuthConfig(api_keys_enabled=True, mode="dev_token")
-        principal = _principal_from_api_key({"x-api-key": raw_key}, auth, store)
+        principal = LocalIdentityProvider(auth, store)._principal_from_api_key({"x-api-key": raw_key})
         assert principal is not None
         assert "admin" in principal.roles
         assert principal.tenant_id == "acme"
 
     def test_operator_scope_gets_operator(self) -> None:
-        from provide.uterm.server.auth import _principal_from_api_key
+        from provide.uterm.server.auth import LocalIdentityProvider
         from provide.uterm.server.models import AuthConfig
 
         store = ApiKeyStore()
         raw_key, _record = store.create_for_tenant("acme", "op-key", scopes=frozenset({"operator"}))
         auth = AuthConfig(api_keys_enabled=True, mode="dev_token")
-        principal = _principal_from_api_key({"x-api-key": raw_key}, auth, store)
+        principal = LocalIdentityProvider(auth, store)._principal_from_api_key({"x-api-key": raw_key})
         assert principal is not None
         assert "operator" in principal.roles
 
@@ -249,36 +249,36 @@ class TestApiKeyPrincipalRoles:
         Now: only ``admin``/``operator``/``viewer`` scopes are accepted; any
         other scope-only key is treated as unknown.
         """
-        from provide.uterm.server.auth import _principal_from_api_key
+        from provide.uterm.server.auth import LocalIdentityProvider
         from provide.uterm.server.models import AuthConfig
 
         store = ApiKeyStore()
         raw_key, _record = store.create_for_tenant("acme", "read-key", scopes=frozenset({"session.read"}))
         auth = AuthConfig(api_keys_enabled=True, mode="dev_token")
-        principal = _principal_from_api_key({"x-api-key": raw_key}, auth, store)
+        principal = LocalIdentityProvider(auth, store)._principal_from_api_key({"x-api-key": raw_key})
         assert principal is None
 
     def test_typo_scope_rejected(self) -> None:
         """Finding #3: a typo in the scope name no longer grants admin."""
-        from provide.uterm.server.auth import _principal_from_api_key
+        from provide.uterm.server.auth import LocalIdentityProvider
         from provide.uterm.server.models import AuthConfig
 
         store = ApiKeyStore()
         raw_key, _record = store.create_for_tenant("acme", "typo-key", scopes=frozenset({"administrator"}))
         auth = AuthConfig(api_keys_enabled=True, mode="dev_token")
-        principal = _principal_from_api_key({"x-api-key": raw_key}, auth, store)
+        principal = LocalIdentityProvider(auth, store)._principal_from_api_key({"x-api-key": raw_key})
         assert principal is None
 
     async def test_viewer_role_marker_gets_viewer_role(self) -> None:
         """Scope {viewer} is a role marker — gives viewer role with unrestricted scope."""
-        from provide.uterm.server.auth import _principal_from_api_key
+        from provide.uterm.server.auth import LocalIdentityProvider
         from provide.uterm.server.authorization import AuthorizationService
         from provide.uterm.server.models import AuthConfig
 
         store = ApiKeyStore()
         raw_key, _record = store.create_for_tenant("acme", "viewer-key", scopes=frozenset({"viewer"}))
         auth = AuthConfig(api_keys_enabled=True, mode="dev_token")
-        principal = _principal_from_api_key({"x-api-key": raw_key}, auth, store)
+        principal = LocalIdentityProvider(auth, store)._principal_from_api_key({"x-api-key": raw_key})
         assert principal is not None
         assert principal.roles == frozenset({"viewer"})
         authz = AuthorizationService()
@@ -287,33 +287,33 @@ class TestApiKeyPrincipalRoles:
         assert await authz.has_capability(principal, "session.control.create") is False
 
     def test_disabled_returns_none(self) -> None:
-        from provide.uterm.server.auth import _principal_from_api_key
+        from provide.uterm.server.auth import LocalIdentityProvider
         from provide.uterm.server.models import AuthConfig
 
         auth = AuthConfig(api_keys_enabled=False, mode="dev_token")
-        result = _principal_from_api_key({"x-api-key": "some-key"}, auth, None)
+        result = LocalIdentityProvider(auth, None)._principal_from_api_key({"x-api-key": "some-key"})
         assert result is None
 
     def test_empty_header_returns_none(self) -> None:
-        from provide.uterm.server.auth import _principal_from_api_key
+        from provide.uterm.server.auth import LocalIdentityProvider
         from provide.uterm.server.models import AuthConfig
 
         store = ApiKeyStore()
         auth = AuthConfig(api_keys_enabled=True, mode="dev_token")
-        result = _principal_from_api_key({"x-api-key": ""}, auth, store)
+        result = LocalIdentityProvider(auth, store)._principal_from_api_key({"x-api-key": ""})
         assert result is None
 
     def test_no_store_returns_none(self) -> None:
-        from provide.uterm.server.auth import _principal_from_api_key
+        from provide.uterm.server.auth import LocalIdentityProvider
         from provide.uterm.server.models import AuthConfig
 
         auth = AuthConfig(api_keys_enabled=True, mode="dev_token")
-        result = _principal_from_api_key({"x-api-key": "some-key"}, auth, None)
+        result = LocalIdentityProvider(auth, None)._principal_from_api_key({"x-api-key": "some-key"})
         assert result is None
 
     def test_per_app_isolation(self) -> None:
         """Two apps with separate stores must not share key validity."""
-        from provide.uterm.server.auth import _principal_from_api_key
+        from provide.uterm.server.auth import LocalIdentityProvider
         from provide.uterm.server.models import AuthConfig
 
         store_a = ApiKeyStore()
@@ -322,18 +322,18 @@ class TestApiKeyPrincipalRoles:
         raw_key_a, _ = store_a.create_for_tenant("acme", "app-a-key", scopes=frozenset({"admin"}))
         auth = AuthConfig(api_keys_enabled=True, mode="dev_token")
         # Key from store_a validates under store_a
-        assert _principal_from_api_key({"x-api-key": raw_key_a}, auth, store_a) is not None
+        assert LocalIdentityProvider(auth, store_a)._principal_from_api_key({"x-api-key": raw_key_a}) is not None
         # ...but NOT under store_b
-        assert _principal_from_api_key({"x-api-key": raw_key_a}, auth, store_b) is None
+        assert LocalIdentityProvider(auth, store_b)._principal_from_api_key({"x-api-key": raw_key_a}) is None
 
     def test_invalid_key_returns_none(self) -> None:
-        from provide.uterm.server.auth import _principal_from_api_key
+        from provide.uterm.server.auth import LocalIdentityProvider
         from provide.uterm.server.models import AuthConfig
 
         store = ApiKeyStore()
         store.create("real-key", scopes=frozenset({"admin"}))
         auth = AuthConfig(api_keys_enabled=True, mode="dev_token")
-        result = _principal_from_api_key({"x-api-key": "wrong-key"}, auth, store)
+        result = LocalIdentityProvider(auth, store)._principal_from_api_key({"x-api-key": "wrong-key"})
         assert result is None
 
 

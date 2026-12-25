@@ -7,11 +7,14 @@
 from __future__ import annotations
 
 import time
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
 
 import jwt
 import pytest
+
+from provide.uterm.server.models import AuthConfig
 
 _TEST_KEY = "uterm-test-secret-32-byte-minimum-key"
 
@@ -108,18 +111,18 @@ class TestRolesFromClaimsMutations:
 
     def test_list_filter_uses_actual_item_not_none(self) -> None:
         """mut_14: str(None).strip() would always produce 'None', filtering out all roles."""
-        from provide.uterm.server.auth import _roles_from_claims
+        from provide.uterm.server.auth import LocalIdentityProvider
 
         # List with valid roles — should all be kept
-        result = _roles_from_claims({"roles": ["viewer", "operator"]}, self._auth())
+        result = LocalIdentityProvider(self._auth())._roles_from_claims({"roles": ["viewer", "operator"]})
         assert "viewer" in result
         assert "operator" in result
 
     def test_list_empty_strings_filtered(self) -> None:
         """mut_14: with str(None), empty strings become 'None'."""
-        from provide.uterm.server.auth import _roles_from_claims
+        from provide.uterm.server.auth import LocalIdentityProvider
 
-        result = _roles_from_claims({"roles": ["", "admin", ""]}, self._auth())
+        result = LocalIdentityProvider(self._auth())._roles_from_claims({"roles": ["", "admin", ""]})
         assert "admin" in result
         # Empty strings should not survive as valid roles
         assert "" not in result
@@ -133,30 +136,30 @@ class TestRolesFromClaimsMutations:
 class TestAnonymousPrincipalMutations:
     def test_scopes_is_frozenset_not_none(self) -> None:
         """mut_3: scopes=None."""
-        from provide.uterm.server.auth import _anonymous_principal
+        from provide.uterm.server.auth import LocalIdentityProvider
 
-        p = _anonymous_principal()
+        p = LocalIdentityProvider(AuthConfig())._anonymous_principal()
         assert p.scopes is not None
         assert isinstance(p.scopes, frozenset)
 
     def test_scopes_is_empty_frozenset(self) -> None:
         """mut_6: scopes omitted (missing kwarg) — uses dataclass default."""
-        from provide.uterm.server.auth import _anonymous_principal
+        from provide.uterm.server.auth import LocalIdentityProvider
 
-        p = _anonymous_principal()
+        p = LocalIdentityProvider(AuthConfig())._anonymous_principal()
         assert p.scopes == frozenset()
 
     def test_subject_is_anonymous(self) -> None:
         """verify subject_id is 'anonymous'."""
-        from provide.uterm.server.auth import _anonymous_principal
+        from provide.uterm.server.auth import LocalIdentityProvider
 
-        p = _anonymous_principal()
+        p = LocalIdentityProvider(AuthConfig())._anonymous_principal()
         assert p.subject_id == "anonymous"
 
     def test_roles_contains_viewer(self) -> None:
-        from provide.uterm.server.auth import _anonymous_principal
+        from provide.uterm.server.auth import LocalIdentityProvider
 
-        p = _anonymous_principal()
+        p = LocalIdentityProvider(AuthConfig())._anonymous_principal()
         assert "viewer" in p.roles
 
 
@@ -168,43 +171,43 @@ class TestAnonymousPrincipalMutations:
 class TestPrincipalFromHeaderAuthMutations:
     def test_scopes_is_empty_frozenset_not_none(self) -> None:
         """mut_33: scopes=None; mut_36: scopes omitted."""
-        from provide.uterm.server.auth import _principal_from_header_auth
+        from provide.uterm.server.auth import LocalIdentityProvider
 
-        p = _principal_from_header_auth({}, {}, _header_auth_config())
+        p = LocalIdentityProvider(_header_auth_config())._principal_from_header_auth({}, {})
         assert p.scopes is not None
         assert isinstance(p.scopes, frozenset)
         assert p.scopes == frozenset()
 
     def test_missing_role_header_defaults_to_viewer(self) -> None:
         """mut_15/17/18: role_header default changed — missing role falls back to viewer."""
-        from provide.uterm.server.auth import _principal_from_header_auth
+        from provide.uterm.server.auth import LocalIdentityProvider
 
-        p = _principal_from_header_auth({"x-uterm-principal": "alice"}, {}, _header_auth_config())
+        p = LocalIdentityProvider(_header_auth_config())._principal_from_header_auth({"x-uterm-principal": "alice"}, {})
         # No role header → falls back to viewer
         assert "viewer" in p.roles
 
     def test_viewer_role_accepted(self) -> None:
         """mut_22/23: 'viewer' removed/uppercased from valid set."""
-        from provide.uterm.server.auth import _principal_from_header_auth
+        from provide.uterm.server.auth import LocalIdentityProvider
 
-        p = _principal_from_header_auth(
-            {"x-uterm-principal": "alice", "x-uterm-role": "viewer"}, {}, _header_auth_config()
+        p = LocalIdentityProvider(_header_auth_config())._principal_from_header_auth(
+            {"x-uterm-principal": "alice", "x-uterm-role": "viewer"}, {}
         )
         assert "viewer" in p.roles
 
     def test_operator_role_accepted_in_header_mode(self) -> None:
-        from provide.uterm.server.auth import _principal_from_header_auth
+        from provide.uterm.server.auth import LocalIdentityProvider
 
-        p = _principal_from_header_auth(
-            {"x-uterm-principal": "bob", "x-uterm-role": "operator"}, {}, _header_auth_config()
+        p = LocalIdentityProvider(_header_auth_config())._principal_from_header_auth(
+            {"x-uterm-principal": "bob", "x-uterm-role": "operator"}, {}
         )
         assert "operator" in p.roles
 
     def test_admin_role_accepted_in_header_mode(self) -> None:
-        from provide.uterm.server.auth import _principal_from_header_auth
+        from provide.uterm.server.auth import LocalIdentityProvider
 
-        p = _principal_from_header_auth(
-            {"x-uterm-principal": "carol", "x-uterm-role": "admin"}, {}, _header_auth_config()
+        p = LocalIdentityProvider(_header_auth_config())._principal_from_header_auth(
+            {"x-uterm-principal": "carol", "x-uterm-role": "admin"}, {}
         )
         assert "admin" in p.roles
 
@@ -217,20 +220,24 @@ class TestPrincipalFromHeaderAuthMutations:
 class TestResolvePrincipalMutations:
     def test_invalid_jwt_returns_anonymous_not_raises(self) -> None:
         """mut_41-44: logger.warning arg mutations — must still return anonymous."""
-        from provide.uterm.server.auth import _resolve_principal
+        from provide.uterm.server.auth import LocalIdentityProvider
 
         auth = _jwt_auth_config()
-        p = _resolve_principal({"authorization": "Bearer invalid.token.here"}, {}, auth, None)
+        p = LocalIdentityProvider(auth).resolve_principal_sync(
+            SimpleNamespace(headers={"authorization": "Bearer invalid.token.here"}, cookies={})
+        )
         assert p.subject_id == "anonymous"
 
     def test_cookies_passed_to_header_auth_not_none(self) -> None:
         """mut_19: cookies=None in header mode path."""
-        from provide.uterm.server.auth import _resolve_principal
+        from provide.uterm.server.auth import LocalIdentityProvider
         from provide.uterm.server.models import AuthConfig
 
         auth = AuthConfig(mode="header", worker_bearer_token=_make_token())
         # With cookies containing a principal, it should be accessible
-        p = _resolve_principal({}, {"uterm_principal": "cookie_user"}, auth, None)
+        p = LocalIdentityProvider(auth).resolve_principal_sync(
+            SimpleNamespace(headers={}, cookies={"uterm_principal": "cookie_user"})
+        )
         assert p.subject_id == "cookie_user"
 
 
