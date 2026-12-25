@@ -412,6 +412,7 @@ public sealed partial class UtermServer
         if (outcome == Hub.ApprovalResolution.NotPending)
         {
             return DetailError(400, "Approval request is not pending");
+        if (req.SubmitterId == p.SubjectId) return DetailError(403, "Cannot reject your own command");
         }
 
         return Results.Json(new { status = "rejected" }, JsonOpts);
