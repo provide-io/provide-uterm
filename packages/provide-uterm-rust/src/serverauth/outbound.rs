@@ -15,6 +15,7 @@ use zeroize::Zeroizing;
 
 use super::egress::{check_webhook_address, EgressError, Resolver};
 use super::signing::build_webhook_signature;
+use super::trace::Trace;
 use crate::hub::SharedClock;
 use crate::pycompat::{float_repr, strip};
 use crate::serverconfig::Secret;
@@ -57,6 +58,7 @@ pub(super) fn timeout_from(seconds: f64) -> Duration {
 
 /// The headers and body of an answer.
 pub(crate) struct Reply {
+    pub(crate) status: u16,
     pub(crate) headers: HeaderMap,
     pub(crate) body: Vec<u8>,
 }
@@ -131,7 +133,11 @@ async fn send(request: RequestBuilder) -> Result<Reply, WebhookError> {
         body.extend_from_slice(&chunk);
     }
     let headers = std::mem::take(response.headers_mut());
-    Ok(Reply { headers, body })
+    Ok(Reply {
+        status: response.status().as_u16(),
+        headers,
+        body,
+    })
 }
 
 /// An HTTP error with its causes and without its URL.
@@ -170,7 +176,8 @@ impl Resolve for GuardedDns {
     }
 }
 
-/// The headers of a JSON webhook request, signed when there is a secret.
+/// The headers of a JSON webhook request: signed when there is a secret, and
+/// part of the current trace.
 pub(super) fn signed_headers(
     secret: Option<&Secret>,
     body: &[u8],
@@ -188,6 +195,7 @@ pub(super) fn signed_headers(
         headers.insert(TIMESTAMP_HEADER, value(&timestamp)?);
         headers.insert(SIGNATURE_HEADER, value(&signature)?);
     }
+    Trace::current().add_to(&mut headers);
     Ok(headers)
 }
 

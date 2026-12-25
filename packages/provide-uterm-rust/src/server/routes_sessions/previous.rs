@@ -11,15 +11,15 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{json, Map, Value};
 
-use super::audit::{Audit, SourceIp};
 use super::blocking;
 use super::events::policy_unavailable;
 use crate::capturestate::{CaptureRecord, CaptureStateStore, PreviousChanges};
 use crate::hub::BrowserConn;
 use crate::pycompat::loads;
+use crate::server::audit::{Audit, SourceIp};
 use crate::server::body::read_body;
 use crate::server::{
-    json_of, json_response, ApiError, AppState, AuthPrincipal, PathId, MAX_BODY_BYTES,
+    json_of, json_response, ApiError, AppState, AuthPrincipal, SessionId, MAX_BODY_BYTES,
     SERVER_FAILED,
 };
 use crate::serverauth::{Capability, Principal, Role};
@@ -114,7 +114,7 @@ pub(super) async fn list(
 pub(super) async fn read(
     State(state): State<AppState>,
     principal: AuthPrincipal,
-    PathId(id): PathId,
+    SessionId(id): SessionId,
 ) -> Result<Response, ApiError> {
     let (store, kept) = listed(&state, &id)?;
     let standing = Standing::of(&state, &principal).await;
@@ -214,7 +214,7 @@ async fn may_update(
 pub(super) async fn update(
     State(state): State<AppState>,
     principal: AuthPrincipal,
-    PathId(id): PathId,
+    SessionId(id): SessionId,
     source: SourceIp,
     request: Request,
 ) -> Result<Response, ApiError> {
@@ -247,9 +247,10 @@ pub(super) async fn update(
         action: "previous_session.update",
         principal: &principal.subject_id,
         session_id: &id,
-        source: Some(&source),
+        source: &source,
         detail: Value::Object(body),
     }
-    .log(&state);
+    .record(&state)
+    .await;
     json_of(StatusCode::OK, &record.summary())
 }

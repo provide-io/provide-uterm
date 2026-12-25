@@ -12,6 +12,7 @@ use super::local::LocalIdentityProvider;
 use super::principal::{AuditHook, IdentityProvider};
 use super::webhook_authz::{WebhookAuthorizationProvider, WebhookAuthzOptions};
 use super::webhook_idp::{WebhookIdentityProvider, WebhookIdpOptions};
+use super::webhook_policy::WebhookPolicyGate;
 use crate::hub::SharedClock;
 use crate::pycompat::strip;
 use crate::serverconfig::{self, UtermServerConfig};
@@ -75,6 +76,26 @@ pub fn identity_provider_from_config(
     Arc::new(WebhookIdentityProvider::new(
         options, resolver, clock, audit,
     ))
+}
+
+/// The policy that judges input and fan-out commands, if the configuration
+/// names one.
+pub(crate) fn policy_gate_from_config(
+    config: &UtermServerConfig,
+    clock: &SharedClock,
+) -> Option<Arc<WebhookPolicyGate>> {
+    let governance = &config.governance;
+    // A blank address is no policy that allows everything: it is one that never
+    // answers.
+    let url = governance.policy_webhook_url.as_ref();
+    let url = url.filter(|url| !url.is_empty())?;
+    Some(Arc::new(WebhookPolicyGate::new(
+        url,
+        governance.policy_webhook_secret.clone(),
+        governance.policy_webhook_timeout_s,
+        system_resolver(clock),
+        Arc::clone(clock),
+    )))
 }
 
 /// The authorization of a configuration: by webhook if it names one, else by

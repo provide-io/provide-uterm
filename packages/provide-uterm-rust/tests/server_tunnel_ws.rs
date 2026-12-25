@@ -510,3 +510,41 @@ proptest! {
         }
     }
 }
+
+/// A tunnel session is running while an agent serves it, as every list of
+/// sessions shows.
+#[tokio::test]
+async fn a_session_runs_while_its_agent_is_there() {
+    let server = TestServer::start(config()).await;
+    server.add_session("t", None, "public");
+    let connected = || {
+        let registry = Arc::clone(&server.server.state().registry);
+        async move { registry.status("t").await.unwrap().connected }
+    };
+    let becomes = |wanted: bool| async move {
+        within(async {
+            while connected().await != wanted {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await;
+    };
+    assert!(!connected().await);
+    let first = connect(&server, "t").await;
+    becomes(true).await;
+    // Another agent takes over. The end of the first is not the tunnel's.
+    let second = connect(&server, "t").await;
+    say_goodbye(first).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(connected().await);
+    say_goodbye(second).await;
+    becomes(false).await;
+    // One without a session is served all the same.
+    say_goodbye(connect(&server, "nameless").await).await;
+    server.stop().await;
+}
+
+async fn say_goodbye(mut socket: Socket) {
+    let _ = socket.close(None).await;
+    while let Some(Ok(_)) = within(socket.next()).await {}
+}

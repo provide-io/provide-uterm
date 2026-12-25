@@ -10,11 +10,10 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{json, Map, Value};
 
-use super::id::RouteId;
 use crate::hub::{validate_watch_pattern, BrowserConn, PolicyGateError};
 use crate::server::routes_pages::streams;
 use crate::server::{
-    json_of, json_response, ApiError, AppState, AuthPrincipal, QueryParams, WatchParams,
+    json_of, json_response, ApiError, AppState, AuthPrincipal, PathId, QueryParams, WatchParams,
 };
 
 /// Longest a snapshot is waited for, in milliseconds.
@@ -66,7 +65,7 @@ fn age_ms(snapshot: &Map<String, Value>, now: f64) -> Option<i64> {
 pub(super) async fn snapshot(
     State(state): State<AppState>,
     principal: AuthPrincipal,
-    RouteId(id): RouteId,
+    PathId(id): PathId,
     mut query: QueryParams,
 ) -> Result<Response, ApiError> {
     let wait_ms = query.int("wait_ms", 0, 0, Some(MAX_SNAPSHOT_WAIT_MS));
@@ -110,7 +109,7 @@ pub(super) async fn snapshot(
 pub(super) async fn recent(
     State(state): State<AppState>,
     principal: AuthPrincipal,
-    RouteId(id): RouteId,
+    PathId(id): PathId,
     mut query: QueryParams,
 ) -> Result<Response, ApiError> {
     let limit = query.int("limit", 100, 1, Some(500));
@@ -125,7 +124,7 @@ pub(super) async fn recent(
 pub(super) async fn watch(
     State(state): State<AppState>,
     principal: AuthPrincipal,
-    RouteId(id): RouteId,
+    PathId(id): PathId,
     mut query: QueryParams,
 ) -> Result<Response, ApiError> {
     let timeout_ms = query.int("timeout_ms", 5000, 100, Some(MAX_WATCH_MS));

@@ -414,6 +414,15 @@ async fn each_route_has_the_references_rule_for_ids() {
                 .send(method, &target, &server.tokens.admin, Some(&body))
                 .await;
             assert_eq!(reply.status, status, "{method} {target}: {}", reply.body);
+            // The table's guard says one sentence, FastAPI gives a list.
+            if status == 422 {
+                let listed = path.starts_with("/app/") || path.contains("previous");
+                assert_eq!(
+                    reply.json()["detail"].is_array(),
+                    listed,
+                    "{method} {target}"
+                );
+            }
             judged += 1;
         }
     }

@@ -324,6 +324,14 @@ impl SessionRegistry for Patient {
         self.sessions.set_mode(id, mode).await
     }
 
+    async fn flush_recording(&self, id: &str) -> RegistryResult<()> {
+        self.sessions.flush_recording(id).await
+    }
+
+    async fn set_tunnel_connected(&self, id: &str, connected: bool) -> RegistryResult<()> {
+        self.sessions.set_tunnel_connected(id, connected).await
+    }
+
     async fn clear(&self, id: &str) -> Status {
         self.sessions.clear(id).await
     }
@@ -410,4 +418,35 @@ async fn a_long_poll_ends_by_itself_and_with_the_server() {
     assert!(started.elapsed() < Duration::from_secs(30));
     serving.await.unwrap();
     assert_eq!(server.state().open_streams("view1"), 0);
+}
+
+/// The route tells the streams as well as the sockets, and counts both.
+#[tokio::test]
+async fn revoking_viewers_over_http_ends_their_streams() {
+    let server = server(config());
+    connect_worker(&server, "s1").await;
+    let mut bob = EventStream::open(&server, STREAM, &shared("bob"))
+        .await
+        .ok()
+        .unwrap();
+    let mut other = EventStream::open(&server, STREAM, &viewer())
+        .await
+        .ok()
+        .unwrap();
+    let request = Request::post("/api/sessions/s1/viewers/revoke")
+        .header(
+            "authorization",
+            format!("Bearer {}", token("admin1", "admin", json!({}))),
+        )
+        .body(Body::empty())
+        .unwrap();
+    let reply = server.handler().oneshot(request).await.unwrap();
+    let body = to_bytes(reply.into_body(), 1 << 16).await.unwrap();
+    let answer: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(answer["closed"], 1, "{answer}");
+    let revoked = json!({"type": "viewer_access_revoked", "reason": "viewer access revoked"});
+    assert_eq!(bob.soon().await, Some(revoked));
+    assert_eq!(bob.soon().await, None);
+    publish(&server, "term", "still here");
+    assert_eq!(other.soon().await.unwrap()["data"]["data"], "still here");
 }

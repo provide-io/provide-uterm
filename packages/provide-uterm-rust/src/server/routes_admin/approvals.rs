@@ -20,8 +20,8 @@ use futures_util::future::BoxFuture;
 use serde_json::{json, Map, Value};
 use tokio::sync::watch;
 
-use super::audit::Source;
 use crate::hub::{ApprovalRequest, ApprovalStatus};
+use crate::server::audit::{Audit, SourceIp};
 use crate::server::pathvalidate::path_params;
 use crate::server::{json_response, ApiError, AppState, AuthPrincipal, QueryParams, RouteGroup};
 
@@ -101,7 +101,7 @@ async fn list(
 async fn approve(
     State(state): State<AppState>,
     principal: AuthPrincipal,
-    source: Source,
+    source: SourceIp,
     RequestId(id): RequestId,
 ) -> Result<Response, ApiError> {
     decide(&state, &principal, &source, &id, true, None).await
@@ -110,7 +110,7 @@ async fn approve(
 async fn reject(
     State(state): State<AppState>,
     principal: AuthPrincipal,
-    source: Source,
+    source: SourceIp,
     RequestId(id): RequestId,
     query: QueryParams,
 ) -> Result<Response, ApiError> {
@@ -120,7 +120,7 @@ async fn reject(
 async fn decide(
     state: &AppState,
     principal: &AuthPrincipal,
-    source: &Source,
+    source: &SourceIp,
     id: &str,
     approve: bool,
     reason: Option<&str>,
@@ -143,12 +143,15 @@ async fn decide(
             ApiError::detail(StatusCode::BAD_REQUEST, "Approval request is not pending")
         })?;
     let outcome = status.as_str();
-    source.audit(
-        "approval.resolve",
-        principal,
-        &request.worker_id,
-        &[("request_id", id), ("outcome", outcome)],
-    );
+    Audit {
+        action: "approval.resolve",
+        principal: &principal.subject_id,
+        session_id: &request.worker_id,
+        source,
+        detail: json!({"request_id": id, "outcome": outcome}),
+    }
+    .record(state)
+    .await;
     match status {
         ApprovalStatus::Approved => {
             let mut answer = Map::from_iter([("status".to_owned(), "approved".into())]);

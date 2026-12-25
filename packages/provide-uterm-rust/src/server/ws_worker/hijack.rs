@@ -15,8 +15,8 @@ use tokio::sync::oneshot;
 use super::body::Fields;
 use super::served::Served;
 use crate::hub::{
-    extract_prompt_id, BrowserConn, Event, HijackDenied, HijackSession, OwnedInputDenied,
-    RestHijackRequest, MAX_EXPECT_REGEX_LEN,
+    extract_prompt_id, BrowserConn, Event, HijackDenied, HijackSession, HubError, OwnedInputDenied,
+    RestHijackRequest, RestInputError, RestInputOutcome, MAX_EXPECT_REGEX_LEN,
 };
 use crate::server::auth::Peer;
 use crate::server::state::AppState;
@@ -370,20 +370,70 @@ async fn deliver(state: &AppState, path: &HijackPath, message: Value) -> Result<
     let sent = state
         .hub
         .send_rest_owned_input(worker_id, hijack_id, &message);
-    match sent.await {
-        Ok(_) => Ok(()),
-        Err(OwnedInputDenied::InvalidHijack | OwnedInputDenied::NotOwner) => Err(no_lease()),
-        Err(
-            OwnedInputDenied::NoWorker
-            | OwnedInputDenied::SendFailed
-            | OwnedInputDenied::Unsupported,
-        ) => Err(no_worker()),
-        Err(error @ OwnedInputDenied::Cancelled) => Err(failed("send_rest_owned_input", &error)),
+    sent.await.map_err(undelivered)?;
+    Ok(())
+}
+
+fn undelivered(denied: OwnedInputDenied) -> ApiError {
+    match denied {
+        OwnedInputDenied::InvalidHijack | OwnedInputDenied::NotOwner => no_lease(),
+        OwnedInputDenied::NoWorker
+        | OwnedInputDenied::SendFailed
+        | OwnedInputDenied::Unsupported => no_worker(),
+        OwnedInputDenied::Cancelled => failed("send_rest_owned_input", &denied),
     }
 }
 
+/// The keys that were delivered, or the answer when the policy kept them from
+/// the worker.
+fn delivered(outcome: RestInputOutcome) -> Result<String, Result<Response, ApiError>> {
+    let pending = |status: &str, mut answer: Map<String, Value>| {
+        answer.insert("ok".to_owned(), false.into());
+        answer.insert("status".to_owned(), status.into());
+        Err(Ok(json_response(StatusCode::ACCEPTED, &answer.into())))
+    };
+    let refused = |status, message: &str| Err(Err(ApiError::error(status, message)));
+    match outcome {
+        RestInputOutcome::Sent(keys) => Ok(keys),
+        RestInputOutcome::Buffered => pending("buffered", Map::new()),
+        RestInputOutcome::Held {
+            request_id,
+            expires_at,
+        } => {
+            let request = json!({"request_id": request_id, "expires_at": expires_at});
+            pending("approval_required", object(request))
+        }
+        RestInputOutcome::Blocked(part) => refused(
+            StatusCode::FORBIDDEN,
+            &format!("Command part blocked by policy: {part}"),
+        ),
+        RestInputOutcome::Waiting => refused(
+            StatusCode::CONFLICT,
+            "Earlier input is waiting for approval.",
+        ),
+        RestInputOutcome::TooLong => refused(StatusCode::BAD_REQUEST, "Input too long."),
+    }
+}
+
+/// Types `keys` for the lease's holder.
+///
+/// **Stricter than the reference on purpose.** There the input policy judges
+/// what browsers type and lets this route pass, so whoever may take a session
+/// over may type what the policy forbids. Here the policy judges both alike:
+///
+/// - what it forbids is refused with 403, and nothing is typed;
+/// - what it wants approved is answered with 202, `ok: false`, `status:
+///   "approval_required"` and the `request_id`. It is typed once an admin other
+///   than the sender approves, if the lease is still held; until then further
+///   keys get 409;
+/// - a line that is not complete is kept and answered with 202, `ok: false` and
+///   `status: "buffered"`, since a command in pieces would escape judgement.
+///   `sent` then holds the whole line.
+///
+/// Without a policy keys are typed as they come.
 pub(super) async fn send(
     State(state): State<AppState>,
+    principal: AuthPrincipal,
     path: HijackPath,
     client: Client,
     body: JsonBody,
@@ -434,12 +484,33 @@ pub(super) async fn send(
         ));
     }
     // The lease is checked again here, after the wait.
-    let input = json!({"type": "input", "data": keys, "ts": hub.clock().wall()});
-    deliver(&state, &path, input).await?;
+    let sender = recipient(&state, &principal);
+    let outcome = hub
+        .submit_rest_input(worker_id, hijack_id, &sender, &keys)
+        .await
+        .map_err(|error| match error {
+            RestInputError::Denied(denied) => undelivered(denied),
+            RestInputError::Hub(HubError::ApprovalDuplicateId) => {
+                ApiError::error(StatusCode::CONFLICT, "Approval request ID collision.")
+            }
+            RestInputError::Hub(HubError::ApprovalCapacity) => {
+                ApiError::error(StatusCode::TOO_MANY_REQUESTS, "Too many approval requests.")
+            }
+            RestInputError::Hub(error) => failed("submit_rest_input", &error),
+        })?;
+    let sent = match delivered(outcome) {
+        Ok(sent) => sent,
+        Err(answer) => {
+            log_info(&format!(
+                "rest_send_withheld worker_id={worker_id} hijack_id={hijack_id} keys_len={length}"
+            ));
+            return answer;
+        }
+    };
     log_info(&format!(
         "rest_send_ok worker_id={worker_id} hijack_id={hijack_id} keys_len={length}"
     ));
-    let kept: String = keys.chars().take(EVENT_KEYS_CHARS).collect();
+    let kept: String = sent.chars().take(EVENT_KEYS_CHARS).collect();
     let event = json!({
         "hijack_id": hijack_id,
         "keys": kept,
@@ -451,7 +522,7 @@ pub(super) async fn send(
         "ok": true,
         "worker_id": worker_id,
         "hijack_id": hijack_id,
-        "sent": keys,
+        "sent": sent,
         "matched_prompt_id": prompt_id,
         "lease_expires_at": expiry(&state, &path, &held),
     })))

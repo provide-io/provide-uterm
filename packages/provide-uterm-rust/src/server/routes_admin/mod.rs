@@ -7,13 +7,11 @@
 //! `routes_viewers.go`, `routes_webhooks.go`, `server_webhooks.go`,
 //! `recording_webhook.go`, `server_recording.go`, `server_egress*.go`.
 
-use super::error::ApiError;
 use super::routes::RouteGroup;
 use super::state::AppState;
 
 mod api_keys;
 mod approvals;
-mod audit;
 mod file_response;
 mod outbound;
 mod ranges;
@@ -39,21 +37,6 @@ pub(crate) fn routes(state: &AppState) -> RouteGroup {
     let group = viewers::routes(group);
     let group = webhooks::routes(group);
     recording::routes(group)
-}
-
-/// Longest id in a path of the reference's route registry (`api_routes.py`),
-/// which is stricter than the core's `PathId`.
-const MAX_PATH_ID: usize = 64;
-
-/// Holds the ids of a path to the registry's `[A-Za-z0-9_-]{1,64}`.
-fn registry_ids(ids: &[&str]) -> Result<(), ApiError> {
-    let plain = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-';
-    let well_formed = |id: &&str| (1..=MAX_PATH_ID).contains(&id.len()) && id.bytes().all(plain);
-    if ids.iter().all(well_formed) {
-        Ok(())
-    } else {
-        Err(ApiError::unprocessable("invalid route path parameters"))
-    }
 }
 
 /// `int(text)`: surrounding space, a sign, and single underscores between

@@ -10,13 +10,12 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{json, Map, Value};
 
-use super::audit::{Audit, SourceIp};
 use super::blocking;
 use super::crud::not_created;
-use super::id::RouteId;
 use crate::pycompat::{str_value, strip, truthy};
+use crate::server::audit::{Audit, SourceIp};
 use crate::server::{
-    json_response, ApiError, AppState, AuthPrincipal, BodyShape, JsonBody, SERVER_FAILED,
+    json_response, ApiError, AppState, AuthPrincipal, BodyShape, JsonBody, PathId, SERVER_FAILED,
 };
 use crate::serverconfig::{
     mount_prefix, ConfigValue, ConnectionProfile, FileProfileStore, ProfileError,
@@ -103,7 +102,7 @@ pub(super) async fn list(
 pub(super) async fn read(
     State(state): State<AppState>,
     principal: AuthPrincipal,
-    RouteId(id): RouteId,
+    PathId(id): PathId,
 ) -> Result<Response, ApiError> {
     Ok(answer(&readable(&state, &principal, &id).await?))
 }
@@ -190,7 +189,7 @@ pub(super) async fn create(
 pub(super) async fn update(
     State(state): State<AppState>,
     principal: AuthPrincipal,
-    RouteId(id): RouteId,
+    PathId(id): PathId,
     body: JsonBody,
 ) -> Result<Response, ApiError> {
     let body = body.object(BodyShape::Dict)?;
@@ -209,7 +208,7 @@ pub(super) async fn update(
 pub(super) async fn delete(
     State(state): State<AppState>,
     principal: AuthPrincipal,
-    RouteId(id): RouteId,
+    PathId(id): PathId,
 ) -> Result<Response, ApiError> {
     require_mutable(&state, &principal, &id).await?;
     stored(&state, move |store| store.delete_profile(&id)).await?;
@@ -262,7 +261,7 @@ fn session_payload(
 pub(super) async fn connect(
     State(state): State<AppState>,
     principal: AuthPrincipal,
-    RouteId(profile_id): RouteId,
+    PathId(profile_id): PathId,
     source: SourceIp,
     body: JsonBody,
 ) -> Result<Response, ApiError> {
@@ -279,10 +278,11 @@ pub(super) async fn connect(
         action: "session.create",
         principal: owner,
         session_id: &id,
-        source: Some(&source),
+        source: &source,
         detail: json!({"profile_id": profile_id}),
     }
-    .log(&state);
+    .record(&state)
+    .await;
     let app = mount_prefix(&state.config.ui.app_path);
     let mut answer = Map::new();
     answer.insert("session_id".to_owned(), json!(id));

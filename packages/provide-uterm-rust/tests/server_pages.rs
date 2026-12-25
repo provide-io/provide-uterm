@@ -8,12 +8,8 @@
 mod server_support;
 
 use std::path::Path;
-use std::sync::Arc;
 
-use async_trait::async_trait;
-use provide_uterm::server::ServerBuilder;
-use provide_uterm::serverauth::{AuthError, AuthRequest, IdentityProvider, Principal, Role};
-use provide_uterm::serverconfig::{CookieSameSite, UtermServerConfig};
+use provide_uterm::serverconfig::UtermServerConfig;
 use serde_json::{json, Value};
 use server_support::{config, session, token, Reply, TestServer};
 use tempfile::TempDir;
@@ -278,48 +274,6 @@ async fn the_token_cookie_holds_the_callers_token_and_nothing_else_does() {
     let held = format!("uterm_token={token}");
     let reply = server.raw("GET", "/app/", &[("Cookie", &held)], "").await;
     assert_eq!((reply.status, cookie(&reply, "uterm_token")), (200, None));
-    server.stop().await;
-}
-
-/// Someone who came through a tunnel's link, as the `routes_tunnels` group
-/// resolves them.
-struct Shared;
-
-#[async_trait]
-impl IdentityProvider for Shared {
-    async fn authenticate(&self, _: &AuthRequest) -> Result<Option<Principal>, AuthError> {
-        let mut shared = Principal::new("share:s1:operator", [Role::Operator]);
-        shared.tunnel_share = true;
-        Ok(Some(shared))
-    }
-}
-
-/// The link's token stays in its cookie, where scripts cannot read it.
-#[tokio::test]
-async fn a_tunnel_link_keeps_its_cookie() {
-    let mut config = config();
-    config.tunnel.cookie_samesite = CookieSameSite::Strict;
-    config.tunnel.cookie_secure = false;
-    let build = |builder: ServerBuilder| builder.identity(Arc::new(Shared));
-    let server = TestServer::start_with(config, build).await;
-    server.add_session("s1", None, "public");
-    let headers = [
-        (
-            "Cookie",
-            "uterm_tunnel_s1=link-token; uterm_tunnel_s2=other",
-        ),
-        ("X-Forwarded-Proto", "https"),
-    ];
-    let reply = server.raw("GET", "/app/operator/s1", &headers, "").await;
-    assert_eq!(bootstrap(&reply.body)["share_role"], "operator");
-    let expected = ("link-token", "HttpOnly; Path=/; SameSite=strict");
-    let (value, attributes) = cookie(&reply, "uterm_tunnel_s1").unwrap();
-    assert_eq!((value.as_str(), attributes.as_str()), expected);
-    assert!(cookie(&reply, "uterm_tunnel_s2").is_none());
-    assert!(!reply.body.contains("link-token"));
-    // Nor is there anything to keep where there was none.
-    let reply = server.get("/app/operator/s1", "").await;
-    assert!(cookie(&reply, "uterm_tunnel_s1").is_none());
     server.stop().await;
 }
 

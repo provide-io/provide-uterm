@@ -3,6 +3,9 @@
 
 //! Reading a session's recording (Go `server_recording.go`, Python
 //! `routes/sessions.py`).
+//!
+//! The session's buffer is written out first, also before a download, which the
+//! reference serves without its last seconds.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,7 +17,6 @@ use axum::routing::get;
 use serde_json::Value;
 
 use super::file_response::Attachment;
-use super::registry_ids;
 use crate::recording::{Query, Store};
 use crate::server::{
     json_response, ApiError, AppState, AuthPrincipal, PathId, QueryParams, RouteGroup,
@@ -52,6 +54,12 @@ async fn admit(
     }
 }
 
+/// Has the session write out what it still buffers.
+async fn flush(state: &AppState, session_id: &str) -> Result<(), ApiError> {
+    let flushed = state.registry.flush_recording(session_id).await;
+    flushed.map_err(|error| ApiError::from_registry(session_id, &error))
+}
+
 /// Asks the store, which does file I/O.
 async fn ask<T, E>(
     state: &AppState,
@@ -75,10 +83,10 @@ async fn meta(
     principal: AuthPrincipal,
     PathId(id): PathId,
 ) -> Result<Response, ApiError> {
-    registry_ids(&[&id])?;
     admit(&state, &principal, &id).await?;
     let status = state.registry.status(&id).await;
     let status = status.map_err(|error| ApiError::from_registry(&id, &error))?;
+    flush(&state, &id).await?;
     let mut meta = ask(&state, move |store| store.recording_meta(&id))
         .await?
         .to_json();
@@ -94,7 +102,6 @@ async fn entries(
     PathId(id): PathId,
     mut params: QueryParams,
 ) -> Result<Response, ApiError> {
-    registry_ids(&[&id])?;
     let limit = params.int("limit", DEFAULT_ENTRIES, 1, Some(MAX_ENTRIES));
     let from = params.int("offset", 0, 0, None);
     let query = Query {
@@ -104,6 +111,7 @@ async fn entries(
     };
     params.check()?;
     admit(&state, &principal, &id).await?;
+    flush(&state, &id).await?;
     let entries = ask(&state, move |store| store.get_entries(&id, &query)).await?;
     let entries: Vec<Value> = entries.into_iter().map(Value::Object).collect();
     Ok(json_response(StatusCode::OK, &entries.into()))
@@ -115,8 +123,8 @@ async fn download(
     PathId(id): PathId,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    registry_ids(&[&id])?;
     admit(&state, &principal, &id).await?;
+    flush(&state, &id).await?;
     let directory = state.config.recording.directory.clone();
     let file = ask(&state, move |store| {
         let path = store.get_path(&id)?;

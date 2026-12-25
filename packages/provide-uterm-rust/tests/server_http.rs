@@ -14,8 +14,8 @@ use axum::response::Response;
 use axum::routing::{get, post};
 use provide_uterm::server::{
     json_response, AdminPrincipal, ApiError, AppState, AuthPrincipal, BodyShape, HijackPath,
-    JsonBody, PathId, QueryParams, RegistryError, RouteGroup, WorkerAccess, WorkerId, HUB_FAILED,
-    INITIAL_METRICS,
+    JsonBody, PathId, QueryParams, RegistryError, RouteGroup, SessionId, WorkerAccess, WorkerId,
+    HUB_FAILED, INITIAL_METRICS,
 };
 use provide_uterm::serverauth::Role;
 use provide_uterm::serverconfig::{CaptureSocketMode, UtermServerConfig};
@@ -29,6 +29,7 @@ fn probes(state: &AppState) -> RouteGroup {
         .route("/t/admin", get(admin))
         .route("/t/role", get(role))
         .route("/t/id/{session_id}", get(path_id).delete(path_id))
+        .route("/t/session/{session_id}", get(session_id))
         .route("/t/read/{session_id}", get(read))
         .route("/t/query", get(query))
         .route("/t/dict", post(dict))
@@ -77,6 +78,10 @@ async fn role(principal: AuthPrincipal) -> Result<Response, ApiError> {
 }
 
 async fn path_id(PathId(id): PathId) -> Response {
+    ok(&json!(id))
+}
+
+async fn session_id(SessionId(id): SessionId) -> Response {
     ok(&json!(id))
 }
 
@@ -295,21 +300,31 @@ async fn malformed_ids() {
     for path in ["/t/id/a%20b", "/t/id/a.b", "/t/id/a%2Fb", "/t/id/%FF"] {
         check(&server.get(path, admin).await, 422, &plain);
     }
-    let long = format!("/t/id/{}", "a".repeat(201));
-    check(&server.get(&long, admin).await, 422, &plain);
-    check(
-        &server.get("/t/id/%C3%A9_1-b", admin).await,
-        200,
-        &json!("é_1-b"),
-    );
+    // The shared route table's rule is ASCII, and 64 at most.
+    check(&server.get("/t/id/%C3%A9", admin).await, 422, &plain);
+    for (length, status) in [(64, 200), (65, 422)] {
+        let path = format!("/t/id/{}", "a".repeat(length));
+        assert_eq!(server.get(&path, admin).await.status, status, "{length}");
+    }
+    // The other session routes have the bridge's, and its answer.
+    let name = server.get("/t/session/%C3%A9_1-b", admin).await;
+    check(&name, 200, &json!("é_1-b"));
+    let malformed = |name: &str, id: &str| {
+        json!({"detail": [{"type": "string_pattern_mismatch", "loc": ["path", name],
+            "msg": "String should match pattern '^[\\w\\-]+$'", "input": id,
+            "ctx": {"pattern": "^[\\w\\-]+$"}}]})
+    };
+    let reply = server.get("/t/session/a%20b", admin).await;
+    check(&reply, 422, &malformed("session_id", "a b"));
+    for (length, status) in [(200, 200), (201, 422)] {
+        let path = format!("/t/session/{}", "a".repeat(length));
+        assert_eq!(server.get(&path, admin).await.status, status, "{length}");
+    }
 
     let reply = server
         .send("POST", "/worker/a%20b/hijack/probe_acquire", admin, None)
         .await;
-    let item = json!({"type": "string_pattern_mismatch", "loc": ["path", "worker_id"],
-        "msg": "String should match pattern '^[\\w\\-]+$'", "input": "a b",
-        "ctx": {"pattern": "^[\\w\\-]+$"}});
-    check(&reply, 422, &json!({"detail": [item]}));
+    check(&reply, 422, &malformed("worker_id", "a b"));
     let reply = server
         .get("/worker/w1/hijack/XYZ/probe_snapshot", admin)
         .await;

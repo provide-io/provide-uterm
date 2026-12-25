@@ -305,11 +305,12 @@ job has a leg for its server.
 
 Known differences:
 
-- `governance.policy_webhook_url` is accepted and checked but **not acted on**:
-  `uterm server` neither asks the policy webhook nor refuses fan-out sends
-  because of it. Do not rely on it as a control. An application that builds its
-  own server can supply policy gates through `ServerCore::new` and
-  `ServerBuilder::fanout_gate`.
+- `governance.behavioral_audit_url` and `governance.telemetry_webhook_url` are
+  accepted and checked but **not acted on**. Do not rely on the former as a
+  control. An application that builds its own server can supply both through
+  `ServerCore::new`.
+- The policy webhook also judges keys sent with REST `hijack send`, and judges
+  an approved fan-out command again when it is released.
 - The Python sandbox behind the `py` command of `ushell` is not ported.
 - Smaller ones are listed in the documentation of the module concerned.
 

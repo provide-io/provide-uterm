@@ -93,9 +93,12 @@ async fn the_request_is_signed_and_carries_only_what_is_listed() {
         .with_header("X-Private", "no")
         .with_cookie("session", "abc")
         .with_cookie("Session", "no");
+    let (trace, span) = ("4b".repeat(16), "c7".repeat(8));
+    let _trace = provide_telemetry::set_trace_context(Some(trace.clone()), Some(span.clone()));
     idp(options).authenticate(&request).await.unwrap().unwrap();
     let (headers, body) = seen.lock().unwrap().take().unwrap();
     let header = |name: &str| headers[name].to_str().unwrap().to_owned();
+    assert_eq!(header("traceparent"), format!("00-{trace}-{span}-01"));
     let (signature, timestamp) = (header("x-uterm-signature"), header("x-uterm-timestamp"));
     assert_eq!(timestamp, "1700000000.0");
     assert!(verify_webhook_signature(

@@ -35,9 +35,11 @@ mod revocation;
 mod roles;
 mod security_headers;
 mod signing;
+mod trace;
 mod validate;
 mod webhook_authz;
 mod webhook_idp;
+mod webhook_policy;
 
 #[cfg(test)]
 mod tests;
@@ -55,6 +57,7 @@ pub use egress::{
     assert_webhook_target_allowed, CachingResolver, EgressError, Resolver, SystemResolver,
     EGRESS_DNS_TTL_S, EGRESS_RESOLVE_TIMEOUT_S,
 };
+pub(crate) use factory::policy_gate_from_config;
 pub use factory::{authorization_service_from_config, identity_provider_from_config};
 pub use jwt::{JwtError, JwtOptions, JwtVerifier, MAX_TOKEN_BYTES, MIN_HMAC_KEY_BYTES};
 pub use local::LocalIdentityProvider;
@@ -74,12 +77,14 @@ pub use revocation::{
 pub use roles::{filter_known_roles, roles_from_value, Role, RoleError};
 pub use security_headers::resolve_security_headers;
 pub use signing::{build_webhook_signature, verify_webhook_signature, WEBHOOK_SIGNATURE_MAX_AGE_S};
+pub(crate) use trace::Trace;
 pub use validate::{
     validate_auth_config, validate_environment_profile, validate_security_config, validate_startup,
     StartupError, MIN_SECRET_CHARS,
 };
 pub use webhook_authz::{WebhookAuthorizationProvider, WebhookAuthzOptions};
 pub use webhook_idp::{WebhookIdentityProvider, WebhookIdpOptions};
+pub use webhook_policy::WebhookPolicyGate;
 
 /// The module's logger name.
 const LOGGER: &str = "uterm.serverauth";

@@ -28,6 +28,7 @@ pub(super) fn all(state: &AppState) -> RouteGroup {
         .merge(super::ws_worker::routes(state)) // worker WebSocket, bridge REST, sweeps
         .merge(super::routes_tunnels::routes(state)) // tunnels and their shares
         .merge(super::routes_platform::routes(state)) // graphical targets, PAM, discovery
+        .merge(super::audit::routes(state)) // remembering the audit chain's head
 }
 
 /// A loop that runs while the server does. It must end when the receiver turns

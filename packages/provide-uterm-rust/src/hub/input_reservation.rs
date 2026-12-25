@@ -13,6 +13,7 @@ use super::errors::OwnedInputDenied;
 use super::eventbus::Event;
 use super::models::WorkerTermState;
 use super::reservation::{Deadline, Reservation, SlotKind, Step};
+use super::rest_input::holds_rest_lease;
 use super::router_broadcast::WorkerSend;
 use super::socket::{BrowserConn, WorkerConn};
 use super::termhub::TermHub;
@@ -26,8 +27,12 @@ pub(super) enum InputClaim {
         ws: BrowserConn,
         generation: Option<u64>,
     },
-    /// By the holder of a REST lease.
-    Rest(String),
+    /// By the holder of a REST lease, optionally only if ownership is still of
+    /// this generation.
+    Rest {
+        hijack_id: String,
+        generation: Option<u64>,
+    },
 }
 
 impl InputClaim {
@@ -38,17 +43,20 @@ impl InputClaim {
                     && st.browsers.contains_key(ws)
                     && st.can_send_input(ws, now)
             }
-            Self::Rest(hijack_id) => st
-                .hijack_session
-                .as_ref()
-                .is_some_and(|s| s.is_held_by(hijack_id) && s.is_live(now)),
+            Self::Rest {
+                hijack_id,
+                generation,
+            } => {
+                generation.is_none_or(|g| g == st.ownership_generation)
+                    && holds_rest_lease(st, hijack_id, now)
+            }
         }
     }
 
     fn denied(&self) -> OwnedInputDenied {
         match self {
             Self::Browser { .. } => OwnedInputDenied::NotOwner,
-            Self::Rest(_) => OwnedInputDenied::InvalidHijack,
+            Self::Rest { .. } => OwnedInputDenied::InvalidHijack,
         }
     }
 }
@@ -117,7 +125,7 @@ impl TermHub {
             is_tunnel,
             source: match claim {
                 InputClaim::Browser { ws, .. } => Some(ws.clone()),
-                InputClaim::Rest(_) => None,
+                InputClaim::Rest { .. } => None,
             },
             deferred: Mutex::default(),
             _reservation: reservation,
@@ -190,8 +198,11 @@ impl TermHub {
         hijack_id: &str,
         msg: &Event,
     ) -> Result<f64, OwnedInputDenied> {
-        self.send_owned(worker_id, InputClaim::Rest(hijack_id.to_owned()), msg)
-            .await?;
+        let claim = InputClaim::Rest {
+            hijack_id: hijack_id.to_owned(),
+            generation: None,
+        };
+        self.send_owned(worker_id, claim, msg).await?;
         Ok(self.get_fresh_hijack_expiry(worker_id, hijack_id, self.monotonic()))
     }
 }

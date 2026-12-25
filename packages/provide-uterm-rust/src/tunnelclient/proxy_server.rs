@@ -24,7 +24,7 @@ use tokio::task::JoinSet;
 use tokio::time::timeout;
 
 use super::http_proxy::{
-    decoded, encode_body, format_log_line, forwarded_request_headers, printable,
+    decoded, encode_body, format_log_line, forwarded_request_headers, printable, HopByHop,
 };
 use super::inspect::{now, InspectError, InspectSession};
 use super::intercept::{Action, Decision};
@@ -142,6 +142,8 @@ struct Upstream {
     path: String,
     rid: String,
     headers: BTreeMap<String, Vec<u8>>,
+    /// Headers of the client's connection, whatever became of `Connection`.
+    hop: HopByHop,
     body: Bytes,
 }
 
@@ -189,6 +191,7 @@ impl InspectSession {
             target,
             path,
             headers,
+            hop: HopByHop::of(&head.headers),
             body,
             method: head.method,
             rid,
@@ -240,7 +243,7 @@ impl InspectSession {
         &self,
         request: &Upstream,
     ) -> Result<(StatusCode, HeaderMap, Vec<u8>), String> {
-        let mut headers = forwarded_request_headers(&request.headers)?;
+        let mut headers = forwarded_request_headers(&request.headers, &request.hop)?;
         // What is reported is what was said, so ask for it unencoded.
         headers.insert(
             hyper::header::ACCEPT_ENCODING,
@@ -321,12 +324,10 @@ impl InspectSession {
         let bodiless = request.method == Method::HEAD || status == StatusCode::NOT_MODIFIED;
         let mut reply = Response::new(Full::new(Bytes::from(body)));
         *reply.status_mut() = status;
+        let hop = HopByHop::of(&headers);
         for (name, value) in &headers {
-            let framing = matches!(
-                name.as_str(),
-                "transfer-encoding" | "connection" | "keep-alive"
-            ) || (name == hyper::header::CONTENT_LENGTH && !bodiless);
-            if !framing {
+            let is_length = name == hyper::header::CONTENT_LENGTH && !bodiless;
+            if !is_length && !hop.contains(name) {
                 reply.headers_mut().append(name, value.clone());
             }
         }
@@ -344,6 +345,8 @@ impl InspectSession {
         let connection = http1::Builder::new()
             .timer(TokioTimer::new())
             .header_read_timeout(self.limits.header_timeout)
+            // A client that is done sending still waits for its answer.
+            .half_close(true)
             .serve_connection(TokioIo::new(stream), service);
         let mut connection = std::pin::pin!(connection);
         let mut stop = stop;

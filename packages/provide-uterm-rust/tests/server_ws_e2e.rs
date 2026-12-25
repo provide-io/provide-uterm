@@ -170,8 +170,8 @@ async fn over_rest(server: &TestServer, worker: &EchoWorker) {
     let stepped = || worker.gate.step_tokens() == DEFAULT_STEP_CHECKPOINTS;
     eventually("the step", stepped).await;
     let options = SendOptions::default();
-    let sent = api.send("s", id, "over-rest", &options).await.unwrap();
-    assert_eq!(sent["sent"], "over-rest");
+    let sent = api.send("s", id, "over-rest\r", &options).await.unwrap();
+    assert_eq!(sent["sent"], "over-rest\r");
     within(async {
         loop {
             let body = api.snapshot("s", id, None).await.unwrap();

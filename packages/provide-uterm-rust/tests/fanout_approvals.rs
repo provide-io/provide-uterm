@@ -39,7 +39,7 @@ impl FanOutAuthorizer for Rules {
 }
 
 struct Gate(
-    Result<PolicyDecision, PolicyGateError>,
+    Mutex<Result<PolicyDecision, PolicyGateError>>,
     Mutex<Vec<(String, PolicyContext)>>,
 );
 
@@ -54,7 +54,7 @@ impl FanOutPolicyGate for Gate {
         assert_eq!(group_id, "g1");
         let call = (command.to_owned(), context.clone());
         self.1.lock().unwrap().push(call);
-        self.0.clone()
+        self.0.lock().unwrap().clone()
     }
 }
 
@@ -90,7 +90,7 @@ async fn rig(decision: Result<PolicyDecision, PolicyGateError>) -> Rig {
     let conn = WorkerConn::new(worker.clone());
     hub.register_worker("w1", &conn, false).await.unwrap();
     let rules = Arc::new(Rules::default());
-    let gate = Arc::new(Gate(decision, Mutex::default()));
+    let gate = Arc::new(Gate(Mutex::new(decision), Mutex::default()));
     let config = FanOutControllerConfig {
         authorizer: Some(rules.clone()),
         policy_gate: Some(gate.clone()),
@@ -199,7 +199,31 @@ async fn a_held_command_is_sent_once_when_approved() {
     assert_eq!(done.result.unwrap().command, "reboot\n");
     assert_eq!(rig.status(&id), ApprovalStatus::Approved);
     assert_eq!(rig.inputs(), 1);
-    assert_eq!(rig.gate.1.lock().unwrap().len(), 1, "asked only once");
+    assert_eq!(rig.gate.1.lock().unwrap().len(), 2, "asked again");
+}
+
+/// The policy may have changed its mind while the command waited.
+#[tokio::test]
+async fn an_approved_command_is_judged_again() {
+    let no = PolicyGateError("secret cause".to_owned());
+    for (now, want) in [
+        (Ok(decision(PolicyAction::Allow)), None),
+        (
+            Ok(decision(PolicyAction::Deny)),
+            Some("fanout_error:Command blocked by fan-out policy"),
+        ),
+        (Err(no), Some("fanout_error:fan-out policy check failed")),
+    ] {
+        let rig = rig(Ok(decision(PolicyAction::Hold))).await;
+        let id = rig.send().await.approval_id.unwrap();
+        *rig.gate.0.lock().unwrap() = now;
+        let done = rig.resolve(&id, true).await.unwrap();
+        if let Some(want) = want {
+            assert_eq!(done.status, ApprovalStatus::Refused);
+            assert_eq!(done.detail.as_deref(), Some(want));
+        }
+        assert_eq!(rig.inputs(), usize::from(want.is_none()));
+    }
 }
 
 #[tokio::test]

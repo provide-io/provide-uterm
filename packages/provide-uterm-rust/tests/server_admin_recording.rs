@@ -16,7 +16,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use provide_uterm::recording::{
     Event, LocalFileStore, Meta, Query, RecordingError, Result as Stored, Store,
 };
-use provide_uterm::server::ServerBuilder;
+use provide_uterm::server::{RegistryError, ServerBuilder};
 use provide_uterm::serverconfig::{
     ConfigValue, ConnectorTypes, SessionDefinition, UtermServerConfig,
 };
@@ -235,5 +235,39 @@ async fn a_store_that_fails_is_a_500_that_says_nothing() {
         assert_eq!(reply.status, 500);
         assert_eq!(reply.json(), json!({"detail": "Internal Server Error"}));
     }
+    server.stop().await;
+}
+
+/// What a session buffers is written out before anybody reads its recording:
+/// also before a download, which the reference serves without its last seconds.
+#[tokio::test]
+async fn a_recording_is_flushed_before_it_is_read() {
+    let directory = tempfile::tempdir().unwrap();
+    let server = start(directory.path()).await;
+    server.registry.insert(session("s", true));
+    let admin = &server.tokens.admin;
+    let flushes = || {
+        let calls = server.registry.calls();
+        calls
+            .iter()
+            .filter(|call| *call == "flush_recording s")
+            .count()
+    };
+    for (count, path) in ["", "/entries", "/download"].iter().enumerate() {
+        assert_eq!(flushes(), count);
+        let path = format!("/api/sessions/s/recording{path}");
+        server.get(&path, admin).await;
+        assert_eq!(flushes(), count + 1, "{path}");
+    }
+    // Not for somebody who may not read it.
+    server.get("/api/sessions/s/recording", "").await;
+    assert_eq!(flushes(), 3);
+    // What could not be written is not passed over in silence.
+    server
+        .registry
+        .fail_next(RegistryError::Internal("disk full".to_owned()));
+    let reply = server.get("/api/sessions/s/recording/entries", admin).await;
+    assert_eq!(reply.status, 500);
+    assert!(!reply.body.contains("disk full"));
     server.stop().await;
 }

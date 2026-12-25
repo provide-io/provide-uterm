@@ -1,0 +1,218 @@
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use proptest::prelude::*;
+use serde_json::{json, Value};
+use tempfile::TempDir;
+
+use super::{AuditChain, AuditEvent};
+use crate::cli::{verify_audit_log, ExpectedHead, VerifyResult};
+use crate::controlplane::memory::MemoryEngine;
+use crate::controlplane::{Config, Engine};
+use crate::hub::ManualClock;
+
+struct Log {
+    root: TempDir,
+    engine: Arc<MemoryEngine>,
+}
+
+impl Log {
+    fn new() -> Self {
+        Self {
+            root: tempfile::tempdir().unwrap(),
+            engine: Arc::new(MemoryEngine::new(Config::default())),
+        }
+    }
+
+    fn path(&self) -> PathBuf {
+        self.root.path().join("audit.jsonl")
+    }
+
+    /// A writer as a server that has just started has it.
+    fn chain(&self) -> AuditChain {
+        let engine: Arc<dyn Engine> = Arc::<MemoryEngine>::clone(&self.engine);
+        let clock = Arc::new(ManualClock::new(1_700_000_000.25));
+        AuditChain::new(self.path(), clock, Some(engine))
+    }
+
+    fn verify(&self) -> VerifyResult {
+        let head = self.engine.audit_head().unwrap();
+        let head = head.map(|head| ExpectedHead {
+            seq: head.seq.into(),
+            hash: head.record_hash,
+        });
+        verify_audit_log(&self.path(), head.as_ref()).unwrap()
+    }
+
+    fn lines(&self) -> Vec<Value> {
+        let text = std::fs::read_to_string(self.path()).unwrap();
+        let lines = text.lines().map(|line| serde_json::from_str(line).unwrap());
+        lines.collect()
+    }
+}
+
+fn event(detail: Value) -> AuditEvent {
+    AuditEvent {
+        action: "test.event".to_owned(),
+        principal: "al\u{ef}ce\n\u{2028}".to_owned(),
+        session_id: "s1".to_owned(),
+        source_ip: "127.0.0.1".to_owned(),
+        detail,
+    }
+}
+
+#[test]
+fn a_chain_goes_on_where_the_last_server_left_it() {
+    let log = Log::new();
+    for start in 0..3 {
+        let chain = log.chain();
+        chain.resume().unwrap();
+        for index in 0..2 {
+            chain.append(&event(json!({"at": [start, index]}))).unwrap();
+        }
+        chain.checkpoint().unwrap();
+        let verdict = log.verify();
+        assert!(verdict.ok, "{verdict:?}");
+        assert_eq!(verdict.head_seq, Some(i128::from(2 * start + 2)));
+    }
+    let last = log.lines().pop().unwrap();
+    assert_eq!(last["ts"], json!(1_700_000_000.25));
+    assert_eq!(last["principal"], "al\u{ef}ce\n\u{2028}");
+    assert_eq!(last["detail"], json!({"at": [2, 1]}));
+}
+
+#[test]
+fn nobody_has_to_resume_first() {
+    let log = Log::new();
+    log.chain().append(&event(json!({}))).unwrap();
+    log.chain().append(&event(json!({}))).unwrap();
+    let verdict = verify_audit_log(&log.path(), None).unwrap();
+    assert_eq!((verdict.ok, verdict.count), (true, 2));
+}
+
+#[test]
+fn a_first_start_leaves_nothing_behind() {
+    let log = Log::new();
+    let chain = log.chain();
+    chain.resume().unwrap();
+    // A head of nothing would make the next start look for its record.
+    assert_eq!(log.engine.audit_head().unwrap(), None);
+    assert!(!log.path().exists());
+}
+
+/// Reference `resume_audit_chain`: the next record follows the last there is,
+/// and the head that is known stays the later one.
+#[test]
+fn a_log_cut_short_is_written_on_and_still_found_out() {
+    let log = Log::new();
+    let chain = log.chain();
+    for _ in 0..3 {
+        chain.append(&event(json!({}))).unwrap();
+    }
+    chain.checkpoint().unwrap();
+    let text = std::fs::read_to_string(log.path()).unwrap();
+    let kept: Vec<&str> = text.lines().take(1).collect();
+    std::fs::write(log.path(), kept.join("\n") + "\n").unwrap();
+
+    let chain = log.chain();
+    chain.resume().unwrap();
+    chain.append(&event(json!({}))).unwrap();
+    chain.checkpoint().unwrap();
+    assert!(verify_audit_log(&log.path(), None).unwrap().ok);
+    assert_eq!(log.engine.audit_head().unwrap().unwrap().seq, 3);
+    assert!(!log.verify().ok);
+}
+
+#[cfg(unix)]
+#[test]
+fn only_the_owner_may_read_the_log_and_its_folder_is_left_alone() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let mode = |path: &Path| path.metadata().unwrap().permissions().mode() & 0o777;
+    let open = |path: &Path, mode| {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    let log = Log::new();
+    std::fs::write(log.path(), "").unwrap();
+    open(&log.path(), 0o644);
+    open(log.root.path(), 0o755);
+    log.chain().append(&event(json!({}))).unwrap();
+    assert_eq!(mode(&log.path()), 0o600);
+    assert_eq!(mode(log.root.path()), 0o755);
+}
+
+#[test]
+fn a_record_that_cannot_be_written_is_not_in_the_chain() {
+    let log = Log::new();
+    let chain = log.chain();
+    chain.append(&event(json!({}))).unwrap();
+    // Neither read nor written while a folder stands in its place.
+    let aside = log.root.path().join("aside");
+    std::fs::rename(log.path(), &aside).unwrap();
+    std::fs::create_dir(log.path()).unwrap();
+    assert!(chain.append(&event(json!({}))).is_err());
+    assert!(log.chain().resume().is_err());
+    std::fs::remove_dir(log.path()).unwrap();
+    std::fs::rename(&aside, log.path()).unwrap();
+    chain.append(&event(json!({}))).unwrap();
+    let verdict = verify_audit_log(&log.path(), None).unwrap();
+    assert_eq!((verdict.ok, verdict.count), (true, 2), "{verdict:?}");
+}
+
+/// Details a request supplies can be valid JSON that does not read back the
+/// same. They must not make the log unreadable from there on.
+#[test]
+fn details_that_do_not_read_back_are_kept_as_text() {
+    let log = Log::new();
+    let chain = log.chain();
+    let huge: Value = serde_json::from_str("{\"filter\": {\"older_than_s\": 1e400}}").unwrap();
+    let deep = format!("{}1{}", "[".repeat(127), "]".repeat(127));
+    let deep: Value = serde_json::from_str(&deep).unwrap();
+    for detail in [huge, json!({ "filter": deep })] {
+        chain.append(&event(detail)).unwrap();
+    }
+    chain.append(&event(json!({}))).unwrap();
+    let verdict = verify_audit_log(&log.path(), None).unwrap();
+    assert_eq!((verdict.ok, verdict.count), (true, 3), "{verdict:?}");
+    let lines = log.lines();
+    let text = lines[0]["detail"]["unrepresentable"].as_str().unwrap();
+    assert!(text.contains("older_than_s"));
+    assert!(lines[1]["detail"]["unrepresentable"].is_string());
+}
+
+fn detail() -> impl Strategy<Value = Value> {
+    let leaf = prop_oneof![
+        Just(Value::Null),
+        any::<bool>().prop_map(Value::from),
+        any::<i64>().prop_map(Value::from),
+        any::<f64>().prop_map(Value::from),
+        ".{0,12}".prop_map(Value::from),
+    ];
+    leaf.prop_recursive(3, 24, 4, |inner| {
+        prop_oneof![
+            prop::collection::vec(inner.clone(), 0..4).prop_map(Value::from),
+            prop::collection::btree_map(".{0,6}", inner, 0..4)
+                .prop_map(|map| map.into_iter().collect()),
+        ]
+    })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(24))]
+    #[test]
+    fn whatever_is_recorded_verifies(details in prop::collection::vec(detail(), 1..6),
+                                     who in ".{0,20}") {
+        let log = Log::new();
+        let chain = log.chain();
+        for detail in &details {
+            let mut event = event(detail.clone());
+            event.principal.clone_from(&who);
+            chain.append(&event).unwrap();
+        }
+        let verdict = verify_audit_log(&log.path(), None).unwrap();
+        prop_assert!(verdict.ok, "{:?}", verdict);
+        prop_assert_eq!(verdict.count, details.len());
+    }
+}

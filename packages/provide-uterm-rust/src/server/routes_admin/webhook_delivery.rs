@@ -16,7 +16,7 @@ use super::webhook_guard::{Destination, WebhookGuard};
 use super::webhook_registry::ShareCheck;
 use crate::hub::{Delivery, Event, MetricFn, SharedClock, Subscription};
 use crate::pycompat::{dumps, float_repr, DumpsOptions};
-use crate::serverauth::build_webhook_signature;
+use crate::serverauth::{build_webhook_signature, Trace};
 use crate::serverconfig::Secret;
 
 /// How long to wait after each failed attempt, in seconds. One more attempt
@@ -167,8 +167,8 @@ impl Courier {
     }
 }
 
-/// The headers of a delivery, signed when there is a secret; `None` when the
-/// time is not a number a receiver could check.
+/// The headers of a delivery, signed when there is a secret and part of the
+/// trace the webhook was registered in; `None` when the time is not a number a receiver could check.
 fn headers(secret: Option<&Secret>, body: &[u8], now: f64) -> Option<HeaderMap> {
     let mut headers = HeaderMap::new();
     headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
@@ -181,6 +181,7 @@ fn headers(secret: Option<&Secret>, body: &[u8], now: f64) -> Option<HeaderMap> 
         headers.insert(TIMESTAMP_HEADER, HeaderValue::from_str(&timestamp).ok()?);
         headers.insert(SIGNATURE_HEADER, HeaderValue::from_str(&signature).ok()?);
     }
+    Trace::current().add_to(&mut headers);
     Some(headers)
 }
 

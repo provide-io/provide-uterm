@@ -99,6 +99,7 @@ async fn serve(state: &AppState, id: &str, sender: WsSender, mut reader: WsReade
             return;
         }
     }
+    report(state, id).await;
     let connected = make_worker_connected_frame(id, Some(state.clock.wall()));
     let ended = match broadcast(state, id, &connected).await {
         Ok(()) => relay(state, id, &worker, &mut reader).await,
@@ -117,6 +118,25 @@ async fn broadcast(state: &AppState, id: &str, frame: &(dyn Frame + Sync)) -> Re
         Err(error) => {
             log_warn(&format!("tunnel_frame_failed worker_id={id} error={error}"));
             Ok(())
+        }
+    }
+}
+
+/// Tells the registry whether an agent serves the tunnel.
+///
+/// One may come while another goes, so whoever writes checks afterwards that it
+/// still holds: the last one to write has it right.
+async fn report(state: &AppState, id: &str) {
+    loop {
+        let connected = state.hub.has_worker_socket(id);
+        if let Err(error) = state.registry.set_tunnel_connected(id, connected).await {
+            log_warn(&format!(
+                "tunnel_status_failed worker_id={id} error={error}"
+            ));
+            return;
+        }
+        if state.hub.has_worker_socket(id) == connected {
+            return;
         }
     }
 }
@@ -211,6 +231,7 @@ async fn handle(
 async fn retire(state: &AppState, id: &str, worker: &WorkerConn) {
     let hub = &state.hub;
     let removed = hub.deregister_worker(id, worker).await;
+    report(state, id).await;
     let result = match removed {
         Ok(None) => Ok(()),
         Ok(Some(was_hijacked)) => {

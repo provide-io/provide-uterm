@@ -12,7 +12,7 @@ use base64::Engine as _;
 use flate2::read::{DeflateDecoder, MultiGzDecoder, ZlibDecoder};
 use hyper::header::{
     HeaderMap, HeaderName, HeaderValue, CONNECTION, CONTENT_ENCODING, CONTENT_LENGTH, HOST,
-    TRANSFER_ENCODING,
+    PROXY_AUTHENTICATE, PROXY_AUTHORIZATION, TE, TRAILER, TRANSFER_ENCODING, UPGRADE,
 };
 use percent_encoding::{percent_encode, CONTROLS};
 use serde_json::{Map, Value};
@@ -88,19 +88,53 @@ pub(super) fn printable(raw: &[u8]) -> String {
     percent_encode(raw, CONTROLS).to_string()
 }
 
-/// The headers of a request that go on to the target. The client sets the
-/// framing from the body it sends, which an interceptor may have replaced.
+/// The headers that are about one connection and end with it: those RFC 9110
+/// §7.6.1 lists, the credentials for a proxy, the trailers, which are not passed
+/// on, and whatever `Connection` names.
+pub(super) struct HopByHop(Vec<String>);
+
+impl HopByHop {
+    pub(super) fn of(headers: &HeaderMap) -> Self {
+        let lines = headers.get_all(CONNECTION).iter();
+        let named = lines.flat_map(|line| line.as_bytes().split(|&b| b == b','));
+        Self(
+            named
+                .map(|name| String::from_utf8_lossy(name).trim().to_ascii_lowercase())
+                .collect(),
+        )
+    }
+
+    pub(super) fn contains(&self, name: &HeaderName) -> bool {
+        [
+            CONNECTION,
+            PROXY_AUTHENTICATE,
+            PROXY_AUTHORIZATION,
+            TE,
+            TRAILER,
+            TRANSFER_ENCODING,
+            UPGRADE,
+        ]
+        .contains(name)
+            || matches!(name.as_str(), "keep-alive" | "proxy-connection")
+            || self.0.iter().any(|named| named == name.as_str())
+    }
+}
+
+/// The headers of a request that go on to the target, which those of `hop` do
+/// not. The client sets the framing from the body it sends, which an
+/// interceptor may have replaced.
 ///
 /// # Errors
 ///
 /// What makes a name or value (an interceptor's, that is) no header.
 pub(super) fn forwarded_request_headers(
     headers: &BTreeMap<String, Vec<u8>>,
+    hop: &HopByHop,
 ) -> Result<HeaderMap, String> {
     let mut forwarded = HeaderMap::new();
     for (name, value) in headers {
         let name = HeaderName::from_bytes(name.as_bytes()).map_err(|e| e.to_string())?;
-        if [HOST, CONTENT_LENGTH, TRANSFER_ENCODING, CONNECTION].contains(&name) {
+        if [HOST, CONTENT_LENGTH].contains(&name) || hop.contains(&name) {
             continue;
         }
         let value = HeaderValue::from_bytes(value).map_err(|e| e.to_string())?;
@@ -242,7 +276,7 @@ mod tests {
                 .iter()
                 .map(|(name, value)| (name.clone(), value.as_str().unwrap().into()))
                 .collect();
-            let forwarded = forwarded_request_headers(&headers).unwrap();
+            let forwarded = forwarded_request_headers(&headers, &HopByHop(Vec::new())).unwrap();
             let want = row["forwarded"].as_object().unwrap();
             assert_eq!(forwarded.len(), want.len(), "{}", row["name"]);
             for (name, value) in want {

@@ -281,6 +281,22 @@ impl SessionRegistry for MemoryRegistry {
         )]))
     }
 
+    async fn flush_recording(&self, session_id: &str) -> RegistryResult<()> {
+        self.called("flush_recording", session_id)
+    }
+
+    async fn set_tunnel_connected(&self, session_id: &str, connected: bool) -> RegistryResult<()> {
+        self.called("set_tunnel_connected", session_id)?;
+        let lifecycle = if connected {
+            SessionLifecycle::Running
+        } else {
+            SessionLifecycle::Stopped
+        };
+        // A tunnel may have no session.
+        let _ = self.with(session_id, |entry| entry.lifecycle = lifecycle);
+        Ok(())
+    }
+
     async fn annotate(
         &self,
         session_id: &str,

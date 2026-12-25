@@ -49,6 +49,7 @@ mod patternsafety;
 mod polling;
 mod registry;
 mod reservation;
+mod rest_input;
 mod resthelpers;
 mod resume;
 mod router_behavioral;
@@ -99,6 +100,7 @@ pub use patternsafety::{
 };
 pub use polling::GuardOutcome;
 pub use registry::WorkerRegistry;
+pub use rest_input::{RestInputError, RestInputOutcome};
 pub use resthelpers::{
     compile_expect_regex, extract_prompt_id, snapshot_matches, MAX_EXPECT_REGEX_LEN,
 };

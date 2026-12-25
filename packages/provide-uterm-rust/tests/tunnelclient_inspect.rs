@@ -425,3 +425,85 @@ async fn action_messages_and_parameters() {
     };
     assert!(matches!(new(1, none), Err(InspectError::InvalidLimit(_))));
 }
+
+/// RFC 9110 §7.6.1: what is about one connection ends with it, in both
+/// directions, and so does whatever `Connection` names.
+#[tokio::test]
+async fn headers_of_one_connection_stay_on_it() {
+    let answer = "HTTP/1.1 200 OK\r\nconnection: x-upstream-hop\r\nconnection: X-Second\r\n\
+                  x-upstream-hop: 1\r\nx-second: 1\r\nkeep-alive: timeout=5\r\nupgrade: h2c\r\n\
+                  proxy-authenticate: Basic\r\ntrailer: x-t\r\nx-kept: 1\r\n\
+                  content-length: 2\r\n\r\nok";
+    let (target, mut seen) = origin(answer).await;
+    let proxy = proxy(target, false, ProxyLimits::default()).await;
+    let response = roundtrip(
+        proxy.port,
+        "GET / HTTP/1.1\r\nHost: h\r\nConnection: close, X-Client-Hop\r\n\
+         Connection: x-other\r\nX-Client-Hop: 1\r\nX-Other: 1\r\nTE: trailers\r\n\
+         Keep-Alive: timeout=5\r\nProxy-Connection: keep-alive\r\nUpgrade: h2c\r\n\
+         Proxy-Authorization: Basic eDp5\r\nTrailer: x-t\r\nX-Kept: 1\r\n\r\n",
+    )
+    .await
+    .to_ascii_lowercase();
+    let (head, _) = within(seen.recv()).await.expect("origin");
+    let head = head.to_ascii_lowercase();
+    assert!(head.contains("\r\nx-kept: 1"), "{head}");
+    for name in [
+        "x-client-hop",
+        "x-other",
+        "te",
+        "keep-alive",
+        "proxy-connection",
+        "upgrade",
+        "proxy-authorization",
+        "trailer",
+    ] {
+        assert!(!head.contains(&format!("\r\n{name}:")), "{name}: {head}");
+    }
+    assert!(response.contains("\r\nx-kept: 1"), "{response}");
+    for name in [
+        "x-upstream-hop",
+        "x-second",
+        "keep-alive",
+        "upgrade",
+        "proxy-authenticate",
+        "trailer",
+    ] {
+        assert!(
+            !response.contains(&format!("\r\n{name}:")),
+            "{name}: {response}"
+        );
+    }
+    proxy.finish().await;
+}
+
+/// A client may say that it is done sending as soon as its request is out, as
+/// `nc -N` does, and still wants the answer.
+#[tokio::test]
+async fn a_client_that_stops_sending_gets_its_answer() {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    // The target takes its time, so the end is noticed while it is asked.
+    let (target_listener, target) = listener().await;
+    let slow = tokio::spawn(async move {
+        let (mut stream, _) = target_listener.accept().await.expect("accept");
+        let mut request = [0; 1024];
+        let _ = stream.read(&mut request).await.expect("read");
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        stream.write_all(OK.as_bytes()).await.expect("write");
+    });
+    let proxy = proxy(target, false, ProxyLimits::default()).await;
+    let mut client = tokio::net::TcpStream::connect(("127.0.0.1", proxy.port))
+        .await
+        .expect("connect");
+    let request = b"GET / HTTP/1.1\r\nHost: h\r\n\r\n";
+    client.write_all(request).await.expect("write");
+    client.shutdown().await.expect("half-close");
+    let mut response = String::new();
+    let read = within(client.read_to_string(&mut response)).await;
+    assert!(
+        read.is_ok() && response.ends_with("hello-origin"),
+        "{read:?} {response:?}"
+    );
+    slow.await.expect("target");
+    proxy.finish().await;
+}

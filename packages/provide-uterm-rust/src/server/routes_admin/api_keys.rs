@@ -16,9 +16,9 @@ use axum::response::Response;
 use axum::routing::{delete, get};
 use serde_json::{json, Map, Value};
 
-use super::audit::Source;
 use super::python_int;
 use crate::pycompat::{str_value, strip};
+use crate::server::audit::{Audit, SourceIp};
 use crate::server::pathvalidate::path_params;
 use crate::server::{
     json_response, AdminPrincipal, ApiError, AppState, AuthPrincipal, BodyShape, JsonBody,
@@ -149,7 +149,7 @@ fn lifetime(value: Option<&Value>) -> Result<Option<u64>, ApiError> {
 async fn create(
     State(state): State<AppState>,
     principal: AuthPrincipal,
-    source: Source,
+    source: SourceIp,
     body: JsonBody,
 ) -> Result<Response, ApiError> {
     // The reference reads the body before it asks who is calling.
@@ -167,16 +167,15 @@ async fn create(
         ApiKeyError::InvalidTenant => ApiError::unprocessable(error.to_string()),
         ApiKeyError::Random(_) => ApiError::internal("create_api_key", &error, SERVER_FAILED),
     })?;
-    source.audit(
-        "api_key.create",
-        &principal,
-        "",
-        &[
-            ("key_id", &key.key_id),
-            ("name", &key.name),
-            ("tenant_id", &key.tenant_id),
-        ],
-    );
+    Audit {
+        action: "api_key.create",
+        principal: &principal.subject_id,
+        session_id: "",
+        source: &source,
+        detail: json!({"key_id": key.key_id, "name": key.name, "tenant_id": key.tenant_id}),
+    }
+    .record(&state)
+    .await;
     Ok(json_response(
         StatusCode::OK,
         &json!({
@@ -220,7 +219,7 @@ async fn list(
 async fn revoke(
     State(state): State<AppState>,
     principal: AdminPrincipal,
-    source: Source,
+    source: SourceIp,
     KeyId(key_id): KeyId,
 ) -> Result<Response, ApiError> {
     let keys = store(&state)?;
@@ -231,7 +230,15 @@ async fn revoke(
     if !revoked {
         return Err(ApiError::not_found(format!("unknown key: {key_id}")));
     }
-    source.audit("api_key.revoke", &principal, "", &[("key_id", &key_id)]);
+    Audit {
+        action: "api_key.revoke",
+        principal: &principal.subject_id,
+        session_id: "",
+        source: &source,
+        detail: json!({"key_id": key_id}),
+    }
+    .record(&state)
+    .await;
     Ok(json_response(
         StatusCode::OK,
         &json!({"ok": true, "key_id": key_id}),

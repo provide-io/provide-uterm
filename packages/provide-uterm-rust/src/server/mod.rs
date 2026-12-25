@@ -94,8 +94,12 @@
 //! [`AuthPrincipal::require_any_role`] certain roles.
 //!
 //! **Extractors.** [`State<AppState>`](axum::extract::State),
-//! [`AuthPrincipal`], [`AdminPrincipal`], [`PathId`], [`PathIds`],
-//! [`WorkerId`], [`HijackPath`], [`QueryParams`], [`JsonBody`], [`WsUpgrade`].
+//! [`AuthPrincipal`], [`AdminPrincipal`], [`QueryParams`], [`JsonBody`],
+//! [`WsUpgrade`], and for the ids in a path the one with the reference's rule for
+//! that route: [`PathId`] and [`PathIds`] for what is in its shared route table
+//! (sessions, profiles, tunnels, webhooks, recordings), [`SessionId`] for the
+//! session routes that are not (pages, previous sessions, viewers),
+//! [`WorkerId`] and [`HijackPath`] for the bridge.
 //! Do not take axum's `Json`, `Query` or `Path`: their refusals are plain text.
 //! `JsonBody` goes last, as it consumes the request.
 //!
@@ -118,6 +122,10 @@
 //! stops; a handler waiting for anything else must watch
 //! [`ServerState::stopping`].
 //!
+//! **Audit.** A handler that changes something for a caller records it with
+//! `audit::Audit { … }.record(&state).await`, which writes the log line and, with
+//! `audit.chain_enabled`, the [`AuditChain`]. Nothing else writes either.
+//!
 //! **Loops.** A sweep is a [`RouteGroup::background`] loop.
 //!
 //! **Tests.** `tests/server_support/mod.rs` starts a server on an ephemeral
@@ -125,15 +133,18 @@
 //!
 //! # Differences from the reference
 //!
-//! - Ids are at most [`MAX_ID_BYTES`] bytes long.
+//! - Ids of sessions and workers are at most [`MAX_ID_BYTES`] bytes long.
 //! - A path with a trailing slash is a 404, not a redirect.
 //! - An id with an encoded slash is a 422, not a 404.
 //! - A malformed JSON body's 422 does not say where it is malformed.
+//! - An empty audit chain has no head to remember, so that a restart before the
+//!   first record raises no alarm.
 //! - `server.allowed_origins` ignores a trailing slash for CORS as well.
 //! - An `x-request-id` that is not short printable ASCII is replaced.
 //! - Without a session definition, only an admin of the whole server counts as
 //!   an admin; the reference also accepts one confined to another session.
 
+mod audit;
 mod auth;
 mod authorizers;
 mod body;
@@ -165,6 +176,7 @@ mod ws_worker;
 mod wsframe;
 
 pub use self::core::ServerCore;
+pub use audit::{AuditChain, AuditChainError, AuditEvent};
 pub use auth::{AdminPrincipal, AuthPrincipal, WorkerAccess};
 pub use body::{read_body, BodyShape, JsonBody, BODY_TIMEOUT, MAX_BODY_BYTES};
 pub use error::{
@@ -177,8 +189,8 @@ pub use models::{
     SessionAnnotation, SessionLifecycle, SessionListItem, SessionStatus, WatchParams,
 };
 pub use pathvalidate::{
-    invalid_path_param, is_valid_hijack_id, is_valid_id, HijackPath, PathId, PathIds, WorkerId,
-    HIJACK_ID_PATTERN, ID_PATTERN, MAX_ID_BYTES,
+    invalid_path_param, is_valid_hijack_id, is_valid_id, is_valid_route_id, HijackPath, PathId,
+    PathIds, SessionId, WorkerId, HIJACK_ID_PATTERN, ID_PATTERN, MAX_ID_BYTES, MAX_ROUTE_ID_BYTES,
 };
 pub use posture::security_posture;
 pub use query::QueryParams;

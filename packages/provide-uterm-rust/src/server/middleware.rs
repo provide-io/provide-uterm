@@ -18,6 +18,7 @@ use axum::Router;
 use futures_util::FutureExt as _;
 use hyper::service::Service as _;
 use hyper_util::service::TowerToHyperService;
+use provide_telemetry::{bind_propagation_context, extract_w3c_context, PropagationContext};
 
 use super::auth::is_websocket;
 use super::cors::Origins;
@@ -67,8 +68,9 @@ impl Site {
         })
     }
 
-    /// Answers a request.
+    /// Answers a request, as part of the trace its caller names.
     pub(super) async fn handle(self: Arc<Self>, request: Request) -> Response {
+        let _trace = bind_propagation_context(caller_context(request.headers()));
         let mut response = self.answer(request).await;
         if response.status() != StatusCode::SWITCHING_PROTOCOLS {
             for (name, value) in &self.security {
@@ -173,6 +175,12 @@ fn refuse_method(mut response: Response) -> Response {
         Ok(allow) => refusal.with_header(ALLOW, allow).into_response(),
         Err(_) => refusal.into_response(),
     }
+}
+
+/// The W3C trace context of a request. What is malformed is left out.
+fn caller_context(headers: &HeaderMap) -> PropagationContext {
+    let read = |name: &str| headers.get(name).and_then(|value| value.to_str().ok());
+    extract_w3c_context(read("traceparent"), read("tracestate"), read("baggage"))
 }
 
 /// The client's request id if it can be logged and echoed as it is, else a new

@@ -12,8 +12,7 @@ use axum::response::Response;
 use axum::routing::{delete, get};
 use serde_json::{json, Map, Value};
 
-use super::audit::Source;
-use super::registry_ids;
+use crate::server::audit::{Audit, SourceIp};
 use crate::server::{
     json_response, ApiError, AppState, AuthPrincipal, BodyShape, JsonBody, PathId, PathIds,
     RouteGroup, WebhookManager, WebhookRejected, WebhookRequest,
@@ -117,22 +116,24 @@ async fn read(
 async fn register(
     State(state): State<AppState>,
     principal: AuthPrincipal,
-    source: Source,
+    source: SourceIp,
     PathId(session_id): PathId,
     body: JsonBody,
 ) -> Result<Response, ApiError> {
-    registry_ids(&[&session_id])?;
     let body = body.object(BodyShape::Dict)?;
     admit(&state, &principal, &session_id).await?;
     let request = read(&body, &session_id, &state).await?;
     let webhook = manager(&state)?.register(request).await.map_err(rejected)?;
     let id = webhook.get("webhook_id").and_then(Value::as_str);
-    source.audit(
-        "webhook.register",
-        &principal,
-        &session_id,
-        &[("webhook_id", id.unwrap_or_default())],
-    );
+    Audit {
+        action: "webhook.register",
+        principal: &principal.subject_id,
+        session_id: &session_id,
+        source: &source,
+        detail: json!({"webhook_id": id}),
+    }
+    .record(&state)
+    .await;
     Ok(json_response(StatusCode::OK, &webhook.into()))
 }
 
@@ -141,7 +142,6 @@ async fn list(
     principal: AuthPrincipal,
     PathId(session_id): PathId,
 ) -> Result<Response, ApiError> {
-    registry_ids(&[&session_id])?;
     admit(&state, &principal, &session_id).await?;
     let webhooks = manager(&state)?.list(&session_id);
     Ok(json_response(
@@ -153,11 +153,10 @@ async fn list(
 async fn unregister(
     State(state): State<AppState>,
     principal: AuthPrincipal,
-    source: Source,
+    source: SourceIp,
     ids: PathIds,
 ) -> Result<Response, ApiError> {
     let (session_id, webhook_id) = (ids.get("session_id")?, ids.get("webhook_id")?);
-    registry_ids(&[session_id, webhook_id])?;
     admit(&state, &principal, session_id).await?;
     let manager = manager(&state)?;
     // One of another session is as unknown as one that never was.
@@ -170,12 +169,15 @@ async fn unregister(
             "unknown webhook: {webhook_id}"
         )));
     }
-    source.audit(
-        "webhook.unregister",
-        &principal,
+    Audit {
+        action: "webhook.unregister",
+        principal: &principal.subject_id,
         session_id,
-        &[("webhook_id", webhook_id)],
-    );
+        source: &source,
+        detail: json!({"webhook_id": webhook_id}),
+    }
+    .record(&state)
+    .await;
     Ok(json_response(
         StatusCode::OK,
         &json!({"ok": true, "webhook_id": webhook_id}),

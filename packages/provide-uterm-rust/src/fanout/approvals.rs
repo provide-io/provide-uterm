@@ -133,6 +133,20 @@ impl FanOutController {
         principal: &Principal,
         timings: (Option<i64>, Option<i64>),
     ) -> Option<FanOutResult> {
+        let decision = self.judge(group_id, command, principal).await?;
+        if decision.action == PolicyAction::Hold {
+            return Some(self.hold(group_id, command, principal, timings));
+        }
+        self.refusal(group_id, command, decision)
+    }
+
+    /// What the gate says; `None` without one. A gate that fails says no.
+    async fn judge(
+        &self,
+        group_id: &str,
+        command: &str,
+        principal: &Principal,
+    ) -> Option<PolicyDecision> {
         let gate = self.config.policy_gate.as_ref()?;
         let role = match principal.roles.last() {
             Some(Role::Admin) => HubRole::Admin,
@@ -151,25 +165,30 @@ impl FanOutController {
             .into_iter()
             .collect(),
         };
-        let decision = match gate.intercept_fanout(command, &context, group_id).await {
-            Ok(decision) => decision,
-            Err(error) => {
-                Self::log().error(&format!("fanout_policy_failed error={error}"));
-                let error = Some("fan-out policy check failed");
-                return Some(self.unsent(group_id, command, error));
-            }
-        };
-        match decision.action {
-            PolicyAction::Allow => None,
-            PolicyAction::Deny => {
-                let reason = decision.reason.filter(|reason| !reason.is_empty());
-                let reason = reason
-                    .as_deref()
-                    .unwrap_or("Command blocked by fan-out policy");
-                Some(self.unsent(group_id, command, Some(reason)))
-            }
-            PolicyAction::Hold => Some(self.hold(group_id, command, principal, timings)),
+        let judged = gate.intercept_fanout(command, &context, group_id).await;
+        Some(judged.unwrap_or_else(|error| {
+            Self::log().error(&format!("fanout_policy_failed error={error}"));
+            let mut decision = PolicyDecision::new(PolicyAction::Deny);
+            decision.reason = Some("fan-out policy check failed".to_owned());
+            decision
+        }))
+    }
+
+    /// The answer to the caller when the gate says no.
+    fn refusal(
+        &self,
+        group_id: &str,
+        command: &str,
+        decision: PolicyDecision,
+    ) -> Option<FanOutResult> {
+        if decision.action != PolicyAction::Deny {
+            return None;
         }
+        let reason = decision.reason.filter(|reason| !reason.is_empty());
+        let reason = reason
+            .as_deref()
+            .unwrap_or("Command blocked by fan-out policy");
+        Some(self.unsent(group_id, command, Some(reason)))
     }
 
     fn hold(
@@ -307,10 +326,17 @@ impl FanOutController {
         })
     }
 
-    /// Sends an approved command, without asking the gate again.
+    /// Sends an approved command, unless the gate forbids it by now. That it
+    /// would hold it once more is what the approval is for.
     async fn release(&self, held: Held) -> FanOutResult {
-        match self.authorize(&held.group_id, &held.principal).await {
+        let (group_id, command) = (held.group_id.as_str(), held.command.as_str());
+        match self.authorize(group_id, &held.principal).await {
             Ok(snapshot) => {
+                let decision = self.judge(group_id, command, &held.principal).await;
+                let refused = decision.and_then(|said| self.refusal(group_id, command, said));
+                if let Some(refused) = refused {
+                    return refused;
+                }
                 self.dispatch(snapshot, &held.command, &held.principal, held.timings)
                     .await
             }

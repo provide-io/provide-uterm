@@ -204,13 +204,13 @@ async fn the_sweep_releases_waiting_browsers() {
         let request = fixture.state.hub.approvals().get(id);
         request.is_some_and(|request| request.status == ApprovalStatus::Pending)
     };
-    sweeps::approvals(fixture.state.clone()).await;
+    fixture.state.hub.cleanup_expired_approvals().await;
     assert!(pending("ls"));
     assert!(!wire.has("approval_resolved"));
 
     fixture.clock.set_monotonic(61.0);
     fixture.clock.set_wall(1_000_061.0);
-    sweeps::approvals(fixture.state.clone()).await;
+    fixture.state.hub.cleanup_expired_approvals().await;
     assert!(wire.has("approval_resolved"));
     assert!(!pending("ls"));
     // What it types is judged again, not kept behind the dead request.
