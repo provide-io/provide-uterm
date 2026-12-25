@@ -40,6 +40,9 @@ class ApprovalRequest:
     # input owner.
     origin_browser: Any | None = None
     ownership_generation: int | None = None
+    # The REST lease that submitted it instead of a browser. Its id is unique, so
+    # a later lease on the same worker cannot receive the command.
+    rest_hijack_id: str | None = None
     # Store-assigned monotonic identity. Completion must present the revision it
     # claimed so a pruned/reused request ID cannot receive a stale status write.
     revision: int = 0

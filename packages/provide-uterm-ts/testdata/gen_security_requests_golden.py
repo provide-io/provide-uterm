@@ -15,6 +15,13 @@
   and ``detail`` and changes nothing: ``sessions`` is what exists afterwards.
   The rows answered 200 are the nearest ones that can be used. ``{group}`` in a
   path is a fan-out group that holds ``s1``, which stopped long ago.
+* ``hijack_send_policy``: ``POST /worker/{id}/hijack/{hid}/send`` against an input
+  policy that denies a command with ``rm`` in it, holds one with ``sudo`` and
+  allows the rest. Each case is one lease held by ``alice`` and a list of steps:
+  ``send`` types ``keys`` and has the route's ``status`` and ``answer`` (less the
+  random and clock-dependent fields); ``approve`` and ``reject`` decide the
+  request that is pending; ``retake`` replaces the lease with another. ``typed``
+  is everything the worker got after the step.
 * ``cloudflare_tunnel``: the Cloudflare worker's own ``POST /api/tunnels`` for
   each raw body. ``tags`` is what the created tunnel holds, or null when it was
   refused.
@@ -33,6 +40,7 @@ import asyncio
 import json
 import os
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -185,6 +193,68 @@ UNUSABLE: list[tuple[str, str, str, str | None]] = [
 ]
 
 
+# (name, steps); a step is an action and, for "send", its keys.
+HIJACK_SENDS: list[tuple[str, list[tuple[str, str]]]] = [
+    ("allowed", [("send", "ls\r")]),
+    ("denied", [("send", "rm -rf /\n"), ("send", "ls\n")]),
+    ("one part of it denied", [("send", "ls; rm x\n")]),
+    ("denied before the line is complete", [("send", "rm")]),
+    ("a command in pieces", [("send", "r"), ("send", "m"), ("send", " x\n"), ("send", "l"), ("send", "s\n")]),
+    ("approved", [("send", "ls; sudo id\n"), ("send", "ls\n"), ("approve", ""), ("send", "ls\n")]),
+    ("rejected", [("send", "sudo id\n"), ("reject", ""), ("send", "ls\n")]),
+    ("approved for a lease that is gone", [("send", "sudo id\n"), ("retake", ""), ("approve", ""), ("send", "ls\n")]),
+]
+
+
+class _InputPolicy:
+    async def intercept_input(self, data: str, _context: Any) -> Any:
+        from provide.uterm.server.bridge.hub import PolicyDecision
+
+        action: Any = "deny" if "rm" in data else "hold" if "sudo" in data else "allow"
+        return PolicyDecision(action=action)
+
+
+async def _hijack_send_case(name: str, steps: list[tuple[str, str]]) -> dict[str, Any]:
+    from fastapi import Request
+    from fastapi.responses import JSONResponse
+
+    from provide.uterm.control_channel import ControlFrameDecoder
+    from provide.uterm.server.bridge.hub import PolicyDecision, TermHub
+    from provide.uterm.server.bridge.identity import Principal
+    from provide.uterm.server.bridge.models import HijackSendRequest, HijackSession
+    from provide.uterm.server.bridge.routes.rest import _hijack_send
+
+    hub = TermHub(policy_gate=_InputPolicy())
+    worker = mock.AsyncMock()
+    await hub.register_worker("w1", worker)
+    state: Any = hub.registry.get("w1")
+    alice = Principal(subject_id="alice", roles=frozenset({"operator"}))
+    request = Request({"type": "http", "headers": [], "state": {"uterm_principal": alice}})
+    hijack_id = "h1"
+    state.hijack_session = HijackSession(hijack_id, "alice", time.monotonic() + 60)
+    played = []
+    for action, keys in steps:
+        step: dict[str, Any] = {"action": action}
+        if action == "send":
+            answer = await _hijack_send(hub, request, "w1", hijack_id, HijackSendRequest(keys=keys))
+            refused = isinstance(answer, JSONResponse)
+            body = json.loads(bytes(answer.body)) if refused else answer
+            shown = {key: body[key] for key in ("ok", "status", "error", "sent") if key in body}
+            step |= {"keys": keys, "status": answer.status_code if refused else 200, "answer": shown}
+        elif action == "retake":
+            hijack_id = "h2"
+            state.hijack_session = HijackSession(hijack_id, "alice", time.monotonic() + 60)
+        else:
+            (pending,) = hub.approval_store.pending()
+            decision = PolicyDecision(action="allow" if action == "approve" else "deny")
+            delivered, detail = await hub.resolve_approval("w1", pending.id, decision, pending.command)
+            step |= {"delivered": delivered, "detail": detail}
+        received = [e for c in worker.send_text.await_args_list for e in ControlFrameDecoder().feed(c.args[0])]
+        step["typed"] = "".join(event.data for event in received if hasattr(event, "data"))
+        played.append(step)
+    return {"name": name, "steps": played}
+
+
 def _unusable_case(client: Any, group: str, name: str, method: str, path: str, body: str | None) -> dict[str, Any]:
     response = client.request(method, path.format(group=group), content=body, headers=ADMIN)
     return {
@@ -282,6 +352,7 @@ def _corpus(home: str) -> dict[str, Any]:
         client.app.state.uterm_registry._runtimes["s1"]._stopped_at = 1.0  # type: ignore[attr-defined]
         group = client.post(FANOUT, json={"worker_ids": ["s1"]}, headers=ADMIN).json()["group_id"]
         return {
+            "hijack_send_policy": [asyncio.run(_hijack_send_case(*case)) for case in HIJACK_SENDS],
             "cloudflare_tunnel": [asyncio.run(_cloudflare_tunnel_case(*case)) for case in CLOUDFLARE_TUNNELS],
             "unusable": [_unusable_case(client, group, *case) for case in UNUSABLE],
             "tunnel_ttl": [_tunnel_case(client, *case) for case in TUNNEL_TTLS],

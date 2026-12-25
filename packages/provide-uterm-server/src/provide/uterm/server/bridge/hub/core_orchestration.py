@@ -153,7 +153,17 @@ async def resolve_approval(
     if decision.action == "allow":
         origin_browser = getattr(req, "origin_browser", None)
         ownership_generation = getattr(req, "ownership_generation", None)
-        if origin_browser is None or ownership_generation is None:
+        rest_hijack_id = getattr(req, "rest_hijack_id", None)
+        if rest_hijack_id is not None:
+            try:
+                delivered, refusal_reason = await hub.send_owned_worker(
+                    worker_id,
+                    {"type": "input", "data": command, "ts": time.time()},
+                    rest_hijack_id=rest_hijack_id,
+                )
+            finally:
+                await _release_rest_input(hub, req)
+        elif origin_browser is None or ownership_generation is None:
             delivered, refusal_reason = False, "invalid_owner"
         else:
             from provide.uterm.server.bridge.routes.browser_handlers import _handle_input
@@ -195,6 +205,7 @@ async def resolve_approval(
                 delivered, refusal_reason = operation_result
                 replay_pending = refusal_reason == "replay_pending"
     elif decision.action == "deny":
+        await _release_rest_input(hub, req)
         msg = f"\\r\\x1b[31m[REJECTED] Command '{command.strip()}' blocked by Admin.\\x1b[0m"
         if decision.reason:
             msg += f" \\x1b[33mReason: {decision.reason}\\x1b[0m"
@@ -207,7 +218,7 @@ async def resolve_approval(
                 dead.add(ws)
 
     for ws in list(st.browsers.keys()):
-        is_origin = getattr(req, "origin_browser", None) is None or ws is req.origin_browser
+        is_origin = ws is req.origin_browser or (req.origin_browser is None and req.rest_hijack_id is None)
         if ws in hub._paused_browsers and is_origin:
             if not replay_pending:
                 hub._paused_browsers.discard(ws)
@@ -255,6 +266,15 @@ async def resolve_approval(
     return delivered, refusal_reason
 
 
+async def _release_rest_input(hub: TermHub, request: Any) -> None:
+    """Let the REST lease that waits for *request*, if one does, type again."""
+    async with hub._lock:
+        state = hub.registry.get(request.worker_id)
+        lease = None if state is None else state.hijack_session
+        if lease is not None and lease.awaiting_approval == request.id:
+            lease.awaiting_approval = None
+
+
 async def handle_expired_approval(hub: TermHub, request: Any) -> None:
     """Settle browser state and publish the terminal outcome for one timeout."""
     current = hub.approval_store.get(request.id)
@@ -268,6 +288,7 @@ async def handle_expired_approval(hub: TermHub, request: Any) -> None:
         hub._paused_browsers.discard(origin_browser)
         hub._hold_buffers.pop(origin_browser, None)
 
+    await _release_rest_input(hub, request)
     async with hub._lock:
         state = hub.registry.get(request.worker_id)
         browsers = [] if state is None else list(state.browsers)

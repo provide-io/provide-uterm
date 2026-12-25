@@ -80,6 +80,235 @@
       "tags": null
     }
   ],
+  "hijack_send_policy": [
+    {
+      "name": "allowed",
+      "steps": [
+        {
+          "action": "send",
+          "answer": {
+            "ok": true,
+            "sent": "ls\r"
+          },
+          "keys": "ls\r",
+          "status": 200,
+          "typed": "ls\r"
+        }
+      ]
+    },
+    {
+      "name": "denied",
+      "steps": [
+        {
+          "action": "send",
+          "answer": {
+            "error": "Command part blocked by policy: rm -rf /\n"
+          },
+          "keys": "rm -rf /\n",
+          "status": 403,
+          "typed": ""
+        },
+        {
+          "action": "send",
+          "answer": {
+            "ok": true,
+            "sent": "ls\n"
+          },
+          "keys": "ls\n",
+          "status": 200,
+          "typed": "ls\n"
+        }
+      ]
+    },
+    {
+      "name": "one part of it denied",
+      "steps": [
+        {
+          "action": "send",
+          "answer": {
+            "error": "Command part blocked by policy: rm x"
+          },
+          "keys": "ls; rm x\n",
+          "status": 403,
+          "typed": ""
+        }
+      ]
+    },
+    {
+      "name": "denied before the line is complete",
+      "steps": [
+        {
+          "action": "send",
+          "answer": {
+            "error": "Command part blocked by policy: rm"
+          },
+          "keys": "rm",
+          "status": 403,
+          "typed": ""
+        }
+      ]
+    },
+    {
+      "name": "a command in pieces",
+      "steps": [
+        {
+          "action": "send",
+          "answer": {
+            "ok": false,
+            "status": "buffered"
+          },
+          "keys": "r",
+          "status": 202,
+          "typed": ""
+        },
+        {
+          "action": "send",
+          "answer": {
+            "ok": false,
+            "status": "buffered"
+          },
+          "keys": "m",
+          "status": 202,
+          "typed": ""
+        },
+        {
+          "action": "send",
+          "answer": {
+            "error": "Command part blocked by policy: rm x\n"
+          },
+          "keys": " x\n",
+          "status": 403,
+          "typed": ""
+        },
+        {
+          "action": "send",
+          "answer": {
+            "ok": false,
+            "status": "buffered"
+          },
+          "keys": "l",
+          "status": 202,
+          "typed": ""
+        },
+        {
+          "action": "send",
+          "answer": {
+            "ok": true,
+            "sent": "ls\n"
+          },
+          "keys": "s\n",
+          "status": 200,
+          "typed": "ls\n"
+        }
+      ]
+    },
+    {
+      "name": "approved",
+      "steps": [
+        {
+          "action": "send",
+          "answer": {
+            "ok": false,
+            "status": "approval_required"
+          },
+          "keys": "ls; sudo id\n",
+          "status": 202,
+          "typed": ""
+        },
+        {
+          "action": "send",
+          "answer": {
+            "error": "Earlier input is waiting for approval."
+          },
+          "keys": "ls\n",
+          "status": 409,
+          "typed": ""
+        },
+        {
+          "action": "approve",
+          "delivered": true,
+          "detail": null,
+          "typed": "ls; sudo id\n"
+        },
+        {
+          "action": "send",
+          "answer": {
+            "ok": true,
+            "sent": "ls\n"
+          },
+          "keys": "ls\n",
+          "status": 200,
+          "typed": "ls; sudo id\nls\n"
+        }
+      ]
+    },
+    {
+      "name": "rejected",
+      "steps": [
+        {
+          "action": "send",
+          "answer": {
+            "ok": false,
+            "status": "approval_required"
+          },
+          "keys": "sudo id\n",
+          "status": 202,
+          "typed": ""
+        },
+        {
+          "action": "reject",
+          "delivered": true,
+          "detail": null,
+          "typed": ""
+        },
+        {
+          "action": "send",
+          "answer": {
+            "ok": true,
+            "sent": "ls\n"
+          },
+          "keys": "ls\n",
+          "status": 200,
+          "typed": "ls\n"
+        }
+      ]
+    },
+    {
+      "name": "approved for a lease that is gone",
+      "steps": [
+        {
+          "action": "send",
+          "answer": {
+            "ok": false,
+            "status": "approval_required"
+          },
+          "keys": "sudo id\n",
+          "status": 202,
+          "typed": ""
+        },
+        {
+          "action": "retake",
+          "typed": ""
+        },
+        {
+          "action": "approve",
+          "delivered": false,
+          "detail": "invalid_owner",
+          "typed": ""
+        },
+        {
+          "action": "send",
+          "answer": {
+            "ok": true,
+            "sent": "ls\n"
+          },
+          "keys": "ls\n",
+          "status": 200,
+          "typed": "ls\n"
+        }
+      ]
+    }
+  ],
   "quick_connect": [
     {
       "connector_config": {

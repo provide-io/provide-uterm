@@ -39,6 +39,10 @@ class HijackSession:
     # against the request's wall clock instead discards a frame that was pushed
     # microseconds earlier, which is exactly the frame the caller wants.
     last_served_event_seq: int = 0
+    # Input the policy has not let through yet: the line typed so far, and the
+    # approval request (its id) an earlier one waits for.
+    input_line: str = ""
+    awaiting_approval: str | None = None
 
 
 @dataclass(slots=True)

@@ -578,6 +578,9 @@ source_paths = [
     # @router closures, so mutmut saw only three helpers; their bodies moved into
     # undecorated _hijack_* functions. 919 mutants measured 2026-09-23, 461 survived.
     "src/provide/uterm/server/bridge/routes/rest.py",
+    # What a REST lease holder types, judged by the input policy. Split from
+    # rest.py; killed by tests/bridge/test_rest_input_policy.py.
+    "src/provide/uterm/server/bridge/routes/rest_input.py",
     # bridge/routes/websockets_impl.py — the two terminal sockets' connect,
     # receive loop and teardown. Both were @router.websocket closures (0 mutants)
     # until their bodies moved into _ws_worker_term / _ws_browser_term. 764
@@ -936,6 +939,7 @@ pytest_add_cli_args_test_selection = [
     # Every reader of the events (ring, long-poll, SSE, hijack route, webhooks)
     # against the output policy of its role, in process and without a socket.
     "packages/provide-uterm-server/tests/server/test_event_output_policy.py",
+    "packages/provide-uterm-server/tests/bridge/test_rest_input_policy.py",
     # router_behavioral.py — the ring bound, the cps/jitter arithmetic (the old
     #   assertions were `>= 0.0`, true for every mutant of them), and the audit
     #   deny path.

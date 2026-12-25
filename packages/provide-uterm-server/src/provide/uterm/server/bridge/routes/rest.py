@@ -81,6 +81,7 @@ from provide.uterm.server.bridge.rest_helpers import (
     extract_prompt_id,
 )
 from provide.uterm.server.bridge.routes.rest_gui import register_gui_routes
+from provide.uterm.server.bridge.routes.rest_input import admit_rest_input
 from provide.uterm.server.bridge.routes.rest_workerctl import register_workerctl_routes
 from provide.uterm.server.bridge.routes.ws_gui_vnc import register_gui_vnc_ws_routes
 
@@ -396,12 +397,15 @@ async def _hijack_send(
             {"error": reason or "prompt_guard_not_satisfied", "current_prompt_id": extract_prompt_id(snapshot)},
             status_code=409,
         )
+    keys = await admit_rest_input(hub, http_request, worker_id, hijack_id, request.keys)
+    if isinstance(keys, JSONResponse):
+        return keys
     # Revalidate the exact lease only after the guard wait, then reserve
     # that ownership through delivery. Release/expiry transitions take the
     # same per-worker fence, without holding the global hub lock over I/O.
     ok, error = await hub.send_owned_worker(
         worker_id,
-        {"type": "input", "data": request.keys, "ts": time.time()},
+        {"type": "input", "data": keys, "ts": time.time()},
         rest_hijack_id=hijack_id,
     )
     if error == "invalid_owner":
@@ -413,14 +417,14 @@ async def _hijack_send(
         worker_id,
         hijack_id,
         _client_id,
-        len(request.keys),
+        len(keys),
     )
     await hub.append_event(
         worker_id,
         "hijack_send",
         {
             "hijack_id": hijack_id,
-            "keys": request.keys[:120],
+            "keys": keys[:120],
             "expect_prompt_id": request.expect_prompt_id,
             "expect_regex": request.expect_regex,
         },
@@ -432,7 +436,7 @@ async def _hijack_send(
         "ok": True,
         "worker_id": worker_id,
         "hijack_id": hijack_id,
-        "sent": request.keys,
+        "sent": keys,
         "matched_prompt_id": extract_prompt_id(snapshot),
         "lease_expires_at": _mono_to_wall(fresh_expires),
     }
