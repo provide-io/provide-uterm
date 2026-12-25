@@ -14,20 +14,21 @@
 import { describe, expect, it } from "vitest";
 import { encodeTerminalData } from "../control-channel/index.ts";
 import { InMemoryRecordingStore, LocalFileRecordingStore } from "../recording/index.ts";
+import { JWT_AUTH } from "../testing/jwt-auth.ts";
 import { bootstrapServer, ServerBootstrapError } from "./bootstrap.ts";
 
 const SESSION = { session_id: "one", connector_type: "shell", auto_start: true };
 
 describe("recording from the configuration", () => {
   it("records to local files by default, as the reference does", () => {
-    const { runtimes } = bootstrapServer({ authMode: "jwt" });
+    const { runtimes } = bootstrapServer({ document: { auth: JWT_AUTH } });
     expect(runtimes.recordingStore).toBeInstanceOf(LocalFileRecordingStore);
   });
 
   it("records a session the configuration enables, with the configured flush", async () => {
     const { runtimes, registry } = bootstrapServer({
-      authMode: "jwt",
       document: {
+        auth: JWT_AUTH,
         sessions: [SESSION],
         recording: { enabled_by_default: true, store_type: "memory", flush_batch_size: 1 },
       },
@@ -47,8 +48,7 @@ describe("recording from the configuration", () => {
 
   it("records nothing for a session the configuration leaves off", async () => {
     const { runtimes, registry } = bootstrapServer({
-      authMode: "jwt",
-      document: { sessions: [SESSION], recording: { store_type: "memory" } },
+      document: { auth: JWT_AUTH, sessions: [SESSION], recording: { store_type: "memory" } },
     });
     await runtimes.startAutoStart();
     await runtimes.stopAll();
@@ -58,8 +58,7 @@ describe("recording from the configuration", () => {
 
   it("annotates what it records, as the reference's factory does for every runtime", async () => {
     const { runtimes, hub } = bootstrapServer({
-      authMode: "jwt",
-      document: { sessions: [SESSION], recording: { enabled_by_default: true, store_type: "memory" } },
+      document: { auth: JWT_AUTH, sessions: [SESSION], recording: { enabled_by_default: true, store_type: "memory" } },
     });
     await runtimes.startAutoStart();
     await hub.registry.get("one")?.workerWs?.sendText(encodeTerminalData("sudo ls\r"));
@@ -72,8 +71,7 @@ describe("recording from the configuration", () => {
   it("refuses to start with a webhook store it cannot deliver to", () => {
     expect(() =>
       bootstrapServer({
-        authMode: "jwt",
-        document: { recording: { store_type: "webhook", webhook_url: "https://hooks.example/r" } },
+        document: { auth: JWT_AUTH, recording: { store_type: "webhook", webhook_url: "https://hooks.example/r" } },
       }),
     ).toThrow(ServerBootstrapError);
   });

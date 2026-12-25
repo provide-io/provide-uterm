@@ -236,6 +236,8 @@ def test_adapter_timeout_failure_and_missing_output_are_hard_failures(
 def test_unserved_backend_is_not_launched(monkeypatch: pytest.MonkeyPatch) -> None:
     runner = _runner()
     contract = _contract()
+    for scenario in contract["scenarios"]:
+        scenario["backends"]["typescript"]["status"] = "unserved"
     launched: list[str] = []
     monkeypatch.setattr(
         runner,

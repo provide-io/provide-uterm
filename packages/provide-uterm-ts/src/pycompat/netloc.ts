@@ -6,13 +6,12 @@
 /**
  * How CPython's `urlsplit` reads a netloc, and what it refuses outright.
  *
- * Endpoint grammars in {@link ./targets.ts} are specified against the Python
- * reference, which reaches an endpoint through `urllib.parse.urlsplit` — so
+ * The reference reaches an endpoint through `urllib.parse.urlsplit` — so
  * whatever that refuses to parse, the reference refuses too, and this port has
  * to refuse identically or the two disagree about which console a tenant is
- * pointed at. The refusals live here rather than beside the grammars because
- * they are one self-contained question — "would CPython read this at all?" —
- * answered by a procedural port of three of its functions:
+ * pointed at, or about what of a URL may be shown. That is one self-contained
+ * question — "would CPython read this at all?" — answered by a procedural port
+ * of three of its functions:
  *
  * * `_check_bracketed_netloc` / `_check_bracketed_host`, which decide whether
  *   brackets are placed and filled the way an authority requires.
@@ -203,4 +202,50 @@ export function bracketsAreValid(netloc: string): boolean {
   }
   const after = bracketed.slice(close + 1);
   return (after === "" || after.startsWith(":")) && isBracketedHost(bracketed.slice(0, close));
+}
+
+/**
+ * Host and port from a netloc, exactly as CPython's `SplitResult` reads them.
+ *
+ * Any credentials in front are dropped, a bracketed address gives up its
+ * brackets, and the host is lowercased — except for an IPv6 zone, which names
+ * an interface and is not a hostname.
+ *
+ * Whether the closing bracket is dropped before the port is looked for cannot
+ * be told from outside: it holds no colon either way.
+ */
+export function hostAndPortOf(netloc: string): { host: string | null; port: string | null } {
+  // A netloc CPython refuses to read at all — a bracket without its partner,
+  // brackets out of order, or a bracketed host that is not an address. Every
+  // caller turns an unusable netloc into the same refusal it gives a hostless
+  // one, so it is reported the same way.
+  if (!bracketsAreValid(netloc)) {
+    return { host: null, port: null };
+  }
+  const at = netloc.lastIndexOf("@");
+  const hostinfo = at === -1 ? netloc : netloc.slice(at + 1);
+
+  let rawHost: string;
+  let rawPort: string;
+  const open = hostinfo.indexOf("[");
+  if (open === -1) {
+    const colon = hostinfo.indexOf(":");
+    rawHost = colon === -1 ? hostinfo : hostinfo.slice(0, colon);
+    rawPort = colon === -1 ? "" : hostinfo.slice(colon + 1);
+  } else {
+    const bracketed = hostinfo.slice(open + 1);
+    const close = bracketed.indexOf("]");
+    rawHost = close === -1 ? bracketed : bracketed.slice(0, close);
+    const afterHost = close === -1 ? "" : bracketed.slice(close + 1);
+    const colon = afterHost.indexOf(":");
+    rawPort = colon === -1 ? "" : afterHost.slice(colon + 1);
+  }
+
+  const port = rawPort === "" ? null : rawPort;
+  if (rawHost === "") {
+    return { host: null, port };
+  }
+  const zone = rawHost.indexOf("%");
+  const host = zone === -1 ? rawHost.toLowerCase() : rawHost.slice(0, zone).toLowerCase() + rawHost.slice(zone);
+  return { host, port };
 }

@@ -12,6 +12,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
+import { JWT_AUTH } from "../testing/jwt-auth.ts";
 import { bootstrapServer } from "./bootstrap.ts";
 import { type HijackPrincipal, handleHijackRequest } from "./hijack-routes.ts";
 import { SessionHub } from "./session-hub.ts";
@@ -41,8 +42,7 @@ function sessionAdmin(subject: string): HijackPrincipal {
 
 function harness(owner: string) {
   const { registry } = bootstrapServer({
-    authMode: "jwt",
-    document: { sessions: [{ session_id: WORKER, owner, input_mode: "hijack", auto_start: false }] },
+    document: { auth: JWT_AUTH, sessions: [{ session_id: WORKER, owner, input_mode: "hijack", auto_start: false }] },
   });
   const hub = new SessionHub();
   hub.registerWorker(WORKER, { sendText: async () => undefined }, "hijack");

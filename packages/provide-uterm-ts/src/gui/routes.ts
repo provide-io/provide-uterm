@@ -256,6 +256,12 @@ export async function guiAttach(deps: GuiDeps, request: GuiRequest, workerId: st
     state = { graphicalSession: null };
     deps.hub.registry.put(workerId, state);
   }
+  try {
+    // Or its socket stays open for as long as this process runs.
+    state.graphicalSession?.close?.();
+  } catch (error) {
+    attachLogger(deps).debug({ error: errorText(error) }, "gui_attach_previous_close_failed");
+  }
   state.graphicalSession = session;
   return { status: 200, body: { ok: true, target_id: targetId } };
 }

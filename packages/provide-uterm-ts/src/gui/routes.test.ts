@@ -27,6 +27,7 @@ import {
   type RgbaImage,
   strField,
 } from "./index.ts";
+import { RfbGraphicalSession } from "./rfb.ts";
 
 interface Case {
   name: string;
@@ -659,5 +660,43 @@ describe("attaching an rfb console", () => {
     const answer = await guiAttach(deps, request, WORKER);
     expect(answer.body).toEqual({ error: "rfb connect failed: the console did not accept a session" });
     expect(JSON.stringify(answer.body)).not.toMatch(/127\.0\.0\.1|ECONNREFUSED|:1\b/);
+  });
+
+  it("closes the console a second attach replaces, and no other", async () => {
+    const { deps, request } = rfbDeps("127.0.0.1:5900");
+    const streams: ReturnType<typeof scriptedStream>[] = [];
+    deps.dialRfb = async () => {
+      // One that is not a console any more leaves the worker with what it has.
+      const script = streams.length === 1 ? Buffer.from("HTTP/1.1 200", "ascii") : handshake(8, 4);
+      const stream = scriptedStream(script);
+      streams.push(stream);
+      return stream as never;
+    };
+    const attach = async (worker: string) => (await guiAttach(deps, request, worker)).status;
+
+    expect(await attach(WORKER)).toBe(200);
+    expect(await attach(WORKER)).toBe(502);
+    expect(streams.map(({ destroyed }) => destroyed)).toEqual([false, true]);
+    expect(await attach("another")).toBe(200);
+    expect(await attach(WORKER)).toBe(200);
+    expect(streams.map(({ destroyed }) => destroyed)).toEqual([true, true, false, false]);
+  });
+
+  it("attaches though the console it replaces cannot be closed", async () => {
+    const { deps, request } = rfbDeps("127.0.0.1:5900");
+    deps.dialRfb = async () => scriptedStream(handshake(8, 4)) as never;
+    const records: { fields: Record<string, unknown>; msg?: string }[] = [];
+    deps.logger = recordingLogger(records);
+    const broken = Object.assign(new RecordingSession(2, 2), {
+      close: () => {
+        throw new Error("socket already gone");
+      },
+    });
+    const state: GuiWorkerState = { graphicalSession: broken };
+    deps.hub.registry.put(WORKER, state);
+
+    expect((await guiAttach(deps, request, WORKER)).status).toBe(200);
+    expect(state.graphicalSession).toBeInstanceOf(RfbGraphicalSession);
+    expect(records).toEqual([{ fields: { error: "socket already gone" }, msg: "gui_attach_previous_close_failed" }]);
   });
 });

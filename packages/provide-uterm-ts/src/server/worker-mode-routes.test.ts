@@ -32,6 +32,7 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { JWT_AUTH } from "../testing/jwt-auth.ts";
 import { bootstrapServer } from "./bootstrap.ts";
 import { handleHijackRequest, WORKER_MODE_ACTIVE_HIJACK_ERROR, WORKER_MODE_NO_WORKER_ERROR } from "./hijack-routes.ts";
 import { SessionHub } from "./session-hub.ts";
@@ -186,7 +187,7 @@ describe("what the mode route refuses before it reaches the hub", () => {
   it("refuses a caller who may read the session but not steer it", async () => {
     const hub = new SessionHub({ wallNow: () => 1_700_000_000 });
     hub.registerWorker(SESSION, { sendText: async () => {} }, "hijack");
-    const { registry } = bootstrapServer({ authMode: "jwt" });
+    const { registry } = bootstrapServer({ document: { auth: JWT_AUTH } });
     const answer = await handleHijackRequest(
       new Request(`${BASE}/worker/${SESSION}/input_mode`, {
         method: "POST",

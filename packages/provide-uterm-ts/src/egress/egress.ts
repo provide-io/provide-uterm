@@ -39,6 +39,7 @@ import {
   networkContains,
   sixToFour,
 } from "../pycompat/index.ts";
+import { displayUrl } from "./display-url.ts";
 
 /** Raised when a target resolves to a forbidden address. */
 export class EgressBlockedError extends Error {
@@ -403,7 +404,7 @@ export async function assertWebhookTargetAllowed(
   const written = writtenHost(url);
   const host = written === "" ? undefined : URL.parse(url)?.hostname;
   if (!host) {
-    throw new EgressBlockedError(`webhook target '${url}' has no host`);
+    throw new EgressBlockedError(`webhook target '${displayUrl(url)}' has no host`);
   }
   const proxy = options.egressProxyUrl;
   const addresses =
@@ -412,7 +413,7 @@ export async function assertWebhookTargetAllowed(
       : addressesInHost(cleanEgressHost(written));
   const targets = addresses.map((text) => ipAddress(text) as IpAddress);
   if (targets.some((address) => classifyEgressAddress(address) === "metadata")) {
-    throw new EgressBlockedError(`webhook target '${url}' resolves to a blocked metadata address`);
+    throw new EgressBlockedError(`webhook target '${displayUrl(url)}' resolves to a blocked metadata address`);
   }
   if (proxy === undefined || targets.some(isThisMachine)) {
     return { addresses };
@@ -433,7 +434,7 @@ async function webhookAddresses(url: string, host: string, options: WebhookTarge
     // As good as no answer.
   }
   if (addresses.length === 0) {
-    throw new EgressBlockedError(`webhook target '${url}' could not be resolved`);
+    throw new EgressBlockedError(`webhook target '${displayUrl(url)}' could not be resolved`);
   }
   return addresses;
 }

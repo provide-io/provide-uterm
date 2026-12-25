@@ -9,6 +9,7 @@ export * from "./difflib.ts";
 export * from "./int.ts";
 export * from "./ipaddress.ts";
 export * from "./json.ts";
+export * from "./netloc.ts";
 export * from "./regex.ts";
 export * from "./rounding.ts";
 export * from "./stats.ts";
