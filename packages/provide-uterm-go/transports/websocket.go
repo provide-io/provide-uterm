@@ -124,12 +124,7 @@ func (t *WebSocketTransport) Connect(ctx context.Context, host string, port int,
 		HTTPClient: httpClient(ctx), HTTPHeader: header,
 	})
 	if err != nil {
-		// A *url.Error repeats the URL it was given, credentials and all.
-		var urlErr *url.Error
-		if errors.As(err, &urlErr) {
-			err = urlErr.Err
-		}
-		return fmt.Errorf("failed to connect to %s: %w", egress.DisplayURL(target), err)
+		return fmt.Errorf("failed to connect to %s: %w", shownURL(target), causeWithoutURL(err))
 	}
 	conn.SetReadLimit(-1) // terminal frames can be large; disable the 32 KiB cap.
 
@@ -148,8 +143,35 @@ func (t *WebSocketTransport) Connect(ctx context.Context, host string, port int,
 
 	go t.readLoop(baseCtx, conn, rxCh, closed, end)
 
-	logger.Debug("WebSocketTransport connected", "url", egress.DisplayURL(target))
+	logger.Debug("WebSocketTransport connected", "url", shownURL(target))
 	return nil
+}
+
+// shownURL is target as errors and logs may show it, without its user info, query
+// and fragment: any of them can hold a credential. One that cannot be read is not
+// shown at all. Port of _shown_url.
+func shownURL(target string) string {
+	shown := egress.DisplayURL(target)
+	parsed, err := url.Parse(shown)
+	if err != nil || parsed.Host == "" {
+		return shown
+	}
+	return (&url.URL{Scheme: parsed.Scheme, Host: parsed.Host, Path: parsed.Path, RawPath: parsed.RawPath}).String()
+}
+
+// causeWithoutURL is what made a dial fail. A *url.Error repeats the URL that it
+// was given, and one about a URL that cannot be read quotes the part it stumbled
+// over, which may be of a password.
+func causeWithoutURL(err error) error {
+	var quoting *url.Error
+	switch {
+	case !errors.As(err, &quoting):
+		return err
+	case quoting.Op == "parse":
+		return errors.New("invalid URL")
+	default:
+		return quoting.Err
+	}
 }
 
 // readLoop reads whole messages until the connection closes or baseCtx
