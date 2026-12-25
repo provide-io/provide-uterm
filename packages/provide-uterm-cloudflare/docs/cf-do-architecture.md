@@ -289,12 +289,18 @@ status under `session:{worker_id}`.
 
 - **Write path:** `update_kv_session()`, called from `join()` (worker connect)
   and `alarm()` (refresh).
-- **Delete path:** `update_kv_session(connected=False)` on worker disconnect.
+- **Disconnect:** `update_kv_session(connected=False)` marks the entry as stopped
+  and keeps it, for the digests of a tunnel's tokens are in it and its agent comes
+  back with one. Only an entry that is there for nothing but a worker's connection,
+  with no description and no tokens, goes with it.
+- **Delete path:** `DELETE /api/sessions/{id}`: the object closes every socket and
+  keeps a tombstone, and the Default Worker then deletes the entry. An entry that
+  is gone ends the tunnel's tokens as well.
 - **Read path:** `list_kv_sessions()` in the Default Worker's `GET /api/sessions`
   handler (fleet scope). KV is eventually consistent; entries may lag up to ~60s
   globally.
 - **No TTL on entries:** CF Python (Pyodide) cannot pass kwargs to `kv.put()` to
-  set `expirationTtl`. Entries are removed explicitly on disconnect. The alarm
+  set `expirationTtl`. Entries are removed with their session. The alarm
   corrects the entry if it is no longer true.
 
 ---

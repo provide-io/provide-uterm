@@ -149,8 +149,11 @@ class RecordingRuntime:
     async def _join_worker(self, ws: Any, browser_role: str) -> bool:
         return await lifecycle._LifecycleMixin._join_worker(self, ws, browser_role)
 
+    async def _leave(self, ws: Any, state: str) -> None:
+        await lifecycle._LifecycleMixin._leave(self, ws, state)
+
     async def report_to_registry(self, *, connected: bool) -> None:
-        await lifecycle.update_kv_session(
+        await session_io.update_kv_session(
             self.env,
             self.worker_id,
             connected=connected,
@@ -270,7 +273,7 @@ async def _run(case: dict[str, Any], event: str) -> dict[str, Any]:
         runtime.actions.append({"kind": "on_browser_connected"})
 
     with (
-        patch.object(lifecycle, "update_kv_session", fake_update_kv),
+        patch.object(session_io, "update_kv_session", fake_update_kv),
         patch.object(lifecycle, "on_browser_connected", fake_on_browser_connected),
         patch.object(lifecycle.secrets, "token_urlsafe", lambda _n: RESUME_TOKEN),
         patch.object(lifecycle.time, "time", lambda: FIXED_TS),

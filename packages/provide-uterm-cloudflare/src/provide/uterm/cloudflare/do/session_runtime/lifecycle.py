@@ -25,20 +25,17 @@ if TYPE_CHECKING:
     from provide.uterm.cloudflare.cf_types import CFWebSocket
     from provide.uterm.cloudflare.contracts import RuntimeProtocol
     from provide.uterm.cloudflare.do.ushell import init_ushell, on_browser_connected
-    from provide.uterm.cloudflare.state.registry import update_kv_session
 else:
     try:
         from provide.uterm.cloudflare.api._hello import hello_frame
         from provide.uterm.cloudflare.api.ws_routes import handle_socket_message
         from provide.uterm.cloudflare.cf_types import CFWebSocket
         from provide.uterm.cloudflare.do.ushell import init_ushell, on_browser_connected
-        from provide.uterm.cloudflare.state.registry import update_kv_session
     except Exception:  # pragma: no cover
         from api._hello import hello_frame  # type: ignore[import-not-found,no-redef]
         from api.ws_routes import handle_socket_message  # type: ignore[import-not-found,no-redef]
         from cf_types import CFWebSocket  # type: ignore[import-not-found,no-redef]  # noqa: TC002
         from do.ushell import init_ushell, on_browser_connected  # type: ignore[import-not-found,no-redef]
-        from state.registry import update_kv_session  # type: ignore[import-not-found,no-redef]
 
 logger = logging.getLogger(__name__)
 
@@ -232,56 +229,32 @@ class _LifecycleMixin:
         # and whoever closed it waits to hear that back.
         with contextlib.suppress(Exception):
             ws.close(_NORMAL_CLOSURE if code in _UNSENDABLE_CODES else code, "")
-        self._restore_worker_id_from_socket(ws)
-        deleted = self._deleted_at is not None
-        # Use _socket_role() instead of `ws is self.worker_ws` — after hibernation,
-        # self.worker_ws is None so the identity check would always be False.
-        role = self._socket_role(ws)
-        wid = self._socket_worker_id(ws)
-        if role == "browser" and not deleted:
-            ws_id = self.ws_key(ws)
-            if self.meta.get("presence"):
-                await self.broadcast_to_browsers({"type": "presence_leave", "user_id": ws_id, "ts": time.time()})
-        released_hijack = False
-        current_worker_closed = False
-        if role == "browser":
-            released_hijack = await self.remove_browser_socket(ws)
-        elif role == "worker":
-            current_worker_closed = await self.unregister_worker_socket(ws)
-            self._remove_ws(ws)
-        else:
-            self._remove_ws(ws)
-        if released_hijack:
-            await self.broadcast_hijack_state()
-        if role == "worker" and current_worker_closed:
-            if not deleted:
-                self.lifecycle_state = "stopped"
-                await self.broadcast_worker_frame({"type": "worker_disconnected", "worker_id": wid, "ts": time.time()})
-            await update_kv_session(self.env, wid, connected=False)
+        await self._leave(ws, "stopped")
 
     async def webSocketError(self, ws: CFWebSocket, error: Any) -> None:  # noqa: N802
+        logger.warning("ws_error worker_id=%s role=%s error=%s", self.worker_id, self._socket_role(ws), error)
+        await self._leave(ws, "error")
+
+    async def _leave(self, ws: CFWebSocket, state: str) -> None:
+        """Let a socket go, and tell everybody else. *state* is the session's if that was its worker."""
         self._restore_worker_id_from_socket(ws)
-        role = self._socket_role(ws)
-        wid = self._socket_worker_id(ws)
-        logger.warning("ws_error worker_id=%s role=%s error=%s", wid, role, error)
         deleted = self._deleted_at is not None
-        if role == "browser" and not deleted:
-            ws_id = self.ws_key(ws)
-            if self.meta.get("presence"):
-                await self.broadcast_to_browsers({"type": "presence_leave", "user_id": ws_id, "ts": time.time()})
-        released_hijack = False
-        current_worker_closed = False
+        # By the attachment and the generation, for a runtime that did not see
+        # the socket arrive does not have it as its worker_ws.
+        role = self._socket_role(ws)
         if role == "browser":
-            released_hijack = await self.remove_browser_socket(ws)
-        elif role == "worker":
-            current_worker_closed = await self.unregister_worker_socket(ws)
-            self._remove_ws(ws)
-        else:
-            self._remove_ws(ws)
-        if released_hijack:
-            await self.broadcast_hijack_state()
-        if role == "worker" and current_worker_closed:
-            if not deleted:
-                self.lifecycle_state = "error"
-                await self.broadcast_worker_frame({"type": "worker_disconnected", "worker_id": wid, "ts": time.time()})
-            await update_kv_session(self.env, wid, connected=False)
+            if self.meta.get("presence") and not deleted:
+                await self.broadcast_to_browsers(
+                    {"type": "presence_leave", "user_id": self.ws_key(ws), "ts": time.time()}
+                )
+            if await self.remove_browser_socket(ws):
+                await self.broadcast_hijack_state()
+            return
+        current_worker = role == "worker" and await self.unregister_worker_socket(ws)
+        self._remove_ws(ws)
+        if current_worker and not deleted:
+            self.lifecycle_state = state
+            await self.broadcast_worker_frame(
+                {"type": "worker_disconnected", "worker_id": self.worker_id, "ts": time.time()}
+            )
+            await self.report_to_registry(connected=False)

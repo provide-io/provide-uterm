@@ -53,16 +53,6 @@ async def test_update_kv_session_writes_on_connect() -> None:
 
 
 @pytest.mark.asyncio
-async def test_update_kv_session_deletes_on_disconnect() -> None:
-    kv = _make_kv()
-    env = SimpleNamespace(SESSION_REGISTRY=kv)
-    await update_kv_session(env, "worker-1", connected=True)
-    assert "session:worker-1" in kv._store
-    await update_kv_session(env, "worker-1", connected=False)
-    assert "session:worker-1" not in kv._store
-
-
-@pytest.mark.asyncio
 async def test_list_kv_sessions_returns_empty_without_binding() -> None:
     env = SimpleNamespace()
     sessions = await list_kv_sessions(env)

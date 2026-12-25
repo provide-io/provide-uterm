@@ -716,7 +716,9 @@
       "kv": [
         {
           "worker_id": "w1",
-          "connected": false
+          "connected": false,
+          "hijacked": false,
+          "input_mode": "open"
         }
       ]
     },
@@ -733,10 +735,6 @@
         },
         {
           "kind": "remove_socket"
-        },
-        {
-          "kind": "update_kv",
-          "connected": false
         }
       ],
       "answered": [
@@ -747,12 +745,7 @@
       ],
       "closed": [],
       "lifecycle_state": "starting",
-      "kv": [
-        {
-          "worker_id": "w1",
-          "connected": false
-        }
-      ]
+      "kv": []
     },
     {
       "name": "a stale worker socket leaving a live session",
@@ -960,7 +953,9 @@
       "kv": [
         {
           "worker_id": "w1",
-          "connected": false
+          "connected": false,
+          "hijacked": false,
+          "input_mode": "open"
         }
       ]
     },
@@ -977,20 +972,11 @@
         },
         {
           "kind": "remove_socket"
-        },
-        {
-          "kind": "update_kv",
-          "connected": false
         }
       ],
       "closed": [],
       "lifecycle_state": "starting",
-      "kv": [
-        {
-          "worker_id": "w1",
-          "connected": false
-        }
-      ]
+      "kv": []
     },
     {
       "name": "a stale worker socket leaving a live session",

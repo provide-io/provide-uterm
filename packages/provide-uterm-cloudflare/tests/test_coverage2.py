@@ -231,13 +231,6 @@ async def _make_failing_kv(fail_on: str) -> SimpleNamespace:
 
 
 class TestRegistryErrorPaths:
-    async def test_kv_delete_failure_is_silenced(self) -> None:
-        """Lines 46-47: kv.delete raises → logged, no exception propagated."""
-        kv = await _make_failing_kv("delete")
-        env = SimpleNamespace(SESSION_REGISTRY=kv)
-        # Should not raise
-        await update_kv_session(env, "w1", connected=False)
-
     async def test_kv_put_failure_is_silenced(self) -> None:
         """Lines 70-71: kv.put raises → logged, no exception propagated."""
         kv = await _make_failing_kv("put")

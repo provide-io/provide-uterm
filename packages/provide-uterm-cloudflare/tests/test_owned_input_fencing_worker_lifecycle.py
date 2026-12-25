@@ -94,7 +94,7 @@ async def test_same_generation_rebound_proxy_close_clears_worker_and_kv(
     async def record_kv(_env: object, _worker_id: str, **values: object) -> None:
         kv_updates.append(values)
 
-    monkeypatch.setattr("provide.uterm.cloudflare.do.session_runtime.lifecycle.update_kv_session", record_kv)
+    monkeypatch.setattr("provide.uterm.cloudflare.do.session_runtime.io.update_kv_session", record_kv)
     runtime.lifecycle_state = "running"
 
     await runtime.webSocketClose(original_proxy, 1000, "same edge socket closed")
@@ -124,7 +124,7 @@ async def test_stale_worker_close_does_not_publish_offline(monkeypatch: pytest.M
         kv_updates.append(values)
 
     runtime.broadcast_worker_frame = record_broadcast  # type: ignore[method-assign]
-    monkeypatch.setattr("provide.uterm.cloudflare.do.session_runtime.lifecycle.update_kv_session", record_kv)
+    monkeypatch.setattr("provide.uterm.cloudflare.do.session_runtime.io.update_kv_session", record_kv)
     runtime.lifecycle_state = "running"
 
     await runtime.webSocketClose(old_worker, 1000, "stale close")

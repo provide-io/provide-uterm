@@ -48,9 +48,13 @@ async def update_kv_session(
     recording_enabled: bool = True,
     recording_available: bool = False,
     meta: dict[str, Any] | None = None,
-    remove_offline: bool = True,
 ) -> None:
-    """Write (or delete) this DO's session entry in the KV registry.
+    """Write to the KV registry where this DO's session stands.
+
+    The entry outlives the worker's connection: the digests of a tunnel's tokens
+    are in it, and its agent comes back with one. Only what is there for nothing
+    but that connection goes with it. An entry that is gone when the worker
+    leaves was deleted, and is not written again.
 
     What the session is goes along only if *meta* is a description. A runtime
     that did not learn what the session is must not write its assumption over
@@ -63,18 +67,15 @@ async def update_kv_session(
     if kv is None:
         return
     key = f"{_KV_PREFIX}{worker_id}"
-    if connected is False and remove_offline:
-        try:
-            await kv.delete(key)
-        except Exception as exc:
-            logger.debug("kv delete %s failed: %s", key, exc)
-        return
     existing = await _read_entry(kv, key)
-    if existing is None:
+    if existing is None or (connected is False and not existing):
+        return
+    m = meta or {}
+    if connected is False and not (is_described(m) or is_described(existing) or _LIST_REDACT_KEYS & existing.keys()):
+        await delete_kv_session(env, worker_id)
         return
     if connected is None:
         connected = bool(existing.get("connected", False))
-    m = meta or {}
     status: dict[str, Any] = {
         "session_id": worker_id,
         "lifecycle_state": "running" if connected else "stopped",
@@ -110,7 +111,7 @@ async def update_kv_session(
     try:
         # Note: do NOT pass expirationTtl as a keyword argument — CF Python Workers
         # (Pyodide) cannot map Python kwargs to the JS options object for KV.put().
-        # Entries are cleaned up explicitly on disconnect via kv.delete().
+        # Entries are deleted with their session.
         await kv.put(key, json.dumps(status, ensure_ascii=True))
     except Exception as exc:
         logger.debug("kv put %s failed: %s", key, exc)

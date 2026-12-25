@@ -198,41 +198,28 @@ async def test_ttl_cache_prevents_redundant_kv_reads() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 5. KV transiently missing (key absent) — KEEPS last-known hashes
+# 5. No entry: the session was deleted, and its tokens end
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_kv_transient_miss_keeps_last_known_hashes() -> None:
-    """L33: when KV returns None for the session key (a transient miss, not an
-    explicit revoke), the last-known hashes are KEPT — nulling them would cause
-    false revocation for a live session.
-
-    A real revoke writes a *present* entry with nulled hash fields (covered by
-    ``test_revocation_takes_effect_after_ttl_expiry``); only that path nulls the
-    in-memory hashes.
-    """
+async def test_the_tokens_of_a_session_without_an_entry_end() -> None:
     rt = _make_runtime("w5")
-
-    # Pre-populate hashes as if previously loaded
     rt._tunnel_worker_token_hash = "stale-worker-hash"
     rt._share_token_hash = "stale-share-hash"
     rt._control_token_hash = "stale-control-hash"
     rt._issued_ip = "9.9.9.9"
-
-    # Force TTL expiry
+    rt._session_expires_at = 1.0
     rt._entry_due_at = 0.0
-
-    # KV has no entry for this session (transient miss / not yet propagated)
     rt.env.SESSION_REGISTRY = _make_fake_kv(None)
 
     await rt._ensure_entry()
 
-    # Hashes are unchanged — auth keeps working for this session.
-    assert rt._tunnel_worker_token_hash == "stale-worker-hash"
-    assert rt._share_token_hash == "stale-share-hash"
-    assert rt._control_token_hash == "stale-control-hash"
-    assert rt._issued_ip == "9.9.9.9"
+    assert rt._tunnel_worker_token_hash is None
+    assert rt._share_token_hash is None
+    assert rt._control_token_hash is None
+    assert rt._issued_ip is None
+    assert rt._session_expires_at is None
     # It is asked again after a while, and not at once.
     assert rt._entry_due_at > 0
 
@@ -278,5 +265,5 @@ async def test_kv_read_raises_is_swallowed() -> None:
 
     # On a KV error we stamp the next time so the DO backs off for a while
     # instead of re-hitting a down KV on every auth check; the last-known
-    # hashes stay in effect (same posture as a transient miss).
+    # hashes stay in effect.
     assert rt._entry_due_at > 0

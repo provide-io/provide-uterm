@@ -86,7 +86,7 @@ uterm watch <id-or-url>        # TUI viewer for existing tunnel (read-only, Text
 | Quirk | Symptom | Fix |
 |-------|---------|-----|
 | `ctx.id.name` is a string, and may be missing in an alarm | Wrong KV key, wrong worker_id in events | `_derive_worker_id()` falls back to the database, `_lazy_init_worker_id()` to the URL |
-| `kv.put(key, val, expirationTtl=N)` silently fails | KV entries never expire | Don't set TTL; delete explicitly on disconnect |
+| `kv.put(key, val, expirationTtl=N)` silently fails | KV entries never expire | Don't set TTL; the entry goes when its session is deleted |
 | There is no `webSocketOpen()` event | No snapshot, nobody hears of a worker | Everything in `fetch()` before the 101, see `join()` |
 | `ws is self.worker_ws` always False after hibernation | Worker close not detected | Use `_socket_role(ws)` from attachment |
 | `in-memory browser_sockets` empty after hibernation | Broadcasts go nowhere | Use `ctx.getWebSockets()` in `broadcast_to_browsers()` |

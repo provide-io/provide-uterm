@@ -165,8 +165,10 @@ class SessionRuntime(
         The entry holds the digests of the tunnel's tokens and what the session
         is. The digests are read anew every ``_ENTRY_TTL_S``, which is how long
         a revoked token goes on working here: revoking writes nulls over them.
-        An entry that is not there, or cannot be read, revokes nothing, and what
-        was known last stands.
+        An entry that is not there is a session that was deleted, and its tokens
+        end as well. One that cannot be read says nothing, and what was known
+        last stands. Whoever is in already stays in: a token is judged when a
+        socket opens.
 
         What the session is, is learned once and changed here from then on. As
         long as nobody said, the session is private and nobody's. That is an
@@ -213,16 +215,16 @@ class SessionRuntime(
             self._meta_stored = True
 
     async def _read_entry(self) -> dict[str, Any] | None:
-        """This session's entry in the registry, or ``None`` if there is none to be had."""
+        """This session's entry in the registry, ``{}`` if it has none, ``None`` if nobody can say."""
         self._registry_unreadable = False
         kv = getattr(self.env, "SESSION_REGISTRY", None)
         if kv is None:
             return None
         try:
             raw = await kv_text(kv, f"session:{self.worker_id}")
-            entry = json.loads(raw) if raw is not None else None
+            entry = json.loads(raw) if raw is not None else {}
         except Exception as exc:
             logger.warning("registry entry unreadable worker_id=%s: %s", self.worker_id, exc)
             self._registry_unreadable = True
             return None
-        return entry if isinstance(entry, dict) else None
+        return entry if isinstance(entry, dict) else {}

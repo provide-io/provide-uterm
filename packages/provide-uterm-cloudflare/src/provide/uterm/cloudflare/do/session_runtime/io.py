@@ -374,7 +374,6 @@ class _SessionRuntimeIoMixin:
             input_mode=self.input_mode,
             recording_available=self.store.current_event_seq(self.worker_id) > 0,
             meta=self.meta,
-            remove_offline=False,
         )
 
     # ------------------------------------------------------------------

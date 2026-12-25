@@ -166,12 +166,17 @@ class Edge:
 
     async def join(self, path: str, headers: dict[str, str]) -> Socket:
         """Open a WebSocket to the object."""
+        status, server = await self.knock(path, headers)
+        assert status == 101
+        return server
+
+    async def knock(self, path: str, headers: dict[str, str]) -> tuple[int, Socket]:
+        """Ask for a WebSocket to the object. @returns the status and the server's end."""
         server = Socket()
         pair = SimpleNamespace(new=lambda: SimpleNamespace(object_values=lambda: (object(), server)))
         with _js(WebSocketPair=pair):
             response = await self.runtime.fetch(request(path, headers={**headers, "Upgrade": "websocket"}))
-        assert response.status == 101, response.body
-        return server
+        return response.status, server
 
     async def say(self, socket: Socket, frame: dict[str, Any]) -> None:
         """Have the other end of a socket send a control frame."""
