@@ -92,7 +92,9 @@ async fn disguised_metadata_addresses() {
         "http://x@169.254.169.254/",
     ] {
         assert!(
-            assert_webhook_target_allowed(url, &nowhere).await.is_err(),
+            assert_webhook_target_allowed(url, &super::nowhere())
+                .await
+                .is_err(),
             "{url}"
         );
     }

@@ -7,7 +7,6 @@
 //! The terminal is taken from the hub, as a browser would take it, so the
 //! session itself keeps all of its output.
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -15,15 +14,12 @@ use serde_json::{json, Map, Value};
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 
-use super::super::discovery::bearer_headers;
 use crate::controlchannel::Chunk;
 use crate::hub::{BrowserConn, BrowserSocket, PrincipalRef, Role, SocketError};
 use crate::pty::{PamEvent, PamMode};
 use crate::pycompat::{dumps, loads, DumpsOptions};
 use crate::server::{log_info, log_warn, AppState, FrameReader};
-use crate::serverauth::{
-    assert_webhook_target_allowed, HttpClient, Reply, SystemResolver, WebhookError,
-};
+use crate::serverauth::{bearer_headers, HttpClient, Reply, WebhookError};
 use crate::serverconfig::Secret;
 use crate::transports::Utf8Decoder;
 use crate::tunnelclient::{Client, ClientError, CHANNEL_DATA};
@@ -52,12 +48,11 @@ impl Relay {
         (!token.expose().is_empty()).then(|| Self {
             url: url.trim_end_matches('/').to_owned(),
             token: token.clone(),
-            client: HttpClient::new(TIMEOUT, Some(Arc::new(SystemResolver))),
+            client: HttpClient::new(TIMEOUT, state.egress.clone()),
         })
     }
 
     async fn post(&self, path: &str, body: &Value) -> Result<Reply, WebhookError> {
-        assert_webhook_target_allowed(&self.url, &SystemResolver).await?;
         let headers = bearer_headers(Some(&self.token))?;
         let body = dumps(body, &DumpsOptions::WIRE).into_bytes();
         let url = format!("{}{path}", self.url);
@@ -121,10 +116,9 @@ impl Bridge {
     ) -> Result<Self, BridgeError> {
         let (endpoint, token) = relay.tunnel(id, display_name).await?;
         // The answer names a server of its own.
-        assert_webhook_target_allowed(&endpoint, &SystemResolver)
-            .await
-            .map_err(WebhookError::from)?;
-        let client = Client::new(&endpoint, &token)?;
+        let route = state.egress.operator_route(&endpoint).await;
+        let route = route.map_err(WebhookError::from)?;
+        let client = Client::new(&endpoint, &token)?.dialing(route.addresses);
         client.connect().await?;
         if let Err(error) = client.open_terminal(SIZE.0, SIZE.1).await {
             client.close().await;

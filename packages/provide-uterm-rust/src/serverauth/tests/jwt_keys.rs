@@ -311,7 +311,7 @@ async fn unusable_key_sets() {
         (200, "[]".to_owned(), "did not return a JSON object"),
         (200, "{".to_owned(), "Fail to fetch data"),
         (200, "{}".to_owned(), "did not contain any signing keys"),
-        (200, huge, "larger than 1 MiB"),
+        (200, huge, "too large"),
         (302, String::new(), "HTTP status 302"),
         (404, String::new(), "HTTP status 404"),
     ] {

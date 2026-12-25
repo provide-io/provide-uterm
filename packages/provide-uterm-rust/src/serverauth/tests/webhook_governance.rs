@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use super::super::*;
-use super::{clock, loopback, serve, signed_text, Fixed, KEY, NOW};
+use super::{clock, found_at, loopback, serve, signed_text, KEY, NOW};
 use crate::hub::{
     BehavioralAuditGate as _, BehavioralThresholds, ConnectionHeuristics, PolicyAction,
     PolicyContext, PolicyDecision, TelemetryEvent, TelemetrySink as _,
@@ -37,9 +37,9 @@ async fn service(status: u16, answer: &str) -> (String, Sent) {
     (url, sent)
 }
 
-async fn audited(url: &str, fail_open: bool, resolver: Arc<dyn Resolver>) -> PolicyDecision {
+async fn audited(url: &str, fail_open: bool, egress: Egress) -> PolicyDecision {
     let secret = Some(Secret::from(KEY));
-    let gate = WebhookBehavioralAuditGate::new(url, secret, fail_open, resolver, clock());
+    let gate = WebhookBehavioralAuditGate::new(url, secret, fail_open, egress, clock());
     let heuristics = ConnectionHeuristics {
         cps: 40.0,
         jitter: 0.0,
@@ -100,13 +100,9 @@ async fn an_audit_without_an_answer_denies_unless_it_fails_open() {
     }
 }
 
-fn metadata_address() -> Arc<dyn Resolver> {
-    Arc::new(Fixed(Some(vec!["169.254.169.254".parse().unwrap()])))
-}
-
 #[tokio::test]
 async fn an_audit_goes_to_no_metadata_address() {
-    let decision = audited("http://audit.example/", false, metadata_address()).await;
+    let decision = audited("http://audit.example/", false, found_at("169.254.169.254")).await;
     assert_eq!(decision.action, PolicyAction::Deny);
 }
 
@@ -121,8 +117,8 @@ fn event(worker_id: &str) -> TelemetryEvent {
     }
 }
 
-fn sink(url: &str, timeout_s: f64, resolver: Arc<dyn Resolver>) -> WebhookTelemetrySink {
-    WebhookTelemetrySink::new(url, Some(Secret::from(KEY)), timeout_s, resolver, clock())
+fn sink(url: &str, timeout_s: f64, egress: Egress) -> WebhookTelemetrySink {
+    WebhookTelemetrySink::new(url, Some(Secret::from(KEY)), timeout_s, egress, clock())
 }
 
 #[tokio::test]
@@ -173,7 +169,7 @@ async fn a_service_that_never_answers_holds_nothing_up() {
 
 #[tokio::test]
 async fn events_go_to_no_metadata_address() {
-    let sink = sink("http://fleet.example/", 2.0, metadata_address());
+    let sink = sink("http://fleet.example/", 2.0, found_at("169.254.169.254"));
     sink.emit(event("w")).await.unwrap();
     // Refused at once: nothing is ever dialed there.
     tokio::time::timeout(WAIT, sink.drain(WAIT)).await.unwrap();

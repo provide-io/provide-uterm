@@ -6,17 +6,17 @@
 use std::io;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use axum::http::HeaderMap;
 use serde_json::{json, Value};
-use tokio::io::AsyncReadExt as _;
 use tokio::net::TcpListener;
 use url::Host;
 
-use super::webhook_delivery::send;
-use super::webhook_guard::{Destination, WebhookGuard};
-use crate::serverauth::Resolver;
+use super::webhook_guard::WebhookGuard;
+use crate::serverauth::tests::asked_of;
+use crate::serverauth::{post_along, Egress, Resolver, Route};
 
 struct Recorded(Vec<IpAddr>);
 
@@ -33,36 +33,12 @@ fn addresses(list: &Value) -> Vec<IpAddr> {
         .collect()
 }
 
-/// The name a TLS client asks for, or the `Host` of a plain request, whichever
-/// the first bytes to arrive hold.
-async fn asked_of(listener: &TcpListener, tls: bool) -> String {
-    let (mut stream, _) = listener.accept().await.unwrap();
-    let mut acceptor = rustls::server::Acceptor::default();
-    let mut heard = Vec::new();
-    loop {
-        let mut chunk = [0; 4096];
-        let count = stream.read(&mut chunk).await.unwrap();
-        assert!(count > 0, "the client went away");
-        heard.extend_from_slice(&chunk[..count]);
-        if tls {
-            acceptor.read_tls(&mut &chunk[..count]).unwrap();
-            if let Ok(Some(hello)) = acceptor.accept() {
-                return hello.client_hello().server_name().unwrap().to_owned();
-            }
-        } else if heard.ends_with(b"}") {
-            let head = String::from_utf8(heard).unwrap();
-            let host = head.lines().find_map(|line| line.strip_prefix("host: "));
-            return host.unwrap().to_owned();
-        }
-    }
-}
-
-/// Delivers to `destination` as if this machine had its addresses: what cannot
-/// be reached is `::1`, where nothing listens. Returns what was asked for.
-async fn deliver(destination: &Destination, unreachable: &[IpAddr], tls: bool) -> (String, u16) {
+/// Delivers along `route` as if this machine had its addresses: what cannot be
+/// reached is `::1`, where nothing listens. Returns what was asked for.
+async fn deliver(route: &Route, unreachable: &[IpAddr], tls: bool) -> (String, u16) {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let mut here = destination.clone();
+    let mut here = route.clone();
     here.url.set_port(Some(port)).unwrap();
     here.url
         .set_scheme(if tls { "https" } else { "http" })
@@ -74,7 +50,8 @@ async fn deliver(destination: &Destination, unreachable: &[IpAddr], tls: bool) -
             Ipv4Addr::LOCALHOST.into()
         };
     }
-    let sending = send(&here, HeaderMap::new(), "{}".to_owned());
+    let limit = Duration::from_secs(5);
+    let sending = post_along(&here, limit, HeaderMap::new(), b"{}".to_vec());
     tokio::select! {
         asked = asked_of(&listener, tls) => (asked, port),
         sent = sending => panic!("nothing was asked: {sent:?}"),
@@ -93,7 +70,7 @@ async fn deliveries_go_to_the_addresses_that_were_checked() {
     for case in cases {
         let name = &case["name"];
         let guard = WebhookGuard {
-            resolver: Arc::new(Recorded(addresses(&case["resolved"]))),
+            egress: Egress::direct(Arc::new(Recorded(addresses(&case["resolved"])))),
             allow_loopback: false,
         };
         let checked = guard.check(case["url"].as_str().unwrap()).await;

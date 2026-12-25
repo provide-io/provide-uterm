@@ -13,10 +13,13 @@ use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::Router;
 use serde_json::{json, Map, Value};
+use tokio::io::AsyncReadExt as _;
+use tokio::net::TcpListener;
 
 use super::devidp::sign_hs256;
 use super::egress::Resolver;
 use super::principal::{AuditEvent, AuditHook};
+use super::route::Egress;
 use super::signing::build_webhook_signature;
 use crate::hub::{ManualClock, SharedClock};
 use crate::serverconfig::{
@@ -31,6 +34,7 @@ mod jwt_keys;
 mod jwt_props;
 mod limits;
 mod revocation;
+mod route;
 mod security;
 mod signing;
 mod startup;
@@ -105,8 +109,16 @@ impl Resolver for Fixed {
     }
 }
 
-pub(super) fn loopback() -> Arc<dyn Resolver> {
-    Arc::new(Fixed(Some(vec!["127.0.0.1".parse().unwrap()])))
+pub(super) fn found_at(address: &str) -> Egress {
+    Egress::direct(Arc::new(Fixed(Some(vec![address.parse().unwrap()]))))
+}
+
+pub(super) fn nowhere() -> Egress {
+    Egress::direct(Arc::new(Fixed(None)))
+}
+
+pub(super) fn loopback() -> Egress {
+    found_at("127.0.0.1")
 }
 
 /// Serves `answer` on an ephemeral port and gives the URL.
@@ -118,9 +130,7 @@ where
         let response = answer(&headers, &body);
         async move { response }
     });
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-        .await
-        .unwrap();
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     format!("http://{address}/hook")
@@ -164,4 +174,28 @@ pub(super) fn profile_of(id: &str, owner: &str) -> ConnectionProfile {
     let profile = json!({"profile_id": id, "owner": owner, "name": "n", "connector_type": "ssh",
         "created_at": 1.0, "updated_at": 1.0});
     ConnectionProfile::from_value(&ConfigValue::from(&profile)).unwrap()
+}
+
+/// The name a TLS client asks for, or the `Host` of a plain request, whichever
+/// the first bytes to arrive hold.
+pub(crate) async fn asked_of(listener: &TcpListener, tls: bool) -> String {
+    let (mut stream, _) = listener.accept().await.unwrap();
+    let mut acceptor = rustls::server::Acceptor::default();
+    let mut heard = Vec::new();
+    loop {
+        let mut chunk = [0; 4096];
+        let count = stream.read(&mut chunk).await.unwrap();
+        assert!(count > 0, "the client went away");
+        heard.extend_from_slice(&chunk[..count]);
+        if tls {
+            acceptor.read_tls(&mut &chunk[..count]).unwrap();
+            if let Ok(Some(hello)) = acceptor.accept() {
+                return hello.client_hello().server_name().unwrap().to_owned();
+            }
+        } else if heard.ends_with(b"}") {
+            let head = String::from_utf8(heard).unwrap();
+            let host = head.lines().find_map(|line| line.strip_prefix("host: "));
+            return host.unwrap().to_owned();
+        }
+    }
 }

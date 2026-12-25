@@ -33,6 +33,7 @@ mod principal;
 mod request;
 mod revocation;
 mod roles;
+mod route;
 mod security_headers;
 mod signing;
 mod trace;
@@ -44,7 +45,7 @@ mod webhook_policy;
 mod webhook_telemetry;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use apikeys::{canonical_tenant_id, ApiKey, ApiKeyError, ApiKeyStore, INVALID_TENANT_MESSAGE};
 pub use authorization::{
@@ -56,20 +57,21 @@ pub use devidp::{
 };
 pub use egress::{
     assert_connector_target_allowed, assert_ip_allowed, assert_session_egress_allowed,
-    assert_webhook_target_allowed, CachingResolver, EgressError, Resolver, SystemResolver,
-    EGRESS_DNS_TTL_S, EGRESS_RESOLVE_TIMEOUT_S,
+    CachingResolver, EgressError, Resolver, SystemResolver, EGRESS_DNS_TTL_S,
+    EGRESS_RESOLVE_TIMEOUT_S,
 };
 pub(crate) use egress::{connector_addresses, names_a_host};
 pub use factory::{authorization_service_from_config, identity_provider_from_config};
 pub(crate) use factory::{
-    behavioral_gate_from_config, policy_gate_from_config, telemetry_sink_from_config,
+    behavioral_gate_from_config, operator_egress, policy_gate_from_config,
+    telemetry_sink_from_config,
 };
 pub use jwt::{JwtError, JwtOptions, JwtVerifier, MAX_TOKEN_BYTES, MIN_HMAC_KEY_BYTES};
 pub use local::LocalIdentityProvider;
-pub(crate) use outbound::HttpClient;
 #[cfg(unix)]
 pub(crate) use outbound::Reply;
 pub use outbound::WebhookError;
+pub(crate) use outbound::{bearer_headers, post_along, HttpClient};
 pub use principal::{
     anonymous, AuditEvent, AuditHook, AuthError, IdentityProvider, Principal, ANONYMOUS,
 };
@@ -82,6 +84,8 @@ pub use revocation::{
     SHARE_VIEWER_SUBJECT_REVOCATIONS_PER_SESSION_MAX,
 };
 pub use roles::{filter_known_roles, roles_from_value, Role, RoleError};
+pub use route::{assert_webhook_target_allowed, Egress};
+pub(crate) use route::{NoRoute, Route};
 pub use security_headers::resolve_security_headers;
 pub use signing::{build_webhook_signature, verify_webhook_signature, WEBHOOK_SIGNATURE_MAX_AGE_S};
 pub(crate) use trace::Trace;

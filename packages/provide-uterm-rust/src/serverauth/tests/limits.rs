@@ -8,10 +8,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use axum::http::HeaderMap;
 
 use super::super::outbound::HttpClient;
 use super::super::*;
-use super::{clock, plain, serve, shared};
+use super::{clock, loopback, plain, serve, shared};
 use crate::hub::{PolicyAction, PolicyContext, PolicyGate as _};
 use crate::testlog::logged;
 
@@ -100,9 +101,9 @@ async fn a_name_is_remembered_for_its_lifespan() {
 async fn an_answer_is_read_up_to_its_limit() {
     for (length, fits) in [(1 << 20, true), ((1 << 20) + 1, false)] {
         let url = serve(move |_, _| plain(200, &"x".repeat(length))).await;
-        let client = HttpClient::new(std::time::Duration::from_secs(20), None);
-        match client.get(&url).await {
-            Ok(body) => assert!(fits && body.len() == length),
+        let client = HttpClient::new(std::time::Duration::from_secs(20), loopback());
+        match client.get(&url, HeaderMap::new()).await {
+            Ok(answer) => assert!(fits && answer.body.len() == length),
             Err(error) => assert!(!fits && matches!(error, WebhookError::TooLarge), "{error}"),
         }
     }
@@ -150,9 +151,8 @@ fn debug_output_holds_no_credentials() {
         secret: Some(secret.into()),
         ..WebhookIdpOptions::new(&url)
     };
-    let resolver = super::loopback;
     let authz = WebhookAuthzOptions::new(&url);
-    let gate = WebhookPolicyGate::new(&url, Some(secret.into()), 1.0, resolver(), clock());
+    let gate = WebhookPolicyGate::new(&url, Some(secret.into()), 1.0, loopback(), clock());
     let options = DevIdpOptions {
         token_path: Some("/tokens/dev".into()),
         ..DevIdpOptions::default()
@@ -181,9 +181,13 @@ fn debug_output_holds_no_credentials() {
             format!("{:?}", jwks::JwksClient::new(url, clock())),
         ),
         ("WebhookPolicyGate", format!("{gate:?}")),
+        ("Egress { .. }", format!("{:?}", loopback())),
         (
             "CachingResolver",
-            format!("{:?}", CachingResolver::new(resolver(), clock())),
+            format!(
+                "{:?}",
+                CachingResolver::new(Arc::new(SystemResolver), clock())
+            ),
         ),
         (
             "LocalIdentityProvider { mode: \"jwt\"",
@@ -196,14 +200,14 @@ fn debug_output_holds_no_credentials() {
             "WebhookIdentityProvider",
             format!(
                 "{:?}",
-                WebhookIdentityProvider::new(idp, resolver(), clock(), None)
+                WebhookIdentityProvider::new(idp, loopback(), clock(), None)
             ),
         ),
         (
             "WebhookAuthorizationProvider",
             format!(
                 "{:?}",
-                WebhookAuthorizationProvider::new(authz, resolver(), clock())
+                WebhookAuthorizationProvider::new(authz, loopback(), clock())
             ),
         ),
     ];

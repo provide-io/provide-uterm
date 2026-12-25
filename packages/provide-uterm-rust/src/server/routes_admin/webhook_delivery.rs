@@ -7,16 +7,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderMap, HeaderValue};
 use serde_json::{json, Value};
 
-use super::outbound::{pinned_client, OutboundError};
-use super::webhook_guard::{Destination, WebhookGuard};
+use super::webhook_guard::{is_loopback, WebhookGuard};
 use super::webhook_registry::ShareCheck;
 use crate::hub::{Delivery, Event, MetricFn, SharedClock, Subscription};
 use crate::pycompat::{dumps, float_repr, DumpsOptions};
-use crate::serverauth::{build_webhook_signature, Trace};
+use crate::serverauth::{build_webhook_signature, post_along, Route, Trace};
 use crate::serverconfig::Secret;
 
 /// How long to wait after each failed attempt, in seconds. One more attempt
@@ -98,9 +96,10 @@ impl Courier {
     /// this server. A live share makes that untrue for the session, so nothing
     /// is sent there until it ends. That is no fault of the destination, and
     /// does not count against it.
-    fn held_back(&self, address: &Address, destination: &Destination) -> bool {
+    fn held_back(&self, address: &Address, destination: &Route) -> bool {
         let shared = self.share_live.as_ref();
-        let held = destination.loopback && shared.is_some_and(|live| live(&address.session_id));
+        let is_here = destination.addresses.iter().copied().any(is_loopback);
+        let held = is_here && shared.is_some_and(|live| live(&address.session_id));
         if held {
             self.metric("webhook_delivery_blocked_tunnel_total");
             super::webhook_registry::log().warn(&format!(
@@ -145,7 +144,8 @@ impl Courier {
             if self.held_back(address, &destination) {
                 return Outcome::Done;
             }
-            match send(&destination, headers.clone(), body.clone()).await {
+            let body = body.clone().into_bytes();
+            match post_along(&destination, ATTEMPT_TIMEOUT, headers.clone(), body).await {
                 Ok(status) if (200..300).contains(&status) => return Outcome::Done,
                 Ok(status) => {
                     self.metric("webhook_delivery_failed_total");
@@ -171,7 +171,6 @@ impl Courier {
 /// trace the webhook was registered in; `None` when the time is not a number a receiver could check.
 fn headers(secret: Option<&Secret>, body: &[u8], now: f64) -> Option<HeaderMap> {
     let mut headers = HeaderMap::new();
-    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     if !now.is_finite() {
         return None;
     }
@@ -183,18 +182,6 @@ fn headers(secret: Option<&Secret>, body: &[u8], now: f64) -> Option<HeaderMap> 
     }
     Trace::current().add_to(&mut headers);
     Some(headers)
-}
-
-/// One attempt. The answer's body is never read.
-pub(super) async fn send(
-    destination: &Destination,
-    headers: HeaderMap,
-    body: String,
-) -> Result<u16, OutboundError> {
-    let client = pinned_client(destination.addresses.clone(), ATTEMPT_TIMEOUT)?;
-    let request = client.post(destination.url.clone()).headers(headers);
-    let response = request.body(body).send().await?;
-    Ok(response.status().as_u16())
 }
 
 /// Shared between a registry and its loops.

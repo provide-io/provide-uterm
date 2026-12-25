@@ -6,14 +6,14 @@
 //! `provide.uterm.server.bridge.hub.ext`.
 
 use std::fmt;
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
 use async_trait::async_trait;
 use serde_json::{json, Map, Value};
 
-use super::egress::{assert_webhook_target_allowed, Resolver};
 use super::object;
 use super::outbound::{signed_headers, timeout_from, HttpClient, WebhookError};
+use super::route::Egress;
 use crate::fanout::FanOutPolicyGate;
 use crate::hub::{
     PolicyAction, PolicyContext, PolicyDecision, PolicyGate, PolicyGateError, Role, SharedClock,
@@ -34,7 +34,6 @@ pub(super) struct Oracle {
     url: String,
     secret: Option<Secret>,
     http: HttpClient,
-    resolver: Arc<dyn Resolver>,
     clock: SharedClock,
 }
 
@@ -43,14 +42,13 @@ impl Oracle {
         url: String,
         secret: Option<Secret>,
         timeout_s: f64,
-        resolver: Arc<dyn Resolver>,
+        egress: Egress,
         clock: SharedClock,
     ) -> Self {
         Self {
             url,
             secret,
-            http: HttpClient::new(timeout_from(timeout_s), Some(Arc::clone(&resolver))),
-            resolver,
+            http: HttpClient::new(timeout_from(timeout_s), egress),
             clock,
         }
     }
@@ -58,7 +56,6 @@ impl Oracle {
     pub(super) async fn ask(&self, question: &Value) -> Result<Map<String, Value>, WebhookError> {
         let body = dumps(question, &DumpsOptions::COMPACT).into_bytes();
         let headers = signed_headers(self.secret.as_ref(), &body, &self.clock)?;
-        assert_webhook_target_allowed(&self.url, self.resolver.as_ref()).await?;
         let reply = self.http.post(&self.url, headers, body).await?;
         if reply.status != HTTP_OK {
             return Err(WebhookError::Status(reply.status));
@@ -91,17 +88,17 @@ impl fmt::Debug for WebhookPolicyGate {
 }
 
 impl WebhookPolicyGate {
-    /// A gate that waits for at most `timeout_s`. `resolver` finds the engine's
-    /// address, and is asked again for each connection.
+    /// A gate that waits for at most `timeout_s`. `egress` is the way to the
+    /// engine.
     #[must_use]
     pub fn new(
         url: impl Into<String>,
         secret: Option<Secret>,
         timeout_s: f64,
-        resolver: Arc<dyn Resolver>,
+        egress: Egress,
         clock: SharedClock,
     ) -> Self {
-        Self(Oracle::new(url.into(), secret, timeout_s, resolver, clock))
+        Self(Oracle::new(url.into(), secret, timeout_s, egress, clock))
     }
 
     async fn decide(&self, question: &Value) -> PolicyDecision {

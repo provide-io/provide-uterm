@@ -21,7 +21,7 @@ use provide_uterm::server::{
     WebhookRegistry, WebhookRequest,
 };
 use provide_uterm::serverauth::{
-    validate_startup, verify_webhook_signature, DevIdpOptions, Resolver,
+    validate_startup, verify_webhook_signature, DevIdpOptions, Egress, Resolver,
 };
 use provide_uterm::serverconfig::{Secret, UtermServerConfig};
 use provide_uterm::tunnel::{MemStore, Store as _, TokenRecord};
@@ -50,7 +50,7 @@ async fn rig(mut config: UtermServerConfig, resolver: Arc<dyn Resolver>) -> Rig 
     let mut timed = core.clone();
     timed.clock = shared;
     let options = WebhookOptions {
-        resolver,
+        egress: Egress::direct(resolver),
         ..WebhookOptions::for_server(&config, &timed, tunnels.clone())
     };
     let webhooks = Arc::new(WebhookRegistry::new(hub.clone(), options));
@@ -532,7 +532,7 @@ fn guard(host: &str, allow: bool, names: &Arc<Names>) -> WebhookRegistry {
     let clock = provide_uterm::hub::new_real_clock();
     let core = ServerCore::new(&config, clock, |_| {}).unwrap();
     let options = WebhookOptions {
-        resolver: names.clone(),
+        egress: Egress::direct(names.clone()),
         ..WebhookOptions::for_server(&config, &core, Arc::new(MemStore::new()))
     };
     WebhookRegistry::new(core.hub, options)

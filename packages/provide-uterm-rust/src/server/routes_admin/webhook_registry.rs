@@ -16,7 +16,7 @@ use super::webhook_delivery::{Address, Courier, Ended, SharedCourier};
 use super::webhook_guard::WebhookGuard;
 use crate::hub::{new_real_clock, MetricFn, SharedClock, Subscription, TermHub};
 use crate::server::{ServerCore, WebhookManager, WebhookRejected, WebhookRequest};
-use crate::serverauth::{Resolver, SystemResolver, Trace};
+use crate::serverauth::{Egress, SystemResolver, Trace};
 use crate::serverconfig::{is_loopback_host, UtermServerConfig};
 use crate::tunnel;
 
@@ -41,8 +41,8 @@ pub struct WebhookOptions {
     pub share_live: Option<ShareCheck>,
     /// Where deliveries are counted.
     pub on_metric: Option<MetricFn>,
-    /// Resolves the hosts of webhooks.
-    pub resolver: Arc<dyn Resolver>,
+    /// The way deliveries leave.
+    pub egress: Egress,
     /// Times signatures and retries.
     pub clock: SharedClock,
 }
@@ -54,7 +54,7 @@ impl Default for WebhookOptions {
             allow_loopback: false,
             share_live: None,
             on_metric: None,
-            resolver: Arc::new(SystemResolver),
+            egress: Egress::direct(Arc::new(SystemResolver)),
             clock: new_real_clock(),
         }
     }
@@ -140,7 +140,7 @@ impl WebhookRegistry {
             hub,
             courier: Arc::new(Courier {
                 guard: WebhookGuard {
-                    resolver: options.resolver,
+                    egress: options.egress,
                     allow_loopback: options.allow_loopback,
                 },
                 share_live: options.share_live,

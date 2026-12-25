@@ -6,13 +6,12 @@
 //! `provide.uterm.server.bridge.hub.ext`.
 
 use std::fmt;
-use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde_json::json;
 
-use super::egress::Resolver;
 use super::outbound::WebhookError;
+use super::route::Egress;
 use super::webhook_policy::{decision, Oracle, NO_DECISION};
 use crate::hub::{
     BehavioralAuditGate, BehavioralThresholds, ConnectionHeuristics, PolicyAction, PolicyContext,
@@ -43,18 +42,17 @@ impl fmt::Debug for WebhookBehavioralAuditGate {
 }
 
 impl WebhookBehavioralAuditGate {
-    /// A gate that asks the service at `url`. `resolver` finds its address, and
-    /// is asked again for each connection.
+    /// A gate that asks the service at `url`. `egress` is the way there.
     #[must_use]
     pub fn new(
         url: impl Into<String>,
         secret: Option<Secret>,
         fail_open: bool,
-        resolver: Arc<dyn Resolver>,
+        egress: Egress,
         clock: SharedClock,
     ) -> Self {
         Self {
-            service: Oracle::new(url.into(), secret, TIMEOUT_S, resolver, clock),
+            service: Oracle::new(url.into(), secret, TIMEOUT_S, egress, clock),
             fail_open,
         }
     }
