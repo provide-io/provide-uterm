@@ -18,6 +18,10 @@ What the verifier has to catch, and what this records:
 * **The end cut off.** Nothing inside the log can show this — the shortened
   chain is perfectly valid — so the caller supplies the head it expects, and
   a log that ends anywhere else is a log that was rolled back.
+* **Something added beside what was hashed.** The hash covers the known fields,
+  so an unknown field, or a known one written twice (at any depth), would sit in
+  a sealed record without breaking it. Both are refused. A repeated field only
+  exists in the text, so ``lines`` holds logs as raw text for the file verifier.
 
 The hash is over a canonical serialisation with the keys sorted and no
 whitespace, so two runtimes hashing the same record agree byte for byte.
@@ -34,6 +38,7 @@ from __future__ import annotations
 
 import copy
 import json
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -136,7 +141,48 @@ def _tampered() -> list[tuple[str, list[dict[str, Any]]]]:
     gap[2]["seq"] = 99
     cases.append(("a gap in the sequence", gap))
 
+    unknown = copy.deepcopy(_chain(2))
+    unknown[0]["approved_by"] = "root"
+    cases.append(("a field nobody hashed", unknown))
+
     return cases
+
+
+def _raw_logs() -> list[tuple[str, str]]:
+    """Whole logs as text: what a parsed record can no longer show."""
+    first, second = (json.dumps(record, separators=(",", ":"), ensure_ascii=False) for record in _chain(2))
+
+    def edited(old: str, new: str) -> str:
+        assert first.count(old) == 1, old
+        return f"{first.replace(old, new)}\n{second}\n"
+
+    return [
+        ("a good log", f"{first}\n{second}\n"),
+        ("blank lines", f"\n{first}\n  \n{second}\n\n"),
+        ("a line that is not JSON", f"{first}\n\n{{not json}}\n"),
+        ("a field nobody hashed", edited('"principal":', '"approved_by":"root","principal":')),
+        ("a field written twice", edited('"principal":', '"principal":"root","principal":')),
+        ("a field written twice with one value", edited('"principal":', '"principal":"ada","principal":')),
+        ("a field written twice, once escaped", edited('"principal":', '"princip\\u0061l":"root","principal":')),
+        ("a detail written twice", edited('"n":0', '"n":99,"n":0')),
+        ("the detail itself written twice", edited('"detail":', '"detail":{},"detail":')),
+        ("a hash written twice", edited('"record_hash":', '"record_hash":"0","record_hash":')),
+        ("written twice inside a list", edited('"n":0', '"n":[{"k":1,"k":1}]')),
+        ("one key in two objects", edited('"n":0', '"n":[{"k":1},{"k":1}]')),
+        ("written twice on a later line", f"\n{first}\n" + second.replace('"n":1', '"n":0,"n":1') + "\n"),
+        # The whole file is read before any link is checked.
+        (
+            "a broken record before a repeated field",
+            first.replace('"ada"', '"root"') + "\n" + second.replace('"n":1', '"n":0,"n":1') + "\n",
+        ),
+    ]
+
+
+def _verify_text(text: str) -> dict[str, Any]:
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "audit.log"
+        path.write_text(text, encoding="utf-8")
+        return _result(audit_chain.verify_audit_log(path))
 
 
 def main() -> None:
@@ -210,9 +256,10 @@ def main() -> None:
                 for name, records in _tampered()
             ),
         ],
+        "lines": [{"name": name, "text": text, "result": _verify_text(text)} for name, text in _raw_logs()],
     }
     OUT.write_text(json.dumps(corpus, indent=2, ensure_ascii=False) + "\n")
-    print(f"wrote {OUT} ({len(corpus['verified'])} verifications)")
+    print(f"wrote {OUT} ({len(corpus['verified'])} verifications, {len(corpus['lines'])} logs)")
 
 
 if __name__ == "__main__":
