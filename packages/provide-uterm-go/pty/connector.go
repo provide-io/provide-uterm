@@ -258,10 +258,7 @@ func (c *PTYConnector) Start(ctx context.Context) error {
 	output := c.output
 	c.mu.Unlock()
 
-	go func() {
-		_ = child.cmd.Wait()
-		close(waitDone)
-	}()
+	go child.reap(waitDone)
 	if output == nil {
 		go c.readLoop(master)
 		return nil

@@ -104,12 +104,12 @@ func (t *PTYTransport) Connect(ctx context.Context, _ string, _ int, opts transp
 // spawnCommand runs the transport's command as this process's own user.
 func (t *PTYTransport) spawnCommand(_ context.Context, cols, rows int) (io.ReadWriteCloser, func(), error) {
 	argv := t.resolveCommand()
-	c := exec.Command(argv[0], argv[1:]...) //nolint:gosec // operator-chosen command, by design
-	master, err := pty.Start(c)
+	c := exec.Command(argv[0], argv[1:]...)                      //nolint:gosec // operator-chosen command, by design
+	size := &pty.Winsize{Rows: uint16(rows), Cols: uint16(cols)} //nolint:gosec // sizes fit uint16
+	master, err := pty.StartWithSize(c, size)
 	if err != nil {
 		return nil, nil, err
 	}
-	_ = pty.Setsize(master, &pty.Winsize{Rows: uint16(rows), Cols: uint16(cols)}) //nolint:gosec // sizes fit uint16
 	return master, func() {
 		// Not reaped, the child keeps its number, so the signal cannot stray. It
 		// leads its session, so the group is its own.
