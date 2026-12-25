@@ -445,7 +445,7 @@ class FanOutController:
         send_id = uuid.uuid4().hex
         sent_at = time.time()
         frame = {"type": "input", "data": data, "ts": sent_at}
-        captures: list[Any | None] = []
+        captures: list[Any] = []
 
         try:
             # Preparation is complete for every member before any notification

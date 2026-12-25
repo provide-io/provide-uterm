@@ -31,6 +31,12 @@ differently admits somebody the reference refuses.
   is still a secret.
 * ``jwks_key_confusion``: the same with the key set ``keys`` at a JWKS URL.
   ``pem`` is the text of its RSA key and ``secret`` the bytes of its ``oct`` one.
+* ``jwt_key_kinds``: the same for the other kinds of public key: Edwards curves,
+  whose one algorithm is ``EdDSA``, and the elliptic curves, of which each has an
+  algorithm of its own. ``cases`` are for a configured PEM (a name in ``pems``),
+  ``jwks_cases`` for a key set (``keys``) whose key ``kid`` the token names. A key
+  that is spoilt, or is for something else, verifies nothing, and nor does an
+  Ed448 key in a set unless it names its ``alg``.
 * ``jwks_fetch``: what one fetch of the key set at ``url`` makes of an answer with
   ``status``, ``headers`` and ``body``, followed by spaces up to ``padded_to``
   bytes. ``requests`` is everything that was sent, all of it to ``resolved``;
@@ -107,6 +113,7 @@ from unittest import mock
 
 import httpx2
 from _security_identity_auth import jwks_cache_cases, jwks_cases, jwks_fetch_cases, jwt_cases, startup_cases
+from _security_identity_keys import key_kind_cases
 from fastapi import FastAPI, Request, WebSocketException
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
@@ -706,6 +713,7 @@ def main() -> None:
         "jwks_cache": jwks_cache_cases(),
         "jwks_key_confusion": jwks_cases(),
         "jwt_key_confusion": jwt_cases(),
+        "jwt_key_kinds": key_kind_cases(),
         "header_mode": [_header_case(*case) for case in HEADER_CASES],
         "hijack_lease": [asyncio.run(_lease_case(*case)) for case in LEASE_CASES],
         "ssh_gateway": [asyncio.run(_ssh_case(*case)) for case in SSH_SEQUENCES],

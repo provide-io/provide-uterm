@@ -163,7 +163,7 @@ def _jwt(signed: str, secret: str, kid: str | None = None) -> str:
     return f"{message}.{part(signature)}"
 
 
-def _jwt_outcome(auth: AuthConfig, token: str) -> str:
+def jwt_outcome(auth: AuthConfig, token: str) -> str:
     with mock.patch("jwt.api_jwt.datetime", _JwtClock), warnings.catch_warnings():
         warnings.simplefilter("ignore")  # the shared secret is short for HS512
         try:
@@ -196,7 +196,7 @@ def jwt_cases() -> dict[str, Any]:
                         "startup": startup,
                         "signed": signed,
                         "token": token,
-                        "outcome": _jwt_outcome(auth, token),
+                        "outcome": jwt_outcome(auth, token),
                     }
                 )
     return {"now": JWT_NOW, "keys": keys, "cases": cases}
@@ -224,7 +224,7 @@ def jwks_cases() -> dict[str, Any]:
                 token = _jwt(signed, secrets[secret], kid=key["kid"])
                 _JWKS_CLIENT_CACHE.clear()
                 with mock.patch.object(jwks.JwksClient, "fetch_data", return_value={"keys": keys}):
-                    outcome = _jwt_outcome(auth, token)
+                    outcome = jwt_outcome(auth, token)
                 cases.append(
                     {
                         "kid": key["kid"],
