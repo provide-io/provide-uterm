@@ -4,8 +4,10 @@
 //
 
 import { describe, expect, it } from "vitest";
-import { loadGolden } from "../testing/golden.ts";
+import { asPyFloat, pyJsonLoads } from "../pycompat/index.ts";
+import { loadGoCorpus, loadGolden } from "../testing/golden.ts";
 import {
+  identitySignaturePayload,
   LinkPattern,
   LinkPatternRegistry,
   makeIdentity,
@@ -101,6 +103,67 @@ describe("makeIdentity", () => {
 
   it("signs an absent claims mapping as an empty object", () => {
     expect(makeIdentity("u", { secret: "s" }).signature).toBe(makeIdentity("u", { claims: {}, secret: "s" }).signature);
+  });
+});
+
+describe("the text an identity signature covers", () => {
+  it("is the worked example of docs/protocol-matrix.md", () => {
+    const claims = { role: "oncall", n: asPyFloat(3), name: "Jos\u00e9" };
+    const fields = { version: 1, subject: "sre:alice", fingerprint: "SHA256:abc", transport: "ssh", claims };
+    expect(identitySignaturePayload(fields)).toBe(
+      '[1,"sre:alice","SHA256:abc","ssh",{"n":3.0,"name":"Jos\\u00e9","role":"oncall"}]',
+    );
+    const frame = makeIdentity("sre:alice", { claims, fingerprint: "SHA256:abc", secret: "proxy-secret" }); // pragma: allowlist secret
+    expect(frame.signature).toBe("4910bb1a06bc70bfcfb782093f4a1fec90ac2995e2dec4a70df0806935755776"); // pragma: allowlist secret
+  });
+
+  it("tells the spellings of one apart", () => {
+    const rest = { subject: "a", fingerprint: "", transport: "", claims: {} };
+    const texts = [1, asPyFloat(1), true].map((version) => identitySignaturePayload({ version, ...rest }));
+    expect(texts).toStrictEqual(['[1,"a","","",{}]', '[1.0,"a","","",{}]', '[true,"a","","",{}]']);
+  });
+
+  it("escapes everything outside printable ASCII and nothing else", () => {
+    const fields = { version: 1, fingerprint: "", transport: "", claims: {} };
+    expect(identitySignaturePayload({ ...fields, subject: '"\\\b\f\n\r\t\x00\x1f\x7f\u{1f600}/<>& ~' })).toBe(
+      String.raw`[1,"\"\\\b\f\n\r\t\u0000\u001f\u007f\ud83d\ude00/<>& ~","","",{}]`,
+    );
+  });
+
+  it("matches every signature of the shared corpus", () => {
+    const corpus = loadGoCorpus<
+      Array<{
+        claims_json: string | null;
+        fingerprint: string;
+        secret: string;
+        signature: string;
+        subject: string;
+        transport: string;
+      }>
+    >("ctrlmsg/testdata/signature_corpus.json");
+    expect(corpus.length).toBeGreaterThan(500);
+    for (const { claims_json, fingerprint, secret, signature, subject, transport } of corpus) {
+      const claims = pyJsonLoads(claims_json ?? "{}") as Record<string, unknown>;
+      const frame = makeIdentity(subject, { claims, fingerprint, transport, secret });
+      expect({ subject, claims_json, signature: frame.signature }).toStrictEqual({ subject, claims_json, signature });
+    }
+  });
+});
+
+describe("the conformance vectors", () => {
+  it("builds every signed identity frame", () => {
+    const { identity_signature: vectors } = loadGoCorpus<{
+      identity_signature: Array<{
+        subject: string;
+        claims: Record<string, unknown>;
+        secret: string;
+        frame: Record<string, unknown>;
+      }>;
+    }>("conformance/testdata/vectors.json");
+    expect(vectors.length).toBeGreaterThan(0);
+    for (const { subject, claims, secret, frame } of vectors) {
+      expect(makeIdentity(subject, { claims, secret })).toStrictEqual(frame);
+    }
   });
 });
 

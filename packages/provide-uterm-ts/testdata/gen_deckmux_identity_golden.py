@@ -28,8 +28,9 @@ environment variable into an empty string does not fail closed.
 does not break an older hub, and malformed claims are downgraded to empty
 rather than losing the subject with them.
 
-**The version and the claims sign as Python prints them.** ``1``, ``1.0`` and
-``True`` are all in ``{1}`` and print differently, and ``json.dumps`` keeps the
+**The version and the claims sign as ``json.dumps`` writes them.** ``1``,
+``1.0`` and ``True`` are all in ``{1}`` and are written ``1``, ``1.0`` and
+``true``, and it keeps the
 ``.0`` of a float claim, so those cases are recorded as wire text: a port has
 to carry the literal from its JSON parser to its signer.
 
@@ -214,9 +215,13 @@ WIRE_CLAIMS = [
 
 
 def _record_wire(version: str, claims: str, signed_version: str) -> dict[str, Any]:
-    """One frame as wire text, and whether the parser accepts it."""
+    """One frame as wire text, and whether the parser accepts it.
+
+    *signed_version* is the JSON literal the signature covers, which need not be
+    the one the frame carries.
+    """
     claims_str = json.dumps(json.loads(claims), sort_keys=True, separators=(",", ":"))
-    signature = _sign(f"{signed_version}:x:::{claims_str}")
+    signature = _sign(f'[{signed_version},"x","","",{claims_str}]')
     raw = (
         f'{{"type": "identity", "version": {version}, "subject": "x", "claims": {claims}, "signature": "{signature}"}}'
     )
@@ -291,7 +296,7 @@ def main() -> int:
         "secret": SECRET,
         "canonical_example": _canonical(1, "sre:alice", "SHA256:abc", "ssh", BASE["claims"]),  # type: ignore[arg-type]
         "wire": [
-            *(_record_wire(version, "{}", signed) for version in WIRE_VERSIONS for signed in ("1", "1.0", "True")),
+            *(_record_wire(version, "{}", signed) for version in WIRE_VERSIONS for signed in ("1", "1.0", "true")),
             *(_record_wire("1", claims, "1") for claims in WIRE_CLAIMS),
         ],
         "unsigned": [_record_parse(name, frame, None) for name, frame in UNSIGNED_CASES],
