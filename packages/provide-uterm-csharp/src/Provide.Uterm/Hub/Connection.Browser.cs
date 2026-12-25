@@ -162,6 +162,15 @@ public sealed partial class ConnectionManager
         }
     }
 
+    /// <summary>Change what a browser that is there may do and see.</summary>
+    public void SetBrowserRole(string workerId, object ws, string role)
+    {
+        lock (_hub.SharedLock)
+        {
+            if (_hub.Registry.Get(workerId)?.Browsers is { } browsers && browsers.ContainsKey(ws)) browsers[ws] = role;
+        }
+    }
+
     public bool IsBrowserRegistered(string workerId, object ws)
     {
         lock (_hub.SharedLock)

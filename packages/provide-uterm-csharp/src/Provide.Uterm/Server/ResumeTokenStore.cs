@@ -16,7 +16,12 @@ internal sealed record ResumeTokenSession(
     double CreatedAt,
     double ExpiresAt)
 {
-    public bool WasDisconnected { get; set; }
+    /// <summary>When it was issued, to tell its session from a later one of the same id.</summary>
+    public DateTimeOffset IssuedAt { get; } = DateTimeOffset.UtcNow;
+
+    /// <summary>Done once its browser has gone and what that browser held is written down here.</summary>
+    public TaskCompletionSource Detached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
     public bool WasHijackOwner { get; set; }
     public long? OwnershipVersion { get; set; }
 }
@@ -76,6 +81,16 @@ internal sealed class ResumeTokenStore
         }
     }
 
+    /// <summary>What a token stands for, without using it up.</summary>
+    public ResumeTokenSession? Find(string token)
+    {
+        lock (_gate)
+        {
+            SweepExpired(_clock.Monotonic());
+            return _tokens.GetValueOrDefault(token);
+        }
+    }
+
     public ResumeTokenSession? Consume(string token)
     {
         lock (_gate)
@@ -93,12 +108,13 @@ internal sealed class ResumeTokenStore
         lock (_gate)
         {
             if (!_tokens.TryGetValue(token, out var session)) return false;
-            session.WasDisconnected = true;
             if (ownershipVersion is { } version)
             {
                 session.WasHijackOwner = true;
                 session.OwnershipVersion = version;
             }
+
+            session.Detached.TrySetResult();
             return true;
         }
     }
@@ -112,6 +128,7 @@ internal sealed class ResumeTokenStore
         {
             if (!_tokens.Remove(token, out var session)) return false;
             _expiryIndex.Remove(session);
+            session.Detached.TrySetResult();
             return true;
         }
     }

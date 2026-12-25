@@ -63,10 +63,7 @@ public sealed partial class ResumeLifecycleIntegrationTests
 
         using var attempted = await ConnectAsync(fixture);
         await DrainHandshakeAsync(attempted);
-        await SendControlAsync(attempted, "resume", oldToken);
-        var rejected = await ReceiveUntilAsync(
-            attempted, frame => Type(frame) == "hello" && frame.ContainsKey("resumed"));
-        Assert.False(Bool(rejected, "resumed"));
+        Assert.Null(await ResumeAsync(attempted, oldToken));
         Assert.Same(competingOwner, fixture.Hub.Registry.Get("resume-worker")!.HijackOwner);
         await SendControlAsync(competitor, "heartbeat");
         await ReceiveUntilAsync(competitor, frame => Type(frame) == "heartbeat_ack");
@@ -215,53 +212,6 @@ public sealed partial class ResumeLifecycleIntegrationTests
         await ReceiveUntilAsync(owner, frame => Type(frame) == "pong");
         await WaitUntilAsync(() => fixture.Worker.Actions.Count == before + 1);
         Assert.Equal("step", fixture.Worker.Actions[^1]);
-    }
-
-    [Fact]
-    public async Task LaterOwnerMakesOldTokenTruthfullyReportResumedFalse()
-    {
-        var fixture = await BootAsync();
-        await using var server = fixture.Server;
-        using var original = await ConnectAsync(fixture);
-        var oldToken = (await DrainHandshakeAsync(original))["resume_token"]!.ToString()!;
-        await SendControlAsync(original, "hijack_request");
-        await ReceiveUntilAsync(original, frame => Type(frame) == "hijack_state" && Bool(frame, "hijacked"));
-        original.Abort();
-        await WaitUntilAsync(() => fixture.Hub.Registry.Get("resume-worker")!.Browsers.Count == 0);
-        await Task.Delay(50);
-
-        using var later = await ConnectAsync(fixture);
-        await DrainHandshakeAsync(later);
-        await SendControlAsync(later, "hijack_request");
-        await ReceiveUntilAsync(later, frame => Type(frame) == "hijack_state" && Bool(frame, "hijacked"));
-        await SendControlAsync(later, "hijack_release");
-        await ReceiveUntilAsync(later, frame => Type(frame) == "hijack_state" && !Bool(frame, "hijacked"));
-
-        using var attempted = await ConnectAsync(fixture);
-        await DrainHandshakeAsync(attempted);
-        await SendControlAsync(attempted, "resume", oldToken);
-        var hello = await ReceiveUntilAsync(
-            attempted, frame => Type(frame) == "hello" && frame.ContainsKey("resumed"));
-
-        Assert.False(Bool(hello, "resumed"));
-        Assert.False(Bool(hello, "hijacked_by_me"));
-        Assert.Null(fixture.Hub.Registry.Get("resume-worker")!.HijackOwner);
-    }
-
-    [Fact]
-    public async Task ConsumedNonOwnerTokenReportsFalseWithFreshUsableToken()
-    {
-        var fixture = await BootAsync();
-        await using var server = fixture.Server;
-        using var socket = await ConnectAsync(fixture);
-        var oldToken = (await DrainHandshakeAsync(socket))["resume_token"]!.ToString()!;
-
-        await SendControlAsync(socket, "resume", oldToken);
-        var hello = await ReceiveUntilAsync(
-            socket, frame => Type(frame) == "hello" && frame.ContainsKey("resumed"));
-
-        Assert.False(Bool(hello, "resumed"));
-        Assert.NotEqual(oldToken, hello["resume_token"]?.ToString());
     }
 
     [Fact]

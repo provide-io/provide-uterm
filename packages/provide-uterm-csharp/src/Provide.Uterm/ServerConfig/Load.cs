@@ -63,6 +63,7 @@ public static class ConfigLoader
         Take<long>(root, "max_workers", v => cfg.MaxWorkers = Clamped(v));
         Take<long>(root, "max_connections_per_principal", v => cfg.MaxConnectionsPerPrincipal = Clamped(v));
         Take<bool>(root, "fanout_allow_unknown_members", v => cfg.FanoutAllowUnknownMembers = v);
+        Take<bool>(root, "allow_stale_owner_role_resume", v => cfg.AllowStaleOwnerRoleResume = v);
         Take<TomlTable>(root, "server", t => ApplyServer(cfg.Server, t));
         Take<TomlTable>(root, "auth", t => AuthLoader.Apply(cfg.Auth, t));
         Take<TomlTable>(root, "ui", t => ApplyUi(cfg.Ui, t));

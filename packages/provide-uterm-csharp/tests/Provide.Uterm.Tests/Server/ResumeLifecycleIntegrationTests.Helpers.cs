@@ -118,6 +118,14 @@ public sealed partial class ResumeLifecycleIntegrationTests
         return ((ResumeTokenStore)field.GetValue(server)!).Count;
     }
 
+    /// <summary>The hello that answers the token, or null when the server says nothing to it.</summary>
+    private static async Task<Dictionary<string, object?>?> ResumeAsync(ClientWebSocket socket, string token)
+    {
+        await SendControlAsync(socket, "resume", token);
+        await SendControlAsync(socket, "ping");
+        return (await ReceiveThroughAsync(socket, frame => Type(frame) == "pong")).SingleOrDefault(frame => Type(frame) == "hello");
+    }
+
     private static async Task<ClientWebSocket> ConnectAsync(Fixture fixture)
     {
         var socket = new ClientWebSocket();
