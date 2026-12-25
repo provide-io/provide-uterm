@@ -21,6 +21,12 @@ SessionLifecycle = Literal["stopped", "starting", "running", "error"]
 InputMode = Literal["hijack", "open"]
 Visibility = Literal["public", "operator", "private"]
 
+#: How the server closes a worker's connection once a later one of the same id
+#: stands. The worker is not to come back: the two would displace each other
+#: for ever.
+WORKER_REPLACED_CLOSE_CODE = 4409
+WORKER_REPLACED_REASON = "another connection of this worker took over"
+
 # Protocol version range carried in the hello-frame handshake.
 #
 # Peers advertise ``{"min": MIN, "max": MAX, "preferred": PREFERRED}`` in

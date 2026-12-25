@@ -53,6 +53,7 @@ logger = get_logger(__name__)
 
 #: ``last_error`` of a session that nobody stopped.
 _UPSTREAM_ENDED = "the session's program or peer ended"
+_REPLACED = "another worker took over this session"
 
 
 class HostedSessionRuntime(ConnectionRecordingMixin):
@@ -794,6 +795,10 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
                 if (
                     outcome == "cancelled"
                 ):  # pragma: no cover — break exit only reachable on shutdown cancellation, covered by integration
+                    break
+                if outcome == "replaced":
+                    logger.warning("hosted_session_replaced session_id=%s", self.definition.session_id)
+                    self._last_error = connection_error = _REPLACED
                     break
                 self._state = "error"
                 self._connected = False

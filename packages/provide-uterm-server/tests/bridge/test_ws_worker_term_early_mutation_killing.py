@@ -490,26 +490,19 @@ async def test_inactive_worker_closes_and_logs_then_stops(fake_logger: _FakeLogg
 
     await _run(hub, ws)
 
-    assert ws.closes == [(1000, None)]
+    assert ws.closes == [(4409, "another connection of this worker took over")]
     assert fake_logger.debugs == [("ws_worker_closed_inactive worker_id=%s", WORKER_ID)]
 
 
 async def test_inactive_worker_close_failure_is_suppressed(fake_logger: _FakeLogger) -> None:
-    """Kills mutmut_118: ``with suppress(Exception):`` mutated to
-    ``suppress(None)``. Forcing ``websocket.close()`` to raise: the real
-    code's ``suppress(Exception)`` swallows it and reaches ``break``
-    cleanly, so the outer ``except Exception`` handler (which logs
-    ``term_worker_ws_error``) is never reached; the mutant's
-    ``suppress(None)`` cannot swallow anything (``issubclass(exc, (None,))``
-    itself raises ``TypeError``), and that new exception propagates straight
-    into the outer handler."""
+    """A worker that is gone already ends the loop as well, not as an error."""
     hub = _FakeHub(worker_token=None, is_active=False)
     ws = _WorkerWebSocket(headers={}, recv=[_RecvItem(text="x")], raise_on_close=RuntimeError("boom"))
 
     await _run(hub, ws)
 
     assert fake_logger.warnings == []
-    assert fake_logger.debugs == []
+    assert fake_logger.debugs == [("ws_worker_closed_inactive worker_id=%s", WORKER_ID)]
 
 
 # ---------------------------------------------------------------------------

@@ -53,5 +53,12 @@
     "connected": true,
     "last_error": null,
     "stopped_at_set": false
+  },
+  "replaced_close_code": 4409,
+  "replaced": {
+    "lifecycle_state": "stopped",
+    "connected": false,
+    "last_error": "another worker took over this session",
+    "stopped_at_set": true
   }
 }

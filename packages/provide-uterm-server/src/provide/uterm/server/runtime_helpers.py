@@ -15,6 +15,7 @@ import asyncio
 import contextlib
 from typing import TYPE_CHECKING, Any, Literal
 
+from provide.uterm.bridge.contracts import WORKER_REPLACED_CLOSE_CODE
 from provide.uterm.control_channel import encode_control_frame, encode_terminal_data
 from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.server.bridge.hub.redaction import StreamRedactor
@@ -80,7 +81,7 @@ def _build_recording_redactor(enabled: bool) -> Callable[[str], str] | None:
 # Outcome of one ``_run_one_attempt`` failure — drives whether the outer
 # loop retries with backoff, gives up immediately, or treats the attempt
 # as successful (cancelled).
-RunOutcome = Literal["cancelled", "permanent", "retry"]
+RunOutcome = Literal["cancelled", "permanent", "replaced", "retry"]
 
 
 def _classify_run_error(exc: BaseException) -> RunOutcome:
@@ -89,6 +90,8 @@ def _classify_run_error(exc: BaseException) -> RunOutcome:
     - ``cancelled`` — caller initiated shutdown; break the loop cleanly.
     - ``permanent`` — ``ValueError`` (config error) or HTTP 4xx auth/path
       failure. No backoff will recover; break.
+    - ``replaced`` — another worker of this id took over; coming back would
+      displace it, and it this one, for ever.
     - ``retry`` — everything else; sleep on backoff and try again.
     """
     if isinstance(exc, asyncio.CancelledError):
@@ -98,6 +101,8 @@ def _classify_run_error(exc: BaseException) -> RunOutcome:
     status = getattr(exc, "status_code", None) or getattr(getattr(exc, "response", None), "status_code", None)
     if status in (401, 403, 404):
         return "permanent"
+    if getattr(getattr(exc, "rcvd", None), "code", None) == WORKER_REPLACED_CLOSE_CODE:
+        return "replaced"
     return "retry"
 
 

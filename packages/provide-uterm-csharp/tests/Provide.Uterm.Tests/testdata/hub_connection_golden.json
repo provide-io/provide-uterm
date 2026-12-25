@@ -107,7 +107,15 @@
     }
    ],
    "refused": [],
-   "stands": "b"
+   "stands": "b",
+   "closed": {
+    "a": [
+     {
+      "code": 4409,
+      "reason": "another connection of this worker took over"
+     }
+    ]
+   }
   },
   {
    "name": "the older one last",
@@ -126,7 +134,15 @@
    "refused": [
     "a"
    ],
-   "stands": "b"
+   "stands": "b",
+   "closed": {
+    "a": [
+     {
+      "code": 4409,
+      "reason": "another connection of this worker took over"
+     }
+    ]
+   }
   },
   {
    "name": "the older one after the newer ended",
@@ -148,7 +164,8 @@
     }
    ],
    "refused": [],
-   "stands": "a"
+   "stands": "a",
+   "closed": {}
   },
   {
    "name": "three, the newest first",
@@ -173,7 +190,21 @@
     "a",
     "b"
    ],
-   "stands": "c"
+   "stands": "c",
+   "closed": {
+    "a": [
+     {
+      "code": 4409,
+      "reason": "another connection of this worker took over"
+     }
+    ],
+    "b": [
+     {
+      "code": 4409,
+      "reason": "another connection of this worker took over"
+     }
+    ]
+   }
   },
   {
    "name": "three, the middle one first",
@@ -197,7 +228,21 @@
    "refused": [
     "a"
    ],
-   "stands": "c"
+   "stands": "c",
+   "closed": {
+    "b": [
+     {
+      "code": 4409,
+      "reason": "another connection of this worker took over"
+     }
+    ],
+    "a": [
+     {
+      "code": 4409,
+      "reason": "another connection of this worker took over"
+     }
+    ]
+   }
   },
   {
    "name": "one registered twice",
@@ -214,7 +259,8 @@
     }
    ],
    "refused": [],
-   "stands": "a"
+   "stands": "a",
+   "closed": {}
   }
  ],
  "worker_caps": [

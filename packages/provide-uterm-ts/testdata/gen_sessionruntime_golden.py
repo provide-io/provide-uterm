@@ -45,7 +45,10 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, get_args
 from unittest.mock import AsyncMock, patch
 
-from provide.uterm.bridge.contracts import SessionLifecycle
+from websockets.exceptions import ConnectionClosedError
+from websockets.frames import Close
+
+from provide.uterm.bridge.contracts import WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON, SessionLifecycle
 from provide.uterm.server.models import RecordingConfig, SessionDefinition
 from provide.uterm.server.runtime import HostedSessionRuntime
 
@@ -123,12 +126,13 @@ class _Upstream:
 
 
 @contextlib.asynccontextmanager
-async def _hub() -> AsyncIterator[Any]:
-    """The hub's end of a worker's connection: it takes everything and says nothing."""
-    yield SimpleNamespace(send=AsyncMock(), recv=asyncio.Event().wait)
+async def _hub(closes: Exception | None = None) -> AsyncIterator[Any]:
+    """The hub's end of a worker's connection: it takes everything, and says nothing or *closes*."""
+    recv = AsyncMock(side_effect=closes) if closes else asyncio.Event().wait
+    yield SimpleNamespace(send=AsyncMock(), recv=recv)
 
 
-async def _over(*, stays: bool, connects: list[Any]) -> tuple[HostedSessionRuntime, list[dict[str, Any]]]:
+async def _over(*, stays: bool, ends: bool, connects: list[Any]) -> tuple[HostedSessionRuntime, list[dict[str, Any]]]:
     """Run a session until its task ends or it is up, seen at every connection to the hub."""
     runtime = _runtime("shell")
     seen = []
@@ -136,6 +140,8 @@ async def _over(*, stays: bool, connects: list[Any]) -> tuple[HostedSessionRunti
     def connect(*_args: Any, **_kwargs: Any) -> Any:
         seen.append(_observed(runtime))
         answer = connects.pop(0)
+        if isinstance(answer, ConnectionClosedError):
+            return _hub(answer)
         if isinstance(answer, Exception):
             raise answer
         return _hub()
@@ -147,9 +153,9 @@ async def _over(*, stays: bool, connects: list[Any]) -> tuple[HostedSessionRunti
         await runtime.start()
         assert runtime._task is not None
         async with asyncio.timeout(TASK_TIMEOUT_S):
-            while not runtime._task.done() and runtime.status().lifecycle_state != "running":
+            while not runtime._task.done() and (connects or runtime.status().lifecycle_state != "running"):
                 await asyncio.sleep(0)
-            if not stays:
+            if ends:
                 await runtime._task
     return runtime, seen
 
@@ -179,10 +185,22 @@ async def _collect() -> dict[str, Any]:
 
     # The program or the peer is gone: the session is over, and what it ran is
     # not run again. A hub that was away takes its error with it.
-    ended, _ = await _over(stays=False, connects=[None])
-    recovered, connections = await _over(stays=True, connects=[OSError("the hub is away"), None])
+    ended, _ = await _over(stays=False, ends=True, connects=[None])
+    recovered, connections = await _over(stays=True, ends=False, connects=[OSError("the hub is away"), None])
     up_again = _observed(recovered)
     await recovered.stop()
+    # One that a later worker of its id replaced does not come back; one that
+    # the hub closed for any other reason does.
+    close = Close(WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON)
+    replaced, _ = await _over(
+        stays=True, ends=True, connects=[ConnectionClosedError(close, close, rcvd_then_sent=True)]
+    )
+    close = Close(1011, "")
+    closed, comes_back = await _over(
+        stays=True, ends=False, connects=[ConnectionClosedError(close, close, rcvd_then_sent=True), None]
+    )
+    assert len(comes_back) == 2
+    await closed.stop()
 
     return {
         "generator": "packages/provide-uterm-ts/testdata/gen_sessionruntime_golden.py",
@@ -195,6 +213,8 @@ async def _collect() -> dict[str, Any]:
         "upstream_ended": _observed(ended),
         "reconnecting": connections[1],
         "recovered": up_again,
+        "replaced_close_code": WORKER_REPLACED_CLOSE_CODE,
+        "replaced": _observed(replaced),
     }
 
 
