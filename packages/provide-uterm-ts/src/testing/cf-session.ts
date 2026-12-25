@@ -46,6 +46,12 @@ async function makeKeys(): Promise<{ pair: KeyPair; jwks: unknown }> {
   return { pair, jwks: { keys: [{ ...jwk, kid: "k1", alg: "RS256", use: "sig" }] } };
 }
 
+/** The keys that the identity provider shows. */
+export async function publicKeys(): Promise<unknown> {
+  keys ??= makeKeys();
+  return (await keys).jwks;
+}
+
 /** A token of the identity provider for one caller. */
 export async function tokenFor(
   subject: string,
@@ -78,8 +84,7 @@ class WorkerdResponse extends Response {
 
 /** Put in place what workerd has and Node does not. */
 export async function stubWorkerd(): Promise<void> {
-  keys ??= makeKeys();
-  const { jwks } = await keys;
+  const jwks = await publicKeys();
   vi.stubGlobal("Response", WorkerdResponse);
   vi.stubGlobal(
     "WebSocketPair",
@@ -185,9 +190,9 @@ export class Deployment {
   }
 
   /** Have a socket go. */
-  async hangUp(socket: FakeSocket, how: "close" | "error" = "close"): Promise<void> {
-    socket.readyState = 3;
-    await (how === "close" ? this.runtime.webSocketClose(socket) : this.runtime.webSocketError(socket));
+  async hangUp(socket: FakeSocket, how: "close" | "error" = "close", code = 1000): Promise<void> {
+    socket.readyState = 2;
+    await (how === "close" ? this.runtime.webSocketClose(socket, code) : this.runtime.webSocketError(socket));
     await this.ctx.settle();
   }
 

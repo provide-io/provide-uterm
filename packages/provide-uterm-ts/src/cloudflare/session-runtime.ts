@@ -38,6 +38,12 @@ import { type DurableObjectContext, monotonicNow, type RuntimeSocket, type Worke
 /** The status of an answer that turns a request into a WebSocket. */
 const SWITCHING_PROTOCOLS = 101;
 
+/** A close that has nothing to say. */
+const NORMAL_CLOSURE = 1000;
+
+/** The codes that say how a socket ended, and that no socket may send. */
+const UNSENDABLE_CODES: ReadonlySet<number> = new Set([1005, 1006, 1015]);
+
 /** What only workerd can do. */
 interface WorkerdGlobals {
   WebSocketPair: new () => { 0: unknown; 1: RuntimeSocket };
@@ -119,9 +125,14 @@ export class SessionRuntime {
     await handleMessage(this.#session, socket, message, kind);
   }
 
-  /** A socket was closed. */
-  async webSocketClose(socket: RuntimeSocket): Promise<void> {
+  /**
+   * A socket was closed at its other end, which waits to hear that back.
+   *
+   * workerd does not answer for a socket that an object may sleep behind.
+   */
+  async webSocketClose(socket: RuntimeSocket, code: number): Promise<void> {
     this.#wake(socket);
+    tryClose(socket, UNSENDABLE_CODES.has(code) ? NORMAL_CLOSURE : code, "");
     await this.#session.leave(socket, "close");
   }
 

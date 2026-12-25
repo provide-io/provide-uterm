@@ -1,0 +1,266 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+/**
+ * The deployment that `wrangler.toml` describes, in a workerd of this machine.
+ *
+ * Nothing here leaves the machine: the identity provider is a server of the
+ * test's own, everybody listens on a port the system picks, and what wrangler
+ * keeps is in a folder that goes with it.
+ */
+
+import { type ChildProcess, spawn } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer, type Server } from "node:http";
+import { createRequire } from "node:module";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { WebSocket } from "ws";
+import { ControlFrameDecoder, encodeControlFrame } from "../../control-channel/index.ts";
+import { ENV, publicKeys } from "../cf-session.ts";
+
+const LOOPBACK = "127.0.0.1";
+const PACKAGE_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
+const START_TIMEOUT_MS = 60_000;
+const STOP_TIMEOUT_MS = 10_000;
+const FRAME_TIMEOUT_MS = 10_000;
+const POLL_MS = 25;
+
+/** What a message of a socket holds, as {@link Peer.next} hands it out. */
+export type Frame = Record<string, unknown>;
+
+/** Wait for something, but not for ever. */
+async function until<T>(what: string, timeoutMs: number, look: () => T | undefined): Promise<T> {
+  const deadline = performance.now() + timeoutMs;
+  for (;;) {
+    const found = look();
+    if (found !== undefined) {
+      return found;
+    }
+    if (performance.now() > deadline) {
+      throw new Error(`waited in vain for ${what}`);
+    }
+    await sleep(POLL_MS);
+  }
+}
+
+/** One end of a WebSocket to the deployment. */
+export class Peer {
+  readonly #socket: WebSocket;
+  readonly #decoder = new ControlFrameDecoder();
+  readonly #frames: Frame[] = [];
+  /** How the socket was closed, once it was. */
+  closed: { code: number; reason: string } | undefined;
+
+  constructor(socket: WebSocket) {
+    this.#socket = socket;
+    socket.on("message", (data) => {
+      for (const chunk of this.#decoder.feed(String(data))) {
+        this.#frames.push(chunk.kind === "control" ? chunk.control : { type: "term", data: chunk.data });
+      }
+    });
+    socket.on("close", (code, reason) => {
+      this.closed = { code, reason: String(reason) };
+    });
+  }
+
+  /** The next frame of a type. The ones before it are passed over. */
+  async next(type: string): Promise<Frame> {
+    return await until(`a frame of type ${type}`, FRAME_TIMEOUT_MS, () => {
+      const at = this.#frames.findIndex((frame) => frame.type === type);
+      return at < 0 ? undefined : this.#frames.splice(0, at + 1).at(-1);
+    });
+  }
+
+  /** Every frame that has arrived and was not taken. */
+  rest(): Frame[] {
+    return this.#frames.splice(0);
+  }
+
+  say(message: string | Frame): void {
+    this.#socket.send(typeof message === "string" ? message : encodeControlFrame(message));
+  }
+
+  /** Close it, and say how the other end answered that. */
+  async close(): Promise<{ code: number; reason: string }> {
+    this.#socket.close(1000);
+    return await this.gone();
+  }
+
+  /** Break the connection off without saying so. */
+  drop(): void {
+    this.#socket.terminate();
+  }
+
+  async gone(): Promise<{ code: number; reason: string }> {
+    return await until("the end of a socket", FRAME_TIMEOUT_MS, () => this.closed);
+  }
+}
+
+/** How a request to the deployment is made. */
+export interface Call {
+  method?: string;
+  token?: string;
+  headers?: Record<string, string>;
+  body?: unknown;
+}
+
+/** A running deployment. */
+export class LocalWorkerd {
+  readonly #identityProvider: Server;
+  readonly #wrangler: ChildProcess;
+  readonly #state: string;
+  readonly #peers: Peer[] = [];
+  #log = "";
+  #origin = "";
+
+  private constructor(identityProvider: Server, wrangler: ChildProcess, state: string) {
+    this.#identityProvider = identityProvider;
+    this.#wrangler = wrangler;
+    this.#state = state;
+    for (const stream of [wrangler.stdout, wrangler.stderr]) {
+      stream?.on("data", (data) => {
+        this.#log += String(data);
+      });
+    }
+  }
+
+  /** Start it, with some of its settings changed. */
+  static async start(settings: Record<string, string> = {}): Promise<LocalWorkerd> {
+    const jwks = JSON.stringify(await publicKeys());
+    const identityProvider = createServer((_, response) => {
+      response.setHeader("Content-Type", "application/json").end(jwks);
+    });
+    await new Promise<void>((resolve) => identityProvider.listen(0, LOOPBACK, resolve));
+    const { port } = identityProvider.address() as AddressInfo;
+    const state = await mkdtemp(join(tmpdir(), "uterm-workerd-"));
+    const variables = { ...ENV, JWT_JWKS_URL: `http://${LOOPBACK}:${port}/jwks`, ...settings };
+    const wrangler = join(dirname(createRequire(import.meta.url).resolve("wrangler/package.json")), "bin/wrangler.js");
+    const child = spawn(
+      process.execPath,
+      [
+        wrangler,
+        "dev",
+        "--local",
+        ...["--ip", LOOPBACK, "--port", "0", "--inspector-port", "0", "--persist-to", state],
+        ...["--show-interactive-dev-session", "false"],
+        ...Object.entries(variables).flatMap(([name, value]) => ["--var", `${name}:${value}`]),
+      ],
+      {
+        cwd: PACKAGE_ROOT,
+        // Its own process group, which is what gets the signal: wrangler is a
+        // chain of programs, and the first does not pass one on.
+        detached: true,
+        stdio: ["ignore", "pipe", "pipe"],
+        env: {
+          ...process.env,
+          CI: "1",
+          CLOUDFLARE_CF_FETCH_ENABLED: "false",
+          WRANGLER_SEND_METRICS: "false",
+          WRANGLER_SEND_ERROR_REPORTS: "false",
+          WRANGLER_REGISTRY_PATH: join(state, "registry"),
+          WRANGLER_LOG_PATH: join(state, "logs"),
+        },
+      },
+    );
+    const running = new LocalWorkerd(identityProvider, child, state);
+    try {
+      await running.#ready();
+    } catch (error) {
+      await running.stop();
+      throw error;
+    }
+    return running;
+  }
+
+  async #ready(): Promise<void> {
+    this.#origin = await until("wrangler dev", START_TIMEOUT_MS, () => {
+      if (this.#wrangler.exitCode !== null) {
+        throw new Error(`wrangler dev ended:\n${this.#log}`);
+      }
+      return /Ready on (http:\/\/[\d.]+:\d+)/.exec(this.#log)?.[1];
+    });
+  }
+
+  /** What wrangler and the Worker have written. */
+  get log(): string {
+    return this.#log;
+  }
+
+  get origin(): string {
+    return this.#origin;
+  }
+
+  async ask(path: string, { method = "GET", token, headers = {}, body }: Call = {}): Promise<Response> {
+    return await fetch(`${this.#origin}${path}`, {
+      method,
+      headers: { ...headers, ...(token === undefined ? {} : { Authorization: `Bearer ${token}` }) },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  }
+
+  /** Open a socket, or say with which status that was refused. */
+  async upgrade(path: string, { token, headers = {} }: Call = {}): Promise<Peer | number> {
+    const socket = new WebSocket(`${this.#origin.replace("http", "ws")}${path}`, {
+      headers: { ...headers, ...(token === undefined ? {} : { Authorization: `Bearer ${token}` }) },
+    });
+    const peer = new Peer(socket);
+    return await new Promise((resolve, reject) => {
+      socket.on("open", () => {
+        this.#peers.push(peer);
+        resolve(peer);
+      });
+      socket.on("unexpected-response", (request, response) => {
+        response.resume();
+        request.destroy();
+        resolve(response.statusCode ?? 0);
+      });
+      socket.on("error", reject);
+    });
+  }
+
+  /** Open a socket that has to be taken. */
+  async connect(path: string, call: Call = {}): Promise<Peer> {
+    const peer = await this.upgrade(path, call);
+    if (typeof peer === "number") {
+      throw new Error(`${path} was refused with ${peer}:\n${this.#log}`);
+    }
+    return peer;
+  }
+
+  /** Stop all of it, and leave nothing behind. */
+  async stop(): Promise<void> {
+    for (const peer of this.#peers) {
+      peer.drop();
+    }
+    for (const signal of ["SIGTERM", "SIGKILL"] as const) {
+      const deadline = performance.now() + STOP_TIMEOUT_MS;
+      let left = this.#signal(signal);
+      while (left && performance.now() < deadline) {
+        await sleep(POLL_MS);
+        left = this.#signal(0);
+      }
+      if (!left) {
+        break;
+      }
+    }
+    this.#identityProvider.closeAllConnections();
+    await new Promise((resolve) => this.#identityProvider.close(resolve));
+    await rm(this.#state, { recursive: true, force: true });
+  }
+
+  /** Whether anybody was there to get it. macOS refuses when all are dead. */
+  #signal(signal: NodeJS.Signals | 0): boolean {
+    try {
+      process.kill(-(this.#wrangler.pid as number), signal);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}

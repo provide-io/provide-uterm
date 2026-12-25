@@ -359,7 +359,7 @@ describe("the hijack", () => {
   it("is ended once when it is given up by a browser that leaves", async () => {
     const { app, worker, admin } = await hijacked();
     const given = app.runtime.webSocketMessage(admin, encodeControlFrame({ type: "hijack_release" }));
-    const gone = app.runtime.webSocketClose(admin);
+    const gone = app.runtime.webSocketClose(admin, 1000);
     await Promise.all([given, gone]);
     await app.ctx.settle();
     expect(worker.take()).toMatchObject([{ type: "control", action: "resume", owner: "browser" }]);

@@ -254,6 +254,23 @@ describe("a worker", () => {
   });
 });
 
+describe("a socket that says it is closing", () => {
+  it.each([
+    [1000, 1000],
+    [1001, 1001],
+    [4001, 4001],
+    // What stands for no code at all, or for a break, cannot be sent.
+    [1005, 1000],
+    [1006, 1000],
+    [1015, 1000],
+  ])("with %i is answered with %i, or it would go on waiting", async (said, answered) => {
+    const app = new Deployment();
+    const browser = await app.browser();
+    await app.hangUp(browser, "close", said);
+    expect(browser.closed).toEqual([{ code: answered, reason: "" }]);
+  });
+});
+
 describe("a plain terminal", () => {
   it("is shown the screen and what follows, and types without asking", async () => {
     const app = new Deployment();
