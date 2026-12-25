@@ -191,6 +191,28 @@ public sealed class Coverage100AuthConfigTests
         Assert.Equal(30, cfg.Sessions.Single(s => s.SessionId == "b").AutoTransferIdleS);
     }
 
+    // Only names the files: nothing here may write to the default one.
+    [Fact]
+    public void The_dev_token_goes_to_the_given_path_then_the_environments_then_home()
+    {
+        const string variable = "UTERM_DEV_TOKEN_PATH";
+        var before = Environment.GetEnvironmentVariable(variable);
+        try
+        {
+            Environment.SetEnvironmentVariable(variable, "from-environment");
+            Assert.Equal("given", DevIdp.ResolvedTokenPath("given"));
+            Assert.Equal("from-environment", DevIdp.ResolvedTokenPath(null));
+            Environment.SetEnvironmentVariable(variable, null);
+            Assert.Equal(
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache", "uterm", "dev_token"),
+                DevIdp.ResolvedTokenPath(null));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, before);
+        }
+    }
+
     private static int ClosedPort()
     {
         var l = new TcpListener(IPAddress.Loopback, 0);
