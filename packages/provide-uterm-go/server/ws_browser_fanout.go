@@ -25,7 +25,7 @@ func (s *Server) browserFanoutSend(ctx context.Context, bc *browserConn, msg map
 		p = serverauth.AnonymousPrincipal()
 	}
 	if !s.deps.Authz.IsAdmin(p) {
-		s.writeFrame(ctx, bc, frames.MakeErrorFrame("admin role required"))
+		s.writeFrame(ctx, bc, frames.MakeErrorFrame("global admin role required"))
 		return
 	}
 	subject := p.SubjectID

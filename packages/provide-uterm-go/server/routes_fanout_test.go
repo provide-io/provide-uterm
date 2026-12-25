@@ -215,7 +215,7 @@ func TestFanoutGroupGrantDoesNotBypassSessionAuthorization(t *testing.T) {
 	}
 
 	rec = ts.do("POST", "/api/fanout/groups/"+groupID+"/send", `{"data":"id"}`, grantee)
-	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "admin role required") {
+	if rec.Code != http.StatusForbidden || decode(t, rec.Body.Bytes())["detail"] != "global admin role required" {
 		t.Fatalf("grantee send status/body = %d %s, want global-admin refusal", rec.Code, rec.Body.String())
 	}
 }
@@ -358,7 +358,7 @@ func TestFanoutRequiresGlobalAdminBeforeParsingOrLookup(t *testing.T) {
 		for _, req := range requests {
 			t.Run(caller.name+"/"+req.method+req.path, func(t *testing.T) {
 				rec := ts.do(req.method, req.path, "{not-json", caller.headers)
-				if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "admin role required") {
+				if rec.Code != http.StatusForbidden || decode(t, rec.Body.Bytes())["detail"] != "global admin role required" {
 					t.Fatalf("status/body = %d %s, want global-admin refusal", rec.Code, rec.Body.String())
 				}
 			})
