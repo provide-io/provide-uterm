@@ -26,9 +26,12 @@ Callers should not import the underlying HTTP library directly.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx2
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 __all__ = ["AsyncClient", "HTTPError", "Response", "async_client"]
 
@@ -40,12 +43,48 @@ Response = httpx2.Response
 HTTPError = httpx2.HTTPError
 
 
-def async_client(*, timeout: float | None = None, **kwargs: Any) -> httpx2.AsyncClient:
+class _PinnedTransport(httpx2.AsyncHTTPTransport):
+    """Dials fixed addresses, whatever the request's host name resolves to now.
+
+    Only the socket goes to the address. The ``Host`` header keeps the name, and
+    so do TLS server name indication and certificate verification.
+    """
+
+    def __init__(self, addresses: Sequence[str]) -> None:
+        super().__init__()
+        self._addresses = tuple(addresses)
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        """Send *request* to the first of the addresses that accepts a connection."""
+        refused: httpx2.ConnectError | httpx2.ConnectTimeout = httpx2.ConnectError("no address to dial")
+        for address in self._addresses:
+            pinned = httpx2.Request(
+                request.method,
+                request.url.copy_with(host=address),
+                headers=request.headers,
+                stream=request.stream,
+                extensions={**request.extensions, "sni_hostname": request.url.host},
+            )
+            try:
+                return await super().handle_async_request(pinned)
+            except (httpx2.ConnectError, httpx2.ConnectTimeout) as exc:
+                refused = exc
+        raise refused
+
+
+def async_client(
+    *, timeout: float | None = None, addresses: Sequence[str] | None = None, **kwargs: Any
+) -> httpx2.AsyncClient:
     """Build the package's outbound async HTTP client.
 
     Args:
         timeout: Total request timeout in seconds. ``None`` uses the library
             default rather than blocking forever.
+        addresses: The only addresses the client may connect to, tried in
+            order. For a URL whose host was resolved and checked beforehand:
+            resolving it again to connect could answer differently. Such a
+            client connects directly, never through an environment proxy, which
+            would resolve the name itself.
         **kwargs: Passed through to the underlying client unchanged. Callers
             needing per-request headers pass them to the request method; this
             factory deliberately exposes no header defaults, because nothing
@@ -59,4 +98,6 @@ def async_client(*, timeout: float | None = None, **kwargs: Any) -> httpx2.Async
     """
     if timeout is not None:
         kwargs["timeout"] = timeout
+    if addresses is not None:
+        kwargs["transport"] = _PinnedTransport(addresses)
     return httpx2.AsyncClient(**kwargs)

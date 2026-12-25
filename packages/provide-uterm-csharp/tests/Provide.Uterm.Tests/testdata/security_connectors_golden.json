@@ -251,5 +251,136 @@
         "tenant_id": "globex"
       }
     ]
-  }
+  },
+  "webhook_delivery": [
+    {
+      "dials": [
+        {
+          "address": "93.184.216.34",
+          "host_header": "hook.example",
+          "port": 443,
+          "server_name": "hook.example"
+        }
+      ],
+      "name": "a name",
+      "resolved": [
+        "93.184.216.34"
+      ],
+      "unreachable": [],
+      "url": "https://hook.example/in"
+    },
+    {
+      "dials": [
+        {
+          "address": "93.184.216.34",
+          "host_header": "hook.example:8443",
+          "port": 8443,
+          "server_name": "hook.example"
+        }
+      ],
+      "name": "a port, path and query",
+      "resolved": [
+        "93.184.216.34"
+      ],
+      "unreachable": [],
+      "url": "https://hook.example:8443/in?a=b"
+    },
+    {
+      "dials": [
+        {
+          "address": "93.184.216.34",
+          "host_header": "hook.example",
+          "port": 80,
+          "server_name": null
+        }
+      ],
+      "name": "plain http",
+      "resolved": [
+        "93.184.216.34"
+      ],
+      "unreachable": [],
+      "url": "http://hook.example/in"
+    },
+    {
+      "dials": [
+        {
+          "address": "2606:2800:220:1::1",
+          "host_header": "hook.example",
+          "port": 443,
+          "server_name": "hook.example"
+        }
+      ],
+      "name": "an ipv6 address",
+      "resolved": [
+        "2606:2800:220:1::1"
+      ],
+      "unreachable": [],
+      "url": "https://hook.example/in"
+    },
+    {
+      "dials": [
+        {
+          "address": "93.184.216.34",
+          "host_header": "hook.example",
+          "port": 443,
+          "server_name": "hook.example"
+        },
+        {
+          "address": "93.184.216.35",
+          "host_header": "hook.example",
+          "port": 443,
+          "server_name": "hook.example"
+        }
+      ],
+      "name": "the first is unreachable",
+      "resolved": [
+        "93.184.216.34",
+        "93.184.216.35"
+      ],
+      "unreachable": [
+        "93.184.216.34"
+      ],
+      "url": "https://hook.example/in"
+    },
+    {
+      "dials": [
+        {
+          "address": "93.184.216.34",
+          "host_header": "93.184.216.34",
+          "port": 443,
+          "server_name": "93.184.216.34"
+        }
+      ],
+      "name": "a literal is not resolved",
+      "resolved": [],
+      "unreachable": [],
+      "url": "https://93.184.216.34/in"
+    },
+    {
+      "dials": [],
+      "name": "one address is internal",
+      "resolved": [
+        "93.184.216.34",
+        "10.0.0.1"
+      ],
+      "unreachable": [],
+      "url": "https://hook.example/in"
+    },
+    {
+      "dials": [],
+      "name": "a metadata address",
+      "resolved": [
+        "169.254.169.254"
+      ],
+      "unreachable": [],
+      "url": "https://hook.example/in"
+    },
+    {
+      "dials": [],
+      "name": "no address",
+      "resolved": [],
+      "unreachable": [],
+      "url": "https://hook.example/in"
+    }
+  ]
 }

@@ -216,9 +216,6 @@ reason = "Trampoline-masked default-arg mutation allow_loopback_destinations=Fal
 mutant = "provide.uterm.server.webhooks.xǁWebhookManagerǁ__init____mutmut_1"
 reason = "Trampoline-masked default-arg mutation allow_loopback_destinations=False->True in WebhookManager.__init__; dispatcher forwards the bound False. Real default tested (WebhookManager()._allow_loopback_destinations is False)."
 [[equivalent]]
-mutant = "provide.uterm.server.webhooks.x__delivery_url_allowed__mutmut_1"
-reason = "Trampoline-masked default-arg mutation allow_loopback_destinations=False->True in _delivery_url_allowed; dispatcher forwards the bound False. Real default tested (loopback denied without the flag)."
-[[equivalent]]
 mutant = "provide.uterm.server.webhooks.x__address_allowed__mutmut_1"
 reason = "Trampoline-masked default-arg mutation allow_loopback_destinations=False->True in _address_allowed; dispatcher forwards the bound False. Real default tested (_address_allowed('127.0.0.1') is False)."
 # (b) rstrip char-set mutation on an ALWAYS-lowercase value:
@@ -702,27 +699,6 @@ behavior — a future CPython that stops treating link-local as private would ne
 check back, which is why it stays rather than being deleted.\
 """
 
-[[equivalent]]
-mutant = "provide.uterm.server.webhooks.x__delivery_url_is_loopback_only__mutmut_4"
-reason = """\
-`return not await _delivery_url_allowed(url, resolver, allow_loopback_destinations=False)` mutated \
-to pass `=None` instead of `=False`. Traced through every consumer of that value: `_address_allowed` \
-returns it verbatim only from `if ip.is_loopback: return allow_loopback_destinations` (None or False, \
-unchanged), which reaches `_delivery_url_allowed`'s `all(_address_allowed(...) for address in \
-addresses)` — `all()` uses truthiness, and None and False are both falsy — then this function's own \
-`not ...`, which is likewise truthiness-only. No comparison anywhere on this path is `is True` / \
-`is False`; every point of use treats None and False identically, so no input distinguishes them.\
-"""
-
-[[equivalent]]
-mutant = "provide.uterm.server.webhooks.x__delivery_url_is_loopback_only__mutmut_7"
-reason = """\
-The explicit `allow_loopback_destinations=False` keyword argument dropped from the call to \
-`_delivery_url_allowed(url, resolver, )`. `_delivery_url_allowed`'s own signature is \
-`allow_loopback_destinations: bool = False` — omitting the keyword falls back to the identical \
-default value. Passing `False` explicitly and letting it default to `False` are the same call; \
-no input can tell them apart.\
-"""
 [[equivalent]]
 mutant = "provide.uterm.server.routes.sse.x_sse_capability_handlers__mutmut_18"
 reason = "typing.cast type-string mutation -- cast is a runtime no-op (type arg ignored, value returned unchanged; VERIFIED cast(None, o) is o and cast('XXPrincipalXX', o) is o). Equivalent."

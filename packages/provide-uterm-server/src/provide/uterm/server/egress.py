@@ -47,8 +47,10 @@ _NAT64_WELL_KNOWN = ipaddress.ip_network("64:ff9b::/96")
 #   That closes the rebinding window (we validate the IP we actually reached).
 #   The telnet connector cannot reach the peer IP without a public accessor on
 #   its (cross-package) transport, so it remains create-time-only for now.
-#   The webhook path is bounded by the 60s ``_resolve_cache`` TTL above (a
-#   rebind is caught on the next cache miss).
+#   Webhook delivery to a registered URL dials the very addresses it checked
+#   (``_http.async_client(addresses=...)``), so it has no window.  The
+#   operator-configured webhooks guarded below are bounded by the 60s
+#   ``_resolve_cache`` TTL (a rebind is caught on the next cache miss).
 
 
 def _decode_embedded_ipv4(ip: ipaddress.IPv6Address) -> ipaddress.IPv4Address | None:
@@ -110,7 +112,7 @@ async def _resolve_cached(host: str) -> tuple[str, ...]:
 
 
 async def assert_webhook_target_allowed(url: str) -> None:
-    """Raise EgressBlockedError if the webhook URL host resolves to a cloud-metadata IP.
+    """Raise EgressBlockedError unless the webhook URL names a host that is safe to reach.
 
     Metadata IPs are never a legitimate webhook target.  Private/internal hosts
     ARE allowed — a policy engine may be internal; HTTPS + TLS cert validation
@@ -119,7 +121,7 @@ async def assert_webhook_target_allowed(url: str) -> None:
     """
     host = urlparse(url).hostname
     if not host:
-        return
+        raise EgressBlockedError(f"webhook target {url!r} has no host")
     h = host.strip().strip("[]")
     try:
         addresses: tuple[str, ...] = (str(ipaddress.ip_address(h)),)

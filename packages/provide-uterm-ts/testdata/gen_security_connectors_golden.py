@@ -20,6 +20,11 @@ position and files.
   ``tenant`` naming ``target_id``. Another tenant's target is absent, the
   connector egress guard runs before the dial, and the dial goes to an address
   the guard saw (``dialled``) rather than to the name again.
+* ``webhook_delivery``: which sockets one webhook delivery opens, in order. The
+  host is resolved once, to ``resolved``; every address must pass the guard, and
+  only those are dialled, the next one when a connection is refused
+  (``unreachable``). ``host_header`` and ``server_name`` (TLS name indication and
+  certificate check, null for http) stay those of the registered URL.
 
 Usage (from the repository root)::
 
@@ -38,11 +43,13 @@ from typing import Any
 from unittest import mock
 
 import asyncssh
+import httpx2
 
 from provide.uterm.server import egress
 from provide.uterm.server.connectors.ssh import SshSessionConnector
 from provide.uterm.server.graphical_targets import GraphicalTargetDefinition, InMemoryGraphicalTargetRegistry
 from provide.uterm.server.vnc_upstream import make_vnc_upstream_factory
+from provide.uterm.server.webhooks import WebhookConfig, WebhookManager
 
 OUT = Path(__file__).with_name("security_connectors_golden.json")
 
@@ -182,6 +189,43 @@ async def _ssh_case(name: str, password: str | None, key_names: list[str]) -> di
     }
 
 
+# (name, url, resolved, unreachable).
+WEBHOOK_DELIVERIES: list[tuple[str, str, list[str], list[str]]] = [
+    ("a name", "https://hook.example/in", ["93.184.216.34"], []),
+    ("a port, path and query", "https://hook.example:8443/in?a=b", ["93.184.216.34"], []),
+    ("plain http", "http://hook.example/in", ["93.184.216.34"], []),
+    ("an ipv6 address", "https://hook.example/in", ["2606:2800:220:1::1"], []),
+    ("the first is unreachable", "https://hook.example/in", ["93.184.216.34", "93.184.216.35"], ["93.184.216.34"]),
+    ("a literal is not resolved", "https://93.184.216.34/in", [], []),
+    ("one address is internal", "https://hook.example/in", ["93.184.216.34", "10.0.0.1"], []),
+    ("a metadata address", "https://hook.example/in", ["169.254.169.254"], []),
+    ("no address", "https://hook.example/in", [], []),
+]
+
+
+async def _delivery_case(name: str, url: str, resolved: list[str], unreachable: list[str]) -> dict[str, Any]:
+    dials: list[dict[str, Any]] = []
+
+    async def dial(_transport: Any, request: httpx2.Request) -> httpx2.Response:
+        secure = request.url.scheme == "https"
+        dials.append(
+            {
+                "address": request.url.host,
+                "port": request.url.port or (443 if secure else 80),
+                "host_header": request.headers["host"],
+                "server_name": request.extensions["sni_hostname"] if secure else None,
+            }
+        )
+        if request.url.host in unreachable:
+            raise httpx2.ConnectError("refused")
+        return httpx2.Response(200)
+
+    manager = WebhookManager(resolver=lambda _host: tuple(resolved))
+    with mock.patch.object(httpx2.AsyncHTTPTransport, "handle_async_request", dial):
+        await manager._deliver(WebhookConfig("wh1", "s1", url, None, None, None), {"type": "snapshot"})
+    return {"name": name, "url": url, "resolved": resolved, "unreachable": unreachable, "dials": dials}
+
+
 def main() -> None:
     corpus = {
         "egress_zone_ids": [_zone_case(address) for address in ZONED_ADDRESSES],
@@ -191,6 +235,7 @@ def main() -> None:
             "targets": VNC_TARGETS,
             "cases": [asyncio.run(_vnc_case(*call)) for call in VNC_CALLS],
         },
+        "webhook_delivery": [asyncio.run(_delivery_case(*case)) for case in WEBHOOK_DELIVERIES],
     }
     OUT.write_text(json.dumps(corpus, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"wrote {OUT}")
