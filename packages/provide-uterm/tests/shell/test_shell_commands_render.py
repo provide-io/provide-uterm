@@ -7,13 +7,16 @@
 from __future__ import annotations
 
 import io
-from typing import Any
-from unittest.mock import MagicMock, patch
+from typing import TYPE_CHECKING, Any
+from unittest.mock import patch
 
 import pytest
 from PIL import Image
 
 from provide.uterm.shell.commands import AnimatedResult, CommandDispatcher
+
+if TYPE_CHECKING:
+    from .web import Web
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -42,15 +45,6 @@ def _make_gif_bytes(n_frames: int = 3) -> bytes:
     return buf.getvalue()
 
 
-def _mock_urlopen(data: bytes, status: int = 200) -> MagicMock:
-    mock_resp = MagicMock()
-    mock_resp.read.return_value = data
-    mock_resp.status = status
-    mock_resp.__enter__ = lambda s: s
-    mock_resp.__exit__ = MagicMock(return_value=False)
-    return mock_resp
-
-
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
@@ -77,94 +71,71 @@ async def test_render_help_detail():
     assert "--mode" in first_data(frames)
 
 
-async def test_render_static_png():
+async def test_render_static_png(web: Web):
     d = make_dispatcher()
     png_bytes = _make_png_bytes()
-    with patch("urllib.request.urlopen", return_value=_mock_urlopen(png_bytes)):
-        result = await d.dispatch("render https://example.com/image.png")
+    url = web.page("/file", png_bytes)
+    result = await d.dispatch(f"render {url}")
     assert isinstance(result, list)
     assert "▄" in first_data(result)
 
 
-async def test_render_mode_256():
+async def test_render_mode_256(web: Web):
     d = make_dispatcher()
     png_bytes = _make_png_bytes()
-    with patch("urllib.request.urlopen", return_value=_mock_urlopen(png_bytes)):
-        result = await d.dispatch("render --mode 256 https://example.com/image.png")
+    url = web.page("/file", png_bytes)
+    result = await d.dispatch(f"render --mode 256 {url}")
     assert isinstance(result, list)
     assert "38;5;" in first_data(result)
 
 
-async def test_render_mode_16():
+async def test_render_mode_16(web: Web):
     d = make_dispatcher()
     png_bytes = _make_png_bytes()
-    with patch("urllib.request.urlopen", return_value=_mock_urlopen(png_bytes)):
-        result = await d.dispatch("render --mode 16 https://example.com/image.png")
+    url = web.page("/file", png_bytes)
+    result = await d.dispatch(f"render --mode 16 {url}")
     assert isinstance(result, list)
     output = first_data(result)
     assert "38;2;" not in output
     assert "38;5;" not in output
 
 
-async def test_render_custom_cols_rows():
+async def test_render_custom_cols_rows(web: Web):
     d = make_dispatcher()
     png_bytes = _make_png_bytes()
-    with patch("urllib.request.urlopen", return_value=_mock_urlopen(png_bytes)):
-        result = await d.dispatch("render --cols 10 --rows 5 https://example.com/image.png")
+    url = web.page("/file", png_bytes)
+    result = await d.dispatch(f"render --cols 10 --rows 5 {url}")
     assert isinstance(result, list)
     assert "▄" in first_data(result)
 
 
-async def test_render_animated_gif_returns_animated_result():
+async def test_render_animated_gif_returns_animated_result(web: Web):
     d = make_dispatcher()
     gif_bytes = _make_gif_bytes(n_frames=3)
-    with patch("urllib.request.urlopen", return_value=_mock_urlopen(gif_bytes)):
-        result = await d.dispatch("render https://example.com/anim.gif")
+    url = web.page("/file", gif_bytes)
+    result = await d.dispatch(f"render {url}")
     assert isinstance(result, AnimatedResult)
     assert len(result.frames) == 3
     assert result.fps > 0
     assert result.loop is False
 
 
-async def test_render_loop_flag():
+async def test_render_loop_flag(web: Web):
     d = make_dispatcher()
     gif_bytes = _make_gif_bytes(n_frames=3)
-    with patch("urllib.request.urlopen", return_value=_mock_urlopen(gif_bytes)):
-        result = await d.dispatch("render --loop https://example.com/anim.gif")
+    url = web.page("/file", gif_bytes)
+    result = await d.dispatch(f"render --loop {url}")
     assert isinstance(result, AnimatedResult)
     assert result.loop is True
 
 
-async def test_render_fps_override():
+async def test_render_fps_override(web: Web):
     d = make_dispatcher()
     gif_bytes = _make_gif_bytes(n_frames=3)
-    with patch("urllib.request.urlopen", return_value=_mock_urlopen(gif_bytes)):
-        result = await d.dispatch("render --fps 5 https://example.com/anim.gif")
+    url = web.page("/file", gif_bytes)
+    result = await d.dispatch(f"render --fps 5 {url}")
     assert isinstance(result, AnimatedResult)
     assert result.fps == pytest.approx(5.0)
-
-
-async def test_render_file_url(tmp_path):
-    d = make_dispatcher()
-    png_bytes = _make_png_bytes()
-    img_file = tmp_path / "test.png"
-    img_file.write_bytes(png_bytes)
-    result = await d.dispatch(f"render file://{img_file}")
-    assert isinstance(result, list)
-    assert "▄" in first_data(result)
-
-
-async def test_render_file_url_with_space(tmp_path):
-    # A path containing whitespace must arrive percent-encoded (render's arg is
-    # whitespace-tokenized); the file:// branch percent-decodes it back.
-    d = make_dispatcher()
-    sub = tmp_path / "My Demos"
-    sub.mkdir()
-    img_file = sub / "test.png"
-    img_file.write_bytes(_make_png_bytes())
-    result = await d.dispatch(f"render {img_file.as_uri()}")
-    assert isinstance(result, list)
-    assert "▄" in first_data(result)
 
 
 async def test_render_bad_url_scheme():
@@ -174,28 +145,19 @@ async def test_render_bad_url_scheme():
     assert "unsupported URL scheme" in first_data(result)
 
 
-async def test_render_network_error():
-    d = make_dispatcher()
-    with patch("urllib.request.urlopen", side_effect=OSError("connection refused")):
-        result = await d.dispatch("render https://example.com/image.png")
-    assert isinstance(result, list)
-    assert "error:" in first_data(result).lower() or "cannot fetch" in first_data(result)
-
-
-async def test_render_invalid_image():
+async def test_render_invalid_image(web: Web):
     d = make_dispatcher()
     bad_bytes = b"not an image at all"
-    with patch("urllib.request.urlopen", return_value=_mock_urlopen(bad_bytes)):
-        result = await d.dispatch("render https://example.com/bad.png")
+    url = web.page("/file", bad_bytes)
+    result = await d.dispatch(f"render {url}")
     assert isinstance(result, list)
     assert "error:" in first_data(result).lower() or "cannot decode" in first_data(result)
 
 
-async def test_render_missing_pillow():
+async def test_render_missing_pillow(web: Web):
     d = make_dispatcher()
     png_bytes = _make_png_bytes()
     with (
-        patch("urllib.request.urlopen", return_value=_mock_urlopen(png_bytes)),
         patch(
             "provide.uterm.shell._render.image_to_ansi_frames",
             side_effect=ImportError(
@@ -203,7 +165,7 @@ async def test_render_missing_pillow():
             ),
         ),
     ):
-        result = await d.dispatch("render https://example.com/image.png")
+        result = await d.dispatch(f"render {web.page('/file', png_bytes)}")
     assert isinstance(result, list)
     assert "error:" in first_data(result).lower() or "missing dependency" in first_data(result)
 
@@ -213,13 +175,6 @@ async def test_render_unknown_mode():
     result = await d.dispatch("render --mode rainbow https://example.com/image.png")
     assert isinstance(result, list)
     assert "unknown mode" in first_data(result)
-
-
-async def test_render_file_not_found():
-    d = make_dispatcher()
-    result = await d.dispatch("render file:///nonexistent/path/image.png")
-    assert isinstance(result, list)
-    assert "error:" in first_data(result).lower() or "file not found" in first_data(result)
 
 
 async def test_render_unknown_flag():
@@ -238,17 +193,16 @@ async def test_render_flags_only_no_url():
     assert "usage:" in first_data(result)
 
 
-async def test_render_empty_image():
+async def test_render_empty_image(web: Web):
     """Cover the empty-image path (_commands.py:480 else branch)."""
     d = make_dispatcher()
     png_bytes = _make_png_bytes()
     with (
-        patch("urllib.request.urlopen", return_value=_mock_urlopen(png_bytes)),
         patch(
             "provide.uterm.shell._render.image_to_ansi_frames",
             return_value=([], 0.0),
         ),
     ):
-        result = await d.dispatch("render https://example.com/image.png")
+        result = await d.dispatch(f"render {web.page('/file', png_bytes)}")
     assert isinstance(result, list)
     assert "empty image" in first_data(result)

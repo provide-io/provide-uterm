@@ -218,7 +218,11 @@ def _cmd_share(args: argparse.Namespace) -> None:
         pty_source: SpawnedPty | TtyProxy = TtyProxy()
         pty_source.start()  # type: ignore[union-attr]
     else:
-        pty_source = spawn_pty(cmd)
+        try:
+            pty_source = spawn_pty(cmd)
+        except OSError as exc:
+            print(f"error: cannot start {exc.filename}: {exc.strerror}", file=sys.stderr)
+            sys.exit(1)
 
     # 4. Run the bridge
     try:

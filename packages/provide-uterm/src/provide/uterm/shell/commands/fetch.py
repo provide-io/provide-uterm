@@ -6,13 +6,19 @@
 
 from __future__ import annotations
 
+from provide.uterm.shell import _http
 from provide.uterm.shell._output import (
     GREEN,
     PROMPT,
+    RED,
     RESET,
     YELLOW,
     error_msg,
 )
+
+#: As much of an answer as is shown, and as much as is read for it.
+_SHOWN_CHARS = 800
+_READ_BYTES = 4096
 
 
 async def cmd_fetch(arg: str) -> list[str]:
@@ -37,28 +43,12 @@ async def cmd_fetch(arg: str) -> list[str]:
         return [error_msg("usage: fetch [-X METHOD] <url> [body]") + PROMPT]
 
     try:
-        try:
-            import js  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]
-
-            opts: dict[str, object] = {"method": method}
-            if body is not None:
-                opts["body"] = body
-            resp = await js.fetch(url, opts)
-            status = int(resp.status)
-            text = await resp.text()
-        except (ImportError, AttributeError):
-            import urllib.request
-
-            req = urllib.request.Request(url, method=method)  # noqa: S310  # nosec B310
-            if body is not None:
-                req.data = body.encode("utf-8")
-            with urllib.request.urlopen(req, timeout=10) as r:  # noqa: S310  # nosec B310
-                status = r.status
-                text = r.read(4096).decode("utf-8", errors="replace")
-
-        preview = text[:800].replace("\n", "\r\n")
-        truncated = " …" if len(text) > 800 else ""
-        color = GREEN if status < 400 else YELLOW if status < 500 else "\x1b[31m"
-        return [f"{color}HTTP {status}{RESET}\r\n{preview}{truncated}\r\n" + PROMPT]
+        answer = await _http.request(method, url, body=body, max_bytes=_READ_BYTES, timeout_s=_http.FETCH_TIMEOUT_S)
     except Exception as exc:
         return [error_msg(str(exc)) + PROMPT]
+
+    text = answer.body.decode("utf-8", errors="replace")
+    preview = text[:_SHOWN_CHARS].replace("\n", "\r\n")
+    truncated = " …" if len(text) > _SHOWN_CHARS else ""
+    color = GREEN if answer.status < 400 else YELLOW if answer.status < 500 else RED
+    return [f"{color}HTTP {answer.status}{RESET}\r\n{preview}{truncated}\r\n" + PROMPT]

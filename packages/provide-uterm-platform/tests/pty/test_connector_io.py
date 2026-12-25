@@ -9,9 +9,12 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import os
+import sys
 from unittest.mock import patch
 
 import pytest
+
+from provide.uterm.pty.connector import PTYConnector
 
 from ._connector_helpers import make_connector
 
@@ -96,15 +99,6 @@ async def test_get_analysis_returns_string() -> None:
     assert "/bin/echo" in analysis
 
 
-async def test_paused_connector_drops_input() -> None:
-    conn = make_connector("/bin/cat")
-    await conn.start()
-    await conn.handle_control("pause")
-    msgs = await conn.poll_messages()
-    await conn.stop()
-    assert msgs == []
-
-
 def test_read_master_returns_empty_before_start() -> None:
     conn = make_connector()
     assert conn._read_master() == b""
@@ -121,13 +115,22 @@ async def test_handle_control_step_resumes() -> None:
     assert all(m.get("type") == "snapshot" for m in msgs)
 
 
-async def test_handle_input_noop_when_paused() -> None:
+async def test_who_holds_the_hijack_types_and_reads() -> None:
     conn = make_connector("/bin/cat")
     await conn.start()
-    await conn.handle_control("pause")
-    msgs = await conn.handle_input("ignored\n")
-    await conn.stop()
-    assert any(m.get("type") == "snapshot" for m in msgs)
+    screen = ""
+    try:
+        await conn.handle_control("pause")
+        await conn.handle_input("typed by the holder\n")
+        for _ in range(100):
+            for message in await conn.poll_messages():
+                screen = message["screen"]
+            if screen:
+                break
+            await asyncio.sleep(0.02)
+    finally:
+        await conn.stop()
+    assert screen == "typed by the holder\r\n"
 
 
 # Short timeout (signal method): this test does a real blocking os.read against
@@ -298,20 +301,6 @@ async def test_hello_message_keys_and_value() -> None:
     hellos_hijack = [m for m in msgs_hijack if m.get("type") == "worker_hello"]
     assert hellos_hijack[0]["input_mode"] == "hijack"
     await conn.stop()
-
-
-async def test_poll_messages_returns_empty_when_paused_with_data() -> None:
-    """poll_messages() returns [] when paused even with data available.
-
-    Kills the 'or' → 'and' mutation in the guard condition.
-    """
-    conn = make_connector("/bin/cat")
-    await conn.start()
-    await conn.handle_control("pause")
-    conn._read_master = lambda: b"data that should be suppressed"  # type: ignore[method-assign]
-    msgs = await conn.poll_messages()
-    await conn.stop()
-    assert msgs == []
 
 
 async def test_handle_input_writes_to_pty() -> None:
@@ -515,3 +504,114 @@ async def test_buffer_capped_at_32768() -> None:
     await conn.poll_messages()
     await conn.stop()
     assert len(conn._buffer) <= 32768
+
+
+async def _screen_at_the_end(connector: PTYConnector) -> str:
+    screen = ""
+    for _ in range(300):
+        for message in await connector.poll_messages():
+            screen = message["screen"]
+        if not connector.is_connected():
+            return screen
+        await asyncio.sleep(0.02)
+    raise AssertionError(f"it did not end: {screen!r}")
+
+
+async def test_the_program_sees_the_size_of_its_terminal() -> None:
+    connector = make_connector("/bin/sh", ["-c", "stty size"], cols=132, rows=50)
+    await connector.start()
+    try:
+        assert await _screen_at_the_end(connector) == "50 132\r\n"
+    finally:
+        await connector.stop()
+
+
+_READS_LATE = """
+import hashlib, os, time, tty
+tty.setraw(0)
+print("ready", flush=True)
+time.sleep(0.3)
+data = b""
+while len(data) < 100000:
+    data += os.read(0, 4096)
+print(hashlib.sha256(data).hexdigest())
+"""
+
+
+async def test_a_long_paste_arrives_whole() -> None:
+    """A terminal takes in a few KB at once; the rest waits until the program reads on."""
+    connector = make_connector(sys.executable, ["-c", _READS_LATE])
+    paste = "".join(chr(97 + i % 26) for i in range(100000))
+    await connector.start()
+    try:
+        for _ in range(300):
+            if any("ready" in message["screen"] for message in await connector.poll_messages()):
+                break
+            await asyncio.sleep(0.02)
+        await connector.handle_input(paste)
+        screen = await _screen_at_the_end(connector)
+    finally:
+        await connector.stop()
+    assert screen.split()[1] == hashlib.sha256(paste.encode()).hexdigest()
+
+
+class _Input:
+    """Takes in what *takes* says of each write: a number of bytes, or nothing at all."""
+
+    def __init__(self, takes: list[int | OSError | None]) -> None:
+        self.takes, self.taken = takes, b""
+
+    def write(self, fd: int, data: bytes | bytearray) -> int:
+        assert fd == 7
+        takes = self.takes.pop(0)
+        if takes is None:
+            raise BlockingIOError
+        if isinstance(takes, OSError):
+            raise takes
+        self.taken += bytes(data[:takes])
+        return min(takes, len(data))
+
+
+async def test_input_waits_until_the_program_takes_it_in() -> None:
+    connector, terminal = make_connector(), _Input([2, None, None, 2, 9, 9])
+    connector._master_fd, connector._connected = 7, True
+    with (
+        patch("provide.uterm.pty.connector.os.write", terminal.write),
+        patch.object(connector, "_read_master", return_value=b""),
+    ):
+        await connector.handle_input("abcd")
+        assert terminal.taken == b"ab"
+        await connector.handle_input("ef")
+        assert terminal.taken == b"ab"
+        await connector.handle_control("flow_pause")  # stops the output, not the input
+        await connector.poll_messages()
+        assert terminal.taken == b"abcdef"
+        await connector.handle_input("\ud800")
+        assert terminal.taken == b"abcdef?"
+        assert terminal.takes == []
+
+
+async def test_input_ends_with_the_program() -> None:
+    connector, terminal = make_connector(), _Input([None, OSError(5, "gone")])
+    connector._master_fd, connector._connected = 7, True
+    with patch("provide.uterm.pty.connector.os.write", terminal.write):
+        await connector.handle_input("abcd")
+        await connector.poll_messages()
+        assert not connector.is_connected()
+        await connector.handle_input("ef")
+        await connector.poll_messages()
+    assert connector._input == b"abcd"
+
+
+async def test_input_that_a_program_never_reads_has_a_limit(caplog: pytest.LogCaptureFixture) -> None:
+    connector = make_connector()
+    connector._master_fd, connector._connected = 7, True
+    limit = 1024 * 1024
+    with patch("provide.uterm.pty.connector.os.write", side_effect=BlockingIOError):
+        await connector.handle_input("a" * (limit - 1))
+        await connector.handle_input("bc")
+        assert len(connector._input) == limit - 1
+        assert [record.levelname for record in caplog.records] == ["WARNING"]
+        assert "pty_input_dropped session_id=test-pty-1 bytes=2" in caplog.text
+        await connector.handle_input("d")
+        assert len(connector._input) == limit

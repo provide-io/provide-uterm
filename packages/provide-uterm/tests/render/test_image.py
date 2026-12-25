@@ -429,3 +429,39 @@ def test_lanczos_produces_expected_pixel_values() -> None:
     bicubic_img = Image.open(io.BytesIO(data)).convert("RGBA").resize((4, 2), None)
     bicubic_bg = bicubic_img.getpixel((0, 0))[:3]
     assert expected_bg != bicubic_bg
+
+
+# ---------------------------------------------------------------------------
+# Limits
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("cols", "rows"), [(0, 1), (1, 0), (-1, 1), (1001, 1), (1, 501), (10**12, 1)])
+def test_a_size_that_no_terminal_has_is_refused(cols: int, rows: int) -> None:
+    with pytest.raises(ValueError, match=rf"^size {cols}x{rows} is outside 1x1 to 1000x500$"):
+        image_to_ansi_frames(_make_png(), cols=cols, rows=rows)
+
+
+@pytest.mark.parametrize(("cols", "rows"), [(1000, 1), (1, 500)])
+def test_the_greatest_size_is_drawn(cols: int, rows: int) -> None:
+    (frame,), _fps = image_to_ansi_frames(_make_png(), cols=cols, rows=rows)
+    assert frame.count("\u2584") == cols * rows
+
+
+@pytest.mark.parametrize(
+    ("limit", "enough"),
+    [("MAX_FRAMES", 3), ("MAX_PIXELS", 3 * 4 * 4), ("MAX_OUTPUT_CHARS", None)],
+)
+def test_an_animation_out_of_measure_is_refused(
+    limit: str, enough: int | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    animation = _make_animated_gif(3)
+    frames, _fps = image_to_ansi_frames(animation, cols=2, rows=1)
+    enough = enough or sum(map(len, frames))
+
+    monkeypatch.setattr(f"provide.uterm.render.image.{limit}", enough)
+    assert image_to_ansi_frames(animation, cols=2, rows=1)[0] == frames
+
+    monkeypatch.setattr(f"provide.uterm.render.image.{limit}", enough - 1)
+    with pytest.raises(ValueError, match=r"^image is too large$"):
+        image_to_ansi_frames(animation, cols=2, rows=1)

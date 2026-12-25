@@ -8,16 +8,20 @@ from __future__ import annotations
 
 import asyncio
 import fcntl
+import io
 import os
 import pty
 import signal
 import struct
+import subprocess  # nosec B404  # starts what the person who shares names
 import sys
 import termios
+import threading
 import tty
 import typing
 from contextlib import suppress
 from dataclasses import dataclass, field
+from functools import partial
 from typing import cast
 
 
@@ -46,6 +50,8 @@ class SpawnedPty:
 
     master_fd: int
     child_pid: int
+    #: The child's end of the terminal, open here too until the child is gone.
+    slave: io.FileIO | None = field(default=None, repr=False)
     _closed: bool = field(default=False, repr=False)
 
     @property
@@ -79,6 +85,8 @@ class SpawnedPty:
         self._closed = True
         with suppress(OSError):
             os.close(self.master_fd)
+        if self.slave is not None:
+            self.slave.close()
         with suppress(ChildProcessError):
             os.waitpid(self.child_pid, os.WNOHANG)
 
@@ -91,12 +99,28 @@ def spawn_pty(cmd: list[str] | None = None) -> SpawnedPty:
     if cmd is None:
         cmd = [os.environ.get("SHELL", "/bin/sh")]
 
-    child_pid, master_fd = pty.fork()
-    if child_pid == 0:  # pragma: no cover — runs in forked child
-        os.execvp(cmd[0], cmd)  # noqa: S606
-        sys.exit(1)
+    master_fd, slave_fd = pty.openpty()
+    slave = io.FileIO(slave_fd, "r+")
+    try:
+        child = subprocess.Popen(  # nosec B603  # the person who shares names it
+            cmd, stdin=slave, stdout=slave, stderr=slave, preexec_fn=partial(os.login_tty, slave_fd)
+        )
+    except BaseException:
+        os.close(master_fd)
+        slave.close()
+        raise
+    threading.Thread(target=_let_go_after, args=(child, slave), name="uterm-pty", daemon=True).start()
+    return SpawnedPty(master_fd=master_fd, child_pid=child.pid, slave=slave)
 
-    return SpawnedPty(master_fd=master_fd, child_pid=child_pid)
+
+def _let_go_after(child: subprocess.Popen[bytes], slave: io.FileIO) -> None:
+    """Close *slave* once *child* is gone, which ends the reading of its output.
+
+    macOS drops the last output of a program 0.6 s after its end when nobody has
+    read it and nobody else has the terminal open.
+    """
+    child.wait()
+    slave.close()
 
 
 @dataclass

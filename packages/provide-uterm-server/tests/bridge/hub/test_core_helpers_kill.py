@@ -34,10 +34,11 @@ from __future__ import annotations
 
 from typing import Any, cast
 
+import pytest
 from fastapi import APIRouter
 
 from provide.uterm.control_channel import encode_terminal_data
-from provide.uterm.server.bridge.hub.core_helpers import _encode_browser_frame, _encode_worker_frame
+from provide.uterm.server.bridge.hub.core_helpers import _close_reason, _encode_browser_frame, _encode_worker_frame
 from provide.uterm.server.bridge.routes.browser_handlers import handle_browser_message
 from provide.uterm.server.bridge.routes.websockets_impl import register_ws_routes
 
@@ -68,3 +69,19 @@ def test_register_ws_routes_wires_the_browser_message_handler_onto_the_hub() -> 
     register_ws_routes(cast("Any", hub), router)
 
     assert hub._on_browser_message is handle_browser_message
+
+
+@pytest.mark.parametrize(
+    ("text", "reason"),
+    [
+        ("", ""),
+        ("too fast", "too fast"),
+        ("a" * 123, "a" * 123),
+        ("a" * 124, "a" * 123),
+        # Two bytes each: the 62nd does not fit whole.
+        ("é" * 62, "é" * 61),
+        ("lone \ud800.", "lone ?."),
+    ],
+)
+def test_a_close_reason_fits_its_frame(text: str, reason: str) -> None:
+    assert _close_reason(text) == reason
