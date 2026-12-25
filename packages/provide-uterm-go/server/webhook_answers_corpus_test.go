@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -72,6 +73,50 @@ var answeredBy = map[string]func(url string) bool{
 }
 
 var thisMachine = egress.Route{Addresses: []string{"127.0.0.1"}}
+
+// TestOwnerHookCorpus: a name that the hook gives a session's owner is one to its
+// last character, or the answer is none.
+func TestOwnerHookCorpus(t *testing.T) {
+	var rows []struct {
+		Answer            map[string]any
+		Refused           bool
+		Owner, Visibility *string
+	}
+	decodeCorpus(t, "webhookanswers", "owner_hook", &rows)
+	for _, row := range rows {
+		row.Answer["nonce"] = "n"
+		body, _ := json.Marshal(row.Answer)
+		decided, err := readOwnerAnswer(body, "n")
+		want := map[string]any{}
+		for key, value := range map[string]*string{"owner": row.Owner, "visibility": row.Visibility} {
+			if value != nil {
+				want[key] = *value
+			}
+		}
+		if (err != nil) != row.Refused || err == nil && !reflect.DeepEqual(decided, want) {
+			t.Errorf("%s: %v, %v", body, decided, err)
+		}
+	}
+}
+
+// TestSSHKeysCorpus: the hook is told the fingerprint of the key that a line of
+// SSH_AUTH_INFO_0 names, if a key is all that the line holds.
+func TestSSHKeysCorpus(t *testing.T) {
+	var rows []struct {
+		Line        string
+		Fingerprint *string
+	}
+	decodeCorpus(t, "webhookanswers", "ssh_keys", &rows)
+	for _, row := range rows {
+		got := ""
+		if keys := fingerprintSSHKeys([]string{row.Line}); len(keys) == 1 {
+			got = keys[0].Fingerprint
+		}
+		if row.Fingerprint == nil && got != "" || row.Fingerprint != nil && got != *row.Fingerprint {
+			t.Errorf("%q: %q", row.Line, got)
+		}
+	}
+}
 
 // TestAnswerLimitCorpus: of no webhook is more read than may be, and what a
 // webhook said is taken whole or not at all.

@@ -6,6 +6,8 @@
 package mcp
 
 import (
+	"encoding/json"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -47,6 +49,29 @@ func TestCheckSafeIDMessages(t *testing.T) {
 		err := checkSafeID(in, "worker_id")
 		if err == nil || err.Error() != want {
 			t.Errorf("checkSafeID(%q) = %v, want %q", in, err, want)
+		}
+	}
+}
+
+// TestIDsCorpus replays hijackclient_golden.json: an identifier is one segment of a
+// request's path or it is refused.
+func TestIDsCorpus(t *testing.T) {
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/hijackclient_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		IDs []struct {
+			Name, ID, Error string
+			OK              bool
+		}
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil || len(corpus.IDs) == 0 {
+		t.Fatalf("%d rows, %v", len(corpus.IDs), err)
+	}
+	for _, row := range corpus.IDs {
+		if err := checkSafeID(row.ID, "worker_id"); (err == nil) != row.OK || err != nil && err.Error() != row.Error {
+			t.Errorf("%s: %v, want %q", row.Name, err, row.Error)
 		}
 	}
 }
