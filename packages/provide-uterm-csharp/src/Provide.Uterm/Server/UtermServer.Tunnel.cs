@@ -255,15 +255,10 @@ public sealed partial class UtermServer
                 return DetailError(403, "invalid or expired invite");
             }
 
-            if (entry is not null)
+            var tokenHash = invite.Role == TunnelRole.Operator ? entry?.ControlTokenHash : entry?.ShareTokenHash;
+            if (!TunnelTokens.InviteMatchesTokenHash(invite, tokenHash ?? ""))
             {
-                var tokenHash = invite.Role == TunnelRole.Operator
-                    ? entry.ControlTokenHash
-                    : entry.ShareTokenHash;
-                if (!TunnelTokens.InviteMatchesTokenHash(invite, tokenHash))
-                {
-                    return DetailError(403, "stale invite");
-                }
+                return DetailError(403, "stale invite");
             }
         }
 
@@ -290,7 +285,7 @@ public sealed partial class UtermServer
                     _ => SameSiteMode.Lax,
                 },
             };
-            ctx.Response.Cookies.Append("uterm_tunnel_" + sessionId, invite.TunnelToken, cookieOpts);
+            ctx.Response.Cookies.Append(TunnelCookie(sessionId), invite.TunnelToken, cookieOpts);
         }
 
         return Results.Redirect(target);
@@ -319,9 +314,7 @@ public sealed partial class UtermServer
             return;
         }
 
-        if (!WorkerBearerAuthentication.IsAuthorized(
-                ctx.Request.Headers.Authorization.ToString(),
-                _deps.Hub.WorkerToken))
+        if (!MayServeTunnel(ctx, workerId))
         {
             ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
             return;

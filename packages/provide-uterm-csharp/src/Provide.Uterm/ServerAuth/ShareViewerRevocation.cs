@@ -61,6 +61,7 @@ public sealed partial class AuthorizationService
     /// <summary>True when <paramref name="p"/> is a read-only share grant for <paramref name="sessionId"/>.</summary>
     public static bool IsShareViewer(Principal p, string sessionId) =>
         p.AdminSessionScope is null
+        && p.TunnelShareRole is null
         && p.SubjectId.StartsWith("share:" + sessionId + ":", StringComparison.Ordinal)
         && p.Roles.All(role => role == "viewer");
 

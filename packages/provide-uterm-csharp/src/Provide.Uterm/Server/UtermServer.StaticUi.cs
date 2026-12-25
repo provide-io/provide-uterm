@@ -67,14 +67,10 @@ public sealed partial class UtermServer
         if (!_deps.Authz.CanReadSession(p, def)) return DetailError(403, "insufficient privileges");
         var surface = kind == "session" ? "user" : "operator";
         SetPageCookies(ctx, p, surface);
-        return Html(_pages.Page(_deps.Config.Ui, kind, def.DisplayName, new PageSession(sessionId, surface, ShareRole(p))));
+        return Html(_pages.Page(_deps.Config.Ui, kind, def.DisplayName, new PageSession(sessionId, surface, p.TunnelShareRole)));
     }
 
     private static IResult Html(string page) => Results.Content(page, "text/html; charset=utf-8");
-
-    /// <summary>The role of a share link's viewer, the last part of a <c>share:{session}:{role}</c> subject; else null.</summary>
-    private static string? ShareRole(Principal p) =>
-        p.SubjectId.StartsWith("share:", StringComparison.Ordinal) ? p.SubjectId.Split(':')[^1] : null;
 
     /// <summary>
     /// Leaves with the browser who it is, for the WebSocket its page opens next:

@@ -35,6 +35,12 @@ public sealed class Principal
     public string? DisplayName { get; set; }
     public string? AdminSessionScope { get; set; }
 
+    /// <summary>
+    /// What the link of a tunnel makes of its holder: <c>viewer</c> or <c>operator</c>.
+    /// Such a grant ends with the tunnel's tokens and not with a viewer cutoff.
+    /// </summary>
+    public string? TunnelShareRole { get; init; }
+
     public string Name => string.IsNullOrEmpty(DisplayName) ? SubjectId : DisplayName;
 
     public static Principal Anonymous() => new()

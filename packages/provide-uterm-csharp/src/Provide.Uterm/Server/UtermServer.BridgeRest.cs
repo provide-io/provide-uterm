@@ -368,6 +368,11 @@ public sealed partial class UtermServer
 
     private async Task<Principal> Authenticate(HttpContext ctx)
     {
+        if (TunnelVisitor(ctx) is { } visitor)
+        {
+            return visitor;
+        }
+
         var req = new AuthRequest
         {
             SourceIp = ctx.Connection.RemoteIpAddress?.ToString() ?? "",
