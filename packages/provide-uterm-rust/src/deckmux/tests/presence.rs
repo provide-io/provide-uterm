@@ -277,3 +277,52 @@ fn debug_hides_queued_keys() {
     let user = update(&store, json!({"queued_keys": "hunter2"})).expect("ok");
     assert!(!format!("{user:?} {store:?}").contains("hunter2"));
 }
+
+#[test]
+fn debug_shows_who_it_is() {
+    let printed = format!("{:?}", UserPresence::new("u1", "Alice", "#fff", "admin"));
+    assert!(printed.starts_with("UserPresence { user_id: \"u1\", name: \"Alice\", role: \"admin\""));
+}
+
+#[test]
+fn the_clock_is_the_wall_clock() {
+    let time = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("after 1970");
+    assert!((now() - time.as_secs_f64()).abs() < 60.0);
+}
+
+/// Longer than the threshold, not as long as it.
+#[test]
+fn nobody_is_idle_past_an_endless_threshold() {
+    let mut p = UserPresence::new("u1", "A", "#000", "viewer");
+    p.last_activity_at = f64::NEG_INFINITY;
+    assert!(p.is_idle(f64::MAX));
+    assert!(!p.is_idle(f64::INFINITY));
+}
+
+/// The entry stays under the id it was added with; the field is what is sent.
+#[test]
+fn the_published_id_can_be_replaced() {
+    let store = store_with(&["u1"]);
+    let user = update(&store, json!({"user_id": "other"})).expect("ok");
+    assert_eq!(user.expect("present").to_dict()["user_id"], "other");
+    assert!(store.get("u1").is_some() && store.get("other").is_none());
+}
+
+/// `1e400` is valid JSON, reads as an infinity, and could not be sent on.
+#[test]
+fn infinite_numbers_are_rejected_wherever_they_are() {
+    let store = store_with(&["u1"]);
+    for fields in [
+        r#"{"cols": 1e400}"#,
+        r#"{"scroll_range": [0, -1e400]}"#,
+        r#"{"selection": {"start": {"row": [1e400]}}}"#,
+        r#"{"pin": {"line": 1e400}}"#,
+    ] {
+        let fields = serde_json::from_str(fields).expect("json");
+        assert!(rejection(&store, fields).contains("not a JSON number"));
+    }
+    let before = store.get("u1").expect("u1");
+    assert_eq!((before.cols, before.pin), (json!(0), None));
+}

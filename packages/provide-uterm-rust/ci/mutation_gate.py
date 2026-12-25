@@ -1,0 +1,303 @@
+#!/usr/bin/env python3
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+"""Mutation gate for the Rust port: every perimeter mutant is killed or excused.
+
+Runs cargo-mutants over the perimeter in .cargo/mutants.toml and holds it to the
+other ports' bar: a mutant that survives or times out fails the gate unless
+mutation_equivalents.toml says why no test could tell it from the original.
+
+cargo-mutants' own ``exclude_re`` is not used for that. It matches a name with
+line and column numbers in it, and one pattern can quietly cover several mutants
+of a function; the allowlist keys on content and names exactly one.
+
+What makes a rebuild per mutant affordable is ``--cfg mutation_slice``: see
+src/lib.rs and ci/mutation_slice/. Files under CORE need less of the crate still
+and are run first, on their own. The property tests run from one fixed seed,
+so that whether a mutant is killed does not change from run to run.
+
+Usage::
+
+    ci/mutation_gate.sh [--changed-only --base-ref REF] [--shard K/N]
+                        [--file GLOB ...] [--jobs N] [--iterate]
+
+``--changed-only`` tests only the mutants on lines changed since REF. An excused
+mutant that no longer survives is reported, not failed. ``--iterate`` is for
+writing tests: it leaves out what earlier runs already caught. Stdlib only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import tomllib
+from pathlib import Path
+from typing import Any
+
+CRATE = Path(__file__).resolve().parent.parent
+REPO_ROOT = CRATE.parent.parent
+ALLOWLIST_FILE = CRATE / "mutation_equivalents.toml"
+CONFIG = CRATE / ".cargo" / "mutants.toml"
+
+#: The part of the perimeter built with ``--cfg mutation_core`` as well.
+CORE = ("auth", "cli", "controlchannel", "deckmux", "frames", "policy", "redaction", "sanitizer")
+
+#: Property-test cases per property, and the seed they start from.
+PROPTEST_CASES = "32"
+PROPTEST_SEED = "20260812"
+#: Tests run at once: enough that a few which hang do not keep the rest from
+#: running, whatever the machine.
+TEST_THREADS = "32"
+#: Seconds a mutant's tests may run; the unmutated slice takes two or three.
+TEST_TIMEOUT = 60
+#: cargo-mutants exits 0 when all were caught, 2 for a survivor, 3 for a
+#: timeout. Anything else means that the run itself failed.
+SCORED_EXITS = frozenset({0, 2, 3})
+
+#: A test that failed. One mutant can fail some tests and hang others, and it
+#: was caught by the first however long the second took.
+FAILED_TEST = re.compile(rb"^test .* FAILED$", re.MULTILINE)
+
+# file, function, source line, replaced text, replacement, occurrence
+AllowKey = tuple[str, str, str, str, str, int]
+
+
+def span_text(lines: list[str], span: dict[str, Any]) -> str:
+    """The source text a mutant replaces (1-based, end-exclusive columns)."""
+    start, end = span["start"], span["end"]
+    picked = lines[start["line"] - 1 : end["line"]]
+    picked[-1] = picked[-1][: end["column"] - 1]
+    picked[0] = picked[0][start["column"] - 1 :]
+    return "\n".join(picked)
+
+
+def content_keys(mutants: list[dict[str, Any]]) -> dict[str, AllowKey]:
+    """Map every mutant's name to its content key.
+
+    ``occurrence`` counts over every mutant of the perimeter, so killing one
+    does not renumber its neighbours.
+    """
+    sources: dict[str, list[str]] = {}
+    counts: dict[tuple[str, str, str, str, str], int] = {}
+    keys: dict[str, AllowKey] = {}
+    for mutant in mutants:
+        path, span = mutant["file"], mutant["span"]
+        if path not in sources:
+            sources[path] = (CRATE / path).read_text(encoding="utf-8").split("\n")
+        lines = sources[path]
+        shape = (
+            path,
+            (mutant.get("function") or {}).get("function_name", ""),
+            lines[span["start"]["line"] - 1].strip(),
+            # A whole-body replacement is told apart by its function; the body
+            # is not repeated in the allowlist.
+            "<body>" if mutant["genre"] == "FnValue" else span_text(lines, span),
+            mutant["replacement"],
+        )
+        counts[shape] = counts.get(shape, 0) + 1
+        keys[mutant["name"]] = (*shape, counts[shape])
+    return keys
+
+
+def load_allowlist() -> dict[AllowKey, bool]:
+    """The excused mutants, and whether each is excused only for hanging."""
+    allowed: dict[AllowKey, bool] = {}
+    if not ALLOWLIST_FILE.exists():
+        return allowed
+    for entry in tomllib.loads(ALLOWLIST_FILE.read_text(encoding="utf-8")).get("equivalent", []):
+        key = (
+            entry["file"],
+            entry["function"],
+            entry["code"],
+            entry["original"],
+            entry["replacement"],
+            int(entry.get("occurrence", 1)),
+        )
+        if not entry["reason"].strip() or key in allowed:
+            raise SystemExit(f"mutation gate: an entry without a reason, or a repeated one: {key}")
+        allowed[key] = bool(entry.get("hangs", False))
+    return allowed
+
+
+def is_core(path: str) -> bool:
+    """Whether a source file, or a glob under src/, is in CORE."""
+    return path.split("/")[1] in CORE
+
+
+def write_config(path: Path, globs: list[str]) -> list[str]:
+    """A cargo-mutants configuration of these globs, as arguments."""
+    path.write_text(f"examine_globs = {json.dumps(globs)}\n", encoding="utf-8")
+    return ["--config", str(path)]
+
+
+def list_mutants(selection: list[str]) -> list[dict[str, Any]]:
+    """The mutants cargo-mutants would test."""
+    command = ["cargo", "mutants", "--list", "--json", *selection]
+    done = subprocess.run(command, cwd=CRATE, check=True, capture_output=True, text=True)
+    return json.loads(done.stdout) if done.stdout.strip() else []
+
+
+def gate_environment(scratch: Path, *, core: bool) -> dict[str, str]:
+    """The environment of a run: isolated, and laid out so fixtures resolve.
+
+    cargo-mutants copies the crate into TMPDIR, and the tests read corpora of the
+    other ports by paths relative to the crate, so TMPDIR stands in for
+    ``packages/`` with a link to each of them. HOME is empty so that no test can
+    reach the user's own files.
+    """
+    packages = scratch / "packages"
+    home = scratch / "home"
+    packages.mkdir()
+    home.mkdir()
+    for entry in REPO_ROOT.iterdir():
+        if entry.name != "packages":
+            (scratch / entry.name).symlink_to(entry)
+    for entry in CRATE.parent.iterdir():
+        if entry != CRATE:
+            (packages / entry.name).symlink_to(entry)
+    user_home = Path.home()
+    env = dict(os.environ)
+    env.pop("CARGO_TARGET_DIR", None)
+    env.pop("CARGO_ENCODED_RUSTFLAGS", None)
+    env.update(
+        CARGO_HOME=env.get("CARGO_HOME", str(user_home / ".cargo")),
+        RUSTUP_HOME=env.get("RUSTUP_HOME", str(user_home / ".rustup")),
+        CARGO_INCREMENTAL="0",
+        CARGO_PROFILE_DEV_DEBUG="0",
+        RUSTFLAGS="--cfg mutation_slice" + (" --cfg mutation_core" if core else ""),
+        PROPTEST_CASES=PROPTEST_CASES,
+        PROPTEST_RNG_SEED=PROPTEST_SEED,
+        RUST_TEST_THREADS=TEST_THREADS,
+        TMPDIR=str(packages),
+        HOME=str(home),
+        XDG_CACHE_HOME=str(home / "cache"),
+        XDG_CONFIG_HOME=str(home / "config"),
+        XDG_DATA_HOME=str(home / "data"),
+        XDG_STATE_HOME=str(home / "state"),
+        UTERM_DEV_TOKEN_PATH=str(home / "dev_token"),
+    )
+    return env
+
+
+def output(*, core: bool) -> Path:
+    """Where the report of one half of the perimeter goes."""
+    return CRATE / f"mutants.out.{'core' if core else 'hub'}"
+
+
+def run_mutants(selection: list[str], jobs: int, *, core: bool) -> None:
+    """Run cargo-mutants over the selection, leaving its report in output()."""
+    command = ["cargo", "mutants", "--jobs", str(jobs), "--cap-lints=true", "--no-shuffle"]
+    command += ["--timeout", str(TEST_TIMEOUT), "--output", str(output(core=core)), "--cargo-arg=--lib", *selection]
+    # Short, because a Unix socket path has to fit under it.
+    with tempfile.TemporaryDirectory(prefix="umut", ignore_cleanup_errors=True) as scratch:
+        done = subprocess.run(command, cwd=CRATE, check=False, env=gate_environment(Path(scratch), core=core))
+    if done.returncode not in SCORED_EXITS:
+        raise SystemExit(f"mutation gate: cargo mutants failed (exit {done.returncode})")
+
+
+def score(keys: dict[str, AllowKey]) -> int:
+    """Judge the reports against the allowlist."""
+    allowed = load_allowlist()
+    outcomes: list[dict[str, Any]] = []
+    for core in (True, False):
+        report = output(core=core) / "mutants.out"
+        if (report / "outcomes.json").exists():
+            found = json.loads((report / "outcomes.json").read_text(encoding="utf-8"))["outcomes"]
+            for outcome in found:
+                if outcome["summary"] == "Timeout" and FAILED_TEST.search((report / outcome["log_path"]).read_bytes()):
+                    outcome["summary"] = "CaughtMutant"
+            outcomes += found
+    tally: dict[str, dict[str, int]] = {}
+    unexcused: list[str] = []
+    stale: list[str] = []
+    for outcome in outcomes:
+        if outcome["scenario"] == "Baseline":
+            continue
+        name = outcome["scenario"]["Mutant"]["name"]
+        summary = outcome["summary"]
+        key = keys[name]
+        if summary in {"MissedMutant", "Timeout"}:
+            if key in allowed and (summary == "Timeout" or not allowed[key]):
+                summary = "Excused"
+            else:
+                unexcused.append(f"{name} [{summary}]")
+        elif key in allowed:
+            stale.append(name)
+        row = tally.setdefault(key[0], {})
+        row[summary] = row.get(summary, 0) + 1
+    known = set(keys.values())
+    files = {key[0] for key in known}
+    stale += [f"{k[0]} {k[1]}: {k[2]!r} (no such mutant)" for k in allowed if k[0] in files and k not in known]
+
+    for path, row in sorted(tally.items()):
+        print(f"  {path}: " + ", ".join(f"{count} {summary}" for summary, count in sorted(row.items())))
+    if stale:
+        print(f"\nExcused, but not surviving ({len(stale)}); prune them:")
+        print("\n".join(f"  - {item}" for item in stale))
+    if unexcused:
+        print(f"\nFAIL: {len(unexcused)} mutant(s) neither killed by a test nor excused:")
+        print("\n".join(f"  - {item}" for item in unexcused))
+        return 1
+    print("\nrust mutation gate passed")
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--changed-only", action="store_true", help="only mutants on lines changed since --base-ref")
+    parser.add_argument("--base-ref", default="origin/main")
+    parser.add_argument("--shard", help="run one shard, as K/N")
+    parser.add_argument("--file", action="append", default=[], help="only these globs, in place of the perimeter")
+    parser.add_argument("--jobs", type=int, default=2)
+    parser.add_argument("--iterate", action="store_true", help="only what the runs before did not catch")
+    parser.add_argument("--score-only", action="store_true", help="judge the last run again")
+    args = parser.parse_args()
+
+    globs = args.file or tomllib.loads(CONFIG.read_text(encoding="utf-8"))["examine_globs"]
+    with tempfile.TemporaryDirectory(prefix="umutall") as scratch:
+        # No glob at all would mean every file.
+        perimeter = list_mutants(write_config(Path(scratch) / "mutants.toml", globs)) if globs else []
+    if not perimeter:
+        raise SystemExit("mutation gate: the perimeter is empty")
+    keys = content_keys(perimeter)
+    if args.score_only:
+        return score(keys)
+
+    if not args.iterate:
+        for core in (True, False):
+            shutil.rmtree(output(core=core), ignore_errors=True)
+    tested = 0
+    with tempfile.TemporaryDirectory(prefix="umutsel") as scratch:
+        extra: list[str] = []
+        if args.changed_only:
+            diff = Path(scratch) / "changed.diff"
+            command = ["git", "diff", "--relative", f"{args.base_ref}...HEAD", "--", "src"]
+            diff.write_bytes(subprocess.run(command, cwd=CRATE, check=True, capture_output=True).stdout)
+            extra += ["--in-diff", str(diff)]
+        if args.shard:
+            extra += ["--shard", args.shard]
+        if args.iterate:
+            extra.append("--iterate")
+        for core in (True, False):
+            chosen = [glob for glob in globs if is_core(glob) == core]
+            selection = [*write_config(Path(scratch) / "mutants.toml", chosen), *extra]
+            count = len(list_mutants(selection)) if chosen else 0
+            if count:
+                run_mutants(selection, args.jobs, core=core)
+            tested += count
+    if not tested:
+        print("mutation gate skipped: nothing in the perimeter was selected")
+        return 0
+    return score(keys)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

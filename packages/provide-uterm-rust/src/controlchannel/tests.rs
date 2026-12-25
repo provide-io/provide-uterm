@@ -270,6 +270,38 @@ fn configured_depth() {
     );
 }
 
+/// Each limit is the most that is accepted.
+#[test]
+fn exactly_the_limit_is_accepted() {
+    let limited = || {
+        Decoder::new(DecoderOptions {
+            max_control_payload_bytes: 7,
+            max_buffer_bytes: 20,
+            ..DecoderOptions::default()
+        })
+    };
+    let seven = frame(r#"{"a":1}"#);
+    assert_eq!(limited().feed(&seven).unwrap(), [control(json!({"a": 1}))]);
+    assert!(matches!(
+        limited().feed(&frame(r#"{"a":10}"#)),
+        Err(ProtocolError::PayloadTooLarge)
+    ));
+    let full = "x".repeat(20);
+    assert_eq!(limited().feed(&full).unwrap(), [data(&full)]);
+    assert!(matches!(
+        limited().feed(&"x".repeat(21)),
+        Err(ProtocolError::BufferOverflow { total: 21, max: 20 })
+    ));
+}
+
+/// Many containers side by side are not deep.
+#[test]
+fn siblings_do_not_add_up_to_depth() {
+    let payload = json!({"rows": vec![json!([{}]); 200]});
+    let decoded = Decoder::default().feed(&encode(payload.clone()));
+    assert_eq!(decoded.unwrap(), [control(payload)]);
+}
+
 #[test]
 fn buffer_overflow_reports_once() {
     let (on_error, calls) = hook();

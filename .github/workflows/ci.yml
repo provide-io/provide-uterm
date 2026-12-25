@@ -767,6 +767,34 @@ jobs:
           GITHUB_EVENT_BEFORE: ${{ github.event.before }}
         run: packages/provide-uterm-csharp/ci/prepare_stryker_args.sh
 
+  # Rust mutation gate: cargo-mutants over the perimeter in
+  # packages/provide-uterm-rust/.cargo/mutants.toml, held to the same bar as the
+  # other ports: killed, or excused with a written reason in
+  # mutation_equivalents.toml. The whole perimeter is hours of rebuilding, so a
+  # push or pull request is held to the lines it changed and the nightly cron
+  # takes a different fourteenth of the perimeter each day (ci/mutation_gate.sh).
+  rust-mutation-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      # Full history: the changed lines are found by diffing against the base.
+      # The tests also read corpora kept in the other ports' directories.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      # Python 3.11+ judges the report (tomllib + json, stdlib only).
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: "3.11"
+      # Pinned cargo-mutants.
+      - run: packages/provide-uterm-rust/ci/install_tools.sh mutation
+      # Choose what to test from the trigger event, run it, and fail on any
+      # mutant that survived or timed out without an excuse.
+      - name: Run Rust mutation gate
+        env:
+          GITHUB_EVENT_BEFORE: ${{ github.event.before }}
+        run: make -C packages/provide-uterm-rust mutation-gate
+
   # Layer B: the live interop matrix. Every client language against every
   # server language, over real sockets on ephemeral ports. The offline corpora
   # in the other jobs prove each port *decides* the same things; only this

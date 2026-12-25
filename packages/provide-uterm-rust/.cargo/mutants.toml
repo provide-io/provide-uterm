@@ -4,9 +4,16 @@
 # cargo-mutants perimeter: security-critical and wire-format surfaces, the
 # same philosophy as Python's [tool.mutmut] source_paths and the Go port's
 # gremlins perimeter. Grown one module at a time as each is driven to zero
-# survivors.
-examine_globs = []
-
-# Documented-equivalent mutants. Each entry needs a comment saying why no
-# test can tell the mutant from the original.
-exclude_re = []
+# survivors. A module added here must also be built by the mutation slice
+# (src/lib.rs, ci/mutation_slice/). A mutant no test can tell from the original
+# is excused in mutation_equivalents.toml, not here.
+examine_globs = [
+    "src/auth/**",
+    "src/cli/auditcanonical.rs",
+    "src/controlchannel/**",
+    "src/deckmux/**",
+    "src/frames/**",
+    "src/policy/**",
+    "src/redaction/**",
+    "src/sanitizer/**",
+]

@@ -139,6 +139,8 @@ overflow-checks = true
 
 [lints.rust]
 unsafe_code = "forbid"
+# Set by ci/mutation_gate.sh; see src/lib.rs.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(mutation_slice)", "cfg(mutation_core)"] }
 missing_docs = "deny"
 unused_must_use = "deny"
 unreachable_pub = "warn"

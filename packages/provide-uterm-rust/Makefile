@@ -11,6 +11,8 @@ CARGO ?= cargo
 COVER_THRESHOLD ?= 96
 # Seconds each fuzz target runs under `make fuzz-smoke`.
 FUZZ_SECONDS ?= 20
+# Arguments for ci/mutation_gate.py.
+GATE_ARGS ?=
 
 .PHONY: fmt fmt-check lint test doc cover deny audit machete fuzz-smoke \
         mutation-gate build-binaries build-live-driver package-check quality-gate
@@ -54,9 +56,10 @@ fuzz-smoke:
 
 # cargo-mutants over the security/wire perimeter (ci/mutation_gate.sh). Kept
 # out of quality-gate for the same reason as the Go and C# mutation gates:
-# it rebuilds per mutant.
+# it rebuilds per mutant. GATE_ARGS="--changed-only --base-ref REF" tests only
+# the lines changed since REF; --file GLOB one part of the perimeter.
 mutation-gate:
-	bash ci/mutation_gate.sh
+	bash ci/mutation_gate.sh $(GATE_ARGS)
 
 build-binaries:
 	$(CARGO) build --release --bins

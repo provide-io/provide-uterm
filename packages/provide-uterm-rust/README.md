@@ -332,7 +332,8 @@ What each port serves is in the repository's
 
 `make quality-gate` runs formatting, lints, tests, rustdoc, a line-coverage
 floor and the supply-chain checks; `make fuzz-smoke` runs each fuzz target
-briefly. Porting rules are in
+briefly, and `make mutation-gate` changes the security-critical modules one
+operator at a time and fails if the tests do not notice. Porting rules are in
 [`PORTING.md`](https://github.com/provide-io/provide-uterm/blob/main/packages/provide-uterm-rust/PORTING.md).
 
 ## Licence

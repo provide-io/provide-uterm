@@ -11,6 +11,7 @@ use crate::deckmux::{
     identity_as_principal, AnonConn, Broadcaster, Conn, DeckMuxError, DeckMuxPresence, Principal,
     QueueMode, ResolvedIdentity,
 };
+#[cfg(not(mutation_core))]
 use crate::hub::encode_worker_frame;
 use crate::pycompat::loads;
 
@@ -466,6 +467,7 @@ fn update_wire_golden() {
     }
 }
 
+#[cfg(not(mutation_core))]
 #[test]
 fn update_numbers_golden() {
     for row in updates("update_numbers", 25) {
@@ -475,4 +477,9 @@ fn update_numbers_golden() {
         assert_eq!(json!(sent), row["sent"], "{raw}");
         assert_eq!(reset, row["warning_reset"], "{raw}");
     }
+}
+
+#[test]
+fn a_principal_need_not_have_a_name() {
+    assert_eq!(SubjectOnly.display_name(), None);
 }
