@@ -80,7 +80,7 @@ func TestColorsThatATableDoesNotHave(t *testing.T) {
 	control := bytes.LastIndex(data, []byte{0x21, 0xf9, 4})
 	for index, want := range map[byte]color.RGBA{0: red, 2: red, 255: red} {
 		data[control+6] = index
-		if got := gifHiddenColors(data); len(got) != 2 || got[0] != nil || got[1] == nil || *got[1] != want {
+		if got, _ := gifHiddenColors(data); len(got) != 2 || got[0] != nil || got[1] == nil || *got[1] != want {
 			t.Errorf("transparent index %d: %v, want %v", index, got, want)
 		}
 	}

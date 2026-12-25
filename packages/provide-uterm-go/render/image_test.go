@@ -186,11 +186,11 @@ func aGIF(t *testing.T, n, width, height int) []byte {
 func TestGIFFramesAreCounted(t *testing.T) {
 	animation := aGIF(t, 3, 2, 2)
 	// The pictures' own colours instead of the ones they share.
-	if got := len(gifHiddenColors(animation)); got != 3 {
+	if got, fit := gifHiddenColors(animation); len(got) != 3 || !fit {
 		t.Errorf("%d frames, want 3", got)
 	}
 	for end := range animation {
-		if got := len(gifHiddenColors(animation[:end])); got > 3 {
+		if got, _ := gifHiddenColors(animation[:end]); len(got) > 3 {
 			t.Errorf("%d frames in the first %d bytes", got, end)
 		}
 	}
