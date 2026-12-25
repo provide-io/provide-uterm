@@ -13,7 +13,7 @@
  * the point of a port is that it refuses the same things.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   ByteReader,
@@ -334,10 +334,46 @@ describe("the session", () => {
     await expect(settled(head)).resolves.toBeDefined();
   });
 
-  it("ends the loop on a server message it cannot skip blindly", async () => {
-    // Bell carries no length; guessing one would desynchronise the stream.
-    const session = await settled(Buffer.from([2]));
+  /** ServerCutText that says it is `length` long, with `text` behind it. */
+  function cutText(length: number, text: Uint8Array): Buffer {
+    const head = Buffer.alloc(8);
+    head.writeUInt8(3, 0);
+    head.writeUInt32BE(length, 4);
+    return Buffer.concat([head, text]);
+  }
+
+  it.each([
+    ["Bell", Buffer.from([2])],
+    ["ServerCutText", cutText(5, Buffer.from("hello"))],
+    ["ServerCutText with nothing in it", cutText(0, Buffer.alloc(0))],
+    ["the longest ServerCutText", cutText(1 << 20, Buffer.alloc(1 << 20, 0))],
+    ["SetColourMapEntries", Buffer.concat([Buffer.from([1, 0, 0, 7, 0, 2]), Buffer.alloc(12, 9)])],
+  ])("keeps tracking the screen past %s", async (_name, message) => {
+    const update = rawUpdate(0, 0, 1, 1, Buffer.from([10, 20, 30, 0]));
+    const session = await settled(Buffer.concat([message, message, update]));
+    expect([...session.screenshot().pixels.subarray(0, 4)]).toEqual([30, 20, 10, 255]);
+  });
+
+  it.each([
+    ["a ServerCutText over the limit", cutText((1 << 20) + 1, Buffer.alloc((1 << 20) + 1))],
+    ["a message it does not know", Buffer.from([250])],
+  ])("ends the loop on %s", async (_name, message) => {
+    const update = rawUpdate(0, 0, 1, 1, Buffer.from([10, 20, 30, 0]));
+    const session = await settled(Buffer.concat([message, update]));
     expect(session.screenshot().pixels[0]).toBe(0);
+  });
+
+  it("holds no more than one chunk of a cut text it is reading past", async () => {
+    const stream = new ScriptedStream();
+    const reader = new ByteReader(stream);
+    const session = new RfbGraphicalSession(stream, reader, 4, 2);
+    const read = vi.spyOn(reader, "read");
+    stream.push(cutText(200_000, Buffer.alloc(200_000)));
+    stream.push(rawUpdate(0, 0, 1, 1, Buffer.from([10, 20, 30, 0])));
+    stream.end();
+    await session.settled;
+    expect(session.screenshot().pixels[0]).toBe(30);
+    expect(Math.max(...read.mock.calls.map(([count]) => count))).toBeLessThanOrEqual(65_536);
   });
 
   it("writes input to the wire and refuses it after close", async () => {

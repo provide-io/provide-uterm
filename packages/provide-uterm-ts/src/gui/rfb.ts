@@ -22,6 +22,7 @@
 
 import { connect as netConnect, type Socket } from "node:net";
 
+import { MAX_CUT_TEXT } from "../vnc/rfb-filter.js";
 import { type GraphicalSession, MAX_DIMENSION, RgbaImage } from "./session.js";
 
 /** Encodings this client asks for, in preference order. */
@@ -32,6 +33,12 @@ export const ENCODING_COPY_RECT = 1;
 export const SECURITY_NONE = 1;
 
 const MSG_FRAMEBUFFER_UPDATE = 0;
+const MSG_SET_COLOUR_MAP = 1;
+const MSG_BELL = 2;
+const MSG_SERVER_CUT_TEXT = 3;
+
+/** The most held at once of a message that is only read past. */
+const SKIP_CHUNK = 65_536;
 
 /** Refuse absurd values from a hostile or broken server before allocating. */
 const MAX_RECTS = 4096;
@@ -266,9 +273,8 @@ export class RfbGraphicalSession implements GraphicalSession {
       while (!this.#closed) {
         const messageType = (await this.#reader.read(1))[0] as number;
         if (messageType !== MSG_FRAMEBUFFER_UPDATE) {
-          // Bell and ServerCutText carry no length we can skip blindly, so
-          // stopping beats guessing and desynchronising the stream.
-          return;
+          await this.#skipMessage(messageType);
+          continue;
         }
         const rectCount = (await this.#reader.read(3)).readUInt16BE(1);
         if (rectCount > MAX_RECTS) {
@@ -285,6 +291,32 @@ export class RfbGraphicalSession implements GraphicalSession {
       // Teardown and peer loss look the same here; both end the loop.
     } finally {
       this.#closed = true;
+    }
+  }
+
+  /** Read past a message that draws nothing, up to the start of the next one. */
+  async #skipMessage(messageType: number): Promise<void> {
+    if (messageType === MSG_BELL) {
+      return;
+    }
+    if (messageType === MSG_SET_COLOUR_MAP) {
+      await this.#skip((await this.#reader.read(5)).readUInt16BE(3) * 6);
+      return;
+    }
+    if (messageType !== MSG_SERVER_CUT_TEXT) {
+      // Where it ends is unknown, and guessing would desynchronise the stream.
+      throw new Error(`unknown RFB server message: ${messageType}`);
+    }
+    const length = (await this.#reader.read(7)).readUInt32BE(3);
+    if (length > MAX_CUT_TEXT) {
+      throw new Error(`ServerCutText too large: ${length}`);
+    }
+    await this.#skip(length);
+  }
+
+  async #skip(count: number): Promise<void> {
+    for (let left = count; left > 0; left -= SKIP_CHUNK) {
+      await this.#reader.read(Math.min(left, SKIP_CHUNK));
     }
   }
 
