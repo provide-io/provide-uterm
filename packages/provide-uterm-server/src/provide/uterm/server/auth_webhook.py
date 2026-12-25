@@ -105,7 +105,6 @@ class WebhookIdentityProvider(IdentityProvider):
         url: str,
         secret: str | None = None,
         timeout_s: float = 2.0,
-        on_failure: str = "deny",
         require_signed_response: bool = True,
         forward_headers: frozenset[str] | None = None,
         forward_cookies: frozenset[str] | None = None,
@@ -116,15 +115,8 @@ class WebhookIdentityProvider(IdentityProvider):
         self._egress_proxy_url = egress_proxy_url
         self.secret = secret
         self.timeout_s = timeout_s
-        # Finding #7: webhook-down behaviour.  ``"deny"`` (the default) returns
-        # ``None`` so the caller falls through to anonymous and the request is
-        # rejected by the auth gate.  ``"viewer"`` preserves the legacy
-        # fail-open behaviour for callers that explicitly want it.
-        if on_failure not in {"deny", "viewer"}:
-            raise ValueError(f"on_failure must be 'deny' or 'viewer'; got {on_failure!r}")
-        self.on_failure = on_failure
         # 1f: when True, the webhook's RESPONSE must carry a valid HMAC signature
-        # (over the raw response bytes) or the resolution falls into ``on_failure``.
+        # (over the raw response bytes) or nobody is resolved.
         self.require_signed_response = require_signed_response
         # 1d: only these request headers/cookies are forwarded to the external
         # IdP — never the full request set. Empty = forward nothing (secure
@@ -132,7 +124,7 @@ class WebhookIdentityProvider(IdentityProvider):
         self.forward_headers = forward_headers if forward_headers is not None else frozenset()
         self.forward_cookies = forward_cookies if forward_cookies is not None else frozenset()
         # L9 layer 3: when True, the IdP RESPONSE must echo the per-request nonce
-        # (matching) or the resolution falls into on_failure. Defaults False for
+        # (matching) or nobody is resolved. Defaults False for
         # backward-compat — an IdP that doesn't echo the nonce is still protected
         # by the per-instance replay cache (layer 1). Set True for HA / strict
         # request↔response binding where the per-instance cache isn't shared.
@@ -200,7 +192,7 @@ class WebhookIdentityProvider(IdentityProvider):
             # over the RAW response bytes (resp.content) BEFORE trusting any
             # of its fields — a MITM/compromised transport could otherwise
             # forge a principal. A failed check raises into the except below
-            # so the on_failure (deny/viewer) + audit path fires. The
+            # so the refusal is audited. The
             # principal is then built from json.loads(resp.content) so the
             # parsed data and the verified bytes can never diverge.
             if self.require_signed_response:
@@ -248,18 +240,17 @@ class WebhookIdentityProvider(IdentityProvider):
         except Exception as exc:
             shown, error = display_url(self.url), _http.error_text(exc)
             logger.warning(
-                "webhook_auth_failed url=%s error=%s on_failure=%s",
+                "webhook_auth_failed url=%s error=%s",
                 shown,
                 error,
-                self.on_failure,
             )
-            # Surface the fail-open/attack signal in the structured audit
+            # Surface the outage/attack signal in the structured audit
             # trail. Deliberately exclude the signing secret and raw request
             # headers from the detail so they never reach the audit log.
             audit_event(
                 "auth.webhook_idp_failure",
-                detail={"url": shown, "on_failure": self.on_failure, "error": error},
+                detail={"url": shown, "error": error},
             )
-            if self.on_failure == "viewer":
-                return Principal(subject_id="anonymous", roles=frozenset({"viewer"}), scopes=frozenset())
+            # Finding #7: the caller is nobody, and the auth gate refuses it. An IdP
+            # that answers "no" ends up here just as one that is down.
             return None

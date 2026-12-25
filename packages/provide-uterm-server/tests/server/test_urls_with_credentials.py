@@ -120,8 +120,8 @@ class TestAWebhookThatFails:
             await WebhookIdentityProvider(url, "s" * 32).resolve_principal(SimpleNamespace(headers={}, cookies={}))
             is None
         )
-        assert audited == [{"url": display_url(url), "on_failure": "deny", "error": error}]
-        assert f"webhook_auth_failed url={display_url(url)} error={error} on_failure=deny" in caplog.text
+        assert audited == [{"url": display_url(url), "error": error}]
+        assert f"webhook_auth_failed url={display_url(url)} error={error}" in caplog.text
         assert PASSWORD not in caplog.text
 
     async def test_the_relay(self, url: str, error: str, caplog: pytest.LogCaptureFixture) -> None:

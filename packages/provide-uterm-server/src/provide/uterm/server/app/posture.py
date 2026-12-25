@@ -32,8 +32,6 @@ def compute_security_posture(config: ServerConfig) -> dict[str, object]:
       * ``auth.mode=dev_token`` — stub-IdP dev auth (startup-gated to loopback).
       * ``security.mode=dev`` — strips HSTS/CSP/X-Frame-Options (startup-gated
         to loopback unless acknowledged).
-      * ``auth.webhook_idp_on_failure=viewer`` — fail-open to an anonymous
-        viewer principal when the webhook IdP errors.
       * ``auth.header_mode_acknowledged`` — only weakening when paired with
         ``auth.mode=header`` (it acknowledges trusting X-Uterm-Role from
         callers); inert otherwise.
@@ -68,10 +66,6 @@ def compute_security_posture(config: ServerConfig) -> dict[str, object]:
         # the relaxed header set (i.e. security.mode=dev).
         if config.security.dev_mode_acknowledged:
             dev_opt_outs.append("security.dev_mode_acknowledged")
-
-    if str(getattr(config.auth, "webhook_idp_on_failure", "deny")).strip().lower() == "viewer":
-        dev_opt_outs.append("auth.webhook_idp_on_failure=viewer")
-        warnings.append("anonymous-viewer IDP fallback is enabled (webhook_idp_on_failure=viewer)")
 
     # 1f: webhook IdP without response-signature verification → a forged response
     # can mint a principal. Only a weakening opt-out for the webhook provider.

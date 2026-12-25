@@ -67,7 +67,7 @@ def _signed_response(
 @http_mock.mock
 async def test_replayed_response_within_window_rejected(monkeypatch) -> None:
     """RED: a captured signed response replayed verbatim within the freshness
-    window must be rejected the second time (lands in on_failure → None)."""
+    window must be rejected the second time (→ None)."""
     import provide.uterm.server.auth as auth_mod
 
     frozen = 1_000_000.0

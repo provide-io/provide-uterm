@@ -215,39 +215,19 @@ def test_relaxed_security_headers_are_refused_on_a_routable_host() -> None:
     )
 
 
-_FAILS_OPEN = {"webhook_idp_on_failure": "viewer"}
-
-
-@pytest.mark.parametrize(
-    ("changes", "message"),
-    [
-        (
-            _FAILS_OPEN,
-            (
-                "auth.webhook_idp_on_failure='viewer': this fails open to an anonymous "
-                "viewer principal whenever the webhook IdP errors (timeout, HTTP error, "
-                "network down). Use auth.webhook_idp_on_failure='deny', or set "
-                "environment='dev' to intentionally accept the fail-open behaviour."
-            ),
-        ),
-        (
-            _UNSIGNED,
-            (
-                "auth.identity_provider='webhook' with auth.webhook_idp_require_signed_response=false: "
-                "an unsigned IdP response can be forged in transit to mint any principal. Set "
-                "auth.webhook_idp_require_signed_response=true (with auth.webhook_idp_secret), or set "
-                "environment='dev' to intentionally accept the unverified-response behaviour."
-            ),
-        ),
-    ],
-)
-def test_production_does_not_take_a_weak_identity_provider(changes: dict[str, Any], message: str) -> None:
+def test_production_does_not_take_a_weak_identity_provider() -> None:
     production, dev = {"environment": "production"}, {"environment": "dev"}
     with pytest.raises(ValueError) as refused:
-        startup._validate_environment_profile(_config(config=production, **changes))
-    assert str(refused.value) == f"environment='production' on a non-loopback bind refuses {message}"
-    startup._validate_environment_profile(_config(config=dev, **changes))
-    startup._validate_environment_profile(_config("127.0.0.1", config=production, **changes))
+        startup._validate_environment_profile(_config(config=production, **_UNSIGNED))
+    assert str(refused.value) == (
+        "environment='production' on a non-loopback bind refuses "
+        "auth.identity_provider='webhook' with auth.webhook_idp_require_signed_response=false: "
+        "an unsigned IdP response can be forged in transit to mint any principal. Set "
+        "auth.webhook_idp_require_signed_response=true (with auth.webhook_idp_secret), or set "
+        "environment='dev' to intentionally accept the unverified-response behaviour."
+    )
+    startup._validate_environment_profile(_config(config=dev, **_UNSIGNED))
+    startup._validate_environment_profile(_config("127.0.0.1", config=production, **_UNSIGNED))
 
 
 @pytest.mark.parametrize("changes", [{}, _WEBHOOK, {"webhook_idp_require_signed_response": False}])

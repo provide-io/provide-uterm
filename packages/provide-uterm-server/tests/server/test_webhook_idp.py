@@ -4,8 +4,11 @@
 #
 import httpx2
 import pytest
+from starlette.testclient import TestClient
 
+from provide.uterm.server.app import create_server_app
 from provide.uterm.server.auth import WebhookIdentityProvider, _filter_known_roles
+from provide.uterm.server.config import config_from_mapping
 from provide.uterm.server.webhook_signing import verify_webhook_signature
 from tests.helpers import http_mock
 
@@ -66,7 +69,7 @@ async def test_webhook_idp_resolve_success():
 @pytest.mark.asyncio
 @http_mock.mock
 async def test_webhook_idp_resolve_error():
-    """Finding #7: default failure mode is ``deny`` → None (was: viewer)."""
+    """Finding #7: the caller is nobody (was: a viewer)."""
     url = "https://auth.example.com/resolve"
     idp = WebhookIdentityProvider(url=url)
 
@@ -83,7 +86,7 @@ async def test_webhook_idp_resolve_error():
 @pytest.mark.asyncio
 @http_mock.mock
 async def test_webhook_idp_resolve_timeout():
-    """Finding #7: default failure mode is ``deny`` → None on timeout."""
+    """Finding #7: the caller is nobody on a timeout too."""
     url = "https://auth.example.com/resolve"
     idp = WebhookIdentityProvider(url=url, timeout_s=0.1)
 
@@ -95,25 +98,6 @@ async def test_webhook_idp_resolve_timeout():
 
     principal = await idp.resolve_principal(MockConnection())
     assert principal is None
-
-
-@pytest.mark.asyncio
-@http_mock.mock
-async def test_webhook_idp_resolve_error_viewer_on_failure():
-    """Finding #7: ``on_failure='viewer'`` preserves legacy fail-open."""
-    url = "https://auth.example.com/resolve"
-    idp = WebhookIdentityProvider(url=url, on_failure="viewer")
-
-    http_mock.post(url).mock(return_value=httpx2.Response(500))
-
-    class MockConnection:
-        headers = {}
-        cookies = {}
-
-    principal = await idp.resolve_principal(MockConnection())
-    assert principal is not None
-    assert principal.subject_id == "anonymous"
-    assert "viewer" in principal.roles
 
 
 @pytest.mark.asyncio
@@ -241,7 +225,7 @@ async def test_webhook_idp_failure_emits_audit_event(monkeypatch):
     import provide.uterm.server.auth as auth_mod
 
     url = "https://auth.example.com/resolve"
-    idp = WebhookIdentityProvider(url=url, on_failure="deny")
+    idp = WebhookIdentityProvider(url=url)
 
     http_mock.post(url).mock(side_effect=httpx2.ConnectError("network down"))
 
@@ -263,8 +247,7 @@ async def test_webhook_idp_failure_emits_audit_event(monkeypatch):
     assert "auth.webhook_idp_failure" in actions
     detail = next(kw["detail"] for a, kw in captured if a == "auth.webhook_idp_failure")
     assert detail["url"] == url
-    assert detail["on_failure"] == "deny"
-    assert "error" in detail
+    assert set(detail) == {"url", "error"}
     # The signed secret must never appear in the audit detail.
     assert "secret" not in detail
 
@@ -294,3 +277,44 @@ async def test_webhook_idp_no_secret_sends_no_signing_headers():
     assert "X-Webhook-Secret" not in req.headers
     assert "X-Uterm-Signature" not in req.headers
     assert "X-Uterm-Timestamp" not in req.headers
+
+
+_IDP_URL = "https://auth.example.com/resolve"
+_SOMEBODY = {"subject_id": "mallory", "roles": ["admin"]}
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        httpx2.Response(401, json=_SOMEBODY),
+        httpx2.Response(403, json=_SOMEBODY),
+        httpx2.Response(500, json=_SOMEBODY),
+        httpx2.Response(307, json=_SOMEBODY, headers={"location": "https://other.example.com/"}),
+        httpx2.Response(200, content=b""),
+        httpx2.Response(200, content=b"no json"),
+        httpx2.Response(200, json=[_SOMEBODY]),
+        httpx2.Response(200, json=None),
+        httpx2.Response(200, json={"roles": ["admin"]}),
+        httpx2.TimeoutException("too slow"),
+        httpx2.ConnectError("nobody there"),
+    ],
+)
+@http_mock.mock
+def test_whoever_the_idp_does_not_vouch_for_is_refused(answer: httpx2.Response | Exception) -> None:
+    route = http_mock.post(_IDP_URL)
+    if isinstance(answer, Exception):
+        route.mock(side_effect=answer)
+    else:
+        route.mock(return_value=answer)
+    auth = {"identity_provider": "webhook", "webhook_idp_url": _IDP_URL, "webhook_idp_require_signed_response": False}
+    app = create_server_app(config_from_mapping({"auth": {"mode": "dev_token", **auth}}), api_only=True)
+    client = TestClient(app)
+    client.headers.clear()
+    assert client.get("/api/sessions").status_code == 401
+    assert client.get("/api/sessions", headers={"Authorization": "Bearer token"}).status_code == 401
+
+
+def test_there_is_no_setting_for_what_to_do_when_the_idp_fails() -> None:
+    with pytest.raises(ValueError, match="Extra inputs are not permitted") as refused:
+        config_from_mapping({"auth": {"webhook_idp_on_failure": "deny"}})
+    assert "auth.webhook_idp_on_failure" in str(refused.value.__cause__)
