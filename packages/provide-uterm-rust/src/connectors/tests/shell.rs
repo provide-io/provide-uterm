@@ -4,12 +4,15 @@
 //! `pty_test.go`, `pty_failure_test.go` and `shell_test.go`, with real
 //! children. None may outlive its test.
 
-use rustix::process::{test_kill_process, test_kill_process_group, Pid};
+use rustix::process::{test_kill_process, Pid};
 use serde_json::json;
 
 use super::super::{build, PtyTransport};
 use super::*;
-use crate::processgroup::tests::{nobody_is_left, FORKING};
+use crate::processgroup::{
+    self,
+    tests::{nobody_is_left, FORKING},
+};
 use crate::transports::CloseInitiator;
 
 fn argv(command: &[&str]) -> Vec<String> {
@@ -161,7 +164,7 @@ async fn a_child_that_stops_reading_is_given_up_on() {
     assert!(!transport.is_connected());
     // The `sleep` as well as the shell that ran it.
     eventually("the group is gone", || {
-        test_kill_process_group(group).is_err()
+        !processgroup::is_alive(group.as_raw_pid())
     })
     .await;
 }
@@ -173,7 +176,7 @@ async fn a_dropped_transport_takes_its_children_along() {
     let group = pid(&transport);
     drop(transport);
     eventually("the group is gone", || {
-        test_kill_process_group(group).is_err()
+        !processgroup::is_alive(group.as_raw_pid())
     })
     .await;
 }
