@@ -242,6 +242,8 @@ public sealed partial class UtermServer
             await _deps.Hub.BroadcastHijackStateAsync(workerId, CancellationToken.None)
                 .ConfigureAwait(false);
 
+            RemoveOnceAbandoned(workerId);
+
             // A worker nobody registered leaves no state once nobody is there.
             if (!_deps.Registry.TryGetDefinition(workerId, out _))
             {

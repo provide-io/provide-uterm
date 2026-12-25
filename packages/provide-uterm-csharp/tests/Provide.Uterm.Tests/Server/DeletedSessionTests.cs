@@ -56,4 +56,57 @@ public sealed class DeletedSessionTests
 
         Assert.NotNull(message);
     }
+
+    /// <summary>
+    /// A session made for whoever asked goes once nobody watches it, a while after so that
+    /// a page may be reloaded. One that is created to stay does.
+    /// </summary>
+    [Fact]
+    public async Task An_ephemeral_session_goes_with_its_last_browser()
+    {
+        await using var server = await C100Server.StartAsync(new() { Configure = c => c.Server.MaxSessions = 4 });
+        server.Server.EphemeralGrace = TimeSpan.FromMilliseconds(300);
+        using var admin = server.Http(server.AdminToken);
+        var made = await C100Server.ReadJsonAsync(await admin.PostAsync("/api/connect", C100Server.Json(new { connector_type = "shell" })));
+        var id = made.GetProperty("session_id").GetString()!;
+
+        await VisitAsync(server, id);
+        using (var reloaded = await server.BrowserAsync(server.AdminToken, id))
+        {
+            await C100Server.NextMessageAsync(reloaded);
+            await Task.Delay(600);
+            Assert.True(server.Deps.Registry.TryGetDefinition(id, out _));
+        }
+
+        await VisitAsync(server, C100Server.Session);
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (server.Deps.Registry.TryGetDefinition(id, out _) && DateTime.UtcNow < deadline) await Task.Delay(20);
+        Assert.False(server.Deps.Registry.TryGetDefinition(id, out _));
+        Assert.Null(server.Hub.Registry.Get(id));
+        await Task.Delay(600);
+        Assert.True(server.Deps.Registry.TryGetDefinition(C100Server.Session, out _));
+    }
+
+    /// <summary>What was made again under the name meanwhile is another session.</summary>
+    [Fact]
+    public async Task What_took_its_name_meanwhile_stays()
+    {
+        await using var server = await C100Server.StartAsync();
+        server.Server.EphemeralGrace = TimeSpan.FromMilliseconds(500);
+        using var admin = server.Http(server.AdminToken);
+        var body = new { session_id = "again", ephemeral = true };
+        (await admin.PostAsync("/api/sessions", C100Server.Json(body))).EnsureSuccessStatusCode();
+        await VisitAsync(server, "again");
+        (await admin.DeleteAsync("/api/sessions/again")).EnsureSuccessStatusCode();
+        (await admin.PostAsync("/api/sessions", C100Server.Json(body))).EnsureSuccessStatusCode();
+        await Task.Delay(1000);
+        Assert.True(server.Deps.Registry.TryGetDefinition("again", out _));
+    }
+
+    private static async Task VisitAsync(C100Server server, string id)
+    {
+        using var browser = await server.BrowserAsync(server.AdminToken, id);
+        await C100Server.NextMessageAsync(browser);
+        await browser.CloseAsync(System.Net.WebSockets.WebSocketCloseStatus.NormalClosure, "", CancellationToken.None);
+    }
 }

@@ -379,7 +379,8 @@ public sealed partial class UtermServer
     /// Delete a session, with what opens it, and retire its recording, holding the id until both
     /// are done. False when another delete of the id is already under way.
     /// </summary>
-    private async Task<bool> DeleteSessionAsync(string sessionId)
+    /// <param name="only">Delete no session but this one, whatever has the id now.</param>
+    private async Task<bool> DeleteSessionAsync(string sessionId, SessionDefinition? only = null)
     {
         if (!TryReserveId(sessionId))
         {
@@ -388,6 +389,11 @@ public sealed partial class UtermServer
 
         try
         {
+            if (only is not null && !(_deps.Registry.TryGetDefinition(sessionId, out var held) && ReferenceEquals(held, only)))
+            {
+                return false;
+            }
+
             var existed = _deps.Registry.Delete(sessionId);
             DropTunnelTokens(sessionId);
             await StopLiveConnectorAsync(sessionId).ConfigureAwait(false);

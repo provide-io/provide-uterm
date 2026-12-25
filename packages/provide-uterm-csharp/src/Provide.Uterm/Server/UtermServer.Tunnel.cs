@@ -94,6 +94,10 @@ public sealed partial class UtermServer
             SessionId = tunnelId,
             DisplayName = displayName,
             ConnectorType = "websocket",
+            ConnectorConfig = new() { ["tunnel_type"] = tunnelType },
+            AutoStart = false,
+            Ephemeral = true,
+            RecordingEnabled = true,
             Visibility = "private",
             Owner = p.SubjectId,
         });
