@@ -41,8 +41,63 @@ public sealed class SqliteControlPlaneTests
     [InlineData("sqlite:///tmp/cp.db", "/tmp/cp.db")]
     [InlineData("sqlite+aiosqlite:///tmp/cp.db", "/tmp/cp.db")]
     [InlineData("/var/lib/cp.db", "/var/lib/cp.db")]
+    [InlineData("sqlite://:memory:", ":memory:")]
+    [InlineData("sqlite:///:memory:", ":memory:")]
+    [InlineData("sqlite://", ":memory:")]
+    [InlineData("sqlite:", ":memory:")]
+    [InlineData("SQLite:///tmp/db", "/tmp/db")]
+    [InlineData("sqlite:///x/y.db?mode=ro#f", "/x/y.db")]
+    [InlineData("sqlite:///C:/Users/cp.db", "C:/Users/cp.db")]
+    [InlineData("sqlite:///C:", "C:")]
+    [InlineData("sqlite://C:/Users/cp.db", "C:/Users/cp.db")]
+    [InlineData("sqlite:///a%20b/%C3%A9.db", "/a b/\u00e9.db")]
+    [InlineData("sqlite:///%25zz", "/%zz")]
+    [InlineData("sqlite:///%2541", "/%41")]
+    [InlineData("sqlite:///%4", "/%4")]
     public void ResolveDatabasePath_NormalizesUrls(string input, string expected) =>
         Assert.Equal(expected, SqliteEngine.ResolveDatabasePath(input));
+
+    /// <summary>
+    /// Another database's URL is a mistake, not a file: taken as a path it made
+    /// directories named after its password, and an empty database in them.
+    /// </summary>
+    [Theory]
+    [InlineData("postgres://user:hunter2@host/db")] // pragma: allowlist secret
+    [InlineData("postgresql+asyncpg://user:hunter2@host/db")] // pragma: allowlist secret
+    [InlineData("MYSQL://hunter2")]
+    [InlineData("file:///hunter2.db")]
+    [InlineData("sqlite3:///hunter2.db")]
+    [InlineData(" sqlite:///hunter2.db")]
+    [InlineData("://hunter2")]
+    public async Task The_url_of_another_database_is_refused(string url)
+    {
+        var error = await Assert.ThrowsAsync<SqliteConnectionException>(() => new SqliteEngine(url).OpenAsync());
+        Assert.Contains("sqlite:///path/to/db", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("hunter2", error.ToString(), StringComparison.Ordinal);
+    }
+
+    /// <summary>Almost always the 2-slash form written for the 3-slash one; the host was dropped.</summary>
+    [Theory]
+    [InlineData("sqlite://hunter2/cp.db")]
+    [InlineData("sqlite://hunter2.db")]
+    [InlineData("sqlite://user:hunter2@host/cp.db")] // pragma: allowlist secret
+    public void A_sqlite_url_that_names_a_host_is_refused(string url)
+    {
+        var error = Assert.Throws<SqliteConnectionException>(() => SqliteEngine.ResolveDatabasePath(url));
+        Assert.Contains("host component", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("hunter2", error.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>A drive is no scheme, and a path may have anything in it.</summary>
+    [Theory]
+    [InlineData("C:/db/cp.db")]
+    [InlineData("C://db/cp.db")]
+    [InlineData("/srv/a://b.db")]
+    [InlineData("dir/a://b.db")]
+    [InlineData("a:b.db")]
+    [InlineData("relative.db")]
+    public void A_path_with_a_colon_in_it_is_a_path(string path) =>
+        Assert.Equal(path, SqliteEngine.ResolveDatabasePath(path));
 
     [Fact]
     public async Task Migrate_CreatesEveryTableAndRecordsVersions()
