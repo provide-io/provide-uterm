@@ -298,6 +298,10 @@ def test_too_many_rectangles_is_refused_before_the_loop() -> None:
     assert session._closed.is_set()
 
 
+def _colour_map(count: int) -> bytes:
+    return bytes([1, 0, 0, 0]) + struct.pack(">H", count)
+
+
 def _cut_text(length: int) -> bytes:
     return bytes([3, 0, 0, 0]) + struct.pack(">I", length)
 
@@ -309,6 +313,9 @@ def _cut_text(length: int) -> bytes:
         pytest.param(_cut_text(3) + b"abc", id="a copied selection"),
         pytest.param(_cut_text(0), id="an empty selection"),
         pytest.param(_cut_text(MAX_CUT_TEXT) + bytes(MAX_CUT_TEXT), id="as long a selection as is read"),
+        pytest.param(_colour_map(2) + bytes(12), id="a colour map"),
+        pytest.param(_colour_map(0), id="an empty colour map"),
+        pytest.param(_colour_map(0xFFFF) + bytes(0xFFFF * 6), id="the longest colour map there is"),
     ],
 )
 def test_messages_without_pixels_do_not_freeze_the_screen(message: bytes) -> None:
@@ -320,7 +327,7 @@ def test_messages_without_pixels_do_not_freeze_the_screen(message: bytes) -> Non
     "message",
     [
         pytest.param(_cut_text(MAX_CUT_TEXT + 1) + bytes(MAX_CUT_TEXT + 1), id="too long a selection"),
-        pytest.param(bytes([1]), id="a colour map, for a format we did not ask for"),
+        pytest.param(_colour_map(0xFFFF), id="a colour map that is cut short"),
         pytest.param(bytes([200]), id="an unknown message"),
     ],
 )

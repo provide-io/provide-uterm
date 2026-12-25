@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field
 from provide.telemetry import event, get_logger
 from provide.uterm.server import _http
 from provide.uterm.server._net import EgressRoute
+from provide.uterm.server.connector_secrets import display_url
 from provide.uterm.server.tracing import inject_trace_context
 from provide.uterm.server.webhook_signing import build_webhook_signature, response_signature_ok
 
@@ -312,7 +313,7 @@ class WebhookTelemetrySink(_GovernanceWebhook):
             await self._post(event.model_dump())
         except Exception as exc:
             # Fail-open: telemetry must never raise into the hub or block I/O.
-            _sink_logger.debug("telemetry_sink_error url=%s: %s", self.url, exc)
+            _sink_logger.debug("telemetry_sink_error url=%s: %s", display_url(self.url), _http.error_text(exc))
 
 
 # Standardized DAS Events for Terminal Sessions

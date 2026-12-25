@@ -37,6 +37,7 @@ from provide.uterm.control_channel import (
 )
 from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.server.bridge.models import _safe_int
+from provide.uterm.server.connector_secrets import display_url
 
 logger = get_logger(__name__)
 # Optional: websockets.exceptions.InvalidURI — used to detect malformed URLs
@@ -323,7 +324,7 @@ class TermBridge:
             logger.error(
                 "term_bridge_permanent_error worker_id=%s error=%s — malformed URL, stopping reconnect",
                 self._worker_id,
-                exc,
+                type(exc).__name__,
             )
             self._running = False
             return True
@@ -355,12 +356,13 @@ class TermBridge:
     async def _run(self) -> None:
         try:
             import websockets
+            from websockets.exceptions import InvalidProxy, InvalidURI
         except ImportError:  # pragma: no cover
             logger.warning("term_bridge_no_websockets worker_id=%s", self._worker_id)
             return
 
         url = _to_ws_url(self._manager_url, f"/ws/worker/{self._worker_id}/term")
-        logger.info("term_bridge_connecting worker_id=%s url=%s", self._worker_id, url)
+        logger.info("term_bridge_connecting worker_id=%s url=%s", self._worker_id, display_url(url))
 
         attempt = 0
         while self._running:
@@ -387,7 +389,8 @@ class TermBridge:
                 logger.warning(
                     "term_bridge_disconnected worker_id=%s error=%s attempt=%d",
                     self._worker_id,
-                    exc,
+                    # These two quote the URL they refuse.
+                    type(exc).__name__ if isinstance(exc, (InvalidURI, InvalidProxy)) else exc,
                     attempt,
                 )
                 # Permanent failures (auth rejected, wrong URL) will never resolve
