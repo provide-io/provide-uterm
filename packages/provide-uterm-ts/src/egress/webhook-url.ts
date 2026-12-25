@@ -6,7 +6,7 @@
 /**
  * Where a registered webhook is allowed to deliver to.
  *
- * Port of `validate_webhook_url` / `_address_allowed` / `_delivery_url_allowed`
+ * Port of `validate_webhook_url` / `_address_allowed` / `_delivery_addresses`
  * in `provide.uterm.server.webhooks`, against the contract in
  * `conformance/EGRESS_GUARD.md`.
  *
@@ -166,11 +166,14 @@ export interface WebhookEgressConfig {
   server: Readonly<Record<string, unknown>>;
 }
 
-/** A destination that passed, and whether it is local to the server. */
+/** Where a destination that passed may be dialled, and whether that is local to the server. */
 interface WebhookTarget {
-  url: string;
+  addresses: readonly string[];
   loopback: boolean;
 }
+
+/** What `localhost` and every name under it reach, without asking a resolver. */
+const LOCALHOST_ADDRESSES: readonly string[] = ["127.0.0.1", "::1"];
 
 const LOOPBACK_BIND_HOSTS: ReadonlySet<string> = new Set(LOOPBACK_HOSTS);
 
@@ -223,11 +226,17 @@ export function effectiveAllowLoopbackDestinations(config: WebhookEgressConfig):
  *   host, the host is refused, or it cannot be resolved.
  */
 export async function validateWebhookUrl(url: string, options: ValidateWebhookUrlOptions = {}): Promise<string> {
-  return (await inspectWebhookUrl(url, options)).url;
+  await inspectWebhookUrl(url, options);
+  return url;
 }
 
 /**
- * Whether a webhook may be delivered to this URL *right now*.
+ * The addresses a delivery to this URL may dial *right now*, or none.
+ *
+ * A delivery connects to these, in order, and to nothing else: a client that
+ * resolved the name again could be answered differently, and one that went
+ * through a proxy from the environment would leave the resolving to it. The
+ * `Host` header, TLS server name and certificate check stay those of the URL.
  *
  * Answers rather than throwing: delivery runs in a background task, where a
  * refusal is a counter and a log line and there is nobody to catch an
@@ -240,7 +249,10 @@ export async function validateWebhookUrl(url: string, options: ValidateWebhookUr
  * stops implying "only local callers exist" — and the share is issued long
  * after the configuration was loaded, so this cannot be decided any earlier.
  */
-export async function webhookDeliveryAllowed(url: string, options: WebhookDeliveryOptions = {}): Promise<boolean> {
+export async function webhookDeliveryAddresses(
+  url: string,
+  options: WebhookDeliveryOptions = {},
+): Promise<readonly string[]> {
   let target: WebhookTarget;
   try {
     target = await inspectWebhookUrl(url, options);
@@ -256,13 +268,13 @@ export async function webhookDeliveryAllowed(url: string, options: WebhookDelive
   if (target.loopback && options.tunnelShared === true) {
     return refuse(options, WEBHOOK_DELIVERY_BLOCKED_TUNNEL_TOTAL);
   }
-  return true;
+  return target.addresses;
 }
 
 /** Count a refused delivery, if anyone is counting, and refuse it. */
-function refuse(options: WebhookDeliveryOptions, metric: string): false {
+function refuse(options: WebhookDeliveryOptions, metric: string): readonly string[] {
   options.onMetric?.(metric, 1);
-  return false;
+  return [];
 }
 
 /**
@@ -286,7 +298,7 @@ async function inspectWebhookUrl(url: string, options: ValidateWebhookUrlOptions
     if (!allowLoopback) {
       throw new WebhookUrlError(NOT_ALLOWED);
     }
-    return { url, loopback: true };
+    return { addresses: LOCALHOST_ADDRESSES, loopback: true };
   }
   const literal = ipAddress(host);
   // A literal is not looked up: there is nothing to resolve, and a lookup
@@ -317,7 +329,7 @@ async function inspectWebhookUrl(url: string, options: ValidateWebhookUrlOptions
       throw new WebhookUrlError(NOT_ALLOWED);
     }
   }
-  return { url, loopback };
+  return { addresses, loopback };
 }
 
 /**

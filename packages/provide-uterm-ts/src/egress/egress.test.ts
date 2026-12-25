@@ -29,8 +29,8 @@ interface EgressGolden {
   malformed: {
     peer_error: string;
     peer_is_block: boolean;
-    webhook_no_scheme: string | null;
-    webhook_empty: string | null;
+    webhook_no_scheme: string;
+    webhook_empty: string;
   };
   metadata_ips: string[];
   nat64_prefix: string;
@@ -389,26 +389,34 @@ describe("assertWebhookTargetAllowed", () => {
     expect(record?.blocked).toContain("metadata");
   });
 
-  it("allows a url with no host to check", async () => {
-    // There is nothing to resolve, and refusing would break a caller that
-    // never meant to reach the network.
-    const record = golden.webhooks.find((entry) => entry.name === "a url with no host at all");
-    expect(record?.blocked).toBeNull();
-  });
-
   it("fails closed on a resolution failure", async () => {
     const record = golden.webhooks.find((entry) => entry.name === "a name that will not resolve");
     expect(record?.blocked).toContain("could not be resolved");
   });
 
-  it("allows a url it cannot parse at all", async () => {
-    // There is no host to check, and refusing would break a caller that never
-    // meant to reach the network.
-    expect(golden.malformed.webhook_no_scheme).toBeNull();
-    expect(golden.malformed.webhook_empty).toBeNull();
-    const { resolve } = resolver();
-    expect(await blockedAsync(() => assertWebhookTargetAllowed("not a url", { resolve }))).toBeNull();
-    expect(await blockedAsync(() => assertWebhookTargetAllowed("", { resolve }))).toBeNull();
+  it("refuses a url that names no host", async () => {
+    // Nothing was checked, so nothing may be sent. A WHATWG parser makes a host
+    // of the path when the authority is missing, and drops the one in the last.
+    const { calls, resolve } = resolver();
+    for (const url of [
+      "not a url",
+      "https:/decide",
+      "https:/decide?next=https://policy.example.org/",
+      "https://?a=b",
+      "https://user@/decide",
+      "file://localhost/etc/passwd",
+    ]) {
+      expect(await blockedAsync(() => assertWebhookTargetAllowed(url, { resolve }))).toBe(
+        `webhook target '${url}' has no host`,
+      );
+    }
+    expect(calls).toStrictEqual([]);
+    for (const [url, recorded] of [
+      ["not a url", golden.malformed.webhook_no_scheme],
+      ["", golden.malformed.webhook_empty],
+    ] as const) {
+      expect(await blockedAsync(() => assertWebhookTargetAllowed(url, { resolve }))).toBe(recorded);
+    }
   });
 
   it("resolves through the platform when given no resolver", async () => {

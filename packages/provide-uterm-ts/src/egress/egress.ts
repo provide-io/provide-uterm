@@ -295,6 +295,9 @@ export async function assertConnectorTargetAllowed(
   return addresses;
 }
 
+/** A URL that writes an authority, which WHATWG parsing would make up if it did not. */
+const HAS_AUTHORITY = /^\w+:\/\/[^/?#]/;
+
 /**
  * Validate a webhook URL's host.
  *
@@ -302,20 +305,16 @@ export async function assertConnectorTargetAllowed(
  * allowed, because a policy engine may be internal and HTTPS with
  * certificate validation covers the rest.
  *
- * @throws {EgressBlockedError} If the host is metadata, or cannot be resolved.
+ * @throws {EgressBlockedError} If the URL names no host, or the host is
+ *   metadata or cannot be resolved.
  */
 export async function assertWebhookTargetAllowed(
   url: string,
   options: { resolve?: Resolver; now?: () => number } = {},
 ): Promise<void> {
-  let host: string;
-  try {
-    host = new URL(url).hostname;
-  } catch {
-    return;
-  }
-  if (host === "") {
-    return;
+  const host = HAS_AUTHORITY.test(url) ? URL.parse(url)?.hostname : "";
+  if (!host) {
+    throw new EgressBlockedError(`webhook target '${url}' has no host`);
   }
   const clean = cleanEgressHost(host);
   const literal = ipAddress(clean);
