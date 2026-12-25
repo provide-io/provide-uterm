@@ -27,6 +27,7 @@ import (
 	"github.com/creack/pty"
 	xterm "golang.org/x/term"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/colors"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
@@ -576,5 +577,27 @@ func TestOpenShareSourceAttachOnATerminal(t *testing.T) {
 	}
 	if !reflect.DeepEqual(before, after) {
 		t.Fatal("Close did not restore the terminal state")
+	}
+}
+
+// What a command says about a URL it was given repeats none of its credentials.
+func TestCommandsRepeatNoCredentials(t *testing.T) {
+	const target = "ws://user:hunter2@h.example/ws?token=hunter2" // pragma: allowlist secret
+	servers, err := buildListenServers(listenOptions{
+		WSURL: target, Bind: "127.0.0.1", TelnetPort: freePort(t), SSHPort: freePort(t), ColorMode: "passthrough",
+	}, colors.ModePassthrough)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeAll(servers)
+	for _, s := range servers {
+		if !strings.Contains(s.banner, "ws://***@h.example/ws?***") || strings.Contains(s.banner, "hunter2") {
+			t.Error(s.banner)
+		}
+	}
+	for _, server := range []string{"http://user:hunter2@127.0.0.1:1", "http://127.0.0.1:hunter2"} { // pragma: allowlist secret
+		if _, err := createTunnel(context.Background(), server, nil, "", "ua"); err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%s: %v", server, err)
+		}
 	}
 }

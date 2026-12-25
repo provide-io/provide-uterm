@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
 )
 
@@ -192,7 +193,7 @@ func (s *inspectSession) writeDrop(ctx context.Context, w http.ResponseWriter, r
 func (s *inspectSession) writeBadGateway(w http.ResponseWriter, err error) {
 	w.Header().Set("Content-Type", "text/plain")
 	w.WriteHeader(http.StatusBadGateway)
-	_, _ = fmt.Fprintf(w, "Bad Gateway: %v", err)
+	_, _ = fmt.Fprintf(w, "Bad Gateway: %s", egress.ErrorText(err))
 }
 
 // receiveActions reads http_action / toggle messages from the tunnel and drives

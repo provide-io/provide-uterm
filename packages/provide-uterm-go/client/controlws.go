@@ -17,6 +17,7 @@ import (
 	ptel "github.com/provide-io/provide-telemetry/go"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
 // WSRole is the perspective of a control-channel WebSocket endpoint. It decides
@@ -167,8 +168,8 @@ func Dial(ctx context.Context, url string, opts *DialOptions) (*ControlWSClient,
 
 	conn, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: header})
 	if err != nil {
-		logger.Warn("ControlWSClient dial failed", "url", url, "error", err.Error())
-		return nil, fmt.Errorf("control-ws dial %s: %w", url, err)
+		logger.Warn("ControlWSClient dial failed", "url", egress.DisplayURL(url), "error", egress.ErrorText(err))
+		return nil, fmt.Errorf("control-ws dial %s: %s", egress.DisplayURL(url), egress.ErrorText(err))
 	}
 	conn.SetReadLimit(-1) // control/terminal frames can be large.
 

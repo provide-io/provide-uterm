@@ -311,12 +311,12 @@ func (p *PamIntegration) forwardToRelay(ctx context.Context, event map[string]an
 	url := strings.TrimRight(*p.cfg.RelayURL, "/") + "/api/pam-events"
 	body, err := json.Marshal(event)
 	if err != nil {
-		p.logger.Warn("pam_relay_forward_failed", "url", url, "error", err)
+		p.logger.Warn("pam_relay_forward_failed", "url", egress.DisplayURL(url), "error", egress.ErrorText(err))
 		return
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
-		p.logger.Warn("pam_relay_forward_failed", "url", url, "error", err)
+		p.logger.Warn("pam_relay_forward_failed", "url", egress.DisplayURL(url), "error", egress.ErrorText(err))
 		return
 	}
 	req.Header.Set("Content-Type", "application/json")
@@ -326,11 +326,11 @@ func (p *PamIntegration) forwardToRelay(ctx context.Context, event map[string]an
 	// address or a rebound name gets none.
 	var refused *EgressBlockedError
 	if errors.As(err, &refused) {
-		p.logger.Warn("pam_relay_forward_blocked", "url", url, "error", err)
+		p.logger.Warn("pam_relay_forward_blocked", "url", egress.DisplayURL(url), "error", err)
 		return
 	}
 	if err != nil {
-		p.logger.Warn("pam_relay_forward_failed", "url", url, "error", err)
+		p.logger.Warn("pam_relay_forward_failed", "url", egress.DisplayURL(url), "error", egress.ErrorText(err))
 		return
 	}
 	_ = resp.Body.Close()

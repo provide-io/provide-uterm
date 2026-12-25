@@ -119,10 +119,11 @@ func (w *WebhookIdentityProvider) Authenticate(ctx context.Context, req *Request
 	if err == nil {
 		return principal, nil
 	}
-	w.logger.Warn("webhook_auth_failed", "url", w.URL, "error", err, "on_failure", w.OnFailure)
+	shown, said := egress.DisplayURL(w.URL), egress.ErrorText(err)
+	w.logger.Warn("webhook_auth_failed", "url", shown, "error", said, "on_failure", w.OnFailure)
 	if w.auditHook != nil {
 		w.auditHook("auth.webhook_idp_failure",
-			map[string]any{"url": w.URL, "on_failure": w.OnFailure, "error": err.Error()})
+			map[string]any{"url": shown, "on_failure": w.OnFailure, "error": said})
 	}
 	if w.OnFailure == "viewer" {
 		return &Principal{SubjectID: "anonymous", Roles: NewSet("viewer"), Scopes: NewSet(), Claims: map[string]any{}}, nil

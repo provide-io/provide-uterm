@@ -6,8 +6,10 @@
 package egress
 
 import (
+	"errors"
 	"net/url"
 	"strconv"
+	"strings"
 )
 
 const urlMask = "***"
@@ -25,7 +27,10 @@ func DisplayURL(raw string) string {
 	if err != nil {
 		return urlMask
 	}
-	shown := parsed.Scheme + "://"
+	shown := ""
+	if parsed.Scheme != "" {
+		shown = parsed.Scheme + "://"
+	}
 	if parsed.User != nil {
 		shown += urlMask + "@"
 	}
@@ -37,4 +42,20 @@ func DisplayURL(raw string) string {
 		shown += "#" + urlMask
 	}
 	return shown
+}
+
+// ErrorText says what err says, without the URL that the errors of [net/url] and
+// [net/http] quote: what could not be read in it may be its password. Port of
+// _http.error_text.
+func ErrorText(err error) string {
+	text := err.Error()
+	var quoting *url.Error
+	if !errors.As(err, &quoting) {
+		return text
+	}
+	cause := "invalid URL"
+	if quoting.Op != "parse" {
+		cause = quoting.Err.Error()
+	}
+	return strings.ReplaceAll(text, quoting.Error(), cause)
 }
