@@ -376,8 +376,8 @@ public sealed partial class UtermServer
         });
 
     /// <summary>
-    /// Delete a session, with what opens it, and retire its recording, holding the id until both
-    /// are done. False when another delete of the id is already under way.
+    /// Delete a session, with what opens it and what listens to it, and retire its recording,
+    /// holding the id until all is done. Every way of ending a session comes through here. False when another delete of the id is already under way.
     /// </summary>
     /// <param name="only">Delete no session but this one, whatever has the id now.</param>
     private async Task<bool> DeleteSessionAsync(string sessionId, SessionDefinition? only = null)
@@ -396,6 +396,7 @@ public sealed partial class UtermServer
 
             var existed = _deps.Registry.Delete(sessionId);
             DropTunnelTokens(sessionId);
+            (_deps.Webhooks ?? _lazyWebhooks)?.UnregisterSession(sessionId);
             await StopLiveConnectorAsync(sessionId).ConfigureAwait(false);
             await RetireSessionRecordingAsync(sessionId).ConfigureAwait(false);
             return existed;

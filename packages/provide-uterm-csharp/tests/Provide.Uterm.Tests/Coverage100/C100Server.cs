@@ -101,7 +101,8 @@ internal sealed class C100Server : IAsyncDisposable
 
     public static ServerDeps Default(
         UtermServerConfig cfg, TermHub hub, ApiKeyStore? keys = null, IClock? clock = null, AuthorizationService? authz = null,
-        IRecordingStore? recording = null, MemoryTunnelStore? tunnels = null, TimeSpan? recordingSweep = null)
+        IRecordingStore? recording = null, MemoryTunnelStore? tunnels = null, TimeSpan? recordingSweep = null,
+        WebhookManager? webhooks = null)
     {
         keys ??= new ApiKeyStore();
         return new ServerDeps
@@ -118,6 +119,7 @@ internal sealed class C100Server : IAsyncDisposable
             Recording = recording,
             TunnelStore = tunnels,
             RecordingSweepInterval = recordingSweep,
+            Webhooks = webhooks,
         };
     }
 

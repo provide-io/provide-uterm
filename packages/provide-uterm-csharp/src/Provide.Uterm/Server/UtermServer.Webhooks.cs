@@ -67,6 +67,14 @@ public sealed partial class UtermServer
                 string.IsNullOrEmpty(secret) ? null : secret,
                 // The endpoint reads the session as whoever registered it may.
                 checkedPattern => _deps.Hub.EventViewFor(ReadsOutput(sessionId, p), checkedPattern));
+            // The session may have ended since it was looked up. Its webhooks go after it does,
+            // so one that was too late for that finds it gone here.
+            if (!(_deps.Registry.TryGetDefinition(sessionId, out var held) && ReferenceEquals(held, def)))
+            {
+                mgr.Unregister(cfg.WebhookId);
+                return DetailError(404, "unknown session: " + sessionId);
+            }
+
             return Results.Json(new
             {
                 webhook_id = cfg.WebhookId,
