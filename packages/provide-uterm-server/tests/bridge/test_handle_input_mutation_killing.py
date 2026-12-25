@@ -35,6 +35,7 @@ Documented equivalents (listed in ``mutation_equivalents.toml``):
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
@@ -134,6 +135,8 @@ class _Hub:
         self._input_buffers: dict[Any, str] = {}
         self.approval_store = _Store()
         self.browsers = {ws: None, **dict.fromkeys(others)}
+        self.registry = {WID: self}
+        self._lock = asyncio.Lock()
         self.captures = 0
         self.contexts = 0
         self.buffered: list[str] = []

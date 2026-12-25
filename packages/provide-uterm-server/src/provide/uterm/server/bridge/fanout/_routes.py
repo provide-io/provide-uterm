@@ -30,7 +30,7 @@ from provide.telemetry import get_logger
 from provide.uterm.server.audit import audit_event
 from provide.uterm.server.bridge.fanout._controller import FanOutGroupRejectedError
 from provide.uterm.server.bridge.fanout._models import FanOutGroup
-from provide.uterm.server.bridge.hub.ext import _governance_redactor
+from provide.uterm.server.bridge.hub.ext import without_secrets
 from provide.uterm.server.bridge.rest_helpers import PromptRegexError
 from provide.uterm.server.config_schema_session import MAX_SESSION_ID_BYTES
 from provide.uterm.server.routes._helpers import finite_number, whole_number
@@ -235,8 +235,7 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
             quiesce_ms=quiesce_ms,
             max_response_ms=max_response_ms,
         )
-        # Redacted whole: a cut could leave part of a secret that no rule knows.
-        command = _governance_redactor().redact(data)[:120]
+        command = without_secrets(data)[:120]
         audit_event(
             "fanout.send",
             principal=principal.subject_id,

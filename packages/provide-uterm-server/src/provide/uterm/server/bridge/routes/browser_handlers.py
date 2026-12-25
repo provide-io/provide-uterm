@@ -25,6 +25,7 @@ from provide.uterm.server.bridge.frames import (
     make_hello_frame,
     make_pong_frame,
 )
+from provide.uterm.server.bridge.hub.approval_announcements import announce_hold
 from provide.uterm.server.bridge.hub.approvals import ApprovalRequest, ApprovalStatus
 from provide.uterm.server.bridge.hub.ext import EVENT_RESUME_FAILED, NoOpPolicyGate
 from provide.uterm.server.bridge.hub.semantics import CommandSplitter
@@ -320,20 +321,7 @@ async def _handle_input(
                 await ws.send_text(encode_control_frame(make_error_frame("Approval request ID collision.")))
                 return "collision"
             hub._paused_browsers.add(ws)
-            from provide.uterm.server.bridge.hub.core import _encode_browser_frame
-
-            st = await hub._get(worker_id)
-            for b_ws in list(st.browsers.keys()):
-                await b_ws.send_text(
-                    _encode_browser_frame(
-                        {
-                            "type": "approval_pending",
-                            "command": data,
-                            "request_id": request_id,
-                            "expires_at": request.expires_at,
-                        }
-                    )
-                )
+            await announce_hold(hub, request)
             return "held"
 
         if decision.action != "allow":
@@ -374,20 +362,7 @@ async def _handle_input(
                 await ws.send_text(encode_control_frame(make_error_frame("Approval request ID collision.")))
                 return "collision"
             hub._paused_browsers.add(ws)
-            from provide.uterm.server.bridge.hub.core import _encode_browser_frame
-
-            st = await hub._get(worker_id)
-            for b_ws in list(st.browsers.keys()):
-                await b_ws.send_text(
-                    _encode_browser_frame(
-                        {
-                            "type": "approval_pending",
-                            "command": command,
-                            "request_id": request_id,
-                            "expires_at": request.expires_at,
-                        }
-                    )
-                )
+            await announce_hold(hub, request)
             return "held"
         if part_decision.action != "allow":
             logger.debug(

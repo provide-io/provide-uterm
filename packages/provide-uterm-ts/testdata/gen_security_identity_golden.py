@@ -71,13 +71,19 @@ differently admits somebody the reference refuses.
   ``command`` and the policy held it. The group itself has none. A session in
   ``unreadable`` is one the sender may not read, which the command would not
   reach either. ``data`` has the answer's approval id also, as ``request_id``.
+  A command is written there without its secrets, and cut after that.
 * ``fanout_outcomes``: the same group, with an admin and a viewer connected to each
   session, after the held command was decided: ``decision`` is ``approve`` (with
   ``now`` from the policy, as below), ``reject`` or ``expire``. ``approvals`` has
   what each of them was sent about it, and the ``approval_resolved`` events. The
   ``request_id`` is ``<id>``, and ``expires_at`` left out.
-* ``approvals_shown``: which of the approvals in ``held`` a browser that connects to
-  ``w1`` later, with ``role``, is sent as ``approval_pending`` at once.
+* ``approvals_shown``: who is shown a held command. ``later`` has which of the
+  approvals in ``held`` a browser that connects to ``w1`` is sent at once as
+  ``approval_pending``, and ``typed`` what each browser in a session is sent when
+  the input policy holds ``command`` there, and what its terminal is sent when
+  that is rejected. ``who`` is ``admin`` of the server, admin of that session
+  alone by a share (``session_admin``), ``operator`` or ``viewer``. Only the first
+  may decide, and reads it whole.
 * ``fanout_release``: a fan-out the policy held, approved once the policy says
   ``now``. It is asked again; only a deny keeps the command from the members,
   since holding is what the approval answers. ``typed`` is what they received.
@@ -574,7 +580,11 @@ def _worker_token_refusals() -> list[dict[str, Any]]:
     return cases
 
 
-async def _hold_case() -> dict[str, Any]:
+# The cut at 500 characters goes through the secret of the second.
+HELD_COMMANDS = ["echo " + "x" * 600 + "\n", "echo " + "x" * 475 + " password=" + "hunter2" * 6 + " --now\n", "id\n"]
+
+
+async def _hold_case(command: str) -> dict[str, Any]:
     gate = mock.Mock(intercept_fanout=mock.AsyncMock(return_value=PolicyDecision(action="hold")))
     hub = TermHub()
     members = ["w1", "w2", "secret"]
@@ -590,7 +600,6 @@ async def _hold_case() -> dict[str, Any]:
     alice = Principal(subject_id="alice", roles=frozenset({"admin"}))
     group = FanOutGroup(group_id="g1", name="g", worker_ids=members, created_by="alice", created_at=0.0)
     await controller.create_group(group, principal=alice)
-    command = "echo " + "x" * 600 + "\n"
     held = await controller.send("g1", command, principal=alice)
     events: dict[str, list[dict[str, Any]]] = {}
     for worker_id in members:
@@ -710,7 +719,7 @@ def main() -> None:
         "auth_startup": startup_cases(),
         "worker_admission": _admission_cases(),
         "worker_token_refusals": _isolated(_worker_token_refusals),
-        "fanout_hold": asyncio.run(_hold_case()),
+        "fanout_hold": [asyncio.run(_hold_case(command)) for command in HELD_COMMANDS],
         "fanout_outcomes": outcome_cases(),
         "approvals_shown": shown_cases(),
         "fanout_release": [asyncio.run(_release_case(*case)) for case in RELEASES],

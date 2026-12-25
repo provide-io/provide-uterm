@@ -24,7 +24,7 @@ from provide.telemetry import get_logger
 from provide.uterm.control_channel import encode_terminal_data
 from provide.uterm.server.bridge.hub.approval_announcements import announce_fanout_outcome
 from provide.uterm.server.bridge.hub.core_helpers import _encode_browser_frame
-from provide.uterm.server.bridge.hub.ext import TelemetryEvent
+from provide.uterm.server.bridge.hub.ext import TelemetryEvent, without_secrets
 
 if TYPE_CHECKING:
     from fastapi import APIRouter, WebSocket
@@ -217,7 +217,7 @@ async def resolve_approval(
                 replay_pending = refusal_reason == "replay_pending"
     elif decision.action == "deny":
         await _release_rest_input(hub, req)
-        msg = f"\\r\\x1b[31m[REJECTED] Command '{command.strip()}' blocked by Admin.\\x1b[0m"
+        msg = f"\\r\\x1b[31m[REJECTED] Command '{without_secrets(command.strip())}' blocked by Admin.\\x1b[0m"
         if decision.reason:
             msg += f" \\x1b[33mReason: {decision.reason}\\x1b[0m"
         msg += "\\r"

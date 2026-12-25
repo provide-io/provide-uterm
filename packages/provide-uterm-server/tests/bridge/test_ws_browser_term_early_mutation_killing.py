@@ -51,8 +51,10 @@ from provide.uterm.bridge.contracts import (
     MIN_PROTOCOL_VERSION,
     PREFERRED_PROTOCOL_VERSION,
 )
+from provide.uterm.server.authorization import AuthorizationService
 from provide.uterm.server.bridge.hub import BrowserRoleResolutionError
 from provide.uterm.server.bridge.hub.approvals import ApprovalRequest, ApprovalStatus, InMemoryApprovalStore
+from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.bridge.routes import websockets_impl
 from provide.uterm.server.bridge.routes.websockets_impl import _ws_browser_term
 
@@ -76,6 +78,7 @@ class _FakeWebSocket:
         self.sent_texts: list[Any] = []
         if has_state:
             self.state = SimpleNamespace(uterm_principal=principal)
+        self.app = SimpleNamespace(state=SimpleNamespace())
 
     async def accept(self) -> None:
         self.accepted = True
@@ -627,7 +630,8 @@ async def test_only_an_admin_is_shown_the_command_that_waits(monkeypatch: Any, r
     assert hub.approval_store.add(
         ApprovalRequest("r1", WORKER_ID, "bob", "waits-here\n", ApprovalStatus.PENDING, now, now + 60)
     )
-    ws = _FakeWebSocket()
+    ws = _FakeWebSocket(principal=Principal("alice", roles=frozenset({"admin"})))
+    ws.app = SimpleNamespace(state=SimpleNamespace(uterm_authz=AuthorizationService()))
     await _run(hub, ws)
     assert hub.activate_broadcasts_calls == [(WORKER_ID, ws)]
     assert ["waits-here" in str(text) for text in ws.sent_texts].count(True) == shown

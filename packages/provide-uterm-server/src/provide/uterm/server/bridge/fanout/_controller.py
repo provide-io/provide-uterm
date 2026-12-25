@@ -17,7 +17,7 @@ from provide.uterm.server.bridge.fanout._collector import OutputCollector
 from provide.uterm.server.bridge.fanout._divergence import compute_divergence
 from provide.uterm.server.bridge.fanout._models import FanOutResult, SessionFanOutResult
 from provide.uterm.server.bridge.fanout._store import InMemoryFanOutStore
-from provide.uterm.server.bridge.hub.ext import FanOutPolicyGate, PolicyContext, PolicyDecision
+from provide.uterm.server.bridge.hub.ext import FanOutPolicyGate, PolicyContext, PolicyDecision, without_secrets
 from provide.uterm.server.bridge.rest_helpers import compile_expect_regex
 
 if TYPE_CHECKING:
@@ -322,7 +322,7 @@ class FanOutController:
                     "terminal.fanout.hold",
                     {
                         "group_id": group_id,
-                        "command": data[:500],
+                        "command": without_secrets(data)[:500],
                         "request_id": request_id,
                         "principal": principal.subject_id,
                     },

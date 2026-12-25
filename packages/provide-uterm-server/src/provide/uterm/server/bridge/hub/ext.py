@@ -373,6 +373,15 @@ def _governance_redactor() -> Any:
     return _GOVERNANCE_REDACTOR
 
 
+def without_secrets(text: str) -> str:
+    """*text* as somebody may read it who is not to know the secrets in it.
+
+    To be asked for the whole text, before any cut: a cut could leave part of a
+    secret that no rule knows.
+    """
+    return str(_governance_redactor().redact(text))
+
+
 def _encode_webhook_payload(payload: dict[str, Any]) -> bytes:
     return json.dumps(payload, separators=(",", ":")).encode("utf-8")
 

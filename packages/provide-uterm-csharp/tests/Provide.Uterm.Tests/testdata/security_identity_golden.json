@@ -176,31 +176,6 @@
     }
   ],
   "approvals_shown": {
-    "cases": [
-      {
-        "role": "admin",
-        "shown": [
-          {
-            "command": "echo own\n",
-            "request_id": "own",
-            "type": "approval_pending"
-          },
-          {
-            "command": "echo group\n",
-            "request_id": "group",
-            "type": "approval_pending"
-          }
-        ]
-      },
-      {
-        "role": "operator",
-        "shown": []
-      },
-      {
-        "role": "viewer",
-        "shown": []
-      }
-    ],
     "held": [
       {
         "id": "own",
@@ -247,7 +222,70 @@
           "w2"
         ]
       }
-    ]
+    ],
+    "later": [
+      {
+        "shown": [
+          {
+            "command": "echo own\n",
+            "request_id": "own",
+            "type": "approval_pending"
+          },
+          {
+            "command": "echo group\n",
+            "request_id": "group",
+            "type": "approval_pending"
+          }
+        ],
+        "who": "admin"
+      },
+      {
+        "shown": [],
+        "who": "session_admin"
+      },
+      {
+        "shown": [],
+        "who": "operator"
+      },
+      {
+        "shown": [],
+        "who": "viewer"
+      }
+    ],
+    "typed": {
+      "cases": [
+        {
+          "shown": [
+            "login --password=hunter2 now\n"
+          ],
+          "terminal": "\\r\\x1b[31m[REJECTED] Command 'login --[PASSWORD_REDACTED] now' blocked by Admin.\\x1b[0m \\x1b[33mReason: not now\\x1b[0m\\r",
+          "who": "admin"
+        },
+        {
+          "shown": [
+            "login --[PASSWORD_REDACTED] now\n"
+          ],
+          "terminal": "\\r\\x1b[31m[REJECTED] Command 'login --[PASSWORD_REDACTED] now' blocked by Admin.\\x1b[0m \\x1b[33mReason: not now\\x1b[0m\\r",
+          "who": "session_admin"
+        },
+        {
+          "shown": [
+            "login --[PASSWORD_REDACTED] now\n"
+          ],
+          "terminal": "\\r\\x1b[31m[REJECTED] Command 'login --[PASSWORD_REDACTED] now' blocked by Admin.\\x1b[0m \\x1b[33mReason: not now\\x1b[0m\\r",
+          "who": "operator"
+        },
+        {
+          "shown": [
+            "login --[PASSWORD_REDACTED] now\n"
+          ],
+          "terminal": "\\r\\x1b[31m[REJECTED] Command 'login --[PASSWORD_REDACTED] now' blocked by Admin.\\x1b[0m \\x1b[33mReason: not now\\x1b[0m\\r",
+          "who": "viewer"
+        }
+      ],
+      "command": "login --password=hunter2 now\n",
+      "reason": "not now"
+    }
   },
   "auth_startup": [
     {
@@ -4665,43 +4703,109 @@
       "host": "127.0.0.1"
     }
   ],
-  "fanout_hold": {
-    "command": "echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n",
-    "events": {
-      "secret": [],
-      "w1": [
-        {
-          "data": {
-            "command": "echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-            "group_id": "g1",
-            "principal": "alice"
-          },
-          "type": "terminal.fanout.hold"
-        }
-      ],
-      "w2": [
-        {
-          "data": {
-            "command": "echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-            "group_id": "g1",
-            "principal": "alice"
-          },
-          "type": "terminal.fanout.hold"
-        }
+  "fanout_hold": [
+    {
+      "command": "echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n",
+      "events": {
+        "secret": [],
+        "w1": [
+          {
+            "data": {
+              "command": "echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "group_id": "g1",
+              "principal": "alice"
+            },
+            "type": "terminal.fanout.hold"
+          }
+        ],
+        "w2": [
+          {
+            "data": {
+              "command": "echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "group_id": "g1",
+              "principal": "alice"
+            },
+            "type": "terminal.fanout.hold"
+          }
+        ]
+      },
+      "group_id": "g1",
+      "principal": "alice",
+      "unreadable": [
+        "secret"
       ]
     },
-    "group_id": "g1",
-    "principal": "alice",
-    "unreadable": [
-      "secret"
-    ]
-  },
+    {
+      "command": "echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx password=hunter2hunter2hunter2hunter2hunter2hunter2 --now\n",
+      "events": {
+        "secret": [],
+        "w1": [
+          {
+            "data": {
+              "command": "echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx [PASSWORD_REDACTED]",
+              "group_id": "g1",
+              "principal": "alice"
+            },
+            "type": "terminal.fanout.hold"
+          }
+        ],
+        "w2": [
+          {
+            "data": {
+              "command": "echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx [PASSWORD_REDACTED]",
+              "group_id": "g1",
+              "principal": "alice"
+            },
+            "type": "terminal.fanout.hold"
+          }
+        ]
+      },
+      "group_id": "g1",
+      "principal": "alice",
+      "unreadable": [
+        "secret"
+      ]
+    },
+    {
+      "command": "id\n",
+      "events": {
+        "secret": [],
+        "w1": [
+          {
+            "data": {
+              "command": "id\n",
+              "group_id": "g1",
+              "principal": "alice"
+            },
+            "type": "terminal.fanout.hold"
+          }
+        ],
+        "w2": [
+          {
+            "data": {
+              "command": "id\n",
+              "group_id": "g1",
+              "principal": "alice"
+            },
+            "type": "terminal.fanout.hold"
+          }
+        ]
+      },
+      "group_id": "g1",
+      "principal": "alice",
+      "unreadable": [
+        "secret"
+      ]
+    }
+  ],
   "fanout_outcomes": [
     {
       "approvals": {
         "secret": {
           "admin": [],
           "events": [],
+          "operator": [],
+          "session_admin": [],
           "viewer": []
         },
         "w1": {
@@ -4728,6 +4832,8 @@
               "type": "approval_resolved"
             }
           ],
+          "operator": [],
+          "session_admin": [],
           "viewer": []
         },
         "w2": {
@@ -4754,6 +4860,8 @@
               "type": "approval_resolved"
             }
           ],
+          "operator": [],
+          "session_admin": [],
           "viewer": []
         }
       },
@@ -4772,6 +4880,8 @@
         "secret": {
           "admin": [],
           "events": [],
+          "operator": [],
+          "session_admin": [],
           "viewer": []
         },
         "w1": {
@@ -4798,6 +4908,8 @@
               "type": "approval_resolved"
             }
           ],
+          "operator": [],
+          "session_admin": [],
           "viewer": []
         },
         "w2": {
@@ -4824,6 +4936,8 @@
               "type": "approval_resolved"
             }
           ],
+          "operator": [],
+          "session_admin": [],
           "viewer": []
         }
       },
@@ -4842,6 +4956,8 @@
         "secret": {
           "admin": [],
           "events": [],
+          "operator": [],
+          "session_admin": [],
           "viewer": []
         },
         "w1": {
@@ -4868,6 +4984,8 @@
               "type": "approval_resolved"
             }
           ],
+          "operator": [],
+          "session_admin": [],
           "viewer": []
         },
         "w2": {
@@ -4894,6 +5012,8 @@
               "type": "approval_resolved"
             }
           ],
+          "operator": [],
+          "session_admin": [],
           "viewer": []
         }
       },
@@ -4912,6 +5032,8 @@
         "secret": {
           "admin": [],
           "events": [],
+          "operator": [],
+          "session_admin": [],
           "viewer": []
         },
         "w1": {
@@ -4938,6 +5060,8 @@
               "type": "approval_resolved"
             }
           ],
+          "operator": [],
+          "session_admin": [],
           "viewer": []
         },
         "w2": {
@@ -4964,6 +5088,8 @@
               "type": "approval_resolved"
             }
           ],
+          "operator": [],
+          "session_admin": [],
           "viewer": []
         }
       },

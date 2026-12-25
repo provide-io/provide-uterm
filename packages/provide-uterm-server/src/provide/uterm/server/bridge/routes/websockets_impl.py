@@ -369,8 +369,7 @@ async def _ws_browser_term(hub: TermHub, websocket: WebSocket, worker_id: str) -
         else:
             await hub.request_snapshot(worker_id)
         await hub.activate_browser_broadcasts(worker_id, websocket)
-        if role == "admin":
-            await show_pending_approvals(hub, worker_id, websocket)
+        await show_pending_approvals(hub, worker_id, websocket, role)
 
         cleanup_task = asyncio.create_task(_periodic_hijack_cleanup(hub, worker_id, _BROWSER_HIJACK_CLEANUP_INTERVAL_S))
         decoder = ControlFrameDecoder(max_control_payload_bytes=hub.max_ws_message_bytes)

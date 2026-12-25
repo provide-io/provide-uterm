@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi.responses import JSONResponse
 
 from provide.telemetry import get_logger
+from provide.uterm.server.bridge.hub.approval_announcements import announce_hold
 from provide.uterm.server.bridge.hub.approvals import ApprovalRequest, ApprovalStatus
 from provide.uterm.server.bridge.hub.semantics import CommandSplitter
 from provide.uterm.server.bridge.routes.browser_handlers import _is_noop_policy_gate
@@ -114,15 +115,7 @@ async def _judge(hub: TermHub, context: PolicyContext, hijack_id: str, part: str
         if not hub.approval_store.add(approval):
             return JSONResponse({"error": "Approval request ID collision."}, status_code=409)
         lease.awaiting_approval = approval.id
-    await hub.broadcast(
-        worker_id,
-        {
-            "type": "approval_pending",
-            "command": command,
-            "request_id": approval.id,
-            "expires_at": approval.expires_at,
-        },
-    )
+    await announce_hold(hub, approval)
     return JSONResponse(
         {
             "ok": False,
