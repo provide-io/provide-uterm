@@ -37,6 +37,12 @@ func isPublicKeyText(text string) bool {
 // isSpace is what Python strips and splits at.
 func isSpace(r rune) bool { return unicode.IsSpace(r) || 0x1c <= r && r <= 0x1f }
 
+func strip(text string) string { return strings.TrimFunc(text, isSpace) }
+
+// isBlank reports whether a secret is missing. Whitespace is none: anybody can
+// guess it.
+func isBlank(secret *string) bool { return strip(value(secret)) == "" }
+
 var urlSafe = strings.NewReplacer("-", "+", "_", "/")
 
 // fromBase64 returns what text spells in either base64 alphabet, padded or not,
