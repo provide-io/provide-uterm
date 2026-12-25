@@ -176,16 +176,16 @@ public sealed class WebSocketFragmentationIntegrationTests
         await worker.ConnectAsync(fixture.WorkerUri, CancellationToken.None);
 
         var snapshot = Encoding.UTF8.GetBytes(ControlChannelCodec.EncodeControlFrame(
-            new Dictionary<string, object?> { ["type"] = "snapshot", ["text"] = "whole" }));
+            new Dictionary<string, object?> { ["type"] = "snapshot", ["screen"] = "whole" }));
         await SendFragmentedAsync(worker, snapshot, WebSocketMessageType.Text);
         await WaitUntilAsync(() => fixture.Hub.Registry.Get(fixture.WorkerId)?.LastSnapshot is not null);
-        Assert.Equal("whole", fixture.Hub.Registry.Get(fixture.WorkerId)!.LastSnapshot!["text"]?.ToString());
+        Assert.Equal("whole", fixture.Hub.Registry.Get(fixture.WorkerId)!.LastSnapshot!["screen"]?.ToString());
 
         var unicodeSnapshot = Encoding.UTF8.GetBytes(ControlChannelCodec.EncodeControlFrame(
-            new Dictionary<string, object?> { ["type"] = "snapshot", ["text"] = "café 東京" }));
+            new Dictionary<string, object?> { ["type"] = "snapshot", ["screen"] = "café 東京" }));
         await SendFragmentedAsync(worker, unicodeSnapshot, WebSocketMessageType.Binary);
         await WaitUntilAsync(() =>
-            fixture.Hub.Registry.Get(fixture.WorkerId)?.LastSnapshot?["text"]?.ToString() == "café 東京");
+            fixture.Hub.Registry.Get(fixture.WorkerId)?.LastSnapshot?["screen"]?.ToString() == "café 東京");
 
         await SendFragmentedAsync(worker, Encoding.UTF8.GetBytes("terminal"), WebSocketMessageType.Text);
         Assert.Contains("terminal", await ReceiveUntilAsync(browser, "terminal"));
