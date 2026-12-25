@@ -60,6 +60,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "bridge_hello"
+path = "fuzz_targets/bridge_hello.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "client_frames"
 path = "fuzz_targets/client_frames.rs"
 test = false
