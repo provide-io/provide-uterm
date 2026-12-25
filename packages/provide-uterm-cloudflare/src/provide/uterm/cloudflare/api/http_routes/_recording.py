@@ -92,9 +92,8 @@ def _recording_entries(runtime: RuntimeProtocol, _session_id: str, url: str) -> 
     return json_response(entries)
 
 
-def _recorded(runtime: RuntimeProtocol) -> Iterator[str]:
-    """The whole recording up to now, some lines at a time: all of it may be more than there is memory."""
-    end = runtime.store.current_event_seq(runtime.worker_id)
+def _recorded(runtime: RuntimeProtocol, end: int) -> Iterator[str]:
+    """The whole recording up to *end*, some lines at a time: all of it may be more than there is memory."""
     seq = 0
     while page := runtime.store.list_events_since(runtime.worker_id, seq, _LINES_AT_ONCE):
         seq = page[-1]["seq"]
@@ -115,8 +114,9 @@ def _recording_download(runtime: RuntimeProtocol, session_id: str) -> object:
         except ImportError:  # pragma: no cover
             from cf_types import Response
 
+    end = runtime.store.current_event_seq(runtime.worker_id)
     return Response(
-        stream_of(_recorded(runtime)),
+        stream_of(_recorded(runtime, end)),
         status=200,
         headers={
             "content-type": "application/x-ndjson",
