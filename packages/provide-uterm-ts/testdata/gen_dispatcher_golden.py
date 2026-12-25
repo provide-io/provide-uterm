@@ -63,6 +63,8 @@ LINES: list[tuple[str, str]] = [
     ("clearing with something after it", "clear all"),
     ("a command nobody defined", "sideways"),
     ("a command nobody defined, with an argument", "sideways and then some"),
+    ("code, which nothing evaluates", "py 1 + 1"),
+    ("asking about evaluating code", "help py"),
     ("a command with leading spaces", "   help   "),
     ("a command in mixed case", "HeLp"),
 ]

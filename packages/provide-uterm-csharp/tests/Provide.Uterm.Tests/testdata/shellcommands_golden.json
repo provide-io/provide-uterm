@@ -2647,6 +2647,24 @@
       }
     }
   ],
+  "unknown": [
+    {
+      "animation": null,
+      "asked": [],
+      "line": "py 1 + 1",
+      "name": "code",
+      "output": "\u001b[31merror:\u001b[0m unknown command: 'py' — type \u001b[1mhelp\u001b[0m\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    },
+    {
+      "animation": null,
+      "asked": [],
+      "line": "help py",
+      "name": "asking about code",
+      "output": "\u001b[31merror:\u001b[0m no help for 'py'\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {}
+    }
+  ],
   "urls": [
     {
       "animation": null,

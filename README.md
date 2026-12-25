@@ -180,7 +180,7 @@ Pluggable connectors behind a unified session model:
 | `telnet` | Remote telnet (RFC 854) |
 | `ssh` | Remote SSH (asyncssh) |
 | `websocket` | WebSocket upstream |
-| `ushell` | Built-in Python REPL (shell module in `provide-uterm`) |
+| `ushell` | Built-in command shell (shell module in `provide-uterm`) |
 | `pty` | Local PTY with PAM auth and LD_PRELOAD capture; its program gets no secrets of the server's environment, only what the session's `env` names |
 
 The **gateway** converts between protocols: browser WebSocket ↔ telnet/SSH backends with ANSI color mode negotiation.

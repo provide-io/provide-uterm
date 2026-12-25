@@ -1,5 +1,5 @@
 {
-  "banner": "\u001b[1m\u001b[36mushell\u001b[0m \u001b[2m— Python REPL inside your terminal\u001b[0m\r\n\u001b[2mType \u001b[0mhelp\u001b[2m for available commands.\u001b[0m\r\n\r\n",
+  "banner": "\u001b[1m\u001b[36mushell\u001b[0m \u001b[2m— a small command shell in your terminal\u001b[0m\r\n\u001b[2mType \u001b[0mhelp\u001b[2m for available commands.\u001b[0m\r\n\r\n",
   "clear_screen": "\u001b[2J\u001b[H",
   "kv": [
     {
