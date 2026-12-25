@@ -120,6 +120,10 @@ A name that the schema does not define and a value of the wrong type stop the
 server too. A setting that is new in the schema fails a test until the table
 says what becomes of it.
 
+Of the token signatures that `auth.jwt_algorithms` can name, ES256K and EdDSA
+with an Ed448 key verify nothing: no library this uses has them, so a token
+signed with one is refused.
+
 ## Dependencies
 
 Deliberately small, preferring maintained libraries over 1:1 ports where the

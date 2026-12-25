@@ -166,6 +166,7 @@ func TestAKeySetsUnusableKeysAreSkipped(t *testing.T) {
 	for _, key := range []jwkKey{
 		{Kty: "oct"}, {Kty: "oct", K: "?"}, {Kty: "EC", Crv: "P-256"}, {Kty: "EC", Crv: "P-256", X: "?"},
 		{Kty: "EC", Crv: "secp256k1"}, {Kty: "OKP", Crv: "Ed25519", X: "AAAA"}, {Kty: "OKP", Crv: "X25519"}, {Kty: "LMS"},
+		{Kty: "oct", K: "c2VjcmV0", Alg: "RS256"}, {Kty: "oct", K: "c2VjcmV0", Alg: 5.0}, {Kty: "oct", K: "c2VjcmV0", Alg: "none"},
 	} {
 		if got, err := key.key(); err == nil {
 			t.Errorf("%+v: %v", key, got)
@@ -314,5 +315,43 @@ func TestAnUnknownModeTakesOnlyAnAPIKey(t *testing.T) {
 		if _, err := idp.Authenticate(context.Background(), &Request{Headers: token}); err != nil {
 			t.Errorf("the token is no good: %v", err)
 		}
+	}
+}
+
+// TestJWTKeyKindsCorpus: an Edwards or an elliptic curve key verifies the
+// signatures of its own algorithm, where that one is allowed, and no others.
+// Ed448 and ES256K are the exceptions: no library here has them, and so what the
+// reference accepts of those is refused.
+func TestJWTKeyKindsCorpus(t *testing.T) {
+	type kindCase struct {
+		keyCase
+		PEM string
+	}
+	var corpus struct {
+		Keys      []json.RawMessage
+		PEMs      map[string]string
+		Now       int64
+		Cases     []kindCase
+		JWKSCases []kindCase `json:"jwks_cases"`
+	}
+	securityCorpus(t, "jwt_key_kinds", &corpus)
+	if len(corpus.Cases) == 0 || len(corpus.JWKSCases) == 0 {
+		t.Fatal("no rows")
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"keys": corpus.Keys})
+	}))
+	t.Cleanup(server.Close)
+	for _, row := range append(corpus.Cases, corpus.JWKSCases...) {
+		if row.Signed == "ES256K" || strings.HasPrefix(row.PEM+row.Kid, "Ed448") {
+			row.Outcome = "refused"
+		}
+		auth := row.auth()
+		if key, given := corpus.PEMs[row.PEM]; given {
+			row.Key, auth.JWTPublicKeyPEM = row.PEM, &key
+		} else {
+			auth.JWTJWKSURL = &server.URL
+		}
+		row.replay(t, auth, corpus.Now)
 	}
 }
