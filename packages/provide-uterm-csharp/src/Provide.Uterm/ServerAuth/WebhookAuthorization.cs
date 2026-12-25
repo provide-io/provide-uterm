@@ -204,6 +204,7 @@ public sealed class WebhookAuthorizationProvider : IAuthorizationProvider, IDisp
     {
         try
         {
+            Server.EgressGuard.AssertWebhookTargetAllowedAsync(Url).GetAwaiter().GetResult();
             using var req = new HttpRequestMessage(HttpMethod.Post, Url)
             {
                 Content = new ByteArrayContent(body),

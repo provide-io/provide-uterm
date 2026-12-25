@@ -124,7 +124,7 @@ public sealed class SecurityIdentityGoldenTests
         foreach (var row in Rows("webhook_allow", 12))
         {
             using var http = new HttpClient(new Answer(row.GetProperty("body").GetString()!));
-            using var provider = new WebhookAuthorizationProvider("http://policy.invalid/", "", 2, http);
+            using var provider = new WebhookAuthorizationProvider("http://192.0.2.1/", "", 2, http);
             Assert.Equal(
                 (Name(row), row.GetProperty("allowed").GetBoolean()),
                 (Name(row), provider.IsAdmin(new Principal { SubjectId = "alice", Roles = StringSet.Of("viewer") })));
@@ -158,7 +158,7 @@ public sealed class SecurityIdentityGoldenTests
         {
             using var http = new HttpClient(new SignedAnswer(row));
             using var provider = new WebhookAuthorizationProvider(
-                "http://policy.invalid/", row.GetProperty("secret").GetString() ?? "", 2, http)
+                "http://192.0.2.1/", row.GetProperty("secret").GetString() ?? "", 2, http)
             {
                 Now = () => section.GetProperty("now").GetDouble(),
             };

@@ -95,6 +95,43 @@ public static class EgressGuard
         return addrs;
     }
 
+    /// <summary>
+    /// Refuse a webhook the operator configured (a policy engine) unless its URL
+    /// names a host that is safe to reach. Cloud metadata never is; an internal
+    /// host may be, since a policy engine is often one.
+    /// </summary>
+    internal static async Task AssertWebhookTargetAllowedAsync(string url)
+    {
+        var host = Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.DnsSafeHost : "";
+        if (host.Length == 0)
+        {
+            throw new InvalidOperationException($"webhook target '{url}' has no host");
+        }
+
+        IPAddress[] addresses;
+        try
+        {
+            using var timeout = new CancellationTokenSource(WebhookEgressPolicy.DefaultResolveTimeout);
+            addresses = IPAddress.TryParse(host, out var literal)
+                ? [literal]
+                : await ResolveHostAsync(host, timeout.Token).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            addresses = [];
+        }
+
+        if (addresses.Length == 0)
+        {
+            throw new InvalidOperationException($"webhook target '{url}' could not be resolved");
+        }
+
+        if (addresses.Any(a => EgressAddressPolicy.IsMetadata(EgressAddressPolicy.PolicyAddress(a))))
+        {
+            throw new InvalidOperationException($"webhook target '{url}' resolves to a blocked metadata address");
+        }
+    }
+
     private static void CheckIp(IPAddress ip, string host, bool blockPrivate)
     {
         // Decode first, classify second: an IPv6 wrapper carrying a metadata or

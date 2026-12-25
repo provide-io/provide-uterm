@@ -129,7 +129,7 @@ public sealed class Coverage100AuthConfigTests
             "empty" => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") },
             _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[(1 << 20) + 10]) },
         }));
-        using var authz = new WebhookAuthorizationProvider("https://authz.test/check", secret: "", httpClient: http);
+        using var authz = new WebhookAuthorizationProvider("https://192.0.2.1/check", secret: "", httpClient: http);
         var p = new Principal { SubjectId = "u" };
         var session = new SessionDefinition { SessionId = "s" };
 

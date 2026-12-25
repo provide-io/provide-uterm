@@ -46,7 +46,12 @@ public sealed class DnsHostResolver : IHostResolver
 /// which is precisely the case where <paramref name="Allowed"/> is true.
 /// </param>
 /// <param name="Reason">Why it was refused; empty when allowed.</param>
-public sealed record WebhookEgressDecision(bool Allowed, bool Loopback, string Reason);
+/// <param name="Addresses">
+/// What was checked, and so the only thing a delivery may dial: resolving the
+/// host again could answer differently. Empty when refused.
+/// </param>
+public sealed record WebhookEgressDecision(
+    bool Allowed, bool Loopback, string Reason, IReadOnlyList<IPAddress> Addresses);
 
 /// <summary>
 /// The SSRF egress guard for webhook destinations, implementing
@@ -139,9 +144,7 @@ public sealed class WebhookEgressPolicy
         // rather than resolved.
         if (host == "localhost" || host.EndsWith(".localhost", StringComparison.Ordinal))
         {
-            return AllowLoopbackDestinations
-                ? new WebhookEgressDecision(true, true, "")
-                : new WebhookEgressDecision(false, true, ReasonLoopback);
+            return CheckAddresses([IPAddress.Loopback, IPAddress.IPv6Loopback]);
         }
 
         if (IPAddress.TryParse(host, out var literal))
@@ -225,7 +228,7 @@ public sealed class WebhookEgressPolicy
 
             if (EgressAddressPolicy.IsMetadata(ip))
             {
-                return new WebhookEgressDecision(false, loopback, ReasonNotAllowed);
+                return Refuse(ReasonNotAllowed, loopback);
             }
 
             // Before the private check, not after: loopback is inside
@@ -236,7 +239,7 @@ public sealed class WebhookEgressPolicy
                 loopback = true;
                 if (!AllowLoopbackDestinations)
                 {
-                    return new WebhookEgressDecision(false, true, ReasonLoopback);
+                    return Refuse(ReasonLoopback, loopback);
                 }
 
                 continue;
@@ -244,12 +247,13 @@ public sealed class WebhookEgressPolicy
 
             if (EgressAddressPolicy.IsBlockedPrivate(ip))
             {
-                return new WebhookEgressDecision(false, loopback, ReasonNotAllowed);
+                return Refuse(ReasonNotAllowed, loopback);
             }
         }
 
-        return new WebhookEgressDecision(true, loopback, "");
+        return new WebhookEgressDecision(true, loopback, "", addresses);
     }
 
-    private static WebhookEgressDecision Refuse(string reason) => new(false, false, reason);
+    private static WebhookEgressDecision Refuse(string reason, bool loopback = false) =>
+        new(false, loopback, reason, []);
 }
