@@ -63,8 +63,10 @@ function mayGoOn(bytes: Uint8Array): boolean {
   try {
     pyJsonLoads(text.replace(TEXT_OR_NUMBER_WORD, (found) => (found.startsWith('"') ? found : "0")));
     return false;
-  } catch {
-    return true;
+  } catch (error) {
+    // Anything else is a parser giving up on the depth: no record of ours nests
+    // that deep, so this is no part of one.
+    return error instanceof SyntaxError;
   }
 }
 

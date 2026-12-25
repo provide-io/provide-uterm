@@ -100,6 +100,12 @@ describe("the last line of a log a crash cut off", () => {
     expect(resumed.needsLineEnd).toBe(false);
   });
 
+  it("is no part of a record if it nests past what a parser follows", () => {
+    const deep = `{"seq":2,"ts":${"[".repeat(200_000)}${"]".repeat(200_000)}}`;
+    const resumed = resumeAuditLog(bytes(whole + deep), undefined);
+    expect(resumed).toMatchObject({ alarm: { first_bad_seq: 2 }, torn: undefined, needsLineEnd: true });
+  });
+
   it.each(['{"seq":2,"ts":1.0} ', '{"seq":2,"ts":-Infinity,"detail":{"\\"NaN":NaN}}'])(
     "is no part of a record if it is whole: %j",
     (line) => {
