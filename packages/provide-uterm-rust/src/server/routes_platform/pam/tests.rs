@@ -11,7 +11,7 @@ use async_trait::async_trait;
 
 use super::*;
 use crate::hub::new_real_clock;
-use crate::server::{MemoryRegistry, ServerBuilder, ServerCore};
+use crate::server::{MemoryRegistry, ServerBuilder, ServerCore, SessionRegistry as _};
 use crate::serverauth::{Egress, Resolver};
 use crate::serverconfig::{EgressProxy, UtermServerConfig};
 
@@ -68,11 +68,17 @@ pub(super) async fn serve(router: axum::Router) -> String {
 
 const STARTED: StartTicks = |pid| (pid < 100).then_some(pid * 10);
 
-#[tokio::test]
-async fn logins_that_opened_while_the_server_was_down_are_found() {
+/// Records of the logins with these pids, and a server that looks there.
+struct Down {
+    _directory: tempfile::TempDir,
+    registry: Arc<MemoryRegistry>,
+    integration: Integration,
+}
+
+fn down(pids: &[i64], change: impl FnOnce(&mut PamConfig)) -> Down {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path();
-    for pid in [7, 8, 100] {
+    for pid in pids {
         let socket = path.join(format!("uterm-cap-{pid}.sock"));
         let record = json!({
             "event": "open", "mode": "capture", "username": "ada", "tty": "pts/1",
@@ -85,6 +91,7 @@ async fn logins_that_opened_while_the_server_was_down_are_found() {
     let mut config = UtermServerConfig::default();
     config.pam.mode = PamMode::Capture;
     config.pam.capture_socket_dir = Some(path.to_str().unwrap().to_owned());
+    change(&mut config.pam);
     let core = ServerCore::new(&config, new_real_clock(), |_| {}).unwrap();
     let registry = Arc::new(MemoryRegistry::new());
     let server = ServerBuilder::new(config, core, Arc::<MemoryRegistry>::clone(&registry)).build();
@@ -94,16 +101,73 @@ async fn logins_that_opened_while_the_server_was_down_are_found() {
         record: me,
     };
     let integration = Integration::new(server.state().clone(), STARTED, owners);
+    Down {
+        _directory: directory,
+        registry,
+        integration,
+    }
+}
 
-    integration.adopt().await;
+fn event(event: &Value) -> PamEvent {
+    crate::pty::parse_event(event.to_string().as_bytes()).unwrap()
+}
+
+#[tokio::test]
+async fn logins_that_opened_while_the_server_was_down_are_found() {
+    let server = down(&[7, 8, 100], |_| ());
+    server.integration.adopt().await;
     let made = ["create pam-ada-capture-7-70", "create pam-ada-capture-8-80"];
-    assert_eq!(registry.calls(), made);
+    assert_eq!(server.registry.calls(), made);
     // They are known now, so nothing happens twice.
-    integration.adopt().await;
-    assert_eq!(registry.calls(), made);
+    server.integration.adopt().await;
+    assert_eq!(server.registry.calls(), made);
     // A close finds an adopted login like any other.
     let close = json!({"event": "close", "username": "ada", "pid": 7});
-    let close = crate::pty::parse_event(close.to_string().as_bytes()).unwrap();
-    integration.handle(close).await;
-    assert_eq!(registry.calls()[2..], ["delete pam-ada-capture-7-70"]);
+    server.integration.handle(event(&close)).await;
+    assert_eq!(
+        server.registry.calls()[2..],
+        ["delete pam-ada-capture-7-70"]
+    );
+}
+
+/// Its process has ended by the time its close is heard, so only what was
+/// remembered says which session that was.
+#[tokio::test]
+async fn a_login_restored_from_its_file_is_closed_like_any_other() {
+    let mut server = down(&[7], |_| ());
+    let restored = json!({"session_id": "pam-ada-capture-7-70"});
+    let restored = restored.as_object().unwrap().clone();
+    server.registry.create(restored).await.unwrap();
+    server.integration.adopt().await;
+    assert_eq!(server.registry.calls(), ["create pam-ada-capture-7-70"]);
+    server.integration.logins.get_mut().start_ticks = |_| None;
+    let close = json!({"event": "close", "username": "ada", "pid": 7});
+    server.integration.handle(event(&close)).await;
+    assert_eq!(
+        server.registry.calls()[1..],
+        ["delete pam-ada-capture-7-70"]
+    );
+}
+
+/// The answer would give away whatever else has that id.
+#[tokio::test]
+async fn nobody_is_asked_whose_a_session_is_that_was_not_made() {
+    let asked = |taken: bool| async move {
+        let server = down(&[], |pam| pam.capture_owner = CaptureOwner::Hook);
+        if taken {
+            let other = json!({"session_id": "pam-ada-capture-7-70"});
+            let other = other.as_object().unwrap().clone();
+            server.registry.create(other).await.unwrap();
+        }
+        let directory = server.integration.pam().capture_socket_dir.clone().unwrap();
+        let open = json!({
+            "event": "open", "mode": "capture", "username": "ada", "pid": 7,
+            "capture_socket": format!("{directory}/uterm-cap-7.sock"),
+        });
+        server.integration.handle(event(&open)).await;
+        let questions = lock(&server.integration.questions).len();
+        questions
+    };
+    assert_eq!(asked(false).await, 1);
+    assert_eq!(asked(true).await, 0);
 }

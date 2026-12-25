@@ -85,7 +85,7 @@ struct Login {
 /// The logins open now, oldest first.
 pub(super) struct Logins {
     open: IndexMap<Key, Login>,
-    start_ticks: StartTicks,
+    pub(super) start_ticks: StartTicks,
 }
 
 impl Logins {
