@@ -18,6 +18,7 @@ import type { Principal } from "./jwt.ts";
 import { ingestPamEvent } from "./pam-events.ts";
 import { PROFILE_CAPABILITIES } from "./profiles.ts";
 import { listKeys, listKvSessions, SESSION_KEY_PREFIX } from "./registry.ts";
+import { deleteSession } from "./session-stub.ts";
 import { TUNNEL_CAPABILITIES } from "./tunnel-routes.ts";
 
 /** Whether somebody may see that a session is there. */
@@ -41,17 +42,35 @@ const listSessions: GlobalHandler = async ({ env, principal }) => {
   );
 };
 
-/** Clear the registry, for which the route wants an admin. The sessions themselves go on, and come back to it. */
-const deleteSessions: GlobalHandler = async ({ env }) => {
+/** A Worker makes no sessions: it cannot start what they show. `/api/connect` describes one for a worker to come to. */
+const makeSession: GlobalHandler = async () =>
+  jsonResponse({ error: "session_create_unsupported", supported: false }, 501);
+
+/**
+ * Delete every session there is, for which the route wants an admin.
+ *
+ * Each has its own object, which erases it. Whoever is told of some that are
+ * left may ask again.
+ */
+const deleteSessions: GlobalHandler = async ({ request, env }) => {
   const kv = env.SESSION_REGISTRY;
   if (kv === undefined) {
     return noRegistry();
   }
-  const keys = await listKeys(kv, SESSION_KEY_PREFIX);
-  for (const key of keys) {
-    await kv.delete(key);
+  const ids = (await listKeys(kv, SESSION_KEY_PREFIX)).map((key) => key.slice(SESSION_KEY_PREFIX.length));
+  const left: string[] = [];
+  for (const id of ids) {
+    const url = new URL(`/api/sessions/${encodeURIComponent(id)}`, request.url);
+    const deletion = new Request(url, { method: "DELETE", headers: request.headers });
+    const { ok, status } = await deleteSession(deletion, env, id);
+    if (!ok && status !== 404) {
+      left.push(id);
+    }
   }
-  return jsonResponse({ ok: true, deleted: keys.length });
+  const deleted = ids.length - left.length;
+  return left.length === 0
+    ? jsonResponse({ ok: true, deleted })
+    : jsonResponse({ error: "sessions_not_deleted", deleted, left }, 503);
 };
 
 /** Make a session for a worker to come to. It is the caller's, and private. */
@@ -81,8 +100,7 @@ const connect: GlobalHandler = async ({ request, env, principal }) => {
 /** What the Worker answers for, by capability. */
 export const FLEET_CAPABILITIES: Readonly<Record<string, GlobalHandler>> = {
   "sessions.list": listSessions,
-  // The Worker makes no sessions this way, and answers with the ones there are.
-  "sessions.create": listSessions,
+  "sessions.create": makeSession,
   "sessions.bulk_delete": deleteSessions,
   "tunnels.connect": connect,
   "pam_events.ingest": ingestPamEvent,

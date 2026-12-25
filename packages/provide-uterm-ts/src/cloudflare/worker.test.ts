@@ -183,12 +183,19 @@ describe("a route of the shared contract", () => {
     edge.answer = async () => new Response("no", { status: 403 });
     expect((await edge.ask("/api/sessions/s1", { ...admin, method: "DELETE" })).status).toBe(403);
     expect(edge.kv.entries.size).toBe(1);
+    edge.answer = async () => Response.json({ error: "not_found" }, { status: 404 });
+    expect((await edge.ask("/api/sessions/s1", admin)).status).toBe(404);
+    expect(edge.kv.entries.size).toBe(1);
+    // One that was erased before has nothing to be listed for.
+    expect((await edge.ask("/api/sessions/s1", { ...admin, method: "DELETE" })).status).toBe(404);
+    expect(edge.kv.entries.size).toBe(0);
+    edge.kv.entries.set("session:s1", "{}");
     edge.answer = async () => Response.json({ ok: true });
     expect(await edge.told("/api/sessions/s1", admin)).toEqual([200, { ok: true }]);
     expect(edge.kv.entries.size).toBe(1);
     expect(await edge.told("/api/sessions/s1", { ...admin, method: "DELETE" })).toEqual([200, { ok: true }]);
     expect(edge.kv.entries.size).toBe(0);
-    expect(edge.asked.map(({ name }) => name)).toEqual(["s1", "s1", "s1"]);
+    expect(edge.asked.map(({ name }) => name)).toEqual(["s1", "s1", "s1", "s1", "s1"]);
   });
 });
 
@@ -217,8 +224,6 @@ describe("the sessions there are", () => {
     expect(await seen("viewer")).toEqual(["open", "hers"]);
     expect(await seen("operator")).toEqual(["open", "ops"]);
     expect(await seen("admin")).toEqual(["open", "old", "ops", "hers", "his"]);
-    const posted = await edge.ask("/api/sessions", { method: "POST", ...(await as("admin")) });
-    expect(await posted.json()).toHaveLength(5);
   });
 
   it("are none without a registry, which is said", async () => {
@@ -232,13 +237,34 @@ describe("the sessions there are", () => {
     expect(await edge.told("/api/connect", { method: "POST", body: {}, ...admin })).toEqual(failed);
   });
 
-  it("are cleared by an admin, and nothing else is", async () => {
+  it("are not made here", async () => {
     const edge = new Edge();
-    edge.kv.entries.set("session:s1", "{}").set("session:s2", "{}").set("profile:p1", "{}");
+    const refusal = [501, { error: "session_create_unsupported", supported: false }];
+    expect(await edge.told("/api/sessions", { method: "POST", ...(await as("admin")) })).toEqual(refusal);
+    expect(edge.kv.entries.size).toBe(0);
+  });
+
+  it("are deleted by an admin, each by its own object, and nothing else is", async () => {
+    const edge = new Edge();
+    edge.kv.entries.set("session:s1", "{}").set("session:sitzung-ä", "{}").set("profile:p1", "{}");
     const remove = async (role: string) => await edge.told("/api/sessions", { method: "DELETE", ...(await as(role)) });
     expect(await remove("operator")).toEqual([403, { error: "forbidden" }]);
-    expect(await remove("admin")).toEqual([200, { ok: true, deleted: 2 }]);
+    expect(edge.asked).toEqual([]);
+    const answers = [new Response("no", { status: 503 }), Response.json({ error: "not_found" }, { status: 404 })];
+    edge.answer = async () => answers.shift() ?? Response.json({ ok: true });
+    expect(await remove("admin")).toEqual([503, { error: "sessions_not_deleted", deleted: 1, left: ["s1"] }]);
+    expect([...edge.kv.entries.keys()]).toEqual(["session:s1", "profile:p1"]);
+    expect(await remove("admin")).toEqual([200, { ok: true, deleted: 1 }]);
     expect([...edge.kv.entries.keys()]).toEqual(["profile:p1"]);
+    expect(edge.asked.map(({ name }) => name)).toEqual(["s1", "sitzung-ä", "s1"]);
+    const { token } = await as("admin");
+    for (const { name, request } of edge.asked) {
+      expect([request.method, new URL(request.url).pathname]).toEqual([
+        "DELETE",
+        `/api/sessions/${encodeURIComponent(name)}`,
+      ]);
+      expect(request.headers.get("Authorization")?.length).toBe(`Bearer ${token}`.length);
+    }
   });
 });
 

@@ -40,6 +40,7 @@ export * from "./session-messages.ts";
 export * from "./session-routes.ts";
 export * from "./session-runtime.ts";
 export * from "./session-state.ts";
+export * from "./session-stub.ts";
 export * from "./socket-registry.ts";
 export * from "./sse.ts";
 export * from "./store.ts";

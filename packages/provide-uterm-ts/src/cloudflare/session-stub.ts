@@ -1,0 +1,40 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+/** How the Worker asks the Durable Object that a session lives in. */
+
+import { jsonResponse } from "./http.ts";
+import { deleteKvSession } from "./registry.ts";
+import { INVITE_REDEEM_HEADER } from "./session-fetch.ts";
+import type { WorkerEnv } from "./workerd.ts";
+
+/** What is answered for a session that is not there any more. */
+const NOT_FOUND = 404;
+
+/** Have a session's own object answer somebody. */
+export async function askSession(request: Request, env: WorkerEnv, sessionId: string): Promise<Response> {
+  const namespace = env.SESSION_RUNTIME;
+  if (namespace === undefined) {
+    return jsonResponse({ error: "SESSION_RUNTIME binding missing" }, 500);
+  }
+  // By this header the Worker makes itself known, and nobody else.
+  const headers = new Headers(request.headers);
+  headers.delete(INVITE_REDEEM_HEADER);
+  return await namespace.get(namespace.idFromName(sessionId)).fetch(new Request(request, { headers }));
+}
+
+/**
+ * Delete a session for somebody, if its object lets them.
+ *
+ * The entry goes last: a session that is not erased goes on being listed. One
+ * that was erased before has nothing to be listed for.
+ */
+export async function deleteSession(request: Request, env: WorkerEnv, sessionId: string): Promise<Response> {
+  const response = await askSession(request, env, sessionId);
+  if (response.ok || response.status === NOT_FOUND) {
+    await deleteKvSession(env, sessionId);
+  }
+  return response;
+}

@@ -30,10 +30,9 @@ import {
 } from "./http.ts";
 import { extractBearerOrCookie } from "./jwt.ts";
 import { requirePrincipal } from "./principal.ts";
-import { deleteKvSession } from "./registry.ts";
 import { hasWorkerToken, sessionAuthContext, shareCookieName, shareRoleForRequest } from "./session-auth.ts";
 import { SessionEntry } from "./session-entry.ts";
-import { INVITE_REDEEM_HEADER } from "./session-fetch.ts";
+import { askSession, deleteSession } from "./session-stub.ts";
 import { extractWorkerId, publicRoute } from "./worker-routes.ts";
 import { type WorkerEnv, wallNow } from "./workerd.ts";
 
@@ -144,11 +143,7 @@ async function apiRoute(request: Request, env: WorkerEnv, config: CloudflareConf
     return await handler({ request, env, config, principal, params });
   }
   const sessionId = params.session_id as string;
-  const response = await askSession(request, env, sessionId);
-  if (capability === "sessions.delete" && response.ok) {
-    await deleteKvSession(env, sessionId);
-  }
-  return response;
+  return await (capability === "sessions.delete" ? deleteSession : askSession)(request, env, sessionId);
 }
 
 /**
@@ -191,20 +186,4 @@ async function isGuest(
   const entry = new SessionEntry(env.SESSION_REGISTRY);
   await entry.refresh(sessionId);
   return shareRoleForRequest(request, sessionAuthContext(sessionId, config, entry), wallNow()) !== undefined;
-}
-
-/** Have a session's own object answer. */
-async function askSession(request: Request, env: WorkerEnv, sessionId: string): Promise<Response> {
-  const namespace = env.SESSION_RUNTIME;
-  if (namespace === undefined) {
-    return jsonResponse({ error: "SESSION_RUNTIME binding missing" }, 500);
-  }
-  return await namespace.get(namespace.idFromName(sessionId)).fetch(fromOutside(request));
-}
-
-/** A request without the header by which the Worker makes itself known. */
-function fromOutside(request: Request): Request {
-  const headers = new Headers(request.headers);
-  headers.delete(INVITE_REDEEM_HEADER);
-  return new Request(request, { headers });
 }
