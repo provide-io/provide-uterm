@@ -5,13 +5,14 @@
 
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 
 use super::super::outbound::HttpClient;
 use super::super::*;
 use super::{clock, plain, serve, shared};
+use crate::hub::{PolicyAction, PolicyContext, PolicyGate as _};
 use crate::testlog::logged;
 
 #[test]
@@ -77,6 +78,22 @@ async fn so_many_names_are_remembered() {
     assert_eq!(asked(), MAX_CACHED_HOSTS + 1, "the last that fit");
     cache.resolve(&MAX_CACHED_HOSTS.to_string()).await.unwrap();
     assert_eq!(asked(), MAX_CACHED_HOSTS + 2, "one too many");
+}
+
+/// The time counts from when the name was looked up, on a server of any age.
+#[tokio::test]
+async fn a_name_is_remembered_for_its_lifespan() {
+    let (inner, clock) = (Arc::new(Counting(AtomicUsize::new(0))), clock());
+    let cache = CachingResolver::new(inner.clone(), shared(&clock));
+    for (now, asked) in [
+        (1e6, 1),
+        (1e6 + EGRESS_DNS_TTL_S - 1.0, 1),
+        (1e6 + EGRESS_DNS_TTL_S, 2),
+    ] {
+        clock.set_monotonic(now);
+        cache.resolve("host").await.unwrap();
+        assert_eq!(inner.0.load(Ordering::SeqCst), asked, "{now}");
+    }
 }
 
 #[tokio::test]
@@ -195,6 +212,56 @@ fn debug_output_holds_no_credentials() {
         assert!(
             !printed.contains(secret) && !printed.contains(raw.expose()),
             "{printed}"
+        );
+    }
+}
+
+/// Which quoted cookie values are bytes in octal, and which are themselves.
+#[test]
+fn cookies_are_unquoted_as_the_reference_does() {
+    for (header, value) in [
+        (r#"a="\101""#, Some("A")),
+        (r#"a="\1""#, Some("1")),
+        (r#"a="\12""#, Some("12")),
+        (r#"a="\+12""#, Some("+12")),
+        (r#"a="\477""#, Some("477")),
+        (r#"a="\"b""#, Some("\"b")),
+        // The later one counts, though it is blank.
+        ("a=1; a=", None),
+        ("a=1; =", Some("1")),
+    ] {
+        let mut headers = axum::http::HeaderMap::new();
+        headers.insert("cookie", axum::http::HeaderValue::from_str(header).unwrap());
+        let request = AuthRequest::from_headers(&headers, None);
+        assert_eq!(request.cookie("a"), value, "{header}");
+    }
+}
+
+/// A policy engine's word counts when its answer succeeded, and it is not told
+/// the credentials in what it judges.
+#[tokio::test]
+async fn the_policy_gate_needs_a_success() {
+    for (status, action) in [
+        (200, PolicyAction::Allow),
+        (201, PolicyAction::Deny),
+        (500, PolicyAction::Deny),
+    ] {
+        let asked = Arc::new(Mutex::new(String::new()));
+        let heard = Arc::clone(&asked);
+        let url = super::serve(move |_, body| {
+            *heard.lock().unwrap() = String::from_utf8_lossy(body).into_owned();
+            super::plain(status, r#"{"action":"allow"}"#)
+        })
+        .await;
+        let gate = WebhookPolicyGate::new(url, None, 5.0, super::loopback(), clock());
+        let context = PolicyContext::default();
+        let typed = "ls; echo password=hunter2hunter2";
+        let decision = gate.intercept_input(typed, &context).await.unwrap();
+        assert_eq!(decision.action, action, "{status}");
+        let asked = asked.lock().unwrap();
+        assert!(
+            asked.contains("ls; echo") && !asked.contains("hunter2"),
+            "{asked}"
         );
     }
 }

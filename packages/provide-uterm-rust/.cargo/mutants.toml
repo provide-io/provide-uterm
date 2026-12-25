@@ -13,7 +13,12 @@ examine_globs = [
     "src/controlchannel/**",
     "src/deckmux/**",
     "src/frames/**",
+    "src/hub/approvals*.rs",
+    "src/hub/input_reservation.rs",
+    "src/hub/lease*.rs",
+    "src/hub/reservation.rs",
     "src/policy/**",
     "src/redaction/**",
     "src/sanitizer/**",
+    "src/serverauth/**",
 ]

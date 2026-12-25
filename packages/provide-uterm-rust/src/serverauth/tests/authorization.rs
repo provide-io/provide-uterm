@@ -196,4 +196,5 @@ async fn the_service_answers_as_its_provider_does() {
         Capability::SessionCreate.to_string(),
         "session.control.create"
     );
+    assert_eq!(Role::Admin.to_string(), "admin");
 }

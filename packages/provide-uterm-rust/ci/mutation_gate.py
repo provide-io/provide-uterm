@@ -261,10 +261,13 @@ def main() -> int:
     parser.add_argument("--score-only", action="store_true", help="judge the last run again")
     args = parser.parse_args()
 
-    globs = args.file or tomllib.loads(CONFIG.read_text(encoding="utf-8"))["examine_globs"]
+    perimeter_globs = tomllib.loads(CONFIG.read_text(encoding="utf-8"))["examine_globs"]
+    globs = args.file or perimeter_globs
     with tempfile.TemporaryDirectory(prefix="umutall") as scratch:
+        # The runs that --iterate goes on from may have been of the perimeter.
         # No glob at all would mean every file.
-        perimeter = list_mutants(write_config(Path(scratch) / "mutants.toml", globs)) if globs else []
+        known = [*perimeter_globs, *args.file]
+        perimeter = list_mutants(write_config(Path(scratch) / "mutants.toml", known)) if known else []
     if not perimeter:
         raise SystemExit("mutation gate: the perimeter is empty")
     keys = content_keys(perimeter)

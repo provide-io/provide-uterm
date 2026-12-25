@@ -166,3 +166,29 @@ async fn rest_input() {
         Err(OwnedInputDenied::InvalidHijack)
     );
 }
+
+/// Whoever is about to hold the session ends open typing already, though the
+/// worker opens the session meanwhile.
+#[tokio::test]
+async fn no_fence_while_the_session_is_being_taken() {
+    let kit = lease_kit();
+    let (_, wire) = kit.worker("w").await;
+    let (ws, _) = kit.browser("w", Role::Operator).await;
+    let gate = wire.stall();
+    let hub = kit.hub.clone();
+    let taking = blocked(async move {
+        let request = RestHijackRequest {
+            owner: "op".to_owned(),
+            lease_s: 90,
+            hijack_id: "h1".to_owned(),
+            acquired_by: None,
+        };
+        hub.try_acquire_rest_hijack("w", request).await
+    })
+    .await;
+    kit.edit("w", |st| st.input_mode = InputMode::Open);
+    assert_eq!(kit.hub.browser_input_fence("w", &ws), None);
+    gate.add_permits(9);
+    taking.await.unwrap().unwrap();
+    assert!(kit.hub.browser_input_fence("w", &ws).is_some());
+}
