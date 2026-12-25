@@ -10,6 +10,9 @@ import (
 	"os"
 	"reflect"
 	"testing"
+	"time"
+
+	jwt "github.com/golang-jwt/jwt/v5"
 )
 
 // securityCorpus decodes one section of security_identity_golden.json, recorded
@@ -54,6 +57,46 @@ func TestHeaderModeCorpus(t *testing.T) {
 			!reflect.DeepEqual(got.TenantID, row.Tenant) {
 			t.Errorf("%s: %q %v %v, want %q %v %v", row.Name,
 				got.SubjectID, got.Roles.Sorted(), got.TenantID, row.Subject, row.Roles, row.Tenant)
+		}
+	}
+}
+
+// TestAdminSessionScopeCorpus: a token that asks to be confined to one session
+// is confined, and one whose request cannot be read is refused.
+func TestAdminSessionScopeCorpus(t *testing.T) {
+	var rows []struct {
+		Name    string
+		Claims  map[string]any
+		Refused bool
+		Scope   *string
+	}
+	securityCorpus(t, "admin_session_scope", &rows)
+	provider := NewLocalIdentityProvider(jwtAuthConfig(), nil)
+	for _, row := range rows {
+		claims := jwt.MapClaims{
+			"sub": "ada", "roles": []string{"admin"}, "iss": "provide-uterm",
+			"aud": "provide-uterm-server", "exp": time.Now().Unix() + 60,
+		}
+		for name, value := range row.Claims {
+			claims[name] = value
+		}
+		token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString([]byte(testKey))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := provider.PrincipalFromJWTToken(token)
+		if row.Refused {
+			if err == nil {
+				t.Errorf("%s: accepted with scope %v", row.Name, got.AdminSessionScope)
+			}
+			continue
+		}
+		if err != nil || !reflect.DeepEqual(got.AdminSessionScope, row.Scope) {
+			t.Errorf("%s: %+v, %v", row.Name, got, err)
+			continue
+		}
+		if global := (LocalAuthorizationProvider{}).IsAdmin(got); global != (row.Scope == nil) {
+			t.Errorf("%s: global admin = %v", row.Name, global)
 		}
 	}
 }
