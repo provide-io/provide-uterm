@@ -219,6 +219,29 @@ async fn every_webhook_goes_through_the_proxy() {
     assert_eq!(logged("er2"), Vec::<String>::new());
 }
 
+/// Neither where a webhook is refused nor where it cannot be reached.
+#[tokio::test]
+async fn a_failing_webhook_is_logged_without_its_credentials() {
+    logged("");
+    let dead = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let port = dead.local_addr().unwrap().port();
+    drop(dead);
+    for host in [format!("127.0.0.1:{port}"), "169.254.169.254".to_owned()] {
+        for kind in KINDS {
+            let url = format!("http://ops:hunter7@{host}/in?key=hunter7#hunter7"); // pragma: allowlist secret
+            let here = Egress::direct(Arc::new(Fixed(None)));
+            ask(kind, &url, here).await;
+        }
+    }
+    assert_eq!(logged("hunter7"), Vec::<String>::new());
+    let failed = logged("webhook_authz_failed");
+    let refused = "webhook target 'http://***@169.254.169.254/in?***#***'";
+    assert!(
+        failed.iter().any(|line| line.contains(refused)),
+        "{failed:?}"
+    );
+}
+
 #[tokio::test]
 async fn the_credentials_are_for_the_proxy_only() {
     let (listener, proxy) = proxy_here("hunter2@").await;

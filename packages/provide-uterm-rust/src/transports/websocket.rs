@@ -27,11 +27,12 @@ use super::close::{
 use super::error::TransportError;
 use super::net::{dial, lock, raised, within, CloseSignal, Deadline};
 use super::options::{
-    redact_url, validate_max_bytes, validate_target, BinaryEncoding, ConnectOptions, TextEncoding,
-    WsOptions, MAX_MESSAGE_BYTES_LIMIT,
+    validate_max_bytes, validate_target, BinaryEncoding, ConnectOptions, TextEncoding, WsOptions,
+    MAX_MESSAGE_BYTES_LIMIT,
 };
 use super::ws_tls::client_config;
 use super::{ConnectionTransport, TransportFuture};
+use crate::pycompat::display_url;
 
 /// Status codes from RFC 6455, section 7.4.1.
 const CLOSE_NORMAL: u16 = 1000;
@@ -389,7 +390,7 @@ impl ConnectionTransport for WebSocketTransport {
             }
             self.disconnect().await?;
             let url = options.ws.target_url(host, port);
-            let target = redact_url(&url);
+            let target = display_url(&url);
             let (socket, peer_ip) = within(
                 options.timeout,
                 &target,
