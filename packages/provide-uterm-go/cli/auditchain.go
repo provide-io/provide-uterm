@@ -21,7 +21,8 @@ import (
 // zeros — same width as a real sha256 digest). Mirrors audit_chain.GENESIS_HASH.
 const genesisHash = "0000000000000000000000000000000000000000000000000000000000000000"
 
-// recordKeys are the fields required on every audit record. Mirrors _RECORD_KEYS.
+// recordKeys are the fields of every audit record: all of them and no others.
+// Mirrors _RECORD_KEYS.
 var recordKeys = []string{
 	"seq", "ts", "mono_ns", "action", "principal",
 	"session_id", "source_ip", "detail", "prev_hash", "record_hash",
@@ -119,22 +120,59 @@ func verifyAuditLog(path string, head *expectedHead) verifyResult {
 
 // parseRecordLine decodes one JSONL line into a map, preserving number tokens
 // as json.Number (Python's json.loads keeps the int/float distinction, which is
-// load-bearing for canonical re-serialization).
+// load-bearing for canonical re-serialization). A name given twice in one object
+// is refused: only one of the two would be hashed, and readers differ on which.
 func parseRecordLine(line string) (map[string]any, error) {
+	if !json.Valid([]byte(line)) {
+		return nil, errors.New("not one JSON value")
+	}
 	dec := json.NewDecoder(strings.NewReader(line))
 	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
+	v, err := decodeUnique(dec)
+	if err != nil {
 		return nil, err
-	}
-	if dec.More() {
-		return nil, errors.New("trailing data")
 	}
 	m, ok := v.(map[string]any)
 	if !ok {
 		return nil, errors.New("record is not an object")
 	}
 	return m, nil
+}
+
+// decodeUnique reads the next value of dec, which holds valid JSON, refusing an
+// object that gives a name twice.
+func decodeUnique(dec *json.Decoder) (any, error) {
+	token, _ := dec.Token() // valid JSON always has the next token
+	switch token {
+	case json.Delim('{'):
+		object := map[string]any{}
+		for dec.More() {
+			key, _ := dec.Token()
+			name, _ := key.(string)
+			if _, twice := object[name]; twice {
+				return nil, fmt.Errorf("the name %q is given twice", name)
+			}
+			value, err := decodeUnique(dec)
+			if err != nil {
+				return nil, err
+			}
+			object[name] = value
+		}
+		_, _ = dec.Token()
+		return object, nil
+	case json.Delim('['):
+		array := []any{}
+		for dec.More() {
+			value, err := decodeUnique(dec)
+			if err != nil {
+				return nil, err
+			}
+			array = append(array, value)
+		}
+		_, _ = dec.Token()
+		return array, nil
+	}
+	return token, nil
 }
 
 // verifyRecords verifies a sequence of parsed records forms an unbroken hash
@@ -196,14 +234,15 @@ func verifyRecords(records []map[string]any, head *expectedHead) verifyResult {
 	return verifyResult{OK: true, Count: count, HeadSeq: lastSeq, HeadHash: lastHash}
 }
 
-// checkRecordShape validates a record has all required keys and an integer seq.
+// checkRecordShape validates a record has exactly the record keys and an integer
+// seq. The hash does not cover another field, so one was not written by us.
 func checkRecordShape(record map[string]any, count int) (verifyResult, bool) {
 	for _, key := range recordKeys {
 		if _, ok := record[key]; !ok {
 			return verifyResult{Count: count, FirstBadSeq: seqOf(record), Reason: "malformed record"}, true
 		}
 	}
-	if _, ok := recordSeq(record); !ok {
+	if _, ok := recordSeq(record); !ok || len(record) != len(recordKeys) {
 		return verifyResult{Count: count, FirstBadSeq: seqOf(record), Reason: "malformed record"}, true
 	}
 	return verifyResult{}, false
