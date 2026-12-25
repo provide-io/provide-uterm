@@ -39,7 +39,12 @@ func hijackBeginTool(c UtermClient, auth *AuthorizationContext) server.ServerToo
 		mcpgo.WithNumber("lease_s", mcpgo.DefaultNumber(90), mcpgo.Description("Lease duration in seconds.")),
 		mcpgo.WithString("owner", mcpgo.DefaultString("operator"), mcpgo.Description("Lease owner identity.")),
 	)
-	fn := func(ctx context.Context, req mcpgo.CallToolRequest) map[string]any {
+	return server.ServerTool{Tool: tool, Handler: auth.guard("hijack_begin", hijackBegin(c))}
+}
+
+// hijackBegin is the body hijack_begin and gui_hijack_begin share.
+func hijackBegin(c UtermClient) toolFunc {
+	return func(ctx context.Context, req mcpgo.CallToolRequest) map[string]any {
 		workerID := req.GetString("worker_id", "")
 		if r := rejectBadID(workerID, "worker_id"); r != nil {
 			return r
@@ -50,7 +55,6 @@ func hijackBeginTool(c UtermClient, auth *AuthorizationContext) server.ServerToo
 		})
 		return resultFromObject(m, err)
 	}
-	return server.ServerTool{Tool: tool, Handler: auth.guard("hijack_begin", fn)}
 }
 
 func hijackHeartbeatTool(c UtermClient, auth *AuthorizationContext) server.ServerTool {
@@ -174,7 +178,12 @@ func hijackReleaseTool(c UtermClient, auth *AuthorizationContext) server.ServerT
 		mcpgo.WithString("worker_id", mcpgo.Required()),
 		mcpgo.WithString("hijack_id", mcpgo.Required()),
 	)
-	fn := func(ctx context.Context, req mcpgo.CallToolRequest) map[string]any {
+	return server.ServerTool{Tool: tool, Handler: auth.guard("hijack_release", hijackRelease(c))}
+}
+
+// hijackRelease is the body hijack_release and gui_hijack_release share.
+func hijackRelease(c UtermClient) toolFunc {
+	return func(ctx context.Context, req mcpgo.CallToolRequest) map[string]any {
 		workerID := req.GetString("worker_id", "")
 		hijackID := req.GetString("hijack_id", "")
 		if r := rejectBadIDs(idPair{workerID, "worker_id"}, idPair{hijackID, "hijack_id"}); r != nil {
@@ -183,7 +192,6 @@ func hijackReleaseTool(c UtermClient, auth *AuthorizationContext) server.ServerT
 		m, err := c.Release(ctx, workerID, hijackID)
 		return resultFromObject(m, err)
 	}
-	return server.ServerTool{Tool: tool, Handler: auth.guard("hijack_release", fn)}
 }
 
 func serverHealthTool(c UtermClient, auth *AuthorizationContext) server.ServerTool {

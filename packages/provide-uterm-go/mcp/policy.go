@@ -45,8 +45,8 @@ var toolRequiredRoles = map[string]string{
 	"gui_hijack_begin":   "admin",
 	"gui_hijack_release": "admin",
 	"gui_screenshot":     "operator",
-	"gui_click":          "operator",
-	"gui_type":           "operator",
+	"gui_click":          "admin",
+	"gui_type":           "admin",
 	"gui_key":            "operator",
 	"gui_drag":           "operator",
 	// Session read-only inspection.
