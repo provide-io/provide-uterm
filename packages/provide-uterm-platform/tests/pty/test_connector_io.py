@@ -96,15 +96,6 @@ async def test_get_analysis_returns_string() -> None:
     assert "/bin/echo" in analysis
 
 
-async def test_paused_connector_drops_input() -> None:
-    conn = make_connector("/bin/cat")
-    await conn.start()
-    await conn.handle_control("pause")
-    msgs = await conn.poll_messages()
-    await conn.stop()
-    assert msgs == []
-
-
 def test_read_master_returns_empty_before_start() -> None:
     conn = make_connector()
     assert conn._read_master() == b""
@@ -121,13 +112,22 @@ async def test_handle_control_step_resumes() -> None:
     assert all(m.get("type") == "snapshot" for m in msgs)
 
 
-async def test_handle_input_noop_when_paused() -> None:
+async def test_who_holds_the_hijack_types_and_reads() -> None:
     conn = make_connector("/bin/cat")
     await conn.start()
-    await conn.handle_control("pause")
-    msgs = await conn.handle_input("ignored\n")
-    await conn.stop()
-    assert any(m.get("type") == "snapshot" for m in msgs)
+    screen = ""
+    try:
+        await conn.handle_control("pause")
+        await conn.handle_input("typed by the holder\n")
+        for _ in range(100):
+            for message in await conn.poll_messages():
+                screen = message["screen"]
+            if screen:
+                break
+            await asyncio.sleep(0.02)
+    finally:
+        await conn.stop()
+    assert screen == "typed by the holder\r\n"
 
 
 # Short timeout (signal method): this test does a real blocking os.read against
@@ -298,20 +298,6 @@ async def test_hello_message_keys_and_value() -> None:
     hellos_hijack = [m for m in msgs_hijack if m.get("type") == "worker_hello"]
     assert hellos_hijack[0]["input_mode"] == "hijack"
     await conn.stop()
-
-
-async def test_poll_messages_returns_empty_when_paused_with_data() -> None:
-    """poll_messages() returns [] when paused even with data available.
-
-    Kills the 'or' → 'and' mutation in the guard condition.
-    """
-    conn = make_connector("/bin/cat")
-    await conn.start()
-    await conn.handle_control("pause")
-    conn._read_master = lambda: b"data that should be suppressed"  # type: ignore[method-assign]
-    msgs = await conn.poll_messages()
-    await conn.stop()
-    assert msgs == []
 
 
 async def test_handle_input_writes_to_pty() -> None:

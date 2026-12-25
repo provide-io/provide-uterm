@@ -122,10 +122,12 @@ class PTYConnector:
         self._master_fd: int | None = None
         self._child_pid: int | None = None
         self._connected = False
+        # Somebody holds the hijack. That stops nothing here: the hub lets only the
+        # holder type then, who types to this program and reads what it answers.
         self._paused = False
         # Tier-A output backpressure: when the hub/DO signals ``flow_pause`` we stop
         # reading the PTY master so the kernel buffer fills and the child blocks on
-        # write() (XOFF). Distinct from hijack ``_paused`` so the two never interfere.
+        # write() (XOFF).
         # See docs/ard-cloudflare-backpressure.md.
         self._flow_paused = False
         self._buffer = ""
@@ -332,7 +334,7 @@ class PTYConnector:
         return self._connected and self._master_fd is not None
 
     async def poll_messages(self) -> list[dict[str, Any]]:
-        if not self.is_connected() or self._paused or self._flow_paused:
+        if not self.is_connected() or self._flow_paused:
             return []
         data = self._read_master()
         if data:
@@ -345,7 +347,7 @@ class PTYConnector:
         return []
 
     async def handle_input(self, data: str) -> list[dict[str, Any]]:
-        if self.is_connected() and self._master_fd is not None and not self._paused:
+        if self.is_connected() and self._master_fd is not None:
             try:
                 os.write(self._master_fd, data.encode("utf-8"))
             except OSError:

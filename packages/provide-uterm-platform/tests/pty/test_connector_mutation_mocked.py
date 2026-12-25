@@ -163,21 +163,24 @@ async def test_poll_messages_reads_and_snapshots() -> None:
             os.close(conn._master_fd)
 
 
-async def test_poll_messages_empty_when_not_connected_or_paused() -> None:
+async def test_poll_messages_reads_only_when_connected_and_not_held_back() -> None:
     conn = _conn()
-    assert await conn.poll_messages() == []  # not connected
-    r, w = os.pipe()
-    try:
-        # Non-blocking so an ``or``->``and`` guard mutant (which falls through to
-        # read while paused) returns fast instead of blocking on the empty pipe
-        # and timing out the mutant.
-        os.set_blocking(r, False)
-        _connected(conn, r)
-        conn._paused = True
-        assert await conn.poll_messages() == []  # paused
-    finally:
-        os.close(w)
-        os.close(r)
+    conn._master_fd = 7
+    with patch.object(conn, "_read_master", return_value=b"data") as read:
+        assert await conn.poll_messages() == []
+        conn._connected = conn._flow_paused = True
+        assert await conn.poll_messages() == []
+        read.assert_not_called()
+        conn._flow_paused, conn._paused = False, True
+        assert [message["screen"] for message in await conn.poll_messages()] == ["data"]
+
+
+async def test_handle_input_writes_during_a_hijack() -> None:
+    conn = _conn()
+    conn._connected, conn._master_fd, conn._paused = True, 7, True
+    with patch("provide.uterm.pty.connector.os.write") as write:
+        await conn.handle_input("h\u00e9")
+    write.assert_called_once_with(7, b"h\xc3\xa9")
 
 
 async def test_poll_messages_truncates_buffer() -> None:
@@ -219,9 +222,8 @@ async def test_poll_messages_disconnected_with_data_returns_empty() -> None:
         conn = _conn()
         conn._connected = False  # is_connected() False ...
         conn._master_fd = r  # ... but fd is set, with data waiting
-        conn._paused = False
         os.write(w, b"data")
-        assert await conn.poll_messages() == []  # `not connected or paused` → []
+        assert await conn.poll_messages() == []
     finally:
         os.close(w)
         os.close(r)
@@ -231,27 +233,6 @@ async def test_handle_input_noop_when_not_connected() -> None:
     conn = _conn()  # not connected, _master_fd None
     out = await conn.handle_input("hi")
     assert out[0]["type"] == "snapshot"  # still returns a snapshot, no write
-
-
-async def test_handle_input_no_write_when_connected_but_paused() -> None:
-    """Paused (connected, fd set) → the guard is False → no write. Pins
-    ``not self._paused`` so a ``self._paused`` mutant (which would write while
-    paused) is killed."""
-    r, w = os.pipe()
-    try:
-        os.set_blocking(r, False)
-        conn = _conn()
-        _connected(conn, w)
-        conn._paused = True
-        await conn.handle_input("nope")
-        try:
-            got = os.read(r, 16)
-        except BlockingIOError:
-            got = b""
-        assert got == b""
-    finally:
-        os.close(r)
-        os.close(w)
 
 
 async def test_handle_input_no_write_when_disconnected_with_fd() -> None:
@@ -300,23 +281,6 @@ async def test_poll_messages_empty_when_connected_but_read_yields_nothing() -> N
     finally:
         os.close(r)
         os.close(w)
-
-
-async def test_poll_messages_empty_when_paused_even_with_data_available() -> None:
-    """Paused short-circuits *before* reading → []. Pins the ``... or self._paused``
-    term: the ``or``->``and`` mutant (which, when connected, drops the paused
-    short-circuit and falls through to read) is killed. Uses a mocked
-    _read_master so the kill is deterministic rather than depending on a real
-    pipe-read race (the existing disconnected-with-data pipe test did not fire
-    under mutmut for exactly that reason)."""
-    conn = _conn()
-    conn._connected = True
-    conn._master_fd = 7  # any non-None fd; must never actually be read
-    conn._paused = True
-    with patch.object(conn, "_read_master", return_value=b"data") as read:
-        assert await conn.poll_messages() == []  # paused → [] without reading
-        read.assert_not_called()  # the or->and mutant would read here instead
-    assert conn._buffer == ""
 
 
 def test_read_master_none_fd_returns_empty() -> None:
@@ -422,12 +386,11 @@ async def test_stop_cleans_capture_tmpdir_and_pam_to_none(tmp_path: Path) -> Non
 async def test_handle_input_requires_connected_not_just_master_fd() -> None:
     """A set master_fd alone must NOT enable writes — is_connected() must be true too.
 
-    Pins the ``and`` (vs ``or``): not connected but master_fd set + not paused.
+    Pins the ``and`` (vs ``or``): not connected but master_fd set.
     """
     conn = _conn()
     conn._connected = False  # is_connected() is False ...
     conn._master_fd = 7  # ... even though master_fd is set
-    conn._paused = False
     with patch("provide.uterm.pty.connector.os.write") as write_mock:
         await conn.handle_input("x")
     write_mock.assert_not_called()  # `and` short-circuits; `or` would write

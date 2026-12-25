@@ -13,10 +13,10 @@ session goes wrong, and none of them needs a real terminal to check:
   a missing command, a bad username, an environment key with an `=` in it or
   an input mode nobody defined all refuse construction, so a half-configured
   connector never exists.
-* **Two pauses that must not interfere.** A hijack pause stops output *and*
-  input; backpressure stops only reading, and says nothing while it does —
-  a snapshot during congestion is traffic added to the congestion it is
-  relieving.
+* **Two pauses, of which one stops nothing.** During a hijack the program goes
+  on: the holder types to it and reads what it answers. Backpressure stops
+  reading, and says nothing while it does — a snapshot during congestion is
+  traffic added to the congestion it is relieving.
 * **The buffer is capped from the end**, so a session that has scrolled for a
   week still costs the same and still shows the newest output.
 * **Decoding is incremental.** A 4096-byte read can split a multibyte
@@ -189,7 +189,7 @@ SESSIONS: list[tuple[str, dict[str, Any], list[str | None], list[Any]]] = [
     ("output arriving twice", BASE, ["one", "two"], [["poll"], ["poll"]]),
     ("the child going away", BASE, [None], [["poll"], ["poll"]]),
     (
-        "a hijack pause stopping output",
+        "a hijack letting output through",
         BASE,
         ["hello", "more"],
         [["poll"], ["control", "pause"], ["poll"], ["control", "resume"], ["poll"]],
@@ -255,7 +255,7 @@ async def _input_cases() -> list[dict[str, Any]]:
     cases: list[dict[str, Any]] = []
     for name, paused, writes_fail, data in (
         ("ordinary input", False, False, "ls\n"),
-        ("input while paused", True, False, "ls\n"),
+        ("input of who holds the hijack", True, False, "ls\n"),
         ("input after the child has gone", False, True, "ls\n"),
         ("input outside ASCII", False, False, "héllo ☃"),
         ("nothing at all", False, False, ""),
