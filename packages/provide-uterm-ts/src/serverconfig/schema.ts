@@ -137,6 +137,7 @@ const MESSAGES: Readonly<Record<string, string>> = {
   bool_parsing: "Input should be a valid boolean, unable to interpret input",
   list_type: "Input should be a valid list",
   dict_type: "Input should be a valid dictionary",
+  datetime_type: "Input should be a valid datetime",
   // The class in this one is CPython's own repr of `pathlib.Path`, so it moves
   // with the interpreter the corpus was recorded under.
   path_type: "Input is not a valid path for <class 'pathlib._local.Path'>",
@@ -229,7 +230,10 @@ function coerceValue(spec: ValueSpec, value: unknown): Coerced {
       // grammar's error taxonomy is a unit of its own. What is checked here is
       // that the field is a time at all and not a table or a list; a caller
       // that needs the instant parses the value it gets.
-      return typeof value === "string" || typeof value === "number" ? { value } : { error: "datetime_type" };
+      // TOML has a time of its own, which arrives as a date object.
+      return typeof value === "string" || typeof value === "number" || value instanceof Date
+        ? { value }
+        : { error: "datetime_type" };
     default:
       return Array.isArray(value) ? { value } : { error: "list_type" };
   }
@@ -676,6 +680,26 @@ export function coerceSection(section: string, input: Record<string, unknown>): 
 /** Everything wrong with a whole document, said in terms of where it is. */
 export function validateServerConfig(document: Record<string, unknown>): ConfigError[] {
   return checkFields(TOP_LEVEL, document, TOP_LEVEL_RULES, {}).errors;
+}
+
+/**
+ * A whole document's values as the reference would hold them.
+ *
+ * For a document {@link validateServerConfig} finds nothing wrong with, and
+ * with only the fields it gave, as {@link coerceSection} has it.
+ */
+export function coerceServerConfig(document: Record<string, unknown>): Record<string, unknown> {
+  const { values } = checkFields(TOP_LEVEL, document, TOP_LEVEL_RULES, {});
+  for (const [field, value] of Object.entries(document)) {
+    const spec = TOP_LEVEL.get(field) as FieldSpec;
+    if (spec.kind === "model") {
+      values[field] = coerceSection(spec.name, value as Record<string, unknown>);
+    } else if (spec.kind === "list") {
+      const { name } = spec.item as ModelSpec;
+      values[field] = (value as Record<string, unknown>[]).map((item) => coerceSection(name, item));
+    }
+  }
+  return values;
 }
 
 /** One nested section, with its complaints placed under the section's name. */

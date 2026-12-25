@@ -26,9 +26,9 @@
  * hub's own monotonic clock, so a test that drives the clock drives the window
  * with it rather than waiting one out.
  *
- * Nor is the approval store, though no route decides an approval: a command the
- * input policy holds waits for {@link SessionHub.resolveApproval}, which an
- * embedder calls, or for its time to run out.
+ * Nor is the approval store: a command the input policy holds waits for
+ * {@link SessionHub.resolveApproval}, which the approval routes call, or for
+ * its time to run out.
  *
  * Browsers are a different case. This server binds no WebSocket at all, so no
  * browser can attach: `broadcast` and `broadcastHijackState` run their real
@@ -49,6 +49,7 @@ import {
   MessageRouter,
   PollingCoordinator,
   PresenceManager,
+  redactFrameFields,
   StateStore,
   type StoredApprovalRequest,
   WorkerRegistry,
@@ -56,8 +57,12 @@ import {
   type WorkerTermState,
 } from "../hub/index.ts";
 import { RateLimiter } from "../ratelimit/index.ts";
+import { defaultRedactionRules } from "../redaction/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import type { InputPolicyGate } from "./input-policy.ts";
+
+/** What is taken out of a screen before the event log keeps it. */
+const STORED_EVENT_RULES = defaultRedactionRules();
 
 /** Longest dashboard lease this hub hands out, in seconds. */
 export const SESSION_HUB_DASHBOARD_LEASE_S = 30;
@@ -104,6 +109,10 @@ export interface SessionHubOptions {
   restAcquireRate?: number | undefined;
   /** Sends — and steps — per second one address may make. */
   restSendRate?: number | undefined;
+  /** How many workers it holds. The reference's default if unset. */
+  maxWorkers?: number | undefined;
+  /** How many browsers one principal may hold. The reference's default if unset. */
+  maxConnectionsPerPrincipal?: number | undefined;
   /**
    * Where a callback this hub invoked reports having failed.
    *
@@ -285,8 +294,8 @@ export class SessionHub {
         registry: this.registry,
         startupPendingBrowsers: this.#startupPendingBrowsers,
         startupPendingFrames: this.#startupPendingFrames,
-        maxWorkers: SESSION_HUB_MAX_WORKERS,
-        maxConnectionsPerPrincipal: SESSION_HUB_MAX_CONNECTIONS_PER_PRINCIPAL,
+        maxWorkers: options.maxWorkers ?? SESSION_HUB_MAX_WORKERS,
+        maxConnectionsPerPrincipal: options.maxConnectionsPerPrincipal ?? SESSION_HUB_MAX_CONNECTIONS_PER_PRINCIPAL,
         isHijacked: (state) => this.store.isHijacked(state),
         isDashboardHijackActive: (state) => this.store.isDashboardHijackActive(state),
         hasValidRestLease: (state) => this.store.hasValidRestLease(state),
@@ -441,11 +450,11 @@ export class SessionHub {
    * Store one snapshot and its public ring event under the same sequence.
    *
    * All state mutation is synchronous: there is no await between allocating
-   * the sequence and publishing the paired copies. The event keeps the same
-   * reduced content shape used before snapshot correlation, while the stored
-   * and returned frames retain the complete worker snapshot. Each boundary
-   * owns its value so a caller cannot mutate current state through its input or
-   * the returned broadcast frame.
+   * the sequence and publishing the paired copies. The event holds the whole
+   * snapshot and the id of its prompt, with credentials the default rules know
+   * redacted before it is stored; the stored and returned frames stay as the
+   * worker sent them. Each boundary owns its value so a caller cannot mutate
+   * current state through its input or the returned broadcast frame.
    */
   commitSnapshotEvent(workerId: string, snapshot: Record<string, unknown>): Promise<Record<string, unknown>>;
   commitSnapshotEvent(
@@ -475,9 +484,8 @@ export class SessionHub {
       ts: this.#wallNow(),
       type: "snapshot",
       data: {
+        ...redactFrameFields({ ...rawSnapshot, type: "snapshot" }, STORED_EVENT_RULES),
         prompt_id: extractPromptId(rawSnapshot) ?? null,
-        screen_hash: rawSnapshot.screen_hash,
-        screen: rawSnapshot.screen,
         event_seq: eventSeq,
       },
     };

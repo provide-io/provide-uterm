@@ -37,6 +37,7 @@ import {
   type ServerPrincipal,
 } from "../serverauth/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
+import { handleApprovalRequest } from "./approval-routes.ts";
 import { type AuthorizableSession, canMutateSession, canReadSession, isAdmin } from "./authorization.ts";
 import { healthReport, livenessReport, readinessReport } from "./health.ts";
 import { handleHijackRequest, INPUT_MODES, readJsonBody as readBody } from "./hijack-routes.ts";
@@ -96,6 +97,8 @@ export interface ServerAppOptions {
   now?: (() => number) | undefined;
   /** Where audit records go. The runtime's own logger unless one is supplied. */
   logger?: Logger | undefined;
+  /** What every response carries besides its own headers. */
+  securityHeaders?: ReadonlyArray<readonly [string, string]> | undefined;
 }
 
 /** A built application. */
@@ -596,6 +599,14 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   }
 
   async function handle(request: Request, clientAddress?: string): Promise<Response> {
+    const response = await answer(request, clientAddress);
+    for (const [name, value] of options.securityHeaders ?? []) {
+      response.headers.append(name, value);
+    }
+    return response;
+  }
+
+  async function answer(request: Request, clientAddress?: string): Promise<Response> {
     const url = new URL(request.url);
     const path = url.pathname;
     const method = request.method.toUpperCase();
@@ -607,8 +618,8 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
         const allowed = [...new Set(onThisPath.map((one) => one.method))].sort();
         return refusal(405, "Method Not Allowed", { Allow: allowed.join(", ") });
       }
-      const answer = route.answer(app);
-      return Response.json(answer.body, { status: answer.status });
+      const { status, body } = route.answer(app);
+      return Response.json(body, { status });
     }
 
     const principal = principalOf(request);
@@ -627,6 +638,11 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     });
     if (lease !== undefined) {
       return lease;
+    }
+
+    const approval = await handleApprovalRequest(method, path, { hub: options.hub, principal, authenticated });
+    if (approval !== undefined) {
+      return approval;
     }
 
     const revoke = VIEWERS_REVOKE_PATH.exec(path);

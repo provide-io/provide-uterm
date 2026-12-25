@@ -32,9 +32,8 @@ const KNOWN_ROLE_SET = new Set(KNOWN_ROLES);
  *
  * Takes the raw parsed `auth` section rather than {@link AuthSettings}
  * because `jwt_jwks_url` is not part of the JWT verification path this port
- * implements yet; the fill still runs so a server.toml using
- * `cf_access_team_domain` produces the same resulting config every port
- * would.
+ * implements. Its server refuses both settings for that reason; this is for
+ * whoever verifies such tokens on their own.
  */
 export function applyCfAccessTeamDomain(auth: Record<string, unknown>): void {
   let team = String(auth.cf_access_team_domain ?? "").trim();

@@ -20,7 +20,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { ControlFrameDecoder } from "../control-channel/index.ts";
 import type { WorkerSocket } from "../hub/index.ts";
-import { must } from "../testing/golden.ts";
+import { loadGolden, must } from "../testing/golden.ts";
 import { SESSION_HUB_REST_ACQUIRE_RATE, SESSION_HUB_REST_SEND_RATE, SessionHub } from "./session-hub.ts";
 
 /** A worker socket that records every frame the hub sent it. */
@@ -102,7 +102,53 @@ describe("the event log", () => {
 });
 
 describe("committing a snapshot event", () => {
-  it("owns the current snapshot and reduced ring event under one sequence", async () => {
+  const { published, cases } = loadGolden<{
+    event_readers: {
+      published: { type: string; data: Record<string, unknown> }[];
+      cases: {
+        policy: unknown;
+        pattern: unknown;
+        seen: { type: string; data: Record<string, unknown> }[];
+      }[];
+    };
+  }>("security_output_golden.json").event_readers;
+
+  it("stores the event the reference stores", async () => {
+    const screens = published.filter(({ type }) => type === "snapshot");
+    const unread = cases.find(({ policy, pattern }) => policy === null && pattern === null);
+    const recorded = unread?.seen.filter(({ type }) => type === "snapshot");
+    expect([screens.length, recorded?.length]).toEqual([1, 1]);
+    const { hub, workerId } = attached();
+    // The corpus published one event before its screen.
+    await hub.appendEvent(workerId, "term");
+    await hub.commitSnapshotEvent(workerId, { type: "snapshot", ...screens[0]?.data });
+    expect(hub.registry.get(workerId)?.events.at(-1)).toEqual({ seq: 2, ts: 1_700_000_000, ...recorded?.[0] });
+  });
+
+  it("stores no credential the default rules know, and leaves the live screen alone", async () => {
+    const { hub, workerId } = attached();
+    const secret = "password=hunter2"; // pragma: allowlist secret
+    const frame = {
+      type: "snapshot",
+      screen: `a ${secret}`,
+      raw_tail: `b ${secret}`,
+      prompt_detected: { prompt_id: "login", matched: secret },
+    };
+    const committed = await hub.commitSnapshotEvent(workerId, frame);
+    const state = hub.registry.get(workerId);
+    expect(must(state?.events.at(0), "the event").data).toEqual({
+      type: "snapshot",
+      screen: "a [PASSWORD_REDACTED]",
+      raw_tail: "b [PASSWORD_REDACTED]",
+      prompt_detected: { prompt_id: "login", matched: "[PASSWORD_REDACTED]" },
+      prompt_id: "login",
+      event_seq: 1,
+    });
+    expect(committed).toEqual({ ...frame, event_seq: 1 });
+    expect(state?.lastSnapshot).toEqual(committed);
+  });
+
+  it("owns the current snapshot and ring event under one sequence", async () => {
     const { hub, workerId } = attached();
     const source = {
       type: "snapshot",
@@ -122,7 +168,7 @@ describe("committing a snapshot event", () => {
       seq: 1,
       ts: 1_700_000_000,
       type: "snapshot",
-      data: { prompt_id: "command", screen_hash: "h1", screen: "one", event_seq: 1 },
+      data: { ...source, prompt_id: "command", event_seq: 1 },
     });
     expect(state?.lastSnapshot).not.toBe(committed);
     expect(event?.data).not.toBe(committed);
