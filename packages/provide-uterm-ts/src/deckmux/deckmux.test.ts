@@ -121,6 +121,15 @@ describe("an untrusted presence value", () => {
     }
   });
 
+  it("measures the ASCII-escaped encoding json.dumps writes", () => {
+    // len(json.dumps({"a": "\u00e9" * n})) is 2043 for 339 and 2055 for 341.
+    const store = storeWith();
+    expect(refused(() => store.update("u1", { pin: { a: "\u00e9".repeat(339) } }))).toBeNull();
+    expect(refused(() => store.update("u1", { pin: { a: "\u00e9".repeat(341) } }))).toBe(
+      "invalid presence pin: too large (2055 > 2048 bytes)",
+    );
+  });
+
   it("refuses anything that is not an object", () => {
     // It is stored and re-broadcast verbatim; a string where a shape was
     // expected reaches every joiner.
@@ -383,7 +392,7 @@ describe("the wire form of a presence", () => {
     const user = store.get("u1") as never;
     const wire = presenceToWire(user);
     (wire.scroll_range as number[])[0] = 99;
-    expect((store.get("u1") as { scrollRange: number[] }).scrollRange[0]).toBe(0);
+    expect(store.get("u1")?.scrollRange[0]).toBe(0);
   });
 
   it("sends a range as a list", () => {
