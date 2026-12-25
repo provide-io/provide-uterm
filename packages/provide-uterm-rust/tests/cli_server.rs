@@ -8,22 +8,19 @@
 // Reason: a test asserts by panicking, in its helpers as in its test functions.
 #![allow(clippy::expect_used)]
 
+mod hosted_kit;
+
 use std::io::Write;
-use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use provide_uterm::cli::{run, wait_ready, Console, HostedOptions, HostedServer};
+use hosted_kit::{Home, NO_SESSIONS, ONE_SHELL, WAIT};
+use provide_uterm::cli::{run, wait_ready, Console, HostedServer};
 use provide_uterm::server::SessionRegistry as _;
-use provide_uterm::serverconfig::{load_server_config, LoadOptions, UtermServerConfig};
 use serde_json::Value;
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-use tokio::net::TcpStream;
+use tokio::io::AsyncReadExt as _;
 use tokio_util::sync::CancellationToken;
-
-/// Longest any one step may take.
-const WAIT: Duration = Duration::from_secs(20);
 
 #[derive(Clone, Default)]
 struct Output(Arc<Mutex<Vec<u8>>>);
@@ -49,72 +46,9 @@ impl Write for Output {
     }
 }
 
-/// A directory for everything a server writes, and its configuration.
-struct Home {
-    dir: tempfile::TempDir,
-}
-
-impl Home {
-    fn new() -> Self {
-        let dir = tempfile::tempdir().expect("a directory");
-        Self { dir }
-    }
-
-    fn path(&self) -> &Path {
-        self.dir.path()
-    }
-
-    /// Writes a configuration that keeps to this directory, with `more`.
-    fn config(&self, more: &str) -> PathBuf {
-        let dir = self.path().display();
-        let text = format!(
-            "[server]\nhost = \"127.0.0.1\"\n[recording]\ndirectory = \"{dir}/recordings\"\n\
-             [profiles]\ndirectory = \"{dir}/profiles\"\n{more}"
-        );
-        let path = self.path().join("server.toml");
-        std::fs::write(&path, text).expect("written");
-        path
-    }
-
-    fn load(&self, more: &str) -> UtermServerConfig {
-        load_server_config(Some(&self.config(more)), &LoadOptions::default()).expect("a config")
-    }
-
-    fn options(&self) -> HostedOptions {
-        HostedOptions {
-            port: Some(0),
-            auth_mode: Some("dev_token".to_owned()),
-            dev_token_path: Some(self.path().join("token")),
-            ..HostedOptions::default()
-        }
-    }
-}
-
-const ONE_SHELL: &str = "[[sessions]]\nsession_id = \"main\"\nconnector_type = \"shell\"\n";
-const NO_SESSIONS: &str = "[[sessions]]\nsession_id = \"idle\"\nauto_start = false\n";
-
 /// The status and the JSON of `path` at the server at `url`.
 async fn get(url: &str, path: &str) -> (u16, Value) {
-    get_as(url, path, "").await
-}
-
-/// The same, presenting `token`.
-async fn get_as(url: &str, path: &str, token: &str) -> (u16, Value) {
-    let address = url.strip_prefix("http://").expect("http");
-    let mut stream = TcpStream::connect(address).await.expect("connected");
-    let request = format!(
-        "GET {path} HTTP/1.1\r\nhost: {address}\r\nauthorization: Bearer {token}\r\n\
-         connection: close\r\n\r\n"
-    );
-    stream.write_all(request.as_bytes()).await.expect("sent");
-    let mut answer = String::new();
-    let read = stream.read_to_string(&mut answer);
-    let read = tokio::time::timeout(WAIT, read).await.expect("in time");
-    read.expect("an answer");
-    let (head, body) = answer.split_once("\r\n\r\n").expect("a head");
-    let status = head.split(' ').nth(1).expect("a status");
-    let body = serde_json::from_str(body).unwrap_or_default();
-    (status.parse().expect("a number"), body)
+    hosted_kit::call(url, "GET", path, "", None).await
 }
 
 /// As a process of its own: only so can the token's place be set.
@@ -282,15 +216,10 @@ async fn a_server_with_nothing_to_wait_for_is_ready() {
 #[tokio::test]
 async fn a_server_can_deliver_to_webhooks() {
     let home = Home::new();
-    let server = HostedServer::start(home.load(NO_SESSIONS), home.options())
-        .await
-        .expect("started");
-    let url = server.base_url();
-    let token = server.token().expect("a token").expose().to_owned();
-    let stop = CancellationToken::new();
-    let serving = tokio::spawn(server.serve(stop.clone().cancelled_owned()));
-    let (status, body) = get_as(&url, "/api/sessions/idle/webhooks", &token).await;
+    let server = home.serve(NO_SESSIONS).await;
+    let (status, body) = server
+        .call("GET", "/api/sessions/idle/webhooks", None)
+        .await;
     assert_eq!(status, 200, "{body}");
-    stop.cancel();
-    serving.await.expect("no panic").expect("closed cleanly");
+    server.stop().await;
 }

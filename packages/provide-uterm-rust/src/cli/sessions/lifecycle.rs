@@ -235,6 +235,7 @@ impl Inner {
             take_down(entry, runtime).await;
         }
         entry.with(|state| {
+            state.has_agent = false;
             state.lifecycle = SessionLifecycle::Stopped;
             state.stopped_at = Some(self.parts.clock.wall());
             state.config_pending_restart = false;

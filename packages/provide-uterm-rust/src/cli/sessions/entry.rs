@@ -64,6 +64,8 @@ pub(super) struct State {
     pub(super) definition: Arc<SessionDefinition>,
     pub(super) lifecycle: SessionLifecycle,
     pub(super) runtime: Option<Runtime>,
+    /// The agent of a tunnel serves the session, in place of a connector.
+    pub(super) has_agent: bool,
     pub(super) stopped_at: Option<f64>,
     pub(super) last_error: Option<String>,
     pub(super) config_pending_restart: bool,
@@ -104,6 +106,7 @@ impl Entry {
                 definition: Arc::new(definition),
                 lifecycle: SessionLifecycle::Stopped,
                 runtime: None,
+                has_agent: false,
                 stopped_at: None,
                 last_error: None,
                 config_pending_restart: false,
@@ -125,6 +128,23 @@ impl Entry {
         self.with(|state| state.runtime.as_ref().map(|r| Arc::clone(&r.connector)))
     }
 
+    /// Notes at `now` that the agent of the session's tunnel came or went. A
+    /// connector that is up as well keeps the session running.
+    pub(super) fn set_agent(&self, connected: bool, now: f64) {
+        let has_connector = self.connector().is_some_and(|c| c.is_connected());
+        self.with(|state| {
+            state.has_agent = connected;
+            if connected {
+                state.lifecycle = SessionLifecycle::Running;
+                state.last_error = None;
+                state.stopped_at = None;
+            } else if !has_connector {
+                state.lifecycle = SessionLifecycle::Stopped;
+                state.stopped_at = Some(now);
+            }
+        });
+    }
+
     /// The session as clients see it; it is recorded by default if `recorded`.
     pub(super) fn status(&self, recorded: bool) -> SessionStatus {
         let mut status = self.with(|state| {
@@ -137,7 +157,7 @@ impl Entry {
                 connector_type: definition.connector_type.clone(),
                 lifecycle_state: state.lifecycle,
                 input_mode: definition.input_mode.as_str().to_owned(),
-                connected: false,
+                connected: state.has_agent,
                 auto_start: definition.auto_start,
                 tags: definition.tags.clone(),
                 recording_enabled: recorded,
@@ -150,7 +170,7 @@ impl Entry {
             }
         });
         // Asked without the lock: a connector has locks of its own.
-        status.connected = self.connector().is_some_and(|c| c.is_connected());
+        status.connected |= self.connector().is_some_and(|c| c.is_connected());
         status
     }
 }

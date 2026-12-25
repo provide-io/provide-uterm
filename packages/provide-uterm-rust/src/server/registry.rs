@@ -116,21 +116,12 @@ pub trait SessionRegistry: Send + Sync {
 
     /// Writes out what a session's recording still buffers, so that whoever reads
     /// it next finds all of it. Nothing to do for a session that is not
-    /// recording, nor, by default, for a registry that buffers nothing.
-    async fn flush_recording(&self, _session_id: &str) -> RegistryResult<()> {
-        Ok(())
-    }
+    /// recording.
+    async fn flush_recording(&self, session_id: &str) -> RegistryResult<()>;
 
     /// Notes that the agent of a tunnel session came or went, which makes the
-    /// session running or stopped. A tunnel without a session is fine. By
-    /// default nothing keeps track of it.
-    async fn set_tunnel_connected(
-        &self,
-        _session_id: &str,
-        _connected: bool,
-    ) -> RegistryResult<()> {
-        Ok(())
-    }
+    /// session running or stopped. A tunnel without a session is fine.
+    async fn set_tunnel_connected(&self, session_id: &str, connected: bool) -> RegistryResult<()>;
 
     /// Puts a note on a session's timeline, returning its time and sequence
     /// number.

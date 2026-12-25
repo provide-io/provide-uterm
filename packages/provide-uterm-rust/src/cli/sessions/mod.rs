@@ -727,6 +727,23 @@ impl SessionRegistry for HostedSessions {
         self.inner.watch_events(session_id, params).await
     }
 
+    async fn flush_recording(&self, session_id: &str) -> RegistryResult<()> {
+        let recorder = self.inner.find(session_id)?.recorder.clone();
+        let Some(recorder) = recorder else {
+            return Ok(());
+        };
+        let flushed = recorder.flush().await;
+        flushed.map_err(|error| RegistryError::Internal(error.to_string()))
+    }
+
+    async fn set_tunnel_connected(&self, session_id: &str, connected: bool) -> RegistryResult<()> {
+        // A tunnel may outlive its session, or have none.
+        if let Ok(entry) = self.inner.find(session_id) {
+            entry.set_agent(connected, self.inner.parts.clock.wall());
+        }
+        Ok(())
+    }
+
     async fn annotate(
         &self,
         session_id: &str,
