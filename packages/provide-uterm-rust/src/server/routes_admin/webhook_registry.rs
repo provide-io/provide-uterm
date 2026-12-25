@@ -15,7 +15,7 @@ use tokio::sync::oneshot;
 
 use super::webhook_delivery::{Address, Courier, Ended, SharedCourier};
 use super::webhook_guard::WebhookGuard;
-use crate::hub::{new_real_clock, MetricFn, SharedClock, Subscription, TermHub};
+use crate::hub::{new_real_clock, EventReader, MetricFn, SharedClock, TermHub, WatchError};
 use crate::server::{ServerCore, WebhookManager, WebhookRejected, WebhookRequest};
 use crate::serverauth::{Egress, SystemResolver, Trace};
 use crate::serverconfig::{is_loopback_host, UtermServerConfig};
@@ -175,15 +175,26 @@ impl WebhookRegistry {
 
     /// Subscribes to a session's events; `None` when the hub has no bus, which
     /// leaves the webhook inert.
-    fn subscribe(&self, request: &WebhookRequest) -> Result<Option<Subscription>, WebhookRejected> {
+    async fn subscribe(
+        &self,
+        request: &WebhookRequest,
+    ) -> Result<Option<EventReader>, WebhookRejected> {
         let Some(bus) = self.hub.event_bus() else {
             return Ok(None);
         };
         let types: Vec<&str> = request.event_types.iter().map(String::as_str).collect();
         let types = (!types.is_empty()).then_some(types.as_slice());
-        bus.watch(&request.session_id, types, request.pattern.as_deref())
-            .map(Some)
-            .map_err(|error| WebhookRejected(error.to_string()))
+        let (pattern, reader) = (request.pattern.as_deref(), request.reader.as_ref());
+        let events = self
+            .hub
+            .read_events(bus, &request.session_id, types, pattern, reader);
+        events.await.map(Some).map_err(|error| match error {
+            WatchError::Bus(error) => WebhookRejected(error.to_string()),
+            WatchError::Policy(error) => {
+                log().error(&format!("webhook_output_policy_failed error={error}"));
+                WebhookRejected("output policy unavailable".to_owned())
+            }
+        })
     }
 }
 
@@ -198,7 +209,7 @@ async fn end(entry: Entry) {
 async fn run(
     courier: SharedCourier,
     address: Address,
-    events: Subscription,
+    events: EventReader,
     unregistered: oneshot::Receiver<()>,
     entries: Weak<Entries>,
 ) {
@@ -236,7 +247,7 @@ impl WebhookManager for WebhookRegistry {
             self.validate_pattern(pattern)?;
         }
         // Subscribed before the caller is told, so that it misses nothing.
-        let events = self.subscribe(&request)?;
+        let events = self.subscribe(&request).await?;
         let webhook_id = uuid::Uuid::new_v4().simple().to_string();
         let types = &request.event_types;
         let document = json!({

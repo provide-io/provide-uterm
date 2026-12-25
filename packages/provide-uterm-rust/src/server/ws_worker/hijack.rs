@@ -15,7 +15,7 @@ use tokio::sync::oneshot;
 use super::body::Fields;
 use super::served::Served;
 use crate::hub::{
-    extract_prompt_id, BrowserConn, Event, HijackDenied, HijackSession, HubError, OwnedInputDenied,
+    extract_prompt_id, BrowserConn, HijackDenied, HijackSession, HubError, OwnedInputDenied,
     RestHijackRequest, RestInputError, RestInputOutcome, MAX_EXPECT_REGEX_LEN,
 };
 use crate::server::auth::Peer;
@@ -308,36 +308,6 @@ pub(super) async fn snapshot(
     })))
 }
 
-/// The frame inside an event as `reader` may read it.
-async fn redact_row(
-    state: &AppState,
-    worker_id: &str,
-    row: &Event,
-    reader: &BrowserConn,
-) -> Result<Value, ApiError> {
-    let Some(Value::Object(data)) = row.get("data") else {
-        return Ok(Value::Object(row.clone()));
-    };
-    // Redaction goes by a frame's type, which the event keeps beside it.
-    let mut frame = data.clone();
-    let tagged = frame.contains_key("type");
-    if let (false, Some(kind)) = (tagged, row.get("type")) {
-        frame.insert("type".to_owned(), kind.clone());
-    }
-    let redacted = state
-        .hub
-        .redact_frame_for_recipient(worker_id, &frame, reader);
-    let mut frame = redacted
-        .await
-        .map_err(|error| failed("redact_event", &error))?;
-    if !tagged {
-        frame.shift_remove("type");
-    }
-    let mut row = row.clone();
-    row.insert("data".to_owned(), Value::Object(frame));
-    Ok(Value::Object(row))
-}
-
 pub(super) async fn events(
     State(state): State<AppState>,
     principal: AuthPrincipal,
@@ -357,10 +327,11 @@ pub(super) async fn events(
     let limit = usize::try_from(limit).unwrap_or(0);
     let found = hub.get_hijack_events_data(worker_id, &held, after, limit);
     let reader = recipient(&state, &principal);
-    let mut rows = Vec::with_capacity(found.rows.len());
-    for row in &found.rows {
-        rows.push(redact_row(&state, worker_id, row, &reader).await?);
-    }
+    let rows = found.rows.into_iter().map(Arc::unwrap_or_clone).collect();
+    let rows = hub.redact_events_for_recipient(worker_id, rows, &reader);
+    let rows = rows
+        .await
+        .map_err(|error| failed("redact_events", &error))?;
     Ok(ok(&json!({
         "ok": true,
         "worker_id": worker_id,

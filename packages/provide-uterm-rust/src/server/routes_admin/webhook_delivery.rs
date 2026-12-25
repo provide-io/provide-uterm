@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use super::webhook_guard::{is_loopback, WebhookGuard};
 use super::webhook_registry::ShareCheck;
-use crate::hub::{Delivery, Event, MetricFn, SharedClock, Subscription};
+use crate::hub::{Event, EventReader, MetricFn, SharedClock};
 use crate::pycompat::{dumps, float_repr, DumpsOptions};
 use crate::serverauth::{build_webhook_signature, post_along, Route, Trace};
 use crate::serverconfig::Secret;
@@ -71,11 +71,23 @@ impl Courier {
 
     /// Delivers events in order until there will be no more. What arrives
     /// meanwhile waits in the subscription, which is bounded.
-    pub(super) async fn run(&self, address: &Address, events: &Subscription) -> Ended {
+    pub(super) async fn run(&self, address: &Address, events: &EventReader) -> Ended {
         let mut blocked = 0;
         loop {
-            let Delivery::Event(event) = events.recv().await else {
+            let Some(event) = events.recv().await else {
                 return Ended::WorkerGone;
+            };
+            let event = match events.show(event).await {
+                Ok(Some(event)) => event,
+                Ok(None) => continue,
+                Err(error) => {
+                    // What must be hidden is not known, so nothing is sent.
+                    super::webhook_registry::log().warn(&format!(
+                        "webhook_output_policy_failed webhook_id={} error={error}",
+                        address.webhook_id
+                    ));
+                    continue;
+                }
             };
             blocked = match self.deliver(address, event).await {
                 Outcome::Done => 0,

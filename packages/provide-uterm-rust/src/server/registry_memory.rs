@@ -268,6 +268,7 @@ impl SessionRegistry for MemoryRegistry {
         })
     }
 
+    /// It keeps no hub to ask for a policy, and answers with what it was given.
     async fn watch_events(
         &self,
         session_id: &str,

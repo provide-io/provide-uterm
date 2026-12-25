@@ -8,6 +8,7 @@ use std::sync::Arc;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
+use crate::hub::BrowserConn;
 use crate::serverconfig::SessionDefinition;
 
 /// What a hosted session's runtime reports as `lifecycle_state`. It is not the
@@ -106,6 +107,9 @@ pub struct WatchParams {
     pub pattern: Option<String>,
     /// How many events to return at most.
     pub max_events: usize,
+    /// Who reads: the events are shown as the output policy lets them see them,
+    /// and the pattern matches that. `None` hides nothing.
+    pub reader: Option<BrowserConn>,
 }
 
 /// A note on a session's timeline.

@@ -19,9 +19,9 @@ use tokio::sync::mpsc;
 use tokio::time::{timeout, Instant};
 
 use super::streams::{admit, Slot, Watched};
-use crate::hub::{Delivery, Event, EventBusError, Subscription};
+use crate::hub::{BrowserConn, Event, EventBusError, EventReader, WatchError};
 use crate::pycompat::{dumps_map_bounded, DumpsLimits, DumpsOptions};
-use crate::server::routes_sessions::watch_filter;
+use crate::server::routes_sessions::{policy_unavailable, watch_filter};
 use crate::server::{ApiError, AppState, AuthPrincipal, PathId, QueryParams};
 use crate::serverauth::Principal;
 
@@ -63,7 +63,7 @@ struct Relay {
     state: AppState,
     principal: Arc<Principal>,
     session_id: String,
-    events: Subscription,
+    events: EventReader,
     watched: Option<Watched>,
     out: mpsc::Sender<Bytes>,
     _slot: Slot,
@@ -103,18 +103,27 @@ impl Relay {
             let item = match delivery {
                 Err(_) if last_event.elapsed() >= IDLE_TIMEOUT => return,
                 Err(_) => Bytes::from_static(HEARTBEAT_ITEM.as_bytes()),
-                Ok(Delivery::Closed) => {
+                Ok(None) => {
                     self.send(DISCONNECTED_ITEM).await;
                     return;
                 }
-                Ok(Delivery::Event(event)) => {
+                Ok(Some(event)) => {
                     // Whoever revoked it may not have ended the stream yet.
                     if self.revoked() {
                         self.send(REVOKED_ITEM).await;
                         return;
                     }
-                    last_event = Instant::now();
-                    item(&event).into()
+                    match self.events.show(event).await {
+                        Ok(Some(event)) => {
+                            last_event = Instant::now();
+                            item(&event).into()
+                        }
+                        Ok(None) => continue,
+                        Err(error) => {
+                            policy_unavailable(&error);
+                            return;
+                        }
+                    }
                 }
             };
             let stopping = self.state.clone();
@@ -138,10 +147,13 @@ fn respond(body: Body) -> Response {
     (headers, body).into_response()
 }
 
-fn not_watched(error: &EventBusError) -> ApiError {
+fn not_watched(error: &WatchError) -> ApiError {
     match error {
-        EventBusError::Pattern(error) => ApiError::unprocessable(error.to_string()),
-        EventBusError::TooManySubscribers { .. } => ApiError::detail(
+        WatchError::Policy(error) => policy_unavailable(error),
+        WatchError::Bus(EventBusError::Pattern(error)) => {
+            ApiError::unprocessable(error.to_string())
+        }
+        WatchError::Bus(EventBusError::TooManySubscribers { .. }) => ApiError::detail(
             StatusCode::TOO_MANY_REQUESTS,
             "too many watchers of this session",
         ),
@@ -166,8 +178,11 @@ pub(super) async fn stream(
     };
     let types: Vec<&str> = types.iter().map(String::as_str).collect();
     let types = (!types.is_empty()).then_some(types.as_slice());
-    let events = bus.watch(&id, types, pattern.as_deref());
-    let events = events.map_err(|error| not_watched(&error))?;
+    let reader = BrowserConn::recipient(Some(state.hub_principal(&principal)));
+    let events = state
+        .hub
+        .read_events(bus, &id, types, pattern.as_deref(), Some(&reader));
+    let events = events.await.map_err(|error| not_watched(&error))?;
     let (out, items) = mpsc::channel(1);
     let relay = Relay {
         principal,

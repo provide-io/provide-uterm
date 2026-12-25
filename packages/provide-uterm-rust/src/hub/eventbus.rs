@@ -102,11 +102,26 @@ impl Queue {
     }
 }
 
+/// A pattern that a screen is searched for.
+pub(super) struct ScreenPattern {
+    regex: Regex,
+    max_chars: usize,
+}
+
+impl ScreenPattern {
+    /// Whether it occurs in the screen that the event carries. An event without
+    /// one has an empty screen.
+    pub(super) fn matches(&self, event: &Event) -> bool {
+        let screen = item::screen_text(event, self.max_chars);
+        self.regex.is_match(&screen)
+    }
+}
+
 struct Sub {
     id: u64,
     worker_id: String,
     event_types: Option<Vec<String>>,
-    pattern: Option<Regex>,
+    pattern: Option<ScreenPattern>,
     queue: Mutex<Queue>,
     ready: Notify,
 }
@@ -322,7 +337,6 @@ impl EventBus {
             .get(worker_id)
             .cloned()
             .unwrap_or_default();
-        let max_chars = self.inner.max_match_input_chars;
         // One fitted copy per enqueue: the byte cap is the same for everyone.
         let mut fitted = None;
         for sub in targets {
@@ -333,7 +347,7 @@ impl EventBus {
                 }
             }
             if let Some(pattern) = &sub.pattern {
-                if !pattern.is_match(&item::screen_text(event, max_chars)) {
+                if !pattern.matches(event) {
                     continue;
                 }
             }
@@ -414,9 +428,7 @@ impl EventBus {
             }
         };
         full(&lock(&self.inner.registry))?;
-        let pattern = pattern
-            .map(|p| compile_pattern(p, self.inner.max_pattern_length))
-            .transpose()?;
+        let pattern = pattern.map(|p| self.compile(p)).transpose()?;
         let sub = Arc::new(Sub {
             id: self.inner.next_id.fetch_add(1, Ordering::Relaxed),
             worker_id: worker_id.to_owned(),
@@ -443,6 +455,13 @@ impl EventBus {
             bus: self.inner.clone(),
             sub,
         })
+    }
+
+    /// A pattern to filter on the screen by, within the limits of the bus.
+    pub(super) fn compile(&self, pattern: &str) -> Result<ScreenPattern, PatternError> {
+        let regex = compile_pattern(pattern, self.inner.max_pattern_length)?;
+        let max_chars = self.inner.max_match_input_chars;
+        Ok(ScreenPattern { regex, max_chars })
     }
 
     /// Active subscriptions for `worker_id`.
