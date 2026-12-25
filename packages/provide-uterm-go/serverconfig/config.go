@@ -427,7 +427,11 @@ type UtermServerConfig struct {
 	RestSendRateLimitPerSec    float64 `json:"rest_send_rate_limit_per_sec" toml:"rest_send_rate_limit_per_sec"`
 	WorkerFrameOnInvalid       string  `json:"worker_frame_on_invalid" toml:"worker_frame_on_invalid"`
 	MaxConnectionsPerPrincipal int     `json:"max_connections_per_principal" toml:"max_connections_per_principal"`
-	MaxWorkers                 int     `json:"max_workers" toml:"max_workers"`
+	// AllowStaleOwnerRoleResume lets a browser that held the hijack when it
+	// went come back without it, in its role only, when somebody else has it by
+	// then. Otherwise its resume is refused.
+	AllowStaleOwnerRoleResume bool `json:"allow_stale_owner_role_resume" toml:"allow_stale_owner_role_resume"`
+	MaxWorkers                int  `json:"max_workers" toml:"max_workers"`
 }
 
 // DefaultServerConfig returns a runnable default config, mirroring

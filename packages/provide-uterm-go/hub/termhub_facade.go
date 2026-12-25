@@ -76,11 +76,6 @@ func (h *TermHub) SetBrowserRole(ctx context.Context, workerID string, ws Browse
 	h.Router.SetBrowserRole(ctx, workerID, ws, role)
 }
 
-// TryReclaimHijack acquires hijack ownership for ws when reclaimable.
-func (h *TermHub) TryReclaimHijack(ctx context.Context, workerID string, ws BrowserConn) bool {
-	return h.Router.TryReclaimHijack(ctx, workerID, ws)
-}
-
 // ReplaceBrowserResumeToken binds a successful resume's fresh token to ws.
 func (h *TermHub) ReplaceBrowserResumeToken(ctx context.Context, ws BrowserConn, token string) error {
 	return h.Conn.ReplaceBrowserResumeToken(ctx, ws, token)

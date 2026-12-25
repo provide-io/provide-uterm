@@ -307,7 +307,7 @@ func TestBrowserResumeGivesUpWhileTokenIsStillAttached(t *testing.T) {
 	// The holder is still connected, so the token never detaches; a cancelled
 	// wait gives up without consuming it (and without writing to the socketless
 	// resumer).
-	ts.srv.browserResume(cancelledCtx(), nil, "w1", &browserConn{}, "admin", map[string]any{"token": token})
+	ts.srv.browserResume(cancelledCtx(), "w1", &browserConn{}, "admin", false, map[string]any{"token": token})
 	if stored, err := ts.hub.ResumeStore().Get(context.Background(), token); err != nil || stored == nil {
 		t.Fatalf("token consumed by an aborted resume: %v %v", stored, err)
 	}

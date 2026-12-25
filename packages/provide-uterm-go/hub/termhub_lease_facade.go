@@ -116,7 +116,7 @@ func (h *TermHub) TryAcquireWsHijack(ctx context.Context, workerID string, ws Br
 // worker pause and publishing the dashboard owner. Its telemetry comes after:
 // a sink that is slow to answer holds up nobody else.
 func (h *TermHub) AcquireWsHijackAndPause(ctx context.Context, workerID string, ws BrowserConn) (bool, string) {
-	acquired, reason := h.acquireWsHijackAndPause(ctx, workerID, ws)
+	acquired, reason := h.acquireWsHijackAndPause(ctx, workerID, ws, false)
 	if acquired {
 		h.EmitTelemetry(ctx, "hijack.acquired", workerID, nil, nil,
 			map[string]any{"hijack_type": "dashboard", "lease_s": h.Lease.DashboardHijackLeaseS()})
@@ -124,7 +124,15 @@ func (h *TermHub) AcquireWsHijackAndPause(ctx context.Context, workerID string, 
 	return acquired, reason
 }
 
-func (h *TermHub) acquireWsHijackAndPause(ctx context.Context, workerID string, ws BrowserConn) (bool, string) {
+// ReclaimWsHijack gives ws the hijack back that the browser it resumes held,
+// and pauses the worker for it. competing is that somebody else has it by now;
+// there is none to be had in a session that is open.
+func (h *TermHub) ReclaimWsHijack(ctx context.Context, workerID string, ws BrowserConn) (reclaimed, competing bool) {
+	reclaimed, reason := h.acquireWsHijackAndPause(ctx, workerID, ws, true)
+	return reclaimed, reason == "already_hijacked"
+}
+
+func (h *TermHub) acquireWsHijackAndPause(ctx context.Context, workerID string, ws BrowserConn, reclaim bool) (bool, string) {
 	opCtx, cancel := boundedOperationContext(ctx)
 	defer cancel()
 	var lifecycle *LifecycleReservation
@@ -151,6 +159,10 @@ func (h *TermHub) acquireWsHijackAndPause(ctx context.Context, workerID string, 
 		if st.IsTunnelWorker {
 			h.lock.Unlock()
 			return false, OwnedInputUnsupported
+		}
+		if reclaim && st.InputMode == InputModeOpen {
+			h.lock.Unlock()
+			return false, "open_mode"
 		}
 		worker = st.WorkerWS
 		workerGeneration = st.WorkerGeneration

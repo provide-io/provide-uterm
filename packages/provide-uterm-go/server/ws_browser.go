@@ -281,6 +281,10 @@ func (s *Server) browserRecvLoop(ctx context.Context, conn *websocket.Conn, work
 				continue
 			}
 			owned = s.dispatchBrowserMessage(bg, conn, workerID, bc, role, canHijack, owned, msg)
+			// A resume may have lowered it.
+			if now, ok := s.deps.Hub.GetWorkerBrowserRole(bg, workerID, bc); ok {
+				role, canHijack = now, now == "admin"
+			}
 		}
 	}
 }

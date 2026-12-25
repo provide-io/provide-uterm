@@ -131,24 +131,6 @@ func TestSetInputModeCancelledWhileWaiting(t *testing.T) {
 	mustTrue(t, errors.Is(err, context.Canceled), "expected context.Canceled")
 }
 
-func TestTryReclaimHijackWaitsForPendingInput(t *testing.T) {
-	h, _ := newTestHub(t, nil)
-	registerWorkerState(h, "w", &fakeWorkerWS{})
-
-	got := runBlocked(t, h, "w", func(ctx context.Context) any {
-		return h.TryReclaimHijack(ctx, "w", newBrowserWS("b"))
-	})
-	mustTrue(t, got.(bool), "reclaim after the reservation released")
-}
-
-func TestTryReclaimHijackCancelledWhileWaiting(t *testing.T) {
-	h, _ := newTestHub(t, nil)
-	registerWorkerState(h, "w", &fakeWorkerWS{})
-	defer blockPending(t, h, "w")()
-
-	mustFalse(t, h.TryReclaimHijack(cancelledCtx(), "w", newBrowserWS("b")), "reclaimed on a cancelled context")
-}
-
 func TestDisconnectWorkerWaitsForPendingInput(t *testing.T) {
 	h, _ := newTestHub(t, nil)
 	registerWorkerState(h, "w", &fakeWorkerWS{})
