@@ -12,10 +12,10 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/ctrlmsg"
 )
 
@@ -384,7 +384,7 @@ func pythonTruthy(v any) bool {
 }
 
 // validatePresenceField checks an untrusted value before storage. Beyond
-// Python's selection/pin checks, Go holds every field a browser can set to the
+// Python's selection/pin/scroll_range checks, Go holds every field a browser can set to the
 // same byte cap, because they are stored and re-broadcast the same way, and
 // refuses a scroll_range that is not iterable: Python stores one and then raises
 // TypeError whenever it serializes that user.
@@ -445,35 +445,11 @@ func pythonJSONSize(v any) (int, error) {
 	dec.UseNumber()
 	var decoded any
 	_ = dec.Decode(&decoded) // json.Marshal output always decodes
-	if !finiteNumbers(decoded) {
+	if !controlchannel.FiniteNumbers(decoded) {
 		return 0, errors.New("not a JSON number")
 	}
 	text, _ := ctrlmsg.CanonicalJSON(decoded)
 	return len(text) + countSeparators(decoded), nil
-}
-
-// finiteNumbers reports whether every number in a decoded value is one JSON can
-// carry back out. 1e400 decodes to Python's infinity, which re-encodes to a bare
-// Infinity that no viewer's decoder accepts; an integer has no such limit.
-func finiteNumbers(v any) bool {
-	switch x := v.(type) {
-	case json.Number:
-		_, err := x.Float64()
-		return err == nil || !strings.ContainsAny(string(x), ".eE")
-	case map[string]any:
-		for _, item := range x {
-			if !finiteNumbers(item) {
-				return false
-			}
-		}
-	case []any:
-		for _, item := range x {
-			if !finiteNumbers(item) {
-				return false
-			}
-		}
-	}
-	return true
 }
 
 // countSeparators counts the "," and ":" that structure v's JSON encoding.

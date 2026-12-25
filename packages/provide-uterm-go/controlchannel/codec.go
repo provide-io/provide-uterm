@@ -17,7 +17,9 @@ package controlchannel
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"unicode/utf8"
 )
@@ -168,6 +170,31 @@ func IsControlFrame(message string) bool {
 	return payloadEnd != -1 && payloadEnd == len(message)
 }
 
+// FiniteNumbers reports whether every number in a value decoded with UseNumber
+// is one JSON can carry back out. 1e999 decodes to Python's infinity, which
+// re-encodes to a bare Infinity that no decoder accepts; an integer has no such
+// limit.
+func FiniteNumbers(value any) bool {
+	switch v := value.(type) {
+	case json.Number:
+		_, err := v.Float64()
+		return err == nil || !strings.ContainsAny(string(v), ".eE")
+	case map[string]any:
+		for _, item := range v {
+			if !FiniteNumbers(item) {
+				return false
+			}
+		}
+	case []any:
+		for _, item := range v {
+			if !FiniteNumbers(item) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // checkJSONDepth returns a ProtocolError if value nests deeper than maxDepth.
 // Maps and slices each add one level; primitive leaves count as depth 0. The
 // walk is iterative so a pathological payload cannot exhaust the stack.
@@ -302,8 +329,8 @@ func (d *Decoder) parseFramePayload(payloadRaw string) (map[string]any, error) {
 		return nil, d.reportError("invalid control json")
 	}
 	// Reject trailing garbage after the JSON document, matching Python's
-	// strict json.loads behavior.
-	if dec.More() {
+	// strict json.loads behavior, and a number re-encoding could not carry.
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) || !FiniteNumbers(payload) {
 		return nil, d.reportError("invalid control json")
 	}
 	obj, ok := payload.(map[string]any)

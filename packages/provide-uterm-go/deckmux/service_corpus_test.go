@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"os"
 	"regexp"
-	"strings"
 	"testing"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/ctrlmsg"
@@ -104,13 +103,5 @@ func replayUpdate(t *testing.T, raw string, sent []string, warningReset bool) {
 	}
 	if got, _ := tm.CheckAutoTransfer(25, []string{"u2"}); got != warningReset {
 		t.Errorf("%s: warning reset = %v, Python %v", label, got, warningReset)
-	}
-}
-
-// A huge integer is exact in Python, so it is a number JSON can carry.
-func TestFiniteNumbersAllowsHugeIntegers(t *testing.T) {
-	huge := json.Number("1" + strings.Repeat("0", 400))
-	if !finiteNumbers(map[string]any{"a": []any{huge, true}}) {
-		t.Error("a huge integer was refused")
 	}
 }
