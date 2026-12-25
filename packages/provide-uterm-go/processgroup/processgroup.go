@@ -30,27 +30,31 @@ const (
 // not given away.
 func KillTheRest(leader int) {
 	deadline := time.Now().Add(killedGrace)
-	for Signal(leader, syscall.SIGKILL) == nil && Alive(leader) && time.Now().Before(deadline) {
+	for Signal(leader, syscall.SIGKILL) == nil && Alive(leader, deadline) && time.Now().Before(deadline) {
 		time.Sleep(killedPoll)
 	}
 }
 
 // Alive reports whether anybody lives in the group. The dead that nobody has
-// reaped do not count.
-func Alive(leader int) bool {
-	return Signal(leader, 0) == nil && somebodyLives(leader)
+// reaped do not count. If that takes until deadline to find out, somebody is taken
+// to live.
+func Alive(leader int, deadline time.Time) bool {
+	return Signal(leader, 0) == nil && somebodyLives(leader, deadline)
 }
 
 // somebodyLives looks for a living member in the process table. Linux finds a
 // group for as long as one of its dead is not reaped. For an orphan that is up to
 // the first process, which in a container is often no init and never does it. A
 // host without /proc (macOS) does not find such a group.
-func somebodyLives(leader int) bool {
+func somebodyLives(leader int, deadline time.Time) bool {
 	processes, err := os.ReadDir(procRoot)
 	if err != nil {
 		return true
 	}
 	for _, process := range processes {
+		if !time.Now().Before(deadline) {
+			return true
+		}
 		pid, _ := strconv.Atoi(process.Name()) // what is no process gives 0, which is none either
 		if stat, ok := ProcStat(pid); ok && livesIn(stat, leader) {
 			return true

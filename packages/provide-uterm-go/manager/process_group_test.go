@@ -44,7 +44,7 @@ func TestStoppingAWorkerLeavesNobody(t *testing.T) {
 		"asked, and one who refuses": "(trap '' TERM; echo up; exec sleep 60) & exec sleep 60",
 	} {
 		for range 4 {
-			if processgroup.Alive(stopped(t, script, 200*time.Millisecond)) {
+			if processgroup.Alive(stopped(t, script, 200*time.Millisecond), time.Now().Add(time.Minute)) {
 				t.Errorf("%s: somebody got away", name)
 			}
 		}

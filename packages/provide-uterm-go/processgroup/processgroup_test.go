@@ -63,13 +63,25 @@ func TestTheProcessTableTellsWhoLivesInAGroup(t *testing.T) {
 		"":                           false,
 	} {
 		procTable(t, map[string]string{"1": "1 (init) S 0 1 1", "8": stat, "self": "8 (sh) S 1 7 7 0"})
-		if somebodyLives(7) != lives {
+		if somebodyLives(7, soon()) != lives {
 			t.Errorf("%q: want %v", stat, lives)
 		}
 	}
 	procRoot = filepath.Join(t.TempDir(), "none")
-	if !somebodyLives(7) {
+	if !somebodyLives(7, soon()) {
 		t.Error("without a process table nobody is known to be dead")
+	}
+}
+
+// soon is time enough to read the whole process table.
+func soon() time.Time { return time.Now().Add(time.Minute) }
+
+// Reading a long process table can take seconds. It ends when its time is up, and
+// then nobody is known to be dead.
+func TestTheProcessTableIsReadForALimitedTime(t *testing.T) {
+	procTable(t, map[string]string{"8": "8 (sh) Z 1 7 7 0"})
+	if !somebodyLives(7, time.Now()) {
+		t.Error("the table was read when its time was up")
 	}
 }
 
@@ -97,7 +109,7 @@ func start(t *testing.T, script string) (cmd *exec.Cmd, up func()) {
 func TestTheDeadNobodyHasReapedAreNotLeft(t *testing.T) {
 	cmd, _ := start(t, "exit 0")
 	defer func() { _ = cmd.Wait() }()
-	for deadline := time.Now().Add(10 * time.Second); Alive(cmd.Process.Pid); time.Sleep(time.Millisecond) {
+	for deadline := time.Now().Add(10 * time.Second); Alive(cmd.Process.Pid, soon()); time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("a dead process is said to live")
 		}
@@ -114,7 +126,7 @@ func TestSomeGroupsAreNeverSignalled(t *testing.T) {
 		if err := Signal(leader, 0); !errors.Is(err, syscall.EPERM) {
 			t.Errorf("group %d: %v", leader, err)
 		}
-		if Alive(leader) {
+		if Alive(leader, soon()) {
 			t.Errorf("group %d is alive", leader)
 		}
 	}
@@ -131,7 +143,7 @@ func TestWhoeverIsForkedDuringTheKillIsKilledToo(t *testing.T) {
 		_ = cmd.Process.Kill()
 		_, _ = cmd.Process.Wait()
 		KillTheRest(leader)
-		if Alive(leader) {
+		if Alive(leader, soon()) {
 			t.Error("somebody got away")
 		}
 	}

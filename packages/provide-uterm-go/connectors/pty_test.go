@@ -175,7 +175,7 @@ func TestPTYTransportDisconnectLeavesNobodyInTheGroup(t *testing.T) {
 		}
 		leader := tr.cmd.Process.Pid
 		_ = tr.Disconnect(ctx)
-		if processgroup.Alive(leader) {
+		if processgroup.Alive(leader, time.Now().Add(time.Minute)) {
 			t.Error("somebody got away")
 		}
 		processgroup.KillTheRest(leader)

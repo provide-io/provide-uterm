@@ -118,7 +118,7 @@ const (
 
 // FinishGroup waits for the rest of the group, and kills who stays.
 func (p *managedProcess) FinishGroup() {
-	for deadline := time.Now().Add(stragglerGrace); processgroup.Alive(p.pid); time.Sleep(stragglerPoll) {
+	for deadline := time.Now().Add(stragglerGrace); processgroup.Alive(p.pid, deadline); time.Sleep(stragglerPoll) {
 		if time.Now().After(deadline) {
 			processgroup.KillTheRest(p.pid)
 			return

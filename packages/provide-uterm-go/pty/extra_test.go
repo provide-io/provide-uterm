@@ -209,7 +209,7 @@ func TestStopLeavesNobodyInTheGroup(t *testing.T) {
 		}
 		leader := c.child.cmd.Process.Pid
 		_ = c.Stop(context.Background())
-		if processgroup.Alive(leader) {
+		if processgroup.Alive(leader, time.Now().Add(time.Minute)) {
 			t.Error("somebody got away")
 		}
 		processgroup.KillTheRest(leader)
