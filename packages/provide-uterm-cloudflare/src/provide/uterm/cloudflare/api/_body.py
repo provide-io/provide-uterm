@@ -1,0 +1,63 @@
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+"""Reading a request's JSON body, and what may stand in its fields.
+
+A body of the wrong type is the caller's mistake, so it is answered with a 4xx
+that says what is wrong with it, and nothing of it is stored.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+NOT_AN_OBJECT = "request body must be a JSON object"
+
+
+async def read_json(request: object) -> Any:
+    """The parsed body of *request*. Raises what the runtime raises when it is not JSON."""
+    raw = await request.json()  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+    return raw.to_py() if hasattr(raw, "to_py") else raw
+
+
+async def read_json_or_default(request: object) -> Any:
+    """The parsed body of *request*, or an empty object when there is none to parse."""
+    try:
+        return await read_json(request)
+    except Exception:
+        return {}
+
+
+def _is_port(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 65535
+
+
+def _is_string_list(value: object) -> bool:
+    return isinstance(value, list) and all(isinstance(item, str) for item in value)
+
+
+_KINDS: dict[str, tuple[Callable[[object], bool], str]] = {
+    "string": (lambda value: isinstance(value, str), "a string"),
+    "strings": (_is_string_list, "a list of strings"),
+    "port": (_is_port, "a port number"),
+    "flag": (lambda value: isinstance(value, bool), "true or false"),
+}
+
+
+def body_problem(body: object, fields: dict[str, str]) -> str | None:
+    """What is wrong with *body*, whose *fields* have the named kinds, or ``None``.
+
+    A field that is absent or null has no wrong type: it gets its default.
+    """
+    if not isinstance(body, dict):
+        return NOT_AN_OBJECT
+    for name, kind in fields.items():
+        fits, wanted = _KINDS[kind]
+        value = body.get(name)
+        if value is not None and not fits(value):
+            return f"{name} must be {wanted}"
+    return None

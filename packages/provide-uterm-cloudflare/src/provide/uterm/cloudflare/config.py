@@ -5,16 +5,16 @@ from typing import Any
 
 _HMAC_ALGS = frozenset({"HS256", "HS384", "HS512"})
 
-# Minimum length for the worker bearer token. 32 chars ≈ ≥128 bits of entropy
+# Minimum length for the worker bearer token and an HMAC secret. 32 chars ≈ ≥128 bits of entropy
 # across the common encodings (raw bytes / hex / base64). CF is a separate
 # package and must not import from provide-uterm-server, so this mirrors the
 # FastAPI backend's _MIN_BEARER_TOKEN_CHARS locally.
-_MIN_BEARER_TOKEN_CHARS = 32
+_MIN_SECRET_CHARS = 32
 
-# Known placeholder bearer tokens (exact match, lowercased). The conservative
+# Known placeholder secrets (exact match, lowercased). The conservative
 # subset of the server's _PLACEHOLDER_AUTH_VALUES — short, generic words an
 # operator might leave in by mistake.
-_PLACEHOLDER_BEARER_VALUES = frozenset(
+_PLACEHOLDER_SECRET_VALUES = frozenset(
     {
         "change-me",
         "changeme",
@@ -34,7 +34,7 @@ _PLACEHOLDER_BEARER_VALUES = frozenset(
 
 # Compound placeholder phrases (substring match). Kept compound to avoid false
 # positives on legitimate high-entropy tokens that merely contain "token" etc.
-_PLACEHOLDER_BEARER_MARKERS = (
+_PLACEHOLDER_SECRET_MARKERS = (
     "change-me",
     "changeme",
     "placeholder",
@@ -44,26 +44,26 @@ _PLACEHOLDER_BEARER_MARKERS = (
 )
 
 
-def _reject_weak_bearer_token(value: str) -> None:
-    """Fail closed on a placeholder or low-entropy worker bearer token.
+def _reject_weak_secret(name: str, value: str, purpose: str) -> None:
+    """Fail closed on a placeholder or low-entropy *value* of the setting *name*.
 
-    Applied UNCONDITIONALLY whenever WORKER_BEARER_TOKEN is set: a CF Worker is
-    always internet-facing (no loopback concept), so the edge token must always
-    clear the entropy/placeholder floor — stronger than the FastAPI backend's
-    production-like gate, which is correct for the more-exposed edge.
+    Applied UNCONDITIONALLY to the worker bearer token and to a secret that JWTs
+    are signed with: a CF Worker is always internet-facing (no loopback concept),
+    so both must always clear the entropy/placeholder floor — stronger than the
+    FastAPI backend's production-like gate, which is correct for the more-exposed
+    edge.
     """
     text = str(value).strip()
     lowered = text.lower()
-    if lowered in _PLACEHOLDER_BEARER_VALUES or any(m in lowered for m in _PLACEHOLDER_BEARER_MARKERS):
+    if lowered in _PLACEHOLDER_SECRET_VALUES or any(m in lowered for m in _PLACEHOLDER_SECRET_MARKERS):
         raise ValueError(
-            "WORKER_BEARER_TOKEN uses a known placeholder value. Set a high-entropy runtime "
+            f"{name} uses a known placeholder value. Set a high-entropy runtime "
             "token (e.g. `python -c 'import secrets; print(secrets.token_urlsafe(32))'`)."
         )
-    if len(text) < _MIN_BEARER_TOKEN_CHARS:
+    if len(text) < _MIN_SECRET_CHARS:
         raise ValueError(
-            f"WORKER_BEARER_TOKEN must be at least {_MIN_BEARER_TOKEN_CHARS} characters of "
-            "high-entropy material. CF Workers are always internet-facing, so the worker "
-            "bearer token is an edge auth boundary — use a long random token."
+            f"{name} must be at least {_MIN_SECRET_CHARS} characters of "
+            f"high-entropy material. CF Workers are always internet-facing, so the {purpose}"
         )
 
 
@@ -261,6 +261,13 @@ class CloudflareConfig:
             jwt_service_token_admin=_get_bool("JWT_SERVICE_TOKEN_ADMIN", default=False),
         )
         _reject_jwt_algorithm_confusion(jwt.algorithms, jwt.public_key_pem, jwt.jwks_url)
+        # Whoever guesses the secret of an HMAC signs tokens for anybody.
+        if jwt.public_key_pem and any(a in _HMAC_ALGS for a in jwt.algorithms):
+            _reject_weak_secret(
+                "JWT_PUBLIC_KEY_PEM",
+                jwt.public_key_pem,
+                "secret tokens are signed with is an edge auth boundary — use a long random secret.",
+            )
         worker_bearer_token = _get("WORKER_BEARER_TOKEN") or None
         if mode == "jwt" and not worker_bearer_token:
             raise ValueError("WORKER_BEARER_TOKEN is required when AUTH_MODE='jwt'")
@@ -269,7 +276,11 @@ class CloudflareConfig:
         # The presence check above already guarantees a token in jwt mode (the
         # only mode reachable here), so the falsy branch is unreachable.
         if worker_bearer_token:  # pragma: no branch
-            _reject_weak_bearer_token(worker_bearer_token)
+            _reject_weak_secret(
+                "WORKER_BEARER_TOKEN",
+                worker_bearer_token,
+                "worker bearer token is an edge auth boundary — use a long random token.",
+            )
         security_mode = _get("SECURITY_MODE", "strict").strip().lower() or "strict"
         if security_mode not in {"strict", "dev"}:
             security_mode = "strict"

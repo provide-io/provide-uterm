@@ -220,6 +220,36 @@
     },
     {
       "env": {
+        "JWT_ALGORITHMS": "HS256",
+        "JWT_PUBLIC_KEY_PEM": "p4XcVb7NmQ1sDf6GhJ9kLzWe3RtYu8I",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_PUBLIC_KEY_PEM must be at least 32 characters of high-entropy material. CF Workers are always internet-facing, so the secret tokens are signed with is an edge auth boundary — use a long random secret.",
+      "name": "an HMAC secret one character too short",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ALGORITHMS": "HS512",
+        "JWT_PUBLIC_KEY_PEM": "  p4XcVb7NmQ1sDf6GhJ9kLzWe3RtYu8I  ",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_PUBLIC_KEY_PEM must be at least 32 characters of high-entropy material. CF Workers are always internet-facing, so the secret tokens are signed with is an edge auth boundary — use a long random secret.",
+      "name": "an HMAC secret padded with whitespace",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ALGORITHMS": "HS384",
+        "JWT_PUBLIC_KEY_PEM": "Change-Me-change-me-change-me-change-me",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_PUBLIC_KEY_PEM uses a known placeholder value. Set a high-entropy runtime token (e.g. `python -c 'import secrets; print(secrets.token_urlsafe(32))'`).",
+      "name": "an HMAC secret that is a placeholder",
+      "type": "ValueError"
+    },
+    {
+      "env": {
         "JWT_ALGORITHMS": "HS256,RS256",
         "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
       },
@@ -1474,7 +1504,7 @@
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
           "mode": "jwt",
-          "public_key_pem": "sekrit"
+          "public_key_pem": "p4XcVb7NmQ1sDf6GhJ9kLzWe3RtYu8Io"
         },
         "limits": {
           "backpressure_ack_grace_s": 10.0,
@@ -1508,10 +1538,70 @@
       },
       "env": {
         "JWT_ALGORITHMS": "HS256",
-        "JWT_PUBLIC_KEY_PEM": "sekrit",
+        "JWT_PUBLIC_KEY_PEM": "p4XcVb7NmQ1sDf6GhJ9kLzWe3RtYu8Io",
         "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
       },
       "name": "an HMAC algorithm with a raw secret"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": null,
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "mode": "jwt",
+          "public_key_pem": "p4XcVb7NmQ1sDf6GhJ9kLzWe3RtYu8I"
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "JWT_ALGORITHMS": "RS256",
+        "JWT_PUBLIC_KEY_PEM": "p4XcVb7NmQ1sDf6GhJ9kLzWe3RtYu8I",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "a short text as a public key"
     },
     {
       "config": {

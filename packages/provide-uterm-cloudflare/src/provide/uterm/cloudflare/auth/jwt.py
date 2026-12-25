@@ -278,6 +278,8 @@ async def _verify_pyjwt(token: str, config: JwtConfig) -> dict[str, Any]:
     import jwt
     from jwt import InvalidTokenError
 
+    from provide.uterm.server.public_key_text import algorithms_for_key
+
     key = await _resolve_signing_key(token, config)
 
     options = {
@@ -289,7 +291,7 @@ async def _verify_pyjwt(token: str, config: JwtConfig) -> dict[str, Any]:
         claims: dict[str, Any] = jwt.decode(
             token,
             key,
-            algorithms=list(config.algorithms),
+            algorithms=algorithms_for_key(key, config.algorithms),
             issuer=config.issuer,
             audience=config.audience,
             options=cast("Any", options),  # PyJWT Options stub is narrower than accepted runtime dict.

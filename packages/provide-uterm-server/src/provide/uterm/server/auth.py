@@ -24,7 +24,7 @@ from provide.uterm.server.auth_webhook import (
     WebhookIdentityProvider,
 )
 from provide.uterm.server.bridge.identity import IdentityProvider, Principal
-from provide.uterm.server.public_key_text import is_public_key_text
+from provide.uterm.server.public_key_text import algorithms_for_key
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -63,9 +63,6 @@ logger = get_logger(__name__)
 _JWKS_CLIENT_CACHE: dict[tuple[str, str | None], JwksClient] = {}
 _JWKS_CLIENT_CACHE_MAX = 16
 _JWKS_CLIENT_CACHE_LOCK = threading.Lock()
-
-
-_HMAC_ALGORITHMS = frozenset({"HS256", "HS384", "HS512"})
 
 
 def _provider(auth: AuthConfig, api_key_store: Any = None) -> LocalIdentityProvider:
@@ -289,21 +286,6 @@ class LocalIdentityProvider(IdentityProvider):
             return self.auth.jwt_public_key_pem
         raise ValueError("jwt_public_key_pem or jwt_jwks_url must be configured in jwt mode")
 
-    def _jwt_algorithms(self, key: Any) -> list[str]:
-        """The configured algorithms *key* may be used with.
-
-        A public key's text signs nothing, and a JWKS ``oct`` key, which arrives
-        as bytes, verifies nothing but an HMAC, whatever the bytes spell.
-        """
-        names = list(self.auth.jwt_algorithms)
-        symmetric = isinstance(key, bytes)
-        text = key.decode("latin-1") if symmetric else key
-        if isinstance(text, str) and is_public_key_text(text):
-            names = [name for name in names if name not in _HMAC_ALGORITHMS]
-        if symmetric:
-            names = [name for name in names if name in _HMAC_ALGORITHMS]
-        return names
-
     def _principal_from_jwt_token(self, token: str) -> Principal:
         import jwt
 
@@ -311,7 +293,7 @@ class LocalIdentityProvider(IdentityProvider):
         claims = jwt.decode(
             token,
             key=key,
-            algorithms=self._jwt_algorithms(key),
+            algorithms=algorithms_for_key(key, self.auth.jwt_algorithms),
             issuer=self.auth.jwt_issuer,
             audience=self.auth.jwt_audience,
             leeway=max(0, int(self.auth.clock_skew_seconds)),

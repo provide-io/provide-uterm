@@ -158,7 +158,7 @@ class TestSessionRuntimeGaps:
         env = SimpleNamespace(
             AUTH_MODE="jwt",
             JWT_ALGORITHMS="HS256",
-            JWT_PUBLIC_KEY_PEM="key",
+            JWT_PUBLIC_KEY_PEM="test-secret-key-32-bytes-minimum!",
             WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
         )
         rt = SessionRuntime(ctx, env)
