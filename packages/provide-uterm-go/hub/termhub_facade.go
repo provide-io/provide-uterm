@@ -163,9 +163,9 @@ func (h *TermHub) SetWorkerTunnelFlag(ctx context.Context, workerID string, valu
 // RegisterWorkerWithTransport atomically registers a worker and its wire mode,
 // and emits telemetry.
 func (h *TermHub) RegisterWorkerWithTransport(
-	ctx context.Context, workerID string, ws WorkerWS, isTunnel bool,
+	ctx context.Context, workerID string, ws WorkerWS, isTunnel bool, arrival uint64,
 ) (bool, error) {
-	result, err := h.Conn.RegisterWorkerWithTransport(ctx, workerID, ws, isTunnel)
+	result, err := h.Conn.RegisterWorkerWithTransport(ctx, workerID, ws, isTunnel, arrival)
 	if err != nil {
 		return false, err
 	}

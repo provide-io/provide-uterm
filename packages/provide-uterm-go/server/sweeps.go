@@ -125,24 +125,36 @@ func (s *Server) sweepExpiredSessions(ctx context.Context) {
 }
 
 // sweepRecordings deletes the recordings that were last written to longer ago
-// than recording.retention_s. Port of sweep_expired_recordings.
-func (s *Server) sweepRecordings(context.Context) {
+// than recording.retention_s, but for those of the sessions that are alive, however
+// long they have been silent: a recorder that has the file open would go on writing
+// into one that nobody can open. Port of sweep_expired_recordings.
+func (s *Server) sweepRecordings(ctx context.Context) {
 	now := s.clock.Wall()
+	expired := map[string]float64{} // the age of each
 	// No directory is one that nothing was recorded into.
 	entries, _ := os.ReadDir(s.cfg.Recording.Directory)
 	for _, entry := range entries {
 		if filepath.Ext(entry.Name()) != ".jsonl" {
 			continue
 		}
-		path := filepath.Join(s.cfg.Recording.Directory, entry.Name())
-		info, err := os.Stat(path)
+		info, err := os.Stat(filepath.Join(s.cfg.Recording.Directory, entry.Name()))
 		if err != nil {
 			continue // Gone since it was listed.
 		}
 		age := now - float64(info.ModTime().UnixNano())/1e9
-		if age < float64(s.cfg.Recording.RetentionS) {
-			continue
+		if age >= float64(s.cfg.Recording.RetentionS) {
+			expired[entry.Name()] = age
 		}
+	}
+	// After the files, so that one which a session begins to write now is not among
+	// them. One in "error" is alive too: it is between two attempts to connect.
+	for _, it := range s.deps.Registry.ListWithDefinitions(ctx) {
+		if it.Status != nil && it.Status.LifecycleState != LifecycleStopped {
+			delete(expired, it.Status.SessionID+".jsonl")
+		}
+	}
+	for name, age := range expired {
+		path := filepath.Join(s.cfg.Recording.Directory, name)
 		if err := os.Remove(path); err != nil {
 			s.logger.Error("recording_retention_sweep_error", "path", path, "error", err)
 			continue

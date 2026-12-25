@@ -146,6 +146,15 @@ func (b *browserClient) waitFrame(t *testing.T, typ string, timeout time.Duratio
 	}
 }
 
+// joined waits until the browser hears what is said to all: the server answers
+// a ping only once it has let the browser in, and much of what it says before
+// that is not kept for it.
+func (b *browserClient) joined(t *testing.T, ctx context.Context) {
+	t.Helper()
+	b.send(t, ctx, map[string]any{"type": "ping"})
+	b.waitFrame(t, "pong", 5*time.Second)
+}
+
 // waitFrameWhere waits for a control frame of the given type satisfying pred.
 func (b *browserClient) waitFrameWhere(t *testing.T, typ string, timeout time.Duration, pred func(map[string]any) bool) map[string]any {
 	t.Helper()

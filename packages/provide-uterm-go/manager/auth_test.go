@@ -280,3 +280,47 @@ func TestIsLoopbackBind(t *testing.T) {
 		}
 	}
 }
+
+// TestStartsCorpus replays manager_auth_golden § starts: without a token, a manager
+// starts only on an address that nobody else can reach.
+func TestStartsCorpus(t *testing.T) {
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/manager_auth_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		Starts []struct {
+			Name, Host string
+			Token      *string
+			OptOut     *string `json:"allow_unauthenticated"`
+			Start      string
+		}
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil {
+		t.Fatal(err)
+	}
+	if len(corpus.Starts) == 0 {
+		t.Fatal("no starts")
+	}
+	for _, row := range corpus.Starts {
+		cfg := DefaultManagerConfig()
+		cfg.Host, cfg.LogDir, cfg.TimeseriesDir = row.Host, t.TempDir(), t.TempDir()
+		_, handler, err := CreateManagerApp(cfg, AppOptions{Getenv: func(name string) string {
+			for given, value := range map[string]*string{cfg.AuthTokenEnvVar: row.Token, allowUnauthEnvVar: row.OptOut} {
+				if name == given && value != nil {
+					return *value
+				}
+			}
+			return ""
+		}})
+		got := "refused"
+		if err == nil {
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/agents", nil))
+			got = map[int]string{http.StatusOK: "open", http.StatusUnauthorized: "authenticated"}[rec.Code]
+		}
+		if got != row.Start {
+			t.Errorf("%s: %q is %s, want %s (%v)", row.Name, row.Host, got, row.Start, err)
+		}
+	}
+}

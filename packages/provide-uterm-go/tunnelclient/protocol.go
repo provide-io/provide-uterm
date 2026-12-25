@@ -14,9 +14,12 @@
 package tunnelclient
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"unicode/utf8"
 )
 
 // Channel identifiers, matching provide/uterm/tunnel/protocol.py exactly.
@@ -97,11 +100,23 @@ func EncodeControlBytes(payload []byte) []byte {
 	return EncodeFrame(ChannelControl, payload, FlagData)
 }
 
-// DecodeControl parses a control payload (JSON bytes) into a map.
+// DecodeControl parses a payload of the control or the HTTP channel, a JSON object
+// in UTF-8, with its numbers as they were written.
 func DecodeControl(payload []byte) (map[string]any, error) {
+	dec := json.NewDecoder(bytes.NewReader(payload))
+	dec.UseNumber()
 	var obj map[string]any
-	if err := json.Unmarshal(payload, &obj); err != nil {
-		return nil, fmt.Errorf("tunnelclient: invalid control payload: %w", err)
+	err := dec.Decode(&obj)
+	if err == nil && (obj == nil || !utf8.Valid(payload)) {
+		err = errNoObject
 	}
-	return obj, nil
+	if err == nil {
+		if _, err = dec.Token(); errors.Is(err, io.EOF) {
+			return obj, nil
+		}
+		err = errNoObject // and something behind it
+	}
+	return nil, fmt.Errorf("tunnelclient: invalid control payload: %w", err)
 }
+
+var errNoObject = errors.New("not one JSON object in UTF-8")

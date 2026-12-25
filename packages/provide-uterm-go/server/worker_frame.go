@@ -13,14 +13,23 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/deckmux"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
+// errHalfCharacter reports a text that holds half of a character, which no viewer
+// can be sent.
+var errHalfCharacter = errors.New("half of a character")
+
 // buildWorkerFrame checks a snapshot, analysis or status frame of a worker and
 // builds it anew, so that nobody is shown what is not what its type says. A part
-// that is missing is null or has its default. Port of _build_worker_frame.
-func buildWorkerFrame(msg map[string]any, now float64) (map[string]any, error) {
+// that is missing is null or has its default. text is the JSON of msg. Port of
+// _build_worker_frame.
+func buildWorkerFrame(msg map[string]any, text string, now float64) (map[string]any, error) {
+	if controlchannel.HasLoneSurrogate(text) {
+		return nil, errHalfCharacter
+	}
 	switch msg["type"] {
 	case "snapshot":
 		return buildSnapshot(msg, now)
@@ -124,7 +133,9 @@ func asWhole(number float64) (int, bool) {
 	return int(number), number == math.Trunc(number) && math.Abs(number) < 1<<63
 }
 
-var floatText = regexp.MustCompile(`^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$`)
+// floatText is a finite number as float() reads it from ASCII, which has
+// underscores between digits only.
+var floatText = regexp.MustCompile(strings.ReplaceAll(`^[+-]?(D\.?(D)?|\.D)([eE][+-]?D)?$`, "D", `[0-9]+(_[0-9]+)*`))
 
 // laxInt reads an integer as pydantic does by default: a whole number, a flag or
 // a text of either.
@@ -161,7 +172,7 @@ func safeSize(value any, byDefault int) int {
 func safeFloat(value any, byDefault float64) float64 {
 	if text, isText := value.(string); isText {
 		text = strings.TrimSpace(text)
-		if number, err := strconv.ParseFloat(text, 64); err == nil && floatText.MatchString(text) {
+		if number, err := strconv.ParseFloat(strings.ReplaceAll(text, "_", ""), 64); err == nil && floatText.MatchString(text) {
 			return number
 		}
 		return byDefault

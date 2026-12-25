@@ -177,6 +177,7 @@ type WorkerTermState struct {
 	LastActivityAt   float64
 	ProtocolVersion  *int
 	IsTunnelWorker   bool
+	WorkerArrival    uint64 // of WorkerWS, see TermHub.NextArrival
 	WorkerGeneration uint64
 	GraphicalSession gui.GraphicalSession
 }

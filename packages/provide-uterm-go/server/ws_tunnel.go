@@ -8,10 +8,12 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/coder/websocket"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
@@ -52,6 +54,7 @@ func (s *Server) handleTunnelWS(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
+	arrival := s.deps.Hub.NextArrival()
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
 		return
@@ -60,9 +63,9 @@ func (s *Server) handleTunnelWS(w http.ResponseWriter, r *http.Request) {
 	wc := &tunnelWorkerConn{wsBase: wsBase{conn: conn}}
 
 	bg := context.Background()
-	prevHijacked, err := s.deps.Hub.RegisterWorkerWithTransport(bg, workerID, wc, true)
+	prevHijacked, err := s.deps.Hub.RegisterWorkerWithTransport(bg, workerID, wc, true, arrival)
 	if err != nil {
-		_ = conn.Close(websocket.StatusPolicyViolation, "worker registration rejected")
+		s.refuseWorker(conn, workerID, err)
 		return
 	}
 	s.deps.Hub.State.TouchActivity(workerID)
@@ -119,14 +122,14 @@ func (s *Server) tunnelRecvLoop(ctx context.Context, conn *websocket.Conn, worke
 			continue
 		}
 		if frame.Channel == tunnelclient.ChannelHTTP {
-			var httpMsg map[string]any
-			if err := json.Unmarshal(frame.Payload, &httpMsg); err != nil {
+			httpMsg, err := httpMessage(frame.Payload)
+			if err != nil {
+				s.logger.Warn("tunnel_bad_http_frame", "worker_id", workerID, "error", err)
 				continue
 			}
-			httpMsg["_channel"] = "http"
 			_ = s.deps.Hub.Broadcast(bg, workerID, httpMsg)
 			evType, _ := httpMsg["type"].(string)
-			if evType == "" {
+			if _, typed := httpMsg["type"]; !typed {
 				evType = "http"
 			}
 			_, _ = s.deps.Hub.AppendEventData(bg, workerID, evType, httpMsg)
@@ -144,6 +147,31 @@ func (s *Server) tunnelRecvLoop(ctx context.Context, conn *websocket.Conn, worke
 	}
 }
 
+// httpMessage is the message of an HTTP frame, as it goes to the viewers. One that
+// they could not read is an error, for it would end their connections: one that is
+// no object, holds a number that is not finite or half of a character, nests too
+// deep or is too long. Port of _http_message.
+func httpMessage(payload []byte) (map[string]any, error) {
+	message, err := tunnelclient.DecodeControl(payload)
+	if err != nil {
+		return nil, err
+	}
+	if kind, typed := message["type"]; typed {
+		if _, isText := kind.(string); !isText {
+			return nil, errors.New("type: not a text")
+		}
+	}
+	if controlchannel.HasLoneSurrogate(string(payload)) {
+		return nil, errHalfCharacter
+	}
+	message["_channel"] = "http"
+	frame, _ := controlchannel.EncodeControlFrame(message) // as it was decoded
+	if _, err := controlchannel.NewDecoder(controlchannel.DecoderOptions{}).Feed(frame); err != nil {
+		return nil, err
+	}
+	return message, nil
+}
+
 func (s *Server) handleTunnelControl(ctx context.Context, workerID string, wc *tunnelWorkerConn, payload []byte) {
 	msg, err := tunnelclient.DecodeControl(payload)
 	if err != nil {
@@ -157,7 +185,7 @@ func (s *Server) handleTunnelControl(ctx context.Context, workerID string, wc *t
 			_, _ = s.deps.Hub.SetWorkerHello(ctx, workerID, mode, nil)
 		}
 	case "snapshot":
-		snapshot, err := buildWorkerFrame(msg, s.clock.Wall())
+		snapshot, err := buildWorkerFrame(msg, string(payload), s.clock.Wall())
 		if err != nil {
 			s.logger.Warn("tunnel_bad_snapshot", "worker_id", workerID, "error", err)
 			return

@@ -2101,6 +2101,490 @@
           "status": 200
         }
       }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;250m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;90;90;90m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;250m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "a part stays",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAAKAAAALAAAAAAEAAQAAAIKBAgQIECAAAECBQAh+QQACgAAACwBAAEAAgACAAACA5QoFQAh+QQACgAAACwAAAAAAQABAAACAlwBADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;250m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;90;90;90m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;250m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "a part that is to stay",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAAKAAAALAAAAAAEAAQAAAIKBAgQIECAAAECBQAh+QQECgAAACwBAAEAAgACAAACA5QoFQAh+QQACgAAACwAAAAAAQABAAACAlwBADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄\u001b[0m\r\n\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄\u001b[0m\r\n\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;250m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;0;0;0;48;2;90;90;90m▄\u001b[38;2;0;0;0;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "a part gives way to nothing",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAEKAAEALAAAAAAEAAQAAAIKDAgwIMCAAAMCBQAh+QQJCgADACwBAAEAAgACAAACA9QoFQAh+QQACgAAACwAAAAAAQABAAACAlwBADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;250m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;90;90;90m▄\u001b[38;2;0;200;0;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;200;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "a part gives way to the screen's colour",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAAKAAAALAAAAAAEAAQAAAIKBAgQIECAAAECBQAh+QQICgAAACwBAAEAAgACAAACA5QoFQAh+QQACgAAACwAAAAAAQABAAACAlwBADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;250m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;90;90;90m▄\u001b[38;2;90;90;90;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;90;90;90m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "a part gives way on a screen that is full",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAAKAAAALAAAAAAEAAQAAAIKBAgQIECAAAECBQAh+QQJCgADACwBAAEAAgACAAACA9QoFQAh+QQACgAAACwAAAAAAQABAAACAlwBADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;250m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;90;90;90m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "a part gives way to what was there",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAAKAAAALAAAAAAEAAQAAAIKBAgQIECAAAECBQAh+QQMCgAAACwBAAEAAgACAAACA5QoFQAh+QQACgAAACwAAAAAAQABAAACAlwBADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;250m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;90;90;90;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;90;90;90m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;90;90;90m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "a part gives way to what was there, twice",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAAKAAAALAAAAAAEAAQAAAIKBAgQIECAAAECBQAh+QQMCgAAACwBAAEAAgACAAACA5QoFQAh+QQMCgAAACwBAAEAAgACAAACA9y4FQAh+QQACgAAACwAAAAAAQABAAACAlwBADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄\u001b[0m\r\n\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;0;0;0;48;2;90;90;90m▄\u001b[38;2;0;0;0;48;2;0;0;0m▄▄▄\u001b[0m\r\n\u001b[38;2;0;0;0;48;2;0;0;0m▄▄▄▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "the first picture gives way to nothing",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAkKAAEALAAAAAAEAAQAAAIKDAgwIMCAAAMCBQAh+QQACgAAACwAAAAAAQABAAACAlwBADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄\u001b[0m\r\n\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;0;0;0;48;2;90;90;90m▄\u001b[38;2;0;0;0;48;2;0;0;0m▄▄▄\u001b[0m\r\n\u001b[38;2;0;0;0;48;2;0;0;0m▄▄▄▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "the first picture gives way to what was there",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BA0KAAEALAAAAAAEAAQAAAIKDAgwIMCAAAMCBQAh+QQACgAAACwAAAAAAQABAAACAlwBADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;90;90;90m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "the first picture is full and was all there was",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAwKAAAALAAAAAAEAAQAAAIKBAgQIECAAAECBQAh+QQACgAAACwAAAAAAQABAAACAlwBADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;250m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;90;90;90m▄\u001b[38;2;0;200;0;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;200;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "the first picture gives way to the screen's colour",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAgKAAAALAEAAQACAAIAAAIDlCgVACH5BAAKAAAALAAAAAABAAEAAAICXAEAOw==",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;250m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;0;0;250m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;90;90;90m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "a disposal holds until another is said",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAAKAAAALAAAAAAEAAQAAAIKBAgQIECAAAECBQAh+QQMCgAAACwBAAEAAgACAAACA5QoFQAh+QQACgAAACwAAAAAAQABAAACAlQBACH5BAAKAAAALAAAAAABAAEAAAICXAEAOw==",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;0;0;250m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;90;90;90m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;0;0;250m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "pixels that are not drawn",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAAKAAAALAAAAAAEAAQAAAIKBAgQIECAAAECBQAh+QQBCgABACwBAAEAAgACAAACA1QYFQAh+QQACgAAACwAAAAAAQABAAACAlwBADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄▄▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄\u001b[38;2;90;90;90;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;0;200;0m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;90;90;90m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄\u001b[38;2;90;90;90;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;0;200;0m▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "colours of its own",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAAKAAAALAAAAAAEAAQAAAIKBAgQIECAAAECBQAh+QQACgAAACwBAAEAAgACAIEAAPpaWlr6AAAAyAACA0SoFQAh+QQACgAAACwAAAAAAQABAAACAlwBADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;250m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;250;0;0;48;2;90;90;90m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;250m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "the first picture is a part",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAAKAAAALAEAAQACAAIAAAIDlCgVACH5BAAKAAAALAAAAAABAAEAAAICXAEAOw==",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": {
+        "fps": 10.0,
+        "frames": [
+          "\u001b[H\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[38;2;0;0;250;48;2;0;0;0m▄\u001b[38;2;0;0;0;48;2;0;0;0m▄▄\u001b[0m\r\n\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[38;2;0;0;0;48;2;0;0;250m▄▄\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[0m\r\n",
+          "\u001b[H\u001b[38;2;0;0;0;48;2;90;90;90m▄\u001b[38;2;0;0;250;48;2;0;0;0m▄\u001b[38;2;0;0;0;48;2;0;0;0m▄▄\u001b[0m\r\n\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[38;2;0;0;0;48;2;0;0;250m▄▄\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[0m\r\n"
+        ],
+        "loop": false
+      },
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "the first picture is a part, with nothing around",
+      "output": null,
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAEKAAEALAEAAQACAAIAAAIDVCgVACH5BAAKAAAALAAAAAABAAEAAAICXAEAOw==",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "one picture that is a part",
+      "output": "\u001b[H\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;0;0;250;48;2;250;0;0m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[38;2;250;0;0;48;2;0;0;250m▄▄\u001b[38;2;250;0;0;48;2;250;0;0m▄\u001b[0m\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAAKAAAALAEAAQACAAIAAAIDlCgVADs=",
+          "location": null,
+          "status": 200
+        }
+      }
+    },
+    {
+      "animation": null,
+      "asked": [
+        {
+          "body": "",
+          "method": "GET",
+          "path": "/x"
+        }
+      ],
+      "line": "render --cols 4 --rows 2 {base}/x",
+      "name": "one picture that is a part, with nothing around",
+      "output": "\u001b[H\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[38;2;0;0;250;48;2;0;0;0m▄\u001b[38;2;0;0;0;48;2;0;0;0m▄▄\u001b[0m\r\n\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[38;2;0;0;0;48;2;0;0;250m▄▄\u001b[38;2;0;0;0;48;2;0;0;0m▄\u001b[0m\r\n\u001b[32m❯\u001b[0m ",
+      "pages": {
+        "/x": {
+          "body_base64": "R0lGODlhBAAEAIEBAPoAAADIAAAA+lpaWiH5BAEKAAEALAEAAQACAAIAAAIDVCgVADs=",
+          "location": null,
+          "status": 200
+        }
+      }
     }
   ],
   "urls": [

@@ -407,7 +407,7 @@ func TestCompetingAcquireWaitsForReservedInputDelivery(t *testing.T) {
 func TestRegisterWorkerWithTransportPublishesTunnelModeAtomically(t *testing.T) {
 	ts := newTestServer(t, nil)
 	worker := &reservationWorker{}
-	if _, err := ts.hub.RegisterWorkerWithTransport(context.Background(), "atomic-tunnel", worker, true); err != nil {
+	if _, err := ts.hub.RegisterWorkerWithTransport(context.Background(), "atomic-tunnel", worker, true, ts.hub.NextArrival()); err != nil {
 		t.Fatalf("register tunnel worker: %v", err)
 	}
 	state := ts.hub.Registry.Get("atomic-tunnel")
@@ -690,7 +690,7 @@ func TestTunnelRESTAcquireRejectedWithoutSuccessEffects(t *testing.T) {
 	ts := newTestServer(t, nil)
 	ts.reg.add("tunnel-acquire", "admin1", "public")
 	worker := &recordingTunnelWorker{}
-	if _, err := ts.hub.RegisterWorkerWithTransport(context.Background(), "tunnel-acquire", worker, true); err != nil {
+	if _, err := ts.hub.RegisterWorkerWithTransport(context.Background(), "tunnel-acquire", worker, true, ts.hub.NextArrival()); err != nil {
 		t.Fatal(err)
 	}
 	state := ts.hub.Registry.Get("tunnel-acquire")
