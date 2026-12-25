@@ -173,15 +173,16 @@ public sealed class InputPolicyTests
     public async Task What_a_browser_types_is_judged_as_the_line_it_makes()
     {
         var h = ApprovalHarness.Create(new WordGate(), maxInputChars: 100, maxBufferChars: 100);
+        var blocked = new InputAdmission(null, Blocked: true);
         foreach (var piece in new[] { "r", "m", " x" })
         {
             Assert.Equal(default, await TypeAsync(h, piece));
         }
 
         Assert.Empty(Errors(h));
-        Assert.Equal(default, await TypeAsync(h, "\n"));
-        Assert.Equal(default, await TypeAsync(h, "ls; rm x\r"));
-        Assert.Equal(default, await TypeAsync(h, "rm"));
+        Assert.Equal(blocked, await TypeAsync(h, "\n"));
+        Assert.Equal(blocked, await TypeAsync(h, "ls; rm x\r"));
+        Assert.Equal(blocked, await TypeAsync(h, "rm"));
         Assert.Equal(new InputAdmission("ls; id\n"), await TypeAsync(h, "ls; id\n"));
         Assert.Equal(
             ["Command part blocked by policy: rm x\n", "Command part blocked by policy: rm x", "Command part blocked by policy: rm"],
@@ -207,7 +208,7 @@ public sealed class InputPolicyTests
     {
         var h = ApprovalHarness.Create(new WordGate { RequestId = "fixed" });
         Assert.Equal(new InputAdmission(null, Held: true), await TypeAsync(h, "sudo id\n"));
-        Assert.Equal(default, await TypeAsync(h, "sudo id\n"));
+        Assert.Equal(new InputAdmission(null, Blocked: true), await TypeAsync(h, "sudo id\n"));
         Assert.Equal(["Approval request ID collision."], Errors(h));
     }
 
@@ -218,7 +219,9 @@ public sealed class InputPolicyTests
         Assert.True((await TypeAsync(h, "sudo a\n")).Held);
         h.Hub.HoldBrowserInput(h.Browser, "rm b\n");
         var first = Assert.Single(h.Hub.Approvals.PendingApprovals()).Id;
-        Assert.Equal(ApprovalResolution.Resolved, await h.Hub.ResolveApprovalAsync(first, true, null, null));
+        Assert.Equal(
+            ApprovalResolution.Resolved with { Detail = "replay_blocked" },
+            await h.Hub.ResolveApprovalAsync(first, true, null, null));
         Assert.Equal(["sudo a\n"], h.Worker.Inputs);
         Assert.Equal(["Command part blocked by policy: rm b"], Errors(h).Select(e => e?.Trim()));
         Assert.False(h.Hub.IsBrowserParked(h.Browser));
@@ -227,7 +230,9 @@ public sealed class InputPolicyTests
         Assert.True((await TypeAsync(h, "sudo c\n")).Held);
         h.Hub.HoldBrowserInput(h.Browser, "sudo d\n");
         var second = Assert.Single(h.Hub.Approvals.PendingApprovals()).Id;
-        Assert.Equal(ApprovalResolution.Resolved, await h.Hub.ResolveApprovalAsync(second, true, null, null));
+        Assert.Equal(
+            ApprovalResolution.Resolved with { Detail = "replay_pending" },
+            await h.Hub.ResolveApprovalAsync(second, true, null, null));
         Assert.True(h.Hub.IsBrowserParked(h.Browser));
         Assert.Equal("sudo d\n", Assert.Single(h.Hub.Approvals.PendingApprovals()).Command);
         Assert.Equal(["sudo a\n", "sudo c\n"], h.Worker.Inputs);
@@ -241,7 +246,8 @@ public sealed class InputPolicyTests
         h.Hub.HoldBrowserInput(h.Browser, "rm b\n");
         h.Browser.Gone = true;
         var id = Assert.Single(h.Hub.Approvals.PendingApprovals()).Id;
-        await h.Hub.ResolveApprovalAsync(id, true, null, null);
+        Assert.Equal(
+            ApprovalResolution.Resolved with { Detail = "replay_failed" }, await h.Hub.ResolveApprovalAsync(id, true, null, null));
         Assert.Equal(["sudo a\n"], h.Worker.Inputs);
         Assert.Same(h.Worker, h.Hub.Registry.Get(ApprovalHarness.WorkerId)!.WorkerWs);
     }

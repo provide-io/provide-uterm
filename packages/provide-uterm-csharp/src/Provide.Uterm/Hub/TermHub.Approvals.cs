@@ -8,7 +8,7 @@ namespace Provide.Uterm.Hub;
 /// <summary>What <see cref="TermHub.ResolveApprovalAsync"/> came to.</summary>
 /// <param name="Claimed">Whether the request was still pending; if not, nothing was done.</param>
 /// <param name="Delivered">Whether the decision was carried out.</param>
-/// <param name="Detail">Why nothing was delivered.</param>
+/// <param name="Detail">Why nothing was delivered, or what else went wrong.</param>
 public readonly record struct ApprovalResolution(bool Claimed, bool Delivered, string? Detail = null)
 {
     /// <summary>Unknown id, or already approved, rejected or timed out.</summary>
@@ -40,6 +40,8 @@ public readonly record struct ApprovalParkResult(string? RequestId, string Reaso
 // command. Port of Go hub/approvals_resolve.go.
 public sealed partial class TermHub
 {
+    private const string InvalidOwner = "invalid_owner";
+
     /// <summary>The configured input policy gate; never null.</summary>
     public IInputPolicyGate PolicyGate { get; }
 
@@ -245,11 +247,16 @@ public sealed partial class TermHub
             return ApprovalResolution.NotPending;
         }
 
+        string? detail = null;
         if (approve)
         {
-            var refused = await InjectApprovedCommandAsync(req, resolverSubjectId, cancellationToken)
-                .ConfigureAwait(false);
-            if (refused is { } outcome) return outcome;
+            var delivery = await DeliverApprovedAsync(req, cancellationToken).ConfigureAwait(false);
+            if (!delivery.Delivered)
+            {
+                return await RefuseApprovedAsync(req, delivery.Detail!, resolverSubjectId, cancellationToken).ConfigureAwait(false);
+            }
+
+            detail = delivery.Detail;
         }
         else
         {
@@ -268,63 +275,47 @@ public sealed partial class TermHub
 
         // Re-check the opaque record identity before publishing a terminal
         // outcome: a long-running resolver may outlive pruning and id reuse.
-        if (!Approvals.SetStatusRevision(requestId, req.Revision, status)) return ApprovalResolution.Resolved;
+        if (!Approvals.SetStatusRevision(requestId, req.Revision, status)) return ApprovalResolution.Resolved with { Detail = detail };
 
         var resolvedOutcome = approve ? "approved" : "rejected";
-        await BroadcastApprovalResolvedAsync(req.WorkerId, requestId, resolvedOutcome, null, cancellationToken)
+        await BroadcastApprovalResolvedAsync(req.WorkerId, requestId, resolvedOutcome, detail, cancellationToken)
             .ConfigureAwait(false);
         Log("info", $"approval_resolved request_id={requestId} worker_id={req.WorkerId} "
-            + $"approved={approve} outcome={resolvedOutcome} resolver={resolverSubjectId ?? "unknown"}");
-        return ApprovalResolution.Resolved;
+            + $"approved={approve} outcome={resolvedOutcome} detail={detail} resolver={resolverSubjectId ?? "unknown"}");
+        return ApprovalResolution.Resolved with { Detail = detail };
     }
 
-    /// <summary>
-    /// Deliver an approved command (and the submitter's buffered replay) under a
-    /// single worker reservation. Returns non-null when the approval terminated
-    /// here — nothing reached the worker, so the outcome is <c>refused</c>.
-    /// </summary>
-    private async Task<ApprovalResolution?> InjectApprovedCommandAsync(
-        ApprovalRequest req,
-        string? resolverSubjectId,
-        CancellationToken cancellationToken)
+    /// <summary>End an approval whose command reached no worker.</summary>
+    private async Task<ApprovalResolution> RefuseApprovedAsync(
+        ApprovalRequest req, string reason, string? resolverSubjectId, CancellationToken cancellationToken)
     {
-        var (delivered, all, reason) = await DeliverApprovedAsync(req, cancellationToken).ConfigureAwait(false);
-        if (delivered == 0)
+        if (!Approvals.SetStatusRevision(req.Id, req.Revision, ApprovalStatus.Refused))
         {
-            if (!Approvals.SetStatusRevision(req.Id, req.Revision, ApprovalStatus.Refused))
-            {
-                return ApprovalResolution.Resolved;
-            }
-
-            await BroadcastApprovalResolvedAsync(req.WorkerId, req.Id, "refused", reason, cancellationToken)
-                .ConfigureAwait(false);
-            Log("info", $"approval_resolved request_id={req.Id} worker_id={req.WorkerId} "
-                + $"approved=false outcome=refused resolver={resolverSubjectId ?? "unknown"}");
-            return ApprovalResolution.Refused(reason);
+            return ApprovalResolution.Resolved;
         }
 
-        if (!all)
-        {
-            // The command landed; only the replay did not. The approval stays
-            // approved — the thing an admin decided on did run.
-            Log("warning", $"approval_replay_failed request_id={req.Id} worker_id={req.WorkerId} "
-                + $"delivered={delivered}");
-        }
-
-        return null;
+        await BroadcastApprovalResolvedAsync(req.WorkerId, req.Id, "refused", reason, cancellationToken)
+            .ConfigureAwait(false);
+        Log("info", $"approval_resolved request_id={req.Id} worker_id={req.WorkerId} "
+            + $"approved=false outcome=refused detail={reason} resolver={resolverSubjectId ?? "unknown"}");
+        return ApprovalResolution.Refused(reason);
     }
 
-    /// <summary>Type an approved command where it was held: at its browser, or under its REST lease.</summary>
-    private async Task<(int Delivered, bool All, string Reason)> DeliverApprovedAsync(
-        ApprovalRequest req, CancellationToken cancellationToken)
+    /// <summary>Send an approved command: to its group, under its REST lease, or as its browser.</summary>
+    private async Task<ApprovalDelivery> DeliverApprovedAsync(ApprovalRequest req, CancellationToken cancellationToken)
     {
+        if (req.Release is { } release)
+        {
+            return await release(cancellationToken).ConfigureAwait(false);
+        }
+
         if (req.RestHijackId is { } hijackId)
         {
             try
             {
                 var (ok, reason) = await Lease.SendRestInputAsync(req.WorkerId, hijackId, req.Command, cancellationToken)
                     .ConfigureAwait(false);
-                return (ok ? 1 : 0, ok, reason == "invalid_hijack" ? "invalid_owner" : reason);
+                return new ApprovalDelivery(ok, ok ? null : reason == "invalid_hijack" ? InvalidOwner : reason);
             }
             finally
             {
@@ -333,17 +324,23 @@ public sealed partial class TermHub
         }
 
         // An approval seeded straight into the store, never parked, has no browser and can never own the input path.
-        var (delivered, all) = req.OriginBrowser is null
-            ? (0, false)
-            : await Lease.SendApprovedBrowserInputAtGenerationAsync(
-                    req.WorkerId, req.OriginBrowser, req.OriginGeneration, ApprovedInputAsync(req, cancellationToken), cancellationToken)
-                .ConfigureAwait(false);
-        if (delivered == 0)
+        if (req.OriginBrowser is not { } browser)
         {
-            ReleaseParkedBrowser(req.OriginBrowser);
+            return new ApprovalDelivery(false, InvalidOwner);
         }
 
-        return (delivered, all, "invalid_owner");
+        var replay = new HeldInputReplay(this, req);
+        var (delivered, all) = await Lease.SendApprovedBrowserInputAtGenerationAsync(
+                req.WorkerId, browser, req.OriginGeneration, replay.TextsAsync(cancellationToken), cancellationToken)
+            .ConfigureAwait(false);
+        if (delivered == 0)
+        {
+            ReleaseParkedBrowser(browser);
+            return new ApprovalDelivery(false, InvalidOwner);
+        }
+
+        // The command landed, whatever became of what was typed after it: what an admin decided on did run.
+        return new ApprovalDelivery(true, all ? replay.Detail : "replay_failed");
     }
 
     private Task BroadcastApprovalResolvedAsync(

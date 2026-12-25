@@ -403,7 +403,8 @@ public sealed partial class UtermServer
             ? DetailError(400, "Approval request is not pending")
             : !outcome.Delivered
                 ? DetailError(409, "Approval delivery refused: " + outcome.Detail)
-                : Results.Json(new { status = "approved" }, JsonOpts);
+                : Results.Json(
+                    outcome.Detail is { } detail ? new { status = "approved", detail } : (object)new { status = "approved" }, JsonOpts);
     }
 
     /// <summary>

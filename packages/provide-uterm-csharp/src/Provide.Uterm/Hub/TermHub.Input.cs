@@ -10,7 +10,8 @@ namespace Provide.Uterm.Hub;
 /// <summary>What becomes of the input of a browser under a policy.</summary>
 /// <param name="Text">What to type; null when nothing is.</param>
 /// <param name="Held">Whether the browser now waits for an approval.</param>
-public readonly record struct InputAdmission(string? Text, bool Held = false);
+/// <param name="Blocked">Whether the policy refused it, or no approval could be asked for.</param>
+public readonly record struct InputAdmission(string? Text, bool Held = false, bool Blocked = false);
 
 /// <summary>A browser transport that knows who opened it, for the policies that ask.</summary>
 public interface IPolicySubject
@@ -117,7 +118,7 @@ public sealed partial class TermHub
         if (decision.Action != PolicyActions.Hold)
         {
             await SendInputErrorAsync(ws, "Command part blocked by policy: " + part, cancellationToken).ConfigureAwait(false);
-            return default(InputAdmission);
+            return new InputAdmission(null, Blocked: true);
         }
 
         var parked = await ParkBrowserForApprovalAsync(context.WorkerId, ws, command, decision, generation, cancellationToken)
@@ -131,7 +132,7 @@ public sealed partial class TermHub
             }
         }
 
-        return new InputAdmission(null, Held: parked.RequestId is not null);
+        return new InputAdmission(null, Held: parked.RequestId is not null, Blocked: parked.RequestId is null);
     }
 
     internal static Task SendInputErrorAsync(object ws, string message, CancellationToken cancellationToken) =>
@@ -166,41 +167,49 @@ public sealed partial class TermHub
     /// An approved command, then what its browser typed while it waited, judged
     /// again. It stops where that needs an approval of its own.
     /// </summary>
-    private async IAsyncEnumerable<string> ApprovedInputAsync(
-        ApprovalRequest request, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+    private sealed class HeldInputReplay(TermHub hub, ApprovalRequest request)
     {
-        var browser = request.OriginBrowser!;
-        var heldAgain = false;
-        try
-        {
-            yield return request.Command;
-            while (!heldAgain && TakeHeldOrUnpark(browser) is { } held)
-            {
-                InputAdmission admission;
-                try
-                {
-                    admission = await AdmitBrowserInputAsync(
-                        request.WorkerId, browser, held, request.OriginGeneration, cancellationToken).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    // The browser went away. That is not the worker's failure, which it would be taken for.
-                    Log("warning", $"approval_replay_dropped request_id={request.Id} error={ex.Message}");
-                    continue;
-                }
+        /// <summary>What became of the replay, unless all of it was typed.</summary>
+        public string? Detail { get; private set; }
 
-                heldAgain = admission.Held;
-                if (admission.Text is { } text)
+        public async IAsyncEnumerable<string> TextsAsync(
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken)
+        {
+            var browser = request.OriginBrowser!;
+            var heldAgain = false;
+            try
+            {
+                yield return request.Command;
+                while (!heldAgain && hub.TakeHeldOrUnpark(browser) is { } held)
                 {
-                    yield return text;
+                    InputAdmission admission;
+                    try
+                    {
+                        admission = await hub.AdmitBrowserInputAsync(
+                            request.WorkerId, browser, held, request.OriginGeneration, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        // The browser went away. That is not the worker's failure, which it would be taken for.
+                        hub.Log("warning", $"approval_replay_dropped request_id={request.Id} error={ex.Message}");
+                        Detail = "replay_failed";
+                        continue;
+                    }
+
+                    heldAgain = admission.Held;
+                    Detail = heldAgain ? "replay_pending" : admission.Blocked ? "replay_blocked" : Detail;
+                    if (admission.Text is { } text)
+                    {
+                        yield return text;
+                    }
                 }
             }
-        }
-        finally
-        {
-            if (!heldAgain)
+            finally
             {
-                ReleaseParkedBrowser(browser);
+                if (!heldAgain)
+                {
+                    hub.ReleaseParkedBrowser(browser);
+                }
             }
         }
     }

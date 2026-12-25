@@ -157,7 +157,7 @@ public static class ServerFactory
     }
 
     /// <summary>The configured policy engine, if there is one. It lives as long as the process.</summary>
-    private static OperatorWebhook? PolicyWebhook(UtermServerConfig cfg) =>
+    internal static OperatorWebhook? PolicyWebhook(UtermServerConfig cfg) =>
         string.IsNullOrWhiteSpace(cfg.Governance.PolicyWebhookUrl)
             ? null
             : new OperatorWebhook(

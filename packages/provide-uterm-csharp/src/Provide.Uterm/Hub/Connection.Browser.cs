@@ -290,7 +290,10 @@ public sealed partial class ConnectionManager
 
         try
         {
-            var encoded = ControlChannelCodec.EncodeControlFrame(msg);
+            // Input is terminal data to a worker. As a control frame it would never be typed.
+            var encoded = msg.GetValueOrDefault("type") is "input"
+                ? ControlChannelCodec.EncodeTerminalData(msg.GetValueOrDefault("data")?.ToString() ?? "")
+                : ControlChannelCodec.EncodeControlFrame(msg);
             await ws.SendTextAsync(encoded, ct).ConfigureAwait(false);
             if (ws is IAbortableBrowserWs { IsActive: false })
             {

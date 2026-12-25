@@ -44,6 +44,10 @@ public sealed class PolicyContext
     public IReadOnlyDictionary<string, object?> Metadata { get; init; } =
         new Dictionary<string, object?>();
 
+    /// <summary>The highest of a principal's roles; <c>viewer</c> if it has none that is known.</summary>
+    public static string StrongestRole(IReadOnlyCollection<string> roles) =>
+        roles.Contains("admin") ? "admin" : roles.Contains("operator") ? "operator" : "viewer";
+
     /// <summary>
     /// The context of a principal: the highest of its roles, and of the rest of it
     /// only what a policy needs, so no scope or claim leaks to the policy engine.
@@ -52,7 +56,7 @@ public sealed class PolicyContext
     {
         WorkerId = workerId,
         ClientId = subjectId,
-        Role = roles.Contains("admin") ? "admin" : roles.Contains("operator") ? "operator" : "viewer",
+        Role = StrongestRole(roles),
         Action = action,
         Metadata = new Dictionary<string, object?>
         {

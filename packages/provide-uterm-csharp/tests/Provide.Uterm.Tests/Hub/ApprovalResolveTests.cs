@@ -192,18 +192,14 @@ public class ApprovalResolveTests
     {
         // The command an admin decided on did reach the worker. Only the
         // submitter's buffered keystrokes did not, which is not a refusal.
-        var logs = new List<string>();
-        var h = ApprovalHarness.Create(
-            worker: new ReplayFailingWorker(),
-            onLog: (level, message) => logs.Add(level + ":" + message));
+        var h = ApprovalHarness.Create(worker: new ReplayFailingWorker());
         var requestId = await h.ParkIdAsync("command\n");
         Assert.False(h.Hub.HoldBrowserInput(h.Browser, "replay\n"));
 
         var outcome = await h.Hub.ResolveApprovalAsync(requestId, approve: true, null, "approver");
 
-        Assert.Equal(ApprovalResolution.Resolved, outcome);
+        Assert.Equal(ApprovalResolution.Resolved with { Detail = "replay_failed" }, outcome);
         Assert.Equal(ApprovalStatus.Approved, h.Hub.Approvals.Get(requestId)!.Status);
-        Assert.Contains(logs, line => line.Contains("approval_replay_failed", StringComparison.Ordinal));
     }
 
     [Fact]

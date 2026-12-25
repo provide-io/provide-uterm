@@ -66,6 +66,12 @@ public sealed class Result
     public List<string> DivergentSessions { get; set; } = new();
     public List<string> FailedSessions { get; set; } = new();
 
+    /// <summary>Why nothing was sent, if the command was refused.</summary>
+    public string? Error { get; set; }
+
+    /// <summary>The approval the command waits for, if the policy held it.</summary>
+    public string? ApprovalId { get; set; }
+
     public IReadOnlyList<Dictionary<string, object?>> ResultMaps() =>
         Results.Select(r => r.ToMap()).ToList();
 }
