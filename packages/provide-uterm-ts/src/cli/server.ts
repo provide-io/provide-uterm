@@ -17,7 +17,7 @@ import { devTokenPath } from "../server/dev-token-file.ts";
 import { requireFrontend } from "../server/frontend-files.ts";
 import { serveApp } from "../server/node-http.ts";
 import { loadServerDocument } from "../serverconfig/index.ts";
-import { type Command, parsed, type Surroundings, UsageError } from "./command.ts";
+import { type Command, parsed, portOf, type Surroundings } from "./command.ts";
 
 /** How to run it. */
 export const SERVER_USAGE = "usage: uterm-ts server [--config FILE] [--host HOST] [--port PORT] [--frontend-dir DIR]";
@@ -30,18 +30,12 @@ export const TEST_MODE_WARNING =
   `WARNING: ${TEST_MODE_ENV}=1 — websocket authentication is DISABLED and an admin principal is minted ` +
   "for any session. For tests only; never run a production server this way.";
 
-/** The highest port there is. */
-const MAX_PORT = 65_535;
-
 /** What `argv` asks for: the configuration it names, with what it says besides over it, and the frontend. */
 function optionsOf(argv: readonly string[]): { document: Record<string, unknown>; frontendDir: string | undefined } {
   const text = { type: "string" } as const;
   const options = { config: text, host: text, port: text, "frontend-dir": text } as const;
   const { values } = parsed(() => parseArgs({ args: [...argv], options }));
   const { config, host, port, "frontend-dir": frontendDir } = values;
-  if (port !== undefined && !(/^\d+$/.test(port) && Number(port) <= MAX_PORT)) {
-    throw new UsageError(`--port must be a number from 0 to ${MAX_PORT}, got ${JSON.stringify(port)}`);
-  }
   if (frontendDir !== undefined) {
     requireFrontend(frontendDir);
   }
@@ -49,7 +43,7 @@ function optionsOf(argv: readonly string[]): { document: Record<string, unknown>
   const server = {
     ...(document.server as Record<string, unknown> | undefined),
     ...(host && { host }),
-    ...(port !== undefined && { port: Number(port) }),
+    ...(port !== undefined && { port: portOf("--port", port) }),
   };
   return { document: { ...document, server }, frontendDir };
 }

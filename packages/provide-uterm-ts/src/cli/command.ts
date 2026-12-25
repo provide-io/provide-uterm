@@ -39,3 +39,14 @@ export function parsed<T>(parse: () => T): T {
     throw new UsageError((error as Error).message);
   }
 }
+
+/** The highest port there is. */
+const MAX_PORT = 65_535;
+
+/** The port that `text` is, which `name` was given. */
+export function portOf(name: string, text: string, least = 0): number {
+  if (!/^\d+$/.test(text) || Number(text) < least || Number(text) > MAX_PORT) {
+    throw new UsageError(`${name} must be a number from ${least} to ${MAX_PORT}, got ${JSON.stringify(text)}`);
+  }
+  return Number(text);
+}

@@ -9,6 +9,7 @@ import { EventEmitter } from "node:events";
 import { describe, expect, it } from "vitest";
 import { AUDIT_USAGE } from "./audit.ts";
 import { runUterm } from "./main.ts";
+import { PROXY_USAGE } from "./proxy.ts";
 import { SERVER_USAGE } from "./server.ts";
 import { shutdownSignal } from "./shutdown.ts";
 
@@ -25,7 +26,7 @@ describe("uterm-ts", () => {
   };
 
   it.each([[[]], [["serve"]]])("has no command %j", async (argv) => {
-    expect(await run(...argv)).toEqual({ code: 2, said: [SERVER_USAGE, AUDIT_USAGE] });
+    expect(await run(...argv)).toEqual({ code: 2, said: [SERVER_USAGE, AUDIT_USAGE, PROXY_USAGE] });
   });
 
   it("hands a command what comes after it", async () => {

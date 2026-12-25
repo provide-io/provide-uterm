@@ -8,10 +8,11 @@
 import { describe, expect, it } from "vitest";
 import { coerceServerConfig, SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
 import { loadGolden } from "../testing/golden.ts";
-import { bootstrapTag, type PageKind, renderPage, type UiSettings } from "./page-html.ts";
+import { bootstrapTag, type PageKind, renderPage, terminalPage, type UiSettings } from "./page-html.ts";
 
-const { pages: PAGES } = loadGolden<{
+const { pages: PAGES, terminal: TERMINALS } = loadGolden<{
   pages: { kind: PageKind; title: string; ui: object; vite: unknown; vanilla: unknown; html: string }[];
+  terminal: { title: string; assets: string; path: string; ui: object; vanilla: unknown; html: string | null }[];
 }>("pages_golden.json");
 const { page_bootstrap: ELEMENTS } = loadGolden<{ page_bootstrap: { title: string; element: string }[] }>(
   "security_output_golden.json",
@@ -35,6 +36,17 @@ describe("a page", () => {
     const page = { kind: "session", title: "Lab", sessionId: "s-1", shareRole: "viewer" } as const;
     expect(renderPage(page, DEFAULTS, { vite: undefined, vanilla: undefined })).toContain('"share_role": "viewer"}');
   });
+});
+
+describe("the page of a bare terminal", () => {
+  it("replays every row", () => expect(TERMINALS).toHaveLength(11));
+
+  it.each(TERMINALS.map((row, index) => [index, row] as const))(
+    "is the reference's: %i",
+    (_index, { title, assets, path, ui, vanilla, html }) => {
+      expect(terminalPage(title, assets, path, { ...DEFAULTS, ...ui }, { vanilla }) ?? null).toBe(html);
+    },
+  );
 });
 
 describe("the data of a page", () => {

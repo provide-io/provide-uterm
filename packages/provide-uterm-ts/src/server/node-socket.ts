@@ -31,6 +31,9 @@ const CLOSE_TIMEOUT_MS = 5000;
 /** What a peer is told when the server stops: to come back to the next one. */
 const SERVICE_RESTART = 1012;
 
+/** What a conversation is given of a message: a string for text, bytes for a binary one. */
+export type ReadMessage = (message: string | Uint8Array) => string;
+
 /** One open socket. */
 export class NodeSocket implements SocketConnection {
   readonly #ws: WebSocket;
@@ -41,10 +44,10 @@ export class NodeSocket implements SocketConnection {
   #answered = true;
   #wake: (() => void) | undefined;
 
-  constructor(ws: WebSocket, pingIntervalMs = PING_INTERVAL_MS) {
+  constructor(ws: WebSocket, pingIntervalMs = PING_INTERVAL_MS, read: ReadMessage = wsFrameToChannelStr) {
     this.#ws = ws;
     ws.on("message", (data: Buffer, isBinary) => {
-      this.#unread.push(wsFrameToChannelStr(isBinary ? data : data.toString("utf-8")));
+      this.#unread.push(read(isBinary ? data : data.toString("utf-8")));
       this.#unreadBytes += data.length;
       if (this.#unreadBytes > MAX_UNREAD_BYTES) {
         ws.pause();
@@ -148,16 +151,18 @@ export class NodeSockets {
   });
   readonly #open = new Map<NodeSocket, Promise<void>>();
   readonly #logger: Logger;
+  readonly #read: ReadMessage | undefined;
   #stopping = false;
 
-  constructor(logger: Logger) {
+  constructor(logger: Logger, read?: ReadMessage) {
     this.#logger = logger;
+    this.#read = read;
   }
 
   /** Complete an upgrade that was allowed, and have the conversation. */
   accept(message: IncomingMessage, raw: Duplex, head: Buffer, handler: SocketHandler): void {
     this.#server.handleUpgrade(message, raw, head, (ws) => {
-      const connection = new NodeSocket(ws);
+      const connection = new NodeSocket(ws, PING_INTERVAL_MS, this.#read);
       if (this.#stopping) {
         connection.close(SERVICE_RESTART, "server shutting down");
         return;

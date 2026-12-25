@@ -7,11 +7,13 @@
 
 import { AUDIT } from "./audit.ts";
 import { type Command, type Surroundings, UsageError } from "./command.ts";
+import { PROXY } from "./proxy.ts";
 import { SERVER } from "./server.ts";
 
 const COMMANDS: ReadonlyMap<string | undefined, Command> = new Map([
   ["server", SERVER],
   ["audit", AUDIT],
+  ["proxy", PROXY],
 ]);
 
 /** Run one, and return the exit code: two for one there is not, or that was not called as it can be. */
