@@ -9,9 +9,39 @@ use std::process::ExitCode;
 
 use provide_uterm::manager::{self, ManagerConfig, ManagerOptions};
 
+/// What `--help` prints.
+const USAGE: &str = "\
+Usage: uterm-manager [OPTIONS]
+
+Spawns, supervises and reports on a fleet of agents.
+
+Options:
+      --host <HOST>            Address to listen on
+      --port <PORT>            Port to listen on (0 picks a free one)
+      --log-level <LEVEL>      Log level
+  -h, --help                   Print this help and exit
+      --version                Print the version and exit
+";
+
+/// Answers `--help` and `--version` without starting anything; `None` when
+/// neither was asked for.
+fn answer(args: &[String]) -> Option<String> {
+    if args.iter().any(|arg| arg == "--help" || arg == "-h") {
+        return Some(USAGE.to_owned());
+    }
+    args.iter()
+        .any(|arg| arg == "--version")
+        .then(|| format!("uterm-manager {}\n", provide_uterm::VERSION))
+}
+
 fn serve() -> Result<(), String> {
     let mut config = ManagerConfig::default();
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(text) = answer(&args) {
+        return std::io::stdout()
+            .write_all(text.as_bytes())
+            .map_err(|error| format!("cannot write: {error}"));
+    }
     config
         .apply_args(&args)
         .map_err(|error| error.to_string())?;

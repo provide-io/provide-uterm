@@ -106,3 +106,26 @@ fn manager_refuses_a_port_that_is_not_a_number() {
     );
     assert!(out.stdout.is_empty());
 }
+
+#[test]
+fn manager_prints_its_usage_without_starting() {
+    for flag in ["--help", "-h"] {
+        let out = run(env!("CARGO_BIN_EXE_uterm-manager"), &["--port", "0", flag]);
+        assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+        let help = text(&out.stdout);
+        for name in ["--host", "--port", "--log-level"] {
+            assert!(help.contains(name), "{name} missing from:\n{help}");
+        }
+        assert!(out.stderr.is_empty(), "{}", text(&out.stderr));
+    }
+}
+
+#[test]
+fn manager_prints_its_version_without_starting() {
+    let out = run(env!("CARGO_BIN_EXE_uterm-manager"), &["--version"]);
+    assert_eq!(out.status.code(), Some(0), "{}", text(&out.stderr));
+    assert_eq!(
+        text(&out.stdout).trim(),
+        format!("uterm-manager {}", env!("CARGO_PKG_VERSION"))
+    );
+}
