@@ -192,11 +192,7 @@ fn documents() {
 #[test]
 fn defaults() {
     let golden = golden("serverdefaults");
-    let mut got = UtermServerConfig::default().to_value().to_json().unwrap();
-    // The corpus was recorded before these were added.
-    let pam = got["pam"].as_object_mut().unwrap();
-    assert_eq!(pam["capture_owner"], "pam_user");
-    pam.retain(|key, _| !key.starts_with("capture_owner"));
+    let got = UtermServerConfig::default().to_value().to_json().unwrap();
     assert_eq!(comparable(&got), comparable(&golden["config"]));
 }
 
