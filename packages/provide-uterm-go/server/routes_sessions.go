@@ -22,9 +22,9 @@ func (s *Server) registerSessionRoutes(mux *routetable.Table) {
 	mux.HandleFunc("GET /api/sessions", s.authenticated(s.handleListSessions))
 	mux.HandleFunc("DELETE /api/sessions", s.authenticated(s.handleBulkDeleteSessions))
 	mux.HandleFunc("POST /api/sessions", s.authenticated(s.handleCreateSession))
-	mux.HandleFunc("GET /api/sessions/{session_id}", s.authenticated(s.handleGetSession))
-	mux.HandleFunc("PATCH /api/sessions/{session_id}", s.authenticated(s.handlePatchSession))
-	mux.HandleFunc("DELETE /api/sessions/{session_id}", s.authenticated(s.handleDeleteSession))
+	mux.HandleFunc("GET /api/sessions/{session_id}", s.shared(s.handleGetSession))
+	mux.HandleFunc("PATCH /api/sessions/{session_id}", s.shared(s.handlePatchSession))
+	mux.HandleFunc("DELETE /api/sessions/{session_id}", s.shared(s.handleDeleteSession))
 	s.registerSessionControlRoutes(mux)
 	s.registerViewerRoutes(mux)
 	s.registerPreviousSessionRoutes(mux)
@@ -167,9 +167,6 @@ func pageSessions(in []*SessionStatus, offset, limit int) []*SessionStatus {
 // handleGetSession returns one session's status.
 func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("session_id")
-	if !requireID(w, "session_id", id) {
-		return
-	}
 	def, ok := s.definitionOr404(w, r, id)
 	if !ok {
 		return
@@ -235,9 +232,6 @@ func (s *Server) writeCreateError(w http.ResponseWriter, err error) {
 // handlePatchSession applies a partial update.
 func (s *Server) handlePatchSession(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("session_id")
-	if !requireID(w, "session_id", id) {
-		return
-	}
 	def, ok := s.definitionOr404(w, r, id)
 	if !ok {
 		return
@@ -285,9 +279,6 @@ func nullable(text *string) any {
 // handleDeleteSession deletes a session (idempotent) and returns {"ok":true}.
 func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("session_id")
-	if !requireID(w, "session_id", id) {
-		return
-	}
 	def, ok := s.definitionOr404(w, r, id)
 	if !ok {
 		return

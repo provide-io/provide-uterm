@@ -20,10 +20,10 @@ import (
 func (s *Server) registerProfileRoutes(mux *routetable.Table) {
 	mux.HandleFunc("GET /api/profiles", s.authenticated(s.handleListProfiles))
 	mux.HandleFunc("POST /api/profiles", s.authenticated(s.handleCreateProfile))
-	mux.HandleFunc("GET /api/profiles/{profile_id}", s.authenticated(s.handleGetProfile))
-	mux.HandleFunc("PUT /api/profiles/{profile_id}", s.authenticated(s.handleUpdateProfile))
-	mux.HandleFunc("DELETE /api/profiles/{profile_id}", s.authenticated(s.handleDeleteProfile))
-	mux.HandleFunc("POST /api/profiles/{profile_id}/connect", s.authenticated(s.handleConnectProfile))
+	mux.HandleFunc("GET /api/profiles/{profile_id}", s.shared(s.handleGetProfile))
+	mux.HandleFunc("PUT /api/profiles/{profile_id}", s.shared(s.handleUpdateProfile))
+	mux.HandleFunc("DELETE /api/profiles/{profile_id}", s.shared(s.handleDeleteProfile))
+	mux.HandleFunc("POST /api/profiles/{profile_id}/connect", s.shared(s.handleConnectProfile))
 }
 
 // profilesEnabled writes 503 and returns false when no store is configured.
@@ -39,7 +39,7 @@ func (s *Server) profilesEnabled(w http.ResponseWriter) bool {
 // ok=false.
 func (s *Server) namedProfile(w http.ResponseWriter, r *http.Request) (profile *serverconfig.ConnectionProfile, ok bool) {
 	id := r.PathValue("profile_id")
-	if !s.profilesEnabled(w) || !requireID(w, "profile_id", id) {
+	if !s.profilesEnabled(w) {
 		return nil, false
 	}
 	profile, err := s.deps.Profiles.GetProfile(id)

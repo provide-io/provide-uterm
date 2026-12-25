@@ -18,16 +18,16 @@ import (
 
 // registerSessionControlRoutes wires the per-session control + read routes.
 func (s *Server) registerSessionControlRoutes(mux *routetable.Table) {
-	mux.HandleFunc("POST /api/sessions/{session_id}/connect", s.authenticated(s.handleConnectSession))
-	mux.HandleFunc("POST /api/sessions/{session_id}/disconnect", s.authenticated(s.handleDisconnectSession))
-	mux.HandleFunc("POST /api/sessions/{session_id}/restart", s.authenticated(s.handleRestartSession))
-	mux.HandleFunc("POST /api/sessions/{session_id}/mode", s.authenticated(s.handleSessionMode))
-	mux.HandleFunc("POST /api/sessions/{session_id}/clear", s.authenticated(s.handleClearSession))
-	mux.HandleFunc("POST /api/sessions/{session_id}/annotate", s.authenticated(s.handleAnnotateSession))
-	mux.HandleFunc("POST /api/sessions/{session_id}/analyze", s.authenticated(s.handleAnalyzeSession))
-	mux.HandleFunc("GET /api/sessions/{session_id}/snapshot", s.authenticated(s.handleSessionSnapshot))
-	mux.HandleFunc("GET /api/sessions/{session_id}/events", s.authenticated(s.handleSessionEvents))
-	mux.HandleFunc("GET /api/sessions/{session_id}/events/watch", s.authenticated(s.handleWatchSessionEvents))
+	mux.HandleFunc("POST /api/sessions/{session_id}/connect", s.shared(s.handleConnectSession))
+	mux.HandleFunc("POST /api/sessions/{session_id}/disconnect", s.shared(s.handleDisconnectSession))
+	mux.HandleFunc("POST /api/sessions/{session_id}/restart", s.shared(s.handleRestartSession))
+	mux.HandleFunc("POST /api/sessions/{session_id}/mode", s.shared(s.handleSessionMode))
+	mux.HandleFunc("POST /api/sessions/{session_id}/clear", s.shared(s.handleClearSession))
+	mux.HandleFunc("POST /api/sessions/{session_id}/annotate", s.shared(s.handleAnnotateSession))
+	mux.HandleFunc("POST /api/sessions/{session_id}/analyze", s.shared(s.handleAnalyzeSession))
+	mux.HandleFunc("GET /api/sessions/{session_id}/snapshot", s.shared(s.handleSessionSnapshot))
+	mux.HandleFunc("GET /api/sessions/{session_id}/events", s.shared(s.handleSessionEvents))
+	mux.HandleFunc("GET /api/sessions/{session_id}/events/watch", s.shared(s.handleWatchSessionEvents))
 }
 
 // sessionFor validates the id, loads the definition (404), and asks whether the
@@ -36,9 +36,6 @@ func (s *Server) sessionFor(
 	w http.ResponseWriter, r *http.Request, may func(*serverauth.Principal, *serverconfig.SessionDefinition) bool,
 ) (string, *serverconfig.SessionDefinition, bool) {
 	id := r.PathValue("session_id")
-	if !requireID(w, "session_id", id) {
-		return "", nil, false
-	}
 	def, ok := s.definitionOr404(w, r, id)
 	if !ok {
 		return "", nil, false

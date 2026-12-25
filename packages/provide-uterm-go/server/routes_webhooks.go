@@ -16,9 +16,9 @@ import (
 // When no WebhookManager is configured every route returns 503 (matching the
 // Python "webhook manager not available" branch).
 func (s *Server) registerWebhookRoutes(mux *routetable.Table) {
-	mux.HandleFunc("POST /api/sessions/{session_id}/webhooks", s.authenticated(s.handleRegisterWebhook))
-	mux.HandleFunc("GET /api/sessions/{session_id}/webhooks", s.authenticated(s.handleListWebhooks))
-	mux.HandleFunc("DELETE /api/sessions/{session_id}/webhooks/{webhook_id}", s.authenticated(s.handleUnregisterWebhook))
+	mux.HandleFunc("POST /api/sessions/{session_id}/webhooks", s.shared(s.handleRegisterWebhook))
+	mux.HandleFunc("GET /api/sessions/{session_id}/webhooks", s.shared(s.handleListWebhooks))
+	mux.HandleFunc("DELETE /api/sessions/{session_id}/webhooks/{webhook_id}", s.shared(s.handleUnregisterWebhook))
 }
 
 // webhookGate returns the session of the request if the caller may change it and
@@ -109,9 +109,6 @@ func (s *Server) handleUnregisterWebhook(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	webhookID := r.PathValue("webhook_id")
-	if !requireID(w, "webhook_id", webhookID) {
-		return
-	}
 	cfg, found := s.deps.Webhooks.GetWebhook(webhookID)
 	if !found || stringField(cfg, "session_id") != id {
 		detailError(w, http.StatusNotFound, "unknown webhook: "+webhookID)
