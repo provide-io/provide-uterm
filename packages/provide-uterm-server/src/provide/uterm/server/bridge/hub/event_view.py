@@ -10,7 +10,8 @@ from typing import TYPE_CHECKING, Any
 
 from provide.telemetry import get_logger
 from provide.uterm.server._http import error_text
-from provide.uterm.server.bridge.hub.event_bus import _compile_pattern, screen_matches
+from provide.uterm.server._patterns import compile_bounded
+from provide.uterm.server.bridge.hub.event_bus import DEFAULT_MAX_PATTERN_LENGTH, screen_matches
 from provide.uterm.server.bridge.hub.redaction import StreamRedactor
 from provide.uterm.server.bridge.hub.refusals import OutputPolicyUnavailableError
 from provide.uterm.server.bridge.hub.router_redaction import CONTENT_EVENT_TYPES, redact_event
@@ -45,7 +46,7 @@ class EventView:
     def __init__(self, gate: OutputPolicyGate, context: PolicyContext, pattern: str | None) -> None:
         self._gate = gate
         self._context = context
-        self._pattern = _compile_pattern(pattern)
+        self._pattern = None if pattern is None else compile_bounded(pattern, DEFAULT_MAX_PATTERN_LENGTH)
 
     async def show(self, event: dict[str, Any]) -> dict[str, Any] | None:
         """*event* as the reader may see it, or ``None`` if its pattern does not match that."""

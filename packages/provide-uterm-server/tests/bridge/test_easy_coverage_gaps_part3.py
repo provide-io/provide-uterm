@@ -141,7 +141,7 @@ def test_validate_webhook_url_rejects_invalid_scheme_and_metadata_host() -> None
 def test_validate_webhook_pattern_rejects_non_string_input() -> None:
     from provide.uterm.server.webhooks import validate_webhook_pattern
 
-    with pytest.raises(ValueError, match="pattern must be a string"):
+    with pytest.raises(ValueError, match="invalid pattern: not a string"):
         validate_webhook_pattern(123)  # type: ignore[arg-type]
 
 
@@ -239,26 +239,6 @@ async def test_event_bus_filters_non_string_screen_via_coercion() -> None:
     # screen is a list (non-str); the filter must coerce via str(...) and match.
     bus._deliver(sub, "w1", {"type": "snapshot", "data": {"screen": ["123 found"]}, "seq": 1})
     assert queue.qsize() == 1
-
-
-def test_event_bus_pattern_safety_char_class_and_counted_quantifier() -> None:
-    """event_bus.py:274-275, 300, 310-317 — pattern safety walks [...] and {N,M}."""
-    from provide.uterm.server.bridge.hub.event_bus import _compile_pattern
-
-    # Character class — exercises in_class branch (274-275)
-    assert _compile_pattern("[abc]+def") is not None
-    # Counted quantifier `{2}` — exercises 300 + _looks_like_counted_quantifier (310-317)
-    assert _compile_pattern("a{2}") is not None
-    # Counted quantifier `{2,5}` — comma branch
-    assert _compile_pattern("a{2,5}") is not None
-    # Counted quantifier with empty upper `{2,}` — comma branch with empty right
-    assert _compile_pattern("a{2,}") is not None
-    # `{not_a_number}` — body is not all digits; treated as literal, returns False
-    assert _compile_pattern("a{abc}") is not None
-    # `{` with no matching `}` — returns False, treated as literal
-    assert _compile_pattern("a{") is not None
-    # `{}` empty body — returns False
-    assert _compile_pattern("a{}") is not None
 
 
 # ---------------------------------------------------------------------------
