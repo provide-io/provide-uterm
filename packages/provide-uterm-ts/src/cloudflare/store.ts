@@ -428,6 +428,16 @@ export class SqliteStateStore {
     return witness;
   }
 
+  /**
+   * The session this storage belongs to, if one was ever activated on it.
+   *
+   * An object that is woken by an alarm has no request to read it from.
+   */
+  storedWorkerId(): string | undefined {
+    const row = this.#row("SELECT worker_id FROM runtime_activations LIMIT 1");
+    return row === undefined ? undefined : String(row.worker_id);
+  }
+
   /** The witness the last cold runtime left, if any has run. */
   loadRuntimeActivation(workerId: string): RuntimeActivationRecord | undefined {
     const row = this.#row("SELECT incarnation, activation_seq FROM runtime_activations WHERE worker_id = ?", workerId);

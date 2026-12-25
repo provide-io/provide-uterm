@@ -1,0 +1,60 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+/**
+ * What this package uses of the Cloudflare Workers runtime.
+ *
+ * Declared here in the shape it is used in, so that everything but the two
+ * calls only workerd has runs under Node in the tests.
+ */
+
+import type { RegistryEnv } from "./registry.ts";
+
+/** One end of a WebSocket that a Durable Object accepted. */
+export interface RuntimeSocket {
+  /** Absent from a socket that cannot say; 1 is open. */
+  readonly readyState?: number;
+  send(data: string): void;
+  close(code?: number, reason?: string): void;
+  serializeAttachment(attachment: unknown): void;
+  deserializeAttachment(): unknown;
+}
+
+/** A row, by column. */
+type Row = Record<string, unknown>;
+
+/** What a Durable Object is handed when it is started. */
+export interface DurableObjectContext {
+  id: { readonly name?: string | undefined };
+  storage: {
+    /** Absent from a class that was not migrated to SQLite. */
+    sql?: { exec(query: string, ...bindings: unknown[]): Iterable<Row> };
+    setAlarm(scheduledTime: number): Promise<void>;
+  };
+  acceptWebSocket(socket: RuntimeSocket): void;
+  getWebSockets(): RuntimeSocket[];
+  waitUntil(promise: Promise<unknown>): void;
+}
+
+/** The Durable Objects of one class. */
+export interface DurableObjectNamespace {
+  idFromName(name: string): unknown;
+  get(id: unknown): { fetch(request: Request): Promise<Response> };
+}
+
+/** What a deployment binds. */
+export interface WorkerEnv extends RegistryEnv {
+  SESSION_RUNTIME?: DurableObjectNamespace;
+}
+
+/** Seconds since the epoch. */
+export function wallNow(): number {
+  return Date.now() / 1000;
+}
+
+/** Seconds on the clock that does not jump, which is what leases count on. */
+export function monotonicNow(): number {
+  return performance.now() / 1000;
+}
