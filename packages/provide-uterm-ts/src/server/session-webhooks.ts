@@ -13,6 +13,7 @@
 
 import { randomUUID } from "node:crypto";
 import { displayUrl, validateWebhookUrl } from "../egress/index.ts";
+import type { PatternError } from "../patterns/index.ts";
 import { getLogger } from "../telemetry/index.ts";
 import { compileWatchPattern, EventSubscription, type TooManyWatchersError } from "./event-subscription.ts";
 import {
@@ -194,8 +195,8 @@ async function requested(app: AppServices, call: RouteCall): Promise<WebhookRequ
     }
     try {
       compileWatchPattern(pattern);
-    } catch {
-      return refusal(422, "webhook pattern is not a valid regex");
+    } catch (error) {
+      return refusal(422, `invalid pattern: ${(error as PatternError).message}`);
     }
   }
   if (typeof (secret ?? "") !== "string") {

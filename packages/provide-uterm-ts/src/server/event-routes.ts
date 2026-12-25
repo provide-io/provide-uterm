@@ -11,6 +11,7 @@
  * `provide.uterm.server.routes.sessions` and of `routes.sse`.
  */
 
+import type { PatternError } from "../patterns/index.ts";
 import type { OpenStream } from "./event-streams.ts";
 import {
   type Awaited,
@@ -45,8 +46,8 @@ function subscribed(
   if (pattern !== undefined) {
     try {
       filter.pattern = compileWatchPattern(pattern);
-    } catch {
-      return refusal(422, "pattern is not a valid regex");
+    } catch (error) {
+      return refusal(422, `invalid pattern: ${(error as PatternError).message}`);
     }
   }
   const open = app.streams.open(call.principal, sessionId, kind);

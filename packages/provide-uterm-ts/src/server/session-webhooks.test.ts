@@ -153,8 +153,8 @@ describe("a webhook", () => {
     [{ url: PUBLIC_URL, event_types: [] }, "event_types must not be empty"],
     [{ url: PUBLIC_URL, event_types: ["snapshot", 1] }, "event_types must be a list of strings"],
     [{ url: PUBLIC_URL, pattern: 1 }, "webhook pattern must be a string"],
-    [{ url: PUBLIC_URL, pattern: "(" }, "webhook pattern is not a valid regex"],
-    [{ url: PUBLIC_URL, pattern: "(a+)+$" }, "webhook pattern is not a valid regex"],
+    [{ url: PUBLIC_URL, pattern: "(" }, "invalid pattern: not a valid regex"],
+    [{ url: PUBLIC_URL, pattern: "(a+)+$" }, "invalid pattern: may take too long"],
     [{ url: PUBLIC_URL, secret: 1 }, "secret must be a string"],
   ])("is refused: %j", async (body, detail) => {
     const { server } = await build();

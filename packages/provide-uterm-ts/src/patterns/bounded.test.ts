@@ -49,6 +49,25 @@ describe("a pattern that a caller gives", () => {
   });
 });
 
+describe("a pattern that was taken", () => {
+  it.each(patterns.filter(({ error }) => error === null))(
+    "does not take long in this engine either: $name",
+    (row) => {
+      if (CONDITIONS.has(row.name as string)) {
+        return;
+      }
+      const pattern = compileBounded(row.pattern, MAX_LENGTH);
+      const began = performance.now();
+      for (const screen of ["a", "ab", " ", "0"]) {
+        pattern.isIn(screen.repeat(MAX_SEARCHED_CHARS / screen.length));
+      }
+      // It is about a second for the worst, and a machine may be busy.
+      expect(performance.now() - began).toBeLessThan(15_000);
+    },
+    20_000,
+  );
+});
+
 describe("a pattern that nobody searches for", () => {
   const refusal = (pattern: string, maxLength = MAX_LENGTH): PatternError => {
     try {
@@ -91,6 +110,14 @@ describe("a search", () => {
     expect(pattern.isAtTheEndOf(`a${"\u{1f600}".repeat(MAX_SEARCHED_CHARS - 1)}`)).toBe(true);
     expect(pattern.isAtTheEndOf(`a${"\u{1f600}".repeat(MAX_SEARCHED_CHARS)}`)).toBe(false);
     expect(pattern.isAtTheEndOf("")).toBe(false);
+  });
+
+  it("looks at the first part of a screen only", () => {
+    const pattern = compileBounded("a$", MAX_LENGTH);
+    expect(pattern.isAtTheBeginningOf(`${text.slice(1)}ax`)).toBe(true);
+    expect(pattern.isAtTheBeginningOf(`${text}a`)).toBe(false);
+    expect(pattern.isAtTheBeginningOf(`${"\u{1f600}".repeat(MAX_SEARCHED_CHARS - 1)}ax`)).toBe(true);
+    expect(pattern.isAtTheBeginningOf("")).toBe(false);
   });
 
   it("goes through all of an output, one piece after the other", async () => {

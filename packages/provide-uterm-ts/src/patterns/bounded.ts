@@ -52,6 +52,15 @@ export class BoundedPattern {
     return this.findEnd(text) !== undefined;
   }
 
+  /** Whether it is found in the first part of `screen`. */
+  isAtTheBeginningOf(screen: string): boolean {
+    let end = 0;
+    for (let characters = 0; characters < MAX_SEARCHED_CHARS && end < screen.length; characters += 1) {
+      end += (screen.codePointAt(end) as number) > 0xffff ? 2 : 1;
+    }
+    return this.isIn(screen.slice(0, end));
+  }
+
   /** Whether it is found in the last part of `screen`, where a prompt is. */
   isAtTheEndOf(screen: string): boolean {
     let from = screen.length;
