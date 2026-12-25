@@ -103,6 +103,39 @@ public sealed class DeletedSessionTests
         Assert.True(server.Deps.Registry.TryGetDefinition("again", out _));
     }
 
+    /// <summary>A server that stops in the meantime does not wait to remove it.</summary>
+    [Fact]
+    public async Task A_server_that_stops_removes_nothing()
+    {
+        var server = await C100Server.StartAsync();
+        var definition = await MadeAsync();
+        using var browser = await server.BrowserAsync(server.AdminToken, definition);
+        await C100Server.NextMessageAsync(browser);
+        await VisitAsync(server, definition);
+        await server.DisposeAsync();
+        Assert.True(server.Deps.Registry.TryGetDefinition(definition, out _));
+
+        async Task<string> MadeAsync()
+        {
+            using var admin = server.Http(server.AdminToken);
+            var made = await C100Server.ReadJsonAsync(await admin.PostAsync("/api/connect", C100Server.Json(new { connector_type = "shell" })));
+            return made.GetProperty("session_id").GetString()!;
+        }
+    }
+
+    /// <summary>Whatever makes a session is held to the server's limit.</summary>
+    [Theory]
+    [InlineData("/api/sessions")]
+    [InlineData("/api/connect")]
+    [InlineData("/api/tunnels")]
+    public async Task No_more_are_made_than_the_server_takes(string path)
+    {
+        await using var server = await C100Server.StartAsync(new() { Configure = c => c.Server.MaxSessions = 1 });
+        using var admin = server.Http(server.AdminToken);
+        var refused = await admin.PostAsync(path, C100Server.Json(new { session_id = "more", connector_type = "shell", tunnel_type = "terminal" }));
+        Assert.Equal((HttpStatusCode.Conflict, """{"detail":"session limit reached: max_sessions=1"}"""), (refused.StatusCode, await refused.Content.ReadAsStringAsync()));
+    }
+
     private static async Task VisitAsync(C100Server server, string id)
     {
         using var browser = await server.BrowserAsync(server.AdminToken, id);
