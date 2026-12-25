@@ -409,11 +409,9 @@ async def _run_ws_relay(
             await _close_ws(websocket, code=_CLOSE_NORMAL, reason="eof")
             let_go_task.cancel()
             await asyncio.gather(ws_task, relay_task, let_go_task, return_exceptions=True)
-            # By now both pumps have returned, so the relay thread is winding
-            # down (its filter/pump saw the EOFs above) — these waits are prompt
-            # and don't stall the event loop.
-            relay_done.wait(timeout=5.0)
-            thr.join(timeout=2.0)
+            # Off the loop: whatever the console does, the server goes on.
+            await asyncio.to_thread(relay_done.wait, 5.0)
+            await asyncio.to_thread(thr.join, 2.0)
             if relay_error:
                 logger.warning("gui_vnc_relay_error worker_id=%s error=%s", worker_id, relay_error[0])
     finally:

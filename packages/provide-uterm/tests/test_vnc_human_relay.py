@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import socket
 import threading
+import time
 from contextlib import suppress
 
 from provide.uterm.vnc import run_human_relay_streams
@@ -436,3 +437,28 @@ def test_unblock_fd_close_not_callable_is_skipped() -> None:
         principal_id="p",
         principal_role="operator",
     )
+
+
+def test_a_console_with_a_picture_that_stands_still_ends_with_its_client() -> None:
+    """Nothing comes from it that would wake the thread that reads, nor from the client the driver waits for."""
+    console, upstream = socket.socketpair()
+    reader, writer = upstream.makefile("rb", buffering=0), upstream.makefile("wb", buffering=0)
+    upstream.close()
+    began = time.monotonic()
+    run_human_relay_streams(
+        io.BytesIO(_handshake()),
+        io.BytesIO(),
+        reader,  # type: ignore[arg-type]
+        writer,  # type: ignore[arg-type]
+        can_inject=_policy_allow,
+        session_id="s1",
+        lease_id="lease-1",
+        principal_id="alice",
+        principal_role="operator",
+        drive_update_interval_s=0.01,
+        on_client_gone=lambda: writer.write(b"bye"),
+    )
+    assert time.monotonic() - began < 4
+    assert not [thread.name for thread in threading.enumerate() if "vnc" in thread.name]
+    with console:
+        assert console.recv(100) == _handshake() + b"bye"

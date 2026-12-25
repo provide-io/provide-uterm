@@ -12,7 +12,9 @@ inject messages) — same semantics as the Go ``ServeHumanRelay`` path.
 
 from __future__ import annotations
 
+import contextlib
 import io
+import socket
 import struct
 import threading
 from typing import TYPE_CHECKING, BinaryIO
@@ -40,18 +42,26 @@ _DRIVE_HANDSHAKE_WAIT_S = 10.0
 
 
 def _unblock_fd_stream(stream: BinaryIO) -> None:
-    """Close *stream* only when it has a real FD (socket/pipe), not BytesIO."""
+    """Close *stream* only when it has a real FD (socket/pipe), not BytesIO.
+
+    A socket is shut down first: closing one does not wake a thread that is
+    reading from it, and a console with a picture that stands still sends nothing.
+    """
     try:
-        stream.fileno()
+        fd = stream.fileno()
     except (AttributeError, io.UnsupportedOperation, OSError, ValueError):
         return
+    # Best-effort: a pipe has no such call, and a socket may be closed already.
+    with contextlib.suppress(OSError):
+        same = socket.socket(fileno=fd)
+        try:
+            same.shutdown(socket.SHUT_RDWR)
+        finally:
+            same.detach()
     close = getattr(stream, "close", None)
     if callable(close):
-        try:
+        with contextlib.suppress(OSError):
             close()
-        except OSError:
-            # Best-effort close to unblock the peer thread; an already-closed stream is fine.
-            pass
 
 
 def run_human_relay_streams(
@@ -181,6 +191,8 @@ def run_human_relay_streams(
     finally:
         # Stop the driver first so it can't write to a stream we're tearing down.
         stop_driver.set()
+        # It may still be waiting for a client that never asked for anything.
+        client_ready.set()
         if driver is not None:
             driver.join(timeout=_JOIN_TIMEOUT_S)
         if on_client_gone is not None:

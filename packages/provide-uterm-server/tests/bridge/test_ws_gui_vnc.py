@@ -6,7 +6,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
+import socket
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -22,8 +24,11 @@ from starlette.websockets import WebSocketDisconnect
 
 from provide.uterm.server.bridge.frames import make_hello_frame
 from provide.uterm.server.bridge.hub import TermHub
+from provide.uterm.server.bridge.routes import ws_gui_vnc
 from provide.uterm.server.bridge.routes.ws_gui_vnc import (
+    VncRelayAuth,
     _close_quietly,
+    _run_ws_relay,
     check_vnc_relay_authz,
     principal_role_name,
     register_gui_vnc_ws_routes,
@@ -307,6 +312,12 @@ _PASTE = bytes([6, 0, 0, 0, 0, 0, 0, 1]) + b"x"
 _ASK = bytes([3, 1]) + bytes(8)
 
 
+def _page(*sent: dict[str, Any]) -> MagicMock:
+    """The socket of a page that sends this and is closed."""
+    received = [*sent, {"type": "websocket.disconnect"}]
+    return MagicMock(receive=AsyncMock(side_effect=received), close=AsyncMock(), send_bytes=AsyncMock())
+
+
 _CTRL_UP = bytes([4, 0]) + _CTRL[2:]
 _CLICK_END = bytes([5, 0]) + _CLICK[2:]
 _ENDINGS = ["released", "expired", "taken over", "gone with the worker"]
@@ -480,18 +491,23 @@ def test_close_quietly_tolerates_none() -> None:
     _close_quietly(None)  # must not raise
 
 
-def test_ws_relay_logs_error_on_bad_security_type() -> None:
+async def test_ws_relay_logs_error_on_bad_security_type(monkeypatch: pytest.MonkeyPatch) -> None:
     """A relay-thread failure (unsupported RFB security type) is logged, not swallowed."""
-    up_r, up_w = _FakeUpstreamR(), _FakeUpstreamW()
-    client = _relay_client(_relay_hub(AsyncMock(return_value=(up_r, up_w))))
-    with client.websocket_connect(PATH + "?target_id=lab-vnc") as ws:
-        assert ws.receive_bytes().startswith(b"RFB ")
-        ws.send_bytes(b"RFB 003.008\n")  # 12-byte ProtocolVersion (pass-through)
-        ws.send_bytes(bytes([2]))  # security type 2 (not None=1) → filter raises ValueError
-        # The relay thread errors out; the endpoint records it and closes the WS.
-        msg = ws.receive()
-        assert isinstance(msg, dict)
-        assert msg.get("type") == "websocket.close"
+    warned = MagicMock()
+    monkeypatch.setattr(ws_gui_vnc.logger, "warning", warned)
+    # A ProtocolVersion, and security type 2 (not None=1): the filter raises ValueError.
+    websocket = _page({"type": "websocket.receive", "bytes": b"RFB 003.008\n\x02"})
+    await _run_ws_relay(
+        websocket,
+        upstream_r=_FakeUpstreamR(),  # type: ignore[arg-type]
+        upstream_w=_FakeUpstreamW(),  # type: ignore[arg-type]
+        auth=VncRelayAuth("s", "l", "alice", "operator"),
+        worker_id=WID,
+        may_inject=lambda: True,
+    )
+    websocket.close.assert_awaited_once()
+    ((_message, worker_id, error), _) = warned.call_args
+    assert (worker_id, str(error)) == (WID, "unsupported security type 2")
 
 
 def test_ws_relay_thread_finishes_without_error(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -524,3 +540,34 @@ def test_ws_relay_thread_finishes_without_error(monkeypatch: pytest.MonkeyPatch)
         # The banner still crosses the relay, proving the clean pump ran; the
         # thread then exits with no error and the server closes normally.
         assert ws.receive_bytes().startswith(b"RFB ")
+
+
+async def test_a_closed_page_leaves_nothing_behind_at_a_console_that_says_nothing() -> None:
+    """Closing a stream does not wake who is reading from it: the server stood still for seven seconds."""
+    console, upstream = socket.socketpair()
+    websocket = _page({"type": "websocket.receive", "bytes": b"RFB 003.008\n\x01\x01" + _CTRL})
+    reader, writer = upstream.makefile("rb", buffering=0), upstream.makefile("wb", buffering=0)
+    upstream.close()
+    relay = asyncio.create_task(
+        _run_ws_relay(
+            websocket,
+            upstream_r=reader,  # type: ignore[arg-type]
+            upstream_w=writer,  # type: ignore[arg-type]
+            auth=VncRelayAuth("s", "l", "alice", "operator"),
+            worker_id=WID,
+            may_inject=lambda: True,
+        )
+    )
+    longest = 0.0
+    while not relay.done():
+        before = time.monotonic()
+        await asyncio.sleep(0.01)
+        longest = max(longest, time.monotonic() - before)
+    await relay
+    assert longest < 2
+    with console:
+        got = b""
+        while piece := console.recv(100):
+            got += piece
+    assert got == b"RFB 003.008\n\x01\x01" + _CTRL + _CTRL_UP
+    assert not [thread.name for thread in threading.enumerate() if "vnc" in thread.name]
