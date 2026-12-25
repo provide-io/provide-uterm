@@ -181,10 +181,7 @@ public class DeepCoverageTests
     [Fact]
     public async Task ManagerServer_HealthEndpoint()
     {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
+        var port = FreePort();
 
         var mgr = new AgentManager(new ManagerConfig { Host = "127.0.0.1", Port = port });
         mgr.Spawn("default", "a1");
@@ -244,14 +241,10 @@ public class DeepCoverageTests
         Assert.NotNull(store.GetToken("t1"));
     }
 
-
     [Fact]
     public async Task Server_SessionCrud_And_InputMode()
     {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
+        var port = FreePort();
 
         var cfg = UtermServerConfig.Default();
         cfg.Server.Host = "127.0.0.1";

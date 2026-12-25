@@ -36,10 +36,10 @@ public sealed partial class UtermServer
     /// </summary>
     internal const int MaxSessionIdBytes = 200;
 
-    // The reference's ^[\w\-]+$ (ASCII here, as in the Go port). Stricter than
+    // The reference's ^[\w\-]+$, of which a newline at the end is no part (ASCII here, as in the Go port). Stricter than
     // SafeId, which also admits "." -- and a "." is what keeps a retired
     // recording's name from being any session's recording path.
-    private static readonly Regex CreatableSessionId = new(@"^[A-Za-z0-9_-]+$", RegexOptions.Compiled);
+    private static readonly Regex CreatableSessionId = new(@"^[A-Za-z0-9_-]+\z", RegexOptions.Compiled);
 
     /// <summary>Why <paramref name="id"/> cannot name a session, or null when it can.</summary>
     internal static string? SessionIdError(string id)
@@ -376,8 +376,8 @@ public sealed partial class UtermServer
         });
 
     /// <summary>
-    /// Delete a session, with what opens it, and retire its recording, holding the id until both
-    /// are done. False when another delete of the id is already under way.
+    /// Delete a session, with what opens it and what listens to it, and retire its recording,
+    /// holding the id until all is done. Every way of ending a session comes through here. False when another delete of the id is already under way.
     /// </summary>
     /// <param name="only">Delete no session but this one, whatever has the id now.</param>
     private async Task<bool> DeleteSessionAsync(string sessionId, SessionDefinition? only = null)
@@ -396,6 +396,7 @@ public sealed partial class UtermServer
 
             var existed = _deps.Registry.Delete(sessionId);
             DropTunnelTokens(sessionId);
+            (_deps.Webhooks ?? _lazyWebhooks)?.UnregisterSession(sessionId);
             await StopLiveConnectorAsync(sessionId).ConfigureAwait(false);
             await RetireSessionRecordingAsync(sessionId).ConfigureAwait(false);
             return existed;

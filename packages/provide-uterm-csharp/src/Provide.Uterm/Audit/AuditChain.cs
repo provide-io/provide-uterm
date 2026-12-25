@@ -9,11 +9,12 @@ using System.Text;
 using System.Text.Json;
 using Provide.Uterm.CtrlMsg;
 
-namespace Provide.Uterm.Cli;
+namespace Provide.Uterm.Audit;
 
 /// <summary>
-/// Tamper-evident WORM audit hash-chain verifier.
-/// Port of packages/provide-uterm-go/cli/auditchain.go.
+/// What a record of the tamper-evident WORM audit log is, and whether a log of
+/// them is whole. <see cref="AuditChainFile"/> writes one. Python's
+/// <c>server/audit_chain.py</c>; see docs/worm-audit.md.
 /// </summary>
 public static class AuditChain
 {
@@ -28,7 +29,7 @@ public static class AuditChain
         "session_id", "source_ip", "detail", "prev_hash",
     ];
 
-    private static readonly string[] RecordKeys =
+    internal static readonly string[] RecordKeys =
     [
         "seq", "ts", "mono_ns", "action", "principal",
         "session_id", "source_ip", "detail", "prev_hash", "record_hash",
@@ -75,19 +76,31 @@ public static class AuditChain
     /// (1-based), and an object naming a field twice, at any depth, as
     /// <c>duplicate field on line N</c>.
     /// </summary>
-    public static VerifyResult VerifyAuditLog(string path, ExpectedHead? head = null)
+    /// <param name="path">The log.</param>
+    /// <param name="head">What its last record has to be.</param>
+    /// <param name="checkpoint">
+    /// A head the log had once: some record has to be it, and more may follow, as
+    /// after a crash that came before the next checkpoint.
+    /// </param>
+    public static VerifyResult VerifyAuditLog(string path, ExpectedHead? head = null, ExpectedHead? checkpoint = null)
     {
         if (!File.Exists(path))
         {
             return new VerifyResult { Reason = "audit log not found" };
         }
 
+        using var log = File.OpenRead(path);
+        return VerifyLines(log, head, checkpoint);
+    }
+
+    internal static VerifyResult VerifyLines(Stream log, ExpectedHead? head = null, ExpectedHead? checkpoint = null)
+    {
         var records = new List<Dictionary<string, object?>?>();
         var lineNo = 0;
 
         // Latin-1 gives each byte its own character, so the lines are split
         // before anything is decoded and one bad byte costs one line.
-        using var reader = new StreamReader(path, Encoding.Latin1, detectEncodingFromByteOrderMarks: false);
+        using var reader = new StreamReader(log, Encoding.Latin1, detectEncodingFromByteOrderMarks: false);
         while (reader.ReadLine() is { } bytes)
         {
             lineNo++;
@@ -99,20 +112,11 @@ public static class AuditChain
                     continue;
                 }
 
-                using var doc = JsonDocument.Parse(line, ParserOptions);
-                if (NamesAFieldTwice(doc.RootElement))
-                {
-                    return Bad($"duplicate field on line {lineNo}", records.Count, lineNo);
-                }
-
-                if (NestsDeeperThan(doc.RootElement, MaxRecordDepth))
-                {
-                    return Bad($"unparseable line {lineNo}", records.Count, lineNo);
-                }
-
-                records.Add(doc.RootElement.ValueKind == JsonValueKind.Object
-                    ? ControlChannel.ControlChannelCodec.JsonElementToDictionary(doc.RootElement)
-                    : null);
+                records.Add(ParseLine(line));
+            }
+            catch (DuplicateFieldException)
+            {
+                return Bad($"duplicate field on line {lineNo}", records.Count, lineNo);
             }
             catch (Exception ex) when (ex is JsonException or InvalidOperationException or DecoderFallbackException)
             {
@@ -122,20 +126,36 @@ public static class AuditChain
             }
         }
 
-        return VerifyRecords(records, head);
+        return VerifyRecords(records, head, checkpoint);
     }
+
+    /// <summary>One line as a record; null if it is JSON but not an object, and throws if it is no line at all.</summary>
+    internal static Dictionary<string, object?>? ParseLine(string line)
+    {
+        using var doc = JsonDocument.Parse(line, ParserOptions);
+        if (NamesAFieldTwice(doc.RootElement)) throw new DuplicateFieldException();
+        if (NestsDeeperThan(doc.RootElement, MaxRecordDepth)) throw new JsonException("nested too deep");
+        return doc.RootElement.ValueKind == JsonValueKind.Object
+            ? ControlChannel.ControlChannelCodec.JsonElementToDictionary(doc.RootElement)
+            : null;
+    }
+
+    /// <summary>A JSON object names one field twice.</summary>
+    internal sealed class DuplicateFieldException : FormatException;
 
     /// <summary>
     /// Verify that records form an unbroken hash chain. The first one sets the
     /// starting sequence number. A null entry is a log line that held JSON but
     /// not an object.
     /// </summary>
-    public static VerifyResult VerifyRecords(IReadOnlyList<Dictionary<string, object?>?> records, ExpectedHead? head = null)
+    public static VerifyResult VerifyRecords(
+        IReadOnlyList<Dictionary<string, object?>?> records, ExpectedHead? head = null, ExpectedHead? checkpoint = null)
     {
         var prevHash = GenesisHash;
         long? lastSeq = null;
         string? lastHash = null;
         var count = 0;
+        var checkpointMissing = checkpoint is not null;
         foreach (var rec in records)
         {
             count++;
@@ -176,9 +196,10 @@ public static class AuditChain
             prevHash = computed;
             lastSeq = seq;
             lastHash = computed;
+            if (checkpoint is not null && checkpoint.Seq == seq && checkpoint.Hash == computed) checkpointMissing = false;
         }
 
-        var ok = head is null || (head.Seq == lastSeq && head.Hash == lastHash);
+        var ok = !checkpointMissing && (head is null || (head.Seq == lastSeq && head.Hash == lastHash));
         return new VerifyResult
         {
             Ok = ok,

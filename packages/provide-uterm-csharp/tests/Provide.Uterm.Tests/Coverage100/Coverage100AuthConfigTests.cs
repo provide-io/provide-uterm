@@ -158,13 +158,4 @@ public sealed class Coverage100AuthConfigTests
             Environment.SetEnvironmentVariable(variable, before);
         }
     }
-
-    private static int ClosedPort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var port = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return port;
-    }
 }

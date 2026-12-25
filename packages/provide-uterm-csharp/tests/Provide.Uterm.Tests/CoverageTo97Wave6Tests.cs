@@ -9,6 +9,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using Provide.Uterm.Ansi;
+using Provide.Uterm.Audit;
 using Provide.Uterm.Cli;
 using Provide.Uterm.Frames;
 using Provide.Uterm.Hub;
@@ -36,15 +37,6 @@ public class CoverageTo97Wave6Tests : IDisposable
     {
         Root.WaitForCancel = _prevRootWait;
         ManagerProgram.WaitForCancel = _prevMgrWait;
-    }
-
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var p = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return p;
     }
 
     [Fact]

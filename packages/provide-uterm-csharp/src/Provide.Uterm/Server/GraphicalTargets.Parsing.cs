@@ -77,9 +77,9 @@ public static class GraphicalTargetParsing
         NormalizeEndpoint(rawEndpoint).Trim();
 
     private static readonly char[] NetlocStopChars = ['/', '?', '#'];
-    private static readonly Regex HextetPattern = new(@"^[0-9A-Fa-f]{1,4}$", RegexOptions.Compiled);
-    private static readonly Regex OctetPattern = new(@"^[0-9]{1,3}$", RegexOptions.Compiled);
-    private static readonly Regex IpvFuturePattern = new(@"^v[0-9A-Fa-f]+\..+$", RegexOptions.Compiled);
+    private static readonly Regex HextetPattern = new(@"^[0-9A-Fa-f]{1,4}\z", RegexOptions.Compiled);
+    private static readonly Regex OctetPattern = new(@"^[0-9]{1,3}\z", RegexOptions.Compiled);
+    private static readonly Regex IpvFuturePattern = new(@"^v[0-9A-Fa-f]+\..+\z", RegexOptions.Compiled);
     private const int HextetCount = 8;
     private const int MaxAddressChars = 45;
 

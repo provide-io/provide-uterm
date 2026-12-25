@@ -36,14 +36,6 @@ namespace Provide.Uterm.Tests.Server;
 /// </summary>
 public sealed partial class WebhookDeliveryTests
 {
-    private static int FreePort()
-    {
-        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
-    }
 
     /// <summary>One received delivery.</summary>
     private sealed record Received(string Body, string? Timestamp, string? Signature, string ContentType);
@@ -714,5 +706,4 @@ public sealed partial class WebhookDeliveryTests
             await manager.ShutdownAsync();
         }
     }
-
 }

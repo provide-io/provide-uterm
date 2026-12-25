@@ -46,35 +46,19 @@ public static class ProtocolContracts
         {
             var minObj = proto.TryGetValue("min", out var mn) ? mn : null;
             var maxObj = proto.TryGetValue("max", out var mx) ? mx : null;
-            return (SafeInt(minObj, MinProtocolVersion, 1),
-                SafeInt(maxObj, MaxProtocolVersion, 1));
+            return (Version(minObj, MinProtocolVersion), Version(maxObj, MaxProtocolVersion));
         }
 
         if (msg.TryGetValue("protocol_version", out var raw))
         {
-            var v = SafeInt(raw, 0, 0);
-            if (v < 1)
-            {
-                v = 1;
-            }
-
+            var v = Version(raw, 1);
             return (v, v);
         }
 
         return (1, 1);
     }
 
-    private static int SafeInt(object? raw, int fallback, int floor)
-    {
-        var v = raw switch
-        {
-            int i => i,
-            long l => (int)l,
-            double d => (int)d,
-            _ => fallback,
-        };
-        return Math.Max(v, floor);
-    }
+    private static int Version(object? raw, int absent) => (int)Math.Min(PyValue.Whole(raw, absent, 1), int.MaxValue);
 }
 
 public sealed class ProtocolMismatchException : Exception

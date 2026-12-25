@@ -107,15 +107,6 @@ public sealed class SessionOutputAnnotationTests
         Assert.Equal("system", recorded[0]["principal"]);
     }
 
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var port = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return port;
-    }
-
     private static async Task<(UtermServer Server, TermHub Hub, InMemoryStore Store)> StartAsync(
         bool recording, bool redact = true, Action<InMemorySessionRegistry>? withRegistry = null)
     {

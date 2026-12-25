@@ -25,15 +25,6 @@ public sealed partial class ServerIntegrationControlPlaneRestTests
     // Well under half of macOS's default listen-queue limit (somaxconn 128).
     private const int BurstConnections = 16;
 
-    private static int FreePort()
-    {
-        var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        l.Start();
-        var p = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return p;
-    }
-
     private static async Task<(UtermServer Server, HttpClient Http, string Token)> StartServerAsync(
         Action<UtermServerConfig>? configure = null)
     {

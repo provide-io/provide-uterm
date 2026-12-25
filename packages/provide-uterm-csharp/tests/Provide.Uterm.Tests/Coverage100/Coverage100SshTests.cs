@@ -250,10 +250,18 @@ public sealed class Coverage100SshTests
     public async Task A_failing_pump_still_closes_the_channel()
     {
         await using var gw = new SshWsGateway("ws://unused.test/ws");
-        gw.Drive = (_, _, _, _) => throw new IOException("upstream refused");
+        // It fails once the client has its shell. FxSsh confirms the shell only after it
+        // has told the gateway of it, so a pump that failed at once could close the
+        // channel first, and the client would wait for the confirmation in vain.
+        gw.Drive = async (s, _, _, ct) =>
+        {
+            Assert.Equal(1, await s.ReadAsync(new byte[1], ct));
+            throw new IOException("upstream refused");
+        };
         gw.Start("127.0.0.1");
         var tr = new SshTransport();
         await tr.ConnectAsync("127.0.0.1", gw.Port, Ssh());
+        await tr.SendAsync("x"u8.ToArray());
         var ex = await Assert.ThrowsAsync<TransportClosedException>(() => tr.ReceiveAsync(16, TimeSpan.FromSeconds(10)));
         Assert.Equal(CloseInitiator.Remote, ex.Close.Initiator);
         tr.Dispose();

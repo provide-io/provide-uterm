@@ -116,7 +116,6 @@ public sealed partial class UtermServer
     /// </summary>
     private async Task<string?> ReclaimAsync(string workerId, BrowserWsConn conn, long? version, CancellationToken ct)
     {
-        if (_deps.Hub.Conn.GetBrowserState(workerId, conn)["input_mode"] is InputModes.Open) return "excused";
         var (ok, reason) = await _deps.Hub.Lease.TryAcquireWsAsync(workerId, conn, version, ct).ConfigureAwait(false);
         if (reason == "ownership_changed")
         {
@@ -125,6 +124,7 @@ public sealed partial class UtermServer
         }
 
         if (ok) return null;
+        if (reason == "open_mode") return "excused";
         if (reason != "already_hijacked") return "reclaim_failed";
         return _deps.Config.AllowStaleOwnerRoleResume ? "excused" : "competing_owner";
     }

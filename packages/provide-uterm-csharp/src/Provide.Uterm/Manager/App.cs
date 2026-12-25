@@ -195,7 +195,7 @@ public sealed class ManagerServer : IAsyncDisposable
         {
             if (!Authorize(ctx))
             {
-                await WriteResponse(ctx, 401, new { detail = "unauthorized" }).ConfigureAwait(false);
+                await WriteResponse(ctx, 401, new { error = "Unauthorized" }).ConfigureAwait(false);
                 return;
             }
 
@@ -287,9 +287,10 @@ public sealed class ManagerServer : IAsyncDisposable
     private bool Authorize(HttpListenerContext ctx)
     {
         var token = _manager.Config.AuthToken;
-        if (string.IsNullOrEmpty(token)) return true;
-        var auth = ctx.Request.Headers["Authorization"] ?? "";
-        return auth == "Bearer " + token;
+        // A browser asks what it may send before it sends the token.
+        if (string.IsNullOrEmpty(token) || ctx.Request.HttpMethod == "OPTIONS") return true;
+        return ManagerAuth.IsOperator(
+            ManagerAuth.Presented(ctx.Request.Headers["Authorization"], ctx.Request.Headers["X-Api-Token"]), token);
     }
 
     private static async Task<Dictionary<string, object?>> ReadBody(HttpListenerContext ctx)

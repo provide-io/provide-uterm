@@ -99,9 +99,8 @@ internal sealed class TcpAcceptLoop
             {
                 client = await listener.AcceptTcpClientAsync(ct).ConfigureAwait(false);
             }
-            catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException)
+            catch (Exception ex) when (ex is OperationCanceledException or SocketException)
             {
-                // Cancelled, or the listener was stopped under the accept.
                 return;
             }
 
@@ -136,9 +135,10 @@ internal sealed class TcpAcceptLoop
         }
 
         await _cts.CancelAsync().ConfigureAwait(false);
-        _listener!.Stop();
-        // The loop catches its own accept failures, so this never throws.
+        // First the loop, then its listener: one that is stopped cannot be asked for
+        // the next client, and a loop between two clients would do just that.
         await _acceptLoop!.ConfigureAwait(false);
+        _listener!.Stop();
         _cts.Dispose();
         _cts = null;
         _listener = null;

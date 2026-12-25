@@ -20,14 +20,6 @@ namespace Provide.Uterm.Tests;
 /// </summary>
 public sealed class CliServerControlPlaneTests
 {
-    private static int FreePort()
-    {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
-    }
 
     private static string WriteConfig(string dir, string backend, string? dbPath)
     {

@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using Provide.Uterm.Audit;
+using Provide.Uterm.CtrlMsg;
 using Provide.Uterm.Server;
 using Provide.Uterm.ServerConfig;
 
@@ -82,6 +84,27 @@ public sealed class ServerFactoryControlPlaneTests
 
         await server2.DisposeAsync();
         await engine2.CloseAsync();
+        Cleanup(path);
+    }
+
+    /// <summary>The audit chain is asked for by the configuration and its head is kept in the same database.</summary>
+    [Fact]
+    public async Task SqliteBackend_KeepsTheAuditHead()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"factory-{Guid.NewGuid():N}.db");
+        var cfg = Config("sqlite", path);
+        cfg.Server.Port = 0;
+        cfg.Audit = new AuditConfig { ChainEnabled = true, ChainFile = path + ".audit" };
+        var record = AuditChain.MakeRecord(1, AuditChain.GenesisHash);
+        await File.WriteAllTextAsync(cfg.Audit.ChainFile, CanonicalJson.Serialize(record) + "\n");
+
+        var (server, _, engine) = await ServerFactory.CreateFromConfigAsync(cfg);
+        await server.StartAsync();
+        var kept = await engine.GetAuditHeadAsync();
+        Assert.Equal((1L, record["record_hash"]), (kept!.Seq, kept.RecordHash));
+        await server.DisposeAsync();
+        await engine.CloseAsync();
+        File.Delete(cfg.Audit.ChainFile);
         Cleanup(path);
     }
 

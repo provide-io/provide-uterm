@@ -343,10 +343,7 @@ public sealed class WebhookEgressProxyTests
     [Fact]
     public async Task A_proxy_that_is_down_is_not_gone_around_and_its_credentials_are_not_logged()
     {
-        using var down = new TcpListener(IPAddress.Loopback, 0);
-        down.Start();
-        var port = ((IPEndPoint)down.LocalEndpoint).Port;
-        down.Stop();
+        var port = FreePort();
         using var target = new WebhookOperatorPinnedTests.Endpoint();
         var proxy = EgressProxy.Parse($"http://{Credentials}@127.0.0.1:{port}");
 

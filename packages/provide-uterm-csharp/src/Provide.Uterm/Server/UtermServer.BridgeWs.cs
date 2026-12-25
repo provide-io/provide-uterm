@@ -283,41 +283,10 @@ public sealed partial class UtermServer
                 switch (mtype)
                 {
                     case "hijack_request":
-                        if (conn.Role != "admin")
-                        {
-                            await conn.SendTextAsync(
-                                ControlChannelCodec.EncodeControlFrame(new Dictionary<string, object?>
-                                {
-                                    ["type"] = "error",
-                                    ["message"] = "Hijack requires admin role.",
-                                }),
-                                ct).ConfigureAwait(false);
-                            break;
-                        }
-
-                        var (ok, reason) = await _deps.Hub.Lease.TryAcquireWsAsync(
-                            workerId, conn, ct: ct).ConfigureAwait(false);
-                        if (!ok)
-                        {
-                            await conn.SendTextAsync(
-                                ControlChannelCodec.EncodeControlFrame(new Dictionary<string, object?>
-                                {
-                                    ["type"] = "error",
-                                    ["message"] = reason == "already_hijacked"
-                                        ? "Session already hijacked."
-                                        : "Hijack failed: " + reason,
-                                }),
-                                ct).ConfigureAwait(false);
-                            break;
-                        }
-
-                        await _deps.Hub.BroadcastHijackStateAsync(workerId, ct).ConfigureAwait(false);
+                        await RequestHijackAsync(workerId, conn, ct).ConfigureAwait(false);
                         break;
                     case "hijack_release":
-                        _ = await _deps.Hub.Lease.TryReleaseWsAsync(workerId, conn, ct)
-                            .ConfigureAwait(false);
-
-                        await _deps.Hub.BroadcastHijackStateAsync(workerId, ct).ConfigureAwait(false);
+                        await ReleaseHijackAsync(workerId, conn, ct).ConfigureAwait(false);
                         break;
                     case "hijack_step":
                         if (_deps.Hub.Lease.TouchIfOwner(workerId, conn) is not null)
@@ -416,10 +385,8 @@ public sealed partial class UtermServer
             return;
         }
 
-        // Optional worker bearer. Refusal remains an HTTP 401 before upgrade.
-        if (!WorkerBearerAuthentication.IsAuthorized(
-                ctx.Request.Headers.Authorization.ToString(),
-                _deps.Hub.WorkerToken))
+        // Refused with an HTTP 401 before the upgrade.
+        if (!_deps.Hub.AdmitsWorker(WorkerBearerAuthentication.Presented(ctx.Request.Headers.Authorization)))
         {
             ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
             return;
@@ -503,9 +470,20 @@ public sealed partial class UtermServer
                         .ConfigureAwait(false);
                     break;
                 }
-                foreach (var chunk in decoder.FeedBytes(
-                             message.Payload,
-                             preserveRawData: message.MessageType == WebSocketMessageType.Binary))
+                IReadOnlyList<Chunk> chunks;
+                try
+                {
+                    chunks = decoder.FeedBytes(
+                        message.Payload, preserveRawData: message.MessageType == WebSocketMessageType.Binary);
+                }
+                catch (ProtocolException ex)
+                {
+                    _deps.Hub.Log("warning", $"ws_worker_bad_stream worker_id={workerId}: {ex.Message} raw_len={message.Payload.Length}");
+                    await conn.CloseOutputAsync(WebSocketCloseStatus.InvalidMessageType, ex.Message).ConfigureAwait(false);
+                    break;
+                }
+
+                foreach (var chunk in chunks)
                 {
                     if (!await ProcessWorkerChunkAsync(workerId, conn, chunk, ctx.RequestAborted)
                             .ConfigureAwait(false))
@@ -524,69 +502,6 @@ public sealed partial class UtermServer
                     ws, WebSocketCloseStatus.NormalClosure, "bye")
                 .ConfigureAwait(false);
         }
-    }
-
-    /// <summary>Apply one already-decoded frame from the normal worker transport.</summary>
-    internal async Task<bool> ProcessWorkerChunkAsync(
-        string workerId,
-        IWorkerWs worker,
-        Chunk chunk,
-        CancellationToken cancellationToken = default)
-    {
-        if (chunk is ControlChunk ctrl)
-        {
-            var mtype = ctrl.Control.TryGetValue("type", out var t) ? t?.ToString() : null;
-            var shown = ctrl.Control;
-            bool accepted;
-            if (mtype == "snapshot")
-            {
-                var committed = _deps.Hub.Conn.CommitSnapshot(workerId, worker, ctrl.Control);
-                accepted = committed is not null;
-                shown = committed ?? shown;
-            }
-            else if (mtype == "worker_hello")
-            {
-                // Until now every frame but `snapshot` was fanned to
-                // browsers and dropped, so a worker announcing its
-                // input mode was never heard — the one thing a hello
-                // is for. The reference applies it here
-                // (bridge/routes/websockets_worker.py), and it may
-                // raise the mode but never lower a decided one.
-                accepted = await ApplyWorkerHelloAsync(workerId, worker, ctrl.Control, cancellationToken)
-                    .ConfigureAwait(false);
-            }
-            else accepted = _deps.Hub.Conn.TryAcceptWorkerFrame(workerId, worker);
-
-            if (!accepted) return false;
-            await _deps.Hub.Conn.BroadcastToBrowsersAsync(workerId, shown, cancellationToken)
-                .ConfigureAwait(false);
-            return true;
-        }
-
-        if (chunk is not DataChunk data || string.IsNullOrEmpty(data.Data))
-        {
-            return _deps.Hub.Conn.TryAcceptWorkerFrame(workerId, worker);
-        }
-
-        // Raw terminal bytes → term control frames for every browser (Python/Go).
-        if (!_deps.Hub.Conn.TryAppendWorkerEvent(
-                workerId,
-                worker,
-                "term",
-                new Dictionary<string, object?> { ["data"] = data.Data }))
-        {
-            return false;
-        }
-        await _deps.Hub.Conn.BroadcastToBrowsersAsync(
-            workerId,
-            new Dictionary<string, object?>
-            {
-                ["type"] = "term",
-                ["data"] = data.Data,
-                ["ts"] = _clock.Wall(),
-            },
-            cancellationToken).ConfigureAwait(false);
-        return true;
     }
 
     /// <summary>WebSocket adapter implementing <see cref="IWorkerWs"/>.</summary>

@@ -96,7 +96,8 @@ internal static class SettingTable
         {
             ["backend"] = Applied(Choice("memory", "sqlite")),
             ["database_url"] = Applied(Text),
-            ["reap_interval_s"] = Warned(Whole, "it removes no expired row from its database", 3600L)
+            // How often the audit head is kept; no row that this server writes expires.
+            ["reap_interval_s"] = Applied(Whole)
                 with { Check = v => (long)v > 0 ? null : $"control_plane.reap_interval_s must be > 0, got: {v}" },
             ["reap_retention_s"] = Warned(Whole, "it removes no expired row from its database", 604800L)
                 with { Check = v => (long)v >= 0 ? null : $"control_plane.reap_retention_s must be >= 0 (0 = reap as soon as past expiry), got: {v}" },
@@ -116,7 +117,7 @@ internal static class SettingTable
             ["enabled_by_default"] = Applied(Flag),
             ["directory"] = Applied(PathText),
             ["max_bytes"] = Applied(Whole) with { Check = v => (long)v >= 0 ? null : $"recording.max_bytes must be >= 0 (0 = unlimited), got: {v}" },
-            ["retention_s"] = Refused(Whole, "it deletes no old recording", 0L)
+            ["retention_s"] = Applied(Whole)
                 with { Check = v => (long)v >= 0 ? null : $"recording.retention_s must be >= 0 (0 = keep indefinitely), got: {v}" },
             ["control_channel_mode"] = Applied(Choice("exclude", "wire")),
             ["redact_sensitive"] = Applied(Flag),
@@ -211,8 +212,8 @@ internal static class SettingTable
         }, Rule: GovernanceUrls),
         ["audit"] = new("AuditConfig", new Dictionary<string, Setting>(StringComparer.Ordinal)
         {
-            ["chain_enabled"] = Refused(Flag, "it keeps no audit chain", false),
-            ["chain_file"] = Warned(Text, "it keeps no audit chain"),
+            ["chain_enabled"] = Applied(Flag),
+            ["chain_file"] = Applied(Text),
         }, Rule: ChainFile),
         [Sessions] = new("SessionDefinition", new Dictionary<string, Setting>(StringComparer.Ordinal)
         {
@@ -259,7 +260,7 @@ internal static class SettingTable
         ["browser_rate_limit_per_sec"] = Applied(Number),
         ["rest_acquire_rate_limit_per_sec"] = Applied(Number),
         ["rest_send_rate_limit_per_sec"] = Applied(Number),
-        ["worker_frame_on_invalid"] = Refused(Choice("drop", "reject"), "it does not examine a worker's frames", "drop"),
+        ["worker_frame_on_invalid"] = Applied(Choice("drop", "reject")),
         ["max_connections_per_principal"] = Applied(Whole),
         ["allow_stale_owner_role_resume"] = Applied(Flag),
         ["max_workers"] = Applied(Whole) with { Check = v => (long)v >= 1 ? null : $"max_workers must be >= 1, got: {v}" },
