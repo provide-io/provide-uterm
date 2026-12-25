@@ -38,22 +38,22 @@ fn probes(state: &AppState) -> RouteGroup {
         .public("/t/open", get(open))
         .route("/worker/{worker_id}/unstated", post(worker))
         .worker_route(
-            "/worker/{worker_id}/hijack/acquire",
+            "/worker/{worker_id}/hijack/probe_acquire",
             WorkerAccess::Hijack,
             post(worker),
         )
         .worker_route(
-            "/worker/{worker_id}/input_mode",
+            "/worker/{worker_id}/probe_input_mode",
             WorkerAccess::Mode,
             post(worker),
         )
         .worker_route(
-            "/worker/{worker_id}/disconnect_worker",
+            "/worker/{worker_id}/probe_disconnect_worker",
             WorkerAccess::Admin,
             post(worker),
         )
         .worker_route(
-            "/worker/{worker_id}/hijack/{hijack_id}/snapshot",
+            "/worker/{worker_id}/hijack/{hijack_id}/probe_snapshot",
             WorkerAccess::Read,
             get(lease),
         )
@@ -228,33 +228,33 @@ async fn worker_routes_need_a_right_to_the_session() {
     let admins = json!({"detail": "admin role required"});
 
     check(
-        &post("/worker/w1/hijack/acquire", admin.clone()).await,
+        &post("/worker/w1/hijack/probe_acquire", admin.clone()).await,
         200,
         &json!("w1"),
     );
     check(
-        &post("/worker/w1/hijack/acquire", viewer.clone()).await,
+        &post("/worker/w1/hijack/probe_acquire", viewer.clone()).await,
         403,
         &refused,
     );
     // An encoded id is judged like the plain one: no spelling gets around it.
     check(
-        &post("/worker/%771/hijack/acquire", viewer.clone()).await,
+        &post("/worker/%771/hijack/probe_acquire", viewer.clone()).await,
         403,
         &refused,
     );
     check(
-        &post("/worker/w1/input_mode", viewer.clone()).await,
+        &post("/worker/w1/probe_input_mode", viewer.clone()).await,
         403,
         &refused,
     );
     check(
-        &post("/worker/w1/disconnect_worker", viewer.clone()).await,
+        &post("/worker/w1/probe_disconnect_worker", viewer.clone()).await,
         403,
         &admins,
     );
     check(
-        &post("/worker/w1/disconnect_worker", admin.clone()).await,
+        &post("/worker/w1/probe_disconnect_worker", admin.clone()).await,
         200,
         &json!("w1"),
     );
@@ -273,13 +273,15 @@ async fn worker_routes_need_a_right_to_the_session() {
 
     let unknown = json!({"detail": "unknown session: x"});
     check(
-        &post("/worker/x/hijack/acquire", admin.clone()).await,
+        &post("/worker/x/hijack/probe_acquire", admin.clone()).await,
         404,
         &unknown,
     );
-    let reply = server.get("/worker/w1/hijack/0a-f/snapshot", &viewer).await;
+    let reply = server
+        .get("/worker/w1/hijack/0a-f/probe_snapshot", &viewer)
+        .await;
     check(&reply, 200, &json!(["w1", "0a-f"]));
-    let reply = server.get("/worker/w1/hijack/acquire", &admin).await;
+    let reply = server.get("/worker/w1/hijack/probe_acquire", &admin).await;
     check(&reply, 405, &json!({"detail": "Method Not Allowed"}));
     assert_eq!(reply.header("allow"), Some("POST"));
     server.stop().await;
@@ -302,13 +304,15 @@ async fn malformed_ids() {
     );
 
     let reply = server
-        .send("POST", "/worker/a%20b/hijack/acquire", admin, None)
+        .send("POST", "/worker/a%20b/hijack/probe_acquire", admin, None)
         .await;
     let item = json!({"type": "string_pattern_mismatch", "loc": ["path", "worker_id"],
         "msg": "String should match pattern '^[\\w\\-]+$'", "input": "a b",
         "ctx": {"pattern": "^[\\w\\-]+$"}});
     check(&reply, 422, &json!({"detail": [item]}));
-    let reply = server.get("/worker/w1/hijack/XYZ/snapshot", admin).await;
+    let reply = server
+        .get("/worker/w1/hijack/XYZ/probe_snapshot", admin)
+        .await;
     assert_eq!(reply.status, 422);
     assert_eq!(
         reply.json()["detail"][0]["loc"],

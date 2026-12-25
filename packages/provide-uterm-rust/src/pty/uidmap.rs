@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use thiserror::Error;
 
-use super::config::{parse_int, valid_id};
+use super::config::{parse_int, valid_id, MAX_ID};
 use super::{validate_username, ValidationError};
 use crate::pycompat::str_repr;
 
@@ -53,8 +53,13 @@ pub enum UidMapError {
     #[error("invalid literal for int() with base 10: {}", str_repr(.0))]
     NotANumber(String),
     /// A number no uid or gid can be.
-    #[error("{0} is not a valid uid or gid")]
-    IdOutOfRange(i64),
+    #[error("{kind} must be an integer from 0 to {MAX_ID}; got {id}")]
+    IdOutOfRange {
+        /// `uid` or `gid`.
+        kind: &'static str,
+        /// The number.
+        id: i64,
+    },
     /// The username is malformed.
     #[error(transparent)]
     Validation(#[from] ValidationError),
@@ -212,9 +217,9 @@ impl UidMap {
 
     /// An id outside `u32` is refused here: wrapped, 2**32 would be root.
     fn resolve_uid(&self, uid: i64, gid: Option<i64>) -> Result<ResolvedUser, UidMapError> {
-        let valid = |id| valid_id(id).ok_or(UidMapError::IdOutOfRange(id));
-        let uid = valid(uid)?;
-        let gid = gid.map(valid).transpose()?;
+        let valid = |kind, id| valid_id(id).ok_or(UidMapError::IdOutOfRange { kind, id });
+        let uid = valid("uid", uid)?;
+        let gid = gid.map(|gid| valid("gid", gid)).transpose()?;
         self.check_privilege(uid, gid)?;
         let user = self.users.by_uid(uid)?.unwrap_or_else(|| UserRecord {
             uid,
@@ -227,6 +232,10 @@ impl UidMap {
     }
 
     fn resolve_name(&self, name: &str, gid: Option<u32>) -> Result<ResolvedUser, UidMapError> {
+        if let Some(gid) = gid.filter(|gid| *gid > MAX_ID) {
+            let id = gid.into();
+            return Err(UidMapError::IdOutOfRange { kind: "gid", id });
+        }
         let user = self
             .users
             .by_name(name)?
@@ -234,9 +243,8 @@ impl UidMap {
         self.admit(user, gid)
     }
 
-    /// Applies the gid override and the policy to the identity in full. The
-    /// reference and Go check an explicit uid before its primary group is
-    /// known, so there a user whose own group is root's gets through.
+    /// Applies the gid override and the policy to the identity in full: a uid
+    /// that names no group takes the account's own, which may be root's.
     fn admit(&self, user: UserRecord, gid: Option<u32>) -> Result<ResolvedUser, UidMapError> {
         let gid = gid.unwrap_or(user.gid);
         self.check_privilege(user.uid, Some(gid))?;

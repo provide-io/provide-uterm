@@ -37,6 +37,8 @@ clap = { version = "4", default-features = false, features = ["derive", "error-c
 des = { version = "0.8", features = ["zeroize"] }
 fancy-regex = "0.14"
 getrandom = { version = "0.2", features = ["std"] }
+# What an inspected target may encode its answers with; output is bounded.
+flate2 = "1"
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 hex = "0.4"
 http-body-util = "0.1"
@@ -123,7 +125,6 @@ pty-process = { version = "0.5", features = ["async"] }
 tempfile = "3"
 
 [dev-dependencies]
-flate2 = "1"
 proptest = "1"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "crypto", "pem"] }
 tempfile = "3"

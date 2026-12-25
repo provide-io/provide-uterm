@@ -178,19 +178,6 @@ func TestVerifyWebhookSignatureWallClock(t *testing.T) {
 	}
 }
 
-func TestAssertWebhookTargetParseErrorAndSkip(t *testing.T) {
-	// URL parse error → treated as noop (returns nil).
-	if err := AssertWebhookTargetAllowed(context.Background(), "http://a b/", nil); err != nil {
-		// url.Parse may or may not error on this; either way must not panic.
-		_ = err
-	}
-	// resolver returns a non-IP string → ParseIP nil → skipped, allowed.
-	weird := func(context.Context, string) ([]string, error) { return []string{"not-an-ip"}, nil }
-	if err := AssertWebhookTargetAllowed(context.Background(), "https://host.example/x", weird); err != nil {
-		t.Errorf("non-ip resolver result should be skipped: %v", err)
-	}
-}
-
 func formatNow() string {
 	return jsonFloatString(wallClock())
 }

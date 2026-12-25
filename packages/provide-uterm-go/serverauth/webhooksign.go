@@ -42,7 +42,9 @@ func VerifyWebhookSignature(secret string, body []byte, signatureHeader, timesta
 		return false
 	}
 	tsVal, err := strconv.ParseFloat(timestampHeader, 64)
-	if err != nil {
+	// NaN compares false with everything, so it would pass the window below at
+	// any age and make a captured request replayable forever.
+	if err != nil || math.IsNaN(tsVal) || math.IsInf(tsVal, 0) {
 		return false
 	}
 	current := wallClock()

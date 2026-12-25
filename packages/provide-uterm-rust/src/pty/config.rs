@@ -13,6 +13,10 @@ use thiserror::Error;
 use super::TerminalSize;
 use crate::pycompat::str_repr;
 
+/// The largest uid or gid. The one after it is -1 to the kernel, "leave this id
+/// alone", which in a privilege drop means "stay root".
+pub(super) const MAX_ID: u32 = u32::MAX - 1;
+
 /// A connector configuration that cannot be used.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum ConfigError {
@@ -49,6 +53,14 @@ pub enum ConfigError {
         min: i64,
         /// Largest accepted value.
         max: i64,
+    },
+    /// A uid or gid no user or group can have.
+    #[error("{kind} must be an integer from 0 to {MAX_ID}; got {value}")]
+    InvalidId {
+        /// `uid` or `gid`.
+        kind: &'static str,
+        /// The value, as Python shows it.
+        value: String,
     },
     /// An input mode nobody defined.
     #[error("invalid {what} {}: must be one of ['hijack', 'open']", str_repr(.value))]
@@ -175,31 +187,45 @@ pub(super) fn size(config: &Map<String, Value>) -> Result<TerminalSize, ConfigEr
     )
 }
 
-/// An optional uid or gid. `u32::MAX` is refused: to the kernel it is -1,
-/// "leave this id alone", which in a privilege drop means "stay root".
+/// Removes `run_as`, a user or an id. Unlike elsewhere empty is not absent:
+/// whoever wrote it meant somebody, so it must not mean the server's user. Nor
+/// is zero, which is root.
+pub(super) fn take_run_as(config: &mut Map<String, Value>) -> Result<Option<String>, ConfigError> {
+    match config.remove("run_as") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text)),
+        Some(Value::Number(id)) if id.is_i64() || id.is_u64() => Ok(Some(id.to_string())),
+        Some(_) => Err(wrong_type("run_as", "a string or an integer")),
+    }
+}
+
+/// An optional uid or gid, which only a whole number is.
 pub(super) fn id(
     config: &Map<String, Value>,
-    key: &'static str,
+    key: &str,
+    kind: &'static str,
 ) -> Result<Option<u32>, ConfigError> {
     let value = match config.get(key) {
         None | Some(Value::Null) => return Ok(None),
-        Some(value @ Value::Number(_)) => value,
-        Some(_) => return Err(wrong_type(key, "an integer")),
+        Some(value) => value,
     };
-    let number = int(value).ok_or_else(|| wrong_type(key, "an integer"))?;
-    if value.as_f64().is_some_and(|float| float.fract() != 0.0) {
-        return Err(wrong_type(key, "an integer"));
+    if let Some(id) = value.as_i64().and_then(valid_id) {
+        return Ok(Some(id));
     }
-    valid_id(number).map(Some).ok_or(ConfigError::OutOfRange {
-        key,
-        min: 0,
-        max: i64::from(u32::MAX - 1),
-    })
+    let value = match value {
+        Value::Bool(true) => "True".to_owned(),
+        Value::Bool(false) => "False".to_owned(),
+        Value::String(text) => str_repr(text),
+        Value::Array(_) => "a list".to_owned(),
+        Value::Object(_) => "a mapping".to_owned(),
+        Value::Null | Value::Number(_) => value.to_string(),
+    };
+    Err(ConfigError::InvalidId { kind, value })
 }
 
 /// `number` as a uid or gid, if it is one.
 pub(super) fn valid_id(number: i64) -> Option<u32> {
-    u32::try_from(number).ok().filter(|&id| id != u32::MAX)
+    u32::try_from(number).ok().filter(|&id| id <= MAX_ID)
 }
 
 /// Python's `int(value)` for a JSON number or string that fits an `i64`.

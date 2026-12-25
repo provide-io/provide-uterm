@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -162,10 +161,8 @@ func (w *WebhookIdentityProvider) resolve(ctx context.Context, req *Request) (*P
 }
 
 func (w *WebhookIdentityProvider) post(ctx context.Context, body []byte, headers map[string]string) ([]byte, http.Header, error) {
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, w.URL, bytes.NewReader(body))
-	if err != nil {
-		return nil, nil, err
-	}
+	// The egress check has parsed this URL already, so building cannot fail.
+	httpReq, _ := http.NewRequestWithContext(ctx, http.MethodPost, w.URL, bytes.NewReader(body))
 	for k, v := range headers {
 		httpReq.Header.Set(k, v)
 	}
@@ -174,7 +171,7 @@ func (w *WebhookIdentityProvider) post(ctx context.Context, body []byte, headers
 		return nil, nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	content, err := io.ReadAll(resp.Body)
+	content, err := readResponse(resp.Body)
 	if err != nil {
 		return nil, nil, err
 	}

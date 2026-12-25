@@ -164,8 +164,8 @@ func (h *TermHub) ParkBrowserForApproval(
 //   - on reject, broadcasts a red "[REJECTED] Command '…' blocked by Admin."
 //     terminal message to the browsers;
 //
-// then releases any parked browsers (replaying their hold buffers on approve)
-// and broadcasts an approval_resolved frame. Port of
+// then releases the parked browser (on approve, what it typed meanwhile goes
+// through the policy first) and broadcasts an approval_resolved frame. Port of
 // core_orchestration.resolve_approval (the non-fanout browser/hold path).
 //
 // resolver is the principal that made the decision; it is used only for the
@@ -187,7 +187,9 @@ func (h *TermHub) ResolveApproval(
 		status = ApprovalApproved
 	}
 	if !h.Approvals.ClaimRevision(requestID, req.Revision, status) {
-		// Already resolved by a concurrent/prior call: idempotent no-op.
+		// Already resolved by a concurrent/prior call: idempotent no-op. Or its
+		// time was up, which nobody has been told yet.
+		h.Approvals.NotifyExpired()
 		return false, nil
 	}
 	if approve {
@@ -222,7 +224,7 @@ func (h *TermHub) ResolveApproval(
 	}
 
 	if !approve {
-		h.releaseParkedBrowser(req, false)
+		h.releaseParkedBrowser(req.OriginBrowser)
 	}
 	// Re-check the opaque record identity before publishing/auditing a terminal
 	// outcome. A long-running resolver may outlive pruning and ID reuse.
@@ -245,25 +247,26 @@ func (h *TermHub) ResolveApproval(
 	return true, nil
 }
 
-// releaseParkedBrowsers unparks every parked browser of workerID and, on
-// approve, replays each browser's buffered hold input to the worker. Port of
-// the paused-browser release loop in resolve_approval.
-//
-// Deviation: the Python replay re-runs the buffered keystrokes through the full
-// browser input handler (re-applying the policy gate / command splitter); this
-// port re-injects the buffered bytes directly as a worker input frame, which is
-// sufficient for the interop hold/resume behaviour.
-func (h *TermHub) releaseParkedBrowser(req *ApprovalRequest, approve bool) string {
+// settleExpiredApproval releases the browser that waited for a request nobody
+// answered in time, dropping what it typed meanwhile, and tells every browser of
+// the worker. Port of core_orchestration.handle_expired_approval.
+func (h *TermHub) settleExpiredApproval(req *ApprovalRequest) {
+	h.releaseParkedBrowser(req.OriginBrowser)
+	ctx := context.Background() // a sweep's work, on nobody's behalf; every send has its own deadline
+	_ = h.Router.Broadcast(ctx, req.WorkerID, map[string]any{
+		"type": "approval_resolved", "outcome": "timeout", "request_id": req.ID, "detail": "expired",
+	})
+	_, _ = h.AppendEventData(ctx, req.WorkerID, "approval_resolved",
+		map[string]any{"request_id": req.ID, "outcome": "timeout", "detail": "expired"})
+}
+
+// releaseParkedBrowser lets ws type again and drops what it typed while it
+// waited.
+func (h *TermHub) releaseParkedBrowser(ws BrowserConn) {
 	h.lock.Lock()
 	defer h.lock.Unlock()
-	ws := req.OriginBrowser
 	delete(h.pausedBrowsers, ws)
-	buf := h.holdBuffers[ws]
 	delete(h.holdBuffers, ws)
-	if approve {
-		return buf
-	}
-	return ""
 }
 
 // rejectMessage builds the red terminal rejection banner. Byte-identical to the

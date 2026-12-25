@@ -45,9 +45,8 @@ fn digest(secret: &str, body: &[u8], timestamp: &str) -> String {
 
 /// Whether `signature` signs `body` at `timestamp`, and that is recent.
 ///
-/// Fails without a secret: an empty key authenticates nothing. The reference
-/// lets the timestamp `nan` through the freshness check; here it must be a
-/// finite number.
+/// Fails without a secret: an empty key authenticates nothing. The timestamp
+/// must be a finite number: no comparison with `nan` would find it stale.
 #[must_use]
 pub fn verify_webhook_signature(
     secret: &str,

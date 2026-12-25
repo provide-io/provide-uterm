@@ -519,10 +519,10 @@ async fn a_key_logs_in_and_is_tried_before_the_password() {
     let with_key = |pem, passphrase: Option<&str>, password: Option<&str>| {
         let mut options = options();
         options.ssh.password = password.map(str::to_owned);
-        options.ssh.key = Some(SshKeyAuth {
+        options.ssh.keys = vec![SshKeyAuth {
             private_key_pem: pem,
             passphrase: passphrase.map(str::to_owned),
-        });
+        }];
         options
     };
     let plain = with_key(pem(&key), None, Some(PASSWORD));
@@ -531,6 +531,11 @@ async fn a_key_logs_in_and_is_tried_before_the_password() {
 
     let locked = with_key(pem(&encrypted), Some(PASSPHRASE), None);
     try_connect(server.port, &locked).await.unwrap();
+
+    // Every key is tried.
+    let mut several = with_key(pem(&new_key()), None, None);
+    several.ssh.keys.extend(plain.ssh.keys.clone());
+    try_connect(server.port, &several).await.unwrap();
 
     // A key the server does not know falls back to the password.
     let unknown = with_key(pem(&new_key()), None, Some(PASSWORD));
@@ -565,10 +570,10 @@ async fn an_rsa_key_signs_with_sha2() {
     .await;
     let mut options = options();
     options.ssh.password = None;
-    options.ssh.key = Some(SshKeyAuth {
+    options.ssh.keys = vec![SshKeyAuth {
         private_key_pem: key.to_openssh(LineEnding::LF).unwrap().as_bytes().to_vec(),
         passphrase: None,
-    });
+    }];
     try_connect(server.port, &options).await.unwrap();
     let event = server.event("key").await;
     assert!(event.contains("rsa-sha2-"), "{event}");

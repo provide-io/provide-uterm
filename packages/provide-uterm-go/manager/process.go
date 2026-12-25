@@ -22,6 +22,12 @@ import (
 	"time"
 )
 
+// plainAgentIDRe is what an agent id may be. It names a log file and is an
+// argument to the worker, so it is a plain word: nothing that is a path, and no
+// leading dash for the worker to read as an option. Mirrors the spawn module's
+// _AGENT_ID_RE.
+var plainAgentIDRe = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_-]*$`)
+
 // agentIDRe matches the canonical agent_NNN id, mirroring _AGENT_ID_RE.
 var agentIDRe = regexp.MustCompile(`^agent_(\d+)$`)
 
@@ -270,6 +276,9 @@ func envSlice(env map[string]string) []string {
 // SpawnAgent spawns a worker for agentID from configPath, mirroring
 // process_impl_spawn.spawn_agent.
 func (pm *AgentProcessManager) SpawnAgent(ctx context.Context, configPath, agentID string) (string, error) {
+	if !plainAgentIDRe.MatchString(agentID) {
+		return "", fmt.Errorf("Invalid agent id: %q", agentID) //nolint:staticcheck // matches Python error text
+	}
 	pm.NoteAgentID(agentID)
 	pm.manager.mu.Lock()
 	nAgents := len(pm.manager.Agents)
@@ -376,28 +385,15 @@ func (pm *AgentProcessManager) spawnProcess(agentID string, argv []string, env m
 	return newManagedProcess(cmd), nil
 }
 
-// resolveStopPid mirrors _resolve_stop_pid.
-func resolveStopPid(process processHandle, pid int) int {
-	if pid > 0 {
-		return pid
-	}
-	if process != nil {
-		return process.PID()
-	}
-	return 0
-}
-
-// stopProcessTree terminates a process group gracefully then forcefully,
-// mirroring _stop_process_tree. When process is nil, only the fallback SIGKILL
-// signal is sent (no wait).
-func (pm *AgentProcessManager) stopProcessTree(agentID string, process processHandle, pid int, timeout time.Duration) {
-	resolvedPid := resolveStopPid(process, pid)
-	if resolvedPid <= 0 {
-		return
-	}
+// stopProcessTree terminates a worker this manager started, and everything in
+// its group: gracefully, then forcefully. Mirrors _stop_process_tree.
+//
+// The only process ever signalled is the child the manager holds a handle to.
+// An agent record carries a pid too, but the worker reports that one about
+// itself, so it is for display: signalling it would let any worker aim the
+// manager's SIGKILL at another process group.
+func (pm *AgentProcessManager) stopProcessTree(agentID string, process processHandle, timeout time.Duration) {
 	if process == nil {
-		_ = signalGroupByPID(resolvedPid, syscall.SIGKILL)
-		pm.logger.Warn("agent_force_killed", "agent_id", agentID)
 		return
 	}
 	_ = process.SignalGroup(syscall.SIGTERM)
@@ -416,14 +412,9 @@ func (pm *AgentProcessManager) KillAgent(agentID string) {
 	pm.logger.Info(EventAgentKilled, "agent_id", agentID)
 	pm.manager.mu.Lock()
 	process := pm.manager.Processes[agentID]
-	agent := pm.manager.Agents[agentID]
-	fallbackPid := 0
-	if process == nil && agent != nil && agent.PID != nil {
-		fallbackPid = *agent.PID
-	}
 	pm.manager.mu.Unlock()
 
-	pm.stopProcessTree(agentID, process, fallbackPid, time.Duration(stopTimeoutS*float64(time.Second)))
+	pm.stopProcessTree(agentID, process, time.Duration(stopTimeoutS*float64(time.Second)))
 
 	now := nowUnix()
 	pm.manager.mu.Lock()

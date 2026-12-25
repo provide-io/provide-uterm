@@ -297,7 +297,7 @@ func TestInspectHelpers(t *testing.T) {
 	if _, ok := flat["x-empty"]; ok {
 		t.Fatal("empty-valued header should be skipped")
 	}
-	filtered := filterHeaders(map[string]string{"host": "x", "keep": "y"}, hopHeadersOut)
+	filtered := filterHeaders(map[string]string{"host": "x", "keep": "y"}, connectionRequestHeaders)
 	if _, ok := filtered["host"]; ok {
 		t.Fatal("host should be filtered")
 	}

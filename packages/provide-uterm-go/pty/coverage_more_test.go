@@ -564,7 +564,7 @@ func TestFromUIDUnknownSyntheticWithExplicitGID(t *testing.T) {
 
 func TestResolveSpecGIDParseError(t *testing.T) {
 	// Valid uid, non-numeric gid in the "uid:gid" spec → gid parse error.
-	_, err := NewUidMap(nil, true).Resolve("anything", ResolveOpts{RunAs: "1000:notagid"})
+	_, err := NewUidMap(nil, true).Resolve("anything", ResolveOpts{RunAs: strPtr("1000:notagid")})
 	assertErr(t, err, "invalid gid in spec")
 }
 
@@ -572,7 +572,7 @@ func TestResolveNameWithGIDOverride(t *testing.T) {
 	u, uid, gid := currentUser(t)
 	// A name spec (non-numeric, no colon) resolves via fromUserRecord; the
 	// RunAsGID override replaces the record's primary gid.
-	r, err := NewUidMap(nil, true).Resolve("anything", ResolveOpts{RunAs: u.Username, RunAsGID: intPtr(gid)})
+	r, err := NewUidMap(nil, true).Resolve("anything", ResolveOpts{RunAs: strPtr(u.Username), RunAsGID: intPtr(gid)})
 	if err != nil {
 		t.Fatalf("resolve: %v", err)
 	}

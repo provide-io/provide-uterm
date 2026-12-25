@@ -7,7 +7,8 @@ use proptest::prelude::*;
 use serde_json::json;
 
 use super::super::config::Config;
-use super::super::wsurl::WsUrl;
+use super::super::remote::{ssh_options, SSH_KEYS};
+use super::super::wsurl::{Credentials, WsUrl};
 use super::super::{build, register, registered_types, ConnectorError};
 use super::*;
 
@@ -112,21 +113,53 @@ fn an_ssh_target_needs_a_way_to_be_verified() {
     .expect("built");
     let by_path = json!({"insecure_no_host_check": true, "client_key_path": "/id"});
     assert!(refusal("ssh", &by_path).contains("not supported"));
-    for key in ["client_key", "client_key_data"] {
-        let value = json!({"insecure_no_host_check": true, key: "PEMDATA"});
-        built("ssh", &value).expect("built");
+    let many = json!({"known_hosts": "/k", "client_keys": vec![key(); 17]});
+    assert!(refusal("ssh", &many).contains("more than 16 client keys"));
+}
+
+/// The corpus's own key, a throwaway.
+fn key() -> String {
+    let corpus = golden::corpus("sshconnector_golden.json");
+    let mut cases = corpus["config_cases"].as_array().expect("cases").iter();
+    let case = cases.find(|case| case["name"] == "a key").expect("a key");
+    let key = case["config"]["client_key"].as_str();
+    key.expect("a key").to_owned()
+}
+
+#[test]
+fn an_ssh_key_is_never_read_from_a_file() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("id");
+    std::fs::write(&path, key()).expect("write");
+    for (name, value) in [
+        ("client_key", json!(path)),
+        ("client_key_data", json!(path)),
+        ("client_keys", json!([key(), path])),
+        ("client_key", json!("")),
+    ] {
+        let config = json!({"insecure_no_host_check": true, name: value});
+        let want = format!("ssh connector_config.{name} must be private key material");
+        assert_eq!(refusal("ssh", &config), want);
     }
 }
 
-#[tokio::test]
-async fn an_ssh_key_is_never_read_from_a_file() {
-    // Python's asyncssh would open this path.
-    let dir = tempfile::tempdir().expect("tempdir");
-    let path = dir.path().join("id");
-    std::fs::write(&path, "PEMDATA").expect("write");
-    let value = json!({"insecure_no_host_check": true, "client_key": path, "port": 1});
-    let connector = built("ssh", &value).expect("built");
-    connector.start().await.expect_err("a path is no key");
+/// Turning the check off does not turn it off for a host whose key is given.
+#[test]
+fn known_hosts_are_used_whatever_else_is_said() {
+    for (config, unchecked) in [
+        (json!({"insecure_no_host_check": true}), true),
+        (
+            json!({"insecure_no_host_check": true, "known_hosts": "/k"}),
+            false,
+        ),
+        (json!({"known_hosts": "/k"}), false),
+    ] {
+        let config = super::config(&config);
+        let config = Config::new("ssh", &config, &SSH_KEYS).expect("keys");
+        let options = ssh_options("s", "h", &config).expect("options");
+        assert_eq!(options.insecure_skip_host_key_verify, unchecked);
+        assert_eq!(options.known_hosts_files.is_empty(), unchecked);
+    }
 }
 
 #[test]
@@ -146,10 +179,10 @@ fn a_url_is_taken_apart() {
     let url = WsUrl::parse(secret).expect("a url");
     assert_eq!(url.dial, "wss://h:8443/s?token=hunter2");
     assert_eq!(url.host, "h");
-    assert_eq!(url.shown, "WSS://h:8443/s?[REDACTED]");
+    assert_eq!(url.shown, "wss://***@h:8443/s?***#***");
     assert!(!format!("{url:?}").contains("hunter2"));
     // `us@er:p:w`
-    assert_eq!(url.authorization.as_deref(), Some("Basic dXNAZXI6cDp3"));
+    assert!(url.credentials == Credentials::Basic("Basic dXNAZXI6cDp3".to_owned()));
 
     for (text, want) in [
         ("ws://h", "h"),
@@ -166,7 +199,7 @@ fn a_url_is_taken_apart() {
         ("ws://[::1]x/", ""),
         ("ws://h /", ""),
         ("ws://h/\r\nX: y", ""),
-        ("ws://user@h/", ""),
+        ("ws://user@h/", "h"),
     ] {
         let host = WsUrl::parse(text).map(|url| url.host).unwrap_or_default();
         assert_eq!(host, want, "{text:?}");
@@ -193,12 +226,13 @@ fn anything() -> impl Strategy<Value = Value> {
     })
 }
 
-const KEYS: [&str; 16] = [
+const KEYS: [&str; 17] = [
     "host",
     "port",
     "url",
     "username",
     "password",
+    "client_keys",
     "client_key",
     "client_key_data",
     "known_hosts",
@@ -243,8 +277,11 @@ proptest! {
         password in "[a-z%/@:]{0,6}",
         path in "[a-z/]{0,6}",
         query in "[a-z=&]{1,6}",
+        fragment in "[a-z?]{0,4}",
     ) {
-        let text = format!("wss://{user}SECRET:{password}@h.example/{path}?{query}SECRET");
+        let text = format!(
+            "wss://{user}SECRET:{password}@h.example/{path}?{query}SECRET#{fragment}SECRET"
+        );
         if let Ok(url) = WsUrl::parse(&text) {
             prop_assert!(!url.shown.contains("SECRET"));
             let before_query = url.dial.split('?').next().expect("a part");

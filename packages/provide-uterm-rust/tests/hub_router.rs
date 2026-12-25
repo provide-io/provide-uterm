@@ -563,6 +563,59 @@ async fn the_startup_backlog_is_redacted() {
     gate.broken.store(true, Ordering::SeqCst);
     kit.hub.activate_browser_broadcasts("w", &ws).await;
     assert!(wire.raw().is_empty());
+    assert_eq!(wire.closes(), [(1011, "output policy failed".to_owned())]);
+}
+
+/// The corpus's rules for each role.
+struct ByRole(Value);
+
+#[async_trait::async_trait]
+impl OutputPolicyGate for ByRole {
+    async fn get_redaction_rules(
+        &self,
+        context: &PolicyContext,
+    ) -> Result<Vec<RedactionRule>, PolicyGateError> {
+        let role = context.role.map_or("", Role::as_str);
+        let rules = self.0[role].as_array().cloned().unwrap_or_default();
+        let text = |rule: &Value, key: &str| rule[key].as_str().unwrap().to_owned();
+        Ok(rules
+            .iter()
+            .map(|rule| RedactionRule::new(text(rule, "pattern"), text(rule, "replacement")))
+            .collect())
+    }
+}
+
+#[tokio::test]
+async fn startup_window_golden() {
+    let golden = golden("security_output");
+    let rows = cases(&golden, "startup_window");
+    assert_eq!(rows.len(), 6);
+    for row in rows {
+        let policy = row["policy"].clone();
+        let kit = kit_with(|c| {
+            if !policy.is_null() {
+                c.output_policy_gate = Some(Arc::new(ByRole(policy)));
+            }
+        });
+        kit.worker("w1").await;
+        let (ws, wire) = browser();
+        let role = if row["role"] == "admin" {
+            Role::Admin
+        } else {
+            Role::Viewer
+        };
+        kit.hub
+            .register_browser("w1", &ws, role, true)
+            .await
+            .unwrap();
+        for frame in row["broadcast"].as_array().unwrap() {
+            let frame = object(frame.clone());
+            kit.hub.broadcast("w1", &frame).await.unwrap();
+        }
+        assert!(wire.raw().is_empty());
+        kit.hub.activate_browser_broadcasts("w1", &ws).await;
+        assert_eq!(json!(wire.frames()), row["released"], "{}", row["name"]);
+    }
 }
 
 #[tokio::test]

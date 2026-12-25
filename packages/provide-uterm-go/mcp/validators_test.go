@@ -76,7 +76,7 @@ func TestCompileUserPattern(t *testing.T) {
 		t.Fatalf("valid pattern rejected: %v", err)
 	}
 	long := strings.Repeat("a", MaxUserPatternLen+1)
-	if _, err := compileUserPattern(long); err == nil || err.Error() != "pattern too long (max 512 chars)" {
+	if _, err := compileUserPattern(long); err == nil || err.Error() != "pattern too long (max 200 chars)" {
 		t.Fatalf("length guard wrong: %v", err)
 	}
 	_, err := compileUserPattern("(a+)+")

@@ -27,7 +27,7 @@ func registerActiveBrowser(t *testing.T, h *TermHub, workerID string, ws Browser
 	if _, err := h.RegisterBrowser(bg(), workerID, ws, role, true); err != nil {
 		t.Fatalf("RegisterBrowser: %v", err)
 	}
-	h.ActivateBrowserBroadcasts(bg(), workerID, ws)
+	_ = h.ActivateBrowserBroadcasts(bg(), workerID, ws)
 	if ok, reason := h.TryAcquireWsHijack(bg(), workerID, ws); !ok {
 		t.Fatalf("TryAcquireWsHijack: %s", reason)
 	}
@@ -431,7 +431,7 @@ func TestTryHoldBrowserInputAtomicallyDistinguishesUnparked(t *testing.T) {
 	if held, tooLong := h.TryHoldBrowserInput(b, "buffered"); !held || tooLong {
 		t.Fatalf("parked hold = held:%t tooLong:%t", held, tooLong)
 	}
-	if got := h.releaseParkedBrowser(&ApprovalRequest{OriginBrowser: b}, true); got != "buffered" {
+	if got := h.takeHeldInput(b); got != "buffered" {
 		t.Fatalf("atomic hold buffer = %q", got)
 	}
 }

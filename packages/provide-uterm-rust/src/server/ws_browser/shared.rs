@@ -1,0 +1,93 @@
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! What browsers do together: presence, and commands to groups of sessions.
+
+use serde_json::{Map, Value};
+
+use super::socket::{Browser, Gone};
+use crate::deckmux::{self, DeckMuxError, Message};
+use crate::hub::Event;
+use crate::server::log_warn;
+use crate::serverauth::ANONYMOUS;
+
+impl Browser {
+    /// Whom presence shows. In test mode everyone is the same admin, so
+    /// connections are told apart instead.
+    fn present_as(&self) -> Option<&dyn deckmux::Principal> {
+        let principal: &dyn deckmux::Principal = self.principal.0.as_ref();
+        (!self.state.test_mode).then_some(principal)
+    }
+
+    fn check(&self, outcome: Result<(), DeckMuxError>) {
+        if let Err(error) = outcome {
+            log_warn(&format!(
+                "presence_failed worker_id={} error={error}",
+                self.worker_id
+            ));
+        }
+    }
+
+    /// Joins the others, returning who is there.
+    pub(super) fn join_presence(&self) -> Option<Message> {
+        let roster = self.state.deckmux.on_browser_connect(
+            &self.worker_id,
+            self.anonymous(),
+            self.role.as_str(),
+            self.present_as(),
+        );
+        match roster {
+            Ok(roster) => Some(roster),
+            Err(error) => {
+                self.check(Err(error));
+                None
+            }
+        }
+    }
+
+    pub(super) fn leave_presence(&self) {
+        let deckmux = &self.state.deckmux;
+        let anonymous = self.anonymous();
+        self.check(deckmux.on_browser_disconnect(&self.worker_id, anonymous, self.present_as()));
+    }
+
+    pub(super) fn presence(&self, frame: &Event) {
+        let deckmux = &self.state.deckmux;
+        let anonymous = self.anonymous();
+        self.check(deckmux.handle_message(&self.worker_id, anonymous, frame, self.present_as()));
+    }
+
+    /// Sends a command to every session of a group. Only for admins of the
+    /// whole server, whatever their role here.
+    pub(super) async fn fan_out(&self, frame: &Event) -> Result<(), Gone> {
+        let state = &self.state;
+        let principal = &self.principal;
+        if principal.subject_id == ANONYMOUS || !state.authz.is_admin(principal).await {
+            return self.tell("global admin role required").await;
+        }
+        let text = |key| match frame.get(key) {
+            None => Some(""),
+            Some(value) => value.as_str(),
+        };
+        let (Some(group_id), Some(command)) = (text("group_id"), text("data")) else {
+            return self.tell("invalid fanout_send").await;
+        };
+        // Nothing is said about a group that is not the caller's.
+        if state
+            .fanout
+            .get_group(group_id, &principal.subject_id)
+            .is_none()
+        {
+            return Ok(());
+        }
+        let sending = state.fanout.send(group_id, command, principal, None, None);
+        let result = tokio::select! {
+            result = sending => result,
+            // The reader ends the connection.
+            () = state.stopping() => return Ok(()),
+        };
+        let mut answer = Map::from_iter([("type".to_owned(), Value::from("fanout_result"))]);
+        answer.extend(result.to_payload());
+        self.send_message(&answer).await
+    }
+}

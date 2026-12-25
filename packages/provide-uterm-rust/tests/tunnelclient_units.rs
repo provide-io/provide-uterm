@@ -77,7 +77,7 @@ fn bodies_and_log_lines() {
     );
     assert_eq!(
         format_log_line("G\u{1b}", "/\n", None, None, 1536),
-        "\u{2192} G\\u{1b} /\\n (1.5KB)"
+        "\u{2192} G%1B /%0A (1.5KB)"
     );
 }
 

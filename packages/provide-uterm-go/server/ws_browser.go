@@ -161,7 +161,8 @@ var handshakeSend = func(ctx context.Context, bc *browserConn, payload string) e
 }
 
 // browserHandshake sends the hello + hijack-state (+ initial snapshot) frames.
-// Returns false when a write fails (the socket is gone).
+// Returns false when a write fails (the socket is gone) or when the output policy
+// fails for a screen held meanwhile (the socket is closed).
 func (s *Server) browserHandshake(ctx context.Context, conn *websocket.Conn, workerID string, bc *browserConn, role string, canHijack bool, state map[string]any) bool {
 	hello := s.buildHelloFrame(workerID, role, canHijack, state)
 	payload, err := encodeFrameControl(hello)
@@ -185,7 +186,12 @@ func (s *Server) browserHandshake(ctx context.Context, conn *websocket.Conn, wor
 	// so the fan-out to existing browsers skips this still-startup-pending
 	// socket (matching the Python on_browser_connect ordering).
 	s.deckOnConnect(ctx, bc, workerID, role)
-	s.deps.Hub.ActivateBrowserBroadcasts(ctx, workerID, bc)
+	if err := s.deps.Hub.ActivateBrowserBroadcasts(ctx, workerID, bc); err != nil {
+		s.logger.Warn("browser_activation_failed", "worker_id", workerID, "error", err)
+		s.deckOnDisconnect(workerID, bc)
+		_ = conn.Close(websocket.StatusInternalError, "output policy unavailable")
+		return false
+	}
 	return true
 }
 

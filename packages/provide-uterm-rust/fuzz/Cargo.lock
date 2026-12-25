@@ -2385,6 +2385,7 @@ dependencies = [
  "clap",
  "des 0.8.1",
  "fancy-regex",
+ "flate2",
  "futures-util",
  "getrandom 0.2.17",
  "hex",
@@ -2439,11 +2440,13 @@ dependencies = [
  "async-trait",
  "axum",
  "flate2",
+ "futures-util",
  "libfuzzer-sys",
  "provide-uterm",
  "russh",
  "serde_json",
  "tokio",
+ "tokio-tungstenite",
  "tower",
 ]
 

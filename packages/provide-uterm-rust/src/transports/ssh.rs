@@ -229,8 +229,8 @@ async fn read_loop(
 
 /// Decodes the private key. Deriving the key of an encrypted one is slow on
 /// purpose, so call it off the async runtime.
-fn load_key(key: &SshKeyAuth) -> Result<PrivateKey, TransportError> {
-    let bad = |reason: String| TransportError::invalid("ssh.key", reason);
+pub(crate) fn load_key(key: &SshKeyAuth) -> Result<PrivateKey, TransportError> {
+    let bad = |reason: String| TransportError::invalid("ssh.keys", reason);
     let pem = std::str::from_utf8(&key.private_key_pem).map_err(|e| bad(e.to_string()))?;
     let passphrase = key.passphrase.as_deref().filter(|p| !p.is_empty());
     decode_secret_key(pem, passphrase).map_err(|e| bad(e.to_string()))
@@ -239,7 +239,7 @@ fn load_key(key: &SshKeyAuth) -> Result<PrivateKey, TransportError> {
 /// The files a connection needs, read before anything is dialed.
 struct Credentials {
     known_hosts: Option<KnownHosts>,
-    key: Option<PrivateKey>,
+    keys: Vec<PrivateKey>,
 }
 
 async fn load_credentials(options: &SshOptions) -> Result<Credentials, TransportError> {
@@ -250,8 +250,8 @@ async fn load_credentials(options: &SshOptions) -> Result<Credentials, Transport
         } else {
             Some(KnownHosts::load(&options.known_hosts_files)?)
         };
-        let key = options.key().map(load_key).transpose()?;
-        Ok(Credentials { known_hosts, key })
+        let keys = options.keys().map(load_key).collect::<Result<_, _>>()?;
+        Ok(Credentials { known_hosts, keys })
     };
     tokio::task::spawn_blocking(load)
         .await
@@ -278,9 +278,9 @@ fn failed(target: &str, error: russh::Error) -> TransportError {
 async fn authenticate(
     session: &mut Handle<ClientHandler>,
     options: &SshOptions,
-    key: Option<PrivateKey>,
+    keys: Vec<PrivateKey>,
 ) -> Result<bool, russh::Error> {
-    if let Some(key) = key {
+    for key in keys {
         // RSA keys sign with SHA-2 only, whatever the server would accept.
         let hash = if key.algorithm().is_rsa() {
             let best = session.best_supported_rsa_hash().await?.flatten();
@@ -356,7 +356,7 @@ async fn open(
             HandlerError::HostKey(reason) => TransportError::HostKeyRejected(reason),
             HandlerError::Ssh(error) => failed(target, error),
         })?;
-    let accepted = authenticate(&mut session, &options.ssh, credentials.key)
+    let accepted = authenticate(&mut session, &options.ssh, credentials.keys)
         .await
         .map_err(|error| failed(target, error))?;
     if !accepted {

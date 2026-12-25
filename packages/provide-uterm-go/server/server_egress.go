@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
 
 // EgressGuard is the SSRF / DNS-rebinding egress guard. Port of
@@ -283,7 +285,12 @@ func (g *EgressGuard) resolveCached(ctx context.Context, host string) ([]string,
 // EgressBlockedError if the webhook URL host resolves to a cloud-metadata IP.
 // Private/internal hosts ARE allowed. A resolution failure fails closed.
 func (g *EgressGuard) AssertWebhookTargetAllowed(ctx context.Context, rawURL string) error {
-	host := hostFromURL(rawURL)
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		// Not cleared: whatever sends the request might still find a host in it.
+		return &EgressBlockedError{Msg: fmt.Sprintf("webhook target %q is not a valid URL", rawURL)}
+	}
+	host := strings.Trim(strings.TrimSpace(parsed.Hostname()), "[]")
 	if host == "" {
 		return nil
 	}
@@ -292,9 +299,10 @@ func (g *EgressGuard) AssertWebhookTargetAllowed(ctx context.Context, rawURL str
 		return err
 	}
 	for _, addr := range addresses {
-		ip := net.ParseIP(addr)
+		ip := serverauth.ParseIP(addr)
 		if ip == nil {
-			continue
+			return &EgressBlockedError{
+				Msg: fmt.Sprintf("webhook target %q resolves to an unreadable address", rawURL)}
 		}
 		if decoded := decodeEmbeddedIPv4(ip); decoded != nil {
 			ip = decoded
@@ -313,7 +321,7 @@ func (g *EgressGuard) AssertWebhookTargetAllowed(ctx context.Context, rawURL str
 // blockPrivate. A non-parseable input is a caller bug (returns a plain error).
 func AssertIPAllowed(ipStr string, blockPrivate bool) error {
 	trimmed := strings.Trim(strings.TrimSpace(ipStr), "[]")
-	ip := net.ParseIP(trimmed)
+	ip := serverauth.ParseIP(trimmed)
 	if ip == nil {
 		return fmt.Errorf("invalid IP address: %q", ipStr)
 	}
@@ -333,9 +341,10 @@ func (g *EgressGuard) AssertConnectorTargetAllowed(ctx context.Context, host str
 		return err
 	}
 	for _, addr := range addresses {
-		ip := net.ParseIP(addr)
+		ip := serverauth.ParseIP(addr)
 		if ip == nil {
-			continue
+			return &EgressBlockedError{
+				Msg: fmt.Sprintf("connector target %q resolves to an unreadable address", host)}
 		}
 		if err := checkResolvedIP(ip, blockPrivate,
 			fmt.Sprintf("connector target %q resolves to a blocked metadata address", host),
@@ -350,7 +359,7 @@ func (g *EgressGuard) AssertConnectorTargetAllowed(ctx context.Context, host str
 // is an IP, else the resolved set. cached selects the webhook TTL cache; a
 // resolution error or an empty result returns *EgressBlockedError{notResolved}.
 func (g *EgressGuard) addressesFor(ctx context.Context, host string, cached bool, notResolved string) ([]string, error) {
-	if literal := net.ParseIP(host); literal != nil {
+	if literal := serverauth.ParseIP(host); literal != nil {
 		return []string{literal.String()}, nil
 	}
 	var (
@@ -403,14 +412,4 @@ func (g *EgressGuard) AssertSessionEgressAllowed(
 		return nil
 	}
 	return g.AssertConnectorTargetAllowed(ctx, targetHost, blockPrivate)
-}
-
-// hostFromURL parses rawURL and returns its (bracket-stripped) hostname, or ""
-// when the URL is malformed or hostless — matching urlparse(url).hostname.
-func hostFromURL(rawURL string) string {
-	parsed, err := url.Parse(rawURL)
-	if err != nil {
-		return ""
-	}
-	return strings.Trim(strings.TrimSpace(parsed.Hostname()), "[]")
 }

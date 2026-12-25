@@ -241,8 +241,8 @@ func (h *TermHub) RegisterBrowser(
 }
 
 // ActivateBrowserBroadcasts enables broadcasts to ws after startup.
-func (h *TermHub) ActivateBrowserBroadcasts(ctx context.Context, workerID string, ws BrowserConn) {
-	h.Conn.ActivateBrowserBroadcasts(ctx, workerID, ws)
+func (h *TermHub) ActivateBrowserBroadcasts(ctx context.Context, workerID string, ws BrowserConn) error {
+	return h.Conn.ActivateBrowserBroadcasts(ctx, workerID, ws)
 }
 
 // CleanupBrowserDisconnect fences the connection transition before clearing

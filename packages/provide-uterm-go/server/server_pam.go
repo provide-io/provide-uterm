@@ -310,11 +310,8 @@ func (p *PamIntegration) forwardToRelay(ctx context.Context, event map[string]an
 		p.logger.Warn("pam_relay_forward_failed", "url", url, "error", err)
 		return
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
-	if err != nil {
-		p.logger.Warn("pam_relay_forward_failed", "url", url, "error", err)
-		return
-	}
+	// The egress guard has parsed this URL already, so building cannot fail.
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+*p.cfg.RelayToken)
 	resp, err := p.client.Do(req)

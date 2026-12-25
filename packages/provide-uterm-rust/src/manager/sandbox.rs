@@ -14,9 +14,12 @@ pub const CONFIG_DIR_ENV_VAR: &str = "UTERM_CONFIG_DIR";
 /// Longest agent id accepted; ids name log files.
 pub(super) const MAX_AGENT_ID_LEN: usize = 128;
 
-/// Whether `id` is `[A-Za-z0-9_-]+` and short enough to name a file.
+/// Whether `id` is `[A-Za-z0-9_][A-Za-z0-9_-]*` and short enough to name a
+/// file. A worker is given its id as an argument, where one that starts with
+/// `-` would be read as an option.
 pub(super) fn is_valid_agent_id(id: &str) -> bool {
     !id.is_empty()
+        && !id.starts_with('-')
         && id.len() <= MAX_AGENT_ID_LEN
         && id
             .bytes()

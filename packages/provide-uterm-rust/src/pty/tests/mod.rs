@@ -12,6 +12,7 @@ mod golden;
 mod pam;
 mod pamlistener;
 mod privilege;
+mod security;
 mod uidmap;
 mod validate;
 

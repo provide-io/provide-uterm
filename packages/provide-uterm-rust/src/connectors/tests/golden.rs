@@ -6,8 +6,13 @@
 //! What the reference overlays on a screen is not drawn here, so screens are
 //! not compared; the output, what is sent, and the analysis are.
 
+use futures_util::{SinkExt as _, StreamExt as _};
 use serde_json::json;
+use tokio::net::TcpListener;
+use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
+use tokio_tungstenite::tungstenite::Message;
 
+use super::super::config::Config;
 use super::super::wsurl::WsUrl;
 use super::super::{build, remote, OutputEvent};
 use super::*;
@@ -26,36 +31,12 @@ fn cases<'a>(corpus: &'a Value, section: &str, want: usize) -> &'a [Value] {
     cases
 }
 
-/// Where this port answers otherwise, on purpose, and what it answers.
-fn deviation(name: &str) -> Option<&'static str> {
-    Some(match name {
-        // Only a real `true` turns host key verification off.
-        "the host check turned off with a string"
-        | "the host check turned off with a table"
-        | "the host check turned off with a one" => {
-            "ssh_connector requires known_hosts for session 'sess-1' connecting to 127.0.0.1; \
-             set connector_config.known_hosts to a known_hosts file path, \
-             or set insecure_no_host_check=true to disable host key verification"
-        }
-        // File paths, in effect: the reference's asyncssh opens them.
-        "several keys named"
-        | "one key named as a list"
-        | "a list of keys with a hole in it"
-        | "no keys at all" => "unknown ssh connector_config keys: ['client_keys']",
-        // A viewer is not shown what the URL keeps secret.
-        "an endpoint with a port and a query" => "url: wss://feed.example:8443/s?[REDACTED]",
-        "an endpoint carrying credentials" => "url: wss://feed.example/s",
-        _ => return None,
-    })
-}
-
 #[test]
 fn configurations_are_taken_as_the_reference_takes_them() {
-    let mut deviations = 0;
     for (kind, file, count) in [
         ("telnet", "telnetconnector_golden.json", 14),
-        ("ssh", "sshconnector_golden.json", 31),
-        ("websocket", "wsconnector_golden.json", 18),
+        ("ssh", "sshconnector_golden.json", 40),
+        ("websocket", "wsconnector_golden.json", 21),
     ] {
         for case in cases(&corpus(file), "config_cases", count) {
             let name = case["name"].as_str().expect("a name");
@@ -63,11 +44,6 @@ fn configurations_are_taken_as_the_reference_takes_them() {
                 Ok(connector) => connector.analysis(),
                 Err(error) => error.to_string(),
             };
-            if let Some(want) = deviation(name) {
-                deviations += 1;
-                assert!(got.contains(want), "{name}: {got}");
-                continue;
-            }
             let want = if case["error"].is_null() {
                 &case["analysis"]
             } else {
@@ -76,7 +52,6 @@ fn configurations_are_taken_as_the_reference_takes_them() {
             assert_eq!(&got, want, "{kind}: {name}");
         }
     }
-    assert_eq!(deviations, 9);
 }
 
 #[test]
@@ -107,7 +82,7 @@ fn names_nobody_defined_are_refused_alike() {
 fn urls_are_divided_alike() {
     let corpus = corpus("wsconnector_golden.json");
     let urls = corpus["parsed_urls"].as_object().expect("urls");
-    assert_eq!(urls.len(), 11);
+    assert_eq!(urls.len(), 14);
     for (text, want) in urls {
         let dialed = want["scheme"] == "ws" || want["scheme"] == "wss";
         match WsUrl::parse(text) {
@@ -172,14 +147,21 @@ fn received(chunk: &Value) -> Result<Vec<u8>, TransportError> {
     Ok(TextEncoding::Latin1.encode(text.expect("data")))
 }
 
-async fn replay(connector: TransportConnector, encoding: SendEncoding, case: &Value, chunks: &str) {
+async fn replay(connector: TransportConnector, encoding: SendEncoding, case: &Value) {
     let name = case["name"].as_str().expect("a name");
     let fake = Arc::new(Fake::default());
     let dialed = Arc::clone(&fake);
-    let build = move || session_with(Arc::clone(&dialed), target(false), encoding);
+    let build = move || {
+        session_with(
+            Arc::clone(&dialed),
+            target(false),
+            encoding,
+            Encoding::Cp437,
+        )
+    };
     let connector = connector.with_build(Box::new(build));
     connector.start().await.expect("start");
-    for chunk in case[chunks].as_array().expect("chunks") {
+    for chunk in case["chunks"].as_array().expect("chunks") {
         fake.queue(received(chunk));
     }
     let want = output(case);
@@ -190,16 +172,16 @@ async fn replay(connector: TransportConnector, encoding: SendEncoding, case: &Va
     .await;
     act(&connector, name).await;
     assert_eq!(connector.analysis(), case["analysis"], "{name}");
-    // Bytes were written one character each here too, but for what the
-    // reference's WebSocket sends as text.
+    // Bytes were written one character each here too.
     let sent: Vec<String> = lock(&fake.sent)
         .iter()
-        .map(|data| match chunks {
-            "frames" => String::from_utf8(data.clone()).expect("text"),
-            _ => data.iter().map(|&b| char::from(b)).collect(),
-        })
+        .map(|data| data.iter().map(|&b| char::from(b)).collect())
         .collect();
     assert_eq!(json!(sent), case["sent"], "{name}");
+    was_cleared(&connector, name);
+}
+
+fn was_cleared(connector: &dyn Connector, name: &str) {
     if name == "the screen cleared" {
         assert!(connector.events().is_empty());
         assert_eq!(connector.snapshot().screen.trim(), "");
@@ -211,7 +193,7 @@ async fn telnet_sessions_replay() {
     let corpus = corpus("telnetconnector_golden.json");
     for case in cases(&corpus, "drive_cases", 20) {
         let connector = remote::telnet("sess-1", &config(&case["config"])).expect("built");
-        replay(connector, SendEncoding::Cp437, case, "chunks").await;
+        replay(connector, SendEncoding::Cp437, case).await;
     }
     refuses_a_mode(&corpus, &remote::telnet("s", &Map::new()).expect("built"));
 }
@@ -223,27 +205,89 @@ async fn ssh_sessions_replay() {
         let mut config = config(&case["config"]);
         config.insert("insecure_no_host_check".into(), true.into());
         let connector = remote::ssh("sess-1", &config).expect("built");
-        replay(connector, SendEncoding::Utf8, case, "chunks").await;
+        replay(connector, SendEncoding::Utf8, case).await;
     }
+}
+
+/// An upstream that says what `frames` hold, closing where they do, and tells
+/// what it was sent.
+async fn upstream(frames: Vec<Value>) -> (String, UnboundedReceiver<String>) {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("bind");
+    let address = listener.local_addr().expect("an address");
+    let (tell, told) = unbounded_channel();
+    tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.expect("a connection");
+        let mut peer = tokio_tungstenite::accept_async(stream).await.expect("open");
+        for frame in frames {
+            if frame.get("closed").is_some() {
+                peer.close(None).await.expect("close");
+                continue;
+            }
+            let message = if frame["binary"] == true {
+                // Bytes were written one character each.
+                Message::binary(received(&frame).expect("bytes"))
+            } else {
+                Message::text(frame["data"].as_str().expect("text"))
+            };
+            peer.send(message).await.expect("send");
+        }
+        while let Some(Ok(message)) = peer.next().await {
+            if let Message::Text(text) = message {
+                let _ = tell.send(text.to_string());
+            }
+        }
+    });
+    (format!("ws://{address}/session"), told)
 }
 
 #[tokio::test]
 async fn websocket_sessions_replay() {
     let corpus = corpus("wsconnector_golden.json");
-    let mut skipped = 0;
     for case in cases(&corpus, "drive_cases", 23) {
-        // The reference shows text frames as they are; here, as in Go, every
-        // frame is terminal bytes, and these are drawn as CP437.
-        if case["name"] == "a text frame with characters outside ASCII" {
-            skipped += 1;
-            continue;
+        let name = case["name"].as_str().expect("a name");
+        let config = config(&case["config"]);
+        let keys: Vec<&str> = config.keys().map(String::as_str).collect();
+        let config = Config::new("websocket", &config, &keys).expect("known keys");
+        let frames = case["frames"].as_array().expect("frames").clone();
+        let (dial, mut told) = upstream(frames).await;
+        // Shown as the corpus's upstream, but dialed at this one.
+        let mut url = WsUrl::parse(corpus["url"].as_str().expect("a url")).expect("a url");
+        url.host = "127.0.0.1".to_owned();
+        url.dial = dial;
+        let connector = remote::websocket_to("sess-1", &config, url).expect("built");
+        connector.start().await.expect("start");
+        let want = output(case);
+        let connected = case["connected"].as_bool().expect("a bool");
+        eventually(name, || {
+            let events = connector.events().into_iter();
+            let text: Vec<u8> = events.flat_map(|event| event.data).collect();
+            text == want.as_bytes() && connector.is_connected() == connected
+        })
+        .await;
+        act(&connector, name).await;
+        assert_eq!(connector.analysis(), case["analysis"], "{name}");
+        was_cleared(&connector, name);
+        if name == "a text frame with characters outside ASCII" {
+            shows(&connector, "h\u{e9}llo \u{2603}").await;
         }
-        let mut config = config(&case["config"]);
-        config.insert("url".into(), corpus["url"].clone());
-        let connector = remote::websocket("sess-1", &config).expect("built");
-        replay(connector, SendEncoding::Utf8, case, "frames").await;
+        connector.stop().await.expect("stop");
+        let mut sent = Vec::new();
+        while let Some(text) = told.recv().await {
+            sent.push(text);
+        }
+        assert_eq!(json!(sent), case["sent"], "{name}");
     }
-    assert_eq!(skipped, 1);
+}
+
+/// Python's `websockets` refuses such a URL, but only as it is dialed.
+#[tokio::test]
+async fn a_url_with_half_a_login_is_not_dialed() {
+    let value = config(&json!({"url": "ws://token@127.0.0.1:1/"}));
+    let connector = remote::websocket("sess-1", &value).expect("built");
+    let error = connector.start().await.expect_err("no password");
+    let error = error.to_string();
+    assert!(error.contains("without a password"), "{error}");
+    assert!(!error.contains("token"), "{error}");
 }
 
 fn refuses_a_mode(corpus: &Value, connector: &dyn Connector) {

@@ -29,7 +29,7 @@ async fn registrar(status: &str, body: &str) -> (String, Requests) {
         "HTTP/1.1 {status}\r\ncontent-length: {}\r\n\r\n{body}",
         body.len()
     );
-    let (port, requests) = origin(Box::leak(answer.into_boxed_str())).await;
+    let (port, requests) = origin(answer).await;
     (format!("http://127.0.0.1:{port}"), requests)
 }
 

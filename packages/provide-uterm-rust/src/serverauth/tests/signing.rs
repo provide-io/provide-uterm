@@ -11,7 +11,6 @@ use super::{KEY, NOW};
 
 #[test]
 fn a_timestamp_must_be_a_finite_number() {
-    // In the reference `nan` passes: no comparison with it is true.
     for timestamp in ["nan", "NaN", "inf", "-inf", "infinity", "1e999", "", "0x5"] {
         let signature = build_webhook_signature(KEY, b"body", timestamp);
         let fresh = verify_webhook_signature(KEY, b"body", Some(&signature), Some(timestamp), NOW);

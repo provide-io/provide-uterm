@@ -46,11 +46,11 @@ func spawnPTY(
 
 	attrs := &syscall.SysProcAttr{Setsid: true, Setctty: true}
 	if resolved != nil {
-		uid, err := osID(resolved.UID)
+		uid, err := osID("uid", resolved.UID)
 		if err != nil {
 			return nil, err
 		}
-		gid, err := osID(resolved.GID)
+		gid, err := osID("gid", resolved.GID)
 		if err != nil {
 			return nil, err
 		}

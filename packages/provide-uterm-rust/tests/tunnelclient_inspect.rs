@@ -9,6 +9,7 @@
 
 mod tunnelclient_support;
 
+use std::io::Write as _;
 use std::sync::{Arc, Mutex};
 
 use provide_uterm::tunnelclient::*;
@@ -100,7 +101,7 @@ async fn proxies_and_reports_both_directions() {
     assert_eq!(sent["type"], "http_req");
     assert_eq!(sent["id"], "r1");
     assert_eq!(sent["method"], "GET");
-    assert_eq!(sent["url"], "/ping me?x=1");
+    assert_eq!(sent["url"], "/ping%20me?x=1");
     assert_eq!(sent["headers"]["x-a"], "2");
     assert_eq!(sent["intercepted"], false);
     assert_eq!(sent["body_size"], 0);
@@ -131,9 +132,9 @@ async fn proxies_and_reports_both_directions() {
         "{head}"
     );
     let lines = proxy.log.lock().expect("log").clone();
-    assert!(lines[0].starts_with("\u{2192} GET /ping me"), "{lines:?}");
+    assert!(lines[0].starts_with("\u{2192} GET /ping%20me"), "{lines:?}");
     assert!(
-        lines[1].starts_with("\u{2190} 200 GET /ping me"),
+        lines[1].starts_with("\u{2190} 200 GET /ping%20me"),
         "{lines:?}"
     );
     proxy.finish().await;
@@ -147,7 +148,7 @@ async fn an_escape_in_the_path_does_not_reach_a_terminal() {
     let request = tokio::spawn(async move {
         roundtrip(
             port,
-            "GET /%1b]0;pwn%07 HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n",
+            "GET /%1b]0;pwn%07%3F HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n",
         )
         .await
     });
@@ -160,7 +161,8 @@ async fn an_escape_in_the_path_does_not_reach_a_terminal() {
     }
     request.await.expect("join");
     for line in terminal {
-        assert!(!line.contains(&0x1b) && !line.contains(&0x07), "{line:?}");
+        let line = String::from_utf8(line).expect("text");
+        assert!(line.contains("GET /%1b]0;pwn%07%3F ("), "{line:?}");
     }
     proxy.finish().await;
 }
@@ -331,6 +333,68 @@ async fn redirects_are_passed_through_and_head_keeps_its_length() {
     );
     assert!(response.contains("content-length: 7"), "{response}");
     proxy.finish().await;
+}
+
+/// The reference's rows, each sent by a real target. hyper groups lines by name
+/// and counts the body itself, neither of which changes what they say.
+#[tokio::test]
+async fn response_headers_golden() {
+    let golden = include_str!("../../provide-uterm-ts/testdata/security_inspect_golden.json");
+    let golden: Value = serde_json::from_str(golden).expect("golden");
+    let rows = golden["response_headers"].as_array().expect("rows");
+    assert_eq!(rows.len(), 6);
+    let lines = |key: &Value| -> Vec<(String, String)> {
+        let pairs = key.as_array().expect("lines").iter();
+        pairs
+            .map(|pair| {
+                let text = |i: usize| pair[i].as_str().expect("text").to_owned();
+                (text(0).to_lowercase(), text(1))
+            })
+            .collect()
+    };
+    for row in rows {
+        let mut answer = b"HTTP/1.1 200 OK\r\n".to_vec();
+        for (name, value) in lines(&row["headers"]) {
+            answer.extend(format!("{name}: {value}\r\n").into_bytes());
+        }
+        answer.extend(b"\r\n");
+        match row["name"].as_str().expect("name") {
+            "an encoded body" => {
+                let mut gzip = flate2::GzBuilder::new()
+                    .filename("sample")
+                    .write(Vec::new(), flate2::Compression::best());
+                gzip.write_all(b"ok").expect("gzip");
+                let body = gzip.finish().expect("gzip");
+                assert_eq!(body.len(), 29);
+                answer.extend(body);
+            }
+            "a chunked body" => answer.extend(b"2\r\nok\r\n0\r\n\r\n"),
+            _ => answer.extend(b"ok"),
+        }
+        let (target, _seen) = origin(answer).await;
+        let proxy = proxy(target, false, ProxyLimits::default()).await;
+        let request = "GET / HTTP/1.1\r\nHost: h\r\nConnection: close\r\n\r\n";
+        let response = roundtrip(proxy.port, request).await;
+        let (head, body) = response.split_once("\r\n\r\n").expect("response");
+        assert_eq!(body, "ok", "{response}");
+        let mut got: Vec<(String, String)> = head
+            .lines()
+            .skip(1)
+            .map(|line| line.split_once(": ").expect("header"))
+            .map(|(name, value)| (name.to_lowercase(), value.to_owned()))
+            .filter(|(name, _)| name != "date" && name != "connection")
+            .collect();
+        let mut want = lines(&row["forwarded"]);
+        let length = ("content-length".to_owned(), "2".to_owned());
+        if !want.contains(&length) {
+            want.push(length);
+        }
+        // Stable: lines of one name keep their order.
+        got.sort_by(|a, b| a.0.cmp(&b.0));
+        want.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(got, want, "{}", row["name"]);
+        proxy.finish().await;
+    }
 }
 
 #[tokio::test]

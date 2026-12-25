@@ -145,10 +145,8 @@ func (s *WebhookRecordingStore) post(sessionID, action string, payload map[strin
 	if err != nil {
 		return
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.URL, bytes.NewReader(body))
-	if err != nil {
-		return
-	}
+	// The egress guard has parsed this URL already, so building cannot fail.
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, s.URL, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	s.authorize(req)
 	if resp, err := s.client.Do(req); err == nil {
@@ -167,10 +165,8 @@ func (s *WebhookRecordingStore) get(sessionID, action string, params url.Values)
 	if len(params) > 0 {
 		target += "?" + params.Encode()
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
-	if err != nil {
-		return nil
-	}
+	// The egress guard has parsed this URL already, so building cannot fail.
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	s.authorize(req)
 	resp, err := s.client.Do(req)
 	if err != nil {

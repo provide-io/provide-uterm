@@ -14,7 +14,7 @@
 //! input ends the connection or is ignored, and nothing it sends can panic the
 //! worker.
 
-mod coerce;
+pub(crate) mod coerce;
 mod config;
 mod contracts;
 mod coordinator;

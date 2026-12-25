@@ -8,9 +8,11 @@ package deckmux
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -431,7 +433,8 @@ func checkPresenceSize(field string, value any) error {
 }
 
 // pythonJSONSize returns len(json.dumps(v)): the canonical encoding plus the
-// space its default separators put after each "," and ":".
+// space its default separators put after each "," and ":". It fails for a value
+// that json.dumps(v, allow_nan=False) refuses.
 func pythonJSONSize(v any) (int, error) {
 	// Round-trip first, so values built in Go reduce to the decoded JSON types.
 	raw, err := json.Marshal(v)
@@ -442,8 +445,35 @@ func pythonJSONSize(v any) (int, error) {
 	dec.UseNumber()
 	var decoded any
 	_ = dec.Decode(&decoded) // json.Marshal output always decodes
+	if !finiteNumbers(decoded) {
+		return 0, errors.New("not a JSON number")
+	}
 	text, _ := ctrlmsg.CanonicalJSON(decoded)
 	return len(text) + countSeparators(decoded), nil
+}
+
+// finiteNumbers reports whether every number in a decoded value is one JSON can
+// carry back out. 1e400 decodes to Python's infinity, which re-encodes to a bare
+// Infinity that no viewer's decoder accepts; an integer has no such limit.
+func finiteNumbers(v any) bool {
+	switch x := v.(type) {
+	case json.Number:
+		_, err := x.Float64()
+		return err == nil || !strings.ContainsAny(string(x), ".eE")
+	case map[string]any:
+		for _, item := range x {
+			if !finiteNumbers(item) {
+				return false
+			}
+		}
+	case []any:
+		for _, item := range x {
+			if !finiteNumbers(item) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // countSeparators counts the "," and ":" that structure v's JSON encoding.

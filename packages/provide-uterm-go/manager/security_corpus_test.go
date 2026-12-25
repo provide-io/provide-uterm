@@ -1,0 +1,156 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+package manager
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"reflect"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// securityCorpus decodes one section of a security_*_golden.json corpus,
+// recorded from the reference beside the TypeScript port.
+func securityCorpus(t *testing.T, name, section string, into any) {
+	t.Helper()
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/security_" + name + "_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &corpus); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(corpus[section], into); err != nil {
+		t.Fatalf("%s: %v", section, err)
+	}
+	if reflect.ValueOf(into).Elem().Len() == 0 {
+		t.Fatalf("%s has no rows", section)
+	}
+}
+
+// TestWebhookSpawnAllowCorpus: only the JSON literal true lets an agent spawn.
+func TestWebhookSpawnAllowCorpus(t *testing.T) {
+	var rows []struct {
+		Name    string
+		Body    string
+		Allowed bool
+	}
+	securityCorpus(t, "identity", "webhook_allow", &rows)
+	for _, row := range rows {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(row.Body))
+		}))
+		got := NewWebhookAgentSpawnPolicyGate(srv.URL, "", 2).InterceptSpawn(context.Background(), "a", "c", nil)
+		srv.Close()
+		if got != row.Allowed {
+			t.Errorf("%s: %s allowed = %v", row.Name, row.Body, got)
+		}
+	}
+}
+
+// TestAgentIDCorpus: an agent id names a log file and is a worker argument, so
+// anything but a plain word is refused before a process or a file exists.
+func TestAgentIDCorpus(t *testing.T) {
+	var rows []struct {
+		ID       string
+		Accepted bool
+	}
+	securityCorpus(t, "platform", "agent_ids", &rows)
+	for _, row := range rows {
+		m := testManager(t, scriptCmd("exit 0"))
+		_, err := m.PM.SpawnAgent(context.Background(), writeConfig(t, m, "agent.yaml"), row.ID)
+		if (err == nil) != row.Accepted {
+			t.Errorf("%q: %v, want accepted = %v", row.ID, err, row.Accepted)
+		}
+		if _, statErr := os.Stat(m.Config.LogDir); row.Accepted == os.IsNotExist(statErr) {
+			t.Errorf("%q: log directory: %v", row.ID, statErr)
+		}
+	}
+}
+
+// bystander starts a process the manager knows nothing of and returns its pid
+// and a check that it is still running.
+func bystander(t *testing.T) (int, func() bool) {
+	t.Helper()
+	cmd := exec.Command("sleep", "30")
+	cmd.SysProcAttr = newSysProcAttr()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	exited := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(exited) }()
+	t.Cleanup(func() { _ = cmd.Process.Kill(); <-exited })
+	return cmd.Process.Pid, func() bool {
+		select {
+		case <-exited:
+			return false
+		case <-time.After(200 * time.Millisecond):
+			return true
+		}
+	}
+}
+
+// TestAgentStopCorpus: only a process the manager started is signalled. The pid
+// in the agent record is the worker's own claim, so a claim that names another
+// process (the corpus's 4242, a live bystander here) must not reach it, whether
+// the agent is killed or respawned for being bust.
+func TestAgentStopCorpus(t *testing.T) {
+	var rows []struct {
+		Name        string
+		SpawnedPID  *int `json:"spawned_pid"`
+		ReportedPID int  `json:"reported_pid"`
+		Signalled   []struct {
+			PID    int
+			Signal string
+		}
+		State string
+	}
+	securityCorpus(t, "platform", "agent_stop", &rows)
+	stops := map[string]func(*AgentManager){
+		"kill": func(m *AgentManager) { m.PM.KillAgent("agent_001") },
+		"bust": func(m *AgentManager) { m.PM.handleBustRespawn() },
+	}
+	for _, row := range rows {
+		for how, stop := range stops {
+			m := testManager(t, nil)
+			m.BustRespawn = true
+			agent := newAgentStatus("agent_001")
+			agent.State = "running"
+			agent.Extra["activity_context"] = "bust"
+			agent.PID = intPtr(row.ReportedPID)
+			alive := func() bool { return true }
+			if row.ReportedPID == 4242 {
+				var pid int
+				pid, alive = bystander(t)
+				agent.PID = intPtr(pid)
+			}
+			m.Agents["agent_001"] = agent
+			proc := &fakeProc{}
+			if row.SpawnedPID != nil {
+				proc.pid = *row.SpawnedPID
+				m.Processes["agent_001"] = proc
+			}
+			stop(m)
+			sent := proc.sent()
+			if len(sent) != len(row.Signalled) || (len(sent) == 1 && (sent[0] != syscall.SIGTERM || row.Signalled[0].Signal != "SIGTERM" || row.Signalled[0].PID != proc.pid)) {
+				t.Errorf("%s (%s): signalled %v, want %v", row.Name, how, sent, row.Signalled)
+			}
+			if !alive() {
+				t.Errorf("%s (%s): a process the manager never started was killed", row.Name, how)
+			}
+			if got := m.agentState("agent_001"); got != row.State {
+				t.Errorf("%s (%s): state %q, want %q", row.Name, how, got, row.State)
+			}
+		}
+	}
+}

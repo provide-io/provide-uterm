@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -19,13 +20,43 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
 )
 
-// hopHeadersOut are stripped from the request before forwarding upstream
-// (matching inspect.py's fwd_headers filter).
-var hopHeadersOut = map[string]struct{}{"host": {}, "transfer-encoding": {}}
+// connectionRequestHeaders are settled by the proxy for its own connections, so
+// they are not passed on: the client sets the first for the target and the last
+// from the body actually sent, which an interceptor may have replaced. Port of
+// http_proxy's _CONNECTION_REQUEST_HEADERS.
+var connectionRequestHeaders = map[string]struct{}{"host": {}, "transfer-encoding": {}, "content-length": {}}
 
-// respStripHeaders are removed from the upstream response before it is written
-// back to the local client (matching inspect.py's resp_headers filter).
-var respStripHeaders = map[string]struct{}{"transfer-encoding": {}, "content-encoding": {}}
+// requestPath returns the path of a request as it was sent, with anything a
+// terminal might obey percent-encoded. r.URL.Path is percent-decoded: forwarding
+// it turns %3F into the start of a query, and printing it hands the terminal
+// whatever %1B began. Port of http_proxy.request_path.
+func requestPath(r *http.Request) string {
+	path, _, _ := strings.Cut(r.RequestURI, "?")
+	if !strings.HasPrefix(path, "/") {
+		path = r.URL.EscapedPath() // a full URL on the request line, or no line at all
+	}
+	return tunnelclient.PrintableASCII(path)
+}
+
+// urlDelimiters encodes the printable characters that a URL parser would cut a
+// path at or re-encode the whole path for, so that it is asked for as it stands.
+var urlDelimiters = strings.NewReplacer(
+	"#", "%23", `"`, "%22", "<", "%3C", ">", "%3E", `\`, "%5C", "^", "%5E", "`", "%60", "{", "%7B", "|", "%7C", "}", "%7D",
+)
+
+// forwardedResponseHeaders returns the headers of a response that are passed
+// back, every line of a repeated one. The body is passed back decoded, so a
+// length that counted its encoded form goes with the Content-Encoding it
+// belonged to. Port of http_proxy.forwarded_response_headers.
+func forwardedResponseHeaders(headers http.Header) http.Header {
+	out := headers.Clone()
+	if out.Get("Content-Encoding") != "" {
+		out.Del("Content-Length")
+	}
+	out.Del("Content-Encoding")
+	out.Del("Transfer-Encoding")
+	return out
+}
 
 // handle is the reverse-proxy handler: it inspects, optionally intercepts, then
 // forwards the request to the local target and relays the response. It is the Go
@@ -34,11 +65,11 @@ func (s *inspectSession) handle(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	reqBody, _ := io.ReadAll(r.Body)
 	method := r.Method
-	path := r.URL.Path
+	path := requestPath(r)
 	qs := r.URL.RawQuery
-	targetURL := fmt.Sprintf("http://127.0.0.1:%d%s", s.targetPort, path)
+	targetURL := fmt.Sprintf("http://127.0.0.1:%d%s", s.targetPort, urlDelimiters.Replace(path))
 	if qs != "" {
-		targetURL += "?" + qs
+		targetURL += "?" + strings.ReplaceAll(qs, "#", "%23")
 	}
 	reqHeaders := flattenHeaders(r.Header)
 	reqCT := reqHeaders["content-type"]
@@ -64,7 +95,7 @@ func (s *inspectSession) handle(w http.ResponseWriter, r *http.Request) {
 		_ = s.client.SendData(ctx, []byte(logLine+"\n"), tunnelclient.ChannelData)
 	}
 
-	fwdHeaders := filterHeaders(reqHeaders, hopHeadersOut)
+	fwdHeaders := filterHeaders(reqHeaders, connectionRequestHeaders)
 	fwdBody := reqBody
 
 	if s.gate.Enabled() && s.gate.InspectEnabled() {
@@ -108,6 +139,9 @@ func (s *inspectSession) forward(ctx context.Context, w http.ResponseWriter, fr 
 	for k, v := range fr.headers {
 		req.Header.Set(k, v)
 	}
+	// Left to the client, which then decodes the body it asked for: one that came
+	// back in an encoding this request named would be passed on still encoded.
+	req.Header.Del("Accept-Encoding")
 	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse // httpx does not follow redirects by default
 	}}
@@ -136,14 +170,7 @@ func (s *inspectSession) forward(ctx context.Context, w http.ResponseWriter, fr 
 		_ = s.client.SendData(ctx, []byte(logLine+"\n"), tunnelclient.ChannelData)
 	}
 
-	for k, vals := range upstream.Header {
-		if _, strip := respStripHeaders[strings.ToLower(k)]; strip {
-			continue
-		}
-		for _, v := range vals {
-			w.Header().Add(k, v)
-		}
-	}
+	maps.Copy(w.Header(), forwardedResponseHeaders(upstream.Header))
 	w.WriteHeader(upstream.StatusCode)
 	_, _ = w.Write(respBody)
 }

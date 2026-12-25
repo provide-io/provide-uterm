@@ -162,7 +162,7 @@ func TestRegisterBrowserDeferBroadcast(t *testing.T) {
 	pending := h.startupPendingBrowsers[ws]
 	h.lock.Unlock()
 	mustTrue(t, pending, "deferred broadcast marks startup pending")
-	h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
+	_ = h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
 	h.lock.Lock()
 	pending = h.startupPendingBrowsers[ws]
 	h.lock.Unlock()

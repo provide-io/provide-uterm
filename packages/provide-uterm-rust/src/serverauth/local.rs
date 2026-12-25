@@ -215,8 +215,9 @@ impl LocalIdentityProvider {
     }
 
     /// The principal the headers name, or the cookies when no identity header
-    /// is there. The two are not mixed: a proxy that sends a user without a
-    /// role must not leave the role to a cookie the browser made up.
+    /// is there, not even an empty one. The two are not mixed: a proxy that
+    /// sends a user without a role must not leave the role to a cookie the
+    /// browser made up.
     pub(super) fn principal_from_headers(&self, request: &AuthRequest) -> Principal {
         let auth = &self.auth;
         let names = [
@@ -228,9 +229,9 @@ impl LocalIdentityProvider {
             warn("header_auth_rejected_repeated_header");
             return anonymous();
         }
-        let headers = names.map(|name| request.header(name).map(strip).filter(|v| !v.is_empty()));
+        let headers = names.map(|name| request.header(name).map(strip));
         let [principal, role, tenant] = if headers.iter().any(Option::is_some) {
-            headers
+            headers.map(|value| value.filter(|value| !value.is_empty()))
         } else {
             [
                 &auth.principal_cookie,
@@ -367,15 +368,14 @@ impl IdentityProvider for LocalIdentityProvider {
     }
 }
 
-/// Reads the claim that confines an admin to one session. The reference drops
-/// a malformed one and so makes the bearer an admin of every session; here
-/// the token is refused.
+/// Reads the claim that confines an admin to one session. A malformed one, null
+/// included, refuses the token: the issuer meant to confine its bearer, who
+/// must not become an admin of every session instead.
 fn admin_session_scope(claim: Option<&Value>) -> Result<Option<String>, JwtError> {
-    let Some(claim) = claim.filter(|claim| !claim.is_null()) else {
+    let Some(claim) = claim else {
         return Ok(None);
     };
-    let text = str_value(claim);
-    let text = strip(&text);
+    let text = strip(claim.as_str().unwrap_or_default());
     let valid = (1..=MAX_SESSION_SCOPE_BYTES).contains(&text.len())
         && text
             .bytes()
