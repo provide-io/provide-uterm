@@ -915,9 +915,13 @@ class TestRecording:
         assert result == {"bytes": 7, "enabled": True}
         recstore.recording_meta.assert_awaited_once_with("a")
 
-    async def test_recording_path_delegates(self, recstore: MagicMock) -> None:
-        reg = _make_registry(recstore=recstore)
+    async def test_recording_path_flushes_then_delegates(self, runtime: MagicMock, recstore: MagicMock) -> None:
+        """A download has what was recorded before it was asked for."""
+        reg = _make_registry([_session("a")], recstore=recstore)
+        reg._runtimes["a"] = runtime
+        runtime.flush_recording.side_effect = lambda: recstore.get_path.assert_not_awaited()
         assert await reg.recording_path("a") == "/rec/path"
+        runtime.flush_recording.assert_awaited_once()
         recstore.get_path.assert_awaited_once_with("a")
 
     async def test_recording_entries_flushes_then_reads(self, runtime: MagicMock, recstore: MagicMock) -> None:

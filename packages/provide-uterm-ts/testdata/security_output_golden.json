@@ -437,6 +437,22 @@
       "title": "\u00e9 \u2028 '\"\\"
     }
   ],
+  "recording_reads": [
+    {
+      "events": [
+        "log_start",
+        "note"
+      ],
+      "read": "entries"
+    },
+    {
+      "events": [
+        "log_start",
+        "note"
+      ],
+      "read": "download"
+    }
+  ],
   "startup_window": [
     {
       "broadcast": [

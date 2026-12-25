@@ -40,8 +40,7 @@ from provide.uterm.server.runtime import HostedSessionRuntime
 
 logger = get_logger(__name__)
 
-# How long a create waits for a teardown holding its id (see
-# SessionRegistry._reserve_for_create).
+# How long a create waits for a teardown holding its id (_reserve_for_create).
 _RESERVED_ID_WAIT_S = 15.0
 
 # How long a removal waits for the session's runtime to stop before it retires
@@ -763,6 +762,7 @@ class SessionRegistry:
         return {**meta, "enabled": enabled}
 
     async def recording_path(self, session_id: str) -> Path | None:
+        await self._flush_runtime_recording(session_id)
         return await self._recording_store.get_path(session_id)
 
     async def recording_entries(

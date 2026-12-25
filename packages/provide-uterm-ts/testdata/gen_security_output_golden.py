@@ -19,6 +19,8 @@
   ``GET /worker/{id}/hijack/{hid}/events``, and a session webhook, which reads as
   whoever registered it. ``pattern`` filters what the reader is shown, never
   what is stored, or it would tell what the policy hides.
+* ``recording_reads``: the events each way to read a running session's recording
+  shows right after ``note`` was recorded, before the recorder's own flush.
 * ``page_bootstrap``: the script element a page carries its data in, for a
   session called ``title``. No ``<`` survives in ``element`` between its tags.
 
@@ -34,6 +36,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -42,13 +45,15 @@ from unittest import mock
 from fastapi import Request
 
 from provide.uterm.control_channel import ControlFrameDecoder
+from provide.uterm.recording import LocalFileRecordingStore
 from provide.uterm.server.bridge.hub import EventBus, TermHub
 from provide.uterm.server.bridge.hub.ext import RedactionRule
 from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.bridge.routes.rest import _hijack_snapshot
-from provide.uterm.server.models import RecordingConfig
+from provide.uterm.server.models import RecordingConfig, SessionDefinition
 from provide.uterm.server.registry import SessionRegistry
 from provide.uterm.server.ui import _bootstrap_tag
+from provide.uterm.session_logger import SessionLogger
 
 OUT = Path(__file__).with_name("security_output_golden.json")
 
@@ -192,6 +197,26 @@ async def _event_case(name: str, role: str, governed: bool, pattern: str | None)
     return {"name": name, "role": role, "policy": policy, "pattern": pattern, "seen": seen}
 
 
+async def _recording_case(read: str) -> dict[str, Any]:
+    with tempfile.TemporaryDirectory() as directory:
+        store = LocalFileRecordingStore(Path(directory))
+        session = SessionDefinition(session_id="s1", display_name="s1", connector_type="shell")
+        registry = SessionRegistry(
+            [session], hub=TermHub(), public_base_url="", recording=RecordingConfig(), recording_store=store
+        )
+        recorder = SessionLogger(store)
+        registry._runtime_for(session)._logger = recorder
+        await recorder.start("s1")
+        await recorder.log_event("note", {})
+        if read == "download":
+            path = await registry.recording_path("s1")
+            shown = [json.loads(line) for line in path.read_text().splitlines()] if path else []
+        else:
+            shown = await registry.recording_entries("s1")
+        await recorder.stop()
+    return {"read": read, "events": [entry["event"] for entry in shown]}
+
+
 def main() -> None:
     corpus = {
         "startup_window": [asyncio.run(_startup_case(*case)) for case in STARTUP_CASES],
@@ -200,6 +225,7 @@ def main() -> None:
             "published": [{"type": kind, "data": data} for kind, data in PUBLISHED],
             "cases": [asyncio.run(_event_case(*case)) for case in READERS],
         },
+        "recording_reads": [asyncio.run(_recording_case(read)) for read in ("entries", "download")],
         "page_bootstrap": [{"title": title, "element": _bootstrap_tag({"title": title})} for title in TITLES],
     }
     OUT.write_text(json.dumps(corpus, indent=2, sort_keys=True) + "\n", encoding="utf-8")
