@@ -54,6 +54,7 @@ func (s *Server) handleTunnelWS(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
+	arrival := s.deps.Hub.NextArrival()
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
 		return
@@ -62,9 +63,9 @@ func (s *Server) handleTunnelWS(w http.ResponseWriter, r *http.Request) {
 	wc := &tunnelWorkerConn{wsBase: wsBase{conn: conn}}
 
 	bg := context.Background()
-	prevHijacked, err := s.deps.Hub.RegisterWorkerWithTransport(bg, workerID, wc, true)
+	prevHijacked, err := s.deps.Hub.RegisterWorkerWithTransport(bg, workerID, wc, true, arrival)
 	if err != nil {
-		_ = conn.Close(websocket.StatusPolicyViolation, "worker registration rejected")
+		s.refuseWorker(conn, workerID, err)
 		return
 	}
 	s.deps.Hub.State.TouchActivity(workerID)

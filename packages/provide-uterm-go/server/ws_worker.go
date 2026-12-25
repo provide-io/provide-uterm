@@ -7,6 +7,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -57,6 +58,7 @@ func (s *Server) handleWorkerWS(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
+	arrival := s.deps.Hub.NextArrival()
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {
 		return
@@ -67,9 +69,9 @@ func (s *Server) handleWorkerWS(w http.ResponseWriter, r *http.Request) {
 	// A background context outlives the request so deregistration completes even
 	// after the socket is torn down.
 	bg := context.Background()
-	prevHijacked, err := s.deps.Hub.RegisterWorker(bg, workerID, wc)
+	prevHijacked, err := s.deps.Hub.RegisterWorkerWithTransport(bg, workerID, wc, false, arrival)
 	if err != nil {
-		_ = conn.Close(websocket.StatusPolicyViolation, "worker registration rejected")
+		s.refuseWorker(conn, workerID, err)
 		return
 	}
 	s.deps.Hub.State.TouchActivity(workerID)
@@ -97,6 +99,17 @@ func (s *Server) handleWorkerWS(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	_ = s.deps.Hub.PruneIfIdle(bg, workerID)
+}
+
+// refuseWorker hangs up on a worker that was not registered. One that a newer
+// connection of it has replaced is told goodbye, like one that is replaced later.
+func (s *Server) refuseWorker(conn *websocket.Conn, workerID string, why error) {
+	if errors.Is(why, hub.ErrWorkerReplaced) {
+		s.logger.Info("worker_replaced_before_registration", "worker_id", workerID)
+		_ = conn.Close(websocket.StatusNormalClosure, "")
+		return
+	}
+	_ = conn.Close(websocket.StatusPolicyViolation, "worker registration rejected")
 }
 
 // workerRecvLoop reads and dispatches inbound worker frames until the socket

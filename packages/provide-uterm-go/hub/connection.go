@@ -8,6 +8,7 @@ package hub
 import (
 	"context"
 	"crypto/subtle"
+	"errors"
 	"strings"
 )
 
@@ -79,13 +80,25 @@ func (c *ConnectionManager) hasWorkerToken() bool {
 // (prevWasHijacked, error); a full worker map for a brand-new worker id yields a
 // [WebSocketRejection] with code 1008.
 func (c *ConnectionManager) RegisterWorker(ctx context.Context, workerID string, ws WorkerWS) (bool, error) {
-	return c.RegisterWorkerWithTransport(ctx, workerID, ws, false)
+	return c.RegisterWorkerWithTransport(ctx, workerID, ws, false, c.hub.NextArrival())
 }
+
+// ErrWorkerReplaced reports that a newer connection of the worker stands, which an
+// older one is not to displace. Port of WorkerReplacedError.
+var ErrWorkerReplaced = errors.New("a newer connection of the worker stands")
+
+// NextArrival numbers the connections of workers in the order they arrive. A route
+// takes a number before it answers the upgrade, for the answer may take longer than
+// the worker waits: it comes back, and its older connection is registered after the
+// newer. Port of worker_arrivals.
+func (h *TermHub) NextArrival() uint64 { return h.arrivals.Add(1) }
 
 // RegisterWorkerWithTransport publishes the worker identity and wire codec in
 // one lock transition, so no input reservation can capture a mismatched codec.
+// arrival is the connection's [TermHub.NextArrival]; when one that arrived later
+// stands, the error is ErrWorkerReplaced.
 func (c *ConnectionManager) RegisterWorkerWithTransport(
-	ctx context.Context, workerID string, ws WorkerWS, isTunnel bool,
+	ctx context.Context, workerID string, ws WorkerWS, isTunnel bool, arrival uint64,
 ) (bool, error) {
 	hub := c.hub
 	for {
@@ -101,6 +114,10 @@ func (c *ConnectionManager) RegisterWorkerWithTransport(
 				return false, err
 			}
 			continue
+		}
+		if st.WorkerWS != nil && arrival < st.WorkerArrival {
+			hub.lock.Unlock()
+			return false, ErrWorkerReplaced
 		}
 		if hub.State.HasValidRESTLease(st) {
 			hub.lock.Unlock()
@@ -119,6 +136,7 @@ func (c *ConnectionManager) RegisterWorkerWithTransport(
 			st.clearDashboardOwner()
 		}
 		st.WorkerWS = ws
+		st.WorkerArrival = arrival
 		st.IsTunnelWorker = isTunnel
 		// A fresh socket has not announced its mode yet, whatever the previous
 		// one said. See WorkerTermState.HelloApplied.
