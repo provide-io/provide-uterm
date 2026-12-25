@@ -16,6 +16,10 @@
   ``padded_to`` bytes, is an answer (``taken``). One that is too long is none,
   and no more of it is read. For ``session_webhook`` and the others whose answer
   says nothing, the status alone counts, so the event is not sent again.
+* ``tunnel_endpoint``: what the tunnel client dials for the ``ws_endpoint`` a
+  relay answered, when its host resolves to ``resolved``. ``dialled`` is the
+  address, or null if none is; ``proxy`` the proxy it is asked for through, which
+  is left to resolve a name.
 * ``owner_hook``: what the PAM owner hook's ``answer`` says about a login, once
   its signature and nonce were right. ``refused`` leaves the session ownerless,
   as does an ``owner`` of null.
@@ -31,6 +35,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -38,6 +43,9 @@ from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 import httpx2
+import websockets
+from websockets.exceptions import InvalidURI
+from websockets.uri import parse_uri
 
 from provide.uterm.server import _http, egress
 from provide.uterm.server.auth_webhook import WebhookIdentityProvider
@@ -55,6 +63,7 @@ from provide.uterm.server.pam_owner_hook import (
 from provide.uterm.server.recording import WebhookRecordingStore
 from provide.uterm.server.webhook_signing import build_webhook_signature
 from provide.uterm.server.webhooks import WebhookConfig, WebhookManager
+from provide.uterm.tunnel.client import TunnelClient
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -286,6 +295,56 @@ async def _limit_case(webhook: str, ask: Callable[[], Awaitable[bool]], body: st
     return {"webhook": webhook, "body": body, "padded_to": padded_to, "taken": taken}
 
 
+# An address, so that nothing is looked up.
+PROXY = "http://192.0.2.99:3128"
+# (ws_endpoint, egress_proxy_url, what the name resolves to).
+TUNNEL_ENDPOINTS: list[tuple[str, str | None, tuple[str, ...]]] = [
+    ("wss://relay.example/t", None, ("192.0.2.1",)),
+    ("wss://relay.example:8443/t", None, ("192.0.2.1", "192.0.2.2")),
+    ("ws://relay.example/t", None, ("10.0.0.7",)),
+    ("wss://[2001:db8::1]:8443/t", None, ()),
+    ("wss://relay.example/t", None, ()),
+    ("wss://relay.example/t", None, ("169.254.169.254",)),
+    ("wss://relay.example/t", None, ("192.0.2.1", "169.254.169.254")),
+    ("wss://169.254.169.254/t", None, ()),
+    ("wss://[::ffff:169.254.169.254]/t", None, ()),
+    ("wss://relay.example/t", PROXY, ()),
+    ("ws://relay.example:8080/t", PROXY, ()),
+    ("wss://169.254.169.254/t", PROXY, ()),
+    ("wss://metadata.google.internal/t", PROXY, ()),
+    ("ws://127.0.0.1:8080/t", PROXY, ()),
+    ("https://relay.example/t", None, ("192.0.2.1",)),
+    ("wss:///t", None, ()),
+]
+
+
+async def _tunnel_endpoint_case(endpoint: str, proxy: str | None, resolved: tuple[str, ...]) -> dict[str, Any]:
+    dials: list[dict[str, Any]] = []
+
+    async def dial(url: str, *, host: str | None = None, proxy: str | None, **_options: Any) -> Any:
+        target = parse_uri(url)
+        dials.append(
+            {
+                "dialled": host or target.host,
+                "port": target.port,
+                "host": target.host,
+                "tls": target.secure,
+                "proxy": proxy,
+            }
+        )
+        return mock.AsyncMock()
+
+    with (
+        mock.patch.object(egress, "_resolve_cached", mock.AsyncMock(return_value=resolved)),
+        mock.patch.object(websockets, "connect", dial),
+    ):
+        # A refusal, or a URL that is not one of a WebSocket.
+        with contextlib.suppress(ValueError, InvalidURI):
+            await TunnelClient(endpoint, "token", egress_proxy_url=proxy).connect()
+    row = {"ws_endpoint": endpoint, "egress_proxy_url": proxy, "resolved": list(resolved)}
+    return {**row, **(dials[0] if dials else {"dialled": None})}
+
+
 def main() -> None:
     corpus = {
         "secret": SECRET,
@@ -295,6 +354,7 @@ def main() -> None:
             for asker in ASKERS
             for padded_to in (0, _http.MAX_ANSWER_BYTES, _http.MAX_ANSWER_BYTES + 1)
         ],
+        "tunnel_endpoint": [asyncio.run(_tunnel_endpoint_case(*case)) for case in TUNNEL_ENDPOINTS],
         "owner_hook": [_owner_case(answer) for answer in OWNER_ANSWERS],
         "ssh_keys": [_key_case(line) for line in KEY_LINES],
     }

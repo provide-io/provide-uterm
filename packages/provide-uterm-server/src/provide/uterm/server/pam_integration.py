@@ -398,7 +398,7 @@ async def _on_open(
             worker_token, ws_endpoint = result
             connector = _get_connector(registry, session_id)
             if connector is not None:
-                bridge = PamTunnelBridge(ws_endpoint, worker_token, connector)
+                bridge = PamTunnelBridge(ws_endpoint, worker_token, connector, egress_proxy_url=egress_proxy_url)
                 try:
                     await bridge.start()
                     bridges[session_id] = bridge

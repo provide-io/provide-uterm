@@ -601,5 +601,145 @@
       "fingerprint": null,
       "line": "password ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGtra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tr"
     }
+  ],
+  "tunnel_endpoint": [
+    {
+      "dialled": "192.0.2.1",
+      "egress_proxy_url": null,
+      "host": "relay.example",
+      "port": 443,
+      "proxy": null,
+      "resolved": [
+        "192.0.2.1"
+      ],
+      "tls": true,
+      "ws_endpoint": "wss://relay.example/t"
+    },
+    {
+      "dialled": "192.0.2.1",
+      "egress_proxy_url": null,
+      "host": "relay.example",
+      "port": 8443,
+      "proxy": null,
+      "resolved": [
+        "192.0.2.1",
+        "192.0.2.2"
+      ],
+      "tls": true,
+      "ws_endpoint": "wss://relay.example:8443/t"
+    },
+    {
+      "dialled": "10.0.0.7",
+      "egress_proxy_url": null,
+      "host": "relay.example",
+      "port": 80,
+      "proxy": null,
+      "resolved": [
+        "10.0.0.7"
+      ],
+      "tls": false,
+      "ws_endpoint": "ws://relay.example/t"
+    },
+    {
+      "dialled": "2001:db8::1",
+      "egress_proxy_url": null,
+      "host": "2001:db8::1",
+      "port": 8443,
+      "proxy": null,
+      "resolved": [],
+      "tls": true,
+      "ws_endpoint": "wss://[2001:db8::1]:8443/t"
+    },
+    {
+      "dialled": null,
+      "egress_proxy_url": null,
+      "resolved": [],
+      "ws_endpoint": "wss://relay.example/t"
+    },
+    {
+      "dialled": null,
+      "egress_proxy_url": null,
+      "resolved": [
+        "169.254.169.254"
+      ],
+      "ws_endpoint": "wss://relay.example/t"
+    },
+    {
+      "dialled": null,
+      "egress_proxy_url": null,
+      "resolved": [
+        "192.0.2.1",
+        "169.254.169.254"
+      ],
+      "ws_endpoint": "wss://relay.example/t"
+    },
+    {
+      "dialled": null,
+      "egress_proxy_url": null,
+      "resolved": [],
+      "ws_endpoint": "wss://169.254.169.254/t"
+    },
+    {
+      "dialled": null,
+      "egress_proxy_url": null,
+      "resolved": [],
+      "ws_endpoint": "wss://[::ffff:169.254.169.254]/t"
+    },
+    {
+      "dialled": "relay.example",
+      "egress_proxy_url": "http://192.0.2.99:3128",
+      "host": "relay.example",
+      "port": 443,
+      "proxy": "http://192.0.2.99:3128",
+      "resolved": [],
+      "tls": true,
+      "ws_endpoint": "wss://relay.example/t"
+    },
+    {
+      "dialled": "relay.example",
+      "egress_proxy_url": "http://192.0.2.99:3128",
+      "host": "relay.example",
+      "port": 8080,
+      "proxy": "http://192.0.2.99:3128",
+      "resolved": [],
+      "tls": false,
+      "ws_endpoint": "ws://relay.example:8080/t"
+    },
+    {
+      "dialled": null,
+      "egress_proxy_url": "http://192.0.2.99:3128",
+      "resolved": [],
+      "ws_endpoint": "wss://169.254.169.254/t"
+    },
+    {
+      "dialled": null,
+      "egress_proxy_url": "http://192.0.2.99:3128",
+      "resolved": [],
+      "ws_endpoint": "wss://metadata.google.internal/t"
+    },
+    {
+      "dialled": "127.0.0.1",
+      "egress_proxy_url": "http://192.0.2.99:3128",
+      "host": "127.0.0.1",
+      "port": 8080,
+      "proxy": null,
+      "resolved": [],
+      "tls": false,
+      "ws_endpoint": "ws://127.0.0.1:8080/t"
+    },
+    {
+      "dialled": null,
+      "egress_proxy_url": null,
+      "resolved": [
+        "192.0.2.1"
+      ],
+      "ws_endpoint": "https://relay.example/t"
+    },
+    {
+      "dialled": null,
+      "egress_proxy_url": null,
+      "resolved": [],
+      "ws_endpoint": "wss:///t"
+    }
   ]
 }

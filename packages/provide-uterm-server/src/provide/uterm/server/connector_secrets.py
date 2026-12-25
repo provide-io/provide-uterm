@@ -12,9 +12,8 @@ connector itself is given the config as it is.
 from __future__ import annotations
 
 from typing import Any
-from urllib.parse import urlsplit, urlunsplit
 
-MASK = "***"
+from provide.uterm.shown_url import MASK, shown_url
 
 _SECRET_KEYS = frozenset({"password", "passphrase", "secret", "token"})
 
@@ -22,19 +21,10 @@ _SECRET_KEYS = frozenset({"password", "passphrase", "secret", "token"})
 def display_url(url: str) -> str:
     """Return *url* as viewers and logs may see it.
 
-    The user info, query and fragment are where an endpoint's credentials live,
-    so each is masked when present; scheme, host, port and path stay readable.
-    One that cannot be read is masked whole: a password with a ``/`` in it, for
-    instance, ends up where the port is looked for.
+    Each part that may hold a credential is masked when present, so a reader can
+    still see that there was one; see :func:`~provide.uterm.shown_url.shown_url`.
     """
-    try:
-        parts = urlsplit(url)
-        _ = parts.port
-    except ValueError:
-        return MASK
-    _userinfo, at, host = parts.netloc.rpartition("@")
-    netloc = f"{MASK}@{host}" if at else host
-    return urlunsplit((parts.scheme, netloc, parts.path, MASK if parts.query else "", MASK if parts.fragment else ""))
+    return shown_url(url, mask=MASK)
 
 
 def _masked(key: str, value: Any) -> Any:

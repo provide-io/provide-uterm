@@ -406,6 +406,17 @@ SHOWN_URLS = [
     f"https://user:{CREDENTIAL}/2@example.com/hook",
     f"https://user:{CREDENTIAL}@example.com:99999/hook",
     f"https://user:{CREDENTIAL}@[::1/hook",
+    # What precedes the slash (or ? or #) is a port, or a host.
+    f"https://user:12/{CREDENTIAL}@example.com/hook",
+    f"https://user:12?{CREDENTIAL}@example.com/hook",
+    f"https://user:12#{CREDENTIAL}@example.com/hook",
+    f"https://user:/{CREDENTIAL}@example.com/hook",
+    f"https://{CREDENTIAL}/x:y@example.com/hook",
+    f"https://user:x@{CREDENTIAL}/y@example.com/hook",
+    f"https://[::1]:8080/{CREDENTIAL}@example.com/hook",
+    # A path that has one of its own cannot be told from that.
+    "https://example.com/@channel",
+    "https://example.com/%40channel",
 ]
 
 

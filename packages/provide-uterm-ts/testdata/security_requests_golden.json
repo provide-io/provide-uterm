@@ -441,6 +441,42 @@
     {
       "shown": "***",
       "url": "https://user:hunter2@[::1/hook"
+    },
+    {
+      "shown": "***",
+      "url": "https://user:12/hunter2@example.com/hook"
+    },
+    {
+      "shown": "***",
+      "url": "https://user:12?hunter2@example.com/hook"
+    },
+    {
+      "shown": "***",
+      "url": "https://user:12#hunter2@example.com/hook"
+    },
+    {
+      "shown": "***",
+      "url": "https://user:/hunter2@example.com/hook"
+    },
+    {
+      "shown": "***",
+      "url": "https://hunter2/x:y@example.com/hook"
+    },
+    {
+      "shown": "***",
+      "url": "https://user:x@hunter2/y@example.com/hook"
+    },
+    {
+      "shown": "***",
+      "url": "https://[::1]:8080/hunter2@example.com/hook"
+    },
+    {
+      "shown": "***",
+      "url": "https://example.com/@channel"
+    },
+    {
+      "shown": "https://example.com/%40channel",
+      "url": "https://example.com/%40channel"
     }
   ],
   "tunnel_ttl": [

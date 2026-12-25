@@ -6,11 +6,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import traceback
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock
 
 import httpx2
@@ -28,6 +29,9 @@ from provide.uterm.server.config import config_from_mapping, default_server_conf
 from provide.uterm.server.connector_secrets import display_url
 from provide.uterm.server.egress import EgressBlockedError, assert_session_egress_allowed, assert_webhook_target_allowed
 from provide.uterm.server.webhooks import WebhookConfig, WebhookManager
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
 
 PASSWORD = "hunter2"  # pragma: allowlist secret
 USER = f"user:{PASSWORD}"
@@ -231,8 +235,117 @@ async def test_the_worker_link_does_not_quote_its_url(
     monkeypatch.setattr("asyncio.sleep", once)
     await link._run()
     assert "term_bridge_connecting worker_id=w1 url=ws://***@h.example/ws/worker/w1/term" in caplog.text
-    assert f"term_bridge_disconnected worker_id=w1 error={error.__name__} attempt=0" in caplog.text
+    shown = "ws://h.example/ws/worker/w1/term"
+    assert f"term_bridge_disconnected worker_id=w1 error={shown} isn't a valid" in caplog.text
     assert PASSWORD not in caplog.text
+
+
+async def _worker_link(url: str) -> None:
+    from provide.uterm.server.bridge.worker_link import TermBridge
+
+    link = TermBridge(object(), "w1", url.replace("ws://", "http://"))
+    link._running = True
+    await link._run()
+    assert not link._running, "a URL that is wrong is not tried again"
+
+
+async def _hosted_session(url: str) -> None:
+    from provide.uterm.server.runtime import HostedSessionRuntime
+
+    runtime = MagicMock(_stop=asyncio.Event(), _worker_bearer_token=None, _error_redactor=str)
+    runtime._ws_url.return_value = url
+    for name in ("_start_connector", "_start_recording", "_discard_connector", "_log_event"):
+        setattr(runtime, name, AsyncMock())
+    seen: list[str] = []
+    runtime._error_redactor = lambda text: seen.append(text) or runtime._stop.set() or text
+    await HostedSessionRuntime._run(runtime)
+    raise ValueError(seen[0])
+
+
+async def _connector(url: str) -> None:
+    from provide.uterm.server.connectors.websocket import WebSocketSessionConnector
+
+    await WebSocketSessionConnector("s1", "name", {"url": url}).start()
+
+
+async def _telnet_gateway(url: str) -> None:
+    from provide.uterm.gateway import _gateway
+
+    await _gateway._pipe_ws(MagicMock(), MagicMock(), url, token_holder=[None])
+
+
+async def _ssh_gateway(url: str) -> None:
+    from provide.uterm.gateway import _ssh_handler
+
+    await _ssh_handler._ssh_pump(
+        MagicMock(),
+        url,
+        ws_ssl=None,
+        token_holder=[None],
+        color_mode="passthrough",
+        token_file=None,
+        resolved_identity=None,
+        upstream_proxy_secret=None,
+        redirect_holder=None,
+    )
+
+
+async def _share(url: str) -> None:
+    from provide.uterm.cli.share import _run_share
+
+    await _run_share(MagicMock(), url, "token")
+
+
+async def _tunnel(url: str) -> None:
+    from provide.uterm.cli.tunnel import _run_tunnel
+
+    await _run_tunnel(url, "token", 1)
+
+
+async def _inspect(url: str) -> None:
+    from provide.uterm.cli.inspect import _run_inspect
+
+    await _run_inspect(url, "token", 1, 2)
+
+
+async def _tunnel_client(url: str) -> None:
+    from provide.uterm.tunnel.client import TunnelClient
+
+    await TunnelClient(url, "token").connect()
+
+
+@pytest.mark.parametrize(
+    "opened",
+    [
+        _connector,
+        _hosted_session,
+        _inspect,
+        _share,
+        _ssh_gateway,
+        _telnet_gateway,
+        _tunnel,
+        _tunnel_client,
+        _worker_link,
+    ],
+)
+# The first is a port to Python, the second a URL that websockets refuses.
+@pytest.mark.parametrize(
+    "url", [f"ws://user:{PASSWORD}/1@h.example/", f"ws://{USER}@h.example/?key={PASSWORD}#{PASSWORD}"]
+)
+async def test_no_websocket_that_is_opened_quotes_its_url(
+    opened: Callable[[str], Awaitable[None]],
+    url: str,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    said = ""
+    try:
+        await asyncio.wait_for(opened(url), timeout=5)
+    except Exception as refused:
+        said = _everything_said_by(refused)
+    printed = capsys.readouterr()
+    assert "isn't a valid URI" in said + caplog.text
+    assert PASSWORD not in said + caplog.text + printed.out + printed.err
 
 
 async def test_the_gateway_prints_where_it_leads_without_the_credentials(capsys: pytest.CaptureFixture[str]) -> None:
