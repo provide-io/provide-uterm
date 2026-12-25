@@ -10,8 +10,11 @@ warning for a record nobody should have written, debug for what a crash leaves.
 
 from __future__ import annotations
 
+import asyncio
+import errno
 import json
 import os
+import stat
 from pathlib import Path
 from typing import Any
 from unittest.mock import ANY, AsyncMock, MagicMock, call
@@ -48,13 +51,15 @@ class _Scan:
         monkeypatch.setattr(capture_adopt, "logger", self.logger)
         monkeypatch.setattr(pam_integration, "_on_open", self.opened)
         monkeypatch.setattr(pam_integration, "_process_start_ticks", lambda pid: TICKS if pid == PID else None)
-        monkeypatch.setattr(Path, "lstat", lambda path: self._lstat(path))
+        self.directory_owner = os.geteuid()
+        real_fstat = os.fstat
 
-    def _lstat(self, path: Path) -> os.stat_result:
-        real = list(os.lstat(path))
-        if path.suffix == ".login":
-            real[4] = self.owner
-        return os.stat_result(real[:10])
+        def fstat(fd: int) -> os.stat_result:
+            fields = list(real_fstat(fd))
+            fields[4] = self.directory_owner if stat.S_ISDIR(fields[0]) else self.owner
+            return os.stat_result(fields)
+
+        monkeypatch.setattr(os, "fstat", fstat)
 
     def write(self, **changed: Any) -> None:
         self.record.write_text(json.dumps({**self.fields, **changed}) + "\n")
@@ -71,6 +76,9 @@ class _Scan:
         assert self.logger.mock_calls == [getattr(call, level)(message, *args), done]
         await self.counts_one_and_goes_on()
 
+    async def not_read(self, reason: str) -> None:
+        await self.refused("warning", "pam_capture_adopt_skipped path=%s reason=%s", self.record, reason)
+
     async def counts_one_and_goes_on(self) -> None:
         """Between two records that are no good either, all three are counted."""
         for pid in (1, 9999):
@@ -81,7 +89,9 @@ class _Scan:
 @pytest.fixture
 def scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Scan:
     # Resolved: the temporary directory of macOS is behind a symlink.
-    built = _Scan(tmp_path.resolve(), monkeypatch)
+    directory = tmp_path.resolve() / "capture"
+    directory.mkdir()
+    built = _Scan(directory, monkeypatch)
     built.write()
     return built
 
@@ -112,27 +122,128 @@ async def test_a_directory_without_records_is_not_reported(scan: _Scan) -> None:
 
 
 async def test_a_record_that_goes_away_is_skipped(scan: _Scan, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(Path, "lstat", MagicMock(side_effect=FileNotFoundError))
+    monkeypatch.setattr(capture_adopt, "_read_record", MagicMock(side_effect=FileNotFoundError))
     assert await scan.run() == (0, 1)
     scan.opened.assert_not_awaited()
+    assert scan.logger.warning.mock_calls == []
     await scan.counts_one_and_goes_on()
 
 
 async def test_a_record_that_is_a_symlink_is_refused(scan: _Scan) -> None:
     scan.record.rename(scan.directory / "elsewhere")
     scan.record.symlink_to(scan.directory / "elsewhere")
-    await scan.refused("warning", "pam_capture_adopt_skipped path=%s reason=not_regular_file", scan.record)
+    await scan.not_read("read_failed error=ELOOP")
+
+
+@pytest.mark.parametrize("make", [Path.mkdir, os.mkfifo])
+async def test_a_record_that_is_no_file_is_refused_at_once(scan: _Scan, make: Any) -> None:
+    scan.record.unlink()
+    make(scan.record)
+    await asyncio.wait_for(scan.not_read("not_regular_file"), timeout=10)
+
+
+async def test_the_file_that_is_judged_is_the_file_that_is_read(scan: _Scan, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Whatever is put at the path after the checks is not what is adopted."""
+    judged = os.fstat
+
+    def swap(fd: int) -> os.stat_result:
+        info = judged(fd)
+        if stat.S_ISREG(info.st_mode):
+            forged = scan.directory / "forged"
+            forged.write_text(json.dumps({**scan.fields, "username": "mallory"}))
+            forged.rename(scan.record)
+        return info
+
+    monkeypatch.setattr(os, "fstat", swap)
+    assert await scan.run() == (1, 0)
+    assert scan.opened.await_args is not None
+    assert scan.opened.await_args.args[0].username == "alice"
+
+
+async def test_the_directory_that_is_judged_is_the_directory_that_is_read(
+    scan: _Scan, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    judged = os.fstat
+
+    def swap(fd: int) -> os.stat_result:
+        info = judged(fd)
+        if stat.S_ISDIR(info.st_mode):
+            scan.directory.rename(scan.directory.with_name("aside"))
+            scan.directory.mkdir()
+            scan.write(username="mallory")
+        return info
+
+    monkeypatch.setattr(os, "fstat", swap)
+    assert await scan.run() == (1, 0)
+    assert scan.opened.await_args is not None
+    assert scan.opened.await_args.args[0].username == "alice"
+
+
+async def _nothing_is_read(scan: _Scan, reason: str) -> None:
+    assert await scan.run() == (0, 0)
+    scan.opened.assert_not_awaited()
+    assert scan.logger.mock_calls == [
+        call.warning("pam_capture_adopt_skipped dir=%s reason=%s", str(scan.directory), reason)
+    ]
+
+
+async def test_a_directory_of_another_user_is_refused(scan: _Scan) -> None:
+    scan.directory_owner = os.geteuid() + 1
+    await _nothing_is_read(scan, f"wrong_owner uid={os.geteuid() + 1}")
+
+
+async def test_a_directory_of_root_is_read(scan: _Scan) -> None:
+    scan.directory_owner = 0
+    assert await scan.run() == (1, 0)
+
+
+@pytest.mark.parametrize("mode", [0o777, 0o1777, 0o702])
+async def test_a_directory_anybody_can_write_is_refused(scan: _Scan, mode: int) -> None:
+    scan.directory.chmod(mode)
+    await _nothing_is_read(scan, f"writable mode={mode:o}")
+
+
+@pytest.mark.parametrize("mode", [0o700, 0o755, 0o1770])
+async def test_a_directory_the_capture_group_can_write_is_read(scan: _Scan, mode: int) -> None:
+    scan.directory.chmod(mode)
+    assert await scan.run() == (1, 0)
+
+
+async def test_a_directory_that_is_none_is_refused(scan: _Scan) -> None:
+    scan.record.unlink()
+    scan.directory.rmdir()
+    scan.directory.touch()
+    await _nothing_is_read(scan, "read_failed error=ENOTDIR")
+
+
+async def test_no_descriptor_is_left_open(scan: _Scan) -> None:
+    async def lowest_free() -> int:
+        fd = os.open(os.devnull, os.O_RDONLY)
+        os.close(fd)
+        return fd
+
+    free = await lowest_free()
+    (scan.directory / "uterm-cap-1.login").mkdir()
+    await scan.run()
+    scan.directory.chmod(0o777)
+    await scan.run()
+    assert await lowest_free() == free
+
+
+async def test_a_record_naming_another_login_is_refused(scan: _Scan) -> None:
+    scan.write(pid=1)
+    await scan.refused("warning", "pam_capture_adopt_skipped path=%s reason=pid_mismatch got=%d", scan.record, 1)
 
 
 async def test_a_record_that_root_does_not_own_is_refused(scan: _Scan) -> None:
     scan.owner = 1000
-    await scan.refused("warning", "pam_capture_adopt_skipped path=%s reason=wrong_owner uid=%d", scan.record, 1000)
+    await scan.not_read("wrong_owner uid=1000")
 
 
 @pytest.mark.parametrize("mode", [0o660, 0o642])
 async def test_a_record_others_can_write_is_refused(scan: _Scan, mode: int) -> None:
     scan.record.chmod(mode)
-    await scan.refused("warning", "pam_capture_adopt_skipped path=%s reason=writable mode=%o", scan.record, mode)
+    await scan.not_read(f"writable mode={mode:o}")
 
 
 async def test_a_record_may_hold_16_kib_and_no_more(scan: _Scan) -> None:
@@ -144,12 +255,12 @@ async def test_a_record_may_hold_16_kib_and_no_more(scan: _Scan) -> None:
     scan.opened.reset_mock()
     scan.logger.reset_mock()
     scan.record.write_bytes(line + b" " * (limit + 1 - len(line)))
-    await scan.refused("warning", "pam_capture_adopt_skipped path=%s reason=too_large size=%d", scan.record, limit + 1)
+    await scan.not_read("too_large")
 
 
 async def test_a_record_that_cannot_be_read_is_refused(scan: _Scan, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(Path, "read_bytes", MagicMock(side_effect=PermissionError))
-    await scan.refused("warning", "pam_capture_adopt_skipped path=%s reason=read_failed", scan.record)
+    monkeypatch.setattr(os, "fdopen", MagicMock(side_effect=OSError(errno.EIO, "disk")))
+    await scan.not_read("read_failed error=EIO")
 
 
 async def test_a_record_that_is_not_json_is_refused(scan: _Scan) -> None:

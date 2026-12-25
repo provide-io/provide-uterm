@@ -129,6 +129,263 @@
       "state": "stopped"
     }
   ],
+  "login_records": [
+    {
+      "adopted": true,
+      "directory": {
+        "mode": "0755",
+        "uid": 0
+      },
+      "name": "as pam_uterm leaves it",
+      "record": {
+        "kind": "file",
+        "mode": "0640",
+        "pid": 4242,
+        "size": 0,
+        "uid": 0
+      }
+    },
+    {
+      "adopted": true,
+      "directory": {
+        "mode": "2770",
+        "uid": 1000
+      },
+      "name": "the server owns the directory",
+      "record": {
+        "kind": "file",
+        "mode": "0640",
+        "pid": 4242,
+        "size": 0,
+        "uid": 0
+      }
+    },
+    {
+      "adopted": true,
+      "directory": {
+        "mode": "3770",
+        "uid": 0
+      },
+      "name": "the group may write the directory",
+      "record": {
+        "kind": "file",
+        "mode": "0640",
+        "pid": 4242,
+        "size": 0,
+        "uid": 0
+      }
+    },
+    {
+      "adopted": false,
+      "directory": {
+        "mode": "0755",
+        "uid": 1001
+      },
+      "name": "another user owns the directory",
+      "record": {
+        "kind": "file",
+        "mode": "0640",
+        "pid": 4242,
+        "size": 0,
+        "uid": 0
+      }
+    },
+    {
+      "adopted": false,
+      "directory": {
+        "mode": "0777",
+        "uid": 0
+      },
+      "name": "everybody may write the directory",
+      "record": {
+        "kind": "file",
+        "mode": "0640",
+        "pid": 4242,
+        "size": 0,
+        "uid": 0
+      }
+    },
+    {
+      "adopted": false,
+      "directory": {
+        "mode": "1777",
+        "uid": 0
+      },
+      "name": "everybody may write the sticky directory",
+      "record": {
+        "kind": "file",
+        "mode": "0640",
+        "pid": 4242,
+        "size": 0,
+        "uid": 0
+      }
+    },
+    {
+      "adopted": false,
+      "directory": {
+        "mode": "0755",
+        "uid": 0
+      },
+      "name": "the server owns the record",
+      "record": {
+        "kind": "file",
+        "mode": "0640",
+        "pid": 4242,
+        "size": 0,
+        "uid": 1000
+      }
+    },
+    {
+      "adopted": false,
+      "directory": {
+        "mode": "0755",
+        "uid": 0
+      },
+      "name": "another user owns the record",
+      "record": {
+        "kind": "file",
+        "mode": "0640",
+        "pid": 4242,
+        "size": 0,
+        "uid": 1001
+      }
+    },
+    {
+      "adopted": false,
+      "directory": {
+        "mode": "0755",
+        "uid": 0
+      },
+      "name": "the group may write the record",
+      "record": {
+        "kind": "file",
+        "mode": "0660",
+        "pid": 4242,
+        "size": 0,
+        "uid": 0
+      }
+    },
+    {
+      "adopted": false,
+      "directory": {
+        "mode": "0755",
+        "uid": 0
+      },
+      "name": "everybody may write the record",
+      "record": {
+        "kind": "file",
+        "mode": "0642",
+        "pid": 4242,
+        "size": 0,
+        "uid": 0
+      }
+    },
+    {
+      "adopted": true,
+      "directory": {
+        "mode": "0755",
+        "uid": 0
+      },
+      "name": "everybody may read the record",
+      "record": {
+        "kind": "file",
+        "mode": "0644",
+        "pid": 4242,
+        "size": 0,
+        "uid": 0
+      }
+    },
+    {
+      "adopted": false,
+      "directory": {
+        "mode": "0755",
+        "uid": 0
+      },
+      "name": "a symlink to a good record",
+      "record": {
+        "kind": "symlink",
+        "mode": "0640",
+        "pid": 4242,
+        "size": 0,
+        "uid": 0
+      }
+    },
+    {
+      "adopted": false,
+      "directory": {
+        "mode": "0755",
+        "uid": 0
+      },
+      "name": "a directory",
+      "record": {
+        "kind": "directory",
+        "mode": "0640",
+        "pid": 4242,
+        "size": 0,
+        "uid": 0
+      }
+    },
+    {
+      "adopted": false,
+      "directory": {
+        "mode": "0755",
+        "uid": 0
+      },
+      "name": "a fifo",
+      "record": {
+        "kind": "fifo",
+        "mode": "0640",
+        "pid": 4242,
+        "size": 0,
+        "uid": 0
+      }
+    },
+    {
+      "adopted": true,
+      "directory": {
+        "mode": "0755",
+        "uid": 0
+      },
+      "name": "as long as may be",
+      "record": {
+        "kind": "file",
+        "mode": "0640",
+        "pid": 4242,
+        "size": 16384,
+        "uid": 0
+      }
+    },
+    {
+      "adopted": false,
+      "directory": {
+        "mode": "0755",
+        "uid": 0
+      },
+      "name": "one byte longer",
+      "record": {
+        "kind": "file",
+        "mode": "0640",
+        "pid": 4242,
+        "size": 16385,
+        "uid": 0
+      }
+    },
+    {
+      "adopted": false,
+      "directory": {
+        "mode": "0755",
+        "uid": 0
+      },
+      "name": "the pid of another login",
+      "record": {
+        "kind": "file",
+        "mode": "0640",
+        "pid": 4243,
+        "size": 0,
+        "uid": 0
+      }
+    }
+  ],
   "passwd": {
     "ada": {
       "gid": 1000,
