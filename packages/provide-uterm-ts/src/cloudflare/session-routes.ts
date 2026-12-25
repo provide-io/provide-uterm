@@ -11,6 +11,7 @@
 
 import { API_ROUTE_REGISTRY } from "../api-routes/index.ts";
 import { extractPromptId } from "../hub/rest-helpers.ts";
+import { pyStr } from "../pycompat/index.ts";
 import { defaultRedactionRules, redactStructure, StreamRedactor } from "../redaction/index.ts";
 import { dispatchApiRoute } from "./api-dispatch.ts";
 import { downloadRecording, events, recording, recordingEntries, streamEvents, watchEvents } from "./event-routes.ts";
@@ -26,7 +27,6 @@ import {
   requireChange,
   type SessionHandler,
   type SessionRequest,
-  textField,
 } from "./session-access.ts";
 import { createWebhook, deleteWebhook, listWebhooks } from "./webhook-routes.ts";
 import { pollUntil, wallNow } from "./workerd.ts";
@@ -180,19 +180,22 @@ const analyze: SessionHandler = async (asked) => {
   return jsonResponse({ ok: true, analysis: state.analysis ?? null, worker_id: state.workerId });
 };
 
+/** What a field of a note says. One that is null is one that was left out. */
+const noted = (payload: Record<string, unknown>, name: string): string => pyStr(payload[name] ?? "");
+
 /** Make a note among the events. */
 const annotate: SessionHandler = async (asked) => {
   requireChange(asked);
   const payload = await readPayload(asked.request);
-  const label = textField(payload, "label").trim();
+  const label = noted(payload, "label").trim();
   if (label === "") {
     throw new Refusal(400, "label is required");
   }
-  const severity = textField(payload, "severity") || "info";
+  const severity = noted(payload, "severity") || "info";
   if (!SEVERITIES.has(severity)) {
     throw new Refusal(400, `invalid severity: ${severity}`);
   }
-  const note = { type: "annotation", label, description: textField(payload, "description"), severity, ts: wallNow() };
+  const note = { type: "annotation", label, description: noted(payload, "description"), severity, ts: wallNow() };
   const { seq } = asked.session.publish(
     redactStructure(note, NOTE_REDACTOR.redact, { keyAware: true }) as Record<string, unknown>,
   );

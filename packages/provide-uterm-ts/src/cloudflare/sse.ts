@@ -15,7 +15,8 @@
  * `Last-Event-ID`, so the client carries its own position across the gap.
  */
 
-import { pyInt, pyJsonDumps } from "../pycompat/index.ts";
+import { pyJsonDumps } from "../pycompat/index.ts";
+import { intOr } from "./numbers.ts";
 import { unquote } from "./session-id.ts";
 
 /** How long the browser waits before reconnecting, in milliseconds. */
@@ -131,7 +132,7 @@ function readPosition(request: SseRequest, url: string): number {
   // Clamped rather than passed through: the store's `seq > ?` would accept a
   // negative and return everything, which is the same answer, but only by
   // accident of the comparison.
-  return Math.max(0, pyInt(raw) ?? 0);
+  return intOr(0, raw, { min: 0 });
 }
 
 /**

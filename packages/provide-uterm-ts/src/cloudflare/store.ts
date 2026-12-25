@@ -134,6 +134,17 @@ const ERASED_TABLES = [
   "tunnel_invite_state",
 ] as const;
 
+/** How many events are read at once by somebody who does not know how many it takes. */
+const EVENTS_AT_ONCE = 50;
+
+/** An event as it is stored. All of its columns are NOT NULL, but the payload may be empty. */
+const eventOf = (row: Record<string, unknown>): SessionEvent => ({
+  seq: Number(row.seq),
+  ts: Number(row.ts),
+  type: String(row.event_type),
+  data: JSON.parse(String(supplied(row.payload_json) ?? "{}")) as unknown,
+});
+
 /** Session state, persisted in the Durable Object's SQLite. */
 export class SqliteStateStore {
   readonly #exec: SqlExecutor;
@@ -544,14 +555,39 @@ export class SqliteStateStore {
       Math.trunc(seq),
       Math.trunc(limit),
     );
-    return rows.map((row) => ({
-      // Both NOT NULL in the schema.
-      seq: Number(row.seq),
-      ts: Number(row.ts),
-      // NOT NULL, so there is nothing to fall back to.
-      type: String(row.event_type),
-      data: JSON.parse(String(supplied(row.payload_json) ?? "{}")) as unknown,
-    }));
+    return rows.map(eventOf);
+  }
+
+  /**
+   * All events, the newest first, read as far as somebody asks for them.
+   *
+   * @param maxChars How much is read at once at most. One event is read however long.
+   */
+  *newestEvents(workerId: string, maxChars: number): Generator<SessionEvent & { size: number }> {
+    let before = Number.MAX_SAFE_INTEGER;
+    for (;;) {
+      const page = this.#within(
+        maxChars,
+        `
+                SELECT seq, ts, event_type, payload_json
+                FROM session_events
+                WHERE worker_id = ? AND seq < ?
+                ORDER BY seq DESC
+                LIMIT ?
+                `,
+        workerId,
+        before,
+        EVENTS_AT_ONCE,
+      );
+      if (page.length === 0) {
+        return;
+      }
+      for (const row of page) {
+        const event = eventOf(row);
+        before = event.seq;
+        yield { ...event, size: String(row.payload_json).length };
+      }
+    }
   }
 
   /**

@@ -119,6 +119,9 @@ describe("a session whose name is in another script", () => {
     const open = { method: "POST", token, body: { input_mode: "open" } };
     expect((await app.ask("/worker/端末-1/input_mode", open)).status).toBe(200);
     expect((await app.ask("/api/sessions/端", { token })).status).toBe(404);
+    const file = await app.ask("/api/sessions/端末-1/recording/download", { token });
+    // In a header there is room for ASCII only.
+    expect(file.headers.get("Content-Disposition")).toBe("attachment; filename*=UTF-8''%E7%AB%AF%E6%9C%AB-1.jsonl");
   });
 });
 
@@ -552,6 +555,12 @@ describe("a note", () => {
     expect(browser.take()).toMatchObject([{ label: "here", description: "the build broke" }]);
   });
 
+  it("takes what is no text for what it says", async () => {
+    const { app, browser } = await running();
+    await as(app, ANN, "POST", "/annotate", { label: 0, description: false, severity: null });
+    expect(browser.take()).toMatchObject([{ label: "0", description: "False", severity: "info" }]);
+  });
+
   it("says as little as a label", async () => {
     const { app, browser } = await running();
     await as(app, ANN, "POST", "/annotate", { label: "here" });
@@ -563,7 +572,9 @@ describe("a note", () => {
   it.each([
     [{}, "label is required"],
     [{ label: " \n" }, "label is required"],
+    [{ label: null }, "label is required"],
     [{ label: "x", severity: "mild" }, "invalid severity: mild"],
+    [{ label: "x", severity: 0 }, "invalid severity: 0"],
   ])("is not %o", async (body, error) => {
     const { app } = await running();
     expect(await as(app, ANN, "POST", "/annotate", body)).toEqual([400, { error }]);
