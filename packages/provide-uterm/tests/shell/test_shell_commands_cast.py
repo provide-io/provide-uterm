@@ -7,10 +7,12 @@
 from __future__ import annotations
 
 import json
-from typing import Any
-from unittest.mock import MagicMock, patch
+from typing import TYPE_CHECKING, Any
 
 from provide.uterm.shell.commands import AnimatedResult, CommandDispatcher
+
+if TYPE_CHECKING:
+    from .web import Web
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -32,15 +34,6 @@ def _make_cast_text(events: list[tuple[float, str]], version: int = 2) -> str:
     for ts, data in events:
         lines.append(json.dumps([ts, "o", data]))
     return "\n".join(lines)
-
-
-def _mock_urlopen(data: bytes, status: int = 200) -> MagicMock:
-    mock_resp = MagicMock()
-    mock_resp.read.return_value = data
-    mock_resp.status = status
-    mock_resp.__enter__ = lambda s: s
-    mock_resp.__exit__ = MagicMock(return_value=False)
-    return mock_resp
 
 
 # ---------------------------------------------------------------------------
@@ -83,111 +76,83 @@ async def test_cast_bad_url_scheme():
     assert "unsupported URL scheme" in first_data(result)
 
 
-async def test_cast_file_not_found():
-    d = make_dispatcher()
-    result = await d.dispatch("cast file:///nonexistent/path/demo.cast")
-    assert isinstance(result, list)
-    assert "file not found" in first_data(result)
-
-
-async def test_cast_file_url_success(tmp_path):
-    cast_text = _make_cast_text([(0.0, "hello "), (0.5, "world\r\n")])
-    cast_file = tmp_path / "demo.cast"
-    cast_file.write_text(cast_text, encoding="utf-8")
-    d = make_dispatcher()
-    result = await d.dispatch(f"cast file://{cast_file}")
-    assert isinstance(result, AnimatedResult)
-    assert len(result.frames) > 1
-    assert result.loop is False
-
-
-async def test_cast_http_success():
+async def test_cast_http_success(web: Web):
     cast_text = _make_cast_text([(0.0, "hi\r\n"), (1.0, "bye\r\n")])
     d = make_dispatcher()
-    with patch("urllib.request.urlopen", return_value=_mock_urlopen(cast_text.encode())):
-        result = await d.dispatch("cast https://example.com/demo.cast")
+    url = web.page("/file", cast_text.encode())
+    result = await d.dispatch(f"cast {url}")
     assert isinstance(result, AnimatedResult)
     assert len(result.frames) > 1
 
 
-async def test_cast_network_error():
+async def test_cast_empty_file(web: Web):
     d = make_dispatcher()
-    with patch("urllib.request.urlopen", side_effect=OSError("connection refused")):
-        result = await d.dispatch("cast https://example.com/demo.cast")
-    assert isinstance(result, list)
-    assert "cannot fetch" in first_data(result)
-
-
-async def test_cast_empty_file():
-    d = make_dispatcher()
-    with patch("urllib.request.urlopen", return_value=_mock_urlopen(b"")):
-        result = await d.dispatch("cast https://example.com/demo.cast")
+    url = web.page("/file", b"")
+    result = await d.dispatch(f"cast {url}")
     assert isinstance(result, list)
     assert "empty cast file" in first_data(result)
 
 
-async def test_cast_invalid_header_json():
+async def test_cast_invalid_header_json(web: Web):
     d = make_dispatcher()
-    with patch("urllib.request.urlopen", return_value=_mock_urlopen(b"NOT JSON\n[0.0,'o','hi']")):
-        result = await d.dispatch("cast https://example.com/demo.cast")
+    url = web.page("/file", b"NOT JSON\n[0.0,'o','hi']")
+    result = await d.dispatch(f"cast {url}")
     assert isinstance(result, list)
     assert "invalid cast header" in first_data(result)
 
 
-async def test_cast_wrong_version():
+async def test_cast_wrong_version(web: Web):
     cast_text = json.dumps({"version": 1, "width": 80, "height": 24}) + "\n"
     d = make_dispatcher()
-    with patch("urllib.request.urlopen", return_value=_mock_urlopen(cast_text.encode())):
-        result = await d.dispatch("cast https://example.com/demo.cast")
+    url = web.page("/file", cast_text.encode())
+    result = await d.dispatch(f"cast {url}")
     assert isinstance(result, list)
     assert "unsupported asciicast version" in first_data(result)
 
 
-async def test_cast_no_output_events():
+async def test_cast_no_output_events(web: Web):
     # Only header, no events
     cast_text = json.dumps({"version": 2, "width": 80, "height": 24}) + "\n"
     # Add a non-"o" event (stdin)
     cast_text += json.dumps([0.5, "i", "keystroke"]) + "\n"
     d = make_dispatcher()
-    with patch("urllib.request.urlopen", return_value=_mock_urlopen(cast_text.encode())):
-        result = await d.dispatch("cast https://example.com/demo.cast")
+    url = web.page("/file", cast_text.encode())
+    result = await d.dispatch(f"cast {url}")
     assert isinstance(result, list)
     assert "no output events" in first_data(result)
 
 
-async def test_cast_only_empty_buckets():
+async def test_cast_only_empty_buckets(web: Web):
     """All events at t=0 → frame list stays at just the clear-screen → no displayable output."""
     # Only malformed events, so every one of them is skipped
     header = json.dumps({"version": 2, "width": 80, "height": 24})
     cast_text = header + "\n" + "INVALID_JSON\n"
     d = make_dispatcher()
-    with patch("urllib.request.urlopen", return_value=_mock_urlopen(cast_text.encode())):
-        result = await d.dispatch("cast https://example.com/demo.cast")
+    url = web.page("/file", cast_text.encode())
+    result = await d.dispatch(f"cast {url}")
     assert isinstance(result, list)
     assert "no output events" in first_data(result)
 
 
-async def test_cast_loop_flag(tmp_path):
+async def test_cast_loop_flag(web: Web):
     cast_text = _make_cast_text([(0.0, "hello\r\n"), (0.5, "world\r\n")])
-    cast_file = tmp_path / "demo.cast"
-    cast_file.write_text(cast_text, encoding="utf-8")
+    url = web.page("/file", cast_text.encode())
     d = make_dispatcher()
-    result = await d.dispatch(f"cast --loop file://{cast_file}")
+    result = await d.dispatch(f"cast --loop {url}")
     assert isinstance(result, AnimatedResult)
     assert result.loop is True
 
 
-async def test_cast_fps_flag(tmp_path):
+async def test_cast_fps_flag(web: Web):
     cast_text = _make_cast_text([(0.0, "hello\r\n"), (2.0, "world\r\n")])
-    cast_file = tmp_path / "demo.cast"
-    cast_file.write_text(cast_text, encoding="utf-8")
+    url = web.page("/file", cast_text.encode())
     d = make_dispatcher()
-    result = await d.dispatch(f"cast --fps 5 file://{cast_file}")
+    result = await d.dispatch(f"cast --fps 5 {url}")
     assert isinstance(result, AnimatedResult)
     assert result.fps == 5.0
 
 
-async def test_cast_skips_malformed_event_lines(tmp_path):
+async def test_cast_skips_malformed_event_lines(web: Web):
     """Lines that aren't valid JSON or aren't lists are silently skipped."""
     header = json.dumps({"version": 2, "width": 80, "height": 24})
     lines = [
@@ -198,32 +163,29 @@ async def test_cast_skips_malformed_event_lines(tmp_path):
         json.dumps([1.0, "o", "more output\r\n"]),
     ]
     cast_text = "\n".join(lines)
-    cast_file = tmp_path / "demo.cast"
-    cast_file.write_text(cast_text, encoding="utf-8")
+    url = web.page("/file", cast_text.encode())
     d = make_dispatcher()
-    result = await d.dispatch(f"cast file://{cast_file}")
+    result = await d.dispatch(f"cast {url}")
     assert isinstance(result, AnimatedResult)
     assert any("good output" in f for f in result.frames)
 
 
-async def test_cast_empty_leading_buckets(tmp_path):
+async def test_cast_empty_leading_buckets(web: Web):
     """Events at a non-zero timestamp produce empty leading frame buckets (line 582→581 branch)."""
     # First event at t=2.0 means ~30 empty leading buckets at 15fps
     cast_text = _make_cast_text([(2.0, "delayed output\r\n")])
-    cast_file = tmp_path / "demo.cast"
-    cast_file.write_text(cast_text, encoding="utf-8")
+    url = web.page("/file", cast_text.encode())
     d = make_dispatcher()
-    result = await d.dispatch(f"cast file://{cast_file}")
+    result = await d.dispatch(f"cast {url}")
     assert isinstance(result, AnimatedResult)
     assert any("delayed output" in f for f in result.frames)
 
 
-async def test_cast_all_empty_data_no_displayable(tmp_path):
+async def test_cast_all_empty_data_no_displayable(web: Web):
     """Events with empty string data produce no displayable frames (line 587 branch)."""
     cast_text = _make_cast_text([(0.0, ""), (0.1, "")])
-    cast_file = tmp_path / "demo.cast"
-    cast_file.write_text(cast_text, encoding="utf-8")
+    url = web.page("/file", cast_text.encode())
     d = make_dispatcher()
-    result = await d.dispatch(f"cast file://{cast_file}")
+    result = await d.dispatch(f"cast {url}")
     assert isinstance(result, list)
     assert "no displayable output" in first_data(result)

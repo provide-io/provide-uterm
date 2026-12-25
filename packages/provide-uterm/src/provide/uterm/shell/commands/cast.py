@@ -6,11 +6,22 @@
 
 from __future__ import annotations
 
-import json as _json
-from pathlib import Path
+import json
+import math
+from collections import defaultdict
 
-from provide.uterm.shell._output import PROMPT, error_msg
+from provide.uterm.shell import _http
+from provide.uterm.shell._output import CLEAR_SCREEN, PROMPT, error_msg
+from provide.uterm.shell.commands._flags import FlagError, off_the_loop, speed
 from provide.uterm.shell.commands.types import AnimatedResult
+
+DEFAULT_FPS = 15.0
+#: The most frames that a recording is cut into: 18 hours at the default speed.
+MAX_FRAMES = 1_000_000
+
+
+class CastError(Exception):
+    """A recording that cannot be played; its text is what the user is told."""
 
 
 async def cmd_cast(arg: str) -> list[str] | AnimatedResult:
@@ -18,7 +29,7 @@ async def cmd_cast(arg: str) -> list[str] | AnimatedResult:
     tokens = arg.split()
     url = ""
     loop = False
-    fps_override: float | None = None
+    fps = DEFAULT_FPS
 
     i = 0
     while i < len(tokens):
@@ -27,7 +38,10 @@ async def cmd_cast(arg: str) -> list[str] | AnimatedResult:
             loop = True
             i += 1
         elif tok == "--fps" and i + 1 < len(tokens):
-            fps_override = float(tokens[i + 1])
+            try:
+                fps = speed(tok, tokens[i + 1])
+            except FlagError as exc:
+                return [error_msg(str(exc)) + PROMPT]
             i += 2
         elif not tok.startswith("--"):
             url = tok
@@ -38,68 +52,62 @@ async def cmd_cast(arg: str) -> list[str] | AnimatedResult:
     if not url:
         return [error_msg("usage: cast [--fps N] [--loop] <url>") + PROMPT]
 
-    # Fetch the cast file
     try:
-        if url.startswith("file://"):
-            file_path = Path(url[7:])
-            if not file_path.is_file():
-                return [error_msg(f"file not found: {file_path}") + PROMPT]
-            text = file_path.read_text(encoding="utf-8", errors="replace")
-        elif url.startswith(("http://", "https://")):
-            import urllib.request
-
-            req = urllib.request.Request(url, headers={"User-Agent": "provide-uterm/1.0"})  # noqa: S310
-            with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310  # nosec B310
-                text = resp.read().decode("utf-8", errors="replace")
-        else:
-            return [error_msg("unsupported URL scheme (use http://, https://, or file://)") + PROMPT]
+        recording = await _http.download(url)
     except Exception as exc:
         return [error_msg(f"cannot fetch: {exc}") + PROMPT]
 
-    # Parse asciicast v2 format
-    raw_lines = [ln for ln in text.splitlines() if ln.strip()]
-    if not raw_lines:
-        return [error_msg("empty cast file") + PROMPT]
+    try:
+        frames = await off_the_loop(_frames, recording, fps)
+    except CastError as exc:
+        return [error_msg(str(exc)) + PROMPT]
+    return AnimatedResult(frames=frames, fps=fps, loop=loop)
+
+
+def _output_event(line: str) -> tuple[float, str] | None:
+    """The time and the text of a line that records output."""
+    try:
+        event = json.loads(line)
+        if isinstance(event, list) and len(event) >= 3 and event[1] == "o":
+            at = float(event[0])
+            return (at, str(event[2])) if math.isfinite(at) else None
+    except (ValueError, TypeError, OverflowError, RecursionError):
+        pass  # no event: skipped like any other line that is not output
+    return None
+
+
+def _frames(recording: bytes, fps: float) -> list[str]:
+    """Cut an asciicast v2 recording into frames of equal length, the first of which clears the screen."""
+    # Only at a newline: a line separator may stand in an event's text.
+    lines = [line for line in recording.decode("utf-8", errors="replace").split("\n") if line.strip()]
+    if not lines:
+        raise CastError("empty cast file")
 
     try:
-        header = _json.loads(raw_lines[0])
-        if header.get("version") != 2:
-            return [error_msg(f"unsupported asciicast version: {header.get('version')}") + PROMPT]
-    except Exception as exc:
-        return [error_msg(f"invalid cast header: {exc}") + PROMPT]
+        header = json.loads(lines[0])
+    except (ValueError, RecursionError) as exc:
+        raise CastError(f"invalid cast header: {exc}") from None
+    if not isinstance(header, dict):
+        raise CastError("invalid cast header: header is not an object")
+    if header.get("version") != 2:
+        raise CastError(f"unsupported asciicast version: {header.get('version')}")
 
-    events: list[tuple[float, str]] = []
-    for raw in raw_lines[1:]:
-        try:
-            ev = _json.loads(raw)
-            if isinstance(ev, list) and len(ev) >= 3 and ev[1] == "o":
-                events.append((float(ev[0]), str(ev[2])))
-        except Exception:
-            continue
-
+    events = [event for line in lines[1:] if (event := _output_event(line)) is not None]
     if not events:
-        return [error_msg("no output events in cast file") + PROMPT]
+        raise CastError("no output events in cast file")
 
-    # Group events into time-bucketed frames at target FPS
-    target_fps = fps_override if fps_override is not None else 15.0
-    frame_dur = 1.0 / target_fps
-    total_dur = events[-1][0] + frame_dur
-    n_frames = max(1, int(total_dur / frame_dur))
+    duration = 1.0 / fps
+    slots = min((events[-1][0] + duration) / duration, MAX_FRAMES + 1)
+    count = max(1, int(slots))
+    if count > MAX_FRAMES:
+        raise CastError(f"cast file is too long (more than {MAX_FRAMES} frames)")
+    buckets: defaultdict[int, list[str]] = defaultdict(list)
+    for at, text in events:
+        # An event out of order is played in the first or the last frame at the latest.
+        buckets[int(min(max(at / duration, 0), count - 1))].append(text)
+    slices = ["".join(buckets[i]) if i in buckets else "" for i in range(count)]
 
-    buckets: list[str] = [""] * n_frames
-    for ts, data in events:
-        idx = min(int(ts / frame_dur), n_frames - 1)
-        buckets[idx] += data
-
-    # Build frame list: clear screen first, then non-empty time slices
-    frames: list[str] = ["\x1b[2J\x1b[H"]
-    started = False
-    for bucket in buckets:
-        if bucket or started:
-            started = True
-            frames.append(bucket)
-
-    if len(frames) <= 1:
-        return [error_msg("cast file has no displayable output") + PROMPT]
-
-    return AnimatedResult(frames=frames, fps=target_fps, loop=loop)
+    first = next((i for i, text in enumerate(slices) if text), None)
+    if first is None:
+        raise CastError("cast file has no displayable output")
+    return [CLEAR_SCREEN, *slices[first:]]
