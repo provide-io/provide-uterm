@@ -151,12 +151,12 @@ async fn the_head_is_remembered_while_the_server_runs() {
     let server = audited.start().await;
     act(&server).await;
     within(async {
-        while audited.head().is_none() {
+        // It may be remembered in between as well.
+        while audited.head().is_none_or(|head| head.seq != 9) {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
     .await;
-    assert_eq!(audited.head().unwrap().seq, 9);
     server.stop().await;
 }
 
