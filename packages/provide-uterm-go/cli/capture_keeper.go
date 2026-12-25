@@ -290,8 +290,8 @@ func (r *SessionRegistryImpl) RestoreCaptureSessions(ctx context.Context, socket
 }
 
 // adoptRestored inserts a restored record's session; false when one exists
-// under its id already, or the id is being torn down, which keeps the record
-// where it is for the next start.
+// under its id already, the id is being torn down, or there is no room for
+// another session, which keeps the record where it is for the next start.
 func (r *SessionRegistryImpl) adoptRestored(rec *capturestate.Record) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -300,6 +300,10 @@ func (r *SessionRegistryImpl) adoptRestored(rec *capturestate.Record) bool {
 		return false
 	}
 	if _, held := r.retiring[id]; held {
+		return false
+	}
+	if r.fullLocked() != nil {
+		registryLogger(context.Background()).Warn("capture_state_restore_skipped", "session_id", id, "reason", "session_limit")
 		return false
 	}
 	r.capture.Adopt(rec)

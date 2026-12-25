@@ -121,6 +121,37 @@ func (r *SessionRegistryImpl) StartAutoStartSessions(ctx context.Context) {
 	}
 }
 
+// emptySessionGrace is how long an ephemeral session outlasts its last viewer,
+// who may be reloading the page. A function, as for reservedIDWait.
+var emptySessionGrace = defaultEmptySessionGrace()
+
+func defaultEmptySessionGrace() time.Duration { return 5 * time.Second }
+
+// RemoveIfDeserted deletes an ephemeral session whose last viewer has gone,
+// unless one is back within the grace or another session has the name by then.
+// It is what the hub calls (hub.TermHubConfig.OnWorkerEmpty). Port of
+// _on_worker_empty.
+func (r *SessionRegistryImpl) RemoveIfDeserted(ctx context.Context, id string) error {
+	r.mu.Lock()
+	e, watched := r.entries[id], r.hub
+	passing := e != nil && e.def.Ephemeral
+	r.mu.Unlock()
+	if !passing {
+		return nil
+	}
+	grace := time.NewTimer(emptySessionGrace)
+	defer grace.Stop()
+	select {
+	case <-grace.C:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if watched.BrowserCount(ctx, id) > 0 {
+		return nil
+	}
+	return r.remove(ctx, id, e)
+}
+
 // StopSession tears down any live connector and marks the session stopped.
 func (r *SessionRegistryImpl) StopSession(ctx context.Context, id string) (*server.SessionStatus, error) {
 	r.mu.Lock()

@@ -16,6 +16,14 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
+func init() {
+	for _, name := range []string{"boom", "none"} {
+		connectors.Register(name, func(string, string, map[string]any) (connectors.Connector, error) {
+			return nil, errors.New("only a test's connect hook knows this type")
+		})
+	}
+}
+
 // newTestRegistry builds a registry with a scripted connect hook: connector_type
 // "boom" errors, "none" yields no live connector, anything else yields a fake
 // connected connector.

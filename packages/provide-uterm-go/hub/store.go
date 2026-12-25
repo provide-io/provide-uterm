@@ -8,6 +8,7 @@ package hub
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"sync"
 	"time"
 )
@@ -34,6 +35,16 @@ type bgEntry struct {
 func (bt *BackgroundTasks) Add(cancel context.CancelFunc, result <-chan error) {
 	bt.mu.Lock()
 	defer bt.mu.Unlock()
+	// Those that have ended are of no more interest than their context.
+	bt.entries = slices.DeleteFunc(bt.entries, func(e bgEntry) bool {
+		select {
+		case <-e.result:
+			e.cancel()
+			return true
+		default:
+			return false
+		}
+	})
 	bt.entries = append(bt.entries, bgEntry{cancel: cancel, result: result})
 }
 

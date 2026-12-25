@@ -61,3 +61,16 @@ func TestADenialClosesWithAReasonThatFits(t *testing.T) {
 		mustEqual(t, ws.closeMsg, want, "close reason")
 	}
 }
+
+// Tasks that have ended are not kept until the shutdown.
+func TestEndedTasksAreForgotten(t *testing.T) {
+	var tasks BackgroundTasks
+	ended := make(chan error, 1)
+	ended <- errors.New("over")
+	cancelled := false
+	tasks.Add(func() { cancelled = true }, ended)
+	running := make(chan error, 1)
+	tasks.Add(func() { running <- context.Canceled }, running)
+	mustTrue(t, cancelled, "the ended task's context")
+	mustEqual(t, tasks.shutdown(), 1, "tasks cancelled")
+}

@@ -196,7 +196,9 @@ func buildServerFromConfig(
 	if webhook := server.NewTelemetryWebhook(cfg, guard.Guard, clock.Wall, logger); webhook != nil {
 		telemetry = webhook
 	}
+	registry := NewSessionRegistry(cfg)
 	h := hub.NewTermHub(hub.TermHubConfig{
+		OnWorkerEmpty:       registry.RemoveIfDeserted,
 		PolicyGate:          policy,
 		BehavioralAuditGate: behavior,
 		TelemetrySink:       telemetry,
@@ -261,7 +263,6 @@ func buildServerFromConfig(
 	// which drops a session's shares with the session.
 	tunnelStore := tunnel.NewMemStore()
 
-	registry := NewSessionRegistry(cfg)
 	registry.SetTunnelStore(tunnelStore)
 	// Every started session attaches itself to this hub as a worker, dialing
 	// back into this same server on public_base_url — the reference's
