@@ -86,7 +86,7 @@ describe("a signature", () => {
   it.each(rows)("holds for what it is of and nothing else: %s", (algorithm, key, made) => {
     expect(signatureHolds(algorithm, key, DATA, made)).toBe(true);
     expect(signatureHolds(algorithm, key, Buffer.from("other"), made)).toBe(false);
-    expect(signatureHolds(algorithm, key, DATA, made.subarray(1))).toBe(false);
+    expect(signatureHolds(algorithm, key, DATA, made.subarray(0, -1))).toBe(false);
     expect(signatureHolds(algorithm, key, DATA, Buffer.concat([made, Buffer.alloc(1)]))).toBe(false);
     expect(signatureHolds(algorithm, key, DATA, Buffer.alloc(0))).toBe(false);
   });
