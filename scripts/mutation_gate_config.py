@@ -74,6 +74,8 @@ MUTATION_SUPPORT_FILES: Final[tuple[str, ...]] = (
     # Loaded by path from the root conftest and packages/provide-uterm/conftest.py
     # in every test run, so it is part of the pytest bootstrap too.
     "hypothesis_profiles.py",
+    # Loaded by path from every conftest: it moves the dev token of a test run.
+    "scripts/dev_token_isolation.py",
     ".github/workflows/ci.yml",
     ".github/workflows/mutation-shards.yml",
     "ci/prepare_mutation_args.sh",

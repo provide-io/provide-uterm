@@ -58,7 +58,7 @@ def via(route: EgressRoute) -> dict[str, Any]:
 class _ProxyDialler(httpcore2.AsyncNetworkBackend):
     """Opens connections to the proxy's checked addresses, and to nothing else."""
 
-    def __init__(self, inner: httpcore2.AsyncNetworkBackend) -> None:
+    def __init__(self, inner: Any) -> None:
         self._inner = inner
         self.addresses: tuple[str, ...] = ()
 

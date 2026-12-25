@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import time
 import uuid
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from fastapi.responses import JSONResponse
 
@@ -25,8 +25,6 @@ from provide.uterm.server.bridge.hub.semantics import CommandSplitter
 from provide.uterm.server.bridge.routes.browser_handlers import _is_noop_policy_gate
 
 if TYPE_CHECKING:
-    from fastapi import Request
-
     from provide.uterm.server.bridge.hub import TermHub
     from provide.uterm.server.bridge.hub.ext import PolicyContext
     from provide.uterm.server.bridge.models import HijackSession
@@ -34,9 +32,7 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
-async def admit_rest_input(
-    hub: TermHub, request: Request, worker_id: str, hijack_id: str, keys: str
-) -> str | JSONResponse:
+async def admit_rest_input(hub: TermHub, request: Any, worker_id: str, hijack_id: str, keys: str) -> str | JSONResponse:
     """What to type for *keys* under lease *hijack_id*, or the answer if nothing is.
 
     With a policy, a line that is not complete is kept, since a command sent in
@@ -49,7 +45,7 @@ async def admit_rest_input(
         if isinstance(lease, JSONResponse):
             return lease
         has_partial_line = bool(lease.input_line)
-    context = await hub.prepare_policy_context(request, worker_id, action="input")  # type: ignore[arg-type]
+    context = await hub.prepare_policy_context(request, worker_id, action="input")
     if not has_partial_line and not _ends_a_line(keys):
         stopped = await _judge(hub, context, hijack_id, keys, keys)
         if stopped is not None:
