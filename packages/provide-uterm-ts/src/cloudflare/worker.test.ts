@@ -135,7 +135,7 @@ describe("a route of the shared contract", () => {
   it("changes nothing for a page of another site", async () => {
     const edge = new Edge();
     const { token } = (await as("admin")) as { token: string };
-    const from = (site: string): Asked => ({ method: "DELETE", token, headers: { Origin: site } });
+    const from = (site: string): Asked => ({ method: "DELETE", token, headers: { Origin: site }, body: {} });
     expect(await edge.told("/api/sessions", from("https://evil.example.test"))).toEqual([
       403,
       { error: "cross_site_blocked" },
@@ -257,17 +257,19 @@ describe("the sessions there are", () => {
     expect(edge.kv.entries.size).toBe(0);
   });
 
+  const remove = async (edge: Edge, body: unknown = {}, role = "admin") =>
+    await edge.told("/api/sessions", { method: "DELETE", body, ...(await as(role)) });
+
   it("are deleted by an admin, each by its own object, and nothing else is", async () => {
     const edge = new Edge();
     edge.kv.entries.set("session:s1", "{}").set("session:sitzung-ä", "{}").set("profile:p1", "{}");
-    const remove = async (role: string) => await edge.told("/api/sessions", { method: "DELETE", ...(await as(role)) });
-    expect(await remove("operator")).toEqual([403, { error: "forbidden" }]);
+    expect(await remove(edge, {}, "operator")).toEqual([403, { error: "forbidden" }]);
     expect(edge.asked).toEqual([]);
     const answers = [new Response("no", { status: 503 }), Response.json({ error: "not_found" }, { status: 404 })];
     edge.answer = async () => answers.shift() ?? Response.json({ ok: true });
-    expect(await remove("admin")).toEqual([503, { error: "sessions_not_deleted", deleted: 1, left: ["s1"] }]);
+    expect(await remove(edge)).toEqual([200, { ok: false, deleted: 1, failed: ["s1"] }]);
     expect([...edge.kv.entries.keys()]).toEqual(["session:s1", "profile:p1"]);
-    expect(await remove("admin")).toEqual([200, { ok: true, deleted: 1 }]);
+    expect(await remove(edge)).toEqual([200, { ok: true, deleted: 1 }]);
     expect([...edge.kv.entries.keys()]).toEqual(["profile:p1"]);
     expect(edge.asked.map(({ name }) => name)).toEqual(["s1", "sitzung-ä", "s1"]);
     const { token } = await as("admin");
@@ -277,7 +279,72 @@ describe("the sessions there are", () => {
         `/api/sessions/${encodeURIComponent(name)}`,
       ]);
       expect(request.headers.get("Authorization")?.length).toBe(`Bearer ${token}`.length);
+      // It has none of the body that chose it.
+      expect([request.headers.get("Content-Type"), request.headers.get("Content-Length")]).toEqual([null, null]);
     }
+  });
+
+  it("are deleted as far as they can be asked", async () => {
+    const log = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const edge = new Edge();
+    edge.kv.entries.set("session:s1", "{}").set("session:s2", "{}");
+    edge.answer = async (request) => {
+      if (request.url.endsWith("s1")) {
+        throw new Error("it is overloaded");
+      }
+      return Response.json({ ok: true });
+    };
+    expect(await remove(edge)).toEqual([200, { ok: false, deleted: 1, failed: ["s1"] }]);
+    expect(log).toHaveBeenCalledWith("session not deleted session_id=s1: it is overloaded");
+  });
+
+  it("are deleted in the state that is asked for", async () => {
+    const edge = new Edge();
+    for (const [id, entry] of [
+      ["on", '{"lifecycle_state": "running"}'],
+      ["off", '{"lifecycle_state": "stopped"}'],
+      ["no-text", "nonsense"],
+      ["no-object", "[]"],
+    ]) {
+      edge.kv.entries.set(`session:${id}`, entry as string);
+    }
+    edge.answer = async () => Response.json({ ok: true });
+    expect(await remove(edge, { filter: { state: " stopped " } })).toEqual([200, { ok: true, deleted: 1 }]);
+    expect(edge.asked.map(({ name }) => name)).toEqual(["off"]);
+    expect(await remove(edge, { filter: { state: " " } })).toEqual([200, { ok: true, deleted: 3 }]);
+    edge.kv.entries.set("session:on", "{}");
+    vi.spyOn(edge.kv, "get").mockRejectedValue(new Error("the registry is away"));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    expect((await remove(edge, { filter: { state: "stopped" } })) as unknown[]).toEqual([
+      500,
+      { error: "internal error" },
+    ]);
+  });
+
+  it.each([
+    [undefined, "request body must be a JSON object"],
+    [[], "request body must be a JSON object"],
+    [{ filter: null }, "filter must be an object"],
+    [{ filter: "stopped" }, "filter must be an object"],
+    [{ filter: { state: "stopped", older_than_s: 5 } }, "sessions can only be filtered by state"],
+    [{ filter: { state: null } }, "state must be a string"],
+  ])("are all kept when they are asked for by %o", async (body, error) => {
+    const edge = new Edge();
+    edge.kv.entries.set("session:s1", "{}");
+    // An absent body has to stay absent.
+    const asked = { method: "DELETE", ...(body !== undefined && { body }), ...(await as("admin")) };
+    expect(await edge.told("/api/sessions", asked)).toEqual([422, { error }]);
+    expect(edge.asked).toEqual([]);
+  });
+
+  it("are all kept when more is said than is read", async () => {
+    const edge = new Edge();
+    edge.kv.entries.set("session:s1", "{}");
+    expect(await remove(edge, { filter: { state: "x".repeat(65_536) } })).toEqual([
+      413,
+      { error: "request body too large" },
+    ]);
+    expect(edge.asked).toEqual([]);
   });
 });
 
