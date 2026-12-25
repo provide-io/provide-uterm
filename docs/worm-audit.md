@@ -45,7 +45,11 @@ The chain writes to a single append-only JSONL file:
   acknowledged. The append path is fully synchronous; it never awaits, so it can
   never deadlock the request path. An append failure (disk full, permissions) is
   swallowed and logged (`audit_chain_append_failed`) — auditing never crashes the
-  action it records.
+  action it records. A record that could not be written whole is taken back, and
+  none is written behind it before that has succeeded.
+- **always verifiable** — a detail that could not be read back from its line (one
+  that nests too deep, for example) is written as its text, under
+  `unrepresentable`.
 
 ## The control-plane head — cross-restart anti-rollback
 
@@ -68,6 +72,14 @@ the warning `audit_chain_ahead_of_checkpoint checkpoint_seq=... head_seq=...` an
 goes on from the end of the log. The records in between are the ones the head
 does not vouch for. After a clean shutdown there are none, so the warning without
 a crash is worth a look.
+
+A crash can also cut off the record that is being written. If the last line of
+the log is the beginning of the next record, and all records before it verify and
+go through the persisted head, the startup removes that line, logs
+`audit_chain_torn_record_cut` and writes an `audit.torn_record_cut` event that
+holds what there was of it. Nothing else is ever removed: half a record where the
+persisted head says there was a whole one, or behind a record that was altered,
+raises the alarm.
 
 When startup detects a mismatch (or an internally-broken file) it emits:
 

@@ -276,15 +276,48 @@ def _written_case(name: str, principal: str, detail: str) -> dict[str, Any]:
         }
 
 
+def _torn_logs() -> list[tuple[str, str, tuple[int, str] | None]]:
+    records = _chain(3)
+    lines = [json.dumps(record, separators=(",", ":"), ensure_ascii=False) + "\n" for record in records]
+    heads = [(record["seq"], record["record_hash"]) for record in records]
+    before, last = "".join(lines[:2]), lines[2]
+    half = last[:90]
+    return [
+        ("half a record", before + half, heads[1]),
+        ("half a record, an older head", before + half, heads[0]),
+        ("half a record, no head", before + half, None),
+        ("a record without its last brace", before + last[:-2], heads[1]),
+        ("a single character", before + "{", heads[1]),
+        ("a part of the sequence number's name", before + last[:4], heads[1]),
+        ("half of the first record", lines[0][:90], None),
+        ("a record without its line end", before + last[:-1], heads[2]),
+        ("half a record that was once whole", before + half, heads[2]),
+        ("half of the first record, which was once whole", lines[0][:90], heads[0]),
+        ("half a record behind an altered one", before.replace('"ada"', '"eve"') + half, heads[1]),
+        ("half a record behind a record that is missing", lines[0] + half, heads[0]),
+        ("a whole record, altered, without its line end", before + last.replace('"n":2', '"n":3')[:-1], heads[1]),
+        ("half a record with a line end", before + half + "\n", heads[1]),
+        ("half a record and another behind it", before + half + lines[0], heads[1]),
+        ("no part of a record", before + "\0" * 90, heads[1]),
+        ("the beginning of another object", before + '{"seq":3,"approved', heads[1]),
+        ("nothing but the beginning of another object", '{"sequence', None),
+    ]
+
+
 async def _startup_case(
     name: str, log: int | list[dict[str, Any]] | None, head: tuple[int, str] | None
 ) -> dict[str, Any]:
     records = _chain(log) if isinstance(log, int) else log
     text = None if records is None else "".join(json.dumps(r, separators=(",", ":")) + "\n" for r in records)
-    alarms: list[str] = []
+    row = await _start(text, head)
+    return {name: value for name, value in {"name": name, **row}.items() if name not in {"cut", "log"}}
 
-    def alarm(_action: str, *, detail: dict[str, Any]) -> None:
-        alarms.append(detail["reason"])
+
+async def _start(text: str | None, head: tuple[int, str] | None) -> dict[str, Any]:
+    events: dict[str, dict[str, Any]] = {}
+
+    def record(action: str, *, detail: dict[str, Any]) -> None:
+        events[action] = detail
 
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "audit.log"
@@ -294,16 +327,19 @@ async def _startup_case(
         engine: Any = mock.Mock(get_audit_head=mock.AsyncMock(return_value=head), set_audit_head=mock.AsyncMock())
         try:
             with mock.patch.object(factory_components, "logger") as logger:
-                resumed = await resume_audit_chain(config, engine, audit_event=alarm)
+                resumed = await resume_audit_chain(config, engine, audit_event=record)
         finally:
             configure_audit_chain(None)
+        log = path.read_text(encoding="utf-8") if text is not None else None
+    ahead = [c.args for c in logger.warning.call_args_list if c.args[0].startswith("audit_chain_ahead_of_checkpoint")]
     return {
-        "name": name,
         "lines": text,
         "head": None if head is None else list(head),
-        "alarm": alarms[0] if alarms else None,
-        "ahead": sum(call.args[2] - call.args[1] for call in logger.warning.call_args_list),
+        "alarm": events.get("audit.chain_integrity_alarm", {}).get("reason"),
+        "ahead": sum(last - kept for _, kept, last in ahead),
         "resumed_seq": resumed.seq,
+        "cut": events.get("audit.torn_record_cut", {}).get("text"),
+        "log": log,
     }
 
 
@@ -404,6 +440,7 @@ def main() -> None:
                 ("the log deleted", None, head),
             )
         ],
+        "torn": [{"name": name, **asyncio.run(_start(text, head))} for name, text, head in _torn_logs()],
         "written": [_written_case(*case) for case in WRITTEN],
         "max_record_depth": audit_chain.MAX_RECORD_DEPTH,
         "unreadable": [
