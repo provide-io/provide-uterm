@@ -344,8 +344,13 @@ func (st *Stream) dispatchEscape(r rune) {
 
 // dispatchCSI executes a CSI sequence; unknown final characters are
 // ignored (pyte routes them to a debug noop). Surplus parameters are
-// discarded, missing ones default to 0.
+// discarded, missing ones default to 0. A private sequence ("?") reaches only
+// the handlers that know the marker: ESC [ ? 4 m is a key-modifier query, not
+// an underline.
 func (st *Stream) dispatchCSI(final rune, params []int, private bool) {
+	if private && !strings.ContainsRune("JKchl", final) {
+		return
+	}
 	p := func(i int) int {
 		if i < len(params) {
 			return params[i]
