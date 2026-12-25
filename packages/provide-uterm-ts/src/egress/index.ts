@@ -11,4 +11,6 @@
 
 export * from "./dial.ts";
 export * from "./egress.ts";
+export * from "./proxy-url.ts";
+export * from "./send.ts";
 export * from "./webhook-url.ts";

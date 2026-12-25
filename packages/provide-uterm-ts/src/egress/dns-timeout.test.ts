@@ -17,7 +17,7 @@ import {
   WEBHOOK_DELIVERY_DNS_TIMEOUT_S,
   WEBHOOK_DNS_TIMEOUT_S,
   WebhookUrlError,
-  webhookDeliveryAddresses,
+  webhookDeliveryRoute,
 } from "./index.ts";
 
 const { webhook_dns_timeouts: recorded } = loadGolden<{
@@ -47,7 +47,7 @@ const GUARDS: [string, number, () => Promise<unknown>, unknown][] = [
     () => validateWebhookUrl(URL, { resolve }),
     new WebhookUrlError("webhook url host could not be resolved"),
   ],
-  ["a delivery", recorded.delivery_s, () => webhookDeliveryAddresses(URL, { resolve }), []],
+  ["a delivery", recorded.delivery_s, () => webhookDeliveryRoute(URL, { resolve }), undefined],
 ];
 
 beforeEach(() => {
@@ -81,7 +81,7 @@ describe("a resolver that never answers", () => {
     const answered = { resolve: async () => ["93.184.216.34"] };
     await assertWebhookTargetAllowed(URL, answered);
     await assertConnectorTargetAllowed("hook.example", { blockPrivate: false, ...answered });
-    await webhookDeliveryAddresses(URL, answered);
+    await webhookDeliveryRoute(URL, answered);
     expect(vi.getTimerCount()).toBe(0);
   });
 });

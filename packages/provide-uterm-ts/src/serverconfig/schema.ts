@@ -18,6 +18,8 @@
  * rather than falling back to one.
  */
 
+// The module and not the barrel, which reaches back into this one.
+import { egressProxyUrlComplaint } from "../egress/proxy-url.ts";
 import { pyRepr as pyStrRepr } from "../pycompat/index.ts";
 import { MIN_RATE_PER_SEC } from "../ratelimit/index.ts";
 import { SECTION_FIELD_SPECS, TOP_LEVEL_FIELD_SPEC } from "./schema-fields.ts";
@@ -297,6 +299,9 @@ const FIELD_RULES: Readonly<Record<string, Record<string, FieldRule>>> = {
   },
   TunnelConfig: {
     token_ttl_s: (value) => notBelow(value, 60, `tunnel.token_ttl_s must be >= 60, got: ${value as number}`),
+  },
+  SecurityConfig: {
+    egress_proxy_url: (value) => (value === null ? undefined : egressProxyUrlComplaint(value as string)),
   },
   SessionPersistenceConfig: {
     previous_keep_days: (value) => keepDaysComplaint(value as number),
