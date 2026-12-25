@@ -76,3 +76,40 @@ describe("the signature on an answer that names a browser's role", () => {
     ]);
   });
 });
+
+describe("the signature on an answer that says who a caller is", () => {
+  // At the library: the server refuses an identity provider of its operator's,
+  // so nothing here remembers which answers have let somebody in. What is held
+  // is which are signed at all, an answer used before among them.
+  const { secret, idp_replay: rows } = loadGolden<{
+    secret: string;
+    idp_replay: {
+      name: string;
+      steps: {
+        at: number;
+        body: string;
+        signature: string | null;
+        timestamp: string | null;
+        subject: string | null;
+      }[];
+    }[];
+  }>("webhookanswers_golden.json");
+
+  it("has every row", () => expect(rows).toHaveLength(10));
+
+  it.each(rows)("$name", ({ name, steps }) => {
+    const again = name.startsWith("answered again") || name.endsWith("a clock that is ahead");
+    for (const { at, body, signature, timestamp, subject } of steps) {
+      const signed = verifyWebhookSignature(
+        secret,
+        new TextEncoder().encode(body),
+        signature ?? undefined,
+        timestamp ?? undefined,
+        { now: at },
+      );
+      // 300 s is as old as an answer may be, and as far ahead.
+      const fresh = Math.abs(at - Number(timestamp)) <= 300;
+      expect(signed).toBe(subject !== null || (again && fresh));
+    }
+  });
+});
