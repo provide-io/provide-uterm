@@ -84,6 +84,9 @@ differently admits somebody the reference refuses.
   that is rejected. ``who`` is ``admin`` of the server, admin of that session
   alone by a share (``session_admin``), ``operator`` or ``viewer``. Only the first
   may decide, and reads it whole.
+* ``typed_events``: the ``keys`` of the ``input_send`` and ``hijack_send`` events after
+  a browser and a REST lease typed ``keys``: without their secrets, and cut to 120
+  characters after that.
 * ``fanout_release``: a fan-out the policy held, approved once the policy says
   ``now``. It is asked again; only a deny keeps the command from the members,
   since holding is what the approval answers. ``typed`` is what they received.
@@ -125,7 +128,7 @@ from typing import TYPE_CHECKING, Any, cast
 from unittest import mock
 
 import httpx2
-from _security_identity_approvals import outcome_cases, shown_cases
+from _security_identity_approvals import event_cases, outcome_cases, shown_cases
 from _security_identity_auth import jwks_cache_cases, jwks_cases, jwks_fetch_cases, jwt_cases, startup_cases
 from _security_identity_keys import key_kind_cases
 from fastapi import FastAPI, Request, WebSocketException
@@ -722,6 +725,7 @@ def main() -> None:
         "fanout_hold": [asyncio.run(_hold_case(command)) for command in HELD_COMMANDS],
         "fanout_outcomes": outcome_cases(),
         "approvals_shown": shown_cases(),
+        "typed_events": event_cases(),
         "fanout_release": [asyncio.run(_release_case(*case)) for case in RELEASES],
         "graphical_static_targets": [
             _graphical_case(call, target_id)

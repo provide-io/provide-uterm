@@ -12,7 +12,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest import mock
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 from provide.uterm.control_channel import ControlFrameDecoder, encode_control_frame
@@ -23,7 +23,9 @@ from provide.uterm.server.bridge.hub import TermHub
 from provide.uterm.server.bridge.hub.approvals import ApprovalRequest, ApprovalStatus
 from provide.uterm.server.bridge.hub.ext import PolicyDecision
 from provide.uterm.server.bridge.identity import Principal
+from provide.uterm.server.bridge.models import HijackSendRequest, HijackSession
 from provide.uterm.server.bridge.routes.browser_handlers import _handle_input
+from provide.uterm.server.bridge.routes.rest import _hijack_send
 
 # (decision, action of the policy by then, its reason).
 OUTCOMES: list[tuple[str, Any, str | None]] = [
@@ -180,6 +182,39 @@ async def _typed_case() -> dict[str, Any]:
         shown = [frame["command"] for frame in _approval_frames(ws, "r1") if frame["type"] == "approval_pending"]
         rows.append({"who": who, "shown": shown, "terminal": "".join(e.data for e in events if hasattr(e, "data"))})
     return {"command": COMMAND, "reason": "not now", "cases": rows}
+
+
+# The cut at 120 characters goes through the secret of the second.
+TYPED = [
+    "ls\r",
+    "x" * 95 + " password=" + "hunter2" * 6 + " prod\r",
+    "mysql -u root --password=hunter2\r",
+    "y" * 130 + "\r",
+]
+
+
+async def _event_case(keys: str) -> dict[str, Any]:
+    hub = TermHub()
+    await hub.register_worker("w1", mock.AsyncMock())
+    ws = mock.AsyncMock()
+    await hub.register_browser("w1", ws, "admin")
+    assert await hub.try_acquire_ws_hijack("w1", ws) == (True, None)
+    assert await _handle_input(hub, ws, "w1", {"type": "input", "data": keys}) == "sent"
+    state = hub.registry.get("w1")
+    assert state is not None
+    state.hijack_owner = None
+    state.hijack_session = HijackSession("h1", "alice", time.monotonic() + 60)
+    request = Request({"type": "http", "headers": [], "state": {"uterm_principal": WHO["admin"][1]}})
+    assert (await _hijack_send(hub, request, "w1", "h1", HijackSendRequest(keys=keys)))["ok"]
+    events = await hub.get_recent_events("w1", 10)
+    return {
+        "keys": keys,
+        **{e["type"]: e["data"]["keys"] for e in events if e["type"] in {"input_send", "hijack_send"}},
+    }
+
+
+def event_cases() -> list[dict[str, Any]]:
+    return [asyncio.run(_event_case(keys)) for keys in TYPED]
 
 
 def outcome_cases() -> list[dict[str, Any]]:

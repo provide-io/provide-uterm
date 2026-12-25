@@ -14289,6 +14289,28 @@
       "resolver": false
     }
   ],
+  "typed_events": [
+    {
+      "hijack_send": "ls\r",
+      "input_send": "ls\r",
+      "keys": "ls\r"
+    },
+    {
+      "hijack_send": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx [PASSWORD_REDACTED] prod",
+      "input_send": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx [PASSWORD_REDACTED] prod",
+      "keys": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx password=hunter2hunter2hunter2hunter2hunter2hunter2 prod\r"
+    },
+    {
+      "hijack_send": "mysql -u root --[PASSWORD_REDACTED]\r",
+      "input_send": "mysql -u root --[PASSWORD_REDACTED]\r",
+      "keys": "mysql -u root --password=hunter2\r"
+    },
+    {
+      "hijack_send": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+      "input_send": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+      "keys": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\r"
+    }
+  ],
   "webhook_allow": [
     {
       "allowed": true,
