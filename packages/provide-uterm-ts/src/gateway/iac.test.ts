@@ -288,13 +288,20 @@ describe("reading what a client sends", () => {
     expect(negotiator.env).toEqual({ K: "\x00B" });
   });
 
-  it("drops a control the outer gateway already handles", () => {
-    // Interrupt, break, end-of-file and the rest are not application data,
-    // and passing them upstream would type them into the session.
-    const negotiator = new IacNegotiator();
-    const result = negotiator.feed(Uint8Array.from([104, IAC, 244, 105]));
-    expect(text(result.cleaned)).toBe("hi");
-    expect([...result.reply]).toEqual([]);
+  it.each([
+    ["an interrupt", 244, [3]],
+    ["a break", 243, [3]],
+    ["an end of file", 236, [4]],
+    ["a no-op", 241, []],
+    ["an are-you-there", 246, []],
+  ])("types what %s stands for, however it was cut", (_name, command, typed) => {
+    // The key somebody pressed: Ctrl-C and Ctrl-D, as the reference's
+    // _strip_iac translates them. The rest carry nothing a session can use.
+    const want = [97, ...typed, 98];
+    expect([...new IacNegotiator().feed(Uint8Array.from([97, 255, command, 98])).cleaned]).toEqual(want);
+    const cut = new IacNegotiator();
+    const cleaned = [[97, 255], [command], [98]].flatMap((bytes) => [...cut.feed(Uint8Array.from(bytes)).cleaned]);
+    expect(cleaned).toEqual(want);
   });
 
   it("ignores a stray delimiter inside a subnegotiation", () => {
