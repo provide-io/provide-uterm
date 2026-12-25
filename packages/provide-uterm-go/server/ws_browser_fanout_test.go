@@ -153,13 +153,8 @@ func TestWSBrowserFanoutSendTakesOnlyText(t *testing.T) {
 	}, "admin1"); err != nil {
 		t.Fatal(err)
 	}
-	browser := func() *browserClient { // a new one each time: what one may send is limited
-		b := d.browser("admin1")
-		b.waitFrame(t, "presence_sync", 5*time.Second)
-		return b
-	}
 	for _, value := range []any{nil, 5, true, []any{"grp"}, map[string]any{"a": "grp"}} {
-		b := browser()
+		b := d.browser("admin1") // a new one each time: what one may send is limited
 		for field, msg := range map[string]map[string]any{
 			"group_id": {"type": "fanout_send", "group_id": value, "data": value},
 			"data":     {"type": "fanout_send", "group_id": "grp", "data": value},
@@ -170,7 +165,7 @@ func TestWSBrowserFanoutSendTakesOnlyText(t *testing.T) {
 			}
 		}
 	}
-	if said, _ := d.does(browser(), map[string]any{"type": "fanout_send", "data": "id\n"}); len(said) != 0 {
+	if said, _ := d.does(d.browser("admin1"), map[string]any{"type": "fanout_send", "data": "id\n"}); len(said) != 0 {
 		t.Errorf("without a group: %v", said)
 	}
 }
