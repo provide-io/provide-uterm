@@ -7,6 +7,7 @@ using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text;
 using Provide.Uterm.ControlChannel;
+using Provide.Uterm.Server;
 
 namespace Provide.Uterm.Gateway;
 
@@ -16,6 +17,12 @@ namespace Provide.Uterm.Gateway;
 /// </summary>
 public static class GatewayDrive
 {
+    /// <summary>
+    /// The longest upstream message accepted: the default of the reference's
+    /// WebSocket client. A longer one ends the session.
+    /// </summary>
+    internal const int MaxUpstreamMessageBytes = 1 << 20;
+
     /// <summary>
     /// Run one session for an accepted TCP client against <paramref name="wsUrl"/>.
     /// </summary>
@@ -30,16 +37,44 @@ public static class GatewayDrive
     }
 
     /// <summary>
-    /// Run one session for an arbitrary local duplex stream (TCP or SSH channel)
-    /// against <paramref name="wsUrl"/>.
+    /// Run one telnet session for a local duplex stream against <paramref name="wsUrl"/>.
     /// </summary>
-    public static async Task RunAsync(
+    public static Task RunAsync(
         Stream local,
         string wsUrl,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        PumpAsync(local, wsUrl, identityFrame: null, TelnetWriteTransform, cancellationToken);
+
+    /// <summary>
+    /// Run one SSH session against <paramref name="wsUrl"/>. An identity frame, when
+    /// there is one, is the first message sent. Output reaches the client unchanged:
+    /// an SSH client's terminal is in raw mode.
+    /// </summary>
+    public static Task RunSshAsync(
+        Stream local,
+        string wsUrl,
+        IReadOnlyDictionary<string, object?>? identityFrame,
+        CancellationToken cancellationToken = default) =>
+        PumpAsync(local, wsUrl, identityFrame, static raw => raw, cancellationToken);
+
+    private static async Task PumpAsync(
+        Stream local,
+        string wsUrl,
+        IReadOnlyDictionary<string, object?>? identityFrame,
+        Func<byte[], byte[]> toClient,
+        CancellationToken cancellationToken)
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         using var ws = await ConnectWebSocketAsync(new Uri(wsUrl), cts.Token).ConfigureAwait(false);
+
+        if (identityFrame is not null)
+        {
+            await ws.SendAsync(
+                Encoding.UTF8.GetBytes(ControlChannelCodec.EncodeControlFrame(identityFrame)),
+                WebSocketMessageType.Text,
+                true,
+                cts.Token).ConfigureAwait(false);
+        }
 
         var hello = ControlChannelCodec.EncodeControlFrame(GatewayPump.HelloFrame());
         await ws.SendAsync(
@@ -88,42 +123,31 @@ public static class GatewayDrive
 
         var wsToLocal = Task.Run(async () =>
         {
-            var buf = new byte[16 * 1024];
             try
             {
                 while (!token.IsCancellationRequested && ws.State == WebSocketState.Open)
                 {
-                    var result = await ws.ReceiveAsync(buf, token).ConfigureAwait(false);
-                    if (result.MessageType == WebSocketMessageType.Close)
+                    var message = await WebSocketMessageReader.ReadAsync(ws, MaxUpstreamMessageBytes, token)
+                        .ConfigureAwait(false);
+                    if (message.MessageType == WebSocketMessageType.Close)
                     {
                         break;
                     }
 
-                    if (result.Count == 0)
+                    if (message.MessageType == WebSocketMessageType.Binary)
                     {
+                        await WriteAsync(message.Payload).ConfigureAwait(false);
                         continue;
                     }
 
-                    if (result.MessageType == WebSocketMessageType.Binary)
-                    {
-                        var slice = buf.AsSpan(0, result.Count).ToArray();
-                        await local.WriteAsync(slice, token).ConfigureAwait(false);
-                        await local.FlushAsync(token).ConfigureAwait(false);
-                        continue;
-                    }
-
-                    var text = Encoding.UTF8.GetString(buf, 0, result.Count);
                     IReadOnlyList<Chunk> events;
                     try
                     {
-                        events = decoder.Feed(text);
+                        events = decoder.Feed(Encoding.UTF8.GetString(message.Payload));
                     }
-                    catch
+                    catch (ProtocolException)
                     {
-                        var raw = Encoding.UTF8.GetBytes(text);
-                        await local.WriteAsync(raw, token).ConfigureAwait(false);
-                        await local.FlushAsync(token).ConfigureAwait(false);
-                        continue;
+                        continue; // not a frame the client should see
                     }
 
                     foreach (var ev in events)
@@ -134,13 +158,8 @@ public static class GatewayDrive
                                 GatewayPump.HandleControlFrame(ctrl.Control, st, null);
                                 break;
                             case DataChunk data:
-                            {
-                                var bytes = WsBytes.ChannelStrToBytes(data.Data);
-                                bytes = TelnetWriteTransform(bytes);
-                                await local.WriteAsync(bytes, token).ConfigureAwait(false);
-                                await local.FlushAsync(token).ConfigureAwait(false);
+                                await WriteAsync(WsBytes.ChannelStrToBytes(data.Data)).ConfigureAwait(false);
                                 break;
-                            }
                         }
                     }
                 }
@@ -154,6 +173,12 @@ public static class GatewayDrive
                 linked.Cancel();
             }
         }, CancellationToken.None);
+
+        async Task WriteAsync(byte[] raw)
+        {
+            await local.WriteAsync(toClient(raw), token).ConfigureAwait(false);
+            await local.FlushAsync(token).ConfigureAwait(false);
+        }
 
         await Task.WhenAny(localToWs, wsToLocal).ConfigureAwait(false);
         linked.Cancel();
@@ -198,21 +223,16 @@ public static class GatewayDrive
         }
     }
 
-    /// <summary>Telnet-side output transforms (DEL→BS, CRLF normalize).</summary>
+    /// <summary>
+    /// Newlines become CRLF for a telnet client. Every other byte passes, DEL
+    /// included: it is legal in server art and terminals ignore it, where a BS in
+    /// its place would move the cursor.
+    /// </summary>
     internal static byte[] TelnetWriteTransform(byte[] raw)
     {
-        for (var i = 0; i < raw.Length; i++)
-        {
-            if (raw[i] == 0x7f)
-            {
-                raw[i] = 0x08;
-            }
-        }
-
-        var latin1 = Encoding.GetEncoding("ISO-8859-1");
-        var s = latin1.GetString(raw);
+        var s = Encoding.Latin1.GetString(raw);
         s = s.Replace("\r\n", "\n", StringComparison.Ordinal);
         s = s.Replace("\n", "\r\n", StringComparison.Ordinal);
-        return latin1.GetBytes(s);
+        return Encoding.Latin1.GetBytes(s);
     }
 }

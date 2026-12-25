@@ -11,7 +11,7 @@ namespace Provide.Uterm.Tests.VtSuite;
 
 /// <summary>
 /// Terminal output is untrusted, so nothing it sends may grow state without
-/// bound. pyte, the reference, has no such caps; these are the Go port's.
+/// bound. The caps are those of the reference's provide.uterm._vt_limits.
 /// </summary>
 public class VtLimitsTests
 {

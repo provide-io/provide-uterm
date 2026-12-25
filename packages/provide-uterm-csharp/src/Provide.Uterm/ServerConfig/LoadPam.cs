@@ -9,12 +9,13 @@ namespace Provide.Uterm.ServerConfig;
 
 /// <summary>
 /// Checking <c>[pam]</c> the way the reference does
-/// (<c>config_schema.PamConfig</c>), for the one key it refuses values of.
+/// (<c>config_schema.PamConfig</c>).
 ///
 /// This port has no PAM bridge and no capture connector, so nothing reads the
 /// section and it carries no model. One server.toml is meant to be readable by
-/// any port, so a <c>capture_socket_mode</c> the reference would not bind a
-/// capture socket with is still refused here, in its words.
+/// any port, so what the reference would not start with (a capture socket mode,
+/// a relay or owner-hook URL, an owner hook with nothing to sign with) is still
+/// refused here, in its words.
 /// </summary>
 internal static class PamLoader
 {
@@ -24,7 +25,56 @@ internal static class PamLoader
     /// </summary>
     private static readonly long[] CaptureSocketModes = [Convert.ToInt64("600", 8), Convert.ToInt64("660", 8)];
 
+    private const double MinHookTimeoutS = 0.1;
+    private const double MaxHookTimeoutS = 5.0;
+
     public static void Apply(TomlTable t)
+    {
+        CheckCaptureSocketMode(t);
+        CheckCaptureOwner(t);
+    }
+
+    private static void CheckCaptureOwner(TomlTable t)
+    {
+        var owner = Value(t, "capture_owner") ?? "pam_user";
+        if (owner is not ("pam_user" or "hook" or "none"))
+        {
+            throw new ArgumentException("pam.capture_owner: Input should be 'pam_user', 'hook' or 'none'");
+        }
+
+        var hookUrl = Value(t, "capture_owner_hook_url") as string;
+        SecureUrl.Require(Value(t, "relay_url") as string, "pam.relay_url");
+        SecureUrl.Require(hookUrl, "pam.capture_owner_hook_url");
+        if (owner is "hook")
+        {
+            if (hookUrl is null)
+            {
+                throw new ArgumentException("pam.capture_owner_hook_url is required when pam.capture_owner is hook");
+            }
+
+            if (Value(t, "capture_owner_hook_secret") is not string)
+            {
+                throw new ArgumentException("pam.capture_owner_hook_secret is required when pam.capture_owner is hook");
+            }
+        }
+
+        var timeout = Value(t, "capture_owner_hook_timeout_s") switch
+        {
+            null => 1.0,
+            double seconds => seconds,
+            long seconds => seconds,
+            _ => throw new ArgumentException("pam.capture_owner_hook_timeout_s: Input should be a valid number"),
+        };
+        if (timeout is not (>= MinHookTimeoutS and <= MaxHookTimeoutS))
+        {
+            throw new ArgumentException(
+                $"pam.capture_owner_hook_timeout_s must be between 0.1 and 5.0, got: {ConfigLoader.PyFloat(timeout)}");
+        }
+    }
+
+    private static object? Value(TomlTable t, string key) => t.TryGetValue(key, out var value) ? value : null;
+
+    private static void CheckCaptureSocketMode(TomlTable t)
     {
         if (!t.TryGetValue("capture_socket_mode", out var value))
         {

@@ -4,6 +4,7 @@
 //
 
 using System.Text.RegularExpressions;
+using Provide.Uterm.Auth;
 using Provide.Uterm.Client;
 using Provide.Uterm.Defaults;
 using Provide.Uterm.Gateway;
@@ -100,7 +101,7 @@ public static class Root
     // Long flags that never take a value; every other long flag requires one.
     private static readonly HashSet<string> BooleanFlags = new(StringComparer.Ordinal)
     {
-        "allow-unauthenticated", "help", "insecure-ssh", "once", "version",
+        "allow-unauthenticated", "help", "insecure-ssh", "once", "require-authorized-keys", "version",
     };
 
     // argparse's negative-number pattern: such args are values, not options.
@@ -339,6 +340,8 @@ public static class Root
             o.WriteLine("  --port    telnet listen port (default gateway port; 0 = ephemeral)");
             o.WriteLine("  --protocol  telnet|ssh (default telnet)");
             o.WriteLine("  --allow-unauthenticated  allow non-loopback telnet/ssh bind");
+            o.WriteLine("  --authorized-keys FILE  ssh: forward the identity of keys in this OpenSSH file");
+            o.WriteLine("  --require-authorized-keys  ssh: refuse every other key, and passwords");
             o.WriteLine("  --once    bind, print ready, stop (no accept wait)");
             return 0;
         }
@@ -375,7 +378,21 @@ public static class Root
         if (proto.Equals("ssh", StringComparison.OrdinalIgnoreCase))
         {
             // --port 0 is ephemeral: the gateway probes a free port itself.
-            var sshGw = new SshWsGateway(wsUrl, allowUnauthenticated: allowUnauth);
+            var authorizedKeys = f.GetValueOrDefault("authorized-keys");
+            var requireKeys = f.ContainsKey("require-authorized-keys");
+            if (requireKeys && string.IsNullOrEmpty(authorizedKeys))
+            {
+                e.WriteLine("error: --require-authorized-keys requires --authorized-keys to be set");
+                return 1;
+            }
+
+            var sshGw = new SshWsGateway(
+                wsUrl,
+                allowUnauthenticated: allowUnauth,
+                keyResolver: string.IsNullOrEmpty(authorizedKeys)
+                    ? null
+                    : new SshAuth.AuthorizedKeysFileResolver(authorizedKeys),
+                requireResolver: requireKeys);
             try
             {
                 sshGw.Start(host, port);

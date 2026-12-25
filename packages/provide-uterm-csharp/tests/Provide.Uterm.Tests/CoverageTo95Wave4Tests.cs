@@ -135,9 +135,8 @@ public class CoverageTo95Wave4Tests
         const string transport = "ws";
         const int version = 1;
         var claimsStr = global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize(claims);
-        var canonical = version + ":" + subject + ":" + fingerprint + ":" + transport + ":" + claimsStr;
-        using var hmac = new HMACSHA256(secret);
-        var sig = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(canonical))).ToLowerInvariant();
+        var signed = $"[{version},\"{subject}\",\"{fingerprint}\",\"{transport}\",{claimsStr}]";
+        var sig = Convert.ToHexStringLower(HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes(signed)));
 
         var ok = Identity.ParseIdentityFrame(new Dictionary<string, object?>
         {

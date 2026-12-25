@@ -51,18 +51,19 @@ public static class SshAuth
     /// </summary>
     public static string FingerprintFromOpenSshBlob(byte[] blob)
     {
-        var binary = CoerceToBinaryPubkey(blob);
-        var digest = SHA256.HashData(binary);
-        var b64 = Convert.ToBase64String(digest).TrimEnd('=');
-        return "SHA256:" + b64;
+        return FingerprintFromWireKey(CoerceToBinaryPubkey(blob));
     }
+
+    /// <summary>The OpenSSH-style SHA256 fingerprint of a key in SSH wire format.</summary>
+    public static string FingerprintFromWireKey(byte[] key) =>
+        "SHA256:" + Convert.ToBase64String(SHA256.HashData(key)).TrimEnd('=');
 
     private static bool HasKeytypePrefix(string s) =>
         TextKeyPrefixes.Any(p => s.StartsWith(p, StringComparison.Ordinal));
 
     private static byte[] CoerceToBinaryPubkey(byte[] blob)
     {
-        var stripped = Encoding.UTF8.GetString(blob).Trim();
+        var stripped = Encoding.Latin1.GetString(blob).Trim(' ', '\t', '\n', '\r', '\v', '\f');
         if (HasKeytypePrefix(stripped))
         {
             var parts = stripped.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
@@ -74,7 +75,7 @@ public static class SshAuth
             return Convert.FromBase64String(parts[1]);
         }
 
-        return Encoding.UTF8.GetBytes(stripped);
+        return Encoding.Latin1.GetBytes(stripped); // already the wire format
     }
 
     /// <summary>Resolver over an OpenSSH authorized_keys file.</summary>

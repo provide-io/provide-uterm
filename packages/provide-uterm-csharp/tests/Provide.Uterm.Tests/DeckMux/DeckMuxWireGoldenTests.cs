@@ -80,7 +80,7 @@ public sealed class DeckMuxWireGoldenTests
     public void Claims_sign_as_the_reference_prints_them(object? value, string text)
     {
         var secret = "k"u8.ToArray();
-        var signature = Convert.ToHexStringLower(HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes("1:x:::" + text)));
+        var signature = Convert.ToHexStringLower(HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes($"[1,\"x\",\"\",\"\",{text}]")));
         Assert.NotNull(Identity.ParseIdentityFrame(
             new Dictionary<string, object?>
             {
@@ -145,22 +145,20 @@ public sealed class DeckMuxWireGoldenTests
         }
     }
 
-    /// <summary>The broadcast one browser's update causes, or null for none.</summary>
-    private static async Task<JsonElement?> Update(string raw)
+    /// <summary>The frame one browser's update puts on the wire, or null for none.</summary>
+    private static async Task<string?> UpdateFrame(string raw)
     {
         var hub = new RecordingBroadcaster();
         var service = new DeckMuxPresence(hub);
         var ws = new object();
         await service.OnBrowserConnectAsync("w", ws, "operator");
         await service.HandleMessageAsync("w", ws, FromWire(raw));
-        if (hub.Sent.Count == 0)
-        {
-            return null;
-        }
-
-        var text = Assert.Single(hub.Sent);
-        return JsonDocument.Parse(text[text.IndexOf('{')..]).RootElement;
+        return hub.Sent.Count == 0 ? null : Assert.Single(hub.Sent);
     }
+
+    /// <summary>The broadcast one browser's update causes, or null for none.</summary>
+    private static async Task<JsonElement?> Update(string raw) =>
+        await UpdateFrame(raw) is { } text ? JsonDocument.Parse(text[text.IndexOf('{')..]).RootElement : null;
 
     // Number literals included, so 3.0 must not come back as 3.
     [Fact]
@@ -207,8 +205,8 @@ public sealed class DeckMuxWireGoldenTests
         }
     }
 
-    // The recorded frame is text with a bare Infinity in it, where this port sends
-    // an overflowing literal, so that is put in before the frame is parsed.
+    // Compared as text: the reference prints a number past the double range as a
+    // bare Infinity, which is not JSON, so the recorded frame cannot be parsed.
     [Fact]
     public async Task Number_literals_survive_a_presence_update()
     {
@@ -218,28 +216,23 @@ public sealed class DeckMuxWireGoldenTests
         {
             var raw = row.GetProperty("raw").GetString()!;
             var sent = row.GetProperty("sent");
-            var actual = await Update(raw);
+            var actual = await UpdateFrame(raw);
             Assert.Equal((raw, sent.GetArrayLength() == 0), (raw, actual is null));
-            if (actual is { } message)
+            if (actual is not null)
             {
-                var text = sent[0].GetString()!.Replace("Infinity", "1e999", StringComparison.Ordinal);
-                using var expected = JsonDocument.Parse(text[text.IndexOf('{')..]);
-                Assert.All(fields, field => Assert.Equal(
-                    (raw, field, expected.RootElement.GetProperty(field).GetRawText()),
-                    (raw, field, message.GetProperty(field).GetRawText())));
+                var expected = sent[0].GetString()!;
+                Assert.All(fields, field => Assert.Equal((raw, FieldText(expected, field)), (raw, FieldText(actual, field))));
             }
         }
     }
 
-    // json.dumps would print Infinity, which no browser parses; the literal that
-    // overflows is sent on instead, as the Go port sends it.
-    [Theory]
-    [InlineData("1e400", 1)]
-    [InlineData("-1e400", -1)]
-    public async Task Overflowing_number_stays_valid_json(string literal, int sign)
+    /// <summary>A field of a presence frame as written, up to the field that follows it.</summary>
+    private static string FieldText(string frame, string field)
     {
-        var message = await Update($"{{\"type\": \"presence_update\", \"rows\": [{literal}]}}");
-        Assert.Equal(sign * double.PositiveInfinity, message!.Value.GetProperty("rows")[0].GetDouble());
+        string[] order = ["scroll_line", "scroll_range", "total_lines", "selection", "pin", "typing", "queued_keys"];
+        var start = frame.IndexOf($"\"{field}\":", StringComparison.Ordinal);
+        var end = frame.IndexOf($",\"{order[Array.IndexOf(order, field) + 1]}\":", start, StringComparison.Ordinal);
+        return frame[start..end];
     }
 
     // selection and pin are held to 2048 characters of json.dumps, measured with

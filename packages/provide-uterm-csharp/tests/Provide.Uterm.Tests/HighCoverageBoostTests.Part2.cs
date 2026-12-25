@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-using System.Globalization;
 using System.Net;
 using System.Security.Cryptography;
 using System.Text;
@@ -41,11 +40,10 @@ public partial class HighCoverageBoostTests
         var subject = "user:bob";
         var fingerprint = "fp1";
         var transport = "ssh";
-        var claimsStr = global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize(claims);
-        var canonical = version.ToString(CultureInfo.InvariantCulture) + ":" + subject + ":" +
-                        fingerprint + ":" + transport + ":" + claimsStr;
-        using var hmac = new HMACSHA256(secret);
-        var sig = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(canonical))).ToLowerInvariant();
+        const string signed = """
+            [1,"user:bob","fp1","ssh",{"display":"Bob","f":1.5,"flag":true,"list":[1,"x",null],"n":3,"nested":null,"role":"operator"}]
+            """;
+        var sig = Convert.ToHexStringLower(HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes(signed)));
 
         var frame = new Dictionary<string, object?>
         {
