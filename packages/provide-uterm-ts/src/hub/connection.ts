@@ -16,8 +16,9 @@
  */
 
 import { type BrowserRole, type Connection, type InputMode, type WorkerSocket, WorkerTermState } from "./models.ts";
+import { type OutputRules, redactForRecipient } from "./output-redaction.ts";
 import type { WorkerRegistry } from "./registry.ts";
-import { encodeBrowserFrame } from "./router.ts";
+import { encodeBrowserFrame, SNAPSHOT_FRAME_TYPE } from "./router.ts";
 
 /** Raised when the hub is already holding as many workers as it will. */
 export class WorkerCapacityError extends Error {
@@ -53,6 +54,8 @@ export interface ConnectionHubCallbacks {
   maxWorkers: number;
   /** How many browsers one authenticated principal may hold. */
   maxConnectionsPerPrincipal: number;
+  /** The output policy, where one is configured. */
+  readonly outputRules?: OutputRules;
   /** Whether any hijack is active on `state`. */
   isHijacked(state: WorkerTermState): boolean;
   /** Whether a dashboard hijack is active on `state`. */
@@ -299,7 +302,7 @@ export class ConnectionManager {
       if (options.deferBroadcast === true) {
         this.#hub.startupPendingBrowsers.add(ws);
       }
-      return {
+      const registration: BrowserRegistration = {
         isHijacked: this.#hub.isHijacked(state),
         hijackedByMe: this.#hub.isDashboardHijackActive(state) && state.hijackOwner === ws,
         workerOnline: state.workerWs !== undefined,
@@ -307,7 +310,22 @@ export class ConnectionManager {
         initialSnapshot: state.lastSnapshot,
         ...(resumeToken === undefined ? {} : { resumeToken }),
       };
+      if (state.lastSnapshot !== undefined) {
+        // The same policy the live screen goes through, or joining would be
+        // the way to read what watching does not show.
+        registration.initialSnapshot = await redactForRecipient(
+          this.#hub.outputRules,
+          state.lastSnapshot,
+          { workerId, ws, role },
+          SNAPSHOT_FRAME_TYPE,
+        );
+      }
+      return registration;
     } catch (error) {
+      // Nobody else will: the caller has no registration to disconnect.
+      this.#hub.registry.get(workerId)?.browsers.delete(ws);
+      this.#hub.startupPendingBrowsers.delete(ws);
+      this.#hub.startupPendingFrames.delete(ws);
       this.#releaseQuota(ws);
       throw error;
     }
@@ -345,8 +363,20 @@ export class ConnectionManager {
       // resting state such a connection should be left in.
       const sender = ws as { sendText: (payload: string) => Promise<void> };
       for (const message of batch) {
+        // A held screen is the only held frame the output policy covers. It is
+        // redacted now rather than when it was held because the rules are this
+        // browser's, and outside the `try` so that a policy which fails ends
+        // the connection: the screen is never sent as it stands.
+        const frame =
+          message.type === SNAPSHOT_FRAME_TYPE
+            ? await redactForRecipient(this.#hub.outputRules, message, {
+                workerId,
+                ws,
+                role: this.#hub.registry.get(workerId)?.browsers.get(ws),
+              })
+            : message;
         try {
-          await sender.sendText(encodeBrowserFrame(message));
+          await sender.sendText(encodeBrowserFrame(frame));
         } catch {
           // Left pending, backlog dropped: the socket just failed a write.
           this.#hub.startupPendingFrames.delete(ws);

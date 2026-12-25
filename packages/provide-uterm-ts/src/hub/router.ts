@@ -20,7 +20,8 @@ import { encodeControlFrame, encodeTerminalData } from "../control-channel/index
 import { MSG_CONTROL_TRANSFER, MSG_PRESENCE_LEAVE, MSG_PRESENCE_SYNC } from "../deckmux/protocol.ts";
 import { makeHijackStateFrame } from "../frames/index.ts";
 import { monoToWall } from "./frames.ts";
-import type { Connection, WorkerSocket, WorkerTermState } from "./models.ts";
+import type { BrowserRole, Connection, WorkerSocket, WorkerTermState } from "./models.ts";
+import { carriesOutput, type OutputRules, redactForRecipient } from "./output-redaction.ts";
 import type { WorkerRegistry } from "./registry.ts";
 
 /**
@@ -41,7 +42,7 @@ export const BROADCAST_SEND_TIMEOUT_S = 5;
 export const STARTUP_BUFFER_MAX_FRAMES = 256;
 
 /** The screen frame: held and coalesced rather than dropped. */
-const SNAPSHOT_FRAME_TYPE = "snapshot";
+export const SNAPSHOT_FRAME_TYPE = "snapshot";
 
 /**
  * Whether `message` must be held for browsers still inside their startup window.
@@ -95,6 +96,8 @@ export interface RouterHubCallbacks {
   startupPendingBrowsers: Set<Connection>;
   /** What each of those browsers has missed, in arrival order. */
   startupPendingFrames: Map<Connection, Record<string, unknown>[]>;
+  /** The output policy, where one is configured. */
+  readonly outputRules?: OutputRules;
   /** Whether any hijack is active on `state`. */
   isHijacked(state: WorkerTermState): boolean;
   /** Whether a dashboard hijack is active on `state`. */
@@ -216,7 +219,9 @@ export class MessageRouter {
         if (currentState !== state || !this.#isCurrentSnapshot(currentState, expectedWorker, expectedEventSeq)) {
           return;
         }
-        await this.#broadcastToState(workerId, message, state);
+        await this.#broadcastToState(workerId, message, state, () =>
+          this.#isCurrentSnapshot(state, expectedWorker, expectedEventSeq),
+        );
       } finally {
         release();
       }
@@ -231,8 +236,18 @@ export class MessageRouter {
     return state.workerWs === worker && state.lastSnapshot?.event_seq === eventSeq;
   }
 
-  /** Send to one already-resolved worker state. */
-  async #broadcastToState(workerId: string, message: Record<string, unknown>, state: WorkerTermState): Promise<void> {
+  /**
+   * Send to one already-resolved worker state.
+   *
+   * `isCurrent` is asked again once the output policy has answered: the screen
+   * may have been superseded while it was being read.
+   */
+  async #broadcastToState(
+    workerId: string,
+    message: Record<string, unknown>,
+    state: WorkerTermState,
+    isCurrent?: () => boolean,
+  ): Promise<void> {
     const recipients = this.#recipients(state);
     if (survivesStartupWindow(message)) {
       for (const ws of state.browsers.keys()) {
@@ -242,8 +257,17 @@ export class MessageRouter {
       }
     }
     const payload = encodeBrowserFrame(message);
+    let payloadFor = (_ws: BrowserSocket): string => payload;
+    if (this.#hub.outputRules !== undefined && carriesOutput(message)) {
+      const roles = new Map(recipients.map((ws) => [ws, state.browsers.get(ws)]));
+      const byRole = await this.#payloadsByRole(workerId, message, roles);
+      if (isCurrent?.() === false) {
+        return;
+      }
+      payloadFor = (ws) => byRole.get(roles.get(ws)) as string;
+    }
 
-    const dead = await this.#sendAll(recipients, () => payload);
+    const dead = await this.#sendAll(recipients, payloadFor);
     if (dead.size === 0) {
       return;
     }
@@ -251,6 +275,27 @@ export class MessageRouter {
     if (changed) {
       await this.broadcastHijackState(workerId);
     }
+  }
+
+  /**
+   * What each role is sent of `message`, resolved before anything goes out.
+   *
+   * Once per role rather than once per browser: the rules are the role's, and
+   * asking per viewer would multiply the policy calls by the audience.
+   */
+  async #payloadsByRole(
+    workerId: string,
+    message: Record<string, unknown>,
+    roles: ReadonlyMap<BrowserSocket, BrowserRole | undefined>,
+  ): Promise<Map<BrowserRole | undefined, string>> {
+    const byRole = new Map<BrowserRole | undefined, string>();
+    for (const [ws, role] of roles) {
+      if (!byRole.has(role)) {
+        const frame = await redactForRecipient(this.#hub.outputRules, message, { workerId, ws, role });
+        byRole.set(role, encodeBrowserFrame(frame));
+      }
+    }
+    return byRole;
   }
 
   /**
