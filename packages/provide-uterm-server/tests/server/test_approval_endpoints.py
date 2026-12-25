@@ -147,14 +147,15 @@ def test_reject_request(client):
     assert updated_req.status == ApprovalStatus.REJECTED
 
 
-def test_approve_own_command_rejected(client):
-    """require_different_user: an admin cannot approve a command they submitted."""
+@pytest.mark.parametrize("decision", ["approve", "reject"])
+def test_own_command_cannot_be_decided(client, decision):
+    """The gate is a two-person control: an admin decides nothing they submitted."""
     hub = client.app.state.uterm_hub
     req_id = str(uuid.uuid4())
     req = ApprovalRequest(
         id=req_id,
         worker_id="worker1",
-        submitter_id="admin-user",  # same principal as ADMIN_H → self-approval
+        submitter_id="admin-user",  # same principal as ADMIN_H
         command="rm -rf /",
         status=ApprovalStatus.PENDING,
         created_at=time.time(),
@@ -162,10 +163,10 @@ def test_approve_own_command_rejected(client):
     )
     hub.approval_store.add(req)
 
-    response = client.post(f"/api/approvals/{req_id}/approve", headers=ADMIN_H)
+    response = client.post(f"/api/approvals/{req_id}/{decision}", headers=ADMIN_H)
     assert response.status_code == 403
-    assert response.json()["detail"] == "Cannot approve your own command"
-    # Must remain pending — not approved.
+    assert response.json()["detail"] == f"Cannot {decision} your own command"
+    # Still pending, for somebody else to decide.
     assert hub.approval_store.get(req_id).status == ApprovalStatus.PENDING
 
 
