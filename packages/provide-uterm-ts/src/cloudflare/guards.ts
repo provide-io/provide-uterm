@@ -16,7 +16,7 @@
  */
 
 import { MAX_EXPECT_REGEX_LEN, PromptRegexError } from "../hub/rest-helpers.ts";
-import { compilePyPattern, pyIsDigit } from "../pycompat/index.ts";
+import { compilePyPattern, compilePySearch, pyIsDigit } from "../pycompat/index.ts";
 import { effortOf } from "./pattern-effort.ts";
 
 /** How often something is repeated, if `text` begins with such a range: `2,` for `{2,}`. */
@@ -91,7 +91,7 @@ export function compileGuard(pattern: string): RegExp | undefined {
     throw refuse(`unsafe expect_regex: ${reason}`, "unsafe");
   }
   try {
-    return compile(pattern);
+    return compilePySearch(pattern, { ignoreCase: true });
   } catch (error) {
     throw refuse(`invalid expect_regex: ${(error as Error).message}`, "invalid");
   }

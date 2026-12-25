@@ -20,6 +20,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const typed = (data: string) => ({ type: "term", data });
+
 /** Somebody who asks a session for things. */
 class Caller {
   readonly #app: Deployment;
@@ -87,7 +89,6 @@ describe("whoever is no admin", () => {
     ["GET", `hijack/${NOWHERE}/snapshot`],
     ["GET", `hijack/${NOWHERE}/events`],
     ["POST", "input_mode"],
-    ["POST", "disconnect_worker"],
   ])("is refused %s %s", async (method, path) => {
     const { app, worker } = await session();
     // Even whose session it is.
@@ -408,7 +409,7 @@ describe("send", () => {
     [{}, { error: "keys must be non-empty" }],
     [{ keys: "" }, { error: "keys must be non-empty" }],
     [{ keys: "x".repeat(10_001) }, { error: "keys too long", max: 10_000 }],
-    [{ keys: "x", expect_regex: "a|b" }, { error: "unsafe expect_regex: alternation is not allowed" }],
+    [{ keys: "x", expect_regex: "(a+)+" }, { error: expect.stringContaining("unsafe expect_regex: ") }],
     [
       { keys: "x", expect_regex: "a".repeat(201) },
       { error: "expect_regex too long", max: 200 },
@@ -428,31 +429,49 @@ describe("send", () => {
     expect((await ann.post(`hijack/${id}/send`, { keys: "\u{1f600}".repeat(10_000) }))[0]).toBe(200);
   });
 
-  /** See after how long there is an answer to what is being typed. */
-  async function timed(asked: Promise<unknown>, worker: FakeSocket, limitMs: number): Promise<number> {
+  /** After how long there is an answer, and which. */
+  async function timed<T>(asked: Promise<T>, limitMs = 60_000): Promise<[number, T]> {
     const before = Date.now();
-    while (worker.sent.length === 0) {
+    let after: number | undefined;
+    void asked.then(() => {
+      after = Date.now() - before;
+    });
+    // Whose token it is has to be found out first, which takes no time on this clock.
+    const timers = vi.getTimerCount();
+    while (after === undefined && vi.getTimerCount() === timers) {
       await new Promise((resolve) => setImmediate(resolve));
     }
-    worker.take();
-    let done: number | undefined;
-    void asked.then(() => {
-      done = Date.now() - before;
-    });
-    await vi.advanceTimersByTimeAsync(limitMs);
-    return done as unknown as number;
+    for (let waited = 0; waited < limitMs && after === undefined; waited += 10) {
+      await vi.advanceTimersByTimeAsync(10);
+    }
+    return [after as unknown as number, await asked];
   }
 
-  it("waits until the screen is as expected", async () => {
+  /** What a prompt is told by, as a worker sends it. */
+  const prompt = (screen: string, prompt_id: string) => ({ type: "snapshot", screen, prompt_detected: { prompt_id } });
+
+  it("types nothing until the screen is as expected", async () => {
     const { app, ann, worker } = await session();
     const id = await ann.acquire();
     worker.take();
-    const asked = ann.post(`hijack/${id}/send`, { keys: "x", expect_regex: "\\$ $", poll_interval_ms: 100 });
-    setTimeout(() => void app.say(worker, { type: "snapshot", screen: "busy", ts: 4 }), 150);
-    setTimeout(() => void app.say(worker, { type: "snapshot", screen: "$ ", ts: 5 }), 250);
-    expect(await timed(asked, worker, 10_000)).toBe(300);
-    const again = ann.post(`hijack/${id}/send`, { keys: "x", expect_regex: "\\$ $" });
-    expect(await timed(again, worker, 10)).toBe(0);
+    const asked = ann.post(`hijack/${id}/send`, { keys: "x", expect_regex: "^LOGIN: $", poll_interval_ms: 100 });
+    setTimeout(() => void app.say(worker, prompt("busy", "none")), 150);
+    let before: unknown;
+    setTimeout(() => {
+      before = worker.take().map(({ type }) => type);
+      void app.say(worker, prompt("one\nlogin: ", "login"));
+    }, 450);
+    const [after, answer] = await timed(asked);
+    expect(after).toBeGreaterThanOrEqual(450);
+    expect(after).toBeLessThan(700);
+    expect(answer).toMatchObject([200, { sent: "x", matched_prompt_id: "login" }]);
+    // The worker is asked, for as long as it says nothing by itself.
+    expect(new Set(before as string[])).toEqual(new Set(["snapshot_req"]));
+    expect((before as string[]).length).toBeLessThan(5);
+    expect(worker.take()).toEqual([typed("x")]);
+    const [at, again] = await timed(ann.post(`hijack/${id}/send`, { keys: "y", expect_prompt_id: "login" }));
+    expect([at, again[0]]).toEqual([0, 200]);
+    expect(worker.take()).toEqual([typed("y")]);
   });
 
   it.each([
@@ -461,15 +480,37 @@ describe("send", () => {
     [{ timeout_ms: "250", poll_interval_ms: 1 }, 250],
     [{ timeout_ms: "soon" }, 5000],
     [{ timeout_ms: 99_999, poll_interval_ms: 99_999 }, 30_000],
-  ])("gives up on a prompt with %o after %i ms", async (body, after) => {
-    const { ann, worker } = await session();
+  ])("types nothing for a prompt that does not come, with %o after %i ms", async (body, within) => {
+    const { app, ann, worker } = await session();
     const id = await ann.acquire({ lease_s: 600 });
+    await app.say(worker, prompt("$ ", "shell"));
     worker.take();
     const asked = ann.post(`hijack/${id}/send`, { keys: "x", expect_prompt_id: "login", ...body });
-    const took = await timed(asked, worker, 60_000);
-    expect(took).toBeGreaterThanOrEqual(after);
-    expect(took).toBeLessThan(after + 200);
-    expect((await asked)[1]).toMatchObject({ ok: true, matched_prompt_id: null });
+    const [after, answer] = await timed(asked);
+    expect(after).toBeGreaterThanOrEqual(within);
+    expect(after).toBeLessThan(within + 210);
+    expect(answer).toEqual([409, { error: "prompt_guard_not_satisfied", current_prompt_id: "shell" }]);
+    expect(worker.takeTypes().filter((type) => type !== "snapshot_req")).toEqual([]);
+  });
+
+  it("says that there is no prompt when nobody ever showed one", async () => {
+    const { ann } = await session();
+    const id = await ann.acquire();
+    const asked = ann.post(`hijack/${id}/send`, { keys: "x", expect_prompt_id: "login", timeout_ms: 100 });
+    expect((await timed(asked))[1]).toEqual([409, { error: "prompt_guard_not_satisfied", current_prompt_id: null }]);
+  });
+
+  it("waits for nothing without the hijack, and types nothing once it is over", async () => {
+    const { app, ann, bob, worker } = await session();
+    const guarded = { keys: "x", expect_regex: "\\$ $" };
+    expect(await ann.post(`hijack/${NOWHERE}/send`, guarded)).toEqual([403, { error: "not_hijack_owner" }]);
+    const id = await ann.acquire({ lease_s: 1 });
+    expect(await bob.post(`hijack/${id}/send`, guarded)).toEqual([409, { error: "owner_mismatch" }]);
+    worker.take();
+    const asked = ann.post(`hijack/${id}/send`, guarded);
+    setTimeout(() => void app.say(worker, prompt("$ ", "shell")), 1500);
+    expect((await timed(asked))[1]).toEqual([403, { error: "not_hijack_owner" }]);
+    expect(worker.takeTypes()).not.toContain("term");
   });
 });
 
@@ -503,6 +544,18 @@ describe("the input mode", () => {
 });
 
 describe("disconnect_worker", () => {
+  it("is for the session's owner and for admins, and not for who holds a link", async () => {
+    const { app, worker } = await session();
+    app.register({ owner: "ann", visibility: "public", control_token_hash: hashToken("drive") });
+    const headers = { Cookie: "uterm_tunnel_s1=drive" };
+    const refused = [403, { error: "owner or admin role required" }];
+    const as = async (subject: string, role: string) => new Caller(app, await tokenFor(subject, [role]));
+    expect(await (await as("carl", "operator")).post("disconnect_worker")).toEqual(refused);
+    expect(await (await as("carl", "operator")).post("disconnect_worker", {}, { headers })).toEqual(refused);
+    expect(worker.closed).toEqual([]);
+    expect((await (await as("ann", "viewer")).post("disconnect_worker", {}, { headers }))[0]).toBe(200);
+  });
+
   it("lets the worker go, and says so", async () => {
     const { app, ann, worker, browser } = await session();
     expect(await ann.post("disconnect_worker")).toEqual([200, { ok: true, worker_id: "s1" }]);

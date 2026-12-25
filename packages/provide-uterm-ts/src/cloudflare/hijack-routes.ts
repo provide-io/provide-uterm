@@ -7,7 +7,7 @@
  * The hijack for callers without a socket: `/worker/{id}/...`.
  *
  * Port of `provide.uterm.cloudflare.api.http_routes._hijack`. All of it is for
- * admins.
+ * admins, also those by a control link.
  *
  * What a caller calls itself is a label, and an id can be seen by others. So
  * whose hijack it is goes by who the caller has proved to be.
@@ -20,6 +20,7 @@ import { pyInt } from "../pycompat/index.ts";
 import { eventPage } from "./event-routes.ts";
 import { compileGuard } from "./guards.ts";
 import { jsonResponse, notFound } from "./http.ts";
+import { type Bounds, intOr } from "./numbers.ts";
 import type { Session } from "./session.ts";
 import {
   type Caller,
@@ -27,6 +28,7 @@ import {
   Refusal,
   readPayload,
   requireAdmin,
+  requireChange,
   type SessionRequest,
   textField,
 } from "./session-access.ts";
@@ -55,8 +57,8 @@ interface HijackRequest extends SessionRequest {
 type HijackHandler = (asked: HijackRequest) => Promise<Payload>;
 
 /** A number of milliseconds within what is allowed. */
-function milliseconds(value: unknown, { fallback, min, max }: { fallback: number; min: number; max: number }): number {
-  return Math.min(max, Math.max(min, pyInt(value) ?? fallback));
+function milliseconds(value: unknown, { fallback, ...bounds }: { fallback: number } & Bounds): number {
+  return intOr(fallback, value, bounds);
 }
 
 /** How long a caller wants the lease. */
@@ -190,7 +192,7 @@ const step: HijackHandler = async (asked) => {
   return { ...about(asked, hijackId), lease_expires_at: wallAt(expiresAt) };
 };
 
-/** What a caller expects to come of what it types. */
+/** What a caller wants to see before anything is typed. */
 function guardsOf(payload: Payload): SnapshotGuards | undefined {
   const expectPromptId = textField(payload, "expect_prompt_id");
   try {
@@ -202,7 +204,31 @@ function guardsOf(payload: Payload): SnapshotGuards | undefined {
   }
 }
 
-/** Type, and wait for what is expected to come of it. */
+/**
+ * Wait for a screen that has what is expected.
+ *
+ * The worker is asked for the screen as long as it does not send another.
+ *
+ * @returns That screen.
+ */
+async function promptOf(session: Session, guards: SnapshotGuards, payload: Payload): Promise<typeof screen> {
+  const { state } = session;
+  let screen: typeof state.snapshot;
+  const isThere = (): boolean => {
+    if (state.snapshot === screen) {
+      session.requestSnapshot();
+    }
+    screen = state.snapshot;
+    return snapshotMatches(screen, guards);
+  };
+  const timeoutMs = milliseconds(payload.timeout_ms, PROMPT_TIMEOUT_MS);
+  if (!(await pollUntil(isThere, timeoutMs, milliseconds(payload.poll_interval_ms, PROMPT_POLL_MS)))) {
+    throw new Refusal(409, "prompt_guard_not_satisfied", { current_prompt_id: extractPromptId(screen) ?? null });
+  }
+  return screen;
+}
+
+/** Type, once the screen is as expected. */
 const send: HijackHandler = async (asked) => {
   const { session, payload, hijackId } = asked;
   const keys = textField(payload, "keys");
@@ -213,24 +239,22 @@ const send: HijackHandler = async (asked) => {
   if ([...keys].length > max) {
     throw new Refusal(400, "keys too long", { max });
   }
-  // Before anything is typed, which cannot be taken back.
   const guards = guardsOf(payload);
+  let screen = session.state.snapshot;
+  if (guards !== undefined) {
+    leaseOf(asked);
+    // Before anything is typed, which cannot be taken back.
+    screen = await promptOf(session, guards, payload);
+  }
   const expiresAt = await session.exclusive(async () => {
     const { leaseExpiresAt } = leaseOf(asked);
     requireWorker(await session.typeIn(keys));
     return leaseExpiresAt;
   });
-  if (guards !== undefined) {
-    await pollUntil(
-      () => snapshotMatches(session.state.snapshot, guards),
-      milliseconds(payload.timeout_ms, PROMPT_TIMEOUT_MS),
-      milliseconds(payload.poll_interval_ms, PROMPT_POLL_MS),
-    );
-  }
   return {
     ...about(asked, hijackId),
     sent: keys,
-    matched_prompt_id: extractPromptId(session.state.snapshot) ?? null,
+    matched_prompt_id: extractPromptId(screen) ?? null,
     lease_expires_at: wallAt(expiresAt),
   };
 };
@@ -276,7 +300,7 @@ export async function setInputMode(session: Session, { input_mode: mode }: Paylo
   return { ok: true, input_mode: mode, worker_id: state.workerId };
 }
 
-/** Let the worker go. */
+/** Let the worker go. Not for the holder of a control link, which is for the terminal. */
 const disconnectWorker: HijackHandler = async ({ session }) => {
   if (!(await session.dropWorker("disconnected by operator"))) {
     throw new Refusal(404, "No worker connected.");
@@ -305,7 +329,11 @@ export async function handleHijackRequest(asked: SessionRequest): Promise<Respon
   if (handler === undefined || found.session !== session.state.workerId) {
     return notFound(path);
   }
-  requireAdmin(caller);
+  if (handler === disconnectWorker) {
+    requireChange(asked);
+  } else {
+    requireAdmin(caller);
+  }
   const payload = await readPayload(request);
   return jsonResponse(await handler({ ...asked, payload, hijackId: found.id as string }));
 }
