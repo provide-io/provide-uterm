@@ -24,6 +24,7 @@ interface ScreenGolden {
   normalize: Array<{ text: string; out: string }>;
   action_tags: Array<{ text: string; max_tags: number; out: string[] }>;
   clean_screen: Array<{ screen: string; max_lines: number; out: string[] }>;
+  menu_scan: Array<[string, string[][]]>;
   menu_options: Array<{ screen: string; pattern: string | null; out: string[][] }>;
   numbered_list: Array<{ screen: string; pattern: string | null; out: string[][] }>;
   key_values: Array<{ screen: string; patterns: Record<string, string>; out: Record<string, string> }>;
@@ -168,6 +169,52 @@ describe("extractMenuOptions", () => {
 
   it("returns nothing for an invalid pattern rather than raising", () => {
     expect(extractMenuOptions("<A> Move", "([A-Z]")).toStrictEqual([]);
+  });
+});
+
+describe("the default menu scan", () => {
+  /**
+   * The default pattern left to the engine's backtracking, as the reference
+   * matches it. Python's `$` also holds before a final newline. It is cubic,
+   * so it serves only as the oracle for short text.
+   */
+  const ORACLE = /[<[(]([A-Z0-9])[>\])]\s+([^<[(\n]+?)(?=\s*[<[(]|\n?$)/g;
+
+  function backtrack(screen: string): string[][] {
+    return [...screen.matchAll(ORACLE)]
+      .map((match) => [match[1] as string, (match[2] as string).trim()])
+      .filter(([, description]) => description !== "");
+  }
+
+  it("matches every recorded tail", () => {
+    expect(golden.menu_scan.length).toBeGreaterThan(200);
+    for (const [screen, out] of golden.menu_scan) {
+      expect({ screen, out: extractMenuOptions(screen) }).toStrictEqual({ screen, out });
+    }
+  });
+
+  it("agrees with backtracking on every tail of up to six symbols", () => {
+    const walk = (screen: string, depth: number): void => {
+      const [got, want] = [extractMenuOptions(screen), backtrack(screen)];
+      if (JSON.stringify(got) !== JSON.stringify(want)) {
+        expect({ screen, got }).toStrictEqual({ screen, got: want });
+      }
+      if (depth > 0) {
+        for (const symbol of [" ", "x", "\n", "<", "[B]"]) {
+          walk(screen + symbol, depth - 1);
+        }
+      }
+    };
+    walk("<A>", 6);
+  });
+
+  it("stays linear in a run of whitespace", () => {
+    // Backtracking takes about n^3/6 steps here, which at this size is hours.
+    const screen = `<A>${" ".repeat(50_000)}x\ny`;
+    const started = performance.now();
+    expect(extractMenuOptions(screen)).toStrictEqual([]);
+    expect(extractMenuOptions("<A> ".repeat(50_000))).toStrictEqual([]);
+    expect(performance.now() - started).toBeLessThan(5_000);
   });
 });
 
