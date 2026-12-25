@@ -12,7 +12,11 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
+	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
 
 // --- config ---
@@ -84,7 +88,10 @@ func TestWebhookGateAllowDeny(t *testing.T) {
 		if r.Header.Get("X-Signature") == "" {
 			t.Error("missing signature")
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"allow": true})
+		answer, stamp := []byte(`{"allow": true}`), strconv.FormatInt(time.Now().Unix(), 10)
+		w.Header().Set("X-Uterm-Timestamp", stamp)
+		w.Header().Set("X-Uterm-Signature", serverauth.BuildWebhookSignature("sec", answer, stamp))
+		_, _ = w.Write(answer)
 	}))
 	defer srv.Close()
 	gate := NewWebhookAgentSpawnPolicyGate(srv.URL, "sec", 2.0, nil)
