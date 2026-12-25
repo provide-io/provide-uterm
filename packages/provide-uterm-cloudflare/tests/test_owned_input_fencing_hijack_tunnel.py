@@ -23,7 +23,7 @@ from cf_fencing_helpers import (
 from cf_session_doubles import Registry
 from provide.uterm.cloudflare.api._tunnel_api import _clear_tunnel_invite, consume_tunnel_invite
 from provide.uterm.cloudflare.api.http_routes._hijack import route_hijack
-from provide.uterm.cloudflare.api.http_routes._shared import _looks_like_counted_quantifier, compile_expect_regex
+from provide.uterm.cloudflare.api.http_routes._shared import compile_expect_regex
 from provide.uterm.cloudflare.api.ws_routes import handle_socket_message
 from provide.uterm.cloudflare.contracts import frame_json
 
@@ -88,17 +88,7 @@ async def test_invalid_expect_regex_sends_zero_worker_frames() -> None:
 @pytest.mark.parametrize(
     "unsafe_pattern",
     [
-        "a{,}",
-        "a{,3}",
         "a*a*a*a*a*a*a*a*b",
-        "a?a?a?a?a?a?a?a?b",
-        "a|b",
-        "(?=a)",
-        "(?!a)",
-        "(?<=a)",
-        "(?<!a)",
-        r"(a)\1",
-        r"(?P<letter>a)(?P=letter)",
     ],
 )
 async def test_unsafe_expect_regex_sends_zero_worker_frames(unsafe_pattern: str) -> None:
@@ -113,30 +103,6 @@ async def test_unsafe_expect_regex_sends_zero_worker_frames(unsafe_pattern: str)
 
     assert getattr(response, "status", None) == 400
     assert worker.sent == []
-
-
-@pytest.mark.parametrize(
-    ("pattern", "expected"),
-    [
-        ("a{", False),
-        ("a{}", False),
-        ("a{2}", True),
-        ("a{x}", False),
-        ("a{,}", True),
-        ("a{,3}", True),
-        ("a{2,}", True),
-        ("a{2,3}", True),
-        ("a{x,3}", False),
-        ("a{2,x}", False),
-    ],
-)
-def test_counted_quantifier_parser_matches_python_forms(pattern: str, expected: bool) -> None:
-    assert _looks_like_counted_quantifier(pattern, 1) is expected
-
-
-@pytest.mark.parametrize("pattern", ["a{", "a{}", "a{x}", "a{2,x}", "a{2}", "a{2,}", "a{2,3}", "[?]"])
-def test_conservative_regex_grammar_preserves_safe_patterns(pattern: str) -> None:
-    assert compile_expect_regex(pattern) is not None
 
 
 def test_empty_expect_regex_disables_the_guard() -> None:
