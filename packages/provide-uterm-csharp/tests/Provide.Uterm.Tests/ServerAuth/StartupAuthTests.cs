@@ -107,4 +107,40 @@ public sealed class StartupAuthTests
         var refused = Assert.ThrowsAny<Exception>(() => provider.PrincipalFromJwtToken("a.b.c"));
         Assert.Contains("must be configured", refused.Message, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// Such a server starts, as in Python, and lets in whoever holds an API key.
+    /// It never takes a token, though it is given one that a jwt server accepts:
+    /// everybody else is told, as there, that the server is at fault.
+    /// </summary>
+    [Theory]
+    [InlineData("api_key")]
+    [InlineData("webhook")]
+    [InlineData("unheard-of")]
+    [InlineData("")]
+    public async Task A_mode_without_tokens_accepts_only_an_API_key(string mode)
+    {
+        var config = UtermServerConfig.Default();
+        var token = DevIdp.Setup(config.Auth);
+        config.Auth.Mode = mode;
+        config.Auth.ApiKeysEnabled = true;
+        var (server, _) = ServerFactory.CreateFromConfig(config);
+        await using (server)
+        {
+            server.Build([$"http://{System.Net.IPAddress.Loopback}:0"]);
+            await server.StartAsync();
+            async Task<int> Status(string header, string value)
+            {
+                using var http = new HttpClient { BaseAddress = new Uri(server.BaseAddress!) };
+                http.DefaultRequestHeaders.TryAddWithoutValidation(header, value);
+                using var answer = await http.GetAsync("/api/sessions");
+                return (int)answer.StatusCode;
+            }
+
+            var (key, _) = server.ApiKeysForTests.Create("ops", StringSet.Of("admin"), tenantId: "acme");
+            Assert.Equal(200, await Status("X-API-Key", key));
+            Assert.Equal(500, await Status("Authorization", "Bearer " + token));
+            Assert.Equal(500, await Status("Cookie", $"{config.Auth.TokenCookie}={token}"));
+        }
+    }
 }
