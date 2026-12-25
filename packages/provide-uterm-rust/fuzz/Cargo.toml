@@ -484,6 +484,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "server_sessions_body"
+path = "fuzz_targets/server_sessions_body.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "server_wsframe"
 path = "fuzz_targets/server_wsframe.rs"
 test = false
