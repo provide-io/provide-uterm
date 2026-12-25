@@ -37,8 +37,6 @@ pub const HEADER_TIMEOUT: Duration = Duration::from_secs(30);
 pub const MAX_HEAD_BYTES: usize = 64 * 1024;
 /// How long requests and WebSocket connections have to finish at shutdown.
 pub const DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
-/// How long the last telemetry has to reach its webhook at shutdown.
-pub const TELEMETRY_DRAIN_TIMEOUT: Duration = Duration::from_secs(5);
 /// How long the server waits for [`ServerBuilder::on_started`](super::ServerBuilder::on_started)
 /// before it accepts connections regardless.
 pub const ON_STARTED_TIMEOUT: Duration = Duration::from_secs(10);
@@ -154,7 +152,7 @@ impl Server {
         loops.shutdown().await;
         self.state.hub.shutdown().await;
         if let Some(telemetry) = &self.state.telemetry {
-            telemetry.drain(TELEMETRY_DRAIN_TIMEOUT).await;
+            telemetry.drain().await;
         }
         super::audit::checkpoint(&self.state).await;
     }

@@ -210,6 +210,14 @@ impl RoleResolver for BrowserRoles {
             ))),
         }
     }
+
+    async fn can_decide(&self, ws: &BrowserConn) -> bool {
+        let principal = self.admitted().get(ws).cloned();
+        match principal {
+            Some(principal) => self.authz.is_admin(&principal).await,
+            None => false,
+        }
+    }
 }
 
 /// Forgets a browser's principal when the connection's handler is done.

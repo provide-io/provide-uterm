@@ -40,6 +40,8 @@ export interface EventFilter {
   types?: ReadonlySet<string> | undefined;
   /** Only events whose screen this occurs in. */
   pattern?: RegExp | undefined;
+  /** Go on with the next worker when one goes, and never be `"ended"` by that. */
+  everyWorker?: boolean | undefined;
 }
 
 /** What came of waiting for an event. */
@@ -137,7 +139,7 @@ export class EventSubscription {
     this.#filter = filter;
     this.#stop = hub.events.watch(workerId, {
       onEvent: (event) => this.#take(event),
-      onClosed: () => this.#end(),
+      onClosed: filter.everyWorker === true ? undefined : () => this.#end(),
     });
   }
 

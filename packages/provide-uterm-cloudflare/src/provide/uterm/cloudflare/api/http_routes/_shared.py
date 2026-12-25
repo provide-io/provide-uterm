@@ -165,20 +165,6 @@ _MAX_PROMPT_POLL_S = 30.0
 _MAX_REGEX_LEN = MAX_EXPECT_REGEX_LEN
 
 
-def _safe_int(val: object, default: int, *, min_val: int | None = None, max_val: int | None = None) -> int:
-    """Coerce *val* to ``int``, returning *default* on failure or ``None``."""
-    raw: Any = default if val is None else val
-    try:
-        result = int(raw)
-    except (ValueError, TypeError):
-        return default
-    if min_val is not None:
-        result = max(result, min_val)
-    if max_val is not None:
-        result = min(result, max_val)
-    return result
-
-
 def _extract_hijack_id(path: str) -> str | None:
     m = _HIJACK_ID_RE.search(path)
     return m.group(1) if m else None
@@ -188,7 +174,7 @@ def _parse_lease_s(payload: dict[str, object], *, default: int = 60) -> tuple[in
     value: Any = payload.get("lease_s", default)
     try:
         parsed = int(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None, "lease_s must be an integer"
     return max(_MIN_LEASE_S, min(parsed, _MAX_LEASE_S)), None
 
@@ -204,9 +190,10 @@ async def _wait_for_prompt(
     expect_regex: re.Pattern[str] | None,
     timeout_ms: int,
     poll_interval_ms: int,
-) -> dict[str, object] | None:
-    """Poll last_snapshot until a prompt guard matches or the timeout expires.
+) -> tuple[bool, dict[str, object] | None]:
+    """Wait for a screen that has what is expected. @returns whether it came, and the last screen there was.
 
+    The worker is asked for the screen as long as it does not send another.
     ``expect_regex`` must be a pre-compiled pattern (or None) — callers are
     responsible for compilation so that ``re.error`` is raised before the poll
     loop begins, enabling a clean 400 response to the client.
@@ -214,12 +201,17 @@ async def _wait_for_prompt(
     timeout_s = max(0.1, min(timeout_ms / 1000, _MAX_PROMPT_POLL_S))
     interval_s = max(0.05, min(poll_interval_ms / 1000, 5.0))
     deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        snapshot = runtime.last_snapshot
+    seen: object = None
+    while True:
+        snapshot = cast("dict[str, object] | None", runtime.last_snapshot)
         if snapshot_matches(snapshot, expect_prompt_id=expect_prompt_id, expect_regex=expect_regex):
-            return cast("dict[str, object] | None", snapshot)
+            return True, snapshot
+        if time.monotonic() >= deadline:
+            return False, snapshot
+        if snapshot is seen:
+            await runtime.request_snapshot()
+        seen = snapshot
         await asyncio.sleep(interval_s)
-    return cast("dict[str, object] | None", runtime.last_snapshot)
 
 
 async def _wait_for_analysis(runtime: RuntimeProtocol, *, timeout_ms: int = 5_000) -> str | None:

@@ -6,7 +6,7 @@
 
 use serde_json::{Map, Value};
 
-use crate::pycompat::truthy;
+use crate::pycompat::{str_repr, truthy};
 use crate::server::{RegistryError, RegistryResult};
 use crate::serverconfig::{
     session_id_fault, ConfigValue, ConnectorTypes, SessionDefinition, Table, Visibility,
@@ -43,12 +43,22 @@ const MUTABLE_FIELDS: [&str; 8] = [
     "owner",
 ];
 
+/// The fields that take one of a few words, and which.
+const WORDS: [(&str, &[&str], &str); 2] = [
+    ("input_mode", &["open", "hijack"], "'open' or 'hijack'"),
+    (
+        "visibility",
+        &["public", "operator", "private"],
+        "'public', 'operator', or 'private'",
+    ),
+];
+
 /// The connectors that dial a remote host.
 const REMOTE: [&str; 3] = ["ssh", "telnet", "websocket"];
 
 fn read(table: Table) -> RegistryResult<SessionDefinition> {
     SessionDefinition::from_value(&ConfigValue::Table(table), &ConnectorTypes::default())
-        .map_err(|error| RegistryError::Invalid(error.to_string()))
+        .map_err(|error| RegistryError::Invalid(error.message()))
 }
 
 fn picked(payload: &Map<String, Value>, fields: &[&str]) -> Table {
@@ -76,6 +86,11 @@ fn unusable_field(payload: &Map<String, Value>) -> Result<(), RegistryError> {
     if payload.get("tags").is_some_and(|tags| !is_list(tags)) {
         return refused("tags must be a list of strings");
     }
+    for (field, _, values) in WORDS {
+        if payload.get(field).is_some_and(|value| !value.is_string()) {
+            return refused(&format!("{field} must be {values}"));
+        }
+    }
     Ok(())
 }
 
@@ -102,20 +117,33 @@ pub fn create_definition(
     if let Some(fault) = id.and_then(session_id_fault) {
         return Err(RegistryError::Invalid(fault));
     }
+    let kind = payload.get("connector_type").and_then(Value::as_str);
+    if let Some(kind) = kind.filter(|kind| !known.iter().any(|known| known == kind)) {
+        return Err(RegistryError::Invalid(format!(
+            "connector_type must be one of [{}], got: {}",
+            known
+                .iter()
+                .map(|known| str_repr(known))
+                .collect::<Vec<_>>()
+                .join(", "),
+            str_repr(kind)
+        )));
+    }
     unusable_field(payload)?;
+    for (field, words, values) in WORDS {
+        let word = payload.get(field).and_then(Value::as_str);
+        if let Some(word) = word.filter(|word| !words.contains(word)) {
+            let word = str_repr(word);
+            return Err(RegistryError::Invalid(format!(
+                "{field} must be {values}, got: {word}"
+            )));
+        }
+    }
     let auto_start = table.entry("auto_start".to_owned());
     auto_start.or_insert(ConfigValue::Bool(false));
     let shown = table.entry("visibility".to_owned());
     shown.or_insert_with(|| ConfigValue::Str(visibility.as_str().to_owned()));
-    let definition = read(table)?;
-    if !known.contains(&definition.connector_type) {
-        return Err(RegistryError::Invalid(format!(
-            "connector_type must be one of [{}], got: {}",
-            known.join(", "),
-            crate::pycompat::str_repr(&definition.connector_type)
-        )));
-    }
-    Ok(definition)
+    read(table)
 }
 
 /// What `changes` make of `current`; `None` if they change nothing that may be

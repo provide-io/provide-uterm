@@ -257,9 +257,6 @@ administrator at the server, regardless of any client-side tool visibility.
 > observer broadcast and are returned as failed. Group grants never substitute
 > for session authorization. The `fanout_input` observer broadcast is also
 > built (see the Browser WS Protocol note above).
-> The unserved TypeScript route component has no mounted server setting; callers
-> constructing that component use its default-false `allowUnknownMembers`
-> option instead.
 
 ---
 

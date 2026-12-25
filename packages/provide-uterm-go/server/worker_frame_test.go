@@ -231,7 +231,7 @@ func TestBuildWorkerFrame(t *testing.T) {
 				}
 			}
 			given["type"] = kind
-			built, err := buildWorkerFrame(given, now)
+			built, err := buildWorkerFrame(given, c.given, now)
 			if c.want == "" {
 				if err == nil {
 					t.Errorf("%s: %v, want it refused", c.given, built)

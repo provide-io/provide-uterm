@@ -16,8 +16,8 @@ use provide_uterm::fanout::{
     FanOutResult, FanOutStore as _, GroupRejected, InMemoryFanOutStore, MAX_GROUPS,
 };
 use provide_uterm::hub::{
-    Event, EventBus, EventBusOptions, HubError, InMemoryApprovalStore, ManualClock,
-    PolicyGateError, MAX_EXPECT_REGEX_LEN,
+    ApprovalRequest, ApprovalStatus, Event, EventBus, EventBusOptions, HubError,
+    InMemoryApprovalStore, ManualClock, PolicyGateError, MAX_EXPECT_REGEX_LEN,
 };
 use provide_uterm::serverauth::{anonymous, Principal, Role};
 use serde_json::{json, Value};
@@ -118,6 +118,10 @@ impl FanOutHub for FakeHub {
         }
         Ok(output.replace("SECRET", &reader.subject_id))
     }
+
+    async fn announce_hold(&self, _: &ApprovalRequest) {}
+
+    async fn announce_outcome(&self, _: &ApprovalRequest, _: ApprovalStatus, _: Option<&str>) {}
 
     fn append_event(&self, _: &str, _: &str, _: Event) {}
 }

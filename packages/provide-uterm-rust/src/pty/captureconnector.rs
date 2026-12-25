@@ -20,7 +20,7 @@ use super::captureframe::{
     check_socket_mode, parse_geometry, parse_input_path, CaptureFrame, SocketMode, CHANNEL_CONNECT,
     CHANNEL_GEOMETRY, CHANNEL_INPUT, CHANNEL_STATS, CHANNEL_STDIN, CHANNEL_STDOUT,
 };
-use super::config::{check_keys, size, take_required, take_string};
+use super::config::{check_keys, size as configured_size, take_required, take_string};
 use super::frame::{py_bool, snapshot, term, worker_hello, TailBuffer};
 use super::socketutil::stopped;
 use super::{lock, warn, CaptureSocket, ConfigError, Frame, PtyError, TerminalSize};
@@ -104,7 +104,11 @@ fn truncated(data: &[u8], cap: usize) -> String {
 #[derive(Debug)]
 struct State {
     connected: bool,
+    /// As configured; a geometry frame changes only `size`.
+    configured_size: TerminalSize,
     size: TerminalSize,
+    /// The size changed by configuration, which viewers are yet to be told.
+    is_resized: bool,
     buffer: TailBuffer,
     /// Output not yet sent to viewers.
     pending: String,
@@ -114,6 +118,10 @@ struct State {
     connect_log: VecDeque<String>,
     stdin_count: u64,
     stats: String,
+    /// The keystroke socket the configuration names. It names one or none, and
+    /// where it does no announcement may.
+    configured_stdin_path: Option<String>,
+    /// The one in use.
     stdin_path: Option<String>,
     /// Counts changes of `stdin_path`, so an old connection is not reused.
     stdin_epoch: u64,
@@ -131,16 +139,41 @@ struct StdinWriter {
 pub struct CaptureConnector {
     session_id: String,
     display_name: String,
-    /// The configuration named the keystroke socket, so no announcement may.
-    stdin_path_fixed: bool,
     connect_timeout: Duration,
     capture: CaptureSocket,
+    mode: SocketMode,
     state: Mutex<State>,
     writer: tokio::sync::Mutex<Option<StdinWriter>>,
     /// Set while stopped, so a keystroke in flight does not hold up `stop`.
     closed: watch::Sender<bool>,
     /// [`is_descendant_of`], replaceable so a test need not be a login.
     pub(super) is_descendant: fn(i32, i32) -> bool,
+}
+
+/// What a `connector_config` says.
+struct Settings {
+    socket_path: String,
+    mode: SocketMode,
+    stdin_path: Option<String>,
+    size: TerminalSize,
+    connect_timeout: Duration,
+}
+
+impl Settings {
+    /// `size` is for a side the configuration does not name.
+    fn read(mut config: Map<String, Value>, size: TerminalSize) -> Result<Self, PtyError> {
+        check_keys(NAME, &config, KEYS)?;
+        Ok(Self {
+            socket_path: take_required(NAME, &mut config, "socket_path")?,
+            mode: match config.get("socket_mode") {
+                None => SocketMode::default(),
+                Some(value) => check_socket_mode(value)?,
+            },
+            stdin_path: take_string(&mut config, "stdin_socket_path")?,
+            size: configured_size(&config, size)?,
+            connect_timeout: connect_timeout(&config)?,
+        })
+    }
 }
 
 impl CaptureConnector {
@@ -152,32 +185,28 @@ impl CaptureConnector {
     pub fn new(
         session_id: &str,
         display_name: &str,
-        mut config: Map<String, Value>,
+        config: Map<String, Value>,
     ) -> Result<Self, PtyError> {
-        check_keys(NAME, &config, KEYS)?;
-        let socket_path = take_required(NAME, &mut config, "socket_path")?;
-        let mode = match config.get("socket_mode") {
-            None => SocketMode::default(),
-            Some(value) => check_socket_mode(value)?,
-        };
-        let stdin_path = take_string(&mut config, "stdin_socket_path")?;
-        let size = size(&config)?;
+        let settings = Settings::read(config, TerminalSize::DEFAULT)?;
         Ok(Self {
             session_id: session_id.into(),
             display_name: display_name.into(),
-            stdin_path_fixed: stdin_path.is_some(),
-            connect_timeout: connect_timeout(&config)?,
-            capture: CaptureSocket::new(&socket_path, mode)?,
+            connect_timeout: settings.connect_timeout,
+            capture: CaptureSocket::new(&settings.socket_path, settings.mode)?,
+            mode: settings.mode,
             state: Mutex::new(State {
                 connected: false,
-                size,
+                configured_size: settings.size,
+                size: settings.size,
+                is_resized: false,
                 buffer: TailBuffer::new(BUFFER_CAP),
                 pending: String::new(),
                 decoder: Utf8Decoder::default(),
                 connect_log: VecDeque::new(),
                 stdin_count: 0,
                 stats: String::new(),
-                stdin_path,
+                configured_stdin_path: settings.stdin_path.clone(),
+                stdin_path: settings.stdin_path,
                 stdin_epoch: 0,
             }),
             writer: tokio::sync::Mutex::default(),
@@ -190,6 +219,45 @@ impl CaptureConnector {
     #[must_use]
     pub fn display_name(&self) -> &str {
         &self.display_name
+    }
+
+    /// Takes a changed `connector_config` while it runs, or answers `false` if
+    /// only a restart can. Whoever creates the session of a login knows the
+    /// capture socket and nothing more; the terminal's size and the keystroke
+    /// socket come later, and apply in place. Another capture socket cannot:
+    /// the program is writing to the one there is.
+    ///
+    /// # Errors
+    ///
+    /// As [`new`](Self::new), and nothing changes.
+    pub fn reconfigure(&self, config: Map<String, Value>) -> Result<bool, PtyError> {
+        let settings = Settings::read(config, self.size())?;
+        if settings.socket_path != self.capture.path() || settings.mode != self.mode {
+            return Ok(false);
+        }
+        let mut state = lock(&self.state);
+        // Compared with what the last one said and not with the path in use,
+        // which may be an announced one: that stays until one is configured.
+        if settings.stdin_path != state.configured_stdin_path {
+            state.configured_stdin_path.clone_from(&settings.stdin_path);
+            self.type_into(&mut state, settings.stdin_path);
+        }
+        if settings.size != state.configured_size {
+            state.configured_size = settings.size;
+            state.is_resized |= settings.size != state.size;
+            state.size = settings.size;
+        }
+        Ok(true)
+    }
+
+    /// Sends what is typed from now on to `path`.
+    fn type_into(&self, state: &mut State, path: Option<String>) {
+        state.stdin_path = path;
+        state.stdin_epoch += 1;
+        // If a keystroke is being written, the epoch closes this later.
+        if let Ok(mut writer) = self.writer.try_lock() {
+            *writer = None;
+        }
     }
 
     /// The socket producers write to.
@@ -253,25 +321,22 @@ impl CaptureConnector {
                 }
                 CHANNEL_STATS => state.stats = truncated(&frame.data, STATS_CAP),
                 CHANNEL_GEOMETRY => wanted = parse_geometry(&frame.data).unwrap_or(wanted),
-                CHANNEL_INPUT => stdin_path = self.announced(&frame).or(stdin_path),
+                CHANNEL_INPUT if state.configured_stdin_path.is_none() => {
+                    stdin_path = self.announced(&frame).or(stdin_path);
+                }
                 _ => {}
             }
         }
         // Only the last size and the last announcement of a drain apply.
         state.size = wanted;
         if let Some(path) = stdin_path {
-            state.stdin_path = Some(path).filter(|path| !path.is_empty());
-            state.stdin_epoch += 1;
-            // If a keystroke is being written, the epoch closes this later.
-            if let Ok(mut writer) = self.writer.try_lock() {
-                *writer = None;
-            }
+            self.type_into(&mut state, Some(path).filter(|path| !path.is_empty()));
         }
         let mut frames = Vec::new();
         if !state.pending.is_empty() {
             frames.push(term(&std::mem::take(&mut state.pending)));
         }
-        if wanted != size {
+        if wanted != size || std::mem::take(&mut state.is_resized) {
             // After the output, which the snapshot already contains.
             frames.push(state.snapshot());
         }
@@ -286,9 +351,6 @@ impl CaptureConnector {
     /// otherwise whoever can write to the socket could redirect what an
     /// operator types.
     fn announced(&self, frame: &CaptureFrame) -> Option<String> {
-        if self.stdin_path_fixed {
-            return None;
-        }
         let path = parse_input_path(&frame.data)?;
         if path.is_empty() {
             return Some(String::new());

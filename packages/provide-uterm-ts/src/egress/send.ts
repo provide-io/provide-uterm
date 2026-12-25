@@ -176,14 +176,14 @@ export async function sendAlongRoute(post: OutboundRequest): Promise<OutboundAns
   const { port } = proxy ?? target;
   const connection = await dialFirst(route.addresses, (address) => dial(address, port, timeoutS));
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const broken = new Promise<never>((_resolve, reject) => {
+    connection.on("error", reject);
+    timer = setTimeout(() => reject(new Error("timed out waiting for an answer")), timeoutS * 1000);
+  });
   const hangUp = () => connection.destroy(new Error("ended by its sender"));
   signal?.addEventListener("abort", hangUp);
   try {
     signal?.throwIfAborted();
-    const broken = new Promise<never>((_resolve, reject) => {
-      connection.on("error", reject);
-      timer = setTimeout(() => reject(new Error("timed out waiting for an answer")), timeoutS * 1000);
-    });
     return await Promise.race([sendOver(connection, post, target, proxy), broken]);
   } finally {
     clearTimeout(timer);

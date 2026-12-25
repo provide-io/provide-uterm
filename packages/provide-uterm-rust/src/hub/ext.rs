@@ -102,6 +102,12 @@ pub trait RoleResolver: Send + Sync {
         ws: &BrowserConn,
         worker_id: &str,
     ) -> Result<Option<String>, RoleResolveError>;
+
+    /// Whether whoever connected may decide about held commands. Everybody else
+    /// is shown them without their secrets.
+    async fn can_decide(&self, _ws: &BrowserConn) -> bool {
+        false
+    }
 }
 
 /// What a gate is told about the operation it judges.

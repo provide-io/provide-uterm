@@ -27,5 +27,5 @@ pub(crate) use json::{json_number, replace_lone_surrogates, spelled_out};
 pub use repr::{float_repr, str_repr};
 pub use rounding::{round, round_to};
 pub(crate) use text::{is_py_space, split_word, strip, words};
-pub(crate) use url::{bare_url, display_url};
+pub(crate) use url::{bare_url, display_url, split_scheme};
 pub(crate) use value::{repr_value, str_value, truthy};

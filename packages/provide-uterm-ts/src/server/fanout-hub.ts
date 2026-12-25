@@ -13,6 +13,7 @@ import {
   type OutputCapture,
   openOutputCapture,
 } from "../fanout/index.ts";
+import { redactForRecipient } from "../hub/index.ts";
 import type { AuthorizablePrincipal } from "./authorization.ts";
 import type { StoredEvent } from "./event-log.ts";
 import type { SessionHub } from "./session-hub.ts";
@@ -20,18 +21,13 @@ import type { SessionHub } from "./session-hub.ts";
 /** Events one capture holds before the oldest go. */
 const MAX_CAPTURED_EVENTS = 2000;
 
-/** How `principal` may read what a worker printed. */
-export type OutputReader = (workerId: string, output: string, principal: AuthorizablePrincipal) => Promise<string>;
-
 /** Sends to the hub's workers, and waits for approval among its held commands. */
 export class SessionFanOutHub implements FanOutControllerHub {
   onApprovalExpired: ((approval: ApprovalIdentity) => void) | undefined;
-  readonly readableOutput: OutputReader;
   readonly #hub: SessionHub;
 
-  constructor(hub: SessionHub, readableOutput: OutputReader) {
+  constructor(hub: SessionHub) {
     this.#hub = hub;
-    this.readableOutput = readableOutput;
   }
 
   /** Let `controller`, which was made with this, send what is approved. */
@@ -52,6 +48,13 @@ export class SessionFanOutHub implements FanOutControllerHub {
 
   async appendEvent(workerId: string, eventType: string, data?: Record<string, unknown>): Promise<void> {
     await this.#hub.appendEvent(workerId, eventType, data);
+  }
+
+  /** What a worker printed, as `principal` may read it. */
+  async readableOutput(workerId: string, output: string, principal: AuthorizablePrincipal): Promise<string> {
+    const reader = { workerId, ws: { principal }, role: undefined };
+    const { data } = await redactForRecipient(this.#hub.outputRules, { type: "term", data: output }, reader);
+    return data as string;
   }
 
   addApproval(request: Record<string, unknown>): ApprovalIdentity | undefined {

@@ -51,7 +51,7 @@ func TestRegisterWorkerWaitsForPendingInput(t *testing.T) {
 	registerWorkerState(h, "w", &fakeWorkerWS{})
 
 	got := runBlocked(t, h, "w", func(ctx context.Context) any {
-		_, err := h.RegisterWorkerWithTransport(ctx, "w", &fakeWorkerWS{}, false)
+		_, err := h.RegisterWorkerWithTransport(ctx, "w", &fakeWorkerWS{}, false, h.NextArrival())
 		return err
 	})
 	mustTrue(t, got == nil, "worker re-register after the reservation released")
@@ -62,7 +62,7 @@ func TestRegisterWorkerCancelledWhileWaiting(t *testing.T) {
 	registerWorkerState(h, "w", &fakeWorkerWS{})
 	defer blockPending(t, h, "w")()
 
-	_, err := h.RegisterWorkerWithTransport(cancelledCtx(), "w", &fakeWorkerWS{}, false)
+	_, err := h.RegisterWorkerWithTransport(cancelledCtx(), "w", &fakeWorkerWS{}, false, h.NextArrival())
 	mustTrue(t, errors.Is(err, context.Canceled), "expected context.Canceled")
 }
 

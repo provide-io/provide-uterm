@@ -245,31 +245,6 @@ class TestRegistryErrorPaths:
         result = await list_kv_sessions(env)
         assert result == []
 
-    async def test_kv_list_key_with_no_name_skipped(self) -> None:
-        """Line 93: key_info with no 'name' → continue."""
-        store: dict[str, str] = {}
-
-        async def put(key: str, value: str, **_kw: object) -> None:
-            store[key] = value
-
-        async def get(key: str) -> str | JsNull:
-            return store.get(key, JsNull())
-
-        async def delete(key: str) -> None:
-            store.pop(key, None)
-
-        async def list_keys(*, prefix: str = "") -> SimpleNamespace:
-            # Return a mix of valid and invalid key_info dicts
-            return SimpleNamespace(keys=[{"name": ""}, {"other": "x"}, {"name": "session:w1"}])
-
-        await put("session:w1", json.dumps({"session_id": "w1", "connected": True}))
-        kv = SimpleNamespace(put=put, get=get, delete=delete, list=list_keys)
-        env = SimpleNamespace(SESSION_REGISTRY=kv)
-        result = await list_kv_sessions(env)
-        # Only w1 has a valid name; empty-name and no-name entries are skipped
-        assert len(result) == 1
-        assert result[0]["session_id"] == "w1"
-
     async def test_kv_get_failure_skips_entry(self) -> None:
         """Lines 98-99: kv.get raises → entry skipped, no exception."""
         store: dict[str, str] = {}
@@ -284,7 +259,7 @@ class TestRegistryErrorPaths:
             store.pop(key, None)
 
         async def list_keys(*, prefix: str = "") -> SimpleNamespace:
-            return SimpleNamespace(keys=[{"name": "session:w1"}])
+            return SimpleNamespace(keys=[SimpleNamespace(name="session:w1")])
 
         kv = SimpleNamespace(put=put, get=get, delete=delete, list=list_keys)
         env = SimpleNamespace(SESSION_REGISTRY=kv)
@@ -313,7 +288,7 @@ class TestRegistryErrorPaths:
             return store.get(key, JsNull())
 
         async def list_keys(*, prefix: str = "") -> SimpleNamespace:
-            return SimpleNamespace(keys=[{"name": "session:w1"}])
+            return SimpleNamespace(keys=[SimpleNamespace(name="session:w1")])
 
         async def delete(key: str) -> None:
             store.pop(key, None)

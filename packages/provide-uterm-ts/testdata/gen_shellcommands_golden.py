@@ -19,6 +19,10 @@ says the same of a file that exists and of one that does not.
 event that is out of order, before the start, or at no time at all neither
 stops the command nor moves another event.
 
+**A picture of a GIF is drawn over what its screen shows**, and may cover a part
+of it only; its disposal says what becomes of that part before the next one. The
+rows are as large as the screen, so that no filter changes a colour.
+
 **The limits** are in `limits`: the length of a file, the frames of a recording
 and of an animation, the size of a picture and the time that each may take.
 
@@ -67,6 +71,37 @@ RED_BLUE_GIF = base64.b64decode(
     "R0lGODlhBAAEAIEAAP8AAAAAAAAAAAAAACH5BAAKAAAALAAAAAAEAAQAAAgJAAEIHEiwIICAACH5BAEKAAEALAAAAAAEAAQAgQAA"
     "/wAAAAAAAAAAAAgJAAEIHEiwIICAADs="
 )
+
+
+# The colours of the animations below; the screen's own is GREEN.
+RED, GREEN, BLUE, GREY = (250, 0, 0), (0, 200, 0), (0, 0, 250), (90, 90, 90)
+COLORS = (RED, GREEN, BLUE, GREY)
+
+
+def picture(
+    place: tuple[int, int, int, int],
+    pixels: str,
+    disposal: int = 0,
+    hidden: int | None = None,
+    colors: tuple[tuple[int, int, int], ...] = (),
+) -> bytes:
+    """A picture of a GIF at x, y, width and height: a digit is the colour of a pixel.
+
+    The pixels of the colour `hidden` are not drawn; `colors` are the picture's own.
+    """
+    control = bytes([0x21, 0xF9, 4, disposal << 2 | (hidden is not None), 10, 0, hidden or 0, 0])
+    head = b"," + b"".join(n.to_bytes(2, "little") for n in place) + bytes([0x81 if colors else 0])
+    # Codes of three bits, which stay so if the table is cleared every two pixels.
+    codes = [code for i in range(0, len(pixels), 2) for code in (4, *map(int, pixels[i : i + 2]))] + [5]
+    packed = sum(code << 3 * i for i, code in enumerate(codes)).to_bytes((3 * len(codes) + 7) // 8, "little")
+    return control + head + bytes(sum(colors, ())) + bytes([2, len(packed)]) + packed + b"\0"
+
+
+def gif(*pictures: bytes) -> bytes:
+    """An animation on a screen of four by four pixels."""
+    return b"GIF89a" + bytes([4, 0, 4, 0, 0x81, 1, 0]) + bytes(sum(COLORS, ())) + b"".join(pictures) + b";"
+
+
 PLAIN = recording([0.0, "o", "hello"], [0.5, "o", "world"])
 
 #: (name, line, pages)
@@ -188,6 +223,34 @@ def _recordings() -> list[Case]:
     ]
 
 
+def _compositions() -> list[tuple[str, bytes]]:
+    """Animations whose pictures cover a part of the screen."""
+    whole, middle, corner = (0, 0, 4, 4), (1, 1, 2, 2), (0, 0, 1, 1)
+    red, last = picture(whole, "0" * 16), picture(corner, "3")
+    # Red, and nothing in the first column.
+    open_red = picture(whole, "1000" * 4, hidden=1)
+    return [
+        ("a part stays", gif(red, picture(middle, "2222"), last)),
+        ("a part that is to stay", gif(red, picture(middle, "2222", 1), last)),
+        ("a part gives way to nothing", gif(open_red, picture(middle, "2322", 2, 3), last)),
+        ("a part gives way to the screen's colour", gif(red, picture(middle, "2222", 2), last)),
+        ("a part gives way on a screen that is full", gif(red, picture(middle, "2322", 2, 3), last)),
+        ("a part gives way to what was there", gif(red, picture(middle, "2222", 3), last)),
+        ("a part gives way to what was there, twice", gif(red, *[picture(middle, n * 4, 3) for n in "23"], last)),
+        ("the first picture gives way to nothing", gif(picture(whole, "1000" * 4, 2, 1), last)),
+        ("the first picture gives way to what was there", gif(picture(whole, "1000" * 4, 3, 1), last)),
+        ("the first picture is full and was all there was", gif(picture(whole, "0" * 16, 3), last)),
+        ("the first picture gives way to the screen's colour", gif(picture(middle, "2222", 2), last)),
+        ("a disposal holds until another is said", gif(red, picture(middle, "2222", 3), picture(corner, "2"), last)),
+        ("pixels that are not drawn", gif(red, picture(middle, "2112", hidden=1), last)),
+        ("colours of its own", gif(red, picture(middle, "0123", colors=(BLUE, GREY, RED, GREEN)), last)),
+        ("the first picture is a part", gif(picture(middle, "2222"), last)),
+        ("the first picture is a part, with nothing around", gif(picture(middle, "2122", hidden=1), last)),
+        ("one picture that is a part", gif(picture(middle, "2222"))),
+        ("one picture that is a part, with nothing around", gif(picture(middle, "2122", hidden=1))),
+    ]
+
+
 def _pictures() -> list[Case]:
     def case(name: str, body: bytes, flags: str = "--cols 2 --rows 1") -> Case:
         return (name, f"render {flags} {{base}}/x", {"/x": page(body)})
@@ -198,6 +261,7 @@ def _pictures() -> list[Case]:
         case("a picture with a speed", RED_PNG, "--cols 2 --rows 1 --fps 5"),
         case("an animation", RED_BLUE_GIF),
         case("an animation with a speed and a loop", RED_BLUE_GIF, "--cols 1 --rows 1 --fps 0.5 --loop"),
+        *(case(name, body, "--cols 4 --rows 2") for name, body in _compositions()),
     ]
 
 

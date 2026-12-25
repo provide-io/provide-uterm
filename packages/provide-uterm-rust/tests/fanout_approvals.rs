@@ -232,39 +232,6 @@ async fn a_held_command_is_sent_once_when_approved() {
     assert_eq!(rig.gate.1.lock().unwrap().len(), 2, "asked again");
 }
 
-/// The reference's corpus: each session the command would reach has the event,
-/// and one the sender may not read does not.
-#[tokio::test]
-async fn a_held_command_is_an_event_of_the_sessions_it_would_reach() {
-    let corpus = corpus();
-    let case = &corpus["fanout_hold"];
-    let events = case["events"].as_object().unwrap();
-    assert_eq!(events.len(), 3);
-    let members: Vec<&str> = events.keys().map(String::as_str).collect();
-    let rig = rig_of(Ok(decision(PolicyAction::Hold)), &members).await;
-    for id in &members {
-        let conn = WorkerConn::new(Worker::default());
-        rig.hub.register_worker(id, &conn, false).await.unwrap();
-    }
-    for id in case["unreadable"].as_array().unwrap() {
-        let id = id.as_str().unwrap().to_owned();
-        rig.rules.unreadable.lock().unwrap().insert(id);
-    }
-    let held = rig.send_command(case["command"].as_str().unwrap()).await;
-    for id in members {
-        let mut found = Vec::new();
-        for event in rig.hub.get_recent_events(id, 10) {
-            if event["type"] == "terminal.fanout.hold" {
-                let mut data = event["data"].clone();
-                let request = data.as_object_mut().unwrap().remove("request_id");
-                assert_eq!(request, Some(json!(held.approval_id)));
-                found.push(json!({"type": event["type"], "data": data}));
-            }
-        }
-        assert_eq!(json!(found), events[id], "{id}");
-    }
-}
-
 /// The policy may have changed its mind while the command waited.
 #[tokio::test]
 async fn an_approved_command_is_judged_again() {

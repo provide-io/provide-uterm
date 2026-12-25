@@ -12,9 +12,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 )
 
 // GenesisHash is the prev_hash of the very first record in a chain (64 hex
@@ -156,7 +157,7 @@ func parseRecordLine(line string) (map[string]any, error) {
 		return nil, errors.New("record is not an object")
 	}
 	// A number as large as 1e999 has none either.
-	if nestsDeeper(m, maxRecordDepth) || hasLoneSurrogate(line) || encode(&strings.Builder{}, m) != nil {
+	if nestsDeeper(m, maxRecordDepth) || controlchannel.HasLoneSurrogate(line) || encode(&strings.Builder{}, m) != nil {
 		return nil, errors.New("no canonical form")
 	}
 	return m, nil
@@ -180,20 +181,6 @@ func nestsDeeper(value any, limit int) bool {
 			}
 		}
 		return limit < 1
-	}
-	return false
-}
-
-// escapes matches one JSON escape, a surrogate pair as one.
-var escapes = regexp.MustCompile(`(?i)\\(?:ud[89ab][0-9a-f]{2}\\ud[c-f][0-9a-f]{2}|u[0-9a-f]{4}|.)`)
-
-// hasLoneSurrogate reports whether line, which is valid JSON, escapes half of a
-// character ("\ud800").
-func hasLoneSurrogate(line string) bool {
-	for _, escape := range escapes.FindAllString(line, -1) {
-		if len(escape) == 6 && strings.EqualFold(escape[1:3], "ud") && escape[3] > '7' {
-			return true
-		}
 	}
 	return false
 }

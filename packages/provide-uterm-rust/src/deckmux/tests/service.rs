@@ -312,6 +312,33 @@ fn queued_input() {
     assert!(send(&d, &b, json!({"type": "queued_input", "keys": "a"})).is_err());
 }
 
+/// What is no text is no keystroke: it is dropped, and nothing said of it.
+#[test]
+fn queued_input_that_is_no_text_golden() {
+    let golden = read_golden();
+    let rows = golden["queue"]["broadcast_on_no_text"].as_array().unwrap();
+    assert_eq!(rows.len(), 8);
+    let (d, hub) = service();
+    let ws = AnonConn::default();
+    connect(&d, &ws, "viewer");
+    for keys in ["ls", "\u{1b}[A"] {
+        send(&d, &ws, json!({"type": "queued_input", "keys": keys})).expect("ok");
+    }
+    let told = hub.count();
+    for row in rows {
+        send(
+            &d,
+            &ws,
+            json!({"type": "queued_input", "keys": row["keys"]}),
+        )
+        .expect("ok");
+        assert_eq!(hub.count(), told, "{row}");
+    }
+    send(&d, &ws, json!({"type": "queued_input", "keys": "!"})).expect("ok");
+    let after = &golden["queue"]["broadcast_after_no_text"][0]["msg"];
+    assert_eq!(hub.last().1["queued_keys"], after["queued_keys"]);
+}
+
 #[test]
 fn control_request_grant_ignore_release() {
     let (d, hub) = service();
@@ -418,12 +445,16 @@ fn concurrent_service() {
     });
 }
 
-fn updates(section: &str, want: usize) -> Vec<Value> {
+fn read_golden() -> Value {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../provide-uterm-ts/testdata/deckmux_service_golden.json"
     );
-    let golden: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+fn updates(section: &str, want: usize) -> Vec<Value> {
+    let golden = read_golden();
     let rows = golden[section].as_array().unwrap().clone();
     assert_eq!(rows.len(), want, "{section}");
     rows

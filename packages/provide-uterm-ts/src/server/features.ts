@@ -11,18 +11,26 @@ import { APPROVALS_SWEEP } from "./approvals-sweep.ts";
 import { AUDIT_CHAIN } from "./audit-log.ts";
 import { BEHAVIORAL_AUDIT } from "./behavioral-audit.ts";
 import { SESSION_EVENTS } from "./event-routes.ts";
+import { FANOUT } from "./fanout.ts";
 import type { ServerFeature } from "./feature.ts";
+import { GRAPHICAL_TARGETS } from "./graphical-target-routes.ts";
+import { CONSOLES } from "./gui-routes.ts";
 import { LEASES } from "./lease-routes.ts";
 import { NODE_REGISTRY } from "./node-registry.ts";
 import { OPERATIONS } from "./operations.ts";
+import { PAGES_AND_FILES } from "./page-routes.ts";
+import { PRESENCE } from "./presence.ts";
+import { PROFILES } from "./profile-routes.ts";
 import { RECORDINGS } from "./recording-routes.ts";
 import { SESSION_OUTPUT } from "./session-output-routes.ts";
 import { SESSIONS } from "./session-routes.ts";
+import { SESSION_WEBHOOKS } from "./session-webhooks.ts";
 import { TELEMETRY_WEBHOOK } from "./telemetry-webhook.ts";
 import { TERMINAL_SOCKETS } from "./terminal-sockets.ts";
 import { TUNNELS } from "./tunnel-routes.ts";
 import { TUNNEL_TOKENS } from "./tunnels.ts";
 import { VIEWERS } from "./viewer-routes.ts";
+import { CONSOLE_RELAY } from "./vnc-socket.ts";
 import { WORKERS } from "./worker-routes.ts";
 
 export const FEATURES: readonly ServerFeature[] = [
@@ -44,4 +52,12 @@ export const FEATURES: readonly ServerFeature[] = [
   TELEMETRY_WEBHOOK,
   NODE_REGISTRY,
   OPERATIONS,
+  FANOUT,
+  PRESENCE,
+  SESSION_WEBHOOKS,
+  PROFILES,
+  GRAPHICAL_TARGETS,
+  CONSOLES,
+  CONSOLE_RELAY,
+  PAGES_AND_FILES,
 ];

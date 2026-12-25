@@ -18,8 +18,9 @@ use provide_uterm::fanout::{
     FanOutPolicyGate, FanOutResult, FanOutStore as _, InMemoryFanOutStore,
 };
 use provide_uterm::hub::{
-    new_real_clock, Event, EventBus, EventBusOptions, HubError, InMemoryApprovalStore,
-    PolicyAction, PolicyContext, PolicyDecision, PolicyGateError, TermHub, TermHubConfig,
+    new_real_clock, ApprovalRequest, ApprovalStatus, Event, EventBus, EventBusOptions, HubError,
+    InMemoryApprovalStore, PolicyAction, PolicyContext, PolicyDecision, PolicyGateError, TermHub,
+    TermHubConfig,
 };
 use provide_uterm::server::{MemoryRegistry, ServerBuilder, ServerCore};
 use provide_uterm::serverauth::{
@@ -79,6 +80,19 @@ impl FanOutHub for Stage {
         reader: &Principal,
     ) -> Result<String, PolicyGateError> {
         self.hub.output_for(worker_id, output, reader).await
+    }
+
+    async fn announce_hold(&self, held: &ApprovalRequest) {
+        self.hub.announce_fanout_hold(held).await;
+    }
+
+    async fn announce_outcome(
+        &self,
+        held: &ApprovalRequest,
+        status: ApprovalStatus,
+        detail: Option<&str>,
+    ) {
+        self.hub.announce_outcome(held, status, detail).await;
     }
 
     fn append_event(&self, worker_id: &str, event_type: &str, data: Event) {

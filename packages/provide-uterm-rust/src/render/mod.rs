@@ -28,7 +28,7 @@ mod tests;
 
 pub use self::image::{
     image_to_ansi_frames, render_frame, AnsiFrames, ImageError, DEFAULT_COLS, DEFAULT_ROWS,
-    MAX_IMAGE_ALLOC_BYTES, MAX_IMAGE_DIMENSION, MAX_IMAGE_FRAMES, MAX_IMAGE_OUTPUT_BYTES,
+    MAX_IMAGE_ALLOC_BYTES, MAX_IMAGE_DIMENSION, MAX_IMAGE_FRAMES, MAX_IMAGE_OUTPUT_CHARS,
     MAX_IMAGE_PIXELS, MAX_RENDER_COLS, MAX_RENDER_ROWS,
 };
 pub use crate::ansi::Rgb;

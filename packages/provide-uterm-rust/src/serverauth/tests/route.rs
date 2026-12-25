@@ -96,7 +96,7 @@ pub(super) async fn ask(kind: &str, url: &str, egress: Egress) {
                 timestamp: 0.0,
             };
             sink.emit(event).await.unwrap();
-            sink.drain(Duration::from_secs(10)).await;
+            sink.drain().await;
         }
         other => panic!("no webhook {other}"),
     }

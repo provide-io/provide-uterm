@@ -66,6 +66,7 @@ func (DataChunk) Kind() string { return "data" }
 // ControlChunk is a decoded control payload from the inline stream.
 type ControlChunk struct {
 	Control map[string]any
+	Text    string // the JSON as it was sent
 }
 
 // Kind implements Chunk.
@@ -384,7 +385,7 @@ func (d *Decoder) tryParseFrame(buf string, idx int, final bool) (chunk ControlC
 	if err != nil {
 		return ControlChunk{}, 0, false, err
 	}
-	return ControlChunk{Control: payload}, end, true, nil
+	return ControlChunk{Control: payload, Text: buf[payloadStart:end]}, end, true, nil
 }
 
 func (d *Decoder) drain(final bool) ([]Chunk, error) {

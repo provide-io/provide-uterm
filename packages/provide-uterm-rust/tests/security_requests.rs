@@ -134,7 +134,7 @@ async fn what_no_handler_can_use_is_refused_and_changes_nothing() {
     let corpus = golden("security_requests");
     let cases = corpus["unusable"].as_array().unwrap();
     let cases = cases.iter().filter(|case| case["sessions"] != json!([]));
-    assert_eq!(cases.clone().count(), 136);
+    assert_eq!(cases.clone().count(), 156);
     let bearer = format!("Bearer {}", server.token);
     let members = json!({"worker_ids": ["s1"]});
     let (_, group) = server

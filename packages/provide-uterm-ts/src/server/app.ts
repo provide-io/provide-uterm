@@ -91,6 +91,8 @@ export interface ServerAppOptions {
   posture?: SecurityPosture | undefined;
   /** Let session webhooks go to this machine: the effective permission, which only bootstrap works out. */
   allowLoopbackDestinations?: boolean | undefined;
+  /** Where the built frontend is. Without it the pages are there and its files are not. */
+  frontendDir?: string | undefined;
   /** What every response carries besides its own headers. */
   securityHeaders?: ReadonlyArray<readonly [string, string]> | undefined;
 }

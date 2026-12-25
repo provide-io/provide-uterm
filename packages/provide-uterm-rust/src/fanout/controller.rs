@@ -12,8 +12,9 @@ use super::approvals::{FanOutPolicyGate, Held};
 use super::models::{FanOutGroup, FanOutResult};
 use super::store::{FanOutStore, InMemoryFanOutStore};
 use crate::hub::{
-    compile_expect_regex, new_real_clock, BrowserConn, Event, EventBus, HubError,
-    InMemoryApprovalStore, PolicyGateError, PrincipalRef, PromptRegexError, SharedClock, TermHub,
+    compile_expect_regex, new_real_clock, ApprovalRequest, ApprovalStatus, BrowserConn, Event,
+    EventBus, HubError, InMemoryApprovalStore, PolicyGateError, PrincipalRef, PromptRegexError,
+    SharedClock, TermHub,
 };
 use crate::serverauth::{Principal, ANONYMOUS};
 
@@ -77,6 +78,15 @@ pub trait FanOutHub: Send + Sync {
         output: String,
         reader: &Principal,
     ) -> Result<String, PolicyGateError>;
+    /// Tells those who can decide about a held command that it waits.
+    async fn announce_hold(&self, held: &ApprovalRequest);
+    /// Tells the sessions a held command concerns what became of it.
+    async fn announce_outcome(
+        &self,
+        held: &ApprovalRequest,
+        status: ApprovalStatus,
+        detail: Option<&str>,
+    );
     /// Records an event.
     fn append_event(&self, worker_id: &str, event_type: &str, data: Event);
 }
@@ -110,6 +120,19 @@ impl FanOutHub for TermHub {
         let output = [output];
         let shown = self.redact_texts_for_recipient(worker_id, &output, &reader);
         Ok(shown.await?.concat())
+    }
+
+    async fn announce_hold(&self, held: &ApprovalRequest) {
+        self.announce_fanout_hold(held).await;
+    }
+
+    async fn announce_outcome(
+        &self,
+        held: &ApprovalRequest,
+        status: ApprovalStatus,
+        detail: Option<&str>,
+    ) {
+        self.announce_outcome(held, status, detail).await;
     }
 
     fn append_event(&self, worker_id: &str, event_type: &str, data: Event) {

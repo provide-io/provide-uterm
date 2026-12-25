@@ -24,10 +24,11 @@ import {
   settingsOf,
   sharedRoute,
 } from "./feature.ts";
+import { mountPrefix } from "./page-html.ts";
 import { publicBaseUrl } from "./public-url.ts";
 import { jsonObject, wholeNumber } from "./request-body.ts";
 import { answered, INSUFFICIENT_PRIVILEGES } from "./session-access.ts";
-import { linkCookie, mountPrefix } from "./share-link.ts";
+import { linkCookie } from "./share-link.ts";
 import { type TunnelGrant, type TunnelSettings, tunnelsOf } from "./tunnels.ts";
 
 /** What a request may say of the session. All the rest is for its connector. */

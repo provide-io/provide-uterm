@@ -45,8 +45,7 @@ func (d *dashboard) browser(subject string) *browserClient {
 	d.t.Helper()
 	b := dialBrowser(d.t, d.ctx, d.base+"/ws/browser/w1/term", subject, "admin")
 	d.t.Cleanup(func() { _ = b.conn.CloseNow() })
-	b.waitFrame(d.t, "hello", 5*time.Second)
-	b.waitFrame(d.t, "hijack_state", 5*time.Second)
+	b.joined(d.t, d.ctx)
 	return b
 }
 

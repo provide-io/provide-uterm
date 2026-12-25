@@ -43,6 +43,7 @@ from __future__ import annotations
 import asyncio
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from provide.uterm.cloudflare.state.registry import (
@@ -67,6 +68,7 @@ class _KV:
         self.data: dict[str, str] = dict(initial or {})
         self.fail = fail
         self.calls: list[str] = []
+        self.page_size = 1000
 
     async def get(self, key: str) -> Any:
         self.calls.append(f"get:{key}")
@@ -87,21 +89,17 @@ class _KV:
             raise RuntimeError("kv unreachable")
         self.data.pop(key, None)
 
-    async def list(self, prefix: str = "") -> Any:
+    async def list(self, prefix: str = "", cursor: str = "0") -> SimpleNamespace:
+        """A page of the keys, of the shape that the real binding hands back."""
         self.calls.append(f"list:{prefix}")
         if self.fail == "list":
             raise RuntimeError("kv unreachable")
-        # An object whose ``keys`` is a list, which is the shape the real
-        # binding hands back. A plain dict does not work here — see
-        # ``python_rejects_a_dict_listing`` below.
-        return _Listing([{"name": key} for key in sorted(self.data) if key.startswith(prefix)])
-
-
-class _Listing:
-    """What a KV list call returns: an object whose ``keys`` is a list."""
-
-    def __init__(self, keys: list[Any]) -> None:
-        self.keys = keys
+        keys = sorted(key for key in self.data if key.startswith(prefix))
+        end = int(cursor) + self.page_size
+        page = [SimpleNamespace(name=key) for key in keys[int(cursor) : end]]
+        if end >= len(keys):
+            return SimpleNamespace(keys=page, list_complete=True)
+        return SimpleNamespace(keys=page, list_complete=False, cursor=str(end))
 
 
 class _Env:
@@ -305,34 +303,16 @@ async def _record_no_binding() -> dict[str, Any]:
     }
 
 
-async def _record_list_shapes() -> dict[str, Any]:
-    """The two shapes a KV listing can arrive in."""
-
-    class _ObjectKey:
-        name = "session:w1"
-
-    class _ObjectKeyKV(_KV):
-        async def list(self, prefix: str = "") -> Any:
-            return _Listing([_ObjectKey(), {"name": ""}, {"nothing": "here"}])
-
-    class _DictListingKV(_KV):
-        async def list(self, prefix: str = "") -> Any:
-            return {"keys": [{"name": "session:w1"}]}
-
-    entry = {"session:w1": json.dumps(EXISTING)}
-
-    # The reference reads ``result.keys`` whenever the attribute exists — and
-    # every dict has one, as a method. A shim returning a plain dict therefore
-    # iterates a bound method and raises out of the listing entirely.
-    dict_listing_error: str | None = None
-    try:
-        await list_kv_sessions(_Env(_DictListingKV(entry)))
-    except TypeError as exc:
-        dict_listing_error = str(exc)
-
+async def _record_pages() -> dict[str, Any]:
+    """The registry hands out its keys a page at a time, and all of them are listed."""
+    names = [f"w{number}" for number in range(5)]
+    kv = _KV({f"session:{name}": json.dumps({"session_id": name}) for name in names})
+    kv.page_size = 2
     return {
-        "keys_as_objects": await list_kv_sessions(_Env(_ObjectKeyKV(entry))),
-        "python_rejects_a_dict_listing": dict_listing_error,
+        "page_size": kv.page_size,
+        "stored": kv.data,
+        "listed": [entry["session_id"] for entry in await list_kv_sessions(_Env(kv))],
+        "calls": [call for call in kv.calls if call.startswith("list:")],
     }
 
 
@@ -344,7 +324,7 @@ async def _build() -> dict[str, Any]:
         "degradation": await _record_degradation(),
         "reads": await _record_reads(),
         "no_binding": await _record_no_binding(),
-        "list_shapes": await _record_list_shapes(),
+        "pages": await _record_pages(),
         "kv_refresh_s": 60,
     }
 

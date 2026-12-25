@@ -86,7 +86,7 @@ import type { InputPolicyContext } from "./input-policy.ts";
 import { LEASE_READS } from "./lease-reads.ts";
 import { QueryReader } from "./query-params.ts";
 import { admitRestInput, INVALID_LEASE_ERROR } from "./rest-input.ts";
-import { decoded, SESSION_IN_PATH } from "./route-binding.ts";
+import { decoded, HIJACK_IN_PATH, SESSION_IN_PATH } from "./route-binding.ts";
 import type { SessionHub } from "./session-hub.ts";
 import type { SessionRegistry } from "./session-registry.ts";
 
@@ -135,9 +135,6 @@ export const WORKER_MODE_INVALID_BODY_DETAIL = "invalid request body parameters"
  * name would otherwise be the one caller with no limit.
  */
 export const UNKNOWN_CLIENT = "unknown";
-
-/** What a hijack id may be. A UUID's alphabet, and nothing wider. */
-const HIJACK_ID = /^[0-9a-f-]{1,64}$/;
 
 /** How long a guarded send waits for its prompt, in milliseconds. */
 const SEND_GUARD_TIMEOUT_MS = 1500;
@@ -435,7 +432,7 @@ function malformed(parsed: HijackPath): Response | undefined {
   if (!SESSION_IN_PATH.test(parsed.workerId)) {
     return detail(422, "invalid route path parameters");
   }
-  if (parsed.hijackId !== undefined && !HIJACK_ID.test(parsed.hijackId)) {
+  if (parsed.hijackId !== undefined && !HIJACK_IN_PATH.test(parsed.hijackId)) {
     return detail(422, "invalid route path parameters");
   }
   return undefined;

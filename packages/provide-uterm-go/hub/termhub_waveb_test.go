@@ -328,7 +328,7 @@ func TestDashboardHijackIsSettledBeforeItsTelemetry(t *testing.T) {
 	sink := &settledSink{}
 	h, _ := newTestHub(t, func(c *TermHubConfig) { c.TelemetrySink = sink })
 	sink.hub = h
-	if _, err := h.RegisterWorkerWithTransport(bg(), "w1", &fakeWorkerWS{}, false); err != nil {
+	if _, err := h.RegisterWorkerWithTransport(bg(), "w1", &fakeWorkerWS{}, false, h.NextArrival()); err != nil {
 		t.Fatal(err)
 	}
 	ws := newBrowserWS("b")

@@ -14,7 +14,7 @@
 import { every } from "./background.ts";
 import { inputContext } from "./browser-input.ts";
 import type { AppServices, ServerFeature } from "./feature.ts";
-import { DENY, decisionIn } from "./input-policy.ts";
+import { DENY, decisionIn } from "./policy-webhook.ts";
 import { answerTo, governanceWebhook, NoAnswerError, type WebhookEndpoint } from "./webhook-question.ts";
 import type { BrowserPeer } from "./ws/browser-peer.ts";
 

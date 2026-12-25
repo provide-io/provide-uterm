@@ -16,6 +16,7 @@ import { ANONYMOUS_SUBJECT, anonymousPrincipal, type ServerPrincipal } from "../
 import { cookiesOf } from "./cookies.ts";
 import { type AppServices, type RouteCall, settingsOf } from "./feature.ts";
 import type { Caller } from "./identity.ts";
+import { mountPrefix } from "./page-html.ts";
 import { decodedPath, SESSION_IN_PATH } from "./route-binding.ts";
 import { tunnelsOf } from "./tunnels.ts";
 
@@ -24,9 +25,6 @@ const ID = SESSION_IN_PATH.source.slice(1, -1);
 
 /** The cookie that holds the token of a link to `sessionId`. */
 export const linkCookie = (sessionId: string): string => `uterm_tunnel_${sessionId}`;
-
-/** The prefix a path of the pages is joined to: the root is nothing. */
-export const mountPrefix = (path: string): string => (path === "/" ? "" : path);
 
 /** The session whose link counts at `path`, with the pages mounted at `appPath`. */
 export function sharedSession(path: string, appPath: string): string | undefined {

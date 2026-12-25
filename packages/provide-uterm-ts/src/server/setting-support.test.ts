@@ -179,7 +179,9 @@ describe("a setting without effect", () => {
   });
 
   it("is an empty text too, where there is a text by default", () => {
-    expect(warningsOf({ server: { title: "" } }).map(([fields]) => fields.name)).toEqual(["server.title"]);
+    expect(warningsOf({ pam: { auto_session_command: "" } }).map(([fields]) => fields.name)).toEqual([
+      "pam.auto_session_command",
+    ]);
   });
 
   it("is said for each session that has it", () => {
@@ -190,7 +192,7 @@ describe("a setting without effect", () => {
   it("is said to the server's own log when nobody brings one", () => {
     const write = vi.spyOn(process.stderr, "write").mockReturnValue(true);
     try {
-      bootstrapServer({ document: { server: { title: "x" } } });
+      bootstrapServer({ document: { pam: { auto_session_command: "x" } } });
       expect(write.mock.calls.join("")).toContain("provide.uterm.server.config");
     } finally {
       write.mockRestore();
@@ -224,10 +226,12 @@ describe("a document that asks for nothing new", () => {
     expect(registry.definition("public-bbs")?.connector_config).toEqual({ host: "bbs.example.com", port: 23 });
   });
 
-  it("starts from the one for Cloudflare Access, and says what the one for consoles has too much", () => {
+  it("starts from the ones for Cloudflare Access and for consoles", () => {
     const load = (name: string) => loadServerDocument(join(REPOSITORY, "scripts", `uterm-server.${name}.example.toml`));
-    expect(warningsOf(load("cf-access")).map(([{ name }]) => name)).toEqual(["server.title"]);
-    expect(warningsOf(load("vnc-lab")).map(([{ name }]) => name)).toContain("graphical_targets");
+    expect(warningsOf(load("cf-access"))).toEqual([]);
+    expect(warningsOf(load("vnc-lab")).map(([, message]) => message)).toEqual([
+      "auth_mode_header_trusts_identity_headers",
+    ]);
   });
 });
 

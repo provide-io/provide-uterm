@@ -29,6 +29,12 @@ export const BROWSER_CONTROL_RATE = 10;
 /** Asked before a message is handled here. True when it was dealt with. */
 export type BrowserMessageHook = (session: BrowserSession, message: Record<string, unknown>) => Promise<boolean>;
 
+/** Told of a browser that joins, in the role it has there. */
+export type BrowserJoinHook = (session: BrowserSession, role: BrowserRole) => Promise<void>;
+
+/** Told of a browser that leaves. */
+export type BrowserLeaveHook = (session: BrowserSession) => Promise<void>;
+
 /** The messages that say somebody is using the session. */
 const ACTIVITY: ReadonlySet<unknown> = new Set(["input", "hijack_request", "hijack_release"]);
 
@@ -52,8 +58,9 @@ export async function serveBrowser(
   principal: ServerPrincipal,
   role: BrowserRole,
   dismissed: () => Dismissal | undefined,
+  clientAddress?: string,
 ): Promise<void> {
-  const peer = new BrowserPeer(connection, principal);
+  const peer = new BrowserPeer(connection, principal, clientAddress);
   const session: BrowserSession = { hub, workerId, peer, tookOver: false };
   let joined: BrowserRegistration;
   try {
@@ -79,6 +86,7 @@ export async function serveBrowser(
     const hello = sessionHello(session, role, joined.resumeToken as string);
     await peer.tell({
       ...hello,
+      ...hub.offers,
       protocol_version: PREFERRED_PROTOCOL_VERSION,
       protocol: {
         selected: PREFERRED_PROTOCOL_VERSION,
@@ -87,6 +95,9 @@ export async function serveBrowser(
       },
     });
     await peer.tell(hub.router.hijackStateFor(workerId, peer));
+    for (const hook of hub.browserJoinHooks) {
+      await hook(session, role);
+    }
     if (joined.initialSnapshot === undefined) {
       await hub.presence.requestSnapshot(workerId);
     } else {
@@ -180,6 +191,9 @@ async function browserGone(session: BrowserSession): Promise<void> {
   hub.store.touchActivity(workerId);
   const { wasOwner, resumeWithoutOwner } = hub.connections.cleanupBrowserDisconnect(workerId, peer, tookOver);
   hub.report("session.disconnected", workerId, { metadata: { session_type: "browser" } });
+  for (const hook of hub.browserLeaveHooks) {
+    await hook(session);
+  }
   hub.heldInput.free(peer);
   hub.store.dropBuffer(peer);
   hub.keystrokes.forget(peer);

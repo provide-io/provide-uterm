@@ -10,14 +10,14 @@ use std::time::Duration;
 use pty_process::{Command, OwnedReadPty, OwnedWritePty, Size};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::process::Child;
-use tokio::runtime::Handle;
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch};
+use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
 use super::base::lock;
 use super::LOGGER;
 use crate::processgroup::{self, GroupSignal};
-use crate::pty::{child_environment, validate_args, Additions, FORK};
+use crate::pty::{child_environment, validate_args, Additions, FarEnd, FORK};
 use crate::transports::{
     close_from_io_error, CloseInitiator, ConnectOptions, ConnectionTransport, TransportClose,
     TransportClosedError, TransportError, TransportFuture,
@@ -44,45 +44,67 @@ pub struct PtyTransport {
 
 #[derive(Debug)]
 struct Live {
-    reader: tokio::sync::Mutex<OwnedReadPty>,
-    writer: tokio::sync::Mutex<OwnedWritePty>,
+    /// Nothing once it is over: the terminal is closed then.
+    reader: tokio::sync::Mutex<Option<OwnedReadPty>>,
+    writer: tokio::sync::Mutex<Option<OwnedWritePty>>,
     write_timeout: Duration,
-    child: Mutex<Option<Child>>,
+    /// Dropping it ends the child, as [`Family::supervise`] says.
+    stop: Mutex<Option<(oneshot::Sender<()>, JoinHandle<()>)>>,
+    #[cfg(test)]
+    pid: Option<u32>,
     /// Turns true when this side ends it, to wake whoever waits.
     over: watch::Sender<bool>,
 }
 
-/// Kills the child and its process group, and answers the group's number.
-fn kill(child: &mut Child) -> Option<i32> {
-    // Unreaped, the child keeps its pid, so the signal cannot stray. It leads
-    // its session, so the group is its own.
-    let group = child.id().and_then(|pid| i32::try_from(pid).ok());
-    if let Some(group) = group {
-        let _ = processgroup::signal(group, GroupSignal::Kill);
-    }
-    let _ = child.start_kill();
-    group
+/// A child and the process group it leads. Dropping it kills both.
+struct Family {
+    child: Child,
+    group: Option<i32>,
 }
 
-/// Reaps a child that was killed, and sees to whoever the kill missed.
-async fn bury(mut child: Child, group: Option<i32>) {
-    if timeout(REAP_WAIT, child.wait()).await.is_err() {
-        provide_telemetry::get_logger(Some(LOGGER))
-            .warn("shell_child_outlived_kill; leaving it to be reaped later");
-    } else if let Some(group) = group {
-        processgroup::kill_the_rest(group).await;
+impl Family {
+    fn new(child: Child) -> Self {
+        // It leads its session, so the group is its own.
+        let group = child.id().and_then(|pid| i32::try_from(pid).ok());
+        Self { child, group }
     }
-}
 
-impl Drop for Live {
-    fn drop(&mut self) {
-        if let Some(mut child) = lock(&self.child).take() {
-            let group = kill(&mut child);
-            // Without a runtime there is nobody to wait for it.
-            if let Ok(runtime) = Handle::try_current() {
-                runtime.spawn(bury(child, group));
-            }
+    /// Waits for the child's end, then lets go of its terminal. When nobody
+    /// has a use for the terminal any more, whoever is left is killed.
+    async fn supervise(mut self, far_end: FarEnd, mut stop: oneshot::Receiver<()>) {
+        let ended = tokio::select! {
+            _ = self.child.wait() => true,
+            _ = &mut stop => false,
+        };
+        far_end.let_go();
+        if ended {
+            let _ = stop.await;
         }
+        self.kill();
+        if timeout(REAP_WAIT, self.child.wait()).await.is_err() {
+            provide_telemetry::get_logger(Some(LOGGER))
+                .warn("shell_child_outlived_kill; leaving it to be reaped later");
+        } else if let Some(group) = self.group.take() {
+            processgroup::kill_the_rest(group).await;
+        }
+    }
+
+    fn kill(&mut self) {
+        // While the child is not reaped it keeps its pid, so that the signal
+        // cannot stray. After that the group is seen to with more care.
+        if self.child.id().is_some() {
+            if let Some(group) = self.group {
+                let _ = processgroup::signal(group, GroupSignal::Kill);
+            }
+            let _ = self.child.start_kill();
+        }
+    }
+}
+
+impl Drop for Family {
+    /// For a runtime that ends before the child does.
+    fn drop(&mut self) {
+        self.kill();
     }
 }
 
@@ -129,29 +151,38 @@ impl PtyTransport {
                 reason: "must be at least 1".to_owned(),
             });
         }
-        let failed = |error| TransportError::Connect {
+        let failed = |error: io::Error| TransportError::Connect {
             target: program.clone(),
-            source: io_error(error).into(),
+            source: error.into(),
         };
         let command = Command::new(program)
             .args(args)
             .env_clear()
             .envs(child_environment(std::env::vars_os(), Additions::default()))
             .kill_on_drop(true);
-        let (pty, child) = {
+        let (pty, far_end, child) = {
             // No other child may inherit this terminal: see `FORK`.
             let _guard = lock(&FORK);
-            let (pty, pts) = pty_process::open().map_err(failed)?;
+            let (pty, pts) = pty_process::open().map_err(io_error).map_err(failed)?;
             pty.resize(Size::new(options.rows, options.cols))
+                .map_err(io_error)
                 .map_err(failed)?;
-            (pty, command.spawn(pts).map_err(failed)?)
+            let far_end = FarEnd::of(&pts).map_err(failed)?;
+            let child = command.spawn(pts).map_err(io_error).map_err(failed)?;
+            (pty, far_end, child)
         };
+        #[cfg(test)]
+        let pid = child.id();
+        let (stop, stopping) = oneshot::channel();
+        let supervisor = tokio::spawn(Family::new(child).supervise(far_end, stopping));
         let (reader, writer) = pty.into_split();
         Ok(Live {
-            reader: tokio::sync::Mutex::new(reader),
-            writer: tokio::sync::Mutex::new(writer),
+            reader: tokio::sync::Mutex::new(Some(reader)),
+            writer: tokio::sync::Mutex::new(Some(writer)),
             write_timeout: options.write_timeout,
-            child: Mutex::new(Some(child)),
+            stop: Mutex::new(Some((stop, supervisor))),
+            #[cfg(test)]
+            pid,
             over: watch::Sender::new(false),
         })
     }
@@ -169,11 +200,14 @@ impl PtyTransport {
             }
         }
         ending.over.send_replace(true);
-        let child = lock(&ending.child).take();
-        if let Some(mut child) = child {
-            let group = kill(&mut child);
-            // A task of its own, as whoever disconnects may stop waiting.
-            let _ = tokio::spawn(bury(child, group)).await;
+        // On macOS a child whose output nobody has read is only gone once its
+        // terminal is closed.
+        *ending.reader.lock().await = None;
+        *ending.writer.lock().await = None;
+        let stop = lock(&ending.stop).take();
+        if let Some((stop, supervisor)) = stop {
+            drop(stop);
+            let _ = supervisor.await;
         }
     }
 }
@@ -216,8 +250,10 @@ impl ConnectionTransport for PtyTransport {
         Box::pin(async move {
             let live = self.live()?;
             let writing = async {
-                let mut writer = live.writer.lock().await;
-                writer.write_all(data).await
+                match live.writer.lock().await.as_mut() {
+                    Some(writer) => writer.write_all(data).await,
+                    None => Err(io::ErrorKind::BrokenPipe.into()),
+                }
             };
             let failed = tokio::select! {
                 biased;
@@ -247,7 +283,12 @@ impl ConnectionTransport for PtyTransport {
             }
             let live = self.live()?;
             let mut data = vec![0; max_bytes.min(MAX_READ)];
-            let reading = async { live.reader.lock().await.read(&mut data).await };
+            let reading = async {
+                match live.reader.lock().await.as_mut() {
+                    Some(reader) => reader.read(&mut data).await,
+                    None => Ok(0),
+                }
+            };
             // A read that is dropped has taken nothing.
             let read = tokio::select! {
                 // First, as ending it ends the reading too.
@@ -285,8 +326,6 @@ impl PtyTransport {
     }
 
     pub(super) fn child_pid(&self) -> Option<u32> {
-        let live = self.live().ok()?;
-        let child = lock(&live.child);
-        child.as_ref().and_then(Child::id)
+        self.live().ok()?.pid
     }
 }

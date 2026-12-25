@@ -13,13 +13,16 @@ import type { SocketConnection } from "./connection.ts";
 /** One browser of one session. The object itself is its identity in the hub. */
 export class BrowserPeer {
   readonly principal: ServerPrincipal;
+  /** Where it connected from, when the runtime can tell. */
+  readonly clientAddress: string | undefined;
   /** Where the hub reads whose connections it counts. */
   readonly state: { readonly utermPrincipal: { readonly subjectId: string } };
   readonly #connection: SocketConnection;
 
-  constructor(connection: SocketConnection, principal: ServerPrincipal) {
+  constructor(connection: SocketConnection, principal: ServerPrincipal, clientAddress?: string) {
     this.#connection = connection;
     this.principal = principal;
+    this.clientAddress = clientAddress;
     this.state = { utermPrincipal: { subjectId: principal.subject_id } };
   }
 

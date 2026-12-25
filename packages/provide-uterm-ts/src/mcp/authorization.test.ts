@@ -3,8 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { describe, expect, it } from "vitest";
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js";
+import { describe, expect, it } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
 import {
   authorized,

@@ -470,7 +470,7 @@ async function buildGroup(decide: () => FanOutPolicyDecision, unreadable: string
       (watching[workerId] as Record<string, FakeSocket>)[who] = await joinBrowser(hub, { workerId, ...joining });
     }
   }
-  const port = new SessionFanOutHub(hub, async (_workerId, output) => output);
+  const port = new SessionFanOutHub(hub);
   const controller = new FanOutController({
     hub: port,
     now: () => 1_700_000_000,
