@@ -256,6 +256,7 @@ fn the_committed_scenarios_are_read() {
         let scenario = Scenario::load(&path).expect("a scenario");
         assert_eq!(scenario.id, id_from_path(&path));
         assert!(scenario.missing(&CAPABILITIES).is_empty(), "{path:?}");
+        assert!(scenario.timeout() > serve::READY_TIMEOUT, "{path:?}");
         read += 1;
     }
     assert!(read >= 10, "{read}");

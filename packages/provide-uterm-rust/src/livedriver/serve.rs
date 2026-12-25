@@ -21,8 +21,9 @@ use crate::serverconfig::{load_server_config, LoadOptions, Secret};
 pub(super) const DEFAULT_AUTH_MODE: &str = "dev_token";
 
 /// How long the sessions have to come up. After that the server is announced
-/// as it is: a harness that hangs says less than one that fails.
-const READY_TIMEOUT: Duration = Duration::from_secs(30);
+/// as it is: a harness that hangs says less than one that fails. Shorter than
+/// any scenario gives a server to announce itself.
+pub(super) const READY_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// How the server is to be.
 #[derive(Debug, Clone, Default)]
