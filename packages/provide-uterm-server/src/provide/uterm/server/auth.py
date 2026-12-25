@@ -283,7 +283,7 @@ class LocalIdentityProvider(IdentityProvider):
                     client = jwt.PyJWKClient(url, cache_keys=True, timeout=10)
                     _JWKS_CLIENT_CACHE[url] = client
             return client.get_signing_key_from_jwt(token).key
-        if self.auth.jwt_public_key_pem:
+        if str(self.auth.jwt_public_key_pem or "").strip():
             return self.auth.jwt_public_key_pem
         raise ValueError("jwt_public_key_pem or jwt_jwks_url must be configured in jwt mode")
 

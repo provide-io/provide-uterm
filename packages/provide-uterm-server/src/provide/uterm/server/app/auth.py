@@ -61,6 +61,11 @@ def _is_loopback_host(host: str) -> bool:
     return str(host).strip().lower() in _LOOPBACK_HOSTS
 
 
+def _is_blank(value: str | None) -> bool:
+    """Whether a secret is missing. Whitespace is none: anybody can guess it."""
+    return not str(value or "").strip()
+
+
 def _is_placeholder_auth_value(value: str | None) -> bool:
     text = str(value or "").strip().lower()
     if not text:
@@ -193,7 +198,7 @@ def _validate_auth_config(config: ServerConfig) -> None:
             f"trusted proxy IPs {sorted(trusted_proxy_ips)}" if trusted_proxy_ips else "all callers",
         )
     # All authenticated modes (jwt, header, …) require a worker bearer token.
-    if not config.auth.worker_bearer_token:
+    if _is_blank(config.auth.worker_bearer_token):
         raise ValueError(f"auth.worker_bearer_token is required when auth.mode='{mode}'")
     _validate_no_placeholder_auth_values(config, mode)
     if mode != "jwt":
@@ -202,7 +207,7 @@ def _validate_auth_config(config: ServerConfig) -> None:
         raise ValueError("auth.jwt_algorithms must not be empty when auth.mode='jwt'")
     if any(a.strip().lower() == "none" for a in config.auth.jwt_algorithms):
         raise ValueError("'none' is not permitted in auth.jwt_algorithms")
-    if not config.auth.jwt_public_key_pem and not config.auth.jwt_jwks_url:
+    if _is_blank(config.auth.jwt_public_key_pem) and not config.auth.jwt_jwks_url:
         raise ValueError("configure auth.jwt_public_key_pem or auth.jwt_jwks_url when auth.mode='jwt'")
     _validate_no_jwt_algorithm_confusion(config)
 

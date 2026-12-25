@@ -250,7 +250,8 @@ class CloudflareConfig:
             issuer=_get("JWT_ISSUER") or None,
             audience=_get("JWT_AUDIENCE") or None,
             algorithms=algorithms or ("RS256",),
-            public_key_pem=_get("JWT_PUBLIC_KEY_PEM") or None,
+            # Whitespace is no key: as an HMAC secret, anybody could guess it.
+            public_key_pem=_get("JWT_PUBLIC_KEY_PEM") if _get("JWT_PUBLIC_KEY_PEM").strip() else None,
             jwks_url=_get("JWT_JWKS_URL") or None,
             clock_skew_seconds=max(0, int(_get("JWT_CLOCK_SKEW_SECONDS", "30"))),
             jwt_roles_claim=_get("JWT_ROLES_CLAIM", "roles") or "roles",
