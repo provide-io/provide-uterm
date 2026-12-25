@@ -234,7 +234,13 @@ describe("a stream of events", () => {
   it("ends for a share viewer whose access is taken back, and for nobody else", async () => {
     const records: object[] = [];
     const quiet = () => undefined;
-    const logger = { trace: quiet, debug: quiet, info: (it: object) => records.push(it), warn: quiet, error: quiet };
+    const logger = {
+      trace: quiet,
+      debug: quiet,
+      info: (it: { action?: string }) => void (it.action !== "auth.success" && records.push(it)),
+      warn: quiet,
+      error: quiet,
+    };
     const server = served(undefined, undefined, { logger: { ...logger, child: () => logger as never } as never });
     const shared = await streamed(server, "", SHARED);
     const other = await streamed(server, "", VIEWER);

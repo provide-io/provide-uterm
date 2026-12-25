@@ -33,13 +33,14 @@ import {
   validateServerConfig,
 } from "../serverconfig/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
-import { createServerApp, type ServerApp } from "./app.ts";
+import { createServerApp, type ServerApp, type ServerAppOptions } from "./app.ts";
 import type { AuditChainSettings } from "./audit-log.ts";
 import {
   authModeComplaint,
   authSecretsComplaint,
   devHeadersComplaint,
   type GuardedAuthSettings,
+  unsignedIdentityComplaint,
 } from "./config-guards.ts";
 import { registerHostedConnectors } from "./connect/index.ts";
 import { type InputPolicyGate, WebhookInputPolicyGate } from "./input-policy.ts";
@@ -100,6 +101,8 @@ export interface BootstrapOptions {
   inputPolicy?: InputPolicyGate | undefined;
   /** What is hidden from whom in what a terminal shows. Nothing from anybody unless this is given. */
   outputPolicy?: OutputPolicy | undefined;
+  /** How services the operator configured are reached. The platform's own way unless a test says otherwise. */
+  outbound?: ServerAppOptions["outbound"];
   /** Let every WebSocket in as an admin's. For end-to-end tests of a browser; nothing a configuration can turn on. */
   testMode?: boolean | undefined;
 }
@@ -257,10 +260,11 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
   const auth = section<DevIdpAuthConfig & AuthSettings & GuardedAuthSettings>(config, "auth");
   auth.mode = pyStrip(auth.mode).toLowerCase();
   const host = pyStrip(section<{ host: string }>(config, "server").host).toLowerCase();
-  refuse(authModeComplaint(auth.mode, host));
+  refuse(authModeComplaint(auth, host));
   // Read before the stub IdP rewrites the section, and told last: what is wrong
   // with a setting everywhere comes before what is missing here.
-  const unserved = refuseUnservedSettings(config, options.logger ?? getLogger("provide.uterm.server.config"));
+  const logger = options.logger ?? getLogger("provide.uterm.server.config");
+  const unserved = refuseUnservedSettings(config, logger);
   let token = "";
   if (auth.mode === "dev_token") {
     // Rewrites `auth` in place, leaving the mode as `jwt`: from here on there
@@ -270,11 +274,18 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     // A team domain stands for a key set, so what is wrong is not a missing key.
     applyCfAccessTeamDomain(auth as unknown as Record<string, unknown>);
   }
-  // Any other mode is unserved, and never read as `jwt`.
-  refuse(auth.mode === "jwt" ? authSecretsComplaint(auth, host) : undefined);
+  refuse(authSecretsComplaint(auth, host));
   refuse(unserved);
   const security = section<SecuritySettings>(config, "security");
   refuse(devHeadersComplaint(security, host));
+  refuse(unsignedIdentityComplaint(auth, config.environment as string, host));
+  if (auth.mode === "header") {
+    const trusted = auth.trusted_proxy_ips.length > 0 ? auth.trusted_proxy_ips : "all callers";
+    logger.warn(
+      { trusted, reason: "a caller that reaches this server directly can claim any identity" },
+      "auth_mode_header_trusts_identity_headers",
+    );
+  }
 
   const recording = recordingSettingsFrom(section(config, "recording"));
   const createdAt = new Date(Math.trunc((options.now ?? (() => Date.now() / 1000))() * 1000)).toISOString();
@@ -311,6 +322,7 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     workerToken: auth.worker_bearer_token,
     rejectInvalidWorkerFrames: config.worker_frame_on_invalid === "reject",
     browserRate: config.browser_rate_limit_per_sec as number,
+    delegateRoles: section(config, "auth").delegate_roles as boolean,
     allowStaleOwnerRoleResume: config.allow_stale_owner_role_resume as boolean,
     mayResume: (kept) => resumesInto(registry, kept),
     logger: options.logger,
@@ -340,6 +352,9 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     defaultVisibility: section(config, "security").default_session_visibility as string,
     blockPrivateConnectorTargets: security.block_private_connector_targets,
   });
+  // Read off the merged document, so a deployment that never mentioned
+  // `[webhooks]` still gets the reference's own default and the bind term.
+  const allowLoopbackDestinations = effectiveAllowLoopbackDestinations(config as unknown as WebhookEgressConfig);
   const app = createServerApp({
     registry,
     auth,
@@ -356,10 +371,10 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     allowedOrigins: section(config, "server").allowed_origins as string[],
     allowAdhocBrowserObservers: section(config, "auth").allow_adhoc_browser_observers as boolean,
     testMode: options.testMode,
+    config,
+    allowLoopbackDestinations,
+    outbound: options.outbound,
   });
-  // Read off the merged document, so a deployment that never mentioned
-  // `[webhooks]` still gets the reference's own default and the bind term.
-  const allowLoopbackDestinations = effectiveAllowLoopbackDestinations(config as unknown as WebhookEgressConfig);
   // The address that was judged above, and no other spelling of it.
   const listen = { host, port: section(config, "server").port as number };
   return { app, registry, hub, runtimes, auth, token, listen, config, metrics, allowLoopbackDestinations };

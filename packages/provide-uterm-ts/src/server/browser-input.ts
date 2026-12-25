@@ -11,7 +11,6 @@
  */
 
 import type { ServerPrincipal } from "../serverauth/index.ts";
-import { highestRole } from "./authorization.ts";
 import { typedKeys } from "./event-log.ts";
 import type { InputPolicyContext, InputPolicyGate } from "./input-policy.ts";
 import { splitCommand } from "./rest-input.ts";
@@ -36,12 +35,12 @@ export interface BrowserTyping {
   peer: BrowserPeer;
 }
 
-/** Who types, as the policy is told: the strongest role the caller has anywhere. */
-export function inputContext(workerId: string, principal: ServerPrincipal): InputPolicyContext {
+/** Who types, as the policy is told. */
+export function inputContext(hub: SessionHub, workerId: string, principal: ServerPrincipal): InputPolicyContext {
   return {
     workerId,
     clientId: principal.subject_id,
-    role: highestRole(principal),
+    role: hub.policyRole(principal),
     action: "input",
     // These two and no more: the policy engine is not to have the token's claims.
     metadata: { principal: { subject_id: principal.subject_id, roles: [...principal.roles].sort() } },
@@ -134,7 +133,7 @@ async function judged(
   command: string,
   generation: number,
 ): Promise<InputOutcome | undefined> {
-  const context = inputContext(workerId, peer.principal);
+  const context = inputContext(hub, workerId, peer.principal);
   const decision = await policy.interceptInput(part, context);
   if (decision.action === "allow") {
     return undefined;

@@ -7,8 +7,8 @@
  * Who sent a request, whatever it asks for.
  *
  * Port of `_require_authenticated` of the Python module
- * `provide.uterm.server.app.factory_impl`. The one place that turns headers
- * into a principal, for plain requests and upgrades alike.
+ * `provide.uterm.server.app.factory_impl`. A request over HTTP is from whoever
+ * the identity provider says; an upgrade may be a worker's as well.
  */
 
 import {
@@ -16,74 +16,75 @@ import {
   anonymousPrincipal,
   digestsMatch,
   extractBearerToken,
-  principalFromJwtToken,
   type ServerPrincipal,
 } from "../serverauth/index.ts";
+import { getLogger } from "../telemetry/index.ts";
+import { type AppServices, outboundWay } from "./feature.ts";
+import { type Caller, type IdentityProvider, LocalIdentity, type LocalIdentitySettings } from "./identity.ts";
+import { WebhookIdentity } from "./webhook-identity.ts";
 
-/** The settings a caller is known by. */
+/** The settings a caller is known by. Every other one of `[auth]` has its default when it is not here. */
 export interface RequestAuthSettings extends AuthSettings {
-  /** The cookie a browser may bring its token in, as it can set no header on an upgrade. */
-  token_cookie?: string | null | undefined;
   /** What workers connect with. */
   worker_bearer_token?: string | null | undefined;
 }
 
-/** How callers are told apart. */
-export interface RequestAuthOptions {
-  auth: RequestAuthSettings;
-  now?: (() => number) | undefined;
-  /** Every upgrade is an admin's. For end-to-end tests of a browser, and nothing else. */
-  testMode?: boolean | undefined;
+/** The external service that says who callers are, when there is one. */
+interface WebhookIdpSettings {
+  identity_provider: string;
+  webhook_idp_url: string | null;
+  webhook_idp_secret: string | null;
+  webhook_idp_timeout_s: number;
+  webhook_idp_require_signed_response: boolean;
+  webhook_idp_require_response_nonce: boolean;
+  webhook_idp_forward_headers: readonly string[];
+  webhook_idp_forward_cookies: readonly string[];
 }
-
-type RequestHeaders = { get(name: string): string | null };
 
 /** Where the workers connect. */
 const WORKER_SOCKETS = "/ws/worker/";
 
-function principal(subjectId: string): ServerPrincipal {
+function admin(subjectId: string): ServerPrincipal {
   return { ...anonymousPrincipal(), subject_id: subjectId, roles: new Set(["admin"]), scopes: new Set(["*"]) };
 }
 
-/** The value of one cookie, without the quotes it may be in. */
-export function cookieValue(headers: RequestHeaders, name: string | null | undefined): string | undefined {
-  if (!name) {
-    return undefined;
+/** What tells the callers of `app` apart, as its configuration has it. */
+export function identityProviderFor(app: Omit<AppServices, "identity">): IdentityProvider {
+  const auth = { ...(app.config.auth as LocalIdentitySettings & WebhookIdpSettings), ...app.auth };
+  const { audit, apiKeys, clock: now, logger = getLogger("provide.uterm.server.auth") } = app;
+  if (auth.identity_provider !== "webhook") {
+    return new LocalIdentity({ auth, apiKeys, audit, logger, now, outbound: outboundWay(app) });
   }
-  for (const pair of (headers.get("cookie") ?? "").split(";")) {
-    const equals = pair.indexOf("=");
-    if (equals !== -1 && pair.slice(0, equals).trim() === name) {
-      return pair
-        .slice(equals + 1)
-        .trim()
-        .replace(/^"(.*)"$/, "$1");
-    }
-  }
-  return undefined;
-}
-
-/** Who a request is from. The anonymous principal when nothing it carries says so. */
-export function requestPrincipal(headers: RequestHeaders, options: RequestAuthOptions): ServerPrincipal {
-  const { auth, now } = options;
-  const token = extractBearerToken(headers) || cookieValue(headers, auth.token_cookie);
-  if (!token) {
-    return anonymousPrincipal();
-  }
-  try {
-    return principalFromJwtToken(token, auth, now);
-  } catch {
-    return anonymousPrincipal();
-  }
+  const headers = ["authorization", "x-api-key", auth.principal_header, auth.role_header];
+  return new WebhookIdentity({
+    ...outboundWay(app),
+    // Startup refused one without it.
+    url: auth.webhook_idp_url as string,
+    secret: auth.webhook_idp_secret,
+    timeoutS: auth.webhook_idp_timeout_s,
+    requireSignedResponse: auth.webhook_idp_require_signed_response,
+    requireResponseNonce: auth.webhook_idp_require_response_nonce,
+    forwardHeaders: new Set([...headers, ...auth.webhook_idp_forward_headers].map((name) => name.toLowerCase())),
+    forwardCookies: new Set([
+      auth.token_cookie,
+      auth.principal_cookie,
+      auth.role_cookie,
+      ...auth.webhook_idp_forward_cookies,
+    ]),
+    audit,
+    logger,
+    now,
+  });
 }
 
 /** Who an upgrade to `path` is from. A worker brings the workers' token, which is no JWT. */
-export function upgradePrincipal(headers: RequestHeaders, path: string, options: RequestAuthOptions): ServerPrincipal {
-  if (options.testMode === true) {
-    return principal("test-admin");
+export async function upgradePrincipal(app: AppServices, caller: Caller, path: string): Promise<ServerPrincipal> {
+  if (app.testMode === true) {
+    return admin("test-admin");
   }
-  const expected = options.auth.worker_bearer_token;
-  if (expected && path.startsWith(WORKER_SOCKETS) && digestsMatch(extractBearerToken(headers) ?? "", expected)) {
-    return principal("worker");
+  const expected = app.auth.worker_bearer_token;
+  if (expected && path.startsWith(WORKER_SOCKETS) && digestsMatch(extractBearerToken(caller.headers) ?? "", expected)) {
+    return admin("worker");
   }
-  return requestPrincipal(headers, options);
+  return app.identity.principal(caller);
 }

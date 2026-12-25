@@ -33,9 +33,8 @@ const KNOWN_ROLE_SET = new Set(KNOWN_ROLES);
  * for the team-domain issuer fill to apply — same as Go, C# and Python.
  *
  * Takes the raw parsed `auth` section rather than {@link AuthSettings}
- * because `jwt_jwks_url` is not part of the JWT verification path this port
- * implements. Its server refuses both settings for that reason; this is for
- * whoever verifies such tokens on their own.
+ * because `jwt_jwks_url` is not read there: whoever fetches the key set picks
+ * the key a token names and hands that in.
  */
 export function applyCfAccessTeamDomain(auth: Record<string, unknown>): void {
   let team = String(auth.cf_access_team_domain ?? "").trim();

@@ -43,9 +43,8 @@ const refused = (reason: string): SettingSupport => ({ handling: "refused", reas
 const warned = (reason: string): SettingSupport => ({ handling: "warned", reason });
 
 // Reasons that several settings share.
-const NO_HEADER_AUTH = "it does not serve auth.mode='header'";
-const NO_COOKIES = "of all cookies it reads auth.token_cookie only";
-const NO_WEBHOOK_IDP = "it does not serve auth.identity_provider='webhook'";
+const PROXY_HEADER = "the header a trusted proxy names it in, with auth.mode='header'";
+const PROXY_COOKIE = "the cookie that names it where no proxy did, with auth.mode='header'";
 const NO_PRESENCE = "it tells no browser who else is in its session";
 const NO_TUNNELS = "it serves no tunnel sharing";
 const NO_UI = "it serves no web interface";
@@ -55,7 +54,7 @@ const RESPONSE_HEADER = "the header of that name on every response";
 
 /** Every setting, by the name an operator writes it under. */
 export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
-  environment: warned("it changes only the reference's posture report, which this server does not serve"),
+  environment: applied("whether an identity provider's unsigned answers are refused"),
 
   "server.host": applied("where it listens, and what auth.mode='dev_token' and security.mode='dev' are judged by"),
   "server.port": applied("where it listens"),
@@ -65,44 +64,46 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "server.allowed_origins": applied("the pages that may open a WebSocket, besides its own"),
   "server.max_sessions": applied("how many sessions there may be when another is asked for"),
 
-  "auth.mode": applied("how a caller is authenticated", ["dev_token", "jwt"]),
-  "auth.principal_header": warned(NO_HEADER_AUTH),
-  "auth.role_header": warned(NO_HEADER_AUTH),
-  "auth.tenant_header": warned(NO_HEADER_AUTH),
-  "auth.principal_cookie": warned(NO_COOKIES),
-  "auth.role_cookie": warned(NO_COOKIES),
-  "auth.tenant_cookie": warned(NO_COOKIES),
-  "auth.surface_cookie": warned(NO_COOKIES),
+  "auth.mode": applied("how a caller is authenticated"),
+  "auth.principal_header": applied(PROXY_HEADER),
+  "auth.role_header": applied(PROXY_HEADER),
+  "auth.tenant_header": applied(PROXY_HEADER),
+  "auth.principal_cookie": applied(PROXY_COOKIE),
+  "auth.role_cookie": applied(PROXY_COOKIE),
+  "auth.tenant_cookie": applied(PROXY_COOKIE),
+  "auth.surface_cookie": warned(NO_UI),
   "auth.token_cookie": applied("the cookie a browser may bring its token in"),
   "auth.jwt_issuer": applied("the issuer a token has to name"),
   "auth.jwt_audience": applied("the audience a token has to name"),
-  "auth.jwt_jwks_url": refused("it verifies tokens with auth.jwt_public_key_pem only and fetches no key set"),
+  "auth.jwt_jwks_url": applied("where an issuer publishes the keys it signs tokens with"),
   "auth.jwt_default_role": applied("the role of a caller whose token names none"),
-  "auth.cf_access_team_domain": refused("Cloudflare Access signs with a key set, which it does not fetch"),
+  "auth.cf_access_team_domain": applied("whose Cloudflare Access issues the tokens"),
   "auth.jwt_public_key_pem": applied("the secret or public key tokens are verified with"),
   "auth.jwt_algorithms": applied("the algorithms a token may be signed with"),
   "auth.clock_skew_seconds": applied("how far a token's times may be off"),
   "auth.jwt_roles_claim": applied("where a token names its roles"),
   "auth.jwt_scopes_claim": applied("where a token names its scopes"),
-  "auth.jwt_tenant_claim": warned("no route it serves belongs to a tenant"),
+  "auth.jwt_tenant_claim": applied("where a token names its tenant"),
   "auth.worker_bearer_token": applied("what a worker has to connect with"),
-  "auth.api_keys_enabled": warned("it accepts no API key"),
-  "auth.header_mode_acknowledged": warned(NO_HEADER_AUTH),
+  "auth.api_keys_enabled": applied("whether there are API keys"),
+  "auth.header_mode_acknowledged": applied("whether auth.mode='header' is meant"),
   "auth.require_jwt_in_production": applied(
     "holds the token secret to the reference's floor on a loopback address too",
   ),
-  "auth.trusted_proxy_ips": warned(NO_HEADER_AUTH),
-  "auth.upstream_proxy_secret": warned("nothing it serves is signed by an upstream proxy"),
-  "auth.require_upstream_proxy_secret": refused("it checks no upstream proxy's signature"),
-  "auth.identity_provider": refused("it asks no external identity provider"),
-  "auth.delegate_roles": refused("it always takes a caller's roles as the token names them"),
-  "auth.webhook_idp_url": warned(NO_WEBHOOK_IDP),
-  "auth.webhook_idp_secret": warned(NO_WEBHOOK_IDP),
-  "auth.webhook_idp_timeout_s": warned(NO_WEBHOOK_IDP),
-  "auth.webhook_idp_require_signed_response": warned(NO_WEBHOOK_IDP),
-  "auth.webhook_idp_require_response_nonce": warned(NO_WEBHOOK_IDP),
-  "auth.webhook_idp_forward_headers": warned(NO_WEBHOOK_IDP),
-  "auth.webhook_idp_forward_cookies": warned(NO_WEBHOOK_IDP),
+  "auth.trusted_proxy_ips": applied("whose identity headers are believed, with auth.mode='header'"),
+  "auth.upstream_proxy_secret": warned("no server reads what a gateway signs with it"),
+  "auth.require_upstream_proxy_secret": refused(
+    "it checks no upstream proxy's signature, and neither does another server",
+  ),
+  "auth.identity_provider": applied("who says who a caller is"),
+  "auth.delegate_roles": applied("which role of a caller the policy webhook is told"),
+  "auth.webhook_idp_url": applied("the service that says who a caller is"),
+  "auth.webhook_idp_secret": applied("signs what that service is asked and what it answers"),
+  "auth.webhook_idp_timeout_s": applied("how long that service has"),
+  "auth.webhook_idp_require_signed_response": applied("whether its answers have to be signed"),
+  "auth.webhook_idp_require_response_nonce": applied("whether its answers have to repeat the nonce of the question"),
+  "auth.webhook_idp_forward_headers": applied("which other headers it is shown"),
+  "auth.webhook_idp_forward_cookies": applied("which other cookies it is shown"),
   "auth.allow_adhoc_browser_observers": applied(
     "whether others than a global admin may watch a worker that has no session",
   ),
@@ -147,7 +148,7 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "security.block_private_connector_targets": applied("which addresses a session may connect to"),
   "security.metrics_require_auth": warned("it serves no metrics route"),
   "security.default_session_visibility": applied("who may see a session that was made without saying"),
-  "security.egress_proxy_url": applied("what the policy webhook is reached through"),
+  "security.egress_proxy_url": applied("what webhooks and key sets are reached through"),
 
   "tunnel.token_ttl_s": warned(NO_TUNNELS),
   "tunnel.token_transport": warned(NO_TUNNELS),

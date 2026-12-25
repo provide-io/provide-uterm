@@ -39,7 +39,9 @@ const { unusable: UNUSABLE, mode_changes: MODE_CHANGES } = loadGolden<{
   }[];
 }>("security_requests_golden.json");
 
+/** The routes of the API keys are tested beside them. */
 const isServed = ({ method, path }: { method: string; path: string }) =>
+  path !== "/api/keys" &&
   SERVER_ROUTES.some((one) => one.method === method && matchesShape(path.split("?")[0] as string, one.template));
 
 const S1 = "/api/sessions/s1";
@@ -401,7 +403,8 @@ describe("what is written down of who did what", () => {
       debug: quiet,
       warn: quiet,
       error: quiet,
-      info: (fields, message) => void (message === "audit_event" && said.push(fields)),
+      info: (fields, message) =>
+        void (message === "audit_event" && fields.action !== "auth.success" && said.push(fields)),
       child: () => logger,
     };
     const server = serve([], {}, { logger });

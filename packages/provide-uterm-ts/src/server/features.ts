@@ -5,6 +5,7 @@
 
 /** Everything the server is made of beside its probes. One line for each part. */
 
+import { API_KEYS } from "./api-key-routes.ts";
 import { APPROVALS } from "./approval-routes.ts";
 import { APPROVALS_SWEEP } from "./approvals-sweep.ts";
 import { AUDIT_CHAIN } from "./audit-log.ts";
@@ -30,4 +31,5 @@ export const FEATURES: readonly ServerFeature[] = [
   APPROVALS,
   APPROVALS_SWEEP,
   AUDIT_CHAIN,
+  API_KEYS,
 ];

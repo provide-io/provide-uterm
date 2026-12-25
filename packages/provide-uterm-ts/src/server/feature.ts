@@ -14,10 +14,12 @@
  */
 
 import { API_ROUTES, type HttpMethod, type RouteDef } from "../api-routes/index.ts";
-import type { ServerPrincipal } from "../serverauth/index.ts";
+import type { OutboundWay } from "../egress/index.ts";
+import type { ApiKeyStore, ServerPrincipal } from "../serverauth/index.ts";
 import type { ServerAppOptions } from "./app.ts";
 import type { AuditLog } from "./audit-log.ts";
 import type { EventStreams } from "./event-streams.ts";
+import type { IdentityProvider } from "./identity.ts";
 import { routeGuard, SESSION_IN_PATH } from "./route-binding.ts";
 import type { ShareViewerRevocations } from "./viewer-revocation.ts";
 import type { SocketHandler } from "./ws/connection.ts";
@@ -30,8 +32,41 @@ export interface AppServices extends ServerAppOptions {
   revocations: ShareViewerRevocations;
   /** The event streams that are open. */
   streams: EventStreams;
+  /**
+   * When the tunnel share of a session ends, in wall-clock seconds, asked of
+   * each part of the server that hands them out. No share is undefined, and one
+   * whose end nobody knows is NaN.
+   */
+  readonly shareEnds: ((sessionId: string) => number | undefined)[];
+  /** Tells callers apart. */
+  readonly identity: IdentityProvider;
+  /** The API keys that were handed out. */
+  readonly apiKeys: ApiKeyStore;
   /** Wall-clock seconds, by the application's own clock. */
   clock(): number;
+  /** The configuration, as the schema reads it. */
+  config: Readonly<Record<string, unknown>>;
+}
+
+/** The section `name` of the configuration, in which every setting has a value. */
+export function settingsOf<T = Readonly<Record<string, unknown>>>({ config }: AppServices, name: string): T {
+  return config[name] as T;
+}
+
+/** How a service the operator configured is reached: through the egress proxy, if there is one. */
+export function outboundWay({ config, outbound }: Pick<AppServices, "config" | "outbound">): OutboundWay {
+  const { egress_proxy_url: proxy } = config.security as { egress_proxy_url: string | null };
+  return { egressProxyUrl: proxy ?? undefined, ...outbound };
+}
+
+/** Something each application has one of, made when it is first asked for. */
+export function perApp<T>(make: (app: AppServices) => T): (app: AppServices) => T {
+  const made = new WeakMap<AppServices, { thing: T }>();
+  return (app) => {
+    const known = made.get(app) ?? { thing: make(app) };
+    made.set(app, known);
+    return known.thing;
+  };
 }
 
 /** One request, once it is known who sent it. */
@@ -89,6 +124,8 @@ export interface ServerFeature {
   routes?: readonly FeatureRoute[];
   sockets?: readonly FeatureSocket[];
   services?: readonly BackgroundService[];
+  /** Ties it to the hub and the sessions of an application that has just been built. */
+  install?(app: AppServices): void;
 }
 
 /** One refusal, in the shape the reference's framework emits. */

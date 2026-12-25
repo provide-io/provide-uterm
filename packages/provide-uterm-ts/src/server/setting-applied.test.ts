@@ -16,13 +16,16 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { text } from "node:stream/consumers";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { registerConnector, type SessionConnector } from "../connectors/index.ts";
 import { encodeTerminalData } from "../control-channel/index.ts";
 import { encodeJwt } from "../serverauth/index.ts";
 import { deepMerge, SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
 import { noopLogger } from "../telemetry/index.ts";
+import { authProbes, idpAnswer } from "../testing/auth-setting-probes.ts";
 import { must } from "../testing/golden.ts";
+import { Issuer } from "../testing/issuer.ts";
 import { JWT_AUTH, JWT_SECRET } from "../testing/jwt-auth.ts";
 import { ask } from "../testing/served.ts";
 import { FakeSocket, settled } from "../testing/socket-harness.ts";
@@ -53,11 +56,15 @@ const REFUSED = "refused";
 /** What a server is given, over what every one here is. */
 const over = (...documents: Document[]): Document => documents.reduce((whole, one) => deepMerge(whole, one), {});
 
+/** What every token here says unless it says otherwise. */
+function usual() {
+  const now = Math.trunc(Date.now() / 1000);
+  return { sub: "alice", iss: "provide-uterm", aud: "provide-uterm-server", iat: now - 60, exp: now + 60 };
+}
+
 /** The status `path` answers a caller with these claims, or the server's own token. */
 async function status(server: BootstrappedServer, claims: Document | undefined, path = "/api/sessions/one") {
-  const now = Math.trunc(Date.now() / 1000);
-  const usual = { sub: "alice", iss: "provide-uterm", aud: "provide-uterm-server", iat: now - 60, exp: now + 60 };
-  const token = claims === undefined ? server.token : encodeJwt({ ...usual, ...claims }, JWT_SECRET);
+  const token = claims === undefined ? server.token : encodeJwt({ ...usual(), ...claims }, JWT_SECRET);
   const headers = { authorization: `Bearer ${token}` };
   return (await server.app.handle(new Request(`${BASE}${path}`, { headers }))).status;
 }
@@ -158,12 +165,25 @@ const sockets: FakeSocket[] = [];
 
 const directories = [0, 1].map(() => mkdtempSync(join(tmpdir(), "uterm-setting-"))) as [string, string];
 let engine: Server;
+const issuer = new Issuer();
 let engineUrl: string;
 /** The settings the last telnet session was built with. */
 let built: Document = {};
 beforeAll(async () => {
-  engine = createServer((request, response) => {
-    setTimeout(() => response.end('{"action": "allow"}'), request.url === "/slow" ? 250 : 0);
+  engine = createServer(async (request, response) => {
+    const path = request.url as string;
+    const question = await text(request);
+    if (path.endsWith("/slow")) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    if (path === "/jwks") {
+      response.end(issuer.keySet());
+    } else if (path.startsWith("/idp")) {
+      const { status: code, headers, body } = idpAnswer(path, question);
+      response.writeHead(code, headers).end(body);
+    } else {
+      response.end('{"action": "allow"}');
+    }
   });
   engine.on("connect", (_request, socket) => {
     proxied = true;
@@ -193,6 +213,11 @@ const session = (fields: Document): Document => ({ sessions: [{ session_id: "one
 
 /** Built once the listeners are up: some rows name one. */
 const PROBES: Readonly<Record<string, () => Probe>> = {
+  ...authProbes(
+    () => engineUrl,
+    issuer,
+    (claims) => encodeJwt({ ...usual(), ...claims }, JWT_SECRET),
+  ),
   "server.host": () => ({ set: { server: { host: "0.0.0.0" } }, ask: started, answers: ["started", REFUSED] }),
   "auth.mode": () => ({ set: JWT, ask: ({ token }) => token !== "", answers: [true, false] }),
   "auth.jwt_issuer": () => ({

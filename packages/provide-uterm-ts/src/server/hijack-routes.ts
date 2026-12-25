@@ -597,12 +597,11 @@ async function heartbeat(
 }
 
 /** Who is typing, as the input policy is told. */
-function typist(principal: HijackPrincipal, workerId: string): InputPolicyContext {
+function typist(hub: SessionHub, principal: HijackPrincipal, workerId: string): InputPolicyContext {
   return {
     workerId,
     clientId: principal.subject_id,
-    // The highest it holds, which the gate has seen to: no other role may hijack.
-    role: "admin",
+    role: hub.policyRole(principal),
     action: "input",
     // These two and no more: the policy engine is not to have the token's claims.
     metadata: { principal: { subject_id: principal.subject_id, roles: [...principal.roles].sort() } },
@@ -644,7 +643,7 @@ async function send(
     );
   }
   if (hub.inputPolicy !== undefined) {
-    const typing = { hub, hijackId, context: typist(principal, workerId) };
+    const typing = { hub, hijackId, context: typist(hub, principal, workerId) };
     const admitted = await admitRestInput(hub.inputPolicy, typing, keys);
     if (admitted instanceof Response) {
       return admitted;

@@ -12,6 +12,7 @@
  */
 
 import { dialTcp } from "./dial.ts";
+import { causeWithoutUrl } from "./display-url.ts";
 import { assertWebhookTargetAllowed, type Resolver } from "./egress.ts";
 import type { OutboundAnswer, OutboundRequest } from "./send.ts";
 
@@ -69,4 +70,10 @@ export async function sendChecked(request: CheckedRequest): Promise<OutboundAnsw
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** What to say of an `error` about `url`: never the credentials the URL may hold. */
+export function failureText(error: unknown, url: string): string {
+  const said = causeWithoutUrl(error, url);
+  return said instanceof Error ? said.message : "what went wrong quotes the URL";
 }

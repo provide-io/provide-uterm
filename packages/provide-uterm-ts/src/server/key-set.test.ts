@@ -137,6 +137,8 @@ describe("what a fetch brings", () => {
     await expect(keys.key("k1")).rejects.toThrow(/^the signing keys could not be fetched a moment ago$/);
 
     const quoting = keySet({ url, dial: async () => Promise.reject(new Error("no way to user:hunter2@idp.example")) });
-    await expect(quoting.key("k1")).rejects.toThrow(/^the signing keys could not be fetched$/);
+    await expect(quoting.key("k1")).rejects.toThrow(
+      /^the signing keys could not be fetched: what went wrong quotes the URL$/,
+    );
   });
 });

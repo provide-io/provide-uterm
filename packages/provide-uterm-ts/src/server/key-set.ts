@@ -11,7 +11,7 @@
  * server ask the issuer again and again, or hold up whoever's key is known.
  */
 
-import { causeWithoutUrl, type OutboundWay, sendChecked } from "../egress/index.ts";
+import { failureText, type OutboundWay, sendChecked } from "../egress/index.ts";
 import { type PublishedKey, publishedKey } from "../serverauth/index.ts";
 
 /** How long a fetch may take, in seconds. */
@@ -104,8 +104,7 @@ export class KeySet {
       this.#keys = keysIn(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body)));
     } catch (error) {
       this.#failedAt = this.#mono();
-      const said = causeWithoutUrl(error, url);
-      throw new Error(`the signing keys could not be fetched${said instanceof Error ? `: ${said.message}` : ""}`);
+      throw new Error(`the signing keys could not be fetched: ${failureText(error, url)}`);
     }
     this.#fetchedAt = this.#mono();
   }

@@ -54,6 +54,12 @@ export interface ApiKey {
   revoked: boolean;
 }
 
+/** What a new key may do, and for how long it works. */
+export interface NewKeyOptions {
+  scopes?: Iterable<string>;
+  expiresInS?: number | undefined;
+}
+
 /** Options for {@link ApiKeyStore}. */
 export interface ApiKeyStoreOptions {
   /** Wall clock in seconds. */
@@ -98,7 +104,7 @@ export class ApiKeyStore {
    * @returns The raw key and its record. The raw key is returned exactly
    *   once — it is not stored, so it cannot be produced again.
    */
-  create(name: string, options: { scopes?: Iterable<string>; expiresInS?: number } = {}): [string, ApiKey] {
+  create(name: string, options: NewKeyOptions = {}): [string, ApiKey] {
     const rawKey = this.#newKey();
     const keyHash = hashKey(rawKey);
     const record: ApiKey = {
@@ -125,11 +131,7 @@ export class ApiKeyStore {
    *   tenant nobody can name belongs to nobody, and every tenant-scoped
    *   lookup would miss it.
    */
-  createForTenant(
-    tenantId: string,
-    name: string,
-    options: { scopes?: Iterable<string>; expiresInS?: number } = {},
-  ): [string, ApiKey] {
+  createForTenant(tenantId: string, name: string, options: NewKeyOptions = {}): [string, ApiKey] {
     const tenant = canonicalTenantId(tenantId);
     if (tenant === undefined) {
       throw new Error(INVALID_TENANT_MESSAGE);

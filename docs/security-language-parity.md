@@ -29,8 +29,9 @@ serves a control.
 | Hijack `pending` blocks WS acquire | Y | N/A (REST hijack) | Y | Y | Y | Cross-language |
 
 TypeScript has no column in this table, because its server has few of these
-surfaces: it authenticates with `dev_token` and `jwt` (HS256), applies the local
-role rules on every route and WebSocket, and lets a pending hijack block the
+surfaces: it authenticates in every mode, with key sets, Cloudflare Access tokens
+(read as Go does), API keys and the signed identity webhook, applies the local role
+rules on every route and WebSocket, and lets a pending hijack block the
 next one. A setting for a protection it does
 not implement stops it at startup, rather than being ignored; the
 [package README](../packages/provide-uterm-ts/README.md#settings) lists them.

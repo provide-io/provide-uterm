@@ -26,6 +26,7 @@
  */
 
 import {
+  type BrowserRole,
   ConnectionManager,
   clampLease,
   encodeWorkerFrame,
@@ -58,6 +59,7 @@ import { EventLog, type StoredEvent } from "./event-log.ts";
 import { HeldInput } from "./held-input.ts";
 import type { InputPolicyGate } from "./input-policy.ts";
 import { type OutputPolicy, type Reader, rulesOf } from "./output-policy.ts";
+import { policyRole, type RoleHolder } from "./policy-role.ts";
 import type { BrowserPeer } from "./ws/browser-peer.ts";
 import type { BrowserMessageHook } from "./ws/browser-socket.ts";
 
@@ -109,6 +111,8 @@ export interface SessionHubOptions {
   rejectInvalidWorkerFrames?: boolean | undefined;
   /** Messages per second one browser may type. */
   browserRate?: number | undefined;
+  /** Tell the policies a caller's own role, and not one its token's claims assert: `auth.delegate_roles`. */
+  delegateRoles?: boolean | undefined;
   /** Where resume tokens are kept. In this process unless a store is given. */
   resumeStore?: ResumeTokenStore | undefined;
   /** Whether a browser may come back to the session its token was made for. */
@@ -256,7 +260,7 @@ export class SessionHub {
     this.logger = options.logger ?? getLogger("provide.uterm.server.session_hub");
     this.browserRate = options.browserRate ?? SESSION_HUB_BROWSER_RATE;
     this.maxConnectionsPerPrincipal = options.maxConnectionsPerPrincipal ?? SESSION_HUB_MAX_CONNECTIONS_PER_PRINCIPAL;
-    this.outputRules = rulesOf(options.outputPolicy);
+    this.outputRules = rulesOf(options.outputPolicy, (caller) => this.policyRole(caller));
     const outputRules = this.outputRules === undefined ? {} : { outputRules: this.outputRules };
     this.rejectsInvalidWorkerFrames = options.rejectInvalidWorkerFrames ?? false;
     this.allowStaleOwnerRoleResume = options.allowStaleOwnerRoleResume ?? false;
@@ -358,6 +362,11 @@ export class SessionHub {
       now,
       createResumeToken: (workerId, role, ws) => this.resume.issue(workerId, role, ws),
     });
+  }
+
+  /** Which role of a caller the policies are told. */
+  policyRole(caller: RoleHolder): BrowserRole {
+    return policyRole(caller, this.#options.delegateRoles ?? true);
   }
 
   /** Whether a worker that presents `token` is let in. A blank one is none. */
