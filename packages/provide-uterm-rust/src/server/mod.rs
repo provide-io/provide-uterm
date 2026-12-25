@@ -122,6 +122,10 @@
 //! stops; a handler waiting for anything else must watch
 //! [`ServerState::stopping`].
 //!
+//! **Audit.** A handler that changes something for a caller records it with
+//! `audit::Audit { … }.record(&state).await`, which writes the log line and, with
+//! `audit.chain_enabled`, the [`AuditChain`]. Nothing else writes either.
+//!
 //! **Loops.** A sweep is a [`RouteGroup::background`] loop.
 //!
 //! **Tests.** `tests/server_support/mod.rs` starts a server on an ephemeral
@@ -133,11 +137,14 @@
 //! - A path with a trailing slash is a 404, not a redirect.
 //! - An id with an encoded slash is a 422, not a 404.
 //! - A malformed JSON body's 422 does not say where it is malformed.
+//! - An empty audit chain has no head to remember, so that a restart before the
+//!   first record raises no alarm.
 //! - `server.allowed_origins` ignores a trailing slash for CORS as well.
 //! - An `x-request-id` that is not short printable ASCII is replaced.
 //! - Without a session definition, only an admin of the whole server counts as
 //!   an admin; the reference also accepts one confined to another session.
 
+mod audit;
 mod auth;
 mod authorizers;
 mod body;
@@ -169,6 +176,7 @@ mod ws_worker;
 mod wsframe;
 
 pub use self::core::ServerCore;
+pub use audit::{AuditChain, AuditChainError, AuditEvent};
 pub use auth::{AdminPrincipal, AuthPrincipal, WorkerAccess};
 pub use body::{read_body, BodyShape, JsonBody, BODY_TIMEOUT, MAX_BODY_BYTES};
 pub use error::{

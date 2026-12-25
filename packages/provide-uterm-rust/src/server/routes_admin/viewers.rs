@@ -13,9 +13,8 @@ use axum::response::Response;
 use axum::routing::post;
 use serde_json::{json, Value};
 
-use super::audit::Source;
 use crate::hub::BrowserConn;
-use crate::pycompat::float_repr;
+use crate::server::audit::{Audit, SourceIp};
 use crate::server::{
     json_response, read_body, ApiError, AppState, AuthPrincipal, RouteGroup, SessionId,
 };
@@ -77,7 +76,7 @@ fn requested_subject(body: &[u8], session_id: &str) -> Result<Option<String>, Ap
 async fn revoke(
     State(state): State<AppState>,
     principal: AuthPrincipal,
-    source: Source,
+    source: SourceIp,
     SessionId(session_id): SessionId,
     body: Body,
 ) -> Result<Response, ApiError> {
@@ -98,10 +97,19 @@ async fn revoke(
     let sockets = close_revoked(&state, &session_id).await;
     let closed = sockets.saturating_add(state.end_revoked_streams(&session_id));
 
-    let (count, at) = (closed.to_string(), float_repr(revoked_at));
-    let mut detail = vec![("closed", count.as_str()), ("revoked_at", at.as_str())];
-    detail.extend(subject.as_deref().map(|subject| ("subject", subject)));
-    source.audit("session.viewers.revoke", &principal, &session_id, &detail);
+    let mut detail = json!({"closed": closed, "revoked_at": revoked_at});
+    if let (Some(subject), Some(detail)) = (&subject, detail.as_object_mut()) {
+        detail.insert("subject".to_owned(), subject.as_str().into());
+    }
+    Audit {
+        action: "session.viewers.revoke",
+        principal: &principal.subject_id,
+        session_id: &session_id,
+        source: &source,
+        detail,
+    }
+    .record(&state)
+    .await;
 
     let mut answer = json!({
         "session_id": session_id,
@@ -146,7 +154,7 @@ fn revoke_subject(state: &AppState, session_id: &str, subject: &str) -> Result<f
 async fn revoke_everyone(
     state: &AppState,
     principal: &AuthPrincipal,
-    source: &Source,
+    source: &SourceIp,
     session_id: &str,
 ) -> Result<f64, ApiError> {
     // An embedder's service token is a global admin and revokes for everyone,
@@ -159,12 +167,15 @@ async fn revoke_everyone(
         .map_err(|_| too_many("too many sessions with revoked viewers; try again later"))?;
     // That session's earlier links work again.
     if let Some(evicted) = &revoked.evicted {
-        source.audit(
-            "session.viewers.cutoff_evicted",
-            principal,
-            evicted,
-            &[("revoked_session_id", session_id)],
-        );
+        Audit {
+            action: "session.viewers.cutoff_evicted",
+            principal: &principal.subject_id,
+            session_id: evicted,
+            source,
+            detail: json!({"revoked_session_id": session_id}),
+        }
+        .record(state)
+        .await;
     }
     Ok(revoked.cutoff)
 }

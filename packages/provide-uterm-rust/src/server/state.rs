@@ -11,6 +11,7 @@ use std::sync::{Arc, OnceLock};
 use futures_util::future::BoxFuture;
 use tokio::sync::watch;
 
+use super::audit::AuditChain;
 use super::auth::hub_principal;
 use super::authorizers::FanOutAccess;
 use super::core::{BrowserRoles, ServerCore};
@@ -92,6 +93,9 @@ pub struct ServerState {
     pub capture_state: Option<Arc<CaptureStateStore>>,
     /// The control plane's database.
     pub control_plane: Option<Arc<dyn Engine>>,
+    /// The tamper-evident audit log, with `audit.chain_enabled`. The routes
+    /// write to it; nobody else should.
+    pub audit: Option<Arc<AuditChain>>,
     /// Fan-out groups and dispatch, already authorized against this server's
     /// sessions.
     pub fanout: FanOutController,
@@ -370,6 +374,12 @@ impl ServerBuilder {
                 ..FanOutControllerConfig::default()
             },
         );
+        let audit = &self.config.audit;
+        let chain_file = audit.chain_file.as_ref().filter(|_| audit.chain_enabled);
+        let audit = chain_file.map(|file| {
+            let engine = self.control_plane.clone();
+            Arc::new(AuditChain::new(file, Arc::clone(&clock), engine))
+        });
         let deckmux = DeckMuxPresence::new(Arc::new(PresenceBroadcaster::new(hub.clone())));
         let declared = self.declared_auth_mode;
         let state = AppState(Arc::new(ServerState {
@@ -393,6 +403,7 @@ impl ServerBuilder {
                 .unwrap_or_else(|| Arc::new(recording::NullStore)),
             capture_state: self.capture_state,
             control_plane: self.control_plane,
+            audit,
             fanout,
             deckmux,
             metrics,

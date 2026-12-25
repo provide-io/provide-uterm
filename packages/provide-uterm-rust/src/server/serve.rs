@@ -91,7 +91,7 @@ impl Server {
 
     /// Serves `listener` until `stop` ends, then shuts down in order: no new
     /// connections, not ready any more, [`DRAIN_TIMEOUT`] for the open ones,
-    /// the loops, the hub.
+    /// the loops, the hub, the audit chain's head.
     ///
     /// Binding is the caller's job, so a test can take an ephemeral port and
     /// read it off the listener.
@@ -99,6 +99,7 @@ impl Server {
         if self.state.test_mode {
             super::log_warn(testmode::WARNING);
         }
+        super::audit::resume(&self.state).await;
         let mut loops = JoinSet::new();
         for run in &self.loops {
             loops.spawn(run(self.state.clone(), self.state.stop_signal()));
@@ -135,6 +136,7 @@ impl Server {
         }
         loops.shutdown().await;
         self.state.hub.shutdown().await;
+        super::audit::checkpoint(&self.state).await;
     }
 
     async fn accept(

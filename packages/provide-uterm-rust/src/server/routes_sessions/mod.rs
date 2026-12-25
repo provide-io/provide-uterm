@@ -16,7 +16,6 @@
 //!   streams open together; one more is a 429.
 //! - A screen the output policy cannot judge is a 503 on every route.
 
-pub(super) mod audit;
 mod control;
 mod crud;
 mod events;

@@ -11,12 +11,12 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{json, Map, Value};
 
-use super::audit::{Audit, SourceIp};
 use super::blocking;
 use super::events::policy_unavailable;
 use crate::capturestate::{CaptureRecord, CaptureStateStore, PreviousChanges};
 use crate::hub::BrowserConn;
 use crate::pycompat::loads;
+use crate::server::audit::{Audit, SourceIp};
 use crate::server::body::read_body;
 use crate::server::{
     json_of, json_response, ApiError, AppState, AuthPrincipal, SessionId, MAX_BODY_BYTES,
@@ -247,9 +247,10 @@ pub(super) async fn update(
         action: "previous_session.update",
         principal: &principal.subject_id,
         session_id: &id,
-        source: Some(&source),
+        source: &source,
         detail: Value::Object(body),
     }
-    .log(&state);
+    .record(&state)
+    .await;
     json_of(StatusCode::OK, &record.summary())
 }

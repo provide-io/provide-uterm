@@ -1,0 +1,231 @@
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The tamper-evident audit log of a running server: every group of routes
+//! writes to it, and what they write verifies here and in the reference.
+
+#![cfg(test)]
+
+mod server_support;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use provide_uterm::cli::{verify_audit_log, ExpectedHead};
+use provide_uterm::controlplane::memory::MemoryEngine;
+use provide_uterm::controlplane::{Config, Engine};
+use serde_json::{json, Value};
+use server_support::{config, token, within, TestServer};
+use tempfile::TempDir;
+
+struct Audited {
+    root: TempDir,
+    engine: Arc<MemoryEngine>,
+}
+
+impl Audited {
+    fn new() -> Self {
+        Self {
+            root: tempfile::tempdir().unwrap(),
+            engine: Arc::new(MemoryEngine::new(Config::default())),
+        }
+    }
+
+    fn path(&self) -> PathBuf {
+        self.root.path().join("audit.jsonl")
+    }
+
+    async fn start(&self) -> TestServer {
+        let mut config = config();
+        config.audit.chain_enabled = true;
+        config.audit.chain_file = Some(self.path().display().to_string());
+        config.auth.api_keys_enabled = true;
+        config.control_plane.reap_interval_s = 1;
+        let engine: Arc<dyn Engine> = Arc::<MemoryEngine>::clone(&self.engine);
+        TestServer::start_with(config, |builder| builder.control_plane(engine)).await
+    }
+
+    fn head(&self) -> Option<ExpectedHead> {
+        let head = self.engine.audit_head().unwrap()?;
+        Some(ExpectedHead {
+            seq: head.seq.into(),
+            hash: head.record_hash,
+        })
+    }
+
+    fn records(&self) -> Vec<Value> {
+        let text = std::fs::read_to_string(self.path()).unwrap_or_default();
+        let lines = text.lines().map(|line| serde_json::from_str(line).unwrap());
+        lines.collect()
+    }
+
+    fn actions(&self) -> Vec<String> {
+        let records = self.records();
+        let actions = records.iter().map(|record| record["action"].as_str());
+        actions.map(|action| action.unwrap().to_owned()).collect()
+    }
+}
+
+/// Has something recorded by every group that records anything, and returns the
+/// secret that came up.
+async fn act(server: &TestServer) -> String {
+    let admin = &server.tokens.admin;
+    let call = |method: &'static str, path: String, body: Value| async move {
+        let reply = server.send(method, &path, admin, Some(&body)).await;
+        assert!(reply.status < 300, "{method} {path}: {}", reply.body);
+        serde_json::from_str::<Value>(&reply.body).unwrap_or_default()
+    };
+    let sessions = "/api/sessions".to_owned();
+    let session = json!({"session_id": "a1", "connector_type": "shell"});
+    call("POST", sessions.clone(), session).await;
+    let note = json!({"label": "na\u{ef}ve \u{1f600}", "description": "line\u{2028}break"});
+    call("POST", format!("{sessions}/a1/annotate"), note).await;
+    call("POST", format!("{sessions}/a1/viewers/revoke"), json!({})).await;
+    let group = json!({"name": "g", "worker_ids": ["a1"]});
+    call("POST", "/api/fanout/groups".to_owned(), group).await;
+    let key = call(
+        "POST",
+        "/api/keys".to_owned(),
+        json!({"name": "ci", "scopes": ["viewer"]}),
+    )
+    .await;
+    let (secret, id) = (
+        key["key"].as_str().unwrap(),
+        key["key_id"].as_str().unwrap(),
+    );
+    call("DELETE", format!("/api/keys/{id}"), json!({})).await;
+    let tunnel = call("POST", "/api/tunnels".to_owned(), json!({})).await;
+    let tunnel = tunnel["tunnel_id"].as_str().unwrap();
+    let tokens = format!("/api/tunnels/{tunnel}/tokens");
+    call("DELETE", tokens, json!({})).await;
+    call("DELETE", format!("{sessions}/a1"), json!({})).await;
+    secret.to_owned()
+}
+
+const ACTIONS: [&str; 9] = [
+    "session.create",
+    "session.annotate",
+    "session.viewers.revoke",
+    "fanout.create_group",
+    "api_key.create",
+    "api_key.revoke",
+    "tunnel.create",
+    "tunnel.tokens.revoke",
+    "session.delete",
+];
+
+#[tokio::test]
+async fn every_group_writes_to_one_chain_that_outlives_the_server() {
+    let audited = Audited::new();
+    for round in 1..=2 {
+        let server = audited.start().await;
+        let secret = act(&server).await;
+        server.stop().await;
+        let text = std::fs::read_to_string(audited.path()).unwrap();
+        assert!(!text.contains(&secret), "an API key was recorded");
+        assert_eq!(audited.actions().len(), ACTIONS.len() * round);
+        assert!(audited.actions().ends_with(&ACTIONS.map(str::to_owned)));
+        // Stopping has the control plane remember the head.
+        let head = audited.head();
+        assert_eq!(
+            head.as_ref().map(|head| head.seq),
+            i128::try_from(ACTIONS.len() * round).ok()
+        );
+        let verdict = verify_audit_log(&audited.path(), head.as_ref()).unwrap();
+        assert!(verdict.ok, "{verdict:?}");
+    }
+    let records = audited.records();
+    let revoked = &records[2];
+    assert_eq!(revoked["principal"], "admin1");
+    assert_eq!(revoked["session_id"], "a1");
+    assert_eq!(revoked["source_ip"], "127.0.0.1");
+    // Numbers, as the reference records them.
+    assert_eq!(revoked["detail"]["closed"], 0);
+    assert!(revoked["detail"]["revoked_at"].is_f64());
+}
+
+#[tokio::test]
+async fn the_head_is_remembered_while_the_server_runs() {
+    let audited = Audited::new();
+    let server = audited.start().await;
+    act(&server).await;
+    within(async {
+        while audited.head().is_none() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    assert_eq!(audited.head().unwrap().seq, 9);
+    server.stop().await;
+}
+
+/// A refused request changes nothing and is no event; a disk that takes no
+/// more stops nobody from working.
+#[tokio::test]
+async fn only_what_was_done_is_recorded_and_recording_stops_nothing() {
+    let audited = Audited::new();
+    let server = audited.start().await;
+    let body = json!({"session_id": "a1", "connector_type": "shell"});
+    let viewer = token("nobody", "viewer", json!({}));
+    let refused = server.send("POST", "/api/sessions", &viewer, Some(&body));
+    assert_eq!(refused.await.status, 403);
+    assert_eq!(audited.actions(), Vec::<String>::new());
+    std::fs::create_dir(audited.path()).unwrap();
+    act(&server).await;
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn without_the_setting_there_is_no_file() {
+    let audited = Audited::new();
+    let mut config = config();
+    config.auth.api_keys_enabled = true;
+    config.audit.chain_file = Some(audited.path().display().to_string());
+    let server = TestServer::start(config).await;
+    act(&server).await;
+    server.stop().await;
+    assert!(!audited.path().exists());
+}
+
+const VERIFY: &str = "
+import dataclasses, json, sys
+from provide.uterm.server.audit_chain import verify_audit_log
+head = (int(sys.argv[2]), sys.argv[3])
+print(json.dumps(dataclasses.asdict(verify_audit_log(sys.argv[1], expected_head=head))))
+";
+
+/// The same log, read by the reference. Run it with `cargo test --test
+/// server_audit_chain -- --ignored`.
+#[tokio::test]
+#[ignore = "runs the reference's verifier; needs uv"]
+async fn the_reference_verifies_the_chain() {
+    let audited = Audited::new();
+    let server = audited.start().await;
+    act(&server).await;
+    server.stop().await;
+    let head = audited.head().unwrap();
+    // A home of its own: the reference may write to it. `uv` needs the real one.
+    let home = tempfile::tempdir().unwrap();
+    let isolated = ["HOME", "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME"]
+        .map(|name| format!("{name}={}", home.path().display()));
+    let token_file = home.path().join("dev_token");
+    let output = tokio::process::Command::new("uv")
+        .args(["run", "--all-packages", "--all-extras", "env"])
+        .args(isolated)
+        .arg(format!("UTERM_DEV_TOKEN_PATH={}", token_file.display()))
+        .args(["python", "-c", VERIFY])
+        .arg(audited.path())
+        .args([head.seq.to_string(), head.hash.clone()])
+        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+        .kill_on_drop(true)
+        .output();
+    let output = tokio::time::timeout(Duration::from_secs(600), output);
+    let output = output.await.unwrap().unwrap();
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{errors}");
+    let verdict: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(verdict["ok"], true, "{verdict}");
+    assert_eq!(verdict["count"], ACTIONS.len());
+    assert_eq!(verdict["head_hash"], head.hash.as_str());
+}

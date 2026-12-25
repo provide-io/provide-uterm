@@ -12,10 +12,10 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use serde_json::{json, Map, Value};
 
-use super::audit::audit;
 use super::frame::integer;
 use super::share::Credentials;
 use crate::pycompat::{str_value, strip, truthy};
+use crate::server::audit::{Audit, SourceIp};
 use crate::server::error::{json_response, ApiError, SERVER_FAILED, SESSION_FAILED};
 use crate::server::{AppState, AuthPrincipal, BodyShape, JsonBody, PathId};
 use crate::serverauth::{assert_session_egress_allowed, SystemResolver};
@@ -131,7 +131,15 @@ pub(super) async fn quick_connect(
     let created = state.registry.create(session).await;
     let status = created.map_err(|error| ApiError::from_registry(&session_id, &error))?;
     let detail = json!({"connector_type": connector_type, "ephemeral": true});
-    audit("session.create", &principal, &session_id, &caller, &detail);
+    Audit {
+        action: "session.create",
+        principal: &principal.subject_id,
+        session_id: &session_id,
+        source: &SourceIp(caller.source_ip()),
+        detail,
+    }
+    .record(&state)
+    .await;
     let app = mount_prefix(&state.config.ui.app_path);
     let mut answer = object(json!({
         "session_id": session_id,
@@ -309,7 +317,15 @@ pub(super) async fn create_tunnel(
         }
     };
     let detail = json!({"tunnel_type": tunnel_type, "ttl_s": ttl_s});
-    audit("tunnel.create", &principal, &id, &caller, &detail);
+    Audit {
+        action: "tunnel.create",
+        principal: &principal.subject_id,
+        session_id: &id,
+        source: &SourceIp(caller.source_ip()),
+        detail,
+    }
+    .record(&state)
+    .await;
     let mut answer = object(json!({
         "tunnel_id": id,
         "display_name": name,
@@ -348,8 +364,15 @@ pub(super) async fn revoke_tokens(
     }
     state.tunnels.delete_token(&id);
     state.tunnels.discard_invites_for_session(&id);
-    let action = "tunnel.tokens.revoke";
-    audit(action, &principal, &id, &caller, &json!({}));
+    Audit {
+        action: "tunnel.tokens.revoke",
+        principal: &principal.subject_id,
+        session_id: &id,
+        source: &SourceIp(caller.source_ip()),
+        detail: json!({}),
+    }
+    .record(&state)
+    .await;
     let answer = json!({"ok": true, "session_id": id});
     Ok(json_response(StatusCode::OK, &answer))
 }
@@ -370,8 +393,15 @@ pub(super) async fn rotate_tokens(
     let tokens = Tokens::generate()?;
     let ttl_s = state.config.tunnel.token_ttl_s;
     let (invites, expires_at) = publish(&state, &id, &tokens, &old.tunnel_type, ttl_s, &caller)?;
-    let action = "tunnel.tokens.rotate";
-    audit(action, &principal, &id, &caller, &json!({}));
+    Audit {
+        action: "tunnel.tokens.rotate",
+        principal: &principal.subject_id,
+        session_id: &id,
+        source: &SourceIp(caller.source_ip()),
+        detail: json!({}),
+    }
+    .record(&state)
+    .await;
     let mut answer = object(json!({"tunnel_id": id}));
     let base = base_url(&state, &headers);
     answer.extend(object(links(&base, &id, &tokens, &invites, expires_at)));

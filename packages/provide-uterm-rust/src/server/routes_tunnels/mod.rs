@@ -18,7 +18,6 @@
 //! - A message larger than the hub's limit ends the connection (1009) instead
 //!   of being skipped.
 
-mod audit;
 mod create;
 mod frame;
 mod share;

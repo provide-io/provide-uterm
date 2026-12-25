@@ -8,9 +8,9 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{json, Map, Value};
 
-use super::audit::{Audit, SourceIp};
 use super::status_of;
 use crate::pycompat::{str_value, strip};
+use crate::server::audit::{Audit, SourceIp};
 use crate::server::{
     json_response, ApiError, AppState, AuthPrincipal, BodyShape, Invalid, JsonBody, PathId,
     SessionAnnotation,
@@ -134,10 +134,11 @@ pub(super) async fn annotate(
         action: "session.annotate",
         principal: &principal.subject_id,
         session_id: &id,
-        source: Some(&source),
+        source: &source,
         detail: event.get("data").cloned().unwrap_or_default(),
     }
-    .log(&state);
+    .record(&state)
+    .await;
     let seq = event.get("seq").cloned().unwrap_or_else(|| 0.into());
     Ok(json_response(
         StatusCode::OK,

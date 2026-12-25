@@ -8,8 +8,8 @@ use axum::http::{StatusCode, Uri};
 use axum::response::Response;
 use serde_json::{json, Map, Value};
 
-use super::audit::{Audit, SourceIp};
 use crate::pycompat::{str_value, strip};
+use crate::server::audit::{Audit, SourceIp};
 use crate::server::{
     json_of, json_response, ApiError, AppState, AuthPrincipal, BodyShape, JsonBody, QueryParams,
     SessionStatus,
@@ -198,10 +198,11 @@ pub(super) async fn bulk_delete(
             action: "session.bulk_delete",
             principal: &principal.subject_id,
             session_id: &deleted.join(","),
-            source: Some(&source),
+            source: &source,
             detail,
         }
-        .log(&state);
+        .record(&state)
+        .await;
     }
     match failure {
         Some(error) => Err(error),

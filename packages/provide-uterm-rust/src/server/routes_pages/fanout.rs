@@ -13,8 +13,8 @@ use axum::response::{IntoResponse as _, Response};
 use serde_json::{json, Map, Value};
 
 use crate::fanout::{FanOutGroup, MAX_COLLECT_MS};
+use crate::server::audit::{Audit, SourceIp};
 use crate::server::pathvalidate::path_params;
-use crate::server::routes_sessions::audit::{Audit, SourceIp};
 use crate::server::{is_valid_id, json_response, ApiError, AppState, AuthPrincipal, JsonBody};
 use crate::serverauth::Principal;
 
@@ -179,7 +179,7 @@ async fn judge_members(
     Ok(())
 }
 
-fn audit(
+async fn audit(
     state: &AppState,
     principal: &Principal,
     source: &SourceIp,
@@ -190,10 +190,11 @@ fn audit(
         action,
         principal: &principal.subject_id,
         session_id: "",
-        source: Some(source),
+        source,
         detail,
     }
-    .log(state);
+    .record(state)
+    .await;
 }
 
 pub(super) async fn create(
@@ -215,7 +216,7 @@ pub(super) async fn create(
     let id =
         created.map_err(|error| ApiError::error(StatusCode::BAD_REQUEST, error.to_string()))?;
     let detail = json!({"group_id": id, "name": name});
-    audit(&state, &principal, &source, "fanout.create_group", detail);
+    audit(&state, &principal, &source, "fanout.create_group", detail).await;
     let body = json!({"group_id": id, "name": name, "session_count": count});
     Ok(json_response(StatusCode::OK, &body))
 }
@@ -264,7 +265,7 @@ pub(super) async fn delete(
     own(&state, &principal, &id, refusal)?;
     state.fanout.delete_group(&id, &principal.subject_id);
     let detail = json!({"group_id": id});
-    audit(&state, &principal, &source, "fanout.delete_group", detail);
+    audit(&state, &principal, &source, "fanout.delete_group", detail).await;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
@@ -290,7 +291,7 @@ pub(super) async fn send(
     let audited: String = command.chars().take(AUDITED_COMMAND_CHARS).collect();
     let send_id = result.as_ref().map(|result| result.send_id.as_str());
     let detail = json!({"group_id": id, "send_id": send_id, "command": audited});
-    audit(&state, &principal, &source, "fanout.send", detail);
+    audit(&state, &principal, &source, "fanout.send", detail).await;
     let result = result.ok_or_else(|| {
         ApiError::error(StatusCode::SERVICE_UNAVAILABLE, "server is shutting down")
     })?;
@@ -320,6 +321,6 @@ pub(super) async fn grant(
         ));
     }
     let detail = json!({"group_id": id, "grantee": grantee});
-    audit(&state, &principal, &source, "fanout.grant_access", detail);
+    audit(&state, &principal, &source, "fanout.grant_access", detail).await;
     Ok(StatusCode::NO_CONTENT.into_response())
 }

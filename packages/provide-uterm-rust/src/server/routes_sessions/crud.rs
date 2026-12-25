@@ -8,9 +8,9 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{json, Value};
 
-use super::audit::{Audit, SourceIp};
 use super::status_of;
 use crate::pycompat::str_value;
+use crate::server::audit::{Audit, SourceIp};
 use crate::server::registry::RegistryError;
 use crate::server::{
     json_of, json_response, ApiError, AppState, AuthPrincipal, BodyShape, JsonBody, PathId,
@@ -55,10 +55,11 @@ pub(super) async fn create(
         action: "session.create",
         principal: &principal.subject_id,
         session_id: &status.session_id,
-        source: Some(&source),
+        source: &source,
         detail: json!({}),
     }
-    .log(&state);
+    .record(&state)
+    .await;
     json_of(StatusCode::OK, &status)
 }
 
@@ -114,9 +115,10 @@ pub(super) async fn delete(
         action: "session.delete",
         principal: &principal.subject_id,
         session_id: &id,
-        source: Some(&source),
+        source: &source,
         detail: json!({}),
     }
-    .log(&state);
+    .record(&state)
+    .await;
     Ok(json_response(StatusCode::OK, &json!({"ok": true})))
 }
