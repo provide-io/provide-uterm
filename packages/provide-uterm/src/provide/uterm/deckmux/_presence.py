@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -127,6 +128,9 @@ class PresenceStore:
                 raise ValueError(f"Unknown presence field: {k}")
             if k in _VALIDATED_PRESENCE_FIELDS:
                 _validate_presence_dict(k, v)
+            # ``to_dict`` lists it, for this user and in every sync after.
+            if k == "scroll_range" and not isinstance(v, Iterable):
+                raise ValueError(f"invalid presence {k}: must be a list")
             _refuse_non_finite(k, v)
         for k, v in fields.items():
             setattr(p, k, v)
