@@ -21,8 +21,10 @@ the 0600 append-only file sink, and the verification routines.
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import os
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -192,6 +194,8 @@ class AuditChain:
         self._mono = mono
         self._on_head = on_head
         self._lock = threading.Lock()
+        # Where the whole records end, if a part of one is behind them.
+        self._torn_at: int | None = None
         if not hasattr(os, "fchmod"):  # pragma: no cover - exercised only on Windows CI
             logger.warning("audit_chain_0600_permission_unavailable_on_windows", path=self._path)
 
@@ -212,6 +216,9 @@ class AuditChain:
         each write land atomically at end-of-file even with concurrent writers,
         and the in-process lock keeps seq/last_hash consistent. fsync ensures the
         record reaches disk before the audited action is acknowledged.
+
+        Behind half a line no record could be read, so one that was not written
+        whole is taken back; until it is, nothing is written.
         """
         fd = os.open(self._path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
         try:
@@ -221,10 +228,24 @@ class AuditChain:
             # POSIX permission bits — best-effort no-op there (warned about once
             # in __init__).
             try_fchmod(fd, 0o600)
-            os.write(fd, line.encode("utf-8"))
-            os.fsync(fd)
+            if self._torn_at is not None:
+                self._take_back(fd, self._torn_at)
+            size = os.fstat(fd).st_size
+            try:
+                data = line.encode("utf-8")
+                while data:
+                    data = data[os.write(fd, data) :]
+                os.fsync(fd)
+            except OSError:
+                self._take_back(fd, size)
+                raise
         finally:
             os.close(fd)
+
+    def _take_back(self, fd: int, size: int) -> None:
+        self._torn_at = size
+        os.ftruncate(fd, size)
+        self._torn_at = None
 
     def append(
         self,
@@ -245,32 +266,22 @@ class AuditChain:
             ts = self._clock()
             mono_ns = self._mono()
             detail_d = detail or {}
-            prev_hash = self._last_hash
-            payload = _canonical_payload(
-                seq=seq,
-                ts=ts,
-                mono_ns=mono_ns,
-                action=action,
-                principal=principal,
-                session_id=session_id,
-                source_ip=source_ip,
-                detail=detail_d,
-                prev_hash=prev_hash,
+            fields = _as_read_back(
+                {
+                    "seq": seq,
+                    "ts": ts,
+                    "mono_ns": mono_ns,
+                    "action": action,
+                    "principal": principal,
+                    "session_id": session_id,
+                    "source_ip": source_ip,
+                    "detail": detail_d,
+                    "prev_hash": self._last_hash,
+                }
             )
-            record_hash = compute_record_hash(payload)
-            record = AuditRecord(
-                seq=seq,
-                ts=ts,
-                mono_ns=mono_ns,
-                action=action,
-                principal=principal,
-                session_id=session_id,
-                source_ip=source_ip,
-                detail=detail_d,
-                prev_hash=prev_hash,
-                record_hash=record_hash,
-            )
-            line = json.dumps(record.to_dict(), separators=(",", ":"), ensure_ascii=False, default=str) + "\n"
+            record_hash = compute_record_hash(_canonical_payload(**fields))
+            record = AuditRecord(**fields, record_hash=record_hash)
+            line = json.dumps(record.to_dict(), separators=(",", ":"), ensure_ascii=False) + "\n"
             self._write_line(line)
             self._seq = seq
             self._last_hash = record_hash
@@ -433,6 +444,32 @@ def _parse_line(line: str) -> dict[str, Any]:
     return record
 
 
+def _as_read_back(fields: dict[str, Any]) -> dict[str, Any]:
+    """The *fields* of a record as whoever reads its line will find them.
+
+    A detail may come out of a request, and one record that does not verify
+    breaks the log for good. So a lone surrogate, which has no UTF-8 form, is
+    replaced, and a detail that JSON cannot say, or that nests too deep for a
+    record, is written as its text.
+    """
+
+    def read_back(fields: dict[str, Any]) -> dict[str, Any]:
+        text = json.dumps(fields, ensure_ascii=False, allow_nan=False, default=str)
+        return _parse_line(re.sub("[\ud800-\udfff]", "\ufffd", text))
+
+    try:
+        return read_back(fields)
+    except (TypeError, ValueError, RecursionError):
+        return read_back({**fields, "detail": {"unrepresentable": _text_of(fields["detail"])}})
+
+
+def _text_of(detail: dict[str, Any]) -> str:
+    try:
+        return json.dumps(detail, separators=(",", ":"), default=str)
+    except (TypeError, ValueError, RecursionError):
+        return "it has no JSON form"
+
+
 def verify_audit_log(
     path: str | os.PathLike[str],
     *,
@@ -448,13 +485,21 @@ def verify_audit_log(
     A missing file is reported rather than raised.
     """
     try:
-        with Path(path).open(encoding="utf-8", errors="surrogateescape") as fh:
-            raw_lines = fh.readlines()
+        data = Path(path).read_bytes()
     except FileNotFoundError:
         return VerifyResult(False, 0, None, None, None, "audit log not found")
+    return _verify_bytes(data, expected_head=expected_head, checkpoint=checkpoint)
 
+
+def _verify_bytes(
+    data: bytes,
+    *,
+    expected_head: tuple[int, str] | None = None,
+    checkpoint: tuple[int, str] | None = None,
+) -> VerifyResult:
     records: list[dict[str, Any]] = []
-    for index, raw in enumerate(raw_lines, start=1):
+    lines = io.TextIOWrapper(io.BytesIO(data), encoding="utf-8", errors="surrogateescape")
+    for index, raw in enumerate(lines, start=1):
         line = raw.strip()
         if not line:
             continue
@@ -466,3 +511,45 @@ def verify_audit_log(
             return VerifyResult(False, len(records), None, None, index, f"unparseable line {index}")
 
     return verify_records(records, expected_head=expected_head, checkpoint=checkpoint)
+
+
+def end_last_line(path: str | os.PathLike[str]) -> None:
+    """End the last line of a log if it has no line end."""
+    with Path(path).open("r+b") as fh:
+        data = fh.read()
+        if data and not data.endswith(b"\n"):
+            fh.write(b"\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+
+
+def cut_torn_record(path: str | os.PathLike[str], *, checkpoint: tuple[int, str] | None = None) -> bytes | None:
+    """Cut off the record that a crash left half written, and return what there was of it.
+
+    That is the beginning of the next record, without a line end, behind records
+    that verify and go through the *checkpoint*. Any other log stays as it is, for
+    what is wrong with it is no crash of ours.
+    """
+    with Path(path).open("r+b") as fh:
+        data = fh.read()
+        end = data.rfind(b"\n") + 1
+        torn = data[end:]
+        result = _verify_bytes(data[:end], checkpoint=checkpoint)
+        begin = b'{"seq":%d,"ts":' % ((result.head_seq or 0) + 1)
+        common = min(len(begin), len(torn))
+        if not (torn and result.ok and torn[:common] == begin[:common]) or _is_json(torn):
+            return None
+        fh.truncate(end)
+        os.fsync(fh.fileno())
+    return torn
+
+
+def _is_json(data: bytes) -> bool:
+    """Whether *data* is whole, if not right; a part of an object never is."""
+    try:
+        json.loads(data)
+    except ValueError:
+        return False
+    except RecursionError:
+        pass  # No record of ours nests that deep, so this is no part of one.
+    return True

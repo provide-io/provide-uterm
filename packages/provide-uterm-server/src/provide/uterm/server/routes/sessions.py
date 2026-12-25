@@ -228,6 +228,7 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         owner_change = "owner" in payload
         if owner_change and not await az.is_admin(p):
             raise HTTPException(status_code=403, detail="admin privileges required to reassign owner")
+        previous_owner = definition.owner
         try:
             session = await registry(request).update_session(
                 session_id,
@@ -238,6 +239,16 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         except KeyError:
             raise sid_not_found(session_id) from None
+        finally:
+            # Also when something after the change failed: the owner is the new one.
+            if definition.owner != previous_owner:
+                audit_event(
+                    "session.owner_change",
+                    principal=p.subject_id,
+                    session_id=session_id,
+                    source_ip=source_ip(request),
+                    detail={"from": previous_owner, "to": definition.owner},
+                )
         return model_dump(session)
 
     async def delete_session(request: Request, session_id: SessionId) -> dict[str, bool]:
