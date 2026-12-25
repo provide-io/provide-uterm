@@ -128,19 +128,16 @@ const DEFAULTS = {
   divergenceThreshold: 0.8,
 };
 
-/**
- * A body's field, when it is of the expected shape.
- *
- * A body that is not an object at all is a failure, not an empty one: the
- * reference reaches for `.get` on whatever arrives, so a list or a string
- * raises there. Quietly reading it as `{}` would accept a request the
- * reference rejects, and every default would silently apply.
- */
-function field<T>(body: unknown, name: string, guard: (value: unknown) => value is T): T | undefined {
-  if (typeof body !== "object" || body === null || Array.isArray(body)) {
-    throw new TypeError("request body must be a JSON object");
-  }
-  const value = (body as Record<string, unknown>)[name];
+/** The request body, which must be a JSON object; anything else is a 422. */
+function jsonObject(body: unknown): Record<string, unknown> | undefined {
+  return typeof body === "object" && body !== null && !Array.isArray(body)
+    ? (body as Record<string, unknown>)
+    : undefined;
+}
+
+/** A body's field, when it is of the expected shape. */
+function field<T>(body: Record<string, unknown>, name: string, guard: (value: unknown) => value is T): T | undefined {
+  const value = body[name];
   return guard(value) ? value : undefined;
 }
 
@@ -179,6 +176,9 @@ function randomId(): string {
 function refusal(status: number, message: string): RouteResponse {
   return { status, body: { error: message } };
 }
+
+/** What a body that is not a JSON object is refused with. */
+const NOT_AN_OBJECT: RouteResponse = { status: 422, body: { detail: "request body must be a JSON object" } };
 
 /** Build the fan-out route handlers. */
 export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
@@ -233,7 +233,10 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
         return ctrl;
       }
       const principal = authorized.subject_id;
-      const body = request.body;
+      const body = jsonObject(request.body);
+      if (body === undefined) {
+        return NOT_AN_OBJECT;
+      }
       const workerIds = field(body, "worker_ids", isStringArray) ?? [];
       const name = field(body, "name", isString) ?? "";
 
@@ -364,7 +367,10 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
       if (existing === undefined) {
         return refusal(404, "group not found");
       }
-      const body = request.body;
+      const body = jsonObject(request.body);
+      if (body === undefined) {
+        return NOT_AN_OBJECT;
+      }
       const data = field(body, "data", isString) ?? "";
       // Left unset rather than defaulted: unset means "use the group's own",
       // which is not the same as zero.
@@ -419,7 +425,11 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
       if (existing.createdBy !== principal) {
         return refusal(403, "only the group creator can grant access");
       }
-      const grantee = field(request.body, "grantee", isString) ?? "";
+      const body = jsonObject(request.body);
+      if (body === undefined) {
+        return NOT_AN_OBJECT;
+      }
+      const grantee = field(body, "grantee", isString) ?? "";
       await ctrl.grantAccess(groupId, grantee, principal);
       record("fanout.grant_access", principal, { group_id: groupId, grantee });
       return { status: 204, body: null };

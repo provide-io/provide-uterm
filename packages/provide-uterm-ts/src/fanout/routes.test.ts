@@ -10,7 +10,7 @@
 
 import { describe, expect, it } from "vitest";
 import { FakeController, golden, harness, OTHER, PRINCIPAL, request } from "../testing/fanout-routes-harness.ts";
-import { must } from "../testing/golden.ts";
+import { loadGolden, must } from "../testing/golden.ts";
 import { createFanoutRoutes, FANOUT_ROUTE_PATHS, type FanoutRoutesController, fanOutGroup } from "./index.ts";
 
 describe("the route table", () => {
@@ -130,19 +130,38 @@ describe("when the feature is off", () => {
 });
 
 describe("a body that is not an object", () => {
-  it("fails rather than applying every default", async () => {
-    // The reference reaches for `.get` on whatever arrives, so a list raises
-    // there. Reading it as an empty object would accept a request the
-    // reference rejects — with an empty group, or an empty command.
+  it("is refused on every route that reads one, and nothing is done", async () => {
     const { routes, controller } = harness();
     controller.groups.set(
       "g1",
       fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1"], createdBy: PRINCIPAL, createdAt: 1 }),
     );
-    expect(Object.keys(golden.malformed_body).every((key) => golden.malformed_body[key] !== null)).toBe(true);
-    await expect(routes.createGroup(request(PRINCIPAL, ["not", "an", "object"]))).rejects.toThrow(TypeError);
-    await expect(routes.sendToGroup(request(PRINCIPAL, "a string"), "g1")).rejects.toThrow(TypeError);
-    await expect(routes.grantAccess(request(PRINCIPAL, 42), "g1")).rejects.toThrow(TypeError);
+    // What is not JSON at all reaches a route as no body.
+    for (const body of [["not", "an", "object"], "a string", 42, null, undefined]) {
+      expect({
+        create: await routes.createGroup(request(PRINCIPAL, body)),
+        send: await routes.sendToGroup(request(PRINCIPAL, body), "g1"),
+        grant: await routes.grantAccess(request(PRINCIPAL, body), "g1"),
+      }).toStrictEqual(golden.malformed_body);
+    }
+    expect(new Set(controller.calls.map(([call]) => call))).toStrictEqual(new Set(["get_group"]));
+  });
+
+  const unusable = loadGolden<{
+    unusable: { name: string; path: string; body: string; status: number; detail: string }[];
+  }>("security_requests_golden.json").unusable.filter(({ path }) => path === "/api/fanout/groups");
+
+  it("is recorded four ways", () => expect(unusable).toHaveLength(4));
+
+  it.each(unusable)("$name", async ({ body, status, detail }) => {
+    const { routes } = harness();
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(body);
+    } catch {
+      parsed = undefined;
+    }
+    expect(await routes.createGroup(request(PRINCIPAL, parsed))).toStrictEqual({ status, body: { detail } });
   });
 
   it("does not affect the routes that take no body", async () => {

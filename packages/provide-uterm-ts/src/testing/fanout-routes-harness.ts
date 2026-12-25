@@ -22,6 +22,7 @@ import {
   type FanOutResult,
   type FanoutRoutesController,
   type FanoutRoutesOptions,
+  type RouteResponse,
 } from "../fanout/index.ts";
 import type { AuthorizablePrincipal } from "../server/authorization.ts";
 import { loadGolden } from "./golden.ts";
@@ -52,7 +53,7 @@ export interface RoutesGolden {
   delete_removed_it: boolean;
   audit: Array<{ event: string; principal: string; detail: Record<string, unknown> }>;
   audit_command_length: number;
-  malformed_body: Record<string, string | null>;
+  malformed_body: Record<string, RouteResponse>;
 }
 
 /** The corpus, loaded once for every file that drives these routes. */
