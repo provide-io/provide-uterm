@@ -133,7 +133,7 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "recording.flush_batch_size": applied("how many events may wait to be written"),
   "recording.screen_interval_s": refused("it records the screens a session sends and samples none in between"),
 
-  "profiles.directory": warned("it serves no connection profiles"),
+  "profiles.directory": applied("where the connection profiles are kept"),
 
   "security.mode": applied("which response headers are the default"),
   "security.dev_mode_acknowledged": applied("lets security.mode='dev' serve an address that is not loopback"),

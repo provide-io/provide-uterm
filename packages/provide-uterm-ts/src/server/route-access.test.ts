@@ -28,11 +28,14 @@ const PUBLIC = ["GET /api/health", "GET /healthz", "GET /readyz"];
 /** For somebody the server knows. */
 const GUARDED = [
   "DELETE /api/fanout/groups/{group_id}",
+  "DELETE /api/profiles/{profile_id}",
   "DELETE /api/sessions",
   "DELETE /api/sessions/{session_id}",
   "DELETE /api/sessions/{session_id}/webhooks/{webhook_id}",
   "GET /api/approvals",
   "GET /api/fanout/groups",
+  "GET /api/profiles",
+  "GET /api/profiles/{profile_id}",
   "GET /api/sessions",
   "GET /api/sessions/{session_id}",
   "GET /api/sessions/{session_id}/events",
@@ -51,6 +54,8 @@ const GUARDED = [
   "POST /api/fanout/groups",
   "POST /api/fanout/groups/{group_id}/grants",
   "POST /api/fanout/groups/{group_id}/send",
+  "POST /api/profiles",
+  "POST /api/profiles/{profile_id}/connect",
   "POST /api/sessions",
   "POST /api/sessions/{session_id}/analyze",
   "POST /api/sessions/{session_id}/annotate",
@@ -68,6 +73,7 @@ const GUARDED = [
   "POST /worker/{worker_id}/hijack/{hijack_id}/send",
   "POST /worker/{worker_id}/hijack/{hijack_id}/step",
   "POST /worker/{worker_id}/input_mode",
+  "PUT /api/profiles/{profile_id}",
 ];
 
 /** The paths that are upgraded, for somebody the server knows. */

@@ -27,11 +27,12 @@ this matrix from Node, over HTTP and WebSockets:
 | Fan-out | the five routes under `/api/fanout/groups`, `fanout_send` on the browser socket |
 | DeckMux presence | `presence_sync`, `presence_update`, `presence_leave`, `queued_input`, `control_request`, `control_transfer` on the browser socket |
 | Session webhooks | `POST`, `GET` and `DELETE` under `/api/sessions/{id}/webhooks`; signed deliveries under [the egress rules](../conformance/EGRESS_GUARD.md) |
+| Connection profiles | the six routes under `/api/profiles`, kept in `profiles.directory` |
 | Probes | `/api/health`, `/healthz`, `/readyz` |
 
 Sessions run on the `shell`, `telnet`, `ssh`, `websocket` and `pty` connectors.
-It does not serve tunnels and share links, graphical consoles, connection
-profiles, metrics, the security posture, sessions kept across
+It does not serve tunnels and share links, graphical consoles,
+metrics, the security posture, sessions kept across
 a restart, PAM capture, or the web interface, and it authenticates with `dev_token` and `jwt` (HS256) only. It refuses to start
 with a setting whose protection it does not implement; the
 [package README](../packages/provide-uterm-ts/README.md#settings) lists them.

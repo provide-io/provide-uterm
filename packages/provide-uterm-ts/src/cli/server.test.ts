@@ -22,7 +22,8 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { WebSocket } from "ws";
 import { ControlFrameDecoder, encodeControlFrame } from "../control-channel/index.ts";
-import { DEV_TOKEN_PATH_ENV, devTokenPath, writeDevToken } from "../server/dev-token-file.ts";
+import { replacePrivateFile } from "../file-io/index.ts";
+import { DEV_TOKEN_PATH_ENV, devTokenPath } from "../server/dev-token-file.ts";
 import { runServer, SERVER_USAGE, TEST_MODE_ENV, TEST_MODE_WARNING } from "./server.ts";
 
 let directory: string;
@@ -275,8 +276,8 @@ describe("the file of the development token", () => {
     const [kept, link] = [join(directory, "kept"), join(directory, "link")];
     writeFileSync(kept, "kept", { mode: 0o644 });
     symlinkSync(kept, link);
-    writeDevToken(link, "token");
-    writeDevToken(kept.replace("kept", "loose"), "token");
+    replacePrivateFile(link, "token");
+    replacePrivateFile(kept.replace("kept", "loose"), "token");
     expect([readFileSync(kept, "utf8"), readFileSync(link, "utf8")]).toEqual(["kept", "token"]);
     expect(statSync(link).mode & 0o777).toBe(0o600);
   });
@@ -284,7 +285,7 @@ describe("the file of the development token", () => {
   it("leaves nothing beside it when it cannot be written", () => {
     const taken = join(directory, "taken");
     mkdirSync(join(taken, "full"), { recursive: true });
-    expect(() => writeDevToken(taken, "token")).toThrow();
+    expect(() => replacePrivateFile(taken, "token")).toThrow();
     expect(statSync(taken).isDirectory()).toBe(true);
     expect(readdirSync(directory)).toEqual(["taken"]);
   });

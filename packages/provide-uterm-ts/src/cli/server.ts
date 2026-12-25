@@ -11,8 +11,9 @@
  */
 
 import { parseArgs } from "node:util";
+import { replacePrivateFile } from "../file-io/index.ts";
 import { type BootstrappedServer, bootstrapServer } from "../server/bootstrap.ts";
-import { devTokenPath, writeDevToken } from "../server/dev-token-file.ts";
+import { devTokenPath } from "../server/dev-token-file.ts";
 import { type RunningServer, serveApp } from "../server/node-http.ts";
 import { loadServerDocument } from "../serverconfig/index.ts";
 
@@ -96,7 +97,7 @@ export async function runServer(argv: readonly string[], { env, say, until }: Se
     say(`uterm server listening on ${running.baseUrl}`);
     if (token !== "") {
       const path = devTokenPath(env);
-      writeDevToken(path, token);
+      replacePrivateFile(path, token);
       say(`development token in ${path}`);
     }
     // Not waited for: a host that does not answer keeps nobody from the others.

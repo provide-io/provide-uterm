@@ -356,6 +356,20 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
     answers: [400, 200],
   }),
 
+  "profiles.directory": () => ({
+    given: { ...JWT, profiles: { directory: directories[0] } },
+    set: { profiles: { directory: directories[1] } },
+    ask: async (server) => {
+      await ask(server, "POST", "/api/profiles", {}, bearer(server));
+      return directories.map((path) => readdirSync(path).includes("profiles.json"));
+    },
+    // What the first one wrote stays.
+    answers: [
+      [true, false],
+      [true, true],
+    ],
+  }),
+
   "webhooks.allow_loopback_destinations": () => ({
     given: { ...JWT, server: { host: "0.0.0.0" } },
     set: { webhooks: { allow_loopback_destinations: true } },

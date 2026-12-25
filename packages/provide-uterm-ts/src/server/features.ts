@@ -12,6 +12,7 @@ import { FANOUT } from "./fanout.ts";
 import type { ServerFeature } from "./feature.ts";
 import { LEASES } from "./lease-routes.ts";
 import { PRESENCE } from "./presence.ts";
+import { PROFILES } from "./profile-routes.ts";
 import { RECORDINGS } from "./recording-routes.ts";
 import { SESSION_OUTPUT } from "./session-output-routes.ts";
 import { SESSIONS } from "./session-routes.ts";
@@ -34,4 +35,5 @@ export const FEATURES: readonly ServerFeature[] = [
   FANOUT,
   PRESENCE,
   SESSION_WEBHOOKS,
+  PROFILES,
 ];
