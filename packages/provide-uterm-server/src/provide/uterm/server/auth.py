@@ -314,6 +314,11 @@ class LocalIdentityProvider(IdentityProvider):
         return Principal(subject_id="anonymous", roles=frozenset({"viewer"}), scopes=frozenset())
 
     def _principal_from_header_auth(self, headers: Any, cookies: Any) -> Principal:
+        identity_headers = (self.auth.principal_header, self.auth.role_header, self.auth.tenant_header)
+        if any(headers.get(name) is not None for name in identity_headers):
+            # The proxy has spoken for this caller. Cookies are the caller's own
+            # claim, so what the proxy left out stays absent.
+            cookies = {}
         principal = (
             headers.get(self.auth.principal_header)
             or self._cookie_value(cookies, self.auth.principal_cookie)

@@ -1,4 +1,144 @@
 {
+  "header_mode": [
+    {
+      "cookies": {
+        "uterm_principal": "mallory",
+        "uterm_role": "admin",
+        "uterm_tenant": "globex"
+      },
+      "headers": {
+        "x-uterm-principal": "alice",
+        "x-uterm-role": "operator",
+        "x-uterm-tenant": "acme"
+      },
+      "name": "every header",
+      "roles": [
+        "operator"
+      ],
+      "subject": "alice",
+      "tenant": "acme"
+    },
+    {
+      "cookies": {
+        "uterm_role": "admin"
+      },
+      "headers": {
+        "x-uterm-principal": "alice"
+      },
+      "name": "a principal header and a role cookie",
+      "roles": [
+        "viewer"
+      ],
+      "subject": "alice",
+      "tenant": null
+    },
+    {
+      "cookies": {
+        "uterm_principal": "mallory",
+        "uterm_role": "admin",
+        "uterm_tenant": "globex"
+      },
+      "headers": {
+        "x-uterm-principal": "alice"
+      },
+      "name": "a principal header and every cookie",
+      "roles": [
+        "viewer"
+      ],
+      "subject": "alice",
+      "tenant": null
+    },
+    {
+      "cookies": {
+        "uterm_principal": "mallory",
+        "uterm_role": "admin",
+        "uterm_tenant": "globex"
+      },
+      "headers": {
+        "x-uterm-role": "operator"
+      },
+      "name": "a role header and every cookie",
+      "roles": [
+        "operator"
+      ],
+      "subject": "anonymous",
+      "tenant": null
+    },
+    {
+      "cookies": {
+        "uterm_principal": "mallory",
+        "uterm_role": "admin",
+        "uterm_tenant": "globex"
+      },
+      "headers": {
+        "x-uterm-tenant": "acme"
+      },
+      "name": "a tenant header and every cookie",
+      "roles": [
+        "viewer"
+      ],
+      "subject": "anonymous",
+      "tenant": "acme"
+    },
+    {
+      "cookies": {
+        "uterm_principal": "mallory",
+        "uterm_role": "admin",
+        "uterm_tenant": "globex"
+      },
+      "headers": {
+        "x-uterm-principal": ""
+      },
+      "name": "an empty principal header and every cookie",
+      "roles": [
+        "viewer"
+      ],
+      "subject": "anonymous",
+      "tenant": null
+    },
+    {
+      "cookies": {
+        "uterm_principal": "mallory",
+        "uterm_role": "admin",
+        "uterm_tenant": "globex"
+      },
+      "headers": {
+        "x-uterm-role": ""
+      },
+      "name": "an empty role header and every cookie",
+      "roles": [
+        "viewer"
+      ],
+      "subject": "anonymous",
+      "tenant": null
+    },
+    {
+      "cookies": {
+        "uterm_principal": "mallory",
+        "uterm_role": "admin",
+        "uterm_tenant": "globex"
+      },
+      "headers": {
+        "x-request-id": "1"
+      },
+      "name": "an unrelated header and every cookie",
+      "roles": [
+        "admin"
+      ],
+      "subject": "mallory",
+      "tenant": "globex"
+    },
+    {
+      "cookies": {},
+      "headers": {},
+      "name": "nothing at all",
+      "roles": [
+        "viewer"
+      ],
+      "subject": "anonymous",
+      "tenant": null
+    }
+  ],
   "ssh_gateway": [
     {
       "accepted_key": "alice",

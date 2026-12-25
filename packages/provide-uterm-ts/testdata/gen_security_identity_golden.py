@@ -12,6 +12,9 @@ differently admits somebody the reference refuses.
 * ``ssh_gateway``: the identity the SSH gateway forwards upstream. A public key
   is evidence only once the session has been signed with it; the unsigned probe
   that precedes the signature needs nothing but the ``.pub`` file.
+* ``header_mode``: the principal in ``header`` auth mode. Cookies are the
+  caller's own claim and are consulted only when the proxy sent no identity
+  header at all — one that is present but empty still counts as sent.
 
 Usage (from the repository root)::
 
@@ -28,6 +31,8 @@ from typing import Any
 from provide.uterm.gateway._ssh_handler import _make_no_auth_server_class
 
 from provide.uterm.auth import ResolvedIdentity
+from provide.uterm.server.auth import LocalIdentityProvider
+from provide.uterm.server.models import AuthConfig
 
 OUT = Path(__file__).with_name("security_identity_golden.json")
 
@@ -51,6 +56,38 @@ SSH_SEQUENCES: list[tuple[str, bool, list[str]]] = [
     ("no resolver, a signed key", False, ["probe:alice", "signed:alice"]),
     ("no resolver, a probe, then a password", False, ["probe:alice", "password"]),
 ]
+
+ALL_COOKIES = {"uterm_principal": "mallory", "uterm_role": "admin", "uterm_tenant": "globex"}
+
+# (name, headers, cookies), under the default header and cookie names.
+HEADER_CASES: list[tuple[str, dict[str, str], dict[str, str]]] = [
+    (
+        "every header",
+        {"x-uterm-principal": "alice", "x-uterm-role": "operator", "x-uterm-tenant": "acme"},
+        ALL_COOKIES,
+    ),
+    ("a principal header and a role cookie", {"x-uterm-principal": "alice"}, {"uterm_role": "admin"}),
+    ("a principal header and every cookie", {"x-uterm-principal": "alice"}, ALL_COOKIES),
+    ("a role header and every cookie", {"x-uterm-role": "operator"}, ALL_COOKIES),
+    ("a tenant header and every cookie", {"x-uterm-tenant": "acme"}, ALL_COOKIES),
+    ("an empty principal header and every cookie", {"x-uterm-principal": ""}, ALL_COOKIES),
+    ("an empty role header and every cookie", {"x-uterm-role": ""}, ALL_COOKIES),
+    ("an unrelated header and every cookie", {"x-request-id": "1"}, ALL_COOKIES),
+    ("nothing at all", {}, {}),
+]
+
+
+def _header_case(name: str, headers: dict[str, str], cookies: dict[str, str]) -> dict[str, Any]:
+    provider = LocalIdentityProvider(AuthConfig(mode="header"))
+    principal = provider._principal_from_header_auth(headers, cookies)
+    return {
+        "name": name,
+        "headers": headers,
+        "cookies": cookies,
+        "subject": principal.subject_id,
+        "roles": sorted(principal.roles),
+        "tenant": principal.tenant_id,
+    }
 
 
 class _Key:
@@ -101,6 +138,7 @@ async def _ssh_case(name: str, with_resolver: bool, requests: list[str]) -> dict
 
 def main() -> None:
     corpus = {
+        "header_mode": [_header_case(*case) for case in HEADER_CASES],
         "ssh_gateway": [asyncio.run(_ssh_case(*case)) for case in SSH_SEQUENCES],
     }
     OUT.write_text(json.dumps(corpus, indent=2, sort_keys=True) + "\n", encoding="utf-8")
