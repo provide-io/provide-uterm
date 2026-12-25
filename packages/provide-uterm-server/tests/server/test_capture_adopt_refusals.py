@@ -258,6 +258,25 @@ async def test_a_record_may_hold_16_kib_and_no_more(scan: _Scan) -> None:
     await scan.not_read("too_large")
 
 
+async def test_no_more_is_read_than_tells_a_record_too_large(scan: _Scan, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A record can grow while it is read, so its size when opened is no bound."""
+    asked: list[int | None] = []
+
+    class _Endless:
+        def __enter__(self) -> _Endless:
+            return self
+
+        def __exit__(self, *_exc: object) -> None: ...
+
+        def read(self, size: int | None = None) -> bytes:
+            asked.append(size)
+            return b" " * (size or 1 << 20)
+
+    monkeypatch.setattr(os, "fdopen", lambda *_args, **_kwargs: _Endless())
+    await scan.not_read("too_large")
+    assert set(asked) == {16 * 1024 + 1}
+
+
 async def test_a_record_that_cannot_be_read_is_refused(scan: _Scan, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(os, "fdopen", MagicMock(side_effect=OSError(errno.EIO, "disk")))
     await scan.not_read("read_failed error=EIO")

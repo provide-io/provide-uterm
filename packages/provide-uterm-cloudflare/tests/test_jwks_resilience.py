@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import time
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -83,7 +84,37 @@ async def test_refresh_failure_without_cache_raises() -> None:
     try:
         with patch("urllib.request.urlopen", side_effect=OSError("down")), pytest.raises(OSError, match="down"):
             await _fetch_jwks(url)
-        assert url not in jwt_module._JWKS_RETRY_AFTER  # no backoff armed without a cache
+        # Nor does the next token ask the endpoint again, a moment later.
+        with (
+            patch("urllib.request.urlopen", side_effect=AssertionError("asked again")),
+            pytest.raises(ConnectionError, match="could not be fetched a moment ago"),
+        ):
+            await _fetch_jwks(url)
+    finally:
+        _cleanup(url)
+
+
+async def test_a_stale_set_is_not_served_for_ever() -> None:
+    """A withdrawn key does not stay valid for as long as its issuer is unreachable."""
+    url = "https://idp.example.test/down/jwks.json"
+    old = {"keys": [{"kid": "old"}]}
+    now = [1000.0]
+    try:
+        with (
+            patch.object(jwt_module, "time", SimpleNamespace(monotonic=lambda: now[0])),
+            patch("urllib.request.urlopen", side_effect=[_ok_response(old), *[OSError("down")] * 9]) as endpoint,
+        ):
+            assert await _fetch_jwks(url) == old
+            now[0] += 299
+            assert await _fetch_jwks(url) == old
+            assert endpoint.call_count == 2
+            now[0] += 1
+            with pytest.raises(ConnectionError, match="a moment ago"):
+                await _fetch_jwks(url)
+            now[0] += 5
+            with pytest.raises(OSError, match="down"):
+                await _fetch_jwks(url)
+            assert endpoint.call_count == 3
     finally:
         _cleanup(url)
 
