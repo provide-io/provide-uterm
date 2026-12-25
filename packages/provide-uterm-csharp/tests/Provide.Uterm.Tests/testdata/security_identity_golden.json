@@ -435,6 +435,115 @@
       "name": "not json"
     }
   ],
+  "webhook_browser_role": {
+    "cases": [
+      {
+        "body": "{\"role\": \"admin\"}",
+        "headers": {
+          "X-Uterm-Signature": "sha256=3a9b332737416d41c928f21b8681dd0f4b410affaa0d55e02a9bb29031e19908",
+          "X-Uterm-Timestamp": "1700000000.0"
+        },
+        "name": "signed admin",
+        "role": "admin",
+        "secret": "webhook-signing-secret",
+        "status": 200
+      },
+      {
+        "body": "{\"role\": \"Operator\"}",
+        "headers": {
+          "X-Uterm-Signature": "sha256=02c8a4c3e1dc50e518ba1fdfeda5b5533c450ccb154a335f443708d06662f0f2",
+          "X-Uterm-Timestamp": "1700000000.0"
+        },
+        "name": "signed operator",
+        "role": "operator",
+        "secret": "webhook-signing-secret",
+        "status": 200
+      },
+      {
+        "body": "{\"role\": \"root\"}",
+        "headers": {
+          "X-Uterm-Signature": "sha256=7282d2fbe8df255fdd63b6659501a18381ec810edfd7633f8111a462b76c86b2",
+          "X-Uterm-Timestamp": "1700000000.0"
+        },
+        "name": "signed, an unknown role",
+        "role": "viewer",
+        "secret": "webhook-signing-secret",
+        "status": 200
+      },
+      {
+        "body": "{}",
+        "headers": {
+          "X-Uterm-Signature": "sha256=8ffe71117395a03b9912bfab719f11323fda148707e9b0ae26d78d278e839f5a",
+          "X-Uterm-Timestamp": "1700000000.0"
+        },
+        "name": "signed, no role",
+        "role": "viewer",
+        "secret": "webhook-signing-secret",
+        "status": 200
+      },
+      {
+        "body": "{\"role\": \"admin\"}",
+        "headers": {},
+        "name": "unsigned admin",
+        "role": "viewer",
+        "secret": "webhook-signing-secret",
+        "status": 200
+      },
+      {
+        "body": "{\"role\": \"admin\"}",
+        "headers": {
+          "X-Uterm-Signature": "sha256=699323240a448a3f5f78f4a2349247012921bb3eb55e64caf03eea64117589cc",
+          "X-Uterm-Timestamp": "1700000000.0"
+        },
+        "name": "signed under another secret",
+        "role": "viewer",
+        "secret": "webhook-signing-secret",
+        "status": 200
+      },
+      {
+        "body": "{\"role\": \"admin\"}",
+        "headers": {
+          "X-Uterm-Signature": "sha256=987d47efe473ddbdcc4863f3487fb1f9bcbe7d6b456e789adb85e1d0da8fc49b",
+          "X-Uterm-Timestamp": "1700000000.0"
+        },
+        "name": "a signature over another body",
+        "role": "viewer",
+        "secret": "webhook-signing-secret",
+        "status": 200
+      },
+      {
+        "body": "{\"role\": \"admin\"}",
+        "headers": {
+          "X-Uterm-Signature": "sha256=c8213b7ae9fad4bcd85a78c2c273603ad8a7c6fabde812247269dd0162f7d96a",
+          "X-Uterm-Timestamp": "1699999699.0"
+        },
+        "name": "signed too long ago",
+        "role": "viewer",
+        "secret": "webhook-signing-secret",
+        "status": 200
+      },
+      {
+        "body": "{\"role\": \"admin\"}",
+        "headers": {
+          "X-Uterm-Signature": "sha256=3a9b332737416d41c928f21b8681dd0f4b410affaa0d55e02a9bb29031e19908",
+          "X-Uterm-Timestamp": "1700000000.0"
+        },
+        "name": "signed, but not a 200",
+        "role": "viewer",
+        "secret": "webhook-signing-secret",
+        "status": 403
+      },
+      {
+        "body": "{\"role\": \"admin\"}",
+        "headers": {},
+        "name": "no secret configured, unsigned",
+        "role": "admin",
+        "secret": null,
+        "status": 200
+      }
+    ],
+    "now": 1700000000.0
+  },
   "webhook_timestamps": {
     "body": "{\"allow\": true}",
     "cases": [
