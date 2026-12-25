@@ -45,13 +45,20 @@ async fn what_is_not_a_run_leaves_the_output_alone() {
         (&["client"], 1),
         (&["client", "--base-url", "http://x"], 1),
         (&["serve", "--nonsense"], 1),
-        (&["--help"], 0),
-        (&["serve", "--help"], 0),
         (&["serve", "--config", "/no/such/file.toml"], 1),
     ] {
         let (got, out, err) = driver(args).await;
         assert_eq!((got, out.as_str()), (code, ""), "{args:?}: {err}");
         assert!(!err.is_empty(), "{args:?}");
+    }
+}
+
+#[tokio::test]
+async fn help_that_was_asked_for_is_the_output() {
+    for args in [&["--help"][..], &["serve", "--help"], &["client", "--help"]] {
+        let (code, out, err) = driver(args).await;
+        assert_eq!((code, err.as_str()), (0, ""), "{args:?}");
+        assert!(out.contains("Usage: uterm-live-driver"), "{args:?}: {out}");
     }
 }
 

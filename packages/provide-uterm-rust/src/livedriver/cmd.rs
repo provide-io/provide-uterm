@@ -114,8 +114,13 @@ where
     let args = match Args::try_parse_from(args) {
         Ok(args) => args,
         Err(error) => {
-            console.err(&error.render().to_string());
-            return i32::from(error.use_stderr());
+            let text = error.render().to_string();
+            if error.use_stderr() {
+                console.err(&text);
+                return 1;
+            }
+            // Asked for, as `--help` is.
+            return i32::from(console.out(&text).is_err());
         }
     };
     let done = match args.role {

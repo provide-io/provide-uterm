@@ -9,13 +9,33 @@
 
 use std::io::Write as _;
 use std::process::{Command, Output, Stdio};
+use std::time::Duration;
 
+/// Longest a binary may take; one that serves instead is killed.
+const WAIT: Duration = Duration::from_secs(30);
+
+/// Runs a binary in a directory of its own, where it must leave nothing.
 fn run(binary: &str, args: &[&str]) -> Output {
-    Command::new(binary)
+    let home = tempfile::tempdir().expect("tempdir");
+    let mut command = tokio::process::Command::new(binary);
+    command
         .args(args)
+        .current_dir(home.path())
+        .env("HOME", home.path())
+        .env("XDG_CACHE_HOME", home.path())
+        .env("XDG_CONFIG_HOME", home.path())
+        .env("UTERM_DEV_TOKEN_PATH", home.path().join("token"))
         .stdin(Stdio::null())
-        .output()
-        .expect("spawn")
+        .kill_on_drop(true);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("a runtime");
+    let ended = runtime.block_on(async { tokio::time::timeout(WAIT, command.output()).await });
+    let out = ended.expect("it must end by itself").expect("spawn");
+    let left = std::fs::read_dir(home.path()).expect("the directory");
+    assert_eq!(left.count(), 0, "{binary} {args:?} wrote files");
+    out
 }
 
 fn text(bytes: &[u8]) -> String {
@@ -31,6 +51,47 @@ fn uterm_lists_every_subcommand() {
         "server", "proxy", "listen", "share", "tunnel", "inspect", "watch", "audit",
     ] {
         assert!(help.contains(name), "{name} missing from:\n{help}");
+    }
+}
+
+/// The arguments that name each command of the tree.
+fn commands(command: &clap::Command, path: &[String], found: &mut Vec<Vec<String>>) {
+    found.push(path.to_vec());
+    for child in command.get_subcommands() {
+        let path = [path, &[child.get_name().to_owned()]].concat();
+        commands(child, &path, found);
+    }
+}
+
+#[test]
+fn every_command_prints_its_help_without_starting() {
+    let mut found = Vec::new();
+    commands(&provide_uterm::cli::command(), &[], &mut found);
+    assert!(found.len() > 8, "{found:?}");
+    let mut runs: Vec<(&str, &str, Vec<String>)> = found
+        .into_iter()
+        .map(|path| (env!("CARGO_BIN_EXE_uterm"), "uterm", path))
+        .collect();
+    for (binary, name) in [
+        (env!("CARGO_BIN_EXE_uterm-manager"), "uterm-manager"),
+        (env!("CARGO_BIN_EXE_uterm-mcp"), "uterm-mcp"),
+        (env!("CARGO_BIN_EXE_uterm-live-driver"), "uterm-live-driver"),
+    ] {
+        runs.push((binary, name, Vec::new()));
+    }
+    for (binary, name, path) in runs {
+        for flag in ["--help", "-h"] {
+            let args: Vec<&str> = path.iter().map(String::as_str).chain([flag]).collect();
+            let out = run(binary, &args);
+            let (said, errors) = (text(&out.stdout), text(&out.stderr));
+            assert_eq!(out.status.code(), Some(0), "{name} {args:?}: {errors}");
+            let usage = [&[name.to_owned()], &path[..]].concat().join(" ");
+            assert!(
+                said.contains(&format!("Usage: {usage}")),
+                "{name} {args:?}:\n{said}"
+            );
+            assert_eq!(errors, "", "{name} {args:?}");
+        }
     }
 }
 
