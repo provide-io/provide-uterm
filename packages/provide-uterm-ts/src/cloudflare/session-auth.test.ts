@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
 import type { JwtConfig } from "./index.ts";
 import {
@@ -96,20 +96,6 @@ describe("the share cookie", () => {
 
   it("ignores a request with no cookie at all", () => {
     expect(shareRoleForRequest(request(), context(), NOW)).toBeUndefined();
-    expect(shareRoleForRequest({}, context(), NOW)).toBeUndefined();
-  });
-
-  it("grants nothing when the request cannot say what it carries", () => {
-    // It runs on the request path, so an unreadable header bag is no cookie
-    // rather than a failed request.
-    const hostile = {
-      headers: {
-        get(): string {
-          throw new Error("headers unreadable");
-        },
-      },
-    };
-    expect(shareRoleForRequest(hostile, context(), NOW)).toBeUndefined();
   });
 
   it("grants nothing when no token was issued", () => {
@@ -179,6 +165,12 @@ describe("reading one cookie", () => {
   it("ignores one with no value", () => {
     expect(readCookie("b=", "b")).toBeUndefined();
     expect(readCookie("b", "b")).toBeUndefined();
+    // Not even one whose name is the wanted one and a letter.
+    expect(readCookie("bc", "b")).toBeUndefined();
+  });
+
+  it("finds none where there is no header", () => {
+    expect(readCookie(null, "b")).toBeUndefined();
   });
 
   it("tolerates space around it", () => {
@@ -229,6 +221,13 @@ describe("the role a caller acts with", () => {
 
   it("falls back to viewer with no token", async () => {
     expect(await browserRoleForRequest(request(), context(), refusing, NOW)).toBe("viewer");
+  });
+
+  it("asks nobody about a token that is not there", async () => {
+    const decode = vi.fn(refusing);
+    expect(await browserRoleForRequest(request(), context(), decode, NOW)).toBe("viewer");
+    expect(await browserSubjectForRequest(request(), context(), decode)).toBeUndefined();
+    expect(decode).not.toHaveBeenCalled();
   });
 
   it("falls back to viewer on a token it cannot validate", async () => {

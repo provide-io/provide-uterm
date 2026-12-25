@@ -705,9 +705,9 @@ jobs:
   # for weeks, because a file nobody touches is never re-checked.
   ts-mutation-gate:
     runs-on: ubuntu-latest
-    # Stryker mutates ~1900 mutants through the real vitest suite (the
+    # Stryker mutates ~4500 mutants through the real vitest suite (the
     # typescript-checker pre-filter is unavailable under tsgo, see the config).
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
       # Node pinned by .nvmrc, matching every other npm job.

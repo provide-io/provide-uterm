@@ -13,7 +13,7 @@
  */
 
 import { pyJsonLoads } from "../pycompat/index.ts";
-import { GENESIS_HASH, verifyAuditLog } from "./chain.ts";
+import { GENESIS_HASH, type HeadOptions, type VerifyLogResult, verifyAuditLog } from "./chain.ts";
 
 /** The sequence number and hash of a log's last record. */
 export type AuditHead = readonly [seq: number, hash: string];
@@ -61,7 +61,7 @@ function mayGoOn(bytes: Uint8Array): boolean {
     return true;
   }
   try {
-    pyJsonLoads(text.replace(TEXT_OR_NUMBER_WORD, (found) => (found.startsWith('"') ? found : "0")));
+    pyJsonLoads(text.replace(TEXT_OR_NUMBER_WORD, (found) => (found[0] === '"' ? found : "0")));
     return false;
   } catch (error) {
     // Anything else is a parser giving up on the depth: no record of ours nests
@@ -70,20 +70,28 @@ function mayGoOn(bytes: Uint8Array): boolean {
   }
 }
 
+/** What is wrong with a log, without what a crash left of the record it interrupted. */
+interface Judged {
+  result: VerifyLogResult;
+  /** The bytes of that record, if there are any. */
+  torn?: Uint8Array;
+}
+
 /**
- * What a crash left of the record it interrupted, or nothing.
+ * Set aside what a crash left of the record it interrupted, if that is all that
+ * is wrong.
  *
  * That is the beginning of the next record, without a line end, behind records
  * that verify and go through the checkpoint. What is wrong with any other log is
  * no crash of ours, and stays in the file.
  */
-function tornRecord(contents: Uint8Array, options: { checkpoint?: AuditHead }): Uint8Array | undefined {
+function withoutTorn(contents: Uint8Array, asFound: VerifyLogResult, options: HeadOptions): Judged {
   const end = contents.lastIndexOf(LINE_END) + 1;
   const last = contents.subarray(end);
   const before = verifyAuditLog(contents.subarray(0, end), options);
   const begin = Buffer.from(`{"seq":${(before.head_seq ?? 0) + 1},"ts":`);
-  const isBeginning = last.length > 0 && last.subarray(0, begin.length).every((byte, at) => byte === begin[at]);
-  return before.ok && isBeginning && mayGoOn(last) ? last : undefined;
+  const isBeginning = last.subarray(0, begin.length).every((byte, at) => byte === begin[at]);
+  return before.ok && isBeginning && mayGoOn(last) ? { result: before, torn: last } : { result: asFound };
 }
 
 /**
@@ -102,11 +110,11 @@ export function resumeAuditLog(contents: Uint8Array | undefined, remembered: Aud
   // A record is on disk before its head is kept, so after a crash the log goes
   // on past the kept head; it has to go through it, though, or records were cut
   // off or rewritten.
-  const options = checkpoint === undefined ? {} : { checkpoint };
+  const options = { checkpoint };
   const asFound = verifyAuditLog(contents, options);
-  const torn = asFound.ok || contents === undefined ? undefined : tornRecord(contents, options);
+  const { result, torn }: Judged =
+    asFound.ok || contents === undefined ? { result: asFound } : withoutTorn(contents, asFound, options);
   const kept = contents?.subarray(0, contents.length - (torn?.length ?? 0));
-  const result = torn === undefined ? asFound : verifyAuditLog(kept, options);
   // No file and no head is a first start, and not a log that went missing.
   const firstStart = checkpoint === undefined && contents === undefined;
   const lastSeq = result.head_seq ?? 0;

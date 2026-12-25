@@ -18,11 +18,10 @@ import { makeHeartbeatAckFrame } from "../frames/builders.ts";
 import type { BrowserRole } from "./attachment.ts";
 import { type FrameProtocolError, parseStream, type SessionFrame } from "./frame-stream.ts";
 import { BROWSER_OWNER, RESUME_TOKEN_BYTES, type Session, tryClose } from "./session.ts";
-import { monoToWall } from "./session-io.ts";
 import { buildHelloFrame } from "./session-lifecycle.ts";
 import { randomId } from "./session-state.ts";
 import { wsKey } from "./socket-registry.ts";
-import { monotonicNow, type RuntimeSocket, wallNow } from "./workerd.ts";
+import { monotonicNow, type RuntimeSocket, wallAt, wallNow } from "./workerd.ts";
 
 /** The roles, by what each may do. */
 const ROLE_RANK: Readonly<Record<string, number>> = { viewer: 0, operator: 1, admin: 2 };
@@ -74,6 +73,9 @@ function handleWorkerFrame(session: Session, socket: RuntimeSocket, frame: Sessi
   switch (frame.type) {
     case "snapshot":
       session.state.snapshot = { type: "snapshot", screen: frame.screen, ts: frame.ts };
+      break;
+    case "analysis":
+      session.state.analysis = String(frame.formatted) || session.state.analysis;
       break;
     case "worker_hello":
       if (!greet(session, socket, frame)) {
@@ -154,11 +156,9 @@ async function handleBrowserFrame(session: Session, socket: RuntimeSocket, frame
     case "http_action":
     case "http_intercept_toggle":
     case "http_inspect_toggle":
-      if (mayType(session, socket)) {
-        session.sendWorker(frame);
-      } else {
-        refuse(session, socket, "viewer_cannot_send");
-      }
+      // A request that was intercepted waits for this: whoever answers drives
+      // the session as much as whoever types.
+      await drive(session, socket, async () => session.sendWorker(frame));
       break;
     case "ping":
       session.send(socket, {
@@ -175,29 +175,34 @@ async function handleBrowserFrame(session: Session, socket: RuntimeSocket, frame
   }
 }
 
-/** Whether a browser is let near the keyboard at all. */
-function mayType(session: Session, socket: RuntimeSocket): boolean {
-  return session.roleOf(socket) !== "viewer";
+/** Why a browser may not have the worker do something just now, or nothing if it may. */
+function refusalToDrive(session: Session, socket: RuntimeSocket): string | undefined {
+  if (session.state.inputMode === "open") {
+    return session.roleOf(socket) === "viewer" ? "viewer_cannot_send" : undefined;
+  }
+  if (session.state.hijack.session === undefined) {
+    return "not_hijacked";
+  }
+  return session.holdsHijack(socket) ? undefined : "not_owner";
 }
 
-/** Pass on what a browser typed, if it may type just now. */
-async function type(session: Session, socket: RuntimeSocket, data: string): Promise<void> {
+/** Have the worker do something for a browser, if that may drive the session just now. */
+async function drive(session: Session, socket: RuntimeSocket, act: () => Promise<unknown>): Promise<void> {
   const refusal = await session.exclusive(async () => {
-    if (session.state.inputMode === "open") {
-      if (!mayType(session, socket)) {
-        return "viewer_cannot_send";
-      }
-    } else if (session.state.hijack.session === undefined) {
-      return "not_hijacked";
-    } else if (!session.holdsHijack(socket)) {
-      return "not_owner";
+    const reason = refusalToDrive(session, socket);
+    if (reason === undefined) {
+      await act();
     }
-    await session.typeIn(data);
-    return undefined;
+    return reason;
   });
   if (refusal !== undefined) {
     refuse(session, socket, refusal);
   }
+}
+
+/** Pass on what a browser typed. */
+async function type(session: Session, socket: RuntimeSocket, data: string): Promise<void> {
+  await drive(session, socket, () => session.typeIn(data));
 }
 
 /** What came of asking for the hijack, or for something of whoever holds it. */
@@ -278,8 +283,7 @@ async function keepHijack(session: Session, socket: RuntimeSocket): Promise<void
     return active.leaseExpiresAt;
   });
   if (expiresAt !== undefined) {
-    const wall = monoToWall(expiresAt, wallNow(), monotonicNow()) as number;
-    session.send(socket, { ...makeHeartbeatAckFrame(wall, { ts: wallNow() }) });
+    session.send(socket, { ...makeHeartbeatAckFrame(wallAt(expiresAt), { ts: wallNow() }) });
     await session.broadcastHijackState();
   }
 }

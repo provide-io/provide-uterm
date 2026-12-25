@@ -74,9 +74,61 @@ describe("who is let in", () => {
     expect((await app.upgrade(path, { token: await tokenFor("user-1", ["viewer"]) })).status).toBe(101);
   });
 
+  it("raises whose session it is, and nobody else", async () => {
+    const app = new Deployment();
+    app.register({ visibility: "public", owner: "ann" });
+    for (const [who, role] of [
+      ["ann", "operator"],
+      ["bob", "viewer"],
+    ] as const) {
+      const browser = await app.connect("/ws/browser/s1/term", { token: await tokenFor(who, ["viewer"]) });
+      expect(browser.take()[0]).toMatchObject({ type: "hello", role });
+    }
+  });
+
+  it("starts the session when it comes in, and not when it asks for what there is not", async () => {
+    const app = new Deployment();
+    const admin = { token: await tokenFor("root", ["admin"]) };
+    const bad = { ...admin, method: "POST", body: { lease_s: "soon" } };
+    expect((await app.ask("/worker/s1/hijack/acquire", bad)).status).toBe(400);
+    expect(app.ctx.rows("runtime_activations")).toBe(0);
+    await app.browser();
+    expect(app.ctx.rows("runtime_activations")).toBe(1);
+    const other = new Deployment();
+    await other.worker();
+    expect(other.ctx.rows("runtime_activations")).toBe(1);
+  });
+
+  it("says how the session lost its worker", async () => {
+    const app = new Deployment();
+    const admin = { token: await tokenFor("root", ["admin"]) };
+    const state = async (): Promise<unknown> =>
+      ((await (await app.ask("/api/sessions/s1", admin)).json()) as Record<string, unknown>).lifecycle_state;
+    await app.hangUp(await app.worker());
+    expect(await state()).toBe("stopped");
+    const worker = await app.worker();
+    expect(await state()).toBe("running");
+    await app.runtime.webSocketError(worker);
+    expect(await state()).toBe("error");
+  });
+
+  it("leaves nothing behind when it may not see the session", async () => {
+    const app = new Deployment();
+    app.register({ visibility: "private", owner: "ann" });
+    const mallory = { token: await tokenFor("mallory", ["operator"]) };
+    expect((await app.upgrade("/ws/browser/s1/term", mallory)).status).toBe(403);
+    expect((await app.ask("/api/sessions/s1", mallory)).status).toBe(403);
+    expect(app.ctx.rows("runtime_activations")).toBe(0);
+    expect(app.ctx.rows("session_meta")).toBe(0);
+    expect((await app.ask("/api/sessions/s1", { token: await tokenFor("ann", ["viewer"]) })).status).toBe(200);
+    expect(app.ctx.rows("runtime_activations")).toBe(1);
+    expect(app.ctx.rows("session_meta")).toBe(1);
+  });
+
   it("is a browser by the cookie of a share of this session", async () => {
     const app = new Deployment();
     app.register({
+      visibility: "public",
       share_token_hash: hashToken("look"),
       control_token_hash: hashToken("drive"),
       expires_at: START + 100,
@@ -91,11 +143,46 @@ describe("who is let in", () => {
     expect((await app.upgrade("/ws/browser/s1/term", cookie("look"))).status).toBe(401);
   });
 
-  it("is not whoever looks on by a share of a private session that nobody owns", async () => {
+  it.each(["private", "operator", "public"])(
+    "watches a %s session that a link of it was given for",
+    async (visibility) => {
+      const app = new Deployment();
+      app.register({ visibility, owner: "ann", share_token_hash: hashToken("look"), expires_at: START + 100 });
+      const link = (token: string, session = "s1"): Asked => ({
+        headers: { Cookie: `uterm_tunnel_${session}=${token}` },
+      });
+      const guest = await app.connect("/ws/browser/s1/term", link("look"));
+      expect(guest.take()[0]).toMatchObject({ type: "hello", role: "viewer", can_hijack: false });
+      expect((await app.ask("/api/sessions/s1", link("look"))).status).toBe(200);
+      const mallory = await tokenFor("mallory", ["viewer"]);
+      const alone = visibility === "public" ? 200 : 403;
+      for (const shown of [link("made-up"), link("look", "s2")]) {
+        expect((await app.ask("/api/sessions/s1", shown)).status).toBe(401);
+        expect((await app.ask("/api/sessions/s1", { ...shown, token: mallory })).status).toBe(alone);
+      }
+      later(101);
+      expect((await app.ask("/api/sessions/s1", link("look"))).status).toBe(401);
+    },
+  );
+
+  it.each(["look", "drive"])("changes nothing of a session by its link: %s", async (link) => {
     const app = new Deployment();
-    app.register({ visibility: "private", share_token_hash: hashToken("look") });
-    const cookie = { headers: { Cookie: "uterm_tunnel_s1=look" } };
-    expect((await app.upgrade("/ws/browser/s1/term", cookie)).status).toBe(403);
+    app.register({
+      visibility: "private",
+      owner: "ann",
+      share_token_hash: hashToken("look"),
+      control_token_hash: hashToken("drive"),
+    });
+    const headers = { Cookie: `uterm_tunnel_s1=${link}` };
+    const ask = async (who: string, method: string, path = "", body?: unknown): Promise<number> =>
+      (await app.ask(`/api/sessions/s1${path}`, { method, body, headers, token: await tokenFor(who, ["viewer"]) }))
+        .status;
+    expect(await ask("carl", "PATCH", "", { visibility: "public" })).toBe(403);
+    expect(await ask("carl", "POST", "/webhooks", { url: "https://hooks.example.com/" })).toBe(403);
+    expect(await ask("carl", "DELETE")).toBe(403);
+    expect(app.kv.session("s1")).toMatchObject({ visibility: "private" });
+    // Whose it is does not lose it by opening the link.
+    expect(await ask("ann", "PATCH", "", { visibility: "operator" })).toBe(200);
   });
 
   it("is no page of another site", async () => {
@@ -429,6 +516,20 @@ describe("a request that names no session", () => {
 });
 
 describe("the alarm", () => {
+  it("does nothing for a session that is deleted", async () => {
+    const app = new Deployment();
+    const admin = { token: await tokenFor("root", ["admin"]) };
+    await app.worker();
+    expect((await app.ask("/worker/s1/hijack/acquire", { ...admin, method: "POST" })).status).toBe(200);
+    expect((await app.ask("/api/sessions/s1", { ...admin, method: "DELETE" })).status).toBe(200);
+    app.kv.entries.clear();
+    app.ctx.alarmAt = undefined;
+    later(30);
+    await app.ring();
+    expect(app.kv.entries.size).toBe(0);
+    expect(app.ctx.alarmAt).toBeUndefined();
+  });
+
   it("ends a lease that nobody extended", async () => {
     const app = new Deployment();
     const worker = await app.worker();
