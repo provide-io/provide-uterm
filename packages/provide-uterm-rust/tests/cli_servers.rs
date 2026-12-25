@@ -261,6 +261,27 @@ async fn only_a_websocket_on_the_path_is_served() {
 }
 
 #[tokio::test]
+async fn a_client_that_is_done_sending_is_still_answered() {
+    let (_remote, port) = listener().await;
+    let (running, url) = proxy(port, &[]).await;
+    let address = url.strip_prefix("ws://").expect("ws");
+    let address = address.split('/').next().expect("an address");
+    for requests in 1..=3 {
+        let mut client = within(TcpStream::connect(address))
+            .await
+            .expect("connected");
+        let request = "GET / HTTP/1.1\r\nHost: h\r\n\r\n".repeat(requests);
+        client.write_all(request.as_bytes()).await.expect("sent");
+        client.shutdown().await.expect("half closed");
+        let mut answer = String::new();
+        let read = within(client.read_to_string(&mut answer)).await;
+        read.expect("answered");
+        assert_eq!(answer.matches("HTTP/1.1 404").count(), requests, "{answer}");
+    }
+    assert_eq!(running.stop().await.0, 0);
+}
+
+#[tokio::test]
 async fn a_proxy_that_cannot_work_is_refused_at_once() {
     let taken = TcpListener::bind("127.0.0.1:0").await.expect("bind");
     let port = taken.local_addr().expect("address").port().to_string();

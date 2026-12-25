@@ -191,3 +191,26 @@ async fn the_test_registry_behaves_like_one() {
     assert_eq!(registry.count().await, 1);
     assert_eq!(registry.calls().last().unwrap(), "delete a");
 }
+
+#[tokio::test]
+async fn a_client_that_is_done_sending_is_still_answered() {
+    let server = TestServer::start_with(config(), |builder| {
+        builder.routes(|state| {
+            let slow = axum::routing::get(|| async {
+                // Long enough for the end of the request to be seen first.
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                "done"
+            });
+            RouteGroup::new(state).public("/t/slow", slow)
+        })
+    })
+    .await;
+    let mut client = TcpStream::connect(server.address).await.unwrap();
+    let request = b"GET /t/slow HTTP/1.1\r\nhost: x\r\n\r\n";
+    client.write_all(request).await.unwrap();
+    client.shutdown().await.unwrap();
+    let mut answer = String::new();
+    within(client.read_to_string(&mut answer)).await.unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer:?}");
+    server.stop().await;
+}

@@ -92,3 +92,30 @@ async fn reports_an_address_it_cannot_bind() {
     let result = run_until(config, options(&[]), std::future::pending(), |_| ()).await;
     assert!(matches!(result, Err(RunError::Serve { .. })));
 }
+
+#[tokio::test]
+async fn a_client_that_is_done_sending_is_still_answered() {
+    let slow = axum::routing::get(|| async {
+        // Long enough for the end of the request to be seen first.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        "done"
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let (stop, stopped) = oneshot::channel::<()>();
+    let router = axum::Router::new().route("/slow", slow);
+    let serving = tokio::spawn(crate::manager::serve(listener, router, async move {
+        stopped.await.unwrap_or_default();
+    }));
+    let mut client = TcpStream::connect(address).await.unwrap();
+    let request = b"GET /slow HTTP/1.1\r\nHost: x\r\n\r\n";
+    client.write_all(request).await.unwrap();
+    client.shutdown().await.unwrap();
+    let mut answer = String::new();
+    let read = client.read_to_string(&mut answer);
+    let read = tokio::time::timeout(Duration::from_secs(20), read).await;
+    read.expect("in time").unwrap();
+    assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer:?}");
+    stop.send(()).unwrap();
+    serving.await.unwrap();
+}
