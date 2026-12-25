@@ -56,28 +56,28 @@ pub(super) fn timeout_from(seconds: f64) -> Duration {
 }
 
 /// The headers and body of an answer.
-pub(super) struct Reply {
-    pub(super) headers: HeaderMap,
-    pub(super) body: Vec<u8>,
+pub(crate) struct Reply {
+    pub(crate) headers: HeaderMap,
+    pub(crate) body: Vec<u8>,
 }
 
 impl Reply {
     /// A header, if it is there and is text.
-    pub(super) fn header(&self, name: &str) -> Option<&str> {
+    pub(crate) fn header(&self, name: &str) -> Option<&str> {
         self.headers.get(name)?.to_str().ok()
     }
 }
 
 /// An HTTP client that follows no redirect, reads a bounded answer, and,
 /// given a resolver, never connects to a metadata address.
-pub(super) struct HttpClient {
+pub(crate) struct HttpClient {
     timeout: Duration,
     guard: Option<Arc<dyn Resolver>>,
     client: OnceLock<Client>,
 }
 
 impl HttpClient {
-    pub(super) fn new(timeout: Duration, guard: Option<Arc<dyn Resolver>>) -> Self {
+    pub(crate) fn new(timeout: Duration, guard: Option<Arc<dyn Resolver>>) -> Self {
         Self {
             timeout,
             guard,
@@ -108,7 +108,7 @@ impl HttpClient {
         Ok(send(self.client()?.get(url)).await?.body)
     }
 
-    pub(super) async fn post(
+    pub(crate) async fn post(
         &self,
         url: &str,
         headers: HeaderMap,

@@ -199,15 +199,15 @@ fn litevirt(err: &(dyn std::error::Error + 'static)) -> VncError {
 
 /// Chunks of a console's output, never empty of meaning: a gRPC failure is an
 /// error, the end of the stream is the end.
-pub(super) type ProxyReader = Pin<Box<dyn Stream<Item = io::Result<Bytes>> + Send>>;
+pub(crate) type ProxyReader = Pin<Box<dyn Stream<Item = io::Result<Bytes>> + Send>>;
 
 /// The console's input. One write is one `VNCData`, so messages written whole
 /// are never split, whoever else writes.
 #[derive(Clone)]
-pub(super) struct ProxyWriter(PollSender<VncData>);
+pub(crate) struct ProxyWriter(PollSender<VncData>);
 
 /// Open the console of `vm_name`.
-pub(super) async fn open_proxy_vnc(
+pub(crate) async fn open_proxy_vnc(
     channel: Channel,
     vm_name: &str,
 ) -> Result<(ProxyReader, ProxyWriter), VncError> {

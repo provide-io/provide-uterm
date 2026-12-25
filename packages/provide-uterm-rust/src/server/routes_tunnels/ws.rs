@@ -1,0 +1,236 @@
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! `/tunnel/{worker_id}`: the binary connection of a tunnel agent.
+
+use std::time::Duration;
+
+use async_trait::async_trait;
+use axum::extract::State;
+use axum::response::Response;
+use tokio::time::{interval_at, Instant, MissedTickBehavior};
+
+use super::frame::TunnelMessage;
+use super::share::{serves_tunnel, Credentials};
+use crate::bridge::InputMode;
+use crate::frames::{
+    make_term_frame, make_worker_connected_frame, make_worker_disconnected_frame, Frame,
+};
+use crate::hub::{Event, HubError, SocketError, TunnelSender, WorkerConn, WorkerSocket};
+use crate::pycompat::{dumps_map, DumpsOptions};
+use crate::server::{
+    log_info, log_warn, AppState, WorkerId, WsMessage, WsReader, WsSender, WsUpgrade,
+};
+use crate::transports::Utf8Decoder;
+use crate::tunnelclient::{encode_frame, CHANNEL_DATA, CHANNEL_HTTP, FLAG_DATA};
+
+/// How often lapsed leases on the session are looked for.
+const LEASE_SWEEP: Duration = Duration::from_secs(1);
+/// The close code for a connection whose credentials do not do.
+const POLICY: u16 = 1008;
+
+struct TunnelSocket(WsSender);
+
+#[async_trait]
+impl WorkerSocket for TunnelSocket {
+    async fn send_text(&self, payload: &str) -> Result<(), SocketError> {
+        self.0.send_text(payload).await
+    }
+
+    async fn close(&self) -> Result<(), SocketError> {
+        self.0.close(1000, "").await
+    }
+
+    fn tunnel(&self) -> Option<&dyn TunnelSender> {
+        Some(self)
+    }
+}
+
+#[async_trait]
+impl TunnelSender for TunnelSocket {
+    async fn send_input(&self, data: &str) -> Result<(), SocketError> {
+        let frame = encode_frame(CHANNEL_DATA, data.as_bytes(), FLAG_DATA);
+        self.0.send_binary(frame).await
+    }
+
+    async fn send_http_control(&self, msg: &Event) -> Result<(), SocketError> {
+        let payload = dumps_map(msg, &DumpsOptions::WIRE);
+        let frame = encode_frame(CHANNEL_HTTP, payload.as_bytes(), FLAG_DATA);
+        self.0.send_binary(frame).await
+    }
+}
+
+/// Accepts a tunnel agent. The route has already authenticated somebody; the
+/// agent must hold a token for this very tunnel as well.
+pub(super) async fn connect(
+    State(state): State<AppState>,
+    WorkerId(id): WorkerId,
+    caller: Credentials,
+    upgrade: WsUpgrade,
+) -> Response {
+    let allowed = serves_tunnel(&state, &id, &caller.0);
+    upgrade.accept(move |sender, reader| async move {
+        if allowed {
+            serve(&state, &id, sender, reader).await;
+        } else {
+            reader.close(POLICY, "authentication required").await;
+        }
+    })
+}
+
+async fn serve(state: &AppState, id: &str, sender: WsSender, mut reader: WsReader) {
+    let hub = &state.hub;
+    let worker = WorkerConn::new(TunnelSocket(sender));
+    match hub.register_worker(id, &worker, true).await {
+        Ok(was_hijacked) => {
+            log_info(&format!("tunnel_worker_connected worker_id={id}"));
+            if was_hijacked {
+                hub.notify_hijack_changed(id, false, None);
+                hub.broadcast_hijack_state(id).await;
+            }
+        }
+        Err(error) => {
+            log_warn(&format!("tunnel_refused worker_id={id} error={error}"));
+            let code = match error {
+                HubError::Rejected(_) => POLICY,
+                _ => 1013,
+            };
+            reader.close(code, "tunnel refused").await;
+            return;
+        }
+    }
+    let connected = make_worker_connected_frame(id, Some(state.clock.wall()));
+    let ended = match broadcast(state, id, &connected).await {
+        Ok(()) => relay(state, id, &worker, &mut reader).await,
+        Err(error) => Err(error),
+    };
+    if let Err(error) = ended {
+        log_warn(&format!("tunnel_ws_error worker_id={id} error={error}"));
+    }
+    retire(state, id, &worker).await;
+    reader.close(1000, "").await;
+}
+
+async fn broadcast(state: &AppState, id: &str, frame: &(dyn Frame + Sync)) -> Result<(), HubError> {
+    match frame.to_payload() {
+        Ok(payload) => state.hub.broadcast(id, &payload).await,
+        Err(error) => {
+            log_warn(&format!("tunnel_frame_failed worker_id={id} error={error}"));
+            Ok(())
+        }
+    }
+}
+
+/// Passes on what the agent says until either side ends the connection.
+async fn relay(
+    state: &AppState,
+    id: &str,
+    worker: &WorkerConn,
+    reader: &mut WsReader,
+) -> Result<(), HubError> {
+    let mut sweep = interval_at(Instant::now() + LEASE_SWEEP, LEASE_SWEEP);
+    sweep.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    // A character may be split between two messages; the reference decodes
+    // each on its own and shows two replacement characters.
+    let mut decoder = Utf8Decoder::default();
+    loop {
+        let message = tokio::select! {
+            message = reader.next() => message,
+            _ = sweep.tick() => {
+                if let Err(error) = state.hub.cleanup_expired_hijack(id).await {
+                    log_warn(&format!("tunnel_lease_sweep_failed worker_id={id} error={error}"));
+                }
+                continue;
+            }
+        };
+        let data = match message {
+            None => return Ok(()),
+            Some(WsMessage::Binary(data)) => data,
+            Some(WsMessage::Text(_)) => {
+                log_warn(&format!("tunnel_text_message worker_id={id}"));
+                continue;
+            }
+        };
+        if !state.hub.is_active_worker(id, worker) {
+            return Ok(());
+        }
+        let message = TunnelMessage::parse(&data, state.clock.wall());
+        handle(state, id, worker, message, &mut decoder).await?;
+    }
+}
+
+async fn handle(
+    state: &AppState,
+    id: &str,
+    worker: &WorkerConn,
+    message: TunnelMessage,
+    decoder: &mut Utf8Decoder,
+) -> Result<(), HubError> {
+    let hub = &state.hub;
+    match message {
+        TunnelMessage::Open { hijack } => {
+            log_info(&format!("tunnel_open worker_id={id}"));
+            if let Some(hijack) = hijack {
+                let mode = if hijack {
+                    InputMode::Hijack
+                } else {
+                    InputMode::Open
+                };
+                hub.set_worker_hello(id, mode, None).await?;
+            }
+        }
+        TunnelMessage::Snapshot(snapshot) => {
+            if let Some(committed) = hub.commit_snapshot_event(id, &snapshot, worker) {
+                hub.broadcast_snapshot(id, &committed, worker).await?;
+            }
+        }
+        TunnelMessage::Http(message) => {
+            hub.broadcast(id, &message).await?;
+            let kind = message.get("type").and_then(|kind| kind.as_str());
+            let kind = kind.unwrap_or("http").to_owned();
+            hub.append_event(id, &kind, message);
+        }
+        TunnelMessage::Output(data) => {
+            let text = decoder.decode(&data);
+            if !text.is_empty() {
+                let frame = make_term_frame(text, Some(state.clock.wall()));
+                broadcast(state, id, &frame).await?;
+            }
+        }
+        TunnelMessage::End(channel) => {
+            log_info(&format!("tunnel_eof worker_id={id} channel={channel}"));
+        }
+        TunnelMessage::Note(kind) => log_info(&format!("{kind} worker_id={id}")),
+        TunnelMessage::Unusable(reason) => log_warn(&format!("{reason} worker_id={id}")),
+    }
+    Ok(())
+}
+
+/// Takes the agent's connection out of the hub and tells who is watching,
+/// unless another connection has taken its place.
+async fn retire(state: &AppState, id: &str, worker: &WorkerConn) {
+    let hub = &state.hub;
+    let removed = hub.deregister_worker(id, worker).await;
+    let result = match removed {
+        Ok(None) => Ok(()),
+        Ok(Some(was_hijacked)) => {
+            hub.metric("ws_disconnect_total", 1);
+            hub.metric("ws_disconnect_worker_total", 1);
+            if was_hijacked {
+                hub.notify_hijack_changed(id, false, None);
+                hub.broadcast_hijack_state(id).await;
+            }
+            let gone = make_worker_disconnected_frame(id, Some(state.clock.wall()));
+            broadcast(state, id, &gone).await
+        }
+        Err(error) => Err(error),
+    };
+    if let Err(error) = result {
+        log_warn(&format!(
+            "tunnel_retire_failed worker_id={id} error={error}"
+        ));
+    }
+    log_info(&format!("tunnel_worker_disconnected worker_id={id}"));
+    // Otherwise a tunnel that is gone would count against `max_workers`.
+    hub.prune_if_idle(id);
+}
