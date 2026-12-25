@@ -7,7 +7,7 @@ use serde_json::{json, Map, Value};
 
 use crate::pycompat::strip;
 use crate::serverconfig::{
-    is_loopback_host, Environment, IdentityProvider, IdpFailure, SecurityMode, UtermServerConfig,
+    is_loopback_host, Environment, IdentityProvider, SecurityMode, UtermServerConfig,
 };
 
 /// Describes which protections `config` relaxes. `declared_auth_mode` is the
@@ -39,10 +39,6 @@ pub fn security_posture(
         if security.dev_mode_acknowledged {
             opt_outs.push("security.dev_mode_acknowledged");
         }
-    }
-    if auth.webhook_idp_on_failure == IdpFailure::Viewer {
-        opt_outs.push("auth.webhook_idp_on_failure=viewer");
-        warnings.push("anonymous-viewer IDP fallback is enabled (webhook_idp_on_failure=viewer)");
     }
     if webhook_idp && !auth.webhook_idp_require_signed_response {
         opt_outs.push("auth.webhook_idp_require_signed_response=false");

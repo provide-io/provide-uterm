@@ -12,8 +12,8 @@ use super::request::parse_peer_ip;
 use super::warn;
 use crate::pycompat::{str_repr, strip};
 use crate::serverconfig::{
-    is_blank, is_loopback_host, AuthConfig, Environment, IdentityProvider, IdpFailure, Secret,
-    SecurityMode, UtermServerConfig,
+    is_blank, is_loopback_host, AuthConfig, Environment, IdentityProvider, Secret, SecurityMode,
+    UtermServerConfig,
 };
 
 /// The shortest token or shared secret a reachable server may use, in
@@ -393,7 +393,7 @@ pub fn validate_security_config(config: &UtermServerConfig) -> Result<(), Startu
 }
 
 /// Refuses, for a production server others can reach, a webhook identity
-/// provider that fails open or whose answers are not signed.
+/// provider whose answers need not be signed.
 ///
 /// # Errors
 ///
@@ -403,16 +403,6 @@ pub fn validate_environment_profile(config: &UtermServerConfig) -> Result<(), St
         return Ok(());
     }
     let auth = &config.auth;
-    if auth.webhook_idp_on_failure == IdpFailure::Viewer {
-        return refuse(
-            "auth.webhook_idp_on_failure",
-            "environment='production' on a non-loopback bind refuses \
-             auth.webhook_idp_on_failure='viewer': this fails open to an anonymous viewer \
-             principal whenever the webhook IdP errors (timeout, HTTP error, network down). Use \
-             auth.webhook_idp_on_failure='deny', or set environment='dev' to intentionally \
-             accept the fail-open behaviour.",
-        );
-    }
     if auth.identity_provider == IdentityProvider::Webhook
         && !auth.webhook_idp_require_signed_response
     {

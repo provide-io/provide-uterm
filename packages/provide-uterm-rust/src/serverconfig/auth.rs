@@ -19,17 +19,6 @@ literal! {
     }
 }
 
-literal! {
-    /// What a request becomes when the external identity provider fails.
-    pub enum IdpFailure {
-        /// Refused.
-        #[default]
-        Deny = "deny",
-        /// An anonymous viewer.
-        Viewer = "viewer",
-    }
-}
-
 model! {
     /// How a caller proves who it is.
     ///
@@ -100,8 +89,6 @@ model! {
         webhook_idp_secret: Option<Secret> = None,
         /// How long the external provider may take.
         webhook_idp_timeout_s: f64 = 2.0 => seconds("auth.webhook_idp_timeout_s"),
-        /// What its failure makes of the request.
-        webhook_idp_on_failure: IdpFailure = IdpFailure::Deny,
         /// Refuse an unsigned answer.
         webhook_idp_require_signed_response: bool = true,
         /// Refuse an answer that does not repeat the request's nonce.
