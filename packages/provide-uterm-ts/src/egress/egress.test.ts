@@ -479,3 +479,29 @@ describe("assertWebhookTargetAllowed", () => {
     expect(calls).toStrictEqual(["broken.example", "broken.example"]);
   });
 });
+
+describe("an IPv6 address that names the interface to leave by", () => {
+  const { egress_zone_ids: cases } = loadGolden<{
+    egress_zone_ids: { address: string; permissive_blocked: boolean; strict_blocked: boolean }[];
+  }>("security_connectors_golden.json");
+
+  it.each(cases)("$address", async ({ address, permissive_blocked, strict_blocked }) => {
+    for (const [blockPrivate, blocked] of [
+      [false, permissive_blocked],
+      [true, strict_blocked],
+    ] as const) {
+      const verdict = expect(() => assertIpAllowed(address, { blockPrivate }));
+      if (blocked) {
+        verdict.toThrow(EgressBlockedError);
+      } else {
+        verdict.not.toThrow();
+      }
+      const target = assertConnectorTargetAllowed(address, { blockPrivate });
+      await (blocked ? expect(target).rejects.toThrow(EgressBlockedError) : target);
+    }
+    // A name that resolves to it is judged the same.
+    clearEgressCache();
+    const webhook = assertWebhookTargetAllowed("https://policy.example/", { resolve: async () => [address] });
+    await (permissive_blocked ? expect(webhook).rejects.toThrow(EgressBlockedError) : webhook);
+  });
+});
