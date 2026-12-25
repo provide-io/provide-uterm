@@ -23,7 +23,7 @@ from __future__ import annotations
 import asyncio
 import time
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 
@@ -431,6 +431,17 @@ class TestUpdateSession:
         await reg.update_session("a", {"input_mode": "hijack"})
         runtime.set_mode.assert_awaited_once_with("hijack")
         reg._hub.set_input_mode.assert_awaited_once_with("a", "hijack")
+
+        reg._hub.force_release_hijack.assert_not_awaited()
+
+    async def test_input_mode_update_to_open_releases_the_hijack_first(self, runtime: MagicMock) -> None:
+        reg = _make_registry([_session("a")])
+        order = MagicMock()
+        order.attach_mock(reg._hub.force_release_hijack, "release")
+        order.attach_mock(runtime.set_mode, "connector")
+        order.attach_mock(reg._hub.set_input_mode, "hub")
+        await reg.update_session("a", {"input_mode": "open"})
+        assert order.mock_calls == [call.release("a"), call.connector("open"), call.hub("a", "open")]
 
     async def test_non_input_mode_update_skips_set_mode(self, runtime: MagicMock) -> None:
         reg = _make_registry([_session("a")])

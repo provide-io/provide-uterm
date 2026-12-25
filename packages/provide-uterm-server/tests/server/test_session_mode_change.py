@@ -6,13 +6,16 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from starlette.testclient import TestClient
 
 from provide.uterm.server.app import create_server_app
+from provide.uterm.server.bridge.models import HijackSession
 from provide.uterm.server.config import config_from_mapping
 
 ADMIN = {"X-Uterm-Principal": "root", "X-Uterm-Role": "admin"}
@@ -45,3 +48,17 @@ def test_a_value_that_is_no_text_is_refused(client: TestClient, field: str, said
         client.patch("/api/sessions/s1", json={field: value}),
     ):
         assert (answer.status_code, answer.json()) == (422, {"detail": said})
+
+
+@pytest.mark.parametrize(("method", "path"), [("POST", "/api/sessions/s1/mode"), ("PATCH", "/api/sessions/s1")])
+def test_opening_a_hijacked_session_releases_it(client: TestClient, method: str, path: str) -> None:
+    hub = client.app.state.uterm_hub  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+    assert client.portal is not None
+    client.portal.call(hub.register_worker, "s1", AsyncMock())
+    state = hub.registry.get("s1")
+    state.input_mode = "hijack"
+    state.hijack_session = HijackSession("h1", "alice", time.monotonic() + 60)
+    answer = client.request(method, path, json={"input_mode": "open"})
+    assert (answer.status_code, answer.json()["input_mode"]) == (200, "open")
+    assert state.input_mode == "open"
+    assert state.hijack_session is None

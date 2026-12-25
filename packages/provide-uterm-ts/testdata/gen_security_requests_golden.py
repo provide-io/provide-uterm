@@ -24,6 +24,10 @@
   random and clock-dependent fields); ``approve`` and ``reject`` decide the
   request that is pending; ``retake`` replaces the lease with another. ``typed``
   is everything the worker got after the step.
+* ``mode_changes``: the session's mode ``before``, whether a REST lease holds it
+  (``hijacked``), and the request. ``session`` is the mode in the answer, ``hub``
+  the one the worker's state has afterwards, and ``still_hijacked`` whether the
+  lease lives on. Opening a session releases it, whichever route opens it.
 * ``cloudflare_tunnel``: the Cloudflare worker's own ``POST /api/tunnels`` for
   each raw body. ``tags`` is what the created tunnel holds, or null when it was
   refused.
@@ -488,6 +492,40 @@ def _shown_url_case(url: str) -> dict[str, str]:
     return {"url": url, "shown": display_url(url)}
 
 
+def _mode_case(client: Any, method: str, path: str, before: Any, mode: str, *, hijacked: bool) -> dict[str, Any]:
+    from provide.uterm.server.bridge.models import HijackSession
+
+    hub = client.app.state.uterm_hub
+    client.portal.call(hub.register_worker, "s1", mock.AsyncMock())
+    client.app.state.uterm_registry._sessions["s1"].input_mode = before
+    state = hub.registry.get("s1")
+    state.input_mode = before
+    state.hijack_session = HijackSession("h1", "alice", time.monotonic() + 60) if hijacked else None
+    body = {"input_mode": mode}
+    response = client.request(method, path, json=body, headers=ADMIN)
+    assert response.status_code == 200
+    return {
+        "method": method,
+        "path": path,
+        "body": body,
+        "before": before,
+        "hijacked": hijacked,
+        "session": response.json()["input_mode"],
+        "hub": state.input_mode,
+        "still_hijacked": state.hijack_session is not None,
+    }
+
+
+def _mode_cases(client: Any) -> list[dict[str, Any]]:
+    with client:
+        return [
+            _mode_case(client, method, path, before, mode, hijacked=hijacked)
+            for method, path in (("PATCH", "/api/sessions/s1"), ("POST", "/api/sessions/s1/mode"))
+            for before, mode in (("hijack", "open"), ("open", "hijack"), ("hijack", "hijack"))
+            for hijacked in (True, False)
+        ]
+
+
 def _corpus(home: str) -> dict[str, Any]:
     from starlette.testclient import TestClient
 
@@ -515,6 +553,7 @@ def _corpus(home: str) -> dict[str, Any]:
             "tunnel_ttl": [_tunnel_case(client, *case) for case in TUNNEL_TTLS],
             "quick_connect": [_connect_case(client, *case) for case in QUICK_CONNECTS],
             "shown_urls": [_shown_url_case(url) for url in SHOWN_URLS],
+            "mode_changes": _mode_cases(client),
         }
 
 
