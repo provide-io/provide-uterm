@@ -1019,6 +1019,38 @@ async def test_input_frame_with_peer_mismatch_is_refused() -> None:
     assert connector._stdin_socket_path is None
 
 
+_CAPTURE_CONFIG: dict[str, object] = {"socket_path": _PAM_CAP_SOCKET, "cols": 80, "rows": 24}
+
+
+async def _announced() -> CaptureConnector:
+    connector = _fed_input([CaptureFrame(CHANNEL_INPUT, _PAM_STDIN_SOCKET.encode(), peer_pid=1234)])
+    with patch("provide.uterm.pty.capture_connector._is_descendant_of", return_value=True):
+        await connector.poll_messages()
+    connector._stdin_writer = MagicMock()
+    return connector
+
+
+async def test_a_new_size_leaves_the_announced_path() -> None:
+    connector = await _announced()
+    writer = connector._stdin_writer
+    assert connector.reconfigure({**_CAPTURE_CONFIG, "cols": 132}) is True
+    assert connector._cols == 132
+    assert connector._stdin_socket_path == _PAM_STDIN_SOCKET
+    assert connector._stdin_writer is writer
+
+
+async def test_a_path_from_the_config_replaces_the_announced_one_until_it_is_cleared() -> None:
+    connector = await _announced()
+    writer = connector._stdin_writer
+    assert connector.reconfigure({**_CAPTURE_CONFIG, "stdin_socket_path": "/run/admin.sock"}) is True
+    assert connector._stdin_socket_path == "/run/admin.sock"
+    assert writer is not None
+    writer.close.assert_called_once_with()  # ty:ignore[unresolved-attribute]
+    assert connector._stdin_writer is None
+    assert connector.reconfigure(_CAPTURE_CONFIG) is True
+    assert connector._stdin_socket_path is None
+
+
 async def test_input_frame_admin_set_path_wins_over_announcement() -> None:
     """A stdin_socket_path set in the config wins over a 0x06 announcement."""
     admin_path = "/run/admin-set.stdin.sock"
