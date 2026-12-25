@@ -43,6 +43,7 @@ export const SERVER_CAPABILITIES: readonly string[] = [
   "http.raw",
   "auth.dev_token",
   "status.observed",
+  "fanout.rest.strict",
 ];
 
 /** The auth mode a `serve` with no `--auth` runs in. */

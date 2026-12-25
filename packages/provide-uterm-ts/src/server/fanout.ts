@@ -7,7 +7,6 @@
 
 import {
   createFanoutRoutes,
-  FanOutController,
   type FanoutRequest,
   type FanoutRoutes,
   type RouteResponse,
@@ -15,36 +14,11 @@ import {
   sentRecord,
 } from "../fanout/index.ts";
 import { auditEvent } from "./audit-event.ts";
-import { type AuthorizablePrincipal, isAdmin } from "./authorization.ts";
-import { SessionFanOutHub } from "./fanout-hub.ts";
-import { WebhookFanOutPolicyGate } from "./fanout-policy.ts";
-import { type AppServices, type FeatureRoute, perApp, type RouteCall, type ServerFeature } from "./feature.ts";
-import { policyWebhookOf } from "./policy-webhook.ts";
+import { isAdmin } from "./authorization.ts";
+import { fanOutControllerOf, sessionReader } from "./fanout-controller.ts";
+import type { AppServices, FeatureRoute, ServerFeature } from "./feature.ts";
 import { jsonBody } from "./request-body.ts";
-import { mayRead } from "./session-access.ts";
-import type { SessionDefinition } from "./session-status.ts";
 import type { BrowserMessageHook } from "./ws/browser-socket.ts";
-
-/** Whether `principal`, whom the server knows, may read `session`. */
-const reads = (app: AppServices) => async (principal: AuthorizablePrincipal, session: unknown) =>
-  mayRead(app, principal as RouteCall["principal"], session as SessionDefinition);
-
-/** What sends to the groups of an application, and keeps them. */
-const controllerOf = perApp((app) => {
-  const webhook = policyWebhookOf(app.config, app.now);
-  const hub = new SessionFanOutHub(app.hub);
-  const controller = new FanOutController({
-    hub,
-    now: app.clock,
-    isGlobalAdmin: async (principal) => isAdmin(principal),
-    resolveSession: async (workerId) => app.registry.definition(workerId),
-    canReadSession: reads(app),
-    allowUnknownMembers: app.config.fanout_allow_unknown_members as boolean,
-    ...(webhook === undefined ? {} : { policyGate: new WebhookFanOutPolicyGate(webhook) }),
-  });
-  hub.serve(controller);
-  return controller;
-});
 
 /** One route, answered by what `pick` takes of the handlers. */
 function route(
@@ -57,9 +31,9 @@ function route(
     template: `/api/fanout/groups${path}`,
     async handle(app, call) {
       const routes = createFanoutRoutes({
-        controller: controllerOf(app),
+        controller: fanOutControllerOf(app),
         registry: { getDefinition: async (workerId) => app.registry.definition(workerId) },
-        authz: { isAdmin: async (principal) => isAdmin(principal), canReadSession: reads(app) },
+        authz: { isAdmin: async (principal) => isAdmin(principal), canReadSession: sessionReader(app) },
         audit: (action, { detail }) => auditEvent(app, call, action, "", detail),
         now: app.clock,
       });
@@ -81,7 +55,7 @@ const sendFromBrowser =
       return false;
     }
     const { group_id: groupId = "", data = "" } = message as { group_id?: string; data?: string };
-    const controller = controllerOf(app);
+    const controller = fanOutControllerOf(app);
     // A group that is not theirs is not mentioned, as one that is not there.
     if ((await controller.getGroup(groupId, peer.principal.subject_id)) !== undefined) {
       const result = await controller.send(groupId, data, peer.principal);

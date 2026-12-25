@@ -46,6 +46,8 @@ It serves:
   `/worker/{id}/input_mode` and `/worker/{id}/disconnect_worker`;
 - `POST /api/sessions/{id}/viewers/revoke` and the held commands under
   `/api/approvals`;
+- fan-out: the groups under `/api/fanout/groups` and what is sent to them, over
+  HTTP and with `fanout_send` on a browser's socket;
 - `/api/health`, `/healthz` and `/readyz`.
 
 A session runs on the `shell`, `telnet`, `ssh`, `websocket` or `pty` connector,
@@ -55,7 +57,7 @@ sign-in and the capture library are refused.
 
 It does **not** serve:
 
-- tunnels and share links, fan-out, graphical consoles, connection profiles,
+- tunnels and share links, graphical consoles, connection profiles,
   session webhooks, DeckMux presence, `/api/metrics`, `/api/security-posture` or
   the web interface;
 - PAM capture, previous sessions, or any state that outlives the process
@@ -210,8 +212,7 @@ stub identity provider and verified by the ordinary `jwt` path, so a forged
 one is refused by exactly the code a production deployment runs.
 
 The server announces `hijack.rest`, `hijack.ws`, `sessions.rest`, `http.raw`,
-`auth.dev_token` and `status.observed`, and not `fanout.rest.strict`: the fan-out
-scenario is `unsupported` against it.
+`auth.dev_token`, `status.observed` and `fanout.rest.strict`.
 
 Run the matrix from the repository root:
 

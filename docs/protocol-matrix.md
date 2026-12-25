@@ -24,10 +24,11 @@ this matrix from Node, over HTTP and WebSockets:
 | Hijack lease | `acquire`, `heartbeat`, `snapshot`, `events`, `send`, `step`, `release` under `/worker/{id}/hijack` |
 | Worker control | `/worker/{id}/input_mode`, `/worker/{id}/disconnect_worker` |
 | Viewers and approvals | `viewers/revoke`, `/api/approvals` with `approve` and `reject` |
+| Fan-out | the five routes under `/api/fanout/groups`, `fanout_send` on the browser socket |
 | Probes | `/api/health`, `/healthz`, `/readyz` |
 
 Sessions run on the `shell`, `telnet`, `ssh`, `websocket` and `pty` connectors.
-It does not serve fan-out, tunnels and share links, graphical consoles,
+It does not serve tunnels and share links, graphical consoles,
 connection profiles, session webhooks, DeckMux presence, metrics, the security
 posture, sessions kept across a restart, PAM capture, or the web interface, and
 it authenticates with `dev_token` and `jwt` (HS256) only. It refuses to start
@@ -48,12 +49,10 @@ member and checks the calling principal's current session authorization. A
 revoked, deleted, or still-dormant member is reported as failed and receives no
 input or observer notification.
 
-The served Python, Go, C#, and Rust backends use the configuration key
-`fanout_allow_unknown_members`, which defaults to `false`. Setting it to `true`
-permits a global administrator to create a group containing dormant IDs, but
-it does not weaken send-time authorization. The `unserved` TypeScript route
-component instead accepts the default-false `allowUnknownMembers` option; there
-is no mounted TypeScript server setting for this surface.
+All five backends use the configuration key `fanout_allow_unknown_members`,
+which defaults to `false`. Setting it to `true` permits a global administrator
+to create a group containing dormant IDs, but it does not weaken send-time
+authorization.
 
 All five REST operations — create, list, delete, send, and grant — require an
 authenticated global administrator. Session-scoped admins are rejected before
@@ -63,48 +62,37 @@ Label definitions: [`docs/parity-labels.md`](./parity-labels.md).
 
 | Capability | Python FastAPI | Go | C# | Rust | TypeScript |
 |---|:---:|:---:|:---:|:---:|:---:|
-| Fan-out REST surface served | Y | Y | Y | Y | N — unserved |
-| Global admin required for create/list/delete/send/grant | Y | Y | Y | Y | Y — unserved |
-| Browser-WS fan-out send served | Y | Y | Y | Y | N — not implemented (REST module only) |
-| Reject unknown members by default | Y | Y | Y | Y | Y — unserved |
-| Explicit dormant-member opt-in | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | component option `allowUnknownMembers` — unserved |
-| Reauthorize every member on send | Y (REST + browser WS) | Y (REST + browser WS) | Y (REST + browser WS) | Y (REST + browser WS) | Y — unserved (route/controller module) |
-| Reauthorize approval release | Y | Y | Y | Y | Y — unserved (controller module) |
-| Group grant cannot bypass session authz | Y | Y | Y | Y | Y — unserved |
-| Configured governance behavior | served — webhook deny/hold/release; errors fail closed | served — webhook deny/hold/release; errors fail closed | served — webhook deny/hold/release; errors fail closed | served — webhook deny/hold/release; errors fail closed | unserved — policy-gate module implemented, not mounted |
-| Parallel/sequential collection and divergence | Y | Y | Y | Y | Y — unserved |
-| Live `fanout.rest.strict` server cell | Y | Y | Y | Y | N — unsupported (not advertised) |
+| Fan-out REST surface served | Y | Y | Y | Y | Y |
+| Global admin required for create/list/delete/send/grant | Y | Y | Y | Y | Y |
+| Browser-WS fan-out send served | Y | Y | Y | Y | Y |
+| Reject unknown members by default | Y | Y | Y | Y | Y |
+| Explicit dormant-member opt-in | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` |
+| Reauthorize every member on send | Y (REST + browser WS) | Y (REST + browser WS) | Y (REST + browser WS) | Y (REST + browser WS) | Y (REST + browser WS) |
+| Reauthorize approval release | Y | Y | Y | Y | Y |
+| Group grant cannot bypass session authz | Y | Y | Y | Y | Y |
+| Configured governance behavior | served — webhook deny/hold/release; errors fail closed | served — webhook deny/hold/release; errors fail closed | served — webhook deny/hold/release; errors fail closed | served — webhook deny/hold/release; errors fail closed | served — webhook deny/hold/release; errors fail closed |
+| Parallel/sequential collection and divergence | Y | Y | Y | Y | Y |
+| Live `fanout.rest.strict` server cell | Y | Y | Y | Y | Y |
 
-The Go, C#, and Rust servers ask the webhook of `governance.policy_webhook_url`
+The Go, C#, Rust, and TypeScript servers ask the webhook of `governance.policy_webhook_url`
 before a fan-out send, on both the REST route and the browser socket, and once
 more when an approval releases the command
 (`packages/provide-uterm-go/server/routes_fanout_test.go`,
 `packages/provide-uterm-csharp/tests/Provide.Uterm.Tests/FanoutPolicyTests.cs`,
-`packages/provide-uterm-rust/tests/server_policy_webhook.rs`).
-
-The browser-WS row is the one place where "not implemented" is the honest
-answer rather than `unserved`. Python dispatches a `fanout_send` control message
-on the browser socket (`bridge/routes/websockets_browser.py`), Go has
-`server/ws_browser_fanout.go`, and C# has it beside the five fan-out REST routes
-(`Server/UtermServer.Fanout.cs`). TypeScript has no such path: its
-fan-out code is the REST controller module (`src/fanout/controller.ts`), which
-no server mounts, and no browser-WS send path was written at all. It is a
-roadmap gap — see
-[`feature-roadmap.md`](./feature-roadmap.md) § Multi-Session Fan-Out.
+`packages/provide-uterm-rust/tests/server_policy_webhook.rs`,
+`packages/provide-uterm-ts/src/server/fanout.test.ts`).
 
 `conformance/live/scenarios/010_fanout_strict_admission.json` executes the
-strict-default REST contract across the served Python, Go, C#, and Rust
-backends with clients from all five languages.
+strict-default REST contract across all five backends with clients from all
+five languages.
 The harness requires the selected client's registered static capabilities and
 the running server's announcement to contain `fanout.rest.strict` before it
 launches the client. It validates the returned client capabilities again after
-the run. A manually selected TypeScript server therefore produces an explicit
-`unsupported` cell before any client process is launched.
+the run.
 The richer cases that require mid-scenario authorization mutation, policy
 infrastructure, capture lifecycle checks, store concurrency, or deadline
 control are defined by `spec/fanout_security_scenarios.json` and executed by
-`scripts/run_fanout_security_scenarios.py`. TypeScript deliberately does not
-advertise live fan-out until the Node server mounts the route module.
+`scripts/run_fanout_security_scenarios.py`.
 
 ## Hijack control
 
