@@ -240,7 +240,7 @@ class _FakeHub:
     async def touch_activity(self, worker_id: str) -> None:
         self.touch_activity_calls.append(worker_id)
 
-    async def register_worker(self, worker_id: str, ws: Any, *, is_tunnel_worker: bool = False) -> bool:
+    async def register_worker(self, worker_id: str, ws: Any, *, arrival: int) -> bool:
         self.register_worker_calls.append((worker_id, ws))
         return self._prev_was_hijacked
 
