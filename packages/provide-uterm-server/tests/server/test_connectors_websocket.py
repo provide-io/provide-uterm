@@ -388,3 +388,37 @@ class TestWebSocketSessionConnector:
 
         with pytest.raises(ValueError, match="bogus-type"):
             build_connector("sid", "dn", "bogus-type", {})
+
+
+class TestUrlDisplay:
+    """The endpoint is shown to every viewer; what authenticates to it is not."""
+
+    URL = "wss://feeder:hunter2@feed.example:8443/s?token=t0psecret#frag"  # pragma: allowlist secret
+    SHOWN = "wss://***@feed.example:8443/s?***#***"
+
+    async def test_credentials_and_query_never_reach_a_viewer(self) -> None:
+        connector = WebSocketSessionConnector("s", "S", {"url": self.URL})
+        shown = [connector._banner, connector._screen(), await connector.get_analysis()]
+        with patch("websockets.connect", AsyncMock(return_value=MagicMock(remote_address=None))) as connect:
+            await connector.start()
+        shown += [connector._banner, connector._screen()]
+        for text in shown:
+            assert self.SHOWN in text
+            for secret in ("feeder", "hunter2", "t0psecret", "frag"):
+                assert secret not in text
+        # Only the display is masked: the connection still uses the real one.
+        connect.assert_awaited_once_with(self.URL)
+
+    @pytest.mark.parametrize(
+        ("url", "shown"),
+        [
+            ("wss://feed.example/session", "wss://feed.example/session"),
+            ("ws://[2001:db8::1]:443/s", "ws://[2001:db8::1]:443/s"),
+            ("wss://token@feed.example/s", "wss://***@feed.example/s"),
+            ("wss://user:p@ss@feed.example/s", "wss://***@feed.example/s"),
+            ("wss://feed.example?token=x", "wss://feed.example?***"),
+        ],
+    )
+    def test_the_rest_of_the_url_is_left_readable(self, url: str, shown: str) -> None:
+        connector = WebSocketSessionConnector("s", "S", {"url": url})
+        assert connector._banner == f"Connecting to {shown}"
