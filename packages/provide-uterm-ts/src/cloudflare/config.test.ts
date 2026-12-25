@@ -59,6 +59,28 @@ describe("refusing to start", () => {
     expect(() => configFromEnv(record.env)).toThrow(CloudflareConfigError);
   });
 
+  // What a number is not, the reference says in its own runtime's words.
+  const worded = golden.invalid.filter(({ message }) => /^[A-Z]+_/.test(message));
+
+  it.each(worded)("$name, in the reference's words", ({ env, message }) => {
+    expect(() => configFromEnv(env)).toThrow(new CloudflareConfigError(message));
+  });
+
+  it("has the wording of every secret it refuses", () => {
+    expect(worded.filter(({ message }) => message.startsWith("JWT_PUBLIC_KEY_PEM"))).toHaveLength(3);
+  });
+
+  it("counts the characters of a secret, and not what they are stored in", () => {
+    // Each of these takes two of JavaScript's units, and Python's strip() takes a \x1f away.
+    for (const text of ["\u{1f511}".repeat(31), `${"\u{1f511}".repeat(31)}\x1f`]) {
+      expect(() => configFromEnv({ WORKER_BEARER_TOKEN: text })).toThrow(/at least 32 characters/);
+      expect(() => configFromEnv(envWith({ JWT_ALGORITHMS: "HS256", JWT_PUBLIC_KEY_PEM: text }))).toThrow(
+        /at least 32 characters/,
+      );
+    }
+    expect(() => configFromEnv({ WORKER_BEARER_TOKEN: "\u{1f511}".repeat(32) })).not.toThrow();
+  });
+
   it("demands a bearer token at all", () => {
     // A Worker is always internet-facing. There is no loopback to fall back
     // on, so this token is the outermost auth boundary the deployment has.
@@ -141,7 +163,8 @@ describe("refusing to start", () => {
   it("does not mistake a raw shared secret for an asymmetric key", () => {
     // A PEM marker is what makes a key asymmetric. An HMAC secret has none,
     // so refusing it would block a legitimate configuration.
-    expect(() => configFromEnv(envWith({ JWT_ALGORITHMS: "HS256", JWT_PUBLIC_KEY_PEM: "sekrit" }))).not.toThrow();
+    const env = validCase("an HMAC algorithm with a raw secret")?.env as Record<string, string>;
+    expect(configFromEnv(env).jwt.public_key_pem).toBe(env.JWT_PUBLIC_KEY_PEM);
   });
 
   it("refuses a numeric setting that is not a number", () => {

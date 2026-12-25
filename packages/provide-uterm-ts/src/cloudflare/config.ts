@@ -89,15 +89,15 @@ export interface CloudflareConfig {
 export class CloudflareConfigError extends Error {}
 
 /**
- * The shortest worker bearer token that will be accepted.
+ * The shortest worker bearer token, or HMAC secret, that will be accepted.
  *
  * Thirty-two characters is roughly 128 bits of entropy across the common
  * encodings — raw bytes, hex, base64.
  */
-export const MIN_BEARER_TOKEN_CHARS = 32;
+export const MIN_SECRET_CHARS = 32;
 
-/** Tokens an operator might plausibly have left in by mistake. */
-const PLACEHOLDER_BEARER_VALUES: ReadonlySet<string> = new Set([
+/** Secrets an operator might plausibly have left in by mistake. */
+const PLACEHOLDER_SECRET_VALUES: ReadonlySet<string> = new Set([
   "change-me",
   "changeme",
   "placeholder",
@@ -119,7 +119,7 @@ const PLACEHOLDER_BEARER_VALUES: ReadonlySet<string> = new Set([
  * Kept compound deliberately: a bare "token" as a substring would reject
  * legitimate high-entropy material that happens to contain it.
  */
-const PLACEHOLDER_BEARER_MARKERS: readonly string[] = [
+const PLACEHOLDER_SECRET_MARKERS: readonly string[] = [
   "change-me",
   "changeme",
   "placeholder",
@@ -132,31 +132,33 @@ const PLACEHOLDER_BEARER_MARKERS: readonly string[] = [
 const TRUTHY: ReadonlySet<string> = new Set(["1", "true", "yes", "y", "on"]);
 
 /**
- * Refuse a placeholder or low-entropy worker bearer token.
+ * Refuse a placeholder or low-entropy value of a setting that is a secret.
  *
  * Applied unconditionally, not only in production: a Worker is always
- * internet-facing, so this token is an edge auth boundary whatever the
- * environment claims.
+ * internet-facing, so the token workers present and the secret JWTs are signed
+ * with are an edge auth boundary whatever the environment claims.
  *
- * @throws {CloudflareConfigError} On a known placeholder or a short token.
+ * @throws {CloudflareConfigError} On a known placeholder or a short secret.
  */
-function rejectWeakBearerToken(value: string): void {
-  const text = value.trim();
+function rejectWeakSecret(name: string, value: string, purpose: string): void {
+  const text = pyStrip(value);
   const lowered = text.toLowerCase();
-  if (PLACEHOLDER_BEARER_VALUES.has(lowered) || PLACEHOLDER_BEARER_MARKERS.some((marker) => lowered.includes(marker))) {
+  if (PLACEHOLDER_SECRET_VALUES.has(lowered) || PLACEHOLDER_SECRET_MARKERS.some((marker) => lowered.includes(marker))) {
     throw new CloudflareConfigError(
-      "WORKER_BEARER_TOKEN uses a known placeholder value. Set a high-entropy runtime " +
+      `${name} uses a known placeholder value. Set a high-entropy runtime ` +
         "token (e.g. `python -c 'import secrets; print(secrets.token_urlsafe(32))'`).",
     );
   }
-  if (text.length < MIN_BEARER_TOKEN_CHARS) {
+  if ([...text].length < MIN_SECRET_CHARS) {
     throw new CloudflareConfigError(
-      `WORKER_BEARER_TOKEN must be at least ${MIN_BEARER_TOKEN_CHARS} characters of ` +
-        "high-entropy material. CF Workers are always internet-facing, so the worker " +
-        "bearer token is an edge auth boundary — use a long random token.",
+      `${name} must be at least ${MIN_SECRET_CHARS} characters of ` +
+        `high-entropy material. CF Workers are always internet-facing, so the ${purpose}`,
     );
   }
 }
+
+/** Whether `algorithm` signs with a shared secret. */
+const isHmac = (algorithm: string): boolean => HMAC_ALGORITHMS.has(algorithm);
 
 /**
  * Refuse a JWT configuration that invites algorithm confusion.
@@ -173,10 +175,10 @@ function rejectJwtAlgorithmConfusion(
   publicKeyPem: string | null,
   jwksUrl: string | null,
 ): void {
-  if (!algorithms.some((algorithm) => HMAC_ALGORITHMS.has(algorithm))) {
+  if (!algorithms.some(isHmac)) {
     return;
   }
-  const hasAsymmetricAlgorithm = algorithms.some((algorithm) => !HMAC_ALGORITHMS.has(algorithm));
+  const hasAsymmetricAlgorithm = !algorithms.every(isHmac);
   const hasAsymmetricKey = (jwksUrl !== null && jwksUrl !== "") || isPublicKeyText(publicKeyPem ?? "");
   if (hasAsymmetricAlgorithm || hasAsymmetricKey) {
     throw new CloudflareConfigError(
@@ -298,7 +300,7 @@ function readRoleMap(raw: string | null): Record<string, string> {
  * Read a configuration from a Worker environment.
  *
  * @throws {CloudflareConfigError} On any configuration that must not be
- *   started with — a weak bearer token, an open auth mode, a JWT setup that
+ *   started with — a weak secret, an open auth mode, a JWT setup that
  *   invites algorithm confusion, or a numeric setting that is not a number.
  */
 export function configFromEnv(env: unknown): CloudflareConfig {
@@ -344,12 +346,24 @@ export function configFromEnv(env: unknown): CloudflareConfig {
     jwt_service_token_admin: readBoolean(get("JWT_SERVICE_TOKEN_ADMIN"), false),
   };
   rejectJwtAlgorithmConfusion(jwt.algorithms, jwt.public_key_pem, jwt.jwks_url);
+  // Whoever guesses the secret of an HMAC signs tokens for anybody.
+  if (publicKeyPem !== null && jwt.algorithms.some(isHmac)) {
+    rejectWeakSecret(
+      "JWT_PUBLIC_KEY_PEM",
+      publicKeyPem,
+      "secret tokens are signed with is an edge auth boundary — use a long random secret.",
+    );
+  }
 
   const workerBearerToken = get("WORKER_BEARER_TOKEN") || null;
   if (workerBearerToken === null) {
     throw new CloudflareConfigError("WORKER_BEARER_TOKEN is required when AUTH_MODE='jwt'");
   }
-  rejectWeakBearerToken(workerBearerToken);
+  rejectWeakSecret(
+    "WORKER_BEARER_TOKEN",
+    workerBearerToken,
+    "worker bearer token is an edge auth boundary — use a long random token.",
+  );
 
   const securityModeRaw = (get("SECURITY_MODE") ?? "strict").trim().toLowerCase() || "strict";
   // Unrecognised falls back to the safe end, so a typo cannot quietly loosen
