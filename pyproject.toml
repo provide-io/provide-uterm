@@ -933,6 +933,9 @@ pytest_add_cli_args_test_selection = [
     "packages/provide-uterm-server/tests/server/test_factory_wiring_kill.py",
     "packages/provide-uterm-server/tests/server/test_factory_lifespan_kill.py",
     "packages/provide-uterm-server/tests/server/test_factory_components_kill.py",
+    # Every reader of the events (ring, long-poll, SSE, hijack route, webhooks)
+    # against the output policy of its role, in process and without a socket.
+    "packages/provide-uterm-server/tests/server/test_event_output_policy.py",
     # router_behavioral.py — the ring bound, the cps/jitter arithmetic (the old
     #   assertions were `>= 0.0`, true for every mutant of them), and the audit
     #   deny path.

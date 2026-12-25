@@ -375,6 +375,10 @@ async def test_snapshot_bool_event_seq_is_never_adopted_as_the_served_seq(monkey
 # ---------------------------------------------------------------------------
 
 
+#: Whoever reads the events: the output policy is asked about this request.
+_REQUEST: Any = object()
+
+
 class _EventsMissingSessionHub:
     """Only ``get_rest_session`` is defined."""
 
@@ -386,7 +390,7 @@ class _EventsMissingSessionHub:
 async def test_events_missing_session_returns_exact_404() -> None:
     """Kills mutmut_7 (error body replaced with ``None``) and mutmut_11-15
     (the ``"error"`` key or message mangled/case-flipped)."""
-    resp = await _run(_hijack_events(_EventsMissingSessionHub(), WID, HID, 0, 200))
+    resp = await _run(_hijack_events(_EventsMissingSessionHub(), _REQUEST, WID, HID, 0, 200))
     _assert_invalid_session_404(resp)
 
 
@@ -414,6 +418,15 @@ class _EventsHub:
         assert limit == self._limit, f"get_hijack_events_data got limit={limit!r}"
         self.calls.append((worker_id, hijack_id, hs, after_seq, limit))
         return self._events_data
+
+    @property
+    def router(self) -> _EventsHub:
+        return self
+
+    async def redact_events_for_recipient(self, worker_id: str, events: list[Any], recipient: Any) -> list[Any]:
+        assert worker_id == WID
+        assert recipient is _REQUEST
+        return [f"{event} as the caller may read it" for event in events]
 
 
 async def test_events_builds_exact_response_from_events_data(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -459,7 +472,7 @@ async def test_events_builds_exact_response_from_events_data(monkeypatch: pytest
     events_data = {"rows": ["e1", "e2"], "latest_seq": 42, "min_event_seq": 5, "fresh_expires": 150.0}
     hub = _EventsHub(hs=hs, after_seq=7, limit=55, events_data=events_data)
 
-    result = await _run(_hijack_events(hub, WID, HID, 7, 55))
+    result = await _run(_hijack_events(hub, _REQUEST, WID, HID, 7, 55))
 
     assert hub.calls == [(WID, HID, hs, 7, 55)]
     assert calls == [
@@ -469,7 +482,7 @@ async def test_events_builds_exact_response_from_events_data(monkeypatch: pytest
             "after_seq": 7,
             "latest_seq": 42,
             "min_event_seq": 5,
-            "events": ["e1", "e2"],
+            "events": ["e1 as the caller may read it", "e2 as the caller may read it"],
             "limit": 55,
             "lease_expires_at": 1050.0,  # _mono_to_wall(150.0) == NOW + (150.0 - MONO)
         }
@@ -507,7 +520,7 @@ async def test_register_rest_routes_registers_exact_routes_and_forwards_hub(monk
 
     heartbeat_calls: list[tuple[Any, str, str, Any]] = []
     snapshot_calls: list[tuple[Any, Any, str, str, int]] = []
-    events_calls: list[tuple[Any, str, str, int, int]] = []
+    events_calls: list[tuple[Any, Any, str, str, int, int]] = []
 
     async def fake_heartbeat(hub: Any, worker_id: str, hijack_id: str, request: Any) -> Any:
         heartbeat_calls.append((hub, worker_id, hijack_id, request))
@@ -517,8 +530,10 @@ async def test_register_rest_routes_registers_exact_routes_and_forwards_hub(monk
         snapshot_calls.append((hub, request, worker_id, hijack_id, wait_ms))
         return {"ok": "snapshot"}
 
-    async def fake_events(hub: Any, worker_id: str, hijack_id: str, after_seq: int, limit: int) -> Any:
-        events_calls.append((hub, worker_id, hijack_id, after_seq, limit))
+    async def fake_events(
+        hub: Any, http_request: Any, worker_id: str, hijack_id: str, after_seq: int, limit: int
+    ) -> Any:
+        events_calls.append((hub, http_request, worker_id, hijack_id, after_seq, limit))
         return {"ok": "events"}
 
     monkeypatch.setattr(rest, "_hijack_heartbeat", fake_heartbeat)
@@ -561,6 +576,6 @@ async def test_register_rest_routes_registers_exact_routes_and_forwards_hub(monk
     assert result == {"ok": "snapshot"}
 
     events_endpoint = routes_by_path["/worker/{worker_id}/hijack/{hijack_id}/events"].endpoint
-    result = await _run(events_endpoint(worker_id="w1", hijack_id="h1", after_seq=3, limit=9))
-    assert events_calls == [(sentinel_hub, "w1", "h1", 3, 9)]
+    result = await _run(events_endpoint(http_request=_REQUEST, worker_id="w1", hijack_id="h1", after_seq=3, limit=9))
+    assert events_calls == [(sentinel_hub, _REQUEST, "w1", "h1", 3, 9)]
     assert result == {"ok": "events"}

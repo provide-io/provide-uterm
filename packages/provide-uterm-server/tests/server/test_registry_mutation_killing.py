@@ -831,7 +831,7 @@ class TestPassThroughReads:
         reg = _make_registry()
         result = await reg.events("a", limit=42)
         assert result == [{"ev": 1}]
-        reg._hub.get_recent_events.assert_awaited_once_with("a", 42)
+        reg._hub.get_recent_events.assert_awaited_once_with("a", 42, None)
 
     async def test_force_release_hijack_delegates(self) -> None:
         reg = _make_registry()
@@ -962,7 +962,7 @@ class TestWatchSessionEvents:
         reg = _make_registry(hub=hub)
         result = await reg.watch_session_events("a", max_events=9)
         assert result == {"events": [{"r": 1}], "dropped_count": 0, "timed_out": False}
-        hub.get_recent_events.assert_awaited_once_with("a", limit=9)
+        hub.get_recent_events.assert_awaited_once_with("a", limit=9, recipient=None)
 
     async def test_collects_until_sentinel(self) -> None:
         bus, _sub = _bus_with([{"e": 1}, {"e": 2}, None], dropped=3)
@@ -989,6 +989,45 @@ class TestWatchSessionEvents:
         reg = _make_registry(hub=_make_hub(event_bus=bus))
         await asyncio.wait_for(reg.watch_session_events("a", event_types=["snapshot"], pattern=r"\$"), timeout=5.0)
         bus.watch.assert_called_once_with("a", event_types=["snapshot"], pattern=r"\$")
+
+
+class _View:
+    """Shows ``keep`` events, marked as seen through the view."""
+
+    async def show(self, event: dict[str, Any]) -> dict[str, Any] | None:
+        return {**event, "shown": True} if event["keep"] else None
+
+
+def _viewed_registry(items: list[Any]) -> tuple[Any, MagicMock]:
+    bus, _sub = _bus_with(items)
+    hub = _make_hub(event_bus=bus)
+    hub.router.event_view = AsyncMock(return_value=_View())
+    return _make_registry(hub=hub), hub
+
+
+class TestAReadersView:
+    """With a recipient, what it may see decides, and its pattern is the view's to apply."""
+
+    async def test_long_poll(self) -> None:
+        reg, hub = _viewed_registry([{"keep": False}, {"keep": True, "n": 1}, {"keep": True, "n": 2}, None])
+        result = await asyncio.wait_for(reg.watch_session_events("a", pattern="p", recipient="who"), timeout=5.0)
+        assert result["events"] == [{"keep": True, "n": 1, "shown": True}, {"keep": True, "n": 2, "shown": True}]
+        hub.router.event_view.assert_awaited_once_with("a", "who", "p")
+        hub.event_bus.watch.assert_called_once_with("a", event_types=None, pattern=None)
+
+    async def test_stream(self) -> None:
+        reg, hub = _viewed_registry([{"keep": False}, {"keep": True}, None])
+        chunks = await _collect_sse(reg.stream_session_events("a", pattern="p", recipient="who"))
+        assert chunks == ['data: {"keep": true, "shown": true}\n\n', 'data: {"type":"worker_disconnected"}\n\n']
+        hub.router.event_view.assert_awaited_once_with("a", "who", "p")
+        hub.event_bus.watch.assert_called_once_with("a", event_types=None, pattern=None)
+
+    async def test_the_ring(self) -> None:
+        reg = _make_registry(hub=_make_hub(event_bus=None))
+        await reg.events("a", limit=3, recipient="who")
+        reg._hub.get_recent_events.assert_awaited_once_with("a", 3, "who")
+        await reg.watch_session_events("a", max_events=4, recipient="who")
+        reg._hub.get_recent_events.assert_awaited_with("a", limit=4, recipient="who")
 
 
 # ===========================================================================

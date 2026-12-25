@@ -112,7 +112,10 @@ def webhook_capability_handlers() -> dict[str, Callable[..., object]]:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         secret = payload.get("secret")
 
-        event_bus = getattr(request.app.state.uterm_hub, "event_bus", None)
+        hub = request.app.state.uterm_hub
+        event_bus = getattr(hub, "event_bus", None)
+        # The endpoint reads the session as whoever registered it may.
+        view = await hub.router.event_view(session_id, request, pattern)
         cfg = await manager.register(
             session_id,
             checked_url,
@@ -120,6 +123,7 @@ def webhook_capability_handlers() -> dict[str, Callable[..., object]]:
             pattern=pattern,
             secret=secret,
             event_bus=event_bus,
+            view=view,
         )
         return {
             "webhook_id": cfg.webhook_id,

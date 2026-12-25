@@ -1,4 +1,293 @@
 {
+  "event_readers": {
+    "cases": [
+      {
+        "name": "a viewer",
+        "pattern": null,
+        "policy": {
+          "viewer": [
+            {
+              "pattern": "SECRET-[0-9]+",
+              "replacement": "[hidden]"
+            }
+          ]
+        },
+        "role": "viewer",
+        "seen": [
+          {
+            "data": {
+              "data": "code [hidden]"
+            },
+            "type": "term"
+          },
+          {
+            "data": {
+              "event_seq": 2,
+              "prompt_detected": {
+                "matched": "[hidden]",
+                "prompt_id": "login"
+              },
+              "prompt_id": "login",
+              "raw_tail": "code [hidden]",
+              "screen": "code [hidden]",
+              "type": "snapshot"
+            },
+            "type": "snapshot"
+          },
+          {
+            "data": {
+              "formatted": "saw [hidden]",
+              "raw": {
+                "found": [
+                  "[hidden]"
+                ]
+              }
+            },
+            "type": "analysis"
+          },
+          {
+            "data": {
+              "level": 2,
+              "text": "[hidden] is shown"
+            },
+            "type": "annotation"
+          },
+          {
+            "data": {
+              "owner": "alice"
+            },
+            "type": "hijack_step"
+          }
+        ]
+      },
+      {
+        "name": "an operator",
+        "pattern": null,
+        "policy": {
+          "viewer": [
+            {
+              "pattern": "SECRET-[0-9]+",
+              "replacement": "[hidden]"
+            }
+          ]
+        },
+        "role": "operator",
+        "seen": [
+          {
+            "data": {
+              "data": "code SECRET-1"
+            },
+            "type": "term"
+          },
+          {
+            "data": {
+              "event_seq": 2,
+              "prompt_detected": {
+                "matched": "SECRET-1",
+                "prompt_id": "login"
+              },
+              "prompt_id": "login",
+              "raw_tail": "code SECRET-1",
+              "screen": "code SECRET-1",
+              "type": "snapshot"
+            },
+            "type": "snapshot"
+          },
+          {
+            "data": {
+              "formatted": "saw SECRET-1",
+              "raw": {
+                "found": [
+                  "SECRET-1"
+                ]
+              }
+            },
+            "type": "analysis"
+          },
+          {
+            "data": {
+              "level": 2,
+              "text": "SECRET-1 is shown"
+            },
+            "type": "annotation"
+          },
+          {
+            "data": {
+              "owner": "alice"
+            },
+            "type": "hijack_step"
+          }
+        ]
+      },
+      {
+        "name": "no policy",
+        "pattern": null,
+        "policy": null,
+        "role": "viewer",
+        "seen": [
+          {
+            "data": {
+              "data": "code SECRET-1"
+            },
+            "type": "term"
+          },
+          {
+            "data": {
+              "event_seq": 2,
+              "prompt_detected": {
+                "matched": "SECRET-1",
+                "prompt_id": "login"
+              },
+              "prompt_id": "login",
+              "raw_tail": "code SECRET-1",
+              "screen": "code SECRET-1",
+              "type": "snapshot"
+            },
+            "type": "snapshot"
+          },
+          {
+            "data": {
+              "formatted": "saw SECRET-1",
+              "raw": {
+                "found": [
+                  "SECRET-1"
+                ]
+              }
+            },
+            "type": "analysis"
+          },
+          {
+            "data": {
+              "level": 2,
+              "text": "SECRET-1 is shown"
+            },
+            "type": "annotation"
+          },
+          {
+            "data": {
+              "owner": "alice"
+            },
+            "type": "hijack_step"
+          }
+        ]
+      },
+      {
+        "name": "a viewer's pattern matches what is hidden",
+        "pattern": "SECRET",
+        "policy": {
+          "viewer": [
+            {
+              "pattern": "SECRET-[0-9]+",
+              "replacement": "[hidden]"
+            }
+          ]
+        },
+        "role": "viewer",
+        "seen": []
+      },
+      {
+        "name": "a viewer's pattern matches the replacement",
+        "pattern": "hidden",
+        "policy": {
+          "viewer": [
+            {
+              "pattern": "SECRET-[0-9]+",
+              "replacement": "[hidden]"
+            }
+          ]
+        },
+        "role": "viewer",
+        "seen": [
+          {
+            "data": {
+              "event_seq": 2,
+              "prompt_detected": {
+                "matched": "[hidden]",
+                "prompt_id": "login"
+              },
+              "prompt_id": "login",
+              "raw_tail": "code [hidden]",
+              "screen": "code [hidden]",
+              "type": "snapshot"
+            },
+            "type": "snapshot"
+          }
+        ]
+      },
+      {
+        "name": "an operator's pattern matches what is shown",
+        "pattern": "SECRET",
+        "policy": {
+          "viewer": [
+            {
+              "pattern": "SECRET-[0-9]+",
+              "replacement": "[hidden]"
+            }
+          ]
+        },
+        "role": "operator",
+        "seen": [
+          {
+            "data": {
+              "event_seq": 2,
+              "prompt_detected": {
+                "matched": "SECRET-1",
+                "prompt_id": "login"
+              },
+              "prompt_id": "login",
+              "raw_tail": "code SECRET-1",
+              "screen": "code SECRET-1",
+              "type": "snapshot"
+            },
+            "type": "snapshot"
+          }
+        ]
+      }
+    ],
+    "published": [
+      {
+        "data": {
+          "data": "code SECRET-1"
+        },
+        "type": "term"
+      },
+      {
+        "data": {
+          "prompt_detected": {
+            "matched": "SECRET-1",
+            "prompt_id": "login"
+          },
+          "raw_tail": "code SECRET-1",
+          "screen": "code SECRET-1"
+        },
+        "type": "snapshot"
+      },
+      {
+        "data": {
+          "formatted": "saw SECRET-1",
+          "raw": {
+            "found": [
+              "SECRET-1"
+            ]
+          }
+        },
+        "type": "analysis"
+      },
+      {
+        "data": {
+          "level": 2,
+          "text": "SECRET-1 is shown"
+        },
+        "type": "annotation"
+      },
+      {
+        "data": {
+          "owner": "alice"
+        },
+        "type": "hijack_step"
+      }
+    ]
+  },
   "hijack_snapshot": [
     {
       "name": "an operator under a policy",

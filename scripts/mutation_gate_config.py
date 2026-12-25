@@ -179,6 +179,9 @@ BRIDGE_HUB_MUTATION_TESTS: Final[tuple[str, ...]] = (
     "packages/provide-uterm-server/tests/bridge/test_rest_gui.py",
     "packages/provide-uterm-server/tests/bridge/test_rest_gui_mutation_killing.py",
     "packages/provide-uterm-server/tests/server/test_gui_routes_integration.py",
+    # Every reader of the events (ring, long-poll, SSE, hijack route, webhooks)
+    # against the output policy of its role, in process and without a socket.
+    "packages/provide-uterm-server/tests/server/test_event_output_policy.py",
     "packages/provide-uterm-server/tests/server/test_gui_principal_bind.py",
     "packages/provide-uterm-server/tests/bridge/test_browser_handlers_mutations.py",
     "packages/provide-uterm-server/tests/bridge/test_browser_handlers_coverage.py",

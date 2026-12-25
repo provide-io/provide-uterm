@@ -329,6 +329,7 @@ async def _hijack_snapshot(
 
 async def _hijack_events(
     hub: TermHub,
+    http_request: Request,
     worker_id: str,
     hijack_id: str,
     after_seq: int,
@@ -339,7 +340,7 @@ async def _hijack_events(
     if hs is None:
         return JSONResponse({"error": "Invalid or expired hijack session."}, status_code=404)
     events_data = await hub.get_hijack_events_data(worker_id, hijack_id, hs, after_seq, limit)
-    rows = events_data["rows"]
+    rows = await hub.router.redact_events_for_recipient(worker_id, events_data["rows"], http_request)
     latest_seq = events_data["latest_seq"]
     min_event_seq = events_data["min_event_seq"]
     fresh_expires = events_data["fresh_expires"]
@@ -560,12 +561,13 @@ def register_rest_routes(hub: TermHub, router: APIRouter) -> None:
 
     @router.get("/worker/{worker_id}/hijack/{hijack_id}/events")
     async def hijack_events(
+        http_request: Request,
         worker_id: str = Path(pattern=r"^[\w\-]+$"),
         hijack_id: str = Path(pattern=r"^[0-9a-f\-]{1,64}$"),
         after_seq: int = Query(default=0, ge=0),
         limit: int = Query(default=200, ge=1, le=2000),
     ) -> Any:
-        return await _hijack_events(hub, worker_id, hijack_id, after_seq, limit)
+        return await _hijack_events(hub, http_request, worker_id, hijack_id, after_seq, limit)
 
     @router.post("/worker/{worker_id}/hijack/{hijack_id}/send")
     async def hijack_send(

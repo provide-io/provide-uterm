@@ -426,7 +426,7 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         definition = await session_definition(request, session_id)
         if not await az.can_read_session(p, definition):
             raise HTTPException(status_code=403, detail="insufficient privileges")
-        return await registry(request).events(session_id, limit=limit)
+        return await registry(request).events(session_id, limit=limit, recipient=request)
 
     async def watch_events(
         request: Request,
@@ -447,6 +447,7 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
             event_types=event_types.split(",") if event_types else None,
             pattern=watch_pattern(pattern),
             max_events=max_events,
+            recipient=request,
         )
 
     async def recording(request: Request, session_id: SessionId) -> dict[str, Any]:

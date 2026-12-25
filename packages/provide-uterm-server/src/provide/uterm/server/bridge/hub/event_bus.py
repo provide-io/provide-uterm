@@ -181,13 +181,8 @@ class EventBus:
         """Filter and enqueue *event* to a single subscription."""
         if sub.event_types is not None and event.get("type") not in sub.event_types:
             return
-        if sub.pattern is not None:
-            screen = event.get("data", {}).get("screen", "")
-            if not isinstance(screen, str):
-                screen = str(screen)
-            screen = screen[: self._max_match_input_chars]
-            if not sub.pattern.search(screen):
-                return
+        if sub.pattern is not None and not screen_matches(event, sub.pattern, self._max_match_input_chars):
+            return
         if fitted_by_cap is None:
             fitted = _fit_item_to_bytes({"worker_id": worker_id, **event}, sub.max_queue_bytes)
         else:
@@ -382,6 +377,13 @@ def _fit_item_to_bytes(item: dict[str, Any], max_bytes: int) -> tuple[dict[str, 
         else:
             high = keep - 1
     return best
+
+
+def screen_matches(
+    event: dict[str, Any], pattern: re.Pattern[str], max_chars: int = _DEFAULT_MAX_MATCH_INPUT_CHARS
+) -> bool:
+    """Whether *pattern* occurs in the screen *event* carries; one without has an empty screen."""
+    return pattern.search(str(event.get("data", {}).get("screen", ""))[:max_chars]) is not None
 
 
 def _compile_pattern(

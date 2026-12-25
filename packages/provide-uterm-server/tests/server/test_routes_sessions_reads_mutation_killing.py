@@ -305,7 +305,7 @@ class TestEvents:
 
         await _call("sessions.events", req, _SID, limit=42)
 
-        reg.events.assert_awaited_once_with(_SID, limit=42)
+        reg.events.assert_awaited_once_with(_SID, limit=42, recipient=req)
 
     async def test_the_default_limit_is_one_hundred(self) -> None:
         reg = _registry()
@@ -313,7 +313,7 @@ class TestEvents:
 
         await _call("sessions.events", req, _SID)
 
-        reg.events.assert_awaited_once_with(_SID, limit=100)
+        reg.events.assert_awaited_once_with(_SID, limit=100, recipient=req)
 
     async def test_an_unreadable_session_is_a_403(self) -> None:
         req = _request(registry=_registry(), authz_obj=_authz(can_read=False))
@@ -345,6 +345,7 @@ class TestWatchEvents:
             event_types=["send", "read"],
             pattern="boom",
             max_events=7,
+            recipient=req,
         )
 
     async def test_the_event_type_filter_is_split_on_commas(self) -> None:
@@ -391,6 +392,7 @@ class TestWatchEvents:
             "event_types": None,
             "pattern": None,
             "max_events": 50,
+            "recipient": req,
         }
 
 

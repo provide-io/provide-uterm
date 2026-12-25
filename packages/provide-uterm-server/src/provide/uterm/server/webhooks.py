@@ -64,6 +64,7 @@ from provide.uterm.server.tracing import inject_trace_context
 
 if TYPE_CHECKING:
     from provide.uterm.server.bridge.hub import EventBus
+    from provide.uterm.server.bridge.hub.event_view import EventView
 
 from provide.uterm.server.bridge.hub.event_bus import _compile_pattern
 
@@ -280,6 +281,7 @@ class WebhookManager:
         pattern: str | None = None,
         secret: str | None = None,
         event_bus: EventBus | None = None,
+        view: EventView | None = None,
     ) -> WebhookConfig:
         """Register a webhook and start its background delivery task.
 
@@ -291,6 +293,8 @@ class WebhookManager:
             secret: HMAC-SHA256 signing key.  ``None`` = no signature.
             event_bus: EventBus instance to subscribe to.  When ``None``
                 the delivery task exits immediately (graceful no-op).
+            view: How whoever registers it may see the session, *pattern*
+                included.  ``None`` = no output policy applies.
         """
         # In a thread: the resolver it may wait for must not stop the server.
         url = await asyncio.to_thread(self.validate_url, url)
@@ -304,7 +308,7 @@ class WebhookManager:
             secret=secret,
         )
         self._webhooks[cfg.webhook_id] = cfg
-        task = asyncio.create_task(self._delivery_loop(cfg, event_bus))
+        task = asyncio.create_task(self._delivery_loop(cfg, event_bus, view))
         task.add_done_callback(
             lambda t: (
                 logger.error(
@@ -355,7 +359,9 @@ class WebhookManager:
     # Delivery internals
     # ------------------------------------------------------------------
 
-    async def _delivery_loop(self, cfg: WebhookConfig, event_bus: EventBus | None) -> None:
+    async def _delivery_loop(
+        self, cfg: WebhookConfig, event_bus: EventBus | None, view: EventView | None = None
+    ) -> None:
         """Background task: subscribe to EventBus and POST each event."""
         if event_bus is None:
             return
@@ -364,7 +370,7 @@ class WebhookManager:
         async with event_bus.watch(
             cfg.session_id,
             event_types=event_types,
-            pattern=cfg.pattern,
+            pattern=cfg.pattern if view is None else None,
         ) as sub:
             while True:
                 try:
@@ -373,6 +379,15 @@ class WebhookManager:
                     return
                 if item is None:  # worker disconnected sentinel
                     return
+                if view is not None:
+                    try:
+                        item = await view.show(item)
+                    except Exception as exc:
+                        # What must be hidden is not known, so nothing is sent.
+                        logger.warning("webhook_output_policy_failed webhook_id=%s error=%s", cfg.webhook_id, exc)
+                        continue
+                    if item is None:
+                        continue
                 await self._deliver(cfg, item)
 
     def _refuse_loopback_while_tunnel_shared(self, cfg: WebhookConfig, addresses: tuple[str, ...]) -> bool:
