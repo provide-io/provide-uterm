@@ -126,6 +126,22 @@ class TestCaptureOwnerHook:
             assert call.args[3] == "pam-alice-capture-1234-98765"  # session_id positional
 
 
+async def test_nobody_is_asked_about_a_session_that_was_not_created() -> None:
+    # It would answer for a login with no session, or for another session that has the id.
+    cfg = _make_cfg(
+        capture_owner="hook",
+        capture_owner_hook_url="http://127.0.0.1:8787/hook",
+        capture_owner_hook_secret="a" * 32,
+    )
+    registry = MagicMock(create_session=AsyncMock(side_effect=ValueError("session already exists")))
+    with patch.object(pam_integration, "_resolve_owner_via_hook", AsyncMock()) as hook:
+        await _create_capture_session(_make_event(), cfg, registry, "pam-alice-capture-1234-98765")
+        hook.assert_not_called()
+        registry.create_session.side_effect = None
+        await _create_capture_session(_make_event(), cfg, registry, "pam-alice-capture-1234-98765")
+        hook.assert_called_once()
+
+
 # ── _resolve_owner_via_hook ──────────────────────────────────────────────────
 
 

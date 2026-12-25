@@ -538,10 +538,10 @@ async def _create_capture_session(
     }
     if owner is not None:
         payload["owner"] = owner
-    await _safe_create(registry, payload)
+    created = await _safe_create(registry, payload)
 
     # ── hook (capture_owner = "hook") ────────────────────────────────────────
-    if pam_cfg.capture_owner == "hook":
+    if created and pam_cfg.capture_owner == "hook":
         task = asyncio.create_task(
             _resolve_owner_via_hook(
                 ev,
@@ -699,13 +699,15 @@ def capture_socket_allowed(capture_socket: str, pam_cfg: PamConfig) -> bool:
 # ── helpers ───────────────────────────────────────────────────────────────────
 
 
-async def _safe_create(registry: SessionRegistry, payload: dict[str, object]) -> None:
+async def _safe_create(registry: SessionRegistry, payload: dict[str, object]) -> bool:
     session_id = str(payload.get("session_id", ""))
     try:
         await registry.create_session(payload)
-        logger.info("pam_session_created session_id=%s", session_id)
     except Exception as exc:
         logger.warning("pam_session_create_failed session_id=%s error=%s", session_id, exc)
+        return False
+    logger.info("pam_session_created session_id=%s", session_id)
+    return True
 
 
 def _get_runtime(registry: SessionRegistry, session_id: str) -> object | None:
