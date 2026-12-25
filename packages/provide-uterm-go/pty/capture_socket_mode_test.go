@@ -7,9 +7,13 @@ package pty
 
 import (
 	"context"
+	"errors"
 	"math"
+	"net"
 	"os"
-	"sync"
+	"path/filepath"
+	"strconv"
+	"syscall"
 	"testing"
 )
 
@@ -73,9 +77,9 @@ func TestCheckSocketModeRefusesWhatIsNotAnInteger(t *testing.T) {
 // not set itself shows, and answers the socket's permissions.
 func boundPerms(t *testing.T, s *CaptureSocket) os.FileMode {
 	t.Helper()
-	prev := umaskSet(0)
+	prev := syscall.Umask(0)
 	err := s.Start()
-	umaskSet(prev)
+	syscall.Umask(prev)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,13 +111,6 @@ func TestCaptureSocketAskedForOwnerAndGroupIsBoundSo(t *testing.T) {
 	}
 }
 
-// The umask the bind runs under leaves exactly the mode's bits.
-func TestCaptureSocketBindUmask(t *testing.T) {
-	if captureBindUmask(0o600) != 0o177 || captureBindUmask(0o660) != 0o117 {
-		t.Fatalf("umasks = %o, %o", captureBindUmask(0o600), captureBindUmask(0o660))
-	}
-}
-
 // A mode the socket would not be bound with is refused before anything is.
 func TestCaptureSocketRefusesAModeBeforeBinding(t *testing.T) {
 	path := shortSocketPath(t)
@@ -142,9 +139,9 @@ func TestCaptureConnectorBindsWithItsMode(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		prev := umaskSet(0)
+		prev := syscall.Umask(0)
 		err = c.Start(context.Background())
-		umaskSet(prev)
+		syscall.Umask(prev)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -174,68 +171,82 @@ func TestCaptureConnectorRefusesAModeItWouldNotBind(t *testing.T) {
 	}
 }
 
-// The umask is process-wide. Two Starts setting and restoring it at once
-// interleave: the second reads the first's bind umask as the one to restore
-// and leaves it behind for every file the server creates afterwards (at 0o660,
-// 0o117: wider than a service's 0o077 in the group bits). Concurrent Starts, of
-// capture sockets and the notify socket together, leave it as it was.
-func TestConcurrentStartsLeaveTheProcessUmaskAsItWas(t *testing.T) {
-	prev := umaskSet(0o077)
-	defer umaskSet(prev)
-	for round := 0; round < 20; round++ {
-		var wg sync.WaitGroup
-		sockets := make([]*CaptureSocket, 16)
-		for i := range sockets {
-			s, err := NewCaptureSocketWithMode(shortSocketPath(t), OwnerAndGroupSocketMode)
-			if err != nil {
-				t.Fatal(err)
+// The umask is the whole process's: were it changed for a bind, a directory that
+// another goroutine makes meanwhile could not be entered.
+func TestBindingASocketLeavesOtherFilesAlone(t *testing.T) {
+	stop, made := make(chan struct{}), make(chan error, 1)
+	root := t.TempDir()
+	go func() {
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				made <- nil
+				return
+			default:
 			}
-			sockets[i] = s
+			if err := os.MkdirAll(filepath.Join(root, strconv.Itoa(i), "below"), 0o700); err != nil {
+				made <- err
+				return
+			}
 		}
-		notify, err := NewPamNotifyListener(shortSocketPath(t), nil)
+	}()
+	for range 200 {
+		s, err := NewCaptureSocketWithMode(shortSocketPath(t), OwnerAndGroupSocketMode)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, s := range sockets {
-			wg.Add(1)
-			go func() { defer wg.Done(); _ = s.Start() }()
-		}
-		wg.Add(1)
-		go func() { defer wg.Done(); _ = notify.Start(context.Background(), func(context.Context, PamEvent) {}) }()
-		wg.Wait()
-		after := umaskSet(0o077)
-		for _, s := range sockets {
-			_ = s.Stop()
-		}
-		_ = notify.Stop(context.Background())
-		if after != 0o077 {
-			t.Fatalf("round %d: umask left at %o, want 077", round, after)
-		}
-	}
-}
-
-// The bind itself runs under the umask that leaves exactly the mode's bits, so
-// the socket never exists wider than its mode, even before the chmod after it.
-func TestTheBindRunsUnderTheModesUmask(t *testing.T) {
-	for _, mode := range []int{OwnerOnlySocketMode, OwnerAndGroupSocketMode} {
-		var set []int
-		real := umaskSet
-		umaskSet = func(mask int) int { set = append(set, mask); return real(mask) }
-		s, err := NewCaptureSocketWithMode(shortSocketPath(t), mode)
-		if err != nil {
-			umaskSet = real
-			t.Fatal(err)
-		}
-		prev := real(0o022)
-		err = s.Start()
-		umaskSet = real
-		real(prev)
-		if err != nil {
+		if err := s.Start(); err != nil {
 			t.Fatal(err)
 		}
 		_ = s.Stop()
-		if len(set) != 2 || set[0] != captureBindUmask(mode) || set[1] != 0o022 {
-			t.Fatalf("mode %o: umasks set %o, want [%o 22]", mode, set, captureBindUmask(mode))
+	}
+	close(stop)
+	if err := <-made; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Until its mode is set, a socket refuses every connection.
+func TestNobodyConnectsBeforeTheModeIsSet(t *testing.T) {
+	real := chmodSocket
+	defer func() { chmodSocket = real }()
+	var refused error
+	chmodSocket = func(path string, mode os.FileMode) error {
+		conn, err := net.Dial("unix", path)
+		if err == nil {
+			_ = conn.Close()
 		}
+		refused = err
+		return real(path, mode)
+	}
+	s, err := NewCaptureSocket(shortSocketPath(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Stop() }()
+	if !errors.Is(refused, syscall.ECONNREFUSED) {
+		t.Fatalf("a connection before the mode was set: %v", refused)
+	}
+	conn, err := net.Dial("unix", s.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.Close()
+}
+
+// A socket that cannot be made is an error, and leaves nothing behind.
+func TestASocketThatCannotBeMade(t *testing.T) {
+	real := newSocket
+	defer func() { newSocket = real }()
+	newSocket = func(int, int, int) (int, error) { return -1, syscall.EMFILE }
+	path := shortSocketPath(t)
+	if ln, err := listenWithMode(path, 0o600); ln != nil || !errors.Is(err, syscall.EMFILE) {
+		t.Fatalf("%v, %v", ln, err)
+	}
+	if _, err := os.Lstat(path); !os.IsNotExist(err) {
+		t.Fatalf("something is at %s: %v", path, err)
 	}
 }

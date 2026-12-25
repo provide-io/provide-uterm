@@ -25,9 +25,8 @@ const (
 	notifyMaxLine = 16384
 	// notifyReadTimeout bounds a single readline. Port of the wait_for(5.0).
 	notifyReadTimeout = 5 * time.Second
-	// notifySocketMode / notifyBindUmask: owner-only notify socket.
+	// notifySocketMode: owner-only notify socket.
 	notifySocketMode = 0o600
-	notifyBindUmask  = 0o177
 )
 
 // PamEvent is one notification received from pam_uterm.so. Port of
@@ -100,16 +99,10 @@ func (l *PamNotifyListener) Start(ctx context.Context, handler PamEventHandler) 
 	l.mu.Unlock()
 
 	l.unlinkStaleSocket()
-	// Bind under a restrictive umask so the socket is created 0o600 atomically.
-	ln, err := listenUnderUmask(l.path, notifyBindUmask)
+	ln, err := listenWithMode(l.path, notifySocketMode)
 	if err != nil {
 		return err
 	}
-	if err := chmodSocket(l.path, notifySocketMode); err != nil {
-		_ = ln.Close()
-		return err
-	}
-
 	l.mu.Lock()
 	l.handler = handler
 	l.listener = ln

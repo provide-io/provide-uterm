@@ -162,8 +162,6 @@ func TestCaptureRejectsBadPath(t *testing.T) {
 func TestCaptureSocketPerms(t *testing.T) {
 	path := shortSocketPath(t)
 	s, _ := NewCaptureSocket(path)
-	prevUmask := umaskSet(0) // most permissive — would surface any window
-	_ = umaskSet(prevUmask)
 	if err := s.Start(); err != nil {
 		t.Fatal(err)
 	}
