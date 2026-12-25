@@ -80,8 +80,9 @@ def _consume_invite_cookie(client: TestClient, invite_url: str, tunnel_id: str) 
 
 
 def _get_with_tunnel_cookie(client: TestClient, path: str, tunnel_id: str, token: str) -> Any:
+    """What somebody gets who holds the link and did not sign in."""
     client.cookies.set(f"uterm_tunnel_{tunnel_id}", token)
-    return client.get(path)
+    return client.get(path, headers={"X-Uterm-Principal": "", "X-Uterm-Role": ""})
 
 
 # ---------------------------------------------------------------------------
@@ -156,14 +157,10 @@ class TestShareTokenAuth:
         client_bad = TestClient(app)
         resp_bad = _get_with_tunnel_cookie(client_bad, f"/app/session/{tunnel_id}", tunnel_id, "wrong-token-value")
 
-        # Both return 200 in none-auth mode, but the principal differs.
         assert resp_good.status_code == 200
-        assert resp_bad.status_code == 200
-        # Check the principal cookie to confirm different auth paths
+        assert resp_bad.status_code == 401
         good_cookies = {c.name: c.value for c in resp_good.cookies.jar}
-        bad_cookies = {c.name: c.value for c in resp_bad.cookies.jar}
         assert "share:" in good_cookies.get("uterm_principal", "")
-        assert "share:" not in bad_cookies.get("uterm_principal", "")
 
 
 # ---------------------------------------------------------------------------
@@ -220,10 +217,7 @@ class TestTokenExpiry:
         # Token fails after expiry (fresh client)
         client_fresh2 = TestClient(app)
         resp = _get_with_tunnel_cookie(client_fresh2, f"/app/session/{tunnel_id}", tunnel_id, share_token)
-        assert resp.status_code == 200  # still 200 because auth=none fallback
-        cookies = {c.name: c.value for c in resp.cookies.jar}
-        # But the share principal is NOT set (expired token)
-        assert "share:" not in cookies.get("uterm_principal", "")
+        assert resp.status_code == 401
 
 
 # ---------------------------------------------------------------------------
@@ -375,8 +369,8 @@ class TestCookieAuth:
 
         # Send via cookie instead of query param
         cookie_name = f"uterm_tunnel_{tunnel_id}"
-        client.cookies.set(cookie_name, share_token)
-        resp = client.get(f"/app/session/{tunnel_id}")
+        assert client.cookies[cookie_name] == share_token
+        resp = _get_with_tunnel_cookie(client, f"/app/session/{tunnel_id}", tunnel_id, share_token)
         assert resp.status_code == 200
         cookies = {c.name: c.value for c in resp.cookies.jar}
         assert "share:" in cookies.get("uterm_principal", "")
@@ -390,8 +384,8 @@ class TestCookieAuth:
         control_token = _consume_invite_cookie(client, tunnel["control_url"], tunnel_id)
 
         cookie_name = f"uterm_tunnel_{tunnel_id}"
-        client.cookies.set(cookie_name, control_token)
-        resp = client.get(f"/app/operator/{tunnel_id}")
+        assert client.cookies[cookie_name] == control_token
+        resp = _get_with_tunnel_cookie(client, f"/app/operator/{tunnel_id}", tunnel_id, control_token)
         assert resp.status_code == 200
         cookies = {c.name: c.value for c in resp.cookies.jar}
         assert "share:" in cookies.get("uterm_principal", "")

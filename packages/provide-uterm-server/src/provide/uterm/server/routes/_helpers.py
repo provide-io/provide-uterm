@@ -12,7 +12,8 @@ from typing import TYPE_CHECKING, Annotated, Any, cast
 
 from fastapi import HTTPException, Path, Request
 
-from provide.uterm.server.bridge.hub.event_bus import _compile_pattern
+from provide.uterm.server._patterns import compile_bounded
+from provide.uterm.server.bridge.hub.event_bus import DEFAULT_MAX_PATTERN_LENGTH
 
 if TYPE_CHECKING:
     from provide.uterm.server.auth import Principal
@@ -110,7 +111,8 @@ def finite_number(payload: dict[str, Any], key: str) -> float | None:
 def watch_pattern(pattern: str | None) -> str | None:
     """Return *pattern* if an event watch can use it; one it cannot is a 422."""
     try:
-        _compile_pattern(pattern)
+        if pattern is not None:
+            compile_bounded(pattern, DEFAULT_MAX_PATTERN_LENGTH)
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail="pattern is not a valid regex") from exc
+        raise HTTPException(status_code=422, detail=f"invalid pattern: {exc}") from exc
     return pattern

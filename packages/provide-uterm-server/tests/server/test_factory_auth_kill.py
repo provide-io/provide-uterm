@@ -38,6 +38,7 @@ tell "nobody is logging in" from "the workers cannot connect".
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -560,8 +561,9 @@ def _first_frame(client: TestClient) -> dict[str, Any]:
 
 
 def test_a_share_principal_is_installed_on_the_connection(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Computing it and dropping it silently restores the caller's own identity."""
+    """Beside the caller's own: with the link alone the socket is no admin's, though he signed in."""
     monkeypatch.setattr(factory_impl, "resolve_tunnel_share_principal", lambda *a, **k: _viewer("shared"))
+    monkeypatch.setattr(factory_impl, "with_link", lambda own, link: replace(link, claims={"own": own.subject_id}))
     app = _app()
 
     with TestClient(app) as client:

@@ -95,6 +95,7 @@ async def test_webhook_authz_provider_checks() -> None:
     principal.roles = ["admin"]
     principal.scopes = ["*"]
     principal.claims = {"iss": "test"}
+    principal.link, principal.is_only_a_link = None, False
 
     session = MagicMock()
     session.session_id = "sess1"
@@ -394,6 +395,7 @@ async def test_authz_service_fallback_paths() -> None:
     # auto-attr would be truthy and the is_admin fallback would treat it as a
     # session-scoped (non-global) admin grant.
     principal.admin_session_scope = None
+    principal.link, principal.is_only_a_link = None, False
 
     session = MagicMock()
     session.owner = "alice"

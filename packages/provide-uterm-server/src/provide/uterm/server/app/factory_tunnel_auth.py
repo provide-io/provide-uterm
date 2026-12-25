@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 import time
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from provide.telemetry import get_logger
@@ -51,13 +52,20 @@ def share_session_id_for(path: str, patterns: tuple[re.Pattern[str], ...]) -> st
     return None
 
 
+def with_link(own: Principal, link: Principal) -> Principal:
+    """Whoever signed in as *own* and holds *link*; anonymous callers go by the link's name."""
+    if own.subject_id == "anonymous":
+        return Principal(subject_id=link.subject_id, link=link)
+    return replace(own, link=link)
+
+
 def resolve_tunnel_share_principal(
     connection: HTTPConnection,
     *,
     config: ServerConfig,
     patterns: tuple[re.Pattern[str], ...],
 ) -> Principal | None:
-    """Resolve a viewer/operator share principal from the per-session cookie."""
+    """The principal of the tunnel link in the session's cookie: what it is good for at the terminal."""
     path = str(connection.scope.get("path", ""))
     session_id = share_session_id_for(path, patterns)
     if session_id is None:
@@ -107,10 +115,7 @@ def resolve_tunnel_share_principal(
             subject_id=f"share:{session_id}:operator",
             roles=frozenset({"admin"}),
             scopes=frozenset({"*"}),
-            # Confine the admin grant to this share's session: the operator
-            # drives its own session with full admin capabilities but is not
-            # a global administrator, so the grant cannot escalate to other
-            # sessions even if this principal is resolved off-path.
+            # The link's own session, wherever this principal ends up.
             admin_session_scope=session_id,
         )
     if verify_token(str(provided), str(token_state.get("share_token_hash", ""))):
