@@ -21,8 +21,6 @@ public sealed class PtyTransport : IConnectionTransport, IDisposable
     private Stream? _stdin;
     private Stream? _stdout;
     private SafeUnixFdStream? _master;
-    private int _childPid;
-    private bool _native;
     private int _cols = TransportDefaults.DefaultCols;
     private int _rows = TransportDefaults.DefaultRows;
     private readonly object _lock = new();
@@ -53,7 +51,7 @@ public sealed class PtyTransport : IConnectionTransport, IDisposable
     /// <summary>True when connected via native Unix PTY (not pipe fallback).</summary>
     public bool IsNativePty
     {
-        get { lock (_lock) return _native && _master is not null; }
+        get { lock (_lock) return _master is not null; }
     }
 
     public Task ConnectAsync(string host, int port, ConnectOptions? options = null, CancellationToken cancellationToken = default)
@@ -90,10 +88,7 @@ public sealed class PtyTransport : IConnectionTransport, IDisposable
         {
             _cols = cols;
             _rows = rows;
-            if (_native && _master is not null)
-            {
-                NativeUnixPty.SetSize(_master.Fd, cols, rows);
-            }
+            _master?.Resize(cols, rows);
         }
     }
 
@@ -108,9 +103,7 @@ public sealed class PtyTransport : IConnectionTransport, IDisposable
         }
 
         // Prove openpty works without leaving a process behind.
-        var (master, pid) = NativeUnixPty.Spawn("/bin/sh", new[] { "-c", "exit 0" }, 80, 25, ChildEnvironment.ThisProcess());
-        NativeUnixPty.Terminate(pid, force: true);
-        _ = new SafeUnixFdStream(master);
+        using var terminal = NativeUnixPty.Spawn("/bin/sh", new[] { "-c", "exit 0" }, 80, 25, ChildEnvironment.ThisProcess());
     }
 
     private void ConnectNative(ConnectOptions options)
@@ -129,35 +122,13 @@ public sealed class PtyTransport : IConnectionTransport, IDisposable
             args = Array.Empty<string>();
         }
 
-        var (master, pid) = NativeUnixPty.Spawn(
+        var master = NativeUnixPty.Spawn(
             file, args, options.Cols, options.Rows, ProgramEnvironment ?? ChildEnvironment.ThisProcess());
-        // Brief settle: if the child died immediately, fall back to pipes.
-        Thread.Sleep(20);
-        if (NativeUnixPty.IsChildAlive(pid) is false)
-        {
-            try
-            {
-                NativeUnixPty.Terminate(pid, force: true);
-            }
-            catch
-            {
-            }
-
-            using (new SafeUnixFdStream(master))
-            {
-                // close master fd
-            }
-
-            throw new InvalidOperationException("native PTY child exited immediately");
-        }
-
         lock (_lock)
         {
-            _master = new SafeUnixFdStream(master);
-            _childPid = pid;
+            _master = master;
             _stdin = _master;
             _stdout = _master;
-            _native = true;
             _process = null;
         }
     }
@@ -193,9 +164,7 @@ public sealed class PtyTransport : IConnectionTransport, IDisposable
             _process = proc;
             _stdin = proc.StandardInput.BaseStream;
             _stdout = proc.StandardOutput.BaseStream;
-            _native = false;
             _master = null;
-            _childPid = 0;
         }
     }
 
@@ -203,33 +172,12 @@ public sealed class PtyTransport : IConnectionTransport, IDisposable
     {
         lock (_lock)
         {
-            if (_native)
+            if (_master is not null)
             {
-                if (_childPid > 0)
-                {
-                    try
-                    {
-                        NativeUnixPty.Terminate(_childPid, force: true);
-                    }
-                    catch
-                    {
-                    }
-
-                    _childPid = 0;
-                }
-
-                try
-                {
-                    _master?.Dispose();
-                }
-                catch
-                {
-                }
-
+                _master.Dispose();
                 _master = null;
                 _stdin = null;
                 _stdout = null;
-                _native = false;
             }
             else
             {
@@ -289,12 +237,7 @@ public sealed class PtyTransport : IConnectionTransport, IDisposable
     {
         lock (_lock)
         {
-            if (_native)
-            {
-                return _master is not null && _childPid > 0;
-            }
-
-            return _process is { HasExited: false };
+            return _master is { AtEnd: false } || _process is { HasExited: false };
         }
     }
 

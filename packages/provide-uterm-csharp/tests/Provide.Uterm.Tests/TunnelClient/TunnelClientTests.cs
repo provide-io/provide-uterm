@@ -119,4 +119,35 @@ public class TunnelClientTests
             await multi.DisposeAsync();
         }
     }
+
+    /// <summary>What a program says last is passed on though it has ended, and its errors are too.</summary>
+    [Fact]
+    public async Task PtyShare_passes_on_all_that_a_program_said()
+    {
+        if (OperatingSystem.IsWindows()) return;
+        var script = Path.Combine(Path.GetTempPath(), $"uterm-{Guid.NewGuid():N}");
+        await File.WriteAllTextAsync(script, "echo trouble >&2\nhead -c 200000 /dev/zero | tr '\\0' x\necho '<the end>'\n");
+        try
+        {
+            var said = new List<byte>();
+            await using (var share = new PtyShareSession($"/bin/sh {script}"))
+            {
+                await share.StartAsync(async data =>
+                {
+                    await Task.Delay(5); // A slow tunnel: the program is long gone.
+                    said.AddRange(data.ToArray());
+                });
+                while (share.Running) await Task.Delay(10);
+            }
+
+            var text = Encoding.UTF8.GetString(said.ToArray());
+            Assert.Contains("trouble\n", text);
+            Assert.Equal(200000, text.Count(one => one == 'x'));
+            Assert.EndsWith("<the end>\n", text.Replace("trouble\n", "", StringComparison.Ordinal));
+        }
+        finally
+        {
+            File.Delete(script);
+        }
+    }
 }
