@@ -385,7 +385,7 @@ fn a_key_that_checks_nothing_is_reported() {
 #[test]
 fn a_server_starts_when_the_reference_does() {
     let mut differ = Vec::new();
-    for row in section("security_identity_golden.json", "auth_startup", 411) {
+    for row in section("security_identity_golden.json", "auth_startup", 423) {
         let document = json!({"auth": row["auth"], "server": {"host": row["host"]}});
         let read = UtermServerConfig::from_value(&ConfigValue::from(&document));
         let error = match read {
