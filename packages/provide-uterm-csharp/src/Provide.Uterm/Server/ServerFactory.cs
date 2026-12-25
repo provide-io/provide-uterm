@@ -48,7 +48,6 @@ public static class ServerFactory
         var devToken = StartupAuth.Prepare(cfg);
         StartupProfile.Require(cfg);
         var apiKeys = new ApiKeyStore();
-        var auth = new LocalIdentityProvider(cfg.Auth, apiKeys);
         var authz = AuthorizationService.FromConfig(cfg);
         clock ??= new RealClock();
         // A definitely-non-null alias, because the webhook guard's tunnel
@@ -59,6 +58,9 @@ public static class ServerFactory
         var metrics = new ServerMetrics();
 
         var log = Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.server");
+        IAuthenticator auth = cfg.Auth.IdentityProvider == "webhook"
+            ? new WebhookIdentityProvider(cfg.Auth, cfg.Security.EgressProxyUrl) { OnFailure = message => log.Warn(message) }
+            : new LocalIdentityProvider(cfg.Auth, apiKeys);
         var telemetryLog = Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.telemetry");
         var hub = new TermHub(new TermHubConfig
         {

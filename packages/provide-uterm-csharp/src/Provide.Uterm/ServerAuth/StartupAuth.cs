@@ -97,6 +97,12 @@ internal static class StartupAuth
             throw new ArgumentException("auth.webhook_idp_on_failure: Input should be 'deny' or 'viewer'");
         }
 
+        // Python authenticates locally then, which nobody who wrote this asked for.
+        if (auth.IdentityProvider == "webhook" && IsBlank(auth.WebhookIdpUrl))
+        {
+            throw new ArgumentException("auth.identity_provider='webhook' requires auth.webhook_idp_url");
+        }
+
         SecureUrl.Require(auth.WebhookIdpUrl, "auth.webhook_idp_url");
         SecureUrl.Require(auth.JwtJwksUrl, "auth.jwt_jwks_url");
         if (auth.IdentityProvider == "webhook" && auth.WebhookIdpRequireSignedResponse && IsBlank(auth.WebhookIdpSecret))
