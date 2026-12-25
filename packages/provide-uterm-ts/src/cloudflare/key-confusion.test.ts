@@ -61,7 +61,7 @@ describe("a published key set", () => {
 
 describe("a pinned key", () => {
   it("has every row", () => {
-    expect(pinned.cases).toHaveLength(288);
+    expect(pinned.cases).toHaveLength(576);
   });
 
   it.each(pinned.cases)("$key, $algorithms, signed $signed", async (row) => {

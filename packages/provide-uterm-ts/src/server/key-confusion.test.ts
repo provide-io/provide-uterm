@@ -52,7 +52,7 @@ const start = (key: string, algorithms: readonly string[] | null) =>
 
 describe("a key and the algorithms it is configured with", () => {
   it("has every row", () => {
-    expect(golden.cases).toHaveLength(288);
+    expect(golden.cases).toHaveLength(576);
   });
 
   it.each(golden.cases)("$key, $algorithms, signed $signed", (row) => {
