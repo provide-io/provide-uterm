@@ -73,6 +73,20 @@ doc = false
 bench = false
 
 [[bin]]
+name = "controlplane_database_url"
+path = "fuzz_targets/controlplane_database_url.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "controlplane_record"
+path = "fuzz_targets/controlplane_record.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "ctrlmsg_builders"
 path = "fuzz_targets/ctrlmsg_builders.rs"
 test = false
@@ -145,6 +159,20 @@ bench = false
 [[bin]]
 name = "frames_decode"
 path = "fuzz_targets/frames_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "graphical_definition"
+path = "fuzz_targets/graphical_definition.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "graphical_endpoint"
+path = "fuzz_targets/graphical_endpoint.rs"
 test = false
 doc = false
 bench = false
