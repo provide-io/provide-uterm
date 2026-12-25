@@ -196,6 +196,12 @@ public sealed class ControlPlaneGraphicalTargetRegistryTests
             (await Assert.ThrowsAsync<GraphicalTargetException>(
                 () => reg.AddStaticAsync(Target("gt-static", "acme")))).Code);
 
+        // To another tenant an update must not say that the target is there.
+        Assert.Equal(
+            GraphicalTargetErrorCode.Forbidden,
+            (await Assert.ThrowsAsync<GraphicalTargetException>(
+                () => reg.UpdateAsync(Scope("other"), Target("gt-static", "other")))).Code);
+
         var got = await reg.GetAsync(scope, "gt-static");
         Assert.Equal("seeded", got!.DisplayName);
         Assert.True(got.IsSystem);

@@ -309,6 +309,37 @@ public class GraphicalTargetsRestTests
     }
 
     [Fact]
+    public async Task Rest_AnotherTenants_Target_Answers_As_One_That_Does_Not_Exist()
+    {
+        var reg = new InMemoryGraphicalTargetRegistry();
+        await reg.AddStaticAsync(new Def { TargetId = "gt-seeded", TenantId = "other", Protocol = "memory", Width = 5, Height = 5 });
+        Assert.True(GraphicalTargetScope.TryForTenant("other", out var other));
+        await reg.CreateAsync(other, new Def { TargetId = "gt-runtime", TenantId = "other", Protocol = "memory", Width = 5, Height = 5 });
+        await using var h = await Harness.StartAsync(graphicalTargets: reg);
+        using var client = h.Client();
+        foreach (var method in new[] { HttpMethod.Get, HttpMethod.Put, HttpMethod.Delete })
+        {
+            var answers = new List<string>();
+            foreach (var id in new[] { "gt-missing", "gt-seeded", "gt-runtime" })
+            {
+                using var request = new HttpRequestMessage(method, "/api/graphical-targets/" + id);
+                if (method == HttpMethod.Put)
+                {
+                    request.Content = Json(new { protocol = "memory", width = 9, height = 9 });
+                }
+
+                using var answer = await client.SendAsync(request);
+                Assert.Equal(HttpStatusCode.NotFound, answer.StatusCode);
+                answers.Add(await answer.Content.ReadAsStringAsync());
+            }
+
+            Assert.Single(answers.Distinct());
+        }
+
+        Assert.Equal(2, (await reg.ListAsync(other)).Count);
+    }
+
+    [Fact]
     public async Task Rest_Create_Validation_Errors()
     {
         await using var h = await Harness.StartAsync();
