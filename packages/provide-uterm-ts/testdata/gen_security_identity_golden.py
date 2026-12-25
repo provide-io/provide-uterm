@@ -18,6 +18,9 @@ differently admits somebody the reference refuses.
 * ``admin_session_scope``: the JWT claim confining an admin to one session. A
   claim that is present but unreadable refuses the token (``refused``); only an
   absent claim means unscoped.
+* ``fanout_release``: a fan-out the policy held, approved once the policy says
+  ``now``. It is asked again; only a deny keeps the command from the members,
+  since holding is what the approval answers. ``typed`` is what they received.
 * ``graphical_static_targets``: the error each registry call gives a tenant for a
   seeded target of its own, one of another tenant's, and one that does not
   exist. The last two are the same, so nobody learns what another tenant has.
@@ -57,13 +60,17 @@ from fastapi.responses import JSONResponse
 from provide.uterm.gateway._ssh_handler import _make_no_auth_server_class
 
 from provide.uterm.auth import ResolvedIdentity
+from provide.uterm.control_channel import ControlFrameDecoder
 from provide.uterm.server.auth import LocalIdentityProvider, _admin_session_scope_from_claims
 from provide.uterm.server.authorization import WebhookAuthorizationProvider
+from provide.uterm.server.bridge.fanout._controller import FanOutController
+from provide.uterm.server.bridge.fanout._models import FanOutGroup
 from provide.uterm.server.bridge.hub import TermHub
 from provide.uterm.server.bridge.hub.ext import (
     BehavioralThresholds,
     ConnectionHeuristics,
     PolicyContext,
+    PolicyDecision,
     WebhookBehavioralAuditGate,
     WebhookFanOutPolicyGate,
     WebhookOutputPolicyGate,
@@ -426,6 +433,42 @@ async def _lease_case(name: str, acquirer: str | None, releaser: str, admin: boo
     }
 
 
+# (action, reason) of the policy by the time of the approval.
+RELEASES: list[tuple[str, str | None]] = [("allow", None), ("hold", None), ("deny", "frozen"), ("deny", None)]
+
+
+async def _release_case(action: Any, reason: str | None) -> dict[str, Any]:
+    gate = mock.Mock(intercept_fanout=mock.AsyncMock(return_value=PolicyDecision(action="hold")))
+    hub = TermHub()
+    worker = mock.AsyncMock()
+    await hub.register_worker("w1", worker)
+    controller = FanOutController(
+        hub,
+        fanout_policy_gate=gate,
+        is_global_admin=mock.AsyncMock(return_value=True),
+        resolve_session=mock.AsyncMock(return_value=mock.Mock()),
+        can_read_session=mock.AsyncMock(return_value=True),
+    )
+    hub.fan_out_controller = controller
+    alice = Principal(subject_id="alice", roles=frozenset({"admin"}))
+    group = FanOutGroup(group_id="g1", name="g", worker_ids=["w1"], created_by="alice", created_at=0.0)
+    await controller.create_group(group, principal=alice)
+    held = await controller.send("g1", "ls\n", principal=alice, quiesce_ms=1, max_response_ms=200)
+    assert held.approval_id is not None
+    gate.intercept_fanout.return_value = PolicyDecision(action=action, reason=reason)
+    delivered, detail = await hub.resolve_approval(
+        "group:g1", held.approval_id, PolicyDecision(action="allow"), held.command
+    )
+    received = [e for c in worker.send_text.await_args_list for e in ControlFrameDecoder().feed(c.args[0])]
+    return {
+        "command": "ls\n",
+        "now": {"action": action, "reason": reason},
+        "delivered": delivered,
+        "detail": detail,
+        "typed": "".join(event.data for event in received if hasattr(event, "data")),
+    }
+
+
 def _graphical_case(call: str, target_id: str) -> dict[str, Any]:
     registry = InMemoryGraphicalTargetRegistry()
     for tenant in ("acme", "globex"):
@@ -450,6 +493,7 @@ def main() -> None:
             "now": WEBHOOK_NOW,
             "cases": [asyncio.run(_gate_answer_case(*case)) for case in GATE_ANSWERS],
         },
+        "fanout_release": [asyncio.run(_release_case(*case)) for case in RELEASES],
         "graphical_static_targets": [
             _graphical_case(call, target_id)
             for call in ("update", "delete")

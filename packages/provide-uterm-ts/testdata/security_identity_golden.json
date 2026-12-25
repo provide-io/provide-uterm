@@ -113,6 +113,48 @@
       "scope": null
     }
   ],
+  "fanout_release": [
+    {
+      "command": "ls\n",
+      "delivered": true,
+      "detail": null,
+      "now": {
+        "action": "allow",
+        "reason": null
+      },
+      "typed": "ls\n"
+    },
+    {
+      "command": "ls\n",
+      "delivered": true,
+      "detail": null,
+      "now": {
+        "action": "hold",
+        "reason": null
+      },
+      "typed": "ls\n"
+    },
+    {
+      "command": "ls\n",
+      "delivered": false,
+      "detail": "fanout_error:frozen",
+      "now": {
+        "action": "deny",
+        "reason": "frozen"
+      },
+      "typed": ""
+    },
+    {
+      "command": "ls\n",
+      "delivered": false,
+      "detail": "fanout_error:Command blocked by fan-out policy",
+      "now": {
+        "action": "deny",
+        "reason": null
+      },
+      "typed": ""
+    }
+  ],
   "governance_answers": {
     "cases": [
       {

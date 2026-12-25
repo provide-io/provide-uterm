@@ -657,3 +657,30 @@ async def test_fanout_approval_rbac_admin_only(controller, hub, gate):
     resp = await approve_route.endpoint(req_id, mock_request)
     assert resp["status"] == "approved"
     assert hub.approval_store.get(req_id).status.value == "approved"
+
+
+@pytest.mark.parametrize(
+    ("now", "sent", "outcome"),
+    [
+        (PolicyDecision(action="allow"), True, (True, None)),
+        # What the approval was for.
+        (PolicyDecision(action="hold"), True, (True, None)),
+        (PolicyDecision(action="deny", reason="frozen"), False, (False, "fanout_error:frozen")),
+        (PolicyDecision(action="deny"), False, (False, "fanout_error:Command blocked by fan-out policy")),
+    ],
+)
+async def test_an_approved_command_is_judged_again(controller, hub, gate, now, sent, outcome):
+    """The policy may have come to forbid a command between asking and approval."""
+    group_id = await controller.create_group(
+        FanOutGroup(group_id="g9", name="G", worker_ids=["w1"], created_by="admin", created_at=time.time()),
+        principal="admin",
+    )
+    gate.next_decision = PolicyDecision(action="hold")
+    held = await controller.send(group_id, "ls\n", principal=ADMIN, quiesce_ms=1, max_response_ms=200)
+    gate.next_decision = now
+    resolved = await hub.resolve_approval(
+        f"group:{group_id}", held.approval_id, PolicyDecision(action="allow"), "ignored"
+    )
+    assert resolved == outcome
+    assert [msg["data"] for _, msg in hub.sent_messages if msg["type"] == "input"] == (["ls\n"] if sent else [])
+    assert gate.calls[0] == gate.calls[1]
