@@ -919,15 +919,11 @@ jobs:
       - run: uv sync --frozen --group dev
       # The browser, and the system libraries it needs.
       - run: uv run playwright install chromium --with-deps
-      # Pre-build C# server so first test does not pay `dotnet run` cold start.
-      - name: Prebuild C# server
-        if: matrix.backend == 'csharp'
-        run: dotnet build packages/provide-uterm-csharp/cmd/Uterm/Uterm.csproj -c Release
-      # The harness runs the Rust server as a built binary only: a first build
-      # takes minutes, which no start-up wait has.
-      - name: Prebuild the Rust server
-        if: matrix.backend == 'rust'
-        run: make -C packages/provide-uterm-rust build-server
+      # The harness only starts a server that is already built: a first build
+      # takes longer than any start-up wait. Python's needs no build.
+      - name: Prebuild the ${{ matrix.backend }} server
+        if: matrix.backend != 'python'
+        run: make -C packages/provide-uterm-${{ matrix.backend }} build-server
       # Split multi-backend into two pytest processes so session-scoped dual-mode
       # servers + WorkerController load cannot starve later handshakes (stderr-pipe
       # freeze + zombie connect retries). Hijack+chaos first (load-bearing).

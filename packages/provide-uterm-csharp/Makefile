@@ -24,7 +24,7 @@ DOTNET ?= dotnet
 COVER_THRESHOLD ?= 100.0
 CONFIGURATION ?= Release
 
-.PHONY: audit build test cover build-binaries quality-gate interop-test conformance-test mutation-gate
+.PHONY: audit build test cover build-binaries build-server quality-gate interop-test conformance-test mutation-gate
 
 # A package with a known advisory, direct or not, fails the gate, as govulncheck
 # and cargo-deny do for the Go and Rust ports. NuGet only warns, and warning_gate
@@ -191,6 +191,12 @@ build-binaries:
 	@ls -1 bin | grep -E '^(Uterm|Uterm\.Manager|Uterm\.Mcp)(\.exe)?$$' && \
 	  { echo "error: unexpected PascalCase/MCP binary in bin/"; exit 1; } || true
 	@echo "uterm + uterm-manager binaries under bin/ (lowercase; MCP not shipped)"
+
+# Just the `uterm` command, where the browser suites look for the server
+# (packages/provide-uterm/tests/playwright/backend_server.py). Always Release:
+# the suites start that one and no other.
+build-server:
+	$(DOTNET) build cmd/Uterm/Uterm.csproj -c Release
 
 # Every test must be selected by some TEST_BATCH_* filter, or `test` and
 # `cover` build it and never run it (ci/check_test_batches.py says why). Via a

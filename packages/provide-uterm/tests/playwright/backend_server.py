@@ -27,13 +27,20 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parents[4]
 FRONTEND_DIR = REPO_ROOT / "packages" / "provide-uterm-server" / "src" / "provide" / "uterm" / "server" / "frontend"
 
-#: Where ``make -C packages/provide-uterm-rust build-server`` leaves the server.
-RUST_SERVER = REPO_ROOT / "packages" / "provide-uterm-rust" / "target" / "release" / "uterm"
+#: Where ``make -C packages/provide-uterm-<port> build-server`` leaves the ``uterm``
+#: command of a port. Only ever that one is started: ``go run``, ``dotnet run``
+#: and ``cargo run`` would build inside the start-up wait, and the first two do
+#: not pass on the signal that ends them, so their server outlived the tests.
+PORT_COMMANDS = {
+    "go": REPO_ROOT / "packages" / "provide-uterm-go" / "bin" / "uterm",
+    "csharp": REPO_ROOT / "packages/provide-uterm-csharp/cmd/Uterm/bin/Release/net10.0/uterm.dll",
+    "rust": REPO_ROOT / "packages" / "provide-uterm-rust" / "target" / "release" / "uterm",
+}
 
 WORKER_BEARER = "parity-test-worker-token"
 
 #: The language ports: always a subprocess, never the in-process TermHub.
-PORT_BACKENDS = ("go", "csharp", "rust")
+PORT_BACKENDS = tuple(PORT_COMMANDS)
 BACKENDS = ("python", *PORT_BACKENDS)
 
 
@@ -126,46 +133,22 @@ def subprocess_backend() -> bool:
     return backend_name() in PORT_BACKENDS or multi
 
 
+def port_command(backend: str) -> list[str]:
+    """How to run the built ``uterm`` command of a language port."""
+    command = PORT_COMMANDS[backend]
+    if not command.is_file():
+        raise RuntimeError(f"{command} is not built: run `make -C packages/provide-uterm-{backend} build-server`")
+    return ["dotnet", str(command)] if backend == "csharp" else [str(command)]
+
+
 def build_server_cmd(config_path: Path) -> list[str]:
     backend = backend_name()
-    frontend = str(FRONTEND_DIR)
-    if backend == "go":
-        # Must run inside the Go module (go.mod lives under packages/provide-uterm-go).
-        # `go run path/to/main.go` from repo root cannot resolve module imports.
-        return [
-            "go",
-            "run",
-            "-C",
-            str(REPO_ROOT / "packages/provide-uterm-go"),
-            "./cmd/uterm",
-            "server",
-            "--config",
-            str(config_path),
-            "--frontend-dir",
-            frontend,
-        ]
-    if backend == "csharp":
-        return [
-            "dotnet",
-            "run",
-            "--project",
-            str(REPO_ROOT / "packages/provide-uterm-csharp/cmd/Uterm/Uterm.csproj"),
-            "--",
-            "server",
-            "--config",
-            str(config_path),
-        ]
-    if backend == "rust":
-        # Only ever the built binary: a cold `cargo run` takes minutes, which
-        # no start-up wait has, and a stale debug build would go unnoticed.
-        return [str(RUST_SERVER), "server", "--config", str(config_path), "--frontend-dir", frontend]
-    return [
-        sys.executable,
-        "-m",
-        "provide.uterm.server.cli",
-        "--config",
-        str(config_path),
-    ]
+    if backend == "python":
+        return [sys.executable, "-m", "provide.uterm.server.cli", "--config", str(config_path)]
+    command = [*port_command(backend), "server", "--config", str(config_path)]
+    if backend != "csharp":
+        command += ["--frontend-dir", str(FRONTEND_DIR)]
+    return command
 
 
 def _wait_for_token(path: Path, deadline: float) -> str:
@@ -178,20 +161,15 @@ def _wait_for_token(path: Path, deadline: float) -> str:
     raise RuntimeError(f"dev token not written to {path} within deadline")
 
 
-def rust_binary_env(home: Path) -> dict[str, str]:
-    """The environment of a Rust child: nothing it reads or writes is the developer's.
-
-    The ports that build on demand (``go run``, ``dotnet run``) need the real
-    home for their caches; a prebuilt binary does not.
-    """
-    if not RUST_SERVER.is_file():
-        raise RuntimeError(f"{RUST_SERVER} is not built: run `make -C packages/provide-uterm-rust build-server`")
+def isolated_env(home: Path) -> dict[str, str]:
+    """The environment of a child: nothing it reads or writes is the developer's."""
     env = os.environ.copy()
     env["HOME"] = str(home)
     env["XDG_CONFIG_HOME"] = str(home / "config")
     env["XDG_CACHE_HOME"] = str(home / "cache")
     env["XDG_DATA_HOME"] = str(home / "data")
     env["XDG_STATE_HOME"] = str(home / "state")
+    env["UTERM_DEV_TOKEN_PATH"] = str(home / "dev-token.jwt")
     return env
 
 
@@ -226,7 +204,6 @@ def spawn_backend_server() -> Generator[BackendServer, None, None]:
     """Yield a live server with base URL + minted JWT for browser WS auth."""
     backend = backend_name()
     run_dir = Path(tempfile.mkdtemp(prefix="uterm-backend-"))
-    token_path = run_dir / "dev-token.jwt"
     # Never use PIPE without a reader: a chatty server fills the OS pipe buffer
     # and the child blocks on write → WebSocket handshakes hang mid-suite (CI).
     err_path = run_dir / "stderr"
@@ -236,9 +213,9 @@ def spawn_backend_server() -> Generator[BackendServer, None, None]:
         # and nothing can take it in between.
         port = 0 if backend == "rust" else _free_port()
         config_path = _write_config(run_dir, port)
-        env = rust_binary_env(run_dir) if backend == "rust" else os.environ.copy()
+        env = isolated_env(run_dir)
+        token_path = Path(env["UTERM_DEV_TOKEN_PATH"])
         env["UTERM_TEST_MODE"] = "1"
-        env["UTERM_DEV_TOKEN_PATH"] = str(token_path)
         env.setdefault("UTERM_HEADER_MODE_ACK", "1")
         with err_path.open("wb") as err_fh:
             proc = subprocess.Popen(
@@ -277,12 +254,12 @@ def spawn_rust_proxy(telnet_port: int) -> Generator[str, None, None]:
     err_path = run_dir / "stderr"
     proc: subprocess.Popen[bytes] | None = None
     try:
-        command = [str(RUST_SERVER), "proxy", "127.0.0.1", str(telnet_port), "--bind", "127.0.0.1", "--port", "0"]
+        command = [*port_command("rust"), "proxy", "127.0.0.1", str(telnet_port), "--bind", "127.0.0.1", "--port", "0"]
         with out_path.open("wb") as out_fh, err_path.open("wb") as err_fh:
             proc = subprocess.Popen(
                 [*command, "--frontend-dir", str(FRONTEND_DIR)],
                 cwd=str(REPO_ROOT),
-                env=rust_binary_env(run_dir),
+                env=isolated_env(run_dir),
                 stdout=out_fh,
                 stderr=err_fh,
             )
