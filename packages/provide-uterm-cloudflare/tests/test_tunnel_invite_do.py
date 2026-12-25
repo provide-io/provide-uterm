@@ -9,11 +9,11 @@ import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
 
 from provide.uterm.tunnel.token_hash import hash_token
 
-_KEY = "test-secret-key-32-bytes-minimum!"
 _INTERNAL_HEADER = "X-Provide-Uterm-Internal"
 _INTERNAL_VALUE = "worker-invite-redemption-v1"
 
@@ -42,8 +42,7 @@ def _runtime(entry: dict[str, object], *, worker_id: str = "tunnel-serial") -> t
     kv = SimpleNamespace(get=AsyncMock(return_value=json.dumps(entry)), put=AsyncMock())
     env = SimpleNamespace(
         AUTH_MODE="jwt",
-        JWT_ALGORITHMS="HS256",
-        JWT_PUBLIC_KEY_PEM=_KEY,
+        JWT_JWKS_URL=JWKS_URL,
         WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
         SESSION_REGISTRY=kv,
     )

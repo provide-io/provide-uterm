@@ -4,6 +4,7 @@ import time
 
 import jwt
 import pytest
+from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.auth.jwt import JwtValidationError, decode_jwt, resolve_role
 from provide.uterm.cloudflare.config import JwtConfig
 
@@ -115,7 +116,7 @@ def test_config_reads_jwt_default_role_from_env() -> None:
 
     class _FakeEnv:
         AUTH_MODE = "jwt"
-        JWT_PUBLIC_KEY_PEM = "pem"
+        JWT_JWKS_URL = JWKS_URL
         JWT_DEFAULT_ROLE = "operator"
         WORKER_BEARER_TOKEN = "test-worker-token-padded-to-32xyz"
 
@@ -189,7 +190,7 @@ def test_config_reads_jwt_role_map_from_env() -> None:
 
     class _FakeEnv:
         AUTH_MODE = "jwt"
-        JWT_PUBLIC_KEY_PEM = "pem"
+        JWT_JWKS_URL = JWKS_URL
         JWT_ROLE_MAP = json.dumps({"engineering": "admin", "ops": "operator"})
         WORKER_BEARER_TOKEN = "test-worker-token-padded-to-32xyz"
 
@@ -203,7 +204,7 @@ def test_config_jwt_role_map_invalid_json_ignored() -> None:
 
     class _FakeEnv:
         AUTH_MODE = "jwt"
-        JWT_PUBLIC_KEY_PEM = "pem"
+        JWT_JWKS_URL = JWKS_URL
         JWT_ROLE_MAP = "not-valid-json{"
         WORKER_BEARER_TOKEN = "test-worker-token-padded-to-32xyz"
 
@@ -227,7 +228,7 @@ def test_from_env_rejects_dev_and_none_modes_in_all_environments(mode: str) -> N
                 {
                     "ENVIRONMENT": environment,
                     "AUTH_MODE": mode,
-                    "JWT_PUBLIC_KEY_PEM": "pem",
+                    "JWT_JWKS_URL": JWKS_URL,
                     "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
                 }
             )
@@ -310,7 +311,7 @@ def test_config_reads_jwt_service_token_admin_from_env() -> None:
     cfg = CloudflareConfig.from_env(
         {
             "AUTH_MODE": "jwt",
-            "JWT_PUBLIC_KEY_PEM": "pem",
+            "JWT_JWKS_URL": JWKS_URL,
             "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
             "JWT_SERVICE_TOKEN_ADMIN": "1",
         }
@@ -323,147 +324,42 @@ def test_config_jwt_service_token_admin_defaults_false() -> None:
     from provide.uterm.cloudflare.config import CloudflareConfig
 
     cfg = CloudflareConfig.from_env(
-        {"AUTH_MODE": "jwt", "JWT_PUBLIC_KEY_PEM": "pem", "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz"}
+        {"AUTH_MODE": "jwt", "JWT_JWKS_URL": JWKS_URL, "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz"}
     )
     assert cfg.jwt.jwt_service_token_admin is False
 
 
 # ---------------------------------------------------------------------------
-# ALG: JWT algorithm-confusion startup guard.
+# Settings with which the worker would refuse every token stop the start.
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "algs",
-    ["RS256,HS256", "HS256", "ES256,HS384", "PS256,HS512"],
-)
-def test_jwt_config_rejects_hs_mixed_with_pem_key(algs: str) -> None:
-    """HMAC algorithms combined with a PEM public key are an algorithm-confusion risk."""
+_ENV = {"WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz"}
+
+
+@pytest.mark.parametrize("algorithms", ["HS256", "ES256", "PS256", "RS512", "RS256,HS256", "RS256,ES256", "rs256"])
+@pytest.mark.parametrize("keys", [{}, {"JWT_JWKS_URL": JWKS_URL}, {"JWT_PUBLIC_KEY_PEM": "k" * 40}])
+def test_the_worker_verifies_rs256_alone(algorithms: str, keys: dict[str, str]) -> None:
     from provide.uterm.cloudflare.config import CloudflareConfig
 
-    with pytest.raises(ValueError, match="algorithm"):
-        CloudflareConfig.from_env(
-            {
-                "AUTH_MODE": "jwt",
-                "JWT_ALGORITHMS": algs,
-                "JWT_PUBLIC_KEY_PEM": "-----BEGIN PUBLIC KEY-----\nXXXX\n-----END PUBLIC KEY-----",
-                "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
-            }
-        )
+    said = rf"^JWT_ALGORITHMS must be RS256, the only algorithm the worker verifies \(got: {algorithms}\)$"
+    with pytest.raises(ValueError, match=said):
+        CloudflareConfig.from_env({**_ENV, **keys, "JWT_ALGORITHMS": algorithms})
 
 
-def test_jwt_config_rejects_hs_mixed_with_jwks_url() -> None:
-    """HMAC algorithms combined with a JWKS URL are an algorithm-confusion risk."""
+def test_the_worker_reads_its_keys_from_a_url_alone() -> None:
     from provide.uterm.cloudflare.config import CloudflareConfig
 
-    with pytest.raises(ValueError, match="algorithm"):
-        CloudflareConfig.from_env(
-            {
-                "AUTH_MODE": "jwt",
-                "JWT_ALGORITHMS": "RS256,HS256",
-                "JWT_JWKS_URL": "https://idp.example.com/.well-known/jwks.json",
-                "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
-            }
-        )
-
-
-def test_jwt_config_rejects_hs_combined_with_asymmetric_alg() -> None:
-    """Mixing HMAC and asymmetric algorithms is rejected even without a key present."""
-    from provide.uterm.cloudflare.config import CloudflareConfig
-
-    with pytest.raises(ValueError, match="algorithm"):
-        CloudflareConfig.from_env(
-            {
-                "AUTH_MODE": "jwt",
-                "JWT_ALGORITHMS": "RS256,HS256",
-                "JWT_PUBLIC_KEY_PEM": "test-secret-key-32-bytes-minimum!",
-                "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
-            }
-        )
-
-
-# The base64 of a P-256 public key, as a PEM has it between its header lines.
-_BARE_KEY = (
-    "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5"  # pragma: allowlist secret
-    "RdiYwpZP40Li/hp/m47n60p8D54WK84zV2sxXs7LtkBoN79R9Q=="  # pragma: allowlist secret
-)
+    pinned = {**_ENV, "JWT_PUBLIC_KEY_PEM": "-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----"}
+    with pytest.raises(ValueError, match="the worker reads its keys from JWT_JWKS_URL alone"):
+        CloudflareConfig.from_env(pinned)
+    assert CloudflareConfig.from_env({**pinned, "JWT_JWKS_URL": JWKS_URL}).jwt.jwks_url == JWKS_URL
 
 
 @pytest.mark.parametrize("blank", [" ", "\t\n", " " * 40])
 def test_blank_secrets_are_none(blank: str) -> None:
     from provide.uterm.cloudflare.config import CloudflareConfig
 
-    token = "test-worker-token-padded-to-32xyz"
-    env = {"JWT_ALGORITHMS": "HS256", "JWT_PUBLIC_KEY_PEM": blank, "WORKER_BEARER_TOKEN": token}
-    assert CloudflareConfig.from_env(env).jwt.public_key_pem is None
+    assert CloudflareConfig.from_env({**_ENV, "JWT_PUBLIC_KEY_PEM": blank}).jwt.public_key_pem is None
     with pytest.raises(ValueError, match="WORKER_BEARER_TOKEN must be at least"):
-        CloudflareConfig.from_env({**env, "WORKER_BEARER_TOKEN": blank})
-
-
-@pytest.mark.parametrize(
-    "key",
-    [
-        "ssh-rsa AAAA",
-        "\n ssh-ed25519 AAAA",
-        "ecdsa-sha2-nistp256 AAAA",
-        "a\n-----BEGIN X",
-        _BARE_KEY,
-        _BARE_KEY.rstrip("="),
-    ],
-)
-def test_jwt_config_rejects_hs_with_any_public_key_text(key: str) -> None:
-    from provide.uterm.cloudflare.config import CloudflareConfig
-
-    env = {
-        "AUTH_MODE": "jwt",
-        "JWT_ALGORITHMS": "HS256",
-        "JWT_PUBLIC_KEY_PEM": key,
-        "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
-    }
-    with pytest.raises(ValueError, match=r"must not combine HMAC"):
-        CloudflareConfig.from_env(env)
-
-
-def test_jwt_config_allows_pure_asymmetric_with_key() -> None:
-    """Asymmetric-only algorithms with a PEM key are fine."""
-    from provide.uterm.cloudflare.config import CloudflareConfig
-
-    cfg = CloudflareConfig.from_env(
-        {
-            "AUTH_MODE": "jwt",
-            "JWT_ALGORITHMS": "RS256,ES256",
-            "JWT_PUBLIC_KEY_PEM": "test-secret-key-32-bytes-minimum!",
-            "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
-        }
-    )
-    assert cfg.jwt.algorithms == ("RS256", "ES256")
-
-
-def test_jwt_config_allows_hs_without_asymmetric_key() -> None:
-    """HMAC-only algorithms without any asymmetric key/JWKS are allowed.
-
-    (The shared secret is supplied via JWT_PUBLIC_KEY_PEM acting as the HMAC key;
-    the guard only fires when HMAC is mixed with asymmetric algs or a JWKS URL.)
-    """
-    from provide.uterm.cloudflare.config import CloudflareConfig
-
-    cfg = CloudflareConfig.from_env(
-        {
-            "AUTH_MODE": "jwt",
-            "JWT_ALGORITHMS": "HS256",
-            "JWT_PUBLIC_KEY_PEM": "shared-secret-32-bytes-minimum-key!",
-            "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
-        }
-    )
-    assert cfg.jwt.algorithms == ("HS256",)
-
-
-def test_jwt_config_allows_hs_with_no_key_material() -> None:
-    """HMAC algorithm with neither a PEM key nor a JWKS URL passes the guard."""
-    from provide.uterm.cloudflare.config import CloudflareConfig
-
-    cfg = CloudflareConfig.from_env(
-        {"AUTH_MODE": "jwt", "JWT_ALGORITHMS": "HS256", "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz"}
-    )
-    assert cfg.jwt.public_key_pem is None
-    assert cfg.jwt.jwks_url is None
+        CloudflareConfig.from_env({**_ENV, "WORKER_BEARER_TOKEN": blank})

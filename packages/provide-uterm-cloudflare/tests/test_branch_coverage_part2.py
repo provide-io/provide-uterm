@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from cf_tokens import JWKS_URL
 
 # ---------------------------------------------------------------------------
 # Helpers shared across sections
@@ -41,8 +42,7 @@ def _make_env(mode: str = "jwt") -> SimpleNamespace:
     # from_env only accepts jwt mode now; always emit a valid jwt config.
     return SimpleNamespace(
         AUTH_MODE="jwt",
-        JWT_ALGORITHMS="HS256",
-        JWT_PUBLIC_KEY_PEM="test-secret-key-32-bytes-minimum!",
+        JWT_JWKS_URL=JWKS_URL,
         WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
     )
 

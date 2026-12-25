@@ -11,6 +11,7 @@ import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+from cf_tokens import JWKS_URL, signed
 from provide.uterm.cloudflare.cf_types import Response
 from provide.uterm.cloudflare.entry import Default
 from provide.uterm.cloudflare.entry.registry import _extract_worker_id
@@ -40,8 +41,7 @@ def _make_default(env_attrs: dict | None = None) -> Default:
     """
     attrs: dict = {
         "AUTH_MODE": "jwt",
-        "JWT_ALGORITHMS": "HS256",
-        "JWT_PUBLIC_KEY_PEM": "test-secret-key-32-bytes-minimum!",
+        "JWT_JWKS_URL": JWKS_URL,
         "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
     }
     # Callers that explicitly request jwt mode want real enforcement; otherwise the
@@ -343,12 +343,10 @@ async def test_default_fetch_caches_config_across_requests() -> None:
 
 import time
 
-import jwt as _jwt
-
 
 def _make_token(sub: str = "user") -> str:
     now = int(time.time())
-    return _jwt.encode({"sub": sub, "exp": now + 600}, "uterm-test-secret-32-byte-minimum-key", algorithm="HS256")
+    return signed({"sub": sub, "exp": now + 600})
 
 
 def _make_jwt_default() -> Default:
@@ -356,8 +354,7 @@ def _make_jwt_default() -> Default:
     return Default(
         SimpleNamespace(
             AUTH_MODE="jwt",
-            JWT_ALGORITHMS="HS256",
-            JWT_PUBLIC_KEY_PEM="uterm-test-secret-32-byte-minimum-key",
+            JWT_JWKS_URL=JWKS_URL,
             WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
         )
     )

@@ -14,11 +14,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import jwt
 import pytest
+from cf_tokens import JWKS_URL, signed
 from provide.uterm.cloudflare.auth.jwt import JwtValidationError
 from provide.uterm.cloudflare.config import JwtConfig
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
-
-_KEY = "test-secret-key-32-bytes-minimum!"
 
 
 def _make_ctx(worker_id: str = "test-worker"):
@@ -36,8 +35,7 @@ def _make_ctx(worker_id: str = "test-worker"):
 def _make_env(mode: str = "jwt", **extra) -> SimpleNamespace:
     # from_env only accepts jwt mode now; always emit a valid jwt config.
     env = SimpleNamespace(AUTH_MODE="jwt", **extra)
-    env.JWT_ALGORITHMS = "HS256"
-    env.JWT_PUBLIC_KEY_PEM = _KEY
+    env.JWT_JWKS_URL = JWKS_URL
     if not hasattr(env, "WORKER_BEARER_TOKEN"):
         env.WORKER_BEARER_TOKEN = "test-worker-token-padded-to-32xyz"
     return env
@@ -57,7 +55,7 @@ def _make_token(sub: str = "user", roles: list[str] | None = None) -> str:
     payload: dict = {"sub": sub, "iat": now, "exp": now + 600}
     if roles:
         payload["roles"] = roles
-    return jwt.encode(payload, _KEY, algorithm="HS256")
+    return signed(payload)
 
 
 class _MockWs:

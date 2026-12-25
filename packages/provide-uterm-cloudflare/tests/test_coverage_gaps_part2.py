@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import provide.uterm.cloudflare.cf_types  # noqa: F401
+from cf_tokens import JWKS_URL
 
 from provide.uterm.tunnel.token_hash import hash_token
 
@@ -66,8 +67,7 @@ class TestSessionRuntimeGaps:
         # from_env only accepts jwt mode now; build a valid jwt config.
         env = SimpleNamespace(
             AUTH_MODE="jwt",
-            JWT_ALGORITHMS="HS256",
-            JWT_PUBLIC_KEY_PEM="test-secret-key-32-bytes-minimum!",
+            JWT_JWKS_URL=JWKS_URL,
             WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
         )
         return SessionRuntime(ctx, env)
@@ -157,8 +157,7 @@ class TestSessionRuntimeGaps:
         )
         env = SimpleNamespace(
             AUTH_MODE="jwt",
-            JWT_ALGORITHMS="HS256",
-            JWT_PUBLIC_KEY_PEM="test-secret-key-32-bytes-minimum!",
+            JWT_JWKS_URL=JWKS_URL,
             WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
         )
         rt = SessionRuntime(ctx, env)
@@ -210,8 +209,7 @@ class TestSessionRuntimeGaps:
         )
         env = SimpleNamespace(
             AUTH_MODE="jwt",
-            JWT_ALGORITHMS="HS256",
-            JWT_PUBLIC_KEY_PEM="test-secret-key-32-bytes-minimum!",
+            JWT_JWKS_URL=JWKS_URL,
             WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
             TUNNEL_TOKEN_TRANSPORT="cookie",
         )
@@ -240,8 +238,7 @@ class TestSessionRuntimeGaps:
         )
         env = SimpleNamespace(
             AUTH_MODE="jwt",
-            JWT_ALGORITHMS="HS256",
-            JWT_PUBLIC_KEY_PEM="test-secret-key-32-bytes-minimum!",
+            JWT_JWKS_URL=JWKS_URL,
             WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
             TUNNEL_TOKEN_TRANSPORT="query",
         )
@@ -270,8 +267,7 @@ class TestSessionRuntimeGaps:
         )
         env = SimpleNamespace(
             AUTH_MODE="jwt",
-            JWT_ALGORITHMS="HS256",
-            JWT_PUBLIC_KEY_PEM="test-secret-key-32-bytes-minimum!",
+            JWT_JWKS_URL=JWKS_URL,
             WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
             TUNNEL_IP_BINDING="true",
         )
@@ -305,8 +301,7 @@ class TestSessionRuntimeGaps:
         )
         env = SimpleNamespace(
             AUTH_MODE="jwt",
-            JWT_ALGORITHMS="HS256",
-            JWT_PUBLIC_KEY_PEM="test-secret-key-32-bytes-minimum!",
+            JWT_JWKS_URL=JWKS_URL,
             WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
             TUNNEL_IP_BINDING="true",
         )
@@ -340,8 +335,7 @@ class TestSessionRuntimeGaps:
         )
         env = SimpleNamespace(
             AUTH_MODE="jwt",
-            JWT_ALGORITHMS="HS256",
-            JWT_PUBLIC_KEY_PEM="test-secret-key-32-bytes-minimum!",
+            JWT_JWKS_URL=JWKS_URL,
             WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
         )
         rt = SessionRuntime(ctx, env)
@@ -363,8 +357,7 @@ class TestSessionRuntimeGaps:
         )
         env = SimpleNamespace(
             AUTH_MODE="jwt",
-            JWT_ALGORITHMS="HS256",
-            JWT_PUBLIC_KEY_PEM="test-secret-key-32-bytes-minimum!",
+            JWT_JWKS_URL=JWKS_URL,
             WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
             TUNNEL_IP_BINDING="true",
         )

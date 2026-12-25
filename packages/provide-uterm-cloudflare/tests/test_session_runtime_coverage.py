@@ -18,6 +18,7 @@ import sys
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
 
 from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder
@@ -54,8 +55,7 @@ def _make_env() -> SimpleNamespace:
     # from_env only accepts jwt mode now; always emit a valid jwt config.
     return SimpleNamespace(
         AUTH_MODE="jwt",
-        JWT_ALGORITHMS="HS256",
-        JWT_PUBLIC_KEY_PEM="test-secret-key-32-bytes-minimum!",
+        JWT_JWKS_URL=JWKS_URL,
         WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
     )
 

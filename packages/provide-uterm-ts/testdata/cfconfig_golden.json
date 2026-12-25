@@ -221,31 +221,30 @@
     {
       "env": {
         "JWT_ALGORITHMS": "HS256",
-        "JWT_PUBLIC_KEY_PEM": "p4XcVb7NmQ1sDf6GhJ9kLzWe3RtYu8I",
         "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
       },
-      "message": "JWT_PUBLIC_KEY_PEM must be at least 32 characters of high-entropy material. CF Workers are always internet-facing, so the secret tokens are signed with is an edge auth boundary — use a long random secret.",
-      "name": "an HMAC secret one character too short",
+      "message": "JWT_ALGORITHMS must be RS256, the only algorithm the worker verifies (got: HS256)",
+      "name": "the algorithms HS256",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ALGORITHMS": "HS256",
+        "JWT_PUBLIC_KEY_PEM": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ALGORITHMS must be RS256, the only algorithm the worker verifies (got: HS256)",
+      "name": "the algorithms HS256 and JWT_PUBLIC_KEY_PEM",
       "type": "ValueError"
     },
     {
       "env": {
         "JWT_ALGORITHMS": "HS512",
-        "JWT_PUBLIC_KEY_PEM": "  p4XcVb7NmQ1sDf6GhJ9kLzWe3RtYu8I  ",
+        "JWT_JWKS_URL": "https://x/jwks",
         "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
       },
-      "message": "JWT_PUBLIC_KEY_PEM must be at least 32 characters of high-entropy material. CF Workers are always internet-facing, so the secret tokens are signed with is an edge auth boundary — use a long random secret.",
-      "name": "an HMAC secret padded with whitespace",
-      "type": "ValueError"
-    },
-    {
-      "env": {
-        "JWT_ALGORITHMS": "HS384",
-        "JWT_PUBLIC_KEY_PEM": "Change-Me-change-me-change-me-change-me",
-        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
-      },
-      "message": "JWT_PUBLIC_KEY_PEM uses a known placeholder value. Set a high-entropy runtime token (e.g. `python -c 'import secrets; print(secrets.token_urlsafe(32))'`).",
-      "name": "an HMAC secret that is a placeholder",
+      "message": "JWT_ALGORITHMS must be RS256, the only algorithm the worker verifies (got: HS512)",
+      "name": "the algorithms HS512 and JWT_JWKS_URL",
       "type": "ValueError"
     },
     {
@@ -253,58 +252,90 @@
         "JWT_ALGORITHMS": "HS256,RS256",
         "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
       },
-      "message": "JWT_ALGORITHMS must not combine HMAC (HS*) with asymmetric algorithms or an asymmetric public key / JWKS URL (algorithm-confusion risk)",
-      "name": "HMAC combined with an asymmetric algorithm",
+      "message": "JWT_ALGORITHMS must be RS256, the only algorithm the worker verifies (got: HS256,RS256)",
+      "name": "the algorithms HS256,RS256",
       "type": "ValueError"
     },
     {
       "env": {
-        "JWT_ALGORITHMS": "HS256",
+        "JWT_ALGORITHMS": "RS256, ES256",
         "JWT_JWKS_URL": "https://x/jwks",
         "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
       },
-      "message": "JWT_ALGORITHMS must not combine HMAC (HS*) with asymmetric algorithms or an asymmetric public key / JWKS URL (algorithm-confusion risk)",
-      "name": "HMAC combined with a JWKS URL",
+      "message": "JWT_ALGORITHMS must be RS256, the only algorithm the worker verifies (got: RS256,ES256)",
+      "name": "the algorithms RS256, ES256 and JWT_JWKS_URL",
       "type": "ValueError"
     },
     {
       "env": {
-        "JWT_ALGORITHMS": "HS256",
+        "JWT_ALGORITHMS": "ES256",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ALGORITHMS must be RS256, the only algorithm the worker verifies (got: ES256)",
+      "name": "the algorithms ES256",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ALGORITHMS": "PS256",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ALGORITHMS must be RS256, the only algorithm the worker verifies (got: PS256)",
+      "name": "the algorithms PS256",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ALGORITHMS": "RS384",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ALGORITHMS must be RS256, the only algorithm the worker verifies (got: RS384)",
+      "name": "the algorithms RS384",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ALGORITHMS": "EdDSA",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ALGORITHMS must be RS256, the only algorithm the worker verifies (got: EdDSA)",
+      "name": "the algorithms EdDSA",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ALGORITHMS": "rs256",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ALGORITHMS must be RS256, the only algorithm the worker verifies (got: rs256)",
+      "name": "the algorithms rs256",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ALGORITHMS": "none",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ALGORITHMS must be RS256, the only algorithm the worker verifies (got: none)",
+      "name": "the algorithms none",
+      "type": "ValueError"
+    },
+    {
+      "env": {
         "JWT_PUBLIC_KEY_PEM": "-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----",
         "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
       },
-      "message": "JWT_ALGORITHMS must not combine HMAC (HS*) with asymmetric algorithms or an asymmetric public key / JWKS URL (algorithm-confusion risk)",
-      "name": "HMAC combined with a public key PEM",
+      "message": "JWT_PUBLIC_KEY_PEM is not enough: the worker reads its keys from JWT_JWKS_URL alone",
+      "name": "a public key without a JWKS URL",
       "type": "ValueError"
     },
     {
       "env": {
-        "JWT_ALGORITHMS": "HS256",
-        "JWT_PUBLIC_KEY_PEM": "ssh-rsa AAAA",
+        "JWT_PUBLIC_KEY_PEM": "k",
         "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
       },
-      "message": "JWT_ALGORITHMS must not combine HMAC (HS*) with asymmetric algorithms or an asymmetric public key / JWKS URL (algorithm-confusion risk)",
-      "name": "HMAC combined with an ssh key",
-      "type": "ValueError"
-    },
-    {
-      "env": {
-        "JWT_ALGORITHMS": "HS256",
-        "JWT_PUBLIC_KEY_PEM": "\n ssh-ed25519 AAAA",
-        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
-      },
-      "message": "JWT_ALGORITHMS must not combine HMAC (HS*) with asymmetric algorithms or an asymmetric public key / JWKS URL (algorithm-confusion risk)",
-      "name": "HMAC combined with an ssh key after whitespace",
-      "type": "ValueError"
-    },
-    {
-      "env": {
-        "JWT_ALGORITHMS": "HS256",
-        "JWT_PUBLIC_KEY_PEM": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpZP40Li/hp/m47n60p8D54WK84zV2sxXs7LtkBoN79R9Q==",
-        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
-      },
-      "message": "JWT_ALGORITHMS must not combine HMAC (HS*) with asymmetric algorithms or an asymmetric public key / JWKS URL (algorithm-confusion risk)",
-      "name": "HMAC combined with a public key without its PEM header lines",
+      "message": "JWT_PUBLIC_KEY_PEM is not enough: the worker reads its keys from JWT_JWKS_URL alone",
+      "name": "a text that is no key, without a JWKS URL",
       "type": "ValueError"
     },
     {
@@ -349,16 +380,6 @@
       },
       "message": "could not convert string to float: 'soon'",
       "name": "a grace period that is not a number",
-      "type": "ValueError"
-    },
-    {
-      "env": {
-        "JWT_ALGORITHMS": "HS512",
-        "JWT_PUBLIC_KEY_PEM": "-----BEGIN CERTIFICATE-----\nabc\n-----END CERTIFICATE-----",
-        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
-      },
-      "message": "JWT_ALGORITHMS must not combine HMAC (HS*) with asymmetric algorithms or an asymmetric public key / JWKS URL (algorithm-confusion risk)",
-      "name": "HMAC combined with a certificate",
       "type": "ValueError"
     }
   ],
@@ -786,8 +807,7 @@
         "hijack_lease_s": 60,
         "jwt": {
           "algorithms": [
-            "RS256",
-            "ES256"
+            "RS256"
           ],
           "audience": "uterm",
           "clock_skew_seconds": 60,
@@ -843,7 +863,7 @@
         "DECKMUX_KEYSTROKE_QUEUE": "replay",
         "DO_CLASS_NAME": "OtherRuntime",
         "ENVIRONMENT": "production",
-        "JWT_ALGORITHMS": "RS256,ES256",
+        "JWT_ALGORITHMS": "RS256",
         "JWT_AUDIENCE": "uterm",
         "JWT_CLOCK_SKEW_SECONDS": "60",
         "JWT_DEFAULT_ROLE": "operator",
@@ -1313,8 +1333,7 @@
         "hijack_lease_s": 60,
         "jwt": {
           "algorithms": [
-            "RS256",
-            "ES384"
+            "RS256"
           ],
           "audience": null,
           "clock_skew_seconds": 30,
@@ -1359,189 +1378,10 @@
         "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
       },
       "env": {
-        "JWT_ALGORITHMS": " RS256 , ES384 ",
+        "JWT_ALGORITHMS": " RS256 , ",
         "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
       },
       "name": "algorithms are trimmed"
-    },
-    {
-      "config": {
-        "deckmux_auto_transfer_idle_s": 30,
-        "deckmux_keystroke_queue": "display",
-        "durable_object_class": "SessionRuntime",
-        "environment": "development",
-        "hijack_lease_s": 60,
-        "jwt": {
-          "algorithms": [
-            "HS256"
-          ],
-          "audience": null,
-          "clock_skew_seconds": 30,
-          "issuer": null,
-          "jwks_url": null,
-          "jwt_default_role": "viewer",
-          "jwt_role_map": {},
-          "jwt_roles_claim": "roles",
-          "jwt_scopes_claim": "scope",
-          "jwt_service_token_admin": false,
-          "mode": "jwt",
-          "public_key_pem": null
-        },
-        "limits": {
-          "backpressure_ack_grace_s": 10.0,
-          "backpressure_high_water_bytes": 4194304,
-          "backpressure_low_water_bytes": 1048576,
-          "max_buffer_bytes": 1048576,
-          "max_events_per_worker": 2000,
-          "max_input_chars": 10000,
-          "max_ws_message_bytes": 1048576
-        },
-        "log_level": "info",
-        "resume_enabled": true,
-        "resume_ttl_s": 300,
-        "security_csp": null,
-        "security_hsts": null,
-        "security_mode": "strict",
-        "security_permissions_policy": null,
-        "security_referrer_policy": null,
-        "security_x_content_type_options": null,
-        "security_x_frame_options": null,
-        "tunnel_ip_binding": false,
-        "tunnel_token_transport": "cookie",
-        "tunnel_token_ttl_s": 3600,
-        "upstream": {
-          "base_ws_url": "",
-          "connect_timeout_ms": 3000,
-          "heartbeat_s": 25,
-          "max_backoff_s": 5
-        },
-        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
-      },
-      "env": {
-        "JWT_ALGORITHMS": "HS256",
-        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
-      },
-      "name": "an HMAC algorithm on its own"
-    },
-    {
-      "config": {
-        "deckmux_auto_transfer_idle_s": 30,
-        "deckmux_keystroke_queue": "display",
-        "durable_object_class": "SessionRuntime",
-        "environment": "development",
-        "hijack_lease_s": 60,
-        "jwt": {
-          "algorithms": [
-            "HS256",
-            "HS512"
-          ],
-          "audience": null,
-          "clock_skew_seconds": 30,
-          "issuer": null,
-          "jwks_url": null,
-          "jwt_default_role": "viewer",
-          "jwt_role_map": {},
-          "jwt_roles_claim": "roles",
-          "jwt_scopes_claim": "scope",
-          "jwt_service_token_admin": false,
-          "mode": "jwt",
-          "public_key_pem": null
-        },
-        "limits": {
-          "backpressure_ack_grace_s": 10.0,
-          "backpressure_high_water_bytes": 4194304,
-          "backpressure_low_water_bytes": 1048576,
-          "max_buffer_bytes": 1048576,
-          "max_events_per_worker": 2000,
-          "max_input_chars": 10000,
-          "max_ws_message_bytes": 1048576
-        },
-        "log_level": "info",
-        "resume_enabled": true,
-        "resume_ttl_s": 300,
-        "security_csp": null,
-        "security_hsts": null,
-        "security_mode": "strict",
-        "security_permissions_policy": null,
-        "security_referrer_policy": null,
-        "security_x_content_type_options": null,
-        "security_x_frame_options": null,
-        "tunnel_ip_binding": false,
-        "tunnel_token_transport": "cookie",
-        "tunnel_token_ttl_s": 3600,
-        "upstream": {
-          "base_ws_url": "",
-          "connect_timeout_ms": 3000,
-          "heartbeat_s": 25,
-          "max_backoff_s": 5
-        },
-        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
-      },
-      "env": {
-        "JWT_ALGORITHMS": "HS256,HS512",
-        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
-      },
-      "name": "several HMAC algorithms"
-    },
-    {
-      "config": {
-        "deckmux_auto_transfer_idle_s": 30,
-        "deckmux_keystroke_queue": "display",
-        "durable_object_class": "SessionRuntime",
-        "environment": "development",
-        "hijack_lease_s": 60,
-        "jwt": {
-          "algorithms": [
-            "HS256"
-          ],
-          "audience": null,
-          "clock_skew_seconds": 30,
-          "issuer": null,
-          "jwks_url": null,
-          "jwt_default_role": "viewer",
-          "jwt_role_map": {},
-          "jwt_roles_claim": "roles",
-          "jwt_scopes_claim": "scope",
-          "jwt_service_token_admin": false,
-          "mode": "jwt",
-          "public_key_pem": "p4XcVb7NmQ1sDf6GhJ9kLzWe3RtYu8Io"
-        },
-        "limits": {
-          "backpressure_ack_grace_s": 10.0,
-          "backpressure_high_water_bytes": 4194304,
-          "backpressure_low_water_bytes": 1048576,
-          "max_buffer_bytes": 1048576,
-          "max_events_per_worker": 2000,
-          "max_input_chars": 10000,
-          "max_ws_message_bytes": 1048576
-        },
-        "log_level": "info",
-        "resume_enabled": true,
-        "resume_ttl_s": 300,
-        "security_csp": null,
-        "security_hsts": null,
-        "security_mode": "strict",
-        "security_permissions_policy": null,
-        "security_referrer_policy": null,
-        "security_x_content_type_options": null,
-        "security_x_frame_options": null,
-        "tunnel_ip_binding": false,
-        "tunnel_token_transport": "cookie",
-        "tunnel_token_ttl_s": 3600,
-        "upstream": {
-          "base_ws_url": "",
-          "connect_timeout_ms": 3000,
-          "heartbeat_s": 25,
-          "max_backoff_s": 5
-        },
-        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
-      },
-      "env": {
-        "JWT_ALGORITHMS": "HS256",
-        "JWT_PUBLIC_KEY_PEM": "p4XcVb7NmQ1sDf6GhJ9kLzWe3RtYu8Io",
-        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
-      },
-      "name": "an HMAC algorithm with a raw secret"
     },
     {
       "config": {
@@ -1564,66 +1404,6 @@
           "jwt_scopes_claim": "scope",
           "jwt_service_token_admin": false,
           "mode": "jwt",
-          "public_key_pem": "p4XcVb7NmQ1sDf6GhJ9kLzWe3RtYu8I"
-        },
-        "limits": {
-          "backpressure_ack_grace_s": 10.0,
-          "backpressure_high_water_bytes": 4194304,
-          "backpressure_low_water_bytes": 1048576,
-          "max_buffer_bytes": 1048576,
-          "max_events_per_worker": 2000,
-          "max_input_chars": 10000,
-          "max_ws_message_bytes": 1048576
-        },
-        "log_level": "info",
-        "resume_enabled": true,
-        "resume_ttl_s": 300,
-        "security_csp": null,
-        "security_hsts": null,
-        "security_mode": "strict",
-        "security_permissions_policy": null,
-        "security_referrer_policy": null,
-        "security_x_content_type_options": null,
-        "security_x_frame_options": null,
-        "tunnel_ip_binding": false,
-        "tunnel_token_transport": "cookie",
-        "tunnel_token_ttl_s": 3600,
-        "upstream": {
-          "base_ws_url": "",
-          "connect_timeout_ms": 3000,
-          "heartbeat_s": 25,
-          "max_backoff_s": 5
-        },
-        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
-      },
-      "env": {
-        "JWT_ALGORITHMS": "RS256",
-        "JWT_PUBLIC_KEY_PEM": "p4XcVb7NmQ1sDf6GhJ9kLzWe3RtYu8I",
-        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
-      },
-      "name": "a short text as a public key"
-    },
-    {
-      "config": {
-        "deckmux_auto_transfer_idle_s": 30,
-        "deckmux_keystroke_queue": "display",
-        "durable_object_class": "SessionRuntime",
-        "environment": "development",
-        "hijack_lease_s": 60,
-        "jwt": {
-          "algorithms": [
-            "HS256"
-          ],
-          "audience": null,
-          "clock_skew_seconds": 30,
-          "issuer": null,
-          "jwks_url": null,
-          "jwt_default_role": "viewer",
-          "jwt_role_map": {},
-          "jwt_roles_claim": "roles",
-          "jwt_scopes_claim": "scope",
-          "jwt_service_token_admin": false,
-          "mode": "jwt",
           "public_key_pem": null
         },
         "limits": {
@@ -1657,11 +1437,70 @@
         "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
       },
       "env": {
-        "JWT_ALGORITHMS": "HS256",
         "JWT_PUBLIC_KEY_PEM": " \t ",
         "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
       },
-      "name": "a blank secret is no secret"
+      "name": "a blank key is no key"
+    },
+    {
+      "config": {
+        "deckmux_auto_transfer_idle_s": 30,
+        "deckmux_keystroke_queue": "display",
+        "durable_object_class": "SessionRuntime",
+        "environment": "development",
+        "hijack_lease_s": 60,
+        "jwt": {
+          "algorithms": [
+            "RS256"
+          ],
+          "audience": null,
+          "clock_skew_seconds": 30,
+          "issuer": null,
+          "jwks_url": "https://x/jwks",
+          "jwt_default_role": "viewer",
+          "jwt_role_map": {},
+          "jwt_roles_claim": "roles",
+          "jwt_scopes_claim": "scope",
+          "jwt_service_token_admin": false,
+          "mode": "jwt",
+          "public_key_pem": "-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----"
+        },
+        "limits": {
+          "backpressure_ack_grace_s": 10.0,
+          "backpressure_high_water_bytes": 4194304,
+          "backpressure_low_water_bytes": 1048576,
+          "max_buffer_bytes": 1048576,
+          "max_events_per_worker": 2000,
+          "max_input_chars": 10000,
+          "max_ws_message_bytes": 1048576
+        },
+        "log_level": "info",
+        "resume_enabled": true,
+        "resume_ttl_s": 300,
+        "security_csp": null,
+        "security_hsts": null,
+        "security_mode": "strict",
+        "security_permissions_policy": null,
+        "security_referrer_policy": null,
+        "security_x_content_type_options": null,
+        "security_x_frame_options": null,
+        "tunnel_ip_binding": false,
+        "tunnel_token_transport": "cookie",
+        "tunnel_token_ttl_s": 3600,
+        "upstream": {
+          "base_ws_url": "",
+          "connect_timeout_ms": 3000,
+          "heartbeat_s": 25,
+          "max_backoff_s": 5
+        },
+        "worker_bearer_token": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "env": {
+        "JWT_JWKS_URL": "https://x/jwks",
+        "JWT_PUBLIC_KEY_PEM": "-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "name": "a key beside a JWKS URL"
     },
     {
       "config": {

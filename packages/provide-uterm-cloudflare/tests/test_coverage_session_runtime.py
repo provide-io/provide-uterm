@@ -12,10 +12,7 @@ import time
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import jwt
-
-_KEY = "test-secret-key-32-bytes-minimum!"
-
+from cf_tokens import JWKS_URL, signed
 
 # ---------------------------------------------------------------------------
 # Shared helpers
@@ -37,8 +34,7 @@ def _make_ctx(worker_id: str = "test-worker"):
 def _make_env(mode: str = "dev", **extra) -> SimpleNamespace:
     env = SimpleNamespace(AUTH_MODE=mode, **extra)
     if mode == "jwt":
-        env.JWT_ALGORITHMS = "HS256"
-        env.JWT_PUBLIC_KEY_PEM = _KEY
+        env.JWT_JWKS_URL = JWKS_URL
         if not hasattr(env, "WORKER_BEARER_TOKEN"):
             env.WORKER_BEARER_TOKEN = "test-worker-token-padded-to-32xyz"
     return env
@@ -57,7 +53,7 @@ def _make_runtime(worker_id: str = "test-worker", mode: str = "dev"):
 
 def _make_token(sub: str = "user") -> str:
     now = int(time.time())
-    return jwt.encode({"sub": sub, "exp": now + 600}, _KEY, algorithm="HS256")
+    return signed({"sub": sub, "exp": now + 600})
 
 
 # ---------------------------------------------------------------------------

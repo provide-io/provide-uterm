@@ -19,13 +19,12 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.bridge.hijack import HijackSession
 from provide.uterm.cloudflare.contracts import frame_json
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
 
 from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder, DataChunk
-
-_KEY = "test-secret-key-32-bytes-minimum!"
 
 
 class _HibernatableWs:
@@ -73,8 +72,7 @@ def _make_runtime(worker_id: str = "hib-w1") -> SessionRuntime:
     )
     env = SimpleNamespace(
         AUTH_MODE="jwt",
-        JWT_ALGORITHMS="HS256",
-        JWT_PUBLIC_KEY_PEM=_KEY,
+        JWT_JWKS_URL=JWKS_URL,
         WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
         RESUME_TTL_S="120",
         RESUME_ENABLED="1",
@@ -225,8 +223,7 @@ def test_resume_config_from_env() -> None:
 
     env = SimpleNamespace(
         AUTH_MODE="jwt",
-        JWT_ALGORITHMS="HS256",
-        JWT_PUBLIC_KEY_PEM=_KEY,
+        JWT_JWKS_URL=JWKS_URL,
         WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
         HIJACK_LEASE_S="180",
         RESUME_TTL_S="90",

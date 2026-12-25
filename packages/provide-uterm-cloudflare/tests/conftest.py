@@ -57,6 +57,17 @@ _provide_mod = sys.modules.get("provide")
 if _provide_mod is not None and not any("provide-uterm" in str(p) for p in getattr(_provide_mod, "__path__", [])):
     for _name in [k for k in sys.modules if k == "provide" or k.startswith("provide.")]:
         del sys.modules[_name]
+
+
+@pytest.fixture(autouse=True)
+def _the_key_set_is_known(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Have the worker hold the key set that the tokens of ``cf_tokens`` are signed with."""
+    from cf_tokens import JWKS, JWKS_URL
+    from provide.uterm.cloudflare.auth import jwt as worker_jwt
+
+    monkeypatch.setitem(worker_jwt._JWKS_CACHE, JWKS_URL, (float("inf"), JWKS))
+
+
 _E2E_PORT = 8989
 _E2E_BASE = f"http://127.0.0.1:{_E2E_PORT}"
 _STARTUP_TIMEOUT_S = 90

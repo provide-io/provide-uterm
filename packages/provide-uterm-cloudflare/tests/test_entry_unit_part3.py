@@ -10,6 +10,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.entry import Default
 
 from provide.uterm.tunnel.token_hash import hash_token
@@ -77,8 +78,7 @@ async def test_resolve_principal_id_cf_access_service_token_header_is_not_truste
     config = CloudflareConfig.from_env(
         SimpleNamespace(
             AUTH_MODE="jwt",
-            JWT_ALGORITHMS="HS256",
-            JWT_PUBLIC_KEY_PEM="test-secret-key-32-bytes-minimum!",
+            JWT_JWKS_URL=JWKS_URL,
             WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
         )
     )
@@ -95,8 +95,7 @@ def _make_default(env_attrs: dict | None = None) -> Default:
     # in-memory mode to ``dev`` unless the caller explicitly requested jwt enforcement.
     attrs: dict = {
         "AUTH_MODE": "jwt",
-        "JWT_ALGORITHMS": "HS256",
-        "JWT_PUBLIC_KEY_PEM": "test-secret-key-32-bytes-minimum!",
+        "JWT_JWKS_URL": JWKS_URL,
         "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
     }
     force_dev = not (env_attrs and env_attrs.get("AUTH_MODE") == "jwt")

@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import provide.uterm.cloudflare.cf_types  # noqa: F401
+from cf_tokens import JWKS_URL
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -51,8 +52,7 @@ def _make_dev_default(**extra: object) -> object:
 
     attrs: dict[str, object] = {
         "AUTH_MODE": "jwt",
-        "JWT_ALGORITHMS": "HS256",
-        "JWT_PUBLIC_KEY_PEM": "test-secret-key-32-bytes-minimum!",
+        "JWT_JWKS_URL": JWKS_URL,
         "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
     }
     attrs.update(extra)
@@ -96,8 +96,7 @@ class TestEntryDispatchGaps:
         cfg = CloudflareConfig.from_env(
             SimpleNamespace(
                 AUTH_MODE="jwt",
-                JWT_ALGORITHMS="HS256",
-                JWT_PUBLIC_KEY_PEM="test-secret-key-32-bytes-minimum!",
+                JWT_JWKS_URL=JWKS_URL,
                 WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
             )
         )

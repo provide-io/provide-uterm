@@ -20,6 +20,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.api.http_routes._dispatch import route_http
 from provide.uterm.cloudflare.config import CloudflareConfig
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
@@ -27,7 +28,6 @@ from provide.uterm.cloudflare.entry.registry import _extract_worker_id
 
 from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder
 
-_KEY = "test-secret-key-32-bytes-minimum!"
 # 32 random-looking characters because the Worker's entropy floor is one of the
 # divergences under test here: a shorter or placeholder-shaped literal is
 # rejected by config, which is exactly what row 2 asserts.
@@ -57,8 +57,7 @@ def _make_ctx(worker_id: str = "divergence-worker") -> SimpleNamespace:
 
 def _make_env(**extra: object) -> SimpleNamespace:
     env = SimpleNamespace(AUTH_MODE="jwt", **extra)
-    env.JWT_ALGORITHMS = "HS256"
-    env.JWT_PUBLIC_KEY_PEM = _KEY
+    env.JWT_JWKS_URL = JWKS_URL
     if not hasattr(env, "WORKER_BEARER_TOKEN"):
         env.WORKER_BEARER_TOKEN = "test-worker-token-padded-to-32xyz"
     return env
@@ -98,8 +97,7 @@ def _bearer_env(token: str, *, environment: str = "development") -> dict[str, st
     return {
         "AUTH_MODE": "jwt",
         "ENVIRONMENT": environment,
-        "JWT_ALGORITHMS": "HS256",
-        "JWT_PUBLIC_KEY_PEM": _KEY,
+        "JWT_JWKS_URL": JWKS_URL,
         "WORKER_BEARER_TOKEN": token,
     }
 

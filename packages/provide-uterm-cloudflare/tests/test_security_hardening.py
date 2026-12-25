@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import jwt
 import pytest
+from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.api.http_routes import route_http
 from provide.uterm.cloudflare.auth.jwt import JwtValidationError, decode_jwt
 from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
@@ -212,8 +213,7 @@ def _make_runtime_with_token(token: str | None = None, mode: str = "dev"):
     # branches (reachable only via direct config construction).
     env_kwargs: dict = {
         "AUTH_MODE": "jwt",
-        "JWT_ALGORITHMS": "HS256",
-        "JWT_PUBLIC_KEY_PEM": "test-secret-key-32-bytes-minimum!",
+        "JWT_JWKS_URL": JWKS_URL,
         "WORKER_BEARER_TOKEN": token if token is not None else "test-worker-token-padded-to-32xyz",
     }
     rt = SessionRuntime(ctx, SimpleNamespace(**env_kwargs))
@@ -238,8 +238,7 @@ _VALID_BEARER = "uterm-cf-worker-bearer-32-byte-min!"  # 35 chars, no placeholde
 def _bearer_env(token: str) -> dict[str, str]:
     return {
         "AUTH_MODE": "jwt",
-        "JWT_ALGORITHMS": "HS256",
-        "JWT_PUBLIC_KEY_PEM": "uterm-cf-hs256-shared-secret-32b!",
+        "JWT_JWKS_URL": JWKS_URL,
         "WORKER_BEARER_TOKEN": token,
     }
 
@@ -265,25 +264,6 @@ class TestWorkerBearerTokenFloor:
     def test_valid_high_entropy_token_accepted(self) -> None:
         cfg = CloudflareConfig.from_env(_bearer_env(_VALID_BEARER))
         assert cfg.worker_bearer_token == _VALID_BEARER
-
-    @pytest.mark.parametrize(
-        ("secret", "said"),
-        [
-            (_VALID_BEARER[:31], "JWT_PUBLIC_KEY_PEM must be at least 32 characters"),
-            (f"  {_VALID_BEARER[:31]}  ", "JWT_PUBLIC_KEY_PEM must be at least 32 characters"),
-            ("change-me-change-me-change-me-change-me", "JWT_PUBLIC_KEY_PEM uses a known placeholder value"),
-        ],
-    )
-    def test_a_weak_hmac_secret_is_rejected(self, secret: str, said: str) -> None:
-        env = {"WORKER_BEARER_TOKEN": _VALID_BEARER, "JWT_ALGORITHMS": "HS256", "JWT_PUBLIC_KEY_PEM": secret}
-        with pytest.raises(ValueError, match=said):
-            CloudflareConfig.from_env(env)
-
-    def test_only_a_secret_is_judged_as_one(self) -> None:
-        env = {"WORKER_BEARER_TOKEN": _VALID_BEARER, "JWT_PUBLIC_KEY_PEM": _VALID_BEARER[:31]}
-        assert CloudflareConfig.from_env({**env, "JWT_ALGORITHMS": "RS256"}).jwt.public_key_pem == _VALID_BEARER[:31]
-        strong = {**env, "JWT_ALGORITHMS": "HS256", "JWT_PUBLIC_KEY_PEM": _VALID_BEARER[:32]}
-        assert CloudflareConfig.from_env(strong).jwt.public_key_pem == _VALID_BEARER[:32]
 
 
 def test_config_rejects_dev_mode_in_all_environments() -> None:
@@ -347,8 +327,7 @@ def test_jwt_mode_requires_worker_bearer_token() -> None:
         CloudflareConfig.from_env(
             {
                 "AUTH_MODE": "jwt",
-                "JWT_ALGORITHMS": "HS256",
-                "JWT_PUBLIC_KEY_PEM": "test-secret-key-32-bytes-minimum!",
+                "JWT_JWKS_URL": JWKS_URL,
             }
         )
 
@@ -358,8 +337,7 @@ def test_jwt_mode_accepts_worker_bearer_token() -> None:
     cfg = CloudflareConfig.from_env(
         {
             "AUTH_MODE": "jwt",
-            "JWT_ALGORITHMS": "HS256",
-            "JWT_PUBLIC_KEY_PEM": "test-secret-key-32-bytes-minimum!",
+            "JWT_JWKS_URL": JWKS_URL,
             "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
         }
     )

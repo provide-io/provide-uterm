@@ -23,13 +23,12 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
 
 # ---------------------------------------------------------------------------
 # Shared helpers (mirrored from test_session_runtime_unit_part1.py)
 # ---------------------------------------------------------------------------
-
-_KEY = "test-secret-key-32-bytes-minimum!"
 
 
 def _make_ctx(worker_id: str = "test-worker") -> SimpleNamespace:
@@ -46,8 +45,7 @@ def _make_ctx(worker_id: str = "test-worker") -> SimpleNamespace:
 
 def _make_env(**extra: object) -> SimpleNamespace:
     env = SimpleNamespace(AUTH_MODE="jwt", **extra)
-    env.JWT_ALGORITHMS = "HS256"
-    env.JWT_PUBLIC_KEY_PEM = _KEY
+    env.JWT_JWKS_URL = JWKS_URL
     if not hasattr(env, "WORKER_BEARER_TOKEN"):
         env.WORKER_BEARER_TOKEN = "test-worker-token-padded-to-32xyz"
     return env
