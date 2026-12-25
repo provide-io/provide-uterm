@@ -67,7 +67,13 @@ async fn locate(root: &Path, path: &Path) -> Option<PathBuf> {
     (file.starts_with(&root) && found.is_file()).then_some(file)
 }
 
-async fn answer(root: &Path, raw: &str, path: &str, headers: &HeaderMap) -> Option<Response> {
+/// The file at the decoded `path` below `root`, which `raw` asked for.
+pub(super) async fn answer(
+    root: &Path,
+    raw: &str,
+    path: &str,
+    headers: &HeaderMap,
+) -> Option<Response> {
     // An encoded slash would make one path segment look like two.
     if raw.to_ascii_lowercase().contains("%2f") {
         return None;

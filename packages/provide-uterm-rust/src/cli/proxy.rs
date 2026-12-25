@@ -2,26 +2,30 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! `uterm proxy`: a WebSocket server whose every client gets its own telnet
-//! connection to one remote host.
+//! connection to one remote host, and the page that opens one.
 
 use std::convert::Infallible;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use axum::body::Body;
+use axum::Router;
 use bytes::Bytes;
 use clap::{Args, ValueEnum};
+use futures_util::future::{ready, Either};
 use futures_util::{SinkExt as _, StreamExt as _};
-use http_body_util::Empty;
 use hyper::body::Incoming;
 use hyper::header::{
     HeaderValue, CONNECTION, SEC_WEBSOCKET_ACCEPT, SEC_WEBSOCKET_KEY, SEC_WEBSOCKET_VERSION,
     UPGRADE,
 };
 use hyper::server::conn::http1;
-use hyper::service::service_fn;
+use hyper::service::{service_fn, Service as _};
 use hyper::upgrade::Upgraded;
 use hyper::{Method, Request, Response, StatusCode};
 use hyper_util::rt::{TokioIo, TokioTimer};
+use hyper_util::service::TowerToHyperService;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
@@ -33,10 +37,12 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::WebSocketStream;
 use tokio_util::sync::CancellationToken;
 
+use super::console::printable;
 use super::{CliError, Console};
 use crate::defaults::{
     BIND_ALL, PROXY_POLL_MS, PROXY_PORT, PROXY_WS_PATH, WS_PING_INTERVAL, WS_PING_TIMEOUT,
 };
+use crate::server::terminal_page;
 use crate::transports::{ConnectOptions, ConnectionTransport, TelnetTransport, Utf8Decoder};
 
 /// Most browsers served at once.
@@ -80,6 +86,9 @@ pub(super) struct ProxyArgs {
     /// WebSocket endpoint path
     #[arg(long, value_name = "PATH", default_value = PROXY_WS_PATH, value_parser = ws_path)]
     path: String,
+    /// serve a page with a terminal from this frontend directory
+    #[arg(long, value_name = "DIR")]
+    frontend_dir: Option<PathBuf>,
     /// outbound transport protocol
     #[arg(long, value_enum, default_value = "telnet")]
     transport: Transport,
@@ -100,12 +109,14 @@ struct Target {
     host: String,
     port: u16,
     path: String,
+    /// What is served beside the socket.
+    page: Option<Router>,
 }
 
-type Reply = Response<Empty<Bytes>>;
+type Reply = Response<Body>;
 
 fn status(code: StatusCode) -> Reply {
-    let mut reply = Response::new(Empty::new());
+    let mut reply = Response::new(Body::empty());
     *reply.status_mut() = code;
     reply
 }
@@ -257,9 +268,15 @@ async fn connection(stream: TcpStream, target: Arc<Target>, stop: CancellationTo
     // Keystrokes must not wait for more. Fails on a dead socket only.
     let _ = stream.set_nodelay(true);
     let (upgrades, mut upgraded) = tokio::sync::mpsc::channel(1);
-    let path = Arc::clone(&target);
+    let served = Arc::clone(&target);
     let service = service_fn(move |mut request: Request<Incoming>| {
-        let reply = match accept(&request, &path.path) {
+        // The socket goes first, as in the reference.
+        let page = served.page.clone();
+        let page = page.filter(|_| request.uri().path() != served.path);
+        if let Some(page) = page {
+            return Either::Left(TowerToHyperService::new(page).call(request));
+        }
+        let reply = match accept(&request, &served.path) {
             Ok(reply) => {
                 // The one connection upgrades once.
                 let _ = upgrades.try_send(hyper::upgrade::on(&mut request));
@@ -267,7 +284,7 @@ async fn connection(stream: TcpStream, target: Arc<Target>, stop: CancellationTo
             }
             Err(reply) => reply,
         };
-        async move { Ok::<_, Infallible>(reply) }
+        Either::Right(ready(Ok::<_, Infallible>(reply)))
     });
     let http = http1::Builder::new()
         .timer(TokioTimer::new())
@@ -346,6 +363,13 @@ pub(super) async fn run_proxy(
             "--transport ssh cannot log in: this command takes no SSH credentials".to_owned(),
         ));
     }
+    let title = format!("uterm \u{2014} {}:{}", args.host, args.bbs_port);
+    let page = args.frontend_dir.map(|directory| {
+        let shown = printable(&directory.display().to_string());
+        terminal_page(directory, &title, &args.path)
+            .ok_or_else(|| CliError::Failed(format!("no terminal page in {shown}")))
+    });
+    let page = page.transpose()?;
     let address = format!("{}:{}", args.bind, args.port);
     let failed = |source| CliError::Listen {
         address: address.clone(),
@@ -358,10 +382,14 @@ pub(super) async fn run_proxy(
         "uterm proxy  telnet://{}:{}  ->  ws://{}:{port}{}",
         args.host, args.bbs_port, args.bind, args.path
     ))?;
+    if page.is_some() {
+        console.line(&format!("  terminal   http://{}:{port}/", args.bind))?;
+    }
     let target = Target {
         host: args.host,
         port: args.bbs_port,
         path: args.path,
+        page,
     };
     serve(listener, target, shutdown).await.map_err(failed)
 }

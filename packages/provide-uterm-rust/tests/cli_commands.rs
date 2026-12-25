@@ -42,7 +42,10 @@ fn the_tree_is_sound_and_has_the_reference_commands_and_options() {
         .collect();
     assert_eq!(names, COMMANDS);
     for (name, options) in [
-        ("proxy", &["port", "bind", "path", "transport"][..]),
+        (
+            "proxy",
+            &["port", "bind", "path", "frontend-dir", "transport"][..],
+        ),
         (
             "listen",
             &[
