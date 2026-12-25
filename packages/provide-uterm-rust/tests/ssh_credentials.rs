@@ -21,6 +21,7 @@ use provide_uterm::connectors::build;
 use russh::keys::ssh_key::LineEnding;
 use russh::keys::{key::safe_rng, Algorithm, PrivateKey, PublicKey};
 use russh::server::{self, Auth, VerifiedPublicKey};
+use russh::MethodSet;
 use serde_json::{json, Value};
 use server_support::golden;
 use tokio::net::TcpListener;
@@ -33,6 +34,29 @@ const SURROUNDED: &str = "UTERM_TEST_SURROUNDED";
 struct Offered {
     keys: Vec<PublicKey>,
     passwords: Vec<String>,
+}
+
+/// The authentication methods asked for so far. The library's server hands its
+/// handler only those it knows, and Kerberos is not among them, but its log
+/// names every one that comes in.
+static METHODS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+struct Requests;
+
+impl log::Log for Requests {
+    fn enabled(&self, _: &log::Metadata<'_>) -> bool {
+        true
+    }
+
+    fn log(&self, record: &log::Record<'_>) {
+        let line = record.args().to_string();
+        if let Some(request) = line.strip_prefix(r#"name: "ada" "ssh-connection" ""#) {
+            let method = request.trim_end_matches('"').to_owned();
+            METHODS.lock().unwrap().push(method);
+        }
+    }
+
+    fn flush(&self) {}
 }
 
 /// Lets nobody in, and so sees all there is.
@@ -95,6 +119,8 @@ async fn surrounded_by_credentials() {
     if std::env::var_os(SURROUNDED).is_none() {
         return;
     }
+    log::set_logger(&Requests).unwrap();
+    log::set_max_level(log::LevelFilter::Debug);
     let home = std::env::var("HOME").unwrap();
     assert!(Path::new(&home).join(".ssh/id_ed25519").exists());
     let corpus = golden("security_connectors");
@@ -107,7 +133,19 @@ async fn surrounded_by_credentials() {
             .iter()
             .map(|name| (name, new_key()))
             .collect();
+        METHODS.lock().unwrap().clear();
         let offered = attempt(&keys, &case["password"]).await;
+        let methods = std::mem::take(&mut *METHODS.lock().unwrap());
+        // Every request is accounted for, so the log is still understood.
+        for (method, offers) in [
+            ("publickey", offered.keys.len()),
+            ("password", offered.passwords.len()),
+        ] {
+            let asked = methods.iter().any(|asked| asked == method);
+            assert_eq!(asked, offers > 0, "{method}: {methods:?}");
+        }
+        let is_other = |method: &&String| !matches!(method.as_str(), "publickey" | "password");
+        let others: Vec<&String> = methods.iter().filter(is_other).collect();
         let named: Vec<&Value> = offered
             .keys
             .iter()
@@ -120,15 +158,15 @@ async fn surrounded_by_credentials() {
             })
             .collect();
         let seen = json!({
-            // The test's agent was not asked, which the parent looks at, and
-            // the library this is built on has no Kerberos.
+            // The test's agent was not asked, which the parent looks at.
             "agent": false,
-            "kerberos": false,
+            "kerberos": methods.iter().any(|method| method == "gssapi-with-mic"),
             "keys": named,
             "password": offered.passwords.first(),
         });
         assert_eq!(case["offered"], seen, "{}", case["name"]);
         assert!(offered.passwords.len() <= 1);
+        assert!(others.is_empty(), "{others:?}");
     }
 }
 
@@ -141,6 +179,8 @@ async fn attempt(keys: &[(&Value, PrivateKey)], password: &Value) -> Offered {
         let mut config = server::Config::default();
         config.keys = vec![new_key()];
         config.auth_rejection_time = Duration::ZERO;
+        // Kerberos is on offer to whoever would take it.
+        config.methods = MethodSet::client_supported();
         let (stream, _) = listener.accept().await.unwrap();
         let running = server::run_stream(Arc::new(config), stream, Refuses(seen)).await;
         let _ = running.unwrap().await;
