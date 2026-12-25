@@ -239,7 +239,11 @@ public sealed partial class UtermServer
         def.Owner = p.SubjectId;
         def.Visibility = "private";
         def.Ephemeral = true;
-        _deps.Registry.Upsert(def);
+        if (InsertNewSession(def) is { } full)
+        {
+            return DetailError(409, full);
+        }
+
         var st = await ActivateSessionAsync(def.SessionId, def, ctx.RequestAborted).ConfigureAwait(false);
         var answer = JsonSerializer.SerializeToNode(EnrichStatus(st!), JsonOpts)!;
         answer["url"] = UiPaths.MountPrefix(_deps.Config.Ui.AppPath, "/app") + "/session/" + def.SessionId;

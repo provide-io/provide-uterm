@@ -111,6 +111,31 @@ public sealed partial class UtermServer
         }
     }
 
+    /// <summary>Why no session more may be created (<c>server.max_sessions</c>), or null. Hold <see cref="_retiringLock"/>.</summary>
+    private string? SessionLimitRefusal() =>
+        _deps.Config.Server.MaxSessions is { } most && _deps.Registry.ListWithDefinitions().Count >= most
+            ? $"session limit reached: max_sessions={most}"
+            : null;
+
+    /// <summary>
+    /// Add a new session. Every create ends here, so that those that run at the
+    /// same time do not pass the limit together. Null on success, otherwise the
+    /// conflict to answer.
+    /// </summary>
+    private string? InsertNewSession(SessionDefinition def)
+    {
+        lock (_retiringLock)
+        {
+            if (SessionLimitRefusal() is { } full)
+            {
+                return full;
+            }
+
+            _deps.Registry.Upsert(def);
+            return null;
+        }
+    }
+
     /// <summary>
     /// Reserve <paramref name="sessionId"/> for a create, waiting out a teardown
     /// (or another create) that holds it, for up to <see cref="ReservedIdWait"/>.
@@ -118,7 +143,7 @@ public sealed partial class UtermServer
     /// retries an open, so the id is often wanted again while its last holder
     /// is still going. Null on success; otherwise the conflict to answer:
     /// "already exists" when the session exists (before or after the wait),
-    /// "being deleted" only when the teardown outlasts the wait.
+    /// "being deleted" only when the teardown outlasts the wait, or the session limit.
     /// </summary>
     private async Task<string?> ReserveForCreateAsync(string sessionId)
     {
@@ -128,6 +153,11 @@ public sealed partial class UtermServer
             Task pending;
             lock (_retiringLock)
             {
+                if (SessionLimitRefusal() is { } full)
+                {
+                    return full;
+                }
+
                 if (_deps.Registry.TryGetDefinition(sessionId, out _))
                 {
                     return "session already exists: " + sessionId;

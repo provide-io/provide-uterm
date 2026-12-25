@@ -254,11 +254,6 @@ public sealed partial class UtermServer : IAsyncDisposable
 
             // A live id is the live session's: creating over it would hand its
             // recording (and the session) to a new owner. As the reference: 409.
-            if (_deps.Registry.TryGetDefinition(id, out _))
-            {
-                return DetailError(409, "session already exists: " + id);
-            }
-
             if (await ReserveForCreateAsync(id).ConfigureAwait(false) is { } conflict)
             {
                 return DetailError(409, conflict);
@@ -269,7 +264,10 @@ public sealed partial class UtermServer : IAsyncDisposable
                 // A recording left under the id is not this new session's. The
                 // id is reserved, so nothing else can create it meanwhile.
                 await RetireSessionRecordingAsync(id).ConfigureAwait(false);
-                CreateDefinition(id, body, p.SubjectId);
+                if (CreateDefinition(id, body, p.SubjectId) is { } full)
+                {
+                    return DetailError(409, full);
+                }
             }
             finally
             {
@@ -279,9 +277,9 @@ public sealed partial class UtermServer : IAsyncDisposable
             return Results.Json(new { ok = true, session_id = id }, JsonOpts);
         });
 
-        void CreateDefinition(string id, Dictionary<string, JsonElement> body, string owner)
+        string? CreateDefinition(string id, Dictionary<string, JsonElement> body, string owner)
         {
-            var def = new SessionDefinition
+            return InsertNewSession(new SessionDefinition
             {
                 SessionId = id,
                 DisplayName = Str(body, "display_name", id),
@@ -289,8 +287,7 @@ public sealed partial class UtermServer : IAsyncDisposable
                 Visibility = Str(body, "visibility", _deps.Config.Security.DefaultSessionVisibility),
                 Owner = owner,
                 Tags = body.TryGetValue("tags", out var tags) ? StringList(tags) : [],
-            };
-            _deps.Registry.Upsert(def);
+            });
         }
 
         app.MapDelete("/api/sessions/{sessionId}", async (HttpContext ctx, string sessionId) =>

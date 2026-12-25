@@ -90,7 +90,7 @@ public sealed partial class UtermServer
             issuedIp = ctx.Connection.RemoteIpAddress?.ToString();
         }
 
-        _deps.Registry.Upsert(new SessionDefinition
+        var full = InsertNewSession(new SessionDefinition
         {
             SessionId = tunnelId,
             DisplayName = displayName,
@@ -98,6 +98,10 @@ public sealed partial class UtermServer
             Visibility = "private",
             Owner = p.SubjectId,
         });
+        if (full is not null)
+        {
+            return DetailError(409, full);
+        }
 
         var store = EnsureTunnelStore();
         store.PutToken(tunnelId, new TokenRecord
