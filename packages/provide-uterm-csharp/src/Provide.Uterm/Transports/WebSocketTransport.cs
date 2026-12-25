@@ -4,6 +4,7 @@
 //
 
 using System.Net.WebSockets;
+using Provide.Uterm.Server;
 
 namespace Provide.Uterm.Transports;
 
@@ -48,6 +49,8 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
             throw new ArgumentException("WebSocket URL must use ws:// or wss:// scheme", nameof(options));
         }
 
+        // What is shown of the URL holds no credential, and nor may the cause of a failure.
+        var shown = ConnectorSecrets.PlaceOf(url);
         var ws = new ClientWebSocket();
         if (!string.IsNullOrEmpty(options.Ws.Origin))
         {
@@ -61,7 +64,18 @@ public sealed class WebSocketTransport : IConnectionTransport, IAsyncDisposable
 
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         cts.CancelAfter(options.Timeout);
-        await ws.ConnectAsync(new Uri(url), cts.Token);
+        try
+        {
+            await ws.ConnectAsync(new Uri(url), cts.Token);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            ws.Dispose();
+
+            // One that cannot be read may stand in the text of the cause: a password where the port belongs.
+            throw new WebSocketException($"Failed to connect to {shown}", shown == ConnectorSecrets.Mask ? null : ex);
+        }
+
         lock (_lock)
         {
             _ws = ws;
