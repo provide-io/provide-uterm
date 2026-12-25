@@ -278,3 +278,18 @@ func TestSweeps(t *testing.T) {
 	off.srv.sweepIdleSessions(ctx)
 	off.srv.sweepExpiredSessions(ctx)
 }
+
+// The webhooks of one session go together, and only they do.
+func TestUnregisterSession(t *testing.T) {
+	m := NewWebhookRegistry(WebhookOptions{AllowLoopbackDestinations: true, Logger: quietLogger()})
+	t.Cleanup(m.Shutdown)
+	for _, session := range []string{"s1", "s2", "s1"} {
+		if _, err := m.Register(session, "http://127.0.0.1/hook", nil, "", "", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m.UnregisterSession("s1")
+	if one, other := len(m.ListWebhooks("s1")), len(m.ListWebhooks("s2")); one != 0 || other != 1 {
+		t.Errorf("s1 has %d, s2 has %d", one, other)
+	}
+}

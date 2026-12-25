@@ -95,8 +95,16 @@ func (r *resumed) connectWorker() {
 	conn.SetReadLimit(-1)
 	r.worker = frame(r.T, conn)
 	r.worker.send(document{"type": "worker_hello", "input_mode": r.mode})
-	r.eventually(func() bool { return r.hub.HasWorkerHello("s1") })
-	r.told(0)
+	// Its screen is there once it is the worker, and no longer the one before it.
+	r.markers++
+	screen := fmt.Sprintf("screen %d", r.markers)
+	r.worker.send(document{"type": "snapshot", "screen": screen})
+	if !r.eventually(func() bool {
+		shown, _ := r.hub.GetLastSnapshot(context.Background(), "s1", nil)
+		return shown["screen"] == screen
+	}) {
+		r.Fatal("the worker's screen is not shown")
+	}
 }
 
 // told is what the worker was told to do, and waits for the fewest there have to be.
