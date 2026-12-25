@@ -5,9 +5,14 @@
 //! read returned. The corpora over the public interface are in
 //! `tests/pty_golden.rs`.
 
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::path::Path;
+
 use serde_json::json;
 
 use super::*;
+use crate::pty::{child_environment, Additions};
 
 const GOLDEN: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -171,5 +176,38 @@ async fn inputs() {
         let written: String = written.iter().map(|text| text.as_str().unwrap()).collect();
         until(|| (connector.snapshot()["screen"] == written).then_some(())).await;
         connector.stop().await;
+    }
+}
+
+#[test]
+fn environments() {
+    let vars = |value: &Value| -> BTreeMap<String, String> {
+        serde_json::from_value(value.clone()).unwrap()
+    };
+    let os = |vars: BTreeMap<String, String>| -> BTreeMap<OsString, OsString> {
+        vars.into_iter()
+            .map(|(k, v)| (k.into(), v.into()))
+            .collect()
+    };
+    for case in cases(&golden(), "environments", 12) {
+        let user = case["user"].as_object().map(|user| ResolvedUser {
+            uid: 1001,
+            gid: 1001,
+            home: user["home"].as_str().unwrap().into(),
+            shell: user["shell"].as_str().unwrap().into(),
+            name: user["name"].as_str().unwrap().into(),
+        });
+        let child = child_environment(
+            os(vars(&case["server"])),
+            Additions {
+                pam: Some(&vars(&case["pam"])),
+                user: user.as_ref(),
+                configured: Some(&vars(&case["configured"])),
+                capture_socket: case["capture_socket"].as_str(),
+                capture_library: case["capture_library"].as_str().map(Path::new),
+                darwin: case["platform"] == "darwin",
+            },
+        );
+        assert_eq!(child, os(vars(&case["child"])), "{}", case["name"]);
     }
 }
