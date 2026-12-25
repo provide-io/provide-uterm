@@ -187,11 +187,9 @@ class GraphicalTargetDefinition:
         self.protocol = protocol
 
         if protocol == PROTOCOL_RFB:
-            host, port = parse_rfb_endpoint(self.endpoint)
-            self.endpoint = f"{host}:{port}"
+            self.endpoint = _join_endpoint(*parse_rfb_endpoint(self.endpoint))
         elif protocol == PROTOCOL_LITEVIRT:
-            host, port = parse_litevirt_endpoint(self.endpoint)
-            self.endpoint = f"{host}:{port}"
+            self.endpoint = _join_endpoint(*parse_litevirt_endpoint(self.endpoint))
 
         if self.width < 1 or self.width > 8192:
             raise GraphicalTargetError(GraphicalTargetErrorCode.INVALID, "width out of range")
@@ -204,6 +202,11 @@ class GraphicalTargetDefinition:
         for ref in (self.ca_secret_ref, self.client_cert_secret_ref, self.client_key_secret_ref):
             if ref is not None and not _SECRET_REF_PATTERN.match(ref):
                 raise GraphicalTargetError(GraphicalTargetErrorCode.INVALID, "invalid secret reference syntax")
+
+
+def _join_endpoint(host: str, port: int) -> str:
+    """``host:port`` as the parsers below read it, an IPv6 host in brackets."""
+    return f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
 
 
 def parse_rfb_endpoint(raw_endpoint: str | None) -> tuple[str, int]:
@@ -393,7 +396,11 @@ class InMemoryGraphicalTargetRegistry:
             if not scope.permits(clone.tenant_id):
                 raise GraphicalTargetError(GraphicalTargetErrorCode.FORBIDDEN, "graphical target tenant scope denied")
             clone.validate()
-            if clone.target_id in self._static:
+            static_target = self._static.get(clone.target_id)
+            if static_target is not None:
+                if not scope.permits(static_target.tenant_id):
+                    # Not "immutable": that would tell one tenant what another has.
+                    raise GraphicalTargetError(GraphicalTargetErrorCode.NOT_FOUND, "graphical target not found")
                 raise GraphicalTargetError(GraphicalTargetErrorCode.IMMUTABLE, "static graphical target is immutable")
             current = self._runtime.get(clone.target_id)
             if current is None:
