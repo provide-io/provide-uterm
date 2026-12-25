@@ -262,6 +262,10 @@ async def resume_audit_chain(
 
     assert config.audit.chain_file is not None
     cp_head = await control_plane.get_audit_head()
+    if cp_head is not None and cp_head[0] == 0:
+        # A head without records says nothing: a run that audited nothing leaves
+        # it behind, along with an empty log or none.
+        cp_head = None
     # Startup integrity check: verify the on-disk log against the head.
     result = verify_audit_log(config.audit.chain_file, expected_head=cp_head)
     # Alarm predicate: a brand-new deployment (no persisted head AND no file

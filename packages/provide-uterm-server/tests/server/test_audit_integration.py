@@ -235,6 +235,25 @@ class TestAuditLifespan:
         assert head is not None
         assert head[0] == 2
 
+    @pytest.mark.parametrize("empty_file", [False, True])
+    async def test_a_head_without_records_is_no_alarm(self, tmp_path: Path, empty_file: bool) -> None:
+        """What a server that audited nothing leaves behind, on its next start."""
+        chain_file = tmp_path / "audit.log"
+        if empty_file:
+            chain_file.touch()
+        app, _config = _make_audit_app(chain_file)
+        await app.state.uterm_control_plane.set_audit_head(0, GENESIS_HASH)
+        with patch("provide.uterm.server.app.factory_impl.audit_event") as mock_audit:
+            await _run_lifespan_one_tick(app)
+        assert [c for c in mock_audit.call_args_list if c[0][0] == "audit.chain_integrity_alarm"] == []
+
+    async def test_a_log_that_was_emptied_still_fires_alarm(self, tmp_path: Path) -> None:
+        app, _config = _make_audit_app(tmp_path / "audit.log")
+        await app.state.uterm_control_plane.set_audit_head(1, "f" * 64)
+        with patch("provide.uterm.server.app.factory_impl.audit_event") as mock_audit:
+            await _run_lifespan_one_tick(app)
+        assert len([c for c in mock_audit.call_args_list if c[0][0] == "audit.chain_integrity_alarm"]) == 1
+
     async def test_truncation_fires_alarm(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
         """A cp_head AHEAD of the on-disk file (rollback) fires the alarm."""
         chain_file = tmp_path / "audit.log"

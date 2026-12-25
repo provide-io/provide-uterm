@@ -27,6 +27,11 @@ What the verifier has to catch, and what this records:
   nesting past ``max_record_depth`` (the record itself is 1) are a verdict, never
   an error: ``unreadable`` holds such logs as the hex of their bytes.
 
+* **A log checked at startup.** ``startup`` is a log (``lines``; null when there
+  is no file) against the ``head`` remembered from the last run, and the reason
+  for the alarm it raises, if any. A head of sequence 0 is what a server that
+  wrote no record leaves behind, and says nothing.
+
 The hash is over a canonical serialisation with the keys sorted and no
 whitespace, so two runtimes hashing the same record agree byte for byte.
 
@@ -40,13 +45,18 @@ Usage (from the repository root)::
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
+from unittest import mock
 
 from provide.uterm.server import audit_chain
+from provide.uterm.server.app.factory_components import resume_audit_chain
+from provide.uterm.server.audit import configure_audit_chain
 
 OUT = Path(__file__).resolve().parent / "auditchain_golden.json"
 
@@ -228,6 +238,32 @@ def _verify_text(text: str) -> dict[str, Any]:
         return _result(audit_chain.verify_audit_log(path))
 
 
+async def _startup_case(name: str, count: int | None, head: tuple[int, str] | None) -> dict[str, Any]:
+    text = None if count is None else "".join(json.dumps(r, separators=(",", ":")) + "\n" for r in _chain(count))
+    alarms: list[str] = []
+
+    def alarm(_action: str, *, detail: dict[str, Any]) -> None:
+        alarms.append(detail["reason"])
+
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "audit.log"
+        if text is not None:
+            path.write_text(text, encoding="utf-8")
+        config: Any = SimpleNamespace(audit=SimpleNamespace(chain_file=path))
+        engine: Any = mock.Mock(get_audit_head=mock.AsyncMock(return_value=head), set_audit_head=mock.AsyncMock())
+        try:
+            resumed = await resume_audit_chain(config, engine, audit_event=alarm)
+        finally:
+            configure_audit_chain(None)
+    return {
+        "name": name,
+        "lines": text,
+        "head": None if head is None else list(head),
+        "alarm": alarms[0] if alarms else None,
+        "resumed_seq": resumed.seq,
+    }
+
+
 def main() -> None:
     good = _chain(3)
     head = (good[-1]["seq"], good[-1]["record_hash"])
@@ -298,6 +334,19 @@ def main() -> None:
                 }
                 for name, records in _tampered()
             ),
+        ],
+        "startup": [
+            asyncio.run(_startup_case(*case))
+            for case in (
+                ("a first start", None, None),
+                ("a restart with nothing recorded", None, (0, audit_chain.GENESIS_HASH)),
+                ("a restart with an empty log", 0, (0, audit_chain.GENESIS_HASH)),
+                ("records written after a head without any", 3, (0, audit_chain.GENESIS_HASH)),
+                ("a restart with every record", 3, head),
+                ("the end cut off", 2, head),
+                ("the log emptied", 0, head),
+                ("the log deleted", None, head),
+            )
         ],
         "max_record_depth": audit_chain.MAX_RECORD_DEPTH,
         "unreadable": [
