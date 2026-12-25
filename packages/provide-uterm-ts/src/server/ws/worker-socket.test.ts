@@ -1,0 +1,201 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+/** What the hub makes of a worker that connects, and of what it sends. */
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { loadGolden } from "../../testing/golden.ts";
+import { FakeSocket, joinBrowser, joinWorker, settled, WORKER_TOKEN } from "../../testing/socket-harness.ts";
+import { SessionHub, type SessionHubOptions } from "../session-hub.ts";
+import { presentedWorkerToken, serveWorker } from "./worker-socket.ts";
+
+const { worker_admission: ADMISSION } = loadGolden<{
+  worker_admission: {
+    allow_workers_without_token: boolean;
+    hub_token: string | null;
+    presented: string | null;
+    worker: boolean;
+  }[];
+}>("security_identity_golden.json");
+
+/** A hub, and what it counted. */
+function build(options: SessionHubOptions = {}) {
+  const metrics: string[] = [];
+  const hijacks: [string, boolean, string | undefined][] = [];
+  const hub = new SessionHub({
+    workerToken: WORKER_TOKEN,
+    onMetric: (name) => void metrics.push(name),
+    onHijackChanged: (workerId, enabled, owner) => void hijacks.push([workerId, enabled, owner]),
+    ...options,
+  });
+  return { hub, metrics, hijacks };
+}
+
+const hello = { type: "worker_hello", input_mode: "hijack", protocol_version: 1 };
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("letting a worker in", () => {
+  it.each(ADMISSION)("$hub_token, presented $presented, without one $allow_workers_without_token", async (row) => {
+    const { hub } = build({ workerToken: row.hub_token, allowWorkersWithoutToken: row.allow_workers_without_token });
+    const authorization = row.presented === null ? null : `Bearer ${row.presented}`;
+    const worker = new FakeSocket().serve((connection) => serveWorker(hub, "w1", connection, authorization));
+    await settled();
+    expect(hub.registry.get("w1")?.workerWs === worker).toBe(row.worker);
+    expect(worker.closed).toEqual(row.worker ? undefined : { code: 1008, reason: "authentication required" });
+    await worker.leave();
+  });
+
+  it("lets nobody in unless the hub was told to", async () => {
+    const worker = await joinWorker(build({ workerToken: undefined }).hub);
+    expect(worker.closed?.code).toBe(1008);
+  });
+
+  it.each([
+    [null, ""],
+    ["Bearer  x ", "x"],
+    ["bearer x", ""],
+    ["Basic x", ""],
+  ])("reads the credential in %j", (header, token) => {
+    expect(presentedWorkerToken(header)).toBe(token);
+  });
+
+  it("refuses one more than the hub holds", async () => {
+    const { hub } = build({ maxWorkers: 1 });
+    const first = await joinWorker(hub, "w1");
+    const second = await joinWorker(hub, "w2");
+    expect(second.closed).toEqual({ code: 1008, reason: "worker capacity exceeded" });
+    expect(first.closed).toBeUndefined();
+    await first.leave();
+  });
+
+  it("does not take a fault of the hub's for a refusal", async () => {
+    const { hub } = build();
+    vi.spyOn(hub.connections, "registerWorker").mockImplementation(() => {
+      throw new Error("fault");
+    });
+    const worker = await joinWorker(hub);
+    await expect(worker.leave()).rejects.toThrow("fault");
+  });
+});
+
+describe("a worker that is connected", () => {
+  it("is asked for its screen, and its browsers are told of it", async () => {
+    const { hub } = build();
+    const browser = await joinBrowser(hub);
+    browser.news();
+    const worker = await joinWorker(hub);
+    expect(worker.received).toMatchObject([{ type: "snapshot_req" }]);
+    expect(browser.news()).toMatchObject([{ type: "worker_connected", worker_id: "w1" }]);
+    await worker.say(hello);
+    await worker.type("hello world");
+    expect(browser.news()).toContainEqual({ type: "data", data: "hello world" });
+    await worker.leave();
+    expect(browser.news()).toMatchObject([{ type: "worker_disconnected", worker_id: "w1" }]);
+    await browser.leave();
+    expect(hub.registry.get("w1")).toBeUndefined();
+  });
+
+  it("is told apart from the one before it", async () => {
+    const { hub, metrics } = build();
+    const first = await joinWorker(hub);
+    const browser = await joinBrowser(hub);
+    const second = await joinWorker(hub);
+    browser.news();
+    await first.type("late");
+    expect(browser.news()).toEqual([]);
+    await first.leave();
+    expect(browser.news()).toEqual([]);
+    expect(metrics).not.toContain("ws_disconnect_worker_total");
+    await second.type("now");
+    expect(browser.news()).toEqual([{ type: "data", data: "now" }]);
+    await second.leave();
+    expect(metrics).toEqual(expect.arrayContaining(["ws_disconnect_total", "ws_disconnect_worker_total"]));
+    await browser.leave();
+  });
+
+  it.each(["another takes its place", "it leaves"])("takes the hijack with it when %s", async (how) => {
+    const { hub, hijacks } = build();
+    const worker = await joinWorker(hub);
+    await worker.say(hello);
+    const browser = await joinBrowser(hub);
+    await browser.say({ type: "hijack_request" });
+    expect(hijacks).toEqual([["w1", true, "dashboard"]]);
+    browser.news();
+    const next = how === "it leaves" ? undefined : await joinWorker(hub);
+    await worker.leave();
+    expect(hijacks.slice(1)).toEqual([["w1", false, undefined]]);
+    expect(browser.of("hijack_state")).toMatchObject([{ hijacked: false }]);
+    await next?.leave();
+    await browser.leave();
+  });
+
+  it("goes when its stream cannot be read", async () => {
+    const worker = await joinWorker(build().hub);
+    await worker.type("\x10x");
+    expect(worker.closed).toEqual({ code: 1003, reason: "invalid control prefix" });
+    await worker.leave();
+  });
+
+  it("goes when it speaks another protocol", async () => {
+    const worker = await joinWorker(build().hub);
+    worker.news();
+    await worker.say({ ...hello, protocol_version: 99 });
+    expect(worker.closed).toEqual({ code: 1002, reason: "protocol_mismatch" });
+    expect(worker.news()).toMatchObject([{ type: "error", reason: "protocol_mismatch" }]);
+    await worker.leave();
+  });
+
+  it.each([
+    [false, undefined, []],
+    [true, { code: 1003, reason: "invalid_frame" }, [{ type: "error", reason: "invalid_frame" }]],
+  ])("may send a frame that is none: ending it is %s", async (rejects, closed, told) => {
+    const { hub, metrics } = build({ rejectInvalidWorkerFrames: rejects });
+    const worker = await joinWorker(hub);
+    worker.news();
+    await worker.say({ type: "snapshot", raw_tail: 7 });
+    expect(metrics).toContain("ws_worker_frame_invalid_total");
+    expect(worker.closed).toEqual(closed);
+    expect(worker.news()).toEqual(told);
+    await worker.leave();
+  });
+
+  it.each(["acceptWorkerOutput", "acceptWorkerFrame"])("does not take a fault for its own: %s", async (what) => {
+    const { hub } = build();
+    const worker = await joinWorker(hub);
+    vi.spyOn(hub.router, "broadcast").mockRejectedValueOnce(new Error("fault"));
+    vi.spyOn(hub.connections, "setWorkerHello").mockImplementation(() => {
+      throw new Error("fault");
+    });
+    await (what === "acceptWorkerOutput" ? worker.type("x") : worker.say(hello));
+    await expect(worker.leave()).rejects.toThrow("fault");
+  });
+
+  it("loses a lease that has run out", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    let clock = 1000;
+    const { hub } = build({ now: () => clock });
+    const worker = await joinWorker(hub);
+    const browser = await joinBrowser(hub);
+    await browser.say({ type: "hijack_request" });
+    clock += 46;
+    const looked = vi.spyOn(hub.lease, "cleanupExpired");
+    browser.news();
+    vi.advanceTimersByTime(1000);
+    // Not again before that is done.
+    vi.advanceTimersByTime(1000);
+    expect(looked).toHaveBeenCalledTimes(2);
+    await settled();
+    expect(browser.of("hijack_state")).toMatchObject([{ hijacked: false }]);
+    looked.mockRejectedValue(new Error("fault"));
+    vi.advanceTimersByTime(1000);
+    await settled();
+    await worker.leave();
+    await browser.leave();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});

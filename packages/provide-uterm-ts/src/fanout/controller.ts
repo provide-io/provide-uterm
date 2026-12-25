@@ -71,6 +71,8 @@ export interface FanOutControllerHub {
   appendEvent(workerId: string, eventType: string, data?: Record<string, unknown>): Promise<void>;
   /** Register a command held for approval. */
   addApproval(request: Record<string, unknown>): ApprovalIdentity | undefined;
+  /** Tell whoever can decide about a held command that it waits. */
+  announceHold?(requestId: string): Promise<void>;
   /** Open output capture before a worker can emit anything. */
   openOutputCapture?(workerId: string): Promise<OutputCapture | undefined>;
   /** What a worker printed, as the output policy lets `principal` read it: all of it where there is none. */
@@ -467,6 +469,7 @@ export class FanOutController {
       expires_at: now + APPROVAL_WINDOW_S,
       group_id: group.groupId,
       is_fanout: true,
+      worker_ids: [...group.workerIds],
     });
     if (approval === undefined || approval.id !== requestId || !Number.isSafeInteger(approval.revision)) {
       throw new Error("fan-out approval registration failed");
@@ -479,6 +482,7 @@ export class FanOutController {
       quiesceMs: options.quiesceMs,
       maxResponseMs: options.maxResponseMs,
     });
+    await this.#hub.announceHold?.(requestId);
 
     return {
       ...this.#emptyResult(group.groupId, data, requestId),

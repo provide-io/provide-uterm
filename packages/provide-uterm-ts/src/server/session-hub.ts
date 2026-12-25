@@ -20,21 +20,9 @@
  * {@link SessionHub.sendWorker}, {@link SessionHub.setInputMode},
  * {@link SessionHub.updateLastSnapshot} and {@link SessionHub.pruneIfIdle}.
  *
- * ## What is deliberately absent
- *
- * The REST rate limiter is not: {@link SessionHub.limiter} is built on this
- * hub's own monotonic clock, so a test that drives the clock drives the window
- * with it rather than waiting one out.
- *
- * Nor is the approval store: a command the input policy holds waits for
- * {@link SessionHub.resolveApproval}, which the approval routes call, or for
- * its time to run out.
- *
- * Browsers are a different case. This server binds no WebSocket at all, so no
- * browser can attach: `broadcast` and `broadcastHijackState` run their real
- * code over an empty recipient set, and the role a browser would resolve to is
- * the one an unattached connection gets. Nothing is stubbed to make that true;
- * it is true because there is no browser transport to attach through.
+ * A command the input policy holds waits in {@link SessionHub.approvals}; what
+ * is done with it is {@link ApprovalFlow}'s. The conversations with workers and
+ * browsers are in `ws/`, and reach the terminals only through here.
  */
 
 import {
@@ -44,20 +32,28 @@ import {
   HijackLeaseManager,
   type HijackSession,
   InMemoryApprovalStore,
+  InMemoryResumeStore,
   type InputMode,
   MessageRouter,
   PollingCoordinator,
   PresenceManager,
+  type ResumeSession,
+  type ResumeTokenStore,
+  ResumeTokens,
   StateStore,
-  type StoredApprovalRequest,
   WorkerRegistry,
   type WorkerSocket,
   type WorkerTermState,
 } from "../hub/index.ts";
 import { RateLimiter } from "../ratelimit/index.ts";
+import { digestsMatch, type ServerPrincipal } from "../serverauth/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
+import { ApprovalFlow } from "./approval-flow.ts";
 import { EventLog, type StoredEvent } from "./event-log.ts";
+import { HeldInput } from "./held-input.ts";
 import type { InputPolicyGate } from "./input-policy.ts";
+import type { BrowserPeer } from "./ws/browser-peer.ts";
+import type { BrowserMessageHook } from "./ws/browser-socket.ts";
 
 /** How long a dashboard holds a worker without a sign of life, in seconds — the reference's bound. */
 export const SESSION_HUB_DASHBOARD_LEASE_S = 45;
@@ -90,8 +86,31 @@ export const SESSION_HUB_REST_ACQUIRE_RATE = 5;
  */
 export const SESSION_HUB_REST_SEND_RATE = 20;
 
+/** Messages per second one browser may type. Overridden by `browser_rate_limit_per_sec`. */
+export const SESSION_HUB_BROWSER_RATE = 30;
+
 /** Options for {@link SessionHub}. Defaults are the real clocks. */
 export interface SessionHubOptions {
+  /**
+   * What a worker has to present to be let in.
+   *
+   * Without one no worker is, unless {@link allowWorkersWithoutToken} says so.
+   */
+  workerToken?: string | null | undefined;
+  /** Let any worker in when there is no token to ask for. */
+  allowWorkersWithoutToken?: boolean | undefined;
+  /** End the connection of a worker that sends a frame which is not what it says, rather than drop the frame. */
+  rejectInvalidWorkerFrames?: boolean | undefined;
+  /** Messages per second one browser may type. */
+  browserRate?: number | undefined;
+  /** Where resume tokens are kept. In this process unless a store is given. */
+  resumeStore?: ResumeTokenStore | undefined;
+  /** Whether a browser may come back to the session its token was made for. */
+  mayResume?: ((kept: ResumeSession) => boolean) | undefined;
+  /** Give a browser its role back although somebody else holds the hijack it had. */
+  allowStaleOwnerRoleResume?: boolean | undefined;
+  /** The last browser of a worker has gone. */
+  onBrowsersGone?: ((workerId: string) => void) | undefined;
   /** Monotonic seconds, for lease arithmetic. */
   now?: (() => number) | undefined;
   /** Wall seconds, for the timestamps that leave the process. */
@@ -157,12 +176,9 @@ function realSleep(seconds: number): Promise<void> {
 export class SessionHub {
   /** The worker table every service reads. */
   readonly registry = new WorkerRegistry<WorkerTermState>();
-  // The startup-window structures the router and connection manager require.
-  // Both stay empty here: this facade registers workers only, so no browser is
-  // ever deferred and nothing is ever buffered. Private, and shared between the
-  // two services rather than constructed per call site -- separate objects
-  // would behave identically today and diverge silently the moment this facade
-  // grows a browser handshake.
+  // Browsers still inside their startup window, and what each has missed
+  // meanwhile: shared by the router, which fills them, and the connection
+  // manager, which empties them.
   readonly #startupPendingBrowsers = new Set<object>();
   readonly #startupPendingFrames = new Map<object, Record<string, unknown>[]>();
   readonly store: StateStore;
@@ -190,6 +206,21 @@ export class SessionHub {
   readonly events: EventLog;
   /** The commands that wait for somebody to approve them. */
   readonly approvals: InMemoryApprovalStore;
+  /** What is done with them. */
+  readonly approvalFlow: ApprovalFlow;
+  /** What browsers type while a command of theirs waits. */
+  readonly heldInput = new HeldInput(SESSION_HUB_MAX_BUFFER_CHARS);
+  /** The tokens browsers come back with. */
+  readonly resume: ResumeTokens;
+  /** Asked, in order, before a browser's message is handled here. */
+  readonly browserMessageHooks: BrowserMessageHook[] = [];
+  /** Messages per second one browser may type. */
+  readonly browserRate: number;
+  readonly rejectsInvalidWorkerFrames: boolean;
+  readonly allowStaleOwnerRoleResume: boolean;
+  /** Where the conversations with workers and browsers say what went wrong. */
+  readonly logger: Logger;
+  readonly #options: SessionHubOptions;
   readonly #now: () => number;
   readonly #wallNow: () => number;
   readonly #sleep: (seconds: number) => Promise<void>;
@@ -203,7 +234,14 @@ export class SessionHub {
     this.inputPolicy = options.inputPolicy;
     this.events = new EventLog(this.registry, wallNow);
     this.approvals = new InMemoryApprovalStore({ now: wallNow });
-    this.approvals.onExpired = (request) => this.#settleApproval(request, "timeout", "expired");
+    this.approvalFlow = new ApprovalFlow(this);
+    this.approvals.onExpired = (request) => this.approvalFlow.expire(request);
+    this.#options = options;
+    this.logger = options.logger ?? getLogger("provide.uterm.server.session_hub");
+    this.browserRate = options.browserRate ?? SESSION_HUB_BROWSER_RATE;
+    this.rejectsInvalidWorkerFrames = options.rejectInvalidWorkerFrames ?? false;
+    this.allowStaleOwnerRoleResume = options.allowStaleOwnerRoleResume ?? false;
+    this.resume = new ResumeTokens(options.resumeStore ?? new InMemoryResumeStore({ now, wallNow }));
 
     // The hub's own monotonic clock, not the wall one: a bucket that refilled
     // against wall time would hand a flooding client a full budget the moment
@@ -224,7 +262,7 @@ export class SessionHub {
       registry: this.registry,
       maxBufferChars: SESSION_HUB_MAX_BUFFER_CHARS,
       now,
-      logger: options.logger ?? getLogger("provide.uterm.server.session_hub"),
+      logger: this.logger,
       onMetric: options.onMetric,
       onHijackChanged: options.onHijackChanged,
     });
@@ -247,10 +285,7 @@ export class SessionHub {
         registry: this.registry,
         isHijacked: (state) => this.store.isHijacked(state),
         isDashboardHijackActive: (state) => this.store.isDashboardHijackActive(state),
-        // No browser can attach — see the note at the top of this file — so
-        // every connection asked about is one the hub has never seen, and the
-        // reference's answer for that is `viewer`.
-        resolveRoleForBrowser: async () => "viewer",
+        resolveRoleForBrowser: async (ws, workerId) => this.registry.get(workerId)?.browsers.get(ws) ?? "viewer",
         sendWorker: (workerId, message) => this.sendWorker(workerId, message),
       },
       wallNow,
@@ -299,7 +334,46 @@ export class SessionHub {
         hasValidRestLease: (state) => this.store.hasValidRestLease(state),
       },
       now,
+      createResumeToken: (workerId, role, ws) => this.resume.issue(workerId, role, ws),
     });
+  }
+
+  /** Whether a worker that presents `token` is let in. A blank one is none. */
+  admitsWorker(token: string): boolean {
+    const expected = this.#options.workerToken?.trim() ? this.#options.workerToken : undefined;
+    return expected === undefined ? (this.#options.allowWorkersWithoutToken ?? false) : digestsMatch(token, expected);
+  }
+
+  /** Whether a browser may come back to the session `kept` was made for. */
+  mayResume(kept: ResumeSession): boolean {
+    return this.#options.mayResume?.(kept) ?? true;
+  }
+
+  /** A browser of `workerId` has gone. Whoever has to know is told when it was the last. */
+  browserLeft(workerId: string): void {
+    if ((this.registry.get(workerId)?.browsers.size ?? 0) === 0) {
+      this.#options.onBrowsersGone?.(workerId);
+    }
+  }
+
+  /** Close the browsers of `workerId` whose principal `chosen` picks, and say how many that were. */
+  closeBrowsers(
+    workerId: string,
+    chosen: (principal: ServerPrincipal) => boolean,
+    code: number,
+    reason: string,
+  ): number {
+    const peers = [...(this.registry.get(workerId)?.browsers.keys() ?? [])] as BrowserPeer[];
+    const leaving = peers.filter((peer) => chosen(peer.principal));
+    for (const peer of leaving) {
+      peer.close(code, reason);
+    }
+    return leaving.length;
+  }
+
+  /** Send one frame to every browser of a worker. */
+  tell(workerId: string, frame: object): Promise<void> {
+    return this.router.broadcast(workerId, frame as Record<string, unknown>);
   }
 
   /** Clamp a requested lease into the range this hub grants. */
@@ -371,51 +445,6 @@ export class SessionHub {
     }
     const sent = await this.sendWorker(workerId, { type: "input", data: keys, ts: this.#wallNow() });
     return sent ? undefined : "no_worker";
-  }
-
-  /**
-   * Decide a command that waits for approval, and type it if it is approved.
-   *
-   * Once: whoever comes second, or too late, is told that it is not pending.
-   * It is typed through the lease it was submitted under, or not at all.
-   */
-  async resolveApproval(
-    workerId: string,
-    requestId: string,
-    approved: boolean,
-  ): Promise<{ delivered: boolean; detail?: string }> {
-    const request = this.approvals.get(requestId);
-    if (request === undefined) {
-      return { delivered: false, detail: "approval_not_found" };
-    }
-    if (request.workerId !== workerId) {
-      return { delivered: false, detail: "approval_mismatch" };
-    }
-    if (!this.approvals.claim(requestId, approved ? "resolving" : "rejected", request.revision)) {
-      await this.approvals.notifyExpired();
-      return { delivered: false, detail: "approval_not_pending" };
-    }
-    if (!approved) {
-      await this.#settleApproval(request, "rejected");
-      return { delivered: true };
-    }
-    const detail = await this.typeThroughLease(workerId, request.restHijackId as string, request.command);
-    const outcome = detail === undefined ? "approved" : "refused";
-    this.approvals.finalize(requestId, outcome, request.revision);
-    await this.#settleApproval(request, outcome, detail);
-    return detail === undefined ? { delivered: true } : { delivered: false, detail };
-  }
-
-  /** Let the lease that waits for `request`, if one does, type again, and say how it ended. */
-  async #settleApproval(request: StoredApprovalRequest, outcome: string, detail: string | null = null): Promise<void> {
-    const { id, workerId } = request;
-    const lease = this.registry.get(workerId)?.hijackSession;
-    if (lease?.awaitingApproval === id) {
-      lease.awaitingApproval = undefined;
-    }
-    const told = { request_id: id, outcome, detail };
-    await this.router.broadcast(workerId, { type: "approval_resolved", ...told });
-    await this.appendEvent(workerId, "approval_resolved", told);
   }
 
   /** Append one event to a worker's log, redacted, and return it. */
