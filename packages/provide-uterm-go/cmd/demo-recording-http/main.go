@@ -23,6 +23,7 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
@@ -235,8 +236,8 @@ func main() {
 
 func trim(s string, n int) string {
 	s = strings.ReplaceAll(s, "\n", " ")
-	if len(s) > n {
-		return s[:n] + "…"
+	if cut := screen.FirstChars(s, n); cut != s {
+		return cut + "…"
 	}
 	return s
 }

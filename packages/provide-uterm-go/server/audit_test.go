@@ -49,11 +49,3 @@ func TestRequestsAreAudited(t *testing.T) {
 		t.Errorf("a delete of nothing: %s", line)
 	}
 }
-
-func TestFirstCharacters(t *testing.T) {
-	for _, c := range [][2]string{{"", ""}, {"äöü", "äöü"}, {"äöüß", "äöü"}} {
-		if got := firstCharacters(c[0], 3); got != c[1] {
-			t.Errorf("%q: %q", c[0], got)
-		}
-	}
-}

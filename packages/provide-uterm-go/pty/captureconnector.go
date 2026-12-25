@@ -19,7 +19,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
-// captureBufferCap bounds the CaptureConnector rendered buffer. Port of
+// captureBufferCap bounds the CaptureConnector rendered buffer, in characters. Port of
 // capture_connector.py's 65536 cap.
 const captureBufferCap = 65536
 
@@ -217,10 +217,7 @@ func (c *CaptureConnector) PollMessages() []Frame {
 			text := c.decoder.Decode(frame.Data)
 			text = strings.ReplaceAll(text, "\r\n", "\n")
 			text = strings.ReplaceAll(text, "\n", "\r\n")
-			c.buffer += text
-			if len(c.buffer) > captureBufferCap {
-				c.buffer = c.buffer[len(c.buffer)-captureBufferCap:]
-			}
+			c.buffer = screen.LastChars(c.buffer+text, captureBufferCap)
 			c.pending += text
 			changed = true
 		case ChannelStdin:

@@ -10,6 +10,7 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
@@ -199,5 +200,21 @@ func TestHijackSnapshotIsTheNextOne(t *testing.T) {
 	got = append(got, next(hijackID), next(hijackID))
 	if want := []any{"first", nil, "third", nil}; !reflect.DeepEqual(got, want) {
 		t.Errorf("was given %v, want %v", got, want)
+	}
+}
+
+// The event quotes 120 characters of the keys, not 120 bytes.
+func TestHijackSendEventQuotesCharacters(t *testing.T) {
+	ts := newTestServer(t, nil)
+	ts.setupWorker(t, "w1")
+	hijackID := acquireLease(t, ts, "w1", adminHeaders())
+	body := `{"keys":"` + strings.Repeat("é", 121) + `"}`
+	if rec := ts.do("POST", "/worker/w1/hijack/"+hijackID+"/send", body, adminHeaders()); rec.Code != http.StatusOK {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	events := ts.hub.GetRecentEvents(context.Background(), "w1", 1)
+	data, _ := events[0]["data"].(map[string]any)
+	if want := strings.Repeat("é", 120); data["keys"] != want {
+		t.Errorf("event %v, want its keys to be %s", events[0], want)
 	}
 }

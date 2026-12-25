@@ -223,6 +223,10 @@ func TestConnectorFeedBufferCap(t *testing.T) {
 	if len(c.buffer) != bufferCap {
 		t.Fatalf("buffer len = %d, want %d", len(c.buffer), bufferCap)
 	}
+	c.feed([]byte(strings.Repeat("é", bufferCap+1)))
+	if c.buffer != strings.Repeat("é", bufferCap) {
+		t.Fatalf("buffer of %d bytes, want %d characters", len(c.buffer), bufferCap)
+	}
 }
 
 func TestConnectorHandleInputWhenPausedNoWrite(t *testing.T) {

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
 const (
@@ -126,8 +127,8 @@ func main() {
 				if i >= 2 {
 					break
 				}
-				if len(line) > 100 {
-					line = line[:100] + "…"
+				if cut := screen.FirstChars(line, 100); cut != line {
+					line = cut + "…"
 				}
 				info("jsonl: " + line)
 			}

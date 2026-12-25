@@ -31,9 +31,6 @@ func TestSmallHelpers(t *testing.T) {
 	if clampInt(5, 1, 3) != 3 || clampInt(0, 1, 3) != 1 || clampInt(2, 1, 3) != 2 {
 		t.Fatal("clampInt")
 	}
-	if truncate("abcdef", 3) != "abc" || truncate("ab", 5) != "ab" {
-		t.Fatal("truncate")
-	}
 	if strDefault("", "d") != "d" || strDefault("x", "d") != "x" {
 		t.Fatal("strDefault")
 	}

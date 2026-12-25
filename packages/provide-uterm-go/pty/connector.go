@@ -36,7 +36,7 @@ var validConfigKeys = map[string]struct{}{
 // A var (not const) so tests can shorten it to exercise the SIGKILL path fast.
 var stopGraceWindow = time.Second
 
-// bufferCap bounds the rendered buffer. Port of connector.py's 32768 cap.
+// bufferCap bounds the rendered buffer, in characters. Port of connector.py's 32768 cap.
 const bufferCap = 32768
 
 // PTYConnector is a local PTY session connector (connector_type="pty").
@@ -341,10 +341,7 @@ func (c *PTYConnector) readLoop(r io.Reader) {
 // feed incrementally decodes data into the buffer (capped) and marks it dirty.
 func (c *PTYConnector) feed(data []byte) {
 	c.mu.Lock()
-	c.buffer += c.decoder.Decode(data)
-	if len(c.buffer) > bufferCap {
-		c.buffer = c.buffer[len(c.buffer)-bufferCap:]
-	}
+	c.buffer = screen.LastChars(c.buffer+c.decoder.Decode(data), bufferCap)
 	c.dirty = true
 	c.mu.Unlock()
 }

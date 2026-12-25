@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // Validation bounds — port of _validate.py module constants.
@@ -35,7 +36,7 @@ func ValidateCommand(command string) error {
 	if strings.ContainsRune(command, '\x00') {
 		return fmt.Errorf("command contains null byte")
 	}
-	if len(command) > maxPathLen {
+	if utf8.RuneCountInString(command) > maxPathLen {
 		return fmt.Errorf("command path too long (max %d chars)", maxPathLen)
 	}
 	if !strings.HasPrefix(command, "/") {
@@ -55,7 +56,7 @@ func ValidateUsername(username string) error {
 	if strings.ContainsRune(username, '\x00') {
 		return fmt.Errorf("username contains null byte")
 	}
-	if len(username) > maxUsernameLen {
+	if utf8.RuneCountInString(username) > maxUsernameLen {
 		return fmt.Errorf("username too long (max %d chars)", maxUsernameLen)
 	}
 	if !usernameRE.MatchString(username) {
@@ -76,7 +77,7 @@ func ValidateServiceName(service string) error {
 	if strings.ContainsRune(service, '\x00') {
 		return fmt.Errorf("PAM service name contains null byte")
 	}
-	if len(service) > maxServiceLen {
+	if utf8.RuneCountInString(service) > maxServiceLen {
 		return fmt.Errorf("PAM service name too long (max %d chars)", maxServiceLen)
 	}
 	if !serviceRE.MatchString(service) {
@@ -104,7 +105,7 @@ func ValidateEnv(env map[string]string) error {
 		if strings.ContainsRune(value, '\x00') {
 			return fmt.Errorf("env value for %q contains null byte", key)
 		}
-		if len(value) > maxEnvValueLen {
+		if utf8.RuneCountInString(value) > maxEnvValueLen {
 			return fmt.Errorf("env value for %q too long (max %d chars)", key, maxEnvValueLen)
 		}
 	}

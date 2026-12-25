@@ -7,6 +7,7 @@ package fanout
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -182,5 +183,30 @@ func TestCollectorWatchError(t *testing.T) {
 	d, e := OutputCollector{}.Collect(context.Background(), bus, "w1", 50, 500)
 	if d != "" || e != 0 {
 		t.Fatalf("watch-error Collect = (%q,%d), want (\"\",0)", d, e)
+	}
+}
+
+// What a member says is kept up to a bound, from its end and in whole characters.
+func TestCollectorKeepsTheNewestOutput(t *testing.T) {
+	for name, emit := range map[string]func(*hub.EventBus, string){
+		"term": func(bus *hub.EventBus, text string) {
+			bus.Enqueue("w1", map[string]any{"type": "term", "data": map[string]any{"data": "old"}})
+			bus.Enqueue("w1", map[string]any{"type": "term", "data": map[string]any{"data": text}})
+		},
+		"snapshot": func(bus *hub.EventBus, text string) {
+			bus.Enqueue("w1", map[string]any{"type": "snapshot", "data": map[string]any{"screen": "old" + text}})
+		},
+	} {
+		bus := hub.NewEventBus(hub.EventBusOptions{})
+		capture, err := OpenCapture(bus, "w1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		emit(bus, "é"+strings.Repeat("y", maxOutputBytes-1))
+		got, _ := capture.Collect(context.Background(), 20, 5000)
+		capture.Close()
+		if got != strings.Repeat("y", maxOutputBytes-1) {
+			t.Errorf("%s: kept %d bytes, the first %q", name, len(got), got[:min(4, len(got))])
+		}
 	}
 }

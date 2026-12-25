@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"regexp"
 	"sync"
+	"unicode/utf8"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
@@ -503,8 +504,8 @@ func validateErrorPattern(pattern string) (*regexp.Regexp, error) {
 	if pattern == "" {
 		return nil, nil
 	}
-	if len(pattern) > maxErrorPatternLen {
-		return nil, fmt.Errorf("error_pattern too long: %d > %d", len(pattern), maxErrorPatternLen)
+	if length := utf8.RuneCountInString(pattern); length > maxErrorPatternLen {
+		return nil, fmt.Errorf("error_pattern too long: %d > %d", length, maxErrorPatternLen)
 	}
 	re, err := regexp.Compile(pattern)
 	if err != nil {

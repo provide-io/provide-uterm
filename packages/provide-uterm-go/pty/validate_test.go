@@ -113,3 +113,12 @@ func itoa(i int) string {
 	}
 	return string(b)
 }
+
+func TestLengthsAreInCharacters(t *testing.T) {
+	if err := ValidateCommand("/" + strings.Repeat("é", maxPathLen-1)); err != nil {
+		t.Error(err)
+	}
+	if err := ValidateEnv(map[string]string{"A": strings.Repeat("é", maxEnvValueLen)}); err != nil {
+		t.Error(err)
+	}
+}

@@ -680,3 +680,9 @@ func TestValidateErrorPatternEmpty(t *testing.T) {
 		t.Fatalf("empty pattern = %v, %v", re, err)
 	}
 }
+
+func TestErrorPatternLengthIsInCharacters(t *testing.T) {
+	if _, err := validateErrorPattern(strings.Repeat("é", maxErrorPatternLen)); err != nil {
+		t.Error(err)
+	}
+}

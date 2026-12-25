@@ -12,6 +12,7 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/fanout"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
 const (
@@ -199,13 +200,6 @@ func (s *Server) handleFanoutDelete(w http.ResponseWriter, r *http.Request) {
 // auditedCommandMax is how much of a command the audit log quotes.
 const auditedCommandMax = 120
 
-func firstCharacters(text string, limit int) string {
-	if characters := []rune(text); len(characters) > limit {
-		return string(characters[:limit])
-	}
-	return text
-}
-
 // handleFanoutSend broadcasts input to a group and returns per-session results.
 // Port of POST /groups/{id}/send.
 func (s *Server) handleFanoutSend(w http.ResponseWriter, r *http.Request) {
@@ -238,7 +232,7 @@ func (s *Server) handleFanoutSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, "fanout.send", "", map[string]any{
-		"group_id": groupID, "send_id": result.SendID, "command": firstCharacters(data, auditedCommandMax),
+		"group_id": groupID, "send_id": result.SendID, "command": screen.FirstChars(data, auditedCommandMax),
 	})
 	writeJSON(w, http.StatusOK, result.Map())
 }

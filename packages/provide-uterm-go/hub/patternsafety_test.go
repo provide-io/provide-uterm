@@ -110,3 +110,13 @@ func TestIsDigits(t *testing.T) {
 	mustTrue(t, isDigits("123"), "digits")
 	mustFalse(t, isDigits("12a"), "mixed")
 }
+
+// Patterns may be as many characters long, whatever they take in bytes.
+func TestPatternLengthsAreInCharacters(t *testing.T) {
+	_, err := compilePattern(strings.Repeat("é", 20), 20)
+	mustTrue(t, err == nil, "a watch pattern")
+	_, err = compilePattern(strings.Repeat("é", 21), 20)
+	mustTrue(t, err != nil && err.Error() == "watch pattern is too long: 21 > 20", "a watch pattern too long")
+	_, err = compileExpectRegex(strings.Repeat("é", maxExpectRegexLen))
+	mustTrue(t, err == nil, "a prompt pattern")
+}
