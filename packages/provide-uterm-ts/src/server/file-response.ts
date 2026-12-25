@@ -167,14 +167,25 @@ function parseRangeHeader(header: string, size: number): Range[] {
 
 /** How a file is served. */
 export interface FileResponseOptions {
-  /** The name a client saves it under. */
-  filename: string;
+  /** The name a client saves it under, for a file that is to be saved and not shown. */
+  filename?: string;
   /** Its media type. */
   mediaType: string;
   /** The request's headers, for `Range` and `If-Range`. */
   requestHeaders: Headers;
   /** The multipart boundary. Random, as Starlette's is, unless a test pins it. */
   boundary?: (() => string) | undefined;
+}
+
+/**
+ * Says to save what is sent under `filename`.
+ *
+ * Starlette quotes with `urllib.parse.quote`, whose safe set differs from
+ * `encodeURIComponent` only in characters a route's session id cannot hold.
+ */
+function attachment(filename: string): string {
+  const encoded = encodeURIComponent(filename);
+  return encoded === filename ? `attachment; filename="${filename}"` : `attachment; filename*=utf-8''${encoded}`;
 }
 
 /** Serve the file at `path`. It must exist and be a regular file. */
@@ -197,16 +208,10 @@ export function fileResponse(path: string, options: FileResponseOptions): Respon
   }
   const size = body.length;
   const mtime = pyMtime(stat.mtimeNs);
-  const encoded = encodeURIComponent(options.filename);
   const headers: Record<string, string> = {
     "content-type": options.mediaType,
     "accept-ranges": "bytes",
-    // Starlette quotes with `urllib.parse.quote`, whose safe set differs from
-    // `encodeURIComponent` only in characters a route's session id cannot hold.
-    "content-disposition":
-      encoded === options.filename
-        ? `attachment; filename="${options.filename}"`
-        : `attachment; filename*=utf-8''${encoded}`,
+    ...(options.filename !== undefined && { "content-disposition": attachment(options.filename) }),
     "content-length": String(size),
     // `formatdate(st_mtime, usegmt=True)` drops the fraction.
     "last-modified": new Date(Math.floor(mtime) * 1000).toUTCString(),

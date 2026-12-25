@@ -21,27 +21,19 @@
  *
  * **Every write upstream is serialised.** The driver and the filter both write
  * there, and a message split down the middle by the other is not a message.
- * The reference uses a lock across two threads; this uses a promise chain,
- * which is the same guarantee in a runtime with one.
  *
  * **Teardown stops the driver before it closes anything**, so the driver
- * cannot write into a stream being torn down.
+ * starts no write into a stream being torn down.
  *
- * **A shutdown race is logged, not raised.** A closed pipe while the relay is
+ * **A shutdown race is reported, not raised.** A closed pipe while the relay is
  * ending is the ordinary way this stops; anything else is a real fault and is
  * passed on.
  *
  * The driver exists because a client like noVNC sends one full update request
- * and then goes quiet — without it, an animating screen freezes on frame one.
+ * and then goes quiet: without it, an animating screen freezes on frame one.
  */
 
 import { type ByteSink, type ByteSource, filterRfbClientInput, type RfbFilterOptions } from "./rfb-filter.ts";
-
-/** How much of the upstream is moved at a time. */
-export const PUMP_CHUNK = 65_536;
-
-/** How long the driver is given to stop, in seconds. */
-export const JOIN_TIMEOUT_S = 5;
 
 /**
  * How often the driver asks upstream for an update, in seconds.
@@ -67,50 +59,34 @@ export interface RelayStreams {
   /** The browser's input, filtered on its way upstream. */
   browserRead: ByteSource;
   /** The browser's screen. */
-  browserWrite: ByteSink & { flush?: () => void };
-  /** The upstream server's output. */
-  upstreamRead: { read(size: number): Promise<Uint8Array> };
+  browserWrite: ByteSink;
+  /** The upstream server's output, and how to stop reading it. */
+  upstreamRead: AsyncIterable<Uint8Array>;
   /** The upstream server's input. */
-  upstreamWrite: ByteSink & { flush?: () => void };
+  upstreamWrite: ByteSink;
+  /** Close the upstream, which nobody is watching any more. */
+  closeUpstream(): void;
 }
 
 /** What a caller may say about a relay. */
 export interface HumanRelayOptions extends Omit<RfbFilterOptions, "onClientReady"> {
   /** Seconds. Absent or not positive means no driver at all. */
   driveUpdateIntervalS?: number | undefined;
-  /** Called once the upstream side has drained and ended. */
+  /** Called once the upstream side has drained and ended: the browser side is to end too. */
   onUpstreamEof?: (() => void) | undefined;
-  /** Told about a shutdown race, which is not a failure. */
-  onShutdownRace?: ((error: unknown) => void) | undefined;
-  /** Waits, so a test can drive the clock. */
-  sleep?: ((seconds: number) => Promise<void>) | undefined;
-  /**
-   * Moves the browser's input upstream, replacing the default.
-   *
-   * The default runs {@link filterRfbClientInput}, which is synchronous — it
-   * reads until the source is done and cannot yield. That is right for a
-   * buffered source and wrong for a live socket, where nothing else in a
-   * single-threaded runtime could make progress while it ran. A caller
-   * relaying a live session supplies an asynchronous equivalent here, and gets
-   * the same ordering guarantees around it — provided it writes through the
-   * `write` it is handed rather than touching the stream itself. That is the
-   * same bargain the reference strikes by passing its lock into the filter:
-   * the guarantee is only a guarantee for writes that go through it.
-   */
-  filterInput?:
-    | ((context: { onClientReady: () => void; write: (data: Uint8Array) => Promise<void> }) => Promise<void>)
-    | undefined;
 }
 
-/** Whether a pump failure is the ordinary end of a relay or a real fault. */
+/**
+ * Whether a pump failure is the ordinary end of a relay or a real fault.
+ *
+ * The reference treats `OSError` and `ValueError` as races: a closed pipe, and
+ * a read on a stream that has been closed under it. The platform's errors of
+ * that kind carry a code. A `TypeError` is a mistake in the program, and one
+ * swallowed as a race would hide the fault worth seeing.
+ */
 export function isShutdownRace(error: unknown): boolean {
-  // The reference treats `OSError` and `ValueError` as races — a closed pipe,
-  // and a read on a stream that has been closed under it. Classified by name
-  // rather than by JavaScript's own hierarchy on purpose: a `TypeError` here
-  // is a programming mistake, and swallowing it as a shutdown race would hide
-  // exactly the fault worth seeing.
-  const name = (error as { name?: string } | null)?.name;
-  return name === "AbortError" || name === "OSError" || name === "ValueError";
+  const { code, name } = (error ?? {}) as { code?: unknown; name?: unknown };
+  return typeof code === "string" || name === "OSError" || name === "ValueError";
 }
 
 /**
@@ -119,153 +95,123 @@ export function isShutdownRace(error: unknown): boolean {
  * Standing in for the reference's lock: the driver and the filter both write
  * upstream, and a message interleaved with another is not a message.
  */
-class WriteQueue {
-  #tail: Promise<void> = Promise.resolve();
+class WriteQueue implements ByteSink {
+  readonly #sink: ByteSink;
+  #tail: Promise<unknown> = Promise.resolve();
 
-  run<T>(task: () => T | Promise<T>): Promise<T> {
-    const result = this.#tail.then(task);
+  constructor(sink: ByteSink) {
+    this.#sink = sink;
+  }
+
+  write(data: Uint8Array): Promise<void> {
+    const result = this.#tail.then(() => this.#sink.write(data));
     // The chain continues regardless of a failure, so one bad write does not
     // wedge every write after it.
-    this.#tail = result.then(
-      () => undefined,
-      () => undefined,
-    );
+    this.#tail = result.catch(() => undefined);
     return result;
   }
 }
 
+/** Wait, until `over` at the longest. */
+function pause(seconds: number, over: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const done = (): void => {
+      clearTimeout(timer);
+      over.removeEventListener("abort", done);
+      resolve();
+    };
+    const timer = setTimeout(done, seconds * 1000);
+    over.addEventListener("abort", done);
+    if (over.aborted) {
+      done();
+    }
+  });
+}
+
 /** What a finished relay reports. */
 export interface RelayResult {
-  /** Whether the upstream side ended before the browser side did. */
-  upstreamEnded: boolean;
   /** How many update requests the driver injected. */
   driven: number;
-  /** Races that were logged rather than raised. */
+  /** Races of the shutdown, which are no failures. */
   races: unknown[];
 }
 
 /**
  * Relay a graphical session until either side ends.
  *
- * @throws {Error} On a pump failure that is not a shutdown race.
+ * @throws {Error} On what is wrong with the browser's input, and on a failure
+ *   of the upstream that is not a shutdown race.
  */
 export async function runHumanRelay(streams: RelayStreams, options: HumanRelayOptions): Promise<RelayResult> {
-  const queue = new WriteQueue();
+  const upstream = new WriteQueue(streams.upstreamWrite);
   const races: unknown[] = [];
-  const sleep =
-    options.sleep ?? ((seconds: number) => new Promise<void>((resolve) => setTimeout(resolve, seconds * 1000)));
-
-  // Assigned by the executor below, which runs before this returns.
-  let resolveReady!: () => void;
-  const ready = new Promise<void>((resolve) => {
-    resolveReady = resolve;
-  });
-
-  let stopped = false;
+  const over = new AbortController();
+  const interval = options.driveUpdateIntervalS ?? 0;
+  let clientReady = false;
+  let noteReady = (): void => undefined;
   let driven = 0;
-  let upstreamEnded = false;
-  let pumpError: unknown;
 
-  const pump = (async () => {
+  async function pump(): Promise<void> {
     try {
-      for (;;) {
-        const chunk = await streams.upstreamRead.read(PUMP_CHUNK);
-        if (chunk.length === 0) {
-          break;
-        }
-        streams.browserWrite.write(chunk);
-        // Flushed after every write: a live RFB peer sends its version banner
-        // and then waits, so a buffered writer would leave the browser
-        // staring at nothing until the upstream closed.
-        streams.browserWrite.flush?.();
+      for await (const chunk of streams.upstreamRead) {
+        // Written as it comes: a live RFB peer sends its version banner and
+        // then waits, and the browser has to see it.
+        await streams.browserWrite.write(chunk);
       }
-    } catch (error) {
-      pumpError = error;
     } finally {
-      upstreamEnded = true;
-      // Signalled after the pump has drained: the owner tears the browser side
-      // down, which is otherwise parked reading an idle browser forever once
-      // the server has gone.
+      // After the pump has drained: the owner ends the browser side, which is
+      // otherwise parked reading an idle browser once the server has gone.
+      options.onUpstreamEof?.();
+    }
+  }
+
+  async function drive(): Promise<void> {
+    // Until the client's first update request, so that its pixel format and
+    // encodings are already upstream.
+    const asked = new AbortController();
+    noteReady = () => asked.abort();
+    await pause(DRIVE_HANDSHAKE_WAIT_S, AbortSignal.any([asked.signal, over.signal]));
+    while (clientReady && !over.signal.aborted) {
       try {
-        options.onUpstreamEof?.();
-      } catch {
-        // A callback must never take the pump down with it.
+        await upstream.write(DRIVE_FBUR);
+      } catch (error) {
+        // Upstream closed, or the relay is ending.
+        races.push(error);
+        return;
       }
+      driven += 1;
+      await pause(interval, over.signal);
     }
-  })();
+  }
 
-  const driveInterval = options.driveUpdateIntervalS;
-  const driving = driveInterval !== undefined && driveInterval > 0;
-  const driver = driving
-    ? (async () => {
-        // Waits for the client's first update request, so its pixel format
-        // and encodings are already upstream.
-        //
-        // The timeout is unobservable from outside: teardown resolves the
-        // same signal, so a driver still waiting always finishes then. It is
-        // kept because the reference has it and because a relay whose browser
-        // side runs for hours should not hold a waiter for all of them.
-        const waited = await Promise.race([ready.then(() => true), sleep(DRIVE_HANDSHAKE_WAIT_S).then(() => false)]);
-        if (!waited) {
-          return;
-        }
-        while (!stopped) {
-          try {
-            await queue.run(() => {
-              streams.upstreamWrite.write(DRIVE_FBUR);
-            });
-            driven += 1;
-          } catch (error) {
-            // Upstream closed, or the relay is ending.
-            races.push(error);
-            return;
-          }
-          await sleep(driveInterval);
-        }
-      })()
-    : undefined;
-
+  const pumped = pump().then(
+    () => undefined,
+    (error: unknown) => ({ error }),
+  );
+  const driving = interval > 0 ? drive() : undefined;
+  let failed: { error: unknown } | undefined;
   try {
-    const noteReady = () => resolveReady();
-    if (options.filterInput !== undefined) {
-      await options.filterInput({
-        onClientReady: noteReady,
-        write: (data) => queue.run(() => streams.upstreamWrite.write(data)),
-      });
-    } else {
-      // Through the queue for the same reason the driver is, though nothing
-      // can interleave with it as things stand: this filter is synchronous,
-      // so no other write gets a turn while it runs. The queue is what makes
-      // that a property of the relay rather than of the filter.
-      await queue.run(() =>
-        filterRfbClientInput(streams.upstreamWrite, streams.browserRead, { ...options, onClientReady: noteReady }),
-      );
-    }
-    await queue.run(() => {
-      streams.upstreamWrite.flush?.();
+    await filterRfbClientInput(upstream, streams.browserRead, {
+      ...options,
+      onClientReady: () => {
+        clientReady = true;
+        noteReady();
+      },
     });
   } finally {
-    // The driver stops first, so it cannot write into a stream being torn
-    // down. Setting the flag before the `await` below rather than inside it
-    // is unobservable — nothing else reads it — and says the order that
-    // matters rather than relying on where a block happens to end.
-    stopped = true;
-    resolveReady();
-    // Awaited rather than abandoned. Neither can write anything more once
-    // `stopped` is set, so this changes no output — what it changes is
-    // whether work outlives the session that owns it.
-    if (driver !== undefined) {
-      await driver;
-    }
-    await pump;
+    // The driver stops first, and closing ends a write that an upstream which
+    // stopped reading holds up. Both are waited for: work that outlives the
+    // session it was for is nobody's.
+    over.abort();
+    streams.closeUpstream();
+    await driving;
+    failed = await pumped;
   }
-
-  if (pumpError !== undefined) {
-    if (!isShutdownRace(pumpError)) {
-      throw pumpError;
+  if (failed !== undefined) {
+    if (!isShutdownRace(failed.error)) {
+      throw failed.error;
     }
-    races.push(pumpError);
-    options.onShutdownRace?.(pumpError);
+    races.push(failed.error);
   }
-  return { upstreamEnded, driven, races };
+  return { driven, races };
 }

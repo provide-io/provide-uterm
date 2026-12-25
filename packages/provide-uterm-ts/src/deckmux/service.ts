@@ -54,6 +54,11 @@ export interface DeckMuxPresenceOptions {
   newUserId?: () => string;
   /** Wall clock in seconds, for the presence stores. */
   now?: () => number;
+  /**
+   * How long a participant may say nothing before somebody who joins sweeps
+   * them away. Infinite where the host says of every browser that it left.
+   */
+  reconnectDebrisS?: number;
 }
 
 /** How long a participant may be silent before a joiner prunes them. */
@@ -82,6 +87,7 @@ export class DeckMuxPresence {
   readonly #hub: DeckMuxHub;
   readonly #newUserId: () => string;
   readonly #now: (() => number) | undefined;
+  readonly #reconnectDebrisS: number;
   readonly #stores = new Map<string, PresenceStore>();
   readonly #managers = new Map<string, TransferManager>();
   /**
@@ -96,6 +102,7 @@ export class DeckMuxPresence {
     this.#hub = hub;
     this.#newUserId = options.newUserId ?? (() => randomUUID().replaceAll("-", ""));
     this.#now = options.now;
+    this.#reconnectDebrisS = options.reconnectDebrisS ?? RECONNECT_DEBRIS_S;
   }
 
   /**
@@ -187,7 +194,7 @@ export class DeckMuxPresence {
     // before the add, as the reference does — though the joiner was stamped a
     // moment ago and so is never idle by their own clock, which means the
     // sweep either side of the add reaches the same room.
-    store.pruneIdle(RECONNECT_DEBRIS_S);
+    store.pruneIdle(this.#reconnectDebrisS);
     store.add(userId, name, color, role, generateInitials(name));
 
     const sync = store.getSyncPayload({ ...SYNC_CONFIG });

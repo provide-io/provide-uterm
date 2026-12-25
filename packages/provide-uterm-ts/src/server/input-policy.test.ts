@@ -10,7 +10,8 @@ import { clearEgressCache } from "../egress/index.ts";
 import { buildWebhookSignature, verifyWebhookSignature } from "../serverauth/index.ts";
 import { loadGolden } from "../testing/golden.ts";
 import { OutboundWire } from "../testing/outbound-wire.ts";
-import { type InputPolicyContext, WebhookInputPolicyGate, type WebhookInputPolicyOptions } from "./input-policy.ts";
+import { type InputPolicyContext, WebhookInputPolicyGate } from "./input-policy.ts";
+import type { PolicyWebhookOptions } from "./policy-webhook.ts";
 
 const { operator_webhooks: targets } = loadGolden<{
   operator_webhooks: {
@@ -59,7 +60,7 @@ const ALICE: InputPolicyContext = {
   metadata: { principal: { subject_id: "alice", roles: ["admin"] } },
 };
 
-function gate(more: Partial<WebhookInputPolicyOptions> = {}): WebhookInputPolicyGate {
+function gate(more: Partial<PolicyWebhookOptions> = {}): WebhookInputPolicyGate {
   return new WebhookInputPolicyGate({
     url: "https://ops.example/policy",
     timeoutS: 5,
@@ -168,7 +169,7 @@ describe("what an answer decides", () => {
     [{ action: "allow" }, { action: "allow", timeoutS: 60 }],
     [
       { action: "deny", reason: "no" },
-      { action: "deny", timeoutS: 60 },
+      { action: "deny", timeoutS: 60, reason: "no" },
     ],
     [
       { action: "hold", request_id: "r1", timeout_s: 5 },

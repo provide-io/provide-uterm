@@ -150,11 +150,10 @@ describe("WorkerTermState defaults", () => {
     expect(state.minEventSeq).toBe(defaults.min_event_seq);
   });
 
-  it("starts unnegotiated, untunnelled and with no graphical session", () => {
+  it("starts unnegotiated and untunnelled", () => {
     const state = new WorkerTermState();
     expect(state.protocolVersion).toBeUndefined();
     expect(state.isTunnelWorker).toBe(defaults.is_tunnel_worker);
-    expect(state.graphicalSession).toBeUndefined();
   });
 
   it("gives each state its own browser map and event log", () => {

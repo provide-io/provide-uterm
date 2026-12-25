@@ -159,6 +159,40 @@ function namingUnusable<Args extends unknown[]>(
     });
 }
 
+/** What the audit record holds of a send, over whichever way it came. */
+export function sentRecord(result: FanOutResult, data: string): Record<string, unknown> {
+  return {
+    group_id: result.groupId,
+    send_id: result.sendId,
+    // The audit trail is not a transcript: a pasted script would bury the
+    // events either side of it. Redacted whole: a cut could leave part of
+    // a secret that no rule knows.
+    command: pyTake(REDACTOR.redact(data), AUDIT_COMMAND_CHARS),
+  };
+}
+
+/** What came of a send, as whoever sent it is told. */
+export function resultFields(result: FanOutResult): Record<string, unknown> {
+  return {
+    group_id: result.groupId,
+    send_id: result.sendId,
+    command: result.command,
+    sent_at: result.sentAt,
+    results: result.results.map((session) => ({
+      worker_id: session.workerId,
+      ok: session.ok,
+      output_delta: session.outputDelta ?? null,
+      elapsed_ms: session.elapsedMs,
+      divergent: session.divergent,
+    })),
+    divergent_sessions: result.divergentSessions,
+    failed_sessions: result.failedSessions,
+    error: result.error,
+    approval_required: result.approvalRequired,
+    approval_id: result.approvalId,
+  };
+}
+
 /** Build the fan-out route handlers. */
 export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
   const now = options.now ?? (() => Date.now() / 1000);
@@ -349,34 +383,10 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
         quiesceMs: millisecondsField(fields, "quiesce_ms"),
         maxResponseMs: millisecondsField(fields, "max_response_ms"),
       });
-      record("fanout.send", principal, {
-        group_id: groupId,
-        send_id: result.sendId,
-        // The audit trail is not a transcript: a pasted script would bury the
-        // events either side of it. Redacted whole: a cut could leave part of
-        // a secret that no rule knows.
-        command: pyTake(REDACTOR.redact(data), AUDIT_COMMAND_CHARS),
-      });
+      record("fanout.send", principal, sentRecord(result, data));
       return {
         status: 200,
-        body: {
-          group_id: result.groupId,
-          send_id: result.sendId,
-          command: result.command,
-          sent_at: result.sentAt,
-          results: result.results.map((session) => ({
-            worker_id: session.workerId,
-            ok: session.ok,
-            output_delta: session.outputDelta ?? null,
-            elapsed_ms: session.elapsedMs,
-            divergent: session.divergent,
-          })),
-          divergent_sessions: result.divergentSessions,
-          failed_sessions: result.failedSessions,
-          error: result.error,
-          approval_required: result.approvalRequired,
-          approval_id: result.approvalId,
-        },
+        body: resultFields(result),
       };
     }),
 

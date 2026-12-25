@@ -119,6 +119,21 @@ export const SECTION_FIELD_SPECS = {
   WebhooksConfig: {
     allow_loopback_destinations: "bool",
   },
+  ConnectionProfile: {
+    profile_id: "str!",
+    owner: "str!",
+    name: "str!",
+    connector_type: ["ssh", "telnet", "websocket", "ushell", "shell"],
+    host: "str?",
+    port: "int?",
+    username: "str?",
+    tags: "str[]",
+    input_mode: ["open", "hijack"],
+    recording_enabled: "bool",
+    visibility: ["private", "shared"],
+    created_at: "float!",
+    updated_at: "float!",
+  },
   ProfileStoreConfig: {
     directory: "path",
   },

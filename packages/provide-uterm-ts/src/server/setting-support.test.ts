@@ -192,7 +192,7 @@ describe("a setting without effect", () => {
   });
 
   it("is an empty text too, where there is a text by default", () => {
-    expect(warningsOf({ server: { title: "" } }).map(([fields]) => fields.name)).toEqual(["server.title"]);
+    expect(warningsOf({ auth: { role_cookie: "" } }).map(([fields]) => fields.name)).toEqual(["auth.role_cookie"]);
   });
 
   it("is said for each session that has it", () => {
@@ -203,7 +203,7 @@ describe("a setting without effect", () => {
   it("is said to the server's own log when nobody brings one", () => {
     const write = vi.spyOn(process.stderr, "write").mockReturnValue(true);
     try {
-      bootstrapServer({ document: { server: { title: "x" } } });
+      bootstrapServer({ document: { auth: { role_cookie: "x" } } });
       expect(write.mock.calls.join("")).toContain("provide.uterm.server.config");
     } finally {
       write.mockRestore();

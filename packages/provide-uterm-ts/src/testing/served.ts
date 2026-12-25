@@ -8,6 +8,7 @@
 import { type BootstrapOptions, type BootstrappedServer, bootstrapServer } from "../server/bootstrap.ts";
 import { encodeJwt } from "../serverauth/index.ts";
 import { JWT_AUTH, JWT_SECRET } from "./jwt-auth.ts";
+import { FakeSocket } from "./socket-harness.ts";
 
 type Document = Record<string, unknown>;
 
@@ -19,9 +20,18 @@ export const ADMIN = bearer("root", ["admin"]);
 export const OPERATOR = bearer("olga", ["operator"]);
 export const VIEWER = bearer("vera", ["viewer"]);
 
-/** The credentials of `subject`. */
-export function bearer(subject: string, roles: string[]): Record<string, string> {
-  const claims = { sub: subject, roles, iss: "provide-uterm", aud: "provide-uterm-server", iat: NOW, exp: NOW + 600 };
+/** The credentials of `subject`, who may belong to `tenant` and be held to `scope`. */
+export function bearer(subject: string, roles: string[], tenant?: string, scope?: string): Record<string, string> {
+  const claims = {
+    tenant_id: tenant,
+    scope,
+    sub: subject,
+    roles,
+    iss: "provide-uterm",
+    aud: "provide-uterm-server",
+    iat: NOW,
+    exp: NOW + 600,
+  };
   return { Authorization: `Bearer ${encodeJwt(claims, JWT_SECRET)}` };
 }
 
@@ -49,6 +59,16 @@ export interface Answer {
   body: any;
 }
 
+/** Ask `server` for a WebSocket: the peer's end of it, or the status it is refused with. */
+export async function converse(
+  { app }: Pick<BootstrappedServer, "app">,
+  path: string,
+  headers: Record<string, string> = ADMIN,
+): Promise<FakeSocket | number> {
+  const opened = await app.upgrade(new Request(`http://127.0.0.1${path}`, { headers }));
+  return opened instanceof Response ? opened.status : new FakeSocket().serve(opened);
+}
+
 /** Ask `server` for something, as an admin unless `headers` say otherwise. Text is sent as it is. */
 export async function ask(
   { app }: Pick<BootstrappedServer, "app">,
@@ -59,5 +79,5 @@ export async function ask(
 ): Promise<Answer> {
   const sent = body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) };
   const response = await app.handle(new Request(`http://127.0.0.1${path}`, { method, headers, ...sent }));
-  return { status: response.status, body: await response.json() };
+  return { status: response.status, body: response.status === 204 ? null : await response.json() };
 }

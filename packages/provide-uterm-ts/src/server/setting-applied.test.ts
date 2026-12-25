@@ -136,12 +136,26 @@ const second =
 
 const tokenFor = (server: BootstrappedServer, sub: string, roles = ["admin"]): string => {
   const now = Math.trunc(Date.now() / 1000);
-  const claims = { sub, roles, iss: "provide-uterm", aud: "provide-uterm-server", iat: now, exp: now + 60 };
+  const claims = {
+    sub,
+    roles,
+    tenant_id: "acme",
+    iss: "provide-uterm",
+    aud: "provide-uterm-server",
+    iat: now,
+    exp: now + 60,
+  };
   return encodeJwt(claims, server.auth.jwt_public_key_pem as string);
 };
 const bearer = (server: BootstrappedServer, sub = "alice", roles?: string[]) => ({
   authorization: `Bearer ${tokenFor(server, sub, roles)}`,
 });
+
+/** What `part` finds in the page at `path`, with the cookies it sets. */
+const page = (path: string, part: RegExp) => async (server: BootstrappedServer) => {
+  const answer = await server.app.handle(new Request(`${BASE}${path}`, { headers: bearer(server) }));
+  return part.exec([...answer.headers.getSetCookie(), await answer.text()].join("\n"))?.[1];
+};
 
 /** Connect to the session as a worker or a browser, and stay until the test is over. */
 async function connect(server: BootstrappedServer, as: "worker" | "browser", headers: Record<string, string>) {
@@ -369,6 +383,104 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
       return proxied;
     },
     answers: [false, true],
+  }),
+
+  fanout_allow_unknown_members: () => ({
+    given: JWT,
+    set: { fanout_allow_unknown_members: true },
+    ask: async (server) =>
+      (await ask(server, "POST", "/api/fanout/groups", { worker_ids: ["ghost"] }, bearer(server))).status,
+    answers: [400, 200],
+  }),
+
+  "server.title": () => ({
+    given: JWT,
+    set: { server: { title: "Elsewhere" } },
+    ask: page("/app/", /<title>(.*?)</),
+    answers: ["provide-uterm-server", "Elsewhere"],
+  }),
+  "auth.principal_cookie": () => ({
+    given: JWT,
+    set: { auth: { principal_cookie: "who" } },
+    ask: page("/app/", /(\w+)=alice/),
+    answers: ["uterm_principal", "who"],
+  }),
+  "auth.surface_cookie": () => ({
+    given: JWT,
+    set: { auth: { surface_cookie: "side" } },
+    ask: page("/app/", /(\w+)=operator;/),
+    answers: ["uterm_surface", "side"],
+  }),
+  "ui.app_path": () => ({
+    given: JWT,
+    set: { ui: { app_path: "/elsewhere" } },
+    ask: page("/elsewhere/", /"app_path": "(.*?)"/),
+    answers: [undefined, "/elsewhere"],
+  }),
+  "ui.assets_path": () => ({
+    given: JWT,
+    set: { ui: { assets_path: "/elsewhere" } },
+    ask: page("/app/", /"assets_path": "(.*?)"/),
+    answers: ["/_terminal", "/elsewhere"],
+  }),
+  "ui.xterm_cdn": () => ({
+    given: JWT,
+    set: { ui: { xterm_cdn: "/x" } },
+    ask: page("/app/", /src='([^']*)\/lib\/xterm.js'/),
+    answers: [expect.stringContaining("@xterm/xterm@"), "/x"],
+  }),
+  "ui.fitaddon_cdn": () => ({
+    given: JWT,
+    set: { ui: { fitaddon_cdn: "/x" } },
+    ask: page("/app/", /src='([^']*)\/lib\/addon-fit.js'/),
+    answers: [expect.stringContaining("@xterm/addon-fit@"), "/x"],
+  }),
+  "ui.fonts_cdn": () => ({
+    given: JWT,
+    set: { ui: { fonts_cdn: "/x" } },
+    ask: page("/app/", /<link href='([^']*)' rel/),
+    answers: [expect.stringContaining("family="), "/x"],
+  }),
+  "ui.xterm_cdn_integrity": () => ({
+    given: JWT,
+    set: { ui: { xterm_cdn_integrity: "sha384-x" } },
+    ask: page("/app/", /xterm.js' integrity='(.*?)'/),
+    answers: [undefined, "sha384-x"],
+  }),
+  "ui.fitaddon_cdn_integrity": () => ({
+    given: JWT,
+    set: { ui: { fitaddon_cdn_integrity: "sha384-x" } },
+    ask: page("/app/", /addon-fit.js' integrity='(.*?)'/),
+    answers: [undefined, "sha384-x"],
+  }),
+
+  graphical_targets: () => ({
+    given: JWT,
+    set: { graphical_targets: [{ target_id: "t", tenant_id: "acme", protocol: "memory" }] },
+    ask: async (server) => (await ask(server, "GET", "/api/graphical-targets", undefined, bearer(server))).body.total,
+    answers: [0, 1],
+  }),
+
+  "profiles.directory": () => ({
+    given: { ...JWT, profiles: { directory: directories[0] } },
+    set: { profiles: { directory: directories[1] } },
+    ask: async (server) => {
+      await ask(server, "POST", "/api/profiles", {}, bearer(server));
+      return directories.map((path) => readdirSync(path).includes("profiles.json"));
+    },
+    // What the first one wrote stays.
+    answers: [
+      [true, false],
+      [true, true],
+    ],
+  }),
+
+  "webhooks.allow_loopback_destinations": () => ({
+    given: { ...JWT, server: { host: "0.0.0.0" } },
+    set: { webhooks: { allow_loopback_destinations: true } },
+    ask: async (server) =>
+      (await ask(server, "POST", "/api/sessions/provide-shell/webhooks", { url: engineUrl }, bearer(server))).status,
+    answers: [422, 200],
   }),
 
   "governance.policy_webhook_url": () => ({
