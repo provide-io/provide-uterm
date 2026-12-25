@@ -126,4 +126,7 @@ visibility = "public"
 
 
 if __name__ == "__main__":
+    from dev_token_isolation import isolate_dev_token
+
+    isolate_dev_token()
     run_proof()

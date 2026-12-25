@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -88,4 +89,9 @@ def _as_json(cell: object) -> dict[str, object]:
 
 
 if __name__ == "__main__":
+    import runpy
+
+    runpy.run_path(str(Path(__file__).resolve().parents[3] / "scripts" / "dev_token_isolation.py"))[
+        "isolate_dev_token"
+    ]()
     raise SystemExit(main())
