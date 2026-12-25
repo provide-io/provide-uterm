@@ -52,11 +52,11 @@ the TypeScript column describes the module, which no running server mounts.
 | Unknown members rejected by default | Y | Y | Y | Y | Y — unserved |
 | Dormant-member opt-in | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | component option `allowUnknownMembers` — unserved |
 | Current session authz checked on every send | Y | Y | Y | Y | Y — unserved |
-| Current session authz checked on approval release | Y | N/A | N/A | Y | Y — unserved |
+| Current session authz checked on approval release | Y | N/A | Y | Y | Y — unserved |
 | Group grantee without session access receives input | N | N | N | N | N |
 | Configured policy may be silently bypassed | N | N | N | N | N |
-| Policy deny / hold / release surface | served | unsupported (501, no input) | unsupported (501, no input) | served | unserved |
-| Policy transport/error failure | fail closed | unsupported (501, no input) | unsupported (501, no input) | fail closed | unserved — fails closed in module |
+| Policy deny / hold / release surface | served | unsupported (501, no input) | served | served | unserved |
+| Policy transport/error failure | fail closed | unsupported (501, no input) | fail closed | fail closed | unserved — fails closed in module |
 
 Rust asks the webhook of `governance.policy_webhook_url` as Python does, for
 REST and browser-WS sends alike (`src/serverauth/webhook_policy.rs`,
@@ -69,8 +69,8 @@ nothing exists to mount. Python dispatches a `fanout_send` control message on
 the browser socket (`bridge/routes/websockets_browser.py`) and Go has
 `server/ws_browser_fanout.go`, as has Rust (`src/server/ws_browser/`); C# mounts the five fan-out REST routes
 (`Server/UtermServer.Fanout.cs`) but its browser-socket dispatcher
-(`Server/UtermServer.BridgeWs.cs`) has no `fanout_send` case and the string
-appears nowhere in the C# tree. TypeScript's fan-out code is the REST
+(`Server/UtermServer.BridgeWs.cs`) has no `fanout_send` case,
+so a browser cannot start one. TypeScript's fan-out code is the REST
 controller module (`src/fanout/controller.ts`) and likewise has no browser-WS
 send path. Neither is `N/A` — both ports have a browser socket and a fan-out
 controller, they simply have not been wired together. See
@@ -109,9 +109,9 @@ is not a synthetic skipped result. Label definitions:
 | Fragmented worker WebSocket message | served | served | served | served | served | unserved |
 | Fragmented tunnel WebSocket message | served | served | served | served | unserved | unserved |
 | Browser quota rejection, rollback, recovery | served | served | served | served (hub golden) | unsupported (501) | unserved |
-| Signed governance allow | served | unsupported (501) | unsupported (501) | served | unsupported (501) | unserved |
-| Signed governance deny | served | unsupported (501) | unsupported (501) | served | unsupported (501) | unserved |
-| Signed governance unavailable, fail closed | served | unsupported (501) | unsupported (501) | served | unsupported (501) | unserved |
+| Signed governance allow | served | unsupported (501) | served | served | unsupported (501) | unserved |
+| Signed governance deny | served | unsupported (501) | served | served | unsupported (501) | unserved |
+| Signed governance unavailable, fail closed | served | unsupported (501) | served | served | unsupported (501) | unserved |
 | Resume current owner and reject replay | served | served | served | served | served | unserved |
 | Reject stale owner after competing acquisition | served | served | served | served | served | unserved |
 | Reject non-owner browser step | served | served | served | served | served | unserved |

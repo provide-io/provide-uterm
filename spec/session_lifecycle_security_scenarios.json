@@ -287,15 +287,8 @@
           }
         },
         "csharp": {
-          "status": "unsupported",
-          "expected": {
-            "route": "http",
-            "status_code": 501,
-            "error": "unsupported_governance",
-            "policy_decision": "unsupported",
-            "signed_request": false,
-            "delivered_payloads": []
-          }
+          "status": "served",
+          "expected": {}
         },
         "typescript": {
           "status": "unserved",
@@ -348,14 +341,8 @@
           }
         },
         "csharp": {
-          "status": "unsupported",
-          "expected": {
-            "route": "http",
-            "status_code": 501,
-            "error": "unsupported_governance",
-            "policy_decision": "unsupported",
-            "signed_request": false
-          }
+          "status": "served",
+          "expected": {}
         },
         "typescript": {
           "status": "unserved",
@@ -407,14 +394,8 @@
           }
         },
         "csharp": {
-          "status": "unsupported",
-          "expected": {
-            "route": "http",
-            "status_code": 501,
-            "error": "unsupported_governance",
-            "policy_decision": "unsupported",
-            "signed_request": false
-          }
+          "status": "served",
+          "expected": {}
         },
         "typescript": {
           "status": "unserved",

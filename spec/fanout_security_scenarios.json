@@ -1009,11 +1009,8 @@
           }
         },
         "csharp": {
-          "status": "unsupported_fail_closed",
-          "expected": {
-            "status_code": 501,
-            "error": "unsupported_fail_closed"
-          }
+          "status": "execute",
+          "expected": {}
         },
         "typescript": {
           "status": "component_execute",
@@ -1096,16 +1093,8 @@
           }
         },
         "csharp": {
-          "status": "unsupported_fail_closed",
-          "expected": {
-            "status_code": 501,
-            "error": "unsupported_fail_closed",
-            "approval_required": false,
-            "approval_id": null,
-            "delivered_workers": [],
-            "observer_notifications": [],
-            "output": {}
-          }
+          "status": "execute",
+          "expected": {}
         },
         "typescript": {
           "status": "component_execute",

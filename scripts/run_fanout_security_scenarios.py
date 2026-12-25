@@ -91,9 +91,9 @@ def semantic_status(scenario: dict[str, Any], backend: str) -> str:
     # state rather than one any of them has to sit out.
     if backend == "typescript":
         return "component_execute"
-    if backend == "python":
-        # Python is the reference server and the only port with a policy gate,
-        # so a governed scenario is one it executes rather than refuses.
+    if backend in {"python", "csharp"}:
+        # These servers ask a policy gate, so a governed scenario is one they
+        # execute rather than refuse.
         return "execute"
     return "unsupported_fail_closed" if governed else "execute"
 

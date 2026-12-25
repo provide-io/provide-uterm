@@ -70,24 +70,26 @@ Label definitions: [`docs/parity-labels.md`](./parity-labels.md).
 | Reject unknown members by default | Y | Y | Y | Y | Y — unserved |
 | Explicit dormant-member opt-in | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | component option `allowUnknownMembers` — unserved |
 | Reauthorize every member on send | Y (REST + browser WS) | Y (REST + browser WS) | Y (REST) | Y (REST + browser WS) | Y — unserved (route/controller module) |
-| Reauthorize approval release | Y | N/A (no fan-out approval store) | N/A (no fan-out approval store) | Y | Y — unserved (controller module) |
+| Reauthorize approval release | Y | N/A (no fan-out approval store) | Y | Y | Y — unserved (controller module) |
 | Group grant cannot bypass session authz | Y | Y | Y | Y | Y — unserved |
-| Configured governance behavior | served — webhook deny/hold/release; errors fail closed | unsupported (501) — deterministic, no input | unsupported (501) — deterministic, no input | served — webhook deny/hold/release; errors fail closed | unserved — policy-gate module implemented, not mounted |
+| Configured governance behavior | served — webhook deny/hold/release; errors fail closed | unsupported (501) — deterministic, no input | served — webhook deny/hold/release; errors fail closed (REST) | served — webhook deny/hold/release; errors fail closed | unserved — policy-gate module implemented, not mounted |
 | Parallel/sequential collection and divergence | Y | Y | Y | Y | Y — unserved |
 | Live `fanout.rest.strict` server cell | Y | Y | Y | Y | N — unsupported (not advertised) |
 
 The Rust server asks the webhook of `governance.policy_webhook_url` before a
 fan-out send, on both the REST route and the browser socket, and once more when
 an approval releases the command
-(`packages/provide-uterm-rust/tests/server_policy_webhook.rs`).
+(`packages/provide-uterm-rust/tests/server_policy_webhook.rs`). The C# server
+does the same on its REST route (`Fanout/Controller.Policy.cs`,
+`FanoutPolicyTests.cs`).
 
 The browser-WS row is the one place where "not implemented" is the honest
 answer rather than `unserved`. Python dispatches a `fanout_send` control message
 on the browser socket (`bridge/routes/websockets_browser.py`) and Go has
 `server/ws_browser_fanout.go`. C# mounts the five fan-out REST routes
 (`Server/UtermServer.Fanout.cs`) but its browser-socket dispatcher
-(`Server/UtermServer.BridgeWs.cs`) has no `fanout_send` case, and the string
-appears nowhere in the C# tree — there is no unmounted module to call
+(`Server/UtermServer.BridgeWs.cs`) has no `fanout_send` case,
+so a browser cannot start one — there is no unmounted module to call
 `unserved`, and the surface plainly exists in that architecture, so it is not
 `N/A` either. TypeScript is in the same position for a different reason: its
 fan-out code is the REST controller module (`src/fanout/controller.ts`), which
