@@ -13,7 +13,9 @@
 
 export * from "./api-dispatch.ts";
 export * from "./attachment.ts";
+export * from "./body.ts";
 export * from "./config.ts";
+export * from "./fleet.ts";
 export * from "./flow-control.ts";
 export * from "./frame-stream.ts";
 export * from "./http.ts";
@@ -34,6 +36,7 @@ export * from "./socket-registry.ts";
 export * from "./sse.ts";
 export * from "./store.ts";
 export * from "./webhook-crypto.ts";
+export * from "./worker.ts";
 export * from "./worker-routes.ts";
 export * from "./workerd.ts";
 export * from "./ws-send.ts";

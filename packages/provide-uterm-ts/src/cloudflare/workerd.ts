@@ -45,8 +45,9 @@ export interface DurableObjectNamespace {
   get(id: unknown): { fetch(request: Request): Promise<Response> };
 }
 
-/** What a deployment binds. */
+/** What a deployment binds, and its settings, which `configFromEnv` reads. */
 export interface WorkerEnv extends RegistryEnv {
+  [setting: string]: unknown;
   SESSION_RUNTIME?: DurableObjectNamespace;
 }
 

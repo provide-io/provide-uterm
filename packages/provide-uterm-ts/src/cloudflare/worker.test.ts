@@ -1,0 +1,386 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeRegistry } from "../testing/cf-durable-object.ts";
+import {
+  type Asked,
+  Deployment,
+  ENV,
+  ORIGIN,
+  request,
+  stubWorkerd,
+  tokenFor,
+  WORKER_TOKEN,
+} from "../testing/cf-session.ts";
+import * as entry from "./entry.ts";
+import { MAX_BODY_BYTES, SessionRuntime, type WorkerEnv } from "./index.ts";
+
+beforeEach(stubWorkerd);
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+/** A deployment of the Worker, with the objects it asked for. */
+class Edge {
+  readonly kv = new FakeRegistry();
+  readonly asked: Array<{ name: string; request: Request }> = [];
+  readonly env: WorkerEnv;
+  /** What the objects answer. */
+  answer: (request: Request) => Promise<Response> = async () => Response.json({ from: "object" });
+
+  constructor(settings: Record<string, unknown> = {}) {
+    this.env = {
+      ...ENV,
+      SESSION_REGISTRY: this.kv,
+      SESSION_RUNTIME: {
+        idFromName: (name) => name,
+        get: (id) => ({
+          fetch: (asked) => {
+            this.asked.push({ name: String(id), request: asked });
+            return this.answer(asked);
+          },
+        }),
+      },
+      ...settings,
+    };
+  }
+
+  async ask(path: string, asked: Asked = {}): Promise<Response> {
+    return await entry.default.fetch(request(path, asked), this.env);
+  }
+
+  /** Ask, and say what came back. */
+  async told(path: string, asked: Asked = {}): Promise<unknown> {
+    const response = await this.ask(path, asked);
+    return [response.status, await response.json()];
+  }
+}
+
+const as = async (...roles: string[]): Promise<Asked> => ({
+  token: await tokenFor(`${roles[0] ?? "nobody"}-1`, roles),
+});
+
+describe("the module that is deployed", () => {
+  it("exports the handler and the class of the objects, and nothing else", () => {
+    // workerd takes whatever else there is for something it is to serve.
+    expect(Object.keys(entry).sort()).toEqual(["SessionRuntime", "default"]);
+    expect(entry.SessionRuntime).toBe(SessionRuntime);
+    expect(Object.keys(entry.default)).toEqual(["fetch"]);
+  });
+});
+
+describe("every answer", () => {
+  it("has the headers that a browser keeps to", async () => {
+    const response = await new Edge().ask("/api/health");
+    expect(await response.json()).toEqual({
+      ok: true,
+      service: "provide-uterm-cloudflare",
+      environment: "development",
+    });
+    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(response.headers.get("Content-Security-Policy")).toContain("default-src");
+    expect((await new Edge().ask("/nowhere")).headers.get("X-Content-Type-Options")).toBe("nosniff");
+  });
+
+  it("is a refusal on settings that are not safe, which are not told to the caller", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const edge = new Edge({ WORKER_BEARER_TOKEN: "change-me" });
+    expect(await edge.told("/api/health")).toEqual([500, { error: "misconfigured" }]);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("WORKER_BEARER_TOKEN"));
+    expect(log.mock.calls.join("")).not.toContain("change-me");
+  });
+
+  it("does not say what went wrong inside", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const edge = new Edge();
+    edge.answer = async () => {
+      throw new Error("the inside");
+    };
+    expect(await edge.told("/worker/s1/hijack/acquire", await as("admin"))).toEqual([500, { error: "internal error" }]);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining("the inside"));
+  });
+
+  it("is not found where nothing is", async () => {
+    const edge = new Edge();
+    for (const path of ["/nowhere", "/ws/browser/s1", "/ws/worker/a%2Fb/term", `/tunnel/${"x".repeat(65)}`]) {
+      expect(await edge.told(path)).toEqual([404, { error: "not_found", path }]);
+    }
+    expect(edge.asked).toEqual([]);
+  });
+});
+
+describe("what the deployment cannot do", () => {
+  it("is said to whoever is let in", async () => {
+    const edge = new Edge();
+    const admin = await as("viewer");
+    expect((await edge.ask("/api/lifecycle/capabilities")).status).toBe(401);
+    expect((await edge.ask("/api/lifecycle/unheard-of")).status).toBe(401);
+    expect(await edge.told("/api/lifecycle/capabilities", admin)).toEqual([
+      200,
+      {
+        browser_quota: {
+          supported: false,
+          error: "per_principal_browser_quota_unsupported",
+          refusal_route: "/api/lifecycle/browser-quota",
+        },
+        governance: {
+          supported: false,
+          error: "unsupported_governance",
+          refusal_route: "/api/lifecycle/governance",
+        },
+      },
+    ]);
+    expect(await edge.told("/api/lifecycle/browser-quota", admin)).toEqual([
+      501,
+      { error: "per_principal_browser_quota_unsupported", supported: false },
+    ]);
+    expect(await edge.told("/api/lifecycle/governance", admin)).toEqual([
+      501,
+      { error: "unsupported_governance", supported: false },
+    ]);
+    expect((await edge.ask("/api/lifecycle/unheard-of", admin)).status).toBe(404);
+  });
+});
+
+describe("a route of the shared contract", () => {
+  it("is refused before anybody is asked who they are, when it is none", async () => {
+    const edge = new Edge();
+    const response = await edge.ask("/api/connect", { method: "GET" });
+    expect(response.status).toBe(405);
+    expect(response.headers.get("Allow")).toBe("POST");
+    expect(await response.json()).toEqual({ error: "method not allowed" });
+    expect(await edge.told("/api/sessions/a%2Fb")).toEqual([422, { error: "invalid route parameter" }]);
+    expect(await edge.told("/api/nowhere")).toEqual([404, { error: "not_found", path: "/api/nowhere" }]);
+  });
+
+  it("asks who is calling, and what they may", async () => {
+    const edge = new Edge();
+    expect(await edge.told("/api/sessions")).toEqual([401, { error: "authentication required" }]);
+    expect((await edge.ask("/api/sessions", { token: "x.y.z" })).status).toBe(401);
+    expect((await edge.ask("/api/sessions/s1")).status).toBe(401);
+    const rejoin = "/api/pam-events";
+    expect(await edge.told(rejoin, { method: "POST", ...(await as("viewer")) })).toEqual([403, { error: "forbidden" }]);
+    expect((await edge.ask("/api/sessions", await as("viewer"))).status).toBe(200);
+    expect(edge.asked).toEqual([]);
+  });
+
+  it("is not found while nothing here answers for it", async () => {
+    expect(await new Edge().told("/api/profiles", await as("admin"))).toEqual([
+      404,
+      { error: "not_found", path: "/api/profiles" },
+    ]);
+  });
+
+  it("changes nothing for a page of another site", async () => {
+    const edge = new Edge();
+    const { token } = (await as("admin")) as { token: string };
+    const from = (site: string): Asked => ({ method: "DELETE", token, headers: { Origin: site } });
+    expect(await edge.told("/api/sessions", from("https://evil.example.test"))).toEqual([
+      403,
+      { error: "cross_site_blocked" },
+    ]);
+    expect((await edge.ask("/api/sessions/s1", from("https://evil.example.test"))).status).toBe(403);
+    expect(edge.asked).toEqual([]);
+    expect((await edge.ask("/api/sessions", from(ORIGIN))).status).toBe(200);
+    const read = { token, headers: { Origin: "https://other.example.test" } };
+    expect((await edge.ask("/api/sessions", read)).status).toBe(200);
+  });
+
+  it("goes to the object of its session", async () => {
+    const edge = new Edge();
+    const admin = await as("admin");
+    edge.kv.entries.set("session:s1", "{}");
+    edge.answer = async () => new Response("no", { status: 403 });
+    expect((await edge.ask("/api/sessions/s1", { ...admin, method: "DELETE" })).status).toBe(403);
+    expect(edge.kv.entries.size).toBe(1);
+    edge.answer = async () => Response.json({ ok: true });
+    expect(await edge.told("/api/sessions/s1", admin)).toEqual([200, { ok: true }]);
+    expect(edge.kv.entries.size).toBe(1);
+    expect(await edge.told("/api/sessions/s1", { ...admin, method: "DELETE" })).toEqual([200, { ok: true }]);
+    expect(edge.kv.entries.size).toBe(0);
+    expect(edge.asked.map(({ name }) => name)).toEqual(["s1", "s1", "s1"]);
+  });
+});
+
+describe("the sessions there are", () => {
+  const session = (session_id: string, visibility: string | undefined, owner: string | null = null) =>
+    [`session:${session_id}`, JSON.stringify({ session_id, visibility, owner, worker_token_hash: "digest" })] as const;
+
+  it("are the ones the caller may see, without what opens them", async () => {
+    const edge = new Edge();
+    for (const [key, value] of [
+      session("open", "public"),
+      session("old", undefined),
+      session("ops", "operator"),
+      session("hers", "private", "viewer-1"),
+      session("his", "private", "somebody"),
+    ]) {
+      edge.kv.entries.set(key, value);
+    }
+    const seen = async (...roles: string[]) => {
+      const response = await edge.ask("/api/sessions", await as(...roles));
+      expect(response.headers.get("X-Sessions-Scope")).toBe("fleet");
+      const text = await response.text();
+      expect(text).not.toContain("digest");
+      return (JSON.parse(text) as Array<{ session_id: string }>).map(({ session_id }) => session_id);
+    };
+    expect(await seen("viewer")).toEqual(["open", "old", "hers"]);
+    expect(await seen("operator")).toEqual(["open", "old", "ops"]);
+    expect(await seen("admin")).toEqual(["open", "old", "ops", "hers", "his"]);
+    const posted = await edge.ask("/api/sessions", { method: "POST", ...(await as("admin")) });
+    expect(await posted.json()).toHaveLength(5);
+  });
+
+  it("are none without a registry, which is said", async () => {
+    const edge = new Edge({ SESSION_REGISTRY: undefined });
+    const response = await edge.ask("/api/sessions", await as("admin"));
+    expect(response.headers.get("X-Sessions-Scope")).toBe("local");
+    expect(await response.json()).toEqual([]);
+    const failed = [500, { error: "SESSION_REGISTRY not configured" }];
+    const admin = await as("admin");
+    expect(await edge.told("/api/sessions", { method: "DELETE", ...admin })).toEqual(failed);
+    expect(await edge.told("/api/connect", { method: "POST", body: {}, ...admin })).toEqual(failed);
+  });
+
+  it("are cleared by an admin, and nothing else is", async () => {
+    const edge = new Edge();
+    edge.kv.entries.set("session:s1", "{}").set("session:s2", "{}").set("profile:p1", "{}");
+    const remove = async (role: string) => await edge.told("/api/sessions", { method: "DELETE", ...(await as(role)) });
+    expect(await remove("operator")).toEqual([403, { error: "forbidden" }]);
+    expect(await remove("admin")).toEqual([200, { ok: true, deleted: 2 }]);
+    expect([...edge.kv.entries.keys()]).toEqual(["profile:p1"]);
+  });
+});
+
+describe("a session that is asked for", () => {
+  const connect = async (edge: Edge, body: unknown, role = "viewer") =>
+    await edge.told("/api/connect", { method: "POST", body, ...(await as(role)) });
+
+  it("is its caller's, and private", async () => {
+    const edge = new Edge();
+    const [status, made] = (await connect(edge, {})) as [number, Record<string, unknown>];
+    expect(status).toBe(200);
+    const { session_id: id, created_at: createdAt, url, ...rest } = made;
+    expect(id).toMatch(/^connect-[0-9a-f]{12}$/);
+    expect(createdAt).toBeCloseTo(Date.now() / 1000, -1);
+    expect(url).toBe(`/app/session/${id}`);
+    expect(rest).toEqual({
+      display_name: id,
+      connector_type: "shell",
+      lifecycle_state: "waiting",
+      input_mode: "open",
+      connected: false,
+      auto_start: false,
+      tags: [],
+      recording_enabled: true,
+      recording_available: false,
+      owner: "viewer-1",
+      visibility: "private",
+      last_error: null,
+    });
+    const { url: _url, ...entry } = made;
+    expect(edge.kv.session(String(id))).toEqual({ ...entry, hijacked: false });
+  });
+
+  it("is as it was asked for", async () => {
+    const edge = new Edge();
+    const body = { connector_type: "ushell", display_name: "one", input_mode: "hijack", tags: ["a"] };
+    const [, made] = (await connect(edge, body)) as [number, Record<string, unknown>];
+    expect(made).toMatchObject(body);
+    expect(made.session_id).toMatch(/^ushell-/);
+    const [status] = (await connect(edge, "not JSON")) as [number];
+    expect(status).toBe(200);
+  });
+
+  it.each([
+    [[], "request body must be a JSON object"],
+    ["null", "request body must be a JSON object"],
+    [{ connector_type: 1 }, "connector_type must be a string"],
+    [{ display_name: {} }, "display_name must be a string"],
+    [{ input_mode: true }, "input_mode must be a string"],
+    [{ tags: "a" }, "tags must be a list of strings"],
+    [{ tags: ["a", 1] }, "tags must be a list of strings"],
+  ])("is refused for %j", async (body, message) => {
+    const edge = new Edge();
+    expect(await connect(edge, body)).toEqual([422, { error: message }]);
+    expect(edge.kv.entries.size).toBe(0);
+    const [status] = (await connect(edge, { tags: null, display_name: null })) as [number];
+    expect(status).toBe(200);
+  });
+
+  it("is refused when more is said of it than is read", async () => {
+    const edge = new Edge();
+    const body = (length: number) =>
+      JSON.stringify({ display_name: "x".repeat(length - '{"display_name":""}'.length) });
+    expect(((await connect(edge, body(MAX_BODY_BYTES))) as [number])[0]).toBe(200);
+    expect(await connect(edge, body(MAX_BODY_BYTES + 1))).toEqual([413, { error: "request body too large" }]);
+    const nothing = await edge.ask("/api/connect", { method: "POST", ...(await as("viewer")) });
+    expect(nothing.status).toBe(200);
+  });
+});
+
+describe("a session's own routes", () => {
+  const upgrade = { Upgrade: "websocket" };
+
+  it.each(["/ws/worker/s1/term", "/ws/raw/s1/term", "/tunnel/s1"])(
+    "wake no object for a socket without a token: %s",
+    async (path) => {
+      const edge = new Edge();
+      expect(await edge.told(path, { headers: upgrade })).toEqual([403, { error: "worker authentication required" }]);
+      expect(edge.asked).toEqual([]);
+      // What the token is good for, the object knows.
+      expect((await edge.ask(path, { headers: upgrade, token: "of-a-tunnel" })).status).toBe(200);
+      expect(edge.asked.map(({ name }) => name)).toEqual(["s1"]);
+      expect((await edge.ask(path, { token: "of-a-tunnel" })).status).toBe(401);
+    },
+  );
+
+  it("wake no object for a stranger", async () => {
+    const edge = new Edge();
+    const path = "/ws/browser/s1/term";
+    expect(await edge.told(path, { headers: upgrade })).toEqual([401, { error: "authentication required" }]);
+    expect((await edge.ask(path, { headers: upgrade, token: "x.y.z" })).status).toBe(401);
+    expect((await edge.ask(path, { headers: upgrade, token: WORKER_TOKEN })).status).toBe(401);
+    const cookie = (name: string) => ({ headers: { ...upgrade, Cookie: `${name}=token` } });
+    expect((await edge.ask(path, cookie("uterm_tunnel_s2"))).status).toBe(401);
+    expect((await edge.ask("/worker/s1/hijack/acquire", { method: "POST" })).status).toBe(401);
+    expect(edge.asked).toEqual([]);
+    expect((await edge.ask(path, cookie("uterm_tunnel_s1"))).status).toBe(200);
+    expect((await edge.ask(path, { headers: upgrade, ...(await as("viewer")) })).status).toBe(200);
+    expect(edge.asked).toHaveLength(2);
+  });
+
+  it("are not taken for the Worker's own when somebody outside says so", async () => {
+    const edge = new Edge();
+    const admin = await as("admin");
+    const headers = { "X-Provide-Uterm-Internal": "worker-invite-redemption-v1", "X-Other": "kept" };
+    await edge.ask("/worker/s1/hijack/acquire", { method: "POST", body: { lease_s: 5 }, ...admin, headers });
+    const [{ request: passed } = {}] = edge.asked;
+    expect(passed?.headers.has("X-Provide-Uterm-Internal")).toBe(false);
+    expect(passed?.headers.get("X-Other")).toBe("kept");
+    expect(passed?.method).toBe("POST");
+    expect(await passed?.json()).toEqual({ lease_s: 5 });
+  });
+
+  it("need somewhere to be", async () => {
+    const edge = new Edge({ SESSION_RUNTIME: undefined });
+    expect(await edge.told("/ws/browser/s1/term", { headers: upgrade, ...(await as("admin")) })).toEqual([
+      500,
+      { error: "SESSION_RUNTIME binding missing" },
+    ]);
+  });
+
+  it("hand over the socket as it is", async () => {
+    const app = new Deployment();
+    const edge = new Edge();
+    edge.answer = async (asked) => await app.runtime.fetch(asked);
+    const response = await edge.ask("/ws/browser/s1/term", { headers: upgrade, ...(await as("admin")) });
+    expect(response.status).toBe(101);
+    expect(response).toHaveProperty("webSocket", {});
+    expect(app.ctx.sockets).toHaveLength(1);
+  });
+});

@@ -120,7 +120,7 @@ export function request(path: string, { method = "GET", token, headers = {}, bod
 /** One session's object, through as many runtimes as it takes. */
 export class Deployment {
   readonly kv = new FakeRegistry();
-  readonly env: WorkerEnv & Record<string, unknown>;
+  readonly env: WorkerEnv;
   ctx: FakeContext;
   runtime: SessionRuntime;
 
