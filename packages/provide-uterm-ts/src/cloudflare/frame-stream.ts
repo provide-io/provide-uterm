@@ -58,14 +58,11 @@ const RELAYED_TYPES: ReadonlySet<string> = new Set([
 /** The bounds of a protocol range. */
 const RANGE_BOUNDS = ["min", "max", "preferred"] as const;
 
-/** `float(value)`, or a refusal where that raises. */
-function toFloat(value: unknown, refusal: string): number {
+/** `float(value)`, if that is a number which JSON can say again. */
+function finite(value: unknown): number | undefined {
   const plain = value instanceof PyFloat ? value.value : value instanceof PyInt ? Number(value.text) : value;
   const number = typeof plain === "string" ? pyFloat(plain) : typeof plain === "boolean" ? Number(plain) : plain;
-  if (typeof number !== "number") {
-    throw new FrameProtocolError(refusal);
-  }
-  return number;
+  return Number.isFinite(number) ? (number as number) : undefined;
 }
 
 /** `str(value.get(name, ""))`. */
@@ -129,14 +126,12 @@ function fieldsOf(type: string, value: Record<string, unknown>, limits: MessageL
       return { action: text(value, "action"), owner: optionalText(value, "owner") };
     case "analysis":
       return { formatted: text(value, "formatted") };
-    case "hijack_state": {
-      const expiry = value.lease_expires_at;
+    case "hijack_state":
       return {
         hijacked: Boolean(value.hijacked),
         owner: optionalText(value, "owner"),
-        lease_expires_at: expiry === null || expiry === undefined ? null : toFloat(expiry, "invalid lease expiry"),
+        lease_expires_at: finite(value.lease_expires_at) ?? null,
       };
-    }
     case "worker_hello":
       return helloFields(value);
     case "resume":
@@ -160,8 +155,7 @@ function normalizeFrame(value: Record<string, unknown>, limits: MessageLimits, n
   if (typeof type !== "string") {
     throw new FrameProtocolError("missing frame type");
   }
-  const ts = "ts" in value ? toFloat(value.ts, "invalid frame timestamp") : now;
-  return { ...fieldsOf(type, value, limits), type, ts };
+  return { ...fieldsOf(type, value, limits), type, ts: finite(value.ts) ?? now };
 }
 
 /**

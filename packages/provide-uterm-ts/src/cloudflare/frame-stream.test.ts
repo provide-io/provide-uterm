@@ -42,8 +42,8 @@ describe("what a session makes of a message", () => {
     },
   );
 
-  it.each([["soon"], [null], [[1]], [{}]])("refuses a frame whose time is %j", (ts) => {
-    expect(parse(encodeControlFrame({ type: "ping", ts }), "input")).toEqual({ error: "invalid frame timestamp" });
+  it.each([["soon"], ["inf"], [null], [[1]], [{}]])("takes a frame whose time is %j for one of now", (ts) => {
+    expect(parse(encodeControlFrame({ type: "ping", ts }), "input").frames).toEqual([{ type: "ping", ts: golden.now }]);
   });
 
   it("reads a time that is true as one, as Python does", () => {
@@ -57,11 +57,6 @@ describe("what a session makes of a message", () => {
     const raw = `{"type":"presence_update","ts":${written}}`;
     const framed = `\x10\x02${raw.length.toString(16).padStart(8, "0")}:${raw}`;
     expect(parseStream(framed, "input", golden.limits, golden.now)).toEqual([{ type: "presence_update", ts }]);
-  });
-
-  it("refuses a lease that has no readable end", () => {
-    const frame = { type: "hijack_state", ts: 1, lease_expires_at: "soon" };
-    expect(parse(encodeControlFrame(frame), "term")).toEqual({ error: "invalid lease expiry" });
   });
 
   it("does not let a frame carry a prototype with it", () => {
