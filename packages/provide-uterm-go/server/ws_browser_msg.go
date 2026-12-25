@@ -28,14 +28,9 @@ func (s *Server) dispatchBrowserMessage(ctx context.Context, conn *websocket.Con
 	case "hijack_request":
 		return s.browserHijackRequest(ctx, conn, workerID, bc, role, owned)
 	case "hijack_release":
-		return s.browserHijackRelease(ctx, workerID, bc)
+		return s.browserHijackRelease(ctx, workerID, bc, owned)
 	case "hijack_step":
-		// Match the canonical Python route: stepping is an owner operation,
-		// not a capability granted merely by holding a browser connection.
-		// TouchIfOwner performs the current/expiry check under the hub lock and
-		// renews the dashboard lease before the worker sees the step.
-		_, _ = s.deps.Hub.SendBrowserOwnedInput(ctx, workerID, bc,
-			controlMsg("step", "dashboard", 0, s.clock.Wall(), ""))
+		s.browserHijackStep(ctx, workerID, bc)
 	case "snapshot_req":
 		_ = s.deps.Hub.RequestSnapshot(ctx, workerID)
 	case "heartbeat":
@@ -171,26 +166,57 @@ func (s *Server) browserHijackRequest(ctx context.Context, conn *websocket.Conn,
 	}
 	ok, reason := s.deps.Hub.AcquireWsHijackAndPause(ctx, workerID, bc)
 	if !ok {
+		if reason == "already_hijacked" {
+			s.deps.Hub.Metric("hijack_conflicts_total", 1)
+		}
 		s.writeFrame(ctx, bc, frames.MakeErrorFrame(wsHijackErrorMessage(reason)))
+		if reason != "open_mode" {
+			s.writeFrame(ctx, bc, s.deps.Hub.HijackStateMsgFor(ctx, workerID, bc))
+		}
 		return owned
 	}
 	_ = s.deps.Hub.BroadcastHijackState(ctx, workerID)
 	s.deps.Hub.Metric("hijack_acquires_total", 1)
 	s.deps.Hub.NotifyHijackChanged(workerID, true, frames.Ptr("dashboard"))
+	s.recordDashboard(ctx, workerID, "hijack_acquired")
 	return true
 }
 
-// browserHijackRelease releases the WS hijack lease, resuming the worker when no
-// other lease keeps it paused.
-func (s *Server) browserHijackRelease(ctx context.Context, workerID string, bc *browserConn) bool {
-	released, restActive, err := s.deps.Hub.ReleaseWsHijack(ctx, workerID, bc)
-	if err != nil {
-		return false
+// recordDashboard has the session's events say what a dashboard did.
+func (s *Server) recordDashboard(ctx context.Context, workerID, event string) {
+	_, _ = s.deps.Hub.AppendEventData(ctx, workerID, event, map[string]any{"owner": "dashboard_ws"})
+}
+
+// browserHijackStep lets the worker take one step. Only the browser that holds
+// the hijack may: that of an open session may type, and no more.
+func (s *Server) browserHijackStep(ctx context.Context, workerID string, bc *browserConn) {
+	if !s.deps.Hub.IsCurrentDashboardOwner(workerID, bc) {
+		return
 	}
-	if released && !restActive {
-		s.deps.Hub.NotifyHijackChanged(workerID, false, nil)
+	result, _ := s.deps.Hub.SendBrowserOwnedInput(ctx, workerID, bc,
+		controlMsg("step", "dashboard", 0, s.clock.Wall(), ""))
+	if !result.Sent {
+		s.writeFrame(ctx, bc, frames.MakeErrorFrame("No worker connected for this session."))
+		return
+	}
+	s.deps.Hub.Metric("hijack_steps_total", 1)
+	s.recordDashboard(ctx, workerID, "hijack_step")
+}
+
+// browserHijackRelease releases the WS hijack lease, resuming the worker when no
+// other lease keeps it paused. A worker that cannot be told is released all the
+// same. Returns whether bc owns the hijack now.
+func (s *Server) browserHijackRelease(ctx context.Context, workerID string, bc *browserConn, owned bool) bool {
+	released, restActive, _ := s.deps.Hub.ReleaseWsHijack(ctx, workerID, bc)
+	if !released {
+		return owned
 	}
 	_ = s.deps.Hub.BroadcastHijackState(ctx, workerID)
+	if !restActive {
+		s.deps.Hub.NotifyHijackChanged(workerID, false, nil)
+	}
+	s.deps.Hub.Metric("hijack_releases_total", 1)
+	s.recordDashboard(ctx, workerID, "hijack_released")
 	return false
 }
 

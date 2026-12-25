@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -180,6 +181,16 @@ func TestResolveApprovalReleasesHoldBuffer(t *testing.T) {
 	if decodeTerminalData(t, got[0]) != "cmd\n" || decodeTerminalData(t, got[1]) != "extra\n" {
 		t.Fatalf("replay order wrong: %q then %q", decodeTerminalData(t, got[0]), decodeTerminalData(t, got[1]))
 	}
+	// The approval is the command's event; the rest is typed input like any other.
+	var typed []any
+	for _, event := range h.GetRecentEvents(bg(), "w", 100) {
+		if event["type"] == "input_send" {
+			typed = append(typed, event["data"].(map[string]any)["keys"])
+		}
+	}
+	if !reflect.DeepEqual(typed, []any{decodeTerminalData(t, got[1])}) {
+		t.Fatalf("input_send events: %q", typed)
+	}
 }
 
 func TestResolveApprovalAfterOwnershipLossRefusesCommandAndReplay(t *testing.T) {
@@ -296,9 +307,9 @@ func TestApprovalCommandAndReplayCannotBeOvertakenByFreshInput(t *testing.T) {
 	freshDone := make(chan bool, 1)
 	waitCtx, reachedWait := WithReservationWaitBarrier(bg())
 	go func() {
-		sent, _ := h.SendBrowserOwnedInputAtGeneration(waitCtx, "w", b, generation,
+		result, _ := h.SendBrowserOwnedInputAtGeneration(waitCtx, "w", b, generation,
 			map[string]any{"type": "input", "data": "fresh\n"})
-		freshDone <- sent
+		freshDone <- result.Sent
 	}()
 	select {
 	case <-reachedWait:
