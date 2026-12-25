@@ -192,6 +192,34 @@ doc = false
 bench = false
 
 [[bin]]
+name = "tunnelclient_action"
+path = "fuzz_targets/tunnelclient_action.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tunnelclient_exchange"
+path = "fuzz_targets/tunnelclient_exchange.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tunnelclient_frame"
+path = "fuzz_targets/tunnelclient_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tunnelclient_register"
+path = "fuzz_targets/tunnelclient_register.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "vt_stream_feed"
 path = "fuzz_targets/vt_stream_feed.rs"
 test = false
