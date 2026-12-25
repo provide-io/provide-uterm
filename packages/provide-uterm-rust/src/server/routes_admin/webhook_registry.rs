@@ -5,6 +5,7 @@
 //! `webhooks.WebhookManager`).
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use indexmap::IndexMap;
@@ -22,6 +23,10 @@ use crate::tunnel;
 
 /// Most webhooks a session may have.
 const MAX_WEBHOOKS_PER_SESSION: usize = 100;
+
+/// How long finding the addresses of a new webhook may take, while the caller
+/// waits.
+const REGISTER_RESOLVE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// The logger of webhooks. It is never told a URL or a secret: a URL can hold
 /// a credential.
@@ -151,6 +156,11 @@ impl WebhookRegistry {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn courier(&self) -> &Courier {
+        &self.courier
+    }
+
     /// Ends every delivery and forgets every webhook. Nothing is sent once
     /// this returns.
     pub async fn shutdown(&self) {
@@ -203,7 +213,8 @@ async fn run(
 #[async_trait]
 impl WebhookManager for WebhookRegistry {
     async fn validate_url(&self, url: &str) -> Result<(), WebhookRejected> {
-        let checked = self.courier.guard.check(url).await;
+        let guard = &self.courier.guard;
+        let checked = guard.check(url, REGISTER_RESOLVE_TIMEOUT).await;
         checked
             .map(drop)
             .map_err(|refused| WebhookRejected(refused.to_string()))

@@ -20,7 +20,7 @@ use crate::serverconfig::Secret;
 /// How long to wait after each failed attempt, in seconds. One more attempt
 /// follows the last.
 const RETRY_DELAYS_S: [f64; 3] = [0.5, 1.0, 2.0];
-/// How long one attempt may take.
+/// How long one attempt may take, and finding the addresses before it.
 const ATTEMPT_TIMEOUT: Duration = Duration::from_secs(5);
 /// How many refused deliveries in a row end a webhook: its destination will
 /// not become allowed again.
@@ -55,7 +55,7 @@ pub(super) enum Ended {
 }
 
 /// What came of one event.
-enum Outcome {
+pub(super) enum Outcome {
     /// Sent, or given up on, or held back while the session is shared.
     Done,
     /// The destination may not be used.
@@ -110,11 +110,11 @@ impl Courier {
         held
     }
 
-    async fn deliver(&self, address: &Address, event: Event) -> Outcome {
+    pub(super) async fn deliver(&self, address: &Address, event: Event) -> Outcome {
         let id = &address.webhook_id;
         // Checked again for every event: a name can resolve to something else
         // than when it was registered.
-        let destination = match self.guard.check(&address.url).await {
+        let destination = match self.guard.check(&address.url, ATTEMPT_TIMEOUT).await {
             Ok(destination) => destination,
             Err(refused) => {
                 self.metric("webhook_delivery_blocked_total");

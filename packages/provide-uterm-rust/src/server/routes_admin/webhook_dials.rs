@@ -14,23 +14,39 @@ use serde_json::{json, Value};
 use tokio::net::TcpListener;
 use url::Host;
 
+use super::webhook_delivery::{Address, Outcome};
 use super::webhook_guard::WebhookGuard;
+use super::{WebhookOptions, WebhookRegistry};
+use crate::server::{ServerCore, WebhookManager as _};
 use crate::serverauth::tests::asked_of;
 use crate::serverauth::{post_along, Egress, Resolver, Route};
+use crate::serverconfig::UtermServerConfig;
 
-struct Recorded(Vec<IpAddr>);
+/// These addresses for any name; without them it never answers.
+struct Recorded(Option<Vec<IpAddr>>);
 
 #[async_trait]
 impl Resolver for Recorded {
     async fn resolve(&self, _: &str) -> io::Result<Vec<IpAddr>> {
-        Ok(self.0.clone())
+        match &self.0 {
+            Some(addresses) => Ok(addresses.clone()),
+            None => std::future::pending().await,
+        }
     }
 }
 
-fn addresses(list: &Value) -> Vec<IpAddr> {
-    let list = list.as_array().unwrap().iter();
-    list.map(|ip| ip.as_str().unwrap().parse().unwrap())
-        .collect()
+fn addresses(list: &Value) -> Option<Vec<IpAddr>> {
+    let list = list.as_array()?.iter();
+    let read = list.map(|ip| ip.as_str().unwrap().parse().unwrap());
+    Some(read.collect())
+}
+
+fn corpus() -> Value {
+    serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../provide-uterm-ts/testdata/security_connectors_golden.json"
+    )))
+    .unwrap()
 }
 
 /// Delivers along `route` as if this machine had its addresses: what cannot be
@@ -58,27 +74,67 @@ async fn deliver(route: &Route, unreachable: &[IpAddr], tls: bool) -> (String, u
     }
 }
 
+/// The time that passes in `work`, in seconds.
+async fn taken(work: impl std::future::Future) -> Value {
+    let started = tokio::time::Instant::now();
+    work.await;
+    json!(started.elapsed().as_secs_f64().round())
+}
+
+/// Time is paused, so what passes is what the code itself waits for.
+#[tokio::test(start_paused = true)]
+async fn a_resolver_that_never_answers_is_given_up_on() {
+    let corpus = corpus();
+    let limits = &corpus["webhook_dns_timeouts"];
+    assert_eq!(limits.as_object().unwrap().len(), 3);
+    let url = "https://hook.example/in";
+    let clock = crate::hub::new_real_clock();
+    let core = ServerCore::new(&UtermServerConfig::default(), clock, |_| {}).unwrap();
+    let options = WebhookOptions {
+        egress: Egress::direct(Arc::new(Recorded(None))),
+        ..WebhookOptions::default()
+    };
+    let egress = options.egress.clone();
+    let webhooks = WebhookRegistry::new(core.hub, options);
+    let registering = async { assert!(webhooks.validate_url(url).await.is_err()) };
+    assert_eq!(taken(registering).await, limits["registration_s"]);
+
+    let courier = webhooks.courier();
+    let address = Address {
+        webhook_id: "w".to_owned(),
+        session_id: "s".to_owned(),
+        url: url.to_owned(),
+        secret: None,
+    };
+    let delivering = async {
+        let outcome = courier.deliver(&address, serde_json::Map::new()).await;
+        assert!(matches!(outcome, Outcome::Refused));
+    };
+    assert_eq!(taken(delivering).await, limits["delivery_s"]);
+
+    let asking = async { assert!(egress.operator_route(url).await.is_err()) };
+    assert_eq!(taken(asking).await, limits["operator_guard_s"]);
+}
+
 #[tokio::test]
 async fn deliveries_go_to_the_addresses_that_were_checked() {
-    let corpus: Value = serde_json::from_str(include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../provide-uterm-ts/testdata/security_connectors_golden.json"
-    )))
-    .unwrap();
+    let corpus = corpus();
     let cases = corpus["webhook_delivery"].as_array().unwrap();
-    assert_eq!(cases.len(), 9);
+    assert_eq!(cases.len(), 10);
     for case in cases {
         let name = &case["name"];
         let guard = WebhookGuard {
             egress: Egress::direct(Arc::new(Recorded(addresses(&case["resolved"])))),
             allow_loopback: false,
         };
-        let checked = guard.check(case["url"].as_str().unwrap()).await;
+        let checked = guard
+            .check(case["url"].as_str().unwrap(), Duration::from_secs(5))
+            .await;
         let expected = case["dials"].as_array().unwrap();
         assert_eq!(checked.is_err(), expected.is_empty(), "{name}");
         let Ok(destination) = checked else { continue };
 
-        let unreachable = addresses(&case["unreachable"]);
+        let unreachable = addresses(&case["unreachable"]).unwrap();
         let url = &destination.url;
         let host = url.host_str().unwrap();
         let shown = url

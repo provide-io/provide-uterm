@@ -13,9 +13,7 @@ use std::time::Duration;
 
 use url::Url;
 
-use crate::serverauth::{
-    assert_ip_allowed, names_a_host, Egress, NoRoute, Route, EGRESS_RESOLVE_TIMEOUT_S,
-};
+use crate::serverauth::{assert_ip_allowed, names_a_host, Egress, NoRoute, Route};
 
 /// The longest URL accepted, in bytes.
 const MAX_URL_BYTES: usize = 8192;
@@ -43,8 +41,9 @@ pub(super) struct WebhookGuard {
 }
 
 impl WebhookGuard {
-    /// Resolves and checks `url`. Every address must be allowed.
-    pub(super) async fn check(&self, url: &str) -> Result<Route, Refused> {
+    /// Resolves and checks `url`. Every address must be allowed, and be found
+    /// within `limit`.
+    pub(super) async fn check(&self, url: &str, limit: Duration) -> Result<Route, Refused> {
         let is_allowed = |address: IpAddr| {
             if is_loopback(address) {
                 self.allow_loopback
@@ -52,7 +51,6 @@ impl WebhookGuard {
                 assert_ip_allowed(&address.to_string(), true).is_ok()
             }
         };
-        let limit = Duration::from_secs(EGRESS_RESOLVE_TIMEOUT_S);
         let found = self.egress.route(parse(url)?, limit, is_allowed).await;
         found.map_err(|error| match error {
             NoRoute::NoHost => Refused::NoHost,
