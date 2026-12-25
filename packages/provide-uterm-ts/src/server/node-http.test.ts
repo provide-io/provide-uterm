@@ -130,6 +130,23 @@ describe("serving over a socket", () => {
     });
   });
 
+  it("carries every cookie of an answer that sets several", async () => {
+    const cookies = ["a=1; Path=/", "b=2; Expires=Wed, 21 Oct 2015 07:28:00 GMT", "c=3"];
+    const app: ServerApp = {
+      ...IDLE,
+      handle: async () => {
+        const response = new Response("ok");
+        for (const cookie of cookies) {
+          response.headers.append("set-cookie", cookie);
+        }
+        return response;
+      },
+    };
+    await withServer(app, async (server) => {
+      expect((await fetch(server.baseUrl)).headers.getSetCookie()).toEqual(cookies);
+    });
+  });
+
   it("answers a handler that threw rather than leaving the client hanging", async () => {
     // A client left waiting cannot tell a crash from a slow response, and
     // will wait as long as its own timeout says.

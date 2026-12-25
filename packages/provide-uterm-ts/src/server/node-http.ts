@@ -99,6 +99,11 @@ export async function writeResponse(response: Response, out: ServerResponse): Pr
   for (const [name, value] of response.headers.entries()) {
     headers[name] = value;
   }
+  // The one header that is an entry for each of its values, and cannot be joined.
+  const cookies = response.headers.getSetCookie();
+  if (cookies.length > 0) {
+    headers["set-cookie"] = cookies;
+  }
   out.writeHead(response.status, headers);
   if (response.headers.get("content-type")?.startsWith("text/event-stream")) {
     // Sent now: the first thing to say may be a while.
