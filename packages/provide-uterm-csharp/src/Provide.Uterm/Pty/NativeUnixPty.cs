@@ -111,7 +111,8 @@ internal static class NativeUnixPty
         RuntimeInformation.IsOSPlatform(OSPlatform.Linux) ||
         RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
 
-    internal static (int MasterFd, int Pid) Spawn(string file, string[] args, int cols, int rows)
+    internal static (int MasterFd, int Pid) Spawn(
+        string file, string[] args, int cols, int rows, IReadOnlyDictionary<string, string> environment)
     {
         var ws = new Winsize
         {
@@ -133,7 +134,10 @@ internal static class NativeUnixPty
         // posix_spawn file actions: slave → 0/1/2, close master in child.
         var actionsMem = Marshal.AllocHGlobal(SpawnOpaqueBytes);
         var attrMem = Marshal.AllocHGlobal(SpawnOpaqueBytes);
+        string[] argTexts = [file, .. args];
+        var envTexts = environment.Select(one => $"{one.Key}={one.Value}").ToArray();
         var argv = IntPtr.Zero;
+        var envp = IntPtr.Zero;
         try
         {
             Zero(actionsMem, SpawnOpaqueBytes);
@@ -158,9 +162,8 @@ internal static class NativeUnixPty
                 throw new InvalidOperationException("posix_spawn_file_actions setup failed");
             }
 
-            argv = BuildArgv(file, args);
-            // Inherit environment
-            var envp = GetEnviron();
+            argv = BuildTexts(argTexts);
+            envp = BuildTexts(envTexts);
             rc = posix_spawn(out var pid, file, actionsMem, attrMem, argv, envp);
             if (rc != 0)
             {
@@ -183,7 +186,8 @@ internal static class NativeUnixPty
             try { _ = posix_spawnattr_destroy(attrMem); } catch { /* ignore */ }
             Marshal.FreeHGlobal(actionsMem);
             Marshal.FreeHGlobal(attrMem);
-            FreeArgv(argv, 1 + args.Length);
+            FreeTexts(argv, argTexts.Length);
+            FreeTexts(envp, envTexts.Length);
         }
     }
 
@@ -253,17 +257,16 @@ internal static class NativeUnixPty
         }
     }
 
-    private static IntPtr BuildArgv(string file, string[] args)
+    /// <summary>A C array of texts, with a null after the last.</summary>
+    private static IntPtr BuildTexts(string[] texts)
     {
-        var n = 1 + args.Length + 1;
+        var n = texts.Length + 1;
         var ptrs = new IntPtr[n];
-        ptrs[0] = Marshal.StringToCoTaskMemUTF8(file);
-        for (var i = 0; i < args.Length; i++)
+        for (var i = 0; i < texts.Length; i++)
         {
-            ptrs[i + 1] = Marshal.StringToCoTaskMemUTF8(args[i]);
+            ptrs[i] = Marshal.StringToCoTaskMemUTF8(texts[i]);
         }
 
-        ptrs[n - 1] = IntPtr.Zero;
         var block = Marshal.AllocCoTaskMem(IntPtr.Size * n);
         for (var i = 0; i < n; i++)
         {
@@ -273,7 +276,7 @@ internal static class NativeUnixPty
         return block;
     }
 
-    private static void FreeArgv(IntPtr argv, int stringCount)
+    private static void FreeTexts(IntPtr argv, int stringCount)
     {
         if (argv == IntPtr.Zero)
         {
@@ -290,57 +293,6 @@ internal static class NativeUnixPty
         }
 
         Marshal.FreeCoTaskMem(argv);
-    }
-
-    [DllImport("libc")]
-    private static extern IntPtr _NSGetEnviron(); // Darwin
-
-    private static IntPtr GetEnviron()
-    {
-        try
-        {
-            if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
-            {
-                var p = _NSGetEnviron();
-                if (p != IntPtr.Zero)
-                {
-                    return Marshal.ReadIntPtr(p);
-                }
-            }
-        }
-        catch
-        {
-            // fall through
-        }
-
-        // Linux / fallback: minimal env block.
-        return BuildMinimalEnv();
-    }
-
-    private static IntPtr BuildMinimalEnv()
-    {
-        var path = Environment.GetEnvironmentVariable("PATH") ?? "/usr/bin:/bin";
-        var term = Environment.GetEnvironmentVariable("TERM") ?? "xterm";
-        var entries = new[]
-        {
-            "PATH=" + path,
-            "TERM=" + term,
-            "HOME=" + (Environment.GetEnvironmentVariable("HOME") ?? "/tmp"),
-        };
-        var ptrs = new IntPtr[entries.Length + 1];
-        for (var i = 0; i < entries.Length; i++)
-        {
-            ptrs[i] = Marshal.StringToCoTaskMemUTF8(entries[i]);
-        }
-
-        ptrs[entries.Length] = IntPtr.Zero;
-        var block = Marshal.AllocCoTaskMem(IntPtr.Size * ptrs.Length);
-        for (var i = 0; i < ptrs.Length; i++)
-        {
-            Marshal.WriteIntPtr(block, i * IntPtr.Size, ptrs[i]);
-        }
-
-        return block;
     }
 }
 

@@ -37,6 +37,12 @@ public sealed class PtyTransport : IConnectionTransport, IDisposable
     public bool PreferNativePty { get; set; } =
         string.Equals(Environment.GetEnvironmentVariable("UTERM_NATIVE_PTY"), "1", StringComparison.Ordinal);
 
+    /// <summary>
+    /// The whole environment of the program; without one it gets that of this process, as
+    /// for a program that a person starts.
+    /// </summary>
+    public IReadOnlyDictionary<string, string>? ProgramEnvironment { get; init; }
+
     public PtyTransport(string? shell = null)
     {
         _shell = string.IsNullOrEmpty(shell)
@@ -102,7 +108,7 @@ public sealed class PtyTransport : IConnectionTransport, IDisposable
         }
 
         // Prove openpty works without leaving a process behind.
-        var (master, pid) = NativeUnixPty.Spawn("/bin/sh", new[] { "-c", "exit 0" }, 80, 25);
+        var (master, pid) = NativeUnixPty.Spawn("/bin/sh", new[] { "-c", "exit 0" }, 80, 25, ChildEnvironment.ThisProcess());
         NativeUnixPty.Terminate(pid, force: true);
         _ = new SafeUnixFdStream(master);
     }
@@ -123,7 +129,8 @@ public sealed class PtyTransport : IConnectionTransport, IDisposable
             args = Array.Empty<string>();
         }
 
-        var (master, pid) = NativeUnixPty.Spawn(file, args, options.Cols, options.Rows);
+        var (master, pid) = NativeUnixPty.Spawn(
+            file, args, options.Cols, options.Rows, ProgramEnvironment ?? ChildEnvironment.ThisProcess());
         // Brief settle: if the child died immediately, fall back to pipes.
         Thread.Sleep(20);
         if (NativeUnixPty.IsChildAlive(pid) is false)
@@ -166,6 +173,12 @@ public sealed class PtyTransport : IConnectionTransport, IDisposable
             UseShellExecute = false,
             CreateNoWindow = true,
         };
+        if (ProgramEnvironment is not null)
+        {
+            psi.Environment.Clear();
+            foreach (var (name, value) in ProgramEnvironment) psi.Environment[name] = value;
+        }
+
         if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
             psi.ArgumentList.Add("-i");
