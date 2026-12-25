@@ -131,14 +131,33 @@ public class ShellCommandCorpusTests
         Assert.Equal(WebCommands.MaxRecordingFrames, limits.GetProperty("recording_frames").GetInt32());
     }
 
+    /// <summary>
+    /// What was recorded while the reference still had <c>py</c>, without it: the command
+    /// evaluated code, and is gone from all of them.
+    /// </summary>
+    private static string WithoutPy(string recorded) =>
+        string.Concat(recorded.Split("\r\n").Where(line => !line.Contains("py <expr>", StringComparison.Ordinal)).Select((line, at) => (at > 0 ? "\r\n" : "") + line));
+
+    [Fact]
+    public async Task Nothing_evaluates_code()
+    {
+        async Task<string> Said(string line) => string.Concat((await new CommandDispatcher().DispatchAsync(line)).Text);
+        Assert.Equal(ShellOutput.ErrorMsg("no help for 'py'") + ShellOutput.Prompt, await Said("help py"));
+        Assert.DoesNotContain("py <expr>", await Said("help"), StringComparison.Ordinal);
+        foreach (var line in new[] { "py", "py 1+1", "PY print(1)" })
+        {
+            Assert.Equal((await Said("sideways")).Replace("sideways", "py", StringComparison.Ordinal), await Said(line));
+        }
+    }
+
     [Fact]
     public async Task The_help_and_the_plain_lines_are_those_of_the_reference()
     {
         var dispatcher = new CommandDispatcher();
         async Task<string> Said(string line) => string.Concat((await dispatcher.DispatchAsync(line)).Text);
 
-        Assert.Equal(SecurityCorpus.Golden(Lines, "help").GetString() + ShellOutput.Prompt, await Said("help"));
-        foreach (var help in SecurityCorpus.Golden(Lines, "command_help").EnumerateObject())
+        Assert.Equal(WithoutPy(SecurityCorpus.Golden(Lines, "help").GetString()!) + ShellOutput.Prompt, await Said("help"));
+        foreach (var help in SecurityCorpus.Golden(Lines, "command_help").EnumerateObject().Where(one => one.Name != "py"))
         {
             Assert.Equal(help.Value.GetString() + ShellOutput.Prompt, await Said("help " + help.Name));
         }
@@ -146,7 +165,7 @@ public class ShellCommandCorpusTests
         foreach (var row in SecurityCorpus.Rows(Lines, "lines", 18))
         {
             Assert.Equal(
-                string.Concat(row.GetProperty("output").EnumerateArray().Select(one => one.GetString())),
+                WithoutPy(string.Concat(row.GetProperty("output").EnumerateArray().Select(one => one.GetString()))),
                 await Said(SecurityCorpus.Text(row, "line")!));
         }
     }
