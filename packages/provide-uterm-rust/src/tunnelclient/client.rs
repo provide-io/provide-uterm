@@ -5,7 +5,6 @@
 
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::stream::{SplitSink, SplitStream};
@@ -167,22 +166,11 @@ impl fmt::Debug for Client {
 }
 
 fn tls_connector() -> Result<Connector> {
-    let mut roots = rustls::RootCertStore::empty();
-    let (added, _) =
-        roots.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
-    if added == 0 {
-        return Err(ClientError::Tls("no trusted root certificates".to_owned()));
-    }
-    // ring is the provider reqwest's `rustls-tls` uses: one per build. Its
-    // deprecation notice is about post-quantum key exchange.
-    #[allow(deprecated)]
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
-    let config = rustls::ClientConfig::builder_with_provider(provider)
-        .with_safe_default_protocol_versions()
-        .map_err(|e| ClientError::Tls(e.to_string()))?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-    Ok(Connector::Rustls(Arc::new(config)))
+    // One TLS configuration for the crate: the platform verifier over the
+    // aws-lc-rs provider, shared with the consumer client.
+    let config =
+        crate::client::wsconn::tls_config().map_err(|e| ClientError::Tls(e.to_string()))?;
+    Ok(Connector::Rustls(config))
 }
 
 fn latin1(text: &str) -> Result<Vec<u8>> {

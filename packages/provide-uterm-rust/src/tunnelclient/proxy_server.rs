@@ -85,7 +85,10 @@ impl ProxyLimits {
     }
 
     pub(super) fn upstream_client(self) -> Result<reqwest::Client, InspectError> {
+        let tls = crate::client::wsconn::tls_config()
+            .map_err(|e| InspectError::Upstream(e.to_string()))?;
         reqwest::Client::builder()
+            .tls_backend_preconfigured((*tls).clone())
             .connect_timeout(self.connect_timeout)
             .read_timeout(self.read_timeout)
             .redirect(reqwest::redirect::Policy::none())

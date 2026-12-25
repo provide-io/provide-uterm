@@ -22,6 +22,7 @@ flate2 = "1"
 libfuzzer-sys = "0.4"
 provide-uterm = { path = ".." }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
+tokio = { version = "1", features = ["rt", "time"] }
 
 [[bin]]
 name = "annotation_pattern"
@@ -66,8 +67,29 @@ doc = false
 bench = false
 
 [[bin]]
+name = "bridge_hello"
+path = "fuzz_targets/bridge_hello.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "channels_hello"
 path = "fuzz_targets/channels_hello.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "client_frames"
+path = "fuzz_targets/client_frames.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "client_response"
+path = "fuzz_targets/client_response.rs"
 test = false
 doc = false
 bench = false

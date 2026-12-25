@@ -202,7 +202,10 @@ pub async fn create_tunnel(
         return Err(RegisterError::InvalidServer);
     }
     let unreachable = |e: reqwest::Error| RegisterError::Unreachable(e.without_url().to_string());
+    let tls = crate::client::wsconn::tls_config()
+        .map_err(|e| RegisterError::Unreachable(e.to_string()))?;
     let client = reqwest::Client::builder()
+        .tls_backend_preconfigured((*tls).clone())
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(REQUEST_TIMEOUT)
         .build()
