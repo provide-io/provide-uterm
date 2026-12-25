@@ -56,6 +56,11 @@ _RECORD_KEYS = (
 )
 
 
+# How deep a line of the log may nest, the record itself being 1. Fixed, because
+# the depth a JSON parser gives up at is its own, and the verdict must not be.
+MAX_RECORD_DEPTH = 64
+
+
 def _canonical_payload(
     *,
     seq: int,
@@ -346,17 +351,21 @@ def verify_records(
         if record["prev_hash"] != prev:
             return VerifyResult(False, count, None, None, seq, "broken hash link")
 
-        payload = _canonical_payload(
-            seq=seq,
-            ts=record["ts"],
-            mono_ns=record["mono_ns"],
-            action=record["action"],
-            principal=record["principal"],
-            session_id=record["session_id"],
-            source_ip=record["source_ip"],
-            detail=record["detail"],
-            prev_hash=record["prev_hash"],
-        )
+        try:
+            payload = _canonical_payload(
+                seq=seq,
+                ts=record["ts"],
+                mono_ns=record["mono_ns"],
+                action=record["action"],
+                principal=record["principal"],
+                session_id=record["session_id"],
+                source_ip=record["source_ip"],
+                detail=record["detail"],
+                prev_hash=record["prev_hash"],
+            )
+        except (ValueError, RecursionError):
+            # It has no canonical form (a lone surrogate, say), so no hash.
+            return VerifyResult(False, count, None, None, seq, "malformed record")
         if compute_record_hash(payload) != record["record_hash"]:
             return VerifyResult(False, count, None, None, seq, "record hash mismatch — content altered")
 
@@ -396,6 +405,28 @@ def _object_without_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
+def _nests_too_deep(value: Any) -> bool:
+    """Whether *value* nests deeper than ``MAX_RECORD_DEPTH``; does not recurse."""
+    level = [value]
+    for _ in range(MAX_RECORD_DEPTH + 1):
+        containers = [item for item in level if isinstance(item, dict | list)]
+        if not containers:
+            return False
+        level = [child for item in containers for child in (item.values() if isinstance(item, dict) else item)]
+    return True
+
+
+def _parse_line(line: str) -> dict[str, Any]:
+    """Parse one line; ``ValueError`` or ``RecursionError`` if it is no record at all."""
+    line.encode("utf-8")  # Bytes that are not UTF-8 were read as lone surrogates.
+    record: dict[str, Any] = json.loads(line, object_pairs_hook=_object_without_duplicates)
+    if _nests_too_deep(record):
+        raise ValueError("nested too deep")
+    # An escaped one ("\ud800") has no UTF-8 form to hash either.
+    json.dumps(record, ensure_ascii=False).encode("utf-8")
+    return record
+
+
 def verify_audit_log(
     path: str | os.PathLike[str],
     *,
@@ -403,13 +434,14 @@ def verify_audit_log(
 ) -> VerifyResult:
     """Verify an on-disk JSONL audit log.
 
-    Reads the file line by line, skipping blank lines; a JSON-decode failure on
-    a non-blank line is reported as ``unparseable line N`` (1-based), and an
+    Reads the file line by line, skipping blank lines; a non-blank line that is
+    not UTF-8, not JSON, holds a lone surrogate or nests deeper than
+    ``MAX_RECORD_DEPTH`` is reported as ``unparseable line N`` (1-based), and an
     object naming a field twice, at any depth, as ``duplicate field on line N``.
     A missing file is reported rather than raised.
     """
     try:
-        with Path(path).open(encoding="utf-8") as fh:
+        with Path(path).open(encoding="utf-8", errors="surrogateescape") as fh:
             raw_lines = fh.readlines()
     except FileNotFoundError:
         return VerifyResult(False, 0, None, None, None, "audit log not found")
@@ -420,10 +452,10 @@ def verify_audit_log(
         if not line:
             continue
         try:
-            records.append(json.loads(line, object_pairs_hook=_object_without_duplicates))
-        except json.JSONDecodeError:
-            return VerifyResult(False, len(records), None, None, index, f"unparseable line {index}")
+            records.append(_parse_line(line))
         except _DuplicateFieldError:
             return VerifyResult(False, len(records), None, None, index, f"duplicate field on line {index}")
+        except (ValueError, RecursionError):
+            return VerifyResult(False, len(records), None, None, index, f"unparseable line {index}")
 
     return verify_records(records, expected_head=expected_head)

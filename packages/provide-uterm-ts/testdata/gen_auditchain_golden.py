@@ -23,6 +23,10 @@ What the verifier has to catch, and what this records:
   a sealed record without breaking it. Both are refused. A repeated field only
   exists in the text, so ``lines`` holds logs as raw text for the file verifier.
 
+* **A line that is no record.** Bytes that are not UTF-8, a lone surrogate, or
+  nesting past ``max_record_depth`` (the record itself is 1) are a verdict, never
+  an error: ``unreadable`` holds such logs as the hex of their bytes.
+
 The hash is over a canonical serialisation with the keys sorted and no
 whitespace, so two runtimes hashing the same record agree byte for byte.
 
@@ -178,6 +182,45 @@ def _raw_logs() -> list[tuple[str, str]]:
     ]
 
 
+def _nested(depth: int) -> str:
+    """A sealed one-record log whose record nests *depth* deep, itself included."""
+    value: Any = 0
+    for _ in range(depth - 2):
+        value = [value]
+    fields = {key: item for key, item in _chain(1)[0].items() if key != "record_hash"}
+    fields["detail"] = {"n": value}
+    sealed = {**fields, "record_hash": audit_chain.compute_record_hash(audit_chain._canonical_payload(**fields))}
+    return json.dumps(sealed, separators=(",", ":"), ensure_ascii=False) + "\n"
+
+
+def _unreadable_logs() -> list[tuple[str, bytes]]:
+    first, second = (json.dumps(r, separators=(",", ":"), ensure_ascii=False).encode() for r in _chain(2))
+
+    def edited(new: bytes) -> bytes:
+        return first + b"\n" + second.replace(b'"bob"', b'"' + new + b'"') + b"\n"
+
+    return [
+        ("a byte that is not UTF-8", edited(b"b\xffb")),
+        ("a surrogate encoded as UTF-8", edited(b"b\xed\xa0\x80b")),
+        ("a character cut short at the end", first + b"\n\xe2\x98"),
+        ("a line of nothing but a bad byte", first + b"\n\xff\n" + second + b"\n"),
+        ("an escaped lone surrogate", edited(rb"b\ud800b")),
+        ("an escaped low surrogate first", edited(rb"\udc00\ud800")),
+        ("a field named by a lone surrogate", first + b"\n" + second.replace(b'"n"', rb'"\udfff"') + b"\n"),
+        ("a surrogate pair is a character", edited(rb"\ud83d\ude00")),
+        ("a repeated field and a lone surrogate", edited(rb"\ud800").replace(b'"n":1', b'"n":0,"n":1')),
+        ("nested as deep as allowed", _nested(audit_chain.MAX_RECORD_DEPTH).encode()),
+        ("nested one deeper", _nested(audit_chain.MAX_RECORD_DEPTH + 1).encode()),
+    ]
+
+
+def _verify_bytes(data: bytes) -> dict[str, Any]:
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "audit.log"
+        path.write_bytes(data)
+        return _result(audit_chain.verify_audit_log(path))
+
+
 def _verify_text(text: str) -> dict[str, Any]:
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "audit.log"
@@ -255,6 +298,10 @@ def main() -> None:
                 }
                 for name, records in _tampered()
             ),
+        ],
+        "max_record_depth": audit_chain.MAX_RECORD_DEPTH,
+        "unreadable": [
+            {"name": name, "bytes_hex": data.hex(), "result": _verify_bytes(data)} for name, data in _unreadable_logs()
         ],
         "lines": [{"name": name, "text": text, "result": _verify_text(text)} for name, text in _raw_logs()],
     }
