@@ -126,6 +126,12 @@ func (h *TermHub) AllowRESTSendFor(clientID string) bool { return h.Conn.AllowRE
 // WorkerToken returns the configured worker bearer token.
 func (h *TermHub) WorkerToken() *string { return h.Conn.WorkerToken() }
 
+// IsWorkerToken reports whether provided is the worker bearer token.
+func (h *TermHub) IsWorkerToken(provided string) bool { return h.Conn.IsWorkerToken(provided) }
+
+// AdmitsWorker reports whether a peer that presents provided may register a worker.
+func (h *TermHub) AdmitsWorker(provided string) bool { return h.Conn.AdmitsWorker(provided) }
+
 // -- Worker lifecycle facade -------------------------------------------------
 
 // RegisterWorker registers ws as workerID's worker and emits telemetry.

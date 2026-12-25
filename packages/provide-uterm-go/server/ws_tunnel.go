@@ -7,7 +7,6 @@ package server
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"net/http"
 
@@ -26,19 +25,17 @@ func (s *Server) registerTunnelWS(mux *http.ServeMux) {
 
 // tunnelWorkerAuthorized reports whether the caller of r may be workerID's
 // tunnel agent: it holds the server's worker token or, while that is live, the
-// worker token the tunnel was created with. A tunnel with neither is open to
-// signed-in callers only. Port of resolve_tunnel_ws_worker_principal and the
+// worker token the tunnel was created with. A tunnel without a token of its own
+// takes whom the hub takes as a worker. Port of resolve_tunnel_ws_worker_principal and the
 // check in tunnel/fastapi_routes.ws_tunnel.
 func (s *Server) tunnelWorkerAuthorized(r *http.Request, workerID string) bool {
 	provided := bearerToken(r)
-	global := s.deps.Hub.WorkerToken()
-	if global != nil && provided != "" && subtle.ConstantTimeCompare([]byte(provided), []byte(*global)) == 1 {
-		return true
+	entry, ok := s.deps.TunnelStore.GetToken(workerID)
+	if !ok {
+		return s.deps.Hub.AdmitsWorker(provided)
 	}
-	if entry, ok := s.deps.TunnelStore.GetToken(workerID); ok {
-		return s.tunnelTokensLive(r, workerID, entry) && tunnel.VerifyToken(provided, entry.WorkerTokenHash)
-	}
-	return global == nil && !isAnonymous(s.resolvePrincipal(r))
+	return s.deps.Hub.IsWorkerToken(provided) ||
+		s.tunnelTokensLive(r, workerID, entry) && tunnel.VerifyToken(provided, entry.WorkerTokenHash)
 }
 
 // handleTunnelWS accepts a tunnel agent, registers it as the worker, and fans

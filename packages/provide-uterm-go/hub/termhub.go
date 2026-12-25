@@ -27,15 +27,20 @@ type TermHubConfig struct {
 	BrowserControlRateLimitPerSec float64
 	RestAcquireRateLimitPerSec    float64
 	RestSendRateLimitPerSec       float64
-	WorkerToken                   *string
-	WorkerFrameOnInvalid          string
-	EventDequeMaxlen              int
-	ResumeStore                   ResumeTokenStore
-	ResumeTTLS                    float64
-	EventBus                      *EventBus
-	WSIdleTimeoutS                float64
-	PolicyGate                    PolicyGate
-	IdentityProvider              IdentityProvider
+	// WorkerToken is what a worker has to present; nil or blank is none.
+	WorkerToken *string
+	// AllowWorkersWithoutToken admits every worker while there is no WorkerToken.
+	// Whoever reaches such a hub can then answer for any session; without it the
+	// hub admits none.
+	AllowWorkersWithoutToken bool
+	WorkerFrameOnInvalid     string
+	EventDequeMaxlen         int
+	ResumeStore              ResumeTokenStore
+	ResumeTTLS               float64
+	EventBus                 *EventBus
+	WSIdleTimeoutS           float64
+	PolicyGate               PolicyGate
+	IdentityProvider         IdentityProvider
 	// DelegateRoles selects principal-role passthrough (Python default True).
 	// nil → true.
 	DelegateRoles              *bool
@@ -101,6 +106,7 @@ type TermHub struct {
 	maxWorkers                    int
 	behavioralAuditIntervalS      float64
 	workerToken                   *string
+	allowWorkersWithoutToken      bool
 	delegateRoles                 bool
 
 	// Optional collaborators.
@@ -214,6 +220,7 @@ func NewTermHub(cfg TermHubConfig) *TermHub {
 		maxWorkers:                    clampMin(defInt(cfg.MaxWorkers, 10000), 1),
 		behavioralAuditIntervalS:      clampMinF(defF(cfg.BehavioralAuditIntervalS, 30), 1),
 		workerToken:                   cfg.WorkerToken,
+		allowWorkersWithoutToken:      cfg.AllowWorkersWithoutToken,
 		delegateRoles:                 delegate,
 
 		eventBus:            cfg.EventBus,

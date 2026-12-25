@@ -25,14 +25,8 @@ import (
 // empty X-Subject yields the anonymous principal.
 type fakeAuth struct{}
 
-// harnessToken signs a worker bridge in, which can send nothing else.
-const harnessToken = "harness-token"
-
 func (fakeAuth) Authenticate(_ context.Context, req *serverauth.Request) (*serverauth.Principal, error) {
 	subject := req.Header("x-subject")
-	if req.Header("authorization") == "Bearer "+harnessToken {
-		subject = "worker"
-	}
 	if subject == "" {
 		return serverauth.AnonymousPrincipal(), nil
 	}
@@ -253,7 +247,9 @@ func newTestServer(t *testing.T, opt func(cfg *serverconfig.UtermServerConfig, d
 	clock := hub.NewRealClock()
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
 	bus := hub.NewEventBus(hub.EventBusOptions{})
-	h := hub.NewTermHub(hub.TermHubConfig{Clock: clock, OnMetric: metrics.Inc, Logger: quiet, EventBus: bus})
+	h := hub.NewTermHub(hub.TermHubConfig{
+		Clock: clock, OnMetric: metrics.Inc, Logger: quiet, EventBus: bus, AllowWorkersWithoutToken: true,
+	})
 	reg := newFakeRegistry()
 	apiKeys := serverauth.NewApiKeyStore()
 	deps := Deps{

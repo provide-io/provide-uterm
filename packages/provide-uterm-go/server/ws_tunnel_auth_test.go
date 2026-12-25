@@ -20,17 +20,8 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
 )
 
-// signedInDial dials as an admin, for a socket that needs a signed-in caller.
-func signedInDial() *websocket.DialOptions {
-	header := http.Header{}
-	for key, value := range adminHeaders() {
-		header.Set(key, value)
-	}
-	return &websocket.DialOptions{HTTPHeader: header}
-}
-
-// A tunnel agent signs in with its own tunnel's worker token or the server's;
-// where there is neither, only a signed-in caller may take the worker's place.
+// A tunnel agent signs in with its own tunnel's worker token or the server's, and
+// its own only while that is live and where it was issued.
 func TestTunnelWSAuthentication(t *testing.T) {
 	const own, global = "own-token", "global-token"
 	signedIn := map[string]string{"X-Subject": "alice"}
@@ -49,9 +40,6 @@ func TestTunnelWSAuthentication(t *testing.T) {
 		headers map[string]string
 		opens   bool
 	}{
-		"nothing configured, nobody signed in":      {"", nil, nil, false},
-		"nothing configured, an unknown token":      {"", nil, bearer(own), false},
-		"nothing configured, signed in":             {"", nil, signedIn, true},
 		"the tunnel's own token":                    {"", record(nil), bearer(own), true},
 		"the tunnel's own token beside a global":    {global, record(nil), bearer(own), true},
 		"the global token on a tunnel with its own": {global, record(nil), bearer(global), true},

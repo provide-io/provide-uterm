@@ -41,7 +41,7 @@ func newTunnelHarness(t *testing.T) *tunnelHarness {
 
 func (h *tunnelHarness) dial(t *testing.T, ctx context.Context, workerID string) *websocket.Conn {
 	t.Helper()
-	conn, _, err := websocket.Dial(ctx, h.base+"/tunnel/"+workerID, signedInDial())
+	conn, _, err := websocket.Dial(ctx, h.base+"/tunnel/"+workerID, nil)
 	if err != nil {
 		t.Fatalf("dial tunnel %s: %v", workerID, err)
 	}
