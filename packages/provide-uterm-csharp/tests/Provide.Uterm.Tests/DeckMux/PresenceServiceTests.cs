@@ -170,7 +170,7 @@ public sealed class PresenceServiceTests
         Assert.False(ok);
         Assert.Null(u);
 
-        // JsonElement coercion paths (AsDict / CoerceInt).
+        // JsonElement values are stored as the decoder would have given them.
         using var doc = System.Text.Json.JsonDocument.Parse(
             """{"line": 7, "label": "x", "flag": true, "n": null, "d": 1.5}""");
         var je = doc.RootElement;
@@ -182,7 +182,7 @@ public sealed class PresenceServiceTests
         });
         Assert.True(ok2);
         Assert.NotNull(u2);
-        Assert.Equal(3, u2!.ScrollLine);
+        Assert.Equal(3L, u2!.ScrollLine);
         Assert.Equal("abc", u2.QueuedKeys);
 
         var (removed, wasRemoved) = store.Remove("missing");

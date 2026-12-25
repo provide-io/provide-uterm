@@ -79,33 +79,6 @@ public class CoverageTo99Wave10Tests
     }
 
     [Fact]
-    public void DeckMux_PresenceHelpers_CoerceAndAsDict()
-    {
-        var helperType = typeof(DeckMuxPresence).Assembly.GetTypes()
-            .First(t => t.GetMethod("CoerceInt", BindingFlags.NonPublic | BindingFlags.Static) is not null);
-        var coerce = helperType.GetMethod("CoerceInt", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var asDict = helperType.GetMethod("AsDict", BindingFlags.NonPublic | BindingFlags.Static)!;
-
-        Assert.Equal(3, coerce.Invoke(null, new object?[] { 3L }));
-        Assert.Equal(4, coerce.Invoke(null, new object?[] { 4.2 }));
-        using (var doc = JsonDocument.Parse("7"))
-        {
-            Assert.Equal(7, coerce.Invoke(null, new object?[] { doc.RootElement }));
-        }
-
-        Assert.Null(asDict.Invoke(null, new object?[] { null }));
-        Assert.NotNull(asDict.Invoke(null, new object?[] { new Dictionary<string, object?> { ["a"] = 1 } }));
-        IDictionary<string, object?> id = new Dictionary<string, object?> { ["b"] = "x" };
-        Assert.NotNull(asDict.Invoke(null, new object?[] { id }));
-        using (var doc = JsonDocument.Parse("""{"s":"t","n":1,"f":1.5,"t":true,"z":false,"u":null,"o":{}}"""))
-        {
-            Assert.NotNull(asDict.Invoke(null, new object?[] { doc.RootElement }));
-        }
-
-        Assert.Null(asDict.Invoke(null, new object?[] { "nope" }));
-    }
-
-    [Fact]
     public void ControlChannel_Codec_BoolNumberAndTruncatedFinish()
     {
         var framed = ControlChannelCodec.EncodeControlFrame(new Dictionary<string, object?>

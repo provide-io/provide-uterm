@@ -4,7 +4,6 @@
 //
 
 using System.Collections.Concurrent;
-using System.Text.Json;
 
 namespace Provide.Uterm.DeckMux;
 
@@ -14,7 +13,11 @@ public interface IDeckMuxBroadcaster
     Task BroadcastAsync(string workerId, Dictionary<string, object?> msg, CancellationToken ct = default);
 }
 
-/// <summary>Mutable session presence state (scroll/pin/owner). Distinct from identity SessionPresence.</summary>
+/// <summary>
+/// Mutable session presence state (scroll/pin/owner). Distinct from identity
+/// UserPresence. The object-typed members hold what the browser sent, whatever
+/// its JSON type, because Python stores and re-broadcasts these unconverted.
+/// </summary>
 public sealed class SessionPresence
 {
     public string UserId { get; set; } = "";
@@ -22,15 +25,15 @@ public sealed class SessionPresence
     public string Color { get; set; } = "#4a9eff";
     public string Role { get; set; } = "viewer";
     public string Initials { get; set; } = "??";
-    public int ScrollLine { get; set; }
+    public object? ScrollLine { get; set; } = 0;
     public object? ScrollRange { get; set; }
-    public int TotalLines { get; set; }
+    public object? TotalLines { get; set; } = 0;
     public Dictionary<string, object?>? Selection { get; set; }
     public Dictionary<string, object?>? Pin { get; set; }
-    public bool Typing { get; set; }
+    public object? Typing { get; set; } = false;
     public string QueuedKeys { get; set; } = "";
-    public int Cols { get; set; }
-    public int Rows { get; set; }
+    public object? Cols { get; set; } = 0;
+    public object? Rows { get; set; } = 0;
     public bool IsOwner { get; set; }
     public double LastActivityAt { get; set; }
 
@@ -127,6 +130,11 @@ public sealed class PresenceStore
         }
     }
 
+    /// <summary>
+    /// Apply fields to a user. Not ok when the user is absent or any value is
+    /// refused (see <see cref="PresenceValue"/>); the stored user is then
+    /// unchanged.
+    /// </summary>
     public (SessionPresence? User, bool Ok) Update(string userId, Dictionary<string, object?> fields)
     {
         lock (_lock)
@@ -136,33 +144,44 @@ public sealed class PresenceStore
                 return (null, false);
             }
 
+            var accepted = new Dictionary<string, object?>();
             foreach (var (k, v) in fields)
+            {
+                if (!PresenceValue.TryAccept(k, v, out var stored))
+                {
+                    return (null, false);
+                }
+
+                accepted[k] = stored;
+            }
+
+            foreach (var (k, v) in accepted)
             {
                 switch (k)
                 {
                     case "scroll_line":
-                        p.ScrollLine = CoerceInt(v);
+                        p.ScrollLine = v;
                         break;
                     case "scroll_range":
                         p.ScrollRange = v;
                         break;
                     case "total_lines":
-                        p.TotalLines = CoerceInt(v);
+                        p.TotalLines = v;
                         break;
                     case "selection":
-                        p.Selection = AsDict(v);
+                        p.Selection = (Dictionary<string, object?>?)v;
                         break;
                     case "pin":
-                        p.Pin = AsDict(v);
+                        p.Pin = (Dictionary<string, object?>?)v;
                         break;
                     case "typing":
-                        p.Typing = v is true;
+                        p.Typing = v;
                         break;
                     case "cols":
-                        p.Cols = CoerceInt(v);
+                        p.Cols = v;
                         break;
                     case "rows":
-                        p.Rows = CoerceInt(v);
+                        p.Rows = v;
                         break;
                     case "queued_keys":
                         p.QueuedKeys = v?.ToString() ?? "";
@@ -215,47 +234,6 @@ public sealed class PresenceStore
                 ["owner_id"] = ownerId,
             };
         }
-    }
-
-    private static int CoerceInt(object? v) =>
-        v switch
-        {
-            int i => i,
-            long l => (int)l,
-            double d => (int)d,
-            JsonElement je when je.ValueKind == JsonValueKind.Number => je.TryGetInt32(out var i) ? i : 0,
-            _ => 0,
-        };
-
-    private static Dictionary<string, object?>? AsDict(object? v)
-    {
-        if (v is null) return null;
-        if (v is Dictionary<string, object?> d) return d;
-        if (v is IDictionary<string, object?> id)
-        {
-            return id.ToDictionary(kv => kv.Key, kv => (object?)kv.Value);
-        }
-
-        if (v is JsonElement je && je.ValueKind == JsonValueKind.Object)
-        {
-            var outd = new Dictionary<string, object?>();
-            foreach (var prop in je.EnumerateObject())
-            {
-                outd[prop.Name] = prop.Value.ValueKind switch
-                {
-                    JsonValueKind.String => prop.Value.GetString(),
-                    JsonValueKind.Number => prop.Value.TryGetInt64(out var l) ? l : prop.Value.GetDouble(),
-                    JsonValueKind.True => true,
-                    JsonValueKind.False => false,
-                    JsonValueKind.Null => null,
-                    _ => prop.Value.ToString(),
-                };
-            }
-
-            return outd;
-        }
-
-        return null;
     }
 }
 

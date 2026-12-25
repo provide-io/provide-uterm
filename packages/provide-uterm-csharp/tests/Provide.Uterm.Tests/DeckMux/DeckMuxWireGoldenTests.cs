@@ -120,4 +120,130 @@ public sealed class DeckMuxWireGoldenTests
         Assert.Equal(expected, CanonicalJson.Serialize(JsonDocument.Parse(literal).RootElement));
         Assert.Equal($"{{\"n\":{expected}}}", CanonicalJson.Serialize(FromWire($"{{\"n\": {literal}}}")));
     }
+
+    private sealed class RecordingBroadcaster : IDeckMuxBroadcaster
+    {
+        public List<string> Sent { get; } = [];
+
+        // Encode at once, as the hub does: what matters is the text on the wire.
+        public Task BroadcastAsync(string workerId, Dictionary<string, object?> msg, CancellationToken ct = default)
+        {
+            Sent.Add(ControlChannelCodec.EncodeControlFrame(msg));
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>The broadcast one browser's update causes, or null for none.</summary>
+    private static async Task<JsonElement?> Update(string raw)
+    {
+        var hub = new RecordingBroadcaster();
+        var service = new DeckMuxPresence(hub);
+        var ws = new object();
+        await service.OnBrowserConnectAsync("w", ws, "operator");
+        await service.HandleMessageAsync("w", ws, FromWire(raw));
+        if (hub.Sent.Count == 0)
+        {
+            return null;
+        }
+
+        var text = Assert.Single(hub.Sent);
+        return JsonDocument.Parse(text[text.IndexOf('{')..]).RootElement;
+    }
+
+    // Number literals included, so 3.0 must not come back as 3.
+    [Fact]
+    public async Task Presence_updates_are_rebroadcast_as_the_reference_does()
+    {
+        string[] fields = ["scroll_line", "scroll_range", "total_lines", "selection", "pin", "typing", "cols", "rows"];
+        using var golden = Golden();
+        foreach (var row in golden.RootElement.GetProperty("presence_update_wire").EnumerateArray())
+        {
+            var raw = row.GetProperty("raw").GetString()!;
+            var expected = row.GetProperty("broadcast");
+            var actual = await Update(raw);
+
+            // Python stores a scroll_range it cannot iterate and raises while
+            // broadcasting it; the Go port and this one refuse it.
+            Assert.Equal((raw, expected.ValueKind == JsonValueKind.Null), (raw, actual is null));
+            if (actual is { } message)
+            {
+                Assert.All(fields, field => Assert.Equal(
+                    (raw, field, CanonicalJson.Serialize(expected.GetProperty(field))),
+                    (raw, field, CanonicalJson.Serialize(message.GetProperty(field)))));
+            }
+        }
+    }
+
+    // json.dumps would print Infinity, which no browser parses; the literal that
+    // overflows is sent on instead, as the Go port sends it.
+    [Theory]
+    [InlineData("1e400", 1)]
+    [InlineData("-1e400", -1)]
+    public async Task Overflowing_number_stays_valid_json(string literal, int sign)
+    {
+        var message = await Update($"{{\"type\": \"presence_update\", \"rows\": [{literal}]}}");
+        Assert.Equal(sign * double.PositiveInfinity, message!.Value.GetProperty("rows")[0].GetDouble());
+    }
+
+    // selection and pin are held to 2048 characters of json.dumps, measured with
+    // its ", " and ": " separators and ASCII escapes.
+    [Fact]
+    public async Task Selection_and_pin_size_is_measured_as_the_reference_does()
+    {
+        using var golden = Golden();
+        foreach (var row in golden.RootElement.GetProperty("presence_dicts").EnumerateArray())
+        {
+            var raw = row.GetProperty("raw").GetString()!;
+            foreach (var field in new[] { "selection", "pin" })
+            {
+                var message = await Update($"{{\"type\": \"presence_update\", \"{field}\": {raw}}}");
+                Assert.Equal(
+                    (row.GetProperty("size").GetInt32(), row.GetProperty("accepted").GetBoolean()),
+                    (row.GetProperty("size").GetInt32(), message is not null));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(16, true)]
+    [InlineData(17, false)]
+    public async Task Selection_key_count_is_capped(int keys, bool accepted)
+    {
+        var value = "{" + string.Join(",", Enumerable.Range(0, keys).Select(i => $"\"k{i}\":0")) + "}";
+        Assert.Equal(accepted, await Update($"{{\"type\": \"presence_update\", \"selection\": {value}}}") is not null);
+    }
+
+    // Python checks only selection and pin. Every field is stored and sent to
+    // each viewer the same way, so all are held to the same cap, as in Go.
+    [Theory]
+    [InlineData("scroll_line")]
+    [InlineData("scroll_range")]
+    [InlineData("total_lines")]
+    [InlineData("typing")]
+    [InlineData("cols")]
+    [InlineData("rows")]
+    public async Task Every_field_is_size_capped(string field)
+    {
+        string Raw(int length) => $"{{\"type\": \"presence_update\", \"{field}\": \"{new string('x', length)}\"}}";
+        Assert.NotNull(await Update(Raw(2046)));
+        Assert.Null(await Update(Raw(2047)));
+    }
+
+    [Fact]
+    public void Refused_update_leaves_the_user_untouched()
+    {
+        var store = new PresenceStore();
+        store.Add("u1", "U", "#fff", "viewer", "UU");
+        object?[] refused = [null, new object(), 5, 1.5, true];
+        foreach (var range in refused)
+        {
+            var (user, ok) = store.Update("u1", new Dictionary<string, object?> { ["scroll_line"] = 9, ["scroll_range"] = range });
+            Assert.False(ok);
+            Assert.Null(user);
+        }
+
+        Assert.False(store.Update("u1", new Dictionary<string, object?> { ["scroll_line"] = double.NaN }).Ok);
+        Assert.True(store.TryGet("u1", out var stored));
+        Assert.Equal(0, stored!.ToDict()["scroll_line"]);
+    }
 }
