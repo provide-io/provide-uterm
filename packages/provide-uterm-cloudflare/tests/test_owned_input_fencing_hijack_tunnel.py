@@ -37,10 +37,7 @@ async def test_rest_heartbeat_uses_authenticated_acquirer_not_display_owner() ->
     runtime.worker_ws = worker
     subject = "authenticated-subject"
 
-    async def resolve(_request: object) -> tuple[object, None]:
-        return SimpleNamespace(subject_id=subject), None
-
-    runtime.resolve_principal = resolve  # type: ignore[method-assign]
+    runtime.browser_subject_for_request = AsyncMock(return_value=subject)
     acquired_response = await route_hijack(
         runtime,
         _Request({"owner": "display-label", "lease_s": 30}),
@@ -63,10 +60,7 @@ async def test_rest_heartbeat_uses_authenticated_acquirer_not_display_owner() ->
     )
     assert getattr(heartbeat, "status", None) == 200
 
-    async def resolve_competitor(_request: object) -> tuple[object, None]:
-        return SimpleNamespace(subject_id="different-subject"), None
-
-    runtime.resolve_principal = resolve_competitor  # type: ignore[method-assign]
+    runtime.browser_subject_for_request = AsyncMock(return_value="different-subject")
     refused = await route_hijack(
         runtime,
         _Request({"lease_s": 45}),
@@ -237,7 +231,7 @@ async def test_rest_acquire_rejects_identity_change_and_competing_owner() -> Non
     worker = _BlockingWorkerWs()
     worker.release.set()
     runtime.worker_ws = worker
-    runtime.resolve_principal = AsyncMock(return_value=(SimpleNamespace(subject_id="first"), None))
+    runtime.browser_subject_for_request = AsyncMock(return_value="first")
     first = await route_hijack(
         runtime,
         _Request({"owner": "same"}),
@@ -247,7 +241,7 @@ async def test_rest_acquire_rejects_identity_change_and_competing_owner() -> Non
     )
     assert getattr(first, "status", None) == 200
 
-    runtime.resolve_principal = AsyncMock(return_value=(SimpleNamespace(subject_id="second"), None))
+    runtime.browser_subject_for_request = AsyncMock(return_value="second")
     mismatch = await route_hijack(
         runtime,
         _Request({"owner": "same"}),
@@ -257,7 +251,7 @@ async def test_rest_acquire_rejects_identity_change_and_competing_owner() -> Non
     )
     assert getattr(mismatch, "status", None) == 409
 
-    runtime.resolve_principal = AsyncMock(return_value=(SimpleNamespace(subject_id="first"), None))
+    runtime.browser_subject_for_request = AsyncMock(return_value="first")
     busy = await route_hijack(
         runtime,
         _Request({"owner": "different"}),

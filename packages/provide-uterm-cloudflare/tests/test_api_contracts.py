@@ -86,10 +86,8 @@ class _Runtime:
     async def browser_role_for_request(self, request: object) -> str:
         return self._role
 
-    async def resolve_principal(self, request: object) -> tuple[object | None, object | None]:
-        owner = self.hijack.session.owner if self.hijack.session is not None else "test-admin"
-        principal = SimpleNamespace(subject_id=owner)
-        return principal, None
+    async def browser_subject_for_request(self, request: object) -> str:
+        return self.hijack.session.owner if self.hijack.session is not None else "test-admin"
 
     async def end_expired_lease(self) -> bool:
         return False

@@ -59,9 +59,6 @@ class _Runtime(Reader):
     async def request_json(self, request: object) -> dict:
         return json.loads(getattr(request, "_body", "{}"))
 
-    async def resolve_principal(self, _request: object) -> tuple[None, None]:
-        return None, None
-
     async def browser_role_for_request(self, request: object) -> str:
         return self._role
 

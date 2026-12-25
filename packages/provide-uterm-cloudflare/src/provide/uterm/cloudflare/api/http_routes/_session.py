@@ -48,21 +48,6 @@ SessionHandler = Callable[..., Awaitable[object]]
 SESSION_ROUTE_REGISTRY = RouteRegistry(tuple(route for route in API_ROUTES if route.scope is RouteScope.SESSION))
 
 
-async def _can_mutate_session(runtime: RuntimeProtocol, request: object) -> bool:
-    """Return True when the caller may mutate the current session.
-
-    Cloudflare browser roles are broader than the FastAPI mutation policy, so
-    we require either an admin caller or the session owner. This keeps
-    operator visibility useful for reads without turning it into a blanket
-    mutation grant.
-    """
-    if await runtime.browser_role_for_request(request) == "admin":
-        return True
-    subject = await runtime.browser_subject_for_request(request)
-    owner = runtime.meta.get("owner")
-    return subject is not None and subject == owner
-
-
 async def _get_session(
     runtime: RuntimeProtocol,
     _request: object,
@@ -153,7 +138,7 @@ async def _set_mode(
 async def _clear(
     runtime: RuntimeProtocol, request: object, _path: str, _url: str, _route: RouteDef, _params: Mapping[str, str]
 ) -> object:
-    if not await _can_mutate_session(runtime, request):
+    if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
     runtime.last_snapshot = None
     if runtime.worker_ws is not None:
@@ -164,7 +149,7 @@ async def _clear(
 async def _analyze(
     runtime: RuntimeProtocol, request: object, _path: str, _url: str, _route: RouteDef, _params: Mapping[str, str]
 ) -> object:
-    if not await _can_mutate_session(runtime, request):
+    if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
     if not await runtime.push_worker_control("analyze", owner="", lease_s=0):
         return json_response({"error": "no_worker"}, status=409)
@@ -175,7 +160,7 @@ async def _analyze(
 async def _delete(
     runtime: RuntimeProtocol, request: object, _path: str, _url: str, _route: RouteDef, _params: Mapping[str, str]
 ) -> object:
-    if not await _can_mutate_session(runtime, request):
+    if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
     async with runtime.input_delivery_guard():
         runtime.lifecycle_state = "deleted"
@@ -212,7 +197,7 @@ async def _delete(
 async def _restart(
     runtime: RuntimeProtocol, request: object, _path: str, _url: str, _route: RouteDef, _params: Mapping[str, str]
 ) -> object:
-    if not await _can_mutate_session(runtime, request):
+    if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
     runtime.last_snapshot = None
     async with runtime.input_delivery_guard():
@@ -227,7 +212,7 @@ async def _restart(
 async def _connect(
     runtime: RuntimeProtocol, request: object, _path: str, _url: str, _route: RouteDef, _params: Mapping[str, str]
 ) -> object:
-    if not await _can_mutate_session(runtime, request):
+    if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
     # A Durable Object cannot start an external connector process. Its ushell
     # connector starts only on browser attachment, so neither case is a
@@ -243,7 +228,7 @@ async def _connect(
 async def _disconnect(
     runtime: RuntimeProtocol, request: object, _path: str, _url: str, _route: RouteDef, _params: Mapping[str, str]
 ) -> object:
-    if not await _can_mutate_session(runtime, request):
+    if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
     async with runtime.input_delivery_guard():
         worker_ws = runtime.worker_ws
@@ -264,7 +249,7 @@ async def _disconnect(
 async def _update(
     runtime: RuntimeProtocol, request: object, _path: str, _url: str, _route: RouteDef, _params: Mapping[str, str]
 ) -> object:
-    if not await _can_mutate_session(runtime, request):
+    if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
     payload = await runtime.request_json(request)
     supported = frozenset({"display_name", "tags", "visibility"})
@@ -311,7 +296,7 @@ def _annotation_redactor() -> Callable[[str], str]:
 async def _annotate(
     runtime: RuntimeProtocol, request: object, _path: str, _url: str, _route: RouteDef, _params: Mapping[str, str]
 ) -> object:
-    if not await _can_mutate_session(runtime, request):
+    if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
     payload = await runtime.request_json(request)
     label = str(payload.get("label", "")).strip()
