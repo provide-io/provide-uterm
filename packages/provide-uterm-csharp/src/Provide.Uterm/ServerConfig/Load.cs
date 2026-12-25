@@ -607,6 +607,7 @@ public static class ConfigLoader
     {
         if (t.TryGetValue("enabled_by_default", out var en) && en is bool enb) r.EnabledByDefault = enb;
         if (t.TryGetValue("directory", out var dir) && dir is string dirs) r.Directory = dirs;
+        if (t.TryGetValue("max_bytes", out var most) && most is long bytes) r.MaxBytes = bytes;
         if (t.TryGetValue("control_channel_mode", out var ccm) && ccm is string ccms) r.ControlChannelMode = ccms;
         if (t.TryGetValue("redact_sensitive", out var rs) && rs is bool rsb) r.RedactSensitive = rsb;
         if (t.TryGetValue("store_type", out var st) && st is string sts) r.StoreType = sts;

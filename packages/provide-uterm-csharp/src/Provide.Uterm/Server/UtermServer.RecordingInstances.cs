@@ -62,7 +62,7 @@ public sealed partial class UtermServer
     // session definition it was started for: a definition is the session's
     // identity, so a re-created id (a new definition) never inherits an entry.
     // Locked on itself: a retire whose gate wait timed out touches it ungated.
-    private readonly Dictionary<string, (string Instance, SessionDefinition Owner)> _recordingInstances =
+    private readonly Dictionary<string, (string Instance, SessionDefinition Owner, bool Full)> _recordingInstances =
         new(StringComparer.Ordinal);
 
     private readonly object _retiringLock = new();
@@ -224,7 +224,7 @@ public sealed partial class UtermServer
                 }).ConfigureAwait(false);
                 lock (_recordingInstances)
                 {
-                    _recordingInstances[sessionId] = (instance, owner);
+                    _recordingInstances[sessionId] = (instance, owner, false);
                 }
 
                 if (!StillHolds(sessionId, owner, out _))
@@ -232,6 +232,11 @@ public sealed partial class UtermServer
                     await DiscardStaleWriteAsync(sessionId).ConfigureAwait(false);
                     return;
                 }
+            }
+
+            if (!await RecordingHasRoomAsync(sessionId).ConfigureAwait(false))
+            {
+                return;
             }
 
             await _recording.AppendEventsAsync(sessionId, events).ConfigureAwait(false);
@@ -244,6 +249,33 @@ public sealed partial class UtermServer
         {
             _recordingGate.Release();
         }
+    }
+
+    /// <summary>
+    /// Whether the recording is still below <c>recording.max_bytes</c>. The entry that
+    /// reaches it is the last one, and the refusal of the next is logged once.
+    /// </summary>
+    private async Task<bool> RecordingHasRoomAsync(string sessionId)
+    {
+        var most = _deps.Config.Recording.MaxBytes;
+        if (most == 0 || (await _recording.RecordingMetaAsync(sessionId).ConfigureAwait(false)).SizeBytes < most)
+        {
+            return true;
+        }
+
+        lock (_recordingInstances)
+        {
+            var (instance, owner, full) = _recordingInstances[sessionId];
+            if (full) return false;
+            _recordingInstances[sessionId] = (instance, owner, true);
+        }
+
+        RecordingLog.Warn("session_recording_full", new Dictionary<string, object?>
+        {
+            ["session_id"] = sessionId,
+            ["max_bytes"] = most,
+        });
+        return false;
     }
 
     /// <summary>

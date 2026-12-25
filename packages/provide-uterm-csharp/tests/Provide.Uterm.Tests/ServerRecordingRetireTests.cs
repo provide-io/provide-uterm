@@ -68,7 +68,7 @@ public sealed class ServerRecordingRetireTests : IDisposable
             Auth = new LocalIdentityProvider(cfg.Auth, new ApiKeyStore()),
             Authz = new AuthorizationService(),
             Config = cfg,
-            Registry = (wrapRegistry ?? (r => r))(new InMemorySessionRegistry(cfg.Sessions)),
+            Registry = (wrapRegistry ?? (r => r))(new InMemorySessionRegistry(cfg.Sessions, recordingEnabledByDefault: true)),
             Version = "test",
             Clock = clock,
             Recording = store,

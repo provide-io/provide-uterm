@@ -148,6 +148,7 @@ public sealed class RecordingConfig
 {
     public bool EnabledByDefault { get; set; }
     public string Directory { get; set; } = ".uterm-recordings";
+    public long MaxBytes { get; set; }
     public string ControlChannelMode { get; set; } = "exclude";
     public bool RedactSensitive { get; set; } = true;
     public string StoreType { get; set; } = "local";

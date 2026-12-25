@@ -5,6 +5,7 @@
 
 using Provide.Uterm.ControlChannel;
 using Provide.Uterm.Hub;
+using Provide.Uterm.Recording;
 using Provide.Uterm.Shell;
 
 namespace Provide.Uterm.Server;
@@ -35,17 +36,16 @@ namespace Provide.Uterm.Server;
 /// animation frames, so this port answers input synchronously and leaves the
 /// loop out rather than run a thread per session for frames that do not come.</para>
 ///
-/// <para>It is also where the reference's runtime annotates a recorded session
-/// (<c>_log_send</c>, <c>_log_snapshot</c>, <c>_scan_output</c>): input on its
-/// way to the connector, and every snapshot and <c>term</c> frame on its way
-/// out, pass the <see cref="SessionAnnotator"/> when one is given.</para>
+/// <para>It is also where the reference's runtime records a session: input on its
+/// way to the connector, and every frame on its way out, pass the
+/// <see cref="SessionRecorder"/> when one is given.</para>
 /// </summary>
 public sealed class LocalWorkerLink : IAbortableBrowserWs
 {
     private readonly TermHub _hub;
     private readonly string _workerId;
     private readonly UshellConnector _connector;
-    private readonly SessionAnnotator? _annotator;
+    private readonly SessionRecorder? _recorder;
     private readonly ControlFrameDecoder _decoder = new();
 
     /// <summary>Serialises decoder + connector, which the hub may reach concurrently.</summary>
@@ -60,12 +60,12 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
     }
 
     internal LocalWorkerLink(
-        TermHub hub, string workerId, UshellConnector connector, SessionAnnotator? annotator)
+        TermHub hub, string workerId, UshellConnector connector, SessionRecorder? recorder)
     {
         _hub = hub;
         _workerId = workerId;
         _connector = connector;
-        _annotator = annotator;
+        _recorder = recorder;
     }
 
     /// <summary>
@@ -87,6 +87,13 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
         {
             Abort();
             return false;
+        }
+
+        if (_recorder is not null)
+        {
+            var started = new List<Event>();
+            _recorder.Started(started);
+            await _recorder.WriteAsync(started).ConfigureAwait(false);
         }
 
         var opening = new List<Dictionary<string, object?>>(_connector.SetMode(inputMode)) { _connector.GetSnapshot() };
@@ -139,17 +146,16 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
         ?? AnswerAndPublishAsync(payload, cancellationToken);
 
     /// <summary>
-    /// Answer one payload, record what its input matched, then publish the
-    /// replies: the reference logs (and annotates) a send before the frames it
-    /// produced go out.
+    /// Answer one payload, record it, then publish the replies: the reference
+    /// logs a send before the frames it produced go out.
     /// </summary>
     private async Task AnswerAndPublishAsync(string payload, CancellationToken cancellationToken)
     {
-        var annotations = new List<Annotation.Annotation>();
-        var responses = Answer(payload, annotations);
-        if (_annotator is not null)
+        var entries = new List<Event>();
+        var responses = Answer(payload, entries);
+        if (_recorder is not null)
         {
-            await _annotator.RecordAsync(annotations).ConfigureAwait(false);
+            await _recorder.WriteAsync(entries).ConfigureAwait(false);
         }
 
         await PublishAsync(responses, cancellationToken).ConfigureAwait(false);
@@ -159,21 +165,23 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
     /// What the connector answers to one inbound payload. Mirrors the
     /// reference's <c>_process_inbound</c> / <c>_process_control_msg</c>.
     /// </summary>
-    private List<Dictionary<string, object?>> Answer(string payload, List<Annotation.Annotation> annotations)
+    private List<Dictionary<string, object?>> Answer(string payload, List<Event> entries)
     {
         var responses = new List<Dictionary<string, object?>>();
         lock (_gate)
         {
             if (!_isActive) return responses;
+            _recorder?.Received(payload, entries);
             foreach (var chunk in _decoder.Feed(payload))
             {
                 switch (chunk)
                 {
                     case DataChunk data:
-                        if (_annotator is not null) annotations.AddRange(_annotator.ScanInput(data.Data));
+                        _recorder?.Typed(data.Data, entries);
                         responses.AddRange(_connector.HandleInput(data.Data));
                         break;
                     case ControlChunk control:
+                        _recorder?.Commanded(control.Control, entries);
                         responses.AddRange(AnswerControl(control.Control));
                         break;
                     default:
@@ -208,22 +216,6 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
     }
 
     /// <summary>
-    /// The reference's <c>_send_outbound_frame</c>: once a frame has gone out,
-    /// a snapshot's screen and a <c>term</c> frame's data are scanned as "read".
-    /// </summary>
-    private async Task AnnotateOutboundAsync(string type, Dictionary<string, object?> frame)
-    {
-        if (_annotator is null) return;
-        var annotations = type switch
-        {
-            "snapshot" => _annotator.ScanSnapshot(frame),
-            "term" => _annotator.ScanOutput(frame.TryGetValue("data", out var data) ? data?.ToString() ?? "" : ""),
-            _ => [],
-        };
-        await _annotator.RecordAsync(annotations).ConfigureAwait(false);
-    }
-
-    /// <summary>
     /// Put the worker's frames where a WebSocket worker's would have gone:
     /// snapshots become the hub's last snapshot, terminal output becomes a
     /// <c>term</c> event, and every frame is fanned out to the browsers —
@@ -253,8 +245,11 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
             else accepted = _hub.Conn.TryAcceptWorkerFrame(_workerId, this);
 
             if (!accepted) return;
+            // Before anybody sees the frame: the answer to a password prompt in it is recorded masked.
+            var entries = new List<Event>();
+            _recorder?.Sent(type, frame, entries);
             await _hub.Conn.BroadcastToBrowsersAsync(_workerId, shown, cancellationToken).ConfigureAwait(false);
-            await AnnotateOutboundAsync(type, frame).ConfigureAwait(false);
+            if (_recorder is not null) await _recorder.WriteAsync(entries).ConfigureAwait(false);
         }
     }
 }

@@ -117,9 +117,16 @@ public sealed partial class UtermServer
             _annotationDetector,
             () => _deps.Registry.TryGetStatus(sessionId, out var status) && status.RecordingEnabled
                 ? status.RecordingGeneration
-                : null,
-            data => RecordDetectedAnnotationAsync(sessionId, data));
-        var link = new LocalWorkerLink(_deps.Hub, sessionId, connector, annotator);
+                : null);
+        var recorder = new SessionRecorder(
+            sessionId,
+            _clock,
+            () => IsRecorded(sessionId),
+            _deps.Config.Recording.ControlChannelMode == "wire",
+            RecordingRedactor,
+            annotator,
+            entries => RecordSessionAsync(sessionId, entries));
+        var link = new LocalWorkerLink(_deps.Hub, sessionId, connector, recorder);
         if (await link.AttachAsync(def.InputMode, cancellationToken).ConfigureAwait(false))
         {
             _workerLinks[sessionId] = link;

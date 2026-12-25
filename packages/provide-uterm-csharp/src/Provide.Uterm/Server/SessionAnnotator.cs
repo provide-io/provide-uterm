@@ -26,7 +26,7 @@ namespace Provide.Uterm.Server;
 /// <para>The span carries the reference's event sequence: one step per snapshot
 /// and per chunk of input recorded, with streamed output taking the current
 /// value. Scanning is synchronous and serialised here so it can run inside a
-/// caller's lock; <see cref="RecordAsync"/> writes the matches afterwards.</para>
+/// caller's lock; <see cref="SessionRecorder"/> writes the matches afterwards.</para>
 ///
 /// <para>Read-path dedupe (the reference's rule in
 /// <c>HostedSessionRuntime.__init__</c>, mirrored exactly), keyed by each
@@ -81,7 +81,6 @@ internal sealed class SessionAnnotator
     private const long NotRecording = -1;
 
     private readonly Func<long?> _recording;
-    private readonly Func<Dictionary<string, object?>, Task> _record;
     private readonly HashSet<string> _readAnnotationKeys = new(StringComparer.Ordinal);
     private readonly HashSet<string> _snapshotOnlyKeys = new(StringComparer.Ordinal);
     private string _escapeCarry = "";
@@ -102,10 +101,9 @@ internal sealed class SessionAnnotator
     /// generation to tell recordings apart, a recording that stops and starts
     /// again between two frames reads as the same one.
     /// </param>
-    /// <param name="record">Writes one annotation payload to the session's recording.</param>
     public SessionAnnotator(
-        PatternDetector detector, Func<bool> isRecording, Func<Dictionary<string, object?>, Task> record)
-        : this(detector, () => isRecording() ? 0 : null, record)
+        PatternDetector detector, Func<bool> isRecording)
+        : this(detector, () => isRecording() ? 0 : null)
     {
     }
 
@@ -114,16 +112,14 @@ internal sealed class SessionAnnotator
     /// Read on every frame: the generation of the session's current recording
     /// (non-negative), or null when it is not recorded.
     /// </param>
-    /// <param name="record">Writes one annotation payload to the session's recording.</param>
     public SessionAnnotator(
-        PatternDetector detector, Func<long?> recording, Func<Dictionary<string, object?>, Task> record)
+        PatternDetector detector, Func<long?> recording)
     {
         _detector = detector;
         // One stream per direction, so typed text never bridges into printed text.
         _readStream = new StreamingDetector(detector);
         _sendStream = new StreamingDetector(detector);
         _recording = recording;
-        _record = record;
     }
 
     /// <summary>
@@ -304,13 +300,4 @@ internal sealed class SessionAnnotator
     /// </summary>
     private bool SettledUnrecorded() =>
         _recording() is null && Volatile.Read(ref _observedRecording) == NotRecording;
-
-    /// <summary>Record each match as an <c>annotation</c> event, payload as the reference's <c>to_dict()</c>.</summary>
-    public async Task RecordAsync(IReadOnlyList<Annotation.Annotation> annotations)
-    {
-        foreach (var annotation in annotations)
-        {
-            await _record(annotation.ToDict()).ConfigureAwait(false);
-        }
-    }
 }
