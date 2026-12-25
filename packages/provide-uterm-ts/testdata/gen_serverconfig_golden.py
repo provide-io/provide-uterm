@@ -197,6 +197,28 @@ MODEL_CASES: list[tuple[str, Any, dict[str, Any]]] = [
     ),
 ]
 
+# (name, kwargs) — PamConfig's capture-owner rules. Their own section because
+# the Go port replays every PamConfig case under "models".
+PAM_OWNER_CASES: list[tuple[str, dict[str, Any]]] = [
+    ("the hook with no url", {"capture_owner": "hook", "capture_owner_hook_secret": "s"}),
+    ("the hook with no secret", {"capture_owner": "hook", "capture_owner_hook_url": "https://owner.example/ask"}),
+    (
+        "the hook with a url and a secret",
+        {
+            "capture_owner": "hook",
+            "capture_owner_hook_url": "https://owner.example/ask",
+            "capture_owner_hook_secret": "s",
+        },
+    ),
+    ("no url and no secret nobody asked for", {"capture_owner": "none"}),
+    ("a cleartext hook url", {"capture_owner_hook_url": "http://owner.example/ask"}),
+    ("the shortest timeout", {"capture_owner_hook_timeout_s": 0.1}),
+    ("the longest timeout", {"capture_owner_hook_timeout_s": 5}),
+    ("a timeout that is too short", {"capture_owner_hook_timeout_s": 0.05}),
+    ("a timeout that is too long", {"capture_owner_hook_timeout_s": 5.5}),
+    ("a whole timeout that is too long", {"capture_owner_hook_timeout_s": 6}),
+]
+
 
 def _failure(call: Any) -> str | None:
     """Run `call` and return the first validation message, or None."""
@@ -231,6 +253,10 @@ def main() -> int:
         "auth": [
             {"name": name, "kwargs": kwargs, "error": _failure(lambda k=kwargs: AuthConfig(**k))}
             for name, kwargs in AUTH_CASES
+        ],
+        "pam_owner": [
+            {"name": name, "kwargs": kwargs, "error": _failure(lambda k=kwargs: PamConfig(**k))}
+            for name, kwargs in PAM_OWNER_CASES
         ],
         "models": [
             {

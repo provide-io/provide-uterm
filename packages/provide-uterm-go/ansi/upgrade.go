@@ -16,8 +16,9 @@ var (
 	// sgrRE matches an SGR escape sequence with a possibly-empty
 	// semicolon-separated parameter list.
 	sgrRE = regexp.MustCompile(`\x1b\[([0-9;]*)m`)
-	// tokenRE matches legacy BBS palette tokens {P#}/{T#}.
-	tokenRE = regexp.MustCompile(`\{([PT])(\d{1,3})\}`)
+	// tokenRE matches legacy BBS palette tokens {P#}/{T#}; see extTokenRE
+	// for the digit class.
+	tokenRE = regexp.MustCompile(`\{([PT])(\p{Nd}{1,3})\}`)
 )
 
 // normalizeDigits mirrors Python's str(int(p)) for a non-empty ASCII digit
@@ -30,8 +31,18 @@ func normalizeDigits(p string) string {
 	return trimmed
 }
 
+// brightenFGIndex selects the bright palette entry (0-7 -> 8-15) for a bold
+// foreground, the standard DOS/BBS and xterm drawBoldTextInBrightColors
+// behavior. Already-bright indices are returned unchanged.
+func brightenFGIndex(idx int) int {
+	if idx < 8 {
+		return idx + 8
+	}
+	return idx
+}
+
 // convertSGR rewrites a single SGR match, replacing 16-color codes via
-// mapColor. It leaves the match untouched when the parameter list is empty,
+// mapColor; a bold ("1") foreground maps to its bright entry. It leaves the match untouched when the parameter list is empty,
 // already contains a "38"/"48" extended-color introducer, or collapses to
 // nothing.
 func convertSGR(match string, mapColor func(idx int, fg bool) string) string {
@@ -43,6 +54,7 @@ func convertSGR(match string, mapColor func(idx int, fg bool) string) string {
 	if slices.Contains(parts, "38") || slices.Contains(parts, "48") {
 		return match
 	}
+	bold := slices.Contains(parts, "1")
 	newParts := make([]string, 0, len(parts))
 	for _, p := range parts {
 		if p == "" {
@@ -61,6 +73,9 @@ func convertSGR(match string, mapColor func(idx int, fg bool) string) string {
 			continue
 		}
 		fg := (30 <= code && code <= 37) || (90 <= code && code <= 97)
+		if fg && bold {
+			idx = brightenFGIndex(idx)
+		}
 		newParts = append(newParts, mapColor(idx, fg))
 	}
 	if len(newParts) == 0 {
@@ -84,7 +99,7 @@ func convertSGR256(match string, palette []int) string {
 func convertTokens256(text string, palette []int) string {
 	return tokenRE.ReplaceAllStringFunc(text, func(m string) string {
 		kind := m[1]
-		raw, _ := strconv.Atoi(m[2 : len(m)-1])
+		raw := tokenNumber(m[2 : len(m)-1])
 		color := palette[raw%16]
 		prefix := "B"
 		if kind == 'P' {
@@ -110,7 +125,7 @@ func convertSGRTC(match string, rgbPalette []RGB) string {
 func convertTokensTC(text string, rgbPalette []RGB) string {
 	return tokenRE.ReplaceAllStringFunc(text, func(m string) string {
 		kind := m[1]
-		raw, _ := strconv.Atoi(m[2 : len(m)-1])
+		raw := tokenNumber(m[2 : len(m)-1])
 		c := rgbPalette[raw%16]
 		rgb := strconv.Itoa(c.R) + ";" + strconv.Itoa(c.G) + ";" + strconv.Itoa(c.B)
 		if kind == 'P' {

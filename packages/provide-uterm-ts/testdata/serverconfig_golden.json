@@ -480,6 +480,82 @@
       "name": "a state directory written with a trailing slash"
     }
   ],
+  "pam_owner": [
+    {
+      "error": "pam.capture_owner_hook_url is required when pam.capture_owner is hook",
+      "kwargs": {
+        "capture_owner": "hook",
+        "capture_owner_hook_secret": "s"
+      },
+      "name": "the hook with no url"
+    },
+    {
+      "error": "pam.capture_owner_hook_secret is required when pam.capture_owner is hook",
+      "kwargs": {
+        "capture_owner": "hook",
+        "capture_owner_hook_url": "https://owner.example/ask"
+      },
+      "name": "the hook with no secret"
+    },
+    {
+      "error": null,
+      "kwargs": {
+        "capture_owner": "hook",
+        "capture_owner_hook_secret": "s",
+        "capture_owner_hook_url": "https://owner.example/ask"
+      },
+      "name": "the hook with a url and a secret"
+    },
+    {
+      "error": null,
+      "kwargs": {
+        "capture_owner": "none"
+      },
+      "name": "no url and no secret nobody asked for"
+    },
+    {
+      "error": "pam.capture_owner_hook_url must use https:// (cleartext http:// is only allowed for loopback hosts)",
+      "kwargs": {
+        "capture_owner_hook_url": "http://owner.example/ask"
+      },
+      "name": "a cleartext hook url"
+    },
+    {
+      "error": null,
+      "kwargs": {
+        "capture_owner_hook_timeout_s": 0.1
+      },
+      "name": "the shortest timeout"
+    },
+    {
+      "error": null,
+      "kwargs": {
+        "capture_owner_hook_timeout_s": 5
+      },
+      "name": "the longest timeout"
+    },
+    {
+      "error": "pam.capture_owner_hook_timeout_s must be between 0.1 and 5.0, got: 0.05",
+      "kwargs": {
+        "capture_owner_hook_timeout_s": 0.05
+      },
+      "name": "a timeout that is too short"
+    },
+    {
+      "error": "pam.capture_owner_hook_timeout_s must be between 0.1 and 5.0, got: 5.5",
+      "kwargs": {
+        "capture_owner_hook_timeout_s": 5.5
+      },
+      "name": "a timeout that is too long"
+    },
+    {
+      "error": "pam.capture_owner_hook_timeout_s must be between 0.1 and 5.0, got: 6.0",
+      "kwargs": {
+        "capture_owner_hook_timeout_s": 6
+      },
+      "name": "a whole timeout that is too long"
+    }
+  ],
   "paths": [
     {
       "cleaned": "/app",

@@ -8,7 +8,7 @@ package ansi
 import (
 	"fmt"
 	"regexp"
-	"strconv"
+	"unicode"
 )
 
 // previewColorMap maps color characters to base SGR foreground codes.
@@ -93,8 +93,31 @@ func emitColor(polarity, colorChar string) string {
 	return fmt.Sprintf("\x1b[0;%dm", code)
 }
 
-// extTokenRE matches {F###}/{B###}/{P#}/{T#} extended color tokens.
-var extTokenRE = regexp.MustCompile(`\{([FBPT])(\d{1,3})\}`)
+// extTokenRE matches {F###}/{B###}/{P#}/{T#} extended color tokens. \p{Nd}
+// rather than \d: Python's \d matches any Unicode decimal digit.
+var extTokenRE = regexp.MustCompile(`\{([FBPT])(\p{Nd}{1,3})\}`)
+
+// tokenNumber reads a run of Unicode decimal digits as Python's int() does.
+// Every block in unicode.Nd is a whole number of 0-9 runs, so a digit's value
+// is its offset into the block modulo ten.
+func tokenNumber(digits string) int {
+	n := 0
+	for _, r := range digits {
+		n = n*10 + digitValue(r)
+	}
+	return n
+}
+
+func digitValue(r rune) int {
+	if r <= '9' {
+		return int(r - '0')
+	}
+	zero := r
+	for unicode.Is(unicode.Nd, zero-1) {
+		zero--
+	}
+	return int(r-zero) % 10
+}
 
 // extPCode returns the SGR foreground code for a {P#} palette index 0-15.
 func extPCode(i int) int {
@@ -117,7 +140,7 @@ func extTCode(i int) int {
 func handleExtendedTokens(text string) string {
 	return extTokenRE.ReplaceAllStringFunc(text, func(m string) string {
 		kind := m[1]
-		val, _ := strconv.Atoi(m[2 : len(m)-1])
+		val := tokenNumber(m[2 : len(m)-1])
 		switch kind {
 		case 'F':
 			return fmt.Sprintf("\x1b[38;5;%dm", val)
@@ -184,7 +207,8 @@ func handleBraceTokens(text string) string {
 	return brace3RE.ReplaceAllStringFunc(text, replaceBraceToken)
 }
 
-// pipeRE matches |NN pipe codes (exactly two digits).
+// pipeRE matches |NN pipe codes (exactly two digits). ASCII digits suffice: the
+// lookup is keyed by the literal text, so any other digit passes through.
 var pipeRE = regexp.MustCompile(`\|(\d{2})`)
 
 // DOS color order → ANSI SGR codes.

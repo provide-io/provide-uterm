@@ -4226,6 +4226,68 @@
    "truecolor": "\u001b[48;2;0;175;0m"
   }
  ],
+ "unicode_digits": [
+  {
+   "text": "{F١٢٣}",
+   "normalized": "\u001b[38;5;123m",
+   "to256": "{F١٢٣}",
+   "truecolor": "{F١٢٣}"
+  },
+  {
+   "text": "{P٣}",
+   "normalized": "\u001b[33m",
+   "to256": "{F184}",
+   "truecolor": "\u001b[38;2;215;215;0m"
+  },
+  {
+   "text": "{B１２}",
+   "normalized": "\u001b[48;5;12m",
+   "to256": "{B１２}",
+   "truecolor": "{B１２}"
+  },
+  {
+   "text": "{F1٢}",
+   "normalized": "\u001b[38;5;12m",
+   "to256": "{F1٢}",
+   "truecolor": "{F1٢}"
+  },
+  {
+   "text": "{P١٦}",
+   "normalized": "\u001b[30m",
+   "to256": "{F0}",
+   "truecolor": "\u001b[38;2;0;0;0m"
+  },
+  {
+   "text": "{F²}",
+   "normalized": "{F²}",
+   "to256": "{F²}",
+   "truecolor": "{F²}"
+  },
+  {
+   "text": "{F١٢٣٤}",
+   "normalized": "{F١٢٣٤}",
+   "to256": "{F١٢٣٤}",
+   "truecolor": "{F١٢٣٤}"
+  },
+  {
+   "text": "|١٢",
+   "normalized": "|١٢",
+   "to256": "|١٢",
+   "truecolor": "|١٢"
+  },
+  {
+   "text": "{T𝟎}",
+   "normalized": "\u001b[40m",
+   "to256": "{B0}",
+   "truecolor": "\u001b[48;2;0;0;0m"
+  },
+  {
+   "text": "{F𝟘𝟣𝟿}",
+   "normalized": "\u001b[38;5;19m",
+   "to256": "{F𝟘𝟣𝟿}",
+   "truecolor": "{F𝟘𝟣𝟿}"
+  }
+ ],
  "dialect_divergences": [
   {
    "text": "{F١٢٣}",

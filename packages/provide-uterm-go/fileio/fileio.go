@@ -8,16 +8,25 @@
 package fileio
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"syscall"
+	"unicode/utf8"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/ansi"
 )
 
+// ensureOwnerOnlyDir creates directory and any missing parents with mode.
+//
+// Python applies mode to the last directory only and leaves new parents to the
+// umask (0755 as a rule). Go keeps the stricter mode for all of them: nothing
+// on the wire depends on it, and loosening a recording path is not worth
+// parity.
 func ensureOwnerOnlyDir(directory string, mode os.FileMode) error {
 	if err := os.MkdirAll(directory, mode); err != nil {
 		return err
@@ -39,6 +48,8 @@ func ensureOwnerOnlyDir(directory string, mode os.FileMode) error {
 //     would keep its mode; fchmod on the just-opened fd re-tightens it to
 //     0600 with no TOCTOU race (it targets the fd, not the path).
 //   - A regular-file check rejects a fifo/device pre-created at the path.
+//   - O_NONBLOCK keeps the open of a fifo with no reader from waiting for one;
+//     it fails with ENXIO instead. It has no effect on a regular file.
 func SecureOpenAppend(path string) (*os.File, error) {
 	return SecureOpenAppendMode(path, 0o600, 0o700)
 }
@@ -49,7 +60,7 @@ func SecureOpenAppendMode(path string, mode, dirMode os.FileMode) (*os.File, err
 	if err := ensureOwnerOnlyDir(filepath.Dir(path), dirMode); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND|syscall.O_NOFOLLOW, mode)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, mode)
 	if err != nil {
 		return nil, err
 	}
@@ -91,13 +102,33 @@ func LoadANS(path string) (string, error) {
 	return string(runes), nil
 }
 
-// LoadTxt loads a plain UTF-8 text file.
+var universalNewlines = strings.NewReplacer("\r\n", "\n", "\r", "\n")
+
+// LoadTxt loads a plain UTF-8 text file with universal newlines ("\r\n" and
+// "\r" become "\n"), as Python's Path.read_text does. Invalid UTF-8 is an error.
 func LoadTxt(path string) (string, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
 	}
-	return string(raw), nil
+	if !utf8.Valid(raw) {
+		return "", fmt.Errorf("text file is not valid UTF-8: %s", path)
+	}
+	return universalNewlines.Replace(string(raw)), nil
+}
+
+// paletteValue reads one palette entry from its JSON literal. The literal, not
+// a decoded float64, is what tells the integer 1 from the float 1.0, which
+// Python rejects. Booleans count because Python's bool is an int.
+func paletteValue(literal string) (int, bool) {
+	switch literal {
+	case "true":
+		return 1, true
+	case "false":
+		return 0, true
+	}
+	n, err := strconv.Atoi(literal)
+	return n, err == nil && n >= 0 && n <= 255
 }
 
 // LoadPalette loads a JSON 256-color palette (list of 16 ints 0-255). An
@@ -112,17 +143,17 @@ func LoadPalette(path string) ([]int, error) {
 	if err != nil {
 		return nil, err
 	}
-	var data []any
+	var data []json.RawMessage
 	if err := json.Unmarshal(raw, &data); err != nil || len(data) != 16 {
 		return nil, fmt.Errorf("palette map must be a JSON list of 16 integers")
 	}
 	out := make([]int, 0, 16)
 	for _, v := range data {
-		f, ok := v.(float64)
-		if !ok || f != math.Trunc(f) || f < 0 || f > 255 {
+		n, ok := paletteValue(string(bytes.TrimSpace(v)))
+		if !ok {
 			return nil, fmt.Errorf("palette map values must be integers in 0..255")
 		}
-		out = append(out, int(f))
+		out = append(out, n)
 	}
 	return out, nil
 }

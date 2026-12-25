@@ -15,6 +15,7 @@ use sha2::Sha256;
 use super::config::POLICY_WEBHOOK_TIMEOUT_S;
 use super::models::{object, Object};
 use super::BoxFuture;
+use crate::client::wsconn::tls_config;
 use crate::pycompat::{dumps_map, DumpsOptions};
 
 /// Largest webhook answer read.
@@ -50,6 +51,9 @@ pub enum GateError {
     /// The timeout is not a finite number of seconds.
     #[error("spawn policy webhook timeout must be a finite number of seconds")]
     Timeout,
+    /// The TLS configuration could not be built.
+    #[error("spawn policy webhook TLS: {0}")]
+    Tls(#[source] rustls::Error),
     /// The HTTP client could not be set up.
     #[error("spawn policy webhook client: {0}")]
     Client(#[source] reqwest::Error),
@@ -95,7 +99,9 @@ impl WebhookSpawnPolicyGate {
         let timeout = Duration::try_from_secs_f64(timeout_s).map_err(|_| GateError::Timeout)?;
         // A redirect would send the signed request, and the config in it, to
         // a host the operator did not name.
+        let tls = tls_config().map_err(GateError::Tls)?;
         let client = Client::builder()
+            .tls_backend_preconfigured((*tls).clone())
             .timeout(timeout)
             .redirect(redirect::Policy::none())
             .build()

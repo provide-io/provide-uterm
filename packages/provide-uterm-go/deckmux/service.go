@@ -204,7 +204,7 @@ func (d *DeckMuxPresence) handlePresenceUpdate(workerID string, store *PresenceS
 	}
 	user, ok, err := store.Update(userID, fields)
 	if err != nil {
-		// Malformed/oversized selection/pin — drop the update gracefully (no
+		// Malformed/oversized value — drop the update gracefully (no
 		// store mutation, no broadcast), matching the Python ValueError catch.
 		return nil
 	}
@@ -217,7 +217,7 @@ func (d *DeckMuxPresence) handlePresenceUpdate(workerID string, store *PresenceS
 		return err
 	}
 	// Reset the auto-transfer warning if the active owner is typing.
-	if user.IsOwner && asBool(fields["typing"]) {
+	if user.IsOwner && pythonTruthy(fields["typing"]) {
 		d.GetTransferManager(workerID, nil).ResetWarning()
 	}
 	return nil

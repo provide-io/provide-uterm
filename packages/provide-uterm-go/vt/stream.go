@@ -5,7 +5,10 @@
 
 package vt
 
-import "strings"
+import (
+	"strings"
+	"unicode/utf8"
+)
 
 // Control characters recognized by the stream (pyte.control).
 const (
@@ -217,7 +220,9 @@ func (st *Stream) csi(r rune) {
 		// XTerm-specific sequences are not supported: skip one char.
 		st.state = stCSIDollar
 	default:
-		st.csiParams = append(st.csiParams, min(st.csiCurrent, 9999))
+		if len(st.csiParams) < maxCSIParams {
+			st.csiParams = append(st.csiParams, min(st.csiCurrent, 9999))
+		}
 		if r == ';' {
 			st.csiCurrent = 0
 		} else {
@@ -248,8 +253,8 @@ func (st *Stream) osc(r rune) {
 			st.oscDispatch()
 			return
 		}
-		st.oscParam.WriteRune(ctrlESC)
-		st.oscParam.WriteRune(r)
+		st.oscCollect(ctrlESC)
+		st.oscCollect(r)
 		return
 	}
 	switch r {
@@ -258,6 +263,13 @@ func (st *Stream) osc(r rune) {
 	case ctrlSTC1, ctrlBEL:
 		st.oscDispatch()
 	default:
+		st.oscCollect(r)
+	}
+}
+
+// oscCollect appends r to the OSC parameter unless it is full.
+func (st *Stream) oscCollect(r rune) {
+	if st.oscParam.Len()+utf8.RuneLen(r) <= maxOSCBytes {
 		st.oscParam.WriteRune(r)
 	}
 }

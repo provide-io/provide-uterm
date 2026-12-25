@@ -43,6 +43,7 @@ interface AnsiGolden {
   upgrade_256: Array<{ text: string; out: string }>;
   upgrade_truecolor: Array<{ text: string; out: string }>;
   upgrade_custom_palette: Array<{ text: string; to256: string; truecolor: string }>;
+  unicode_digits: Array<{ text: string; normalized: string; to256: string; truecolor: string }>;
   dialect_divergences: Array<{ text: string; extended: string; pipe: string }>;
 }
 
@@ -371,20 +372,21 @@ describe("differential parity with CPython", () => {
     }
   });
 
-  it("documents where token digit classes diverge from CPython", () => {
-    // CPython reads \d as Unicode-aware for str subjects, so it accepts
-    // Arabic-Indic digits inside a token and int() parses them. ECMAScript
-    // and Go's RE2 read \d as ASCII-only, so the token is left verbatim.
-    const divergences = golden.dialect_divergences.map((record) => ({
-      text: record.text,
-      cpython: record.extended,
-      host: handleExtendedTokens(record.text),
-    }));
-    expect(divergences).toStrictEqual([
-      { text: "{F١٢٣}", cpython: "\x1b[38;5;123m", host: "{F١٢٣}" },
-      { text: "|٠٧", cpython: "|٠٧", host: "|٠٧" },
-      { text: "{P٥}", cpython: "\x1b[35m", host: "{P٥}" },
-    ]);
+  it("reads Unicode decimal digits in a token as CPython does", () => {
+    // CPython's \d is Unicode-aware for str subjects and int() reads what it
+    // matched; ECMAScript's \d is ASCII-only.
+    for (const record of golden.dialect_divergences) {
+      expect({ ...record, extended: handleExtendedTokens(record.text) }).toStrictEqual(record);
+    }
+    for (const { text, ...expected } of golden.unicode_digits) {
+      expect({
+        text,
+        normalized: normalizeColors(text),
+        to256: upgradeTo256(text),
+        truecolor: upgradeToTruecolor(text),
+      }).toStrictEqual({ text, ...expected });
+    }
+    expect(handleExtendedTokens("{F١٢٣}")).toBe("\x1b[38;5;123m");
   });
 
   it("agrees with CPython on pipe codes even for Unicode digits", () => {

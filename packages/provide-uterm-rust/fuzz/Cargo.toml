@@ -55,8 +55,43 @@ doc = false
 bench = false
 
 [[bin]]
+name = "auth_authorized_keys"
+path = "fuzz_targets/auth_authorized_keys.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "auth_key_blob"
+path = "fuzz_targets/auth_key_blob.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bridge_hello"
+path = "fuzz_targets/bridge_hello.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "channels_hello"
 path = "fuzz_targets/channels_hello.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "client_frames"
+path = "fuzz_targets/client_frames.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "client_response"
+path = "fuzz_targets/client_response.rs"
 test = false
 doc = false
 bench = false
@@ -71,6 +106,20 @@ bench = false
 [[bin]]
 name = "controlchannel_decode"
 path = "fuzz_targets/controlchannel_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "controlplane_database_url"
+path = "fuzz_targets/controlplane_database_url.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "controlplane_record"
+path = "fuzz_targets/controlplane_record.rs"
 test = false
 doc = false
 bench = false
@@ -146,8 +195,29 @@ doc = false
 bench = false
 
 [[bin]]
+name = "filters_consume"
+path = "fuzz_targets/filters_consume.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "frames_decode"
 path = "fuzz_targets/frames_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "graphical_definition"
+path = "fuzz_targets/graphical_definition.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "graphical_endpoint"
+path = "fuzz_targets/graphical_endpoint.rs"
 test = false
 doc = false
 bench = false
@@ -162,6 +232,13 @@ bench = false
 [[bin]]
 name = "gui_session"
 path = "fuzz_targets/gui_session.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lineeditor_input"
+path = "fuzz_targets/lineeditor_input.rs"
 test = false
 doc = false
 bench = false
@@ -195,6 +272,48 @@ doc = false
 bench = false
 
 [[bin]]
+name = "recording_jsonl"
+path = "fuzz_targets/recording_jsonl.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "redaction_pattern"
+path = "fuzz_targets/redaction_pattern.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "redaction_stream"
+path = "fuzz_targets/redaction_stream.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "redaction_structure"
+path = "fuzz_targets/redaction_structure.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "replay_log"
+path = "fuzz_targets/replay_log.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sanitizer_keys"
+path = "fuzz_targets/sanitizer_keys.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "screen_extract"
 path = "fuzz_targets/screen_extract.rs"
 test = false
@@ -204,6 +323,48 @@ bench = false
 [[bin]]
 name = "screen_normalize"
 path = "fuzz_targets/screen_normalize.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "session_snapshot"
+path = "fuzz_targets/session_snapshot.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tunnel_invite"
+path = "fuzz_targets/tunnel_invite.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tunnelclient_action"
+path = "fuzz_targets/tunnelclient_action.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tunnelclient_exchange"
+path = "fuzz_targets/tunnelclient_exchange.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tunnelclient_frame"
+path = "fuzz_targets/tunnelclient_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "tunnelclient_register"
+path = "fuzz_targets/tunnelclient_register.rs"
 test = false
 doc = false
 bench = false

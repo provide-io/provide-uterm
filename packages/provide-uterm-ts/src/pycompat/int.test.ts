@@ -100,6 +100,12 @@ describe("pyInt", () => {
     expect(pyInt("٩")).toBe(9);
   });
 
+  it("tells apart digit runs that sit back to back", () => {
+    // int("\U0001d7ce\U0001d7d7\U0001d7d8\U0001d7e3\U0001d7ff") in CPython:
+    // five mathematical runs of ten with nothing between them.
+    expect(pyInt("1\u{1d7ce}\u{1d7d7}\u{1d7d8}\u{1d7e3}\u{1d7ff}")).toBe(109_019);
+  });
+
   it("refuses a float-looking string", () => {
     // "1.5" is a float literal, not an integer one; CPython refuses it and a
     // port that used parseFloat would silently accept and truncate it.

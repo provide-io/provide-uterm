@@ -5,11 +5,12 @@
 
 import { describe, expect, it } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
-import { asPyFloat, pyJsonDumps } from "./index.ts";
+import { asPyFloat, floatRepr, pyJsonDumps, pyJsonLoads } from "./index.ts";
 
 interface PyJsonGolden {
   portable: Array<{ value: unknown; canonical: string; unsorted: string; unicode: string }>;
   float_divergences: Array<{ repr: string; canonical: string }>;
+  wire: Array<{ raw: string; canonical: string }>;
 }
 
 const golden = loadGolden<PyJsonGolden>("pyjson_golden.json");
@@ -30,7 +31,7 @@ describe("pyJsonDumps key ordering", () => {
     expect(pyJsonDumps({ b: 1, a: 2 })).toBe('{"a":2,"b":1}');
   });
 
-  it("sorts by raw code unit, so uppercase precedes lowercase", () => {
+  it("sorts by raw code point, so uppercase precedes lowercase", () => {
     expect(pyJsonDumps({ B: 1, a: 2, A: 3, b: 4 })).toBe('{"A":3,"B":1,"a":2,"b":4}');
   });
 
@@ -184,12 +185,11 @@ describe("differential parity with CPython", () => {
     }
   });
 
-  it("documents where a JavaScript number cannot carry Python's int/float split", () => {
+  it("documents where a bare JavaScript number cannot carry Python's int/float split", () => {
     // JavaScript has one number type, so an integral value is indistinguishable
-    // from a Python int and renders the way CPython renders an int. Realistic
-    // identity claims hold strings, ints and booleans, so this does not bite in
-    // practice — but a claim holding a whole-valued float would sign
-    // differently, and that has to be visible rather than surprising.
+    // from a Python int and renders the way CPython renders an int. Text off a
+    // wire goes through `pyJsonLoads`, which keeps the split; a value built in
+    // JavaScript says so with `asPyFloat`.
     const divergences = golden.float_divergences.map((record) => record.canonical);
     expect(divergences).toStrictEqual([
       "0.0",
@@ -234,14 +234,60 @@ describe("a number marked as a Python float", () => {
     expect(pyJsonDumps({ x: asPyFloat(-2.25) })).toBe('{"x":-2.25}');
   });
 
-  it("refuses one that is not a number at all", () => {
-    // As CPython's `json` refuses a NaN or an infinity by default.
-    for (const value of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
-      expect(() => pyJsonDumps({ x: asPyFloat(value) })).toThrow(TypeError);
-    }
+  it("spells an infinity and a NaN as CPython's default json.dumps does", () => {
+    const values = [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NaN].map(asPyFloat);
+    expect(pyJsonDumps(values)).toBe("[Infinity,-Infinity,NaN]");
+  });
+
+  it("goes back onto a wire as the float it is", () => {
+    expect(JSON.stringify({ x: asPyFloat(3), y: asPyFloat(-0) })).toBe('{"x":3.0,"y":-0.0}');
+    // JSON has no infinity; JSON.stringify's own answer stands.
+    expect(JSON.stringify([asPyFloat(Number.POSITIVE_INFINITY)])).toBe("[null]");
   });
 
   it("carries the value it was given", () => {
     expect(asPyFloat(42).value).toBe(42);
+  });
+});
+
+describe("pyJsonLoads", () => {
+  it.each(golden.wire)("reads $raw as CPython reads it", ({ raw, canonical }) => {
+    expect(pyJsonDumps(pyJsonLoads(raw))).toBe(canonical);
+  });
+
+  it("wraps only what a JavaScript number cannot say", () => {
+    expect(pyJsonLoads('{"a": 1, "b": 1.5, "c": -0, "d": [true, null, "3.0"]}')).toStrictEqual({
+      a: 1,
+      b: 1.5,
+      c: 0,
+      d: [true, null, "3.0"],
+    });
+    expect(pyJsonLoads("1.0")).toStrictEqual(asPyFloat(1));
+  });
+
+  it("puts a large integer back onto a wire digit for digit", () => {
+    const raw = '{"n":123456789012345678901234567890}';
+    expect(JSON.stringify(pyJsonLoads(raw))).toBe(raw);
+  });
+
+  it("refuses what JSON.parse refuses", () => {
+    expect(() => pyJsonLoads("{")).toThrow(SyntaxError);
+  });
+});
+
+describe("floatRepr", () => {
+  // repr() of the same float in CPython.
+  it.each([
+    [0, "0.0"],
+    [-0, "-0.0"],
+    [100, "100.0"],
+    [1_700_000_000, "1700000000.0"],
+    [123456.75, "123456.75"],
+    [1e15, "1000000000000000.0"],
+    [1e16, "1e+16"],
+    [-1.5e300, "-1.5e+300"],
+    [1e-5, "1e-05"],
+  ])("writes %d as %s", (value, expected) => {
+    expect(floatRepr(value)).toBe(expected);
   });
 });
