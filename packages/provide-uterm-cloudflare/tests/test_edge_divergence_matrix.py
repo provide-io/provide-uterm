@@ -20,10 +20,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from cf_session_doubles import Registry, request, signed_in
 from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.api.http_routes._dispatch import route_http
 from provide.uterm.cloudflare.config import CloudflareConfig
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
+from provide.uterm.cloudflare.entry import Default
 from provide.uterm.cloudflare.entry.registry import _extract_worker_id
 
 from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder
@@ -364,3 +366,26 @@ def test_edge_lifecycle_refusals_match_the_shared_contract() -> None:
         assert cell["expected"]["status_code"] == 501, operation
     assert refusals["browser_quota"]["expected"]["error"] == "per_principal_browser_quota_unsupported"
     assert refusals["governed_input"]["expected"]["error"] == "unsupported_governance"
+
+
+# ---------------------------------------------------------------------------
+# Row: a session is not created here
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("role", ["admin", "viewer"])
+async def test_edge_refuses_to_create_a_session(role: str) -> None:
+    """It answered 200 with the list of sessions, which a client took for the new one."""
+    registry = Registry()
+    env = SimpleNamespace(
+        AUTH_MODE="jwt", JWT_JWKS_URL=JWKS_URL, WORKER_BEARER_TOKEN=_VALID_BEARER, SESSION_REGISTRY=registry
+    )
+    body = {"session_id": "s1", "connector_type": "ssh"}
+    response = await Default(None, env).fetch(
+        request("/api/sessions", method="POST", body=body, headers=signed_in(role))
+    )
+    assert (response.status, json.loads(response.body)) == (
+        501,
+        {"error": "session_create_unsupported", "supported": False},
+    )
+    assert registry.data == {}
