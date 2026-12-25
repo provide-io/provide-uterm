@@ -6,7 +6,7 @@
 
 Run with::
 
-    UTERM_TEST_BACKEND=python|go|csharp uv run pytest -m playwright \\
+    UTERM_TEST_BACKEND=python|go|csharp|rust uv run pytest -m playwright \\
         packages/provide-uterm/tests/playwright/test_multi_backend_parity.py --no-cov
 """
 
@@ -35,21 +35,17 @@ _HELLO_DEFAULTS = _VECTORS["hello_defaults"]
 
 
 def _hello_defaults_for_backend() -> dict[str, bool]:
-    b = backend_name()
-    if b == "go":
-        return _HELLO_DEFAULTS["go"]
-    if b == "csharp":
-        return _HELLO_DEFAULTS["csharp"]
-    return _HELLO_DEFAULTS["python_fastapi"]
+    name = backend_name()
+    return _HELLO_DEFAULTS["python_fastapi" if name == "python" else name]
 
 
 def _browser_ws_path(worker_id: str) -> str:
-    """Canonical browser terminal WS path (Python / Go / C#)."""
+    """Canonical browser terminal WS path (every backend)."""
     return f"/ws/browser/{worker_id}/term"
 
 
 def _worker_ws_path(worker_id: str) -> str:
-    """Canonical worker terminal WS path (Python / Go / C#)."""
+    """Canonical worker terminal WS path (every backend)."""
     return f"/ws/worker/{worker_id}/term"
 
 

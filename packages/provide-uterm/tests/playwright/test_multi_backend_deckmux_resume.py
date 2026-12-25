@@ -6,7 +6,7 @@
 
 Run with::
 
-    UTERM_TEST_BACKEND=python|go|csharp UTERM_TEST_MODE=1 \\
+    UTERM_TEST_BACKEND=python|go|csharp|rust UTERM_TEST_MODE=1 \\
       uv run pytest packages/provide-uterm/tests/playwright/test_multi_backend_deckmux_resume.py \\
       -m playwright --no-cov
 """
@@ -23,7 +23,7 @@ from playwright.sync_api import Page
 
 from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder, encode_control_frame
 
-from .backend_server import BackendServer, backend_name, spawn_backend_server
+from .backend_server import BACKENDS, BackendServer, backend_name, spawn_backend_server
 from .ui_routes import install_multi_backend_routes, widget_test_page_html
 
 pytestmark = pytest.mark.playwright
@@ -211,4 +211,4 @@ def test_widget_stores_resume_token(page: Page, multi_backend: BackendServer) ->
 
 
 def test_backend_name_is_supported() -> None:
-    assert backend_name() in ("python", "go", "csharp")
+    assert backend_name() in BACKENDS

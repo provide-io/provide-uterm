@@ -115,12 +115,10 @@ class WorkerController:
         self._connect_error: str | None = None
 
     def _connect_timeout_s(self) -> float:
-        # Multi-backend / go / csharp subprocess hubs need longer than in-process TermHub.
-        multi = _os.environ.get("UTERM_MULTI_BACKEND", "").strip().lower() in ("1", "true", "yes")
-        backend = _os.environ.get("UTERM_TEST_BACKEND", "python").strip().lower() or "python"
-        if multi or backend in ("go", "csharp"):
-            return 20.0
-        return 5.0
+        from .playwright.backend_server import subprocess_backend
+
+        # Subprocess hubs need longer than the in-process TermHub.
+        return 20.0 if subprocess_backend() else 5.0
 
     def start(self) -> WorkerController:
         self._thread = threading.Thread(target=self._run, daemon=True)
