@@ -8,6 +8,7 @@ package server
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"net/http"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 )
@@ -84,4 +85,26 @@ func intField(m map[string]any, k string, def int) int {
 	default:
 		return def
 	}
+}
+
+// outputPolicyUnavailable answers a read whose output policy could not be
+// asked. The unredacted screen is never the fallback.
+const outputPolicyUnavailable = "output policy unavailable"
+
+// redactedSnapshot returns snapshot as the output policy lets the caller of r
+// read it, or writes the refusal and returns ok=false. A nil snapshot stays nil.
+func (s *Server) redactedSnapshot(
+	w http.ResponseWriter, r *http.Request, workerID string, snapshot map[string]any,
+) (map[string]any, bool) {
+	if snapshot == nil {
+		return nil, true
+	}
+	redacted, err := s.deps.Hub.Router.RedactSnapshotForRecipient(
+		r.Context(), workerID, snapshot, &browserConn{principal: principalOf(r)})
+	if err != nil {
+		s.logger.Warn("snapshot_output_policy_unavailable", "worker_id", workerID, "error", err.Error())
+		detailError(w, http.StatusServiceUnavailable, outputPolicyUnavailable)
+		return nil, false
+	}
+	return redacted, true
 }

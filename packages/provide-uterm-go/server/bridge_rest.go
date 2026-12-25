@@ -146,7 +146,8 @@ func (s *Server) handleHijackAcquire(w http.ResponseWriter, r *http.Request) {
 	wallNow := s.clock.Wall()
 	monoNow := s.clock.Monotonic()
 
-	okAcq, errKind, err := s.deps.Hub.TryAcquireRestHijack(ctx, workerID, owner, leaseS, hijackID, monoNow)
+	okAcq, errKind, err := s.deps.Hub.TryAcquireRestHijack(
+		ctx, workerID, owner, leaseS, hijackID, monoNow, &principalOf(r).SubjectID)
 	if err != nil {
 		s.hideError(w, detailError, http.StatusInternalServerError, hubOperationFailed, "hijack_acquire_failed", err, "worker_id", workerID)
 		return
@@ -161,10 +162,6 @@ func (s *Server) handleHijackAcquire(w http.ResponseWriter, r *http.Request) {
 	_, _ = s.deps.Hub.AppendEventData(ctx, workerID, "hijack_acquired",
 		map[string]any{"hijack_id": hijackID, "owner": owner, "lease_s": leaseS})
 	_ = s.deps.Hub.BroadcastHijackState(ctx, workerID)
-	if acquired, aerr := s.deps.Hub.GetRestSession(ctx, workerID, hijackID); aerr == nil && acquired != nil {
-		subj := principalOf(r).SubjectID
-		acquired.AcquiredBy = &subj
-	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":               true,
 		"worker_id":        workerID,
@@ -222,6 +219,11 @@ func (s *Server) handleHijackSnapshot(w http.ResponseWriter, r *http.Request) {
 	}
 	waitMS := queryInt(r, "wait_ms", 1500, 50, 10000)
 	snapshot, _ := s.deps.Hub.WaitForSnapshot(ctx, workerID, waitMS)
+	// Holding the lease grants input, not a way around the output policy.
+	snapshot, ok = s.redactedSnapshot(w, r, workerID, snapshot)
+	if !ok {
+		return
+	}
 	freshExpires := s.deps.Hub.GetFreshHijackExpiry(workerID, hijackID, hs.LeaseExpiresAt)
 	leaseExpiresAt := s.monoToWall(freshExpires)
 	writeJSON(w, http.StatusOK, map[string]any{

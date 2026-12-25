@@ -1,0 +1,158 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+package server
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"net/http"
+	"reflect"
+	"testing"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+)
+
+// roleGate redacts for each role by its own rules, or fails.
+type roleGate struct {
+	rules map[string][]hub.RedactionRule
+	err   error
+}
+
+func (g roleGate) GetRedactionRules(_ context.Context, pc hub.PolicyContext) ([]hub.RedactionRule, error) {
+	return g.rules[*pc.Role], g.err
+}
+
+// policyServer is a test server whose hub redacts output by gate.
+func policyServer(t *testing.T, gate hub.OutputPolicyGate) *testServer {
+	t.Helper()
+	return newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
+		deps.Hub = hub.NewTermHub(hub.TermHubConfig{
+			Clock: deps.Clock, OutputPolicyGate: gate, Redactor: hub.RedactFrameFields,
+			OnMetric: deps.Metrics.Inc, Logger: deps.Logger,
+		})
+	})
+}
+
+type snapshotRow struct {
+	Name, Role string
+	Policy     map[string][]hub.RedactionRule
+	PromptID   string `json:"prompt_id"`
+	Stored     map[string]any
+	Snapshot   map[string]any
+}
+
+func (row snapshotRow) gate() hub.OutputPolicyGate {
+	if row.Policy == nil {
+		return nil
+	}
+	return roleGate{rules: row.Policy}
+}
+
+func snapshotRows(t *testing.T) []snapshotRow {
+	t.Helper()
+	var rows []snapshotRow
+	decodeCorpus(t, "security_output", "hijack_snapshot", &rows)
+	for _, row := range rows {
+		delete(row.Snapshot, "event_seq") // the reference's own bookkeeping
+	}
+	return rows
+}
+
+// TestHijackSnapshotCorpus: holding the lease grants input, not a way around
+// the output policy, and the prompt id is read from what is left.
+func TestHijackSnapshotCorpus(t *testing.T) {
+	for _, row := range snapshotRows(t) {
+		ts := policyServer(t, row.gate())
+		ts.setupWorker(t, "w1")
+		headers := as("admin1", row.Role)
+		hijackID := acquireLease(t, ts, "w1", adminHeaders())
+		// Newer than the request, which is all this port accepts.
+		stored := maps.Clone(row.Stored)
+		stored["ts"] = 4e9
+		ts.hub.UpdateLastSnapshot(context.Background(), "w1", stored)
+		rec := ts.do("GET", "/worker/w1/hijack/"+hijackID+"/snapshot?wait_ms=50", "", headers)
+		answer := decode(t, rec.Body.Bytes())
+		row.Snapshot["ts"] = 4e9
+		if rec.Code != http.StatusOK || !reflect.DeepEqual(answer["snapshot"], any(row.Snapshot)) ||
+			answer["prompt_id"] != row.PromptID {
+			t.Errorf("%s: %d %s", row.Name, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+// A policy that cannot be asked withholds the screen.
+func TestHijackSnapshotFailsClosed(t *testing.T) {
+	ts := policyServer(t, roleGate{err: errors.New("webhook down")})
+	ts.setupWorker(t, "w1")
+	hijackID := acquireLease(t, ts, "w1", adminHeaders())
+	ts.hub.UpdateLastSnapshot(context.Background(), "w1", map[string]any{"type": "snapshot", "screen": "SECRET", "ts": 4e9})
+	rec := ts.do("GET", "/worker/w1/hijack/"+hijackID+"/snapshot?wait_ms=50", "", adminHeaders())
+	if rec.Code != http.StatusServiceUnavailable || decode(t, rec.Body.Bytes())["detail"] != outputPolicyUnavailable {
+		t.Errorf("%d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// TestHijackLeaseCorpus replays who may release a lease at the first moment
+// anybody can know its id: while the change that announces it is going out.
+func TestHijackLeaseCorpus(t *testing.T) {
+	var rows []struct {
+		Name         string
+		AcquiredBy   *string `json:"acquired_by"`
+		SessionOwner string  `json:"session_owner"`
+		Requester    string
+		Admin        bool
+		Status       int
+	}
+	decodeCorpus(t, "security_identity", "hijack_lease", &rows)
+	for _, row := range rows {
+		// Whoever is no admin may still hijack this one session, which is what
+		// lets a stranger reach the release at all.
+		sessionAdmin := func(subject string) map[string]string {
+			headers := as(subject, "admin")
+			headers["X-Admin-Session-Scope"] = "w1"
+			return headers
+		}
+		requester := sessionAdmin(row.Requester)
+		if row.Admin {
+			requester = as(row.Requester, "admin")
+		}
+		status := 0
+		var ts *testServer
+		release := func(workerID string) {
+			hijackID := ts.hub.Registry.Get(workerID).HijackSession.HijackID
+			status = ts.do("POST", "/worker/w1/hijack/"+hijackID+"/release", "", requester).Code
+		}
+		ts = newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
+			deps.Hub = hub.NewTermHub(hub.TermHubConfig{
+				Clock: deps.Clock, OnMetric: deps.Metrics.Inc, Logger: deps.Logger,
+				OnHijackChanged: func(workerID string, enabled bool, _ *string) error {
+					if enabled {
+						release(workerID)
+					}
+					return nil
+				},
+			})
+		})
+		ts.setupWorker(t, "w1")
+		ts.reg.add("w1", row.SessionOwner, "public")
+		if row.AcquiredBy != nil {
+			ts.do("POST", "/worker/w1/hijack/acquire", `{}`, sessionAdmin(*row.AcquiredBy))
+		} else {
+			// Every caller of this port's route is signed in; only the hub's
+			// own API can make a lease nobody owns.
+			if ok, reason, err := ts.hub.TryAcquireRestHijack(
+				context.Background(), "w1", "operator", 60, "a1", ts.srv.clock.Monotonic(), nil); !ok || err != nil {
+				t.Fatal(reason, err)
+			}
+			release("w1")
+		}
+		if status != row.Status {
+			t.Errorf("%s: %d, want %d", row.Name, status, row.Status)
+		}
+	}
+}

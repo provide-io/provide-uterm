@@ -156,8 +156,7 @@ func (s *Server) handleGetPreviousSession(w http.ResponseWriter, r *http.Request
 		r.Context(), id, append([]string{*rec.Screen}, rec.Scrollback...), &browserConn{principal: p},
 	)
 	if err != nil {
-		// Fail closed: the unredacted screen is never the fallback.
-		detailError(w, http.StatusServiceUnavailable, "output policy unavailable")
+		detailError(w, http.StatusServiceUnavailable, outputPolicyUnavailable)
 		return
 	}
 	writeJSON(w, http.StatusOK, previousSession{Summary: rec.Summary(), Screen: texts[0], Scrollback: texts[1:]})

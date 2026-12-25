@@ -53,9 +53,9 @@ func (h *TermHub) GetRestSession(ctx context.Context, workerID, hijackID string)
 // TryAcquireRestHijack reserves a REST hijack and emits acquire telemetry on
 // success. Port of core_delegates_lease.try_acquire_rest_hijack.
 func (h *TermHub) TryAcquireRestHijack(
-	ctx context.Context, workerID, owner string, leaseS int, hijackID string, now float64,
+	ctx context.Context, workerID, owner string, leaseS int, hijackID string, now float64, acquiredBy *string,
 ) (bool, string, error) {
-	ok, reason, err := h.Lease.TryAcquireRest(ctx, workerID, owner, leaseS, hijackID, now)
+	ok, reason, err := h.Lease.TryAcquireRest(ctx, workerID, owner, leaseS, hijackID, now, acquiredBy)
 	if err != nil {
 		return false, reason, err
 	}

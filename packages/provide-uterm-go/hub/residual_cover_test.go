@@ -569,7 +569,7 @@ func (w *openModeWorker) SendText(ctx context.Context, payload string) error {
 func TestTryAcquireRestRefusedWhenModeOpensDuringPause(t *testing.T) {
 	h, clk := newTestHub(t, nil)
 	registerWorkerState(h, "w", &openModeWorker{fakeWorkerWS: &fakeWorkerWS{}, h: h})
-	ok, reason, err := h.Lease.TryAcquireRest(bg(), "w", "op", 60, "hj", clk.Monotonic())
+	ok, reason, err := h.Lease.TryAcquireRest(bg(), "w", "op", 60, "hj", clk.Monotonic(), nil)
 	if ok || reason != "open_mode" || err != nil {
 		t.Fatalf("TryAcquireRest = %v %q %v; want open_mode", ok, reason, err)
 	}
