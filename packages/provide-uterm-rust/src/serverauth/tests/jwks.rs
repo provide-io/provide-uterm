@@ -14,6 +14,7 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, Uri};
 use axum::response::IntoResponse as _;
 use axum::Router;
 use serde_json::{json, Value};
+use tokio::io::AsyncWriteExt as _;
 use tokio::net::TcpListener;
 
 use super::super::jwks::{JwksClient, COOLDOWN_S, FAILURE_BACKOFF_S, FETCH_TIMEOUT, LIFESPAN_S};
@@ -144,5 +145,31 @@ async fn a_request_has_one_limit_for_all_of_it() {
     let posted = client.post(url, HeaderMap::new(), Vec::new()).await;
     for error in [got, posted.err().unwrap()] {
         assert_eq!(error.to_string(), "timed out");
+    }
+}
+
+/// Whoever makes up a key id and leaves must neither end the fetch that others
+/// wait for nor, as nothing would be known then, cause one each time.
+#[tokio::test]
+async fn a_caller_that_leaves_does_not_end_the_fetch() {
+    let golden = document("security_identity_golden.json");
+    let body = golden["jwks_fetch"]["cases"][0]["body"].clone();
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let url = format!("http://{}/jwks", listener.local_addr().unwrap());
+    let client = JwksClient::new(url, loopback(), clock());
+    let (mut stream, _) = tokio::select! {
+        accepted = listener.accept() => accepted.unwrap(),
+        _ = client.key(Some("made-up")) => panic!("nobody answered"),
+    };
+    let answering = async {
+        let body = body.as_str().unwrap();
+        let head = format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n", body.len());
+        stream.write_all((head + body).as_bytes()).await.unwrap();
+        std::future::pending::<()>().await;
+    };
+    tokio::select! {
+        found = client.key(Some("k1")) => assert!(found.is_ok(), "{found:?}"),
+        () = answering => {}
+        _ = listener.accept() => panic!("fetched again"),
     }
 }

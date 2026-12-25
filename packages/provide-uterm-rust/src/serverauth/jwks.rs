@@ -4,7 +4,7 @@
 //! The signing keys an issuer publishes.
 
 use std::fmt;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use axum::http::HeaderMap;
@@ -42,7 +42,9 @@ struct Cache {
 }
 
 /// The key set at one URL, fetched when needed and kept for a while.
-pub(super) struct JwksClient {
+pub(super) struct JwksClient(Arc<Shared>);
+
+struct Shared {
     url: String,
     http: HttpClient,
     clock: SharedClock,
@@ -58,30 +60,44 @@ impl fmt::Debug for JwksClient {
 
 impl JwksClient {
     pub(super) fn new(url: String, egress: Egress, clock: SharedClock) -> Self {
-        Self {
+        Self(Arc::new(Shared {
             url,
             http: HttpClient::new(FETCH_TIMEOUT, egress),
             clock,
             cache: Mutex::new(Cache::default()),
             fetching: tokio::sync::Mutex::new(()),
-        }
-    }
-
-    fn cache(&self) -> MutexGuard<'_, Cache> {
-        self.cache.lock().unwrap_or_else(PoisonError::into_inner)
+        }))
     }
 
     /// The key called `kid`.
     pub(super) async fn key(&self, kid: Option<&str>) -> Result<JwtVerifier, JwtError> {
-        let unknown =
-            || JwtError::Jwks("Unable to find a signing key that matches the token".to_owned());
         let kid = kid.filter(|kid| !kid.is_empty()).ok_or_else(unknown)?;
-        if let Some(found) = self.cached(kid, unknown)? {
+        if let Some(found) = self.0.cached(kid)? {
             return Ok(found);
         }
+        // A task of its own, as the fetch is for everybody: whoever asked for it
+        // may leave, and what came of it is still remembered.
+        let (shared, kid) = (Arc::clone(&self.0), kid.to_owned());
+        let fetching = tokio::spawn(async move { shared.fetched(&kid).await });
+        let interrupted = |_| Err(JwtError::Jwks("The fetch was interrupted".to_owned()));
+        fetching.await.unwrap_or_else(interrupted)
+    }
+}
+
+fn unknown() -> JwtError {
+    JwtError::Jwks("Unable to find a signing key that matches the token".to_owned())
+}
+
+impl Shared {
+    fn cache(&self) -> MutexGuard<'_, Cache> {
+        self.cache.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The key called `kid`, once the set was fetched if that is still due.
+    async fn fetched(&self, kid: &str) -> Result<JwtVerifier, JwtError> {
         let _one_at_a_time = self.fetching.lock().await;
         // Another request may have fetched while this one waited.
-        if let Some(found) = self.cached(kid, unknown)? {
+        if let Some(found) = self.cached(kid)? {
             return Ok(found);
         }
         let fetched = self.fetch().await;
@@ -105,11 +121,7 @@ impl JwksClient {
 
     /// The key if it is cached, `None` if a fetch is due, and an error if one
     /// was made too recently.
-    fn cached(
-        &self,
-        kid: &str,
-        unknown: impl Fn() -> JwtError,
-    ) -> Result<Option<JwtVerifier>, JwtError> {
+    fn cached(&self, kid: &str) -> Result<Option<JwtVerifier>, JwtError> {
         let now = self.clock.monotonic();
         let cache = self.cache();
         let within = |at: Option<f64>, limit: f64| at.is_some_and(|at| now - at < limit);
