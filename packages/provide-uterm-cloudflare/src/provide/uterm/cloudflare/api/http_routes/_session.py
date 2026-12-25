@@ -5,14 +5,14 @@
 from __future__ import annotations
 
 import contextlib
-import functools
 import time
 from collections.abc import Awaitable, Callable, Mapping
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from urllib.parse import parse_qs, urlparse
 
 from provide.uterm.api_routes import API_ROUTES, RouteDef, RouteRegistry, RouteScope
 from provide.uterm.cloudflare.api._patterns import compile_filter
+from provide.uterm.cloudflare.api._redaction_rules import redact
 from provide.uterm.cloudflare.state.registry import is_described
 
 from ._recording import route_recording
@@ -288,13 +288,10 @@ async def _update(
     return json_response(_session_status_item(runtime))
 
 
-@functools.cache
-def _annotation_redactor() -> Callable[[str], str]:
-    """The server-default ruleset, built once (imported lazily, like ``_shared``'s server helpers)."""
-    from provide.uterm.server.bridge.hub.redaction import StreamRedactor
-    from provide.uterm.server.bridge.hub.redaction_defaults import default_rules
-
-    return StreamRedactor(default_rules()).redact
+def _text(payload: dict[str, Any], name: str) -> str:
+    """A field as text. One that is null is one that was left out."""
+    value = payload.get(name)
+    return "" if value is None else str(value)
 
 
 async def _annotate(
@@ -303,10 +300,10 @@ async def _annotate(
     if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
     payload = await runtime.request_json(request)
-    label = str(payload.get("label", "")).strip()
+    label = _text(payload, "label").strip()
     if not label:
         return json_response({"error": "label is required"}, status=400)
-    severity = str(payload.get("severity", "info"))
+    severity = _text(payload, "severity") or "info"
     if severity not in {"info", "warning", "high", "critical"}:
         return json_response({"error": f"invalid severity: {severity}"}, status=400)
     from provide.uterm.redaction import redact_structure
@@ -319,11 +316,11 @@ async def _annotate(
         {
             "type": "annotation",
             "label": label,
-            "description": str(payload.get("description", "")),
+            "description": _text(payload, "description"),
             "severity": severity,
             "ts": time.time(),
         },
-        _annotation_redactor(),
+        redact,
         key_aware=True,
     )
     await runtime.broadcast_worker_frame(event)

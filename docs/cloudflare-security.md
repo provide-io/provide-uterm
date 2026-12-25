@@ -88,7 +88,9 @@ A browser that is watching already keeps watching. Only
 which are its recording, the last screen, the description, resume tokens, and
 webhooks with their signing keys. Until the fix "erase a session that is deleted"
 all but the screen stayed in the object's database for good, without anybody
-being able to read it over the API.
+being able to read it over the API. **Deleting cannot be undone:** the recording
+goes with the session, so download it first if you want to keep it
+(`GET /api/sessions/{id}/recording/download`).
 
 An object erases what is left the next time it is asked for anything. That a
 session was deleted is not listed anywhere, so take the ids from your own logs

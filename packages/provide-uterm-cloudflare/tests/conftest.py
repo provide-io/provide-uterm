@@ -110,8 +110,11 @@ def _the_registry_answers_as_the_edge_does():
 
 
 @pytest.fixture(autouse=True)
-def _requests_are_made_as_at_the_edge(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Have ``js.Request``, which is a class of JavaScript and not to be called."""
+def _requests_are_made_as_at_the_edge(monkeypatch: pytest.MonkeyPatch, _the_key_set_is_known: None) -> None:
+    """Have ``js.Request``, which is a class of JavaScript and not to be called.
+
+    After the modules were imported that look for the rest of ``js`` then.
+    """
     from cf_js_values import JsRequest, to_js
 
     monkeypatch.setitem(sys.modules, "js", SimpleNamespace(Request=JsRequest))
