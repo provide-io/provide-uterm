@@ -148,6 +148,7 @@ mod audit;
 mod auth;
 mod authorizers;
 mod body;
+mod connection;
 mod core;
 mod cors;
 mod error;

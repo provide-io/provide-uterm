@@ -19,6 +19,7 @@ use crate::hub::{
     RestHijackRequest, RestInputError, RestInputOutcome, MAX_EXPECT_REGEX_LEN,
 };
 use crate::server::auth::Peer;
+use crate::server::connection::Sender;
 use crate::server::state::AppState;
 use crate::server::{
     json_response, log_info, log_warn, ApiError, AuthPrincipal, HijackPath, JsonBody, QueryParams,
@@ -26,6 +27,8 @@ use crate::server::{
 };
 use crate::serverauth::Principal;
 
+/// Why a client that closed its sending side gets no lease.
+const DONE_SENDING: &str = "The connection was closed before the hijack was acquired.";
 const MAX_LEASE_S: i64 = 14_400;
 const MAX_KEYS: usize = 10_000;
 /// Characters of sent keys an event keeps.
@@ -115,6 +118,7 @@ pub(super) async fn acquire(
     principal: AuthPrincipal,
     WorkerId(worker_id): WorkerId,
     client: Client,
+    sender: Option<Extension<Sender>>,
     body: JsonBody,
 ) -> Result<Response, ApiError> {
     let mut fields = Fields::optional(body)?;
@@ -129,14 +133,21 @@ pub(super) async fn acquire(
         hijack_id: uuid::Uuid::new_v4().to_string(),
         acquired_by: Some(principal.subject_id.clone()),
     };
-    // On a task of its own, so that a client that hangs up now is noticed: its
-    // lease would hold the worker paused with nobody knowing the id.
+    // On a task of its own, which goes on when this request is dropped. The
+    // lease of a client that is gone would hold the worker paused with nobody
+    // knowing the id.
     let (answer, answered) = oneshot::channel();
     let hub = state.hub.clone();
     hub.spawn_background(async move {
         let hijack_id = request.hijack_id.clone();
-        let outcome = take(&state, &worker_id, request, lease_s).await;
-        if let Err(Ok(_)) = answer.send(outcome) {
+        let mut outcome = take(&state, &worker_id, request, lease_s).await;
+        // One that only closed its sending side cannot be told from one that
+        // hung up, so it gets an answer but no lease.
+        let gone = outcome.is_ok() && sender.is_some_and(|Extension(sender)| sender.is_done());
+        if gone {
+            outcome = Err(ApiError::error(StatusCode::BAD_REQUEST, DONE_SENDING));
+        }
+        if matches!(answer.send(outcome), Err(Ok(_))) || gone {
             log_warn(&format!("rest_acquire_abandoned worker_id={worker_id}"));
             let _ = give_back(&state, &worker_id, &hijack_id).await;
         }

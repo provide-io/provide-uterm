@@ -10,6 +10,7 @@ mod server_ws_kit;
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use async_trait::async_trait;
 use provide_uterm::hub::{PolicyGateError, TelemetryEvent, TelemetrySink};
@@ -614,14 +615,17 @@ async fn a_client_that_hangs_up_leaves_no_lease() {
     within(sink.entered.notified()).await;
     assert!(hub(&server).check_still_hijacked("s"));
     client.shutdown().await.unwrap();
-    let mut answer = Vec::new();
-    // The server has let go of the request.
-    let _ = within(client.read_to_end(&mut answer)).await;
-    assert!(answer.is_empty());
+    // Long enough for the server to be told.
+    tokio::time::sleep(Duration::from_millis(50)).await;
     sink.go_on.notify_one();
     worker.action("resume").await;
     let hub = hub(&server);
     eventually("the release", || !hub.check_still_hijacked("s")).await;
+    // It may only be done sending, and is told.
+    let mut answer = String::new();
+    within(client.read_to_string(&mut answer)).await.unwrap();
+    assert!(answer.starts_with("HTTP/1.1 400 "), "{answer}");
+    assert!(answer.contains("closed before the hijack"), "{answer}");
     server.stop().await;
 }
 

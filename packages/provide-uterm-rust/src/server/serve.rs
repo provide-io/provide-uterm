@@ -21,6 +21,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::JoinSet;
 
 use super::auth::Peer;
+use super::connection::Watched;
 use super::middleware::Site;
 use super::routes::{self, BackgroundLoop};
 use super::state::{AppState, RoutesFn};
@@ -181,9 +182,12 @@ impl Server {
 
     fn spawn_connection(&self, stream: TcpStream, peer: SocketAddr, slot: Option<Slot>) {
         let site = Arc::clone(&self.site);
+        let stream = Watched::new(stream);
+        let sender = stream.sender();
         let service = service_fn(move |request: hyper::Request<Incoming>| {
             let mut request = request.map(Body::new);
             request.extensions_mut().insert(Peer(peer));
+            request.extensions_mut().insert(sender.clone());
             if let Some(slot) = &slot {
                 request.extensions_mut().insert(slot.clone());
             }
