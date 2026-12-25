@@ -65,7 +65,9 @@ var operatorWebhooks = map[string]func(url string, guard *EgressGuard){
 	"telemetry": func(url string, guard *EgressGuard) {
 		cfg := serverconfig.DefaultServerConfig()
 		cfg.Governance.TelemetryWebhookURL = &url
-		_ = NewTelemetryWebhook(cfg, guard.Guard, nil, quietLogger()).Emit(context.Background(), hub.TelemetryEvent{})
+		telemetry := NewTelemetryWebhook(cfg, guard.Guard, nil, quietLogger())
+		_ = telemetry.Emit(context.Background(), hub.TelemetryEvent{})
+		telemetry.Drain()
 	},
 	"pam_owner": func(url string, guard *EgressGuard) {
 		pi := NewPamIntegration(ownerHookAt(url), newFakeRegistry(), guard, quietLogger())

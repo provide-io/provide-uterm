@@ -84,4 +84,16 @@ func TestTheServerTellsItsTelemetryWebhook(t *testing.T) {
 	if body := <-told; !strings.Contains(body, `"event_type":"session.registered"`) {
 		t.Errorf("told %s", body)
 	}
+	if _, err := b.hub.RegisterBrowser(context.Background(), "w2", conn, "operator", false); err != nil {
+		t.Fatal(err)
+	}
+	_ = b.shutdown() // delivers what happened before
+	select {
+	case body := <-told:
+		if !strings.Contains(body, `"worker_id":"w2"`) {
+			t.Errorf("told %s", body)
+		}
+	default:
+		t.Error("the last event was lost")
+	}
 }

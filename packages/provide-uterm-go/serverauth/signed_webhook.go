@@ -80,14 +80,28 @@ func (w *SignedWebhook) Post(ctx context.Context, body []byte) (WebhookAnswer, e
 // an answer to another request, replayed, repeats another. The caller compares
 // them.
 func (w *SignedWebhook) PostOnce(ctx context.Context, body []byte, nonce string) (WebhookAnswer, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.URL, bytes.NewReader(body))
+	req, err := w.Request(ctx, body)
 	if err != nil {
 		return WebhookAnswer{}, err
 	}
-	req.Header = w.headers(body)
 	if nonce != "" {
 		req.Header.Set("X-Uterm-Nonce", nonce)
 	}
+	return w.Send(req)
+}
+
+// Request is a POST of body, signed as of now, to be sent with Send.
+func (w *SignedWebhook) Request(ctx context.Context, body []byte) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.URL, bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	req.Header = w.headers(body)
+	return req, nil
+}
+
+// Send sends a Request, and returns what Post does.
+func (w *SignedWebhook) Send(req *http.Request) (WebhookAnswer, error) {
 	answer, err := w.client.Exchange(req)
 	if err != nil {
 		return WebhookAnswer{}, err

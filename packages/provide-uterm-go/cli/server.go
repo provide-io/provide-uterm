@@ -52,6 +52,9 @@ type serverBundle struct {
 	stopPam func()
 	// closeAudit stores the head of the audit log.
 	closeAudit func()
+	// telemetry has events left to deliver when everything else has ended; nil
+	// without a webhook for them.
+	telemetry *server.TelemetryWebhook
 }
 
 // newServerCmd registers the `server` subcommand — the primary command. It
@@ -198,8 +201,9 @@ func buildServerFromConfig(
 		behavior = webhook
 	}
 	var telemetry hub.TelemetrySink
-	if webhook := server.NewTelemetryWebhook(cfg, guard.Guard, clock.Wall, logger); webhook != nil {
-		telemetry = webhook
+	telemetryWebhook := server.NewTelemetryWebhook(cfg, guard.Guard, clock.Wall, logger)
+	if telemetryWebhook != nil {
+		telemetry = telemetryWebhook
 	}
 	registry := NewSessionRegistry(cfg)
 	h := hub.NewTermHub(hub.TermHubConfig{
@@ -370,6 +374,7 @@ func buildServerFromConfig(
 		srv: srv, hub: h, engine: engine, cfg: cfg,
 		logger: logger, devToken: devToken, registry: registry,
 		webhooks: webhooks, tunnelStore: tunnelStore, stopPam: stopPam, closeAudit: closeAudit,
+		telemetry: telemetryWebhook,
 	}, nil
 }
 
@@ -383,6 +388,7 @@ func (b *serverBundle) shutdown() error {
 	b.stopPam()
 	b.registry.Shutdown(ctx)
 	b.webhooks.Shutdown()
+	b.telemetry.Drain()
 	b.closeAudit()
 	return b.engine.Close(ctx)
 }
