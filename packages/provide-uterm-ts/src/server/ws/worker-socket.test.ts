@@ -6,6 +6,8 @@
 /** What the hub makes of a worker that connects, and of what it sends. */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { workerArrival } from "../../hub/index.ts";
+import type { Logger } from "../../telemetry/index.ts";
 import { loadGolden } from "../../testing/golden.ts";
 import { FakeSocket, joinBrowser, joinWorker, settled, WORKER_TOKEN } from "../../testing/socket-harness.ts";
 import { SessionHub, type SessionHubOptions } from "../session-hub.ts";
@@ -19,6 +21,16 @@ const { worker_admission: ADMISSION } = loadGolden<{
     worker: boolean;
   }[];
 }>("security_identity_golden.json");
+
+const {
+  worker: FRAMES,
+  still_here: STILL_HERE,
+  now: NOW,
+} = loadGolden<{
+  worker: { name: string; payload: string; closed: number | null; viewer: Record<string, unknown>[] }[];
+  still_here: string;
+  now: number;
+}>("workerframes_golden.json");
 
 /** A hub, and what it counted. */
 function build(options: SessionHubOptions = {}) {
@@ -62,6 +74,21 @@ describe("letting a worker in", () => {
     ["Basic x", ""],
   ])("reads the credential in %j", (header, token) => {
     expect(presentedWorkerToken(header)).toBe(token);
+  });
+
+  it("leaves the newer of two connections in place, whichever is ready first", async () => {
+    const info = vi.fn();
+    const { hub } = build({ logger: { info } as unknown as Logger });
+    const older = workerArrival();
+    const newer = await joinWorker(hub);
+    const late = new FakeSocket().serve((connection) =>
+      serveWorker(hub, "w1", connection, `Bearer ${WORKER_TOKEN}`, older),
+    );
+    await settled();
+    expect(late.closed).toEqual({ code: 1000, reason: "" });
+    expect(info).toHaveBeenCalledWith({ worker_id: "w1" }, "worker_replaced_before_registration");
+    expect(hub.registry.get("w1")?.workerWs).toBe(newer);
+    await newer.leave();
   });
 
   it("refuses one more than the hub holds", async () => {
@@ -197,5 +224,32 @@ describe("a worker that is connected", () => {
     await worker.leave();
     await browser.leave();
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("a frame no worker should send", () => {
+  // An integer past the largest double is infinite here, where Python reads all
+  // of its digits, and a stream with an infinite number in it is closed.
+  const unlike = FRAMES.map((row) =>
+    row.name === "a time beyond a double" ? { ...row, closed: 1003, viewer: [] } : row,
+  );
+  it.each(unlike)("$name", async ({ payload, closed, viewer }) => {
+    const { hub } = build({ wallNow: () => NOW });
+    const worker = await joinWorker(hub);
+    const browser = await joinBrowser(hub, { role: "operator" });
+    browser.news();
+    const length = new TextEncoder().encode(payload).length.toString(16).padStart(8, "0");
+    await worker.type(`\x10\x02${length}:${payload}`);
+    await worker.type(STILL_HERE);
+    const seen = browser.news();
+    expect(worker.closed?.code ?? null).toBe(closed);
+    if (closed === null) {
+      expect(seen.pop()).toEqual({ type: "data", data: STILL_HERE });
+    } else {
+      expect(seen.pop()?.type).toBe("worker_disconnected");
+    }
+    expect(seen).toEqual(viewer);
+    await worker.leave();
+    await browser.leave();
   });
 });

@@ -11,7 +11,7 @@
  */
 
 import { ControlFrameDecoder, ControlFrameProtocolError, encodeControlFrame } from "../../control-channel/index.ts";
-import { WorkerCapacityError } from "../../hub/index.ts";
+import { WorkerCapacityError, WorkerReplacedError } from "../../hub/index.ts";
 import type { SessionHub } from "../session-hub.ts";
 import { acceptWorkerFrame, acceptWorkerOutput, InvalidWorkerFrameError } from "../worker-inbound.ts";
 import { workerJoined, workerLeft } from "../worker-presence.ts";
@@ -29,6 +29,7 @@ export async function serveWorker(
   workerId: string,
   connection: SocketConnection,
   authorization: string | null,
+  arrival?: number,
 ): Promise<void> {
   if (!hub.admitsWorker(presentedWorkerToken(authorization))) {
     connection.close(1008, "authentication required");
@@ -36,8 +37,13 @@ export async function serveWorker(
   }
   let wasHijacked: boolean;
   try {
-    wasHijacked = hub.connections.registerWorker(workerId, connection);
+    wasHijacked = hub.connections.registerWorker(workerId, connection, arrival);
   } catch (error) {
+    if (error instanceof WorkerReplacedError) {
+      hub.logger.info({ worker_id: workerId }, "worker_replaced_before_registration");
+      connection.close(1000);
+      return;
+    }
     if (!(error instanceof WorkerCapacityError)) {
       throw error;
     }

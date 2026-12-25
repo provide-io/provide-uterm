@@ -72,6 +72,27 @@ function flagOf(message: Record<string, unknown>, field: string, absent: boolean
   return message[field] === undefined ? absent : Boolean(message[field]);
 }
 
+/** Half a character: with the `u` flag a pair of them is one that is whole. */
+const LONE_SURROGATE = /\p{Cs}/u;
+
+/**
+ * Refuse what no viewer can be sent, for one of them would be the first to
+ * notice: a number that is none, and half a character, which JSON has an escape
+ * for and UTF-8 nothing.
+ */
+function sendable(frame: Record<string, unknown>): Record<string, unknown> {
+  JSON.stringify(frame, (name, value: unknown) => {
+    if (typeof value === "number" && !Number.isFinite(value)) {
+      throw new InvalidWorkerFrameError("a number that is not finite");
+    }
+    if (LONE_SURROGATE.test(name) || (typeof value === "string" && LONE_SURROGATE.test(value))) {
+      throw new InvalidWorkerFrameError("half a character");
+    }
+    return value;
+  });
+  return frame;
+}
+
 /** An integer as the reference's models read one: whole numbers, flags and digits. */
 function wholeNumber(value: unknown): number | undefined {
   const read = typeof value === "string" && /^\s*[+-]?\d+\s*$/.test(value) ? Number(value) : value;
@@ -116,7 +137,7 @@ export function workerSnapshotFrame(message: Record<string, unknown>, now: numbe
   if (rawTail !== null && typeof rawTail !== "string") {
     throw new InvalidWorkerFrameError("raw_tail: not a text");
   }
-  return makeSnapshotFrame({
+  const frame = makeSnapshotFrame({
     screen: textOf(message, "screen"),
     cursor: cursorOf(message) as SnapshotFrameArgs["cursor"],
     cols: safeInt(message.cols, DEFAULT_COLS, { minVal: 1 }),
@@ -131,7 +152,8 @@ export function workerSnapshotFrame(message: Record<string, unknown>, now: numbe
     chunksRead: optionalInt(message.chunks_read),
     bytesRead: optionalInt(message.bytes_read),
     ts: safeFloat(message.ts, now),
-  }) as unknown as Record<string, unknown>;
+  });
+  return sendable(frame as unknown as Record<string, unknown>);
 }
 
 /** Output of the terminal: to every browser, and into the events. */
@@ -201,11 +223,11 @@ export async function acceptWorkerFrame(
         raw: message.raw ?? null,
         ts: safeFloat(message.ts, now),
       });
-      await hub.router.broadcast(workerId, frame as unknown as Record<string, unknown>);
+      await hub.router.broadcast(workerId, sendable(frame as unknown as Record<string, unknown>));
       return undefined;
     }
     case "status": {
-      const status = coerceWorkerStatusFrame({ ts: now, ...message });
+      const status = sendable(coerceWorkerStatusFrame({ ts: now, ...message }));
       await hub.router.broadcast(workerId, status);
       await hub.appendEvent(workerId, "worker_status", { status });
       return undefined;

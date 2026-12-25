@@ -5,7 +5,7 @@
 
 /** The two terminal sockets: the one workers connect to, and the one browsers do. */
 
-import type { BrowserRole, ResumeSession } from "../hub/index.ts";
+import { type BrowserRole, type ResumeSession, workerArrival } from "../hub/index.ts";
 import type { ServerPrincipal } from "../serverauth/index.ts";
 import { browserRoleFor, canReadSession, isAdmin } from "./authorization.ts";
 import { type AppServices, malformedId, type RouteCall, type ServerFeature } from "./feature.ts";
@@ -51,9 +51,10 @@ export function resumesInto(registry: SessionRegistry, { workerId, createdAt }: 
 
 function openWorker(app: AppServices, { params, request }: RouteCall): SocketHandler | Response {
   const workerId = params.worker_id as string;
+  const arrival = workerArrival();
   return (
     malformedId(workerId) ??
-    ((connection) => serveWorker(app.hub, workerId, connection, request.headers.get("authorization")))
+    ((connection) => serveWorker(app.hub, workerId, connection, request.headers.get("authorization"), arrival))
   );
 }
 

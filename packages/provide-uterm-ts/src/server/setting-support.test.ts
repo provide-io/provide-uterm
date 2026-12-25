@@ -152,7 +152,7 @@ describe("a setting that must not be ignored", () => {
     const document = {
       server: { title: "x" },
       recording: { retention_s: 60 },
-      audit: { chain_enabled: true, chain_file: "/a" },
+      control_plane: { backend: "sqlite", database_url: "sqlite:///x" },
     };
     let message = "";
     try {
@@ -161,7 +161,7 @@ describe("a setting that must not be ignored", () => {
       ({ message } = error as Error);
     }
     expect(message.split("\n").map((line) => line.split(":")[0])).toEqual([
-      "audit.chain_enabled",
+      "control_plane.backend",
       "recording.retention_s",
     ]);
     expect(warn).not.toHaveBeenCalled();
