@@ -9,6 +9,7 @@
 #![allow(clippy::unwrap_used, clippy::panic)]
 
 use std::future::Future;
+use std::net::Ipv4Addr;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -174,6 +175,7 @@ async fn failures_read_as_in_the_reference() {
     let quiet = transport.receive(1, Duration::from_millis(20)).await;
     assert_eq!(quiet.unwrap(), b"");
     assert!(transport.is_connected(), "a timeout is not a close");
+    assert_eq!(transport.peer_ip(), Some(Ipv4Addr::LOCALHOST.into()));
     drop(peer);
     let error = transport.receive(1, SOON).await.unwrap_err();
     let want = &failures["receive_closed"]["message"];
@@ -192,6 +194,7 @@ async fn failures_read_as_in_the_reference() {
     );
     let error = transport.send(b"x").await.unwrap_err();
     assert!(matches!(error, TransportError::NotConnected));
+    assert_eq!(transport.peer_ip(), None);
 }
 
 #[tokio::test]

@@ -4,12 +4,9 @@
 //! The connectors that dial a remote host: telnet, SSH and WebSocket.
 //!
 //! The target is checked against [`peer`](super::peer) as it is dialed, a name
-//! by every address it resolves to. Telnet also checks the address it reached.
-//! The SSH and WebSocket transports do not tell theirs, so a name that
-//! resolves to something else within the instant between the check and the
-//! dialing is not caught; the server's own check at creation has the same gap,
-//! only longer. Dialing the checked address instead would undo TLS and host
-//! key verification.
+//! by every address it resolves to, and so is the address it reached: a name
+//! that resolves to something else within the instant between the check and the
+//! dialing is caught before anything is read from the connection.
 
 use std::net::IpAddr;
 use std::sync::Arc;
@@ -34,11 +31,9 @@ type Built = Result<TransportConnector, ConnectorError>;
 
 const DEFAULT_SSH_USER: &str = "guest";
 
-/// A transport that may know the address it reached.
+/// A transport that knows the address it reached.
 pub(super) trait Dialer: ConnectionTransport + 'static {
-    fn peer(&self) -> Option<IpAddr> {
-        None
-    }
+    fn peer(&self) -> Option<IpAddr>;
 }
 
 impl Dialer for TelnetTransport {
@@ -47,8 +42,17 @@ impl Dialer for TelnetTransport {
     }
 }
 
-impl Dialer for SshTransport {}
-impl Dialer for WebSocketTransport {}
+impl Dialer for SshTransport {
+    fn peer(&self) -> Option<IpAddr> {
+        self.peer_ip()
+    }
+}
+
+impl Dialer for WebSocketTransport {
+    fn peer(&self) -> Option<IpAddr> {
+        self.peer_ip()
+    }
+}
 
 /// Where to, how, and whether internal addresses are off limits.
 pub(super) struct Target {
