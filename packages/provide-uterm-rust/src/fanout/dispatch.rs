@@ -56,7 +56,7 @@ impl FanOutController {
         };
         let timings = (quiesce_ms, max_response_ms);
         if let Some(stopped) = self
-            .consult_gate(group_id, command, principal, timings)
+            .consult_gate(&snapshot.group, command, principal, timings)
             .await
         {
             return stopped;
