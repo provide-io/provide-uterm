@@ -10,11 +10,20 @@ use serde_json::{Map, Value};
 use tokio_util::sync::CancellationToken;
 
 use super::console::printable;
-use super::stubs::token_file_default;
 use super::CliError;
+use crate::defaults::token_file;
 use crate::tunnelclient::{
     create_tunnel, read_tunnel_token, resolve_ws_endpoint, Client, TunnelInfo,
 };
+
+/// The default of `--token-file`, or a relative path when there is no home
+/// directory.
+fn token_file_default() -> String {
+    token_file().map_or_else(
+        |_| ".uterm/session_token".to_owned(),
+        |path| path.to_string_lossy().into_owned(),
+    )
+}
 
 /// The bearer token of a tunnel server. No `Debug`: it holds the token.
 #[derive(Args)]

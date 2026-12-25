@@ -5,7 +5,7 @@
 """What a scenario's expectations mean.
 
 Drivers observe; the harness judges. This module is the whole of the judging,
-so that four languages cannot disagree about what an expectation *means* —
+so that five languages cannot disagree about what an expectation *means* —
 only about what their server actually did.
 
 Two readings matter more than they look:

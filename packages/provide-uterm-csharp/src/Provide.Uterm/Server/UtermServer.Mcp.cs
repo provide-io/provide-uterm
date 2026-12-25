@@ -133,9 +133,11 @@ public sealed class McpToolsTarget
                             worker_id = new { type = "string" },
                             hijack_id = new { type = "string" },
                             mode = new { type = "string", @default = "snapshot" },
+                            output = new { type = "string", @default = "text" },
                             wait_ms = new { type = "integer", @default = 1500 },
                             after_seq = new { type = "integer", @default = 0 },
-                            limit = new { type = "integer", @default = 200 }
+                            limit = new { type = "integer", @default = 200 },
+                            tail_lines = new { type = "integer" }
                         },
                         required = new[] { "worker_id", "hijack_id" }
                     }
@@ -188,92 +190,99 @@ public sealed class McpToolsTarget
     [JsonRpcMethod("tools/call")]
     public async Task<object> CallTool(string name, JsonElement arguments, CancellationToken ct)
     {
-        try 
+        Dictionary<string, object?> result;
+        try
         {
-            Dictionary<string, object?> data;
-            
-            string workerId = arguments.TryGetProperty("worker_id", out var w) ? w.GetString()! : "";
-            string hijackId = arguments.TryGetProperty("hijack_id", out var h) ? h.GetString()! : "";
-
-            switch (name)
-            {
-                case "hijack_begin":
-                    int leaseS = arguments.TryGetProperty("lease_s", out var ls) ? ls.GetInt32() : 90;
-                    string owner = arguments.TryGetProperty("owner", out var o) ? o.GetString()! : "operator";
-                    data = await _client.Acquire(workerId, owner, leaseS, ct).ConfigureAwait(false);
-                    break;
-                case "hijack_heartbeat":
-                    int leaseS2 = arguments.TryGetProperty("lease_s", out var ls2) ? ls2.GetInt32() : 90;
-                    data = await _client.Heartbeat(workerId, hijackId, leaseS2, ct).ConfigureAwait(false);
-                    break;
-                case "hijack_read":
-                    string mode = arguments.TryGetProperty("mode", out var m) ? m.GetString()! : "snapshot";
-                    if (mode == "events")
-                    {
-                        int afterSeq = arguments.TryGetProperty("after_seq", out var a) ? a.GetInt32() : 0;
-                        int limit = arguments.TryGetProperty("limit", out var lim) ? lim.GetInt32() : 200;
-                        data = await _client.Events(workerId, hijackId, afterSeq, limit, ct).ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        int waitMs = arguments.TryGetProperty("wait_ms", out var wms) ? wms.GetInt32() : 1500;
-                        data = await _client.Snapshot(workerId, hijackId, waitMs, ct).ConfigureAwait(false);
-                    }
-                    break;
-                case "hijack_send":
-                    string keys = arguments.TryGetProperty("keys", out var k) ? k.GetString()! : "";
-                    string? expectPromptId = arguments.TryGetProperty("expect_prompt_id", out var p) ? p.GetString() : null;
-                    string? expectRegex = arguments.TryGetProperty("expect_regex", out var r) ? r.GetString() : null;
-                    int timeoutMs = arguments.TryGetProperty("timeout_ms", out var t) ? t.GetInt32() : 2000;
-                    int pollIntervalMs = arguments.TryGetProperty("poll_interval_ms", out var pi) ? pi.GetInt32() : 120;
-                    
-                    data = await _client.Send(workerId, hijackId, Provide.Uterm.Sanitizer.KeystrokeSanitizer.PrepareKeystrokes(keys), expectPromptId, expectRegex, timeoutMs, pollIntervalMs, ct).ConfigureAwait(false);
-                    break;
-                case "hijack_step":
-                    data = await _client.Step(workerId, hijackId, ct).ConfigureAwait(false);
-                    break;
-                case "hijack_release":
-                    data = await _client.Release(workerId, hijackId, ct).ConfigureAwait(false);
-                    break;
-                default:
-                    throw new Exception($"Unknown tool: {name}");
-            }
-
-            data["success"] = true;
-            return new {
-                content = new[] {
-                    new {
-                        type = "text",
-                        text = JsonSerializer.Serialize(data)
-                    }
-                }
-            };
+            result = await RunToolAsync(name, new ToolArguments(arguments), ct).ConfigureAwait(false);
         }
-        catch (Provide.Uterm.Client.ApiException ex)
+        catch (ApiException ex)
         {
-            var errData = new Dictionary<string, object?> { ["success"] = false, ["error"] = ex.Message, ["status"] = (int)ex.StatusCode };
-            return new {
-                content = new[] {
-                    new {
-                        type = "text",
-                        text = JsonSerializer.Serialize(errData)
-                    }
-                },
-                isError = true
-            };
+            result = Result(false, ex.Body as Dictionary<string, object?> ?? new() { ["raw"] = ex.Body ?? "" });
         }
         catch (Exception ex)
         {
-            var errData = new Dictionary<string, object?> { ["success"] = false, ["error"] = ex.Message };
-            return new {
-                content = new[] {
-                    new {
-                        type = "text",
-                        text = JsonSerializer.Serialize(errData)
-                    }
-                },
-                isError = true
-            };
+            result = Result(false, new() { ["error"] = ex.Message });
         }
+
+        var content = new[] { new { type = "text", text = JsonSerializer.Serialize(result) } };
+        return result["success"] is true ? new { content } : new { content, isError = true };
+    }
+
+    private async Task<Dictionary<string, object?>> RunToolAsync(string name, ToolArguments args, CancellationToken ct)
+    {
+        var workerId = args.Text("worker_id") ?? "";
+        var hijackId = args.Text("hijack_id") ?? "";
+        if (name == "hijack_begin")
+        {
+            return McpGuards.RejectBadIds((workerId, "worker_id")) ?? Result(true, await _client.Acquire(
+                workerId, args.Text("owner") ?? "operator", args.Number("lease_s") ?? 90, ct).ConfigureAwait(false));
+        }
+
+        if (name is not ("hijack_heartbeat" or "hijack_read" or "hijack_send" or "hijack_step" or "hijack_release"))
+        {
+            throw new ArgumentException($"Unknown tool: {name}");
+        }
+
+        if (McpGuards.RejectBadIds((workerId, "worker_id"), (hijackId, "hijack_id")) is { } badId)
+        {
+            return badId;
+        }
+
+        switch (name)
+        {
+            case "hijack_heartbeat":
+                return Result(true, await _client.Heartbeat(
+                    workerId, hijackId, args.Number("lease_s") ?? 90, ct).ConfigureAwait(false));
+            case "hijack_read" when args.Text("mode") == "events":
+                return Result(true, await _client.Events(
+                    workerId, hijackId, args.Number("after_seq") ?? 0, args.Number("limit") ?? 200, ct).ConfigureAwait(false));
+            case "hijack_read":
+                var read = Result(true, await _client.Snapshot(
+                    workerId, hijackId, args.Number("wait_ms") ?? 1500, ct).ConfigureAwait(false));
+                if (read.GetValueOrDefault("snapshot") is Dictionary<string, object?> { Count: > 0 } snapshot)
+                {
+                    read["snapshot"] = McpGuards.CleanSnapshot(
+                        snapshot, args.Text("output") ?? "text", args.Number("tail_lines"));
+                }
+
+                return read;
+            case "hijack_send":
+                var expectRegex = args.Text("expect_regex");
+                return McpGuards.RejectBadPattern(expectRegex) ?? Result(true, await _client.Send(
+                    workerId,
+                    hijackId,
+                    Sanitizer.KeystrokeSanitizer.PrepareKeystrokes(args.Text("keys") ?? ""),
+                    args.Text("expect_prompt_id"),
+                    expectRegex,
+                    args.Number("timeout_ms") ?? 2000,
+                    args.Number("poll_interval_ms") ?? 120,
+                    ct).ConfigureAwait(false));
+            case "hijack_step":
+                return Result(true, await _client.Step(workerId, hijackId, ct).ConfigureAwait(false));
+            default:
+                return Result(true, await _client.Release(workerId, hijackId, ct).ConfigureAwait(false));
+        }
+    }
+
+    private static Dictionary<string, object?> Result(bool ok, Dictionary<string, object?> data)
+    {
+        var result = new Dictionary<string, object?> { ["success"] = ok };
+        foreach (var (key, value) in data)
+        {
+            result[key] = value;
+        }
+
+        return result;
+    }
+
+    /// <summary>A tool call's arguments, where one that is null is one not given.</summary>
+    private readonly record struct ToolArguments(JsonElement Arguments)
+    {
+        public string? Text(string name) => Given(name)?.GetString();
+
+        public int? Number(string name) => Given(name)?.GetInt32();
+
+        private JsonElement? Given(string name) =>
+            Arguments.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null ? value : null;
     }
 }

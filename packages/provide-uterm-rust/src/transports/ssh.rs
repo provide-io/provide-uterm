@@ -3,6 +3,7 @@
 
 //! SSH client (port of `transports/ssh.go`): a PTY with an interactive shell.
 
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -51,6 +52,7 @@ pub struct SshTransport {
 struct Connection {
     /// Keeps the session alive, and says goodbye.
     session: Handle<ClientHandler>,
+    peer_ip: Option<IpAddr>,
     writer: ChannelWriteHalf<Msg>,
     rx: AsyncMutex<Rx>,
     over: Arc<CloseSignal>,
@@ -324,6 +326,7 @@ async fn confirm(channel: &mut Channel<Msg>, early: &mut Vec<u8>) -> Result<(), 
 
 struct Shell {
     session: Handle<ClientHandler>,
+    peer_ip: Option<IpAddr>,
     channel: Channel<Msg>,
     early: Vec<u8>,
     lost: Arc<Mutex<Option<TransportClose>>>,
@@ -346,6 +349,7 @@ async fn open(
     let mut config = client::Config::default();
     config.preferred = preferred_algorithms();
     let stream = dial(host, port, target).await?;
+    let peer_ip = stream.peer_addr().ok().map(|addr| addr.ip());
     let mut session = client::connect_stream(Arc::new(config), stream, handler)
         .await
         .map_err(|error| match error {
@@ -380,6 +384,7 @@ async fn open(
     let channel = shell.await.map_err(|error| failed(target, error))?;
     Ok(Shell {
         session,
+        peer_ip,
         channel,
         early,
         lost,
@@ -391,6 +396,12 @@ impl SshTransport {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The address the connection reached, `None` when not connected.
+    #[must_use]
+    pub fn peer_ip(&self) -> Option<IpAddr> {
+        lock(&self.connection).as_ref().and_then(|c| c.peer_ip)
     }
 
     /// Resizes the remote PTY.
@@ -528,6 +539,7 @@ impl ConnectionTransport for SshTransport {
             ));
             let connection = Arc::new(Connection {
                 session: shell.session,
+                peer_ip: shell.peer_ip,
                 writer,
                 rx: AsyncMutex::new(Rx {
                     chunks,

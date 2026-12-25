@@ -81,10 +81,6 @@ public static class ControlChannelCodec
             case float f:
                 writer.WriteNumberValue(f);
                 break;
-            case double d when double.IsInfinity(d):
-                // What json.dumps prints. It is not JSON, so the writer cannot check it.
-                writer.WriteRawValue(d > 0 ? "Infinity" : "-Infinity", skipInputValidation: true);
-                break;
             case double d:
                 writer.WriteNumberValue(d);
                 break;

@@ -172,10 +172,13 @@ public sealed class ControlPlaneGraphicalTargetRegistry : IGraphicalTargetRegist
             }
 
             clone.Validate();
-            if (_static.ContainsKey(clone.TargetId))
+            if (_static.TryGetValue(clone.TargetId, out var seeded))
             {
-                throw new GraphicalTargetException(
-                    GraphicalTargetErrorCode.Immutable, "static graphical target is immutable");
+                throw scope.Permits(seeded.TenantId)
+                    ? new GraphicalTargetException(
+                        GraphicalTargetErrorCode.Immutable, "static graphical target is immutable")
+                    : new GraphicalTargetException(
+                        GraphicalTargetErrorCode.Forbidden, "graphical target tenant scope denied");
             }
 
             var store = _engine.GraphicalTargets();

@@ -8,6 +8,7 @@
 // Reason: a test asserts by panicking, in its helpers as in its test functions.
 #![allow(clippy::unwrap_used, clippy::panic)]
 
+use std::net::Ipv4Addr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -294,6 +295,7 @@ async fn a_session_opens_a_pty_and_carries_data() {
         ..options()
     };
     let transport = try_connect(server.port, &options).await.unwrap();
+    assert_eq!(transport.peer_ip(), Some(Ipv4Addr::LOCALHOST.into()));
     let pty = server.event("pty").await;
     let modes = "[(ECHO, 1), (TTY_OP_ISPEED, 14400), (TTY_OP_OSPEED, 14400)]";
     assert_eq!(pty, format!("pty xterm-256color 132x43 {modes}"));
@@ -307,6 +309,7 @@ async fn a_session_opens_a_pty_and_carries_data() {
     transport.disconnect().await.unwrap();
     server.event("channel closed").await;
     assert!(!transport.is_connected());
+    assert_eq!(transport.peer_ip(), None);
     let error = transport.send(b"x").await.unwrap_err();
     assert!(matches!(error, TransportError::NotConnected));
 }

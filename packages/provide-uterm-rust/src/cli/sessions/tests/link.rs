@@ -1,0 +1,260 @@
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Go `registry_worker_test.go` and `session_worker_test.go`: a session as a
+//! worker of the hub, whose end of the connection the test holds.
+
+use futures_util::{SinkExt as _, StreamExt as _};
+use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::{accept_hdr_async, WebSocketStream};
+
+use super::*;
+use crate::controlchannel::{encode_terminal_data, Chunk, Decoder};
+
+/// The hub's end of a worker's connection.
+struct Attached {
+    socket: WebSocketStream<TcpStream>,
+    decoder: Decoder,
+    pending: Vec<Chunk>,
+    path: String,
+    authorization: String,
+}
+
+async fn attached(hub: &TcpListener) -> Attached {
+    let (socket, _) = within(hub.accept()).await.expect("a worker");
+    let mut seen = (String::new(), String::new());
+    #[allow(clippy::result_large_err)] // the callback's signature is tungstenite's.
+    let note = |request: &Request, response: Response| -> Result<Response, ErrorResponse> {
+        let auth = request.headers().get("authorization");
+        let auth = auth.and_then(|v| v.to_str().ok()).unwrap_or_default();
+        seen = (request.uri().to_string(), auth.to_owned());
+        Ok(response)
+    };
+    let socket = within(accept_hdr_async(socket, note)).await;
+    Attached {
+        socket: socket.expect("a handshake"),
+        decoder: Decoder::default(),
+        pending: Vec::new(),
+        path: seen.0,
+        authorization: seen.1,
+    }
+}
+
+impl Attached {
+    /// The next control message of this type that `wanted` accepts.
+    async fn next(
+        &mut self,
+        kind: &str,
+        wanted: impl Fn(&Map<String, Value>) -> bool,
+    ) -> Map<String, Value> {
+        within(async {
+            loop {
+                while !self.pending.is_empty() {
+                    if let Chunk::Control(frame) = self.pending.remove(0) {
+                        if frame["type"] == kind && wanted(&frame) {
+                            return frame;
+                        }
+                    }
+                }
+                let message = self.socket.next().await.expect("open").expect("a message");
+                let text = match message {
+                    Message::Text(text) => text.as_str().to_owned(),
+                    Message::Binary(raw) => raw.iter().map(|b| char::from(*b)).collect(),
+                    _ => continue,
+                };
+                self.pending = self.decoder.feed(&text).expect("frames");
+            }
+        })
+        .await
+    }
+
+    async fn hello(&mut self) -> Map<String, Value> {
+        self.next("worker_hello", |_| true).await
+    }
+
+    /// Types into the session.
+    async fn send(&mut self, keys: &str) {
+        let text = encode_terminal_data(keys);
+        self.socket.send(text.into()).await.expect("sent");
+    }
+
+    /// Waits for the worker to go.
+    async fn gone(mut self) {
+        within(async { while let Some(Ok(_)) = self.socket.next().await {} }).await;
+    }
+}
+
+/// A hub to dial, and sessions that do.
+async fn linked(rig: &Rig) -> TcpListener {
+    let hub = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let address = hub.local_addr().expect("address");
+    rig.sessions.attach_to(
+        format!("http://{address}"),
+        Some("worker-secret".to_owned()),
+    );
+    hub
+}
+
+fn row(screen: &Map<String, Value>) -> &str {
+    let text = screen["screen"].as_str().expect("text");
+    text.lines().next().unwrap_or_default().trim_end()
+}
+
+#[tokio::test]
+async fn a_started_session_is_a_worker_until_it_stops() {
+    let (rig, host) = (rig(), Host::new().await);
+    let hub = linked(&rig).await;
+    rig.create(Value::Object(host.session("a"))).await;
+    rig.sessions.start("a").await.expect("started");
+    let mut peer = host.accept().await;
+    let mut worker = attached(&hub).await;
+    assert_eq!(worker.path, "/ws/worker/a/term");
+    assert_eq!(worker.authorization, "Bearer worker-secret");
+    assert_eq!(worker.hello().await["input_mode"], "open");
+    peer.write_all(b"welcome").await.expect("sent");
+    let screen = worker.next("snapshot", |s| row(s) == "welcome").await;
+    assert_eq!(screen["cols"], 80);
+    // Starting it again changes nothing.
+    rig.sessions.start("a").await.expect("started");
+    // What the hub sends is typed.
+    worker.send("hi\r").await;
+    typed(&mut peer, "hi").await;
+
+    rig.sessions.stop("a").await.expect("stopped");
+    worker.gone().await;
+}
+
+#[tokio::test]
+async fn a_deleted_session_leaves_the_hub() {
+    let (rig, host) = (rig(), Host::new().await);
+    let hub = linked(&rig).await;
+    rig.create(Value::Object(host.session("a"))).await;
+    rig.sessions.start("a").await.expect("started");
+    let _peer = host.accept().await;
+    let mut worker = attached(&hub).await;
+    worker.hello().await;
+    rig.sessions.delete("a").await.expect("deleted");
+    worker.gone().await;
+}
+
+/// Its viewers would otherwise see the old screen until there is output.
+#[tokio::test]
+async fn a_cleared_screen_is_sent_to_the_viewers() {
+    let (rig, host) = (rig(), Host::new().await);
+    let hub = linked(&rig).await;
+    rig.create(Value::Object(host.session("a"))).await;
+    rig.sessions.start("a").await.expect("started");
+    let mut peer = host.accept().await;
+    let mut worker = attached(&hub).await;
+    peer.write_all(b"secret stuff").await.expect("sent");
+    worker.next("snapshot", |s| row(s) == "secret stuff").await;
+    rig.sessions.clear("a").await.expect("cleared");
+    worker.next("snapshot", |s| row(s).is_empty()).await;
+    assert!(!rig.screen("a").await.contains("secret"));
+}
+
+/// The bridge of the first run would serve the terminal that is gone.
+#[tokio::test]
+async fn a_restarted_session_has_a_bridge_of_its_own() {
+    let (rig, host) = (rig(), Host::new().await);
+    let hub = linked(&rig).await;
+    rig.create(Value::Object(host.session("a"))).await;
+    rig.sessions.start("a").await.expect("started");
+    drop(host.accept().await);
+    let mut first = attached(&hub).await;
+    first.hello().await;
+    let entry = rig.sessions.inner.find("a").expect("there");
+    eventually("the upstream is gone", || {
+        entry.connector().is_some_and(|c| !c.is_connected())
+    })
+    .await;
+    rig.sessions.start("a").await.expect("started");
+    first.gone().await;
+    let mut peer = host.accept().await;
+    let mut second = attached(&hub).await;
+    peer.write_all(b"second run").await.expect("sent");
+    second.next("snapshot", |s| row(s) == "second run").await;
+}
+
+/// The mode a bridge was made with would undo the one set since.
+#[tokio::test]
+async fn a_worker_that_reconnects_says_the_mode_there_is_now() {
+    let (rig, host) = (rig(), Host::new().await);
+    let hub = linked(&rig).await;
+    let mut session = host.session("a");
+    session.insert("input_mode".to_owned(), "hijack".into());
+    rig.create(Value::Object(session)).await;
+    rig.sessions.start("a").await.expect("started");
+    let _peer = host.accept().await;
+    let mut worker = attached(&hub).await;
+    assert_eq!(worker.hello().await["input_mode"], "hijack");
+    rig.sessions.set_mode("a", "open").await.expect("set");
+    drop(worker);
+    within(async {
+        loop {
+            // The old bridge may get one more connection in.
+            let (socket, _) = hub.accept().await.expect("a worker");
+            let Ok(socket) = tokio_tungstenite::accept_async(socket).await else {
+                continue;
+            };
+            let mut worker = Attached {
+                socket,
+                decoder: Decoder::default(),
+                pending: Vec::new(),
+                path: String::new(),
+                authorization: String::new(),
+            };
+            let Some(Ok(Message::Text(text))) = worker.socket.next().await else {
+                continue;
+            };
+            worker.pending = worker.decoder.feed(text.as_str()).expect("frames");
+            if worker.hello().await["input_mode"] == "open" {
+                break;
+            }
+        }
+    })
+    .await;
+    assert!(rig.status("a").await.connected, "the terminal stayed");
+}
+
+/// An id the worker's endpoint cannot carry.
+#[tokio::test]
+async fn a_session_the_hub_cannot_reach_does_not_run() {
+    let (rig, host) = (rig(), Host::new().await);
+    let _hub = linked(&rig).await;
+    let id = "a".repeat(150);
+    rig.create(Value::Object(host.session(&id))).await;
+    let status = rig.sessions.start(&id).await.expect("an answer");
+    assert_eq!(status.lifecycle_state, SessionLifecycle::Stopped);
+    assert!(status.last_error.is_some());
+    // It hung up again.
+    let mut peer = host.accept().await;
+    let mut rest = Vec::new();
+    within(peer.read_to_end(&mut rest)).await.expect("closed");
+}
+
+#[tokio::test]
+async fn a_recorded_session_is_recorded_until_it_is_told_not_to() {
+    let mut config = config();
+    config.recording.enabled_by_default = true;
+    let rig = rig_with(&config, Setup::default());
+    let host = Host::new().await;
+    let hub = linked(&rig).await;
+    rig.create(Value::Object(host.session("a"))).await;
+    let status = rig.sessions.start("a").await.expect("started");
+    assert!(status.recording_enabled && status.recording_available);
+    let mut peer = host.accept().await;
+    let mut worker = attached(&hub).await;
+    worker.hello().await;
+    peer.write_all(b"on the record").await.expect("sent");
+    worker.next("snapshot", |s| row(s) == "on the record").await;
+    let off = object(json!({"recording_enabled": false}));
+    let status = rig.sessions.update("a", off).await.expect("changed");
+    assert!(!status.recording_enabled);
+    rig.sessions.stop("a").await.expect("stopped");
+    let query = recording::Query::default();
+    let events = rig.store.get_entries("a", &query).expect("events");
+    let text = serde_json::to_string(&events).expect("json");
+    assert!(text.contains("on the record"), "{text}");
+}

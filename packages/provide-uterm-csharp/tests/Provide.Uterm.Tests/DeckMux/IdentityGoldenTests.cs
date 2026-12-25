@@ -30,8 +30,8 @@ public sealed class IdentityGoldenTests
             .Single(row => row.GetProperty("name").GetString() == name).GetProperty("frame"));
 
     [Theory]
-    [InlineData("unsigned", 22)]
-    [InlineData("signed", 25)]
+    [InlineData("unsigned", 24)]
+    [InlineData("signed", 28)]
     public void Frames_parse_as_the_reference_parses_them(string family, int count)
     {
         var rows = Golden.GetProperty(family).EnumerateArray().ToList();

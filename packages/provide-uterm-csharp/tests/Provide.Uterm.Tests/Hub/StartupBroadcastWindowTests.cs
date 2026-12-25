@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Text.Json;
+using Provide.Uterm.ControlChannel;
 using Provide.Uterm.Hub;
 
 namespace Provide.Uterm.Tests.Hub;
@@ -49,6 +51,34 @@ public sealed class StartupBroadcastWindowTests
         browser.Messages
             .SelectMany(message => urls.Where(url => message.Contains(url, StringComparison.Ordinal)))
             .ToList();
+
+    /// <summary>
+    /// The rows of security_output_golden.json that a hub without an output policy
+    /// can replay. This port has no policy to redact with, on a live broadcast or on
+    /// a buffered one, so what is recorded under one has no counterpart here.
+    /// </summary>
+    [Fact]
+    public async Task WithoutAPolicyTheWindowReleasesWhatTheReferenceReleases()
+    {
+        var rows = JsonDocument.Parse(File.ReadAllText(TestData.PathTo("security_output_golden.json")))
+            .RootElement.GetProperty("startup_window").EnumerateArray().ToList();
+        Assert.Equal(6, rows.Count);
+        var row = Assert.Single(rows, r => r.GetProperty("policy").ValueKind == JsonValueKind.Null);
+
+        var (hub, browser) = Pending();
+        foreach (var frame in row.GetProperty("broadcast").EnumerateArray())
+        {
+            await hub.Conn.BroadcastToBrowsersAsync(WorkerId, ControlChannelCodec.JsonElementToDictionary(frame));
+        }
+
+        await hub.Conn.ActivateBrowserBroadcastsAsync(WorkerId, browser);
+
+        var decoder = new ControlFrameDecoder();
+        var sent = JsonSerializer.SerializeToElement(
+            browser.Messages.SelectMany(m => decoder.Feed(m)).Select(c => ((ControlChunk)c).Control));
+        // By value: a whole number leaves this port as 1 where Python writes 1.0.
+        Assert.True(JsonElement.DeepEquals(row.GetProperty("released"), sent), sent.GetRawText());
+    }
 
     [Fact]
     public async Task InspectFrameSentDuringStartupIsDeliveredOnActivation()

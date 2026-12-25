@@ -205,8 +205,7 @@ public sealed class DeckMuxWireGoldenTests
         }
     }
 
-    // Compared as text: the reference prints a number past the double range as a
-    // bare Infinity, which is not JSON, so the recorded frame cannot be parsed.
+    // Compared as text, because what matters is how each number is written.
     [Fact]
     public async Task Number_literals_survive_a_presence_update()
     {
@@ -292,8 +291,13 @@ public sealed class DeckMuxWireGoldenTests
             Assert.Null(user);
         }
 
-        Assert.False(store.Update("u1", new Dictionary<string, object?> { ["scroll_line"] = double.NaN }).Ok);
+        foreach (var number in new[] { double.NaN, double.PositiveInfinity, double.NegativeInfinity })
+        {
+            Assert.False(store.Update("u1", new Dictionary<string, object?> { ["cols"] = 9, ["scroll_line"] = number }).Ok);
+        }
+
         Assert.True(store.TryGet("u1", out var stored));
         Assert.Equal(0, stored!.ToDict()["scroll_line"]);
+        Assert.Equal(0, stored.ToDict()["cols"]);
     }
 }

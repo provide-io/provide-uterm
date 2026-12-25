@@ -16,16 +16,18 @@ mod auditcanonical;
 mod auditchain;
 mod auth;
 mod console;
+mod hosted;
 mod inspect;
 mod listen;
 mod proxy;
 mod recording_writer;
 mod root;
+mod server;
 mod session_recording;
 mod session_recording_settle;
+mod sessions;
 #[cfg(unix)]
 mod share;
-mod stubs;
 #[cfg(test)]
 mod testing;
 mod tunnel;
@@ -43,9 +45,14 @@ pub use auditchain::{
 };
 pub use auth::{build_authenticator, AuthBuildError};
 pub use console::Console;
+pub use hosted::{wait_ready, HostedOptions, HostedServer};
+pub(crate) use root::run_process;
 pub use root::{command, execute, run};
+pub use server::ServerArgs;
 pub use session_recording::{RecorderError, SessionRecorder};
-pub use stubs::ServerArgs;
+pub use sessions::{
+    create_definition, update_definition, HostedSessions, SessionParts, WeakSessions, MAX_SESSIONS,
+};
 pub use watch::{extract_tunnel_id, resolve_watch_server, watch_ws_url};
 pub use watchmodel::{parse_http_frames, Exchange, Key, Layout, WatchModel};
 pub use watchview::render;
@@ -62,7 +69,7 @@ pub enum CliError {
     /// The command ran and has already reported what it found.
     #[error("failed")]
     Reported,
-    /// This build has no such command.
+    /// This build has no such command or setting.
     #[error("{0} is not available in this build")]
     NotAvailable(&'static str),
     /// Any other refusal.

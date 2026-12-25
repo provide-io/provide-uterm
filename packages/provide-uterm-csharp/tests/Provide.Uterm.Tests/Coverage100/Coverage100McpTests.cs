@@ -102,11 +102,11 @@ public sealed class Coverage100McpTests
             Assert.True(begun.GetProperty("success").GetBoolean());
             var id = begun.GetProperty("hijack_id").GetString()!;
 
-            // A second lease on the same worker is refused by the API: an error result with its status.
+            // A second lease on the same worker is refused by the API: an error result with its body.
             var (busyErr, busy) = await CallAsync(rpc, "hijack_begin", new { worker_id = session, lease_s = 30, owner = "other" });
             Assert.True(busyErr);
             Assert.False(busy.GetProperty("success").GetBoolean());
-            Assert.Equal(409, busy.GetProperty("status").GetInt32());
+            Assert.Contains("already hijacked", busy.GetProperty("error").GetString(), StringComparison.OrdinalIgnoreCase);
 
             foreach (var (tool, args) in new (string, object)[]
             {
@@ -149,7 +149,7 @@ public sealed class Coverage100McpTests
         {
             var (err, body) = await CallAsync(rpc, "hijack_begin", new { worker_id = C100Server.Session });
             Assert.True(err);
-            Assert.Equal(401, body.GetProperty("status").GetInt32());
+            Assert.Equal("authentication required", body.GetProperty("detail").GetString());
         }
     }
 }

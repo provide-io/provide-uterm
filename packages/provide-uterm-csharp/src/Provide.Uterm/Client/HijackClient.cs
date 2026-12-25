@@ -76,9 +76,12 @@ public sealed class HijackClient : IDisposable
     public static HijackClient CreateWithBearer(string baseUrl, string token, string? entityPrefix = null) =>
         WithBearer(baseUrl, token, entityPrefix);
 
+    /// <summary>Whether <paramref name="value"/> is a single path segment that names nothing special.</summary>
+    internal static bool IsSafeId(string value) => value is not ("." or "..") && SafeIdPattern.IsMatch(value);
+
     private static string SafeId(string value, string kind)
     {
-        if (string.IsNullOrEmpty(value) || value is "." or ".." || !SafeIdPattern.IsMatch(value))
+        if (!IsSafeId(value))
         {
             throw new ArgumentException($"invalid {kind}: \"{value}\"");
         }

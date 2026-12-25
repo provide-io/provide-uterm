@@ -6,6 +6,8 @@
 using System.Net.WebSockets;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
+using FxSsh.Services;
 using Provide.Uterm.Auth;
 using Provide.Uterm.Cli;
 using Provide.Uterm.ControlChannel;
@@ -156,6 +158,64 @@ public sealed class SshGatewayIdentityTests : IDisposable
         Assert.Equal("alice", resolver.Resolved[0]);
         Assert.Null(resolver.Resolved[^1]);
         Assert.Equal(["hello"], frames.Select(f => f["type"]));
+    }
+
+    // Every request sequence of testdata/security_identity_golden.json, given to
+    // the gateway as FxSsh gives it one: each key offer asks, and success is
+    // reported only for a password or a signature that verified. FxSsh has no
+    // keyboard-interactive, so that request never reaches the gateway.
+    [Fact]
+    public void Only_a_key_that_signed_the_session_gives_an_identity()
+    {
+        using var golden = JsonDocument.Parse(File.ReadAllText(TestData.PathTo("security_identity_golden.json")));
+        var rows = golden.RootElement.GetProperty("ssh_gateway").EnumerateArray().ToList();
+        Assert.Equal(11, rows.Count);
+        foreach (var row in rows)
+        {
+            var name = row.GetProperty("name").GetString();
+            var gateway = new SshWsGateway(
+                "ws://unused.test/ws", keyResolver: row.GetProperty("resolver").GetBoolean() ? new NamedKeys() : null);
+            var auth = new SshWsGateway.SessionAuth(gateway);
+            foreach (var request in row.GetProperty("requests").EnumerateArray().Select(r => r.GetString()!.Split(':')))
+            {
+                if (request[0] == "keyboard-interactive")
+                {
+                    continue;
+                }
+
+                var accepted = auth.Offer(request[0] == "password"
+                    ? new UserAuthArgs(null!, "user", "anything")
+                    : new UserAuthArgs(null!, "user", "ssh-ed25519", "", Encoding.ASCII.GetBytes(request[1])));
+                if (accepted && request[0] is "password" or "signed")
+                {
+                    auth.Succeed();
+                }
+            }
+
+            var expected = row.GetProperty("identity");
+            Assert.Equal((name, expected.ValueKind == JsonValueKind.Null), (name, auth.Identity is null));
+            if (auth.Identity is { } identity)
+            {
+                var subject = expected.GetProperty("subject").GetString()!;
+                Assert.Equal((name, subject), (name, identity.Subject));
+                Assert.Equal(
+                    (name, SshAuth.FingerprintFromWireKey(Encoding.ASCII.GetBytes(subject["user:".Length..]))),
+                    (name, identity.Fingerprint));
+            }
+        }
+    }
+
+    /// <summary>The corpus resolver: it knows alice and bob, whose key is their name.</summary>
+    private sealed class NamedKeys : ISshKeyResolver
+    {
+        public Task<ResolvedIdentity?> ResolveAsync(
+            string fingerprint, byte[] pubkeyBlob, string username, CancellationToken cancellationToken = default)
+        {
+            var name = Encoding.ASCII.GetString(pubkeyBlob);
+            return Task.FromResult(name is "alice" or "bob"
+                ? new ResolvedIdentity { Subject = "user:" + name, Fingerprint = fingerprint }
+                : null);
+        }
     }
 
     [Fact]

@@ -8,7 +8,7 @@
 
 mod server_support;
 
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use axum::body::{to_bytes, Body};
 use axum::http::{Request, StatusCode};
@@ -55,6 +55,13 @@ fn fixture() -> &'static Fixture {
 }
 
 fn call(method: &str, target: &str, body: Vec<u8>) -> (StatusCode, Value) {
+    // One call at a time: the tests of this file share the registry, and one
+    // of them deletes sessions in bulk. Without this, `s1` could be gone
+    // between being put back here and the request that expects it.
+    static TURN: Mutex<()> = Mutex::new(());
+    let _turn = TURN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let fixture = fixture();
     fixture.registry.insert(session("s1", None, "public"));
     let request = Request::builder()

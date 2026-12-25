@@ -221,7 +221,7 @@ public sealed class WebhookEgressPolicy
         {
             // Decode first: an IPv6 wrapper carrying a metadata or private IPv4
             // must be classified as what it reaches, not as "some IPv6 address".
-            var ip = EgressAddressPolicy.DecodeEmbeddedIPv4(address) ?? address;
+            var ip = EgressAddressPolicy.PolicyAddress(address);
 
             if (EgressAddressPolicy.IsMetadata(ip))
             {
