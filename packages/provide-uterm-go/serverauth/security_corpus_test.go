@@ -52,7 +52,7 @@ func TestHeaderModeCorpus(t *testing.T) {
 	securityCorpus(t, "header_mode", &rows)
 	auth := headerAuthConfig()
 	auth.TenantHeader, auth.TenantCookie = "x-uterm-tenant", "uterm_tenant"
-	provider := NewLocalIdentityProvider(auth, nil)
+	provider := NewLocalIdentityProvider(auth, nil, nil)
 	for _, row := range rows {
 		got := provider.PrincipalFromHeaderAuth(&Request{Headers: row.Headers, Cookies: row.Cookies})
 		if got.SubjectID != row.Subject || !reflect.DeepEqual(got.Roles.Sorted(), row.Roles) ||
@@ -73,7 +73,7 @@ func TestAdminSessionScopeCorpus(t *testing.T) {
 		Scope   *string
 	}
 	securityCorpus(t, "admin_session_scope", &rows)
-	provider := NewLocalIdentityProvider(jwtAuthConfig(), nil)
+	provider := NewLocalIdentityProvider(jwtAuthConfig(), nil, nil)
 	for _, row := range rows {
 		claims := jwt.MapClaims{
 			"sub": "ada", "roles": []string{"admin"}, "iss": "provide-uterm",

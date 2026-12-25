@@ -6,6 +6,7 @@
 package serverauth
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -110,7 +111,7 @@ func TestAPublicKeyIsNoHMACSecret(t *testing.T) {
 			auth := jwtAuthConfig()
 			auth.JWTPublicKeyPEM, auth.JWTAlgorithms = &text, algorithms
 			for _, method := range methods {
-				if p, err := NewLocalIdentityProvider(auth, nil).PrincipalFromJWTToken(forge(t, method, text)); err == nil {
+				if p, err := NewLocalIdentityProvider(auth, nil, nil).PrincipalFromJWTToken(forge(t, method, text)); err == nil {
 					t.Errorf("%s, %s, %s: a forged token made %s %v", name, listed, method.Alg(), p.SubjectID, p.Roles.Sorted())
 				}
 			}
@@ -126,7 +127,7 @@ func TestGenuineKeysStillVerify(t *testing.T) {
 		for _, method := range []jwt.SigningMethod{jwt.SigningMethodHS256, jwt.SigningMethodHS384, jwt.SigningMethodHS512} {
 			auth := jwtAuthConfig()
 			auth.JWTPublicKeyPEM, auth.JWTAlgorithms = &secret, []string{"HS256", "HS384", "HS512"}
-			if _, err := NewLocalIdentityProvider(auth, nil).PrincipalFromJWTToken(forge(t, method, secret)); err != nil {
+			if _, err := NewLocalIdentityProvider(auth, nil, nil).PrincipalFromJWTToken(forge(t, method, secret)); err != nil {
 				t.Errorf("%s with %q: %v", method.Alg(), secret, err)
 			}
 		}
@@ -134,7 +135,7 @@ func TestGenuineKeysStillVerify(t *testing.T) {
 	for _, algorithms := range [][]string{{"RS256"}, {"RS256", "HS256"}} {
 		auth := jwtAuthConfig()
 		auth.JWTPublicKeyPEM, auth.JWTAlgorithms = &public, algorithms
-		if _, err := NewLocalIdentityProvider(auth, nil).PrincipalFromJWTToken(signRS256(t, key, "")); err != nil {
+		if _, err := NewLocalIdentityProvider(auth, nil, nil).PrincipalFromJWTToken(signRS256(t, key, "")); err != nil {
 			t.Errorf("RS256, %v: %v", algorithms, err)
 		}
 	}
@@ -162,7 +163,10 @@ func TestThePublicKeyIsFound(t *testing.T) {
 }
 
 func TestAKeySetsUnusableKeysAreSkipped(t *testing.T) {
-	for _, key := range []jwkKey{{Kty: "oct"}, {Kty: "oct", K: "?"}, {Kty: "EC"}} {
+	for _, key := range []jwkKey{
+		{Kty: "oct"}, {Kty: "oct", K: "?"}, {Kty: "EC", Crv: "P-256"}, {Kty: "EC", Crv: "P-256", X: "?"},
+		{Kty: "EC", Crv: "secp256k1"}, {Kty: "OKP", Crv: "Ed25519", X: "AAAA"}, {Kty: "OKP", Crv: "X25519"}, {Kty: "LMS"},
+	} {
 		if got, err := key.key(); err == nil {
 			t.Errorf("%+v: %v", key, got)
 		}
@@ -189,7 +193,7 @@ func (c keyCase) auth() *serverconfig.AuthConfig {
 
 func (c keyCase) replay(t *testing.T, auth *serverconfig.AuthConfig, now int64) {
 	t.Helper()
-	provider := NewLocalIdentityProvider(auth, nil)
+	provider := NewLocalIdentityProvider(auth, nil, nil)
 	provider.now = func() time.Time { return time.Unix(now, 0) }
 	_, err := provider.PrincipalFromJWTToken(c.Token)
 	if (err == nil) != (c.Outcome == "accepted") {
@@ -241,11 +245,74 @@ func TestJWKSKeyConfusionCorpus(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"keys": corpus.Keys})
 	}))
 	t.Cleanup(server.Close)
-	resetJWKSCache()
-	t.Cleanup(resetJWKSCache)
 	for _, row := range corpus.Cases {
 		auth := row.auth()
 		auth.JWTJWKSURL = &server.URL
 		row.replay(t, auth, corpus.Now)
+	}
+}
+
+// What is no DER of a public key is a secret, however it is cut short.
+func TestDERThatIsNoPublicKey(t *testing.T) {
+	for name, data := range map[string][]byte{
+		"nothing":                         {},
+		"a tag without a length":          {derSequence},
+		"a length without its digits":     {derSequence, 0x82, 0x01},
+		"a length beyond the end":         {derSequence, 0x82, 0x01, 0x00, derInteger},
+		"a length no slice has":           append([]byte{derSequence, 0x88}, make([]byte, 0, 8)...),
+		"content cut short":               {derSequence, 0x03, derInteger, 0x01},
+		"three integers":                  {derSequence, 0x09, derInteger, 1, 1, derInteger, 1, 1, derInteger, 1, 1},
+		"bits after an unnamed algorithm": {derSequence, 0x07, derSequence, 0x02, derInteger, 0x00, derBitString, 0x01, 0x00},
+		"two keys": {
+			derSequence, 0x06, derInteger, 1, 1, derInteger, 1, 1, derSequence, 0x06, derInteger, 1, 1, derInteger, 1, 1,
+		},
+	} {
+		if isPublicDER(data) {
+			t.Errorf("%s is taken for a public key", name)
+		}
+	}
+	if !isPublicDER([]byte{derSequence, 0x82, 0x00, 0x06, derInteger, 1, 1, derInteger, 1, 1}) {
+		t.Error("a PKCS #1 key with a long length is not recognized")
+	}
+}
+
+// Whitespace is no secret: anybody can guess it.
+func TestABlankSecretVerifiesNothing(t *testing.T) {
+	for _, blank := range []string{"", " ", "\t\n", strings.Repeat(" ", 40)} {
+		auth := jwtAuthConfig()
+		auth.JWTPublicKeyPEM = &blank
+		if _, err := NewLocalIdentityProvider(auth, nil, nil).PrincipalFromJWTToken(forge(t, jwt.SigningMethodHS256, blank+" ")); err == nil {
+			t.Errorf("%q signs", blank)
+		}
+		if _, err := NewLocalIdentityProvider(auth, nil, nil).PrincipalFromJWTToken(forge(t, jwt.SigningMethodHS256, blank)); err == nil {
+			t.Errorf("%q signs", blank)
+		}
+	}
+}
+
+// A mode nobody has heard of, or that names no way to sign in, lets in who has
+// an API key and never falls back to tokens.
+func TestAnUnknownModeTakesOnlyAnAPIKey(t *testing.T) {
+	for _, mode := range []string{"", "api_key", "webhook", "unheard-of", "dev_token"} {
+		auth := jwtAuthConfig()
+		auth.Mode, auth.APIKeysEnabled = mode, true // pragma: allowlist secret
+		keys := NewApiKeyStore()
+		raw, _, err := keys.CreateForTenant("acme", "operator", NewSet("operator"), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		idp := NewLocalIdentityProvider(auth, keys, nil)
+		token := map[string]string{"Authorization": "Bearer " + forge(t, jwt.SigningMethodHS256, testKey)}
+		if p, err := idp.Authenticate(context.Background(), &Request{Headers: token}); err == nil {
+			t.Errorf("mode %q: a token made %s %v", mode, p.SubjectID, p.Roles.Sorted())
+		}
+		p, err := idp.Authenticate(context.Background(), &Request{Headers: map[string]string{"X-API-Key": raw}})
+		if err != nil || !p.Roles.Has("operator") {
+			t.Errorf("mode %q with an API key: %+v, %v", mode, p, err)
+		}
+		auth.Mode = "jwt"
+		if _, err := idp.Authenticate(context.Background(), &Request{Headers: token}); err != nil {
+			t.Errorf("the token is no good: %v", err)
+		}
 	}
 }

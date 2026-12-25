@@ -11,7 +11,24 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/audit"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 )
+
+// writeChain writes a log of n records by user:alice and returns where it is and
+// the hash of the last.
+func writeChain(t *testing.T, n int) (path, head string) {
+	t.Helper()
+	path = filepath.Join(t.TempDir(), "audit.log")
+	chain := audit.NewChain(path, audit.Head{}, hub.NewRealClock())
+	for range n {
+		if err := chain.Append(audit.Event{Action: "session.create", Principal: "user:alice"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return path, chain.Head().Hash
+}
 
 // TestAuditCmdOK runs `audit verify` end-to-end on a valid chain via Execute.
 func TestAuditCmdOK(t *testing.T) {

@@ -21,6 +21,7 @@ import (
 	ptel "github.com/provide-io/provide-telemetry/go"
 
 	uterm "github.com/provide-io/provide-uterm/packages/provide-uterm-go"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/audit"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/capturestate"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/deckmux"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/fanout"
@@ -84,6 +85,8 @@ type Deps struct {
 	// CaptureState backs /api/previous-sessions ([session_persistence]). nil
 	// → none are kept, and the routes list none.
 	CaptureState *capturestate.Store
+	// Audit records what is done through the routes. nil → into Logger alone.
+	Audit *audit.Trail
 	// Metrics is the shared counter map. nil → a fresh one. For hub counters to
 	// appear in /api/metrics, the CLI must pass this same instance as the hub's
 	// OnMetric sink.
@@ -222,6 +225,9 @@ func New(deps Deps) (*Server, error) {
 	}
 	if deps.Logger == nil {
 		deps.Logger = ptel.GetLogger(context.Background(), "provide.uterm.server")
+	}
+	if deps.Audit == nil {
+		deps.Audit = audit.NewTrail(deps.Logger)
 	}
 	if deps.TunnelStore == nil {
 		deps.TunnelStore = tunnel.NewMemStore()

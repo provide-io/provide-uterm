@@ -1,0 +1,118 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+package audit
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+)
+
+type fixedClock struct{}
+
+func (fixedClock) Wall() float64      { return 1_800_000_000.25 }
+func (fixedClock) Monotonic() float64 { return 1.5 }
+
+func chainAt(t *testing.T) (*Chain, string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "audit.log")
+	return NewChain(path, Head{}, fixedClock{}), path
+}
+
+func read(t *testing.T, path string) string {
+	t.Helper()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// The first record of a chain is the one the reference writes for the same
+// event at the same time: its hash was computed there.
+func TestAChainWritesTheReferencesRecords(t *testing.T) {
+	chain, path := chainAt(t)
+	if chain.Head() != (Head{Hash: GenesisHash}) {
+		t.Errorf("a new chain starts at %+v", chain.Head())
+	}
+	if err := chain.Append(Event{"session.create", "böb", "s1", "10.0.0.1", map[string]any{"n": 3, "f": 2.5, "list": []string{"<x>"}}}); err != nil {
+		t.Fatal(err)
+	}
+	const hash = "d331642ff40dbba61a86875b150fc81e32c254e9ffd779082f5c9fa2dce34317" // pragma: allowlist secret
+	want := `{"seq":1,"ts":1800000000.25,"mono_ns":1500000000,"action":"session.create","principal":"böb",` +
+		`"session_id":"s1","source_ip":"10.0.0.1","detail":{"f":2.5,"list":["<x>"],"n":3},"prev_hash":"` + GenesisHash +
+		`","record_hash":"` + hash + `"}` + "\n"
+	if got := read(t, path); got != want {
+		t.Errorf("wrote\n%swant\n%s", got, want)
+	}
+	if chain.Head() != (Head{1, hash}) {
+		t.Errorf("the head is %+v", chain.Head())
+	}
+}
+
+// Whatever a client had recorded, and however many at once, the log verifies,
+// and a chain continued from its head goes on with it.
+func TestAChainVerifies(t *testing.T) {
+	chain, path := chainAt(t)
+	if err := os.WriteFile(path, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	deep := map[string]any{}
+	for range 100 {
+		deep = map[string]any{"in": deep}
+	}
+	fits := map[string]any{"in": map[string]any{}} // 2 deep, and 60 around it make 62, 63 with the record
+	for range 61 {
+		fits = map[string]any{"in": fits}
+	}
+	details := []map[string]any{
+		nil, {}, deep, fits, {"in": fits}, {"no JSON": func() {}}, {"half a character": "\xff", "\u2028": "\x00\"\\"},
+		{"big": 1e300, "small": 1e-7, "whole": 2.0, "int": 12345678901234567, "none": nil, "yes": true},
+	}
+	var wg sync.WaitGroup
+	for _, detail := range details {
+		wg.Go(func() {
+			if err := chain.Append(Event{Action: "a", Detail: detail}); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	head := chain.Head()
+	if err := NewChain(path, head, fixedClock{}).Append(Event{Action: "later"}); err != nil {
+		t.Fatal(err)
+	}
+	if result := Verify(path, nil); !result.OK || result.Count != len(details)+1 || head.Seq != int64(len(details)) {
+		t.Errorf("%+v after %+v", result, head)
+	}
+	if text := read(t, path); strings.Count(text, `"detail":{"omitted":`) != 3 || strings.Count(text, `"detail":{}`) != 3 {
+		t.Errorf("the log is\n%s", text)
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("the log can be read by others: %v, %v", info.Mode(), err)
+	}
+}
+
+// A record that cannot be written does not count: the chain goes on where the
+// log ends.
+func TestAFailedAppendLeavesTheHead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "later", "audit.log")
+	chain := NewChain(path, Head{}, fixedClock{})
+	if err := chain.Append(Event{Action: "lost"}); err == nil {
+		t.Error("a record was written to nowhere")
+	}
+	if err := os.Mkdir(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := chain.Append(Event{Action: "kept"}); err != nil {
+		t.Fatal(err)
+	}
+	if result := Verify(path, &Head{1, chain.Head().Hash}); !result.OK {
+		t.Errorf("%+v", result)
+	}
+}

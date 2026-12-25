@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-package cli
+package audit
 
 import (
 	"encoding/json"
@@ -31,11 +31,11 @@ func TestPyAuditFloatRepr(t *testing.T) {
 		math.Inf(-1):         "-Infinity",
 	}
 	for in, want := range cases {
-		if got := pyAuditFloatRepr(in); got != want {
-			t.Errorf("pyAuditFloatRepr(%v) = %q, want %q", in, got, want)
+		if got := floatRepr(in); got != want {
+			t.Errorf("floatRepr(%v) = %q, want %q", in, got, want)
 		}
 	}
-	if got := pyAuditFloatRepr(math.NaN()); got != "NaN" {
+	if got := floatRepr(math.NaN()); got != "NaN" {
 		t.Errorf("NaN repr = %q", got)
 	}
 }
@@ -43,7 +43,7 @@ func TestPyAuditFloatRepr(t *testing.T) {
 // TestAuditEncodeSortsKeysCompact checks sorted keys and compact separators.
 func TestAuditEncodeSortsKeysCompact(t *testing.T) {
 	var b strings.Builder
-	if err := auditEncode(&b, map[string]any{"b": num("1"), "a": "x", "c": true}); err != nil {
+	if err := encode(&b, map[string]any{"b": num("1"), "a": "x", "c": true}); err != nil {
 		t.Fatal(err)
 	}
 	if got, want := b.String(), `{"a":"x","b":1,"c":true}`; got != want {
@@ -57,7 +57,7 @@ func TestAuditEncodeSortsKeysCompact(t *testing.T) {
 func TestAuditEncodeEnsureAsciiFalse(t *testing.T) {
 	var b strings.Builder
 	input := "héllo→世界\n\t" + string(rune(0x01)) + string(rune(0x7f))
-	_ = auditEncode(&b, map[string]any{"s": input})
+	_ = encode(&b, map[string]any{"s": input})
 	got := b.String()
 	if !strings.Contains(got, "héllo→世界") {
 		t.Errorf("non-ASCII not literal: %q", got)
@@ -73,7 +73,7 @@ func TestAuditEncodeEnsureAsciiFalse(t *testing.T) {
 // TestAuditEncodeNestedAndNull exercises slice, nested map, and null.
 func TestAuditEncodeNestedAndNull(t *testing.T) {
 	var b strings.Builder
-	_ = auditEncode(&b, map[string]any{"list": []any{num("1"), num("2.0"), nil, false}})
+	_ = encode(&b, map[string]any{"list": []any{num("1"), num("2.0"), nil, false}})
 	if got, want := b.String(), `{"list":[1,2.0,null,false]}`; got != want {
 		t.Errorf("got %q want %q", got, want)
 	}
@@ -82,7 +82,7 @@ func TestAuditEncodeNestedAndNull(t *testing.T) {
 // TestAuditEncodeUnsupportedType errors on a non-JSON value type.
 func TestAuditEncodeUnsupportedType(t *testing.T) {
 	var b strings.Builder
-	if err := auditEncode(&b, struct{}{}); err == nil {
+	if err := encode(&b, struct{}{}); err == nil {
 		t.Fatal("expected error for unsupported type")
 	}
 }
@@ -90,7 +90,7 @@ func TestAuditEncodeUnsupportedType(t *testing.T) {
 // TestAuditEncodeNumberExponential renders an exponential json.Number via repr.
 func TestAuditEncodeNumberExponential(t *testing.T) {
 	var b strings.Builder
-	_ = auditEncodeNumber(&b, json.Number("1e-05"))
+	_ = encodeNumber(&b, json.Number("1e-05"))
 	if got := b.String(); got != "1e-05" {
 		t.Errorf("got %q", got)
 	}
@@ -99,7 +99,7 @@ func TestAuditEncodeNumberExponential(t *testing.T) {
 // TestAuditEncodeNumberInvalid errors on a malformed float literal.
 func TestAuditEncodeNumberInvalid(t *testing.T) {
 	var b strings.Builder
-	if err := auditEncodeNumber(&b, json.Number("1.2.3")); err == nil {
+	if err := encodeNumber(&b, json.Number("1.2.3")); err == nil {
 		t.Fatal("expected error")
 	}
 }

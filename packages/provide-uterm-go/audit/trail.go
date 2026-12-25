@@ -1,0 +1,127 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+package audit
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"os"
+	"time"
+
+	cp "github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlplane"
+)
+
+// HeadStore keeps the head of the chain where whoever can write to the log
+// cannot reach it. A log that was cut short verifies by itself, and only the
+// head tells. The control plane is one.
+type HeadStore interface {
+	GetAuditHead(ctx context.Context) (*cp.AuditHead, error)
+	SetAuditHead(ctx context.Context, seq int64, recordHash string) error
+}
+
+// Trail records what is done to the server: always in the structured log, and in
+// a Chain once one is opened. Port of audit.audit_event.
+type Trail struct {
+	logger *slog.Logger
+	chain  *Chain
+}
+
+// NewTrail records into logger.
+func NewTrail(logger *slog.Logger) *Trail { return &Trail{logger: logger} }
+
+// Record writes e down. What was done is done, so a chain that cannot be written
+// is a warning and no error.
+func (t *Trail) Record(e Event) {
+	if e.Detail == nil {
+		e.Detail = map[string]any{}
+	}
+	t.logger.Info("audit_event", "action", e.Action, "principal", e.Principal,
+		"session_id", e.SessionID, "source_ip", e.SourceIP, "detail", e.Detail)
+	if t.chain == nil {
+		return
+	}
+	if err := t.chain.Append(e); err != nil {
+		t.logger.Warn("audit_chain_append_failed", "action", e.Action, "error", err)
+	}
+}
+
+// Open continues the chain at path, before anything is recorded. A log that was
+// altered, or does not end at the head that heads keeps, is an alarm, and the
+// server starts all the same: refusing to would let whoever can write to the log
+// keep the server down. Port of factory_components.resume_audit_chain.
+func (t *Trail) Open(ctx context.Context, path string, heads HeadStore, clock Clock) error {
+	kept, err := heads.GetAuditHead(ctx)
+	if err != nil {
+		return err
+	}
+	var expected *Head
+	if kept != nil && kept.Seq != 0 { // a run that recorded nothing leaves 0 behind
+		expected = &Head{Seq: kept.Seq, Hash: kept.RecordHash}
+	}
+	log, err := os.Open(path) //nolint:gosec // the operator's own setting
+	if err == nil {
+		_ = log.Close()
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return err // it cannot be judged, and must not be continued as if it were new
+	}
+	result := Verify(path, expected)
+	if !result.OK && (expected != nil || err == nil) {
+		t.logger.Error("audit_chain_integrity_alarm", "reason", result.Reason, "first_bad_seq", number(result.FirstBadSeq))
+		t.Record(Event{Action: "audit.chain_integrity_alarm", Detail: map[string]any{
+			"reason": result.Reason, "first_bad_seq": number(result.FirstBadSeq),
+		}})
+	}
+	head := Head{Hash: GenesisHash}
+	if result.HeadSeq != nil {
+		head = Head{Seq: *result.HeadSeq, Hash: *result.HeadHash}
+	}
+	t.chain = NewChain(path, head, clock)
+	return t.keep(ctx, heads)
+}
+
+func number(seq *int64) any {
+	if seq == nil {
+		return nil
+	}
+	return *seq
+}
+
+func (t *Trail) keep(ctx context.Context, heads HeadStore) error {
+	head := t.chain.Head()
+	return heads.SetAuditHead(ctx, head.Seq, head.Hash)
+}
+
+// KeepHead stores the head of the chain that was opened at every interval, and
+// once more when the function it returns is called. Port of
+// factory_sweeps.checkpoint_audit_head and of the flush at shutdown.
+func (t *Trail) KeepHead(heads HeadStore, interval time.Duration) (stop func()) {
+	keep := func() {
+		if err := t.keep(context.Background(), heads); err != nil {
+			t.logger.Error("audit_head_checkpoint_error", "error", err)
+		}
+	}
+	ending, ended := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(ended)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ending:
+				keep()
+				return
+			case <-ticker.C:
+				keep()
+			}
+		}
+	}()
+	return func() {
+		close(ending)
+		<-ended
+	}
+}

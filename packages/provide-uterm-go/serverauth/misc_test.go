@@ -96,7 +96,7 @@ func TestSetupDevIDP(t *testing.T) {
 	}
 
 	// The token validates via the mutated config (round-trip through the jwt path).
-	idp := NewLocalIdentityProvider(&auth, nil)
+	idp := NewLocalIdentityProvider(&auth, nil, nil)
 	p, err := idp.PrincipalFromJWTToken(token)
 	if err != nil || p.SubjectID != "dev-user" || !p.Roles.Has("admin") {
 		t.Fatalf("dev token not valid via config: %v %+v", err, p)

@@ -183,6 +183,21 @@ func (s *AuthorizationService) revoke(sessionID string, now float64, revoker str
 	return now, evicted, nil
 }
 
+// ShareViewerRevokedSessions names the sessions holding a cutoff of either
+// kind, each once.
+func (s *AuthorizationService) ShareViewerRevokedSessions() []string {
+	r := &s.revocations
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	held := slices.Clone(r.order)
+	for id := range r.subjectsBySession {
+		if _, listed := r.cutoffs[id]; !listed {
+			held = append(held, id)
+		}
+	}
+	return held
+}
+
 // ForgetShareViewers drops sessionID's cutoffs, its subjects' included: the
 // session was deleted.
 func (s *AuthorizationService) ForgetShareViewers(sessionID string) {

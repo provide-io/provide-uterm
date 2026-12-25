@@ -1,0 +1,143 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+package audit
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+)
+
+// Event is what somebody did.
+type Event struct {
+	// Action is what was done, dot-delimited: "session.create".
+	Action string
+	// Principal is who did it, by subject.
+	Principal string
+	// SessionID is the session or tunnel it was done to, if any.
+	SessionID string
+	// SourceIP is where the request came from.
+	SourceIP string
+	Detail   map[string]any
+}
+
+// Clock dates records: the wall clock, and one that is never set back, both in
+// seconds.
+type Clock interface {
+	Wall() float64
+	Monotonic() float64
+}
+
+// Chain appends events to a file that only its owner can read. Each record holds
+// the hash of the one before it, so that Verify finds any that was changed, left
+// out or put in. Port of audit_chain.AuditChain.
+type Chain struct {
+	path  string
+	clock Clock
+
+	mu   sync.Mutex
+	head Head
+}
+
+// NewChain continues the log at path after head; the zero Head starts one.
+func NewChain(path string, head Head, clock Clock) *Chain {
+	if head == (Head{}) {
+		head.Hash = GenesisHash
+	}
+	return &Chain{path: path, clock: clock, head: head}
+}
+
+// Head is the last record's number and hash.
+func (c *Chain) Head() Head {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.head
+}
+
+// Append writes e and returns once it is on the disk.
+func (c *Chain) Append(e Event) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	record := map[string]any{
+		"seq":        json.Number(strconv.FormatInt(c.head.Seq+1, 10)),
+		"ts":         json.Number(floatRepr(c.clock.Wall())),
+		"mono_ns":    json.Number(strconv.FormatInt(int64(c.clock.Monotonic()*1e9), 10)),
+		"action":     e.Action,
+		"principal":  e.Principal,
+		"session_id": e.SessionID,
+		"source_ip":  e.SourceIP,
+		"detail":     recordable(e.Detail),
+		"prev_hash":  c.head.Hash,
+	}
+	payload, _ := canonicalPayload(record) // recordable has seen to it that there is one
+	hash := computeRecordHash(payload)
+	record["record_hash"] = hash
+	if err := c.write(line(record)); err != nil {
+		return err
+	}
+	c.head = Head{Seq: c.head.Seq + 1, Hash: hash}
+	return nil
+}
+
+// write appends text to the file. It is opened for each record: the append then
+// lands at its end even where another process writes to it.
+func (c *Chain) write(text string) error {
+	const ownerOnly = 0o600
+	f, err := os.OpenFile(c.path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, ownerOnly)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	// One that was there before may be readable to others.
+	err = f.Chmod(ownerOnly)
+	if err == nil {
+		_, err = f.WriteString(text)
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	return err
+}
+
+// line is a record as a line of the log, its fields in the reference's order.
+func line(record map[string]any) string {
+	var b strings.Builder
+	separator := "{"
+	for _, key := range recordKeys {
+		b.WriteString(separator)
+		separator = ","
+		encodeString(&b, key)
+		b.WriteByte(':')
+		_ = encode(&b, record[key]) // the payload was encoded from the same values
+	}
+	b.WriteString("}\n")
+	return b.String()
+}
+
+// recordable is detail in the types a parsed record has. A detail that a record
+// cannot hold is left out of it and not the record out of the log: some of it is
+// what a client sent, and one line that Verify cannot read spoils the log.
+func recordable(detail map[string]any) map[string]any {
+	const recordItself = 1
+	given := map[string]any{}
+	if len(detail) == 0 {
+		return given
+	}
+	raw, err := json.Marshal(detail)
+	if err != nil {
+		return map[string]any{"omitted": err.Error()}
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	_ = dec.Decode(&given) // it was encoded just now
+	if nestsDeeper(given, maxRecordDepth-recordItself) {
+		return map[string]any{"omitted": "nested too deep"}
+	}
+	return given
+}

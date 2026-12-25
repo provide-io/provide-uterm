@@ -12,7 +12,7 @@ import (
 )
 
 // TestWebhookAddressAllowedPlainAddresses drives webhookAddressAllowed
-// directly with addresses that carry nothing for decodeEmbeddedIPv4 to unwrap
+// directly with addresses that carry nothing for egress.Unwrap to unwrap
 // (decoded == nil for every case here). That is deliberate: it is the only way
 // to distinguish `decoded != nil` from a `decoded == nil` mutant, since for
 // every one of these inputs the mutant would zero out `ip` before

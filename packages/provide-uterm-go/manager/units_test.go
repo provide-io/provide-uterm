@@ -87,7 +87,7 @@ func TestWebhookGateAllowDeny(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"allow": true})
 	}))
 	defer srv.Close()
-	gate := NewWebhookAgentSpawnPolicyGate(srv.URL, "sec", 2.0)
+	gate := NewWebhookAgentSpawnPolicyGate(srv.URL, "sec", 2.0, nil)
 	if !gate.InterceptSpawn(context.Background(), "a", "c.yaml", map[string]any{"k": "v"}) {
 		t.Fatal("expected allow")
 	}
@@ -96,12 +96,12 @@ func TestWebhookGateAllowDeny(t *testing.T) {
 		w.WriteHeader(403)
 	}))
 	defer deny.Close()
-	gate2 := NewWebhookAgentSpawnPolicyGate(deny.URL, "", 2.0)
+	gate2 := NewWebhookAgentSpawnPolicyGate(deny.URL, "", 2.0, nil)
 	if gate2.InterceptSpawn(context.Background(), "a", "c.yaml", nil) {
 		t.Fatal("expected deny on 403")
 	}
 	// Unreachable URL → deny.
-	gate3 := NewWebhookAgentSpawnPolicyGate("http://127.0.0.1:0", "", 1.0)
+	gate3 := NewWebhookAgentSpawnPolicyGate("http://127.0.0.1:0", "", 1.0, nil)
 	if gate3.InterceptSpawn(context.Background(), "a", "c.yaml", nil) {
 		t.Fatal("expected deny on error")
 	}

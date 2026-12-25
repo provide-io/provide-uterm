@@ -203,7 +203,7 @@ func TestShareViewerCutoffsAgeOutAndCanBeForgotten(t *testing.T) {
 // A token whose iat is in the future (beyond the clock skew) would be immune to
 // every cutoff, so it is refused at authentication, as PyJWT refuses it.
 func TestJWTWithAFutureIatIsRefused(t *testing.T) {
-	idp := NewLocalIdentityProvider(jwtAuthConfig(), nil)
+	idp := NewLocalIdentityProvider(jwtAuthConfig(), nil, nil)
 	mint := func(iatOffset int64) string {
 		now := time.Now().Unix()
 		tok, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{

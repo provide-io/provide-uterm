@@ -7,10 +7,12 @@ package serverconfig
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 
 	toml "github.com/pelletier/go-toml/v2"
 )
@@ -380,7 +382,7 @@ func LoadServerConfig(path string) (*UtermServerConfig, error) {
 	}
 	var data map[string]any
 	if err := toml.Unmarshal(raw, &data); err != nil {
-		return nil, err
+		return nil, syntaxError(err)
 	}
 	cfg, err := ConfigFromMapping(data)
 	if err != nil {
@@ -394,6 +396,21 @@ func LoadServerConfig(path string) (*UtermServerConfig, error) {
 		cfg.Recording.Directory = abs
 	}
 	return cfg, nil
+}
+
+// quotedCharacter is the character of the file the TOML reader's words name.
+var quotedCharacter = regexp.MustCompile(`:? U\+[0-9A-F]+( '.*')?`)
+
+// syntaxError says what is wrong with a config file and where, and nothing the
+// file says: the line may hold a secret. The reader's own error carries the
+// lines around the place, so it is not wrapped.
+func syntaxError(err error) error {
+	words, place := quotedCharacter.ReplaceAllString(err.Error(), ""), ""
+	if at := (*toml.DecodeError)(nil); errors.As(err, &at) {
+		line, column := at.Position()
+		place = fmt.Sprintf(" (line %d, column %d)", line, column)
+	}
+	return errors.New(words + place)
 }
 
 // refuseNonFiniteScreenInterval refuses a nan or inf recording.screen_interval_s

@@ -108,7 +108,7 @@ func (s *Server) handleFanoutCreate(w http.ResponseWriter, r *http.Request) {
 		s.writeCreateGroupError(w, err)
 		return
 	}
-	s.audit(r, "fanout.create_group", map[string]any{"group_id": groupID, "name": name})
+	s.audit(r, "fanout.create_group", "", map[string]any{"group_id": groupID, "name": name})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"group_id":      groupID,
 		"name":          name,
@@ -161,8 +161,18 @@ func (s *Server) handleFanoutDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.fanout.DeleteGroup(groupID, p.SubjectID)
-	s.audit(r, "fanout.delete_group", map[string]any{"group_id": groupID})
+	s.audit(r, "fanout.delete_group", "", map[string]any{"group_id": groupID})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// auditedCommandMax is how much of a command the audit log quotes.
+const auditedCommandMax = 120
+
+func firstCharacters(text string, limit int) string {
+	if characters := []rune(text); len(characters) > limit {
+		return string(characters[:limit])
+	}
+	return text
 }
 
 // handleFanoutSend broadcasts input to a group and returns per-session results.
@@ -196,7 +206,9 @@ func (s *Server) handleFanoutSend(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	s.audit(r, "fanout.send", map[string]any{"group_id": groupID, "send_id": result.SendID})
+	s.audit(r, "fanout.send", "", map[string]any{
+		"group_id": groupID, "send_id": result.SendID, "command": firstCharacters(data, auditedCommandMax),
+	})
 	writeJSON(w, http.StatusOK, result.Map())
 }
 
@@ -220,6 +232,6 @@ func (s *Server) handleFanoutGrant(w http.ResponseWriter, r *http.Request) {
 	}
 	grantee := stringField(body, "grantee")
 	s.fanout.GrantAccess(groupID, grantee, p.SubjectID)
-	s.audit(r, "fanout.grant_access", map[string]any{"group_id": groupID, "grantee": grantee})
+	s.audit(r, "fanout.grant_access", "", map[string]any{"group_id": groupID, "grantee": grantee})
 	w.WriteHeader(http.StatusNoContent)
 }
