@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"os"
 	"strings"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
 // Server wires an AgentManager to an http.ServeMux, mirroring the FastAPI app
@@ -43,8 +45,17 @@ func CreateManagerApp(cfg ManagerConfig, opts AppOptions) (*Server, http.Handler
 	m := NewAgentManager(cfg, opts.TimeseriesPlugin, opts.Now)
 	pm := NewAgentProcessManager(m, opts.WorkerRegistry, cfg.LogDir)
 	pm.getenv = getenv
+	guard := egress.NewGuard(nil, nil)
+	if cfg.EgressProxyURL != "" {
+		proxy, err := egress.ParseProxyURL(cfg.EgressProxyURL)
+		if err != nil {
+			return nil, nil, err
+		}
+		guard.Proxy = proxy
+	}
 	if cfg.SpawnPolicyWebhookURL != "" {
-		pm.SetPolicyGate(NewWebhookAgentSpawnPolicyGate(cfg.SpawnPolicyWebhookURL, cfg.SpawnPolicyWebhookSecret, cfg.SpawnPolicyWebhookTimeoutS))
+		pm.SetPolicyGate(NewWebhookAgentSpawnPolicyGate(
+			cfg.SpawnPolicyWebhookURL, cfg.SpawnPolicyWebhookSecret, cfg.SpawnPolicyWebhookTimeoutS, guard))
 	}
 	m.PM = pm
 

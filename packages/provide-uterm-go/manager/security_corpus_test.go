@@ -50,7 +50,7 @@ func TestWebhookSpawnAllowCorpus(t *testing.T) {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = w.Write([]byte(row.Body))
 		}))
-		got := NewWebhookAgentSpawnPolicyGate(srv.URL, "", 2).InterceptSpawn(context.Background(), "a", "c", nil)
+		got := NewWebhookAgentSpawnPolicyGate(srv.URL, "", 2, nil).InterceptSpawn(context.Background(), "a", "c", nil)
 		srv.Close()
 		if got != row.Allowed {
 			t.Errorf("%s: %s allowed = %v", row.Name, row.Body, got)

@@ -171,7 +171,7 @@ func TestSpawnPolicyGateRejectsUnreadableAndInvalidBodies(t *testing.T) {
 		}
 	}()
 	defer func() { _ = ln.Close() }()
-	short := NewWebhookAgentSpawnPolicyGate("http://"+ln.Addr().String(), "", 5)
+	short := NewWebhookAgentSpawnPolicyGate("http://"+ln.Addr().String(), "", 5, nil)
 	if short.InterceptSpawn(context.Background(), "a", "c.yaml", nil) {
 		t.Fatal("a truncated response must not allow the spawn")
 	}
@@ -180,7 +180,7 @@ func TestSpawnPolicyGateRejectsUnreadableAndInvalidBodies(t *testing.T) {
 		_, _ = w.Write([]byte("not json"))
 	}))
 	defer srv.Close()
-	invalid := NewWebhookAgentSpawnPolicyGate(srv.URL, "", 5)
+	invalid := NewWebhookAgentSpawnPolicyGate(srv.URL, "", 5, nil)
 	if invalid.InterceptSpawn(context.Background(), "a", "c.yaml", nil) {
 		t.Fatal("a non-JSON response must not allow the spawn")
 	}
@@ -629,7 +629,7 @@ func TestSpawnPolicyWebhookFollowsNoRedirect(t *testing.T) {
 	defer allowing.Close()
 	configured := httptest.NewServer(http.RedirectHandler(allowing.URL, http.StatusTemporaryRedirect))
 	defer configured.Close()
-	if NewWebhookAgentSpawnPolicyGate(configured.URL, "", 5).InterceptSpawn(context.Background(), "a", "c.yaml", nil) {
+	if NewWebhookAgentSpawnPolicyGate(configured.URL, "", 5, nil).InterceptSpawn(context.Background(), "a", "c.yaml", nil) {
 		t.Error("a redirect allowed the spawn")
 	}
 }
