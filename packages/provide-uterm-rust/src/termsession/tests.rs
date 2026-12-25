@@ -182,6 +182,7 @@ async fn output_reaches_the_screen_and_wakes_waiters() {
     assert_eq!((snapshot.cols, snapshot.rows), (20, 4));
     assert_eq!(session.size(), (20, 4));
     assert!(session.screen_change_seq() > 0 && session.is_connected());
+    assert_eq!(session.update_seq(), session.screen_change_seq());
     assert!(session.ansi_screen().contains("hello prompt>"));
     assert!(!format!("{session:?}").contains("hello"));
 }

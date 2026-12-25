@@ -11,7 +11,7 @@
 //!
 //! let mut emulator = TerminalEmulator::new(EmulatorOptions::default())?;
 //! emulator.process(b"\x1b[31mlogin:\x1b[0m ");
-//! let snapshot = emulator.snapshot();
+//! let snapshot = emulator.get_snapshot();
 //! assert!(snapshot.screen.starts_with("login:"));
 //! assert!(snapshot.cursor_at_end);
 //! # Ok::<(), provide_uterm::emulator::InvalidSize>(())
@@ -221,7 +221,7 @@ impl TerminalEmulator {
     /// The screen's state. `captured_at` is the time of the call.
     // Reading the display stores the rows read, as in pyte, which a later
     // shrinking resize sees: hence `&mut`.
-    pub fn snapshot(&mut self) -> Snapshot {
+    pub fn get_snapshot(&mut self) -> Snapshot {
         let mut snapshot = match self.cached.take() {
             Some(cached) => cached,
             None => self.take_snapshot(),

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"image"
 	"testing"
 	"time"
 
@@ -73,6 +74,22 @@ func TestRunHandshakeAndLoopFullSequence(t *testing.T) {
 	// Handshake completed, so ready must be closed with nil error.
 	if werr := c.WaitReady(context.Background()); werr != nil {
 		t.Fatalf("WaitReady after successful handshake: %v", werr)
+	}
+}
+
+// The fourth byte of the pixel format asked for is padding, which servers send
+// as zero: taken for alpha it would make the whole screenshot invisible.
+func TestALitevirtScreenshotIsOpaque(t *testing.T) {
+	update := rawUpdateBytes(0, 0, 3, 1, []byte{255, 0, 0, 0, 0, 255, 0, 0, 0, 0, 255, 0})
+	c := newAIClientFromStream(append(rfbServerHandshake(3, 1), update...))
+	_ = c.RunHandshakeAndLoop() // ends with the stream
+	shot, err := c.Screenshot()
+	if err != nil {
+		t.Fatalf("screenshot: %v", err)
+	}
+	want := []byte{255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255}
+	if got := shot.(*image.RGBA).Pix; !bytes.Equal(got, want) {
+		t.Fatalf("pixels = %v, want %v", got, want)
 	}
 }
 

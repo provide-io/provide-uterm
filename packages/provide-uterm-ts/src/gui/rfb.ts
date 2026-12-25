@@ -295,23 +295,41 @@ export class RfbGraphicalSession implements GraphicalSession {
     const w = header.readUInt16BE(4);
     const h = header.readUInt16BE(6);
     const encoding = header.readInt32BE(8);
-    if (w === 0 || h === 0) {
+    const empty = w === 0 || h === 0;
+    if (!empty && (x + w > this.width || y + h > this.height)) {
+      throw new Error(`RFB rect out of bounds: ${x},${y} ${w}x${h}`);
+    }
+    if (encoding === ENCODING_COPY_RECT) {
+      // Read even for an empty rectangle, which names a source too.
+      const source = await this.#reader.read(4);
+      if (!empty) {
+        this.#copy(source.readUInt16BE(0), source.readUInt16BE(2), x, y, w, h);
+      }
       return;
     }
-    if (x + w > this.width || y + h > this.height) {
-      throw new Error(`RFB rect out of bounds: ${x},${y} ${w}x${h}`);
+    if (empty) {
+      return;
     }
     if (encoding === ENCODING_RAW) {
       this.#blit(x, y, w, h, await this.#reader.read(w * h * 4));
       return;
     }
-    if (encoding === ENCODING_COPY_RECT) {
-      // Consume the source coordinates; a missed copyrect costs staleness in a
-      // region, not a desynchronised stream.
-      await this.#reader.read(4);
-      return;
-    }
     throw new Error(`RFB encoding not negotiated: ${encoding}`);
+  }
+
+  /** Copy what is on screen at one place to another; the two may overlap. */
+  #copy(sourceX: number, sourceY: number, x: number, y: number, w: number, h: number): void {
+    if (sourceX + w > this.width || sourceY + h > this.height) {
+      throw new Error(`RFB copy source out of bounds: ${sourceX},${sourceY} ${w}x${h}`);
+    }
+    const target = this.#framebuffer.pixels;
+    const stride = this.width * 4;
+    for (let index = 0; index < h; index += 1) {
+      // Downwards from the last row, so that none is overwritten before it is read.
+      const row = y > sourceY ? h - 1 - index : index;
+      const source = (sourceY + row) * stride + sourceX * 4;
+      target.copyWithin((y + row) * stride + x * 4, source, source + w * 4);
+    }
   }
 
   /** Copy a BGRA rectangle into the RGBA framebuffer. */
