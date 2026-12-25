@@ -39,7 +39,7 @@ def _make_runtime(definition: SessionDefinition | None = None, **kwargs: Any) ->
 
 def _make_connector() -> MagicMock:
     connector = MagicMock()
-    connector.is_connected = MagicMock(return_value=False)
+    connector.is_connected = MagicMock(return_value=True)
     connector.start = AsyncMock()
     connector.stop = AsyncMock()
     connector.get_snapshot = AsyncMock(return_value={"type": "snapshot", "screen": "test", "ts": 1.0})
@@ -61,7 +61,7 @@ class TestStartConnectorIsConnected:
         """Line 148->150: connector.is_connected() returns True → _connected=True."""
         runtime = _make_runtime()
         connector = _make_connector()
-        connector.is_connected = MagicMock(return_value=True)  # Returns True
+        connector.is_connected = MagicMock(return_value=True)
 
         with patch("provide.uterm.server.runtime.build_connector", return_value=connector):
             result = await runtime._start_connector()

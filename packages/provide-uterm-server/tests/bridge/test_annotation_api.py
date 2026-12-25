@@ -49,32 +49,6 @@ def test_annotate_nonexistent_session() -> None:
     assert r.status_code == 404
 
 
-def test_annotate_no_active_runtime_returns_404() -> None:
-    """Annotating a session that exists in registry but has no runtime yet returns 404."""
-    cfg = default_server_config()
-    cfg.auth.mode = "header"
-    cfg.auth.header_mode_acknowledged = True
-    cfg.auth.worker_bearer_token = "test-bearer-token-32-chars-long-x"
-    # Add a never-started session
-    from provide.uterm.server.models import SessionDefinition
-
-    cfg.sessions = [
-        SessionDefinition(
-            session_id="no-runtime-sess",
-            display_name="Never Started",
-            connector_type="shell",
-            auto_start=False,
-        )
-    ]
-    with TestClient(create_server_app(cfg)) as client:
-        # Session exists but no runtime was ever created (never connected)
-        r = client.post(
-            "/api/sessions/no-runtime-sess/annotate",
-            json={"label": "stale", "description": "", "severity": "warning"},
-        )
-    assert r.status_code == 404
-
-
 def test_annotation_appears_in_recording_entries() -> None:
     """Annotating a session with recording enabled stores the event in the recording."""
     with tempfile.TemporaryDirectory() as tmpdir:

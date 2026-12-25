@@ -200,8 +200,45 @@ def _principal_can_manage_tunnel(principal: object | None, entry: dict[str, Any]
     return owner is not None and subject_id == owner
 
 
+async def _ask_the_session(request: object, env: object, session_id: str, what: str, payload: dict[str, Any]) -> Any:
+    """Have a session's object do something that only this Worker may ask of it."""
+    from js import Request  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]
+    from pyodide.ffi import to_js
+
+    namespace: Any = env.SESSION_RUNTIME  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+    target = urlparse(str(getattr(request, "url", "https://worker.invalid")))
+    path = f"/_internal/tunnel-invite/{quote(session_id, safe='')}/{what}"
+    url = f"{target.scheme or 'https'}://{target.netloc or 'worker.invalid'}{path}"
+    headers = {"X-Provide-Uterm-Internal": "worker-invite-redemption-v1", "content-type": "application/json"}
+    # A class of JavaScript, which takes ``new``, and a list of pairs: neither
+    # a call nor a Python dict means anything to it.
+    internal_request = Request.new(url, method="POST", headers=to_js(list(headers.items())), body=json.dumps(payload))
+    return await namespace.get(namespace.idFromName(session_id)).fetch(internal_request)
+
+
+async def _change_credentials(request: object, env: object, kv: Any, tunnel_id: str, entry: dict[str, Any]) -> None:
+    """Write an entry with other tokens, and see that it stays.
+
+    The session's object writes its status into the same entry, and the registry
+    may show it for another minute what was there before. It is told first, so
+    that it neither lets the old tokens in nor writes them back.
+    """
+    entry["credentials_at"] = time.time()
+    try:
+        response = await _ask_the_session(
+            request, env, tunnel_id, "credentials", {"credentials_at": entry["credentials_at"]}
+        )
+        told = int(response.status) == 200
+    except Exception as exc:
+        told = False
+        logger.debug("session unreachable tunnel_id=%s: %s", tunnel_id, exc)
+    if not told:
+        logger.warning("session not told of its other tokens, old ones may work for a minute tunnel_id=%s", tunnel_id)
+    await kv.put(f"session:{tunnel_id}", json.dumps(entry))
+
+
 async def handle_tunnel_revoke_tokens(
-    _request: object, env: object, tunnel_id: str, principal: object | None = None
+    request: object, env: object, tunnel_id: str, principal: object | None = None
 ) -> object:
     """Handle DELETE /api/tunnels/{id}/tokens — revoke all tokens.
 
@@ -229,7 +266,7 @@ async def handle_tunnel_revoke_tokens(
     entry["control_token_hash"] = None
     entry["revoked"] = True
     _clear_tunnel_invites(entry)
-    await kv.put(f"session:{tunnel_id}", json.dumps(entry))
+    await _change_credentials(request, env, kv, tunnel_id, entry)
     return json_response({"ok": True, "session_id": tunnel_id})
 
 
@@ -281,7 +318,7 @@ async def handle_tunnel_rotate_tokens(
         control_token=new_control,
         now=time.time(),
     )
-    await kv.put(f"session:{tunnel_id}", json.dumps(entry))
+    await _change_credentials(request, env, kv, tunnel_id, entry)
 
     base_url = str(getattr(request, "url", "")).split("/api/")[0]
     return json_response(
@@ -390,27 +427,7 @@ async def consume_tunnel_invite(request: object, env: object, tunnel_id: str) ->
         return None
 
     try:
-        namespace = getattr(env, "SESSION_RUNTIME", None)
-        if namespace is None:
-            return None
-        target = urlparse(str(getattr(request, "url", "https://worker.invalid")))
-        path = f"/_internal/tunnel-invite/{quote(tunnel_id, safe='')}/redeem"
-        url = f"{target.scheme or 'https'}://{target.netloc or 'worker.invalid'}{path}"
-        payload = json.dumps({"invite": str(invite)})
-        headers = {"X-Provide-Uterm-Internal": "worker-invite-redemption-v1", "content-type": "application/json"}
-        try:
-            from js import Request  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]
-            from pyodide.ffi import to_js
-
-            internal_request = Request.new(url, method="POST", headers=to_js(list(headers.items())), body=payload)
-        except ImportError:
-            from types import SimpleNamespace
-
-            async def _text() -> str:
-                return payload
-
-            internal_request = SimpleNamespace(url=url, method="POST", headers=headers, text=_text)
-        response = await namespace.get(namespace.idFromName(tunnel_id)).fetch(internal_request)
+        response = await _ask_the_session(request, env, tunnel_id, "redeem", {"invite": str(invite)})
         if int(getattr(response, "status", 500)) != 200:
             return None
         raw = await response.text() if hasattr(response, "text") else getattr(response, "body", "")

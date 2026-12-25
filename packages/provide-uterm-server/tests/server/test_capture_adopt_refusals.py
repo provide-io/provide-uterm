@@ -10,11 +10,12 @@ warning for a record nobody should have written, debug for what a crash leaves.
 
 from __future__ import annotations
 
-import asyncio
+import contextlib
 import errno
 import json
 import os
 import stat
+import threading
 from pathlib import Path
 from typing import Any
 from unittest.mock import ANY, AsyncMock, MagicMock, call
@@ -148,7 +149,21 @@ async def test_a_record_that_is_a_symlink_is_refused(scan: _Scan) -> None:
 async def test_a_record_that_is_no_file_is_refused_at_once(scan: _Scan, make: Any) -> None:
     scan.record.unlink()
     make(scan.record)
-    await asyncio.wait_for(scan.not_read("not_regular_file"), timeout=10)
+    waited = threading.Event()
+
+    def end_the_wait() -> None:
+        """Whoever opens a FIFO waits for its writer, and no timeout of the loop ends that."""
+        waited.set()
+        with contextlib.suppress(OSError):
+            os.close(os.open(scan.record, os.O_WRONLY | os.O_NONBLOCK))
+
+    timer = threading.Timer(10, end_the_wait)
+    timer.start()
+    try:
+        await scan.not_read("not_regular_file")
+        assert not waited.is_set()
+    finally:
+        timer.cancel()
 
 
 async def test_the_file_that_is_judged_is_the_file_that_is_read(scan: _Scan, monkeypatch: pytest.MonkeyPatch) -> None:

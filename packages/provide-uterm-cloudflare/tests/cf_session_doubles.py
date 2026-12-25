@@ -19,22 +19,15 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
+from cf_js_values import JsNull, sql_exec
 from cf_lifecycle_ws import decode
 from cf_tokens import JWKS_URL, signed
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
 
+from provide.uterm.control_channel import encode_control_frame
+
 WORKER_BEARER = "the-bearer-every-worker-of-the-deployment-has"
 ORIGIN = "https://uterm.example.test"
-
-
-class JsNull:
-    """JavaScript's ``null``, which Pyodide does not turn into ``None``."""
-
-    def __bool__(self) -> bool:
-        return False
-
-    def __repr__(self) -> str:
-        return "jsnull"
 
 
 class Registry:
@@ -81,6 +74,14 @@ class Socket:
         self.sent: list[str] = []
         self.closed: tuple[int, str] | None = None
         self.fails = False
+        # The runtime goes on listing a socket for a while that is closing.
+        self.lists_when_closed = False
+        self.refused_sends = 0
+
+    @property
+    def readyState(self) -> int:  # noqa: N802
+        """As in every browser: 1 is open, 2 is closing."""
+        return 1 if self.closed is None else 2
 
     def serializeAttachment(self, value: Any) -> None:  # noqa: N802
         self.attachment = value
@@ -89,6 +90,9 @@ class Socket:
         return self.attachment
 
     def send(self, message: str) -> None:
+        if self.closed is not None:
+            self.refused_sends += 1
+            raise RuntimeError("Can't call WebSocket send() after close().")
         if self.fails:
             raise RuntimeError("the socket is gone")
         self.sent.append(message)
@@ -107,6 +111,7 @@ class Edge:
 
     def __init__(self, name: str = "s1", registry: Registry | None = None, **settings: str) -> None:
         self.name = name
+        self.knows_its_name = True
         self.database = sqlite3.connect(":memory:")
         self.registry = registry if registry is not None else Registry()
         self.sockets: list[Socket] = []
@@ -117,7 +122,8 @@ class Edge:
     def wake(self) -> SessionRuntime:
         """The session in a new runtime, which knows only what was put away."""
 
-        async def set_alarm(at: int) -> None:
+        def set_alarm(at: int) -> None:
+            # What it gives back is a promise, which goes on without being awaited.
             self.alarm = at
 
         async def get_alarm() -> int | None:
@@ -125,10 +131,12 @@ class Edge:
 
         context = SimpleNamespace(
             storage=SimpleNamespace(
-                sql=SimpleNamespace(exec=self.database.execute), setAlarm=set_alarm, getAlarm=get_alarm
+                sql=SimpleNamespace(exec=sql_exec(self.database)), setAlarm=set_alarm, getAlarm=get_alarm
             ),
-            id=SimpleNamespace(name=lambda: self.name),
-            getWebSockets=lambda: [socket for socket in self.sockets if socket.closed is None],
+            id=SimpleNamespace(name=self.name if self.knows_its_name else None),
+            getWebSockets=lambda: [
+                socket for socket in self.sockets if socket.closed is None or socket.lists_when_closed
+            ],
             acceptWebSocket=self.sockets.append,
             waitUntil=lambda _work: None,
         )
@@ -158,12 +166,21 @@ class Edge:
 
     async def join(self, path: str, headers: dict[str, str]) -> Socket:
         """Open a WebSocket to the object."""
+        status, server = await self.knock(path, headers)
+        assert status == 101
+        return server
+
+    async def knock(self, path: str, headers: dict[str, str]) -> tuple[int, Socket]:
+        """Ask for a WebSocket to the object. @returns the status and the server's end."""
         server = Socket()
         pair = SimpleNamespace(new=lambda: SimpleNamespace(object_values=lambda: (object(), server)))
         with _js(WebSocketPair=pair):
             response = await self.runtime.fetch(request(path, headers={**headers, "Upgrade": "websocket"}))
-        assert response.status == 101, response.body
-        return server
+        return response.status, server
+
+    async def say(self, socket: Socket, frame: dict[str, Any]) -> None:
+        """Have the other end of a socket send a control frame."""
+        await self.runtime.webSocketMessage(socket, encode_control_frame(frame))
 
     async def worker(self) -> Socket:
         return await self.join(f"/ws/worker/{self.name}/term", bearer(WORKER_BEARER))
@@ -200,26 +217,3 @@ def request(
 
     sent = {"Content-Type": "application/json", **(headers or {})}
     return SimpleNamespace(url=ORIGIN + path, method=method, headers=sent, text=text, json=read_json)
-
-
-class JsRequest:
-    """``Request`` as Pyodide shows it."""
-
-    def __init__(self) -> None:
-        raise TypeError("Class constructor Request cannot be invoked without 'new'")
-
-    @classmethod
-    def new(cls, url: str, **options: Any) -> SimpleNamespace:
-        async def text() -> str:
-            return str(options["body"])
-
-        return SimpleNamespace(url=url, method=options["method"], headers=dict(options["headers"]), text=text)
-
-
-def js_request_modules() -> dict[str, Any]:
-    """The modules of Pyodide that it takes to make a ``Request``."""
-    return {
-        "js": SimpleNamespace(Request=JsRequest),
-        "pyodide": SimpleNamespace(),
-        "pyodide.ffi": SimpleNamespace(to_js=lambda value: value),
-    }

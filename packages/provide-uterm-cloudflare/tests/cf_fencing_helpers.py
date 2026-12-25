@@ -97,7 +97,7 @@ def _runtime() -> SessionRuntime:
     conn = sqlite3.connect(":memory:")
     ctx = SimpleNamespace(
         storage=SimpleNamespace(sql=SimpleNamespace(exec=conn.execute), setAlarm=lambda _ms: None),
-        id=SimpleNamespace(name=lambda: "fence-worker"),
+        id=SimpleNamespace(name="fence-worker"),
         getWebSockets=list,
     )
     env = SimpleNamespace(
@@ -110,7 +110,11 @@ def _runtime() -> SessionRuntime:
     async def admin_role(_request: object) -> str:
         return "admin"
 
+    async def yes(_request: object) -> bool:
+        return True
+
     runtime.browser_role_for_request = admin_role  # type: ignore[method-assign]
+    runtime.may_manage_session = yes  # type: ignore[method-assign]
     return runtime
 
 

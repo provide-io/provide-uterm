@@ -14,7 +14,6 @@ Registers:
 
 from __future__ import annotations
 
-import re
 import time
 import uuid
 from dataclasses import asdict
@@ -32,7 +31,7 @@ from provide.uterm.server.bridge.fanout._controller import FanOutGroupRejectedEr
 from provide.uterm.server.bridge.fanout._models import FanOutGroup, FanOutResult
 from provide.uterm.server.bridge.hub.ext import without_secrets
 from provide.uterm.server.bridge.rest_helpers import PromptRegexError
-from provide.uterm.server.config_schema_session import MAX_SESSION_ID_BYTES
+from provide.uterm.server.config_schema_session import MAX_SESSION_ID_BYTES, is_session_id_text
 from provide.uterm.server.routes._helpers import finite_number, whole_number
 
 if TYPE_CHECKING:
@@ -103,7 +102,7 @@ def _fraction(body: dict[str, Any], key: str) -> float | None:
 
 
 def _is_session_id(value: str) -> bool:
-    return re.fullmatch(r"[\w\-]+", value) is not None and len(value.encode()) <= MAX_SESSION_ID_BYTES
+    return is_session_id_text(value) and len(value.encode()) <= MAX_SESSION_ID_BYTES
 
 
 def _get_controller(hub: TermHub) -> FanOutController:

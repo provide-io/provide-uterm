@@ -23,6 +23,7 @@ from __future__ import annotations
 import re
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
+from unicodedata import category
 
 from pydantic import Field, field_validator, model_validator
 
@@ -38,6 +39,16 @@ if TYPE_CHECKING:
 #: keeps both inside the 255-byte filename limit, so every id can be retired.
 #: The same limit holds in every port.
 MAX_SESSION_ID_BYTES = 200
+
+
+def is_session_id_text(value: str) -> bool:
+    """Whether *value* is made of what may name a session: letters, digits, ``_`` and ``-`` of any script.
+
+    Python counts a number that is no digit (``²``, ``½``, ``①``) among its word
+    characters. The matcher of the routes does not, so a session of that name
+    could be created and then not be addressed.
+    """
+    return re.fullmatch(r"[\w\-]+", value) is not None and all(category(char) != "No" for char in value)
 
 
 class SessionDefinition(ServerBaseModel):
@@ -93,7 +104,7 @@ class SessionDefinition(ServerBaseModel):
         session_id = value.strip()
         if not session_id:
             raise ValueError("session_id is required for each [[sessions]] entry")
-        if not re.match(r"^[\w\-]+$", session_id):
+        if not is_session_id_text(session_id):
             raise ValueError(f"session_id must match ^[\\w\\-]+$, got: {session_id!r}")
         if len(session_id.encode("utf-8")) > MAX_SESSION_ID_BYTES:
             raise ValueError(f"session_id must be at most {MAX_SESSION_ID_BYTES} bytes (UTF-8), got: {session_id!r}")

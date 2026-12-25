@@ -44,12 +44,13 @@ async def connect_checked(url: str, *, egress_proxy_url: str | None = None, **kw
         kwargs["create_connection"] = NoRedirectConnection
         refused = OSError("no address to dial")
         for address in route.addresses:
+            way: dict[str, Any] = {}
             if route.proxy is None:
-                way: dict[str, Any] = {"host": address, "proxy": None}
+                way.update(host=address, proxy=None)
             else:
-                way = {"proxy": _proxy_at(route.proxy, address)}
+                way.update(proxy=_proxy_at(route.proxy, address))
                 if route.proxy.startswith("https:"):
-                    way["proxy_server_hostname"] = urlsplit(route.proxy).hostname
+                    way.update(proxy_server_hostname=urlsplit(route.proxy).hostname)
             try:
                 return await websockets.connect(url, **way, **kwargs)
             except OSError as exc:

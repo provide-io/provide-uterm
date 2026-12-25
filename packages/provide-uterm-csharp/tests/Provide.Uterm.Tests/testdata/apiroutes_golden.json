@@ -258,7 +258,28 @@
       "first": "/api/things/{session_id}",
       "message": null,
       "name": "a parameter against a longer static segment",
+      "second": "/api/things/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "error": "ValueError",
+      "first": "/api/things/{session_id}",
+      "message": "intersecting route: GET /api/things/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx and /api/things/{session_id}",
+      "name": "a session against a segment of 65",
       "second": "/api/things/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "error": null,
+      "first": "/api/things/{tunnel_id}",
+      "message": null,
+      "name": "a made id against a segment of 65",
+      "second": "/api/things/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "error": null,
+      "first": "/api/things/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "message": null,
+      "name": "a segment of 65 before a made id",
+      "second": "/api/things/{tunnel_id}"
     },
     {
       "error": "ValueError",
@@ -523,9 +544,39 @@
     },
     {
       "method": "GET",
+      "operation": "sessions.get",
+      "params": {
+        "session_id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "path": "/api/sessions/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "method": "GET",
+      "operation": "sessions.get",
+      "params": {
+        "session_id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "path": "/api/sessions/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "method": "GET",
       "operation": null,
       "params": null,
-      "path": "/api/sessions/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      "path": "/api/sessions/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "method": "GET",
+      "operation": "profiles.get",
+      "params": {
+        "profile_id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+      },
+      "path": "/api/profiles/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    },
+    {
+      "method": "GET",
+      "operation": null,
+      "params": null,
+      "path": "/api/profiles/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
     },
     {
       "method": "GET",
@@ -555,14 +606,58 @@
     },
     {
       "method": "GET",
-      "operation": null,
-      "params": null,
-      "path": "/api/sessions/٣"
+      "operation": "sessions.get",
+      "params": {
+        "session_id": "späher"
+      },
+      "path": "/api/sessions/späher"
+    },
+    {
+      "method": "GET",
+      "operation": "sessions.get",
+      "params": {
+        "session_id": "日本"
+      },
+      "path": "/api/sessions/日本"
     },
     {
       "method": "GET",
       "operation": null,
       "params": null,
+      "path": "/api/sessions/café"
+    },
+    {
+      "method": "GET",
+      "operation": null,
+      "params": null,
+      "path": "/api/profiles/späher"
+    },
+    {
+      "method": "GET",
+      "operation": null,
+      "params": null,
+      "path": "/api/profiles/٣"
+    },
+    {
+      "method": "GET",
+      "operation": null,
+      "params": null,
+      "path": "/api/sessions/s1/webhooks/٣"
+    },
+    {
+      "method": "GET",
+      "operation": "sessions.get",
+      "params": {
+        "session_id": "٣"
+      },
+      "path": "/api/sessions/٣"
+    },
+    {
+      "method": "GET",
+      "operation": "sessions.get",
+      "params": {
+        "session_id": "ｗ1"
+      },
       "path": "/api/sessions/ｗ1"
     }
   ],

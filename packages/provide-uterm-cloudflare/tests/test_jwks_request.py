@@ -29,6 +29,11 @@ FETCH: dict[str, Any] = json.loads((_TESTDATA / "security_identity_golden.json")
 ]
 
 
+@pytest.fixture(autouse=True)
+def _requests_are_made_as_at_the_edge() -> None:
+    """Nothing of the edge here: whether there is a ``js`` is what these tests choose."""
+
+
 class _Endpoint(ThreadingHTTPServer):
     """An endpoint that answers with *row*, and with a good set wherever that leads to."""
 

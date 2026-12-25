@@ -102,7 +102,7 @@ async def test_an_older_connection_displaces_no_newer_one(
     await asyncio.wait_for(first, _TIMEOUT_S)
 
     assert await hub.is_active_worker("w1", newer)  # type: ignore[arg-type]
-    assert older.closed == [(1000, None)]
+    assert older.closed == [(4409, "another connection of this worker took over")]
     assert newer.closed == []
     assert ("worker_replaced_before_registration worker_id=%s", "w1") in said
     newer.gone.set()
@@ -110,18 +110,48 @@ async def test_an_older_connection_displaces_no_newer_one(
 
 
 @pytest.mark.parametrize("kind", ["worker", "tunnel"])
-async def test_a_newer_connection_displaces_the_older_one(kind: str) -> None:
+@pytest.mark.parametrize("close_raises", [None, RuntimeError("it is gone")])
+async def test_a_newer_connection_displaces_the_older_one(kind: str, close_raises: Exception | None) -> None:
+    """The older one is told, so that it does not come back and displace the newer."""
     hub = TermHub(allow_workers_without_token=True)
-    older, newer = _Worker(), _Worker()
+    older, newer = _Worker(close_raises=close_raises), _Worker()
     older.answered.set()
     newer.answered.set()
     first = _serve(kind, hub, older)
     await _until_active(hub, older)
     second = _serve(kind, hub, newer)
     await _until_active(hub, newer)
+    await asyncio.gather(*hub._background_tasks)
+    assert older.closed == [(4409, "another connection of this worker took over")]
+    assert newer.closed == []
+    await hub.register_worker("w1", newer)  # type: ignore[arg-type]
+    assert not hub._background_tasks  # it is not told to give way to itself
     for worker, task in ((older, first), (newer, second)):
         worker.gone.set()
         await asyncio.wait_for(task, _TIMEOUT_S)
+
+
+async def test_a_tunnel_that_gave_way_leaves_its_session_connected() -> None:
+    hub = TermHub(allow_workers_without_token=True)
+    said: list[bool] = []
+
+    async def set_tunnel_connected(_worker_id: str, connected: bool) -> None:
+        said.append(connected)
+
+    registry = SimpleNamespace(set_tunnel_connected=set_tunnel_connected)
+    older, newer = _Worker(), _Worker()
+    tasks = []
+    for worker in (older, newer):
+        worker.scope["app"] = SimpleNamespace(state=SimpleNamespace(uterm_registry=registry))
+        worker.answered.set()
+        tasks.append(_serve("tunnel", hub, worker))
+        await _until_active(hub, worker)
+    older.gone.set()
+    await asyncio.wait_for(tasks[0], _TIMEOUT_S)
+    assert said == [True, True]
+    newer.gone.set()
+    await asyncio.wait_for(tasks[1], _TIMEOUT_S)
+    assert said == [True, True, False]
 
 
 async def test_only_a_connection_that_stands_is_not_displaced() -> None:

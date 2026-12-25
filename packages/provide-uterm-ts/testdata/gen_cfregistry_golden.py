@@ -55,6 +55,11 @@ from provide.uterm.cloudflare.state.registry import (
 OUT = Path(__file__).with_name("cfregistry_golden.json")
 
 
+class _JsNull:
+    def __bool__(self) -> bool:
+        return False
+
+
 class _KV:
     """A key-value store that records what it was asked to do."""
 
@@ -63,11 +68,12 @@ class _KV:
         self.fail = fail
         self.calls: list[str] = []
 
-    async def get(self, key: str) -> str | None:
+    async def get(self, key: str) -> Any:
         self.calls.append(f"get:{key}")
         if self.fail == "get":
             raise RuntimeError("kv unreachable")
-        return self.data.get(key)
+        # The edge has JavaScript's null for a key that is not there: falsy, and not None.
+        return self.data.get(key, _JsNull())
 
     async def put(self, key: str, value: str) -> None:
         self.calls.append(f"put:{key}")
@@ -129,6 +135,25 @@ EXISTING = {
 }
 
 
+SETTLED = {
+    "session_id": "w1",
+    "connected": False,
+    "lifecycle_state": "stopped",
+    "input_mode": "open",
+    "auto_start": False,
+    "recording_enabled": True,
+    "recording_available": False,
+    "last_error": None,
+    "hijacked": False,
+    "display_name": "w1",
+    "created_at": 0.0,
+    "connector_type": "unknown",
+    "tags": [],
+    "owner": "alice",
+    "visibility": "private",
+}
+
+
 async def _record_updates() -> list[dict[str, Any]]:
     """What a status write leaves in the store."""
     records: list[tuple[str, dict[str, Any], dict[str, Any]]] = [
@@ -161,12 +186,31 @@ async def _record_updates() -> list[dict[str, Any]]:
         ),
         # The one that matters: a status write over an entry the tunnel API owns.
         ("over an existing entry", EXISTING, {"connected": True}),
-        ("over an existing entry while disconnecting", EXISTING, {"connected": False, "remove_offline": False}),
         # connected=None means "leave it as it was".
         ("inheriting the connected flag", EXISTING, {"connected": None}),
         ("inheriting from an entry that has none", {"session_id": "w1"}, {"connected": None}),
-        ("disconnecting removes the entry", EXISTING, {"connected": False}),
-        ("disconnecting without removing", EXISTING, {"connected": False, "remove_offline": False}),
+        # The entry outlives the connection, and what the tunnel API put there with it.
+        ("disconnecting", EXISTING, {"connected": False}),
+        (
+            "disconnecting from a session with nothing but tokens",
+            {"session_id": "w1", "connected": True, "worker_token_hash": "wh"},
+            {"connected": False},
+        ),
+        (
+            "disconnecting from a session that nobody described",
+            {"session_id": "w1", "connected": True},
+            {"connected": False},
+        ),
+        ("disconnecting from a session that was deleted", {}, {"connected": False}),
+        # The registry may show for a minute what was there before the tokens changed.
+        ("over an entry from before its tokens changed", EXISTING, {"connected": True, "credentials_at": 1500.0}),
+        (
+            "over an entry with the tokens of now",
+            {**EXISTING, "credentials_at": 1500.0},
+            {"connected": True, "credentials_at": 1500.0},
+        ),
+        # What is so already is not written again.
+        ("with nothing new to say", SETTLED, {"connected": False, "input_mode": "open"}),
     ]
     out = []
     for name, initial, kwargs in records:
@@ -193,7 +237,7 @@ async def _record_degradation() -> dict[str, Any]:
     get_fails = _KV(fail="get")
     await update_kv_session(_Env(get_fails), "w1", connected=True)
 
-    delete_fails = _KV(fail="delete")
+    delete_fails = _KV({"session:w1": '{"connected": true}'}, fail="delete")
     await update_kv_session(_Env(delete_fails), "w1", connected=False)
 
     corrupt = _KV({"session:w1": "{not json"})
@@ -209,7 +253,7 @@ async def _record_degradation() -> dict[str, Any]:
         "corrupt_entry_is_replaced": json.loads(corrupt.data["session:w1"]),
         "non_object_entry_is_replaced": json.loads(not_an_object.data["session:w1"]),
         "put_failure_left_nothing": "session:w1" not in put_fails.data,
-        "delete_failure_left_it": "session:w1" not in delete_fails.data,
+        "delete_failure_left_it": "session:w1" in delete_fails.data,
     }
 
 

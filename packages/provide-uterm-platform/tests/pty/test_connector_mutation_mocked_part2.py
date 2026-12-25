@@ -15,7 +15,11 @@ from __future__ import annotations
 
 import os
 from typing import Any
+from unittest.mock import MagicMock, call, patch
 
+import pytest
+
+from provide.uterm.pty import connector as connector_module
 from provide.uterm.pty.connector import PTYConnector
 
 
@@ -58,8 +62,7 @@ async def test_poll_truncates_buffer_at_exactly_one_over_cap() -> None:
 
     Pins the threshold literal against an off-by-one: a ``> 32769`` mutant leaves
     the buffer at 32769 (32769 is not > 32769), so asserting the post-truncation
-    length is exactly 32768 kills it. (The ``>``->``>=`` mutant is a documented
-    equivalent: at the boundary the ``[-32768:]`` slice is a no-op.)
+    length is exactly 32768 kills it.
     """
     r, w = os.pipe()
     try:
@@ -73,3 +76,89 @@ async def test_poll_truncates_buffer_at_exactly_one_over_cap() -> None:
     finally:
         os.close(w)
         os.close(r)
+
+
+def _writes(monkeypatch: pytest.MonkeyPatch, *results: Any) -> MagicMock:
+    """``os.write`` that answers with *results* in turn. One call more is an error, not a loop without end."""
+    write = MagicMock(side_effect=[*results, AssertionError("written again")])
+    monkeypatch.setattr(connector_module.os, "write", write)
+    return write
+
+
+async def test_what_the_terminal_does_not_take_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+    write = _writes(monkeypatch, 2, BlockingIOError())
+    conn = _conn()
+    _connected(conn, 7)
+    await conn.handle_input("héy")
+    assert write.call_args_list == [call(7, "héy".encode()), call(7, b"\xa9y")]
+    assert bytes(conn._input) == b"\xa9y"
+    assert conn.is_connected()
+
+    write = _writes(monkeypatch, 2)
+    conn._flow_paused = True
+    await conn.poll_messages()
+    assert write.call_args_list == [call(7, b"\xa9y")]
+    assert not conn._input
+
+
+async def test_nothing_is_written_to_a_program_that_has_ended(monkeypatch: pytest.MonkeyPatch) -> None:
+    write = _writes(monkeypatch, OSError(5, "gone"))
+    conn = _conn()
+    _connected(conn, 7)
+    await conn.handle_input("x")
+    assert write.call_count == 1
+    assert not conn.is_connected()
+    await conn.poll_messages()
+    assert write.call_count == 1
+
+
+async def test_input_without_end_is_dropped_and_said(monkeypatch: pytest.MonkeyPatch) -> None:
+    logger = MagicMock()
+    monkeypatch.setattr(connector_module, "logger", logger)
+    write = _writes(monkeypatch, BlockingIOError())
+    conn = _conn()
+    _connected(conn, 7)
+    most = "x" * connector_module._MAX_WAITING_INPUT
+    await conn.handle_input(most)
+    logger.warning.assert_not_called()
+    await conn.handle_input("é")
+    assert logger.warning.call_args_list == [call("pty_input_dropped session_id=%s bytes=%d", "s1", 2)]
+    assert len(conn._input) == len(most)
+    assert write.call_count == 1
+
+
+@pytest.mark.parametrize(
+    ("answer", "ended"),
+    [((0, 0), False), ((41, 0), True), (ChildProcessError(), True)],
+    ids=["runs", "ended", "reaped"],
+)
+def test_whether_the_child_has_ended(monkeypatch: pytest.MonkeyPatch, answer: Any, ended: bool) -> None:
+    waitpid = MagicMock(side_effect=[answer])
+    monkeypatch.setattr(connector_module.os, "waitpid", waitpid)
+    conn = _conn()
+    conn._child_pid = 41
+    assert conn._child_has_ended() is ended
+    waitpid.assert_called_once_with(41, os.WNOHANG)
+    assert conn._child_pid == (None if ended else 41)
+
+
+def test_the_child_takes_the_terminal_it_was_given() -> None:
+    """Every call of the child after the fork, up to the program, in its order."""
+    conn = _conn(command="/bin/echo", args=["a"])
+    said = MagicMock()
+    with (
+        patch.object(connector_module, "os", said),
+        patch.object(connector_module.fcntl, "ioctl", said.ioctl),
+    ):
+        conn._child_exec(3, 4, None, {"PATH": "/bin"})
+    assert said.mock_calls == [
+        call.close(3),
+        call.setsid(),
+        call.ioctl(4, connector_module.termios.TIOCSCTTY, 0),
+        call.dup2(4, 0),
+        call.dup2(4, 1),
+        call.dup2(4, 2),
+        call.close(4),
+        call.execve("/bin/echo", ["/bin/echo", "a"], {"PATH": "/bin"}),
+        call._exit(127),
+    ]

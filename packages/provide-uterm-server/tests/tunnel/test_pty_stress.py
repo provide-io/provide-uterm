@@ -79,6 +79,14 @@ def _open_fds() -> list[int]:
     return fds
 
 
+def _runs(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
 # ---------------------------------------------------------------------------
 # High-throughput I/O
 # ---------------------------------------------------------------------------
@@ -144,21 +152,22 @@ class TestHighThroughputIO:
         sp = spawn_pty(["/bin/sh", "-c", "yes x | head -c 1048576"])
         try:
             collected = b""
-            deadline = asyncio.get_event_loop().time() + 15.0
-            while asyncio.get_event_loop().time() < deadline:
+            ended = "nothing more to read"
+            while True:
                 try:
-                    chunk = await asyncio.wait_for(sp.read(65536), timeout=2.0)
-                    if not chunk:
-                        break
-                    collected += chunk
+                    chunk = await asyncio.wait_for(sp.read(65536), timeout=10.0)
                 except TimeoutError:
+                    ended = f"silent for 10 s, the program {'runs' if _runs(sp.child_pid) else 'is gone'}"
                     break
-                except OSError:
-                    break  # EOF — child exited.
+                except OSError as exc:  # EIO is how Linux says that nobody has the terminal open
+                    ended = repr(exc)
+                    break
+                if not chunk:
+                    break
+                collected += chunk
 
-            # dd outputs exactly 1MB = 1048576 bytes, but PTY may
-            # transform some bytes. Just verify we got substantial data.
-            assert len(collected) >= 500_000, f"Expected ~1MB, got {len(collected)} bytes"
+            # A terminal ends its lines with "\r\n", so it is more than was written.
+            assert len(collected) >= 1_048_576, f"{len(collected)} bytes, then: {ended}"
         finally:
             sp.close()
 

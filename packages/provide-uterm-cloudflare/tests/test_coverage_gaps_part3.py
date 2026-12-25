@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import provide.uterm.cloudflare.cf_types  # noqa: F401
+from cf_js_values import JsNull
 from cf_tokens import JWKS_URL
 
 # ---------------------------------------------------------------------------
@@ -159,7 +160,7 @@ class TestEntryDispatchGaps:
     async def test_share_redirect_kv_returns_none_is_not_found(self) -> None:
         """Short-share KV returning None is not a valid invite."""
         kv = AsyncMock()
-        kv.get = AsyncMock(return_value=None)
+        kv.get = AsyncMock(return_value=JsNull())
         d = _make_dev_default(SESSION_REGISTRY=kv)
         req = _req("/s/missing-tunnel")
         resp = await d.fetch(req)

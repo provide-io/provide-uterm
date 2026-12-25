@@ -193,7 +193,7 @@ def test_rejects_fastapi_only_route_defs_outside_the_shared_api_inventory() -> N
     assert router.routes == []
 
 
-@pytest.mark.parametrize("session_id", ["bad.dot", "a" * 65])
+@pytest.mark.parametrize("session_id", ["bad.dot", "a" * 201])
 def test_rejects_path_parameters_outside_the_shared_route_grammar(session_id: str) -> None:
     router = APIRouter()
     selected = (next(route for route in API_ROUTES if route.operation == "sessions.get"),)
