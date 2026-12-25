@@ -95,7 +95,9 @@ class TestAStart:
         chain.append("later")
         assert verify_audit_log(path).count == 4
 
-    @pytest.mark.parametrize("case", ["behind the head", "altered", "whole", "another", "no record", "deep", "a line"])
+    @pytest.mark.parametrize(
+        "case", ["behind the head", "altered", "whole", "another", "no record", "deep", "no text", "a line"]
+    )
     async def test_nothing_else_is_accepted(self, tmp_path: Path, case: str) -> None:
         path = tmp_path / "audit.log"
         heads = _log(path)
@@ -115,6 +117,8 @@ class TestAStart:
             lines[2] = b"\0" * 40
         elif case == "deep":
             lines[2] = b'{"seq":3,"ts":' + b"[" * 200_000
+        elif case == "no text":
+            lines[2] = lines[2].replace(b"ada", b"a\xc3a")[:-1]
         else:
             lines[2] = lines[2][:40] + b"\n"
         data = b"".join(lines)

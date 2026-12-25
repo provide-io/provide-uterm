@@ -539,19 +539,26 @@ def cut_torn_record(path: str | os.PathLike[str], *, checkpoint: tuple[int, str]
         result = _verify_bytes(data[:end], checkpoint=checkpoint)
         begin = b'{"seq":%d,"ts":' % ((result.head_seq or 0) + 1)
         common = min(len(begin), len(torn))
-        if not (torn and result.ok and torn[:common] == begin[:common]) or _is_json(torn):
+        if not (torn and result.ok and torn[:common] == begin[:common]) or not _may_go_on(torn):
             return None
         fh.truncate(end)
         os.fsync(fh.fileno())
     return torn
 
 
-def _is_json(data: bytes) -> bool:
-    """Whether *data* is whole, if not right; a part of an object never is."""
+def _may_go_on(data: bytes) -> bool:
+    """Whether *data* may be a part of an object that was written to here.
+
+    That is no whole JSON, and only its last character may be cut.
+    """
     try:
-        json.loads(data)
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        return exc.reason == "unexpected end of data"
+    try:
+        json.loads(text)
     except ValueError:
-        return False
+        return True
     except RecursionError:
         pass  # No record of ours nests that deep, so this is no part of one.
-    return True
+    return False
