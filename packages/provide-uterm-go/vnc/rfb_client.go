@@ -283,11 +283,22 @@ func (c *RFBClient) applyRect() error {
 	w := int(binary.BigEndian.Uint16(header[4:6]))
 	h := int(binary.BigEndian.Uint16(header[6:8]))
 	encoding := int32(binary.BigEndian.Uint32(header[8:12]))
-	if w == 0 || h == 0 {
-		return nil
-	}
-	if x+w > c.width || y+h > c.height {
+	empty := w == 0 || h == 0
+	if !empty && (x+w > c.width || y+h > c.height) {
 		return fmt.Errorf("RFB rect out of bounds: %d,%d %dx%d", x, y, w, h)
+	}
+	// A copy names its source even when it covers nothing.
+	if encoding == EncodingCopyRect {
+		source := make([]byte, 4)
+		if _, err := io.ReadFull(c.conn, source); err != nil || empty {
+			return err
+		}
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		return c.tracker.CopyRect(int(binary.BigEndian.Uint16(source[0:2])), int(binary.BigEndian.Uint16(source[2:4])), x, y, w, h)
+	}
+	if empty {
+		return nil
 	}
 	switch int(encoding) {
 	case EncodingRaw:
@@ -304,11 +315,6 @@ func (c *RFBClient) applyRect() error {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		return c.tracker.ApplyRawUpdate(x, y, w, h, pixels)
-	case EncodingCopyRect:
-		// Consume the source coordinates; a missed copyrect costs staleness in
-		// a region, not a desynchronised stream.
-		_, err := io.ReadFull(c.conn, make([]byte, 4))
-		return err
 	default:
 		return fmt.Errorf("RFB encoding not negotiated: %d", encoding)
 	}

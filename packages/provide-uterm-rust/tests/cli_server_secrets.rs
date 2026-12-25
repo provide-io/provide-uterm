@@ -552,6 +552,8 @@ async fn a_database_that_cannot_be_opened_is_not_written_down() {
             secret("database")
         ),
         format!("sqlite://{}@host/x.db", secret("database")),
+        // Another kind of database.
+        format!("postgres://user:{}@host/x", secret("database")),
     ] {
         let config = home.config(&format!(
             "[control_plane]\nbackend = \"sqlite\"\ndatabase_url = \"{url}\"\n{NO_SESSIONS}"

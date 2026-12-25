@@ -276,6 +276,7 @@ The native semantic adapters are:
 - Go: `packages/provide-uterm-go/server/security_scenarios_test.go::TestFanoutSecurityScenarios`
 - C#: `packages/provide-uterm-csharp/tests/Provide.Uterm.Tests/FanoutSecurityScenarioTests.cs::Interprets_Every_Applicable_CSharp_Scenario`
 - TypeScript: `packages/provide-uterm-ts/src/fanout/security-scenarios.test.ts`, test `interprets every applicable scenario input through real component surfaces`
+- Rust: `packages/provide-uterm-rust/tests/fanout_security_scenarios.rs::fanout_security_scenarios`
 
 Focused Python regression coverage includes:
 

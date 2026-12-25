@@ -71,6 +71,10 @@ export interface HijackSession {
    * checks ownership against. Absent for unauthenticated or legacy leases.
    */
   acquiredBy?: string | undefined;
+  /** What was typed of a line that is not complete, kept until it can be judged. */
+  inputLine?: string | undefined;
+  /** The approval that what was typed waits for. Nothing more is taken until then. */
+  awaitingApproval?: string | undefined;
 }
 
 /** Construction options for {@link WorkerTermState}. */

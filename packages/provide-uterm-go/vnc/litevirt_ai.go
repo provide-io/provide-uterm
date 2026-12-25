@@ -319,6 +319,11 @@ func (c *LitevirtAIClient) runHandshakeAndLoop() error {
 				if _, err := io.ReadFull(r, pixels); err != nil {
 					return err
 				}
+				// The fourth byte is padding, not alpha: left at the zero
+				// servers send, it would make every pixel invisible.
+				for i := 3; i < len(pixels); i += 4 {
+					pixels[i] = 255
+				}
 
 				c.trackerMu.Lock()
 				t := c.tracker

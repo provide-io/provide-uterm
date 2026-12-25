@@ -54,6 +54,8 @@ export interface ApprovalRequest {
   groupId?: string | undefined;
   /** Whether the command was submitted to a fan-out group. */
   isFanout?: boolean | undefined;
+  /** The REST lease the command was typed through, and is delivered through or not at all. */
+  restHijackId?: string | undefined;
 }
 
 /** A stored request carrying the opaque generation that fences stale work. */

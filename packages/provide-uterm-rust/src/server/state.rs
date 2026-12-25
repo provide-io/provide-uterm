@@ -248,6 +248,7 @@ pub struct ServerBuilder {
     control_plane: Option<Arc<dyn Engine>>,
     fanout_gate: Option<Arc<dyn FanOutPolicyGate>>,
     egress: Option<Egress>,
+    fanout: Option<FanOutController>,
     version: Option<String>,
     frontend_dir: Option<PathBuf>,
     on_started: Option<StartedHook>,
@@ -298,6 +299,7 @@ impl ServerBuilder {
             control_plane: None,
             fanout_gate: None,
             egress: None,
+            fanout: None,
             version: None,
             frontend_dir: None,
             on_started: None,
@@ -332,6 +334,9 @@ impl ServerBuilder {
         fanout_gate: Arc<dyn FanOutPolicyGate>,
         /// The way to the operator's webhooks; by default the configuration's.
         egress: Egress,
+        /// Fan-out groups and dispatch, with an authorizer and a policy gate of
+        /// its own; by default a controller on this server's hub and sessions.
+        fanout: FanOutController,
         /// The version to report; by default the crate's.
         version: String,
         /// The browser UI's files.
@@ -370,13 +375,13 @@ impl ServerBuilder {
             let keys = api_keys.clone();
             identity_provider_from_config(&self.config, keys, Arc::clone(&clock), None)
         });
-        let fanout = FanOutController::new(
-            Arc::new(hub.clone()),
-            FanOutControllerConfig {
-                authorizer: Some(Arc::new(FanOutAccess {
-                    authz: Arc::clone(&authz),
-                    registry: Arc::clone(&self.registry),
-                })),
+        let fanout = self.fanout.unwrap_or_else(|| {
+            let access = FanOutAccess {
+                authz: Arc::clone(&authz),
+                registry: Arc::clone(&self.registry),
+            };
+            let config = FanOutControllerConfig {
+                authorizer: Some(Arc::new(access)),
                 policy_gate: self.fanout_gate.or_else(|| {
                     let gate = policy_gate_from_config(&self.config, &clock)?;
                     Some(gate as Arc<dyn FanOutPolicyGate>)
@@ -384,8 +389,9 @@ impl ServerBuilder {
                 allow_unknown_members: self.config.fanout_allow_unknown_members,
                 clock: Arc::clone(&clock),
                 ..FanOutControllerConfig::default()
-            },
-        );
+            };
+            FanOutController::new(Arc::new(hub.clone()), config)
+        });
         let audit = &self.config.audit;
         let chain_file = audit.chain_file.as_ref().filter(|_| audit.chain_enabled);
         let audit = chain_file.map(|file| {

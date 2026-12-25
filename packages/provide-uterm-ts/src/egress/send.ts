@@ -1,0 +1,189 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+/**
+ * Sending a webhook request along a checked route, and no other way.
+ *
+ * `fetch` is not used, and neither is an agent: both resolve the host again to
+ * connect, and both can be told by the environment to use a proxy
+ * (`NODE_USE_ENV_PROXY` with `HTTP_PROXY` and the like). Here the socket is
+ * opened first, to an address the egress guard checked, and the request is
+ * written to it. Everything else stays the URL's: the `Host` header, the TLS
+ * server name, and the name the certificate has to carry.
+ */
+
+import { request as httpRequest, type IncomingHttpHeaders, type IncomingMessage } from "node:http";
+import { isIP } from "node:net";
+import { unescape as unquote } from "node:querystring";
+import type { Duplex } from "node:stream";
+import { connect as tlsConnect } from "node:tls";
+import { dialFirst, dialTcp } from "./dial.ts";
+import { cleanEgressHost, type EgressRoute, writtenHost } from "./egress.ts";
+import { maskEgressProxyUrl } from "./proxy-url.ts";
+
+/** What to send, and how long it may take. */
+export interface OutboundPost {
+  url: string;
+  /** From the egress guard that checked the URL's host. */
+  route: EgressRoute;
+  body: string;
+  headers?: Readonly<Record<string, string>>;
+  /** For each connection attempt, and for the whole of what follows one. */
+  timeoutS: number;
+  /** How a socket is opened. Straight to the address unless a test says otherwise. */
+  dial?: ((address: string, port: number, timeoutS: number) => Promise<Duplex>) | undefined;
+  /** Certificates to trust instead of the platform's. */
+  ca?: string | undefined;
+}
+
+/** An answer, whatever its status. A redirect is one, and is not followed. */
+export interface OutboundAnswer {
+  status: number;
+  headers: IncomingHttpHeaders;
+  body: Buffer;
+}
+
+/** One end of a request: the endpoint's, or the proxy's. */
+interface Peer {
+  tls: boolean;
+  /** The name a certificate has to carry: no brackets. */
+  host: string;
+  /** The same as a request writes it. */
+  name: string;
+  port: number;
+  /** What a `Host` header says: the name, and the port where the URL has one. */
+  authority: string;
+  path: string;
+  /** Basic credentials from the URL, if it carries any. */
+  credentials: string | undefined;
+}
+
+/** Take a URL apart. It has passed the guard, so it parses and names a host. */
+function peerOf(url: string): Peer {
+  const parsed = new URL(url);
+  const tls = parsed.protocol === "https:";
+  const written = writtenHost(url);
+  // An address stays spelled as it was, which a WHATWG parser would not leave it.
+  const name = written.startsWith("[") ? written.toLowerCase() : parsed.hostname;
+  const userinfo = `${unquote(parsed.username)}:${unquote(parsed.password)}`;
+  return {
+    tls,
+    host: cleanEgressHost(name),
+    name,
+    port: Number(parsed.port) || (tls ? 443 : 80),
+    authority: parsed.port === "" ? name : `${name}:${parsed.port}`,
+    path: `${parsed.pathname}${parsed.search}`,
+    credentials: userinfo === ":" ? undefined : `Basic ${Buffer.from(userinfo).toString("base64")}`,
+  };
+}
+
+/** TLS over an open connection, once `host` has proved to be at the other end. */
+function secure(connection: Duplex, host: string, ca: string | undefined): Promise<Duplex> {
+  return new Promise((resolve, reject) => {
+    const secured = tlsConnect({
+      socket: connection,
+      ca,
+      // Said out loud, since the environment can turn the default off.
+      rejectUnauthorized: true,
+      // A name is indicated to the server; an address may not be, and is only
+      // looked for in the certificate.
+      ...(isIP(host) === 0 ? { servername: host } : { host }),
+    });
+    secured.on("error", reject);
+    secured.once("secureConnect", () => resolve(secured));
+  });
+}
+
+/** Have the proxy connect `connection` through to an endpoint. */
+function tunnel(connection: Duplex, authority: string, headers: Record<string, string>, proxy: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const request = httpRequest({
+      createConnection: () => connection,
+      method: "CONNECT",
+      path: authority,
+      headers: { Host: authority, ...headers },
+    });
+    request.on("error", reject);
+    request.once("connect", ({ statusCode }: IncomingMessage) => {
+      if (Math.trunc((statusCode as number) / 100) === 2) {
+        resolve();
+      } else {
+        reject(new Error(`the egress proxy ${maskEgressProxyUrl(proxy)} answered ${statusCode}`));
+      }
+    });
+    request.end();
+  });
+}
+
+/** Write one request to `connection` and read the answer. */
+async function exchange(
+  connection: Duplex,
+  path: string,
+  headers: Record<string, string>,
+  body: string,
+): Promise<OutboundAnswer> {
+  const response = await new Promise<IncomingMessage>((resolve, reject) => {
+    const request = httpRequest({ createConnection: () => connection, method: "POST", path, headers });
+    request.on("error", reject);
+    request.once("response", resolve);
+    request.end(body);
+  });
+  const chunks: Buffer[] = [];
+  for await (const chunk of response) {
+    chunks.push(chunk as Buffer);
+  }
+  return { status: response.statusCode as number, headers: response.headers, body: Buffer.concat(chunks) };
+}
+
+/** Send over an open connection to the route's address. */
+async function sendOver(connection: Duplex, post: OutboundPost, target: Peer, proxy: Peer | undefined) {
+  const headers: Record<string, string> = {
+    Host: target.authority,
+    "Content-Length": String(Buffer.byteLength(post.body)),
+    ...(target.credentials === undefined ? {} : { Authorization: target.credentials }),
+    ...post.headers,
+  };
+  if (proxy === undefined) {
+    const direct = target.tls ? await secure(connection, target.host, post.ca) : connection;
+    return exchange(direct, target.path, headers, post.body);
+  }
+  const toProxy = proxy.tls ? await secure(connection, proxy.host, post.ca) : connection;
+  const known: Record<string, string> =
+    proxy.credentials === undefined ? {} : { "Proxy-Authorization": proxy.credentials };
+  if (!target.tls) {
+    const absolute = `http://${target.authority}${target.path}`;
+    return exchange(toProxy, absolute, { ...headers, ...known }, post.body);
+  }
+  // End to end: the proxy carries the bytes and reads none of them.
+  await tunnel(toProxy, `${target.name}:${target.port}`, known, post.route.proxy as string);
+  return exchange(await secure(toProxy, target.host, post.ca), target.path, headers, post.body);
+}
+
+/**
+ * POST along the route, to the first of its addresses that accepts.
+ *
+ * Through the proxy when the route names one, and never around it.
+ *
+ * @throws When nothing accepts, the peer is not who it should be, the proxy
+ *   refuses, or it takes too long.
+ */
+export async function postAlongRoute(post: OutboundPost): Promise<OutboundAnswer> {
+  const { route, timeoutS, dial = dialTcp } = post;
+  const target = peerOf(post.url);
+  const proxy = route.proxy === undefined ? undefined : peerOf(route.proxy);
+  const { port } = proxy ?? target;
+  const connection = await dialFirst(route.addresses, (address) => dial(address, port, timeoutS));
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const broken = new Promise<never>((_resolve, reject) => {
+    connection.on("error", reject);
+    timer = setTimeout(() => reject(new Error("timed out waiting for an answer")), timeoutS * 1000);
+  });
+  try {
+    return await Promise.race([sendOver(connection, post, target, proxy), broken]);
+  } finally {
+    clearTimeout(timer);
+    connection.destroy();
+  }
+}

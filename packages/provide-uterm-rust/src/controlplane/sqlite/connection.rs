@@ -17,6 +17,14 @@ use crate::controlplane::{ControlPlaneError, Result};
 /// what a row written by something else can make this process allocate.
 const MAX_VALUE_BYTES: i32 = 16 * 1024 * 1024;
 
+/// Whether `value` starts like a `scheme://` URL. One letter is a Windows drive,
+/// and with a separator before the colon it is a path.
+fn names_a_scheme(value: &str) -> bool {
+    value
+        .split_once("://")
+        .is_some_and(|(scheme, _)| scheme.len() != 1 && !scheme.contains(['/', '\\']))
+}
+
 /// Resolves a database URL or filesystem path to a path, or `:memory:`.
 ///
 /// `sqlite://` and `sqlite+aiosqlite://` URLs take their percent-decoded path;
@@ -24,9 +32,12 @@ const MAX_VALUE_BYTES: i32 = 16 * 1024 * 1024;
 ///
 /// # Errors
 ///
-/// When the URL names a host — almost always `sqlite://path` written for
-/// `sqlite:///path` — or its path does not decode to UTF-8. The Go port drops
-/// the host instead, which turns that typo into a volatile database.
+/// When it is some other `scheme://` URL, which the reference takes for a path:
+/// it then makes directories named after the parts of the URL, its password
+/// among them, and starts on an empty database there. When the URL names a
+/// host — almost always `sqlite://path` written for `sqlite:///path` — or its
+/// path does not decode to UTF-8. The Go port drops the host instead, which
+/// turns that typo into a volatile database.
 pub fn resolve_database_path(database_url: &str) -> Result<String> {
     if matches!(database_url, MEMORY_URL | "file::memory:") {
         return Ok(MEMORY_URL.to_owned());
@@ -38,6 +49,13 @@ pub fn resolve_database_path(database_url: &str) -> Result<String> {
         })
         .map(|(_, rest)| rest)
     else {
+        if names_a_scheme(database_url) {
+            return Err(ControlPlaneError::Connection(
+                "the database URL is of no kind the sqlite backend opens (use a path or \
+                 the 3-slash form, e.g. sqlite:///path/to/db)"
+                    .to_owned(),
+            ));
+        }
         return Ok(database_url.to_owned());
     };
     let before_query = rest.split(['?', '#']).next().unwrap_or_default();

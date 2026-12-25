@@ -45,7 +45,6 @@ import json
 import logging
 import re
 import secrets
-import struct
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -55,10 +54,13 @@ from provide.uterm.server.egress import EgressBlockedError, assert_webhook_targe
 from provide.uterm.server.webhook_signing import build_webhook_signature, verify_webhook_signature
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Awaitable, Callable, Mapping
 
     from provide.uterm.server._net import EgressRoute
     from provide.uterm.server.config_schema import PamConfig
+
+    # (url, headers, body, timeout_s) to (status, response headers, response body).
+    _HttpPost = Callable[[str, Mapping[str, str], bytes, float], Awaitable[tuple[int, Mapping[str, str], bytes]]]
 
 logger = logging.getLogger(__name__)
 
@@ -123,7 +125,7 @@ def fingerprint_ssh_keys(ssh_auth_info: list[str] | None) -> list[SshKey]:
         blob_b64 = match.group(2)
         try:
             blob = base64.b64decode(blob_b64, validate=True)
-        except (ValueError, base64.binascii.Error):
+        except ValueError:
             continue
         # The blob starts with a 4-byte length prefix, then the key-type string.
         # Check that the embedded type matches the line's; a mismatch drops the key.
@@ -131,7 +133,7 @@ def fingerprint_ssh_keys(ssh_auth_info: list[str] | None) -> list[SshKey]:
         if embedded_type is None or embedded_type != key_type:
             continue
         digest = hashlib.sha256(blob).digest()
-        fingerprint = "SHA256:" + base64.b64encode(digest).decode("ascii").rstrip("=")
+        fingerprint = "SHA256:" + base64.b64encode(digest).decode().removesuffix("=")
         keys.append(SshKey(key_type=key_type, fingerprint=fingerprint))
     return keys
 
@@ -144,13 +146,11 @@ def _extract_key_type(blob: bytes) -> str | None:
     truncated or malformed blob.
     """
 
-    if len(blob) < 4:
-        return None
-    length = struct.unpack(">I", blob[:4])[0]
-    if length > len(blob) - 4 or length > 256:
+    length = int.from_bytes(blob[:4])
+    if length > len(blob) - 4:
         return None
     try:
-        return blob[4 : 4 + length].decode("ascii")
+        return blob[4 : 4 + length].decode()
     except UnicodeDecodeError:
         return None
 
@@ -226,8 +226,8 @@ async def call_capture_owner_hook(
     ssh_keys: list[SshKey],
     adopted: bool = False,
     egress_proxy_url: str | None = None,
-    http_post=None,
-    clock=time.time,
+    http_post: _HttpPost | None = None,
+    clock: Callable[[], float] = time.time,
 ) -> HookAnswer:
     """Ask the configured hook who owns a capture session's login.
 
@@ -271,7 +271,7 @@ async def call_capture_owner_hook(
             "adopted": adopted,
         },
         separators=(",", ":"),
-    ).encode("utf-8")
+    ).encode()
     signature = build_webhook_signature(secret, body, timestamp)
     headers = {
         "Content-Type": "application/json",
@@ -292,21 +292,14 @@ async def call_capture_owner_hook(
     if status_code != 200:
         raise HookError(f"status_{status_code}")
 
-    # The response must be signed the same way and echo the nonce. httpx2
-    # normalises response header names to lowercase, so the lookup must be
-    # case-insensitive (the web service sets "X-Uterm-Signature", but the
-    # client sees "x-uterm-signature").
-    resp_sig = response_headers.get("x-uterm-signature") or (
-        response_headers.get("X-Uterm-Signature") if response_headers else None
-    )
-    resp_ts = response_headers.get("x-uterm-timestamp") or (
-        response_headers.get("X-Uterm-Timestamp") if response_headers else None
-    )
+    # The response must be signed the same way and echo the nonce. Header names
+    # have no case: httpx2 gives them in lower case, whatever the server wrote.
+    answered = {name.lower(): value for name, value in response_headers.items()}
     if not verify_webhook_signature(
         secret,
         response_body,
-        resp_sig,
-        resp_ts,
+        answered.get("x-uterm-signature"),
+        answered.get("x-uterm-timestamp"),
         max_age_s=_HOOK_MAX_AGE_S,
         now=clock(),
     ):
@@ -323,7 +316,7 @@ async def _http_post(
     Returns ``(status_code, response_headers, response_body)``. httpx2's
     exception tree is not rooted at stdlib ``OSError``/``TimeoutError``; this
     function re-raises the two kinds the hook cares about back to stdlib so
-    :func:`call_capture_owner_hook`'s except clauses stay free of httpx imports.
+    :func:`call_capture_owner_hook`'s except clauses need no HTTP library.
     """
 
     import httpx2

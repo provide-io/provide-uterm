@@ -1,0 +1,71 @@
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+# provide-uterm — Rust language server image
+#
+# Build (from repo root):
+#   docker build -f docker/Dockerfile.rust -t provide-uterm-server-rust .
+#
+# Run (fails closed until a real config is mounted — same as Dockerfile.server):
+#   docker run --rm -p 27783:27780 provide-uterm-server-rust
+#   docker run --rm -p 27783:27780 \
+#     -v /path/to/my.toml:/etc/uterm/server.toml:ro \
+#     provide-uterm-server-rust
+#
+# Wire-compatible with the Python reference server on the multi-backend contract.
+# Browser SPA is baked at /frontend (same Vite build as Python image).
+#
+
+ARG NODE_IMAGE=node:26-slim
+
+# ---- frontend-build --------------------------------------------------------
+FROM ${NODE_IMAGE} AS frontend-build
+
+WORKDIR /src
+COPY package.json package-lock.json ./
+COPY packages/provide-uterm-frontend/package.json packages/provide-uterm-frontend/package.json
+COPY packages/provide-uterm-app/package.json packages/provide-uterm-app/package.json
+# provide-uterm-app depends on the provide-uterm-ts workspace; --ignore-scripts
+# skips node-pty's node-gyp build. See Dockerfile.server for the rationale.
+COPY packages/provide-uterm-ts/package.json packages/provide-uterm-ts/package.json
+RUN npm ci --ignore-scripts
+COPY scripts/ scripts/
+COPY packages/provide-uterm-frontend/ packages/provide-uterm-frontend/
+COPY packages/provide-uterm-app/ packages/provide-uterm-app/
+COPY packages/provide-uterm-ts/ packages/provide-uterm-ts/
+RUN npm run build:frontend
+
+# ---- build -----------------------------------------------------------------
+# Same Debian release as the runtime stage, so the glibc linked against is the
+# glibc that is there. slim still has the C compiler aws-lc and SQLite need.
+FROM rust:1.99.1-slim-trixie@sha256:f6c4a35d21dbb3c89d7a8d056c193e94fc09037f2b58dd858b09c39a47dd02d7 AS build
+
+WORKDIR /src
+
+# The dependencies, cached until the manifest or the lock changes. cargo reads
+# no manifest without a target, hence the empty library.
+COPY packages/provide-uterm-rust/Cargo.toml packages/provide-uterm-rust/Cargo.lock ./
+RUN mkdir src && touch src/lib.rs && cargo fetch --locked
+
+COPY packages/provide-uterm-rust/ ./
+RUN CARGO_PROFILE_RELEASE_STRIP=symbols cargo build --release --locked --bin uterm
+
+# ---- runtime ---------------------------------------------------------------
+# glibc, libgcc, CA certificates and time zones: no shell, no package manager,
+# and a non-root user. Outbound TLS verifies against those certificates.
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
+
+COPY --from=build /src/target/release/uterm /uterm
+COPY --from=frontend-build \
+    /src/packages/provide-uterm-server/src/provide/uterm/server/frontend/ \
+    /frontend/
+# Fail-closed placeholder config (JWT placeholders rejected until replaced).
+# Prefer mounting a real file at /etc/uterm/server.toml (directory mount works
+# more reliably across Docker Desktop share roots than file-on-file binds).
+COPY docker/server.toml /etc/uterm/server.toml
+
+EXPOSE 27780
+USER 65532:65532
+
+ENTRYPOINT ["/uterm", "server", "--config", "/etc/uterm/server.toml", "--frontend-dir", "/frontend", "--host", "0.0.0.0", "--port", "27780"]

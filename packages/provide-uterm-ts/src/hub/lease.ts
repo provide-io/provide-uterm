@@ -30,6 +30,7 @@
 
 import { encodeWorkerFrame } from "./frames.ts";
 import type { Connection, HijackSession, WorkerTermState } from "./models.ts";
+import { type OutputRecipient, type OutputRules, redactEventsForRecipient } from "./output-redaction.ts";
 import type { WorkerRegistry } from "./registry.ts";
 
 /** Shortest dashboard lease the hub will grant, in seconds. */
@@ -68,6 +69,8 @@ export interface LeaseHubCallbacks {
   pruneIfIdle(workerId: string): Promise<void>;
   /** Re-check for a concurrent acquire, then resume the worker if still free. */
   recheckAndResume(workerId: string, now: number): Promise<void>;
+  /** What each reader's output policy redacts; absent when there is none. */
+  readonly outputRules?: OutputRules | undefined;
 }
 
 /** Construction options for {@link HijackLeaseManager}. */
@@ -530,6 +533,8 @@ export class HijackLeaseManager {
    * Filtering by sequence happens before the limit is applied: limiting first
    * would return rows the caller already has and silently drop the ones it
    * does not.
+   *
+   * @param reader Who asks: the rows are what its output policy lets it read.
    */
   async getEventsData(
     workerId: string,
@@ -537,6 +542,7 @@ export class HijackLeaseManager {
     fallback: HijackSession,
     afterSeq: number,
     limit: number,
+    reader: Omit<OutputRecipient, "workerId">,
   ): Promise<EventsData> {
     const state = this.#registry.get(workerId);
     if (state === undefined) {
@@ -547,12 +553,14 @@ export class HijackLeaseManager {
       .filter((event) => Number(event.seq ?? 0) > afterSeq)
       .slice(0, limit);
     const session = state.hijackSession;
-    return {
-      rows,
+    // One moment, before the policy is waited for: a later sequence than the
+    // rows go up to would make the caller skip what came in between.
+    const window = {
       latestSeq: state.eventSeq,
       minEventSeq: state.minEventSeq,
       freshExpires:
         session !== undefined && session.hijackId === hijackId ? session.leaseExpiresAt : fallback.leaseExpiresAt,
     };
+    return { ...window, rows: await redactEventsForRecipient(this.#hub.outputRules, rows, { ...reader, workerId }) };
   }
 }

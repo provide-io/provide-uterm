@@ -64,6 +64,13 @@ REST and browser-WS sends alike (`src/serverauth/webhook_policy.rs`,
 command is judged once more when it is released, and refused if the policy denies
 it by then; and keys sent with REST `hijack send` are judged like a browser's.
 
+The TypeScript Node server asks that webhook too, for the one way to type that it
+serves: REST `hijack send`. A denied command is a 403 and a held one a 202, and
+the answer must be signed when a secret is set
+(`packages/provide-uterm-ts/src/server/rest-input.test.ts`). It serves no route
+that decides an approval, so a held command is typed only if an embedder calls
+`SessionHub.resolveApproval`, and lapses otherwise.
+
 The browser-WS row reads "not implemented" rather than `unserved` because
 nothing exists to mount. Python dispatches a `fanout_send` control message on
 the browser socket (`bridge/routes/websockets_browser.py`) and Go has
@@ -108,7 +115,7 @@ is not a synthetic skipped result. Label definitions:
 | Fragmented browser WebSocket message | served | served | served | served | served | unserved |
 | Fragmented worker WebSocket message | served | served | served | served | served | unserved |
 | Fragmented tunnel WebSocket message | served | served | served | served | unserved | unserved |
-| Browser quota rejection, rollback, recovery | served | served | served | served (hub golden) | unsupported (501) | unserved |
+| Browser quota rejection, rollback, recovery | served | served | served | served | unsupported (501) | unserved |
 | Signed governance allow | served | unsupported (501) | unsupported (501) | served | unsupported (501) | unserved |
 | Signed governance deny | served | unsupported (501) | unsupported (501) | served | unsupported (501) | unserved |
 | Signed governance unavailable, fail closed | served | unsupported (501) | unsupported (501) | served | unsupported (501) | unserved |
@@ -123,11 +130,10 @@ server advertises none of these surfaces, so every TypeScript cell is
 `unserved`. Cloudflare does not silently simulate per-principal quotas or
 signed governance.
 
-Rust has no adapter in that runner, and `spec/` lists no `rust` backend. Its
-cells rest on the crate's own tests against a running server
-(`tests/server_ws_fragments.rs`, `tests/server_ws_browser.rs`,
-`tests/server_ws_resume.rs`, `tests/server_policy_webhook.rs`) and, for the
-quota, on the hub golden (`tests/hub_connection.rs`).
+Rust's adapter is `tests/session_lifecycle_security_scenarios.rs`, against a
+running server. An oversized message ends the connection there, as in Go, where
+Python drops the message and keeps it; the contract asks only that it is
+refused.
 
 Cloudflare's tunnel cell is about the multiplexed *transport*, not about the
 endpoint. The Worker does mount a tunnel agent WebSocket: `entry/registry.py`

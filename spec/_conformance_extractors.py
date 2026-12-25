@@ -9,7 +9,8 @@ provide-uterm's session/hijack-client API is method-level and spread across
 multiple files per language (TransportSession's methods live in
 transport_session.py; connect_telnet/connect_ws are module functions in
 sibling files; HijackClient's methods live in client/hijack.py). C# is
-scanned like Go (PascalCase public types/methods). Each category in
+scanned like Go (PascalCase public types/methods). Rust keeps Python's
+snake_case for functions. Each category in
 CATEGORY_SOURCES below declares exactly where to look.
 """
 
@@ -30,10 +31,11 @@ _GO_ACRONYMS: dict[str, str] = {
     "ws": "WS",
 }
 
-# category -> {"python": [...], "go": [...], "csharp": [...]}
+# category -> {"python": [...], "go": [...], "csharp": [...], "rust": [...]}
 # Python source: {"file": <path>, "class": <name>} or {"file": <path>, "module_functions": True}
 # Go source:     {"dir": <path>, "type": <name>} or {"dir": <path>, "top_level_functions": True}
 # C# source:     {"dir": <path>, "type": <name>} or {"dir": <path>, "top_level_functions": True}
+# Rust source:   like Go; a type may add "trait": <name>, a public trait whose methods are part of its surface
 CATEGORY_SOURCES: dict[str, dict[str, list[dict[str, object]]]] = {
     "session": {
         "python": [
@@ -49,6 +51,10 @@ CATEGORY_SOURCES: dict[str, dict[str, list[dict[str, object]]]] = {
             {"dir": "packages/provide-uterm-csharp/src/Provide.Uterm/TermSession", "type": "TransportSession"},
             {"dir": "packages/provide-uterm-csharp/src/Provide.Uterm/TermSession", "top_level_functions": True},
         ],
+        "rust": [
+            {"dir": "packages/provide-uterm-rust/src/termsession", "type": "TransportSession"},
+            {"dir": "packages/provide-uterm-rust/src/termsession", "top_level_functions": True},
+        ],
     },
     "hijack_client": {
         "python": [
@@ -60,6 +66,9 @@ CATEGORY_SOURCES: dict[str, dict[str, list[dict[str, object]]]] = {
         "csharp": [
             {"dir": "packages/provide-uterm-csharp/src/Provide.Uterm/Client", "type": "HijackClient"},
         ],
+        "rust": [
+            {"dir": "packages/provide-uterm-rust/src/client", "type": "HijackClient"},
+        ],
     },
     "emulator": {
         "python": [
@@ -70,6 +79,9 @@ CATEGORY_SOURCES: dict[str, dict[str, list[dict[str, object]]]] = {
         ],
         "csharp": [
             {"dir": "packages/provide-uterm-csharp/src/Provide.Uterm/Emulator", "type": "TerminalEmulator"},
+        ],
+        "rust": [
+            {"dir": "packages/provide-uterm-rust/src/emulator", "type": "TerminalEmulator"},
         ],
     },
     # Graphical-target model + tenant-scoped registry:
@@ -119,6 +131,12 @@ CATEGORY_SOURCES: dict[str, dict[str, list[dict[str, object]]]] = {
             },
             {"dir": "packages/provide-uterm-csharp/src/Provide.Uterm/Server", "type": "GraphicalTargetParsing"},
         ],
+        "rust": [
+            {"dir": "packages/provide-uterm-rust/src/graphical", "type": "Definition"},
+            {"dir": "packages/provide-uterm-rust/src/graphical", "type": "InMemoryRegistry", "trait": "Registry"},
+            {"dir": "packages/provide-uterm-rust/src/graphical", "type": "Scope"},
+            {"dir": "packages/provide-uterm-rust/src/graphical", "top_level_functions": True},
+        ],
     },
     # Typed transport close (issue #102): which side ended a connection, how
     # the session keeps it, and what the reconnect wrapper saw last.
@@ -155,6 +173,14 @@ CATEGORY_SOURCES: dict[str, dict[str, list[dict[str, object]]]] = {
             {"dir": "packages/provide-uterm-csharp/src/Provide.Uterm/Transports", "type": "ReconnectingTransport"},
             {"dir": "packages/provide-uterm-csharp/src/Provide.Uterm/TermSession", "type": "TransportSession"},
         ],
+        "rust": [
+            {"dir": "packages/provide-uterm-rust/src/transports", "type": "CloseInitiator"},
+            {"dir": "packages/provide-uterm-rust/src/transports", "type": "TransportClose"},
+            {"dir": "packages/provide-uterm-rust/src/transports", "type": "TransportClosedError"},
+            {"dir": "packages/provide-uterm-rust/src/transports", "type": "ReconnectingTransport"},
+            {"dir": "packages/provide-uterm-rust/src/transports", "top_level_functions": True},
+            {"dir": "packages/provide-uterm-rust/src/termsession", "type": "TransportSession"},
+        ],
     },
     # Tenant-scoped auth surface: the API-key store's tenant methods + the
     # resolved Principal. provide.uterm.server.api_keys + bridge.identity
@@ -180,6 +206,11 @@ CATEGORY_SOURCES: dict[str, dict[str, list[dict[str, object]]]] = {
             {"dir": "packages/provide-uterm-csharp/src/Provide.Uterm/ServerAuth", "type": "ApiKeyStore"},
             {"dir": "packages/provide-uterm-csharp/src/Provide.Uterm/ServerAuth", "type": "Principal"},
             {"dir": "packages/provide-uterm-csharp/src/Provide.Uterm/ServerAuth", "top_level_functions": True},
+        ],
+        "rust": [
+            {"dir": "packages/provide-uterm-rust/src/serverauth", "type": "ApiKeyStore"},
+            {"dir": "packages/provide-uterm-rust/src/serverauth", "type": "Principal"},
+            {"dir": "packages/provide-uterm-rust/src/serverauth", "top_level_functions": True},
         ],
     },
 }
@@ -364,4 +395,71 @@ def get_csharp_exports(category: str, repo_root: Path | None = None) -> set[str]
             names |= _csharp_top_level_functions(dir_path)
         elif "type" in source:
             names |= _csharp_type_methods(dir_path, str(source["type"]))
+    return names
+
+
+def _rust_files(dir_path: Path) -> list[Path]:
+    """The sources of a module, without its test modules."""
+    if not dir_path.is_dir():
+        return []
+    return [
+        path
+        for path in sorted(dir_path.rglob("*.rs"))
+        if not any(part.split(".")[0].split("_")[0] == "tests" for part in path.relative_to(dir_path).parts)
+    ]
+
+
+def _rust_type_methods(dir_path: Path, type_name: str, trait: str | None) -> set[str]:
+    """Return {type_name} plus the public methods of its inherent impl blocks.
+
+    With *trait*, the methods of that trait's impl for the type count too: a
+    trait's methods carry no ``pub`` of their own. rustfmt, which CI enforces,
+    puts ``impl`` and the brace that ends it in the first column and a method
+    at four spaces, so a block is what lies between.
+    """
+    name = re.escape(type_name)
+    type_pattern = re.compile(rf"^pub (?:struct|enum) {name}\b", re.MULTILINE)
+
+    def block_pattern(implemented: str) -> re.Pattern[str]:
+        return re.compile(
+            rf"^impl(?:<[^\n]*>)? {implemented}{name}(?:<[^\n]*>)? \{{$(.*?)^\}}$", re.MULTILINE | re.DOTALL
+        )
+
+    blocks = [(block_pattern(""), r"pub ")]
+    if trait is not None:
+        blocks.append((block_pattern(rf"(?:\w+::)*{re.escape(trait)} for "), ""))
+    names: set[str] = set()
+    found_type = False
+    for rs_file in _rust_files(dir_path):
+        text = rs_file.read_text(encoding="utf-8")
+        found_type = found_type or bool(type_pattern.search(text))
+        for block, visibility in blocks:
+            method = re.compile(rf"^    {visibility}(?:const )?(?:async )?fn (\w+)", re.MULTILINE)
+            for body in block.findall(text):
+                names |= set(method.findall(body))
+    if found_type:
+        names.add(type_name)
+    return names
+
+
+def _rust_top_level_functions(dir_path: Path) -> set[str]:
+    """Return the public free functions of a module."""
+    pattern = re.compile(r"^pub (?:const )?(?:async )?fn (\w+)", re.MULTILINE)
+    names: set[str] = set()
+    for rs_file in _rust_files(dir_path):
+        names |= set(pattern.findall(rs_file.read_text(encoding="utf-8")))
+    return names
+
+
+def get_rust_exports(category: str, repo_root: Path | None = None) -> set[str]:
+    """Union every Rust source's exported names for the given category."""
+    repo_root = repo_root or _REPO_ROOT
+    names: set[str] = set()
+    for source in CATEGORY_SOURCES.get(category, {}).get("rust", []):
+        dir_path = repo_root / str(source["dir"])
+        if source.get("top_level_functions"):
+            names |= _rust_top_level_functions(dir_path)
+        elif "type" in source:
+            trait = source.get("trait")
+            names |= _rust_type_methods(dir_path, str(source["type"]), None if trait is None else str(trait))
     return names

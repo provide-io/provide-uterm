@@ -427,11 +427,12 @@ describe("typing through a lease", () => {
   });
 
   it("refuses to type on a lease that lapsed inside the guard's own wait", async () => {
-    // The re-check exists for a race no test can schedule: the lease is live
-    // when the guard starts and gone when it returns. Provoked directly, so
-    // what is under test is the route's answer rather than the timing.
+    // Live when the guard starts, and gone when it returns.
     const { through, hub } = await leased();
-    vi.spyOn(hub.lease, "checkValid").mockResolvedValue(false);
+    vi.spyOn(hub.polling, "waitForGuard").mockImplementation(async () => {
+      (hub.registry.get("provide-shell") as { hijackSession: unknown }).hijackSession = undefined;
+      return { matched: true };
+    });
     const response = await through("send", { body: JSON.stringify({ keys: "x" }) });
     expect(response.status).toBe(404);
     expect(await response.json()).toEqual({ error: "Invalid or expired hijack session." });

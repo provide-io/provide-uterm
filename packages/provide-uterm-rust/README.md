@@ -45,7 +45,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     })?;
     terminal.process(b"\x1b[2J\x1b[H\x1b[31mlogin:\x1b[0m ");
 
-    let snapshot = terminal.snapshot();
+    let snapshot = terminal.get_snapshot();
     assert!(snapshot.screen.starts_with("login:"));
     assert_eq!((snapshot.cols, snapshot.rows), (80, 25));
     Ok(())

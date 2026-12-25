@@ -9,6 +9,7 @@ from __future__ import annotations
 import jwt
 import pytest
 
+from provide.uterm.server import dev_idp
 from provide.uterm.server.app.auth import _validate_auth_config
 from provide.uterm.server.dev_idp import (
     DEV_TOKEN_TTL_S,
@@ -131,3 +132,9 @@ def test_validate_auth_config_dev_token_blocked_on_non_loopback(monkeypatch, tmp
 
 def test_dev_token_ttl_default_is_24h() -> None:
     assert DEV_TOKEN_TTL_S == 24 * 3600
+
+
+def test_the_default_token_path_is_used_when_nothing_names_another(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Only read, never written: this is the user's own token."""
+    monkeypatch.delenv("UTERM_DEV_TOKEN_PATH")
+    assert dev_idp._resolved_token_path(None) == dev_idp.DEFAULT_DEV_TOKEN_PATH

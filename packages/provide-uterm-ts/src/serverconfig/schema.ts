@@ -18,6 +18,8 @@
  * rather than falling back to one.
  */
 
+// The module and not the barrel, which reaches back into this one.
+import { egressProxyUrlComplaint } from "../egress/proxy-url.ts";
 import { pyRepr as pyStrRepr } from "../pycompat/index.ts";
 import { MIN_RATE_PER_SEC } from "../ratelimit/index.ts";
 import { SECTION_FIELD_SPECS, TOP_LEVEL_FIELD_SPEC } from "./schema-fields.ts";
@@ -145,7 +147,7 @@ const TRUE_WORDS = new Set(["1", "on", "t", "true", "y", "yes"]);
 const FALSE_WORDS = new Set(["0", "off", "f", "false", "n", "no"]);
 
 /** A coerced value, or the class of refusal. */
-type Coerced = { value: unknown } | { error: string };
+export type Coerced = { value: unknown } | { error: string };
 
 /** Whether this is a table rather than a list or a null. */
 function isTable(value: unknown): value is Record<string, unknown> {
@@ -169,7 +171,8 @@ function coerceBool(value: unknown): Coerced {
   return { error: "bool_type" };
 }
 
-function coerceInt(value: unknown): Coerced {
+/** Read an `int` field as the reference's model does. */
+export function coerceInt(value: unknown): Coerced {
   if (typeof value === "boolean") {
     return { value: value ? 1 : 0 };
   }
@@ -297,6 +300,9 @@ const FIELD_RULES: Readonly<Record<string, Record<string, FieldRule>>> = {
   },
   TunnelConfig: {
     token_ttl_s: (value) => notBelow(value, 60, `tunnel.token_ttl_s must be >= 60, got: ${value as number}`),
+  },
+  SecurityConfig: {
+    egress_proxy_url: (value) => (value === null ? undefined : egressProxyUrlComplaint(value as string)),
   },
   SessionPersistenceConfig: {
     previous_keep_days: (value) => keepDaysComplaint(value as number),

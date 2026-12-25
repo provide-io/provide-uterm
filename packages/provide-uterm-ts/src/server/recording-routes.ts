@@ -19,9 +19,9 @@
  * needs and the `session.recording.read` capability, so a scoped token that
  * kept `session.read` alone sees the session and not what it recorded.
  *
- * What a running session has buffered is flushed before the meta and the
- * entries are answered, as the reference flushes it, so a reader sees what was
- * just typed rather than what the last batch happened to hold.
+ * What a running session has buffered is flushed before any of them answers, as
+ * the reference flushes it, so a reader sees what was just typed rather than
+ * what the last batch happened to hold.
  */
 
 import { realpathSync } from "node:fs";
@@ -198,6 +198,7 @@ export function recordingHandlers(deps: RecordingRouteDeps): ReadonlyMap<string,
         if (definition instanceof Response) {
           return definition;
         }
+        await recordings.flushRecording(sessionId);
         const path = await recordings.recordingStore.getPath(sessionId);
         // A file that has gone, and one that resolves outside the recording
         // directory — a symbolic link planted there — are the same answer.

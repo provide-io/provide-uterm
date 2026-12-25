@@ -22,6 +22,7 @@
 
 import { connect as netConnect, type Socket } from "node:net";
 
+import { MAX_CUT_TEXT } from "../vnc/rfb-filter.js";
 import { type GraphicalSession, MAX_DIMENSION, RgbaImage } from "./session.js";
 
 /** Encodings this client asks for, in preference order. */
@@ -32,6 +33,12 @@ export const ENCODING_COPY_RECT = 1;
 export const SECURITY_NONE = 1;
 
 const MSG_FRAMEBUFFER_UPDATE = 0;
+const MSG_SET_COLOUR_MAP = 1;
+const MSG_BELL = 2;
+const MSG_SERVER_CUT_TEXT = 3;
+
+/** The most held at once of a message that is only read past. */
+const SKIP_CHUNK = 65_536;
 
 /** Refuse absurd values from a hostile or broken server before allocating. */
 const MAX_RECTS = 4096;
@@ -266,9 +273,8 @@ export class RfbGraphicalSession implements GraphicalSession {
       while (!this.#closed) {
         const messageType = (await this.#reader.read(1))[0] as number;
         if (messageType !== MSG_FRAMEBUFFER_UPDATE) {
-          // Bell and ServerCutText carry no length we can skip blindly, so
-          // stopping beats guessing and desynchronising the stream.
-          return;
+          await this.#skipMessage(messageType);
+          continue;
         }
         const rectCount = (await this.#reader.read(3)).readUInt16BE(1);
         if (rectCount > MAX_RECTS) {
@@ -288,6 +294,32 @@ export class RfbGraphicalSession implements GraphicalSession {
     }
   }
 
+  /** Read past a message that draws nothing, up to the start of the next one. */
+  async #skipMessage(messageType: number): Promise<void> {
+    if (messageType === MSG_BELL) {
+      return;
+    }
+    if (messageType === MSG_SET_COLOUR_MAP) {
+      await this.#skip((await this.#reader.read(5)).readUInt16BE(3) * 6);
+      return;
+    }
+    if (messageType !== MSG_SERVER_CUT_TEXT) {
+      // Where it ends is unknown, and guessing would desynchronise the stream.
+      throw new Error(`unknown RFB server message: ${messageType}`);
+    }
+    const length = (await this.#reader.read(7)).readUInt32BE(3);
+    if (length > MAX_CUT_TEXT) {
+      throw new Error(`ServerCutText too large: ${length}`);
+    }
+    await this.#skip(length);
+  }
+
+  async #skip(count: number): Promise<void> {
+    for (let left = count; left > 0; left -= SKIP_CHUNK) {
+      await this.#reader.read(Math.min(left, SKIP_CHUNK));
+    }
+  }
+
   async #applyRect(): Promise<void> {
     const header = await this.#reader.read(12);
     const x = header.readUInt16BE(0);
@@ -295,23 +327,41 @@ export class RfbGraphicalSession implements GraphicalSession {
     const w = header.readUInt16BE(4);
     const h = header.readUInt16BE(6);
     const encoding = header.readInt32BE(8);
-    if (w === 0 || h === 0) {
+    const empty = w === 0 || h === 0;
+    if (!empty && (x + w > this.width || y + h > this.height)) {
+      throw new Error(`RFB rect out of bounds: ${x},${y} ${w}x${h}`);
+    }
+    if (encoding === ENCODING_COPY_RECT) {
+      // Read even for an empty rectangle, which names a source too.
+      const source = await this.#reader.read(4);
+      if (!empty) {
+        this.#copy(source.readUInt16BE(0), source.readUInt16BE(2), x, y, w, h);
+      }
       return;
     }
-    if (x + w > this.width || y + h > this.height) {
-      throw new Error(`RFB rect out of bounds: ${x},${y} ${w}x${h}`);
+    if (empty) {
+      return;
     }
     if (encoding === ENCODING_RAW) {
       this.#blit(x, y, w, h, await this.#reader.read(w * h * 4));
       return;
     }
-    if (encoding === ENCODING_COPY_RECT) {
-      // Consume the source coordinates; a missed copyrect costs staleness in a
-      // region, not a desynchronised stream.
-      await this.#reader.read(4);
-      return;
-    }
     throw new Error(`RFB encoding not negotiated: ${encoding}`);
+  }
+
+  /** Copy what is on screen at one place to another; the two may overlap. */
+  #copy(sourceX: number, sourceY: number, x: number, y: number, w: number, h: number): void {
+    if (sourceX + w > this.width || sourceY + h > this.height) {
+      throw new Error(`RFB copy source out of bounds: ${sourceX},${sourceY} ${w}x${h}`);
+    }
+    const target = this.#framebuffer.pixels;
+    const stride = this.width * 4;
+    for (let index = 0; index < h; index += 1) {
+      // Downwards from the last row, so that none is overwritten before it is read.
+      const row = y > sourceY ? h - 1 - index : index;
+      const source = (sourceY + row) * stride + sourceX * 4;
+      target.copyWithin((y + row) * stride + x * 4, source, source + w * 4);
+    }
   }
 
   /** Copy a BGRA rectangle into the RGBA framebuffer. */

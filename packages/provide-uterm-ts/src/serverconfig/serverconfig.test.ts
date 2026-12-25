@@ -299,6 +299,21 @@ describe("the other configurations", () => {
     expect(refused(() => validatePamConfig(record.kwargs))).toBe(record.error);
   });
 
+  it.each([undefined, null])("asks an owner hook for its url and its secret, unset as %s", (unset) => {
+    const url = "https://hooks.example/owner";
+    const secret = "s"; // pragma: allowlist secret
+    const check = (hook: Record<string, unknown>) => () => validatePamConfig({ capture_owner: "hook", ...hook });
+    expect(check({ capture_owner_hook_url: unset, capture_owner_hook_secret: secret })).toThrow(
+      /^pam\.capture_owner_hook_url is required when pam\.capture_owner is hook$/,
+    );
+    expect(check({ capture_owner_hook_url: url, capture_owner_hook_secret: unset })).toThrow(
+      /^pam\.capture_owner_hook_secret is required when pam\.capture_owner is hook$/,
+    );
+    expect(check({ capture_owner_hook_url: url, capture_owner_hook_secret: secret })).not.toThrow();
+    // Only that owner needs them.
+    expect(() => validatePamConfig({ capture_owner: "connector", capture_owner_hook_url: unset })).not.toThrow();
+  });
+
   it("refuses an owner hook timeout that is not a number of seconds", () => {
     // PamConfig(capture_owner_hook_timeout_s=float("nan")) in the reference;
     // JSON has no NaN for the corpus to carry.
