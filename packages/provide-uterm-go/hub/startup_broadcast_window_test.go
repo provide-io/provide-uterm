@@ -55,7 +55,7 @@ func TestInspectFrameDuringStartupIsDeliveredOnActivation(t *testing.T) {
 		t.Fatalf("a browser mid-startup must not be written to yet, got %d payload(s)", got)
 	}
 
-	h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
+	_ = h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
 
 	if got := sentURLs(ws, "/api/users"); len(got) != 1 {
 		t.Fatalf("buffered inspect frame not delivered on activation, got %v", got)
@@ -70,7 +70,7 @@ func TestBufferedInspectFramesKeepTheirOrder(t *testing.T) {
 	_ = h.Router.Broadcast(bg(), "w1", httpReqFrame("r0", "/api/zero"))
 	_ = h.Router.Broadcast(bg(), "w1", httpReqFrame("r1", "/api/one"))
 	_ = h.Router.Broadcast(bg(), "w1", httpReqFrame("r2", "/api/two"))
-	h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
+	_ = h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
 
 	got := sentURLs(ws, "/api/zero", "/api/one", "/api/two")
 	want := []string{"/api/zero", "/api/one", "/api/two"}
@@ -93,7 +93,7 @@ func TestSnapshotFromTheWindowIsDeliveredOnActivation(t *testing.T) {
 		t.Fatalf("a browser mid-startup must not be written to yet, got %d payload(s)", got)
 	}
 
-	h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
+	_ = h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
 
 	if got := sentURLs(ws, "ECHO_BANNER"); len(got) != 1 {
 		t.Fatalf("buffered snapshot not delivered on activation, got %v", got)
@@ -111,7 +111,7 @@ func TestOnlyTheNewestBufferedSnapshotSurvives(t *testing.T) {
 			"type": "snapshot", "screen": fmt.Sprintf("screen-%d", index), "ts": float64(index),
 		})
 	}
-	h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
+	_ = h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
 
 	if got := sentURLs(ws, "screen-0", "screen-3", "screen-4"); len(got) != 1 || got[0] != "screen-4" {
 		t.Fatalf("expected only the newest screen, got %v", got)
@@ -125,7 +125,7 @@ func TestTerminalOutputFromTheWindowIsNotReplayed(t *testing.T) {
 	_, _ = h.Conn.RegisterBrowser(bg(), "w1", ws, "viewer", true)
 
 	_ = h.Router.Broadcast(bg(), "w1", map[string]any{"type": "term", "data": "ls -la\r\n"})
-	h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
+	_ = h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
 
 	if got := len(ws.payloads()); got != 0 {
 		t.Fatalf("terminal output must not be replayed, got %d payload(s)", got)
@@ -152,7 +152,7 @@ func TestPresenceSyncFromTheWindowIsDeliveredOnActivation(t *testing.T) {
 		t.Fatalf("a browser mid-startup must not be written to yet, got %d payload(s)", got)
 	}
 
-	h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
+	_ = h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
 
 	if got := sentURLs(ws, "presence_sync"); len(got) != 1 {
 		t.Fatalf("buffered presence_sync not delivered on activation, got %v", got)
@@ -168,7 +168,7 @@ func TestPresenceLeaveFromTheWindowIsDeliveredOnActivation(t *testing.T) {
 	_, _ = h.Conn.RegisterBrowser(bg(), "w1", ws, "viewer", true)
 
 	_ = h.Router.Broadcast(bg(), "w1", map[string]any{"type": "presence_leave", "user_id": "departed"})
-	h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
+	_ = h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
 
 	if got := sentURLs(ws, "departed"); len(got) != 1 {
 		t.Fatalf("buffered presence_leave not delivered on activation, got %v", got)
@@ -186,7 +186,7 @@ func TestControlTransferFromTheWindowIsDeliveredOnActivation(t *testing.T) {
 	_ = h.Router.Broadcast(bg(), "w1", map[string]any{
 		"type": "control_transfer", "from_user_id": "a", "to_user_id": "b", "reason": "handover",
 	})
-	h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
+	_ = h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
 
 	if got := sentURLs(ws, "control_transfer"); len(got) != 1 {
 		t.Fatalf("buffered control_transfer not delivered on activation, got %v", got)
@@ -204,7 +204,7 @@ func TestPresenceUpdateFromTheWindowIsNotReplayed(t *testing.T) {
 	_ = h.Router.Broadcast(bg(), "w1", map[string]any{
 		"type": "presence_update", "user_id": "a", "name": "A", "color": "#fff", "role": "viewer",
 	})
-	h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
+	_ = h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
 
 	if got := len(ws.payloads()); got != 0 {
 		t.Fatalf("presence_update must stay dropped, got %d payload(s)", got)
@@ -215,7 +215,7 @@ func TestActivatedBrowserReceivesInspectFramesDirectly(t *testing.T) {
 	h, _ := newTestHub(t, nil)
 	ws := newBrowserWS("b")
 	_, _ = h.Conn.RegisterBrowser(bg(), "w1", ws, "viewer", true)
-	h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
+	_ = h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
 
 	_ = h.Router.Broadcast(bg(), "w1", httpReqFrame("r1", "/api/users"))
 
@@ -275,7 +275,7 @@ func TestSocketThatCannotTakeItsBacklogDropsIt(t *testing.T) {
 	_ = h.Router.Broadcast(bg(), "w1", httpReqFrame("r1", "/api/users"))
 	ws.failSend = errors.New("socket gone")
 
-	h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
+	_ = h.Conn.ActivateBrowserBroadcasts(bg(), "w1", ws)
 
 	h.lock.Lock()
 	_, buffered := h.startupPendingFrames[ws]

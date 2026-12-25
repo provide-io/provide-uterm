@@ -41,7 +41,7 @@ func TestFacadeThinDelegators(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.UpdateLastSnapshot(bg(), "w1", map[string]any{"screen": "s"})
-	h.ActivateBrowserBroadcasts(bg(), "w1", ws)
+	_ = h.ActivateBrowserBroadcasts(bg(), "w1", ws)
 
 	// Lease facades.
 	if got := h.TouchHijackOwner("w1", nil); got == nil {

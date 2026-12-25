@@ -252,7 +252,13 @@ func browserPrincipalSubjectID(ws BrowserConn) *string {
 // while the flush is in flight is buffered behind the ones already waiting
 // instead of overtaking them. Only when nothing is left does the browser join
 // the normal broadcast set.
-func (c *ConnectionManager) ActivateBrowserBroadcasts(ctx context.Context, workerID string, ws BrowserConn) {
+//
+// A held screen is the only held frame the output policy covers, and it is
+// redacted here rather than when it was held: the rules are for this browser's
+// role. When the policy fails the browser stays pending, the screen is not sent,
+// and the error is returned for the caller to end the connection. A socket that
+// cannot take a write is not an error here; its own disconnect deals with it.
+func (c *ConnectionManager) ActivateBrowserBroadcasts(ctx context.Context, workerID string, ws BrowserConn) error {
 	hub := c.hub
 	for {
 		hub.lock.Lock()
@@ -268,13 +274,21 @@ func (c *ConnectionManager) ActivateBrowserBroadcasts(ctx context.Context, worke
 				}
 			}
 			hub.lock.Unlock()
-			return
+			return nil
 		}
 		hub.startupPendingFrames[ws] = nil
 		hub.lock.Unlock()
 
 		for _, buffered := range batch {
-			payload, err := encodeBrowserFrame(buffered)
+			frame := buffered
+			if str(buffered["type"]) == snapshotFrameType {
+				redacted, err := hub.Router.RedactSnapshotForRecipient(ctx, workerID, buffered, ws)
+				if err != nil {
+					return err
+				}
+				frame = redacted
+			}
+			payload, err := encodeBrowserFrame(frame)
 			if err == nil {
 				err = sendToBrowser(ctx, ws, payload)
 			}
@@ -287,7 +301,7 @@ func (c *ConnectionManager) ActivateBrowserBroadcasts(ctx context.Context, worke
 				hub.lock.Lock()
 				delete(hub.startupPendingFrames, ws)
 				hub.lock.Unlock()
-				return
+				return nil
 			}
 		}
 	}

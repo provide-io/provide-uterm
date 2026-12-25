@@ -27,7 +27,7 @@ func registerActiveBrowser(t *testing.T, h *TermHub, workerID string, ws Browser
 	if _, err := h.RegisterBrowser(bg(), workerID, ws, role, true); err != nil {
 		t.Fatalf("RegisterBrowser: %v", err)
 	}
-	h.ActivateBrowserBroadcasts(bg(), workerID, ws)
+	_ = h.ActivateBrowserBroadcasts(bg(), workerID, ws)
 	if ok, reason := h.TryAcquireWsHijack(bg(), workerID, ws); !ok {
 		t.Fatalf("TryAcquireWsHijack: %s", reason)
 	}
