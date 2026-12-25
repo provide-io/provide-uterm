@@ -477,6 +477,18 @@ describe("the audit trail", () => {
     void controller;
   });
 
+  it("has a row for each command to log", () => expect(golden.audit_commands).toHaveLength(6));
+
+  it.each(golden.audit_commands)("logs $data without its secrets, and not all of it", async ({ data, command }) => {
+    const { routes, controller, audited } = harness();
+    controller.groups.set(
+      "g1",
+      fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1"], createdBy: PRINCIPAL, createdAt: 1 }),
+    );
+    await routes.sendToGroup(request(PRINCIPAL, { data }), "g1");
+    expect(audited.map((record) => record.detail)).toStrictEqual([{ group_id: "g1", send_id: "send-1", command }]);
+  });
+
   it("records nothing for a request it refused", async () => {
     const { routes, audited } = harness();
     await routes.createGroup(request(PRINCIPAL, { worker_ids: ["secret"] }));

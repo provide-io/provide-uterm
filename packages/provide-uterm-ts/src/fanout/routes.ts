@@ -21,6 +21,8 @@
  */
 
 import { PromptRegexError } from "../hub/index.ts";
+import { pyTake } from "../pycompat/index.ts";
+import { defaultRedactionRules, StreamRedactor } from "../redaction/index.ts";
 import type { AuthorizablePrincipal } from "../server/authorization.ts";
 import { FanOutGroupRejectedError } from "./controller.ts";
 import { type FanOutGroup, type FanOutResult, fanOutGroup } from "./models.ts";
@@ -116,6 +118,9 @@ export const FANOUT_ROUTE_PATHS: readonly string[] = [
 
 /** How much of a command reaches the audit record. */
 const AUDIT_COMMAND_CHARS = 120;
+
+/** Every secret the server knows the look of, masked. */
+const REDACTOR = new StreamRedactor(defaultRedactionRules());
 
 /** How long a generated group identifier is. */
 const GROUP_ID_CHARS = 32;
@@ -350,8 +355,9 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
         group_id: groupId,
         send_id: result.sendId,
         // The audit trail is not a transcript: a pasted script would bury the
-        // events either side of it.
-        command: data.slice(0, AUDIT_COMMAND_CHARS),
+        // events either side of it. Redacted whole: a cut could leave part of
+        // a secret that no rule knows.
+        command: pyTake(REDACTOR.redact(data), AUDIT_COMMAND_CHARS),
       });
       return {
         status: 200,

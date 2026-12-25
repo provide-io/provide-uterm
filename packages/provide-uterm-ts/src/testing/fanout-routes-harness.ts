@@ -53,6 +53,7 @@ export interface RoutesGolden {
   delete_removed_it: boolean;
   audit: Array<{ event: string; principal: string; detail: Record<string, unknown> }>;
   audit_command_length: number;
+  audit_commands: Array<{ data: string; command: string }>;
   malformed_body: Record<string, RouteResponse>;
 }
 
