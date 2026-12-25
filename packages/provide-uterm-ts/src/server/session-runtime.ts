@@ -61,7 +61,7 @@
  */
 
 import type { PatternDetector } from "../annotation/index.ts";
-import { buildConnector, type SessionConnector } from "../connectors/index.ts";
+import { buildConnector, pyTruthy, type SessionConnector } from "../connectors/index.ts";
 import type { InputMode } from "../hub/index.ts";
 import { NullRecordingStore, type RecordingStore } from "../recording/index.ts";
 import { SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
@@ -108,16 +108,18 @@ const REMOTE_CONNECTOR_TYPES: ReadonlySet<string> = new Set(["ssh", "telnet", "w
  * The settings a connector is built from: the stored ones, the session's input
  * mode, and the server's own rule over both.
  *
- * Port of `HostedSessionRuntime._effective_connector_config`. Which addresses a
- * connector may reach is the deployment's to say, so what a session's own
- * settings say about it is replaced, whichever way they say it.
+ * Port of `HostedSessionRuntime._effective_connector_config`. A session may ask
+ * to be kept off private addresses; it cannot lift the deployment's block.
  */
 export function connectorSettings(definition: SessionDefinition, blockPrivate: boolean): Record<string, unknown> {
-  return {
-    ...definition.connector_config,
-    input_mode: definition.input_mode,
-    ...(REMOTE_CONNECTOR_TYPES.has(definition.connector_type) ? { block_private_connector_targets: blockPrivate } : {}),
-  };
+  const own = definition.connector_config;
+  const settings = { ...own, input_mode: definition.input_mode };
+  return REMOTE_CONNECTOR_TYPES.has(definition.connector_type)
+    ? {
+        ...settings,
+        block_private_connector_targets: blockPrivate || pyTruthy(own.block_private_connector_targets),
+      }
+    : settings;
 }
 
 /** What went wrong, as `last_error` carries it. */

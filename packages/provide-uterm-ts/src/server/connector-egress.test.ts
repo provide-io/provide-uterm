@@ -22,6 +22,7 @@ import {
   WebSocketSessionConnector,
   WsReadTimeout,
 } from "../connectors/index.ts";
+import { loadGolden } from "../testing/golden.ts";
 import { type BootstrappedServer, bootstrapServer } from "./bootstrap.ts";
 import { serveApp } from "./node-http.ts";
 
@@ -138,26 +139,34 @@ function serverWith(type: keyof typeof CONNECTORS, security: unknown, own: Recor
   });
 }
 
-describe.each(["telnet", "ssh", "websocket"] as const)("a %s session that lands on a private address", (type) => {
-  const refused = { state: "stopped", error: expect.stringContaining("127.0.0.1") };
+const refused = { state: "stopped", error: expect.stringContaining("127.0.0.1") };
+const reached = { state: "running", error: null };
 
-  it("is refused when the deployment blocks private targets", async () => {
-    expect(await outcome(serverWith(type, true))).toEqual(refused);
+interface BlockRow {
+  connector_type: keyof typeof CONNECTORS;
+  server: boolean;
+  session: boolean | null;
+  effective: boolean;
+}
+
+const rows = loadGolden<{ session_private_block: BlockRow[] }>("security_connectors_golden.json").session_private_block;
+
+describe("a session that lands on a private address", () => {
+  it("has every row", () => {
+    expect(rows).toHaveLength(18);
   });
 
-  it("is refused however the setting is written", async () => {
+  it.each(rows)("$connector_type: server $server, session $session, refused $effective", async (row) => {
+    const own = row.session === null ? {} : { block_private_connector_targets: row.session };
+    expect(await outcome(serverWith(row.connector_type, row.server, own))).toEqual(row.effective ? refused : reached);
+  });
+
+  it.each(["telnet", "ssh", "websocket"] as const)("%s: whichever way a setting is written", async (type) => {
     expect(await outcome(serverWith(type, "yes"))).toEqual(refused);
-    expect(await outcome(serverWith(type, "false"))).toEqual({ state: "running", error: null });
-  });
-
-  it("cannot switch the deployment's setting off for itself", async () => {
-    const own = { block_private_connector_targets: false };
-    expect(await outcome(serverWith(type, true, own))).toEqual(refused);
-  });
-
-  it("is reached when the deployment allows it, whatever the session says", async () => {
-    const own = { block_private_connector_targets: true };
-    expect(await outcome(serverWith(type, false, own))).toEqual({ state: "running", error: null });
+    expect(await outcome(serverWith(type, "false"))).toEqual(reached);
+    // A connector's own settings have no schema, so any value but an empty one is a yes.
+    expect(await outcome(serverWith(type, false, { block_private_connector_targets: "yes" }))).toEqual(refused);
+    expect(await outcome(serverWith(type, false, { block_private_connector_targets: "" }))).toEqual(reached);
   });
 });
 
