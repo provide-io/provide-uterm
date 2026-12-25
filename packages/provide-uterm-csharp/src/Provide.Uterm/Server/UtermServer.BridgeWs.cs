@@ -283,41 +283,10 @@ public sealed partial class UtermServer
                 switch (mtype)
                 {
                     case "hijack_request":
-                        if (conn.Role != "admin")
-                        {
-                            await conn.SendTextAsync(
-                                ControlChannelCodec.EncodeControlFrame(new Dictionary<string, object?>
-                                {
-                                    ["type"] = "error",
-                                    ["message"] = "Hijack requires admin role.",
-                                }),
-                                ct).ConfigureAwait(false);
-                            break;
-                        }
-
-                        var (ok, reason) = await _deps.Hub.Lease.TryAcquireWsAsync(
-                            workerId, conn, ct: ct).ConfigureAwait(false);
-                        if (!ok)
-                        {
-                            await conn.SendTextAsync(
-                                ControlChannelCodec.EncodeControlFrame(new Dictionary<string, object?>
-                                {
-                                    ["type"] = "error",
-                                    ["message"] = reason == "already_hijacked"
-                                        ? "Session already hijacked."
-                                        : "Hijack failed: " + reason,
-                                }),
-                                ct).ConfigureAwait(false);
-                            break;
-                        }
-
-                        await _deps.Hub.BroadcastHijackStateAsync(workerId, ct).ConfigureAwait(false);
+                        await RequestHijackAsync(workerId, conn, ct).ConfigureAwait(false);
                         break;
                     case "hijack_release":
-                        _ = await _deps.Hub.Lease.TryReleaseWsAsync(workerId, conn, ct)
-                            .ConfigureAwait(false);
-
-                        await _deps.Hub.BroadcastHijackStateAsync(workerId, ct).ConfigureAwait(false);
+                        await ReleaseHijackAsync(workerId, conn, ct).ConfigureAwait(false);
                         break;
                     case "hijack_step":
                         if (_deps.Hub.Lease.TouchIfOwner(workerId, conn) is not null)
