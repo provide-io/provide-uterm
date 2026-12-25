@@ -138,6 +138,65 @@ fn signature_keeps_python_number_and_string_forms() {
     }
 }
 
+/// Whatever a field holds, the frame is an identity or it is not: nothing
+/// panics, and a signature that is not the expected hex text never verifies.
+#[test]
+fn hostile_fields_are_no_identity() {
+    let signed = make_identity(
+        "x",
+        IdentityOptions {
+            secret: b"k".to_vec(),
+            ..IdentityOptions::default()
+        },
+    )
+    .expect("signed");
+    let with = |field: &str, value: &Value| {
+        let mut frame = signed.clone();
+        frame.insert(field.into(), value.clone());
+        frame
+    };
+    let odd = [
+        json!(null),
+        json!(false),
+        json!(7),
+        json!(1.5),
+        json!([1]),
+        json!([[1], {"a": []}]),
+        json!({"1": 1}),
+        json!(""),
+        json!("é"),
+        json!("ſ".repeat(64)),
+        json!("é".repeat(32)),
+        json!("\u{0}"),
+    ];
+    for value in &odd {
+        for field in ["type", "version", "subject", "signature"] {
+            // A subject may be any non-empty text, but not under this signature.
+            let frame = with(field, value);
+            assert_eq!(
+                parse_identity_frame(&frame, Some(b"k")),
+                None,
+                "{field}: {value}"
+            );
+        }
+        for field in ["type", "version"] {
+            assert_eq!(parse_identity_frame(&with(field, value), None), None);
+        }
+        // An unusable optional field counts as empty, here as signed.
+        for field in ["fingerprint", "claims"] {
+            let usable = value.is_string() && field == "fingerprint"
+                || value.is_object() && field == "claims";
+            let got = parse_identity_frame(&with(field, value), Some(b"k"));
+            assert_eq!(got.is_some(), !usable || *value == "", "{field}: {value}");
+        }
+        // The frame was signed for "ssh".
+        assert_eq!(
+            parse_identity_frame(&with("transport", value), Some(b"k")),
+            None
+        );
+    }
+}
+
 #[test]
 fn canonical_json() {
     let cases = [
