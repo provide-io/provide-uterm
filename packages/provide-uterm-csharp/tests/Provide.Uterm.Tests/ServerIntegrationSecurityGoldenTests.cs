@@ -128,7 +128,7 @@ public sealed class ServerIntegrationSecurityGoldenTests
     [Fact]
     public async Task A_request_no_handler_can_use_is_refused_and_changes_nothing()
     {
-        foreach (var row in Rows("security_requests_golden.json", "unusable", 58))
+        foreach (var row in Rows("security_requests_golden.json", "unusable", 109))
         {
             var name = Text(row, "name");
             var clock = new ManualClock();

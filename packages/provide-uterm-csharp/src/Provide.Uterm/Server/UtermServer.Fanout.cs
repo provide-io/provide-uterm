@@ -176,7 +176,29 @@ public sealed partial class UtermServer
         if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body) return NotAnObject();
         if (StringListRefusal(body, "worker_ids") is { } badMembers) return badMembers;
         var workerIds = body.TryGetValue("worker_ids", out var w) ? StringList(w) : new List<string>();
+        if (TextRefusal(body, "name") is { } badName) return badName;
         var name = Str(body, "name");
+        var mode = "parallel";
+        if (body.TryGetValue("mode", out var named))
+        {
+            mode = named.ValueKind == JsonValueKind.String ? named.GetString()! : "";
+            if (mode is not ("parallel" or "sequential")) return DetailError(422, "mode must be parallel or sequential");
+        }
+
+        if (body.TryGetValue("stop_on_first_error", out var stop) && stop.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            return DetailError(422, "stop_on_first_error must be true or false");
+        }
+
+        var hasPattern = body.TryGetValue("error_pattern", out var pattern) && pattern.ValueKind != JsonValueKind.Null;
+        if (hasPattern && TextRefusal(body, "error_pattern") is { } badPattern) return badPattern;
+        var (quiesceMs, badQuiesce) = Milliseconds(body, "quiesce_ms");
+        if (badQuiesce is not null) return badQuiesce;
+        var (maxResponseMs, badMax) = Milliseconds(body, "max_response_ms");
+        if (badMax is not null) return badMax;
+        var (threshold, badThreshold) = FiniteNumber(body, "divergence_threshold");
+        if (badThreshold is not null) return badThreshold;
+
         var fanout = EnsureFanout();
         // A controller that cannot judge access does not get to admit members
         // on the strength of the checks that remain.
@@ -201,23 +223,16 @@ public sealed partial class UtermServer
             }
         }
 
-        var threshold = 0.8;
-        if (body.TryGetValue("divergence_threshold", out var th) && th.ValueKind == JsonValueKind.Number)
-        {
-            threshold = th.GetDouble();
-        }
-
         var group = new Group
         {
             Name = name,
             WorkerIds = workerIds,
-            Mode = string.IsNullOrEmpty(Str(body, "mode")) ? "parallel" : Str(body, "mode"),
-            StopOnFirstError = body.TryGetValue("stop_on_first_error", out var so) &&
-                               so.ValueKind == JsonValueKind.True,
-            ErrorPattern = Str(body, "error_pattern"),
-            QuiesceMs = Int(body, "quiesce_ms", 500),
-            MaxResponseMs = Int(body, "max_response_ms", 10000),
-            DivergenceThreshold = threshold,
+            Mode = mode,
+            StopOnFirstError = stop.ValueKind == JsonValueKind.True,
+            ErrorPattern = hasPattern ? pattern.GetString()! : "",
+            QuiesceMs = quiesceMs ?? 500,
+            MaxResponseMs = maxResponseMs ?? 10_000,
+            DivergenceThreshold = threshold ?? 0.8,
         };
         try
         {
@@ -304,18 +319,17 @@ public sealed partial class UtermServer
         }
 
         if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body) return NotAnObject();
-        if (body.TryGetValue("data", out var given) && given.ValueKind != JsonValueKind.String)
-        {
-            return DetailError(422, "data must be a string");
-        }
-
-        var data = Str(body, "data");
+        if (TextRefusal(body, "data") is { } badData) return badData;
+        var (quiesceMs, badQuiesce) = Milliseconds(body, "quiesce_ms");
+        if (badQuiesce is not null) return badQuiesce;
+        var (maxResponseMs, badMax) = Milliseconds(body, "max_response_ms");
+        if (badMax is not null) return badMax;
         var result = await fanout.SendAsync(
             groupId,
-            data,
+            Str(body, "data"),
             p,
-            Int(body, "quiesce_ms", 0),
-            Int(body, "max_response_ms", 0),
+            WindowOf(quiesceMs),
+            WindowOf(maxResponseMs),
             ctx.RequestAborted).ConfigureAwait(false);
         return Results.Json(new Dictionary<string, object?>
         {
@@ -332,6 +346,9 @@ public sealed partial class UtermServer
         }, JsonOpts);
     }
 
+    /// <summary>How a send names its window: 0 is the group's own, so none at all is the shortest there is.</summary>
+    private static int WindowOf(int? given) => given is { } ms ? Math.Max(1, ms) : 0;
+
     private async Task<IResult> HandleFanoutGrant(HttpContext ctx, string groupId)
     {
         var (p, authError) = await RequireFanoutAdmin(ctx).ConfigureAwait(false);
@@ -345,6 +362,7 @@ public sealed partial class UtermServer
         }
 
         if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body) return NotAnObject();
+        if (TextRefusal(body, "grantee") is { } badGrantee) return badGrantee;
         var grantee = Str(body, "grantee");
         fanout.GrantAccess(groupId, grantee, p.SubjectId);
         return Results.NoContent();
