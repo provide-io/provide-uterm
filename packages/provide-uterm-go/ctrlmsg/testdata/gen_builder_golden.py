@@ -9,17 +9,16 @@
 
 Writes builder_golden.json next to this script. golden_test.go asserts Go's
 builders emit the same message for every case, so a divergence in either fails
-CI. It does NOT touch signature_corpus.json, the 544-row HMAC corpus beside it
-— that file has its own provenance and is left alone.
+CI. The 544-row HMAC corpus beside it, signature_corpus.json, is written by
+gen_signature_corpus.py.
 
 golden_test.go used to point at a `<scratch>/gen_ctrlmsg_golden.py` that was
 never committed, which is exactly why this corpus went unchecked: the drift
 check can only verify a corpus it can re-derive.
 
-The identity signatures are the sharp edge. They HMAC a canonical-JSON payload,
-so claim INSERTION ORDER is part of the input, not an incidental detail — the
-dicts below are written in the order the corpus records, and reordering them
-changes the signature. Three different secrets appear across the four signed
+The identity signatures are the sharp edge. They HMAC the compact JSON array
+[version,subject,fingerprint,transport,claims], with object keys sorted, so the
+order of the claims below does not matter but the order inside a list does. Three different secrets appear across the four signed
 cases; they are synthetic test vectors, not credentials.
 """
 

@@ -10,11 +10,13 @@ connection whose public key was accepted, and a DeckMux hub turns it into a
 participant. Everything in that frame arrives from another process, so this is
 a trust boundary and the corpus is mostly about what it refuses.
 
-**The signature is over a canonical string, not over the frame.** Fields are
-joined as ``version:subject:fingerprint:transport:claims``, with the claims
-serialised key-sorted and separator-free. Any port that assembles that string
-differently — a different order, a different claims encoding, a spare space —
-computes a different HMAC and rejects every frame the reference accepts.
+**The signature is over a canonical text, not over the frame.** It is the JSON
+array ``[version,subject,fingerprint,transport,claims]`` with object keys
+sorted, no spaces, and everything outside printable ASCII escaped. Any port that
+assembles that text differently — a different order, a different claims encoding,
+a spare space — computes a different HMAC and rejects every frame the reference
+accepts. The quoting marks where each field ends, so a frame whose text has been
+moved from one field to the next is refused.
 
 **Unsigned mode is a deployment choice, not an accident.** With no expected
 secret the frame is taken at its word; the module's own docstring puts that
@@ -59,10 +61,9 @@ OUT = Path(__file__).with_name("deckmux_identity_golden.json")
 SECRET = "s3cret-shared-with-the-gateway"  # noqa: S105
 
 
-def _canonical(version: Any, subject: str, fingerprint: str, transport: str, claims: dict[str, Any]) -> str:
-    """The string the signature covers."""
-    claims_str = json.dumps(claims, sort_keys=True, separators=(",", ":"))
-    return f"{version}:{subject}:{fingerprint}:{transport}:{claims_str}"
+def _canonical(version: Any, subject: Any, fingerprint: Any, transport: Any, claims: dict[str, Any]) -> str:
+    """The text the signature covers."""
+    return json.dumps([version, subject, fingerprint, transport, claims], sort_keys=True, separators=(",", ":"))
 
 
 def _sign(canonical: str, secret: str = SECRET) -> str:
@@ -143,6 +144,24 @@ SIGNED_CASES: list[tuple[str, Any, str]] = [
     ("the transport tampered with", {**_signed(BASE), "transport": "websocket"}, SECRET),
     ("the claims tampered with", {**_signed(BASE), "claims": {"role": "admin"}}, SECRET),
     ("the version tampered with", {**_signed(BASE), "version": 2}, SECRET),
+    # Text moved across a field boundary after signing.
+    (
+        "the realm of the subject moved out",
+        {**_signed({**BASE, "fingerprint": ""}), "subject": "sre", "fingerprint": "alice:"},
+        SECRET,
+    ),
+    (
+        "the subject extended with the fingerprint",
+        {**_signed(BASE), "subject": "sre:alice:SHA256", "fingerprint": "abc"},
+        SECRET,
+    ),
+    (
+        "the fingerprint split into the transport",
+        {**_signed(BASE), "fingerprint": "SHA256", "transport": "abc:ssh"},
+        SECRET,
+    ),
+    ("quotes and backslashes in the subject", _signed({**BASE, "subject": 'a","b\\'}), SECRET),
+    ("a non-ascii subject", _signed({**BASE, "subject": "user:José 😀"}), SECRET),
     # The canonical form fixes the claims encoding, so a frame signed over a
     # differently-ordered mapping still verifies — the serialiser sorts.
     ("claims in a different order", _signed({**BASE, "claims": {"role": "operator", "display_name": "Alice"}}), SECRET),

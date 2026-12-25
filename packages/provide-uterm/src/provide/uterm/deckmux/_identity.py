@@ -28,24 +28,25 @@ pubkey. This module lets a DeckMux hub consume that frame:
 Trust boundary
 --------------
 
-This module performs no trust check of its own. The caller decides
-whether to honour an identity frame at all. A DeckMux hub deployed
-behind a trusted SSH proxy (e.g. same host, same operator) should
-accept it; a hub receiving frames from an untrusted proxy should
-either ignore the frame or verify the ``fingerprint`` field against
-an independent registry before acting on the ``subject``.
+This module checks a frame's signature only when it is given the secret,
+and makes no other trust check. The caller decides whether to honour an
+identity frame at all. A DeckMux hub deployed behind a trusted SSH proxy
+(e.g. same host, same operator) should accept it; a hub receiving frames
+from an untrusted proxy should either ignore the frame or verify the
+``fingerprint`` field against an independent registry before acting on
+the ``subject``.
 """
 
 from __future__ import annotations
 
 import hashlib
 import hmac
-import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from provide.uterm.auth import ResolvedIdentity
+from provide.uterm.control_channel_builders import identity_signature_payload
 from provide.uterm.deckmux._names import generate_color, generate_initials, generate_name
 from provide.uterm.deckmux._presence import UserPresence
 
@@ -76,6 +77,10 @@ def parse_identity_frame(
     (non-mapping) is downgraded to an empty dict rather than rejected
     — we'd rather surface an identity with no extra metadata than lose
     the subject entirely.
+
+    With *expected_secret* the frame must also carry a valid HMAC-SHA256 of
+    :func:`~provide.uterm.control_channel_builders.identity_signature_payload`,
+    or ``None`` is returned. An empty secret means no check, like ``None``.
     """
     if frame.get("type") != "identity":
         return None
@@ -94,14 +99,15 @@ def parse_identity_frame(
         if not signature or not isinstance(signature, str):
             return None
 
-        claims_str = json.dumps(claims, sort_keys=True, separators=(",", ":"))
         transport = frame.get("transport", "")
         if not isinstance(transport, str):
             transport = ""
 
-        canonical = f"{version}:{subject}:{fingerprint}:{transport}:{claims_str}"
+        payload = identity_signature_payload(
+            version=version, subject=subject, fingerprint=fingerprint, transport=transport, claims=claims
+        )
         secret_bytes = expected_secret if isinstance(expected_secret, bytes) else expected_secret.encode("utf-8")
-        expected_sig = hmac.new(secret_bytes, canonical.encode("utf-8"), hashlib.sha256).hexdigest()
+        expected_sig = hmac.new(secret_bytes, payload, hashlib.sha256).hexdigest()
 
         if not hmac.compare_digest(signature, expected_sig):
             return None

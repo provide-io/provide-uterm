@@ -62,6 +62,13 @@ IDENTITY_CASES: list[tuple[str, dict[str, Any]]] = [
     ("signed, cjk claim", {"subject": "u", "claims": {"name": "你好"}, "secret": SECRET}),
     ("signed with fingerprint", {"subject": "u", "fingerprint": "SHA256:abc", "secret": SECRET}),
     ("signed with transport", {"subject": "u", "transport": "websocket", "secret": SECRET}),
+    # Two frames whose fields read the same when run together: the signature
+    # covers where each field ends, so these two differ.
+    ("signed, colon in the subject", {"subject": "sre:alice", "fingerprint": "fp", "secret": SECRET}),
+    ("signed, colon in the fingerprint", {"subject": "sre", "fingerprint": "alice:fp", "secret": SECRET}),
+    ("signed, quotes in the subject", {"subject": 'a","b', "secret": SECRET}),
+    ("signed, non-ascii subject", {"subject": "user:José 😀", "secret": SECRET}),
+    ("signed, float claim", {"subject": "u", "claims": {"n": 1.5}, "secret": SECRET}),
     ("signed with bytes secret", {"subject": "u", "secret": SECRET.encode()}),
     # An empty secret is falsy, so no signature is added.
     ("empty secret leaves the frame unsigned", {"subject": "u", "secret": ""}),

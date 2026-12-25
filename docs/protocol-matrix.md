@@ -617,6 +617,53 @@ Server -> Browser message.
 
 All messages use the existing control channel (DLE+STX JSON framing). 200ms client-side debounce on presence updates. The deckmux module is part of the `provide-uterm` core package.
 
+### Identity frame signature
+
+The SSH gateway sends an `identity` control frame first on a connection whose
+public key it accepted: `version` (1), `subject`, `fingerprint`, `transport`,
+optional `claims`, and an optional `signature`. A hub configured with the shared
+secret refuses a frame whose signature is missing or wrong; a frame of an unknown
+version is ignored.
+
+`signature` is the lowercase hex HMAC-SHA256, keyed with the UTF-8 secret, of the
+ASCII text of this JSON array:
+
+```
+[version,subject,fingerprint,transport,claims]
+```
+
+The text is exactly what CPython writes for
+`json.dumps([version, subject, fingerprint, transport, claims], sort_keys=True, separators=(",", ":"), ensure_ascii=True)`:
+
+- no whitespace, and object keys sorted by code point at every depth;
+- `"` and `\` escaped with a backslash, the short escapes `\b \f \n \r \t`, and
+  every other character outside U+0020 to U+007E, DEL included, as `\uXXXX` in
+  lowercase hex, with a surrogate pair above U+FFFF;
+- `/`, `<`, `>` and `&` written as they are;
+- integers as decimal digits, and floats as Python's `repr`, so `3` and `3.0`
+  sign differently;
+- `version` keeps the JSON type it has in the frame: `1` signs as `1`, `1.0` as
+  `1.0`, and `true` (which Python reads as version 1) as `true`;
+- a field that is absent, or not of its type, counts as empty before signing: `""`
+  for `fingerprint` and `transport`, `{}` for `claims`.
+
+The quotes mark where each field ends, so moving text from one field to the next
+changes the signed text. A worked example:
+
+| | |
+|---|---|
+| secret | `proxy-secret` |
+| subject | `sre:alice` |
+| fingerprint | `SHA256:abc` |
+| transport | `ssh` |
+| claims | `{"role": "oncall", "n": 3.0, "name": "José"}` |
+| signed text | `[1,"sre:alice","SHA256:abc","ssh",{"n":3.0,"name":"Jos\u00e9","role":"oncall"}]` |
+| signature | `4910bb1a06bc70bfcfb782093f4a1fec90ac2995e2dec4a70df0806935755776` |
+
+The Go, C#, TypeScript and Rust suites replay it from the shared corpora:
+`signature_corpus.json`, `ctrlmsg_golden.json`, `deckmux_identity_golden.json`
+and the deckmux `python_golden.json`.
+
 ## Accuracy note
 
 This document describes the intended public contract. It does not mean every

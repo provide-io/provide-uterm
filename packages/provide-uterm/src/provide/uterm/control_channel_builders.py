@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
 
-def _canonical_identity_signature_payload(
+def identity_signature_payload(
     *,
     version: object,
     subject: str,
@@ -32,8 +32,17 @@ def _canonical_identity_signature_payload(
     transport: str,
     claims: Mapping[str, Any],
 ) -> bytes:
-    claims_json = json.dumps(claims, sort_keys=True, separators=(",", ":"))
-    return f"{version}:{subject}:{fingerprint}:{transport}:{claims_json}".encode()
+    """The bytes an ``identity`` frame's HMAC-SHA256 signature covers.
+
+    The compact JSON array ``[version,subject,fingerprint,transport,claims]``,
+    as CPython's ``json.dumps`` writes it: object keys sorted by code point at
+    every depth, no whitespace, and everything outside printable ASCII escaped.
+    The quoting marks where each field ends, so no text can move from one field
+    to the next under the same signature. Numbers keep their JSON type: a
+    version or claim of ``1``, ``1.0`` and ``true`` are three different texts.
+    """
+    fields = [version, subject, fingerprint, transport, claims]
+    return json.dumps(fields, sort_keys=True, separators=(",", ":")).encode()
 
 
 def make_identity(
@@ -50,6 +59,8 @@ def make_identity(
         claims: Optional mapping of additional identity claims. Omitted when ``None``.
         fingerprint: SSH key fingerprint or empty string.
         transport: Transport type string (default ``"ssh"``).
+        secret: Key to sign the frame with; see :func:`identity_signature_payload`
+            for what the signature covers. Unsigned when ``None`` or empty.
 
     Returns:
         A dict ready for ``encode_control_frame()``.
@@ -73,7 +84,7 @@ def make_identity(
 
     if secret:
         secret_bytes = secret if isinstance(secret, bytes) else secret.encode()
-        payload = _canonical_identity_signature_payload(
+        payload = identity_signature_payload(
             version=msg["version"],
             subject=msg["subject"],
             fingerprint=fingerprint_value,

@@ -266,7 +266,7 @@
     "subject": "user:alice",
     "fingerprint": "",
     "transport": "ssh",
-    "signature": "16625f66b0f52930c8d22a9dce84fa82725233b037ac2a183414c48979e67ea2"
+    "signature": "694378fcf65646a49b1d4cf1e0ca4ac0d37c60418d69ef6709f6ae339c8e29e5"
    }
   },
   {
@@ -283,7 +283,7 @@
     "fingerprint": "",
     "transport": "ssh",
     "claims": {},
-    "signature": "4193a12d159969147acf00bf30676f31759af73f51a11195ee564a1205828775"
+    "signature": "dbb73d2f645147d007a3c6153d8a34fcb64d9d12f50d73cb43565b464ac89cdc"
    }
   },
   {
@@ -304,7 +304,7 @@
     "claims": {
      "role": "operator"
     },
-    "signature": "38afde4f50978b580f1090741a98e88188f85b9f8d04a03e61e4a3ff92940011"
+    "signature": "ef02d2d8098b2d712cd50eaf71aa1e48689b232ca484af054408e13ce752e0c1"
    }
   },
   {
@@ -327,7 +327,7 @@
      "z": 1,
      "a": 2
     },
-    "signature": "b28e88946dbddcdb16c30c44e1ff8f07117458c03c1038b9d3419f4c4b20abcf"
+    "signature": "ea7506f6c34bdd5a9718aea6ec0901bfce0afb9090a616b74bb473c0a8de8410"
    }
   },
   {
@@ -354,7 +354,7 @@
       "a": 2
      }
     },
-    "signature": "e174a0c202c1ab8605342d129fda37b22c8e939cfdfbca601dc18655a072fe8a"
+    "signature": "676b6c4bd4e43841b636b08bc9dbd45ee43e517a97dd8f2abbdf69748b6e60b0"
    }
   },
   {
@@ -375,7 +375,7 @@
     "claims": {
      "name": "José"
     },
-    "signature": "06e99f8f6cf7aeab4157fa99563a45f57d3db72607bcaa82e2b666ddf8996855"
+    "signature": "13c4e10d74ef57639e2815b40b270fb765e9d46fce3968a3ec1bb233cd12a753"
    }
   },
   {
@@ -396,7 +396,7 @@
     "claims": {
      "name": "你好"
     },
-    "signature": "4cb98b612cd6c7c952ce52c01e00beb0eedd5676d8c388ff9eb6fea985e4ddb2"
+    "signature": "2f6b6052dbcc9b6b0c0b26cd4f29c36b4bbee8442c295985954adba3df0720f5"
    }
   },
   {
@@ -412,7 +412,7 @@
     "subject": "u",
     "fingerprint": "SHA256:abc",
     "transport": "ssh",
-    "signature": "910d3ceede60f65562458431340ac0cc301b05688fbcb9705d1c4a0cae97795f"
+    "signature": "90054299ac03ab88d03e7e9508a4784d319556a7948a3d3ab25ee16cf0e4b2be"
    }
   },
   {
@@ -428,7 +428,92 @@
     "subject": "u",
     "fingerprint": "",
     "transport": "websocket",
-    "signature": "720b15fb527e0ea6ead431a17bec8ba0bab4a18ac802e1cbd39218dae8d9e624"
+    "signature": "7380909383e8176b3a923c933efa308043fa937ddba36303fcc5b13db70cbc6b"
+   }
+  },
+  {
+   "name": "signed, colon in the subject",
+   "subject": "sre:alice",
+   "claims": null,
+   "fingerprint": "fp",
+   "transport": null,
+   "secret": "corpus-secret",
+   "frame": {
+    "type": "identity",
+    "version": 1,
+    "subject": "sre:alice",
+    "fingerprint": "fp",
+    "transport": "ssh",
+    "signature": "31edb0327e4817df1e3259300d7c6f0a9cd537d5a73af137053672aea86bf879"
+   }
+  },
+  {
+   "name": "signed, colon in the fingerprint",
+   "subject": "sre",
+   "claims": null,
+   "fingerprint": "alice:fp",
+   "transport": null,
+   "secret": "corpus-secret",
+   "frame": {
+    "type": "identity",
+    "version": 1,
+    "subject": "sre",
+    "fingerprint": "alice:fp",
+    "transport": "ssh",
+    "signature": "4726122d4e2bb308e87927e63dc5863411df2125a98b891c8f7bb46aa6503f67"
+   }
+  },
+  {
+   "name": "signed, quotes in the subject",
+   "subject": "a\",\"b",
+   "claims": null,
+   "fingerprint": null,
+   "transport": null,
+   "secret": "corpus-secret",
+   "frame": {
+    "type": "identity",
+    "version": 1,
+    "subject": "a\",\"b",
+    "fingerprint": "",
+    "transport": "ssh",
+    "signature": "8e15d9a17bde305bf0a20e9be2884d9cc59067ac5b128a5863024e2b5c71a6c4"
+   }
+  },
+  {
+   "name": "signed, non-ascii subject",
+   "subject": "user:José 😀",
+   "claims": null,
+   "fingerprint": null,
+   "transport": null,
+   "secret": "corpus-secret",
+   "frame": {
+    "type": "identity",
+    "version": 1,
+    "subject": "user:José 😀",
+    "fingerprint": "",
+    "transport": "ssh",
+    "signature": "dcbe01b4482f8674e0672f49ab348b8d90374fbf9a89711e78cdbd14f6eb9f28"
+   }
+  },
+  {
+   "name": "signed, float claim",
+   "subject": "u",
+   "claims": {
+    "n": 1.5
+   },
+   "fingerprint": null,
+   "transport": null,
+   "secret": "corpus-secret",
+   "frame": {
+    "type": "identity",
+    "version": 1,
+    "subject": "u",
+    "fingerprint": "",
+    "transport": "ssh",
+    "claims": {
+     "n": 1.5
+    },
+    "signature": "0279cce61dac7bc0483d6b81f9722147be654b3bf89fad17eceb2f6dd2b1b491"
    }
   },
   {
@@ -444,7 +529,7 @@
     "subject": "u",
     "fingerprint": "",
     "transport": "ssh",
-    "signature": "4193a12d159969147acf00bf30676f31759af73f51a11195ee564a1205828775"
+    "signature": "dbb73d2f645147d007a3c6153d8a34fcb64d9d12f50d73cb43565b464ac89cdc"
    }
   },
   {

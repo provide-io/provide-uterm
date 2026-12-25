@@ -13,7 +13,7 @@ import pytest
 
 from provide.uterm.control_channel import ControlFrameDecoder, encode_control_frame
 from provide.uterm.control_channel_builders import (
-    _canonical_identity_signature_payload,
+    identity_signature_payload,
     make_identity,
     make_link_patterns,
     make_presence_update,
@@ -105,7 +105,7 @@ class TestMakeIdentity:
         assert recovered["claims"] == {"role": "admin"}
 
     def test_canonical_signature_payload_exact(self) -> None:
-        payload = _canonical_identity_signature_payload(
+        payload = identity_signature_payload(
             version=1,
             subject="user:alice",
             fingerprint="SHA256:abc",
@@ -113,7 +113,21 @@ class TestMakeIdentity:
             claims={"scope": ["write", "read"], "role": "admin"},
         )
 
-        assert payload == b'1:user:alice:SHA256:abc:ssh:{"role":"admin","scope":["write","read"]}'
+        assert payload == b'[1,"user:alice","SHA256:abc","ssh",{"role":"admin","scope":["write","read"]}]'
+
+    @pytest.mark.parametrize(("version", "text"), [(1, b"1"), (1.0, b"1.0"), (True, b"true")])
+    def test_signature_payload_writes_the_version_as_json(self, version: object, text: bytes) -> None:
+        payload = identity_signature_payload(version=version, subject="u", fingerprint="", transport="", claims={})
+
+        assert payload == b"[" + text + b',"u","","",{}]'
+
+    def test_signature_payload_is_ascii(self) -> None:
+        """Escaped, so a port cannot disagree about the encoding of the text."""
+        payload = identity_signature_payload(
+            version=1, subject="\u00fc", fingerprint='"', transport="\\", claims={"\U0001f600": 1.0}
+        )
+
+        assert payload == rb'[1,"\u00fc","\"","\\",{"\ud83d\ude00":1.0}]'
 
     def test_signature_string_secret_exact(self) -> None:
         msg = make_identity(
@@ -123,7 +137,7 @@ class TestMakeIdentity:
             transport="ws",
             secret="proxy-secret",  # pragma: allowlist secret
         )
-        expected_payload = b'1:user:alice:SHA256:abc:ws:{"role":"admin","scope":["write","read"]}'
+        expected_payload = b'[1,"user:alice","SHA256:abc","ws",{"role":"admin","scope":["write","read"]}]'
         expected_signature = hmac.new(b"proxy-secret", expected_payload, hashlib.sha256).hexdigest()
 
         assert msg == {
@@ -144,7 +158,7 @@ class TestMakeIdentity:
 
     def test_signature_without_claims_uses_empty_claims_payload(self) -> None:
         msg = make_identity("user:alice", fingerprint="fp", transport="ssh", secret="proxy-secret")
-        expected_payload = b"1:user:alice:fp:ssh:{}"
+        expected_payload = b'[1,"user:alice","fp","ssh",{}]'
         expected_signature = hmac.new(b"proxy-secret", expected_payload, hashlib.sha256).hexdigest()
 
         assert "claims" not in msg
