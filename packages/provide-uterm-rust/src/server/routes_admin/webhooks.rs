@@ -1,0 +1,183 @@
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! `/api/sessions/{session_id}/webhooks` (Go `routes_webhooks.go`, Python
+//! `routes/webhooks.py`).
+
+use std::sync::Arc;
+
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::Response;
+use axum::routing::{delete, get};
+use serde_json::{json, Map, Value};
+
+use super::audit::Source;
+use super::registry_ids;
+use crate::server::{
+    json_response, ApiError, AppState, AuthPrincipal, BodyShape, JsonBody, PathId, PathIds,
+    RouteGroup, WebhookManager, WebhookRejected, WebhookRequest,
+};
+use crate::serverauth::Capability;
+use crate::serverconfig::Secret;
+
+pub(super) fn routes(group: RouteGroup) -> RouteGroup {
+    group
+        .route(
+            "/api/sessions/{session_id}/webhooks",
+            get(list).post(register),
+        )
+        .route(
+            "/api/sessions/{session_id}/webhooks/{webhook_id}",
+            delete(unregister),
+        )
+}
+
+/// Whoever may change a session has a say in its webhooks, reading included:
+/// their URLs can hold credentials.
+async fn admit(
+    state: &AppState,
+    principal: &AuthPrincipal,
+    session_id: &str,
+) -> Result<(), ApiError> {
+    let allowed = state.mutable_session(principal, session_id, Capability::SessionUpdate);
+    allowed.await.map(drop)
+}
+
+fn manager(state: &AppState) -> Result<&Arc<dyn WebhookManager>, ApiError> {
+    state.webhooks.as_ref().ok_or_else(|| {
+        ApiError::detail(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "webhook manager not available",
+        )
+    })
+}
+
+fn rejected(error: WebhookRejected) -> ApiError {
+    ApiError::unprocessable(error.0)
+}
+
+/// The event types wanted, each once; none for all of them. The reference
+/// takes an empty list for a webhook that is never called, and fails on
+/// entries that are not text.
+fn event_types(value: Option<&Value>) -> Result<Vec<String>, ApiError> {
+    let sent = match value {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(sent)) => sent,
+        Some(_) => return Err(ApiError::unprocessable("event_types must be a list")),
+    };
+    if sent.is_empty() {
+        return Err(ApiError::unprocessable("event_types must not be empty"));
+    }
+    let mut types = indexmap::IndexSet::new();
+    for name in sent {
+        let name = name
+            .as_str()
+            .ok_or_else(|| ApiError::unprocessable("event_types must be a list of strings"))?;
+        types.insert(name.to_owned());
+    }
+    Ok(types.into_iter().collect())
+}
+
+/// An optional text of the body.
+fn text(value: Option<&Value>, refusal: &str) -> Result<Option<String>, ApiError> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) => Ok(Some(text.clone())),
+        Some(_) => Err(ApiError::unprocessable(refusal)),
+    }
+}
+
+async fn read(
+    body: &Map<String, Value>,
+    session_id: &str,
+    state: &AppState,
+) -> Result<WebhookRequest, ApiError> {
+    let url = body
+        .get("url")
+        .and_then(Value::as_str)
+        .filter(|url| !url.is_empty())
+        .ok_or_else(|| ApiError::unprocessable("url is required"))?;
+    let manager = manager(state)?;
+    manager.validate_url(url).await.map_err(rejected)?;
+    let event_types = event_types(body.get("event_types"))?;
+    let pattern = text(body.get("pattern"), "webhook pattern must be a string")?;
+    if let Some(pattern) = &pattern {
+        manager.validate_pattern(pattern).map_err(rejected)?;
+    }
+    Ok(WebhookRequest {
+        session_id: session_id.to_owned(),
+        url: url.to_owned(),
+        event_types,
+        pattern,
+        secret: text(body.get("secret"), "secret must be a string")?.map(Secret::new),
+    })
+}
+
+async fn register(
+    State(state): State<AppState>,
+    principal: AuthPrincipal,
+    source: Source,
+    PathId(session_id): PathId,
+    body: JsonBody,
+) -> Result<Response, ApiError> {
+    registry_ids(&[&session_id])?;
+    let body = body.object(BodyShape::Dict)?;
+    admit(&state, &principal, &session_id).await?;
+    let request = read(&body, &session_id, &state).await?;
+    let webhook = manager(&state)?.register(request).await.map_err(rejected)?;
+    let id = webhook.get("webhook_id").and_then(Value::as_str);
+    source.audit(
+        "webhook.register",
+        &principal,
+        &session_id,
+        &[("webhook_id", id.unwrap_or_default())],
+    );
+    Ok(json_response(StatusCode::OK, &webhook.into()))
+}
+
+async fn list(
+    State(state): State<AppState>,
+    principal: AuthPrincipal,
+    PathId(session_id): PathId,
+) -> Result<Response, ApiError> {
+    registry_ids(&[&session_id])?;
+    admit(&state, &principal, &session_id).await?;
+    let webhooks = manager(&state)?.list(&session_id);
+    Ok(json_response(
+        StatusCode::OK,
+        &json!({"webhooks": webhooks}),
+    ))
+}
+
+async fn unregister(
+    State(state): State<AppState>,
+    principal: AuthPrincipal,
+    source: Source,
+    ids: PathIds,
+) -> Result<Response, ApiError> {
+    let (session_id, webhook_id) = (ids.get("session_id")?, ids.get("webhook_id")?);
+    registry_ids(&[session_id, webhook_id])?;
+    admit(&state, &principal, session_id).await?;
+    let manager = manager(&state)?;
+    // One of another session is as unknown as one that never was.
+    let webhook = manager.get(webhook_id);
+    let mine = webhook.is_some_and(|webhook| {
+        webhook.get("session_id").and_then(Value::as_str) == Some(session_id)
+    });
+    if !mine || !manager.unregister(webhook_id).await {
+        return Err(ApiError::not_found(format!(
+            "unknown webhook: {webhook_id}"
+        )));
+    }
+    source.audit(
+        "webhook.unregister",
+        &principal,
+        session_id,
+        &[("webhook_id", webhook_id)],
+    );
+    Ok(json_response(
+        StatusCode::OK,
+        &json!({"ok": true, "webhook_id": webhook_id}),
+    ))
+}

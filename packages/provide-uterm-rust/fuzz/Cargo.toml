@@ -470,6 +470,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "server_admin_body"
+path = "fuzz_targets/server_admin_body.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "server_path"
 path = "fuzz_targets/server_path.rs"
 test = false
