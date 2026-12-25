@@ -255,25 +255,6 @@ func TestStartRunAsDropsPrivilegeOrFails(t *testing.T) {
 	waitForScreen(t, c, u.Uid)
 }
 
-func TestBuildEnvInjectsCaptureLibrary(t *testing.T) {
-	origLib, origDarwin := getCaptureLibPath, isDarwin
-	t.Cleanup(func() { getCaptureLibPath, isDarwin = origLib, origDarwin })
-	getCaptureLibPath = func() string { return "/opt/libcap.so" }
-	c := makeConn(t, "/bin/true", nil, nil)
-
-	isDarwin = func() bool { return false }
-	env := strings.Join(c.buildEnv(nil, nil, "/tmp/cap.sock"), "\n")
-	if !strings.Contains(env, "LD_PRELOAD=/opt/libcap.so") || strings.Contains(env, "DYLD_INSERT_LIBRARIES") {
-		t.Fatalf("linux env = %q", env)
-	}
-	isDarwin = func() bool { return true }
-	env = strings.Join(c.buildEnv(nil, nil, "/tmp/cap.sock"), "\n")
-	if !strings.Contains(env, "DYLD_INSERT_LIBRARIES=/opt/libcap.so") ||
-		!strings.Contains(env, "DYLD_FORCE_FLAT_NAMESPACE=1") || strings.Contains(env, "LD_PRELOAD") {
-		t.Fatalf("darwin env = %q", env)
-	}
-}
-
 func TestSpawnPTYWithoutATerminalStartsNothing(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "ran")
 	origOpen, origNoEcho := openPTY, setNoEcho

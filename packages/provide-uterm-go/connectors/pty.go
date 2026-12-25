@@ -17,6 +17,7 @@ import (
 
 	"github.com/creack/pty"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/processgroup"
+	uptty "github.com/provide-io/provide-uterm/packages/provide-uterm-go/pty"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
 )
 
@@ -104,7 +105,8 @@ func (t *PTYTransport) Connect(ctx context.Context, _ string, _ int, opts transp
 // spawnCommand runs the transport's command as this process's own user.
 func (t *PTYTransport) spawnCommand(_ context.Context, cols, rows int) (io.ReadWriteCloser, func(), error) {
 	argv := t.resolveCommand()
-	c := exec.Command(argv[0], argv[1:]...)                      //nolint:gosec // operator-chosen command, by design
+	c := exec.Command(argv[0], argv[1:]...) //nolint:gosec // operator-chosen command, by design
+	c.Env = uptty.Environment{}.Of(os.Environ())
 	size := &pty.Winsize{Rows: uint16(rows), Cols: uint16(cols)} //nolint:gosec // sizes fit uint16
 	master, err := pty.StartWithSize(c, size)
 	if err != nil {

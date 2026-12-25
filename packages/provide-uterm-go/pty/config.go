@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
-	"strings"
 )
 
 // checkUnknownKeys rejects config keys outside allowed, matching the Python
@@ -182,20 +181,4 @@ func coerceIntPtr(config map[string]any, key string) (*int, error) {
 		}
 	}
 	return nil, fmt.Errorf("%s must be an integer, got %T %v", key, v, v)
-}
-
-// splitEnv splits "K=V" into (K, V, true), or ("","",false) when there is no '='.
-func splitEnv(kv string) (string, string, bool) {
-	i := strings.IndexByte(kv, '=')
-	if i < 0 {
-		return "", "", false
-	}
-	return kv[:i], kv[i+1:], true
-}
-
-// setDefault sets m[key]=val only when key is absent. Port of dict.setdefault.
-func setDefault(m map[string]string, key, val string) {
-	if _, ok := m[key]; !ok {
-		m[key] = val
-	}
 }

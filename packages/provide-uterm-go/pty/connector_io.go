@@ -11,7 +11,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
-	"runtime"
 )
 
 // PollMessages returns a snapshot frame when new output has arrived since the
@@ -155,10 +154,4 @@ func (c *PTYConnector) helloLocked() Frame {
 func md5Hex(s string) string {
 	sum := md5.Sum([]byte(s)) //nolint:gosec // change-detection hash, not security
 	return hex.EncodeToString(sum[:])
-}
-
-// isDarwin reports whether the host is macOS (for DYLD vs LD_PRELOAD selection).
-// A variable so a test can exercise both injection variants on one host.
-var isDarwin = func() bool {
-	return runtime.GOOS == "darwin"
 }

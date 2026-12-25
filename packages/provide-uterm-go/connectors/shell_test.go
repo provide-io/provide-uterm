@@ -50,6 +50,29 @@ func TestShellConnectorSpawnsAndEchoes(t *testing.T) {
 	}
 }
 
+// Whoever may type in the session can read the environment of its shell.
+func TestTheShellKnowsNoneOfTheServersSecrets(t *testing.T) {
+	t.Setenv("UTERM_WORKER_BEARER_TOKEN", "the-servers-own")
+	t.Setenv("HOME", "/the/servers/home")
+	c, err := newShell("s", "S", map[string]any{"command": []string{"/bin/sh", "-c", "env | grep -e ^UTERM -e ^HOME=; echo done; sleep 60"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	if err := c.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Stop(context.Background()) }()
+	knows := ""
+	for deadline := time.Now().Add(5 * time.Second); !strings.Contains(knows, "done") && time.Now().Before(deadline); {
+		_, _ = c.Session().WaitForScreenChange(ctx, 100*time.Millisecond, -1)
+		knows = c.Snapshot().Screen
+	}
+	if strings.Contains(knows, "UTERM") || !strings.Contains(knows, "HOME=/the/servers/home") || !strings.Contains(knows, "done") {
+		t.Errorf("it knows\n%s", knows)
+	}
+}
+
 // TestShellDefaultCommand covers the $SHELL / /bin/sh default argv path.
 func TestShellDefaultCommand(t *testing.T) {
 	c, err := newShell("shell-default", "Default Shell", nil)

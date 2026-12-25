@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"sort"
+	"runtime"
 	"sync"
 	"syscall"
 	"time"
@@ -241,8 +241,11 @@ func (c *PTYConnector) Start(ctx context.Context) error {
 		c.captureSocket = cs
 	}
 
-	env := c.buildEnv(pamEnv, resolved, capturePath)
-	child, err := spawnPTY(c.command, c.args, env, resolved, c.cols, c.rows)
+	environment := Environment{
+		PAM: pamEnv, User: resolved, Configured: c.extraEnv,
+		CaptureSocket: capturePath, CaptureLibrary: getCaptureLibPath(), Darwin: runtime.GOOS == "darwin",
+	}
+	child, err := spawnPTY(c.command, c.args, environment.Of(os.Environ()), resolved, c.cols, c.rows)
 	if err != nil {
 		return err
 	}
@@ -277,48 +280,6 @@ func (c *PTYConnector) resolveUser() (*ResolvedUser, error) {
 		return nil, nil //nolint:nilnil // nil means "nobody was named"
 	}
 	return c.uidMap.Resolve(c.username, ResolveOpts{RunAs: c.runAs, RunAsUID: c.runAsUID, RunAsGID: c.runAsGID})
-}
-
-// buildEnv assembles the child environment. Port of the env-assembly block in
-// PTYConnector.start (os.environ + pam_env + resolved defaults + extra_env +
-// capture vars).
-func (c *PTYConnector) buildEnv(pamEnv map[string]string, resolved *ResolvedUser, capturePath string) []string {
-	env := map[string]string{}
-	for _, kv := range os.Environ() {
-		if k, v, ok := splitEnv(kv); ok {
-			env[k] = v
-		}
-	}
-	for k, v := range pamEnv {
-		env[k] = v
-	}
-	if resolved != nil {
-		setDefault(env, "HOME", resolved.Home)
-		setDefault(env, "SHELL", resolved.Shell)
-		setDefault(env, "USER", resolved.Name)
-		setDefault(env, "LOGNAME", resolved.Name)
-	}
-	for k, v := range c.extraEnv {
-		env[k] = v
-	}
-	if capturePath != "" {
-		env["UTERM_CAPTURE_SOCKET"] = capturePath
-		if lib := getCaptureLibPath(); lib != "" {
-			// Platform-C injection library (stubbed: getCaptureLibPath returns "").
-			if isDarwin() {
-				env["DYLD_INSERT_LIBRARIES"] = lib
-				env["DYLD_FORCE_FLAT_NAMESPACE"] = "1"
-			} else {
-				env["LD_PRELOAD"] = lib
-			}
-		}
-	}
-	out := make([]string, 0, len(env))
-	for k, v := range env {
-		out = append(out, k+"="+v)
-	}
-	sort.Strings(out) // deterministic ordering (cosmetic; execve order-agnostic)
-	return out
 }
 
 // readLoop continuously reads r and feeds decoded output into the buffer.
