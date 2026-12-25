@@ -48,29 +48,13 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
         get { lock (_lock) return _stream is not null; }
     }
 
-    /// <summary>Connect, handshake (None security), parse ServerInit, start update loop.</summary>
-    public async Task ConnectAsync(string host, int port, CancellationToken cancellationToken = default)
-    {
-        var tcp = new TcpClient();
-        try
-        {
-            await tcp.ConnectAsync(host, port, cancellationToken).ConfigureAwait(false);
-        }
-        catch
-        {
-            tcp.Dispose();
-            throw;
-        }
-
-        await StartAsync(tcp, cancellationToken).ConfigureAwait(false);
-    }
-
     /// <summary>
-    /// Handshake over a connection that is already open, then start the update
-    /// loop. The connection belongs to this client from here on: a handshake that
+    /// Handshake (None security) over a connection that is already open, then start
+    /// the update loop. Dialling is the caller's, so that it can go to the address
+    /// the egress guard checked. The connection belongs to this client from here on: a handshake that
     /// fails closes it.
     /// </summary>
-    internal async Task StartAsync(TcpClient tcp, CancellationToken cancellationToken)
+    public async Task StartAsync(TcpClient tcp, CancellationToken cancellationToken = default)
     {
         try
         {

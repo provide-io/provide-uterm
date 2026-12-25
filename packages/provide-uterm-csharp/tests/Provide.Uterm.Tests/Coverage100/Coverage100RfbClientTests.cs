@@ -21,7 +21,7 @@ public sealed class Coverage100RfbClientTests
         await using (server)
         {
             await using var client = new RfbClient();
-            var ex = await Assert.ThrowsAnyAsync<Exception>(() => client.ConnectAsync("127.0.0.1", server.Port));
+            var ex = await Assert.ThrowsAnyAsync<Exception>(() => client.StartAsync(new TcpClient("127.0.0.1", server.Port)));
             Assert.False(client.IsConnected);
             return ex.Message;
         }
@@ -43,7 +43,7 @@ public sealed class Coverage100RfbClientTests
     {
         await using var server = new FakeRfbServer { Version = "HELLO WORLD\n" };
         await using var client = new RfbClient();
-        await client.ConnectAsync("127.0.0.1", server.Port);
+        await client.StartAsync(new TcpClient("127.0.0.1", server.Port));
         Assert.True(client.IsConnected);
         Assert.Equal((4, 2), (client.Width, client.Height));
     }
@@ -73,7 +73,7 @@ public sealed class Coverage100RfbClientTests
         var client = new RfbClient();
         client.InjectPointer(1, 1, 1); // not connected: dropped
         client.InjectKey(0x61, true);
-        await client.ConnectAsync("127.0.0.1", server.Port);
+        await client.StartAsync(new TcpClient("127.0.0.1", server.Port));
         await requested.Task.WaitAsync(TimeSpan.FromSeconds(10));
         var shot = client.Screenshot();
         Assert.Equal((4, 2), (shot.Width, shot.Height));
@@ -124,7 +124,7 @@ public sealed class Coverage100RfbClientTests
             },
         };
         await using var client = new RfbClient();
-        await client.ConnectAsync("127.0.0.1", server.Port);
+        await client.StartAsync(new TcpClient("127.0.0.1", server.Port));
         await painted.Task.WaitAsync(TimeSpan.FromSeconds(10));
         return client.Screenshot();
     }
@@ -162,7 +162,7 @@ public sealed class Coverage100RfbClientTests
             },
         };
         await using var client = new RfbClient();
-        await client.ConnectAsync("127.0.0.1", server.Port);
+        await client.StartAsync(new TcpClient("127.0.0.1", server.Port));
         await client.ReadLoop!.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.True(client.IsConnected); // the loop ends; the connection stays until disposed
     }
@@ -197,7 +197,7 @@ public sealed class Coverage100RfbClientTests
             },
         };
         await using var client = new RfbClient();
-        await client.ConnectAsync("127.0.0.1", server.Port);
+        await client.StartAsync(new TcpClient("127.0.0.1", server.Port));
         await painted.Task.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.NotEqual(new RgbaImage(4, 2).Pixels, client.Screenshot().Pixels);
         Assert.False(client.ReadLoop!.IsCompleted);
@@ -223,7 +223,7 @@ public sealed class Coverage100RfbClientTests
     {
         await using var server = new FakeRfbServer(); // closes once the init exchange is done
         await using var client = new RfbClient();
-        await client.ConnectAsync("127.0.0.1", server.Port);
+        await client.StartAsync(new TcpClient("127.0.0.1", server.Port));
         await client.ReadLoop!.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.True(client.IsConnected);
     }
@@ -241,7 +241,7 @@ public sealed class Coverage100RfbClientTests
             },
         };
         await using var client = new RfbClient();
-        await client.ConnectAsync("127.0.0.1", server.Port);
+        await client.StartAsync(new TcpClient("127.0.0.1", server.Port));
         // The loop sees the reset; writes into the dead socket then fail inside.
         await client.ReadLoop!.WaitAsync(TimeSpan.FromSeconds(10));
         client.InjectPointer(1, 1, 0);
