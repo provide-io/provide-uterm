@@ -112,9 +112,5 @@ func (c *browserConn) UtermPrincipal() any {
 	if c.principal == nil {
 		return nil
 	}
-	roles := make(map[string]bool, len(c.principal.Roles))
-	for role := range c.principal.Roles {
-		roles[role] = true
-	}
-	return &hub.Principal{SubjectID: c.principal.SubjectID, Roles: roles, Claims: c.principal.Claims}
+	return &hub.Principal{SubjectID: c.principal.SubjectID, Roles: c.principal.Roles.Flags(), Claims: c.principal.Claims}
 }

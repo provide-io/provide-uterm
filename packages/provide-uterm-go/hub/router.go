@@ -379,6 +379,24 @@ func (r *MessageRouter) RedactTextsForRecipient(
 	return out, nil
 }
 
+// RedactTextForPrincipal returns text as the output-redaction policy lets
+// principal read it, who reads it without a connection to the worker. Port of
+// redact_text_for_principal.
+func (r *MessageRouter) RedactTextForPrincipal(
+	ctx context.Context, workerID, text string, principal *Principal,
+) (string, error) {
+	hub := r.hub
+	if hub.outputPolicyGate == nil {
+		return text, nil
+	}
+	rules, err := hub.outputPolicyGate.GetRedactionRules(
+		ctx, hub.State.policyContextFor(principal, workerID, strp("output"), nil))
+	if err != nil {
+		return "", err
+	}
+	return NewStreamRedactor(rules).Redact(text), nil
+}
+
 // BrowserCount returns the number of browsers connected for workerID. Port of
 // browser_count.
 func (r *MessageRouter) BrowserCount(_ context.Context, workerID string) int {

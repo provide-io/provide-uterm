@@ -7,6 +7,7 @@ package hub
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"testing"
 
@@ -265,6 +266,27 @@ func TestRedactFrameFieldsConcreteRedactor(t *testing.T) {
 	rules := []RedactionRule{{Pattern: `AKIA[0-9A-Z]{16}`, Replacement: "[AWS]"}}
 	out := RedactFrameFields(map[string]any{"type": "term", "data": "id AKIAIOSFODNN7EXAMPLE"}, rules)
 	mustEqual(t, out["data"].(string), "id [AWS]", "concrete redactor applies rules")
+}
+
+// A reader without a connection is judged by the roles they come with.
+func TestRedactTextForPrincipal(t *testing.T) {
+	reader := &Principal{SubjectID: "bob", Roles: map[string]bool{"operator": true}}
+	for name, tc := range map[string]struct {
+		gate OutputPolicyGate
+		want string
+	}{
+		"no policy":   {nil, "a secret"},
+		"a rule":      {roleRules{rules: map[string][]RedactionRule{"operator": {{Pattern: "secret", Replacement: "-"}}}}, "a -"},
+		"no answer":   {roleRules{err: errors.New("gone")}, ""},
+		"no rule":     {roleRules{}, "a secret"},
+		"others' one": {roleRules{rules: map[string][]RedactionRule{"viewer": {{Pattern: "secret"}}}}, "a secret"},
+	} {
+		h, _ := newTestHub(t, func(c *TermHubConfig) { c.OutputPolicyGate = tc.gate })
+		got, err := h.RedactTextForPrincipal(bg(), "w1", "a secret", reader)
+		if got != tc.want || (err != nil) != (name == "no answer") {
+			t.Errorf("%s: %q, %v", name, got, err)
+		}
+	}
 }
 
 func TestOutputPolicyGates(t *testing.T) {

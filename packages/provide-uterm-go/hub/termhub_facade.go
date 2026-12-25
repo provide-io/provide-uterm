@@ -53,6 +53,12 @@ func (h *TermHub) RedactTextsForRecipient(
 	return h.Router.RedactTextsForRecipient(ctx, workerID, texts, recipient)
 }
 
+// RedactTextForPrincipal returns text as the output policy lets principal read
+// it. See MessageRouter.RedactTextForPrincipal.
+func (h *TermHub) RedactTextForPrincipal(ctx context.Context, workerID, text string, principal *Principal) (string, error) {
+	return h.Router.RedactTextForPrincipal(ctx, workerID, text, principal)
+}
+
 // GetRecentEvents returns up to limit recent events for workerID.
 func (h *TermHub) GetRecentEvents(ctx context.Context, workerID string, limit int) []map[string]any {
 	return h.Router.GetRecentEvents(ctx, workerID, limit)

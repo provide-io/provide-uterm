@@ -183,6 +183,10 @@ func (*semanticHub) AppendEventData(context.Context, string, string, map[string]
 	return nil, nil
 }
 
+func (*semanticHub) RedactTextForPrincipal(_ context.Context, _, text string, _ *hub.Principal) (string, error) {
+	return text, nil
+}
+
 func (h *semanticHub) EventBus() *hub.EventBus { return h.bus }
 
 // semanticRouteSocket is a worker or an observer of the served scenarios. It says

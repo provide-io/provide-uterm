@@ -70,6 +70,9 @@ type Hub interface {
 	Broadcast(ctx context.Context, workerID string, msg map[string]any) error
 	// AppendEventData appends an event to those of workerID.
 	AppendEventData(ctx context.Context, workerID, eventType string, data map[string]any) (map[string]any, error)
+	// RedactTextForPrincipal returns text as the output policy lets principal
+	// read it.
+	RedactTextForPrincipal(ctx context.Context, workerID, text string, principal *hub.Principal) (string, error)
 	// EventBus returns the hub's event bus (nil when unconfigured).
 	EventBus() *hub.EventBus
 }
@@ -289,7 +292,7 @@ func (c *Controller) dispatch(ctx context.Context, d *dispatch) Result {
 	if d.group.Mode == "sequential" {
 		send = c.sendSequential
 	}
-	result := send(ctx, &d.group, d.command, quiesceMS, maxResponseMS, d.principal.SubjectID)
+	result := send(ctx, &d.group, d.command, quiesceMS, maxResponseMS, d.principal)
 	for _, workerID := range d.refused {
 		result.Results = append(result.Results, SessionResult{WorkerID: workerID, OK: false})
 		result.FailedSessions = append(result.FailedSessions, workerID)
@@ -309,6 +312,24 @@ func (c *Controller) refusedResult(groupID, command, reason string) Result {
 	result := c.emptyResult(groupID, command)
 	result.Error = reason
 	return result
+}
+
+// answer is what workerID answers to a command it was sent, as principal may
+// read it, or that it failed, if the output policy cannot be asked. Divergence
+// and the error pattern are judged by this text too: judged by the output itself
+// they would tell the sender what their copy hides. Port of _collect.
+func (c *Controller) answer(
+	ctx context.Context, capture *Capture, workerID string, quiesceMS, maxMS int, principal *serverauth.Principal,
+) SessionResult {
+	output, elapsed := capture.Collect(ctx, quiesceMS, maxMS)
+	delta, err := c.hub.RedactTextForPrincipal(ctx, workerID, output,
+		&hub.Principal{SubjectID: principal.SubjectID, Roles: principal.Roles.Flags(), Claims: principal.Claims})
+	if err != nil {
+		return SessionResult{WorkerID: workerID}
+	}
+	// One that was still talking when the time ran out is reported, partial
+	// output and all, so the caller cannot take it for a complete answer.
+	return SessionResult{WorkerID: workerID, OK: !capture.DeadlineExceeded, OutputDelta: &delta, ElapsedMS: elapsed}
 }
 
 // notifyObservers tells each target session's observers that this input is
@@ -334,87 +355,53 @@ func inputFrame(data string, ts float64) map[string]any {
 
 // sendParallel broadcasts to every worker concurrently then collects output
 // concurrently. Port of _send_parallel.
-func (c *Controller) sendParallel(ctx context.Context, group *Group, data string, quiesceMS, maxMS int, principal string) Result {
+func (c *Controller) sendParallel(
+	ctx context.Context, group *Group, data string, quiesceMS, maxMS int, principal *serverauth.Principal,
+) Result {
 	sendID := c.newID()
 	sentAt := c.clock.Wall()
 	frame := inputFrame(data, sentAt)
 
 	n := len(group.WorkerIDs)
 	captures := make([]*Capture, n)
-	captureOK := make([]bool, n)
+	results := make([]SessionResult, n)
 	readyGroup := *group
 	readyGroup.WorkerIDs = make([]string, 0, n)
 	for i, wid := range group.WorkerIDs {
+		results[i].WorkerID = wid
 		capture, err := c.openCapture(c.hub.EventBus(), wid)
 		if err != nil {
 			continue
 		}
 		captures[i] = capture
-		captureOK[i] = true
 		readyGroup.WorkerIDs = append(readyGroup.WorkerIDs, wid)
 	}
-	c.notifyObservers(ctx, &readyGroup, data, sendID, principal)
+	c.notifyObservers(ctx, &readyGroup, data, sendID, principal.SubjectID)
 
-	sendOK := make([]bool, n)
-	deltas := make([]string, n)
-	elapsed := make([]int, n)
 	var workers sync.WaitGroup
 	for i, wid := range group.WorkerIDs {
-		if !captureOK[i] {
+		if captures[i] == nil {
 			continue
 		}
 		workers.Add(1)
 		go func(i int, wid string) {
 			defer workers.Done()
 			defer captures[i].Close()
-			ok, _ := c.hub.SendWorker(ctx, wid, frame)
-			sendOK[i] = ok
-			if ok {
-				deltas[i], elapsed[i] = captures[i].Collect(ctx, quiesceMS, maxMS)
+			if ok, _ := c.hub.SendWorker(ctx, wid, frame); ok {
+				results[i] = c.answer(ctx, captures[i], wid, quiesceMS, maxMS, principal)
 			}
 		}(i, wid)
 	}
 	workers.Wait()
 
-	results := make([]SessionResult, 0, n)
-	failed := []string{}
-	var successOutputs []string
-	var successIdx []int
-	for i, wid := range group.WorkerIDs {
-		switch {
-		case sendOK[i] && !captures[i].DeadlineExceeded:
-			d := deltas[i]
-			results = append(results, SessionResult{WorkerID: wid, OK: true, OutputDelta: &d, ElapsedMS: elapsed[i]})
-			successOutputs = append(successOutputs, d)
-			successIdx = append(successIdx, len(results)-1)
-		case sendOK[i]:
-			// Delivered to, but still talking when the budget ran out. Keep the
-			// partial output on the row and report the member, so the caller
-			// cannot read a truncated response as a complete one.
-			d := deltas[i]
-			results = append(results, SessionResult{WorkerID: wid, OK: false, OutputDelta: &d, ElapsedMS: elapsed[i]})
-			failed = append(failed, wid)
-		default:
-			results = append(results, SessionResult{WorkerID: wid, OK: false})
-			failed = append(failed, wid)
-		}
-	}
-
-	divergent := applyDivergence(results, successOutputs, successIdx, group.DivergenceThreshold)
-	return Result{
-		GroupID:           group.GroupID,
-		SendID:            sendID,
-		Command:           data,
-		SentAt:            sentAt,
-		Results:           results,
-		DivergentSessions: divergent,
-		FailedSessions:    failed,
-	}
+	return c.result(group, data, sendID, sentAt, results)
 }
 
 // sendSequential broadcasts to workers one at a time, optionally stopping on
 // the first error-pattern match. Port of _send_sequential.
-func (c *Controller) sendSequential(ctx context.Context, group *Group, data string, quiesceMS, maxMS int, principal string) Result {
+func (c *Controller) sendSequential(
+	ctx context.Context, group *Group, data string, quiesceMS, maxMS int, principal *serverauth.Principal,
+) Result {
 	sendID := c.newID()
 	sentAt := c.clock.Wall()
 	frame := inputFrame(data, sentAt)
@@ -422,53 +409,50 @@ func (c *Controller) sendSequential(ctx context.Context, group *Group, data stri
 	// impossible for a persisted group, so a nil re disables the stop check.
 	errRe, _ := validateErrorPattern(group.ErrorPattern)
 
-	results := make([]SessionResult, 0, len(group.WorkerIDs))
-	failed := []string{}
-	var successOutputs []string
-	var successIdx []int
+	results := make([]SessionResult, len(group.WorkerIDs))
 	stopped := false
-
-	for _, wid := range group.WorkerIDs {
+	for i, wid := range group.WorkerIDs {
+		results[i].WorkerID = wid
 		if stopped {
-			results = append(results, SessionResult{WorkerID: wid, OK: false})
-			failed = append(failed, wid)
 			continue
 		}
 		capture, err := c.openCapture(c.hub.EventBus(), wid)
 		if err != nil {
-			results = append(results, SessionResult{WorkerID: wid, OK: false})
-			failed = append(failed, wid)
 			continue
 		}
 		memberGroup := *group
 		memberGroup.WorkerIDs = []string{wid}
-		c.notifyObservers(ctx, &memberGroup, data, sendID, principal)
-		ok, _ := c.hub.SendWorker(ctx, wid, frame)
-		if !ok {
-			capture.Close()
-			results = append(results, SessionResult{WorkerID: wid, OK: false})
-			failed = append(failed, wid)
-			continue
+		c.notifyObservers(ctx, &memberGroup, data, sendID, principal.SubjectID)
+		if ok, _ := c.hub.SendWorker(ctx, wid, frame); ok {
+			results[i] = c.answer(ctx, capture, wid, quiesceMS, maxMS, principal)
 		}
-		delta, elapsed := capture.Collect(ctx, quiesceMS, maxMS)
-		cutShort := capture.DeadlineExceeded
 		capture.Close()
-		d := delta
-		results = append(results, SessionResult{WorkerID: wid, OK: !cutShort, OutputDelta: &d, ElapsedMS: elapsed})
-		if cutShort {
-			// Same rule as the parallel path: still talking when the budget
-			// ran out is not a complete response.
-			failed = append(failed, wid)
+		stopped = group.StopOnFirstError && errRe != nil && results[i].OutputDelta != nil &&
+			errRe.MatchString(*results[i].OutputDelta)
+	}
+	return c.result(group, data, sendID, sentAt, results)
+}
+
+// result sums up what the members of group answered, in their order, and flags
+// those whose answers diverge.
+func (c *Controller) result(group *Group, data, sendID string, sentAt float64, results []SessionResult) Result {
+	divergent, failed := []string{}, []string{}
+	var outputs []string
+	var answered []*SessionResult
+	for i := range results {
+		if results[i].OK {
+			outputs = append(outputs, *results[i].OutputDelta)
+			answered = append(answered, &results[i])
 		} else {
-			successOutputs = append(successOutputs, delta)
-			successIdx = append(successIdx, len(results)-1)
-		}
-		if group.StopOnFirstError && errRe != nil && errRe.MatchString(delta) {
-			stopped = true
+			failed = append(failed, results[i].WorkerID)
 		}
 	}
-
-	divergent := applyDivergence(results, successOutputs, successIdx, group.DivergenceThreshold)
+	for i, diverges := range ComputeDivergence(outputs, group.DivergenceThreshold) {
+		if diverges {
+			answered[i].Divergent = true
+			divergent = append(divergent, answered[i].WorkerID)
+		}
+	}
 	return Result{
 		GroupID:           group.GroupID,
 		SendID:            sendID,
@@ -478,23 +462,6 @@ func (c *Controller) sendSequential(ctx context.Context, group *Group, data stri
 		DivergentSessions: divergent,
 		FailedSessions:    failed,
 	}
-}
-
-// applyDivergence flags divergent successful results in place and returns the
-// list of divergent worker ids. Shared by both send modes.
-func applyDivergence(results []SessionResult, successOutputs []string, successIdx []int, threshold float64) []string {
-	divergent := []string{}
-	if len(successOutputs) == 0 {
-		return divergent
-	}
-	flags := ComputeDivergence(successOutputs, threshold)
-	for k, idx := range successIdx {
-		if flags[k] {
-			results[idx].Divergent = true
-			divergent = append(divergent, results[idx].WorkerID)
-		}
-	}
-	return divergent
 }
 
 // validateErrorPattern bounds and compiles a group's error_pattern. An empty

@@ -38,6 +38,10 @@ func (*blockingParallelHub) AppendEventData(context.Context, string, string, map
 	return nil, nil
 }
 
+func (*blockingParallelHub) RedactTextForPrincipal(_ context.Context, _, text string, _ *hub.Principal) (string, error) {
+	return text, nil
+}
+
 func (h *blockingParallelHub) EventBus() *hub.EventBus { return h.bus }
 
 func newCtrl(h Hub) *Controller {
