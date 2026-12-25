@@ -42,7 +42,6 @@ fn database_urls_resolve() {
         ("/tmp/plain/path.db", "/tmp/plain/path.db"),
         ("relative.db", "relative.db"),
         ("C:/db/cp.db", "C:/db/cp.db"),
-        ("postgres://host/db", "postgres://host/db"),
         ("sqlite:///tmp/abs/db.sqlite", "/tmp/abs/db.sqlite"),
         ("SQLite:///tmp/db", "/tmp/db"),
         ("sqlite+aiosqlite:///x/y.db", "/x/y.db"),
@@ -62,6 +61,31 @@ fn database_urls_resolve() {
     for url in ["sqlite://host/cp.db", "sqlite://cp.db", "sqlite:///%ff"] {
         let error = resolve_database_path(url).unwrap_err();
         assert!(matches!(error, ControlPlaneError::Connection(_)), "{url}");
+    }
+}
+
+/// Another database's URL is a mistake, not a file: taken as a path it made
+/// directories named after its password, and an empty database in them.
+#[test]
+fn the_url_of_another_database_is_refused() {
+    for url in [
+        "postgres://user:hunter2@host/db", // pragma: allowlist secret
+        "postgresql+asyncpg://user:hunter2@host/db", // pragma: allowlist secret
+        "MYSQL://hunter2",
+        "file:///hunter2.db",
+        "sqlite3:///hunter2.db",
+        " sqlite:///hunter2.db",
+        "://hunter2",
+    ] {
+        let error = resolve_database_path(url).unwrap_err();
+        assert!(matches!(error, ControlPlaneError::Connection(_)), "{url}");
+        let said = format!("{error} {error:?}");
+        assert!(said.contains("sqlite:///path/to/db"), "{said}");
+        assert!(!said.contains("hunter2"), "{said}");
+    }
+    // A drive is no scheme, and a path may have anything in it.
+    for path in ["C://db/cp.db", "/srv/a://b.db", "dir/a://b.db", "a:b.db"] {
+        assert_eq!(resolve_database_path(path).unwrap(), path);
     }
 }
 

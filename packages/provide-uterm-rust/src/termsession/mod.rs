@@ -272,7 +272,7 @@ impl TransportSession {
     /// The screen as it is.
     #[must_use]
     pub fn snapshot(&self) -> Snapshot {
-        lock(&self.shared.screen).emulator.snapshot()
+        lock(&self.shared.screen).emulator.get_snapshot()
     }
 
     /// The screen as text with its colours, for a live renderer.
@@ -335,6 +335,13 @@ impl TransportSession {
     #[must_use]
     pub fn screen_change_seq(&self) -> u64 {
         *self.shared.changes.borrow()
+    }
+
+    /// [`screen_change_seq`](Self::screen_change_seq) by the shorter name it
+    /// has in every port.
+    #[must_use]
+    pub fn update_seq(&self) -> u64 {
+        self.screen_change_seq()
     }
 
     /// Waits until the screen has changed more than `since` times, or once

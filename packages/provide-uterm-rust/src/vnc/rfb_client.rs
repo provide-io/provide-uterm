@@ -350,13 +350,18 @@ async fn apply_rect<R: AsyncRead + Unpin>(
     const STEP: &str = "rfb rectangle";
     let rect = Rect::parse(wire.array().await.step(STEP)?);
     if !rect.is_empty() {
-        rect.check_inside(size)?;
+        rect.check_inside((size.0.into(), size.1.into()))?;
     }
     match rect.encoding {
-        // Consume the source coordinates, which an empty rectangle has too; a
-        // missed copy costs staleness in a region, not a desynchronised
-        // stream.
-        ENCODING_COPY_RECT => wire.skip(4).await.step(STEP),
+        // An empty rectangle names a source too.
+        ENCODING_COPY_RECT => {
+            let [x0, x1, y0, y1] = wire.array().await.step(STEP)?;
+            if rect.is_empty() {
+                return Ok(());
+            }
+            let from = (u16::from_be_bytes([x0, x1]), u16::from_be_bytes([y0, y1]));
+            console.tracker().copy_rect(from, rect)
+        }
         _ if rect.is_empty() => Ok(()),
         ENCODING_RAW => {
             let mut pixels = wire.bytes(rect.byte_len()).await.step(STEP)?;

@@ -33,7 +33,7 @@ fn defaults() {
     let mut e = TerminalEmulator::new(EmulatorOptions::default()).unwrap();
     assert_eq!((e.cols(), e.rows()), (80, 25));
     assert_eq!((e.screen().columns(), e.screen().lines()), (80, 25));
-    let snapshot = e.snapshot();
+    let snapshot = e.get_snapshot();
     assert_eq!((snapshot.cols, snapshot.rows), (80, 25));
     assert_eq!(snapshot.term, "ANSI");
     assert!(snapshot.captured_at > 1.6e9);
@@ -48,7 +48,7 @@ fn encodings() {
     let error = "latin-1".parse::<Encoding>().unwrap_err();
     assert_eq!(error.to_string(), r#"unknown terminal encoding "latin-1""#);
     let bytes = [0xcd, 0xe4, 0xb8, 0xad];
-    assert_eq!(fed(6, 1, bytes).snapshot().screen, "═Σ╕¡  ");
+    assert_eq!(fed(6, 1, bytes).get_snapshot().screen, "═Σ╕¡  ");
 }
 
 #[test]
@@ -75,12 +75,12 @@ fn sizes_are_validated() {
 #[test]
 fn a_snapshot_is_cached_until_the_screen_changes() {
     let mut e = sized(20, 4, Encoding::Cp437);
-    let first = e.snapshot();
-    let second = e.snapshot();
+    let first = e.get_snapshot();
+    let second = e.get_snapshot();
     assert!(second.captured_at >= first.captured_at);
     assert_eq!(second.screen_hash, first.screen_hash);
     e.process(b"hi");
-    let third = e.snapshot();
+    let third = e.get_snapshot();
     assert_ne!(third.screen_hash, first.screen_hash);
     assert!(third.screen.starts_with("hi"));
 }
@@ -110,7 +110,7 @@ fn cursor_at_end() {
         ("prompt> \x1b[1;5H", false),
     ] {
         assert_eq!(
-            fed(20, 4, output).snapshot().cursor_at_end,
+            fed(20, 4, output).get_snapshot().cursor_at_end,
             want,
             "{output:?}"
         );
@@ -121,10 +121,10 @@ fn cursor_at_end() {
 fn reset_and_resize() {
     let mut e = fed(20, 4, "content");
     e.reset();
-    assert_eq!(e.snapshot().screen.trim(), "");
+    assert_eq!(e.get_snapshot().screen.trim(), "");
     assert_eq!(e.raw_tail(), "content");
     e.resize(10, 2).unwrap();
-    let snapshot = e.snapshot();
+    let snapshot = e.get_snapshot();
     assert_eq!((snapshot.cols, snapshot.rows), (10, 2));
     assert_eq!(snapshot.screen, format!("{0}\n{0}", " ".repeat(10)));
 }
@@ -134,7 +134,7 @@ fn reset_and_resize() {
 fn deccolm_leaves_the_reported_size() {
     let mut e = fed(20, 2, "\x1b[?3h");
     assert_eq!(e.screen().columns(), 132);
-    assert_eq!((e.cols(), e.snapshot().cols), (20, 20));
+    assert_eq!((e.cols(), e.get_snapshot().cols), (20, 20));
     let row = format!("\x1b[0m{}\x1b[0m\n", " ".repeat(20));
     assert!(e.ansi_screen().starts_with(&row));
 }
@@ -262,13 +262,13 @@ proptest! {
         let encoding = if utf8 { Encoding::Utf8 } else { Encoding::Cp437 };
         let mut e = sized(cols, rows, encoding);
         e.process(&output);
-        let snapshot = e.snapshot();
+        let snapshot = e.get_snapshot();
         prop_assert_eq!(snapshot.screen.split('\n').count(), rows as usize);
         prop_assert!((0..i64::from(rows)).contains(&snapshot.cursor.y));
         prop_assert!(snapshot.raw_tail.chars().count() <= RAW_TAIL_CHARS);
         prop_assert!(e.ansi_screen().ends_with('h') || e.ansi_screen().ends_with('l'));
         e.resize(rows, cols).unwrap();
-        prop_assert_eq!(e.snapshot().screen.split('\n').count(), cols as usize);
+        prop_assert_eq!(e.get_snapshot().screen.split('\n').count(), cols as usize);
     }
 
     /// Text without control characters is shown and kept the same however its
@@ -282,7 +282,7 @@ proptest! {
         split.process(head);
         split.process(tail);
         prop_assert_eq!(split.raw_tail(), &text);
-        prop_assert_eq!(split.snapshot().screen, whole.snapshot().screen);
+        prop_assert_eq!(split.get_snapshot().screen, whole.get_snapshot().screen);
         prop_assert_eq!(split.ansi_screen(), whole.ansi_screen());
     }
 }

@@ -44,6 +44,10 @@
       "surface": "server",
       "advertised": true
     },
+    "rust": {
+      "surface": "server",
+      "advertised": true
+    },
     "typescript": {
       "surface": "component",
       "advertised": false
@@ -87,6 +91,10 @@
           "expected": {}
         },
         "csharp": {
+          "status": "served",
+          "expected": {}
+        },
+        "rust": {
           "status": "served",
           "expected": {}
         },
@@ -138,6 +146,10 @@
           "status": "served",
           "expected": {}
         },
+        "rust": {
+          "status": "served",
+          "expected": {}
+        },
         "typescript": {
           "status": "unserved",
           "expected": {
@@ -186,6 +198,10 @@
           "status": "served",
           "expected": {}
         },
+        "rust": {
+          "status": "served",
+          "expected": {}
+        },
         "typescript": {
           "status": "unserved",
           "expected": {
@@ -229,6 +245,10 @@
           "expected": {}
         },
         "csharp": {
+          "status": "served",
+          "expected": {}
+        },
+        "rust": {
           "status": "served",
           "expected": {}
         },
@@ -297,6 +317,10 @@
             "delivered_payloads": []
           }
         },
+        "rust": {
+          "status": "served",
+          "expected": {}
+        },
         "typescript": {
           "status": "unserved",
           "expected": {
@@ -357,6 +381,10 @@
             "signed_request": false
           }
         },
+        "rust": {
+          "status": "served",
+          "expected": {}
+        },
         "typescript": {
           "status": "unserved",
           "expected": {
@@ -416,6 +444,10 @@
             "signed_request": false
           }
         },
+        "rust": {
+          "status": "served",
+          "expected": {}
+        },
         "typescript": {
           "status": "unserved",
           "expected": {
@@ -463,6 +495,10 @@
           "status": "served",
           "expected": {}
         },
+        "rust": {
+          "status": "served",
+          "expected": {}
+        },
         "typescript": {
           "status": "unserved",
           "expected": {
@@ -504,6 +540,10 @@
           "status": "served",
           "expected": {}
         },
+        "rust": {
+          "status": "served",
+          "expected": {}
+        },
         "typescript": {
           "status": "unserved",
           "expected": {
@@ -540,6 +580,10 @@
           "expected": {}
         },
         "csharp": {
+          "status": "served",
+          "expected": {}
+        },
+        "rust": {
           "status": "served",
           "expected": {}
         },
@@ -591,6 +635,10 @@
           "status": "served",
           "expected": {}
         },
+        "rust": {
+          "status": "served",
+          "expected": {}
+        },
         "typescript": {
           "status": "unserved",
           "expected": {
@@ -631,6 +679,10 @@
           "expected": {}
         },
         "csharp": {
+          "status": "served",
+          "expected": {}
+        },
+        "rust": {
           "status": "served",
           "expected": {}
         },
