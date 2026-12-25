@@ -184,6 +184,10 @@ func TestARestartIsOwedForAConfigNotRunning(t *testing.T) {
 	if st := updated(t, r, "s", change); !st.ConfigPendingRestart {
 		t.Error("a connector without Reconfigure is taken to have applied the config")
 	}
+	// What is stopped owes nothing: the next start reads the stored config.
+	if st, err := r.StopSession(ctx, "s"); err != nil || st.ConfigPendingRestart {
+		t.Errorf("after a stop: %+v, %v", st, err)
+	}
 }
 
 func TestAnUpdateOfTheModeReachesTheHubAndTheConnector(t *testing.T) {
