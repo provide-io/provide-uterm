@@ -145,8 +145,8 @@ var settingSupports = map[string]settingSupport{
 
 	"pam.notify_socket":                applied("where it hears of logins"),
 	"pam.mode":                         applied("whether logins are captured"),
-	"pam.auto_session":                 withoutEffect("it has no connector of type pty, so that such a login gets no session"),
-	"pam.auto_session_command":         withoutEffect("no login gets a session that would run it"),
+	"pam.auto_session":                 applied("whether a login that is not captured gets a session"),
+	"pam.auto_session_command":         applied("the program of such a session"),
 	"pam.relay_url":                    applied("the server it hands logins on to"),
 	"pam.relay_token":                  applied("what it brings to that server"),
 	"pam.capture_socket_dir":           applied("where a capture socket may be"),

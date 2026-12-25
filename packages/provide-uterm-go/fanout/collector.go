@@ -142,8 +142,9 @@ loop:
 		}
 		timer := time.NewTimer(wait)
 		select {
-		case ev := <-sub.Queue:
+		case <-sub.Ready():
 			timer.Stop()
+			ev := sub.Take()
 			if ev == nil {
 				// Worker-disconnected sentinel.
 				break loop

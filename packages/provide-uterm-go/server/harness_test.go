@@ -74,10 +74,8 @@ type fakeRegistry struct {
 	updateErr   error
 	annotateErr error
 	controlErr  error
-	snapErr     error
 	analysisErr error
 	analysis    map[string]any
-	snapshot    map[string]any
 	// created / stopped / deleted capture create/stop/delete calls for the PAM
 	// integration tests.
 	updates []map[string]any
@@ -215,10 +213,6 @@ func (f *fakeRegistry) AnalyzeSession(_ context.Context, id string) (map[string]
 		return map[string]any{}, nil
 	}
 	return f.analysis, nil
-}
-
-func (f *fakeRegistry) LastSnapshot(context.Context, string) (map[string]any, error) {
-	return f.snapshot, f.snapErr
 }
 
 func (f *fakeRegistry) AnnotateSession(context.Context, string, Annotation) (float64, int, error) {

@@ -12,18 +12,6 @@ import "github.com/provide-io/provide-uterm/packages/provide-uterm-go/redaction"
 // helpers: they take a [StreamRedactor] and return redacted COPIES of wire
 // frames / nested payloads; they never mutate their inputs.
 
-// RedactFrameFields is the concrete [Redactor] that wires the real
-// [StreamRedactor] into the hub's output-policy seam. It builds a redactor from
-// rules and returns a role-redacted copy of msg. Assign it to
-// TermHubConfig.Redactor to activate output redaction when a gate yields rules.
-//
-// This mirrors the Python broadcast path, which calls
-// _redact_frame_fields(msg, StreamRedactor(rules)) directly (Python has no
-// pluggable-redactor seam — StreamRedactor is hardcoded there).
-func RedactFrameFields(msg map[string]any, rules []RedactionRule) map[string]any {
-	return redactFrameFields(msg, NewStreamRedactor(rules))
-}
-
 // redactValue returns a redacted copy of a nested map/slice structure via the
 // shared walker, redaction.RedactStructure: strings are redacted at any depth,
 // containers are rebuilt (map keys kept), other scalars pass through, and the

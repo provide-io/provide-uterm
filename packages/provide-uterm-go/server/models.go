@@ -127,8 +127,6 @@ type SessionRegistry interface {
 	ClearSession(ctx context.Context, sessionID string) (*SessionStatus, error)
 	// AnalyzeSession returns an opaque analysis object. ErrSessionNotFound → 404.
 	AnalyzeSession(ctx context.Context, sessionID string) (map[string]any, error)
-	// LastSnapshot returns the latest snapshot dict, or nil when absent.
-	LastSnapshot(ctx context.Context, sessionID string) (map[string]any, error)
 	// AnnotateSession records an operator annotation, returning (ts, seq).
 	// ErrNoRuntime → 404.
 	AnnotateSession(ctx context.Context, sessionID string, ann Annotation) (float64, int, error)

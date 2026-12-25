@@ -220,12 +220,40 @@ func (b *TermBridge) dispatchControl(ctx context.Context, msg map[string]any) {
 	}
 }
 
+// Repaint sends the screen as it is: for a change that no output made.
+func (b *TermBridge) Repaint() { b.sendSnapshot() }
+
 // sendSnapshot queues a snapshot frame from the live emulator or the cached
 // latest snapshot. Port of _send_snapshot (routed through the send queue).
 func (b *TermBridge) sendSnapshot() {
 	if frame := b.snapshotFrame(); frame != nil {
 		b.enqueue(queuedFrame{control: frame})
 	}
+}
+
+// defaultPushDelay is defaults.SnapshotPushDebounceS as a duration.
+var defaultPushDelay = time.Duration(defaults.SnapshotPushDebounceS * float64(time.Second))
+
+// screenChanged has the screen sent once pushDelay is over, unasked: what the
+// hub answers a reader with is the last screen it was sent. The changes until
+// then are on that screen; one that comes while it is taken has it sent again.
+// Port of _schedule_snapshot_push.
+func (b *TermBridge) screenChanged() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.screensOnRequest || b.pushArmed || !b.running {
+		return
+	}
+	b.pushArmed = true
+	time.AfterFunc(b.pushDelay, func() {
+		b.mu.Lock()
+		b.pushArmed = false
+		running := b.running
+		b.mu.Unlock()
+		if running {
+			b.sendSnapshot()
+		}
+	})
 }
 
 // snapshotFrame is the snapshot frame sendSnapshot sends, from the live

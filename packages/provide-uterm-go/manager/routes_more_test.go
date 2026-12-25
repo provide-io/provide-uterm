@@ -57,6 +57,9 @@ func TestRegisterAndSetFields(t *testing.T) {
 	if code, _ := doJSON(t, h, "POST", "/agent/bad@id/register", `{}`); code != 422 {
 		t.Fatalf("bad register id: %d", code)
 	}
+	if code, body := doJSON(t, h, "POST", "/agent/%C3%A9t%C3%A9/register", `{}`); code != 200 {
+		t.Fatalf("an id in French: %d %v", code, body)
+	}
 	// Bad JSON body -> 422.
 	if code, _ := doJSON(t, h, "POST", "/agent/agent_001/register", `{not json`); code != 422 {
 		t.Fatalf("bad register body: %d", code)

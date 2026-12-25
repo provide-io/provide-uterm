@@ -28,11 +28,9 @@ import (
 	xterm "golang.org/x/term"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/colors"
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/session"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
 )
@@ -334,27 +332,6 @@ func TestDetailLinesIncludesRequestBody(t *testing.T) {
 	joined := strings.Join(lines, "\n")
 	if !strings.Contains(joined, "Request Body\nhello") {
 		t.Fatalf("detail = %q", joined)
-	}
-}
-
-// nanSnapshotConnector reports a snapshot JSON cannot encode.
-type nanSnapshotConnector struct{ *fakeConnector }
-
-func (nanSnapshotConnector) Snapshot() session.Snapshot {
-	return session.Snapshot{CapturedAt: math.NaN()}
-}
-
-func TestLastSnapshotReportsUnencodableSnapshot(t *testing.T) {
-	r := newTestRegistry(t)
-	r.connect = func(context.Context, serverconfig.SessionDefinition) (connectors.Connector, error) {
-		return nanSnapshotConnector{newFakeConnector()}, nil
-	}
-	if _, err := r.StartSession(context.Background(), "provide-shell"); err != nil {
-		t.Fatalf("start: %v", err)
-	}
-	snap, err := r.LastSnapshot(context.Background(), "provide-shell")
-	if err == nil || snap != nil {
-		t.Fatalf("LastSnapshot = %v, %v; want an encode error", snap, err)
 	}
 }
 

@@ -6,6 +6,7 @@
 package pty
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"os/user"
@@ -18,7 +19,18 @@ import (
 // spawnedChild is a running child in a freshly-allocated PTY.
 type spawnedChild struct {
 	master *os.File
-	cmd    *exec.Cmd
+	// slave is the child's end, open here too for as long as the child is there.
+	// macOS may drop the child's last output when it is not read within 0.6 s of
+	// its end and nobody else has the terminal open.
+	slave *os.File
+	cmd   *exec.Cmd
+}
+
+// reap waits for the child to end and closes done.
+func (s *spawnedChild) reap(done chan<- struct{}) {
+	_ = s.cmd.Wait()
+	_ = s.slave.Close() // the read side ends when nobody has it open
+	close(done)
 }
 
 // spawnPTY opens a PTY, disables local echo, optionally drops privileges to
@@ -44,7 +56,7 @@ func spawnPTY(
 	c := exec.Command(command, args...)
 	c.Env = env
 
-	attrs := &syscall.SysProcAttr{Setsid: true, Setctty: true}
+	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
 	if resolved != nil {
 		uid, err := osID("uid", resolved.UID)
 		if err != nil {
@@ -54,36 +66,38 @@ func spawnPTY(
 		if err != nil {
 			return nil, err
 		}
-		attrs.Credential = &syscall.Credential{Uid: uid, Gid: gid, Groups: supplementaryGroups(resolved)}
+		c.SysProcAttr.Credential = &syscall.Credential{Uid: uid, Gid: gid, Groups: supplementaryGroups(resolved)}
 	}
 
-	ws := &pty.Winsize{Rows: uint16(rows), Cols: uint16(cols)} //nolint:gosec // sizes fit uint16
-	master, err := pty.StartWithAttrs(c, ws, attrs)
+	master, slave, err := openPTY()
 	if err != nil {
 		return nil, err
 	}
-
-	// Disable local echo so server-written input is not reflected in the read
-	// stream (the frontend renders its own echo). The termios state is shared
-	// across the pty pair, so applying it to the master fd is equivalent to
-	// tcsetattr on the slave.
-	if err := setNoEcho(int(master.Fd())); err != nil {
+	// The size, and local echo off so that server-written input is not reflected
+	// in the read stream (the frontend renders its own echo). Both before the
+	// child starts, as in Python: macOS discards what a child that has already
+	// ended wrote when the terminal's attributes are set after that.
+	ws := &pty.Winsize{Rows: uint16(rows), Cols: uint16(cols)} //nolint:gosec // sizes fit uint16
+	err = errors.Join(pty.Setsize(slave, ws), setNoEcho(int(slave.Fd())))
+	if err == nil {
+		c.Stdin, c.Stdout, c.Stderr = slave, slave, slave
+		err = c.Start()
+	}
+	if err != nil {
 		_ = master.Close()
-		if c.Process != nil {
-			_ = c.Process.Kill()
-			_, _ = c.Process.Wait()
-		}
+		_ = slave.Close()
 		return nil, err
 	}
 
-	return &spawnedChild{master: master, cmd: c}, nil
+	return &spawnedChild{master: master, slave: slave, cmd: c}, nil
 }
 
-// setNoEcho and userGroupIDs are disableEcho and (*user.User).GroupIds, as
-// variables only so a test can fail them: neither fails on a working PTY or a
-// resolvable user.
+// setNoEcho, openPTY and userGroupIDs are disableEcho, pty.Open and
+// (*user.User).GroupIds, as variables only so a test can fail them: none fails on
+// a working system.
 var (
 	setNoEcho    = disableEcho
+	openPTY      = pty.Open
 	userGroupIDs = func(u *user.User) ([]string, error) { return u.GroupIds() }
 )
 

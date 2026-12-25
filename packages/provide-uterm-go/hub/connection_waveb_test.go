@@ -136,7 +136,7 @@ func TestCommitSnapshot(t *testing.T) {
 	mustFalse(t, contains2(data["screen"].(string), secret), "the event keeps no secret")
 	mustEqual(t, data["prompt_id"], "p1", "the event's prompt")
 	mustEqual(t, data["event_seq"], 1, "the event's number")
-	mustDeepEqual(t, (<-seen.Queue)["data"], st.Events[0]["data"], "who watches gets the event")
+	mustDeepEqual(t, recv(seen)["data"], st.Events[0]["data"], "who watches gets the event")
 
 	mustTrue(t, h.CommitSnapshot("w1", replaced, map[string]any{"screen": "old"}) == nil, "a replaced worker's")
 	mustTrue(t, h.CommitSnapshot("ghost", worker, map[string]any{"screen": "old"}) == nil, "an unknown worker's")

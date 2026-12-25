@@ -65,6 +65,9 @@ func (r *SessionRegistryImpl) newWorkerBridge(e *sessionEntry) *bridge.TermBridg
 		// The Go emulator decodes CP437 itself, so the bridge carries raw
 		// bytes through byte-faithfully rather than decoding them twice.
 		Encoding: "latin-1",
+		// A capture's screen is read only when somebody looks: the reference's
+		// connector sends what was printed and no screen.
+		ScreensOnRequest: isCapture(e.def),
 	}
 	cfg.Observer, cfg.RecordScreens = r.observerFor(e)
 	return bridge.New(cfg)

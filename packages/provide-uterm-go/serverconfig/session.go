@@ -11,6 +11,8 @@ import (
 	"reflect"
 	"regexp"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
 // MaxSessionIDBytes is the longest session id, in UTF-8 bytes. A recording is
@@ -20,7 +22,10 @@ import (
 const MaxSessionIDBytes = 200
 
 // sessionIDPattern mirrors ^[\w\-]+$ from config_schema_session.py.
-var sessionIDPattern = regexp.MustCompile(`^[\w\-]+$`)
+var sessionIDPattern = regexp.MustCompile(`^[` + screen.PyWord + `\-]+$`)
+
+// IsSessionID reports whether a session may have that id, its length aside.
+func IsSessionID(id string) bool { return sessionIDPattern.MatchString(id) }
 
 // SessionDefinition ports config_schema_session.SessionDefinition — the
 // config-backed definition for a named hosted terminal session.
@@ -153,7 +158,7 @@ func validateSessionID(value string) (string, error) {
 	if sid == "" {
 		return "", fmt.Errorf("session_id is required for each [[sessions]] entry")
 	}
-	if !sessionIDPattern.MatchString(sid) {
+	if !IsSessionID(sid) {
 		return "", fmt.Errorf("session_id must match ^[\\w\\-]+$, got: %q", sid)
 	}
 	if len(sid) > MaxSessionIDBytes {

@@ -184,9 +184,7 @@ func TestAStoppingSessionSavesItsLastScreenAndADeletedOneIsKept(t *testing.T) {
 	writeCaptureFrame(t, socket, uptty.ChannelStdout, "$ exit")
 	ctx := context.Background()
 	waitFor(t, "the output", func() bool {
-		snap, _ := r.LastSnapshot(ctx, id)
-		s, _ := snap["screen"].(string)
-		return strings.Contains(s, "$ exit")
+		return strings.Contains(screenOf(r.SessionRegistryImpl, id), "$ exit")
 	})
 	if _, err := r.StopSession(ctx, id); err != nil {
 		t.Fatal(err)
@@ -214,9 +212,7 @@ func TestADeletedRunningSessionSavesItsScreenFirst(t *testing.T) {
 	writeCaptureFrame(t, socket, uptty.ChannelStdout, "still running")
 	ctx := context.Background()
 	waitFor(t, "the output", func() bool {
-		snap, _ := r.LastSnapshot(ctx, id)
-		s, _ := snap["screen"].(string)
-		return strings.Contains(s, "still running")
+		return strings.Contains(screenOf(r.SessionRegistryImpl, id), "still running")
 	})
 	if err := r.DeleteSession(ctx, id); err != nil {
 		t.Fatal(err)

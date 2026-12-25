@@ -48,6 +48,8 @@ type serverBundle struct {
 	// tunnelStore is shared by the tunnel routes and the webhook deliverer's
 	// live-share check; the bundle keeps it so both see one store.
 	tunnelStore tunnel.Store
+	// stopPam stops listening to logins, and returns once their socket is gone.
+	stopPam func()
 	// closeAudit stores the head of the audit log.
 	closeAudit func()
 }
@@ -229,11 +231,6 @@ func buildServerFromConfig(
 		// Match Python create_server_app: mint resume tokens on browser connect.
 		ResumeStore: hub.NewInMemoryResumeStore(clock, nil),
 		ResumeTTLS:  300,
-		// Wire the real StreamRedactor as the output-redaction seam. It stays
-		// dormant until an OutputPolicyGate yields rules (none by default, matching
-		// the Python NoOp-gate default), so live output is unchanged unless a gate
-		// is configured; when one is, snapshots + broadcasts redact per recipient.
-		Redactor: hub.RedactFrameFields,
 	})
 
 	engine, err := bootstrap.New(controlPlaneConfig(cfg))
@@ -347,9 +344,17 @@ func buildServerFromConfig(
 
 	// PAM integration (opt-in): a no-op unless pam.notify_socket is set. Started
 	// on the server context so it stops on shutdown. Port of run_pam_integration.
+	stopPam := func() {}
 	if cfg.Pam.NotifySocket != nil && *cfg.Pam.NotifySocket != "" {
+		pamCtx, cancel := context.WithCancel(ctx)
+		stopped := make(chan struct{})
+		stopPam = func() {
+			cancel()
+			<-stopped
+		}
 		go func() {
-			if err := pam.Run(ctx); err != nil {
+			defer close(stopped)
+			if err := pam.Run(pamCtx); err != nil {
 				logger.Warn("pam_integration_error", "error", err)
 			}
 		}()
@@ -364,17 +369,18 @@ func buildServerFromConfig(
 	return &serverBundle{
 		srv: srv, hub: h, engine: engine, cfg: cfg,
 		logger: logger, devToken: devToken, registry: registry,
-		webhooks: webhooks, tunnelStore: tunnelStore, closeAudit: closeAudit,
+		webhooks: webhooks, tunnelStore: tunnelStore, stopPam: stopPam, closeAudit: closeAudit,
 	}, nil
 }
 
 // shutdown releases what the server used, once nothing is served: it stops
-// every session, settling any recording a connection could not close (reported
+// listening to logins, then stops every session, settling any recording a connection could not close (reported
 // if it still cannot be written), then the webhook delivery loops, so that
 // nothing is sent to a third party once the server has stopped, and last the
 // control plane, which the end of the audit log is stored in.
 func (b *serverBundle) shutdown() error {
 	ctx := context.Background()
+	b.stopPam()
 	b.registry.Shutdown(ctx)
 	b.webhooks.Shutdown()
 	b.closeAudit()
