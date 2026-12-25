@@ -165,6 +165,12 @@ async def _delete(
 ) -> object:
     if not await runtime.may_manage_session(request):
         return json_response({"error": "owner or admin role required"}, status=403)
+    await delete_session(runtime)
+    return json_response({"ok": True, "session_id": runtime.worker_id, "deleted": True})
+
+
+async def delete_session(runtime: RuntimeProtocol) -> None:
+    """Erase the session, and end it for everybody."""
     async with runtime.input_delivery_guard():
         deleted_at = time.time()
         # First: a session that cannot be erased would be back after a while.
@@ -195,7 +201,6 @@ async def _delete(
         with contextlib.suppress(Exception):
             await ushell.stop()
     runtime._ushell_started = False
-    return json_response({"ok": True, "session_id": runtime.worker_id, "deleted": True})
 
 
 async def _restart(

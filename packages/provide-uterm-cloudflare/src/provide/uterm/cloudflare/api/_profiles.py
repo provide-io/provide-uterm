@@ -24,14 +24,14 @@ from provide.uterm.cloudflare.api._body import body_problem, read_json_or_defaul
 
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.cf_types import json_response
-    from provide.uterm.cloudflare.state.registry import kv_text
+    from provide.uterm.cloudflare.state.registry import kv_keys, kv_text
 else:
     try:
         from provide.uterm.cloudflare.cf_types import json_response
-        from provide.uterm.cloudflare.state.registry import kv_text
+        from provide.uterm.cloudflare.state.registry import kv_keys, kv_text
     except ImportError:  # pragma: no cover
         from cf_types import json_response  # type: ignore[import-not-found,no-redef]
-        from state.registry import kv_text  # type: ignore[import-not-found,no-redef]
+        from state.registry import kv_keys, kv_text  # type: ignore[import-not-found,no-redef]
 
 _MUTABLE_FIELDS = {
     "name": "string",
@@ -114,11 +114,9 @@ def _can_access(profile: dict[str, Any], principal_id: str) -> bool:
 
 
 async def _list(kv: object, principal_id: str) -> object:
-    keys_result = await kv.list(prefix="profile:")  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-    keys = [k.get("name") or k for k in (getattr(keys_result, "keys", None) or keys_result or [])]
     profiles = []
-    for key in keys:
-        raw = await kv_text(kv, str(key))
+    for key in await kv_keys(kv, "profile:"):
+        raw = await kv_text(kv, key)
         if raw is None:
             continue
         try:

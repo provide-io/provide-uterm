@@ -37,6 +37,7 @@ class Registry:
         self.data = {f"session:{name}": json.dumps(entry) for name, entry in (entries or {}).items()}
         self.fails = False
         self.reads = 0
+        self.page_size = 1000
 
     async def get(self, key: str) -> str | JsNull:
         self.reads += 1
@@ -50,8 +51,14 @@ class Registry:
     async def delete(self, key: str) -> None:
         self.data.pop(key, None)
 
-    async def list(self, prefix: str = "") -> SimpleNamespace:
-        return SimpleNamespace(keys=[SimpleNamespace(name=key) for key in self.data if key.startswith(prefix)])
+    async def list(self, prefix: str = "", cursor: str = "0") -> SimpleNamespace:
+        """The keys, a page at a time."""
+        keys = sorted(key for key in self.data if key.startswith(prefix))
+        end = int(cursor) + self.page_size
+        page = [SimpleNamespace(name=key) for key in keys[int(cursor) : end]]
+        if end >= len(keys):
+            return SimpleNamespace(keys=page, list_complete=True)
+        return SimpleNamespace(keys=page, list_complete=False, cursor=str(end))
 
     def entry(self, name: str) -> dict[str, Any] | None:
         raw = self.data.get(f"session:{name}")
@@ -213,7 +220,7 @@ def request(
         return "" if body is None else json.dumps(body)
 
     async def read_json() -> object:
-        return body
+        return json.loads(await text())
 
     sent = {"Content-Type": "application/json", **(headers or {})}
     return SimpleNamespace(url=ORIGIN + path, method=method, headers=sent, text=text, json=read_json)

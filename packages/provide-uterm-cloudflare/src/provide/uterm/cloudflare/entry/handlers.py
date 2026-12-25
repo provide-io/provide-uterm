@@ -18,6 +18,7 @@ from urllib.parse import urlparse
 
 from provide.uterm.cloudflare.api._body import body_problem, read_json_or_default
 from provide.uterm.cloudflare.api._cross_site import changes_state, is_cross_site
+from provide.uterm.cloudflare.api._delete_sessions import delete_sessions
 from provide.uterm.cloudflare.entry import auth as _auth_mod
 from provide.uterm.cloudflare.entry.admission import turn_away
 from provide.uterm.cloudflare.entry.auth import _require_jwt, _resolve_principal_id
@@ -60,18 +61,7 @@ async def _handle_sessions(request: object, env: object, config: CloudflareConfi
     """Handle GET/DELETE /api/sessions."""
     method = str(getattr(request, "method", "GET")).upper()
     if method == "DELETE":
-        # Bulk delete is admin-only: any JWT principal must carry the admin role.
-        principal = await _decode_jwt_principal(request, config)
-        if principal is not None and "admin" not in principal.roles:
-            return json_response({"error": "admin role required"}, status=403)
-        kv = getattr(env, "SESSION_REGISTRY", None)
-        if kv is None:
-            return json_response({"error": "SESSION_REGISTRY not configured"}, status=500)
-        keys_resp = await kv.list(prefix="session:")
-        keys = [k.name for k in keys_resp.keys]
-        for key in keys:
-            await kv.delete(key)
-        return json_response({"ok": True, "deleted": len(keys)})
+        return await delete_sessions(request, env)
     # GET: mirror FastAPI's can_read_session policy so the fleet listing matches
     # what individual session reads would allow.
     # - admin/owner: see all sessions
