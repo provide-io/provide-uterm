@@ -7,7 +7,7 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { clearEgressCache } from "../egress/index.ts";
-import { verifyWebhookSignature } from "../serverauth/index.ts";
+import { buildWebhookSignature, verifyWebhookSignature } from "../serverauth/index.ts";
 import { loadGolden } from "../testing/golden.ts";
 import { OutboundWire } from "../testing/outbound-wire.ts";
 import { type InputPolicyContext, WebhookInputPolicyGate, type WebhookInputPolicyOptions } from "./input-policy.ts";
@@ -35,6 +35,11 @@ const { governance_answers: answers } = loadGolden<{
     }[];
   };
 }>("security_identity_golden.json");
+
+const { answer_limit: limits, secret: limitSecret } = loadGolden<{
+  answer_limit: { webhook: string; body: string; padded_to: number; taken: boolean }[];
+  secret: string;
+}>("webhookanswers_golden.json");
 
 const wire = new OutboundWire(["ops.example", "93.184.216.34"]);
 beforeAll(() => wire.listen());
@@ -70,6 +75,28 @@ function gate(more: Partial<WebhookInputPolicyOptions> = {}): WebhookInputPolicy
 function answering(body: unknown): void {
   wire.answer = () => ({ body: typeof body === "string" ? body : JSON.stringify(body) });
 }
+
+describe("how long an answer of the policy engine may be", () => {
+  // The one webhook of these that this server asks.
+  const rows = limits.filter(({ webhook }) => webhook === "input_policy");
+
+  it("replays every row", () => expect(rows).toHaveLength(3));
+
+  it.each(rows)("$padded_to bytes: $taken", async ({ body, padded_to, taken }) => {
+    const content = body.padEnd(padded_to);
+    const timestamp = String(NOW);
+    wire.answer = () => ({
+      headers: {
+        "X-Uterm-Timestamp": timestamp,
+        "X-Uterm-Signature": buildWebhookSignature(limitSecret, Buffer.from(content), timestamp),
+      },
+      body: content,
+    });
+    const { action } = await gate({ secret: limitSecret }).interceptInput("ls", ALICE);
+    expect(action).toBe(taken ? "allow" : "deny");
+    expect(wire.arrived).toHaveLength(1);
+  });
+});
 
 describe("where the policy engine is asked", () => {
   it("replays every row", () => expect(targets).toHaveLength(5));
