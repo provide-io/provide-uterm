@@ -29,6 +29,7 @@
  */
 
 import { ANONYMOUS_SUBJECT } from "../serverauth/index.ts";
+import { coerceServerConfig, SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { EventStreams } from "./event-streams.ts";
 import { type AppServices, type FeatureRoute, refusal } from "./feature.ts";
@@ -74,6 +75,8 @@ export interface ServerAppOptions {
   allowAdhocBrowserObservers?: boolean | undefined;
   /** Every WebSocket is an admin's. For end-to-end tests of a browser; never for a server others can reach. */
   testMode?: boolean | undefined;
+  /** The whole configuration, as the schema reads it. The defaults unless given. */
+  config?: Readonly<Record<string, unknown>> | undefined;
   /** What every response carries besides its own headers. */
   securityHeaders?: ReadonlyArray<readonly [string, string]> | undefined;
 }
@@ -152,7 +155,11 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     revocations,
     streams: new EventStreams(options.hub.maxConnectionsPerPrincipal),
     clock: options.now ?? (() => Date.now() / 1000),
+    config: options.config ?? coerceServerConfig(SERVER_CONFIG_DEFAULTS),
   };
+  for (const feature of FEATURES) {
+    feature.install?.(services);
+  }
   const origins = new OriginGate(options.allowedOrigins ?? []);
   const logger = options.logger ?? getLogger("provide.uterm.server.viewers");
 

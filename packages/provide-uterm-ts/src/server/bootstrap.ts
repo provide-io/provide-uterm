@@ -343,6 +343,7 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     allowedOrigins: section(config, "server").allowed_origins as string[],
     allowAdhocBrowserObservers: section(config, "auth").allow_adhoc_browser_observers as boolean,
     testMode: options.testMode,
+    config,
   });
   // Read off the merged document, so a deployment that never mentioned
   // `[webhooks]` still gets the reference's own default and the bind term.

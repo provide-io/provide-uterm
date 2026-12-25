@@ -29,6 +29,23 @@ export interface AppServices extends ServerAppOptions {
   streams: EventStreams;
   /** Wall-clock seconds, by the application's own clock. */
   clock(): number;
+  /** The configuration, as the schema reads it. */
+  config: Readonly<Record<string, unknown>>;
+}
+
+/** The section `name` of the configuration, in which every setting has a value. */
+export function settingsOf<T = Readonly<Record<string, unknown>>>({ config }: AppServices, name: string): T {
+  return config[name] as T;
+}
+
+/** Something each application has one of, made when it is first asked for. */
+export function perApp<T>(make: (app: AppServices) => T): (app: AppServices) => T {
+  const made = new WeakMap<AppServices, { thing: T }>();
+  return (app) => {
+    const known = made.get(app) ?? { thing: make(app) };
+    made.set(app, known);
+    return known.thing;
+  };
 }
 
 /** One request, once it is known who sent it. */
@@ -82,6 +99,8 @@ export interface ServerFeature {
   routes?: readonly FeatureRoute[];
   sockets?: readonly FeatureSocket[];
   services?: readonly BackgroundService[];
+  /** Ties it to the hub and the sessions of an application that has just been built. */
+  install?(app: AppServices): void;
 }
 
 /** One refusal, in the shape the reference's framework emits. */
