@@ -7,6 +7,7 @@ package tunnelclient
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,6 +15,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
 // wsEcho starts an httptest WebSocket server. The handler receives the accepted
@@ -182,6 +185,20 @@ func TestConnectFailureRepeatsNoCredentials(t *testing.T) {
 			t.Errorf("%s: %v", target, err)
 		}
 	}
+}
+
+// A URL that another server named is reached through the guard or not at all.
+func TestAGuardedClient(t *testing.T) {
+	refused := NewGuardedClient("ws://169.254.169.254/t", "tok", nil).Connect(t.Context())
+	if blocked := (*egress.BlockedError)(nil); !errors.As(refused, &blocked) {
+		t.Errorf("metadata: %v", refused)
+	}
+	url := wsServer(t, func(context.Context, *websocket.Conn, string) {})
+	c := NewGuardedClient(url, "tok", egress.NewGuard(nil, nil))
+	if err := c.Connect(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	_ = c.Close()
 }
 
 func TestReconnectLoopCancels(t *testing.T) {

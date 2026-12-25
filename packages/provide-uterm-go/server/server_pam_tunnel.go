@@ -70,11 +70,6 @@ type captureBridgeConnector interface {
 	ReadFrame(ctx context.Context) (pty.CaptureFrame, error)
 }
 
-// defaultNewTunnel builds the real tunnel client. Overridable per-bridge for tests.
-func defaultNewTunnel(wsURL, token string) tunnelConn {
-	return tunnelclient.NewClient(wsURL, token)
-}
-
 // PamTunnelBridge connects a local PTY or capture connector to a CF DO tunnel.
 // Port of PamTunnelBridge.
 type PamTunnelBridge struct {
@@ -91,14 +86,17 @@ type PamTunnelBridge struct {
 }
 
 // NewPamTunnelBridge builds a bridge for a connector. Nothing is dialled until
-// Start. Port of PamTunnelBridge.__init__.
-func NewPamTunnelBridge(wsURL, token string, connector any, logger loggerLike) *PamTunnelBridge {
+// Start, and then only what guard allows: wsURL is what the relay answered. Port
+// of PamTunnelBridge.__init__.
+func NewPamTunnelBridge(wsURL, token string, connector any, guard *egress.Guard, logger loggerLike) *PamTunnelBridge {
 	return &PamTunnelBridge{
 		wsURL:     wsURL,
 		token:     token,
 		connector: connector,
 		logger:    logger,
-		newTunnel: defaultNewTunnel,
+		newTunnel: func(wsURL, token string) tunnelConn {
+			return tunnelclient.NewGuardedClient(wsURL, token, guard)
+		},
 	}
 }
 
@@ -322,7 +320,7 @@ func (p *PamIntegration) provisionTunnel(ctx context.Context, ev pty.PamEvent, s
 	if connector == nil {
 		return
 	}
-	bridge := NewPamTunnelBridge(wsEndpoint, workerToken, connector, p.logger)
+	bridge := NewPamTunnelBridge(wsEndpoint, workerToken, connector, p.guard, p.logger)
 	if p.newTunnel != nil {
 		bridge.newTunnel = p.newTunnel
 	}

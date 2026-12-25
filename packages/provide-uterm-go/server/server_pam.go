@@ -68,6 +68,8 @@ type PamIntegration struct {
 	instances   map[pamLoginKey]pamLoginEntry
 	loginSeq    uint64
 
+	// guard rules on the tunnel endpoint that the relay names.
+	guard *egress.Guard
 	// newTunnel, when non-nil, overrides the tunnel-client factory a provisioned
 	// bridge uses (test seam; production leaves it nil → the real client).
 	newTunnel func(wsURL, token string) tunnelConn
@@ -102,6 +104,7 @@ func NewPamIntegration(cfg serverconfig.PamConfig, registry SessionRegistry, gua
 		cfg:       cfg,
 		owner:     captureOwnerHook(cfg, guard),
 		registry:  registry,
+		guard:     guard.Guard,
 		client:    guard.WebhookClient(pamRelayTimeout),
 		logger:    logger,
 		bridges:   map[string]*PamTunnelBridge{},

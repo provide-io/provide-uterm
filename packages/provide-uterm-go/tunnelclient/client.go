@@ -36,6 +36,7 @@ var backoffSchedule = [...]time.Duration{
 type Client struct {
 	wsURL string
 	token string
+	guard *egress.Guard // of what may be connected to; nil allows everything
 
 	mu      sync.Mutex // guards conn
 	conn    *websocket.Conn
@@ -45,6 +46,16 @@ type Client struct {
 // NewClient builds a client for wsURL, authenticating with a bearer token.
 func NewClient(wsURL, token string) *Client {
 	return &Client{wsURL: wsURL, token: token}
+}
+
+// NewGuardedClient is NewClient for a URL that another server named: it has to
+// pass guard, and is reached the way the guard says. A nil guard is one with the
+// defaults.
+func NewGuardedClient(wsURL, token string, guard *egress.Guard) *Client {
+	if guard == nil {
+		guard = egress.NewGuard(nil, nil)
+	}
+	return &Client{wsURL: wsURL, token: token, guard: guard}
 }
 
 // Connected reports whether the client currently holds an open connection.
@@ -61,7 +72,14 @@ func (c *Client) Connect(ctx context.Context) error {
 	if c.token != "" {
 		header.Set("Authorization", "Bearer "+c.token)
 	}
-	conn, resp, err := websocket.Dial(ctx, c.wsURL, &websocket.DialOptions{HTTPHeader: header})
+	opts := &websocket.DialOptions{HTTPHeader: header}
+	if c.guard != nil {
+		var err error
+		if opts.HTTPClient, err = c.guard.WebSocketClient(ctx, c.wsURL); err != nil {
+			return err
+		}
+	}
+	conn, resp, err := websocket.Dial(ctx, c.wsURL, opts)
 	if resp != nil && resp.Body != nil {
 		_ = resp.Body.Close()
 	}
