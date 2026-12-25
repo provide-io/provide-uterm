@@ -12,7 +12,7 @@ from pathlib import Path
 
 from playwright.sync_api import Page, Route
 
-from .backend_server import FRONTEND_DIR
+from .backend_server import FRONTEND_DIR, subprocess_backend
 
 _DEEP_QUERY = """
 window.__deepQuery=(sel)=>{const s=(r)=>{const d=r.querySelector(sel);if(d)return d;
@@ -255,11 +255,7 @@ def install_multi_backend_routes(
 
 def multi_backend_env() -> bool:
     """True when Playwright should use real language-server subprocesses."""
-    import os
-
-    multi = os.environ.get("UTERM_MULTI_BACKEND", "").strip().lower() in ("1", "true", "yes")
-    backend = os.environ.get("UTERM_TEST_BACKEND", "python").strip().lower() or "python"
-    return multi or backend in ("go", "csharp")
+    return subprocess_backend()
 
 
 def color_test_page_html(worker_id: str) -> str:
