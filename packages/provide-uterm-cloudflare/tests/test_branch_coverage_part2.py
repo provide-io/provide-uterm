@@ -114,6 +114,9 @@ async def test_acquire_renewal_skips_pause() -> None:
         def input_delivery_guard(self):
             return nullcontext()
 
+        async def resolve_principal(self, _request: object) -> tuple[None, None]:
+            return None, None
+
         async def browser_role_for_request(self, req):
             return "admin"
 
