@@ -46,6 +46,12 @@ async def _jwks(url: str, options: dict[str, Any]) -> None:
         await asyncio.to_thread(JwksClient(url, **options).get_signing_key, "k1")
 
 
+async def _telemetry(url: str, options: dict[str, Any]) -> None:
+    sink = ext.WebhookTelemetrySink(url, **options)
+    await sink.emit(ext.TelemetryEvent(event_type="t", worker_id="w1", timestamp=0.0))
+    await sink.drain()
+
+
 OPERATOR_WEBHOOKS: dict[str, Callable[[str, dict[str, Any]], Awaitable[Any]]] = {
     "authorization check": lambda url, options: WebhookAuthorizationProvider(url, **options).is_admin(_PRINCIPAL),
     "authorization capabilities": lambda url, options: WebhookAuthorizationProvider(url, **options).capabilities_for(
@@ -63,9 +69,7 @@ OPERATOR_WEBHOOKS: dict[str, Callable[[str, dict[str, Any]], Awaitable[Any]]] = 
         ext.ConnectionHeuristics(cps=1.0, jitter=0.0, timestamp=0.0), _CONTEXT, ext.BehavioralThresholds()
     ),
     "output policy": lambda url, options: ext.WebhookOutputPolicyGate(url, **options).get_redaction_rules(_CONTEXT),
-    "telemetry": lambda url, options: ext.WebhookTelemetrySink(url, **options).emit(
-        ext.TelemetryEvent(event_type="t", worker_id="w1", timestamp=0.0)
-    ),
+    "telemetry": _telemetry,
     "recording write": lambda url, options: WebhookRecordingStore(url, **options).end_session("s1"),
     "recording read": lambda url, options: WebhookRecordingStore(url, **options).recording_meta("s1"),
     "discovery": lambda url, options: WebhookDiscoveryProvider(url, **options).announce(

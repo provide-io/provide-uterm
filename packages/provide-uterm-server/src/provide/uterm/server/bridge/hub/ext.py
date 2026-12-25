@@ -4,8 +4,10 @@
 #
 from __future__ import annotations
 
+import asyncio
 import json
 import time
+from collections import deque
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
@@ -19,6 +21,9 @@ from provide.uterm.server.tracing import inject_trace_context
 from provide.uterm.server.webhook_signing import build_webhook_signature, response_signature_ok
 
 _sink_logger = get_logger(__name__)
+
+# Most telemetry events waiting to be delivered; further ones are lost.
+_MAX_QUEUED_EVENTS = 1024
 
 
 @dataclass(frozen=True)
@@ -77,7 +82,13 @@ class _GovernanceWebhook:
 
     async def _post(self, payload: dict[str, Any]) -> _http.Answer:
         """POST *payload*, signed. Raises when the target is refused or unreachable."""
+        return await self._send(*self._signed(payload))
+
+    def _signed(self, payload: dict[str, Any]) -> tuple[bytes, dict[str, str]]:
         body = _encode_webhook_payload(payload)
+        return body, _build_webhook_headers(self.secret, body)
+
+    async def _send(self, body: bytes, headers: dict[str, str]) -> _http.Answer:
         return await _http.send_checked(
             "POST",
             self.url,
@@ -85,7 +96,7 @@ class _GovernanceWebhook:
             egress_proxy_url=self._egress_proxy_url,
             client=self._client,
             content=body,
-            headers=_build_webhook_headers(self.secret, body),
+            headers=headers,
         )
 
     def _answered(self, resp: _http.Answer) -> bool:
@@ -281,7 +292,7 @@ class TelemetrySink(Protocol):
     """Protocol for the upward Node→Fleet-Manager telemetry channel."""
 
     async def emit(self, event: TelemetryEvent) -> None:
-        """Emit a lifecycle event to the sink. Must never raise."""
+        """Emit a lifecycle event to the sink. Must never raise, nor wait: a request does."""
         ...
 
 
@@ -296,17 +307,53 @@ class NoOpTelemetrySink:
 class WebhookTelemetrySink(_GovernanceWebhook):
     """Telemetry sink that POSTs signed events to an external webhook.
 
-    Telemetry is always **fail-open**: any transport or egress error is
-    swallowed and logged at DEBUG level so a misbehaving or unreachable
-    Fleet Manager endpoint can never block terminal I/O or alter control flow.
+    ``emit`` only queues the event; a task delivers one after the other, in the
+    order they happened. Telemetry is always **fail-open**: any transport or
+    egress error is swallowed and logged at DEBUG level, and past
+    :data:`_MAX_QUEUED_EVENTS` waiting events the new ones are lost, so a
+    misbehaving or unreachable Fleet Manager endpoint can never hold up a
+    request or a terminal.
     """
 
+    def __init__(
+        self, url: str, secret: str | None = None, timeout_s: float = 2.0, *, egress_proxy_url: str | None = None
+    ) -> None:
+        super().__init__(url, secret, timeout_s, egress_proxy_url=egress_proxy_url)
+        self._queue: deque[tuple[bytes, dict[str, str]]] = deque()
+        self._delivery: asyncio.Task[None] | None = None
+        self._is_behind = False
+
     async def emit(self, event: TelemetryEvent) -> None:
-        try:
-            await self._post(event.model_dump())
-        except Exception as exc:
-            # Fail-open: telemetry must never raise into the hub or block I/O.
-            _sink_logger.debug("telemetry_sink_error url=%s: %s", display_url(self.url), _http.error_text(exc))
+        if len(self._queue) >= _MAX_QUEUED_EVENTS:
+            # Said once each time it falls behind, not for every event.
+            if not self._is_behind:
+                _sink_logger.warning("telemetry_events_dropped reason=webhook_is_behind")
+            self._is_behind = True
+            return
+        self._is_behind = False
+        # Signed here: the trace is that of whatever caused the event.
+        self._queue.append(self._signed(event.model_dump()))
+        if self._delivery is None or self._delivery.done():
+            self._delivery = asyncio.create_task(self._deliver())
+
+    async def _deliver(self) -> None:
+        while self._queue:
+            try:
+                await self._send(*self._queue.popleft())
+            except Exception as exc:
+                _sink_logger.debug("telemetry_sink_error url=%s: %s", display_url(self.url), _http.error_text(exc))
+
+    async def drain(self) -> None:
+        """Wait, for at most the webhook's timeout, until what was reported is delivered or lost."""
+        if self._delivery is None:
+            return
+        await asyncio.wait({self._delivery}, timeout=self.timeout)
+        if self._delivery.cancel():
+            _sink_logger.warning("telemetry_webhook_drain_timed_out")
+
+    async def aclose(self) -> None:
+        await self.drain()
+        await super().aclose()
 
 
 # Standardized DAS Events for Terminal Sessions
