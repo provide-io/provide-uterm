@@ -238,23 +238,23 @@ describe("a start that fails after its connector came up", () => {
     await runtimes.stopAll();
   });
 
-  it("builds another connector when the one it had is no longer good", async () => {
+  it("is over when its connector is no longer good, which may fail to stop", async () => {
     const connector = new CountingConnector();
     connector.failStop = true;
     connector.isConnected = () => false;
-    const snapshot = connector.getSnapshot.bind(connector);
     connector.getSnapshot = async () => {
       throw new Error("no screen");
     };
     const { registry, runtimes } = runtimesOver(new FailingStore(), { one: connector });
 
     await expect(runtimes.start("one")).resolves.toBeUndefined();
-    connector.getSnapshot = snapshot;
-    await expect.poll(() => registry.status("one")?.lifecycle_state, { interval: 1 }).toBe("running");
-
+    expect(registry.status("one")).toMatchObject({
+      lifecycle_state: "stopped",
+      last_error: "the session's program or peer ended",
+    });
     // It could not be stopped, which is no reason to keep it.
     expect(connector.stopped).toBe(1);
-    await runtimes.stopAll();
+    expect(runtimes.connector("one")).toBeUndefined();
   });
 });
 
@@ -549,14 +549,15 @@ describe("a detach that fails on the way down", () => {
 });
 
 describe("a failure the running session survives", () => {
-  it("is kept as last_error while the session stays up, as the reference's _last_error is", async () => {
+  it("is kept as last_error until it is over, as the reference's _last_error is", async () => {
     const connector = new CountingConnector();
     connector.pollError = new Error("pty read failed");
     const { registry, runtimes } = runtimesOver(new FailingStore(), { one: connector });
     await runtimes.start("one");
     await vi.waitFor(() => expect(registry.status("one")?.last_error).toBe("pty read failed"));
     expect(registry.status("one")).toMatchObject({ lifecycle_state: "running", connected: true });
-    connector.pollError = undefined;
+    connector.pollMessages = async () => [];
+    await vi.waitFor(() => expect(registry.status("one")?.last_error).toBeNull());
     await runtimes.stopAll();
   });
 });

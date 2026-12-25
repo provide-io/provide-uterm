@@ -11,7 +11,7 @@
  */
 
 import { ControlFrameDecoder, ControlFrameProtocolError, encodeControlFrame } from "../../control-channel/index.ts";
-import { WorkerCapacityError, WorkerReplacedError } from "../../hub/index.ts";
+import { closeReplaced, WorkerCapacityError, WorkerReplacedError } from "../../hub/index.ts";
 import type { SessionHub } from "../session-hub.ts";
 import { acceptWorkerFrame, acceptWorkerOutput, InvalidWorkerFrameError } from "../worker-inbound.ts";
 import { workerJoined, workerLeft } from "../worker-presence.ts";
@@ -41,7 +41,7 @@ export async function serveWorker(
   } catch (error) {
     if (error instanceof WorkerReplacedError) {
       hub.logger.info({ worker_id: workerId }, "worker_replaced_before_registration");
-      connection.close(1000);
+      closeReplaced(connection);
       return;
     }
     if (!(error instanceof WorkerCapacityError)) {

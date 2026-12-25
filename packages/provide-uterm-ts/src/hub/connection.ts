@@ -15,6 +15,7 @@
  * exactly even when registration fails halfway through.
  */
 
+import { WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON } from "../bridge/contracts.ts";
 import { type BrowserRole, type Connection, type InputMode, type WorkerSocket, WorkerTermState } from "./models.ts";
 import { type OutputRules, redactForRecipient } from "./output-redaction.ts";
 import type { WorkerRegistry } from "./registry.ts";
@@ -33,6 +34,15 @@ export class WorkerReplacedError extends Error {
   constructor(workerId: string) {
     super(`a newer connection of ${workerId} stands`);
     this.name = "WorkerReplacedError";
+  }
+}
+
+/** Tell a worker that a later connection of its id stands. It may be gone already. */
+export function closeReplaced(ws: WorkerSocket): void {
+  try {
+    ws.close?.(WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON);
+  } catch {
+    // Nobody is left to be told.
   }
 }
 
@@ -198,6 +208,8 @@ export class ConnectionManager {
    * Register `ws` as the worker for `workerId`.
    *
    * Reports whether a hijack was cleared, so the caller can tell the browsers.
+   * A connection that stood until now is closed with a code that tells it not
+   * to come back.
    *
    * A lease is cleared **only when it has actually expired**. Worker sockets
    * drop routinely — a Durable Object rotating, a manager restarting, a
@@ -234,8 +246,12 @@ export class ConnectionManager {
       state.hijackOwner = undefined;
       state.hijackOwnerExpiresAt = undefined;
     }
+    const replaced = state.workerWs === ws ? undefined : state.workerWs;
     state.workerWs = ws;
     state.workerArrival = arrival;
+    if (replaced !== undefined) {
+      closeReplaced(replaced);
+    }
     return prevWasHijacked;
   }
 
