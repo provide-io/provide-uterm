@@ -1037,6 +1037,7 @@ pytest_add_cli_args_test_selection = [
     # so mutmut's forked workers never drive real HTTP — the same pattern as test_webhooks_mutation_killing.py.
     "packages/provide-uterm-server/tests/server/test_pam_owner_hook.py",
     "packages/provide-uterm-server/tests/server/test_pam_owner_hook_http.py",
+    "packages/provide-uterm-server/tests/server/test_urls_with_credentials.py",
     # capture_adopt.py kill-suite: the startup login-record scan. Tmp-dir tests
     # fake /proc start ticks and file ownership so mutmut's forked workers never
     # touch real /proc or a real capture directory.

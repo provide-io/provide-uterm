@@ -54,6 +54,8 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from provide.uterm.server.connector_secrets import display_url
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -76,8 +78,9 @@ async def _forward_to_relay(
 ) -> None:
     """POST PAM event to relay service /api/pam-events. Best-effort — never raises."""
     url = relay_url.rstrip("/") + "/api/pam-events"
+    from provide.uterm.server import _http
+
     try:
-        from provide.uterm.server import _http
         from provide.uterm.server.egress import assert_webhook_target_allowed
 
         # L11: guard the outbound POST against SSRF/exfiltration before sending —
@@ -94,7 +97,7 @@ async def _forward_to_relay(
                 headers={"Authorization": f"Bearer {relay_token}"},
             )
     except Exception as exc:
-        logger.warning("pam_relay_forward_failed url=%s error=%s", url, exc)
+        logger.warning("pam_relay_forward_failed url=%s error=%s", display_url(url), _http.error_text(exc))
 
 
 async def _create_relay_tunnel(
@@ -102,8 +105,9 @@ async def _create_relay_tunnel(
 ) -> tuple[str, str] | None:
     """POST /api/tunnels → (worker_token, ws_endpoint). Returns None on failure."""
     url = relay_url.rstrip("/") + "/api/tunnels"
+    from provide.uterm.server import _http
+
     try:
-        from provide.uterm.server import _http
         from provide.uterm.server.egress import assert_webhook_target_allowed
 
         # L11: same egress guard as _forward_to_relay — refuse to POST tunnel
@@ -126,7 +130,7 @@ async def _create_relay_tunnel(
             data = resp.json()
             return str(data["worker_token"]), str(data["ws_endpoint"])
     except Exception as exc:
-        logger.warning("create_relay_tunnel_failed url=%s error=%s", url, exc)
+        logger.warning("create_relay_tunnel_failed url=%s error=%s", display_url(url), _http.error_text(exc))
         return None
 
 
