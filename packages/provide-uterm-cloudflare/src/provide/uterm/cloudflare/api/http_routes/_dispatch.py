@@ -7,6 +7,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
 
+from provide.uterm.cloudflare.api._cross_site import changes_state, is_cross_site
+
 from ._hijack import route_hijack
 from ._session import SESSION_CAPABILITIES, SESSION_ROUTE_REGISTRY
 from ._shared import _session_status_item
@@ -18,37 +20,6 @@ except ImportError:  # pragma: no cover — CF flat-path fallback
 
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.contracts import RuntimeProtocol
-
-# Methods that mutate state and therefore must be protected from cross-site
-# request forgery (CSRF). GET/HEAD are safe by convention.
-_STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
-
-
-def _is_cross_site(request: object, url: str) -> bool:
-    """Best-effort detection of a cross-site *browser* request (CSRF risk).
-
-    State-changing routes accept the ``CF_Authorization`` cookie as a credential,
-    and that cookie's ``SameSite`` attribute is set by Cloudflare Access — outside
-    this app's control (see ``docs/cloudflare-security.md``). Rather than trust it,
-    reject cross-site browser requests here using ``Sec-Fetch-Site`` (sent by every
-    modern browser) with an ``Origin``-vs-host fallback for older agents.
-
-    Non-browser clients (CLI, worker, server-to-server) send neither header and are
-    treated as same-site — CSRF needs an *ambient* browser cookie, which those
-    callers do not carry; they must present an explicit ``Authorization`` bearer.
-    """
-    headers = getattr(request, "headers", None)
-    if headers is None:
-        return False
-    sec_fetch_site = str(headers.get("Sec-Fetch-Site") or "").lower()
-    if sec_fetch_site:
-        return sec_fetch_site == "cross-site"
-    origin = str(headers.get("Origin") or "")
-    if not origin:
-        return False
-    if origin.lower() == "null":
-        return True
-    return urlparse(origin).netloc != urlparse(url).netloc
 
 
 async def _check_session_visibility(runtime: RuntimeProtocol, request: object) -> object | None:
@@ -86,7 +57,7 @@ async def route_http(runtime: RuntimeProtocol, request: object) -> object:
     # Defends the cookie-authenticated POSTs (hijack acquire/send, input_mode,
     # disconnect_worker, …) regardless of the Cloudflare-managed CF_Authorization
     # SameSite attribute. Read-only GETs are unaffected.
-    if method in _STATE_CHANGING_METHODS and _is_cross_site(request, url):
+    if changes_state(method) and is_cross_site(request, url):
         return json_response({"error": "cross_site_blocked"}, status=403)
 
     if path == "/api/health":

@@ -49,7 +49,7 @@ async def test_public_session_viewer_cannot_register_webhook(monkeypatch: pytest
     )
     # Avoid CSRF block
     monkeypatch.setattr(
-        "provide.uterm.cloudflare.api.http_routes._dispatch._is_cross_site",
+        "provide.uterm.cloudflare.api.http_routes._dispatch.is_cross_site",
         lambda *_a, **_k: False,
     )
     resp = await route_http(runtime, req)
