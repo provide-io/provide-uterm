@@ -519,7 +519,7 @@ describe("doing one thing after the other", () => {
 describe("who else is there", () => {
   async function together() {
     const app = new Deployment();
-    app.register({ presence: true });
+    app.register({ visibility: "public", presence: true });
     const worker = await app.worker();
     const first = await app.browser("admin");
     const second = await app.browser("viewer");
@@ -574,17 +574,33 @@ describe("who else is there", () => {
 
 describe("what else a browser says", () => {
   it.each(["http_action", "http_intercept_toggle", "http_inspect_toggle"])(
-    "passes %s on to the worker",
+    "passes %s on for whoever may type just now",
     async (type) => {
       const { app, worker } = await hosted();
       const operator = await app.browser("operator");
       const viewer = await app.browser("viewer");
-      viewer.take();
-      await app.say(operator, { type, id: "r1", action: "forward" });
-      expect(worker.take()).toMatchObject([{ type, id: "r1", action: "forward" }]);
-      await app.say(viewer, { type, id: "r1", action: "forward" });
+      const admin = await app.browser();
+      const answer = { type, id: "r1", action: "forward" };
+      const refusals = async (socket: FakeSocket): Promise<unknown[]> => {
+        socket.take();
+        await app.say(socket, answer);
+        return socket.take();
+      };
+      expect(await refusals(admin)).toEqual([error("not_hijacked")]);
+      await app.say(admin, { type: "hijack_request" });
+      worker.take();
+      expect(await refusals(operator)).toEqual([error("not_owner")]);
       expect(worker.take()).toEqual([]);
-      expect(viewer.take()).toEqual([error("viewer_cannot_send")]);
+      expect(await refusals(admin)).toEqual([]);
+      expect(worker.take()).toMatchObject([answer]);
+
+      await app.say(admin, { type: "hijack_release" });
+      await app.say(worker, { type: "worker_hello", input_mode: "open" });
+      worker.take();
+      expect(await refusals(viewer)).toEqual([error("viewer_cannot_send")]);
+      expect(worker.take()).toEqual([]);
+      expect(await refusals(operator)).toEqual([]);
+      expect(worker.take()).toMatchObject([answer]);
     },
   );
 

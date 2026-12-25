@@ -156,11 +156,9 @@ async function handleBrowserFrame(session: Session, socket: RuntimeSocket, frame
     case "http_action":
     case "http_intercept_toggle":
     case "http_inspect_toggle":
-      if (mayType(session, socket)) {
-        session.sendWorker(frame);
-      } else {
-        refuse(session, socket, "viewer_cannot_send");
-      }
+      // A request that was intercepted waits for this: whoever answers drives
+      // the session as much as whoever types.
+      await drive(session, socket, async () => session.sendWorker(frame));
       break;
     case "ping":
       session.send(socket, {
@@ -177,29 +175,34 @@ async function handleBrowserFrame(session: Session, socket: RuntimeSocket, frame
   }
 }
 
-/** Whether a browser is let near the keyboard at all. */
-function mayType(session: Session, socket: RuntimeSocket): boolean {
-  return session.roleOf(socket) !== "viewer";
+/** Why a browser may not have the worker do something just now, or nothing if it may. */
+function refusalToDrive(session: Session, socket: RuntimeSocket): string | undefined {
+  if (session.state.inputMode === "open") {
+    return session.roleOf(socket) === "viewer" ? "viewer_cannot_send" : undefined;
+  }
+  if (session.state.hijack.session === undefined) {
+    return "not_hijacked";
+  }
+  return session.holdsHijack(socket) ? undefined : "not_owner";
 }
 
-/** Pass on what a browser typed, if it may type just now. */
-async function type(session: Session, socket: RuntimeSocket, data: string): Promise<void> {
+/** Have the worker do something for a browser, if that may drive the session just now. */
+async function drive(session: Session, socket: RuntimeSocket, act: () => Promise<unknown>): Promise<void> {
   const refusal = await session.exclusive(async () => {
-    if (session.state.inputMode === "open") {
-      if (!mayType(session, socket)) {
-        return "viewer_cannot_send";
-      }
-    } else if (session.state.hijack.session === undefined) {
-      return "not_hijacked";
-    } else if (!session.holdsHijack(socket)) {
-      return "not_owner";
+    const reason = refusalToDrive(session, socket);
+    if (reason === undefined) {
+      await act();
     }
-    await session.typeIn(data);
-    return undefined;
+    return reason;
   });
   if (refusal !== undefined) {
     refuse(session, socket, refusal);
   }
+}
+
+/** Pass on what a browser typed. */
+async function type(session: Session, socket: RuntimeSocket, data: string): Promise<void> {
+  await drive(session, socket, () => session.typeIn(data));
 }
 
 /** What came of asking for the hijack, or for something of whoever holds it. */
