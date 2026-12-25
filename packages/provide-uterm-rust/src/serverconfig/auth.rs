@@ -117,7 +117,7 @@ model! {
 }
 
 /// Whether an optional secret is missing or only spaces.
-pub(super) fn is_blank(value: Option<&Secret>) -> bool {
+pub(crate) fn is_blank(value: Option<&Secret>) -> bool {
     value.is_none_or(|value| strip(value.expose()).is_empty())
 }
 

@@ -12,7 +12,7 @@ use super::request::parse_peer_ip;
 use super::warn;
 use crate::pycompat::{str_repr, strip};
 use crate::serverconfig::{
-    is_loopback_host, Environment, IdentityProvider, IdpFailure, Secret, SecurityMode,
+    is_blank, is_loopback_host, Environment, IdentityProvider, IdpFailure, Secret, SecurityMode,
     UtermServerConfig,
 };
 
@@ -138,7 +138,7 @@ pub fn validate_auth_config(
             )
         }
     }
-    if text(config.auth.worker_bearer_token.as_ref()).is_empty() {
+    if is_blank(config.auth.worker_bearer_token.as_ref()) {
         return refuse(
             "auth.worker_bearer_token",
             format!("auth.worker_bearer_token is required when auth.mode='{mode}'"),
@@ -296,7 +296,7 @@ fn validate_jwt(config: &UtermServerConfig) -> Result<(), StartupError> {
         .jwt_jwks_url
         .as_ref()
         .is_some_and(|url| !url.is_empty());
-    if key.is_empty() && !has_jwks {
+    if is_blank(auth.jwt_public_key_pem.as_ref()) && !has_jwks {
         return refuse(
             "auth.jwt_public_key_pem",
             "configure auth.jwt_public_key_pem or auth.jwt_jwks_url when auth.mode='jwt'",

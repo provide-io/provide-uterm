@@ -109,6 +109,14 @@ fn secrets_must_be_real_when_reachable() {
                 "auth.worker_bearer_token",
             ),
             (
+                |c| c.auth.worker_bearer_token = Some(Secret::from(" ".repeat(40).as_str())),
+                "auth.worker_bearer_token",
+            ),
+            (
+                |c| c.auth.jwt_public_key_pem = Some(Secret::from(" ".repeat(40).as_str())),
+                "auth.jwt_public_key_pem",
+            ),
+            (
                 |c| c.auth.worker_bearer_token = Some(Secret::from("hunter2")),
                 "auth.worker_bearer_token",
             ),

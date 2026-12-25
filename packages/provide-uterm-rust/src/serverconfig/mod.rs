@@ -39,6 +39,7 @@ mod tests;
 mod url;
 mod value;
 
+pub(crate) use auth::is_blank;
 pub use auth::{AuthConfig, IdentityProvider, IdpFailure};
 pub use egress_proxy::EgressProxy;
 pub use error::{ConfigError, ErrorDetail, ErrorKind, Loc};

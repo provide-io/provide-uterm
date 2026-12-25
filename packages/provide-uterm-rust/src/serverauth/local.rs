@@ -81,7 +81,7 @@ impl LocalIdentityProvider {
             (Some(url), _) if present(&url) => {
                 Keys::Published(Box::new(JwksClient::new(url.clone(), clock.clone())))
             }
-            (_, Some(key)) if !key.expose().is_empty() => {
+            (_, Some(key)) if !strip(key.expose()).is_empty() => {
                 Keys::Fixed(JwtVerifier::from_key_text(key.expose()))
             }
             _ => Keys::Missing,
