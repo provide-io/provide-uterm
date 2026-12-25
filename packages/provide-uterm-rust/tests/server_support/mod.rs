@@ -360,3 +360,14 @@ pub fn golden(name: &str) -> Value {
     );
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
+
+/// The answer of a row of `webhookanswers` § `answer_limit`.
+pub fn padded_answer(row: &Value) -> String {
+    let mut answer = row["body"].as_str().unwrap().to_owned();
+    let length = usize::try_from(row["padded_to"].as_u64().unwrap()).unwrap();
+    answer.extend(std::iter::repeat_n(
+        ' ',
+        length.saturating_sub(answer.len()),
+    ));
+    answer
+}

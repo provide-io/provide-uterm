@@ -235,6 +235,12 @@ impl Client {
         self
     }
 
+    /// The way it connects along, if it was given one.
+    #[cfg(all(test, unix))]
+    pub(crate) fn route(&self) -> Option<&Route> {
+        self.route.as_ref()
+    }
+
     /// Replaces the connection bounds.
     ///
     /// # Errors

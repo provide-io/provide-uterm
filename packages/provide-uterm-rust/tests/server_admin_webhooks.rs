@@ -27,7 +27,7 @@ use provide_uterm::serverconfig::{Secret, UtermServerConfig};
 use provide_uterm::tunnel::{MemStore, Store as _, TokenRecord};
 use serde_json::{json, Value};
 use server_admin_kit::{clock, status, until, Names, Receiver};
-use server_support::{config, golden, object, Reply, TestServer};
+use server_support::{config, golden, object, padded_answer, Reply, TestServer};
 
 const NOW: f64 = 1_700_000_000.123_456;
 
@@ -401,6 +401,31 @@ async fn a_retry_ends_with_the_first_success() {
     assert_eq!(types, ["one", "one", "two"]);
     assert_eq!(rig.metrics.get("webhook_delivery_giving_up_total"), 0);
     rig.server.stop().await;
+}
+
+/// What the receiver says is not read, however long it is: the event is not
+/// sent again.
+#[tokio::test]
+async fn an_answers_status_is_all_that_counts() {
+    let corpus = golden("webhookanswers")["answer_limit"].clone();
+    let rows = corpus.as_array().unwrap().iter();
+    let rows: Vec<_> = rows
+        .filter(|row| row["webhook"] == "session_webhook")
+        .collect();
+    assert_eq!(rows.len(), 3);
+    for row in rows {
+        assert_eq!(row["taken"], true);
+        let text = padded_answer(row);
+        let answer = move |_: &server_admin_kit::Received| Response::new(text.clone().into());
+        let mut receiver = Receiver::start(answer).await;
+        let rig = rig(config(), Names::of(&[])).await;
+        rig.hook(json!({"url": receiver.url("/")})).await;
+        for kind in ["one", "two"] {
+            rig.publish(json!({"type": kind}));
+            assert_eq!(receiver.next().await.json()["event"]["type"], kind);
+        }
+        rig.server.stop().await;
+    }
 }
 
 /// The Go client follows them, which leads past the guard.

@@ -71,8 +71,6 @@ pub(crate) use factory::{
 };
 pub use jwt::{JwtError, JwtOptions, JwtVerifier, MAX_TOKEN_BYTES};
 pub use local::LocalIdentityProvider;
-#[cfg(unix)]
-pub(crate) use outbound::Reply;
 pub use outbound::WebhookError;
 pub(crate) use outbound::{bearer_headers, post_along, HttpClient};
 pub use principal::{
