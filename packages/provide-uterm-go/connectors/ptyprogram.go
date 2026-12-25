@@ -45,8 +45,8 @@ func newPTY(sessionID, displayName string, config map[string]any) (*transportCon
 
 // programTerminal is the terminal of a program that the pty package runs.
 type programTerminal struct {
-	*io.PipeReader // what the program writes
-	io.Writer      // what it reads
+	io.ReadCloser // what the program writes
+	io.Writer     // what it reads
 }
 
 // programSpawner starts program, at the size that its config has.

@@ -31,8 +31,9 @@ import (
 // This transport is the Go mechanism that makes the shell connector a real local
 // terminal. The pty connector uses it with a spawn of its own.
 type PTYTransport struct {
-	command []string
-	spawn   spawnFunc // nil runs command
+	command   []string
+	sessionID string    // names the session in the log
+	spawn     spawnFunc // nil runs command
 
 	mu      sync.Mutex
 	master  io.ReadWriteCloser
@@ -112,7 +113,7 @@ func (t *PTYTransport) spawnCommand(_ context.Context, cols, rows int) (io.ReadW
 	if err != nil {
 		return nil, nil, err
 	}
-	return master, func() {
+	return programTerminal{master, uptty.NewKeyboard(master, t.sessionID, nil)}, func() {
 		// Not reaped, the child keeps its number, so the signal cannot stray. It
 		// leads its session, so the group is its own.
 		_ = processgroup.Signal(c.Process.Pid, syscall.SIGKILL)

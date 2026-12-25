@@ -71,6 +71,7 @@ type PTYConnector struct {
 	master     *os.File
 	child      *spawnedChild
 	connected  bool
+	keyboard   *Keyboard // types into master
 	paused     bool
 	flowPaused bool
 	buffer     string
@@ -260,9 +261,8 @@ func (c *PTYConnector) Start(ctx context.Context) error {
 	}
 
 	c.mu.Lock()
-	c.master = child.master
+	c.hasMaster(child.master)
 	c.child = child
-	c.connected = true
 	c.waitDone = make(chan struct{})
 	c.readDone = make(chan struct{})
 	master := child.master

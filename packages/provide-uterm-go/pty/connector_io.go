@@ -44,25 +44,29 @@ func (c *PTYConnector) HandleInput(ctx context.Context, data string) []Frame {
 	return []Frame{c.snapshotLocked()}
 }
 
-// Write sends p to the program.
+// Write types p to the program, without waiting for it to be read.
 func (c *PTYConnector) Write(p []byte) (int, error) {
 	c.mu.Lock()
-	master := c.master
-	connected := c.connected && master != nil
-	c.mu.Unlock()
-	if !connected {
+	defer c.mu.Unlock()
+	if !c.connected || c.master == nil {
 		return 0, os.ErrClosed
 	}
-	// Write outside the lock: a full PTY buffer must not block Stop (which
-	// takes the lock to close master) — that would deadlock.
-	n, err := master.Write(p)
-	if err != nil {
+	return c.keyboard.Write(p)
+}
+
+// hasMaster gives the connector the server's end of its program's terminal.
+// Caller must hold c.mu.
+func (c *PTYConnector) hasMaster(master *os.File) {
+	c.master = master
+	c.connected = true
+	c.keyboard = NewKeyboard(master, c.sessionID, func() {
 		// The PTY master flips to EIO/EPIPE the instant the child exits.
 		c.mu.Lock()
-		c.connected = false
-		c.mu.Unlock()
-	}
-	return n, err
+		defer c.mu.Unlock()
+		if c.master == master {
+			c.connected = false
+		}
+	})
 }
 
 // HandleControl applies hijack pause/resume/step and flow_pause/flow_resume

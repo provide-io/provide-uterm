@@ -57,7 +57,7 @@ func onAPipe(t *testing.T, config map[string]any) (c *PTYConnector, typed *os.Fi
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _, _ = r.Close(), w.Close() })
-	c.master, c.connected = w, true
+	c.hasMaster(w)
 	return c, r
 }
 
@@ -165,6 +165,7 @@ func TestInputsCorpus(t *testing.T) {
 		if got := asJSON(t, c.HandleInput(t.Context(), row.Data)); !reflect.DeepEqual(got, row.Messages) {
 			t.Errorf("%s: %v, want %v", row.Name, got, row.Messages)
 		}
+		typedAll(t, c.keyboard)
 		if got := c.IsConnected(); got != row.Connected {
 			t.Errorf("%s: connected %t", row.Name, got)
 		}
