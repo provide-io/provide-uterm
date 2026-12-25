@@ -413,6 +413,59 @@ jobs:
           RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: ci/tag_go_module.sh
 
+  # ── crates.io: the Rust port ─────────────────────────────────────────
+  # Trusted publishing (OIDC) again, so there is no stored crates.io token. Two
+  # jobs, because building the crate runs its dependencies' build scripts: that
+  # happens in a job that cannot ask for an identity, and the job that can does
+  # not build. Nothing else needs either, so while crates.io does not know this
+  # workflow yet, their failure shows in the run and stops no other package.
+  #
+  # Unlike NuGet there is no dispatch route: only a published version release
+  # gets here, and ci/publish_crate.sh then refuses a tag that is not exactly
+  # the crate's version. A failed publish is retried by re-running the job.
+  crate-package:
+    name: Package crate · provide-uterm
+    needs: [build]
+    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-latest
+    steps:
+      # The released commit, which holds the crate.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      # Check the tag is the crate's version, then package it and build that.
+      - name: Check the tag and package the crate
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: ci/publish_crate.sh package
+
+  crates-io:
+    name: crates.io · provide-uterm
+    needs: [crate-package]
+    if: github.event_name == 'release' && startsWith(github.event.release.tag_name, 'v')
+    runs-on: ubuntu-latest
+    # Part of the identity crates.io is asked to trust: the crate's trusted
+    # publisher names this environment and this workflow's file name.
+    environment: crates-io
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      # The released commit, which holds the crate.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      # Exchange this run's OIDC token for a short-lived crates.io token, which
+      # the action revokes when the job ends.
+      - name: crates.io login (trusted publishing)
+        id: crates-io-auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9  # v1.0.6
+
+      # Upload the crate, unless the registry already has this version.
+      - name: Publish to crates.io
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.crates-io-auth.outputs.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: ci/publish_crate.sh publish
+
   # ── Sigstore signing + GitHub Release upload ─────────────────────────
   sign-and-release:
     name: Sign & upload to GitHub Release

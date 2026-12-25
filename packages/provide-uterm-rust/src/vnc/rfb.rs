@@ -149,8 +149,8 @@ impl Rect {
 
     /// Refuse a rectangle that leaves a `width`×`height` screen. Passing also
     /// caps [`Self::byte_len`] at the framebuffer's own size.
-    pub(super) fn check_inside(self, (width, height): (u16, u16)) -> Result<(), VncError> {
-        let fits = |at: u16, len: u16, side: u16| u32::from(at) + u32::from(len) <= side.into();
+    pub(super) fn check_inside(self, (width, height): (u32, u32)) -> Result<(), VncError> {
+        let fits = |at: u16, len: u16, side: u32| u32::from(at) + u32::from(len) <= side;
         if fits(self.x, self.w, width) && fits(self.y, self.h, height) {
             return Ok(());
         }

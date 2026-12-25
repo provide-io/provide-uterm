@@ -13,7 +13,7 @@ use libfuzzer_sys::fuzz_target;
 use provide_uterm::emulator::{EmulatorOptions, Encoding, TerminalEmulator, RAW_TAIL_CHARS};
 
 fn check(emulator: &mut TerminalEmulator, resized: bool) {
-    let snapshot = emulator.snapshot();
+    let snapshot = emulator.get_snapshot();
     let lines = i64::from(emulator.rows());
     assert_eq!(snapshot.screen.split('\n').count(), lines as usize);
     assert!(snapshot.cursor.x >= 0 && snapshot.cursor.y >= 0);

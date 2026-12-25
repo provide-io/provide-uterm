@@ -418,6 +418,10 @@
     "python_fastapi": {
       "mcp_supported": true,
       "vnc_supported": true
+    },
+    "rust": {
+      "mcp_supported": true,
+      "vnc_supported": true
     }
   },
   "policy_cases": [

@@ -15,8 +15,8 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-BACKENDS = ("python", "go", "csharp", "typescript", "cloudflare")
-EXECUTABLE_BACKENDS = ("python", "go", "csharp", "cloudflare")
+BACKENDS = ("python", "go", "csharp", "rust", "typescript", "cloudflare")
+EXECUTABLE_BACKENDS = ("python", "go", "csharp", "rust", "cloudflare")
 STATUSES = {"served", "unsupported", "unserved"}
 RESULT_FIELDS = {
     "route",
@@ -58,6 +58,7 @@ EXPECTED_SURFACES = {
     "python": {"surface": "server", "advertised": True},
     "go": {"surface": "server", "advertised": True},
     "csharp": {"surface": "server", "advertised": True},
+    "rust": {"surface": "server", "advertised": True},
     "typescript": {"surface": "component", "advertised": False},
     "cloudflare": {"surface": "server", "advertised": True},
 }
@@ -131,7 +132,7 @@ def validate_contract(contract: dict[str, Any]) -> list[str]:
         errors.append("status vocabulary mismatch")
     backends = _dict(contract.get("backends"))
     if set(backends) != set(BACKENDS):
-        errors.append("backends must be exactly python, go, csharp, typescript, and cloudflare")
+        errors.append("backends must be exactly python, go, csharp, rust, typescript, and cloudflare")
     for backend in BACKENDS:
         if _dict(backends.get(backend)) != EXPECTED_SURFACES[backend]:
             errors.append(f"{backend}: capability metadata mismatch")
@@ -263,6 +264,10 @@ def _command(root: Path, backend: str) -> tuple[list[str], Path]:
             "xUnit.ParallelizeAssembly=false",
             "xUnit.MaxParallelThreads=1",
         ], root / "packages/provide-uterm-csharp"
+    if backend == "rust":
+        return ["cargo", "test", "--locked", "--test", "session_lifecycle_security_scenarios"], (
+            root / "packages/provide-uterm-rust"
+        )
     if backend == "cloudflare":
         return [
             "uv",
