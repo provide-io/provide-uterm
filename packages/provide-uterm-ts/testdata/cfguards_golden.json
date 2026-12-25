@@ -1,0 +1,310 @@
+{
+  "max_length": 200,
+  "screens": [
+    "",
+    "$ ",
+    "user@host:~$ ",
+    "LOGIN: ",
+    "login: ",
+    "one\nlogin:\ntwo",
+    "aaaa",
+    "a|b",
+    "a{,3}",
+    "x\n"
+  ],
+  "guards": [
+    {
+      "pattern": "",
+      "none": true
+    },
+    {
+      "pattern": "login:",
+      "matches": [
+        "login: ",
+        "one\nlogin:\ntwo"
+      ]
+    },
+    {
+      "pattern": "^login:",
+      "matches": [
+        "login: "
+      ]
+    },
+    {
+      "pattern": "\\$ $",
+      "matches": [
+        "$ ",
+        "user@host:~$ "
+      ]
+    },
+    {
+      "pattern": "a+",
+      "matches": [
+        "aaaa",
+        "a|b",
+        "a{,3}"
+      ]
+    },
+    {
+      "pattern": "a+b*",
+      "refused": "unsafe",
+      "error": "unsafe expect_regex: multiple variable-width quantifiers are not allowed"
+    },
+    {
+      "pattern": "a*",
+      "matches": [
+        "",
+        "$ ",
+        "user@host:~$ ",
+        "LOGIN: ",
+        "login: ",
+        "one\nlogin:\ntwo",
+        "aaaa",
+        "a|b",
+        "a{,3}",
+        "x\n"
+      ]
+    },
+    {
+      "pattern": "a?",
+      "matches": [
+        "",
+        "$ ",
+        "user@host:~$ ",
+        "LOGIN: ",
+        "login: ",
+        "one\nlogin:\ntwo",
+        "aaaa",
+        "a|b",
+        "a{,3}",
+        "x\n"
+      ]
+    },
+    {
+      "pattern": "a+?",
+      "refused": "unsafe",
+      "error": "unsafe expect_regex: multiple variable-width quantifiers are not allowed"
+    },
+    {
+      "pattern": "a|b",
+      "refused": "unsafe",
+      "error": "unsafe expect_regex: alternation is not allowed"
+    },
+    {
+      "pattern": "a\\|b",
+      "matches": [
+        "a|b"
+      ]
+    },
+    {
+      "pattern": "[|]",
+      "matches": [
+        "a|b"
+      ]
+    },
+    {
+      "pattern": "[a|b]+",
+      "matches": [
+        "aaaa",
+        "a|b",
+        "a{,3}"
+      ]
+    },
+    {
+      "pattern": "(a)",
+      "matches": [
+        "aaaa",
+        "a|b",
+        "a{,3}"
+      ]
+    },
+    {
+      "pattern": "(a)+",
+      "matches": [
+        "aaaa",
+        "a|b",
+        "a{,3}"
+      ]
+    },
+    {
+      "pattern": "(a+)+",
+      "refused": "unsafe",
+      "error": "unsafe expect_regex: multiple variable-width quantifiers are not allowed"
+    },
+    {
+      "pattern": "(?i)login",
+      "refused": "unsafe",
+      "error": "unsafe expect_regex: regex extensions and lookarounds are not allowed"
+    },
+    {
+      "pattern": "(?:a)",
+      "refused": "unsafe",
+      "error": "unsafe expect_regex: regex extensions and lookarounds are not allowed"
+    },
+    {
+      "pattern": "(?=a)",
+      "refused": "unsafe",
+      "error": "unsafe expect_regex: regex extensions and lookarounds are not allowed"
+    },
+    {
+      "pattern": "(a)\\1",
+      "refused": "unsafe",
+      "error": "unsafe expect_regex: backreferences are not allowed"
+    },
+    {
+      "pattern": "\\1",
+      "refused": "unsafe",
+      "error": "unsafe expect_regex: backreferences are not allowed"
+    },
+    {
+      "pattern": "\\9",
+      "refused": "unsafe",
+      "error": "unsafe expect_regex: backreferences are not allowed"
+    },
+    {
+      "pattern": "\\g<1>",
+      "refused": "unsafe",
+      "error": "unsafe expect_regex: backreferences are not allowed"
+    },
+    {
+      "pattern": "\\\\1",
+      "matches": []
+    },
+    {
+      "pattern": "[\\1]",
+      "refused": "unsafe",
+      "error": "unsafe expect_regex: backreferences are not allowed"
+    },
+    {
+      "pattern": "[\\]|]",
+      "matches": [
+        "a|b"
+      ]
+    },
+    {
+      "pattern": "[\\d]+",
+      "matches": [
+        "a{,3}"
+      ]
+    },
+    {
+      "pattern": "\\+",
+      "matches": []
+    },
+    {
+      "pattern": "\\+\\*",
+      "matches": []
+    },
+    {
+      "pattern": "\\d+",
+      "matches": [
+        "a{,3}"
+      ]
+    },
+    {
+      "pattern": "a{3}",
+      "matches": [
+        "aaaa"
+      ]
+    },
+    {
+      "pattern": "a{2,3}",
+      "matches": [
+        "aaaa"
+      ]
+    },
+    {
+      "pattern": "a{2,}",
+      "matches": [
+        "aaaa"
+      ]
+    },
+    {
+      "pattern": "a{,3}",
+      "refused": "unsafe",
+      "error": "unsafe expect_regex: counted quantifiers require a lower bound"
+    },
+    {
+      "pattern": "a{3}b{2}",
+      "matches": []
+    },
+    {
+      "pattern": "a{3}b+",
+      "matches": []
+    },
+    {
+      "pattern": "a{2,3}b+",
+      "refused": "unsafe",
+      "error": "unsafe expect_regex: multiple variable-width quantifiers are not allowed"
+    },
+    {
+      "pattern": "a{,x}",
+      "matches": []
+    },
+    {
+      "pattern": "a{x}",
+      "matches": []
+    },
+    {
+      "pattern": "a{}",
+      "matches": []
+    },
+    {
+      "pattern": "a{",
+      "matches": [
+        "a{,3}"
+      ]
+    },
+    {
+      "pattern": "a{3",
+      "matches": []
+    },
+    {
+      "pattern": "a}+",
+      "matches": []
+    },
+    {
+      "pattern": "{3}",
+      "refused": "invalid"
+    },
+    {
+      "pattern": "a{\u0663}",
+      "matches": []
+    },
+    {
+      "pattern": "a{\u0662,\u0663}b+",
+      "refused": "unsafe",
+      "error": "unsafe expect_regex: multiple variable-width quantifiers are not allowed"
+    },
+    {
+      "pattern": "[",
+      "refused": "invalid"
+    },
+    {
+      "pattern": "(",
+      "refused": "invalid"
+    },
+    {
+      "pattern": ")",
+      "refused": "invalid"
+    },
+    {
+      "pattern": "*a",
+      "refused": "invalid"
+    },
+    {
+      "pattern": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "matches": []
+    },
+    {
+      "pattern": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "refused": "too_long",
+      "error": "expect_regex too long"
+    },
+    {
+      "pattern": "+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++",
+      "refused": "too_long",
+      "error": "expect_regex too long"
+    }
+  ]
+}

@@ -18,6 +18,7 @@ export * from "./config.ts";
 export * from "./fleet.ts";
 export * from "./flow-control.ts";
 export * from "./frame-stream.ts";
+export * from "./guards.ts";
 export * from "./http.ts";
 export * from "./jwt.ts";
 export * from "./jwt-verify.ts";
