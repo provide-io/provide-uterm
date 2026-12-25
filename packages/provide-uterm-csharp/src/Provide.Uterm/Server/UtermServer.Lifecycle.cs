@@ -85,7 +85,7 @@ public sealed partial class UtermServer
     {
         BaseAddress = app.Urls.FirstOrDefault();
         MarkReady();
-        StartApprovalSweep();
+        StartSweeps();
         await StartAutoStartSessionsAsync(cancellationToken).ConfigureAwait(false);
     }
 
@@ -165,7 +165,7 @@ public sealed partial class UtermServer
         // is still up, and stopping them first means nothing is mid-delivery
         // against a half-disposed server.
         await ShutdownWebhooksAsync().ConfigureAwait(false);
-        await StopApprovalSweepAsync().ConfigureAwait(false);
+        await StopSweepsAsync().ConfigureAwait(false);
         if (_app is not null)
         {
             // Disposing says nothing to what waits for the end, unlike stopping.

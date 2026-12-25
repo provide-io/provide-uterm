@@ -116,7 +116,7 @@ internal static class SettingTable
             ["enabled_by_default"] = Applied(Flag),
             ["directory"] = Applied(PathText),
             ["max_bytes"] = Applied(Whole) with { Check = v => (long)v >= 0 ? null : $"recording.max_bytes must be >= 0 (0 = unlimited), got: {v}" },
-            ["retention_s"] = Refused(Whole, "it deletes no old recording", 0L)
+            ["retention_s"] = Applied(Whole)
                 with { Check = v => (long)v >= 0 ? null : $"recording.retention_s must be >= 0 (0 = keep indefinitely), got: {v}" },
             ["control_channel_mode"] = Applied(Choice("exclude", "wire")),
             ["redact_sensitive"] = Applied(Flag),

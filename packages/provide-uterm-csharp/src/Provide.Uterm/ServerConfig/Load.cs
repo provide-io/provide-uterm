@@ -125,6 +125,7 @@ public static class ConfigLoader
         Take<bool>(t, "enabled_by_default", v => r.EnabledByDefault = v);
         Take<string>(t, "directory", v => r.Directory = v);
         Take<long>(t, "max_bytes", v => r.MaxBytes = v);
+        Take<long>(t, "retention_s", v => r.RetentionS = v);
         Take<string>(t, "control_channel_mode", v => r.ControlChannelMode = v);
         Take<bool>(t, "redact_sensitive", v => r.RedactSensitive = v);
         Take<string>(t, "store_type", v => r.StoreType = v);

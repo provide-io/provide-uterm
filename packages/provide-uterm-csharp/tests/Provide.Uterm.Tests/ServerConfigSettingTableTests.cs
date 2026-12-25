@@ -317,12 +317,15 @@ public sealed class ServerConfigSettingTableTests
             [recording]
             enabled_by_default = "yes"
             max_bytes = 99999999999
+            retention_s = 86400
             """);
         Assert.Equal(["s1 s1 shell", "s2 s2 shell"], config.Sessions.Select(one => $"{one.SessionId} {one.DisplayName} {one.ConnectorType}"));
         Assert.Equal(23L, config.Sessions[0].ConnectorConfig["port"]);
         Assert.Equal(["vm-1", "vm-3", null], config.GraphicalTargets.Select(one => one.Config.GetValueOrDefault("vm_name")));
         Assert.Equal((8123, int.MinValue, int.MaxValue), (config.Server.Port, config.Server.MaxSessions, config.MaxConnectionsPerPrincipal));
-        Assert.Equal((true, 99999999999), (config.Recording.EnabledByDefault, config.Recording.MaxBytes));
+        Assert.Equal(
+            (true, 99999999999, 86400),
+            (config.Recording.EnabledByDefault, config.Recording.MaxBytes, config.Recording.RetentionS));
     }
 
     [Fact]
@@ -330,7 +333,6 @@ public sealed class ServerConfigSettingTableTests
     {
         var config = Load("""
             [recording]
-            retention_s = 60
             store_type = "webhook"
             webhook_url = "https://elsewhere.example"
             [audit]
@@ -338,8 +340,7 @@ public sealed class ServerConfigSettingTableTests
             chain_file = "/x"
             """);
         Assert.Equal(
-            "recording.retention_s: the C# server does not implement this setting: it deletes no old recording\n"
-            + "recording.store_type: the C# server does not implement this value: it serves local, memory, null\n"
+            "recording.store_type: the C# server does not implement this value: it serves local, memory, null\n"
             + "audit.chain_enabled: the C# server does not implement this setting: it keeps no audit chain",
             Assert.Throws<ArgumentException>(() => ServerFactory.CreateFromConfig(config)).Message);
     }

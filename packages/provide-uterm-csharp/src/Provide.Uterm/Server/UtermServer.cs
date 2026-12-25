@@ -49,6 +49,9 @@ public sealed class ServerDeps
     /// </summary>
     internal TimeSpan? ApprovalSweepInterval { get; init; }
 
+    /// <summary>How often old recordings are looked for. Null is the 300 s of the reference.</summary>
+    internal TimeSpan? RecordingSweepInterval { get; init; }
+
     /// <summary>Internal deterministic seam for post-registration setup-failure tests.</summary>
     internal Func<Task>? BrowserSetupHook { get; init; }
     /// <summary>Internal deterministic seam observing consumed WebSocket fragments.</summary>
