@@ -16,7 +16,7 @@ use super::webhook_delivery::{Address, Courier, Ended, SharedCourier};
 use super::webhook_guard::WebhookGuard;
 use crate::hub::{new_real_clock, MetricFn, SharedClock, Subscription, TermHub};
 use crate::server::{ServerCore, WebhookManager, WebhookRejected, WebhookRequest};
-use crate::serverauth::{Resolver, SystemResolver};
+use crate::serverauth::{Resolver, SystemResolver, Trace};
 use crate::serverconfig::{is_loopback_host, UtermServerConfig};
 use crate::tunnel;
 
@@ -268,7 +268,9 @@ impl WebhookManager for WebhookRegistry {
             };
             let courier = Arc::clone(&self.courier);
             let entries = Arc::downgrade(&self.entries);
+            let trace = Trace::current();
             self.hub.spawn_background(async move {
+                let _entered = trace.enter();
                 run(courier, address, events, unregistered, entries).await;
                 drop(alive);
             });

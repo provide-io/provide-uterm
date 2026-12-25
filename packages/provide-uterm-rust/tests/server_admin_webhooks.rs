@@ -278,6 +278,43 @@ async fn a_delivery_is_signed_over_its_exact_bytes() {
     rig.server.stop().await;
 }
 
+/// A trace goes on from whoever registered a webhook to whoever it reaches.
+#[tokio::test]
+async fn a_delivery_belongs_to_the_trace_it_was_asked_for_in() {
+    let mut receiver = Receiver::start(|_| status(200)).await;
+    let rig = rig(config(), Names::of(&[])).await;
+    let trace = format!("00-{}-{}-01", "4b".repeat(16), "c7".repeat(8));
+    let zeros = format!("00-{}-{}-01", "0".repeat(32), "0".repeat(16));
+    let (trace, zeros) = (trace.as_str(), zeros.as_str());
+    let bearer = format!("Bearer {}", rig.server.tokens.operator);
+    for (sent, delivered) in [
+        (Some(trace), Some(trace)),
+        // What is no trace is not made one, and none lasts past its request.
+        (Some(zeros), None),
+        (Some("00-short-1-01"), None),
+        (None, None),
+    ] {
+        let mut headers = vec![
+            ("Authorization", bearer.as_str()),
+            ("Content-Type", "application/json"),
+        ];
+        headers.extend(sent.map(|sent| ("traceparent", sent)));
+        let body = json!({"url": receiver.url("/")}).to_string();
+        let path = "/api/sessions/demo/webhooks";
+        let reply = rig.server.raw("POST", path, &headers, &body).await;
+        assert_eq!(reply.status, 200, "{}", reply.body);
+        // Again and again, not only the first time.
+        for _ in 0..2 {
+            rig.publish(json!({"type": "x"}));
+            let got = receiver.next().await;
+            assert_eq!(got.header("traceparent"), delivered, "{sent:?}");
+        }
+        let id = reply.json()["webhook_id"].as_str().unwrap().to_owned();
+        assert!(rig.webhooks.unregister(&id).await);
+    }
+    rig.server.stop().await;
+}
+
 /// Go `TestWebhookDeliveryPatternFiltersEvents`.
 #[tokio::test]
 async fn only_what_was_asked_for_is_delivered() {

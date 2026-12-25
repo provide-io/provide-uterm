@@ -35,6 +35,7 @@ mod revocation;
 mod roles;
 mod security_headers;
 mod signing;
+mod trace;
 mod validate;
 mod webhook_authz;
 mod webhook_idp;
@@ -74,6 +75,7 @@ pub use revocation::{
 pub use roles::{filter_known_roles, roles_from_value, Role, RoleError};
 pub use security_headers::resolve_security_headers;
 pub use signing::{build_webhook_signature, verify_webhook_signature, WEBHOOK_SIGNATURE_MAX_AGE_S};
+pub(crate) use trace::Trace;
 pub use validate::{
     validate_auth_config, validate_environment_profile, validate_security_config, validate_startup,
     StartupError, MIN_SECRET_CHARS,
