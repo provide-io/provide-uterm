@@ -27,7 +27,7 @@ import (
 	"github.com/creack/pty"
 	xterm "golang.org/x/term"
 
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/session"
@@ -321,24 +321,16 @@ func (nanSnapshotConnector) Snapshot() session.Snapshot {
 }
 
 func TestLastSnapshotReportsUnencodableSnapshot(t *testing.T) {
-	r := registryWithConn(t, nanSnapshotConnector{newFakeConnector()})
+	r := newTestRegistry(t)
+	r.connect = func(context.Context, serverconfig.SessionDefinition) (connectors.Connector, error) {
+		return nanSnapshotConnector{newFakeConnector()}, nil
+	}
+	if _, err := r.StartSession(context.Background(), "provide-shell"); err != nil {
+		t.Fatalf("start: %v", err)
+	}
 	snap, err := r.LastSnapshot(context.Background(), "provide-shell")
 	if err == nil || snap != nil {
 		t.Fatalf("LastSnapshot = %v, %v; want an encode error", snap, err)
-	}
-}
-
-// A watch whose clock reads past the deadline reports a timeout without
-// waiting, even with the bus live.
-func TestWatchSessionEventsDeadlineAlreadyPassed(t *testing.T) {
-	r := registryWithConn(t, newFakeConnector())
-	r.SetEventBus(hub.NewEventBus(hub.EventBusOptions{}))
-	orig := watchUntil
-	watchUntil = func(time.Time) time.Duration { return 0 }
-	t.Cleanup(func() { watchUntil = orig })
-	res, err := r.WatchSessionEvents(context.Background(), "provide-shell", server.WatchParams{})
-	if err != nil || res["timed_out"] != true {
-		t.Fatalf("watch = %v, %v; want timed_out", res, err)
 	}
 }
 

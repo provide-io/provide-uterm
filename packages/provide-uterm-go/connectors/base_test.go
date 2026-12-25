@@ -9,7 +9,6 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestBaseStartStopHandleInput(t *testing.T) {
@@ -64,33 +63,6 @@ func TestBaseStartStopHandleInput(t *testing.T) {
 	}
 }
 
-func TestBaseEventsCapturesRawOutput(t *testing.T) {
-	ctx := context.Background()
-	c, ft := newFakeConnector("open")
-	if err := c.Start(ctx); err != nil {
-		t.Fatalf("Start: %v", err)
-	}
-	defer func() { _ = c.Stop(ctx) }()
-
-	ft.inbound <- []byte("banner text\r\n")
-	// Wait for the reader goroutine to observe the chunk.
-	if _, err := c.Session().WaitForUpdate(ctx, time.Second); err != nil {
-		t.Fatalf("WaitForUpdate: %v", err)
-	}
-
-	events := c.Events()
-	if len(events) == 0 {
-		t.Fatal("expected a buffered term event")
-	}
-	last := events[len(events)-1]
-	if last["type"] != "term" {
-		t.Fatalf("expected type=term, got %v", last["type"])
-	}
-	if data, _ := last["data"].(string); !strings.Contains(data, "banner text") {
-		t.Fatalf("event missing raw output: %q", data)
-	}
-}
-
 func TestBaseSetModeControlClearAnalysis(t *testing.T) {
 	ctx := context.Background()
 	c, _ := newFakeConnector("hijack")
@@ -125,12 +97,9 @@ func TestBaseSetModeControlClearAnalysis(t *testing.T) {
 		t.Fatal("SetMode should reject invalid mode")
 	}
 
-	// Clear resets buffered events and the screen.
+	// Clear resets the screen.
 	if err := c.Clear(); err != nil {
 		t.Fatalf("Clear: %v", err)
-	}
-	if len(c.Events()) != 0 {
-		t.Fatal("Clear should drop buffered events")
 	}
 
 	analysis := c.Analysis()
@@ -167,16 +136,6 @@ func TestClearWhileOutputArrives(t *testing.T) {
 	}
 	if screen := c.Snapshot().Screen; strings.TrimSpace(screen) != "" {
 		t.Errorf("screen after Clear = %q", screen)
-	}
-}
-
-func TestOnRawRingCap(t *testing.T) {
-	c, _ := newFakeConnector("open")
-	for i := 0; i < maxEvents+50; i++ {
-		c.onRaw(nil, []byte("x"))
-	}
-	if got := len(c.Events()); got != maxEvents {
-		t.Fatalf("event ring should cap at %d, got %d", maxEvents, got)
 	}
 }
 

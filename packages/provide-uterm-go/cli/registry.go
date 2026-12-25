@@ -96,8 +96,6 @@ type SessionRegistryImpl struct {
 	// captureSocketMode is pam.capture_socket_mode: the permissions every
 	// capture session's socket is bound with, however the session was made.
 	captureSocketMode int
-	// eventBus is the hub EventBus for long-poll events/watch (optional).
-	eventBus *hub.EventBus
 	// hub, managerURL and workerToken are the hub link a started session
 	// attaches itself to; bridgeCtx bounds the worker bridges' lifetime. All
 	// four are wired once by SetHubLink (registry_worker.go) and are nil/empty
@@ -134,21 +132,6 @@ func NewSessionRegistry(cfg *serverconfig.UtermServerConfig) *SessionRegistryImp
 		r.seed(def)
 	}
 	return r
-}
-
-// SetEventBus wires the hub EventBus so WatchSessionEvents can long-poll.
-// Safe to call once after NewSessionRegistry (server boot).
-func (r *SessionRegistryImpl) SetEventBus(bus *hub.EventBus) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.eventBus = bus
-}
-
-// EventBus returns the wired EventBus, or nil.
-func (r *SessionRegistryImpl) EventBus() *hub.EventBus {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.eventBus
 }
 
 // seed inserts a definition as a fresh entry (stopped, per-def input mode).

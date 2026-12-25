@@ -233,8 +233,6 @@ func buildServerFromConfig(
 	tunnelStore := tunnel.NewMemStore()
 
 	registry := NewSessionRegistry(cfg)
-	// Long-poll events/watch uses the same EventBus as SSE.
-	registry.SetEventBus(bus)
 	// Every started session attaches itself to this hub as a worker, dialing
 	// back into this same server on public_base_url — the reference's
 	// HostedSessionRuntime arrangement, and what gives the hijack routes a

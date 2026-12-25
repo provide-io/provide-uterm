@@ -99,9 +99,10 @@ type webhookEntry struct {
 	id         string
 	sessionID  string
 	url        string
-	eventTypes []string // nil = every event type
-	pattern    string   // "" = no text filter
-	secret     string   // "" = unsigned
+	eventTypes []string       // nil = every event type
+	pattern    string         // "" = no text filter
+	secret     string         // "" = unsigned
+	view       *hub.EventView // nil = no output policy; the bus matches the pattern
 
 	// stop tears down the bus subscription and releases the delivery loop.
 	stop func()
@@ -193,7 +194,7 @@ func (m *WebhookRegistry) ValidatePattern(pattern string) error {
 // route to have done it: this is the only entry point, so it is the only place
 // the invariant can be guaranteed.
 func (m *WebhookRegistry) Register(
-	sessionID, url string, eventTypes []string, pattern, secret string,
+	sessionID, url string, eventTypes []string, pattern, secret string, view *hub.EventView,
 ) (map[string]any, error) {
 	if err := m.ValidateURL(url); err != nil {
 		return nil, err
@@ -210,6 +211,7 @@ func (m *WebhookRegistry) Register(
 		eventTypes: eventTypes,
 		pattern:    pattern,
 		secret:     secret,
+		view:       view,
 	}
 	if err := m.subscribe(e); err != nil {
 		return nil, err
@@ -235,7 +237,7 @@ func (m *WebhookRegistry) subscribe(e *webhookEntry) error {
 		return nil
 	}
 	var patternPtr *string
-	if e.pattern != "" {
+	if e.pattern != "" && e.view == nil {
 		patternPtr = &e.pattern
 	}
 	sub, remove, err := m.bus.Watch(e.sessionID, e.eventTypes, patternPtr)
@@ -268,9 +270,26 @@ func (m *WebhookRegistry) deliveryLoop(e *webhookEntry, sub *hub.Subscription, d
 			if event == nil {
 				return // worker-disconnected sentinel
 			}
-			m.deliver(e, event)
+			if event = m.shown(e, event); event != nil {
+				m.deliver(e, event)
+			}
 		}
 	}
+}
+
+// shown returns event as whoever registered e may see it, or nil when there is
+// nothing to send: it does not match, or the output policy cannot be asked and
+// what must be hidden is not known.
+func (m *WebhookRegistry) shown(e *webhookEntry, event map[string]any) map[string]any {
+	if e.view == nil {
+		return event
+	}
+	shown, err := e.view.Show(context.Background(), event)
+	if err != nil {
+		m.logger.Warn("webhook_output_policy_failed", "webhook_id", e.id, "error", err)
+		return nil
+	}
+	return shown
 }
 
 // deliver runs the delivery-time guard then POSTs. This is where §4 lives: the

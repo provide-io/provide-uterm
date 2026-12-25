@@ -18,6 +18,7 @@ const (
 	hubOperationFailed  = "hub operation did not complete"
 	sessionCreateFailed = "session could not be created"
 	annotationFailed    = "annotation could not be recorded"
+	eventsFailed        = "session events could not be read"
 )
 
 // hideError logs err under event (with attrs) and answers with the fixed msg,

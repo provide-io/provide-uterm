@@ -227,20 +227,8 @@ func TestSessionControlBodyAndRegistryErrors(t *testing.T) {
 		t.Fatalf("analyze err: %d", rec.Code)
 	}
 	ts.reg.analysisErr = nil
-	// Events registry error → 404.
-	ts.reg.eventsErr = errors.New("no runtime")
-	if rec := ts.do("GET", "/api/sessions/s1/events", "", adminHeaders()); rec.Code != http.StatusNotFound {
-		t.Fatalf("events err: %d", rec.Code)
-	}
-	ts.reg.eventsErr = nil
-	// Watch registry error + event_types query param → 404.
-	ts.reg.watchErr = errors.New("no runtime")
-	if rec := ts.do("GET", "/api/sessions/s1/events/watch?event_types=a,b&pattern=x", "", adminHeaders()); rec.Code != http.StatusNotFound {
-		t.Fatalf("watch err: %d", rec.Code)
-	}
-	ts.reg.watchErr = nil
 	// Watch success with event_types param.
-	if rec := ts.do("GET", "/api/sessions/s1/events/watch?event_types=a,b", "", adminHeaders()); rec.Code != http.StatusOK {
+	if rec := ts.do("GET", "/api/sessions/s1/events/watch?timeout_ms=100&event_types=a,b", "", adminHeaders()); rec.Code != http.StatusOK {
 		t.Fatalf("watch ok: %d", rec.Code)
 	}
 }

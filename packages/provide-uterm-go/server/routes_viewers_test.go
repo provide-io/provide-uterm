@@ -431,12 +431,15 @@ func TestAFullCutoffTableAnswers429(t *testing.T) {
 func TestALongPollInFlightWhenItsViewerIsRevokedAnswers403(t *testing.T) {
 	ts := newTestServer(t, nil)
 	ts.reg.add("bb", "owner1", "public")
-	ts.reg.watchHook = func() { _, _ = ts.srv.deps.Authz.RevokeShareViewers("bb", ts.srv.deps.Clock.Wall()) }
-	rec := ts.do("GET", "/api/sessions/bb/events/watch", "", flat(headers("share:bb:blackbetty:7", "viewer", 100)))
+	timer := time.AfterFunc(50*time.Millisecond, func() {
+		_, _ = ts.srv.deps.Authz.RevokeShareViewers("bb", ts.srv.deps.Clock.Wall())
+	})
+	defer timer.Stop()
+	rec := ts.do("GET", "/api/sessions/bb/events/watch?timeout_ms=500", "", flat(headers("share:bb:blackbetty:7", "viewer", 100)))
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("revoked mid-poll: %d %s", rec.Code, rec.Body.String())
 	}
-	if rec := ts.do("GET", "/api/sessions/bb/events/watch", "", adminHeaders()); rec.Code != http.StatusOK {
+	if rec := ts.do("GET", "/api/sessions/bb/events/watch?timeout_ms=100", "", adminHeaders()); rec.Code != http.StatusOK {
 		t.Fatalf("admin poll: %d", rec.Code)
 	}
 }

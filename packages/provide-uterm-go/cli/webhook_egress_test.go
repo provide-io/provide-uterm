@@ -365,7 +365,7 @@ func TestLoopbackDeliveryRefusedWhileSessionHoldsLiveTunnelShare(t *testing.T) {
 	tunnelID := mintTunnelShare(t, b)
 	registerWebhookFor(t, b, tunnelID, dest)
 
-	b.registry.EventBus().Enqueue(tunnelID, map[string]any{"type": "output", "data": map[string]any{}})
+	b.hub.EventBus().Enqueue(tunnelID, map[string]any{"type": "output", "data": map[string]any{}})
 
 	// The refusal is what the operator sees, so the counter is the assertion —
 	// and it also serialises the check: once it has ticked, the delivery
@@ -407,7 +407,7 @@ func TestLoopbackDeliveryProceedsWithoutALiveTunnelShare(t *testing.T) {
 		registerWebhookFor(t, b, tunnelID, dest)
 		expire(t, b, tunnelID)
 
-		b.registry.EventBus().Enqueue(tunnelID, map[string]any{"type": "output", "data": map[string]any{}})
+		b.hub.EventBus().Enqueue(tunnelID, map[string]any{"type": "output", "data": map[string]any{}})
 		select {
 		case got := <-received:
 			if got["session_id"] != tunnelID {
@@ -462,7 +462,7 @@ func TestEgressProxyCarriesEveryWebhook(t *testing.T) {
 	if status, body := registerWebhook(t, b, "http://hook.invalid/in"); status != http.StatusOK {
 		t.Fatalf("register = %d %v", status, body)
 	}
-	b.registry.EventBus().Enqueue(egressSessionID, map[string]any{"type": "output"})
+	b.hub.EventBus().Enqueue(egressSessionID, map[string]any{"type": "output"})
 	if status, body := call(t, b, http.MethodGet, "/api/sessions/"+egressSessionID+"/recording", nil); status != http.StatusOK {
 		t.Fatalf("recording = %d %v", status, body)
 	}

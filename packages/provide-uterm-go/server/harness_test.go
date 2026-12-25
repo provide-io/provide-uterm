@@ -76,14 +76,8 @@ type fakeRegistry struct {
 	controlErr  error
 	snapErr     error
 	analysisErr error
-	eventsErr   error
-	watchErr    error
-	// watchHook runs while a long-poll waits (a revoke landing mid-poll).
-	watchHook func()
-	analysis  map[string]any
-	snapshot  map[string]any
-	events    []map[string]any
-	watch     map[string]any
+	analysis    map[string]any
+	snapshot    map[string]any
 	// created / stopped / deleted capture create/stop/delete calls for the PAM
 	// integration tests.
 	created []map[string]any
@@ -221,29 +215,6 @@ func (f *fakeRegistry) AnalyzeSession(_ context.Context, id string) (map[string]
 
 func (f *fakeRegistry) LastSnapshot(context.Context, string) (map[string]any, error) {
 	return f.snapshot, f.snapErr
-}
-
-func (f *fakeRegistry) Events(context.Context, string, int) ([]map[string]any, error) {
-	if f.eventsErr != nil {
-		return nil, f.eventsErr
-	}
-	if f.events == nil {
-		return []map[string]any{}, nil
-	}
-	return f.events, nil
-}
-
-func (f *fakeRegistry) WatchSessionEvents(context.Context, string, WatchParams) (map[string]any, error) {
-	if f.watchHook != nil {
-		f.watchHook()
-	}
-	if f.watchErr != nil {
-		return nil, f.watchErr
-	}
-	if f.watch == nil {
-		return map[string]any{}, nil
-	}
-	return f.watch, nil
 }
 
 func (f *fakeRegistry) AnnotateSession(context.Context, string, Annotation) (float64, int, error) {

@@ -156,51 +156,6 @@ func (s *Server) handleSessionSnapshot(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, snap)
 }
 
-func (s *Server) handleSessionEvents(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.readableSession(w, r)
-	if !ok {
-		return
-	}
-	limit := queryInt(r, "limit", 100, 1, 500)
-	events, err := s.deps.Registry.Events(r.Context(), id, limit)
-	if err != nil {
-		detailError(w, http.StatusNotFound, "unknown session: "+id)
-		return
-	}
-	writeJSON(w, http.StatusOK, events)
-}
-
-func (s *Server) handleWatchSessionEvents(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.readableSession(w, r)
-	if !ok {
-		return
-	}
-	pattern, ok := watchPattern(w, r)
-	if !ok {
-		return
-	}
-	p := WatchParams{
-		TimeoutMS: queryInt(r, "timeout_ms", 5000, 100, 30000),
-		MaxEvents: queryInt(r, "max_events", 50, 1, 200),
-		Pattern:   pattern,
-	}
-	if et := r.URL.Query().Get("event_types"); et != "" {
-		p.EventTypes = splitCSV(et)
-	}
-	result, err := s.deps.Registry.WatchSessionEvents(r.Context(), id, p)
-	if err != nil {
-		detailError(w, http.StatusNotFound, "unknown session: "+id)
-		return
-	}
-	// The cutoff was checked when the poll started; a revoke during the wait
-	// must not still get one batch of events out.
-	if s.deps.Authz.ShareViewerRevoked(principalOf(r), id) {
-		detailError(w, http.StatusForbidden, "insufficient privileges")
-		return
-	}
-	writeJSON(w, http.StatusOK, result)
-}
-
 func (s *Server) handleAnnotateSession(w http.ResponseWriter, r *http.Request) {
 	id, _, ok := s.gatedSession(w, r, "session.control.update")
 	if !ok {

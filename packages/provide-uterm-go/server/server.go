@@ -39,7 +39,9 @@ import (
 type WebhookManager interface {
 	ValidateURL(url string) error
 	ValidatePattern(pattern string) error
-	Register(sessionID, url string, eventTypes []string, pattern, secret string) (map[string]any, error)
+	// Register adds a webhook. view is how whoever registers it may see the
+	// session's events, pattern included; nil when no output policy applies.
+	Register(sessionID, url string, eventTypes []string, pattern, secret string, view *hub.EventView) (map[string]any, error)
 	ListWebhooks(sessionID string) []map[string]any
 	GetWebhook(webhookID string) (map[string]any, bool)
 	Unregister(webhookID string) bool

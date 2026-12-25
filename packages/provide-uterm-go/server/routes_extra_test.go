@@ -114,7 +114,7 @@ type fakeWebhooks struct {
 
 func (f *fakeWebhooks) ValidateURL(string) error     { return f.urlErr }
 func (f *fakeWebhooks) ValidatePattern(string) error { return f.patErr }
-func (f *fakeWebhooks) Register(sessionID, url string, et []string, pattern, _ string) (map[string]any, error) {
+func (f *fakeWebhooks) Register(sessionID, url string, et []string, pattern, _ string, _ *hub.EventView) (map[string]any, error) {
 	if f.regErr != nil {
 		return nil, f.regErr
 	}

@@ -102,12 +102,6 @@ func (r *simpleRegistry) AnalyzeSession(context.Context, string) (map[string]any
 func (r *simpleRegistry) LastSnapshot(context.Context, string) (map[string]any, error) {
 	return nil, nil
 }
-func (r *simpleRegistry) Events(context.Context, string, int) ([]map[string]any, error) {
-	return nil, nil
-}
-func (r *simpleRegistry) WatchSessionEvents(context.Context, string, server.WatchParams) (map[string]any, error) {
-	return map[string]any{}, nil
-}
 func (r *simpleRegistry) AnnotateSession(_ context.Context, _ string, _ server.Annotation) (float64, int, error) {
 	return float64(time.Now().UnixNano()) / 1e9, 1, nil
 }

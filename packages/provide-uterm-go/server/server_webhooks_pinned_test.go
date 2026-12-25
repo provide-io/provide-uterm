@@ -175,7 +175,7 @@ func TestWebhookDNSTimeoutCorpus(t *testing.T) {
 			allowed = time.Until(deadline)
 			return nil, errors.New("not today")
 		}, nil)})
-	if _, err := m.Register("s1", "https://hook.example/in", nil, "", ""); err == nil {
+	if _, err := m.Register("s1", "https://hook.example/in", nil, "", "", nil); err == nil {
 		t.Error("a name nobody resolved was registered")
 	}
 	assertAbout(t, "registration", allowed, recorded["registration_s"])

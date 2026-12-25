@@ -255,6 +255,10 @@ func (s *Server) handleHijackEvents(w http.ResponseWriter, r *http.Request) {
 	limit := queryInt(r, "limit", 200, 1, 2000)
 	data := s.deps.Hub.GetHijackEventsData(workerID, hijackID, hs, afterSeq, limit)
 	rows, _ := data["rows"].([]map[string]any)
+	rows, ok = s.redactedEvents(w, r, workerID, rows)
+	if !ok {
+		return
+	}
 	freshExpires, _ := data["fresh_expires"].(float64)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":               true,

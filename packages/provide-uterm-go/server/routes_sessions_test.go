@@ -133,13 +133,11 @@ func TestSessionReadOps(t *testing.T) {
 	ts.reg.add("s1", "admin1", "public")
 	ts.reg.analysis = map[string]any{"foo": "bar"}
 	ts.reg.snapshot = map[string]any{"screen": "hi"}
-	ts.reg.events = []map[string]any{{"seq": 1.0}}
-	ts.reg.watch = map[string]any{"events": []any{}}
 
 	for _, path := range []string{
 		"/api/sessions/s1/snapshot",
 		"/api/sessions/s1/events",
-		"/api/sessions/s1/events/watch",
+		"/api/sessions/s1/events/watch?timeout_ms=100",
 	} {
 		rec := ts.do("GET", path, "", adminHeaders())
 		if rec.Code != http.StatusOK {
