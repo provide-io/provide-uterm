@@ -86,7 +86,7 @@ class _FetchMixin:
         def _admit(self) -> None: ...
         async def resolve_principal(self, request: Any) -> tuple[Any, Response | None]: ...
         async def browser_role_for_request(self, request: Any) -> str: ...
-        async def browser_subject_for_request(self, request: Any) -> str | None: ...
+        async def may_read_session(self, request: Any, role: str) -> bool: ...
         def _register_socket(self, ws: Any, role: str) -> None: ...
         def _restore_state(self) -> None: ...
         def ws_key(self, ws: Any) -> str: ...
@@ -306,20 +306,12 @@ class _FetchMixin:
                     )
                 browser_role = await self.browser_role_for_request(request)
                 # Enforce session visibility before upgrading browser WebSockets.
-                # Only browser sockets carry a JWT and require visibility checks.
-                visibility = str(self.meta.get("visibility") or "private")
-                if visibility != "public" and browser_role != "admin":
-                    subject = await self.browser_subject_for_request(request)
-                    owner = self.meta.get("owner")
-                    permitted = subject is not None and subject == owner
-                    if not permitted and visibility == "operator":
-                        permitted = browser_role == "operator"
-                    if not permitted:
-                        return Response(
-                            json.dumps({"error": "forbidden"}),
-                            status=403,
-                            headers={"content-type": "application/json"},
-                        )
+                if not await self.may_read_session(request, browser_role):
+                    return Response(
+                        json.dumps({"error": "forbidden"}),
+                        status=403,
+                        headers={"content-type": "application/json"},
+                    )
 
             self._admit()
             client, server = WebSocketPair.new().object_values()

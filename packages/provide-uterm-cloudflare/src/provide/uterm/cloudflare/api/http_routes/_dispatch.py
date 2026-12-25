@@ -25,25 +25,10 @@ if TYPE_CHECKING:
 async def _check_session_visibility(runtime: RuntimeProtocol, request: object) -> object | None:
     """Return a 403 Response if the caller cannot access the session, or None.
 
-    Mirrors the FastAPI ``can_read_session`` policy:
-
-    * ``public``   — any authenticated caller may read (JWT already validated).
-    * ``operator`` — requires operator or admin role (or session ownership).
-    * ``private``  — requires session ownership or admin role.
-
-    A session that nobody described is private and has no owner.
+    Who can is what the hosted server's ``can_read_session`` says; see
+    ``SessionRuntime.may_read_session``.
     """
-    visibility = str(runtime.meta.get("visibility") or "private")
-    if visibility == "public":
-        return None
-    role = await runtime.browser_role_for_request(request)
-    if role == "admin":
-        return None
-    subject = await runtime.browser_subject_for_request(request)
-    owner = runtime.meta.get("owner")
-    if subject is not None and subject == owner:
-        return None
-    if visibility == "operator" and role == "operator":
+    if await runtime.may_read_session(request, await runtime.browser_role_for_request(request)):
         return None
     return json_response({"error": "forbidden"}, status=403)
 

@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
+from cf_reader_double import Reader
 from provide.uterm.api_routes import API_ROUTES, RouteScope
 from provide.uterm.cloudflare.api.http_routes import route_http
 from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
@@ -23,7 +24,7 @@ class _Request:
         self._body = json.dumps(body or {})
 
 
-class _Runtime:
+class _Runtime(Reader):
     def __init__(self) -> None:
         self.worker_id = "session-1"
         self.meta = {"visibility": "public", "owner": "owner"}
