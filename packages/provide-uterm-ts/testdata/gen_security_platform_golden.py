@@ -13,6 +13,12 @@
   is the account the child drops to, ``error`` refuses the start, and both null
   means the child runs as the server's own user — the outcome reserved for a
   config that names nobody, and never the reading of a falsy value.
+* ``agent_ids``: whether the manager will spawn under an id. The id names a log
+  file and is an argument to the worker, so only a plain word is taken.
+* ``agent_stop``: which process a kill signals first. ``spawned_pid`` is the
+  child the manager started (null after a restart, or if it never started one)
+  and ``reported_pid`` the number the worker posted about itself, which is
+  never signalled.
 
 # uv-package: provide-uterm-platform
 
@@ -27,10 +33,16 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import signal
+import tempfile
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
+from provide.uterm.manager.config import ManagerConfig
+from provide.uterm.manager.core import AgentManager
+from provide.uterm.manager.models import AgentStatusBase
+from provide.uterm.manager.process_impl import AgentProcessManager
 from provide.uterm.pty import uid_map
 from provide.uterm.pty.connector import PTYConnector
 
@@ -78,6 +90,37 @@ SPAWN_CASES: list[tuple[str, dict[str, Any]]] = [
     ("a run-as of the string zero", {"run_as": "0"}),
     ("an empty run-as", {"run_as": ""}),
     ("a run-as uid of zero", {"run_as_uid": 0}),
+]
+
+AGENT_IDS: list[str] = [
+    "agent_001",
+    "worker-a",
+    "_",
+    "7",
+    "A",
+    "",
+    "..",
+    "../escape",
+    "a/b",
+    "a\\b",
+    "/abs",
+    " agent_001",
+    "agent_001\n",
+    "agent.001",
+    "-agent",
+    "--config",
+    "a\x00b",
+    "agent\u00e9",
+    "agent_\u0661",
+]
+
+# (name, the pid the manager spawned, the pid the worker reported)
+STOP_CASES: list[tuple[str, int | None, int]] = [
+    ("both agree", 77, 77),
+    ("the worker reports another process", 77, 4242),
+    ("the worker reports nothing", 77, 0),
+    ("nothing spawned, a pid reported", None, 4242),
+    ("nothing spawned, nothing reported", None, 0),
 ]
 
 
@@ -140,6 +183,43 @@ async def _spawn_case(name: str, config: dict[str, Any]) -> dict[str, Any]:
     return record
 
 
+async def _agent_id_case(agent_id: str) -> dict[str, Any]:
+    with tempfile.TemporaryDirectory() as directory:
+        config = Path(directory) / "agent.yaml"
+        config.write_text("worker_type: default\n", encoding="utf-8")
+        manager = AgentManager(ManagerConfig(state_file=""))
+        worker = mock.Mock(worker_module="worker")
+        processes = AgentProcessManager(manager, worker_registry={"default": worker}, log_dir=directory)
+        with mock.patch.object(processes, "_spawn_process", return_value=mock.Mock(pid=77)):
+            try:
+                await processes.spawn_agent(str(config), agent_id)
+            except RuntimeError:
+                return {"id": agent_id, "accepted": False}
+    return {"id": agent_id, "accepted": True}
+
+
+async def _stop_case(name: str, spawned: int | None, reported: int) -> dict[str, Any]:
+    manager = AgentManager(ManagerConfig(state_file=""))
+    processes = AgentProcessManager(manager)
+    manager.agents["agent_001"] = AgentStatusBase(agent_id="agent_001", pid=reported, state="running")
+    if spawned is not None:
+        manager.processes["agent_001"] = mock.Mock(pid=spawned)
+    with (
+        mock.patch.object(os, "getpgid", side_effect=lambda pid: pid),
+        mock.patch.object(os, "killpg") as killpg,
+    ):
+        await processes.kill_agent("agent_001")
+    return {
+        "name": name,
+        "spawned_pid": spawned,
+        "reported_pid": reported,
+        "signalled": [
+            {"pid": pid, "signal": signal.Signals(sent).name} for pid, sent in (c.args for c in killpg.mock_calls)
+        ],
+        "state": manager.agents["agent_001"].state,
+    }
+
+
 def main() -> None:
     with (
         mock.patch.object(uid_map.pwd, "getpwnam", _getpwnam),
@@ -149,6 +229,8 @@ def main() -> None:
             "passwd": {name: {"uid": uid, "gid": gid} for name, (uid, gid) in PASSWD.items()},
             "uid_map": [_uid_case(*case) for case in UID_CASES],
             "pty_spawn": [asyncio.run(_spawn_case(*case)) for case in SPAWN_CASES],
+            "agent_ids": [asyncio.run(_agent_id_case(agent_id)) for agent_id in AGENT_IDS],
+            "agent_stop": [asyncio.run(_stop_case(*case)) for case in STOP_CASES],
         }
     OUT.write_text(json.dumps(corpus, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"wrote {OUT}")

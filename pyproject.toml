@@ -1057,6 +1057,7 @@ pytest_add_cli_args_test_selection = [
     "packages/provide-uterm-platform/tests/manager/manager/test_process_additional.py",
     "packages/provide-uterm-platform/tests/manager/manager/test_process_extra.py",
     "packages/provide-uterm-platform/tests/manager/manager/test_process_worker_token_scope.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_process_authority.py",
     "packages/provide-uterm-platform/tests/manager/manager/test_coverage_process.py",
     "packages/provide-uterm-platform/tests/manager/manager/test_coverage_process_windows.py",
     "packages/provide-uterm-platform/tests/manager/manager/test_coverage_monitor.py",

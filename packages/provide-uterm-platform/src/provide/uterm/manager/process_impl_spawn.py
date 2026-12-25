@@ -28,6 +28,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -45,6 +46,11 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+# An agent id names a log file and is an argument to the worker, so it is a plain
+# word: nothing that is a path, and no leading dash for the worker to read as an
+# option.
+_AGENT_ID_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]*")
+
 __all__ = [
     "_build_preexec_rlimit_fn",
     "_spawn_platform_kwargs",
@@ -55,6 +61,8 @@ __all__ = [
 
 
 async def spawn_agent(self: AgentProcessManager, config_path: str, agent_id: str) -> str:
+    if not _AGENT_ID_RE.fullmatch(agent_id):
+        raise RuntimeError(f"Invalid agent id: {agent_id!r}")
     self.note_agent_id(agent_id)
     if agent_id not in self.manager.agents and len(self.manager.agents) >= self.manager.max_agents:
         raise RuntimeError(f"Max agents ({self.manager.max_agents}) reached")
@@ -209,32 +217,27 @@ async def _stop_process_tree(
     self: AgentProcessManager,
     *,
     agent_id: str,
-    process: subprocess.Popen[bytes] | None = None,
-    pid: int | None = None,
+    process: subprocess.Popen[bytes] | None,
     timeout_s: float = _STOP_TIMEOUT_S,
 ) -> None:
-    resolved_pid = self._resolve_stop_pid(process, pid)
-    if resolved_pid <= 0:
-        return
+    """Terminate a worker this manager started, and everything in its group.
 
+    The only pid ever signalled is the one ``Popen`` returned. An agent record
+    carries a pid too, but the worker reports that one about itself, so it is
+    for display: signalling it would let any worker aim the manager's SIGKILL
+    at another process group.
+    """
     if process is None:
-        if os.name == "nt":
-            with contextlib.suppress(OSError, RuntimeError):
-                await self._taskkill_process_tree(resolved_pid)
-        else:
-            with contextlib.suppress(OSError, ProcessLookupError):
-                self._signal_posix_process_group(resolved_pid, signal.SIGKILL)
-        logger.warning("agent_force_killed", agent_id=agent_id)
         return
 
     if os.name == "nt":
         # On Windows, terminate() only kills the immediate process, leaving
         # grandchildren running.  taskkill /T /F kills the whole job tree.
         with contextlib.suppress(OSError, RuntimeError):
-            await self._taskkill_process_tree(resolved_pid)
+            await self._taskkill_process_tree(process.pid)
     else:
         with contextlib.suppress(OSError, ProcessLookupError):
-            self._signal_posix_process_group(resolved_pid, signal.SIGTERM)
+            self._signal_posix_process_group(process.pid, signal.SIGTERM)
 
     try:
         await self._wait_for_process_exit(process, timeout_s)
@@ -245,7 +248,7 @@ async def _stop_process_tree(
 
     if os.name != "nt":
         with contextlib.suppress(OSError, ProcessLookupError):
-            self._signal_posix_process_group(resolved_pid, signal.SIGKILL)
+            self._signal_posix_process_group(process.pid, signal.SIGKILL)
     with contextlib.suppress(TimeoutError, OSError, RuntimeError):
         await self._wait_for_process_exit(process, 1.0)
     logger.warning("agent_force_killed", agent_id=agent_id)

@@ -468,7 +468,7 @@ mutant = "provide.uterm.server.routes.pages.x__is_secure_request__mutmut_10"
 reason = "forwarded_proto default mutation: the default is read only when the x-forwarded-proto header is absent, and its sole consumer (a substring-of-https test) treats empty / str-of-None / xxxx identically -- all fall through to the url.scheme check. Equivalent."
 
 # ---------------------------------------------------------------------------
-# manager/process_impl.py (AgentProcessManager) — 14 documented equivalents.
+# manager/process_impl.py (AgentProcessManager) — 12 documented equivalents.
 # Residual after the test_process_*.py + test_coverage_*.py suites + the dedicated
 # test_process_kill_part0*.py kill-suite (each <500 LOC). All NON-equivalent mutants
 # are killed (664/664). On CI exactly one of these equivalents may surface as a
@@ -495,26 +495,18 @@ reason = "getattr(config, 'auth_worker_token_env_var', <default>): ManagerConfig
 # _stop_process_tree was extracted into the sibling process_impl_spawn.py as a
 # module-level function (see the process_impl.py split), so its mutmut mutants are
 # now named with module-function mangling (x__stop_process_tree__mutmut_N) under
-# the process_impl_spawn module path; the trailing numbers + reasons are unchanged.
+# the process_impl_spawn module path; the trailing numbers count that function's own mutants.
 [[equivalent]]
-mutant = "provide.uterm.manager.process_impl_spawn.x__stop_process_tree__mutmut_20"
+mutant = "provide.uterm.manager.process_impl_spawn.x__stop_process_tree__mutmut_13"
+reason = "contextlib.suppress(OSError, ProcessLookupError) -> (OSError,): ProcessLookupError is a subclass of OSError, so suppressing OSError already catches it — identical."
+
+[[equivalent]]
+mutant = "provide.uterm.manager.process_impl_spawn.x__stop_process_tree__mutmut_34"
 reason = "contextlib.suppress(OSError, ProcessLookupError) -> (OSError,): ProcessLookupError is a subclass of OSError, so suppressing OSError already catches it — identical."
 
 [[equivalent]]
 mutant = "provide.uterm.manager.process_impl_spawn.x__stop_process_tree__mutmut_42"
-reason = "contextlib.suppress(OSError, ProcessLookupError) -> (OSError,): ProcessLookupError is a subclass of OSError, so suppressing OSError already catches it — identical."
-
-[[equivalent]]
-mutant = "provide.uterm.manager.process_impl_spawn.x__stop_process_tree__mutmut_63"
-reason = "contextlib.suppress(OSError, ProcessLookupError) -> (OSError,): ProcessLookupError is a subclass of OSError, so suppressing OSError already catches it — identical."
-
-[[equivalent]]
-mutant = "provide.uterm.manager.process_impl_spawn.x__stop_process_tree__mutmut_71"
 reason = "contextlib.suppress(TimeoutError, OSError, RuntimeError) -> (OSError, RuntimeError): TimeoutError is a subclass of OSError (Python 3.10+), so it is still suppressed by OSError — behaviorally identical."
-
-[[equivalent]]
-mutant = "provide.uterm.manager.process_impl.xǁAgentProcessManagerǁkill_agent__mutmut_16"
-reason = "getattr(agent, 'pid', 0) -> getattr(agent, 'pid', None): when agent is None, int(getattr(None,'pid',None) or 0) == int(getattr(None,'pid',0) or 0) == 0; when agent is present its pid attribute is read directly — identical."
 
 [[equivalent]]
 mutant = "provide.uterm.manager.process_impl.xǁAgentProcessManagerǁmonitor_processes__mutmut_12"

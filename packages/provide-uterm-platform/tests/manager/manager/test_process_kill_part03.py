@@ -104,26 +104,6 @@ class TestKillAgentResidualKills:
     ``_stop_process_tree`` — so pid is ALWAYS None on these paths.
     """
 
-    async def test_unknown_agent_forwards_pid_none(self, pm):
-        # mutmut_17: getattr(agent, "pid") drops the default -> AttributeError on
-        # the None agent. mutmut_20: default 1 -> fallback_pid 1 -> pid=1.
-        with patch.object(pm, "_stop_process_tree", new_callable=AsyncMock) as stop:
-            await pm.kill_agent("ghost-unknown")
-        stop.assert_awaited_once()
-        assert stop.await_args.kwargs["pid"] is None
-
-    async def test_live_process_forwards_pid_none(self, pm, manager):
-        # mutmut_23: ``else 0`` -> ``else 1`` makes fallback_pid 1 (and pid=1)
-        # when a live process exists; original keeps pid=None (process carries it).
-        manager.processes["agent_007"] = make_mock_proc(pid=999)
-        manager.agents["agent_007"] = manager._agent_status_class(
-            agent_id="agent_007", pid=999, config="c", state="running"
-        )
-        with patch.object(pm, "_stop_process_tree", new_callable=AsyncMock) as stop:
-            await pm.kill_agent("agent_007")
-        stop.assert_awaited_once()
-        assert stop.await_args.kwargs["pid"] is None
-
 
 # ---- timeout-class kills: infinite-loop / runaway-sleep mutants ----
 

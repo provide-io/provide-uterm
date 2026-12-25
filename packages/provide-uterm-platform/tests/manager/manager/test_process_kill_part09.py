@@ -72,36 +72,9 @@ class TestStopProcessTreeKills2:
     patching targets ``process_impl_spawn``.
     """
 
-    # --- guard: resolved_pid <= 0 ------------------------------------------
-    async def test_none_nt_suppress_second_none_raises_on_runtime(self, pm):
-        """mutmut_13: none-nt suppress (OSError, None); RuntimeError -> TypeError on mutant."""
-        import provide.uterm.manager.process_impl_spawn as pi
-
-        log = MagicMock()
-        with (
-            patch.object(pi.os, "name", "nt"),
-            patch.object(pm, "_taskkill_process_tree", AsyncMock(side_effect=RuntimeError("x"))),
-            patch.object(pi, "logger", log),
-        ):
-            await pm._stop_process_tree(agent_id="a", process=None, pid=31)
-        log.warning.assert_called_once_with("agent_force_killed", agent_id="a")
-
-    async def test_none_nt_suppress_drop_runtime_propagates(self, pm):
-        """mutmut_15: none-nt suppress (OSError,) no longer catches RuntimeError."""
-        import provide.uterm.manager.process_impl_spawn as pi
-
-        log = MagicMock()
-        with (
-            patch.object(pi.os, "name", "nt"),
-            patch.object(pm, "_taskkill_process_tree", AsyncMock(side_effect=RuntimeError("x"))),
-            patch.object(pi, "logger", log),
-        ):
-            await pm._stop_process_tree(agent_id="a", process=None, pid=32)
-        log.warning.assert_called_once_with("agent_force_killed", agent_id="a")
-
     # --- final force-kill section (after first wait times out) -------------
     async def test_final_posix_sigkill_args(self, pm):
-        """mutmut_64: final _signal_posix_process_group(resolved_pid, SIGKILL)."""
+        """mutmut_64: final _signal_posix_process_group(process.pid, SIGKILL)."""
         from unittest.mock import call
 
         import provide.uterm.manager.process_impl_spawn as pi

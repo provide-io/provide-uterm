@@ -113,6 +113,7 @@ PROCESS_MANAGER_MUTATION_TESTS: Final[tuple[str, ...]] = (
     "packages/provide-uterm-platform/tests/manager/manager/test_process_additional.py",
     "packages/provide-uterm-platform/tests/manager/manager/test_process_extra.py",
     "packages/provide-uterm-platform/tests/manager/manager/test_process_worker_token_scope.py",
+    "packages/provide-uterm-platform/tests/manager/manager/test_process_authority.py",
     "packages/provide-uterm-platform/tests/manager/manager/test_coverage_process.py",
     "packages/provide-uterm-platform/tests/manager/manager/test_coverage_process_windows.py",
     "packages/provide-uterm-platform/tests/manager/manager/test_coverage_monitor.py",

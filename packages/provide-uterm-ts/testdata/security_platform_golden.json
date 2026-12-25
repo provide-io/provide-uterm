@@ -1,4 +1,134 @@
 {
+  "agent_ids": [
+    {
+      "accepted": true,
+      "id": "agent_001"
+    },
+    {
+      "accepted": true,
+      "id": "worker-a"
+    },
+    {
+      "accepted": true,
+      "id": "_"
+    },
+    {
+      "accepted": true,
+      "id": "7"
+    },
+    {
+      "accepted": true,
+      "id": "A"
+    },
+    {
+      "accepted": false,
+      "id": ""
+    },
+    {
+      "accepted": false,
+      "id": ".."
+    },
+    {
+      "accepted": false,
+      "id": "../escape"
+    },
+    {
+      "accepted": false,
+      "id": "a/b"
+    },
+    {
+      "accepted": false,
+      "id": "a\\b"
+    },
+    {
+      "accepted": false,
+      "id": "/abs"
+    },
+    {
+      "accepted": false,
+      "id": " agent_001"
+    },
+    {
+      "accepted": false,
+      "id": "agent_001\n"
+    },
+    {
+      "accepted": false,
+      "id": "agent.001"
+    },
+    {
+      "accepted": false,
+      "id": "-agent"
+    },
+    {
+      "accepted": false,
+      "id": "--config"
+    },
+    {
+      "accepted": false,
+      "id": "a\u0000b"
+    },
+    {
+      "accepted": false,
+      "id": "agent\u00e9"
+    },
+    {
+      "accepted": false,
+      "id": "agent_\u0661"
+    }
+  ],
+  "agent_stop": [
+    {
+      "name": "both agree",
+      "reported_pid": 77,
+      "signalled": [
+        {
+          "pid": 77,
+          "signal": "SIGTERM"
+        }
+      ],
+      "spawned_pid": 77,
+      "state": "stopped"
+    },
+    {
+      "name": "the worker reports another process",
+      "reported_pid": 4242,
+      "signalled": [
+        {
+          "pid": 77,
+          "signal": "SIGTERM"
+        }
+      ],
+      "spawned_pid": 77,
+      "state": "stopped"
+    },
+    {
+      "name": "the worker reports nothing",
+      "reported_pid": 0,
+      "signalled": [
+        {
+          "pid": 77,
+          "signal": "SIGTERM"
+        }
+      ],
+      "spawned_pid": 77,
+      "state": "stopped"
+    },
+    {
+      "name": "nothing spawned, a pid reported",
+      "reported_pid": 4242,
+      "signalled": [],
+      "spawned_pid": null,
+      "state": "stopped"
+    },
+    {
+      "name": "nothing spawned, nothing reported",
+      "reported_pid": 0,
+      "signalled": [],
+      "spawned_pid": null,
+      "state": "stopped"
+    }
+  ],
   "passwd": {
     "ada": {
       "gid": 1000,
