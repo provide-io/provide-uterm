@@ -247,3 +247,31 @@ func TestNormalizeColors(t *testing.T) {
 		}
 	})
 }
+
+// TestUnicodeDigitTokens pins the reference's Unicode-aware \d. Expected values
+// are provide.uterm.ansi.normalize_colors / upgrade_to_256 /
+// upgrade_to_truecolor on the same input. Pipe codes also match Unicode
+// digits there, but look the literal text up, so they stay verbatim.
+func TestUnicodeDigitTokens(t *testing.T) {
+	tests := []struct{ in, normalized, to256, trueColor string }{
+		{"{F\u0661\u0662\u0663}", "\x1b[38;5;123m", "{F\u0661\u0662\u0663}", "{F\u0661\u0662\u0663}"},
+		{"{P\u0663}", "\x1b[33m", "{F184}", "\x1b[38;2;215;215;0m"},
+		{"{B\uff11\uff12}", "\x1b[48;5;12m", "{B\uff11\uff12}", "{B\uff11\uff12}"},
+		{"{F1\u0662}", "\x1b[38;5;12m", "{F1\u0662}", "{F1\u0662}"},
+		{"{T\U0001d7ce}", "\x1b[40m", "{B0}", "\x1b[48;2;0;0;0m"},
+		{"{P\u0661\u0666}", "\x1b[30m", "{F0}", "\x1b[38;2;0;0;0m"},
+		{"{F\u00b2}", "{F\u00b2}", "{F\u00b2}", "{F\u00b2}"},
+		{"|\u0661\u0662", "|\u0661\u0662", "|\u0661\u0662", "|\u0661\u0662"},
+	}
+	for _, tt := range tests {
+		if got := NormalizeColors(tt.in); got != tt.normalized {
+			t.Errorf("NormalizeColors(%+q) = %+q, want %+q", tt.in, got, tt.normalized)
+		}
+		if got := UpgradeTo256(tt.in, nil); got != tt.to256 {
+			t.Errorf("UpgradeTo256(%+q) = %+q, want %+q", tt.in, got, tt.to256)
+		}
+		if got := UpgradeToTruecolor(tt.in, nil); got != tt.trueColor {
+			t.Errorf("UpgradeToTruecolor(%+q) = %+q, want %+q", tt.in, got, tt.trueColor)
+		}
+	}
+}

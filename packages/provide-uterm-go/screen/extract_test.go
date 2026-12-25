@@ -7,7 +7,9 @@ package screen
 
 import (
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestExtractMenuOptionsDefault(t *testing.T) {
@@ -224,4 +226,97 @@ func TestExtractKeyValuePairs(t *testing.T) {
 			t.Errorf("got %v, want empty", got)
 		}
 	})
+}
+
+// backtrackMenuOptions is the default pattern matched by literal backtracking,
+// the way Python's re does it. It is cubic, and serves as the oracle for the
+// linear scan.
+func backtrackMenuOptions(screen string) []MenuOption {
+	options := []MenuOption{}
+	rs := []rune(screen)
+	n := len(rs)
+	lookahead := func(p int) bool {
+		q := p
+		for q < n && isPySpace(rs[q]) {
+			q++
+		}
+		return (q < n && isMenuOpener(rs[q])) || p == n || (p == n-1 && rs[p] == '\n')
+	}
+	match := func(i, wsStart, wsEnd int) int {
+		for start := wsEnd; start > wsStart; start-- {
+			for d := start + 1; d <= n; d++ {
+				if c := rs[d-1]; isMenuOpener(c) || c == '\n' {
+					break
+				}
+				if lookahead(d) {
+					if desc := pyStrip(string(rs[start:d])); desc != "" {
+						options = append(options, MenuOption{Key: string(rs[i+1]), Description: desc})
+					}
+					return d
+				}
+			}
+		}
+		return i + 1
+	}
+	for i := 0; i < n; {
+		if !isMenuOpener(rs[i]) || i+2 >= n || !isMenuKey(rs[i+1]) || !isMenuCloser(rs[i+2]) {
+			i++
+			continue
+		}
+		wsEnd := i + 3
+		for wsEnd < n && isPySpace(rs[wsEnd]) {
+			wsEnd++
+		}
+		i = match(i, i+3, wsEnd)
+	}
+	return options
+}
+
+// TestExtractMenuOptionsMatchesBacktracking compares the scan with the oracle
+// on every tail of up to six symbols from the alphabet that matters.
+func TestExtractMenuOptionsMatchesBacktracking(t *testing.T) {
+	symbols := []string{" ", "x", "\n", "<", "[B]"}
+	var walk func(text string, depth int)
+	walk = func(text string, depth int) {
+		if got, want := ExtractMenuOptions(text, ""), backtrackMenuOptions(text); !reflect.DeepEqual(got, want) {
+			t.Fatalf("ExtractMenuOptions(%q) = %v, want %v", text, got, want)
+		}
+		if depth == 0 {
+			return
+		}
+		for _, s := range symbols {
+			walk(text+s, depth-1)
+		}
+	}
+	walk("<A>", 6)
+}
+
+func FuzzExtractMenuOptions(f *testing.F) {
+	for _, seed := range []string{"<A> Move  [B] Buy", "<A>   x\ny", "(1)\u00a0\n", "<A> x \n"} {
+		f.Add(seed)
+	}
+	f.Fuzz(func(t *testing.T, text string) {
+		if len(text) > 256 {
+			t.Skip("the oracle is cubic")
+		}
+		if got, want := ExtractMenuOptions(text, ""), backtrackMenuOptions(text); !reflect.DeepEqual(got, want) {
+			t.Fatalf("ExtractMenuOptions(%q) = %v, want %v", text, got, want)
+		}
+	})
+}
+
+// TestExtractMenuOptionsLongWhitespaceRun: backtracking takes ~n^3/6 steps on
+// this input, which at this size would run for hours.
+func TestExtractMenuOptionsLongWhitespaceRun(t *testing.T) {
+	const n = 50_000
+	done := make(chan []MenuOption, 1)
+	go func() { done <- ExtractMenuOptions("<A>"+strings.Repeat(" ", n)+"x\ny", "") }()
+	select {
+	case got := <-done:
+		if len(got) != 0 {
+			t.Fatalf("got %d options, want none", len(got))
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("menu extraction is super-linear in a whitespace run")
+	}
 }

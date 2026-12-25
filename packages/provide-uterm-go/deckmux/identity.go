@@ -9,9 +9,10 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
-	"sort"
-	"strconv"
+	"encoding/json"
 	"strings"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/ctrlmsg"
 )
 
 // ResolvedIdentity mirrors provide.uterm.auth.ResolvedIdentity: an opaque,
@@ -22,25 +23,23 @@ type ResolvedIdentity struct {
 	Fingerprint string
 }
 
-// supportedIdentityVersions is the frozenset of understood identity-frame
-// protocol versions; unknown versions are ignored (forward-compat).
-var supportedIdentityVersions = map[int]struct{}{1: {}}
-
 // ParseIdentityFrame extracts a ResolvedIdentity from a control-channel frame,
 // mirroring _identity.parse_identity_frame. It returns nil when the frame is
 // not an "identity" message, the version is not understood, the subject is
 // missing/empty/non-string, or (when expectedSecret is non-empty) the HMAC
 // signature is missing or invalid. Malformed claims downgrade to an empty map
 // rather than rejecting the identity.
+//
+// The signature covers the claims and version as Python prints them, where 3 and
+// 3.0 differ. Decode the frame with json.Decoder.UseNumber, as
+// controlchannel.Decoder does: a plain decode turns both into float64(3), which
+// is read as Python's float 3.0.
 func ParseIdentityFrame(frame map[string]any, expectedSecret []byte) *ResolvedIdentity {
 	if s, _ := frame["type"].(string); s != "identity" {
 		return nil
 	}
 	version, ok := identityVersion(frame["version"])
 	if !ok {
-		return nil
-	}
-	if _, supported := supportedIdentityVersions[version]; !supported {
 		return nil
 	}
 	subject, ok := frame["subject"].(string)
@@ -61,8 +60,11 @@ func ParseIdentityFrame(frame map[string]any, expectedSecret []byte) *ResolvedId
 			return nil
 		}
 		transport, _ := frame["transport"].(string)
-		claimsStr := pythonCompactJSON(claims)
-		canonical := strconv.Itoa(version) + ":" + subject + ":" + fingerprint + ":" + transport + ":" + claimsStr
+		claimsStr, err := ctrlmsg.CanonicalJSON(claims)
+		if err != nil {
+			return nil
+		}
+		canonical := version + ":" + subject + ":" + fingerprint + ":" + transport + ":" + claimsStr
 		mac := hmac.New(sha256.New, expectedSecret)
 		mac.Write([]byte(canonical))
 		expected := hex.EncodeToString(mac.Sum(nil))
@@ -145,20 +147,28 @@ func IdentityAsPrincipal(identity *ResolvedIdentity) IdentityPrincipal {
 // Private helpers
 // ---------------------------------------------------------------------------
 
-// identityVersion coerces a frame's "version" value to an int, accepting the
-// int and float64 forms JSON decoding may produce.
-func identityVersion(v any) (int, bool) {
+// identityVersion returns a frame's "version" as Python's f-string prints it in
+// the signed text, and whether it is the one understood version, 1. Unknown
+// versions are ignored (forward-compat). Python tests membership in {1}, and
+// 1 == 1.0 == True there, so all three are accepted and print differently.
+func identityVersion(v any) (string, bool) {
 	switch n := v.(type) {
+	case bool:
+		return "True", n
 	case int:
-		return n, true
+		return "1", n == 1
 	case int64:
-		return int(n), true
+		return "1", n == 1
 	case float64:
-		if n == float64(int(n)) {
-			return int(n), true
+		return "1.0", n == 1
+	case json.Number:
+		if n == "1" {
+			return "1", true
 		}
+		f, err := n.Float64()
+		return "1.0", err == nil && f == 1
 	}
-	return 0, false
+	return "", false
 }
 
 // firstNonempty returns the first non-empty string among values.
@@ -190,116 +200,4 @@ func nameFromSubject(subject string) string {
 	}
 	_, tail, _ := strings.Cut(subject, ":")
 	return strings.TrimSpace(tail)
-}
-
-// pythonCompactJSON serializes v the way Python's
-// json.dumps(v, sort_keys=True, separators=(",", ":")) does (ensure_ascii,
-// sorted object keys, no whitespace) so the HMAC canonical string matches the
-// signer byte-for-byte.
-func pythonCompactJSON(v any) string {
-	var b strings.Builder
-	encodePyJSON(&b, v)
-	return b.String()
-}
-
-func encodePyJSON(b *strings.Builder, v any) {
-	switch val := v.(type) {
-	case nil:
-		b.WriteString("null")
-	case bool:
-		if val {
-			b.WriteString("true")
-		} else {
-			b.WriteString("false")
-		}
-	case string:
-		encodePyString(b, val)
-	case int:
-		b.WriteString(strconv.Itoa(val))
-	case int64:
-		b.WriteString(strconv.FormatInt(val, 10))
-	case float64:
-		if val == float64(int64(val)) {
-			b.WriteString(strconv.FormatInt(int64(val), 10))
-		} else {
-			b.WriteString(strconv.FormatFloat(val, 'g', -1, 64))
-		}
-	case []any:
-		b.WriteByte('[')
-		for i, e := range val {
-			if i > 0 {
-				b.WriteByte(',')
-			}
-			encodePyJSON(b, e)
-		}
-		b.WriteByte(']')
-	case map[string]any:
-		keys := make([]string, 0, len(val))
-		for k := range val {
-			keys = append(keys, k)
-		}
-		sort.Strings(keys)
-		b.WriteByte('{')
-		for i, k := range keys {
-			if i > 0 {
-				b.WriteByte(',')
-			}
-			encodePyString(b, k)
-			b.WriteByte(':')
-			encodePyJSON(b, val[k])
-		}
-		b.WriteByte('}')
-	default:
-		b.WriteString("null")
-	}
-}
-
-// encodePyString writes a JSON string escaped the way Python json.dumps does
-// with ensure_ascii=True: short escapes for the common controls, \uXXXX for
-// other control chars and all non-ASCII (surrogate pairs above U+FFFF).
-func encodePyString(b *strings.Builder, s string) {
-	b.WriteByte('"')
-	for _, r := range s {
-		switch r {
-		case '"':
-			b.WriteString(`\"`)
-		case '\\':
-			b.WriteString(`\\`)
-		case '\n':
-			b.WriteString(`\n`)
-		case '\r':
-			b.WriteString(`\r`)
-		case '\t':
-			b.WriteString(`\t`)
-		case '\b':
-			b.WriteString(`\b`)
-		case '\f':
-			b.WriteString(`\f`)
-		default:
-			switch {
-			case r < 0x20:
-				writeUnicodeEscape(b, r)
-			case r < 0x7f:
-				b.WriteRune(r)
-			default:
-				if r > 0xffff {
-					r -= 0x10000
-					writeUnicodeEscape(b, 0xd800+(r>>10))
-					writeUnicodeEscape(b, 0xdc00+(r&0x3ff))
-				} else {
-					writeUnicodeEscape(b, r)
-				}
-			}
-		}
-	}
-	b.WriteByte('"')
-}
-
-func writeUnicodeEscape(b *strings.Builder, r rune) {
-	const hexDigits = "0123456789abcdef"
-	b.WriteString(`\u`)
-	b.WriteByte(hexDigits[(r>>12)&0xf])
-	b.WriteByte(hexDigits[(r>>8)&0xf])
-	b.WriteByte(hexDigits[(r>>4)&0xf])
-	b.WriteByte(hexDigits[r&0xf])
 }

@@ -169,8 +169,12 @@ func (s *Screen) ClearTabStop(how int) {
 }
 
 // SaveCursor pushes the cursor position, attributes, charset state and
-// origin/wrap modes onto the savepoint stack (DECSC).
+// origin/wrap modes onto the savepoint stack (DECSC), dropping the oldest once
+// maxSavepoints are held.
 func (s *Screen) SaveCursor() {
+	if len(s.savepoints) == maxSavepoints {
+		s.savepoints = append(s.savepoints[:0], s.savepoints[1:]...)
+	}
 	s.savepoints = append(s.savepoints, savepoint{
 		cursor:  s.cursor,
 		g0:      s.g0Charset,

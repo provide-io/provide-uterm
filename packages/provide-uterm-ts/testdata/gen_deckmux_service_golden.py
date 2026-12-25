@@ -207,6 +207,60 @@ async def _scenario_updates() -> dict[str, Any]:
     }
 
 
+# Fields of an owner's presence_update, as wire text. The reference stores each
+# value as sent and broadcasts it back; it checks only selection and pin.
+UPDATE_FIELDS = [
+    '"scroll_line": 3.7',
+    '"scroll_line": "abc"',
+    '"scroll_line": null',
+    '"total_lines": [1, "a"]',
+    '"cols": true',
+    '"rows": {"a": 1}',
+    '"typing": 1',
+    '"typing": 0',
+    '"typing": "yes"',
+    '"typing": ""',
+    '"typing": null',
+    '"typing": []',
+    '"typing": {}',
+    '"typing": [0]',
+    '"typing": {"a": 1}',
+    '"typing": true',
+    '"scroll_range": [1, 2]',
+    '"scroll_range": []',
+    '"scroll_range": "a\\u00e9\\ud834\\udd1e"',
+    '"scroll_range": {"b": 1, "a": 2}',
+    '"scroll_range": null',
+    '"scroll_range": 5',
+    '"scroll_range": 1.5',
+    '"scroll_range": true',
+    '"selection": [1]',
+    '"selection": {}',
+]
+
+
+async def _record_update_wire(fields: str) -> dict[str, Any]:
+    """The broadcast for one update, and whether it cleared the warning."""
+    hub = _Hub()
+    service = DeckMuxPresence(hub)
+    ws = _Socket()
+    await service.on_browser_connect("w1", ws, "operator", _Principal("u1", "Alice"))
+    _wire(hub)
+    service.get_presence_store("w1").set_owner("u1")
+    transfer = service.get_transfer_manager("w1")
+    transfer.check_auto_transfer(25.0, ["u2"])
+    raw = f'{{"type": "presence_update", {fields}}}'
+    raised = None
+    try:
+        await service.handle_message("w1", ws, json.loads(raw), _Principal("u1", "Alice"))
+    except TypeError as exc:
+        # A scroll_range that is not iterable: stored, and then fatal to every
+        # later to_dict of that user. A port refuses it instead.
+        raised = str(exc)
+    warns_again, _ = transfer.check_auto_transfer(25.0, ["u2"])
+    return {"raw": raw, "broadcast": _wire(hub), "raised": raised, "warning_reset": warns_again}
+
+
 async def _scenario_queue() -> dict[str, Any]:
     """Keystrokes from somebody who cannot type yet."""
     hub = _Hub()
@@ -408,6 +462,7 @@ async def _build() -> dict[str, Any]:
     for name, scenario in scenarios.items():
         _reset_uuids()
         recorded[name] = await scenario()
+    recorded["update_wire"] = [await _record_update_wire(fields) for fields in UPDATE_FIELDS]
     return recorded
 
 

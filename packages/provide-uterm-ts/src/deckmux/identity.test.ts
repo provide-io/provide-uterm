@@ -4,6 +4,7 @@
 //
 
 import { describe, expect, it } from "vitest";
+import { type ControlChunk, ControlFrameDecoder } from "../control-channel/index.ts";
 import { loadGolden } from "../testing/golden.ts";
 import {
   identityAsPrincipal,
@@ -26,7 +27,7 @@ interface ParseCase {
 interface IdentityGolden {
   secret: string;
   canonical_example: string;
-  python_boolean_version: boolean;
+  wire: Array<{ raw: string; signed_version: string; accepted: boolean; accepted_unsigned: boolean }>;
   unsorted_claims_signature: string;
   unsigned: ParseCase[];
   signed: ParseCase[];
@@ -77,15 +78,6 @@ describe("reading an identity frame", () => {
     expect(golden.unsigned.find((entry) => entry.name === "no version")?.accepted).toBe(false);
     expect(golden.unsigned.find((entry) => entry.name === "a version as a string")?.accepted).toBe(false);
     expect(golden.unsigned.find((entry) => entry.name === "a non-integral version")?.accepted).toBe(false);
-  });
-
-  it("refuses a boolean version, as the Go port does", () => {
-    // Recorded, deliberately not matched: Python's `True in {1}` is true, so
-    // the reference reads `"version": true` as version 1. Go's
-    // identityVersion accepts only the int and float forms, so the ports
-    // already disagree and this one follows Go.
-    expect(golden.python_boolean_version).toBe(true);
-    expect(parseIdentityFrame({ ...frameFor(golden.unsigned, "a well-formed frame"), version: true })).toBeUndefined();
   });
 
   it("refuses a frame with no usable subject", () => {
@@ -203,6 +195,41 @@ describe("verifying a signed identity frame", () => {
   it("accepts what a correctly signing gateway sends", () => {
     expect(golden.signed.find((entry) => entry.name === "a correctly signed frame")?.accepted).toBe(true);
     expect(parse(golden.signed.find((entry) => entry.name === "a correctly signed frame") as ParseCase)).toBeDefined();
+  });
+});
+
+describe("an identity frame off the wire", () => {
+  /** The frame as a hub receives it: framed, then decoded. */
+  function receive(raw: string): Record<string, unknown> {
+    const length = Buffer.byteLength(raw).toString(16).padStart(8, "0");
+    const [chunk] = new ControlFrameDecoder().feed(`\x10\x02${length}:${raw}`);
+    return (chunk as ControlChunk).control;
+  }
+
+  it.each(golden.wire)("reads $raw as the reference does", (record) => {
+    // 1, 1.0 and true are all version 1 to Python and each signs as printed;
+    // a float claim keeps its point in the signed text.
+    const frame = receive(record.raw);
+    expect({
+      accepted: parseIdentityFrame(frame, golden.secret) !== undefined,
+      accepted_unsigned: parseIdentityFrame(frame) !== undefined,
+    }).toStrictEqual({ accepted: record.accepted, accepted_unsigned: record.accepted_unsigned });
+  });
+
+  it("leaves the numbers of every other frame plain", () => {
+    expect(receive('{"type": "snapshot", "ts": 3.0}')).toStrictEqual({ type: "snapshot", ts: 3 });
+  });
+
+  it("accepts each spelling of version 1 only as it was signed", () => {
+    const accepted = golden.wire.filter((record) => record.accepted && record.raw.includes('"claims": {}'));
+    const spellings = accepted.map(({ raw, signed_version }) => [/"version": ([^,]+)/.exec(raw)?.[1], signed_version]);
+    expect(spellings).toStrictEqual([
+      ["1", "1"],
+      ["1.0", "1.0"],
+      ["1e0", "1.0"],
+      ["true", "True"],
+      ["1", "1"],
+    ]);
   });
 });
 

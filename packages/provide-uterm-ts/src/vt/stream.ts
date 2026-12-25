@@ -15,6 +15,7 @@
  * corrupt the screen far worse than ignoring it.
  */
 
+import { MAX_CSI_PARAM, MAX_CSI_PARAMS } from "./limits.ts";
 import type { Screen } from "./screen.ts";
 
 /**
@@ -66,8 +67,14 @@ export class Stream {
   readonly #screen: Screen;
   readonly #decGraphics: boolean;
   #state: State = "ground";
-  /** Parameter and intermediate bytes accumulated for the current sequence. */
-  #buffer = "";
+  /** The current control sequence's parameters, as they are completed. */
+  #params: number[] = [];
+  /** The parameter being read: its value so far, or nothing if it is empty. */
+  #param: number | undefined;
+  /** Whether a marker inside the parameter ended it, so later digits are not its. */
+  #paramEnded = false;
+  /** Whether the sequence opened with the `?` of a private one. */
+  #private = false;
   /** The slot an `ESC (` or `ESC )` designates into, awaiting its code. */
   #charsetSlot: "(" | ")" = "(";
   /**
@@ -126,11 +133,9 @@ export class Stream {
     switch (char) {
       case ESC:
         this.#state = "escape";
-        this.#buffer = "";
         return;
       case CSI_C1:
-        this.#state = "csi";
-        this.#buffer = "";
+        this.#startCsi();
         return;
       case OSC_C1:
         this.#state = "osc-code";
@@ -183,8 +188,7 @@ export class Stream {
   /** Handle the character after an ESC. */
   #consumeEscape(char: string): void {
     if (char === "[") {
-      this.#state = "csi";
-      this.#buffer = "";
+      this.#startCsi();
       return;
     }
     if (char === "]") {
@@ -228,6 +232,26 @@ export class Stream {
     }
   }
 
+  /** Begin a control sequence with nothing collected. */
+  #startCsi(): void {
+    this.#state = "csi";
+    this.#params = [];
+    this.#param = undefined;
+    this.#paramEnded = false;
+    this.#private = false;
+  }
+
+  /** Complete the current parameter; past the cap it is dropped. */
+  #pushParam(): void {
+    if (this.#params.length < MAX_CSI_PARAMS) {
+      // An empty parameter is zero, which is what makes `ESC [ m` a reset and
+      // `ESC [ H` a home.
+      this.#params.push(this.#param ?? 0);
+    }
+    this.#param = undefined;
+    this.#paramEnded = false;
+  }
+
   /**
    * Accumulate a CSI sequence until its final byte arrives.
    *
@@ -238,8 +262,27 @@ export class Stream {
    * `ESC [ 1 ! b` therefore prints a `b`.
    */
   #consumeCsi(char: string): void {
-    if ((char >= "0" && char <= "9") || char === ";" || char === "?" || char === ">" || char === "<" || char === "=") {
-      this.#buffer += char;
+    if (char >= "0" && char <= "9") {
+      if (!this.#paramEnded) {
+        // Clamped as it is read, so a parameter of any length is one number.
+        this.#param = Math.min((this.#param ?? 0) * 10 + Number(char), MAX_CSI_PARAM);
+      }
+      return;
+    }
+    if (char === ";") {
+      this.#pushParam();
+      return;
+    }
+    if (char === "?" && !this.#private && this.#params.length === 0 && this.#param === undefined) {
+      // The first byte of the sequence.
+      this.#private = true;
+      return;
+    }
+    if (char === "?" || char === ">" || char === "<" || char === "=") {
+      // A marker anywhere else ends the parameter it is in, and one that opens
+      // with a marker has no value at all.
+      this.#param ??= Number.NaN;
+      this.#paramEnded = true;
       return;
     }
     this.#state = "ground";
@@ -269,13 +312,14 @@ export class Stream {
     }
   }
 
-  /** Parse the accumulated parameters and apply the sequence. */
+  /** Complete the parameters and apply the sequence. */
   #dispatchCsi(final: string): void {
-    const isPrivate = this.#buffer.startsWith("?");
-    const body = isPrivate ? this.#buffer.slice(1) : this.#buffer;
-    // An empty parameter is zero, which is what makes `ESC [ m` a reset and
-    // `ESC [ H` a home.
-    const params = body === "" ? [] : body.split(";").map((part) => (part === "" ? 0 : Number.parseInt(part, 10)));
+    const isPrivate = this.#private;
+    // No parameters at all is not the same as one empty parameter.
+    if (this.#params.length > 0 || this.#param !== undefined) {
+      this.#pushParam();
+    }
+    const params = this.#params;
     const first = params[0] ?? 0;
     const screen = this.#screen;
 

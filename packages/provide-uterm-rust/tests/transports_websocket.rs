@@ -396,9 +396,7 @@ async fn dropping_the_transport_closes_the_socket() {
 async fn tls_verifies_the_server() {
     let made = rcgen::generate_simple_self_signed(["127.0.0.1".to_owned()]).unwrap();
     let key = PrivatePkcs8KeyDer::from(made.signing_key.serialize_der());
-    // Reason: deprecated only for lacking post-quantum key exchange.
-    #[allow(deprecated)]
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let config = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .unwrap()
@@ -438,14 +436,15 @@ async fn tls_verifies_the_server() {
     assert_eq!(transport.receive(1, SOON).await.unwrap(), b"secure");
     transport.disconnect().await.unwrap();
 
-    options.ws.extra_roots_pem =
-        b"-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n".to_vec();
-    let error = transport
-        .connect("127.0.0.1", port, &options)
-        .await
-        .unwrap_err();
-    assert!(
-        matches!(error, TransportError::InvalidParameter { .. }),
-        "{error:?}"
-    );
+    // A bundle that holds no usable certificate is an error, not "no CA".
+    let broken = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n";
+    for pem in [broken, "not PEM"] {
+        options.ws.extra_roots_pem = pem.as_bytes().to_vec();
+        let connect = transport.connect("127.0.0.1", port, &options);
+        let error = connect.await.unwrap_err();
+        assert!(
+            matches!(error, TransportError::InvalidParameter { .. }),
+            "{error:?}"
+        );
+    }
 }

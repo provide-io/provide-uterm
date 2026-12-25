@@ -227,7 +227,7 @@ func (p *PamIntegration) createCaptureSession(ctx context.Context, ev pty.PamEve
 		// what gives a single viewer the lease — open would open it to every
 		// viewer at once. With no input path both are inert. (Decision 2.)
 		"input_mode": "hijack",
-		"auto_start":  true,
+		"auto_start": true,
 		// Owned by the PAM login: removed on close, not when the last viewer leaves.
 		"ephemeral":  false,
 		"tags":       []any{"pam", "capture", ev.Username},
