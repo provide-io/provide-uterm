@@ -58,7 +58,6 @@ public sealed class AuthConfig
     public string? WebhookIdpUrl { get; set; }
     public string? WebhookIdpSecret { get; set; }
     public double WebhookIdpTimeoutS { get; set; } = 2.0;
-    public string WebhookIdpOnFailure { get; set; } = "deny";
     /// <summary>Believe only an answer signed with <see cref="WebhookIdpSecret"/>.</summary>
     public bool WebhookIdpRequireSignedResponse { get; set; } = true;
     /// <summary>

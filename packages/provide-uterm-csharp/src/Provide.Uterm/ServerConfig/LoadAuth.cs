@@ -48,7 +48,6 @@ internal static class AuthLoader
         Take<string>(t, "webhook_idp_url", v => a.WebhookIdpUrl = v);
         Take<string>(t, "webhook_idp_secret", v => a.WebhookIdpSecret = v);
         Take<double>(t, "webhook_idp_timeout_s", v => a.WebhookIdpTimeoutS = v);
-        Take<string>(t, "webhook_idp_on_failure", v => a.WebhookIdpOnFailure = v);
         Take<bool>(t, "webhook_idp_require_signed_response", v => a.WebhookIdpRequireSignedResponse = v);
         Take<bool>(t, "webhook_idp_require_response_nonce", v => a.WebhookIdpRequireResponseNonce = v);
         Take<List<object>>(t, "webhook_idp_forward_headers", v => a.WebhookIdpForwardHeaders = Texts(v));

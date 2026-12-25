@@ -85,7 +85,6 @@ internal static class SettingTable
             ["webhook_idp_url"] = Applied(Text),
             ["webhook_idp_secret"] = Applied(Text),
             ["webhook_idp_timeout_s"] = Applied(Number),
-            ["webhook_idp_on_failure"] = Applied(Choice("deny", "viewer")),
             ["webhook_idp_require_signed_response"] = Applied(Flag),
             ["webhook_idp_require_response_nonce"] = Applied(Flag),
             ["webhook_idp_forward_headers"] = Applied(Texts),

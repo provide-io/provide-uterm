@@ -59,7 +59,6 @@ public sealed class StartupAuthTests
     /// <summary>A program that builds its own configuration has no file whose values were checked.</summary>
     [Theory]
     [InlineData("auth.identity_provider: Input should be 'local' or 'webhook'")]
-    [InlineData("auth.webhook_idp_on_failure: Input should be 'deny' or 'viewer'")]
     [InlineData("environment: Input should be 'dev' or 'production'")]
     [InlineData("security.mode: Input should be 'strict' or 'dev'")]
     public void A_configuration_that_was_never_a_file_is_held_to_the_same_values(string refusal)
@@ -68,7 +67,6 @@ public sealed class StartupAuthTests
         switch (refusal[..refusal.IndexOf(':')])
         {
             case "auth.identity_provider": config.Auth.IdentityProvider = "other"; break;
-            case "auth.webhook_idp_on_failure": config.Auth.WebhookIdpOnFailure = "other"; break;
             case "environment": config.Environment = "other"; break;
             default: config.Security.Mode = "other"; break;
         }
@@ -110,7 +108,6 @@ public sealed class StartupAuthTests
     /// <summary>What the rows leave alone.</summary>
     [Theory]
     [InlineData("identity_provider = 'ldap'", "auth.identity_provider: Input should be 'local' or 'webhook'")]
-    [InlineData("webhook_idp_on_failure = 'admin'", "auth.webhook_idp_on_failure: Input should be 'deny' or 'viewer'")]
     [InlineData("identity_provider = 'webhook'\nwebhook_idp_secret = 's'", "auth.webhook_idp_url is required when auth.identity_provider='webhook'")]
     [InlineData("webhook_idp_url = 'ftp://idp.invalid/'", "auth.webhook_idp_url must use http(s)")]
     [InlineData("jwt_jwks_url = 'http://idp.invalid/'", "auth.jwt_jwks_url must use https:// (cleartext http:// is only allowed for loopback hosts)")]

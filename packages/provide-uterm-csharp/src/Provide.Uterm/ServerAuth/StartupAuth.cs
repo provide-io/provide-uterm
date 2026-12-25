@@ -105,11 +105,6 @@ internal static class StartupAuth
             throw new ArgumentException("auth.identity_provider: Input should be 'local' or 'webhook'");
         }
 
-        if (auth.WebhookIdpOnFailure is not ("deny" or "viewer"))
-        {
-            throw new ArgumentException("auth.webhook_idp_on_failure: Input should be 'deny' or 'viewer'");
-        }
-
         SecureUrl.Require(auth.WebhookIdpUrl, "auth.webhook_idp_url");
         SecureUrl.Require(auth.JwtJwksUrl, "auth.jwt_jwks_url");
         if (auth.IdentityProvider == "webhook" && auth.WebhookIdpRequireSignedResponse && IsBlank(auth.WebhookIdpSecret))

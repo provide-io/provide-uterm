@@ -229,7 +229,6 @@ public sealed class WebhookIdentityTests
         Assert.Equal(["viewer"], who.Roles);
         Assert.StartsWith($"webhook_auth_failed url={service.Url.Replace("key=hunter2", "***", StringComparison.Ordinal)} error=", said, StringComparison.Ordinal);
         Assert.Contains(error, said, StringComparison.Ordinal);
-        Assert.EndsWith(" on_failure=deny", said, StringComparison.Ordinal);
         Assert.DoesNotContain("hunter2", said, StringComparison.Ordinal);
     }
 
@@ -247,7 +246,6 @@ public sealed class WebhookIdentityTests
     {
         await using var service = await Service.StartAsync();
         var auth = Asking(service);
-        auth.WebhookIdpOnFailure = "viewer";
         auth.WebhookIdpRequireResponseNonce = kind == "nonce";
         service.Spoil = async context =>
         {
@@ -265,7 +263,6 @@ public sealed class WebhookIdentityTests
         var (who, said) = await AskAsync(auth);
         Assert.Equal("anonymous", who.SubjectId);
         Assert.Contains(error, said, StringComparison.Ordinal);
-        Assert.EndsWith(" on_failure=viewer", said, StringComparison.Ordinal);
         Assert.Single(service.Questions);
     }
 
