@@ -288,9 +288,7 @@ def _parse_event(line: bytes) -> PamEvent | None:
 
     # Process start time in clock ticks (field 22 of /proc/<pid>/stat).
     try:
-        start_ticks = int(data.get("start_ticks") or 0)
-        if start_ticks == 0:
-            start_ticks = None
+        start_ticks = int(data.get("start_ticks") or 0) or None
     except (TypeError, ValueError):
         start_ticks = None
 

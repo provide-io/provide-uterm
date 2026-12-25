@@ -11,6 +11,7 @@ import {
   SERVER_CONFIG_SECTIONS,
   SERVER_CONFIG_TOP_LEVEL,
   TABLE_SECTIONS,
+  validateServerConfig,
 } from "./index.ts";
 
 interface DefaultsGolden {
@@ -56,6 +57,11 @@ describe("the server's default configuration", () => {
     const merged = deepMerge(SERVER_CONFIG_DEFAULTS, { auth: { mode: "header" } });
     expect((merged.auth as Record<string, unknown>).mode).toBe("header");
     expect(JSON.stringify(SERVER_CONFIG_DEFAULTS)).toBe(before);
+  });
+
+  it("is a document the schema accepts", () => {
+    // Every value a document leaves unset is null here, and that is no mistake.
+    expect(validateServerConfig(SERVER_CONFIG_DEFAULTS)).toEqual([]);
   });
 
   it("keeps every default a document does not mention", () => {

@@ -425,6 +425,29 @@ describe("the registry", () => {
     }
   });
 
+  const seeded = loadGolden<{
+    graphical_static_targets: {
+      call: "update" | "delete";
+      tenant: string;
+      target_id: string;
+      error: { code: number; message: string };
+    }[];
+  }>("security_identity_golden.json").graphical_static_targets;
+
+  it("is recorded six ways on seeded targets", () => expect(seeded).toHaveLength(6));
+
+  it.each(seeded)("answers $call of $target_id by $tenant", ({ call, tenant, target_id, error }) => {
+    const registry = new InMemoryGraphicalTargetRegistry(tickingClock());
+    for (const owner of ["acme", "globex"]) {
+      registry.addStatic(makeGraphicalTarget({ targetId: `${owner}-seed`, tenantId: owner, protocol: "memory" }));
+    }
+    const scope: GraphicalTargetScope = { tenantId: tenant, isSystem: false };
+    const target = makeGraphicalTarget({ targetId: target_id, tenantId: tenant, protocol: "memory" });
+    const calls = { update: () => registry.update(scope, target), delete: () => registry.delete(scope, target_id) };
+    // The reference counts its codes from one.
+    expect(outcomeOf(calls[call])).toEqual({ error: golden.error_codes[error.code - 1], message: error.message });
+  });
+
   it("hands back a copy, not the target it holds", () => {
     // A caller that mutated what it was given would rewrite the registry
     // without going through the scope checks.

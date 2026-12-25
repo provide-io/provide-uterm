@@ -78,3 +78,36 @@ export async function redactForRecipient(
   const rules = await outputRules(recipient);
   return rules.length === 0 ? message : redactFrameFields({ ...message, type }, rules);
 }
+
+/** The events that carry what the terminal showed, or somebody's words about it. */
+const CONTENT_EVENT_TYPES: ReadonlySet<unknown> = new Set([...OUTPUT_FRAME_TYPES, "annotation"]);
+
+/** A copy of `event` with its content redacted, as the frame it records would be. */
+function redactEvent(event: Record<string, unknown>, rules: readonly RedactionRule[]): Record<string, unknown> {
+  if (!CONTENT_EVENT_TYPES.has(event.type)) {
+    return event;
+  }
+  const data = event.data as Record<string, unknown>;
+  if (event.type === "annotation") {
+    // No field of one is known to be harmless, so every string in it goes through.
+    return { ...event, data: redactStructure(data, new StreamRedactor(rules).redact) };
+  }
+  const redacted = redactFrameFields({ ...data, type: event.type }, rules);
+  // Only what the event holds: a frame's absent fields come back empty.
+  return { ...event, data: Object.fromEntries(Object.keys(data).map((name) => [name, redacted[name]])) };
+}
+
+/**
+ * Stored events as `recipient` may read them.
+ *
+ * The ring holds one copy for every reader. The policy a live screen is
+ * redacted by for a role is applied here, asked for once for all of them.
+ */
+export async function redactEventsForRecipient(
+  outputRules: OutputRules | undefined,
+  events: Record<string, unknown>[],
+  recipient: OutputRecipient,
+): Promise<Record<string, unknown>[]> {
+  const rules = (await outputRules?.(recipient)) ?? [];
+  return rules.length === 0 ? events : events.map((event) => redactEvent(event, rules));
+}

@@ -4,9 +4,17 @@
 //
 
 import { describe, expect, it } from "vitest";
+import type { RedactionRule } from "../redaction/index.ts";
 import { loadGolden } from "../testing/golden.ts";
 import { FakeLeaseHub, FakeWorkerSocket, session } from "../testing/lease-harness.ts";
-import { HijackLeaseManager, type HijackSession, WorkerRegistry, WorkerTermState } from "./index.ts";
+import {
+  type BrowserRole,
+  HijackLeaseManager,
+  type HijackSession,
+  type OutputRules,
+  WorkerRegistry,
+  WorkerTermState,
+} from "./index.ts";
 
 interface SweepRecord {
   changed: boolean;
@@ -72,16 +80,21 @@ const golden = loadGolden<HubLeaseLifecycleGolden>("hub_lease_golden.json");
 const NOW = golden.now;
 const BROWSER = { id: "browser" };
 const OTHER = { id: "other" };
+/** Who polls for events. */
+const READER = { ws: BROWSER, role: "admin" } as const;
 
 /** A manager over one worker in the shape the case needs. */
-function build(shape?: {
-  owner?: object;
-  ownerExpiresAt?: number;
-  session?: HijackSession;
-  inputMode?: "hijack" | "open";
-}) {
+function build(
+  shape?: {
+    owner?: object;
+    ownerExpiresAt?: number;
+    session?: HijackSession;
+    inputMode?: "hijack" | "open";
+  },
+  policy: { outputRules?: OutputRules } = {},
+) {
   const registry = new WorkerRegistry<WorkerTermState>();
-  const hub = new FakeLeaseHub();
+  const hub = Object.assign(new FakeLeaseHub(), policy);
   hub.now = () => NOW;
   const manager = new HijackLeaseManager({
     registry,
@@ -409,7 +422,7 @@ describe("getEventsData", () => {
     // Order matters: limiting first would return rows the caller has already
     // seen and silently drop the ones it has not.
     const { manager } = withEvents();
-    const data = await manager.getEventsData("w1", "h1", session(NOW + 5), 2, 3);
+    const data = await manager.getEventsData("w1", "h1", session(NOW + 5), 2, 3, READER);
     expect(data.rows.map((row) => row.seq)).toStrictEqual(golden.events.window_seqs);
     expect(data.latestSeq).toBe(golden.events.window_latest_seq);
     expect(data.minEventSeq).toBe(golden.events.window_min_event_seq);
@@ -418,13 +431,13 @@ describe("getEventsData", () => {
 
   it("returns everything when the window is wide", async () => {
     const { manager } = withEvents();
-    const data = await manager.getEventsData("w1", "h1", session(NOW + 5), 0, 100);
+    const data = await manager.getEventsData("w1", "h1", session(NOW + 5), 0, 100, READER);
     expect(data.rows.map((row) => row.seq)).toStrictEqual(golden.events.all_seqs);
   });
 
   it("falls back to the caller's expiry when the hijack id no longer matches", async () => {
     const { manager } = withEvents();
-    const data = await manager.getEventsData("w1", "other", session(NOW + 5), 0, 1);
+    const data = await manager.getEventsData("w1", "other", session(NOW + 5), 0, 1, READER);
     expect(data.freshExpires).toBe(golden.events.stale_fresh_expires);
   });
 
@@ -433,14 +446,86 @@ describe("getEventsData", () => {
     // silently promoted past the caller's cursor.
     const { manager, state } = withEvents();
     state?.events.push({ type: "output" });
-    const data = await manager.getEventsData("w1", "h1", session(NOW + 5), 0, 100);
+    const data = await manager.getEventsData("w1", "h1", session(NOW + 5), 0, 100, READER);
     expect(data.rows.map((row) => row.seq)).toStrictEqual(golden.events.all_seqs);
+  });
+
+  const { published, cases } = loadGolden<{
+    event_readers: {
+      published: { type: string; data: Record<string, unknown> }[];
+      cases: {
+        name: string;
+        role: BrowserRole;
+        policy: Record<string, RedactionRule[]> | null;
+        pattern: string | null;
+        seen: { type: string; data: Record<string, unknown> }[];
+      }[];
+    };
+  }>("security_output_golden.json").event_readers;
+  // This reader takes no pattern, and no other reader is ported.
+  const unfiltered = cases.filter(({ pattern }) => pattern === null);
+  // What is in the ring: as published, and with what storing a screen adds.
+  const stored = unfiltered.find(({ policy }) => policy === null)?.seen ?? [];
+
+  it("is recorded this many ways", () => {
+    expect([unfiltered, cases, stored].map((rows) => rows.length)).toEqual([3, 6, 5]);
+    expect(stored).toMatchObject(published);
+  });
+
+  it.each(unfiltered)("shows $name what its role may read", async ({ role, policy, seen }) => {
+    const asked: unknown[] = [];
+    const { manager, state } = build(
+      { session: session(NOW + 10) },
+      policy === null
+        ? {}
+        : {
+            outputRules: async (to) => {
+              asked.push(to);
+              return policy[to.role ?? ""] ?? [];
+            },
+          },
+    );
+    const ring = stored.map((event, index) => ({ seq: index + 1, ts: NOW, ...structuredClone(event) }));
+    for (const event of ring) {
+      state?.events.push(event);
+    }
+    const before = structuredClone(ring);
+
+    const { rows } = await manager.getEventsData("w1", "h1", session(NOW + 5), 0, 100, { ws: BROWSER, role });
+
+    expect(rows).toEqual(seen.map((event, index) => ({ seq: index + 1, ts: NOW, ...event })));
+    // The ring is every reader's, and the rules are asked for once.
+    expect(ring).toEqual(before);
+    expect(asked).toEqual(policy === null ? [] : [{ workerId: "w1", ws: BROWSER, role }]);
+  });
+
+  it("reads the window at one moment, however long the policy takes", async () => {
+    const { manager, state } = build(
+      {},
+      {
+        outputRules: async () => {
+          (state as WorkerTermState).eventSeq = 2;
+          return [];
+        },
+      },
+    );
+    (state as WorkerTermState).eventSeq = 1;
+    state?.events.push({ seq: 1, type: "term", data: { data: "x" } });
+    expect((await manager.getEventsData("w1", "h1", session(NOW + 5), 0, 100, READER)).latestSeq).toBe(1);
+  });
+
+  it("shows nothing when the policy cannot be read", async () => {
+    const { manager, state } = build({}, { outputRules: async () => Promise.reject(new Error("policy unavailable")) });
+    state?.events.push({ seq: 1, type: "term", data: { data: "x" } });
+    await expect(manager.getEventsData("w1", "h1", session(NOW + 5), 0, 100, READER)).rejects.toThrow(
+      "policy unavailable",
+    );
   });
 
   it("returns an empty window for an unknown worker", async () => {
     const { manager } = build();
     const fallback = session(NOW + 5);
-    const data = await manager.getEventsData("nope", "h1", fallback, 0, 10);
+    const data = await manager.getEventsData("nope", "h1", fallback, 0, 10, READER);
     expect(data).toStrictEqual({
       rows: [],
       latestSeq: 0,

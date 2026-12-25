@@ -108,6 +108,7 @@ export const SECTION_FIELD_SPECS = {
     block_private_connector_targets: "bool",
     metrics_require_auth: "bool",
     default_session_visibility: ["public", "operator", "private"],
+    egress_proxy_url: "str?",
   },
   TunnelConfig: {
     token_ttl_s: "int", // pragma: allowlist secret

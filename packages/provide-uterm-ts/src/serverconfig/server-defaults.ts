@@ -145,6 +145,7 @@ export const SERVER_CONFIG_DEFAULTS: ServerConfigDocument = deepFreeze({
     csp: null,
     default_session_visibility: "public",
     dev_mode_acknowledged: false,
+    egress_proxy_url: null,
     hsts: null,
     metrics_require_auth: false,
     mode: "strict",
