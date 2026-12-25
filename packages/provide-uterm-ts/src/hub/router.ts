@@ -44,6 +44,23 @@ export const STARTUP_BUFFER_MAX_FRAMES = 256;
 /** The screen frame: held and coalesced rather than dropped. */
 export const SNAPSHOT_FRAME_TYPE = "snapshot";
 
+/** Held as the fact that there is one: it says something else to its owner than to the rest. */
+export const HIJACK_STATE_FRAME_TYPE = "hijack_state";
+
+/** Each says all there is to say, so only the newest is worth keeping. */
+const WHOLE_STATE_FRAME_TYPES: ReadonlySet<unknown> = new Set([SNAPSHOT_FRAME_TYPE, HIJACK_STATE_FRAME_TYPE]);
+
+/** What outlives the startup window besides the inspect channel. */
+const HELD_FRAME_TYPES: ReadonlySet<unknown> = new Set([
+  MSG_PRESENCE_SYNC,
+  MSG_PRESENCE_LEAVE,
+  MSG_CONTROL_TRANSFER,
+  SNAPSHOT_FRAME_TYPE,
+  "worker_connected",
+  "worker_disconnected",
+  "input_mode_changed",
+]);
+
 /**
  * Whether `message` must be held for browsers still inside their startup window.
  *
@@ -52,8 +69,12 @@ export const SNAPSHOT_FRAME_TYPE = "snapshot";
  * difference is whether the startup sequence already carries the same thing.
  *
  * A `term` chunk is covered by the `initial_snapshot` the hello hands over, so
- * replaying it would print the screen twice, and `hijack_state` is sent
- * directly during startup. Those are correctly dropped.
+ * replaying it would print the screen twice. It is correctly dropped.
+ *
+ * `hijack_state` is sent directly during startup too, and so are the worker's
+ * presence and the input mode, in the hello. But each says how things were when
+ * it was sent: a hijack that begins between that and the activation was unknown
+ * to the browser until the next change.
  *
  * `snapshot` was dropped on the reasoning that "a newer one supersedes it" —
  * which assumes there IS a newer one. A terminal that emits one burst and then
@@ -71,16 +92,7 @@ export const SNAPSHOT_FRAME_TYPE = "snapshot";
  * one supersedes, frequent enough to crowd out the cap above.
  */
 export function survivesStartupWindow(message: Record<string, unknown>): boolean {
-  if (message._channel === "http") {
-    return true;
-  }
-  const type = message.type;
-  return (
-    type === MSG_PRESENCE_SYNC ||
-    type === MSG_PRESENCE_LEAVE ||
-    type === MSG_CONTROL_TRANSFER ||
-    type === SNAPSHOT_FRAME_TYPE
-  );
+  return message._channel === "http" || HELD_FRAME_TYPES.has(message.type);
 }
 
 /** A browser connection the router can write to. */
@@ -106,6 +118,25 @@ export interface RouterHubCallbacks {
   hasValidRestLease(state: WorkerTermState): boolean;
   /** Drop dead sockets, reporting whether the hijack state changed. */
   removeDeadBrowsers(workerId: string, dead: Set<Connection>): Promise<boolean>;
+}
+
+/** Who holds a worker, as `ws`, which is one of its browsers, is told. */
+export function hijackStateFrame(
+  hub: Pick<RouterHubCallbacks, "isHijacked" | "isDashboardHijackActive" | "hasValidRestLease">,
+  state: WorkerTermState,
+  ws: Connection,
+): Record<string, unknown> {
+  const isRest = hub.hasValidRestLease(state);
+  // A live REST lease is the one that governs the deadline shown; the
+  // dashboard expiry only applies when no REST lease is held.
+  const leaseExpiresAt =
+    isRest && state.hijackSession !== undefined ? state.hijackSession.leaseExpiresAt : state.hijackOwnerExpiresAt;
+  return makeHijackStateFrame({
+    hijacked: hub.isHijacked(state),
+    owner: hijackOwnerLabel(hub.isDashboardHijackActive(state), isRest, state.hijackOwner === ws) ?? null,
+    leaseExpiresAt: monoToWall(leaseExpiresAt) ?? null,
+    inputMode: state.inputMode,
+  }) as unknown as Record<string, unknown>;
 }
 
 /** Construction options for {@link MessageRouter}. */
@@ -253,11 +284,7 @@ export class MessageRouter {
   ): Promise<void> {
     const recipients = this.#recipients(state);
     if (survivesStartupWindow(message)) {
-      for (const ws of state.browsers.keys()) {
-        if (this.#hub.startupPendingBrowsers.has(ws)) {
-          this.#bufferStartupFrame(ws, message);
-        }
-      }
+      this.#holdForStarting(state, message);
     }
     const payload = encodeBrowserFrame(message);
     let payloadFor = (_ws: BrowserSocket): string => payload;
@@ -348,21 +375,7 @@ export class MessageRouter {
 
   /** Who holds a worker, as `ws`, which is one of its browsers, is told. */
   hijackStateFor(workerId: string, ws: Connection): Record<string, unknown> {
-    return this.#hijackStateFrame(this.#hub.registry.get(workerId) as WorkerTermState, ws);
-  }
-
-  #hijackStateFrame(state: WorkerTermState, ws: Connection): Record<string, unknown> {
-    const isRest = this.#hub.hasValidRestLease(state);
-    // A live REST lease is the one that governs the deadline shown; the
-    // dashboard expiry only applies when no REST lease is held.
-    const leaseExpiresAt =
-      isRest && state.hijackSession !== undefined ? state.hijackSession.leaseExpiresAt : state.hijackOwnerExpiresAt;
-    return makeHijackStateFrame({
-      hijacked: this.#hub.isHijacked(state),
-      owner: hijackOwnerLabel(this.#hub.isDashboardHijackActive(state), isRest, state.hijackOwner === ws) ?? null,
-      leaseExpiresAt: monoToWall(leaseExpiresAt) ?? null,
-      inputMode: state.inputMode,
-    }) as unknown as Record<string, unknown>;
+    return hijackStateFrame(this.#hub, this.#hub.registry.get(workerId) as WorkerTermState, ws);
   }
 
   /** Browsers eligible to receive a frame right now. */
@@ -372,16 +385,23 @@ export class MessageRouter {
     return [...state.browsers.keys()].filter((ws) => !this.#hub.startupPendingBrowsers.has(ws)) as BrowserSocket[];
   }
 
-  /** Hold one frame for a browser still inside its startup window. */
+  /** Hold a frame for the browsers of `state` still inside their startup window. */
+  #holdForStarting(state: WorkerTermState, message: Record<string, unknown>): void {
+    for (const ws of state.browsers.keys()) {
+      if (this.#hub.startupPendingBrowsers.has(ws)) {
+        this.#bufferStartupFrame(ws, message);
+      }
+    }
+  }
+
   #bufferStartupFrame(ws: Connection, message: Record<string, unknown>): void {
     const queued = this.#hub.startupPendingFrames.get(ws) ?? [];
-    if (message.type === SNAPSHOT_FRAME_TYPE) {
-      // Absolute screen state: keep the newest and drop the one it replaces, so
+    if (WHOLE_STATE_FRAME_TYPES.has(message.type)) {
+      // Absolute state: keep the newest and drop the one it replaces, so
       // a terminal busy through the whole window cannot spend the cap on
       // screens nobody will ever see.
-      const withoutSnapshots = queued.filter((frame) => frame.type !== SNAPSHOT_FRAME_TYPE);
-      withoutSnapshots.push(message);
-      this.#hub.startupPendingFrames.set(ws, withoutSnapshots);
+      const others = queued.filter((frame) => frame.type !== message.type);
+      this.#hub.startupPendingFrames.set(ws, [...others, message]);
       return;
     }
     if (queued.length >= STARTUP_BUFFER_MAX_FRAMES) {
@@ -417,10 +437,11 @@ export class MessageRouter {
     if (state === undefined) {
       return undefined;
     }
+    this.#holdForStarting(state, { type: HIJACK_STATE_FRAME_TYPE });
     // Built for everybody before any of them is sent, so that one broadcast
     // tells one story.
     const payloads = new Map(
-      this.#recipients(state).map((ws) => [ws, encodeBrowserFrame(this.#hijackStateFrame(state, ws))]),
+      this.#recipients(state).map((ws) => [ws, encodeBrowserFrame(hijackStateFrame(this.#hub, state, ws))]),
     );
     const dead = await this.#sendAll([...payloads.keys()], (ws) => payloads.get(ws) as string);
     return suppressErrors ? new Set<Connection>() : dead;

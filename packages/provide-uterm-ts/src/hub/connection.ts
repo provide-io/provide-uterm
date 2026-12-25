@@ -19,7 +19,7 @@ import { WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON } from "../bridge/co
 import { type BrowserRole, type Connection, type InputMode, type WorkerSocket, WorkerTermState } from "./models.ts";
 import { type OutputRules, redactForRecipient } from "./output-redaction.ts";
 import type { WorkerRegistry } from "./registry.ts";
-import { encodeBrowserFrame, SNAPSHOT_FRAME_TYPE } from "./router.ts";
+import { encodeBrowserFrame, HIJACK_STATE_FRAME_TYPE, hijackStateFrame, SNAPSHOT_FRAME_TYPE } from "./router.ts";
 
 /** Raised when the hub is already holding as many workers as it will. */
 export class WorkerCapacityError extends Error {
@@ -410,7 +410,15 @@ export class ConnectionManager {
       // either way -- calling through lands in the catch below, which is the
       // resting state such a connection should be left in.
       const sender = ws as { sendText: (payload: string) => Promise<void> };
-      for (const message of batch) {
+      for (let message of batch) {
+        if (message.type === HIJACK_STATE_FRAME_TYPE) {
+          // Made now, for this browser. A worker that has gone has no state to tell of.
+          const state = this.#hub.registry.get(workerId);
+          if (state === undefined) {
+            continue;
+          }
+          message = hijackStateFrame(this.#hub, state, ws);
+        }
         // A held screen is the only held frame the output policy covers. It is
         // redacted now rather than when it was held because the rules are this
         // browser's, and outside the `try` so that a policy which fails ends
