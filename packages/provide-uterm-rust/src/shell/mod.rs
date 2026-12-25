@@ -7,10 +7,9 @@
 //! Port of `provide.uterm.shell` / the Go `shell` package. The Python sandbox
 //! behind the `py` command is not ported: the command says so.
 //!
-//! Like the reference, `fetch`, `cast` and `render` reach any address and
-//! `cast` and `render` any readable file: this is a single-tenant shell, to be
-//! offered only to a user who may do that anyway. Sizes, times and frame counts
-//! are bounded.
+//! Like the reference, `fetch`, `cast` and `render` ask any web address: this
+//! is a single-tenant shell, to be offered only to a user who may do that
+//! anyway. They open no file, and sizes, times and frame counts are bounded.
 
 mod connector;
 mod context;

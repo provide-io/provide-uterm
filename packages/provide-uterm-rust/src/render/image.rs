@@ -31,8 +31,8 @@ pub const MAX_IMAGE_ALLOC_BYTES: u64 = 256 * 1024 * 1024;
 pub const MAX_IMAGE_FRAMES: usize = 2000;
 /// Most source pixels processed over all frames of an animation.
 pub const MAX_IMAGE_PIXELS: u64 = 1 << 28;
-/// Most bytes of ANSI output over all frames.
-pub const MAX_IMAGE_OUTPUT_BYTES: usize = 64 * 1024 * 1024;
+/// Most characters of ANSI output over all frames.
+pub const MAX_IMAGE_OUTPUT_CHARS: usize = 64 * 1024 * 1024;
 
 /// Pixels under this alpha are drawn black: a terminal cell has no holes.
 const OPAQUE_FROM: u8 = 128;
@@ -54,9 +54,9 @@ pub enum ImageError {
     /// An animation without a frame.
     #[error("image has no frames")]
     NoFrames,
-    /// An animation passes [`MAX_IMAGE_FRAMES`], [`MAX_IMAGE_PIXELS`] or
-    /// [`MAX_IMAGE_OUTPUT_BYTES`].
-    #[error("animation is too large")]
+    /// The image passes [`MAX_IMAGE_FRAMES`], [`MAX_IMAGE_PIXELS`] or
+    /// [`MAX_IMAGE_OUTPUT_CHARS`].
+    #[error("image is too large")]
     TooLarge,
 }
 
@@ -131,7 +131,7 @@ pub(super) struct Renderer {
     mode: ColorMode,
     frames: Vec<String>,
     pub(super) pixels: u64,
-    pub(super) bytes: usize,
+    pub(super) chars: usize,
 }
 
 impl Renderer {
@@ -142,7 +142,7 @@ impl Renderer {
             mode,
             frames: Vec::new(),
             pixels: 0,
-            bytes: 0,
+            chars: 0,
         }
     }
 
@@ -154,8 +154,8 @@ impl Renderer {
             return Err(ImageError::TooLarge);
         }
         let frame = render_frame(&resample(source, self.width, self.height), self.mode);
-        self.bytes = self.bytes.saturating_add(frame.len());
-        if self.bytes > MAX_IMAGE_OUTPUT_BYTES {
+        self.chars = self.chars.saturating_add(frame.chars().count());
+        if self.chars > MAX_IMAGE_OUTPUT_CHARS {
             return Err(ImageError::TooLarge);
         }
         self.frames.push(frame);
