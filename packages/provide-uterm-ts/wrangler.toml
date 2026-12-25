@@ -22,6 +22,8 @@ compatibility_flags = ["nodejs_compat"]
 
 # Secrets, which are set with `wrangler secret put NAME` and never written here:
 #   WORKER_BEARER_TOKEN  what workers show; at least 32 characters. Required.
+#   WEBHOOK_SECRET_KEY   32 bytes in base64, to encrypt with what webhooks are
+#                        signed with. Without it that is stored as it is.
 
 [vars]
 ENVIRONMENT = "production"

@@ -28,6 +28,11 @@ afterAll(async () => await app?.stop());
 
 const admin = async (subject = "admin-1") => ({ token: await tokenFor(subject, ["admin"]) });
 const viewer = async () => ({ token: await tokenFor("viewer-1", ["viewer"]) });
+/** Say that a session is for everybody, which it is not until somebody does. */
+const share = async (id: string): Promise<void> => {
+  const call = { method: "PATCH", body: { visibility: "public" }, ...(await admin()) };
+  expect((await app.ask(`/api/sessions/${id}`, call)).status).toBe(200);
+};
 const workerOf = async (id: string): Promise<Peer> =>
   await app.connect(`/ws/worker/${id}/term`, { token: WORKER_TOKEN });
 const browserOf = async (id: string, who: { token: string }): Promise<Peer> =>
@@ -57,7 +62,71 @@ describe("the deployment", () => {
   });
 });
 
+describe("a stranger", () => {
+  /** What somebody may make up who wants to have an object started. */
+  const madeUp = async (edge: LocalWorkerd, id: string): Promise<(number | Peer)[]> => {
+    const cookie = { headers: { Cookie: `uterm_tunnel_${id}=made-up` } };
+    const upgrades = [];
+    for (const kind of ["/ws/worker/ID/term", "/ws/raw/ID/term", "/ws/browser/ID/term", "/tunnel/ID"]) {
+      const path = kind.replace("ID", id);
+      upgrades.push(await edge.upgrade(path), await edge.upgrade(path, { token: "made-up" }));
+      upgrades.push(await edge.upgrade(path, cookie));
+    }
+    const asked = [];
+    for (const [method, path] of [
+      ["GET", `/api/sessions/${id}`],
+      ["DELETE", `/api/sessions/${id}`],
+      ["GET", `/api/sessions/${id}/events`],
+      ["GET", `/api/sessions/${id}/events/watch`],
+      ["POST", `/worker/${id}/hijack/acquire`],
+      ["GET", `/worker/${id}/sse`],
+      ["GET", `/s/${id}?invite=made-up`],
+    ] as const) {
+      for (const shown of [{}, { token: "made-up" }, cookie]) {
+        asked.push((await edge.ask(path, { method, ...shown })).status);
+      }
+    }
+    return [...upgrades, ...asked];
+  };
+
+  it("starts no object, whether there is a session or not", async () => {
+    const edge = await LocalWorkerd.start();
+    const refused = async (id: string): Promise<void> => {
+      for (const status of await madeUp(edge, id)) {
+        expect([401, 403, 404]).toContain(status);
+      }
+      expect(await edge.objects()).toBe(0);
+    };
+    try {
+      await refused("nowhere");
+      // One that is there: somebody made it, and nobody has asked it anything.
+      const made = await edge.ask("/api/connect", {
+        method: "POST",
+        body: { connector_type: "shell" },
+        ...(await admin()),
+      });
+      expect(made.status).toBe(200);
+      const { session_id } = (await made.json()) as { session_id: string };
+      await refused(session_id);
+      // Those that are started do count.
+      expect((await edge.ask(`/api/sessions/${session_id}`, await admin())).status).toBe(200);
+      expect(await edge.objects()).toBe(1);
+    } finally {
+      await edge.stop();
+    }
+  });
+});
+
 describe("a session", () => {
+  it("is an admin's only until somebody says what it is", async () => {
+    const worker = await workerOf("w0");
+    expect(await app.upgrade("/ws/browser/w0/term", await viewer())).toBe(403);
+    await browserOf("w0", await admin());
+    await share("w0");
+    await browserOf("w0", await viewer());
+    expect(await worker.close()).toMatchObject({ code: 1000 });
+  });
+
   it("is made, and is its maker's", async () => {
     const response = await app.ask("/api/connect", {
       method: "POST",
@@ -77,6 +146,7 @@ describe("a session", () => {
   });
 
   it("goes from its worker to who is watching, and back from who drives", async () => {
+    await share("w1");
     const worker = await workerOf("w1");
     const browser = await browserOf("w1", await admin());
     expect(await browser.next("hello")).toMatchObject({ worker_id: "w1", worker_online: true, can_hijack: true });

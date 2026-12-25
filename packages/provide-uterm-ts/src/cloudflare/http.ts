@@ -50,6 +50,26 @@ export function withSecurityHeaders(response: Response, config: CloudflareConfig
   return secured;
 }
 
+/**
+ * Read one cookie from a request's `Cookie` header.
+ *
+ * A request without that header holds none. What stands for the missing one
+ * names no cookie either.
+ */
+export function readCookie(header: string | null, name: string): string | undefined {
+  for (const part of String(header).split(";")) {
+    const separator = part.indexOf("=");
+    // One without a value has its name to its end, and would be cut short.
+    if (separator !== -1 && part.slice(0, separator).trim() === name) {
+      const value = part.slice(separator + 1).trim();
+      if (value !== "") {
+        return value;
+      }
+    }
+  }
+  return undefined;
+}
+
 /** Whether a request asks for a WebSocket. */
 export function isUpgrade(headers: Headers): boolean {
   return headers.get("Upgrade")?.toLowerCase() === "websocket";

@@ -49,6 +49,8 @@ export interface DurableObjectNamespace {
 export interface WorkerEnv extends RegistryEnv {
   [setting: string]: unknown;
   SESSION_RUNTIME?: DurableObjectNamespace;
+  /** What webhooks' secrets are put away under, in base64: 32 bytes. */
+  WEBHOOK_SECRET_KEY?: unknown;
 }
 
 /** Seconds since the epoch. */
@@ -59,4 +61,21 @@ export function wallNow(): number {
 /** Seconds on the clock that does not jump, which is what leases count on. */
 export function monotonicNow(): number {
   return performance.now() / 1000;
+}
+
+/** When it will be that time on the other clock, in seconds since the epoch. */
+export function wallAt(monotonic: number): number {
+  return monotonic + (wallNow() - monotonicNow());
+}
+
+/**
+ * Look every so often whether something is so, until it is or it takes too long.
+ *
+ * The object goes on with whatever else there is meanwhile.
+ */
+export async function pollUntil(isSo: () => boolean, timeoutMs: number, pollMs: number): Promise<void> {
+  const until = monotonicNow() + timeoutMs / 1000;
+  while (monotonicNow() < until && !isSo()) {
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+  }
 }

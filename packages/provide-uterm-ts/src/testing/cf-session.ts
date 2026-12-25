@@ -10,7 +10,7 @@
  */
 
 import { vi } from "vitest";
-import { type DurableObjectContext, SessionRuntime, type WorkerEnv } from "../cloudflare/index.ts";
+import { type DurableObjectContext, SessionRuntime, SqliteStateStore, type WorkerEnv } from "../cloudflare/index.ts";
 import { encodeControlFrame } from "../control-channel/index.ts";
 import { FakeContext, FakeRegistry, FakeSocket } from "./cf-durable-object.ts";
 
@@ -115,6 +115,9 @@ export function request(path: string, { method = "GET", token, headers = {}, bod
   if (token !== undefined) {
     sent.set("Authorization", `Bearer ${token}`);
   }
+  if (body !== undefined && !sent.has("Content-Type")) {
+    sent.set("Content-Type", "application/json");
+  }
   return new Request(`${ORIGIN}${path}`, {
     method,
     headers: sent,
@@ -122,7 +125,12 @@ export function request(path: string, { method = "GET", token, headers = {}, bod
   });
 }
 
-/** One session's object, through as many runtimes as it takes. */
+/**
+ * One session's object, through as many runtimes as it takes.
+ *
+ * The session is for everybody, unless the test registers it as something else
+ * or empties the registry.
+ */
 export class Deployment {
   readonly kv = new FakeRegistry();
   readonly env: WorkerEnv;
@@ -131,12 +139,19 @@ export class Deployment {
 
   constructor(name: string | null = "s1", settings: Record<string, unknown> = {}) {
     this.env = { ...ENV, SESSION_REGISTRY: this.kv, ...settings };
+    this.register({ visibility: "public" });
     this.ctx = new FakeContext(name ?? undefined);
     this.runtime = this.#start();
   }
 
   #start(): SessionRuntime {
     return new SessionRuntime(this.ctx as DurableObjectContext, this.env);
+  }
+
+  /** What the object put away, to look at or to add to. */
+  get store(): SqliteStateStore {
+    const { sql } = this.ctx.storage;
+    return new SqliteStateStore((query, ...bindings) => sql?.exec(query, ...bindings));
   }
 
   /** Throw the runtime away, and start another over what it left. */

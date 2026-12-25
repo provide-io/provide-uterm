@@ -6,7 +6,7 @@
 /**
  * What the fleet registry says of one session, as its Durable Object holds it.
  *
- * Port of `_ensure_credentials` and of the reading half of `_ensure_meta` in
+ * Port of the reading half of `_ensure_entry` in
  * `provide.uterm.cloudflare.do.session_runtime.runtime`.
  *
  * The Worker writes the digests of a tunnel's tokens to the registry, and
@@ -14,7 +14,7 @@
  * {@link ENTRY_TTL_S}, which is how long a revoked token goes on working here.
  */
 
-import type { SessionMeta, SessionRegistryKV } from "./registry.ts";
+import { isDescribed, type SessionMeta, type SessionRegistryKV } from "./registry.ts";
 import { monotonicNow } from "./workerd.ts";
 
 /** How long what the registry said is believed. */
@@ -76,8 +76,9 @@ export class SessionEntry {
       this.#freshUntil = monotonicNow() + MISSING_ENTRY_TTL_S;
       return;
     }
-    this.#freshUntil = monotonicNow() + ENTRY_TTL_S;
     this.#read(entry as Record<string, unknown>);
+    // What a worker's connection left there says nothing of the session.
+    this.#freshUntil = monotonicNow() + (this.meta === undefined ? MISSING_ENTRY_TTL_S : ENTRY_TTL_S);
   }
 
   #read(entry: Record<string, unknown>): void {
@@ -87,6 +88,8 @@ export class SessionEntry {
     this.issuedIp = digest(entry.issued_ip);
     this.expiresAt = typeof entry.expires_at === "number" ? entry.expires_at : undefined;
     this.presence = Boolean(entry.presence);
-    this.meta = entry;
+    if (isDescribed(entry)) {
+      this.meta = entry;
+    }
   }
 }

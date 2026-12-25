@@ -9,7 +9,13 @@ identically on both backends are out of scope — see
 and [`spec/session_lifecycle_security_scenarios.json`](../spec/session_lifecycle_security_scenarios.json)
 for the machine-readable per-backend scenario claims.
 
-Every row is backed by a test in
+There are two implementations of the Worker, in Python
+(`packages/provide-uterm-cloudflare`) and in TypeScript
+(`packages/provide-uterm-ts/src/cloudflare`). The [matrix](#matrix) is about the
+backend, whichever of them serves it. Where the TypeScript Worker differs from
+the Python one is in [a table of its own](#the-typescript-worker).
+
+Every row of the matrix is backed by a test in
 `packages/provide-uterm-cloudflare/tests/`. Run them with:
 
 ```bash
@@ -46,6 +52,44 @@ Paths in the *Code evidence* column are relative to
 full path is given. Test ids are relative to
 `packages/provide-uterm-cloudflare/tests/`.
 
+## The TypeScript Worker
+
+Where the Worker in `packages/provide-uterm-ts/src/cloudflare` deliberately does
+something else than the one in `packages/provide-uterm-cloudflare`. Routes, wire
+format, bindings and tables are the same, so that it can take over a deployment.
+
+| # | Subject | Python Worker | TypeScript Worker | Why (intentional reason) | Code evidence | Regression test |
+|---|---|---|---|---|---|---|
+| T1 | **REST hijack: who sends and steps** | Whoever is an admin of the session and knows the id of the live hijack | Whoever acquired it: `409 owner_mismatch` for another caller. A hijack that a guest acquired goes by its id | A hijack id is in URLs, and so in logs. It does not say who is asking. | `hijack-routes.ts` (`requireOwn`) | `hijack-routes.test.ts`: *is nobody else, though they know the id* |
+| T2 | **REST hijack: who releases somebody else's** | Whoever signed in | An admin of the deployment. Whoever is an admin by a control link alone is not one, also when they signed in | Signing in does not make a viewer an admin, and the link is good for this session only. | `hijack-routes.ts` (`requireRelease`) | `hijack-routes.test.ts`: *is let go by any admin of the deployment, and not by a guest* |
+| T3 | **REST acquire in the open mode** | Allowed | `409 hijack_unavailable_in_open_mode`, as FastAPI answers | In the open mode everybody types, so a hijack would lock out nobody. | `hijack-routes.ts` (`acquire`) | `hijack-routes.test.ts`: *is not for a session that everybody types in* |
+| T4 | **A browser's lease** | Runs out unless the browser asks again | The browser's `heartbeat` extends it | The frontend sends that frame for this purpose, and FastAPI extends the lease on it. | `session-messages.ts` | `session-messages.test.ts`: *lasts as long as its browser says it is there* |
+| T5 | **Resuming a hijack** | Can be lost to the end of the old connection | Taken from the old connection first | The old connection often ends after the new one is there. | `session-messages.ts` | `session-messages.test.ts`: *does not lose the hijack to the connection it left* |
+| T6 | **`snapshot_req` from a browser** | Not known | Passed on for who drives, and for anybody while nobody does | FastAPI serves it, and the frontend sends it. | `session-messages.ts` | `session-messages.test.ts`: *asks for the screen, unless it would answer whoever drives* |
+| T7 | **How much a browser may say** | Not limited | 300 frames of input and 300 others in a second, then `rate_limited` | One socket could otherwise keep the object of a session busy for everybody else in it. | `session-messages.ts` | `session-messages.test.ts`: *is refused past so many frames in a second* |
+| T8 | **Long request bodies** | Read whole, or passed over | `413` past 64 KiB | A request that is taken for one without a body does something else than its caller asked for. | `body.ts` | `worker.test.ts`: *is refused when more is said of it than is read*<br>`hijack-routes.test.ts`: *reads nothing of a body that is not sent as JSON, and refuses one that is too long* |
+| T9 | **Listings of the registry** | The first 1000 entries | All of them | KV hands out a thousand keys at a time. | `registry.ts` (`listKeys`) | `registry.test.ts`: *reads a listing to its end, and goes nowhere twice* |
+| T10 | **Unexpected errors** | Not caught, so what the platform makes of them is the answer | `500 internal error` as JSON with the security headers, and the text in the log | A client can read it, and what went wrong inside is nobody's business outside. | `worker.ts` (`handleRequest`) | `worker.test.ts`: *does not say what went wrong inside* |
+| T11 | **A caller whose token names no role** | `JWT_DEFAULT_ROLE` is `operator` in the package's `wrangler.toml` | It is `viewer` in this one | Whoever was given no role should be able to do the least. | `packages/provide-uterm-ts/wrangler.toml` | `src/testing/workerd/worker.scenario.ts`, which runs with that file |
+| T12 | **Pages of events** | As many as were asked for, of any size | Also at most 8 MiB, with `has_more` where that cut something off | An object has 128 MiB, and an event may hold a whole screen. | `event-routes.ts` (`eventPage`) | `event-routes.test.ts`: *are no more at once than the object has room for* |
+| T13 | **The download of a recording** | The first 500 entries | The whole recording, up to when it was asked for | A file that ends early without saying so is taken for the whole recording. | `event-routes.ts` (`downloadRecording`) | `event-routes.test.ts`: *is downloaded whole, a line for each entry* |
+| T14 | **Patterns that callers give** | Any pattern that compiles | At most 200 characters for a watch and 256 for a webhook, and none that may take exponential time | The pattern runs in the object, where nothing can stop it. | `guards.ts` (`compileFilter`) | `event-routes.test.ts`: *a watch*<br>`webhooks.test.ts`: *a webhook* |
+| T15 | **`analyze`** | May answer with an older analysis | Answers with what the worker says to this request | The caller asked for the state of now. | `session-routes.ts` | `session-routes.test.ts`: *is what the worker answers, and not what it said before* |
+| T16 | **`clear` and `restart`** | The old screen comes back from storage | The stored screen goes too | Clearing it is what was asked for. | `session-state.ts` | `session-routes.test.ts`: *is asked for again once it is cleared, and gone until then* |
+| T17 | **`disconnect` and `restart`** | The registry's entry goes when the worker's socket closes | It stays, as stopped | A session that was stopped can be started again, for which it has to be found. | `session.ts` (`dropWorker`) | `session-routes.test.ts`: *ends when it is sent away, and the session stays in the registry* |
+| T18 | **Deleted sessions** | An alarm that is on its way can enter it in the registry again | Nothing does | Deleting is for good. | `session.ts` (`updateRegistry`) | `session-routes.test.ts`: *is not undone by an alarm that was on its way* |
+| T19 | **Where webhooks may go** | A list of prefixes and names | The address classes of the shared egress guard, in every spelling, and no names of a single part. Looked at again on every delivery | `https://2130706433/` and `https://[::ffff:10.0.0.1]/` lead inside too, and a webhook may have been registered before this Worker. | `webhook-delivery.ts` (`webhookUrlProblem`) | `webhooks.test.ts`: *where a webhook goes*, *does not go where one that was registered elsewhere may have been let* |
+| T20 | **Unreadable profiles** | The listing or the request fails | They are left out of a listing, and unknown by their id | One broken entry of one user would take the profiles of everybody away. | `profiles.ts` (`load`) | `profiles.test.ts`: *is stepped over in a list when it cannot be read* |
+| T21 | **What a control link changes** | The session itself, if its holder has signed in as anybody: who may see it, its webhooks, its end | Nothing of the session. It drives the terminal | The link is for typing. Whoever has it could otherwise send all output elsewhere, or take the session from its owner. | `session-access.ts` (`mayChange`) | `session-runtime.test.ts`: *changes nothing of a session by its link* |
+| T22 | **`GET /api/sessions/{id}` for a guest** | The session's object answers, but the Worker asks for a login first, so a guest without one gets `401` | Answered for a valid link. All other routes of `/api/` ask for a login | Whoever may watch a session may know how it is. | `worker.ts` (`GUEST_CAPABILITY`) | `worker.test.ts`: *tells the guest of a session how it is, and nothing else* |
+
+Files and tests are in `packages/provide-uterm-ts/src/cloudflare/` unless a path
+is given. Run the tests with:
+
+```bash
+npm test --workspace packages/provide-uterm-ts -- src/cloudflare
+```
+
 ## How to change this
 
 **Any change to a shared protocol surface that touches edge-runtime behavior
@@ -57,7 +101,9 @@ Concretely:
    add an executable test to
    `packages/provide-uterm-cloudflare/tests/test_edge_divergence_matrix.py`
    asserting the Cloudflare side of it. A row with an empty *Regression test*
-   cell is not an accepted divergence; it is an undocumented bug.
+   cell is not an accepted divergence; it is an undocumented bug. A difference
+   of the TypeScript Worker from the Python one goes in its own table, with a
+   test in `packages/provide-uterm-ts/src/cloudflare/`.
 2. **Removing a divergence** (the edge reached parity) — delete the row and the
    test in the same commit. If the divergence is still claimed elsewhere
    (`docs/protocol-matrix.md`, `spec/*.json`), fix that too, or keep a

@@ -36,9 +36,9 @@ describe("whose session it is", () => {
       connector_type: "unknown",
       created_at: 0,
       tags: [],
-      visibility: "public",
       owner: null,
     });
+    expect(subject.described).toBe(false);
     expect(subject).toMatchObject({ lifecycle: "stopped", inputMode: "hijack", deleted: false, activationSeq: 0 });
     expect(subject.snapshot).toBeUndefined();
     expect(subject.workerGeneration).toBeUndefined();
@@ -102,41 +102,44 @@ describe("what a session says about itself", () => {
     expect(subject.meta).toEqual(SAID);
     subject.describe(await entryOf({ ...SAID, visibility: "public" }));
     expect(subject.meta).toEqual(SAID);
+    // Not until somebody was let in.
+    expect(ctx.rows("session_meta")).toBe(0);
+    subject.activate();
     expect(state(ctx.evict()).meta).toEqual(SAID);
   });
 
   it("is filled in where the registry left it out", async () => {
     const subject = state(new FakeContext("s1"));
-    subject.describe(await entryOf({ session_id: "s1" }));
+    subject.describe(await entryOf({ session_id: "s1", visibility: "operator" }));
     expect(subject.meta).toEqual({
       display_name: "s1",
       connector_type: "unknown",
       created_at: START,
       tags: [],
-      visibility: "public",
+      visibility: "operator",
       owner: null,
     });
   });
 
-  it("is not put away while the registry does not know the session", async () => {
-    // It shows a new entry late. What is put away now would stand for good.
+  it("is nobody's until somebody said, and not put away", async () => {
+    // The registry shows a new entry late. What is put away would stand for good.
     const ctx = new FakeContext("s1");
     const subject = state(ctx);
-    subject.describe(await entryOf(undefined));
-    expect(subject.meta.visibility).toBe("public");
-    expect(ctx.rows("session_meta")).toBe(0);
+    for (const entry of [
+      await entryOf(undefined),
+      await entryOf(undefined, true),
+      await entryOf({ owner: "mallory" }),
+    ]) {
+      subject.describe(entry);
+      subject.activate();
+      expect(subject.meta).toMatchObject({ display_name: "s1", owner: null });
+      expect(subject.described).toBe(false);
+      expect(ctx.rows("session_meta")).toBe(0);
+    }
     subject.describe(await entryOf(SAID));
     expect(subject.meta).toEqual(SAID);
-  });
-
-  it("is nobody's while the registry cannot be asked", async () => {
-    const ctx = new FakeContext("s1");
-    const subject = state(ctx);
-    subject.describe(await entryOf(undefined, true));
-    expect(subject.meta).toMatchObject({ visibility: "private", owner: null });
-    expect(ctx.rows("session_meta")).toBe(0);
-    subject.describe(await entryOf(undefined));
-    expect(subject.meta.visibility).toBe("public");
+    subject.activate();
+    expect(ctx.rows("session_meta")).toBe(1);
   });
 });
 

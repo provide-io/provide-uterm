@@ -19,6 +19,7 @@
  */
 
 import { UNKNOWN_WORKER_ID } from "./session-fetch.ts";
+import { LATER_COLUMNS, SCHEMA } from "./store-schema.ts";
 
 /** Runs one statement and hands back whatever rows it produced. */
 export type SqlExecutor = (sql: string, ...params: unknown[]) => Iterable<Record<string, unknown>> | undefined;
@@ -107,6 +108,8 @@ export interface RecordingQuery {
   offset?: number;
   /** Only entries of this type. */
   event?: string;
+  /** How much is read at most, in characters. One entry is read however long. */
+  maxChars?: number;
 }
 
 /** Options for {@link SqliteStateStore}. */
@@ -115,50 +118,6 @@ export interface SqliteStateStoreOptions {
   /** Wall clock in seconds. */
   now?: () => number;
 }
-
-/** The tables a session needs. */
-const SCHEMA: readonly string[] = [
-  `CREATE TABLE IF NOT EXISTS session_state (
-                worker_id TEXT PRIMARY KEY, hijack_id TEXT, owner TEXT,
-                lease_expires_at REAL, last_snapshot_json TEXT, deleted_at REAL,
-                event_seq INTEGER NOT NULL DEFAULT 0, updated_at REAL NOT NULL,
-                acquired_by TEXT, worker_generation TEXT)`,
-  `CREATE TABLE IF NOT EXISTS session_events (
-                worker_id TEXT NOT NULL, seq INTEGER NOT NULL, ts REAL NOT NULL,
-                event_type TEXT NOT NULL, payload_json TEXT NOT NULL,
-                PRIMARY KEY (worker_id, seq))`,
-  `CREATE TABLE IF NOT EXISTS runtime_activations (
-                worker_id TEXT PRIMARY KEY, incarnation TEXT NOT NULL,
-                activation_seq INTEGER NOT NULL, activated_at REAL NOT NULL)`,
-  `CREATE TABLE IF NOT EXISTS resume_tokens (
-                token TEXT PRIMARY KEY, worker_id TEXT NOT NULL,
-                role TEXT NOT NULL DEFAULT 'viewer', was_hijack_owner INTEGER NOT NULL DEFAULT 0,
-                created_at REAL NOT NULL, expires_at REAL NOT NULL)`,
-  `CREATE TABLE IF NOT EXISTS webhooks (
-                webhook_id TEXT PRIMARY KEY, session_id TEXT NOT NULL, url TEXT NOT NULL,
-                event_types_json TEXT, pattern TEXT, secret TEXT)`,
-  `CREATE TABLE IF NOT EXISTS session_meta (
-                worker_id TEXT PRIMARY KEY, display_name TEXT NOT NULL DEFAULT '',
-                connector_type TEXT NOT NULL DEFAULT 'unknown', created_at REAL NOT NULL DEFAULT 0,
-                tags_json TEXT NOT NULL DEFAULT '[]', visibility TEXT NOT NULL DEFAULT 'public',
-                owner TEXT)`,
-  `CREATE TABLE IF NOT EXISTS tunnel_invite_state (
-                worker_id TEXT PRIMARY KEY, entry_json TEXT NOT NULL, updated_at REAL NOT NULL)`,
-];
-
-/**
- * Columns added after the first schema shipped.
- *
- * Applied inside a suppressed failure, because every start after the first
- * finds them already there — and a store that refused to open would lose the
- * session rather than the column.
- */
-const LATER_COLUMNS: readonly string[] = [
-  "ALTER TABLE session_state ADD COLUMN input_mode TEXT NOT NULL DEFAULT 'hijack'",
-  "ALTER TABLE session_state ADD COLUMN deleted_at REAL",
-  "ALTER TABLE session_state ADD COLUMN acquired_by TEXT",
-  "ALTER TABLE session_state ADD COLUMN worker_generation TEXT",
-];
 
 /** A value the caller actually supplied. */
 function supplied<T>(value: T | undefined | null | ""): T | undefined {
@@ -187,6 +146,20 @@ export class SqliteStateStore {
   /** Run a statement and hand back its rows. */
   #rows(sql: string, ...params: unknown[]): Array<Record<string, unknown>> {
     return [...(this.#exec(sql, ...params) ?? [])];
+  }
+
+  /** The first rows of a statement, for as long as their payloads are within a limit. */
+  #within(maxChars: number, sql: string, ...params: unknown[]): Array<Record<string, unknown>> {
+    const rows: Array<Record<string, unknown>> = [];
+    let left = maxChars;
+    for (const row of this.#exec(sql, ...params) ?? []) {
+      left -= String(row.payload_json).length;
+      if (rows.length > 0 && left < 0) {
+        break;
+      }
+      rows.push(row);
+    }
+    return rows;
   }
 
   /** The first row a statement produced, if any. */
@@ -221,7 +194,7 @@ export class SqliteStateStore {
       // Zero is not a time a session was created at, so it is stamped too.
       Number(supplied(meta.created_at) === undefined || meta.created_at === 0 ? this.#now() : meta.created_at),
       JSON.stringify(supplied(meta.tags) ?? []),
-      String(supplied(meta.visibility) ?? "public"),
+      String(supplied(meta.visibility) ?? "private"),
       (meta.owner ?? null) as string | null,
     );
   }
@@ -241,7 +214,7 @@ export class SqliteStateStore {
       // NOT NULL with a zero default, so there is nothing to fall back to.
       created_at: Number(row.created_at),
       tags: JSON.parse(String(supplied(row.tags_json) ?? "[]")) as unknown[],
-      visibility: String(supplied(row.visibility) ?? "public"),
+      visibility: String(supplied(row.visibility) ?? "private"),
       owner: row.owner ?? null,
     };
   }
@@ -546,9 +519,14 @@ export class SqliteStateStore {
     return row === undefined ? 0 : Number(row.cnt);
   }
 
-  /** Everything that happened after `seq`, oldest first. */
-  listEventsSince(workerId: string, seq: number, limit = 100): SessionEvent[] {
-    const rows = this.#rows(
+  /**
+   * Everything that happened after `seq`, oldest first.
+   *
+   * @param maxChars How much is read at most. One event is read however long.
+   */
+  listEventsSince(workerId: string, seq: number, limit = 100, maxChars = Number.POSITIVE_INFINITY): SessionEvent[] {
+    const rows = this.#within(
+      maxChars,
       `
                 SELECT seq, ts, event_type, payload_json
                 FROM session_events
@@ -601,7 +579,11 @@ export class SqliteStateStore {
 
     // Every caller value goes through a placeholder; the string only stitches
     // together fragments written here.
-    const rows = this.#rows(`SELECT ts, event_type, payload_json FROM session_events ${where} ${suffix}`, ...params);
+    const rows = this.#within(
+      query.maxChars ?? Number.POSITIVE_INFINITY,
+      `SELECT ts, event_type, payload_json FROM session_events ${where} ${suffix}`,
+      ...params,
+    );
     if (tail) {
       rows.reverse();
     }
@@ -742,8 +724,8 @@ export class SqliteStateStore {
     return 0;
   }
 
-  /** Record the last screen, so a reconnecting browser has something to draw. */
-  saveSnapshot(workerId: string, snapshot: Record<string, unknown>): void {
+  /** Record the last screen, so a reconnecting browser has something to draw. Null is none. */
+  saveSnapshot(workerId: string, snapshot: Record<string, unknown> | null): void {
     const now = this.#now();
     this.#rows(
       `
