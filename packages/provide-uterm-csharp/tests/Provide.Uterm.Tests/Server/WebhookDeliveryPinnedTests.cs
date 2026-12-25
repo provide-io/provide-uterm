@@ -20,7 +20,7 @@ namespace Provide.Uterm.Tests.Server;
 /// testdata/security_connectors_golden.json, a copy of the TypeScript corpus that
 /// gen_security_connectors_golden.py records from Python.
 /// </summary>
-public sealed class WebhookPinnedDeliveryTests
+public sealed class WebhookDeliveryPinnedTests
 {
     /// <summary>
     /// A public address when the webhook is registered, then the one answer its
