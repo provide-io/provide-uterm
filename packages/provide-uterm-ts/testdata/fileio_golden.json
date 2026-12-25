@@ -1,0 +1,223 @@
+{
+ "generator": "packages/provide-uterm-ts/testdata/gen_fileio_golden.py",
+ "palette": [
+  {
+   "name": "sixteen integers",
+   "text": "[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]",
+   "palette": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+   ],
+   "error": null,
+   "sgr": "\u001b[38;5;0m\u001b[38;5;1m"
+  },
+  {
+   "name": "the largest value",
+   "text": "[255, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]",
+   "palette": [
+    255,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+   ],
+   "error": null,
+   "sgr": "\u001b[38;5;255m\u001b[38;5;1m"
+  },
+  {
+   "name": "true and false",
+   "text": "[true, false, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]",
+   "palette": [
+    1,
+    0,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+   ],
+   "error": null,
+   "sgr": "\u001b[38;5;1m\u001b[38;5;0m"
+  },
+  {
+   "name": "every entry true",
+   "text": "[true, true, true, true, true, true, true, true, true, true, true, true, true, true, true, true]",
+   "palette": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+   ],
+   "error": null,
+   "sgr": "\u001b[38;5;1m\u001b[38;5;1m"
+  },
+  {
+   "name": "negative zero",
+   "text": "[-0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]",
+   "palette": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+   ],
+   "error": null,
+   "sgr": "\u001b[38;5;0m\u001b[38;5;1m"
+  },
+  {
+   "name": "above the range",
+   "text": "[256, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]",
+   "palette": null,
+   "error": "palette map values must be integers in 0..255",
+   "sgr": null
+  },
+  {
+   "name": "below the range",
+   "text": "[-1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]",
+   "palette": null,
+   "error": "palette map values must be integers in 0..255",
+   "sgr": null
+  },
+  {
+   "name": "far above the range",
+   "text": "[123456789012345678901234567890, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]",
+   "palette": null,
+   "error": "palette map values must be integers in 0..255",
+   "sgr": null
+  },
+  {
+   "name": "a float that is whole",
+   "text": "[1.0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]",
+   "palette": null,
+   "error": "palette map values must be integers in 0..255",
+   "sgr": null
+  },
+  {
+   "name": "an exponent that is whole",
+   "text": "[1e0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]",
+   "palette": null,
+   "error": "palette map values must be integers in 0..255",
+   "sgr": null
+  },
+  {
+   "name": "a fraction",
+   "text": "[1.5, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]",
+   "palette": null,
+   "error": "palette map values must be integers in 0..255",
+   "sgr": null
+  },
+  {
+   "name": "a null",
+   "text": "[null, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]",
+   "palette": null,
+   "error": "palette map values must be integers in 0..255",
+   "sgr": null
+  },
+  {
+   "name": "a string",
+   "text": "[\"1\", 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]",
+   "palette": null,
+   "error": "palette map values must be integers in 0..255",
+   "sgr": null
+  },
+  {
+   "name": "a list",
+   "text": "[[1], 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]",
+   "palette": null,
+   "error": "palette map values must be integers in 0..255",
+   "sgr": null
+  },
+  {
+   "name": "fifteen entries",
+   "text": "[0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]",
+   "palette": null,
+   "error": "palette map must be a JSON list of 16 integers",
+   "sgr": null
+  },
+  {
+   "name": "seventeen entries",
+   "text": "[0, 1, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]",
+   "palette": null,
+   "error": "palette map must be a JSON list of 16 integers",
+   "sgr": null
+  },
+  {
+   "name": "an empty list",
+   "text": "[]",
+   "palette": null,
+   "error": "palette map must be a JSON list of 16 integers",
+   "sgr": null
+  },
+  {
+   "name": "an object",
+   "text": "{\"0\": 0}",
+   "palette": null,
+   "error": "palette map must be a JSON list of 16 integers",
+   "sgr": null
+  },
+  {
+   "name": "a boolean alone",
+   "text": "true",
+   "palette": null,
+   "error": "palette map must be a JSON list of 16 integers",
+   "sgr": null
+  }
+ ]
+}

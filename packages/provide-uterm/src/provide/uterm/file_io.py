@@ -114,7 +114,9 @@ def load_palette(path: Path | str | None) -> list[int]:
             or ``None`` to use the default palette.
 
     Returns:
-        A copy of the palette as a list of 16 integers.
+        A copy of the palette as a list of 16 integers. JSON ``true`` and
+        ``false`` load as 1 and 0, because Python's ``bool`` is an ``int``; a
+        number with a fraction or an exponent is refused whatever its value.
 
     Raises:
         ValueError: If the file does not contain a list of exactly 16 integers
@@ -129,5 +131,5 @@ def load_palette(path: Path | str | None) -> list[int]:
     for v in data:
         if not isinstance(v, int) or not (0 <= v <= 255):
             raise ValueError("palette map values must be integers in 0..255")
-        out.append(v)
+        out.append(int(v))  # a bool would print as True in the escape sequence
     return out
