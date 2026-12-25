@@ -80,7 +80,7 @@ func previousChangesOf(id string, body map[string]any) (previousChanges, string)
 	if raw, present := body["visibility"]; present {
 		visibility, _ := raw.(string)
 		if visibility != "public" && visibility != "operator" && visibility != "private" {
-			return changes, "invalid visibility for " + id + ": " + pythonRepr(raw)
+			return changes, "invalid visibility for " + id + ": " + PythonRepr(raw)
 		}
 		changes.visibility = &visibility
 	}
@@ -148,9 +148,9 @@ func (s *Server) handleUpdatePreviousSession(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, http.StatusOK, rec.Summary())
 }
 
-// pythonRepr is how the reference's repr() writes a decoded JSON value, for
+// PythonRepr is how the reference's repr() writes a decoded JSON value, for
 // the words of a refusal that quotes one.
-func pythonRepr(value any) string {
+func PythonRepr(value any) string {
 	switch v := value.(type) {
 	case nil:
 		return "None"
@@ -167,6 +167,14 @@ func pythonRepr(value any) string {
 		out, _ := json.Marshal(v)
 		return string(bytes.TrimSpace(out))
 	}
+}
+
+// PythonStr is how the reference's str() writes a decoded JSON value.
+func PythonStr(value any) string {
+	if text, ok := value.(string); ok {
+		return text
+	}
+	return PythonRepr(value)
 }
 
 // pythonStringRepr quotes s as Python does: single quotes, unless it holds a
