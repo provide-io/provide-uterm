@@ -11,7 +11,7 @@ using Provide.Uterm.Gui;
 namespace Provide.Uterm.Vnc;
 
 /// <summary>
-/// Minimal RFB 3.3/3.8 client supporting security type None and Raw encoding.
+/// Minimal RFB 3.3/3.8 client supporting security type None and the Raw and CopyRect encodings.
 /// Implements <see cref="IGraphicalSession"/> for GUI REST attach (mode=rfb).
 /// </summary>
 public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
@@ -327,6 +327,7 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
                         var nbytes = checked(w * h * 4);
                         var pixels = new byte[nbytes];
                         await ReadExactAsync(stream, pixels, ct).ConfigureAwait(false);
+                        BgraToRgba(pixels);
                         lock (_lock)
                         {
                             _tracker?.ApplyRawUpdate(x, y, w, h, pixels);
@@ -336,7 +337,13 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
                     {
                         var src = new byte[4];
                         await ReadExactAsync(stream, src, ct).ConfigureAwait(false);
-                        // Best-effort: ignore copyrect for tracker (optional).
+                        lock (_lock)
+                        {
+                            _tracker?.CopyRect(
+                                BinaryPrimitives.ReadUInt16BigEndian(src.AsSpan(0, 2)),
+                                BinaryPrimitives.ReadUInt16BigEndian(src.AsSpan(2, 2)),
+                                x, y, w, h);
+                        }
                     }
                     else
                     {
@@ -362,6 +369,18 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
         catch
         {
             // connection ended
+        }
+    }
+
+    /// <summary>
+    /// Swap the pixel format this client asks for into the framebuffer's, and
+    /// make it opaque: RFB carries no alpha, and zero is invisible in a PNG.
+    /// </summary>
+    private static void BgraToRgba(Span<byte> pixels)
+    {
+        for (var i = 0; i < pixels.Length; i += 4)
+        {
+            (pixels[i], pixels[i + 2], pixels[i + 3]) = (pixels[i + 2], pixels[i], 255);
         }
     }
 
