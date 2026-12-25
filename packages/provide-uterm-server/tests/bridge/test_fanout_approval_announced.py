@@ -237,7 +237,7 @@ async def test_only_those_who_can_decide_read_the_secrets_of_a_held_command() ->
     await held.hub.resolve_approval("w3", "typed", PolicyDecision(action="deny"), COMMAND)
     for who in WHO:
         sent = "".join(str(call.args[0]) for call in held.browsers["w3", who].send_text.await_args_list)
-        assert "[REJECTED] Command 'login --[PASSWORD_REDACTED]' blocked by Admin." in sent
+        assert "\r\x1b[31m[REJECTED] Command 'login --[PASSWORD_REDACTED]' blocked by Admin.\x1b[0m\r" in sent
 
 
 async def test_the_events_of_a_session_have_no_secret_of_a_held_command() -> None:

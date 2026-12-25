@@ -217,10 +217,10 @@ async def resolve_approval(
                 replay_pending = refusal_reason == "replay_pending"
     elif decision.action == "deny":
         await _release_rest_input(hub, req)
-        msg = f"\\r\\x1b[31m[REJECTED] Command '{without_secrets(command.strip())}' blocked by Admin.\\x1b[0m"
+        msg = f"\r\x1b[31m[REJECTED] Command '{without_secrets(command.strip())}' blocked by Admin.\x1b[0m"
         if decision.reason:
-            msg += f" \\x1b[33mReason: {decision.reason}\\x1b[0m"
-        msg += "\\r"
+            msg += f" \x1b[33mReason: {decision.reason}\x1b[0m"
+        msg += "\r"
         for ws in list(st.browsers.keys()):
             try:
                 await ws.send_text(encode_terminal_data(msg))

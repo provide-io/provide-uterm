@@ -258,28 +258,28 @@
           "shown": [
             "login --password=hunter2 now\n"
           ],
-          "terminal": "\\r\\x1b[31m[REJECTED] Command 'login --[PASSWORD_REDACTED] now' blocked by Admin.\\x1b[0m \\x1b[33mReason: not now\\x1b[0m\\r",
+          "terminal": "\r\u001b[31m[REJECTED] Command 'login --[PASSWORD_REDACTED] now' blocked by Admin.\u001b[0m \u001b[33mReason: not now\u001b[0m\r",
           "who": "admin"
         },
         {
           "shown": [
             "login --[PASSWORD_REDACTED] now\n"
           ],
-          "terminal": "\\r\\x1b[31m[REJECTED] Command 'login --[PASSWORD_REDACTED] now' blocked by Admin.\\x1b[0m \\x1b[33mReason: not now\\x1b[0m\\r",
+          "terminal": "\r\u001b[31m[REJECTED] Command 'login --[PASSWORD_REDACTED] now' blocked by Admin.\u001b[0m \u001b[33mReason: not now\u001b[0m\r",
           "who": "session_admin"
         },
         {
           "shown": [
             "login --[PASSWORD_REDACTED] now\n"
           ],
-          "terminal": "\\r\\x1b[31m[REJECTED] Command 'login --[PASSWORD_REDACTED] now' blocked by Admin.\\x1b[0m \\x1b[33mReason: not now\\x1b[0m\\r",
+          "terminal": "\r\u001b[31m[REJECTED] Command 'login --[PASSWORD_REDACTED] now' blocked by Admin.\u001b[0m \u001b[33mReason: not now\u001b[0m\r",
           "who": "operator"
         },
         {
           "shown": [
             "login --[PASSWORD_REDACTED] now\n"
           ],
-          "terminal": "\\r\\x1b[31m[REJECTED] Command 'login --[PASSWORD_REDACTED] now' blocked by Admin.\\x1b[0m \\x1b[33mReason: not now\\x1b[0m\\r",
+          "terminal": "\r\u001b[31m[REJECTED] Command 'login --[PASSWORD_REDACTED] now' blocked by Admin.\u001b[0m \u001b[33mReason: not now\u001b[0m\r",
           "who": "viewer"
         }
       ],
