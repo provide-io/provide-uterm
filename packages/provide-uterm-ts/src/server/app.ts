@@ -37,6 +37,7 @@ import {
   type ServerPrincipal,
 } from "../serverauth/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
+import { handleApprovalRequest } from "./approval-routes.ts";
 import { type AuthorizableSession, canMutateSession, canReadSession, isAdmin } from "./authorization.ts";
 import { healthReport, livenessReport, readinessReport } from "./health.ts";
 import { handleHijackRequest, INPUT_MODES, readJsonBody as readBody } from "./hijack-routes.ts";
@@ -627,6 +628,11 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     });
     if (lease !== undefined) {
       return lease;
+    }
+
+    const approval = await handleApprovalRequest(method, path, { hub: options.hub, principal, authenticated });
+    if (approval !== undefined) {
+      return approval;
     }
 
     const revoke = VIEWERS_REVOKE_PATH.exec(path);

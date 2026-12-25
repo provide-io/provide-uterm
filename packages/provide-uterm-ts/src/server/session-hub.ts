@@ -26,9 +26,9 @@
  * hub's own monotonic clock, so a test that drives the clock drives the window
  * with it rather than waiting one out.
  *
- * Nor is the approval store, though no route decides an approval: a command the
- * input policy holds waits for {@link SessionHub.resolveApproval}, which an
- * embedder calls, or for its time to run out.
+ * Nor is the approval store: a command the input policy holds waits for
+ * {@link SessionHub.resolveApproval}, which the approval routes call, or for
+ * its time to run out.
  *
  * Browsers are a different case. This server binds no WebSocket at all, so no
  * browser can attach: `broadcast` and `broadcastHijackState` run their real
