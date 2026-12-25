@@ -28,6 +28,8 @@ from provide.telemetry import get_logger
 from provide.uterm.server.tunnel_invites import sweep_expired_tunnel_invites
 
 if TYPE_CHECKING:
+    from collections.abc import Collection, Mapping
+
     from provide.uterm.control.plane import ControlPlane as SharedControlPlane
     from provide.uterm.server.audit_chain import AuditChain
     from provide.uterm.server.bridge.hub import TermHub
@@ -131,8 +133,19 @@ async def sweep_expired_sessions(*, config: ServerConfig, registry: SessionRegis
                     logger.exception("session_retention_sweep_error session_id=%s", sess_status.session_id)
 
 
-async def sweep_expired_recordings(*, config: ServerConfig) -> None:
-    """Delete local recording files older than recording.retention_s."""
+def expired_recordings(files: Mapping[str, float], *, retention_s: float, alive: Collection[str]) -> list[str]:
+    """Which of *files*, the name of each with its age, retention has done with.
+
+    The recording of a session that is alive is not among them, however long the
+    session has been silent: its recorder holds the file open and would go on
+    writing into one that nobody can open any more.
+    """
+    kept = {f"{session_id}.jsonl" for session_id in alive}
+    return [name for name, age_s in files.items() if age_s >= retention_s and name not in kept]
+
+
+async def sweep_expired_recordings(*, config: ServerConfig, registry: SessionRegistry) -> None:
+    """Delete local recording files older than recording.retention_s, but for those still written."""
     retention_s = config.recording.retention_s
     if retention_s <= 0 or config.recording.store_type != "local":
         while True:
@@ -141,17 +154,23 @@ async def sweep_expired_recordings(*, config: ServerConfig) -> None:
     directory = config.recording.directory
     while True:
         await asyncio.sleep(300)
+        # "error" is alive too: the session is between two attempts to connect.
+        alive = {
+            status.session_id
+            for status, _definition in await registry.list_sessions_with_definitions()
+            if status.lifecycle_state != "stopped"
+        }
+        # Nothing is awaited from here on, so no session begins to record meanwhile.
         now = time.time()
+        ages: dict[str, float] = {}
         for path in directory.glob("*.jsonl"):
+            with contextlib.suppress(OSError):  # it went meanwhile
+                ages[path.name] = now - path.stat().st_mtime
+        for name in expired_recordings(ages, retention_s=retention_s, alive=alive):
+            path = directory / name
             try:
-                age_s = now - path.stat().st_mtime
-                if age_s >= retention_s:
-                    path.unlink(missing_ok=True)
-                    logger.info(
-                        "recording_retention_sweep path=%s age_s=%d",
-                        str(path),
-                        int(age_s),
-                    )
+                path.unlink(missing_ok=True)
+                logger.info("recording_retention_sweep path=%s age_s=%d", str(path), int(ages[name]))
             except Exception:
                 logger.exception("recording_retention_sweep_error path=%s", str(path))
 

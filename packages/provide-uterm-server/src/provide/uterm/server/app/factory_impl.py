@@ -562,7 +562,7 @@ def create_server_app(
         approval_sweep_task = asyncio.create_task(sweep_expired_approvals(hub=hub))
         idle_sweep_task = asyncio.create_task(sweep_idle_sessions(config=config, hub=hub))
         retention_sweep_task = asyncio.create_task(sweep_expired_sessions(config=config, registry=registry))
-        recording_retention_sweep_task = asyncio.create_task(sweep_expired_recordings(config=config))
+        recording_retention_sweep_task = asyncio.create_task(sweep_expired_recordings(config=config, registry=registry))
         previous_sessions_sweep_task = asyncio.create_task(sweep_previous_sessions(store=capture_state))
         heartbeat_task = asyncio.create_task(node_registry_heartbeat(config=config, hub=hub))
         # Both backends soft-delete (set deleted_at/revoked_at/resolved_at and

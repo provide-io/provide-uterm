@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 
 from provide.telemetry import get_logger
 from provide.uterm.control_channel import DataChunk, encode_control_frame
+from provide.uterm.server.bridge.fanout._routes import record_send
 from provide.uterm.server.bridge.frames import make_error_frame
 from provide.uterm.server.bridge.routes.browser_handlers import handle_browser_message
 
@@ -132,6 +133,7 @@ async def dispatch_browser_event(
                 _fo_data,
                 principal=_fo_principal,
             )
+            record_send(_fo_group_id, _fo_data, _fo_result, principal=_fo_subj)
             await websocket.send_text(
                 encode_control_frame(
                     {

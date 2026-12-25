@@ -11,8 +11,14 @@
 
 mod server_support;
 
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use provide_uterm::hub::new_real_clock;
 use provide_uterm::manager::ManagerConfig;
+use provide_uterm::serverauth::ApiKeyStore;
 use provide_uterm::serverconfig::UtermServerConfig;
+use serde_json::json;
 use server_support::{config, golden, TestServer};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpStream;
@@ -182,6 +188,43 @@ async fn every_route_asks_who_is_calling_unless_it_is_listed() {
         let (public, guarded) = walk(config).await;
         assert_eq!(public, PUBLIC, "open to anyone in mode {mode}");
         assert_eq!(guarded, GUARDED, "for somebody known in mode {mode}");
+    }
+}
+
+/// A mode for API keys only refuses everything else as every mode does.
+#[tokio::test]
+async fn a_mode_for_keys_only_takes_nothing_else() {
+    let rows = golden("security_identity")["auth_modes"].clone();
+    let rows = rows.as_array().unwrap();
+    assert_eq!(rows.len(), 10);
+    for row in rows {
+        let mut config = config();
+        config.auth.mode = row["mode"].as_str().unwrap().to_owned();
+        config.auth.api_keys_enabled = true;
+        let keys = Arc::new(ApiKeyStore::new(new_real_clock()));
+        let scopes = BTreeSet::from(["admin".to_owned()]);
+        let (key, _) = keys
+            .create_for_tenant("t1", "corpus", scopes, None)
+            .unwrap();
+        let server = TestServer::start_with(config, |builder| builder.api_keys(keys)).await;
+        let headers: Vec<_> = row["headers"]
+            .as_object()
+            .unwrap()
+            .iter()
+            .map(|(name, value)| {
+                (
+                    name.as_str(),
+                    value.as_str().unwrap().replace("{key}", key.expose()),
+                )
+            })
+            .collect();
+        let headers: Vec<_> = headers
+            .iter()
+            .map(|(name, value)| (*name, value.as_str()))
+            .collect();
+        let reply = server.raw("GET", "/api/sessions", &headers, "").await;
+        assert_eq!(json!(reply.status), row["status"], "{row}");
+        server.stop().await;
     }
 }
 
