@@ -18,7 +18,7 @@ use super::error::TransportError;
 /// The shared TLS configuration, or a copy of it that trusts the certificates
 /// in `extra_roots_pem` on top of the platform's. Reads the platform's trust
 /// store, so call it off the async runtime.
-pub(super) fn client_config(extra_roots_pem: &[u8]) -> Result<Arc<ClientConfig>, TransportError> {
+pub(crate) fn client_config(extra_roots_pem: &[u8]) -> Result<Arc<ClientConfig>, TransportError> {
     let shared =
         tls_config().map_err(|error| TransportError::Other(format!("tls setup: {error}")))?;
     if extra_roots_pem.is_empty() {

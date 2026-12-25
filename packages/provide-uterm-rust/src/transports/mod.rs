@@ -30,7 +30,7 @@ mod telnet_negotiate;
 mod telnet_parse;
 mod utf8;
 mod websocket;
-mod ws_tls;
+pub(crate) mod ws_tls;
 
 use std::future::Future;
 use std::pin::Pin;
