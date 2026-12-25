@@ -27,7 +27,11 @@ public sealed class WebhookIdentityProvider : IAuthenticator, IDisposable
     private readonly HttpClient _http;
     private readonly HashSet<string> _forwardHeaders;
     private readonly HashSet<string> _forwardCookies;
-    private readonly SeenSignatures _seen = new(WebhookSigning.DefaultMaxAgeS);
+    /// <summary>
+    /// A signature is good from one freshness window before its timestamp until one after,
+    /// so for twice as long as that from when it was first seen.
+    /// </summary>
+    private readonly SeenSignatures _seen = new(2 * WebhookSigning.DefaultMaxAgeS);
 
     public WebhookIdentityProvider(AuthConfig auth, EgressProxy? egressProxy = null, HttpClient? httpClient = null)
     {
@@ -112,19 +116,16 @@ public sealed class WebhookIdentityProvider : IAuthenticator, IDisposable
     /// <summary>Refuse an answer that is not signed as required, or that was given before.</summary>
     private void RequireGenuine(byte[] answer, HttpResponseHeaders headers, string secret)
     {
-        var signature = First(headers, "X-Uterm-Signature");
-        var now = Now();
-        if (_auth.WebhookIdpRequireSignedResponse && !WebhookSigning.VerifyWebhookSignature(
-            secret, answer, signature, First(headers, "X-Uterm-Timestamp"), WebhookSigning.DefaultMaxAgeS, now))
+        if (!_auth.WebhookIdpRequireSignedResponse)
         {
-            throw new InvalidOperationException("webhook IdP response signature verification failed");
+            return;
         }
 
-        // A signature is accepted with or without its prefix, and in any case. Each
-        // spelling is the same answer.
-        var digest = signature.Trim().ToLowerInvariant();
-        digest = digest.StartsWith("sha256=", StringComparison.Ordinal) ? digest["sha256=".Length..].Trim() : digest;
-        if (digest.Length > 0 && _seen.Contains(digest, now))
+        var now = Now();
+        var digest = WebhookSigning.VerifiedDigest(
+                secret, answer, First(headers, "X-Uterm-Signature"), First(headers, "X-Uterm-Timestamp"), WebhookSigning.DefaultMaxAgeS, now)
+            ?? throw new InvalidOperationException("webhook IdP response signature verification failed");
+        if (_seen.Contains(digest, now))
         {
             throw new InvalidOperationException("webhook IdP response replay detected");
         }
@@ -167,7 +168,7 @@ public sealed class WebhookIdentityProvider : IAuthenticator, IDisposable
     public void Dispose() => _http.Dispose();
 
     /// <summary>
-    /// The signatures of recent answers. One older than the window is refused for its
+    /// The digests of recent answers. One older than the window is refused for its
     /// timestamp, so forgetting it loses nothing. Other processes have their own:
     /// <see cref="AuthConfig.WebhookIdpRequireResponseNonce"/> is for several nodes.
     /// </summary>

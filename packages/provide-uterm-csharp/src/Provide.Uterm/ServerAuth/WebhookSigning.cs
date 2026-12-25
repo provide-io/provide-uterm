@@ -18,6 +18,8 @@ public static class WebhookSigning
     /// <summary>Default max age for timestamp freshness (seconds).</summary>
     public const double DefaultMaxAgeS = 300.0;
 
+    private const string Prefix = "sha256=";
+
     /// <summary>
     /// Build <c>sha256=&lt;hex&gt;</c> of HMAC-SHA256 over <c>timestamp + "." + body</c>.
     /// Byte-for-byte compatible with the Python/Go signers.
@@ -31,12 +33,55 @@ public static class WebhookSigning
 
         var key = Encoding.UTF8.GetBytes(secret);
         var hash = HMACSHA256.HashData(key, signed);
-        return "sha256=" + Convert.ToHexString(hash).ToLowerInvariant();
+        return Prefix + Convert.ToHexString(hash).ToLowerInvariant();
+    }
+
+    /// <summary>
+    /// The digest a fresh <c>X-Uterm-Signature</c> over <c>ts.body</c> holds, or null.
+    /// </summary>
+    /// <remarks>
+    /// It names the message, where the header does not: the same digest can be written
+    /// with or without its prefix, in other letters, with blanks around it.
+    /// </remarks>
+    public static string? VerifiedDigest(
+        string secret,
+        ReadOnlySpan<byte> body,
+        string? signatureHeader,
+        string? timestampHeader,
+        double maxAgeS = DefaultMaxAgeS,
+        double? now = null)
+    {
+        // Without a key anybody could sign, by an HMAC over an empty one.
+        if (string.IsNullOrWhiteSpace(secret)
+            || string.IsNullOrEmpty(signatureHeader)
+            || string.IsNullOrEmpty(timestampHeader))
+        {
+            return null;
+        }
+
+        if (!double.TryParse(timestampHeader, NumberStyles.Float, CultureInfo.InvariantCulture, out var tsVal)
+            // NaN compares false with everything, so it would pass the window
+            // below at any age and make a captured request replayable forever.
+            || !double.IsFinite(tsVal)
+            || Math.Abs((now ?? WallClock()) - tsVal) > maxAgeS)
+        {
+            return null;
+        }
+
+        var supplied = signatureHeader.Trim();
+        if (supplied.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase))
+        {
+            supplied = supplied[Prefix.Length..].Trim();
+        }
+
+        var expected = BuildWebhookSignature(secret, body, timestampHeader)[Prefix.Length..];
+        return CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(supplied), Encoding.UTF8.GetBytes(expected))
+            ? expected
+            : null;
     }
 
     /// <summary>
     /// Verify <c>X-Uterm-Signature</c> over ts.body and that the timestamp is fresh.
-    /// Fails closed when the secret is empty (empty-key HMAC is forgeable).
     /// When <paramref name="now"/> is null, uses the wall clock.
     /// </summary>
     public static bool VerifyWebhookSignature(
@@ -45,56 +90,8 @@ public static class WebhookSigning
         string? signatureHeader,
         string? timestampHeader,
         double maxAgeS = DefaultMaxAgeS,
-        double? now = null)
-    {
-        if (string.IsNullOrWhiteSpace(secret))
-        {
-            return false;
-        }
-
-        if (string.IsNullOrEmpty(signatureHeader) || string.IsNullOrEmpty(timestampHeader))
-        {
-            return false;
-        }
-
-        if (!double.TryParse(timestampHeader, NumberStyles.Float, CultureInfo.InvariantCulture, out var tsVal)
-            // NaN compares false with everything, so it would pass the window
-            // below at any age and make a captured request replayable forever.
-            || !double.IsFinite(tsVal))
-        {
-            return false;
-        }
-
-        var current = now ?? WallClock();
-        if (Math.Abs(current - tsVal) > maxAgeS)
-        {
-            return false;
-        }
-
-        var supplied = signatureHeader.Trim();
-        if (supplied.StartsWith("sha256=", StringComparison.OrdinalIgnoreCase))
-        {
-            supplied = supplied["sha256=".Length..].Trim();
-        }
-
-        if (supplied.Length == 0)
-        {
-            return false;
-        }
-
-        var expectedFull = BuildWebhookSignature(secret, body, timestampHeader);
-        var eq = expectedFull.IndexOf('=');
-        var expected = eq >= 0 ? expectedFull[(eq + 1)..] : expectedFull;
-        // Hex digests are ASCII; compare as UTF-8 bytes in fixed time when lengths match.
-        var suppliedBytes = Encoding.UTF8.GetBytes(supplied);
-        var expectedBytes = Encoding.UTF8.GetBytes(expected);
-        if (suppliedBytes.Length != expectedBytes.Length)
-        {
-            return false;
-        }
-
-        return CryptographicOperations.FixedTimeEquals(suppliedBytes, expectedBytes);
-    }
+        double? now = null) =>
+        VerifiedDigest(secret, body, signatureHeader, timestampHeader, maxAgeS, now) is not null;
 
     /// <summary>Unix epoch seconds as float64 (Go wallClock parity).</summary>
     public static double WallClock() =>
