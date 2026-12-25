@@ -1,0 +1,245 @@
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Held commands, on a real hub (Python `test_fanout_policy.py` and
+//! `core_orchestration.resolve_approval`).
+
+#![cfg(test)]
+
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
+
+use async_trait::async_trait;
+use provide_uterm::fanout::{
+    FanOutAuthorizer, FanOutController, FanOutControllerConfig, FanOutGroup, FanOutPolicyGate,
+    FanOutResolution, FanOutResult, APPROVAL_TIMEOUT_S,
+};
+use provide_uterm::hub::{
+    ApprovalStatus, ManualClock, PolicyAction, PolicyContext, PolicyDecision, PolicyGateError,
+    SocketError, TermHub, TermHubConfig, WorkerConn, WorkerSocket,
+};
+use provide_uterm::serverauth::{Principal, Role};
+use serde_json::json;
+
+#[derive(Default)]
+struct Rules {
+    refuse_everyone: Mutex<bool>,
+    unreadable: Mutex<HashSet<String>>,
+}
+
+#[async_trait]
+impl FanOutAuthorizer for Rules {
+    async fn is_global_admin(&self, principal: &Principal) -> bool {
+        principal.roles.contains(&Role::Admin) && !*self.refuse_everyone.lock().unwrap()
+    }
+
+    async fn can_read_member(&self, _: &Principal, worker_id: &str) -> bool {
+        !self.unreadable.lock().unwrap().contains(worker_id)
+    }
+}
+
+struct Gate(
+    Result<PolicyDecision, PolicyGateError>,
+    Mutex<Vec<(String, PolicyContext)>>,
+);
+
+#[async_trait]
+impl FanOutPolicyGate for Gate {
+    async fn intercept_fanout(
+        &self,
+        command: &str,
+        context: &PolicyContext,
+        group_id: &str,
+    ) -> Result<PolicyDecision, PolicyGateError> {
+        assert_eq!(group_id, "g1");
+        let call = (command.to_owned(), context.clone());
+        self.1.lock().unwrap().push(call);
+        self.0.clone()
+    }
+}
+
+#[derive(Clone, Default)]
+struct Worker(Arc<Mutex<Vec<String>>>);
+
+#[async_trait]
+impl WorkerSocket for Worker {
+    async fn send_text(&self, text: &str) -> Result<(), SocketError> {
+        self.0.lock().unwrap().push(text.to_owned());
+        Ok(())
+    }
+}
+
+struct Rig {
+    hub: TermHub,
+    clock: Arc<ManualClock>,
+    rules: Arc<Rules>,
+    gate: Arc<Gate>,
+    worker: Worker,
+    controller: FanOutController,
+}
+
+/// Group `g1` has `w1`, which is connected, and `w2`, which is not.
+async fn rig(decision: Result<PolicyDecision, PolicyGateError>) -> Rig {
+    let clock = Arc::new(ManualClock::new(1000.0));
+    let hub = TermHub::new(TermHubConfig {
+        clock: Some(clock.clone()),
+        ..TermHubConfig::default()
+    })
+    .unwrap();
+    let worker = Worker::default();
+    let conn = WorkerConn::new(worker.clone());
+    hub.register_worker("w1", &conn, false).await.unwrap();
+    let rules = Arc::new(Rules::default());
+    let gate = Arc::new(Gate(decision, Mutex::default()));
+    let config = FanOutControllerConfig {
+        authorizer: Some(rules.clone()),
+        policy_gate: Some(gate.clone()),
+        clock: clock.clone(),
+        ..FanOutControllerConfig::default()
+    };
+    let controller = FanOutController::new(Arc::new(hub.clone()), config);
+    let members = vec!["w1".to_owned(), "w2".to_owned()];
+    let group = FanOutGroup::new("g1", "fleet", members, 1000.0);
+    controller.create_group(group, "alice").unwrap();
+    Rig {
+        hub,
+        clock,
+        rules,
+        gate,
+        worker,
+        controller,
+    }
+}
+
+impl Rig {
+    async fn send(&self) -> FanOutResult {
+        let alice = Principal::new("alice", [Role::Admin, Role::Viewer]);
+        self.controller
+            .send("g1", "reboot\n", &alice, Some(5), Some(50))
+            .await
+    }
+
+    async fn resolve(&self, id: &str, approve: bool) -> Option<FanOutResolution> {
+        self.controller.resolve_approval(id, approve, "bob").await
+    }
+
+    fn status(&self, id: &str) -> ApprovalStatus {
+        self.hub.approvals().get(id).unwrap().status
+    }
+
+    /// How many inputs the worker got.
+    fn inputs(&self) -> usize {
+        let sent = self.worker.0.lock().unwrap();
+        sent.iter().filter(|text| text.contains("reboot")).count()
+    }
+}
+
+fn decision(action: PolicyAction) -> PolicyDecision {
+    PolicyDecision::new(action)
+}
+
+#[tokio::test]
+async fn the_gate_allows_denies_or_fails() {
+    let rig_ = rig(Ok(decision(PolicyAction::Allow))).await;
+    let result = rig_.send().await;
+    assert_eq!((result.error, rig_.inputs()), (None, 1));
+    let calls = rig_.gate.1.lock().unwrap().clone();
+    let (command, context) = &calls[0];
+    assert_eq!(command, "reboot\n");
+    assert_eq!(context.worker_id, "group:g1");
+    assert_eq!(context.client_id, "alice");
+    assert_eq!(context.role.unwrap().as_str(), "admin");
+    assert_eq!(context.action.as_deref(), Some("fanout_send"));
+    let metadata = json!({"is_fanout": true, "group_id": "g1"});
+    assert_eq!(json!(context.metadata), metadata);
+
+    let mut with_reason = PolicyDecision::new(PolicyAction::Deny);
+    with_reason.reason = Some("not on a Friday".to_owned());
+    for (answer, want) in [
+        (
+            Ok(decision(PolicyAction::Deny)),
+            "Command blocked by fan-out policy",
+        ),
+        (Ok(with_reason), "not on a Friday"),
+        (
+            Err(PolicyGateError("secret cause".to_owned())),
+            "fan-out policy check failed",
+        ),
+    ] {
+        let rig = rig(answer).await;
+        let result = rig.send().await;
+        assert_eq!(result.error.as_deref(), Some(want));
+        assert!(!result.approval_required && result.results.is_empty());
+        assert_eq!(rig.inputs(), 0);
+    }
+}
+
+#[tokio::test]
+async fn a_held_command_is_sent_once_when_approved() {
+    let rig = rig(Ok(decision(PolicyAction::Hold))).await;
+    let held = rig.send().await;
+    let id = held.approval_id.clone().unwrap();
+    assert!(held.approval_required && held.error.is_none() && held.results.is_empty());
+    assert_eq!((&held.send_id, rig.inputs()), (&id, 0));
+    let request = rig.hub.approvals().get(&id).unwrap();
+    assert_eq!(request.worker_id, "group:g1");
+    assert_eq!(request.submitter_id, "alice");
+    assert_eq!(request.group_id.as_deref(), Some("g1"));
+    assert!((request.expires_at - request.created_at - APPROVAL_TIMEOUT_S).abs() < 1e-9);
+
+    // The hub leaves it alone.
+    let hub = rig.hub.resolve_approval(&id, true, None, Some("bob")).await;
+    assert!(hub.is_none());
+
+    let (first, second) = tokio::join!(rig.resolve(&id, true), rig.resolve(&id, true));
+    assert_ne!(first.is_some(), second.is_some());
+    let done = first.or(second).unwrap();
+    assert_eq!(done.status, ApprovalStatus::Approved);
+    assert_eq!(done.detail.as_deref(), Some("fanout_partial_failure:w2"));
+    assert_eq!(done.result.unwrap().command, "reboot\n");
+    assert_eq!(rig.status(&id), ApprovalStatus::Approved);
+    assert_eq!(rig.inputs(), 1);
+    assert_eq!(rig.gate.1.lock().unwrap().len(), 1, "asked only once");
+}
+
+#[tokio::test]
+async fn an_approved_command_is_authorized_again() {
+    let hold = || Ok(decision(PolicyAction::Hold));
+    let rig_ = rig(hold()).await;
+    let id = rig_.send().await.approval_id.unwrap();
+    *rig_.rules.refuse_everyone.lock().unwrap() = true;
+    let done = rig_.resolve(&id, true).await.unwrap();
+    assert_eq!(done.status, ApprovalStatus::Refused);
+    let want = "fanout_error:global admin role required";
+    assert_eq!(done.detail.as_deref(), Some(want));
+    assert_eq!(rig_.status(&id), ApprovalStatus::Refused);
+
+    let rig_ = rig(hold()).await;
+    let id = rig_.send().await.approval_id.unwrap();
+    let revoked = "w1".to_owned();
+    rig_.rules.unreadable.lock().unwrap().insert(revoked);
+    let done = rig_.resolve(&id, true).await.unwrap();
+    let want = "fanout_delivery_failed:w2,w1";
+    assert_eq!(done.detail.as_deref(), Some(want));
+    assert_eq!(done.status, ApprovalStatus::Refused);
+    assert_eq!(rig_.inputs(), 0);
+}
+
+#[tokio::test]
+async fn rejected_expired_and_unknown_requests_send_nothing() {
+    let rig = rig(Ok(decision(PolicyAction::Hold))).await;
+    let id = rig.send().await.approval_id.unwrap();
+    let done = rig.resolve(&id, false).await.unwrap();
+    assert_eq!((done.status, done.detail), (ApprovalStatus::Rejected, None));
+    assert_eq!(rig.status(&id), ApprovalStatus::Rejected);
+    assert!(rig.resolve(&id, true).await.is_none());
+
+    let id = rig.send().await.approval_id.unwrap();
+    rig.clock.set_wall(1000.0 + APPROVAL_TIMEOUT_S + 1.0);
+    assert!(rig.resolve(&id, true).await.is_none());
+    rig.hub.cleanup_expired_approvals().await;
+    assert_eq!(rig.status(&id), ApprovalStatus::Timeout);
+
+    assert!(rig.resolve("no such request", true).await.is_none());
+    assert_eq!(rig.inputs(), 0);
+}
