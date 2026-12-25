@@ -27,11 +27,18 @@ base64 = "0.22"
 blake2 = "0.10"
 fancy-regex = "0.14"
 getrandom = { version = "0.2", features = ["std"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 hex = "0.4"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["http1", "server"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
 jiff = "0.2"
 hmac = "0.12"
 provide-telemetry = "0.11"
 regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8"
 serde = { version = "1", features = ["derive"] }
 # arbitrary_precision keeps Python's int/float distinction through a decode →
 # re-encode cycle (identity-frame HMAC signatures depend on it); preserve_order
@@ -40,18 +47,23 @@ serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order
 sha2 = "0.10"
 subtle = "2"
 thiserror = "2"
-tokio = { version = "1", features = ["fs", "io-util", "time"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt", "sync", "time"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["connect", "handshake", "rustls-tls-native-roots"] }
 uuid = { version = "1", features = ["v4"] }
 
 # O_NOFOLLOW for the recording sink (fileio).
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+# PTY spawn without `unsafe` here: nix and rustix offer no safe way to give a
+# child a controlling terminal (fork and pre_exec are unsafe).
+portable-pty = "0.9"
+rustix = { version = "1", features = ["pty", "stdio", "system", "termios"] }
 
 [dev-dependencies]
 flate2 = "1"
 proptest = "1"
 tempfile = "3"
-tokio = { version = "1", features = ["macros", "rt", "test-util"] }
+tokio = { version = "1", features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "sync", "test-util", "time"] }
 
 # Integer overflow is a bug on every profile: a length taken off the wire must
 # never wrap silently in a release build.
