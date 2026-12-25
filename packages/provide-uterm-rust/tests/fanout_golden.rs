@@ -15,8 +15,9 @@ use provide_uterm::fanout::{
     InMemoryFanOutStore, SessionFanOutResult, MAX_GRANTS,
 };
 use provide_uterm::hub::{
-    Event, EventBus, EventBusOptions, HubError, InMemoryApprovalStore, OutputPolicyGate,
-    PolicyContext, PolicyGateError, TermHub, TermHubConfig,
+    ApprovalRequest, ApprovalStatus, Event, EventBus, EventBusOptions, HubError,
+    InMemoryApprovalStore, OutputPolicyGate, PolicyContext, PolicyGateError, TermHub,
+    TermHubConfig,
 };
 use provide_uterm::redaction::RedactionRule;
 use provide_uterm::serverauth::{Principal, Role};
@@ -286,6 +287,10 @@ impl FanOutHub for Recorded {
     ) -> Result<String, PolicyGateError> {
         self.hub.output_for(worker_id, output, reader).await
     }
+
+    async fn announce_hold(&self, _: &ApprovalRequest) {}
+
+    async fn announce_outcome(&self, _: &ApprovalRequest, _: ApprovalStatus, _: Option<&str>) {}
 
     fn append_event(&self, _: &str, _: &str, _: Event) {}
 }

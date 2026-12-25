@@ -13,6 +13,7 @@ use crate::hub::{
     ApprovalRequest, ApprovalStatus, Event, PolicyAction, PolicyContext, PolicyDecision,
     PolicyGateError, Role as HubRole,
 };
+use crate::redaction::redact_credentials;
 use crate::serverauth::{Principal, Role};
 
 /// Seconds a held command waits.
@@ -59,24 +60,37 @@ pub struct FanOutResolution {
 }
 
 /// The reference's verdict on a released command: whether it counts as
-/// delivered, and what to say.
+/// delivered, and what to say. Who decides is told also which members failed;
+/// their sessions are not told of each other.
 fn verdict(result: &FanOutResult) -> (ApprovalStatus, Option<String>) {
     let any_ok = result.results.iter().any(|member| member.ok);
-    let failed = result.failed_sessions.join(",");
-    if let Some(error) = &result.error {
-        let detail = format!("fanout_error:{error}");
-        (ApprovalStatus::Refused, Some(detail))
-    } else if !failed.is_empty() && any_ok {
-        let detail = format!("fanout_partial_failure:{failed}");
-        (ApprovalStatus::Approved, Some(detail))
-    } else if !failed.is_empty() {
-        let detail = format!("fanout_delivery_failed:{failed}");
-        (ApprovalStatus::Refused, Some(detail))
-    } else if !any_ok {
-        let detail = "fanout_no_targets".to_owned();
-        (ApprovalStatus::Refused, Some(detail))
-    } else {
-        (ApprovalStatus::Approved, None)
+    let has_failed = !result.failed_sessions.is_empty();
+    match &result.error {
+        Some(error) => (
+            ApprovalStatus::Refused,
+            Some(format!("fanout_error:{error}")),
+        ),
+        None if has_failed && any_ok => {
+            let detail = "fanout_partial_failure".to_owned();
+            (ApprovalStatus::Approved, Some(detail))
+        }
+        None if has_failed => {
+            let detail = "fanout_delivery_failed".to_owned();
+            (ApprovalStatus::Refused, Some(detail))
+        }
+        None if !any_ok => {
+            let detail = "fanout_no_targets".to_owned();
+            (ApprovalStatus::Refused, Some(detail))
+        }
+        None => (ApprovalStatus::Approved, None),
+    }
+}
+
+/// The detail with the members that failed.
+fn naming_members(detail: &str, result: Option<&FanOutResult>) -> String {
+    match result.filter(|result| result.error.is_none() && !result.failed_sessions.is_empty()) {
+        Some(result) => format!("{detail}:{}", result.failed_sessions.join(",")),
+        None => detail.to_owned(),
     }
 }
 
@@ -136,7 +150,7 @@ impl FanOutController {
     ) -> Option<FanOutResult> {
         let decision = self.judge(&group.group_id, command, principal).await?;
         if decision.action == PolicyAction::Hold {
-            return Some(self.hold(group, command, principal, timings));
+            return Some(self.hold(group, command, principal, timings).await);
         }
         self.refusal(&group.group_id, command, decision)
     }
@@ -192,7 +206,7 @@ impl FanOutController {
         Some(self.unsent(group_id, command, Some(reason)))
     }
 
-    fn hold(
+    async fn hold(
         &self,
         group: &FanOutGroup,
         command: &str,
@@ -202,7 +216,7 @@ impl FanOutController {
         let group_id = group.group_id.as_str();
         let id = Uuid::new_v4().simple().to_string();
         let now = self.config.clock.wall();
-        let request = ApprovalRequest {
+        let mut request = ApprovalRequest {
             id: id.clone(),
             worker_id: format!("group:{group_id}"),
             submitter_id: principal.subject_id.clone(),
@@ -212,6 +226,7 @@ impl FanOutController {
             expires_at: now + APPROVAL_TIMEOUT_S,
             group_id: Some(group_id.to_owned()),
             is_fanout: true,
+            worker_ids: group.worker_ids.clone(),
             revision: 0,
             origin_browser: None,
             origin_generation: None,
@@ -219,7 +234,7 @@ impl FanOutController {
         {
             // Held across both steps: a decision must find the command.
             let mut held = self.held();
-            let revision = match self.hub.approvals().add(request) {
+            request.revision = match self.hub.approvals().add(request.clone()) {
                 Ok(revision) => revision,
                 Err(error) => {
                     return self.unsent(group_id, command, Some(&error.to_string()));
@@ -228,7 +243,7 @@ impl FanOutController {
             held.insert(
                 id.clone(),
                 Held {
-                    revision,
+                    revision: request.revision,
                     group_id: group_id.to_owned(),
                     command: command.to_owned(),
                     timings,
@@ -236,7 +251,9 @@ impl FanOutController {
                 },
             );
         }
-        let shown: String = command.chars().take(EVENT_COMMAND_CHARS).collect();
+        // Redacted whole: a cut could leave part of a secret that no rule knows.
+        let shown = redact_credentials(command);
+        let shown: String = shown.chars().take(EVENT_COMMAND_CHARS).collect();
         let event: Event = [
             ("group_id".to_owned(), json!(group_id)),
             ("command".to_owned(), json!(shown)),
@@ -251,6 +268,7 @@ impl FanOutController {
             self.hub
                 .append_event(worker_id, "terminal.fanout.hold", event.clone());
         }
+        self.hub.announce_hold(&request).await;
         FanOutResult {
             send_id: id.clone(),
             approval_required: true,
@@ -300,8 +318,10 @@ impl FanOutController {
             Self::log().info(&format!(
                 "fanout_approval_rejected request_id={request_id} by={resolver}"
             ));
+            let status = ApprovalStatus::Rejected;
+            self.hub.announce_outcome(&request, status, None).await;
             return Some(FanOutResolution {
-                status: ApprovalStatus::Rejected,
+                status,
                 detail: None,
                 result: None,
             });
@@ -320,13 +340,17 @@ impl FanOutController {
             .as_ref()
             .map_or((ApprovalStatus::Refused, not_pending), verdict);
         settlement.status = status;
+        drop(settlement);
+        self.hub
+            .announce_outcome(&request, status, detail.as_deref())
+            .await;
         Self::log().info(&format!(
             "fanout_approval_released request_id={request_id} by={resolver} status={}",
             status.as_str()
         ));
         Some(FanOutResolution {
             status,
-            detail,
+            detail: detail.map(|detail| naming_members(&detail, result.as_ref())),
             result,
         })
     }

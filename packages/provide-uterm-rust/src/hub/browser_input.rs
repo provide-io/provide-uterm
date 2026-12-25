@@ -10,7 +10,6 @@ use serde_json::json;
 use super::approvals::ApprovalRequest;
 use super::encode::{encode_error, object};
 use super::errors::{HubError, OwnedInputDenied};
-use super::eventbus::Event;
 use super::ext::{PolicyAction, PolicyContext, PolicyDecision};
 use super::input_reservation::ReservedWorker;
 use super::router_broadcast::send_to_browser;
@@ -147,7 +146,7 @@ impl TermHub {
         let context = self
             .prepare_policy_context(ws, worker_id, Some("input"))
             .await?;
-        let (request_id, notice) = self.park(
+        let request = self.park(
             worker_id,
             ws,
             command,
@@ -155,18 +154,11 @@ impl TermHub {
             generation,
             context.client_id,
         )?;
-        self.announce_pending(worker_id, &notice).await;
-        Ok(request_id)
+        self.announce_hold(&request).await;
+        Ok(request.id)
     }
 
-    pub(super) async fn announce_pending(&self, worker_id: &str, notice: &Event) {
-        // Not terminal content, so no policy is asked; the request stands
-        // whoever gets to know of it.
-        let _ = self.broadcast(worker_id, notice).await;
-    }
-
-    /// Files the request and parks the browser, returning the request id and
-    /// the frame that announces it.
+    /// Files the request and parks the browser, returning the request as filed.
     fn park(
         &self,
         worker_id: &str,
@@ -175,14 +167,12 @@ impl TermHub {
         decision: &PolicyDecision,
         generation: u64,
         submitter_id: String,
-    ) -> Result<(String, Event), HubError> {
-        let request = ApprovalRequest {
+    ) -> Result<ApprovalRequest, HubError> {
+        let mut request = ApprovalRequest {
             origin_browser: Some(ws.clone()),
             origin_generation: Some(generation),
             ..self.approval_request(worker_id, command, decision, submitter_id)
         };
-        let request_id = request.id.clone();
-        let notice = Self::pending_notice(&request);
         let now = self.monotonic();
         {
             let mut state = self.registry.lock();
@@ -194,19 +184,10 @@ impl TermHub {
             });
             let record = state.browsers.get_mut(ws).filter(|_| may_type);
             let record = record.ok_or(HubError::ApprovalOwnershipInvalid)?;
-            record.parked = Some(self.file(request)?);
+            request.revision = self.file(request.clone())?;
+            record.parked = Some(request.revision);
         }
-        Ok((request_id, notice))
-    }
-
-    /// The frame that announces `request`.
-    pub(super) fn pending_notice(request: &ApprovalRequest) -> Event {
-        object(json!({
-            "type": "approval_pending",
-            "command": request.command,
-            "request_id": request.id,
-            "expires_at": request.expires_at,
-        }))
+        Ok(request)
     }
 
     /// Takes the input held for the approval `revision`. When there is none the
@@ -344,10 +325,10 @@ impl TermHub {
                 let generation = route.generation();
                 let parked = self.park(worker_id, ws, command, &decision, generation, submitter);
                 Ok(Some(match parked {
-                    Ok((_, notice)) => {
+                    Ok(request) => {
                         match route {
-                            Route::Fresh(_) => self.announce_pending(worker_id, &notice).await,
-                            Route::Reserved(_, reserved) => reserved.defer(notice),
+                            Route::Fresh(_) => self.announce_hold(&request).await,
+                            Route::Reserved(_, reserved) => reserved.defer(request),
                         }
                         InputOutcome::Held
                     }

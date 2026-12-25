@@ -515,6 +515,23 @@ async fn an_approved_command_goes_on() {
     server.stop().await;
 }
 
+/// Who may decide reads the command as it was typed, also who connects later.
+#[tokio::test]
+async fn a_waiting_command_is_shown_to_who_may_decide() {
+    let (server, _worker, mut admin, mut viewer, _) = guarded().await;
+    admin.raw("rm --password=hunter2 x\r").await;
+    let shown = |frame: &server_ws_kit::Object| frame["command"].clone();
+    let whole = "rm --password=hunter2 x\r";
+    assert_eq!(shown(&admin.until("approval_pending").await), whole);
+    let without = "rm --[PASSWORD_REDACTED] x\r";
+    assert_eq!(shown(&viewer.until("approval_pending").await), without);
+    let (mut late, _) = browser(&server, "s", &server.tokens.admin).await;
+    assert_eq!(shown(&late.until("approval_pending").await), whole);
+    let (mut late, _) = browser(&server, "s", &server.tokens.viewer).await;
+    assert!(!has(&late.heard().await, "approval_pending"));
+    server.stop().await;
+}
+
 /// The banner holds real escapes: a terminal would show others as text.
 #[tokio::test]
 async fn a_rejected_command_is_announced() {

@@ -237,6 +237,8 @@ impl Browser {
         }
         hub.activate_browser_broadcasts(&self.worker_id, self.conn())
             .await;
+        hub.show_pending_approvals(&self.worker_id, self.conn(), self.role)
+            .await;
         Ok(())
     }
 

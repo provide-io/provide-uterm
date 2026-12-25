@@ -69,6 +69,8 @@ pub struct ApprovalRequest {
     pub group_id: Option<String>,
     /// Whether it is a fan-out command.
     pub is_fanout: bool,
+    /// The sessions a held fan-out would type in, where it is announced.
+    pub worker_ids: Vec<String>,
     /// Identity assigned by the store. Acting on a request takes its revision,
     /// so nobody acts on a later request that reuses the id.
     pub revision: u64,

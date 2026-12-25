@@ -29,6 +29,7 @@
 //! if the future that asked for them is dropped, so a client hanging up leaves
 //! no worker paused. They need a Tokio runtime.
 
+mod announcements;
 mod approvals;
 mod approvals_resolve;
 mod browser_input;
