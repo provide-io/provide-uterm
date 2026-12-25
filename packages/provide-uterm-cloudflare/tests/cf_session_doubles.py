@@ -58,6 +58,11 @@ class Registry:
         self.data[f"session:{name}"] = json.dumps({"session_id": name, **fields})
 
 
+def for_everybody(name: str = "s1", **fields: Any) -> Registry:
+    """A registry with a session that anybody who signed in may see."""
+    return Registry({name: {"session_id": name, "visibility": "public", "owner": None, **fields}})
+
+
 class Socket:
     """The server's end of a WebSocket. Its attachment outlives the runtime."""
 

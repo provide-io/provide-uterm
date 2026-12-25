@@ -136,24 +136,10 @@ async def handle_socket_message(runtime: RuntimeProtocol, ws: CFWebSocket, raw: 
             continue
 
         if frame_type == "input":
-            refusal: str | None = None
             async with runtime.input_delivery_guard():
-                # Open mode: operator and admin browsers can send input without an active hijack.
-                if runtime.input_mode == "open":
-                    browser_role = runtime._socket_browser_role(ws)
-                    if browser_role in {"operator", "admin"}:
-                        await runtime.push_worker_input(str(frame.get("data", "")))
-                    else:
-                        refusal = "viewer_cannot_send"
-                else:
-                    # Hijack mode: must hold the active hijack lease.
-                    active = runtime.hijack.session
-                    if active is None:
-                        refusal = "not_hijacked"
-                    elif runtime.browser_hijack_owner.get(runtime.ws_key(ws)) != active.hijack_id:
-                        refusal = "not_owner"
-                    else:
-                        await runtime.push_worker_input(str(frame.get("data", "")))
+                refusal = _refusal_to_drive(runtime, ws)
+                if refusal is None:
+                    await runtime.push_worker_input(str(frame.get("data", "")))
             if refusal is not None:
                 await runtime.send_ws(ws, {"type": "error", "message": refusal})
             continue
@@ -162,9 +148,14 @@ async def handle_socket_message(runtime: RuntimeProtocol, ws: CFWebSocket, raw: 
         elif frame_type in {"presence_update", "queued_input", "control_request"}:
             await _handle_presence_message(runtime, ws, cast("dict[str, Any]", frame))
         elif frame_type in {"http_action", "http_intercept_toggle", "http_inspect_toggle"}:
-            # Relay intercept/inspect commands from browser back to the worker
-            if runtime.worker_ws is not None:
-                await runtime.send_ws(runtime.worker_ws, cast("dict[str, object]", frame))
+            # An intercepted request waits for this answer: whoever gives it
+            # drives the session as much as whoever types.
+            async with runtime.input_delivery_guard():
+                refusal = _refusal_to_drive(runtime, ws)
+                if refusal is None:
+                    await runtime._send_worker_frame(cast("dict[str, object]", frame))
+            if refusal is not None:
+                await runtime.send_ws(ws, {"type": "error", "message": refusal})
         elif frame_type == "ping":
             await runtime.send_ws(
                 ws,
@@ -183,6 +174,19 @@ async def handle_socket_message(runtime: RuntimeProtocol, ws: CFWebSocket, raw: 
 
 
 # heartbeat / ping: keep-alive frames, no response required.
+
+
+def _refusal_to_drive(runtime: RuntimeProtocol, ws: CFWebSocket) -> str | None:
+    """Why a browser may not have the worker do something just now, or ``None`` if it may.
+
+    In open mode an operator may. In hijack mode it takes the hijack.
+    """
+    if runtime.input_mode == "open":
+        return None if runtime._socket_browser_role(ws) in {"operator", "admin"} else "viewer_cannot_send"
+    active = runtime.hijack.session
+    if active is None:
+        return "not_hijacked"
+    return None if runtime.browser_hijack_owner.get(runtime.ws_key(ws)) == active.hijack_id else "not_owner"
 
 
 def _browser_owner_identity(runtime: RuntimeProtocol, ws: CFWebSocket) -> str:
