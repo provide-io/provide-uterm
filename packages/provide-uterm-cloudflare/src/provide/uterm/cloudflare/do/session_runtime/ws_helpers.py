@@ -42,6 +42,7 @@ class _WsHelperMixin:
         meta: dict[str, Any]
 
         def _restore_state(self) -> None: ...
+        def _all_live_sockets(self) -> list[Any]: ...
 
     def _attachment_data(self, ws: CFWebSocket) -> dict[str, str]:
         """Decode the durable v2 attachment, returning an empty dict for legacy sockets."""
@@ -311,14 +312,8 @@ class _WsHelperMixin:
         joining browser only sees already-connected peers.
         """
         exclude_key = self.ws_key(exclude_ws) if exclude_ws is not None else None
-        try:
-            all_ws = list(self.ctx.getWebSockets())  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-        except Exception:
-            all_ws = []
-        if not all_ws:
-            all_ws = list(self.browser_sockets.values())
         ids: list[str] = []
-        for candidate in all_ws:
+        for candidate in self._all_live_sockets():
             if self._socket_role(candidate) != "browser":
                 continue
             key = self.ws_key(candidate)

@@ -67,6 +67,8 @@ tracer = get_tracer(__name__)
 
 _MAX_REQUEST_BODY = 65_536  # 64 KB — guard against memory exhaustion in DO sandbox
 _WORKER_SEND_TIMEOUT_S = 5.0
+# ``readyState`` of a socket that is open.
+_OPEN = 1
 
 # Cap on concurrent in-flight webhook-delivery tasks. Delivery is offloaded off
 # the broadcast critical path (so a slow webhook can't stall the DO frame loop);
@@ -442,7 +444,8 @@ class _SessionRuntimeIoMixin:
         After CF hibernation, in-memory dicts are reset, so ``ctx.getWebSockets()``
         is the source of truth. In local pywrangler dev it returns ``[]`` (no
         hibernation state) or is unavailable — fall back to the in-memory
-        ``browser_sockets`` dict in that case.
+        ``browser_sockets`` dict in that case. Sockets that are closing stay
+        listed for a while, and nothing can be sent on them any more.
         """
         try:
             all_ws = list(self.ctx.getWebSockets())
@@ -450,7 +453,7 @@ class _SessionRuntimeIoMixin:
             all_ws = []
         if not all_ws:
             all_ws = list(self.browser_sockets.values())
-        return all_ws
+        return [ws for ws in all_ws if getattr(ws, "readyState", _OPEN) == _OPEN]
 
     async def broadcast_to_browsers(self, payload: dict[str, Any]) -> None:
         all_ws = self._all_live_sockets()

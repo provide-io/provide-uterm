@@ -45,6 +45,11 @@ else:
 
 logger = logging.getLogger(__name__)
 
+_NORMAL_CLOSURE = 1000
+# These say that there was no code, a broken connection or a failed TLS
+# handshake. RFC 6455 reserves them for that, and none may be sent.
+_UNSENDABLE_CODES = frozenset({1005, 1006, 1015})
+
 
 def _plain(message: Any) -> str | bytes:
     """A message as Python knows it. Pyodide hands over a proxy of a binary one."""
@@ -224,7 +229,11 @@ class _LifecycleMixin:
         await handle_socket_message(cast("RuntimeProtocol", self), ws, raw, is_worker=(role == "worker"))
 
     async def webSocketClose(self, ws: CFWebSocket, code: int, reason: str, was_clean: bool = True) -> None:  # noqa: N802
-        _ = (code, reason, was_clean)
+        _ = (reason, was_clean)
+        # workerd does not answer for a socket that an object may sleep behind,
+        # and whoever closed it waits to hear that back.
+        with contextlib.suppress(Exception):
+            ws.close(_NORMAL_CLOSURE if code in _UNSENDABLE_CODES else code, "")
         self._restore_worker_id_from_socket(ws)
         deleted = self._deleted_at is not None
         # Use _socket_role() instead of `ws is self.worker_ws` — after hibernation,

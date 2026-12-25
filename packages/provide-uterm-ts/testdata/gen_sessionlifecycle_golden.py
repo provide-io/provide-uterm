@@ -265,9 +265,12 @@ async def _run(case: dict[str, Any], event: str) -> dict[str, Any]:
         else:
             await lifecycle._LifecycleMixin.webSocketError(runtime, socket, RuntimeError("boom"))
 
+    closed = [{"code": code, "reason": reason} for code, reason in socket.closed]
     return {
         "actions": runtime.actions,
-        "closed": [{"code": code, "reason": reason} for code, reason in socket.closed],
+        # Whoever closes a socket is answered. That is not the session turning
+        # somebody away, which is what "closed" is about.
+        **({"answered": closed, "closed": []} if event == "close" else {"closed": closed}),
         "lifecycle_state": runtime.lifecycle_state,
         "kv": kv_calls,
     }

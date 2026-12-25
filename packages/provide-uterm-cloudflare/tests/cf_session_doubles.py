@@ -24,6 +24,8 @@ from cf_lifecycle_ws import decode
 from cf_tokens import JWKS_URL, signed
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
 
+from provide.uterm.control_channel import encode_control_frame
+
 WORKER_BEARER = "the-bearer-every-worker-of-the-deployment-has"
 ORIGIN = "https://uterm.example.test"
 
@@ -72,6 +74,14 @@ class Socket:
         self.sent: list[str] = []
         self.closed: tuple[int, str] | None = None
         self.fails = False
+        # The runtime goes on listing a socket for a while that is closing.
+        self.lists_when_closed = False
+        self.refused_sends = 0
+
+    @property
+    def readyState(self) -> int:  # noqa: N802
+        """As in every browser: 1 is open, 2 is closing."""
+        return 1 if self.closed is None else 2
 
     def serializeAttachment(self, value: Any) -> None:  # noqa: N802
         self.attachment = value
@@ -80,6 +90,9 @@ class Socket:
         return self.attachment
 
     def send(self, message: str) -> None:
+        if self.closed is not None:
+            self.refused_sends += 1
+            raise RuntimeError("Can't call WebSocket send() after close().")
         if self.fails:
             raise RuntimeError("the socket is gone")
         self.sent.append(message)
@@ -108,7 +121,8 @@ class Edge:
     def wake(self) -> SessionRuntime:
         """The session in a new runtime, which knows only what was put away."""
 
-        async def set_alarm(at: int) -> None:
+        def set_alarm(at: int) -> None:
+            # What it gives back is a promise, which goes on without being awaited.
             self.alarm = at
 
         async def get_alarm() -> int | None:
@@ -119,7 +133,9 @@ class Edge:
                 sql=SimpleNamespace(exec=sql_exec(self.database)), setAlarm=set_alarm, getAlarm=get_alarm
             ),
             id=SimpleNamespace(name=lambda: self.name),
-            getWebSockets=lambda: [socket for socket in self.sockets if socket.closed is None],
+            getWebSockets=lambda: [
+                socket for socket in self.sockets if socket.closed is None or socket.lists_when_closed
+            ],
             acceptWebSocket=self.sockets.append,
             waitUntil=lambda _work: None,
         )
@@ -155,6 +171,10 @@ class Edge:
             response = await self.runtime.fetch(request(path, headers={**headers, "Upgrade": "websocket"}))
         assert response.status == 101, response.body
         return server
+
+    async def say(self, socket: Socket, frame: dict[str, Any]) -> None:
+        """Have the other end of a socket send a control frame."""
+        await self.runtime.webSocketMessage(socket, encode_control_frame(frame))
 
     async def worker(self) -> Socket:
         return await self.join(f"/ws/worker/{self.name}/term", bearer(WORKER_BEARER))

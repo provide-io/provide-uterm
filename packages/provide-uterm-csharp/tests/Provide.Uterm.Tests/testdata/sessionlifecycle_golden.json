@@ -602,6 +602,12 @@
           "released": false
         }
       ],
+      "answered": [
+        {
+          "code": 1000,
+          "reason": ""
+        }
+      ],
       "closed": [],
       "lifecycle_state": "starting",
       "kv": []
@@ -616,6 +622,12 @@
         {
           "kind": "remove_browser_socket",
           "released": false
+        }
+      ],
+      "answered": [
+        {
+          "code": 1000,
+          "reason": ""
         }
       ],
       "closed": [],
@@ -643,6 +655,12 @@
           "kind": "broadcast_hijack_state"
         }
       ],
+      "answered": [
+        {
+          "code": 1000,
+          "reason": ""
+        }
+      ],
       "closed": [],
       "lifecycle_state": "starting",
       "kv": []
@@ -663,6 +681,12 @@
           "kind": "broadcast_hijack_state"
         }
       ],
+      "answered": [
+        {
+          "code": 1000,
+          "reason": ""
+        }
+      ],
       "closed": [],
       "lifecycle_state": "starting",
       "kv": []
@@ -678,6 +702,12 @@
         {
           "kind": "remove_browser_socket",
           "released": false
+        }
+      ],
+      "answered": [
+        {
+          "code": 1000,
+          "reason": ""
         }
       ],
       "closed": [],
@@ -704,6 +734,12 @@
         },
         {
           "kind": "broadcast_hijack_state"
+        }
+      ],
+      "answered": [
+        {
+          "code": 1000,
+          "reason": ""
         }
       ],
       "closed": [],
@@ -736,6 +772,12 @@
           "connected": false
         }
       ],
+      "answered": [
+        {
+          "code": 1000,
+          "reason": ""
+        }
+      ],
       "closed": [],
       "lifecycle_state": "stopped",
       "kv": [
@@ -764,6 +806,12 @@
           "connected": false
         }
       ],
+      "answered": [
+        {
+          "code": 1000,
+          "reason": ""
+        }
+      ],
       "closed": [],
       "lifecycle_state": "starting",
       "kv": [
@@ -788,6 +836,12 @@
           "kind": "remove_socket"
         }
       ],
+      "answered": [
+        {
+          "code": 1000,
+          "reason": ""
+        }
+      ],
       "closed": [],
       "lifecycle_state": "starting",
       "kv": []
@@ -800,6 +854,12 @@
       "actions": [
         {
           "kind": "remove_socket"
+        }
+      ],
+      "answered": [
+        {
+          "code": 1000,
+          "reason": ""
         }
       ],
       "closed": [],
