@@ -134,7 +134,7 @@ async fn what_no_handler_can_use_is_refused_and_changes_nothing() {
     let corpus = golden("security_requests");
     let cases = corpus["unusable"].as_array().unwrap();
     let cases = cases.iter().filter(|case| case["sessions"] != json!([]));
-    assert_eq!(cases.clone().count(), 57);
+    assert_eq!(cases.clone().count(), 108);
     let bearer = format!("Bearer {}", server.token);
     let members = json!({"worker_ids": ["s1"]});
     let (_, group) = server
@@ -209,4 +209,56 @@ async fn a_fan_out_body_must_be_an_object() {
             assert_eq!(seen, refused[route], "{route}: {body}");
         }
     }
+}
+
+/// Limits of this port. Zero is a time like any other.
+#[tokio::test]
+async fn a_fan_out_field_has_a_range() {
+    let server = TestServer::start(config()).await;
+    let token = &server.tokens.admin;
+    let whole = "must be a whole number from 0 to 600000";
+    for (key, value, refusal) in [
+        ("quiesce_ms", json!(0), None),
+        ("max_response_ms", json!(600_000), None),
+        ("max_response_ms", json!(600_001), Some(whole)),
+        ("quiesce_ms", json!(-1), Some(whole)),
+        ("quiesce_ms", json!(i64::MAX - 1), Some(whole)),
+        ("divergence_threshold", json!(1), None),
+        (
+            "divergence_threshold",
+            json!(1.5),
+            Some("must be a number from 0 to 1"),
+        ),
+        ("name", json!("é".repeat(200)), None),
+        (
+            "name",
+            json!("é".repeat(201)),
+            Some("must be a string of at most 200 characters"),
+        ),
+        (
+            "worker_ids",
+            json!(["../x"]),
+            Some("must be a list of session ids"),
+        ),
+    ] {
+        let body = json!({ key: value });
+        let made = server
+            .send("POST", "/api/fanout/groups", token, Some(&body))
+            .await;
+        let status = if refusal.is_some() { 422 } else { 200 };
+        assert_eq!(made.status, status, "{body}: {}", made.body);
+        if let Some(refusal) = refusal {
+            assert_eq!(made.json(), json!({"detail": format!("{key} {refusal}")}));
+        }
+    }
+    let group = json!({"worker_ids": [], "quiesce_ms": 5});
+    let made = server
+        .send("POST", "/api/fanout/groups", token, Some(&group))
+        .await;
+    let id = made.json()["group_id"].as_str().unwrap().to_owned();
+    let send = json!({"data": "ls", "quiesce_ms": 0, "max_response_ms": 0});
+    let path = format!("/api/fanout/groups/{id}/send");
+    let sent = server.send("POST", &path, token, Some(&send)).await;
+    assert_eq!(sent.status, 200, "{}", sent.body);
+    server.stop().await;
 }

@@ -230,7 +230,7 @@ async fn what_a_group_may_not_be() {
         json!({"mode": "random"}),
         json!({"stop_on_first_error": "yes"}),
         json!({"quiesce_ms": -1}),
-        json!({"quiesce_ms": 1.5}),
+        json!({"quiesce_ms": "1.5"}),
         json!({"max_response_ms": 1e12}),
         json!({"divergence_threshold": 1.5}),
         json!({"divergence_threshold": "x"}),
