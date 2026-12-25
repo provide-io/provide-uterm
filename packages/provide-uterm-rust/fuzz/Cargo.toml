@@ -273,6 +273,20 @@ doc = false
 bench = false
 
 [[bin]]
+name = "mcp_arguments"
+path = "fuzz_targets/mcp_arguments.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mcp_rpc"
+path = "fuzz_targets/mcp_rpc.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "pty_capture_frame"
 path = "fuzz_targets/pty_capture_frame.rs"
 test = false

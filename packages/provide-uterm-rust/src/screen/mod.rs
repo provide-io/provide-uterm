@@ -8,7 +8,7 @@
 
 mod cp437;
 mod extract;
-mod pytext;
+pub(crate) mod pytext;
 mod text;
 mod utf8;
 
