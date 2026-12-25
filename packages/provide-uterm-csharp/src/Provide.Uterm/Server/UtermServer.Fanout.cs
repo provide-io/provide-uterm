@@ -57,8 +57,7 @@ public sealed partial class UtermServer
 
     private async Task<(Provide.Uterm.ServerAuth.Principal Principal, IResult? Error)> RequireFanoutAdmin(HttpContext ctx)
     {
-        var (principal, error) = await RequireAuthenticated(ctx).ConfigureAwait(false);
-        if (error is not null) return (principal, error);
+        var principal = await Authenticate(ctx).ConfigureAwait(false);
         if (!_deps.Authz.IsAdmin(principal)) return (principal, BridgeError(403, "admin role required"));
         return (principal, null);
     }

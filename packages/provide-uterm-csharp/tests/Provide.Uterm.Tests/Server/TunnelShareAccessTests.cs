@@ -112,6 +112,8 @@ public sealed partial class TunnelShareAccessTests
             (HttpMethod.Get, "/app/", 401),
             (HttpMethod.Get, "/app/connect", 401),
             (HttpMethod.Get, "/api/sessions", 401),
+            (HttpMethod.Get, "/api/tunnels", 401),
+            (HttpMethod.Get, "/api/metrics", 401),
             (HttpMethod.Post, $"/worker/{tunnel.Id}/disconnect_worker", 401),
             (HttpMethod.Post, $"/worker/{tunnel.Id}/input_mode", 401),
             (HttpMethod.Get, "/api/sessions/" + other.Id, 401),
@@ -137,6 +139,8 @@ public sealed partial class TunnelShareAccessTests
         using var __ = visitor;
         Assert.Equal(200, await StatusAsync(visitor, HttpMethod.Post, $"/api/sessions/{tunnel.Id}/mode", new { input_mode = "hijack" }));
         Assert.Equal(401, await StatusAsync(visitor, HttpMethod.Get, "/api/sessions"));
+        Assert.Equal(401, await StatusAsync(visitor, HttpMethod.Post, "/api/sessions", new { session_id = "x" }));
+        Assert.Equal(401, await StatusAsync(visitor, HttpMethod.Delete, "/api/sessions/" + C100Server.Session));
         Assert.Equal(200, await StatusAsync(visitor, HttpMethod.Delete, "/api/sessions/" + tunnel.Id));
     }
 

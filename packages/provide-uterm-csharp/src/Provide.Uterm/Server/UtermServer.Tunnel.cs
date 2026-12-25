@@ -24,13 +24,13 @@ public sealed partial class UtermServer
 {
     private void MapTunnelRoutes(WebApplication app)
     {
-        app.Map("/tunnel/{workerId}", HandleTunnelWs);
+        app.Map("/tunnel/{workerId}", HandleTunnelWs).AllowAnonymous();
         // Host lifecycle REST (create/list/rotate/revoke + share consumer).
         app.MapPost("/api/tunnels", (Delegate)HandleCreateTunnel);
         app.MapGet("/api/tunnels", (Delegate)HandleListTunnels);
         app.MapDelete("/api/tunnels/{tunnelId}/tokens", (Delegate)HandleRevokeTunnelTokens);
         app.MapPost("/api/tunnels/{tunnelId}/tokens/rotate", (Delegate)HandleRotateTunnelTokens);
-        app.MapGet("/s/{sessionId}", (Delegate)HandleShareConsumer);
+        app.MapGet("/s/{sessionId}", (Delegate)HandleShareConsumer).AllowAnonymous();
     }
 
     private MemoryTunnelStore EnsureTunnelStore() =>

@@ -162,24 +162,16 @@ public sealed partial class UtermServer : IAsyncDisposable
 
     private void MapRoutes(WebApplication app)
     {
-        app.MapGet("/api/health", HandleHealth);
-        app.MapGet("/healthz", () => Results.Json(new { status = "ok" }));
+        app.MapGet("/api/health", HandleHealth).AllowAnonymous();
+        app.MapGet("/healthz", () => Results.Json(new { status = "ok" })).AllowAnonymous();
         app.MapGet("/readyz", () => _ready
             ? Results.Json(new { status = "ready" })
-            : Results.Json(new { status = "not_ready" }, statusCode: 503));
+            : Results.Json(new { status = "not_ready" }, statusCode: 503)).AllowAnonymous();
 
-        app.MapGet("/api/metrics", async (HttpContext ctx) =>
-        {
-            var (_, authError) = await RequireMetricsAuth(ctx).ConfigureAwait(false);
-            if (authError is not null) return authError;
-            return Results.Json(new { metrics = _deps.Metrics.GetSnapshot() }, JsonOpts);
-        });
+        app.MapGet("/api/metrics", () => Results.Json(new { metrics = _deps.Metrics.GetSnapshot() }, JsonOpts));
 
-        app.MapGet("/api/metrics/prometheus", async (HttpContext ctx) =>
+        app.MapGet("/api/metrics/prometheus", () =>
         {
-            var (_, authError) = await RequireMetricsAuth(ctx).ConfigureAwait(false);
-            if (authError is not null) return authError;
-            
             var lines = new List<string>();
             var snap = _deps.Metrics.GetSnapshot();
             foreach (var kv in snap.OrderBy(x => x.Key))
@@ -193,8 +185,7 @@ public sealed partial class UtermServer : IAsyncDisposable
 
         app.MapGet("/api/sessions", async (HttpContext ctx) =>
         {
-            var (p, err) = await RequireAuthenticated(ctx).ConfigureAwait(false);
-            if (err is not null) return err;
+            var p = await Authenticate(ctx).ConfigureAwait(false);
             var items = _deps.Registry.ListWithDefinitions()
                 .Where(it => it.Definition is not null && it.Status is not null && _deps.Authz.CanReadSession(p, it.Definition!))
                 .Select(it => EnrichStatus(it.Status!))
@@ -204,8 +195,7 @@ public sealed partial class UtermServer : IAsyncDisposable
 
         app.MapGet("/api/sessions/{sessionId}", async (HttpContext ctx, string sessionId) =>
         {
-            var (p, err) = await RequireAuthenticated(ctx).ConfigureAwait(false);
-            if (err is not null) return err;
+            var p = await Authenticate(ctx).ConfigureAwait(false);
             if (!_deps.Registry.TryGetDefinition(sessionId, out var def))
             {
                 return DetailError(404, "unknown session: " + sessionId);
@@ -359,8 +349,8 @@ public sealed partial class UtermServer : IAsyncDisposable
 
         // Browser / worker WebSockets with DLE/STX control channel
         // Path shape matches Python/Go: terminal channel is /term on the worker id.
-        app.Map("/ws/browser/{workerId}/term", HandleBrowserWs);
-        app.Map("/ws/worker/{workerId}/term", HandleWorkerWs);
+        app.Map("/ws/browser/{workerId}/term", HandleBrowserWs).AllowAnonymous();
+        app.Map("/ws/worker/{workerId}/term", HandleWorkerWs).AllowAnonymous();
         // Binary tunnel + inspect page (Python register_tunnel_routes + inspect_page_html).
         MapTunnelRoutes(app);
     }

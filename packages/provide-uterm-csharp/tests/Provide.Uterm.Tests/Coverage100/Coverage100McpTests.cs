@@ -54,7 +54,7 @@ public sealed class Coverage100McpTests
     public async Task Mcp_refuses_query_tokens_plain_http_anonymous_and_viewer_callers()
     {
         await using var s = await StartAsync();
-        using var http = s.Http();
+        using var http = s.Http(s.AdminToken);
         var query = await http.GetAsync("/mcp?token=abc");
         Assert.Equal(HttpStatusCode.BadRequest, query.StatusCode);
         Assert.Contains("use Authorization: Bearer", await query.Content.ReadAsStringAsync(), StringComparison.Ordinal);

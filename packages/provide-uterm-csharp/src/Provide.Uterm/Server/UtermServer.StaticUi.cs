@@ -47,17 +47,14 @@ public sealed partial class UtermServer
     /// <summary>A page about the server as a whole.</summary>
     private async Task<IResult> ServerPage(HttpContext ctx, string kind)
     {
-        var (p, refusal) = await RequireAuthenticated(ctx).ConfigureAwait(false);
-        if (refusal is not null) return refusal;
-        SetPageCookies(ctx, p, "operator");
+        SetPageCookies(ctx, await Authenticate(ctx).ConfigureAwait(false), "operator");
         return Html(_pages.Page(_deps.Config.Ui, kind, _deps.Config.Server.Title));
     }
 
     /// <summary>A page about one session, for whoever may read it.</summary>
     private async Task<IResult> SessionPage(HttpContext ctx, string kind, string sessionId)
     {
-        var (p, refusal) = await RequireAuthenticated(ctx).ConfigureAwait(false);
-        if (refusal is not null) return refusal;
+        var p = await Authenticate(ctx).ConfigureAwait(false);
         if (!SafeId.IsMatch(sessionId)) return DetailError(422, "invalid session_id");
         if (!_deps.Registry.TryGetDefinition(sessionId, out var def))
         {
