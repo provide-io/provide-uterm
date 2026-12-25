@@ -454,14 +454,14 @@ async def test_presence_update_relayed_to_other_browsers() -> None:
 
 @pytest.mark.parametrize("fields", ['"scroll_line": 1e400', '"pin": {"a": [-1e400]}'])
 async def test_presence_with_a_number_that_is_not_finite_is_not_relayed(fields: str) -> None:
-    """1e400 would go back out as a bare Infinity, which is not JSON."""
+    """1e400 would go back out as a bare Infinity: the decoder refuses the frame."""
     runtime = _Runtime()
     runtime.meta["presence"] = True
     sender, other = _Ws(), _Ws()
     runtime.ctx = SimpleNamespace(getWebSockets=lambda: [sender, other])
     raw = f'{{"type": "presence_update", {fields}}}'
     await handle_socket_message(runtime, sender, f"\x10\x02{len(raw):08x}:{raw}", is_worker=False)
-    assert runtime._sent == []
+    assert runtime._sent == [{"type": "error", "message": "invalid control json"}]
 
 
 # ---------------------------------------------------------------------------
