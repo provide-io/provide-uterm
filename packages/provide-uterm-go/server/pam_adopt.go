@@ -12,8 +12,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"syscall"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pty"
 )
@@ -29,11 +32,13 @@ var loginRecordName = regexp.MustCompile(`^uterm-cap-([0-9]+)\.login$`)
 // maxLoginRecordBytes is far above any record that pam_uterm.so writes.
 const maxLoginRecordBytes = 16 * 1024
 
-// loginRecordOwner is root, which PAM runs as and no member of the capture
-// directory's group is. Swappable in tests, which are not root either.
-var loginRecordOwner uint32
+// ownerOf is the user that a file belongs to. Swappable in tests, which cannot
+// give one away.
+var ownerOf = func(info os.FileInfo) int {
+	return int(info.Sys().(*syscall.Stat_t).Uid)
+}
 
-// recordRefusal is why a record is no login: one word for the log. A quiet one
+// recordRefusal is why a record is no login, or a directory has none: one word for the log. A quiet one
 // is what a login that ended without a close leaves behind.
 type recordRefusal struct {
 	reason string
@@ -49,21 +54,23 @@ func (p *PamIntegration) AdoptLogins(ctx context.Context) (adopted, skipped int)
 	if p.cfg.Mode != "capture" || dir == "" {
 		return 0, 0
 	}
-	// By name. No directory is one that no login has used.
-	entries, _ := os.ReadDir(dir)
-	for _, entry := range entries {
-		match := loginRecordName.FindStringSubmatch(entry.Name())
+	captures, refusal := openCaptureDir(dir)
+	if refusal != nil {
+		p.skipped(dir, refusal)
+		return 0, 0
+	}
+	defer func() { _ = captures.Close() }()
+	names, _ := captures.Readdirnames(-1)
+	slices.Sort(names)
+	for _, name := range names {
+		match := loginRecordName.FindStringSubmatch(name)
 		if match == nil {
 			continue
 		}
-		ev, refusal := p.readLoginRecord(ctx, dir, match[1])
+		ev, refusal := p.readLoginRecord(ctx, captures, dir, match[1])
 		if refusal != nil {
 			skipped++
-			log := p.logger.Warn
-			if refusal.quiet {
-				log = p.logger.Debug
-			}
-			log("pam_capture_adopt_skipped", "path", filepath.Join(dir, entry.Name()), "reason", refusal.reason)
+			p.skipped(filepath.Join(dir, name), refusal)
 			continue
 		}
 		adopted++
@@ -76,12 +83,55 @@ func (p *PamIntegration) AdoptLogins(ctx context.Context) (adopted, skipped int)
 	return adopted, skipped
 }
 
-// readLoginRecord reads the record of the login that process pid opened, whose
-// capture socket must be the one beside it.
-// It is trusted no further than an event that PAM sends, and must be root's: the
-// capture directory's group can create files in it.
-func (p *PamIntegration) readLoginRecord(ctx context.Context, dir, pid string) (ev pty.PamEvent, refusal *recordRefusal) {
-	raw, refusal := readRootFile(filepath.Join(dir, "uterm-cap-"+pid+".login"))
+func (p *PamIntegration) skipped(path string, refusal *recordRefusal) {
+	log := p.logger.Warn
+	if refusal.quiet {
+		log = p.logger.Debug
+	}
+	log("pam_capture_adopt_skipped", "path", path, "reason", refusal.reason)
+}
+
+// openCaptureDir opens the directory that has the login records. It has to be
+// root's or this server's own, and not everybody's to write in; its group may,
+// which is how the producers make their files.
+func openCaptureDir(dir string) (*os.File, *recordRefusal) {
+	captures, err := os.OpenFile(dir, os.O_RDONLY|syscall.O_DIRECTORY, 0)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, &recordRefusal{reason: "gone", quiet: true} // or not made yet
+	}
+	if err != nil {
+		return nil, &recordRefusal{reason: "read_failed"}
+	}
+	refusal := judgeCaptureDir(captures)
+	if refusal != nil {
+		_ = captures.Close()
+		return nil, refusal
+	}
+	return captures, nil
+}
+
+func judgeCaptureDir(captures *os.File) *recordRefusal {
+	info, err := captures.Stat()
+	if err != nil {
+		return &recordRefusal{reason: "read_failed"}
+	}
+	if owner := ownerOf(info); owner != 0 && owner != os.Geteuid() {
+		return &recordRefusal{reason: "wrong_owner"}
+	}
+	if info.Mode().Perm()&0o002 != 0 {
+		return &recordRefusal{reason: "writable"}
+	}
+	return nil
+}
+
+// readLoginRecord reads the record that captures, the open directory dir, has of
+// the login that process pid opened, whose capture socket must be the one beside
+// it. It is trusted no further than an event that PAM sends, and must be root's:
+// the directory's group can create files in it.
+func (p *PamIntegration) readLoginRecord(
+	ctx context.Context, captures *os.File, dir, pid string,
+) (ev pty.PamEvent, refusal *recordRefusal) {
+	raw, refusal := readRootFile(captures, "uterm-cap-"+pid+".login")
 	if refusal != nil {
 		return ev, refusal
 	}
@@ -91,7 +141,9 @@ func (p *PamIntegration) readLoginRecord(ctx context.Context, dir, pid string) (
 		return ev, &recordRefusal{reason: "bad_json"}
 	case ev.Event != "open" || ev.Mode != "capture":
 		return ev, &recordRefusal{reason: "wrong_event"}
-	case ev.CaptureSocket != dir+"/uterm-cap-"+pid+".sock" || strconv.Itoa(ev.PID) != pid:
+	case strconv.Itoa(ev.PID) != pid:
+		return ev, &recordRefusal{reason: "pid_mismatch"}
+	case ev.CaptureSocket != dir+"/uterm-cap-"+pid+".sock":
 		return ev, &recordRefusal{reason: "socket_mismatch"}
 	case ev.StartTicks == 0:
 		return ev, &recordRefusal{reason: "no_start_ticks", quiet: true}
@@ -104,23 +156,27 @@ func (p *PamIntegration) readLoginRecord(ctx context.Context, dir, pid string) (
 	return ev, nil
 }
 
-// readRootFile reads a small regular file that only root can write. It is judged
-// by the descriptor it is read from, which was opened without following a link
-// or waiting for the other end of a pipe.
-func readRootFile(path string) ([]byte, *recordRefusal) {
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if errors.Is(err, syscall.ELOOP) {
+// readRootFile reads name, a small regular file in dir that only root can write.
+// It is judged by the descriptor it is read from, which was opened in the
+// directory that was judged, without following a link or waiting for the other
+// end of a pipe.
+func readRootFile(dir *os.File, name string) ([]byte, *recordRefusal) {
+	fd, err := unix.Openat(int(dir.Fd()), name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return nil, &recordRefusal{reason: "gone", quiet: true} // the login has just ended
+	case errors.Is(err, syscall.ELOOP):
 		return nil, &recordRefusal{reason: "not_regular_file"}
-	}
-	if err != nil {
+	case err != nil:
 		return nil, &recordRefusal{reason: "read_failed"}
 	}
+	f := os.NewFile(uintptr(fd), name)
 	defer func() { _ = f.Close() }()
 	info, err := f.Stat()
 	if err != nil || !info.Mode().IsRegular() {
 		return nil, &recordRefusal{reason: "not_regular_file"}
 	}
-	if st, ok := info.Sys().(*syscall.Stat_t); !ok || st.Uid != loginRecordOwner {
+	if ownerOf(info) != 0 {
 		return nil, &recordRefusal{reason: "wrong_owner"}
 	}
 	if info.Mode().Perm()&0o022 != 0 {
