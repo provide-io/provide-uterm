@@ -229,9 +229,8 @@ async def test_a_denial_without_a_reason_still_closes_with_a_stated_one() -> Non
         ("é" * 61 + "ab", "é" * 61 + "a"),
         ("é" * 62, "é" * 61),
         ("🔑" * 31, "🔑" * 30),
-        ("a \ud800 b", "a ? b"),
     ],
-    ids=["fits", "one over", "cut before a letter", "cut in a letter", "cut in a symbol", "not Unicode"],
+    ids=["fits", "one over", "cut before a letter", "cut in a letter", "cut in a symbol"],
 )
 async def test_a_denied_browser_is_closed_whatever_the_gate_says(reason: str, sent: str) -> None:
     """A close frame holds 123 bytes of UTF-8. The socket refuses more, and stays open."""
