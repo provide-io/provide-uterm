@@ -227,6 +227,9 @@ tail_lines:
         role: Role::Viewer,
         description: r#"Get terminal snapshot for a session.
 
+The snapshot's fields are the result's own, beside ``success``. A
+session that has shown nothing yet has ``data`` null instead.
+
 Parameters
 ----------
 output:
@@ -289,12 +292,12 @@ max_events:
         tool: Tool::SessionSubscribe,
         name: "session_subscribe",
         role: Role::Viewer,
-        description: r#"Long-running session subscription for agent loops.
+        description: r#"Session subscription for agent loops.
 
-Unlike ``session_watch`` (≤ 30 s, ≤ 50 events), this tool is designed
-for AI agents that need to monitor a session for an extended period —
-for example, waiting for a shell prompt regex to appear before sending
-the next command.
+Like ``session_watch``, but it waits as long and collects as much as
+the server allows by default, and says whether *pattern* fired — for
+example, to wait for a shell prompt before sending the next command.
+Call it again to keep waiting.
 
 Returns when *max_events* events have been collected, the *pattern*
 fires at least once, or *duration_s* elapses — whichever comes first.
@@ -309,12 +312,12 @@ pattern:
     Only matching snapshots are returned.  When this fires,
     ``matched_pattern`` will be ``True`` in the response.
 duration_s:
-    How long to subscribe before returning (clamped to 1-120 s).
+    How long to subscribe before returning (clamped to 1-30 s).
 max_events:
     Maximum events to collect before returning early (clamped to
-    1-500).
+    1-200).
 "#,
-        params: &[SESSION_ID, nullable("event_types", Text), nullable("pattern", Text), number("duration_s", Number(1.0, 120.0), 30.0), integer("max_events", Clamped(1, 500), 200)],
+        params: &[SESSION_ID, nullable("event_types", Text), nullable("pattern", Text), number("duration_s", Number(1.0, 30.0), 30.0), integer("max_events", Clamped(1, 200), 200)],
     },
     ToolSpec {
         tool: Tool::FanoutGroupCreate,

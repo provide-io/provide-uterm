@@ -12,6 +12,7 @@ use reqwest::{Method, Url};
 use serde_json::{json, Map, Value};
 
 use super::sanitize::sanitize;
+use super::secrets::Secrets;
 use super::{
     is_safe_segment, timeout_in_range, warn, ApiError, ClientError, HttpRequest, HttpTransport,
     ReqwestTransport, TransportError, MAX_TIMEOUT,
@@ -52,6 +53,7 @@ pub struct HijackClient {
     timeout: Duration,
     headers: HeaderMap,
     max_response_bytes: usize,
+    secrets: Secrets,
     transport: Arc<dyn HttpTransport>,
 }
 
@@ -143,6 +145,7 @@ impl HijackClientBuilder {
                 format!("must be between 1 and {MAX_RESPONSE_BYTES}"),
             ));
         }
+        let secrets = Secrets::collect(&self.base_url, &self.headers);
         let mut headers = HeaderMap::new();
         for (name, value) in self.headers {
             // The value may be a credential, so neither error repeats it.
@@ -160,6 +163,7 @@ impl HijackClientBuilder {
             timeout: self.timeout,
             headers,
             max_response_bytes: self.max_response_bytes,
+            secrets,
             transport: match self.transport {
                 Some(transport) => transport,
                 None => Arc::new(ReqwestTransport::new()?),
@@ -270,7 +274,8 @@ impl HijackClient {
         ))
     }
 
-    /// Sends `call` and returns the decoded body of a 2xx answer.
+    /// Sends `call` and returns the decoded body of a 2xx answer. Of any other
+    /// the body goes into the error, without this client's credentials.
     pub(super) async fn call(&self, call: Call) -> Result<Value, ClientError> {
         let Call {
             method,
@@ -308,6 +313,8 @@ impl HijackClient {
         if (200..300).contains(&response.status) {
             return Ok(decoded);
         }
+        // A refusal is logged and printed, and may echo the credential.
+        let decoded = self.secrets.mask(decoded);
         let details = [
             ("status", response.status.into()),
             ("body", sanitize(&decoded)),

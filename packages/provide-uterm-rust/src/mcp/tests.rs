@@ -16,10 +16,10 @@ use super::dispatch::{ObjectBodies, Toolbox};
 use super::hosts::{inet_aton, is_internal_host};
 use super::patterns::{compile_optional, has_catastrophic_construct, PatternError, UserPattern};
 use super::policy::{is_allowed_connector, required_role, role_at_least, Role};
-use super::secrets::Secrets;
 use super::tools::{find, TOOLS};
 use super::validators::{check_ids, check_session_create, clean_snapshot, fold, Object};
 use super::{Authorization, McpPrincipal, MAX_LIST_ITEMS, MAX_TEXT_CHARS};
+use crate::client::secrets::Secrets;
 use crate::client::{
     BoxFuture, HijackClient, HttpRequest, HttpResponse, HttpTransport, TransportError,
 };
@@ -442,8 +442,8 @@ fn a_body_that_is_no_object_goes_under_data() {
 /// A snapshot that is no object is passed on: the reference crashes on it.
 #[test]
 fn a_snapshot_of_another_type_is_passed_on() {
-    let args = object(json!({"session_id": "s"}));
-    let (result, _) = call("session_read", args, json!({"snapshot": "text"}));
+    let args = object(json!({"worker_id": "w", "hijack_id": "h"}));
+    let (result, _) = call("hijack_read", args, json!({"snapshot": "text"}));
     assert_eq!(
         result.unwrap(),
         json!({"success": true, "snapshot": "text"})

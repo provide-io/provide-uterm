@@ -21,6 +21,7 @@ mod endpoints;
 mod error;
 mod hijack;
 mod sanitize;
+pub(crate) mod secrets;
 mod transport;
 pub(crate) mod wsconn;
 

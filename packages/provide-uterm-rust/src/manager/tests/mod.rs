@@ -26,6 +26,8 @@ mod routes_agent;
 #[cfg(unix)]
 mod routes_spawn;
 #[cfg(unix)]
+mod security;
+#[cfg(unix)]
 mod server;
 #[cfg(unix)]
 mod swarm;

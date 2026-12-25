@@ -146,13 +146,16 @@ pub async fn read_http(stream: &mut TcpStream) -> (String, Vec<u8>) {
 
 /// An origin server answering every request with `response`; the requests it
 /// saw are reported.
-pub async fn origin(response: &'static str) -> (u16, mpsc::UnboundedReceiver<(String, Vec<u8>)>) {
+pub async fn origin(
+    response: impl Into<Vec<u8>>,
+) -> (u16, mpsc::UnboundedReceiver<(String, Vec<u8>)>) {
+    let response = response.into();
     let (listener, port) = listener().await;
     let (tx, rx) = mpsc::unbounded_channel();
     tokio::spawn(async move {
         while let Ok((mut stream, _)) = listener.accept().await {
             let _ = tx.send(read_http(&mut stream).await);
-            let _ = stream.write_all(response.as_bytes()).await;
+            let _ = stream.write_all(&response).await;
             let _ = stream.shutdown().await;
         }
     });

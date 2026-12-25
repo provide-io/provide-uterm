@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Keeps the configured credentials out of what a tool returns.
+//! Keeps the configured credentials out of failures, logs and MCP results.
 //!
 //! A server may echo a request, or a terminal may show the token this process
-//! was started with. The model has no use for either.
+//! was started with. Neither a log nor a model has any use for it.
 
 use percent_encoding::percent_decode_str;
 use reqwest::Url;
@@ -26,11 +26,11 @@ const SECRET_NAME_PARTS: [&str; 7] = [
 ];
 
 /// The credentials to mask. It has no `Debug` on purpose.
-pub(super) struct Secrets(Vec<String>);
+pub(crate) struct Secrets(Vec<String>);
 
 impl Secrets {
     /// Those in the headers and URL this process was configured with.
-    pub(super) fn collect(base_url: &str, headers: &[(String, String)]) -> Self {
+    pub(crate) fn collect(base_url: &str, headers: &[(String, String)]) -> Self {
         let mut secrets = Vec::new();
         for (name, value) in headers {
             let name = name.to_lowercase();
@@ -56,7 +56,7 @@ impl Secrets {
         Self(secrets)
     }
 
-    pub(super) fn mask_text(&self, text: String) -> String {
+    pub(crate) fn mask_text(&self, text: String) -> String {
         self.0.iter().fold(text, |text, secret| {
             if text.contains(secret.as_str()) {
                 text.replace(secret.as_str(), MASK)
@@ -66,7 +66,7 @@ impl Secrets {
         })
     }
 
-    pub(super) fn mask_object(&self, object: Map<String, Value>) -> Map<String, Value> {
+    pub(crate) fn mask_object(&self, object: Map<String, Value>) -> Map<String, Value> {
         if self.0.is_empty() {
             return object;
         }
@@ -76,7 +76,7 @@ impl Secrets {
             .collect()
     }
 
-    fn mask(&self, value: Value) -> Value {
+    pub(crate) fn mask(&self, value: Value) -> Value {
         match value {
             Value::String(text) => self.mask_text(text).into(),
             Value::Array(items) => items.into_iter().map(|item| self.mask(item)).collect(),

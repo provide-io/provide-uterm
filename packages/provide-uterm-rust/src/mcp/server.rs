@@ -23,9 +23,9 @@ use super::args::input_schema;
 use super::auth::{Authorization, McpPrincipal};
 use super::dispatch::{ObjectBodies, Toolbox};
 use super::policy::Role;
-use super::secrets::Secrets;
 use super::tools::{self, ToolSpec, TOOLS};
 use super::McpError;
+use crate::client::secrets::Secrets;
 use crate::client::{
     ClientError, HijackClient, HttpTransport, ReqwestTransport, DEFAULT_ENTITY_PREFIX,
 };

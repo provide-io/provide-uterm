@@ -128,7 +128,7 @@ impl WebhookAuthorizationProvider {
             "action": action,
             "context": context,
         });
-        // The reference takes any truthy value, the string "false" included.
+        // Any truthy value would include the string "false".
         self.answer(&question).await.get("allow") == Some(&Value::Bool(true))
     }
 

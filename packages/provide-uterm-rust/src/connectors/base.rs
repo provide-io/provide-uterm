@@ -5,6 +5,7 @@
 //! input mode, and the output buffered from it.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -66,6 +67,8 @@ pub(super) struct TransportConnector {
     lifecycle: tokio::sync::Mutex<()>,
     state: Mutex<State>,
     output: Arc<Mutex<Output>>,
+    /// What the transport counted, where its output is not what was received.
+    received: Option<Arc<AtomicU64>>,
 }
 
 pub(super) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -93,6 +96,15 @@ impl TransportConnector {
                 ..State::default()
             }),
             output: Arc::default(),
+            received: None,
+        }
+    }
+
+    /// Reports `received`, kept by the transport, as the bytes received.
+    pub(super) fn counted_by(self, received: Arc<AtomicU64>) -> Self {
+        Self {
+            received: Some(received),
+            ..self
         }
     }
 
@@ -204,7 +216,11 @@ impl Connector for TransportConnector {
         );
         lines.push(format!("input_mode: {}", input_mode.as_str()));
         lines.push(format!("paused: {}", py_bool(paused)));
-        lines.push(format!("bytes_received: {}", lock(&self.output).received));
+        let received = match &self.received {
+            Some(received) => received.load(Ordering::Relaxed),
+            None => lock(&self.output).received,
+        };
+        lines.push(format!("bytes_received: {received}"));
         lines.push(format!("connected: {}", py_bool(self.is_connected())));
         lines.join("\n")
     }

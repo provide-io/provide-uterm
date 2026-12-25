@@ -29,6 +29,7 @@ mod egress;
 mod identity;
 mod jwt_keys;
 mod revocation;
+mod security;
 mod signing;
 mod startup;
 mod webhook_authz;

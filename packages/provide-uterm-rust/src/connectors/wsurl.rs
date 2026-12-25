@@ -15,16 +15,27 @@ use super::config::invalid;
 use super::ConnectorError;
 
 const MAX_URL_BYTES: usize = 8 * 1024;
+const MASK: &str = "***";
 
 /// A checked URL, its credentials taken out.
 pub(super) struct WsUrl {
     /// What to dial: no credentials, no fragment, the scheme in lower case.
     pub(super) dial: String,
     pub(super) host: String,
-    /// The `Authorization` header the URL's credentials amount to.
-    pub(super) authorization: Option<String>,
-    /// What may be shown to a viewer. A query can hold a token.
+    pub(super) credentials: Credentials,
+    /// What may be shown to a viewer: whatever can hold a secret is masked.
     pub(super) shown: String,
+}
+
+/// What a URL says to log in with.
+#[derive(PartialEq, Eq)]
+pub(super) enum Credentials {
+    None,
+    /// The `Authorization` header they amount to.
+    Basic(String),
+    /// A name without a password. The reference builds a connector of such a
+    /// URL and fails to dial it.
+    Incomplete,
 }
 
 /// Neither the query nor the credentials.
@@ -54,7 +65,7 @@ impl WsUrl {
         }
         let no_host = || wrong("must include a host");
         let rest = rest.strip_prefix("//").ok_or_else(no_host)?;
-        let rest = rest.split('#').next().unwrap_or_default();
+        let (rest, fragment) = rest.split_once('#').unwrap_or((rest, ""));
         let (authority, tail) = rest.split_at(rest.find(['/', '?']).unwrap_or(rest.len()));
         let (userinfo, place) = match authority.rsplit_once('@') {
             Some((userinfo, place)) => (Some(userinfo), place),
@@ -66,15 +77,25 @@ impl WsUrl {
         }
         let dial = format!("{lower}://{place}{tail}");
         dial.parse::<Uri>().map_err(|_| wrong("is not a URL"))?;
-        let (path, query) = match tail.split_once('?') {
-            Some((path, _)) => (path, "?[REDACTED]"),
-            None => (tail, ""),
-        };
+        let (path, query) = tail.split_once('?').unwrap_or((tail, ""));
+        let mut shown = format!("{lower}://");
+        if userinfo.is_some() {
+            shown.push_str(MASK);
+            shown.push('@');
+        }
+        shown.push_str(place);
+        shown.push_str(path);
+        for (mark, secret) in [('?', query), ('#', fragment)] {
+            if !secret.is_empty() {
+                shown.push(mark);
+                shown.push_str(MASK);
+            }
+        }
         Ok(Self {
             dial,
             host: host.to_owned(),
-            authorization: userinfo.map(basic).transpose()?,
-            shown: format!("{scheme}://{place}{path}{query}"),
+            credentials: userinfo.map_or(Credentials::None, basic),
+            shown,
         })
     }
 }
@@ -112,13 +133,13 @@ fn host_of(place: &str) -> Result<&str, ConnectorError> {
 }
 
 /// HTTP basic authentication, as Python's `websockets` makes it of a URL's
-/// credentials. Like it, a name without a password is refused.
-fn basic(userinfo: &str) -> Result<String, ConnectorError> {
-    let (user, password) = userinfo
-        .split_once(':')
-        .ok_or_else(|| wrong("has a user name without a password"))?;
+/// credentials.
+fn basic(userinfo: &str) -> Credentials {
+    let Some((user, password)) = userinfo.split_once(':') else {
+        return Credentials::Incomplete;
+    };
     let mut credentials: Vec<u8> = percent_decode_str(user).collect();
     credentials.push(b':');
     credentials.extend(percent_decode_str(password));
-    Ok(format!("Basic {}", STANDARD.encode(credentials)))
+    Credentials::Basic(format!("Basic {}", STANDARD.encode(credentials)))
 }

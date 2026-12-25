@@ -36,10 +36,14 @@ fn refuses_what_it_cannot_use() {
         (json!({"args": ["a\0b"]}), "null byte"),
         (
             json!({"run_as_uid": "abc"}),
-            "run_as_uid must be an integer",
+            "uid must be an integer from 0 to 4294967294; got 'abc'",
         ),
-        (json!({"run_as_gid": "no"}), "run_as_gid must be an integer"),
-        (json!({"run_as_uid": 1.5}), "run_as_uid must be an integer"),
+        (json!({"run_as_gid": "no"}), "gid must be an integer"),
+        (json!({"run_as_uid": 1.5}), "uid must be an integer"),
+        (json!({"run_as_uid": 1000.0}), "uid must be an integer"),
+        (json!({"run_as_uid": [0]}), "got a list"),
+        (json!({"run_as": true}), "run_as must be a string or an int"),
+        (json!({"run_as": 0.0}), "run_as must be a string or an int"),
         (json!({"cols": []}), "cols must be an integer"),
         (json!({"cols": "wide"}), "cols must be an integer"),
         (json!({"cols": 0}), "cols must be between 1 and 65535"),
@@ -57,7 +61,7 @@ fn refuses_what_it_cannot_use() {
 /// Go ignores these, and then runs the child as the server.
 #[test]
 fn a_user_of_the_wrong_type_is_not_ignored() {
-    for key in ["run_as", "username", "password"] {
+    for key in ["username", "password"] {
         assert_err(build(json!({key: 1000})), "must be a string");
     }
 }
@@ -69,14 +73,14 @@ fn an_id_outside_the_kernels_range_is_refused() {
     for id in [1_i64 << 32, i64::from(u32::MAX), -1, i64::MIN] {
         assert_err(
             build(json!({"run_as_uid": id})),
-            "run_as_uid must be between",
+            "uid must be an integer from 0",
         );
         assert_err(
             build(json!({"run_as_gid": id})),
-            "run_as_gid must be between",
+            "gid must be an integer from 0",
         );
     }
-    assert_err(build(json!({"run_as_uid": 1e300})), "run_as_uid must be");
+    assert_err(build(json!({"run_as_uid": 1e300})), "uid must be");
 }
 
 #[test]
@@ -103,7 +107,7 @@ fn coercions() {
         "rows": " 4_8 ",
         "inject": true,
         "input_mode": "hijack",
-        "run_as_uid": 1000.0,
+        "run_as_uid": 1000,
         "run_as_gid": 1000,
         "env": {"FOO": "bar"},
     }))

@@ -224,15 +224,21 @@ impl Toolbox {
             return Reply::from(self.client.events(worker, hijack, &options).await).into();
         }
         let wait = Some(args.count("wait_ms"));
-        clean_reply(
-            self.client.snapshot(worker, hijack, wait).await.into(),
-            args,
-        )
+        let Reply(ok, body) = self.client.snapshot(worker, hijack, wait).await.into();
+        let mut result = fold(ok, body);
+        if let Some(snapshot) = result.get_mut("snapshot").filter(|raw| ok && truthy(raw)) {
+            *snapshot = shape(snapshot.take(), args);
+        }
+        result
     }
 
     async fn session_read(&self, args: &Args) -> Object {
         let reply = self.client.session_snapshot(args.text("session_id")).await;
-        clean_reply(reply.into(), args)
+        let Reply(ok, body) = reply.into();
+        // `ObjectBodies` put what is no object, null included, under `data`.
+        let wrapped = |body: &Object| body.len() == 1 && body.contains_key("data");
+        let is_snapshot = ok && !body.as_object().is_some_and(wrapped);
+        fold(ok, if is_snapshot { shape(body, args) } else { body })
     }
 
     async fn hijack_send(&self, args: &Args) -> Result<Object, Object> {
@@ -318,16 +324,15 @@ impl Toolbox {
     }
 }
 
-/// Shapes the snapshot a successful reply carries, if any.
-fn clean_reply(Reply(ok, body): Reply, args: &Args) -> Object {
-    let mut result = fold(ok, body);
-    if let Some(Value::Object(snapshot)) = result.get_mut("snapshot").filter(|_| ok) {
-        if !snapshot.is_empty() {
-            let raw = std::mem::take(snapshot);
-            *snapshot = clean_snapshot(raw, args.text("output"), args.opt_integer("tail_lines"));
+/// A snapshot as the arguments ask for it. What is no object is no snapshot.
+fn shape(snapshot: Value, args: &Args) -> Value {
+    match snapshot {
+        Value::Object(raw) => {
+            let tail_lines = args.opt_integer("tail_lines");
+            clean_snapshot(raw, args.text("output"), tail_lines).into()
         }
+        other => other,
     }
-    result
 }
 
 /// Reports whether the screen of any event in `body` matches.

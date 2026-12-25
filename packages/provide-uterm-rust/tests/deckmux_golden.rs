@@ -211,7 +211,7 @@ mod cases {
         check_wire(&wire, |_| text(&doc, "secret").into());
 
         let parsed = [list("unsigned"), list("signed")];
-        assert_eq!(parsed.each_ref().map(Vec::len), [22, 25]);
+        assert_eq!(parsed.each_ref().map(Vec::len), [24, 28]);
         for case in parsed.iter().flatten() {
             let secret = case["secret"].as_str().map(str::as_bytes);
             let got = parse_identity_frame(&obj(case["frame"].clone()), secret);

@@ -26,6 +26,7 @@ use tokio::sync::Notify;
 use super::base::{lock, Label, TransportConnector};
 use super::remote::{session_with, Dialer, Target};
 use super::Connector;
+use crate::emulator::Encoding;
 use crate::pty::InputMode;
 use crate::termsession::SendEncoding;
 use crate::transports::{ConnectOptions, ConnectionTransport, TransportError, TransportFuture};
@@ -104,6 +105,7 @@ fn target(block_internal: bool) -> Arc<Target> {
         port: 1,
         options: ConnectOptions::default(),
         block_internal,
+        refusal: None,
     })
 }
 
@@ -114,7 +116,10 @@ fn fake_connector(fake: &Arc<Fake>, input_mode: InputMode) -> TransportConnector
         upstream: vec![("upstream", "fake://local".into())],
     };
     let fake = Arc::clone(fake);
-    let build = move || session_with(Arc::clone(&fake), target(false), SendEncoding::Utf8);
+    let build = move || {
+        let (send, receive) = (SendEncoding::Utf8, Encoding::Cp437);
+        session_with(Arc::clone(&fake), target(false), send, receive)
+    };
     TransportConnector::new(label, input_mode, Box::new(build))
 }
 

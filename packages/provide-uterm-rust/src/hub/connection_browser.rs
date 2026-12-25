@@ -27,6 +27,8 @@ use crate::bridge::InputMode;
 
 /// Longest wait for a socket to close, and for a token to become ready.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
+/// RFC 6455's status for a server that cannot go on.
+const CLOSE_INTERNAL_ERROR: u16 = 1011;
 
 /// A worker as one browser sees it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -248,10 +250,13 @@ impl TermHub {
 
     /// Ends the startup window of `ws`: delivers what it missed, redacted for
     /// it, then lets broadcasts through. Until its backlog is empty new frames
-    /// queue behind it, so none overtakes another.
+    /// queue behind it, so none overtakes another. When the output policy
+    /// cannot say what `ws` may read, it is sent nothing more and closed.
     pub async fn activate_browser_broadcasts(&self, worker_id: &str, ws: &BrowserConn) {
         while let Some(frame) = self.next_startup_frame(worker_id, ws) {
-            let sent = match self.payload_for(worker_id, &frame, ws).await {
+            let payload = self.payload_for(worker_id, &frame, ws).await;
+            let judged = payload.is_ok();
+            let sent = match payload {
                 Ok(payload) => send_to_browser(ws, &payload)
                     .await
                     .map_err(|e| e.to_string()),
@@ -265,6 +270,10 @@ impl TermHub {
                 // broadcasts until its disconnect is cleaned up.
                 if let Some(record) = self.registry.lock().browsers.get_mut(ws) {
                     record.startup = Some(VecDeque::new());
+                }
+                if !judged {
+                    self.close_browser(ws, CLOSE_INTERNAL_ERROR, "output policy failed")
+                        .await;
                 }
                 return;
             }

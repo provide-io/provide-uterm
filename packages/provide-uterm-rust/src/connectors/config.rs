@@ -12,7 +12,7 @@ use crate::pycompat::str_repr;
 type Result<T> = std::result::Result<T, ConnectorError>;
 
 /// Longest text value accepted; a private key is the longest there is.
-const MAX_TEXT_BYTES: usize = 64 * 1024;
+pub(super) const MAX_TEXT_BYTES: usize = 64 * 1024;
 
 /// A connector's configuration, its keys known to be ones it has.
 pub(super) struct Config<'a>(&'a Map<String, Value>);

@@ -11,6 +11,8 @@ use crate::deckmux::{
     identity_as_principal, AnonConn, Broadcaster, Conn, DeckMuxError, DeckMuxPresence, Principal,
     QueueMode, ResolvedIdentity,
 };
+use crate::hub::encode_worker_frame;
+use crate::pycompat::loads;
 
 #[derive(Default)]
 struct Calls {
@@ -413,4 +415,64 @@ fn concurrent_service() {
             });
         }
     });
+}
+
+fn updates(section: &str, want: usize) -> Vec<Value> {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../provide-uterm-ts/testdata/deckmux_service_golden.json"
+    );
+    let golden: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let rows = golden[section].as_array().unwrap().clone();
+    assert_eq!(rows.len(), want, "{section}");
+    rows
+}
+
+/// What an owner's `raw` update has the hub broadcast, and whether it cleared
+/// the idle warning.
+fn update(raw: &str) -> (Vec<Message>, bool) {
+    let hub = Arc::new(FakeHub::default());
+    let service = DeckMuxPresence::new(Arc::clone(&hub) as Arc<dyn Broadcaster>);
+    let (ws, alice) = (AnonConn::default(), Named("u1", Some("Alice")));
+    service
+        .on_browser_connect("w1", &ws, "operator", Some(&alice))
+        .unwrap();
+    service.get_presence_store("w1").set_owner("u1");
+    let manager = service.get_transfer_manager("w1", None);
+    let warn = || manager.check_auto_transfer(25.0, &["u2".to_owned()]).0;
+    assert!(warn());
+    hub.reset();
+    let message = obj(loads(raw).unwrap());
+    service
+        .handle_message("w1", &ws, &message, Some(&alice))
+        .unwrap();
+    let sent = std::mem::take(&mut hub.calls().sent);
+    (sent.into_iter().map(|(_, msg)| msg).collect(), warn())
+}
+
+#[test]
+fn update_wire_golden() {
+    for row in updates("update_wire", 26) {
+        let raw = row["raw"].as_str().unwrap();
+        // A scroll_range that breaks the reference is refused here, which
+        // looks the same to everybody else.
+        let (sent, reset) = update(raw);
+        let sent: Vec<Value> = sent
+            .into_iter()
+            .map(|msg| json!({"worker_id": "w1", "msg": msg}))
+            .collect();
+        assert_eq!(json!(sent), row["broadcast"], "{raw}");
+        assert_eq!(reset, row["warning_reset"], "{raw}");
+    }
+}
+
+#[test]
+fn update_numbers_golden() {
+    for row in updates("update_numbers", 25) {
+        let raw = row["raw"].as_str().unwrap();
+        let (sent, reset) = update(raw);
+        let sent: Vec<String> = sent.iter().map(encode_worker_frame).collect();
+        assert_eq!(json!(sent), row["sent"], "{raw}");
+        assert_eq!(reset, row["warning_reset"], "{raw}");
+    }
 }

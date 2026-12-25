@@ -4,12 +4,24 @@
 //! What an inspected exchange looks like to an operator. Port of
 //! `provide.uterm.tunnel.http_proxy`.
 
+use std::collections::BTreeMap;
+use std::io::Read;
+
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
+use flate2::read::{DeflateDecoder, MultiGzDecoder, ZlibDecoder};
+use hyper::header::{
+    HeaderMap, HeaderName, HeaderValue, CONNECTION, CONTENT_ENCODING, CONTENT_LENGTH, HOST,
+    TRANSFER_ENCODING,
+};
+use percent_encoding::{percent_encode, CONTROLS};
 use serde_json::{Map, Value};
 
 /// Largest body echoed inline.
 pub const BODY_MAX_BYTES: usize = 256 * 1024;
+
+/// Most encodings undone on one body.
+const MAX_ENCODINGS: usize = 4;
 
 /// Content-type prefixes treated as opaque: summarised, never inlined.
 const BINARY_CONTENT_TYPES: [&str; 9] = [
@@ -68,22 +80,95 @@ fn human_size(n: usize) -> String {
     }
 }
 
-/// Control characters as `\xNN`: the line is written to terminals, and its
-/// method and URL come from whoever made the request.
-fn printable(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        if c.is_control() {
-            out.extend(c.escape_default());
-        } else {
-            out.push(c);
+/// `raw` with everything but printable ASCII percent-encoded, which leaves a
+/// terminal nothing to act on. A percent sign stands, so a request path that is
+/// already encoded comes out as it was sent. It is never decoded: that would
+/// turn `%3F` into the start of a query and `%1B` into an escape sequence.
+pub(super) fn printable(raw: &[u8]) -> String {
+    percent_encode(raw, CONTROLS).to_string()
+}
+
+/// The headers of a request that go on to the target. The client sets the
+/// framing from the body it sends, which an interceptor may have replaced.
+///
+/// # Errors
+///
+/// What makes a name or value (an interceptor's, that is) no header.
+pub(super) fn forwarded_request_headers(
+    headers: &BTreeMap<String, Vec<u8>>,
+) -> Result<HeaderMap, String> {
+    let mut forwarded = HeaderMap::new();
+    for (name, value) in headers {
+        let name = HeaderName::from_bytes(name.as_bytes()).map_err(|e| e.to_string())?;
+        if [HOST, CONTENT_LENGTH, TRANSFER_ENCODING, CONNECTION].contains(&name) {
+            continue;
+        }
+        let value = HeaderValue::from_bytes(value).map_err(|e| e.to_string())?;
+        forwarded.insert(name, value);
+    }
+    Ok(forwarded)
+}
+
+/// `body` without the `Content-Encoding` its headers name, and the headers
+/// without that and the length it had. An encoding not known here is left on.
+///
+/// # Errors
+///
+/// When the body is not what its headers say, or decodes to over `limit` bytes.
+pub(super) fn decoded(
+    mut headers: HeaderMap,
+    body: Vec<u8>,
+    limit: usize,
+) -> Result<(HeaderMap, Vec<u8>), String> {
+    let named: Vec<String> = headers
+        .get_all(CONTENT_ENCODING)
+        .iter()
+        .flat_map(|value| value.as_bytes().split(|&b| b == b','))
+        .map(|name| String::from_utf8_lossy(name).trim().to_ascii_lowercase())
+        .collect();
+    let known = |name: &String| matches!(name.as_str(), "gzip" | "x-gzip" | "deflate" | "identity");
+    if named.is_empty() || named.len() > MAX_ENCODINGS || !named.iter().all(known) {
+        return Ok((headers, body));
+    }
+    headers.remove(CONTENT_ENCODING);
+    headers.remove(CONTENT_LENGTH);
+    let mut body = body;
+    // The last one named was the last applied.
+    for name in named.iter().rev() {
+        if name != "identity" && !body.is_empty() {
+            body = inflate(name, &body, limit)?;
         }
     }
-    out
+    Ok((headers, body))
+}
+
+fn inflate(encoding: &str, body: &[u8], limit: usize) -> Result<Vec<u8>, String> {
+    // One byte more than allowed tells too much from just enough.
+    let read = |decoder: &mut dyn Read| {
+        let mut out = Vec::new();
+        let cap = u64::try_from(limit).unwrap_or(u64::MAX).saturating_add(1);
+        match decoder.take(cap).read_to_end(&mut out) {
+            Ok(_) if out.len() > limit => Err("response body too large".to_owned()),
+            Ok(_) => Ok(out),
+            Err(error) => Err(format!("response body is not {encoding}: {error}")),
+        }
+    };
+    if encoding != "deflate" {
+        return read(&mut MultiGzDecoder::new(body));
+    }
+    // Meant to be zlib, and sent bare by enough servers. The zlib header sums
+    // to a multiple of 31.
+    let zlib = matches!(body, [a, b, ..] if a & 0x0f == 8 && (u32::from(*a) * 256 + u32::from(*b)) % 31 == 0);
+    if zlib {
+        read(&mut ZlibDecoder::new(body))
+    } else {
+        read(&mut DeflateDecoder::new(body))
+    }
 }
 
 /// A compact mitmproxy-style log line. No `status` means the request phase; no
-/// `duration_ms` renders as `?`. Control characters are escaped.
+/// `duration_ms` renders as `?`. The line is written to terminals, so anything
+/// in `method` or `url` that is not printable ASCII is percent-encoded.
 #[must_use]
 pub fn format_log_line(
     method: &str,
@@ -93,11 +178,113 @@ pub fn format_log_line(
     body_size: usize,
 ) -> String {
     let size = human_size(body_size);
-    let (method, url) = (printable(method), printable(url));
+    let (method, url) = (printable(method.as_bytes()), printable(url.as_bytes()));
     let Some(status) = status else {
         return format!("\u{2192} {method} {url} ({size})");
     };
     let warn = if status >= 500 { " \u{26a0}" } else { "" };
     let duration = duration_ms.map_or_else(|| "?".to_owned(), |ms| format!("{ms:.0}ms"));
     format!("\u{2190} {status} {method} {url} ({duration}, {size}){warn}")
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write as _;
+
+    use flate2::write::{DeflateEncoder, GzEncoder, ZlibEncoder};
+    use flate2::Compression;
+
+    use super::*;
+
+    fn section(name: &str, want: usize) -> Vec<Value> {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../provide-uterm-ts/testdata/security_inspect_golden.json"
+        );
+        let golden: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let rows = golden[name].as_array().unwrap().clone();
+        assert_eq!(rows.len(), want, "{name}");
+        rows
+    }
+
+    #[test]
+    fn log_lines_golden() {
+        for row in section("log_lines", 10) {
+            let text = |key: &str| row[key].as_str().unwrap();
+            let line = format_log_line(text("method"), text("url"), Some(200), Some(1.0), 0);
+            assert_eq!(line, row["line"], "{}", row["name"]);
+        }
+    }
+
+    #[test]
+    fn request_paths_golden() {
+        let mut only_decoded = 0;
+        for row in section("request_paths", 11) {
+            // hyper always has the path as sent, so there is nothing here that
+            // could take the decoded one.
+            let Some(raw) = row["raw"].as_str() else {
+                only_decoded += 1;
+                continue;
+            };
+            // Latin-1 text, a character a byte.
+            let raw: Vec<u8> = raw.chars().map(|c| u8::try_from(c).unwrap()).collect();
+            assert_eq!(printable(&raw), row["forwarded"], "{}", row["name"]);
+        }
+        assert_eq!(only_decoded, 4);
+    }
+
+    #[test]
+    fn request_headers_golden() {
+        for row in section("request_headers", 4) {
+            let headers: BTreeMap<String, Vec<u8>> = row["headers"]
+                .as_object()
+                .unwrap()
+                .iter()
+                .map(|(name, value)| (name.clone(), value.as_str().unwrap().into()))
+                .collect();
+            let forwarded = forwarded_request_headers(&headers).unwrap();
+            let want = row["forwarded"].as_object().unwrap();
+            assert_eq!(forwarded.len(), want.len(), "{}", row["name"]);
+            for (name, value) in want {
+                assert_eq!(forwarded[name.as_str()], *value.as_str().unwrap());
+            }
+        }
+    }
+
+    /// `body` as a response with that `Content-Encoding`.
+    fn decode(encoding: &'static str, body: &[u8], limit: usize) -> Result<Vec<u8>, String> {
+        let mut headers = HeaderMap::new();
+        headers.insert(CONTENT_ENCODING, HeaderValue::from_static(encoding));
+        headers.insert(CONTENT_LENGTH, body.len().into());
+        let (headers, body) = decoded(headers, body.to_vec(), limit)?;
+        assert_eq!(headers.is_empty(), encoding != "br", "{encoding}");
+        Ok(body)
+    }
+
+    #[test]
+    fn a_body_is_decoded_within_bounds() {
+        let plain = vec![b'z'; 1000];
+        let mut gzip = GzEncoder::new(Vec::new(), Compression::best());
+        gzip.write_all(&plain).unwrap();
+        let gzip = gzip.finish().unwrap();
+        let mut zlib = ZlibEncoder::new(Vec::new(), Compression::best());
+        zlib.write_all(&gzip).unwrap();
+        let both = zlib.finish().unwrap();
+        let mut bare = DeflateEncoder::new(Vec::new(), Compression::best());
+        bare.write_all(&plain).unwrap();
+        let bare = bare.finish().unwrap();
+        for (encoding, body) in [
+            ("gzip", &gzip),
+            ("X-GZIP", &gzip),
+            ("identity", &plain),
+            ("gzip, deflate", &both),
+            ("deflate", &bare),
+        ] {
+            assert_eq!(decode(encoding, body, 1000).unwrap(), plain, "{encoding}");
+        }
+        assert_eq!(decode("br", b"as sent", 9).unwrap(), b"as sent");
+        assert_eq!(decode("gzip", b"", 9).unwrap(), b"");
+        assert!(decode("gzip", &gzip, 999).is_err());
+        assert!(decode("gzip", b"no gzip", 999).is_err());
+    }
 }
