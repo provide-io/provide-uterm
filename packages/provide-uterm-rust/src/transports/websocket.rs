@@ -3,6 +3,7 @@
 
 //! WebSocket client (port of `transports/websocket.go`).
 
+use std::net::IpAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -70,6 +71,7 @@ struct Payload {
 }
 
 struct Connection {
+    peer_ip: Option<IpAddr>,
     shared: Arc<Shared>,
     messages: AsyncMutex<mpsc::Receiver<Payload>>,
     received_bytes: Option<Arc<AtomicU64>>,
@@ -241,7 +243,11 @@ fn handshake_request(url: &str, options: &WsOptions) -> Result<Request, Transpor
     Ok(request)
 }
 
-async fn open(url: &str, target: &str, options: &WsOptions) -> Result<Socket, TransportError> {
+async fn open(
+    url: &str,
+    target: &str,
+    options: &WsOptions,
+) -> Result<(Socket, Option<IpAddr>), TransportError> {
     let request = handshake_request(url, options)?;
     let uri = request.uri();
     let secure = uri.scheme_str() == Some("wss");
@@ -269,9 +275,10 @@ async fn open(url: &str, target: &str, options: &WsOptions) -> Result<Socket, Tr
         .max_message_size(Some(options.max_message_bytes))
         .max_frame_size(Some(options.max_message_bytes));
     let stream = dial(&host, port, target).await?;
+    let peer_ip = stream.peer_addr().ok().map(|addr| addr.ip());
     client_async_tls_with_config(request, stream, Some(limits), Some(connector))
         .await
-        .map(|(socket, _response)| socket)
+        .map(|(socket, _response)| (socket, peer_ip))
         .map_err(|error| TransportError::Connect {
             target: target.to_owned(),
             source: error.into(),
@@ -283,6 +290,12 @@ impl WebSocketTransport {
     #[must_use]
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The address the connection reached, `None` when not connected.
+    #[must_use]
+    pub fn peer_ip(&self) -> Option<IpAddr> {
+        lock(&self.connection).as_ref().and_then(|c| c.peer_ip)
     }
 
     fn current(&self) -> Result<Arc<Connection>, TransportError> {
@@ -377,7 +390,7 @@ impl ConnectionTransport for WebSocketTransport {
             self.disconnect().await?;
             let url = options.ws.target_url(host, port);
             let target = redact_url(&url);
-            let socket = within(
+            let (socket, peer_ip) = within(
                 options.timeout,
                 &target,
                 Box::pin(open(&url, &target, &options.ws)),
@@ -402,6 +415,7 @@ impl ConnectionTransport for WebSocketTransport {
                 (options.ws.text_encoding, options.ws.binary_encoding),
             ));
             let connection = Arc::new(Connection {
+                peer_ip,
                 shared,
                 messages: AsyncMutex::new(messages),
                 received_bytes: options.ws.received_bytes.clone(),

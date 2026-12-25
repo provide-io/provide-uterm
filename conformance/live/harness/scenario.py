@@ -191,7 +191,7 @@ def _step(entry: Mapping[str, Any]) -> Step:
 def _refuse_unresolvable_references(steps: Sequence[Step], path: Path) -> None:
     """A ``${step.path}`` reference must name a step that has already run.
 
-    Four drivers each resolve these for themselves, so each would discover a
+    Five drivers each resolve these for themselves, so each would discover a
     bad one at run time and word the failure differently. It is a malformed
     scenario rather than anything a server did, so it is refused once, here.
     """
@@ -210,7 +210,7 @@ def _refuse_unresolvable_references(steps: Sequence[Step], path: Path) -> None:
                 # A repeated step has as many answers as repetitions, and the
                 # grammar cannot say which is meant: the step id part admits no
                 # dot, so `${flood.2.body.x}` reads as step `flood`, path
-                # `2.body.x`. Rather than let four drivers each pick a reading,
+                # `2.body.x`. Rather than let five drivers each pick a reading,
                 # refuse it — and if a scenario ever needs the value, the step
                 # that produces it should not be the repeated one.
                 raise ValueError(
