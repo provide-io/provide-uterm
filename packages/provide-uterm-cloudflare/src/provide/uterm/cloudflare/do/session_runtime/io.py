@@ -129,6 +129,7 @@ class _SessionRuntimeIoMixin:
         browser_hijack_owner: Any
         browser_resume_tokens: dict[str, str]
         worker_ws: Any
+        _credentials_at: float
         _ushell: Any
         _ushell_started: bool
         raw_sockets: Any
@@ -274,6 +275,8 @@ class _SessionRuntimeIoMixin:
             self._meta_stored = True
         elif not is_described(self.meta):
             self.meta["display_name"] = self.worker_id
+        invites = self.store.load_tunnel_invite_state(self.worker_id) or {}
+        self._credentials_at = float(invites.get("_credentials_at") or 0.0)
         row = self.store.load_session(self.worker_id)
         if row is None:
             return
@@ -364,9 +367,12 @@ class _SessionRuntimeIoMixin:
             await self.push_worker_control("resume", owner="lease_expired", lease_s=0)
         return True
 
-    async def report_to_registry(self, *, connected: bool) -> None:
-        """Write to the registry where the session stands."""
-        await update_kv_session(
+    async def report_to_registry(self, *, connected: bool | None) -> bool:
+        """Write to the registry where the session stands. @returns whether that is done.
+
+        If not, the alarm does it: the one that is set for a lease, or another.
+        """
+        done = await update_kv_session(
             self.env,
             self.worker_id,
             connected=connected,
@@ -374,7 +380,11 @@ class _SessionRuntimeIoMixin:
             input_mode=self.input_mode,
             recording_available=self.store.current_event_seq(self.worker_id) > 0,
             meta=self.meta,
+            credentials_at=self._credentials_at,
         )
+        if not done and self.hijack.session is None:
+            schedule_alarm(self.ctx, time.time() + KV_REFRESH_S)
+        return done
 
     # ------------------------------------------------------------------
     # Hijack state broadcast
@@ -641,10 +651,8 @@ class _SessionRuntimeIoMixin:
         # There is one alarm for everything, and it is set for what comes first.
         lease = self.hijack.session
         due = [] if lease is None else [cast("float", _mono_to_wall(lease.lease_expires_at))]
-        if self.worker_ws is not None or self._ushell_started:
-            await self.report_to_registry(connected=True)
+        connected = self.worker_ws is not None or self._ushell_started
+        if not await self.report_to_registry(connected=connected) or connected:
             due.append(time.time() + KV_REFRESH_S)
-        elif self._ushell is not None:
-            await self.report_to_registry(connected=False)
         if due:
             schedule_alarm(self.ctx, min(due))

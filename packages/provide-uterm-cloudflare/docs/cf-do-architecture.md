@@ -293,6 +293,11 @@ status under `session:{worker_id}`.
   and keeps it, for the digests of a tunnel's tokens are in it and its agent comes
   back with one. Only an entry that is there for nothing but a worker's connection,
   with no description and no tokens, goes with it.
+- **Tokens:** the tunnel API writes the digests into the same entry, and KV may
+  show it for up to a minute as it was before. So the Default Worker first tells
+  the object (`/_internal/tunnel-invite/{id}/credentials`) that they change now.
+  The object forgets the old ones at once, and neither believes nor writes back an
+  entry whose `credentials_at` is older.
 - **Delete path:** `DELETE /api/sessions/{id}`: the object closes every socket and
   keeps a tombstone, and the Default Worker then deletes the entry. An entry that
   is gone ends the tunnel's tokens as well.

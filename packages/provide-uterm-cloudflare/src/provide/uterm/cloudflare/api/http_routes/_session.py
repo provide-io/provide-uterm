@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlparse
 
 from provide.uterm.api_routes import API_ROUTES, RouteDef, RouteRegistry, RouteScope
-from provide.uterm.cloudflare.state.registry import is_described, update_kv_session
+from provide.uterm.cloudflare.state.registry import is_described
 
 from ._recording import route_recording
 from ._shared import (
@@ -257,15 +257,7 @@ async def _disconnect(
             await ushell.stop()
         runtime._ushell_started = False
     runtime.lifecycle_state = "stopped"
-    await update_kv_session(
-        getattr(runtime, "env", None),
-        runtime.worker_id,
-        connected=False,
-        hijacked=runtime.hijack.session is not None,
-        input_mode=runtime.input_mode,
-        recording_available=runtime.store.current_event_seq(runtime.worker_id) > 0,
-        meta=runtime.meta,
-    )
+    await runtime.report_to_registry(connected=False)
     return json_response(_session_status_item(runtime))
 
 
@@ -303,15 +295,7 @@ async def _update(
         next_meta["visibility"] = "private"
     runtime.meta = next_meta
     runtime.store.save_session_meta(runtime.worker_id, runtime.meta)
-    await update_kv_session(
-        runtime.env,
-        runtime.worker_id,
-        connected=None,
-        hijacked=runtime.hijack.session is not None,
-        input_mode=runtime.input_mode,
-        recording_available=runtime.store.current_event_seq(runtime.worker_id) > 0,
-        meta=runtime.meta,
-    )
+    await runtime.report_to_registry(connected=None)
     return json_response(_session_status_item(runtime))
 
 

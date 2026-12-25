@@ -26,20 +26,20 @@ if TYPE_CHECKING:
     from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
     from provide.uterm.cloudflare.cf_types import CFWebSocket, DurableObject
     from provide.uterm.cloudflare.config import CloudflareConfig
-    from provide.uterm.cloudflare.state.registry import is_described, kv_text
+    from provide.uterm.cloudflare.state.registry import is_described, is_outdated, kv_text
     from provide.uterm.cloudflare.state.store import SqliteStateStore
 else:
     try:
         from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
         from provide.uterm.cloudflare.cf_types import CFWebSocket, DurableObject
         from provide.uterm.cloudflare.config import CloudflareConfig
-        from provide.uterm.cloudflare.state.registry import is_described, kv_text
+        from provide.uterm.cloudflare.state.registry import is_described, is_outdated, kv_text
         from provide.uterm.cloudflare.state.store import SqliteStateStore
     except Exception:  # pragma: no cover
         from bridge.hijack import HijackCoordinator
         from cf_types import CFWebSocket, DurableObject
         from config import CloudflareConfig
-        from state.registry import is_described, kv_text
+        from state.registry import is_described, is_outdated, kv_text
         from state.store import SqliteStateStore
 
 from .auth import _AuthMixin
@@ -117,6 +117,8 @@ class SessionRuntime(
             "owner": None,
         }
         self._meta_stored = False
+        # When the Worker last changed the tunnel's tokens, as it said itself.
+        self._credentials_at = 0.0
         # BLAKE2b digests of the tunnel-issued bearer tokens. The plain
         # values exist only in the JSON response of the create/rotate API;
         # the DO never sees them in cleartext. See provide.uterm.tunnel.
@@ -183,12 +185,7 @@ class SessionRuntime(
             self._entry_due_at = now + _ENTRY_RETRY_S
             return
         self._entry_due_at = now + _ENTRY_TTL_S
-        self._tunnel_worker_token_hash = str(entry.get("worker_token_hash") or "") or None
-        self._share_token_hash = str(entry.get("share_token_hash") or "") or None
-        self._control_token_hash = str(entry.get("control_token_hash") or "") or None
-        self._issued_ip = str(entry.get("issued_ip") or "") or None
-        exp = entry.get("expires_at")
-        self._session_expires_at = float(exp) if isinstance(exp, (int, float)) else None
+        self._learn_credentials(entry)
         if is_described(self.meta):
             return
         if not is_described(entry):
@@ -203,6 +200,14 @@ class SessionRuntime(
             "visibility": entry["visibility"],
             "owner": entry.get("owner"),
         }
+
+    def _learn_credentials(self, entry: dict[str, Any]) -> None:
+        self._tunnel_worker_token_hash = str(entry.get("worker_token_hash") or "") or None
+        self._share_token_hash = str(entry.get("share_token_hash") or "") or None
+        self._control_token_hash = str(entry.get("control_token_hash") or "") or None
+        self._issued_ip = str(entry.get("issued_ip") or "") or None
+        exp = entry.get("expires_at")
+        self._session_expires_at = float(exp) if isinstance(exp, (int, float)) else None
 
     def _admit(self) -> None:
         """Put away what only counts for whoever was let in.
@@ -225,6 +230,9 @@ class SessionRuntime(
             entry = json.loads(raw) if raw is not None else {}
         except Exception as exc:
             logger.warning("registry entry unreadable worker_id=%s: %s", self.worker_id, exc)
+            self._registry_unreadable = True
+            return None
+        if isinstance(entry, dict) and is_outdated(entry, self._credentials_at):
             self._registry_unreadable = True
             return None
         return entry if isinstance(entry, dict) else {}

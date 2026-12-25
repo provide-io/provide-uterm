@@ -28,6 +28,15 @@ def is_described(entry: dict[str, Any]) -> bool:
     return bool(entry.get("visibility"))
 
 
+def is_outdated(entry: dict[str, Any], credentials_at: float) -> bool:
+    """Whether an entry is from before the tunnel's tokens were changed at *credentials_at*.
+
+    The registry shows for up to a minute what was there before. Whoever writes
+    such an entry back brings revoked tokens back to life.
+    """
+    return bool(entry) and float(entry.get("credentials_at") or 0.0) < credentials_at
+
+
 async def kv_text(kv: Any, key: str) -> str | None:
     """What is stored under *key*, or ``None``.
 
@@ -48,7 +57,8 @@ async def update_kv_session(
     recording_enabled: bool = True,
     recording_available: bool = False,
     meta: dict[str, Any] | None = None,
-) -> None:
+    credentials_at: float = 0.0,
+) -> bool:
     """Write to the KV registry where this DO's session stands.
 
     The entry outlives the worker's connection: the digests of a tunnel's tokens
@@ -60,20 +70,26 @@ async def update_kv_session(
     that did not learn what the session is must not write its assumption over
     the entry of whoever created it.
 
+    The answer is whether that is all: it has to be said again later when the
+    registry cannot be read, or not written, or shows an entry from before
+    *credentials_at*.
+
     Safe to call from a DO — does nothing if the KV binding is absent (e.g.
     in unit tests or when the registry feature is not configured).
     """
     kv = getattr(env, "SESSION_REGISTRY", None)
     if kv is None:
-        return
+        return True
     key = f"{_KV_PREFIX}{worker_id}"
     existing = await _read_entry(kv, key)
-    if existing is None or (connected is False and not existing):
-        return
+    if existing is None or is_outdated(existing, credentials_at):
+        return False
+    if connected is False and not existing:
+        return True
     m = meta or {}
     if connected is False and not (is_described(m) or is_described(existing) or _LIST_REDACT_KEYS & existing.keys()):
         await delete_kv_session(env, worker_id)
-        return
+        return True
     if connected is None:
         connected = bool(existing.get("connected", False))
     status: dict[str, Any] = {
@@ -107,7 +123,7 @@ async def update_kv_session(
     status = {**existing, **status}
     if status == existing:
         # An alarm asks for this every minute, and a write costs more than a read.
-        return
+        return True
     try:
         # Note: do NOT pass expirationTtl as a keyword argument — CF Python Workers
         # (Pyodide) cannot map Python kwargs to the JS options object for KV.put().
@@ -115,6 +131,8 @@ async def update_kv_session(
         await kv.put(key, json.dumps(status, ensure_ascii=True))
     except Exception as exc:
         logger.debug("kv put %s failed: %s", key, exc)
+        return False
+    return True
 
 
 async def _read_entry(kv: Any, key: str) -> dict[str, Any] | None:

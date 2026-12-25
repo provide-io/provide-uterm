@@ -27,20 +27,17 @@ if TYPE_CHECKING:
     from provide.uterm.cloudflare.auth.jwt import extract_bearer_or_cookie
     from provide.uterm.cloudflare.cf_types import Response
     from provide.uterm.cloudflare.contracts import RuntimeProtocol
-    from provide.uterm.cloudflare.state.registry import kv_text
 else:
     try:
         from provide.uterm.cloudflare.api._cross_site import is_cross_site
         from provide.uterm.cloudflare.api.http_routes import route_http
         from provide.uterm.cloudflare.auth.jwt import extract_bearer_or_cookie
         from provide.uterm.cloudflare.cf_types import Response
-        from provide.uterm.cloudflare.state.registry import kv_text
     except Exception:  # pragma: no cover
         from api._cross_site import is_cross_site  # type: ignore[import-not-found,no-redef]
         from api.http_routes import route_http  # type: ignore[import-not-found,no-redef]
         from auth.jwt import extract_bearer_or_cookie  # type: ignore[import-not-found,no-redef]
         from cf_types import Response  # type: ignore[import-not-found]
-        from state.registry import kv_text  # type: ignore[import-not-found,no-redef]
 
 logger = logging.getLogger(__name__)
 tracer = get_tracer(__name__)
@@ -48,6 +45,7 @@ tracer = get_tracer(__name__)
 _INVITE_REDEEM_PREFIX = "/_internal/tunnel-invite/"
 _INVITE_REDEEM_HEADER = "X-Provide-Uterm-Internal"
 _INVITE_REDEEM_PROVENANCE = "worker-invite-redemption-v1"
+_INTERNAL_REQUESTS = frozenset({"redeem", "credentials"})
 
 
 class _FetchMixin:
@@ -62,9 +60,13 @@ class _FetchMixin:
         _deleted_at: float | None
         _tunnel_worker_token_hash: str | None
         _tunnel_invite_lock: Any
+        _credentials_at: float
+        _entry_due_at: float
 
         # Methods from other mixins
         async def _ensure_entry(self) -> None: ...
+        async def _read_entry(self) -> dict[str, Any] | None: ...
+        def _learn_credentials(self, entry: dict[str, Any]) -> None: ...
         def _admit(self) -> None: ...
         async def join(self, ws: Any, role: str, browser_role: str) -> bool: ...
         async def resolve_principal(self, request: Any) -> tuple[Any, Response | None]: ...
@@ -89,15 +91,8 @@ class _FetchMixin:
             # KV remains the current session source for revokes and rotations;
             # SQLite only remembers consumed invite digests, so an eventually
             # consistent KV read cannot resurrect a redeemed invite.
-            kv = getattr(self.env, "SESSION_REGISTRY", None)
-            if kv is None:
-                return Response.json({"error": "not_found"}, status=404)
-            try:
-                raw = await kv_text(kv, f"session:{self.worker_id}")
-                session = json.loads(raw) if raw is not None else None
-            except Exception:
-                session = None
-            if not isinstance(session, dict):
+            session = await self._read_entry()
+            if not session:
                 return Response.json({"error": "not_found"}, status=404)
 
             now = time.time()
@@ -149,12 +144,31 @@ class _FetchMixin:
                 # concurrent revoke/rotate may have changed KV after our read.
                 self.store.save_tunnel_invite_state(
                     self.worker_id,
-                    {"_consumed_invite_hashes": consumed_hashes},
+                    {**persisted, "_consumed_invite_hashes": consumed_hashes},
                 )
             if matched is None:
                 return Response.json({"error": "not_found"}, status=404)
             page, role, token = matched
             return Response.json({"page": page, "role": role, "token": token})
+
+    async def _take_other_credentials(self, request: Any) -> Response:
+        """Forget the tunnel's tokens: the Worker is about to write others, or none.
+
+        The registry may go on for a minute to show what was there before. An
+        entry from before this moment is worth nothing from now on, neither to
+        this runtime nor to one that is started later.
+        """
+        try:
+            credentials_at = float(json.loads(str(await request.text()))["credentials_at"])
+        except (KeyError, TypeError, ValueError):
+            return Response.json({"error": "not_found"}, status=404)
+        async with self._tunnel_invite_lock:
+            persisted = self.store.load_tunnel_invite_state(self.worker_id) or {}
+            self._credentials_at = max(self._credentials_at, credentials_at)
+            self.store.save_tunnel_invite_state(self.worker_id, {**persisted, "_credentials_at": self._credentials_at})
+        self._learn_credentials({})
+        self._entry_due_at = 0.0
+        return Response.json({"ok": True})
 
     def _lazy_init_worker_id(self, request: Any) -> None:
         """Update worker_id from the request URL when ctx.id.name() returned 'default'.
@@ -170,7 +184,7 @@ class _FetchMixin:
             return
         if path.startswith(_INVITE_REDEEM_PREFIX):
             parts = path.split("/")
-            if len(parts) == 5 and parts[4] == "redeem":
+            if len(parts) == 5 and parts[4] in _INTERNAL_REQUESTS:
                 session_id = unquote(parts[3])
                 if session_id and "/" not in session_id:
                     self.worker_id = session_id
@@ -198,10 +212,10 @@ class _FetchMixin:
         except Exception:
             internal_provenance = None
         if path.startswith(_INVITE_REDEEM_PREFIX):
-            # This route is only emitted by the Worker when proxying /s/{id}; it
-            # is deliberately not part of the public route table.
+            # Only the Worker itself asks for these, when it proxies /s/{id} or
+            # changes a tunnel's tokens. They are not in the public route table.
             parts = path.split("/")
-            session_id = unquote(parts[3]) if len(parts) == 5 and parts[4] == "redeem" else ""
+            session_id = unquote(parts[3]) if len(parts) == 5 and parts[4] in _INTERNAL_REQUESTS else ""
             if (
                 internal_provenance != _INVITE_REDEEM_PROVENANCE
                 or not session_id
@@ -209,6 +223,8 @@ class _FetchMixin:
                 or session_id != self.worker_id
             ):
                 return Response.json({"error": "not_found"}, status=404)
+            if parts[4] == "credentials":
+                return await self._take_other_credentials(request)
             return await self._redeem_tunnel_invite(request)
         if self._deleted_at is not None:
             return Response(

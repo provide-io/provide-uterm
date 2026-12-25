@@ -15,6 +15,7 @@ from cf_session_doubles import Edge, for_everybody, signed_in
 from provide.uterm.api_routes import API_ROUTES, RouteScope
 from provide.uterm.cloudflare.api.http_routes import route_http
 from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
+from provide.uterm.cloudflare.do.session_runtime.io import _SessionRuntimeIoMixin
 from provide.uterm.cloudflare.state.store import SqliteStateStore
 
 
@@ -38,6 +39,8 @@ class _Runtime(Reader):
         self.last_analysis = None
         self.browser_hijack_owner: dict[str, str] = {}
         self._deleted_at = None
+        self._credentials_at = 0.0
+        self.env = SimpleNamespace()
         self.actions: list[str] = []
         self.store = SimpleNamespace(
             list_events_since=lambda *_args: [{"seq": 2, "type": "snapshot"}],
@@ -46,6 +49,8 @@ class _Runtime(Reader):
             load_session=lambda *_args: None,
             save_input_mode=lambda *_args: None,
         )
+
+    report_to_registry = _SessionRuntimeIoMixin.report_to_registry
 
     def input_delivery_guard(self):
         return nullcontext()
@@ -272,8 +277,6 @@ async def test_native_ushell_disconnect_remains_fleet_listed_offline_after_alarm
 
 
 async def test_deleted_runtime_alarm_does_not_recreate_fleet_kv_or_reschedule() -> None:
-    from provide.uterm.cloudflare.do.session_runtime.io import _SessionRuntimeIoMixin
-
     runtime = _persistent_runtime()
     set_alarm = Mock()
     runtime.ctx = SimpleNamespace(storage=SimpleNamespace(setAlarm=set_alarm))

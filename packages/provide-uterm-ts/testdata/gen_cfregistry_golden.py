@@ -202,6 +202,13 @@ async def _record_updates() -> list[dict[str, Any]]:
             {"connected": False},
         ),
         ("disconnecting from a session that was deleted", {}, {"connected": False}),
+        # The registry may show for a minute what was there before the tokens changed.
+        ("over an entry from before its tokens changed", EXISTING, {"connected": True, "credentials_at": 1500.0}),
+        (
+            "over an entry with the tokens of now",
+            {**EXISTING, "credentials_at": 1500.0},
+            {"connected": True, "credentials_at": 1500.0},
+        ),
         # What is so already is not written again.
         ("with nothing new to say", SETTLED, {"connected": False, "input_mode": "open"}),
     ]
