@@ -15,17 +15,16 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/creack/pty"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/processgroup"
 	uptty "github.com/provide-io/provide-uterm/packages/provide-uterm-go/pty"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/ptychild"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
 )
 
 // PTYTransport spawns a local command in a freshly-allocated pseudo-terminal and
 // exposes it as a transports.ConnectionTransport, so the shell connector can
 // reuse the same TransportSession machinery as the network connectors. It is
-// backed by github.com/creack/pty (the openpty/fork/setsid/TIOCSCTTY dance,
-// portable across macOS and Linux) and follows the channel-based Receive design
+// backed by the ptychild package and follows the channel-based Receive design
 // of SSHTransport so a parked reader never leaks on Disconnect.
 //
 // Deviation from Python: its ShellSessionConnector is an in-memory reference.
@@ -107,8 +106,9 @@ func (t *PTYTransport) spawnCommand(_ context.Context, cols, rows int) (io.ReadW
 	argv := t.resolveCommand()
 	c := exec.Command(argv[0], argv[1:]...) //nolint:gosec // operator-chosen command, by design
 	c.Env = uptty.Environment{}.Of(os.Environ())
-	size := &pty.Winsize{Rows: uint16(rows), Cols: uint16(cols)} //nolint:gosec // sizes fit uint16
-	master, err := pty.StartWithSize(c, size)
+	master, err := ptychild.Start(c, func(terminal *os.File) error {
+		return ptychild.Size(terminal, cols, rows)
+	})
 	if err != nil {
 		return nil, nil, err
 	}

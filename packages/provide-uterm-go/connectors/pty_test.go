@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"strconv"
 	"strings"
 	"testing"
@@ -156,6 +157,21 @@ func TestPTYTransportDisconnectIdempotent(t *testing.T) {
 	}
 	if tr.IsConnected() {
 		t.Fatal("should be disconnected")
+	}
+}
+
+// macOS gives a program that ends 0.6 s for its output to be read, then may drop
+// it, unless somebody else has the terminal open as well.
+func TestTheShellsOutputIsNotLostWhileTheReaderIsHeldUp(t *testing.T) {
+	master, stop, err := NewPTYTransport([]string{"/bin/echo", "hi"}).spawnCommand(t.Context(), 80, 25)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	defer func() { _ = master.Close() }()
+	time.Sleep(time.Second)
+	if got, _ := io.ReadAll(master); string(got) != "hi\r\n" {
+		t.Errorf("read %q", got)
 	}
 }
 
