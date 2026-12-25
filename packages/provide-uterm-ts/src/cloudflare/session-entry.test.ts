@@ -101,6 +101,19 @@ describe("what the registry says of a session", () => {
     expect(entry.unreadable).toBe(false);
   });
 
+  it("is asked again soon while nobody has said what the session is", async () => {
+    let answer = JSON.stringify({ session_id: "s1", connected: true, owner: "mallory" });
+    const { kv, asked } = registry(() => answer);
+    const entry = new SessionEntry(kv);
+    await entry.refresh("s1");
+    expect(entry.meta).toBeUndefined();
+    vi.advanceTimersByTime(MISSING_ENTRY_TTL_S * 1000);
+    answer = JSON.stringify(ENTRY);
+    await entry.refresh("s1");
+    expect(entry.meta).toBeDefined();
+    expect(asked).toHaveLength(2);
+  });
+
   it("is nothing where no registry is bound", async () => {
     const entry = new SessionEntry(undefined);
     await entry.refresh("s1");

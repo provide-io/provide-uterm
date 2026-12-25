@@ -570,17 +570,6 @@ export class Session {
    * @param stays Whether a session without a worker goes on being listed.
    */
   async updateRegistry(connected: boolean | null, stays = false): Promise<void> {
-    if ((connected || stays) && !this.state.described) {
-      await this.entry.refresh(this.state.workerId);
-      this.state.describe(this.entry);
-      if (this.entry.unreadable) {
-        return;
-      }
-    }
-    // Which may have happened meanwhile, and the entry is not to come back.
-    if (this.state.deleted) {
-      return;
-    }
     await updateKvSession(this.env, this.state.workerId, {
       connected,
       hijacked: this.state.hijack.session !== undefined,
@@ -588,6 +577,8 @@ export class Session {
       recording_available: this.state.store.currentEventSeq(this.state.workerId) > 0,
       meta: this.state.meta,
       remove_offline: !stays,
+      // A deleted session's is not to come back.
+      still: () => !this.state.deleted,
     });
   }
 }

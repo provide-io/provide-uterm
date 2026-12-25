@@ -23,7 +23,7 @@ import { randomBytes } from "node:crypto";
 import { HijackCoordinator } from "../bridge/coordinator.ts";
 import type { HijackSession } from "../hub/index.ts";
 import type { CloudflareConfig } from "./config.ts";
-import type { SessionMeta } from "./registry.ts";
+import { isDescribed, type SessionMeta } from "./registry.ts";
 import type { SessionEntry } from "./session-entry.ts";
 import { UNKNOWN_WORKER_ID } from "./session-fetch.ts";
 import { wallToMono } from "./session-io.ts";
@@ -47,14 +47,13 @@ export function randomId(bytes = ID_ENTROPY_BYTES): string {
   return randomBytes(bytes).toString("base64url");
 }
 
-/** What a session is as long as nobody said. */
+/** What a session is as long as nobody said: an admin's only, for it has no visibility. */
 function defaultMeta(workerId: string): SessionMeta {
   return {
     display_name: workerId,
     connector_type: "unknown",
     created_at: 0,
     tags: [],
-    visibility: "public",
     owner: null,
   };
 }
@@ -141,7 +140,7 @@ export class SessionState {
   }
 
   /**
-   * Count this runtime, once.
+   * Count this runtime, and put away what the session is, once.
    *
    * Not on being started: whoever is turned away leaves nothing behind.
    */
@@ -149,32 +148,29 @@ export class SessionState {
     if (this.activationSeq === 0) {
       this.activationSeq = this.store.recordRuntimeActivation(this.workerId, this.incarnation).activation_seq;
     }
+    if (this.described && !this.#metaStored) {
+      this.learn(this.meta);
+    }
   }
 
   /**
    * Take over what the registry says the session is, unless that is known.
    *
-   * Nothing is put away of a session the registry does not know: it shows a
-   * new one late, and a private session would be public from then on. As long
-   * as the registry cannot be asked, the session is nobody's but an admin's.
+   * As long as nobody said, it is an admin's only. That is not put away, and
+   * the registry is asked again: it shows a new session late.
    */
-  describe(entry: SessionEntry): void {
-    if (this.#metaStored) {
+  describe({ meta: said }: SessionEntry): void {
+    if (this.described || said === undefined) {
       return;
     }
-    const said = entry.meta;
-    if (said === undefined) {
-      this.meta = { ...defaultMeta(this.workerId), visibility: entry.unreadable ? "private" : "public" };
-      return;
-    }
-    this.learn({
+    this.meta = {
       display_name: said.display_name || this.workerId,
       connector_type: said.connector_type || "unknown",
       created_at: said.created_at || wallNow(),
       tags: said.tags || [],
-      visibility: said.visibility || "public",
+      visibility: said.visibility as string,
       owner: said.owner ?? null,
-    });
+    };
   }
 
   /** Put away what the session is, from then on whatever the registry says. */
@@ -184,9 +180,9 @@ export class SessionState {
     this.#metaStored = true;
   }
 
-  /** Whether what the session is was ever learned, and is not just assumed. */
+  /** Whether what the session is was ever said, and is not just assumed. */
   get described(): boolean {
-    return this.#metaStored;
+    return isDescribed(this.meta);
   }
 
   get inputMode(): SessionInputMode {

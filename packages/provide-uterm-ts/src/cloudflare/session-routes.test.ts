@@ -174,8 +174,16 @@ describe("the status", () => {
     expect((await as(app, ANN, "GET", ""))[1]).toMatchObject({ lifecycle_state: "error", connected: false });
   });
 
-  it("is made up for a session that nobody knows", async () => {
-    const [status, said] = await as(new Deployment(), "bob/viewer", "GET", "");
+  it("is made up for a session that nobody described, which is an admin's only", async () => {
+    const app = new Deployment();
+    app.kv.entries.clear();
+    // Which the worker does not do either.
+    await app.worker();
+    await app.hangUp((await app.browser()) as FakeSocket);
+    for (const who of ["bob/viewer", "bob/operator"]) {
+      expect(await as(app, who, "GET", "")).toEqual([403, { error: "forbidden" }]);
+    }
+    const [status, said] = await as(app, "root/admin", "GET", "");
     expect([status, said]).toEqual([
       200,
       {
@@ -185,9 +193,13 @@ describe("the status", () => {
         connector_type: "unknown",
         tags: [],
         owner: null,
-        visibility: "public",
+        visibility: "private",
+        connected: true,
+        lifecycle_state: "running",
+        recording_available: true,
       },
     ]);
+    expect(app.ctx.rows("session_meta")).toBe(0);
   });
 });
 
@@ -196,7 +208,7 @@ describe("a session that the Python Worker wrote down", () => {
     const app = new Deployment();
     app.ctx.db.exec("INSERT INTO session_meta(worker_id) VALUES ('s1')");
     app.evict();
-    expect((await as(app, "bob/viewer", "GET", ""))[1]).toMatchObject({
+    expect((await as(app, "root/admin", "GET", ""))[1]).toMatchObject({
       display_name: "s1",
       created_at: 0,
       connector_type: "unknown",
@@ -205,7 +217,7 @@ describe("a session that the Python Worker wrote down", () => {
     });
     app.ctx.db.exec("UPDATE session_meta SET connector_type = ''");
     app.evict();
-    expect((await as(app, "bob/viewer", "GET", ""))[1]).toMatchObject({ connector_type: "unknown" });
+    expect((await as(app, "root/admin", "GET", ""))[1]).toMatchObject({ connector_type: "unknown" });
   });
 });
 
@@ -257,12 +269,26 @@ describe("a change of what the session is", () => {
     expect((await as(app, ANN, "GET", ""))[1]).toEqual(STATUS);
   });
 
+  it("makes a description of what an admin says, which is private if they do not say", async () => {
+    const app = new Deployment();
+    app.kv.entries.clear();
+    expect((await as(app, "root/admin", "PATCH", "", { tags: ["x"] }))[1]).toMatchObject({
+      visibility: "private",
+      tags: ["x"],
+    });
+    expect(app.kv.session("s1")).toMatchObject({ visibility: "private", owner: null });
+    app.evict();
+    expect((await as(app, "bob/operator", "GET", ""))[0]).toBe(403);
+    expect((await as(app, "root/admin", "PATCH", "", { visibility: "public" }))[0]).toBe(200);
+    expect((await as(app, "bob/viewer", "GET", ""))[0]).toBe(200);
+  });
+
   it("is not made to what is only assumed", async () => {
     const app = session();
     app.kv.broken = true;
     expect(await as(app, "root/admin", "PATCH", "", { display_name: "two" })).toEqual([
       503,
-      { error: "session registry unavailable" },
+      { error: "registry_unavailable" },
     ]);
     expect(app.ctx.rows("session_meta")).toBe(0);
   });

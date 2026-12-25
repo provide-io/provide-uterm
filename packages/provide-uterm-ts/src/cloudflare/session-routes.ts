@@ -56,7 +56,7 @@ function statusOf({ state, worker }: Session): Record<string, unknown> {
     recording_enabled: true,
     recording_available: state.store.currentEventSeq(workerId) > 0,
     owner: meta.owner,
-    visibility: meta.visibility,
+    visibility: meta.visibility ?? "private",
     last_error: null,
     hijacked: state.hijack.session !== undefined,
   };
@@ -105,11 +105,11 @@ const update: SessionHandler = async (asked) => {
       throw new Refusal(422, error);
     }
   }
-  // What is only assumed would be put away together with the change.
+  // The session may be somebody's, whose description this one would replace.
   if (!state.described && entry.unreadable) {
-    throw new Refusal(503, "session registry unavailable");
+    throw new Refusal(503, "registry_unavailable");
   }
-  const changed = { ...state.meta, ...Object.fromEntries(fields) } as SessionMeta;
+  const changed: SessionMeta = { visibility: "private", ...state.meta, ...Object.fromEntries(fields) };
   state.learn({ ...changed, display_name: (changed.display_name as string).trim() });
   await session.updateRegistry(null);
   return jsonResponse(statusOf(session));

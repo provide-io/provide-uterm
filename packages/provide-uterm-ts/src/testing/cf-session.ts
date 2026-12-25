@@ -125,7 +125,12 @@ export function request(path: string, { method = "GET", token, headers = {}, bod
   });
 }
 
-/** One session's object, through as many runtimes as it takes. */
+/**
+ * One session's object, through as many runtimes as it takes.
+ *
+ * The session is for everybody, unless the test registers it as something else
+ * or empties the registry.
+ */
 export class Deployment {
   readonly kv = new FakeRegistry();
   readonly env: WorkerEnv;
@@ -134,6 +139,7 @@ export class Deployment {
 
   constructor(name: string | null = "s1", settings: Record<string, unknown> = {}) {
     this.env = { ...ENV, SESSION_REGISTRY: this.kv, ...settings };
+    this.register({ visibility: "public" });
     this.ctx = new FakeContext(name ?? undefined);
     this.runtime = this.#start();
   }

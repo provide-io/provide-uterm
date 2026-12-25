@@ -20,7 +20,7 @@ import { listKeys, listKvSessions, SESSION_KEY_PREFIX } from "./registry.ts";
 
 /** Whether somebody may see that a session is there. */
 function maySee(session: Record<string, unknown>, { subjectId, roles }: Principal): boolean {
-  const { visibility = "public" } = session;
+  const { visibility } = session;
   return (
     roles.includes("admin") ||
     session.owner === subjectId ||

@@ -194,7 +194,7 @@ export class SqliteStateStore {
       // Zero is not a time a session was created at, so it is stamped too.
       Number(supplied(meta.created_at) === undefined || meta.created_at === 0 ? this.#now() : meta.created_at),
       JSON.stringify(supplied(meta.tags) ?? []),
-      String(supplied(meta.visibility) ?? "public"),
+      String(supplied(meta.visibility) ?? "private"),
       (meta.owner ?? null) as string | null,
     );
   }
@@ -214,7 +214,7 @@ export class SqliteStateStore {
       // NOT NULL with a zero default, so there is nothing to fall back to.
       created_at: Number(row.created_at),
       tags: JSON.parse(String(supplied(row.tags_json) ?? "[]")) as unknown[],
-      visibility: String(supplied(row.visibility) ?? "public"),
+      visibility: String(supplied(row.visibility) ?? "private"),
       owner: row.owner ?? null,
     };
   }
