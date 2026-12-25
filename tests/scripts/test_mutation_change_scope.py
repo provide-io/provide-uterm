@@ -91,6 +91,7 @@ class TestEveryKind:
             "packages/provide-uterm-go/internal/term/screen.go",
             "packages/provide-uterm-ts/src/emulator.ts",
             "packages/provide-uterm-csharp/src/Provide.Uterm/Policy.cs",
+            "packages/provide-uterm-rust/src/policy/mod.rs",
             "packages/provide-uterm-cloudflare/src/worker.ts",
             "packages/provide-uterm-frontend/src/send-keys.ts",
             "docs/operations/runbook.md",

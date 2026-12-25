@@ -1,8 +1,8 @@
 # Dependabot configuration — one PR a week, across every ecosystem.
 #
 # Every ecosystem below joins the `weekly` multi-ecosystem group, so a week's
-# version updates for Python, npm, GitHub Actions, pre-commit, Docker, Go and
-# NuGet arrive as a single PR on Monday morning rather than one PR per
+# version updates for Python, npm, GitHub Actions, pre-commit, Docker, Go,
+# Cargo and NuGet arrive as a single PR on Monday morning rather than one PR per
 # ecosystem (or, before grouping, one per package). The volume, not the
 # currency, was what made the queue unreadable: on 2026-09-22 a single config
 # change produced seven PRs in a minute, all of which had to be superseded by
@@ -148,6 +148,17 @@ updates:
     ignore:
       - dependency-name: "google.golang.org/grpc"
         versions: ["1.84.x"]
+
+  # Cargo: the Rust port and its fuzz harness, a workspace of its own with a
+  # lock file of its own.
+  - package-ecosystem: "cargo"
+    directories:
+      - "/packages/provide-uterm-rust"
+      - "/packages/provide-uterm-rust/fuzz"
+    multi-ecosystem-group: "weekly"
+    patterns: ["*"]
+    labels:
+      - "rust"
 
   # NuGet: the C# implementation. Note the restore is not pinned: there is no
   # packages.lock.json in any of the five .csproj projects, so a resolved graph

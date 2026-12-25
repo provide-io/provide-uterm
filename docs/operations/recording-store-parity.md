@@ -1,7 +1,7 @@
 # Recording store — multi-language parity
 
 This document describes the **portable `RecordingStore` contract** shared by
-Python, Go, and C#, how the pieces fit together, and how to re-record the
+Python, Go, C#, and Rust, how the pieces fit together, and how to re-record the
 library-level demos.
 
 Operator-facing data handling (PII, retention, defaults) remains in
@@ -12,16 +12,16 @@ compliance recording is [ard-session-audit-compliance-recording.md](../ard-sessi
 
 | Layer | Same? | Notes |
 |-------|-------|--------|
-| Lifecycle (start → append* → end) | **Yes** | All three ports |
+| Lifecycle (start → append* → end) | **Yes** | All four |
 | Event JSON shape | **Yes** | `{ts, event, data, session_id?}` |
 | Query semantics (`limit` / `offset` / event filter) | **Yes** | `limit=0` → default **200**, clamp **1..500** |
 | Stores LocalFile / InMemory / Null | **Yes** | Same roles |
-| Session instances (no cross-session reads) | **Yes** | Python, Go, TypeScript and C# — see [Session instances](#session-instances) |
+| Session instances (no cross-session reads) | **Yes** | Python, Go, TypeScript, C# and Rust — see [Session instances](#session-instances) |
 | Public method names / async style | **No** | Idiomatic per language |
-| Full HTTP/server recording surface | **Yes (thin)** | annotate + meta / entries / download on all three |
+| Full HTTP/server recording surface | **Yes (thin)** | annotate + meta / entries / download on all four |
 
-Python is the **behavioral source of truth**. Go and C# match that behavior with
-idiomatic surfaces (sync+error, `Task`/`Async`).
+Python is the **behavioral source of truth**. Go, C#, and Rust match that behavior with
+idiomatic surfaces (sync+error, `Task`/`Async`, a sync `Store` trait returning `Result`).
 
 ## Architecture
 
@@ -105,14 +105,14 @@ flowchart TB
 
 ### Methods
 
-| Semantic | Python | Go | C# |
-|----------|--------|-----|-----|
-| Start | `start_session` | `StartSession` | `StartSessionAsync` |
-| Append batch | `append_events` | `AppendEvents` | `AppendEventsAsync` |
-| End | `end_session` | `EndSession` | `EndSessionAsync` |
-| Meta | `recording_meta` → `dict` | `RecordingMeta` → `Meta` | `RecordingMetaAsync` → `Meta` |
-| Query | `get_entries(..., limit, offset, event)` | `GetEntries(id, Query)` | `GetEntriesAsync(id, Query)` |
-| Path | `get_path` → `Path \| None` | `GetPath` → `""` if none | `GetPathAsync` → `""` if none |
+| Semantic | Python | Go | C# | Rust |
+|----------|--------|-----|-----|---|
+| Start | `start_session` | `StartSession` | `StartSessionAsync` | `start_session` |
+| Append batch | `append_events` | `AppendEvents` | `AppendEventsAsync` | `append_events` |
+| End | `end_session` | `EndSession` | `EndSessionAsync` | `end_session` |
+| Meta | `recording_meta` → `dict` | `RecordingMeta` → `Meta` | `RecordingMetaAsync` → `Meta` | `recording_meta` → `Meta` |
+| Query | `get_entries(..., limit, offset, event)` | `GetEntries(id, Query)` | `GetEntriesAsync(id, Query)` | `get_entries(id, &Query)` |
+| Path | `get_path` → `Path \| None` | `GetPath` → `""` if none | `GetPathAsync` → `""` if none | `get_path` → `Option<PathBuf>` |
 
 ### `get_entries` rules (parity-critical)
 
@@ -154,7 +154,8 @@ to `{session_id}.jsonl` handed a new session every earlier holder's entries
 `start_session` therefore takes an optional **instance** in its metadata
 (`metadata["instance"]`, a non-empty string; the key is Python
 `RECORDING_INSTANCE_KEY`, Go `recording.InstanceKey`, TypeScript
-`RECORDING_INSTANCE_KEY`, C# `RecordingInstance.Key`):
+`RECORDING_INSTANCE_KEY`, C# `RecordingInstance.Key`, Rust
+`recording::INSTANCE_KEY`):
 
 | Recording already held for the id | `metadata.instance` | Result |
 |------------------------------------|---------------------|--------|
@@ -204,7 +205,8 @@ Retiring is a store operation, optional so stores written before it still work
 (they keep only the start rule): Python `retire_session` (called through
 `retire_recording`, which skips a store without it), Go `recording.Retirer` /
 `recording.Retire`, TypeScript `retireSession?` / `retireRecording`, C#
-`IRecordingStore.RetireSessionAsync` (default: no-op). The file store **moves
+`IRecordingStore.RetireSessionAsync` (default: no-op), Rust
+`Store::retire_session` (default: no-op) / `recording::retire`. The file store **moves
 the recording aside** (closing any open handle first, without a `log_stop`), the
 in-memory store drops it, the webhook store posts a `"retire"` action.
 
@@ -217,7 +219,7 @@ contains the `.` a retired name has before `.jsonl`; and recording reads are
 only answered for a session that exists. Session ids are capped at **200 UTF-8
 bytes** in every port (Python `MAX_SESSION_ID_BYTES`, Go
 `serverconfig.MaxSessionIDBytes`, TypeScript `MAX_SESSION_ID_BYTES`, C#
-`UtermServer.MaxSessionIdBytes`), so both `<id>.jsonl` and its retired name (35
+`UtermServer.MaxSessionIdBytes`, Rust `recording::MAX_SESSION_ID_BYTES`), so both `<id>.jsonl` and its retired name (35
 bytes longer) fit a 255-byte filename and every recording can be retired.
 
 The file store's start rule reads the `instance` in the recording's first line
@@ -266,6 +268,7 @@ Application/demo events commonly use `snapshot`, `read`, `write`, etc. under
 | Go | `packages/provide-uterm-go/recording` |
 | TypeScript | `packages/provide-uterm-ts/src/recording/stores.ts` |
 | C# | `packages/provide-uterm-csharp/src/Provide.Uterm/Recording` |
+| Rust | `packages/provide-uterm-rust/src/recording` |
 
 ## Demo matrix (asciinema)
 
@@ -283,11 +286,13 @@ Re-record:
 uv run python -m scripts.demos.record_recording_matrix
 ```
 
+Rust has no recording demo program.
+
 See [demo/recording/README.md](../../demo/recording/README.md).
 
 ## Thin HTTP surface (multi-language)
 
-Same four routes on Python FastAPI, Go `server`, and C# `UtermServer`:
+Same four routes on Python FastAPI, Go `server`, C# `UtermServer`, and Rust `server`:
 
 | Method | Path | Capability |
 |--------|------|------------|
@@ -301,6 +306,7 @@ Same four routes on Python FastAPI, Go `server`, and C# `UtermServer`:
 | Python | `routes/sessions.py` | session registry / logger → store |
 | Go | `server/server_recording.go` + annotate in `routes_sessions_control.go` | `Deps.Recording` |
 | C# | `UtermServer.Recording.cs` | `ServerDeps.Recording` / `ServerFactory.BuildRecordingStore` |
+| Rust | `src/server/routes_admin/recording.rs` + annotate in `routes_sessions/control.rs` | `ServerBuilder::recording` |
 
 ### HTTP demos (in-process server)
 
@@ -347,7 +353,7 @@ flowchart TB
 - **Full stack** (browser MP4, hijack, replay UI): Python server scripts under
   `scripts/demos/record_recording.py`.
 - **Thin HTTP**: Go/C# demos above + unit tests (`server_recording_test.go`,
-  `ServerRecordingHttpTests.cs`).
+  `ServerRecordingHttpTests.cs`); Rust: `tests/server_admin_recording.rs`.
 - **Cross-language parity** of the **store**: library demos + unit tests in each
   language.
 

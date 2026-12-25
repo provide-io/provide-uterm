@@ -9,7 +9,7 @@ Tracks `packages/provide-uterm-ts`, a high-coverage `partial` runtime port of
 the platform, towards feature parity with the Python reference and the Go and
 C# ports. A completed library is not automatically an integrated server
 surface, and this port is **not** one of the served server backends — those are
-Python (FastAPI), Go, C#, and Cloudflare.
+Python (FastAPI), Go, C#, Rust, and Cloudflare.
 
 **Label vocabulary** — `served`, `unserved`, `unsupported`, `partial`, `N/A`
 are defined once in [`docs/parity-labels.md`](./parity-labels.md).

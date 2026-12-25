@@ -8,8 +8,8 @@
 Four independent drifts, none of which any existing check could see:
 
 1. **Protocol-version disagreement.** The negotiated ``min``/``max``/
-   ``preferred`` triple is declared in *six* places. Python and TypeScript keep
-   one declaration each, but Go and C# each declare it twice — once for the
+   ``preferred`` triple is declared in *seven* places. Python, TypeScript and
+   Rust keep one declaration each, but Go and C# each declare it twice — once for the
    bridge and once for the shell's ``worker_hello`` — with nothing tying the two
    together. A port that bumped ``max`` in its bridge and not its shell would
    advertise one range and negotiate another, and every test in that port would
@@ -21,7 +21,7 @@ Four independent drifts, none of which any existing check could see:
    covers the two ``conformance/fuzz`` corpora and does not reach these.
 
 3. **Capture-channel disagreement.** The capture wire's channel bytes are
-   declared in Python, Go, TypeScript and the C shim. An unknown channel is
+   declared in Python, Go, TypeScript, Rust and the C shim. An unknown channel is
    ignored by design, so a port missing one fails nothing -- it just quietly
    does less (Go lacked ``stats`` for as long as it existed). Every site must
    name the same channels with the same bytes.
@@ -104,6 +104,15 @@ VERSION_SITES: tuple[tuple[str, str, dict[str, str]], ...] = (
             "preferred": r"\bPREFERRED_PROTOCOL_VERSION\s*=\s*(\d+)",
         },
     ),
+    (
+        "rust/bridge.contracts",
+        "packages/provide-uterm-rust/src/bridge/contracts.rs",
+        {
+            "min": r"^pub const MIN_PROTOCOL_VERSION: i64 = (\d+);",
+            "max": r"^pub const MAX_PROTOCOL_VERSION: i64 = (\d+);",
+            "preferred": r"^pub const PREFERRED_PROTOCOL_VERSION: i64 = (\d+);",
+        },
+    ),
 )
 
 # (label, path, pattern). The pattern captures (name, hex byte) for every channel
@@ -124,6 +133,11 @@ CAPTURE_CHANNEL_SITES: tuple[tuple[str, str, str], ...] = (
         "typescript/pty.capture",
         "packages/provide-uterm-ts/src/pty/capture.ts",
         r"^export const CHANNEL_([A-Z][A-Z0-9_]*)\s*=\s*(0x[0-9A-Fa-f]+)\b",
+    ),
+    (
+        "rust/pty.captureframe",
+        "packages/provide-uterm-rust/src/pty/captureframe.rs",
+        r"^pub const CHANNEL_([A-Z][A-Z0-9_]*): u8 = (0x[0-9A-Fa-f]+);",
     ),
     (
         "c/native.capture",
