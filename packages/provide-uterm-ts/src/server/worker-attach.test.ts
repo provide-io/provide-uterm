@@ -45,6 +45,11 @@ class RecordingBrowser {
       }
     }
   }
+
+  /** The screens it was shown, leaving out what it was told of the worker. */
+  screens(): Record<string, unknown>[] {
+    return this.sent.filter((frame) => frame.type === "snapshot");
+  }
 }
 
 /** A connector that records what it was asked and answers with what it is told. */
@@ -206,8 +211,7 @@ describe("attaching", () => {
     expect(state?.events.toArray()).toEqual([
       expect.objectContaining({ seq: 1, data: expect.objectContaining({ screen: "seed", event_seq: 1 }) }),
     ]);
-    expect(browser.sent).toHaveLength(1);
-    expect(browser.sent[0]).toMatchObject({ screen: "seed", event_seq: 1 });
+    expect(browser.screens()).toEqual([expect.objectContaining({ screen: "seed", event_seq: 1 })]);
   });
 
   it("fences a replaced worker paused after snapshot commit but before broadcast", async () => {
@@ -249,7 +253,7 @@ describe("attaching", () => {
       expect.objectContaining({ seq: 1, data: expect.objectContaining({ screen: "worker-a", event_seq: 1 }) }),
       expect.objectContaining({ seq: 2, data: expect.objectContaining({ screen: "worker-b", event_seq: 2 }) }),
     ]);
-    expect(browser.sent).toEqual([expect.objectContaining({ screen: "worker-b", event_seq: 2 })]);
+    expect(browser.screens()).toEqual([expect.objectContaining({ screen: "worker-b", event_seq: 2 })]);
   });
 
   it("broadcasts a paused snapshot after an unrelated event advances the ring", async () => {
@@ -264,8 +268,10 @@ describe("attaching", () => {
     });
     const originalBroadcast = hub.router.broadcast.bind(hub.router);
     hub.router.broadcast = async (workerId, message, expectedWorker, expectedEventSeq) => {
-      markEntered();
-      await resume;
+      if (message.type === "snapshot") {
+        markEntered();
+        await resume;
+      }
       await originalBroadcast(workerId, message, expectedWorker, expectedEventSeq);
     };
 
@@ -283,7 +289,7 @@ describe("attaching", () => {
     expect(unrelated.seq).toBe(2);
     expect(state?.eventSeq).toBe(2);
     expect(state?.lastSnapshot).toMatchObject({ screen: "current", event_seq: 1 });
-    expect(browser.sent).toEqual([expect.objectContaining({ screen: "current", event_seq: 1 })]);
+    expect(browser.screens()).toEqual([expect.objectContaining({ screen: "current", event_seq: 1 })]);
   });
 });
 

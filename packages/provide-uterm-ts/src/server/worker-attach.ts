@@ -16,8 +16,8 @@
  * ## The transport is in-process, and everything either side of it is real
  *
  * The reference's `HostedSessionRuntime` dials its own server over a
- * WebSocket: `ws://.../ws/worker/{id}/term`. This port binds no WebSocket
- * server, so the same two ends are joined directly instead — the hub writes an
+ * WebSocket: `ws://.../ws/worker/{id}/term`. Here the same two ends are joined
+ * directly instead — the hub writes an
  * encoded frame, this decodes it, and {@link WorkerLink} — the real worker-side
  * protocol, ported and tested in `bridge/worker-link.ts` — decides what it
  * means. What comes back goes through the hub's real inbound handling.
@@ -41,6 +41,8 @@ import { getLogger, type Logger } from "../telemetry/index.ts";
 import type { SessionHub } from "./session-hub.ts";
 import type { SessionRecording } from "./session-recording.ts";
 import { acceptWorkerFrame, acceptWorkerOutput } from "./worker-inbound.ts";
+import { workerJoined, workerLeft } from "./worker-presence.ts";
+import { watchLeases } from "./ws/housekeeping.ts";
 
 /**
  * How long to wait after a poll that found nothing, in milliseconds.
@@ -112,6 +114,10 @@ function errorText(error: unknown): string {
 export interface AttachedWorker {
   /** Detach from the hub. The connector itself is the runtime's to stop. */
   detach(): Promise<void>;
+  /** Hand the hub what the connector answered to something it was asked outside the terminal. */
+  deliver(messages: readonly WorkerMessage[]): Promise<void>;
+  /** Settles when the hub has ended the connection, or another worker has its place. */
+  readonly dropped: Promise<void>;
 }
 
 /** Options for {@link attachConnector}. Defaults are the real clock. */
@@ -169,6 +175,10 @@ export async function attachConnector(
   const logger = options.logger ?? getLogger("provide.uterm.server.runtime");
   /** Set on detach. The poll loop checks it after every await. */
   let detached = false;
+  let drop!: () => void;
+  const dropped = new Promise<void>((resolve) => {
+    drop = resolve;
+  });
   /** The last screen the connector produced, for the link's synchronous read. */
   let lastSnapshot: WorkerMessage | undefined;
 
@@ -184,6 +194,11 @@ export async function attachConnector(
    * Only a failure of the hub's own handling is thrown.
    */
   async function inbound(messages: readonly WorkerMessage[]): Promise<void> {
+    if (hub.registry.get(sessionId)?.workerWs !== socket) {
+      // Another worker has its place, and nothing of this one's is taken.
+      drop();
+      return;
+    }
     for (const message of messages) {
       const source = { hub, workerId: sessionId, socket, now: now() };
       if (message.type === "term") {
@@ -309,12 +324,18 @@ export async function attachConnector(
         }
       }
     },
+    close: () => {
+      detached = true;
+      drop();
+    },
   };
 
   // An attachment stopped before it began registers nothing.
   options.signal?.throwIfAborted();
-  hub.registerWorker(sessionId, socket, mode);
+  const wasHijacked = hub.registerWorker(sessionId, socket, mode);
+  const stopWatching = watchLeases(hub, sessionId);
   try {
+    await untilAborted(workerJoined(hub, sessionId, wasHijacked), options.signal);
     // The reference's `runtime_started`, written as its worker connects and
     // before the first screen it sends. A recording that cannot take it is
     // reported, as it would be later: the session still comes up.
@@ -338,8 +359,8 @@ export async function attachConnector(
     // polling. The poll loop has not started yet, so there is nothing else to
     // stop. A cleanup that fails as well does not replace the failure that
     // caused it.
-    hub.connections.deregisterWorker(sessionId, socket);
-    await hub.pruneIfIdle(sessionId).catch(() => undefined);
+    stopWatching();
+    await workerLeft(hub, sessionId, socket).catch(() => undefined);
     throw error;
   }
 
@@ -401,8 +422,10 @@ export async function attachConnector(
   return {
     detach: async () => {
       detached = true;
-      hub.connections.deregisterWorker(sessionId, socket);
-      await hub.pruneIfIdle(sessionId);
+      stopWatching();
+      await workerLeft(hub, sessionId, socket);
     },
+    deliver: inbound,
+    dropped,
   };
 }

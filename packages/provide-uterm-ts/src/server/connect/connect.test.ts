@@ -305,9 +305,18 @@ describe("a WebSocket", () => {
 });
 
 describe("ssh", () => {
-  const HOST = ssh2.utils.generateKeyPairSync("ed25519");
-  const RSA = ssh2.utils.generateKeyPairSync("rsa", { bits: 2048 });
-  const CLIENT = ssh2.utils.generateKeyPairSync("ed25519");
+  /** A pair of keys that can be read back: once in a few hundred times, ssh2 writes one that cannot. */
+  function keys(make: () => { private: string; public: string }) {
+    for (;;) {
+      const pair = make();
+      if (!(ssh2.utils.parseKey(pair.private) instanceof Error)) {
+        return pair;
+      }
+    }
+  }
+  const HOST = keys(() => ssh2.utils.generateKeyPairSync("ed25519"));
+  const RSA = keys(() => ssh2.utils.generateKeyPairSync("rsa", { bits: 2048 }));
+  const CLIENT = keys(() => ssh2.utils.generateKeyPairSync("ed25519"));
   const publicPart = (written: string) => written.split(" ").slice(0, 2).join(" ");
 
   /** A host that lets in whoever `admits` says, and runs `shell` for them. */

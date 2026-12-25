@@ -565,9 +565,10 @@ export class SessionHub {
     }
   }
 
-  /** Attach `socket` as the worker for `workerId`, in `mode`. */
-  registerWorker(workerId: string, socket: WorkerSocket, mode: InputMode): void {
-    this.connections.registerWorker(workerId, socket);
+  /** Attach `socket` as the worker for `workerId`, in `mode`, and say whether the one before was held. */
+  registerWorker(workerId: string, socket: WorkerSocket, mode: InputMode): boolean {
+    const wasHijacked = this.connections.registerWorker(workerId, socket);
     this.connections.setWorkerHello(workerId, mode);
+    return wasHijacked;
   }
 }

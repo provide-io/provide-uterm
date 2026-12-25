@@ -50,6 +50,8 @@ export type Connection = object;
 export interface WorkerSocket extends Connection {
   /** Write an already-encoded frame to the worker. */
   sendText(payload: string): Promise<void>;
+  /** End the connection, where there is one to end. */
+  close?(code: number, reason: string): void;
 }
 
 /** A live REST hijack lease. */

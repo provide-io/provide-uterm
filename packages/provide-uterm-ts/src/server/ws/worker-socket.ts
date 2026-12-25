@@ -11,10 +11,10 @@
  */
 
 import { ControlFrameDecoder, ControlFrameProtocolError, encodeControlFrame } from "../../control-channel/index.ts";
-import { makeWorkerConnectedFrame, makeWorkerDisconnectedFrame } from "../../frames/index.ts";
 import { WorkerCapacityError } from "../../hub/index.ts";
 import type { SessionHub } from "../session-hub.ts";
 import { acceptWorkerFrame, acceptWorkerOutput, InvalidWorkerFrameError } from "../worker-inbound.ts";
+import { workerJoined, workerLeft } from "../worker-presence.ts";
 import { MAX_WS_MESSAGE_BYTES, type SocketConnection, WS_IDLE_TIMEOUT_S } from "./connection.ts";
 import { watchLeases } from "./housekeeping.ts";
 
@@ -46,18 +46,12 @@ export async function serveWorker(
   }
   const stopWatching = watchLeases(hub, workerId);
   try {
-    hub.store.touchActivity(workerId);
-    hub.logger.info({ worker_id: workerId }, "term_worker_connected");
-    if (wasHijacked) {
-      hub.store.notifyHijackChanged(workerId, { enabled: false });
-      await hub.router.broadcastHijackState(workerId);
-    }
-    await hub.tell(workerId, makeWorkerConnectedFrame(workerId, { ts: hub.wallNow() }));
+    await workerJoined(hub, workerId, wasHijacked);
     await hub.presence.requestSnapshot(workerId);
     await converse(hub, workerId, connection);
   } finally {
     stopWatching();
-    await workerGone(hub, workerId, connection);
+    await workerLeft(hub, workerId, connection);
   }
 }
 
@@ -114,20 +108,4 @@ async function converse(hub: SessionHub, workerId: string, connection: SocketCon
         : undefined;
     }
   }
-}
-
-/** The connection is over. Its browsers are told, unless another took its place. */
-async function workerGone(hub: SessionHub, workerId: string, connection: SocketConnection): Promise<void> {
-  const { shouldBroadcast, wasHijacked } = hub.connections.deregisterWorker(workerId, connection);
-  if (shouldBroadcast) {
-    hub.store.metric("ws_disconnect_total");
-    hub.store.metric("ws_disconnect_worker_total");
-    hub.logger.info({ worker_id: workerId }, "term_worker_disconnected");
-    await hub.tell(workerId, makeWorkerDisconnectedFrame(workerId, { ts: hub.wallNow() }));
-    if (wasHijacked) {
-      hub.store.notifyHijackChanged(workerId, { enabled: false });
-      await hub.router.broadcastHijackState(workerId);
-    }
-  }
-  await hub.pruneIfIdle(workerId);
 }

@@ -4,72 +4,61 @@
 //
 
 /**
- * Bringing configured sessions up, and reporting honestly while it happens.
+ * Bringing sessions up, keeping them up, and reporting honestly meanwhile.
  *
- * Port of the part of `provide.uterm.server.registry.SessionRegistry` that
- * *runs* things — `start_session`, `start_auto_start_sessions`, `shutdown` —
- * together with the lifecycle half of
- * `provide.uterm.server.runtime.HostedSessionRuntime` that those reach.
+ * Port of `provide.uterm.server.runtime.HostedSessionRuntime`, and of the part
+ * of `SessionRegistry` that runs things.
  *
- * ## What this is, and what it is not
+ * ## What a session's state says
  *
- * The reference's runtime is a worker: it owns a connector *and* attaches to
- * the hub, and it reports `running` and `connected` once both are up. This one
- * does both too — `worker-attach.ts` joins the connector to the hub — so the
- * two fields carry the same two meanings here that they do there.
+ * `running` claims the connector was built from the definition, started, and
+ * joined to the hub as the session's worker. `connected` claims that worker is
+ * attached: the hub holds its connection, will pause it for a lease, and can
+ * ask it for a screen. The two part between attempts: `error` is where a
+ * session is that will be tried again, and `starting` where it is tried.
  *
- * `running` claims the session has been brought up: its connector was built
- * from the definition, `start()` was called on it and returned, and the
- * connector is live and will answer for itself. For the reference `shell`
- * connector — the one the default configuration uses, and the only one this
- * port registers — that is the entire session, because it has no network
- * underneath it.
+ * ## What is tried again
  *
- * `connected` claims the worker is attached to the hub: the hub holds its
- * socket, will pause it for a lease, and can ask it for a screen. That is what
- * the field means in the reference, and it is a genuinely separate question
- * from the lifecycle one — which is why it is a separate field. Encoding it
- * into `lifecycle_state` would collapse two questions into one and lose both
- * answers; online and offline are not lifecycle states.
+ * A host that is down may come up, so a start that fails is tried again, ever
+ * less often, until somebody stops the session. What the session asks for and
+ * may not have, or no connector can make sense of, will not get better: it
+ * comes to rest as `stopped`, with the reason in `last_error`. That field is
+ * what tells it from a session nobody started.
  *
- * The one thing neither claims is that a *browser* can reach the session. This
- * server binds no WebSocket, so nothing renders it live. That shows up as an
- * empty presence set, not as a lifecycle or a connection.
- *
- * ## Where a failed start comes to rest, and why it is not `error`
- *
- * A start that fails is recorded as `stopped`, with the message in
- * `last_error` and the instant in `stopped_at`. That is the reference's own
- * resting place, recorded in `sessionruntime_golden.json`.
- *
- * `error` looks like the obvious name and is the wrong one. In
- * `HostedSessionRuntime._run` (runtime.py, ~425-482) `_state = "error"` is
- * assigned *inside* the retry loop, so it is only ever observable between
- * attempts: a failure classified permanent breaks out of the loop and the line
- * after it assigns `stopped` and `_stopped_at`, while a transient one sleeps a
- * backoff and comes round to `starting` again. Nothing ever rests at `error`.
- *
- * So the field that separates "stopped because nobody asked it to run" from
- * "stopped because it tried and failed" is `last_error`, not the state — which
- * is exactly why both are written here. Reporting `error` instead would have
- * meant clients switching on `lifecycle_state` see a value the reference never
- * leaves them looking at.
- *
- * `error` stays in the vocabulary because it is in the reference's, and a
- * client must be able to name what it may be sent. This runtime has no retry
- * loop, so it never assigns it.
+ * A session whose connection the hub ended comes back by itself, with the
+ * connector it had if that is still good.
  */
 
+import { setTimeout as delay } from "node:timers/promises";
 import type { PatternDetector } from "../annotation/index.ts";
-import { buildConnector, pyTruthy, type SessionConnector } from "../connectors/index.ts";
+import {
+  buildConnector,
+  ConnectorRefusedError,
+  pyTruthy,
+  type SessionConnector,
+  type WorkerMessage,
+} from "../connectors/index.ts";
+import { EgressBlockedError } from "../egress/index.ts";
 import type { InputMode } from "../hub/index.ts";
 import { NullRecordingStore, type RecordingStore } from "../recording/index.ts";
+import { defaultRedactionRules, StreamRedactor } from "../redaction/index.ts";
 import { SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
+import { getLogger, type Logger } from "../telemetry/index.ts";
+import { within } from "./connect/byte-reader.ts";
 import type { SessionHub } from "./session-hub.ts";
 import { type RecordingSettings, recordingSettingsFrom, SessionRecording } from "./session-recording.ts";
 import type { SessionRegistry } from "./session-registry.ts";
 import type { SessionDefinition, SessionRuntimeStatus } from "./session-status.ts";
-import { type AttachedWorker, attachConnector } from "./worker-attach.ts";
+import { type AttachedWorker, attachConnector, untilAborted } from "./worker-attach.ts";
+
+/** How long to wait before each further attempt, staying on the last. */
+export const RETRY_BACKOFF_MS: readonly number[] = [250, 500, 1000, 2000, 5000];
+
+/** How long a shutdown waits for a connector that is still starting. */
+const LEAVING_TIMEOUT_MS = 5000;
+
+/** What a session without a connector answers when it is asked how it is. */
+export const CONNECTOR_OFFLINE = "connector offline";
 
 /** How a connector is built for one session. The connector registry's shape. */
 export type ConnectorBuilder = (
@@ -99,6 +88,10 @@ export interface SessionRuntimeOptions {
   detector?: PatternDetector | undefined;
   /** `security.block_private_connector_targets`. Off unless supplied. */
   blockPrivateConnectorTargets?: boolean | undefined;
+  /** How long to wait before each further attempt. */
+  backoffMs?: readonly number[] | undefined;
+  /** Where failures are logged. The reference's own logger unless one is supplied. */
+  logger?: Logger | undefined;
 }
 
 /** The connectors that dial a host a session names. */
@@ -122,32 +115,52 @@ export function connectorSettings(definition: SessionDefinition, blockPrivate: b
     : settings;
 }
 
-/** What went wrong, as `last_error` carries it. */
+const ERROR_REDACTOR = new StreamRedactor(defaultRedactionRules());
+
+/**
+ * What went wrong, as `last_error` and the log carry it.
+ *
+ * Without secrets: a connector's error can quote what the connector was given.
+ */
 function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  return ERROR_REDACTOR.redact(error instanceof Error ? error.message : String(error));
+}
+
+/** Whether trying again could change it. */
+function isFinal(error: unknown): boolean {
+  return error instanceof ConnectorRefusedError || error instanceof EgressBlockedError;
+}
+
+/** A session from its start to its stop, however often it is connected meanwhile. */
+interface Running {
+  readonly abort: AbortController;
+  /** Settles once its first attempt is decided. */
+  readonly tried: Promise<void>;
+  /** Settles once nothing of it is left. */
+  over: Promise<void>;
+  connector: SessionConnector | undefined;
+  attached: AttachedWorker | undefined;
+  /** The first thing that failed as it was stopped. */
+  failure: { error: unknown } | undefined;
 }
 
 /**
- * The sessions this server has actually brought up.
+ * The sessions this server runs.
  *
  * Separate from {@link SessionRegistry}, which holds what a session *is* and
- * what state it is in: this holds the live connectors and is the only thing
- * that moves a session between states. The registry's `setState` is the seam
- * between them, so the read surface never has to know a runtime exists.
+ * what state it is in: this holds what is alive, and is the only thing that
+ * moves a session between states.
  */
 export class SessionRuntimes {
   readonly #registry: SessionRegistry;
   readonly #hub: SessionHub;
   readonly #build: ConnectorBuilder;
   readonly #now: () => number;
-  /** Only sessions that are all the way up: one still starting is not in here. */
-  readonly #connectors = new Map<string, SessionConnector>();
-  /** The hub attachment for each running session, for taking it back off. */
-  readonly #attached = new Map<string, AttachedWorker>();
-  /** Each start under way, to join a second start to and to stop on shutdown. */
-  readonly #starting = new Map<string, { promise: Promise<void>; abort: AbortController }>();
+  readonly #running = new Map<string, Running>();
+  /** Connectors that were still starting when their session was stopped. */
+  readonly #leaving = new Set<Promise<void>>();
   /**
-   * Each session's recording, open or not, kept for as long as this object.
+   * Each session's recording, open or not, until the session is deleted.
    *
    * Not cleared when a session stops: the reference's equivalent state lives
    * on its runtime object, which a stop and a start reuse, so the event
@@ -158,6 +171,8 @@ export class SessionRuntimes {
   readonly #recordingSettings: RecordingSettings;
   readonly #detector: PatternDetector | undefined;
   readonly #blockPrivate: boolean;
+  readonly #backoffMs: readonly number[];
+  readonly #logger: Logger;
 
   constructor(registry: SessionRegistry, hub: SessionHub, options: SessionRuntimeOptions = {}) {
     this.#registry = registry;
@@ -169,6 +184,8 @@ export class SessionRuntimes {
       options.recordingSettings ?? recordingSettingsFrom(SERVER_CONFIG_DEFAULTS.recording as Record<string, unknown>);
     this.#detector = options.detector;
     this.#blockPrivate = options.blockPrivateConnectorTargets ?? false;
+    this.#backoffMs = options.backoffMs ?? RETRY_BACKOFF_MS;
+    this.#logger = options.logger ?? getLogger("provide.uterm.server.runtime");
   }
 
   /** Where a local store writes, which a download must resolve inside. */
@@ -192,6 +209,11 @@ export class SessionRuntimes {
     await this.#recordings.get(sessionId)?.flush();
   }
 
+  /** Write an event into a session's recording, while it records. */
+  async recordEvent(sessionId: string, event: string, data: Record<string, unknown>): Promise<void> {
+    await this.#recordings.get(sessionId)?.logEvent(event, data);
+  }
+
   /** A session's recording, made the first time the session is started. */
   #recordingFor(sessionId: string): SessionRecording {
     let recording = this.#recordings.get(sessionId);
@@ -206,214 +228,283 @@ export class SessionRuntimes {
 
   /** The live connector for a session, or nothing when it is not up. */
   connector(sessionId: string): SessionConnector | undefined {
-    return this.#connectors.get(sessionId);
+    return this.#running.get(sessionId)?.connector;
   }
 
   /**
    * Tell a running connector its input mode changed.
    *
-   * A session that is not up is not an error: the definition and the hub have
-   * already recorded the new mode, and the connector will be built in it when
-   * the session next starts. The reference reaches its connector through the
-   * runtime for the same reason — the mode is a property of the session, and
-   * the connector is only one of the places holding a copy.
+   * A session that is not up is not an error: its connector is built in the
+   * new mode when it next starts.
    */
   async setMode(sessionId: string, mode: InputMode): Promise<void> {
-    await this.#connectors.get(sessionId)?.setMode(mode);
+    await this.#ask(sessionId, (connector) => connector.setMode(mode));
+  }
+
+  /** Clear a session's screen, if it has one. */
+  async clear(sessionId: string): Promise<void> {
+    await this.#ask(sessionId, (connector) => connector.clear());
+  }
+
+  /** What a session's connector says of itself. */
+  async analyze(sessionId: string): Promise<string> {
+    return (await this.connector(sessionId)?.getAnalysis()) ?? CONNECTOR_OFFLINE;
+  }
+
+  /** Ask a connector something, and show the hub what it answers. */
+  async #ask(sessionId: string, question: (connector: SessionConnector) => Promise<WorkerMessage[]>): Promise<void> {
+    const running = this.#running.get(sessionId);
+    if (running?.connector !== undefined) {
+      const answer = await question(running.connector);
+      await running.attached?.deliver(answer);
+    }
   }
 
   /**
-   * Bring one session up.
+   * Offer a session's new settings to its connector, which may take them as it
+   * runs. If it does not, the status says that a restart is owed.
    *
-   * Never throws: a session that cannot start says so in its own state, which
-   * is the only way a caller starting several of them can carry on past one.
-   *
-   * A start already under way for the session is joined, not repeated: the
-   * second caller gets the first one's promise. The reference's `start()`
-   * returns early on a task that is still running for the same reason — two
-   * connectors for one session would be one too many, and the second would
-   * leak.
+   * @throws {Error} When it cannot use them, and then it has taken none.
    */
-  start(sessionId: string): Promise<void> {
-    const inFlight = this.#starting.get(sessionId);
-    if (inFlight !== undefined) {
-      return inFlight.promise;
+  reconfigure(definition: SessionDefinition): void {
+    const connector = this.connector(definition.session_id);
+    if (connector !== undefined) {
+      const applied = connector.reconfigure?.(connectorSettings(definition, this.#blockPrivate)) ?? false;
+      this.#registry.setState(definition.session_id, { config_pending_restart: !applied });
     }
-    const definition = this.#registry.definition(sessionId);
-    // A start for a session that was deleted under the caller is a race, not a
-    // fault — the same tolerance `setState` has for the same reason. And one
-    // that is already up is left alone: a second start must not rebuild the
-    // connector or rewind the state.
-    if (definition === undefined || this.#connectors.has(sessionId)) {
-      return Promise.resolve();
-    }
-    const abort = new AbortController();
-    const promise = this.#bringUp(sessionId, definition, abort.signal).finally(() => {
-      this.#starting.delete(sessionId);
-    });
-    this.#starting.set(sessionId, { promise, abort });
-    return promise;
   }
 
-  /** {@link start}, once it is known nothing else is starting the session. */
-  async #bringUp(sessionId: string, definition: SessionDefinition, signal: AbortSignal): Promise<void> {
-    // `starting`, and last time's outcome cleared with it — what failed before
-    // is not what is happening now. The reference's `start()` sets all three.
-    this.#registry.setState(sessionId, {
-      lifecycle_state: "starting",
-      stopped_at: null,
-      last_error: null,
+  /**
+   * Start a session, and keep it up until it is stopped.
+   *
+   * Never fails: a session that cannot start says so in its own state. One
+   * that runs, or is starting, is left alone, and one that is being stopped
+   * starts once it has.
+   *
+   * @returns What settles once it is up, or its first attempt has failed.
+   */
+  start(sessionId: string): Promise<void> {
+    const before = this.#running.get(sessionId);
+    if (before !== undefined) {
+      return before.abort.signal.aborted ? before.over.then(() => this.start(sessionId)) : before.tried;
+    }
+    if (this.#registry.definition(sessionId) === undefined) {
+      // Deleted under the caller, which is a race and not a fault.
+      return Promise.resolve();
+    }
+    let decided!: () => void;
+    const running: Running = {
+      abort: new AbortController(),
+      tried: new Promise((resolve) => {
+        decided = resolve;
+      }),
+      over: Promise.resolve(),
+      connector: undefined,
+      attached: undefined,
+      failure: undefined,
+    };
+    this.#running.set(sessionId, running);
+    this.#registry.setState(sessionId, { lifecycle_state: "starting", stopped_at: null, last_error: null });
+    running.over = this.#keepUp(sessionId, running, decided).finally(() => {
+      this.#running.delete(sessionId);
+      decided();
     });
+    return running.tried;
+  }
 
-    /** Set once the connector has started: only a started one is stopped. */
-    let connector: SessionConnector | undefined;
+  /** One connection after another, until it is stopped or there is no point. */
+  async #keepUp(sessionId: string, running: Running, decided: () => void): Promise<void> {
+    const { signal } = running.abort;
+    for (let attempt = 0; !signal.aborted; attempt += 1) {
+      this.#registry.setState(sessionId, { lifecycle_state: "starting" });
+      const { error, closing } = await this.#connect(sessionId, running, decided);
+      if (signal.aborted) {
+        break;
+      }
+      const why = closing === undefined ? errorText(error) : `${errorText(error)}; ${errorText(closing)}`;
+      this.#registry.setState(sessionId, { lifecycle_state: "error", last_error: why });
+      this.#logger.warn({ session_id: sessionId, error: why }, "hosted_session_runtime_failed");
+      if (isFinal(error)) {
+        break;
+      }
+      decided();
+      const waitMs = this.#backoffMs[Math.min(attempt, this.#backoffMs.length - 1)] as number;
+      await delay(waitMs, undefined, { signal, ref: false }).catch(() => undefined);
+    }
+    await this.#discardConnector(sessionId, running);
+    const { failure } = running;
+    this.#registry.setState(sessionId, {
+      lifecycle_state: "stopped",
+      connected: false,
+      stopped_at: this.#now(),
+      ...(failure === undefined ? {} : { last_error: errorText(failure.error) }),
+    });
+  }
+
+  /**
+   * One connection of a session to the hub, from its beginning to its end.
+   *
+   * @returns What ended it, and what went wrong as it was taken down.
+   */
+  async #connect(
+    sessionId: string,
+    running: Running,
+    decided: () => void,
+  ): Promise<{ error: unknown; closing: unknown }> {
+    const { signal } = running.abort;
     let recording: SessionRecording | undefined;
-    let attached: AttachedWorker | undefined;
+    let ended: unknown;
     try {
-      const built = this.#build(
-        sessionId,
-        definition.display_name,
-        definition.connector_type,
-        // A copy: a connector that normalised its settings in place would
-        // otherwise rewrite the definition every request is answered from.
-        connectorSettings(definition, this.#blockPrivate),
-      );
-      await built.start();
-      connector = built;
-      // A shutdown that arrived while the connector was starting: what was
-      // brought up so far is taken down again below, rather than marked
-      // running behind the shutdown's back.
-      signal.throwIfAborted();
-      // Opened once the connector is up and before the worker attaches, which
-      // is where the reference opens it: a recording spans one worker
-      // connection. Whether it records is read off the session's own status,
-      // so the `recording_enabled` a client is shown and what is actually
-      // written can never be two different answers.
+      if (running.connector?.isConnected() === false) {
+        await this.#discardConnector(sessionId, running);
+      }
+      // Read each time: a change made since the last attempt counts.
+      const definition = this.#registry.definition(sessionId) as SessionDefinition;
+      running.connector ??= await this.#startConnector(definition, signal);
+      // Opened once the connector is up and before the worker attaches: a
+      // recording spans one worker connection. Whether it records is read off
+      // the session's own status, so the `recording_enabled` a client is shown
+      // and what is written can never be two different answers.
       recording = this.#recordingFor(sessionId);
       await recording.start((this.#registry.status(sessionId) as SessionRuntimeStatus).recording_enabled);
-      // Attached to the hub as a worker, which is what makes the session
-      // leasable: the hub arbitrates over workers, and one that had merely
-      // been started would be refused every acquire with `no_worker`. An
-      // attachment that fails, or is stopped — including by a shutdown that
-      // arrived while the recording was opening, which it sees on entry —
-      // takes its own worker back off the hub.
-      attached = await attachConnector(this.#hub, sessionId, connector, definition.input_mode, {
+      running.attached = await attachConnector(this.#hub, sessionId, running.connector, definition.input_mode, {
         now: this.#now,
         recording,
         signal,
-        // A failure the attachment survives is kept as `last_error`, as the
-        // reference's run loop keeps it in `_last_error`: the session stays
-        // up, and a client can still see what went wrong.
-        onError: (error) => this.#registry.setState(sessionId, { last_error: error }),
+        logger: this.#logger,
+        // A failure the attachment survives is kept as `last_error`: the
+        // session stays up, and a client can still see what went wrong.
+        onError: (error) => this.#registry.setState(sessionId, { last_error: errorText(error) }),
       });
       signal.throwIfAborted();
-      // Held only once it is all the way up, so a shutdown never finds half a
-      // session: anything still starting is the start's own to take down.
-      this.#connectors.set(sessionId, connector);
-      this.#attached.set(sessionId, attached);
       this.#registry.setState(sessionId, { lifecycle_state: "running", connected: true });
+      decided();
+      await untilAborted(running.attached.dropped, signal);
+      ended = new Error("the hub closed the worker's connection");
     } catch (error) {
-      // Taken down in the order a stop takes it down: off the hub, then the
-      // recording — which belongs to the connection that just failed, as the
-      // reference's `finally` closes it — then the connector, as its
-      // `_stop_connector` discards it when its run loop gives up. Each step's
-      // own failure is suppressed: the session is going down either way, and
-      // a store that cannot close must not turn a reported failure into a
-      // thrown one.
-      await attached?.detach().catch(() => undefined);
-      await recording?.stop().catch(() => undefined);
-      await connector?.stop().catch(() => undefined);
-      // `stopped`, with the instant — where the reference's run loop comes to
-      // rest when it gives up, or is stopped. A start that failed says why; one
-      // a shutdown stopped did not fail, and says nothing. See the note on
-      // `error` above.
-      this.#registry.setState(sessionId, {
-        lifecycle_state: "stopped",
-        connected: false,
-        stopped_at: this.#now(),
-        ...(signal.aborted ? {} : { last_error: errorText(error) }),
-      });
+      ended = error;
     }
+    const closing = await this.#disconnect(sessionId, running, recording);
+    return { error: ended, closing };
+  }
+
+  /**
+   * Off the hub first, so nothing can take a lease on a worker on its way
+   * down, and then the recording, which belongs to the connection.
+   *
+   * A step that fails does not keep the next from being taken: otherwise what
+   * the connector holds outlives the session.
+   *
+   * @returns The first thing that failed.
+   */
+  async #disconnect(sessionId: string, running: Running, recording: SessionRecording | undefined): Promise<unknown> {
+    const { attached } = running;
+    running.attached = undefined;
+    this.#registry.setState(sessionId, { connected: false });
+    let first: { error: unknown } | undefined;
+    for (const step of [() => attached?.detach(), () => recording?.stop()]) {
+      try {
+        await step();
+      } catch (error) {
+        first ??= { error };
+        this.#logger.warn({ session_id: sessionId, error: errorText(error) }, "hosted_session_recording_close_failed");
+      }
+    }
+    if (running.abort.signal.aborted) {
+      running.failure = first;
+    }
+    return first?.error;
+  }
+
+  /**
+   * @throws {ConnectorRefusedError} When no connector can be made of what the
+   *   session says.
+   */
+  async #startConnector(definition: SessionDefinition, signal: AbortSignal): Promise<SessionConnector> {
+    let connector: SessionConnector;
+    try {
+      connector = this.#build(
+        definition.session_id,
+        definition.display_name,
+        definition.connector_type,
+        connectorSettings(definition, this.#blockPrivate),
+      );
+    } catch (error) {
+      throw new ConnectorRefusedError(errorText(error), { cause: error });
+    }
+    const starting = connector.start();
+    try {
+      await untilAborted(starting, signal);
+    } catch (error) {
+      if (signal.aborted) {
+        // Nothing can call it back, so it is let go of as soon as it is there.
+        const leaving = starting
+          .then(() => connector.stop())
+          .catch(() => undefined)
+          .finally(() => this.#leaving.delete(leaving));
+        this.#leaving.add(leaving);
+      }
+      throw error;
+    }
+    return connector;
+  }
+
+  /** Let go of a connector. One that fails to stop is let go of all the same. */
+  async #discardConnector(sessionId: string, running: Running): Promise<void> {
+    const { connector } = running;
+    running.connector = undefined;
+    // The next one is built from what is stored.
+    this.#registry.setState(sessionId, { config_pending_restart: false });
+    await connector?.stop().catch(() => undefined);
+  }
+
+  /**
+   * Stop a session, whatever it is doing.
+   *
+   * @throws What failed first on the way down, once it is down.
+   */
+  async stop(sessionId: string): Promise<void> {
+    const running = this.#running.get(sessionId);
+    if (running === undefined) {
+      this.#registry.setState(sessionId, { lifecycle_state: "stopped", connected: false, stopped_at: this.#now() });
+      return;
+    }
+    running.abort.abort();
+    await running.over;
+    if (running.failure !== undefined) {
+      throw running.failure.error;
+    }
+  }
+
+  /** Forget a session that is deleted. Another with its id begins afresh. */
+  forget(sessionId: string): void {
+    this.#recordings.delete(sessionId);
   }
 
   /**
    * Bring up every session the configuration flagged `auto_start`.
    *
-   * `registry.start_auto_start_sessions()`, which the reference runs from its
-   * application lifespan. A port that stored the flag and never acted on it
-   * would report "not running" to every client for a session the operator
-   * asked to have running — while echoing `auto_start: true` back at them in
-   * the same object.
-   *
-   * In configuration order, and one that will not come up does not cost the
-   * rest their boot.
+   * All at once: a host that does not answer holds up no other session. It is
+   * done once each has had its first attempt.
    */
   async startAutoStart(): Promise<void> {
-    for (const definition of this.#registry.definitions()) {
-      if (definition.auto_start) {
-        await this.start(definition.session_id);
-      }
-    }
+    const flagged = this.#registry.definitions().filter((definition) => definition.auto_start);
+    await Promise.all(flagged.map((definition) => this.start(definition.session_id)));
   }
 
   /**
-   * Bring every session back down. The reference's `registry.shutdown()`.
+   * Bring every session back down.
    *
-   * Something that starts connectors has to be able to release them, or a
-   * server that stopped listening would still be holding whatever they hold.
+   * @throws What failed first, in the order the sessions were started, once
+   *   all of them are down.
    */
   async stopAll(): Promise<void> {
-    // Starts still under way are told to stop and waited for: each takes down
-    // whatever it had brought up, so none can finish behind the shutdown and
-    // mark its session running. A connector still in its own `start()` is
-    // waited out — nothing can cancel it — and stopped as soon as it returns.
-    const starting = [...this.#starting.values()];
-    for (const { abort } of starting) {
-      abort.abort();
-    }
-    await Promise.all(starting.map(({ promise }) => promise));
-    /** The first thing that failed on the way down, thrown once all are down. */
-    let failure: { error: unknown } | undefined;
-    for (const [sessionId, connector] of this.#connectors) {
-      let lastError: string | undefined;
-      /** Keep the first failure of this session's stop, and carry on. */
-      const fail = (error: unknown) => {
-        lastError ??= errorText(error);
-        failure ??= { error };
-      };
-      // Detached before it is stopped, so nothing can take a lease on a
-      // worker whose connector is on its way down. Present: a session is held
-      // only once it is attached.
-      await (this.#attached.get(sessionId) as AttachedWorker).detach().catch(fail);
-      // Closed before the connector, as the reference closes the recording
-      // with the worker connection and only then stops the connector. Its own
-      // step, so a detach that failed still gets the final flush and the
-      // closing entry written. Present: a session's recording is made before
-      // its connector is held.
-      //
-      // A final flush that failed (disk full, EACCES) still has to let the
-      // connector go: otherwise the PTY or ssh process it holds outlives the
-      // server, and the session reads "running, connected" with nothing behind
-      // it. The reference's `stop()` raises the same error out of
-      // `_stop_recording` — before it reaches `_discard_connector` or the state
-      // update, which is the leak. Here the error is kept as `last_error`, the
-      // rest of the stop goes ahead, and it is raised once every session is
-      // down.
-      await (this.#recordings.get(sessionId) as SessionRecording).stop().catch(fail);
-      // The reference's `_discard_connector`, which suppresses a connector
-      // that fails to stop: the session is going down either way.
-      await connector.stop().catch(() => undefined);
-      this.#registry.setState(sessionId, {
-        lifecycle_state: "stopped",
-        connected: false,
-        stopped_at: this.#now(),
-        ...(lastError === undefined ? {} : { last_error: lastError }),
-      });
-    }
-    this.#attached.clear();
-    this.#connectors.clear();
-    if (failure !== undefined) {
-      throw failure.error;
+    const outcomes = await Promise.allSettled([...this.#running.keys()].map((sessionId) => this.stop(sessionId)));
+    await within(Promise.all(this.#leaving), LEAVING_TIMEOUT_MS);
+    for (const outcome of outcomes) {
+      if (outcome.status === "rejected") {
+        throw outcome.reason;
+      }
     }
   }
 }
