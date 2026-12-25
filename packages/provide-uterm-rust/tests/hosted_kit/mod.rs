@@ -115,15 +115,20 @@ impl Hosted {
 
     /// Opens a WebSocket as whoever holds `token`.
     pub async fn websocket(&self, path: &str, token: &str) -> WebSocketStream<TcpStream> {
-        let address = self.url.strip_prefix("http://").expect("http");
-        let request = format!("ws://{address}{path}").into_client_request();
-        let mut request = request.expect("a request");
-        let bearer = format!("Bearer {token}").parse().expect("a header");
-        request.headers_mut().insert("authorization", bearer);
-        let stream = TcpStream::connect(address).await.expect("connected");
-        let opened = within(tokio_tungstenite::client_async(request, stream)).await;
-        opened.expect("upgraded").0
+        websocket(&self.url, path, token).await.expect("upgraded")
     }
+}
+
+/// Opens a WebSocket to the server at `url`, if it lets the caller.
+pub async fn websocket(url: &str, path: &str, token: &str) -> Option<WebSocketStream<TcpStream>> {
+    let address = url.strip_prefix("http://").expect("http");
+    let request = format!("ws://{address}{path}").into_client_request();
+    let mut request = request.expect("a request");
+    let bearer = format!("Bearer {token}").parse().expect("a header");
+    request.headers_mut().insert("authorization", bearer);
+    let stream = TcpStream::connect(address).await.expect("connected");
+    let opened = within(tokio_tungstenite::client_async(request, stream)).await;
+    opened.ok().map(|(socket, _)| socket)
 }
 
 /// The status and the JSON the server at `url` answers with.
@@ -134,12 +139,31 @@ pub async fn call(
     token: &str,
     body: Option<Value>,
 ) -> (u16, Value) {
+    let bearer = format!("Bearer {token}");
+    let headers = [("authorization", bearer.as_str())];
+    let (status, _, body) = ask(url, method, path, &headers, body).await;
+    (status, serde_json::from_str(&body).unwrap_or_default())
+}
+
+/// The status, the head and the body the server at `url` answers with.
+pub async fn ask(
+    url: &str,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: Option<Value>,
+) -> (u16, String, String) {
     let address = url.strip_prefix("http://").expect("http");
     let mut stream = TcpStream::connect(address).await.expect("connected");
     let body = body.map(|body| body.to_string()).unwrap_or_default();
+    let headers: Vec<String> = headers
+        .iter()
+        .map(|(name, value)| format!("{name}: {value}\r\n"))
+        .collect();
     let request = format!(
-        "{method} {path} HTTP/1.1\r\nhost: {address}\r\nauthorization: Bearer {token}\r\n\
+        "{method} {path} HTTP/1.1\r\nhost: {address}\r\n{}\
          content-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+        headers.concat(),
         body.len()
     );
     stream.write_all(request.as_bytes()).await.expect("sent");
@@ -148,8 +172,8 @@ pub async fn call(
     read.expect("an answer");
     let (head, body) = answer.split_once("\r\n\r\n").expect("a head");
     let status = head.split(' ').nth(1).expect("a status");
-    let body = serde_json::from_str(body).unwrap_or_default();
-    (status.parse().expect("a number"), body)
+    let status = status.parse().expect("a number");
+    (status, head.to_owned(), body.to_owned())
 }
 
 /// Waits until `ready` says so.
