@@ -6,8 +6,11 @@
 package audit
 
 import (
+	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +20,11 @@ type fixedClock struct{}
 
 func (fixedClock) Wall() float64      { return 1_800_000_000.25 }
 func (fixedClock) Monotonic() float64 { return 1.5 }
+
+type setClock struct{ wall, monotonic float64 }
+
+func (c setClock) Wall() float64      { return c.wall }
+func (c setClock) Monotonic() float64 { return c.monotonic }
 
 func chainAt(t *testing.T) (*Chain, string) {
 	t.Helper()
@@ -55,6 +63,64 @@ func TestAChainWritesTheReferencesRecords(t *testing.T) {
 	}
 }
 
+// TestWrittenCorpus replays auditchain_golden.json § written: what is written
+// verifies, whatever was done and by whom.
+func TestWrittenCorpus(t *testing.T) {
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/auditchain_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		Written []struct {
+			Name, Action, Line string
+			Principal          string  `json:"principal_json"`
+			Detail             string  `json:"detail_json"`
+			Wall               float64 `json:"ts"`
+			Nanoseconds        float64 `json:"mono_ns"`
+		}
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil || len(corpus.Written) == 0 {
+		t.Fatalf("%d rows, %v", len(corpus.Written), err)
+	}
+	for _, row := range corpus.Written {
+		path := filepath.Join(t.TempDir(), "audit.log")
+		event := Event{Action: row.Action}
+		if json.Unmarshal([]byte(row.Principal), &event.Principal) != nil || json.Unmarshal([]byte(row.Detail), &event.Detail) != nil {
+			t.Fatal(row.Name)
+		}
+		if err := NewChain(path, Head{}, setClock{row.Wall, row.Nanoseconds / 1e9}).Append(event); err != nil {
+			t.Fatal(err)
+		}
+		written := read(t, path)
+		got, err := parseRecordLine(strings.TrimSpace(written))
+		want, _ := parseRecordLine(strings.TrimSpace(row.Line))
+		if err != nil || !reflect.DeepEqual(got, want) || !Verify(path, nil).OK {
+			t.Errorf("%s: %v\n got %s\nwant %s", row.Name, err, written, row.Line)
+		}
+	}
+}
+
+// What a request can say and no reader of the log would read back the same is
+// written as its text, and a zero without a sign.
+func TestADetailWithoutAReadableForm(t *testing.T) {
+	for _, row := range []struct {
+		value any
+		want  string
+	}{
+		{json.Number("1e999"), `{"unrepresentable":"{\"x\":Infinity}"}`},
+		{func() {}, `{"unrepresentable":"it has no JSON form"}`},
+		{math.Copysign(0, -1), `{"x":0}`},
+	} {
+		chain, path := chainAt(t)
+		if err := chain.Append(Event{Detail: map[string]any{"x": row.value}}); err != nil {
+			t.Fatal(err)
+		}
+		if text := read(t, path); !strings.Contains(text, `"detail":`+row.want+`,`) || !Verify(path, nil).OK {
+			t.Errorf("%v is written as %s", row.value, text)
+		}
+	}
+}
+
 // Whatever a client had recorded, and however many at once, the log verifies,
 // and a chain continued from its head goes on with it.
 func TestAChainVerifies(t *testing.T) {
@@ -90,7 +156,7 @@ func TestAChainVerifies(t *testing.T) {
 	if result := Verify(path, nil); !result.OK || result.Count != len(details)+1 || head.Seq != int64(len(details)) {
 		t.Errorf("%+v after %+v", result, head)
 	}
-	if text := read(t, path); strings.Count(text, `"detail":{"omitted":`) != 3 || strings.Count(text, `"detail":{}`) != 3 {
+	if text := read(t, path); strings.Count(text, `"detail":{"unrepresentable":`) != 3 || strings.Count(text, `"detail":{}`) != 3 {
 		t.Errorf("the log is\n%s", text)
 	}
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0o600 {

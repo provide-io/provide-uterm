@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/ctrlmsg"
 )
 
 // Event is what somebody did.
@@ -120,9 +122,9 @@ func line(record map[string]any) string {
 	return b.String()
 }
 
-// recordable is detail in the types a parsed record has. A detail that a record
-// cannot hold is left out of it and not the record out of the log: some of it is
-// what a client sent, and one line that Verify cannot read spoils the log.
+// recordable is detail as whoever reads the record will find it. Some of it is
+// what a client sent, and one line that Verify cannot read spoils the log: a
+// detail that has no form a record can hold is written as its text.
 func recordable(detail map[string]any) map[string]any {
 	const recordItself = 1
 	given := map[string]any{}
@@ -131,13 +133,14 @@ func recordable(detail map[string]any) map[string]any {
 	}
 	raw, err := json.Marshal(detail)
 	if err != nil {
-		return map[string]any{"omitted": err.Error()}
+		return map[string]any{"unrepresentable": "it has no JSON form"}
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	_ = dec.Decode(&given) // it was encoded just now
-	if nestsDeeper(given, maxRecordDepth-recordItself) {
-		return map[string]any{"omitted": "nested too deep"}
+	if nestsDeeper(given, maxRecordDepth-recordItself) || encode(&strings.Builder{}, given) != nil {
+		text, _ := ctrlmsg.CanonicalJSON(given) // which has a form for all that was decoded
+		return map[string]any{"unrepresentable": text}
 	}
 	return given
 }
