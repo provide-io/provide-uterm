@@ -14,7 +14,7 @@
 import { assertWebhookTargetAllowed, type Resolver } from "../egress/index.ts";
 import type { OutboundPost } from "../egress/send.ts";
 import { defaultRedactionRules, StreamRedactor } from "../redaction/index.ts";
-import { buildWebhookSignature } from "../serverauth/index.ts";
+import { buildWebhookSignature, responseSignatureOk } from "../serverauth/index.ts";
 import { coerceInt } from "../serverconfig/schema.ts";
 
 /** Who is typing, and where. */
@@ -65,6 +65,11 @@ const ACTIONS: ReadonlySet<unknown> = new Set(["allow", "deny", "hold"]);
 /** Every secret the server knows the look of, masked. */
 const REDACTOR = new StreamRedactor(defaultRedactionRules());
 
+/** Wall-clock seconds. */
+function wallNow(): number {
+  return Date.now() / 1000;
+}
+
 /** Read the decision out of an answer. Anything but a plain one is a refusal. */
 function decisionIn(answer: Record<string, unknown>): InputDecision {
   if (!("action" in answer)) {
@@ -89,7 +94,12 @@ function decisionIn(answer: Record<string, unknown>): InputDecision {
   };
 }
 
-/** Asks an external webhook, and refuses whatever it does not clearly allow. */
+/**
+ * Asks an external webhook, and refuses whatever it does not clearly allow.
+ *
+ * Only a 200 the webhook signed is an answer. A forged or replayed one is worth
+ * as much as none, which is a refusal.
+ */
 export class WebhookInputPolicyGate implements InputPolicyGate {
   readonly #options: WebhookInputPolicyOptions;
 
@@ -115,12 +125,12 @@ export class WebhookInputPolicyGate implements InputPolicyGate {
   }
 
   async #ask(question: Record<string, unknown>): Promise<InputDecision> {
-    const { url, timeoutS, egressProxyUrl, resolve, dial, ca } = this.#options;
+    const { url, secret, timeoutS, egressProxyUrl, now = wallNow, resolve, dial, ca } = this.#options;
     const body = JSON.stringify(question);
     const route = await assertWebhookTargetAllowed(url, { egressProxyUrl, resolve });
     const { postAlongRoute } = await import("../egress/send.ts");
     const answer = await postAlongRoute({ url, route, body, headers: this.#headers(body), timeoutS, dial, ca });
-    if (answer.status !== 200) {
+    if (answer.status !== 200 || !responseSignatureOk(secret, answer.body, answer.headers, now())) {
       return DENY;
     }
     return decisionIn(JSON.parse(answer.body.toString()) as Record<string, unknown>);
@@ -128,7 +138,7 @@ export class WebhookInputPolicyGate implements InputPolicyGate {
 
   #headers(body: string): Record<string, string> {
     const headers: Record<string, string> = { "Content-Type": "application/json" };
-    const { secret, now = () => Date.now() / 1000 } = this.#options;
+    const { secret, now = wallNow } = this.#options;
     if (secret) {
       const timestamp = String(now());
       headers["X-Uterm-Timestamp"] = timestamp;

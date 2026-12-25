@@ -22,6 +22,20 @@ const { operator_webhooks: targets } = loadGolden<{
   }[];
 }>("security_connectors_golden.json");
 
+const { governance_answers: answers } = loadGolden<{
+  governance_answers: {
+    now: number;
+    cases: {
+      name: string;
+      secret: string | null;
+      status: number;
+      headers: Record<string, string>;
+      body: string;
+      outcome: { input: string };
+    }[];
+  };
+}>("security_identity_golden.json");
+
 const wire = new OutboundWire(["ops.example", "93.184.216.34"]);
 beforeAll(() => wire.listen());
 afterAll(() => wire.close());
@@ -163,5 +177,20 @@ describe("what an answer decides", () => {
   ])("%j", async (answer, decision) => {
     answering(answer);
     expect(await gate().interceptInput("ls", ALICE)).toEqual(decision);
+  });
+});
+
+describe("whose answer it is", () => {
+  it("replays every case", () => expect(answers.cases).toHaveLength(7));
+
+  it.each(answers.cases)("$name", async ({ secret, status, headers, body, outcome }) => {
+    wire.answer = () => ({ status, headers, body });
+    const asked = gate({ secret: secret ?? undefined, now: () => answers.now });
+    expect((await asked.interceptInput("ls", ALICE)).action).toBe(outcome.input);
+  });
+
+  it("takes any 200 when the secret is blank, which nothing can be signed with", async () => {
+    answering({ action: "allow" });
+    expect((await gate({ secret: " " }).interceptInput("ls", ALICE)).action).toBe("allow");
   });
 });

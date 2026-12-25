@@ -86,6 +86,26 @@ export function verifyWebhookSignature(
 }
 
 /**
+ * Whether a policy webhook's answer may be believed.
+ *
+ * With a secret configured the answer must carry a fresh signature over its own
+ * bytes, so that whoever sits between the server and its policy engine cannot
+ * answer for it. Without one there is nothing to verify against.
+ */
+export function responseSignatureOk(
+  secret: string | undefined,
+  body: Uint8Array,
+  headers: Readonly<Record<string, string | string[] | undefined>>,
+  now: number,
+): boolean {
+  if ((secret ?? "").trim() === "") {
+    return true;
+  }
+  const [signature, timestamp] = ["x-uterm-signature", "x-uterm-timestamp"].map((name) => headers[name]?.toString());
+  return verifyWebhookSignature(secret, body, signature, timestamp, { now });
+}
+
+/**
  * Whether the body a webhook answered a decision with allows.
  *
  * Only the JSON literal `true` under `allow` does. A truthy reading would
