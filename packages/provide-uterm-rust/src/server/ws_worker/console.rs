@@ -13,7 +13,7 @@ use serde_json::Value;
 use crate::graphical::{parse_litevirt_endpoint, parse_rfb_endpoint, Definition, Protocol};
 use crate::gui::{GraphicalSession, MemoryGraphicalSession};
 use crate::server::{log_info, ApiError};
-use crate::serverauth::{connector_addresses, SystemResolver};
+use crate::serverauth::{connector_addresses, Resolver};
 use crate::vnc::{
     dial_litevirt, dial_rfb, LitevirtAiClient, LitevirtSecurity, RfbClient, RfbOptions, VncError,
     VncPassword,
@@ -29,10 +29,11 @@ const HANDSHAKE_FAILED: &str = "gui handshake failed: the console did not comple
 
 const LITEVIRT_READY: Duration = Duration::from_secs(15);
 
-/// Connects to `target`.
+/// Connects to `target`, whose host `resolver` finds.
 pub(super) async fn open(
     target: &Definition,
     block_private: bool,
+    resolver: &dyn Resolver,
 ) -> Result<Arc<dyn GraphicalSession>, ApiError> {
     let protocol = target.protocol.trim().to_lowercase();
     match Protocol::parse(&protocol) {
@@ -40,8 +41,8 @@ pub(super) async fn open(
             let session = MemoryGraphicalSession::new(target.width.max(1), target.height.max(1));
             Ok(Arc::new(session))
         }
-        Some(Protocol::Rfb) => rfb(target, block_private).await,
-        Some(Protocol::Litevirt) => litevirt(target, block_private).await,
+        Some(Protocol::Rfb) => rfb(target, block_private, resolver).await,
+        Some(Protocol::Litevirt) => litevirt(target, block_private, resolver).await,
         _ => Err(ApiError::error(
             StatusCode::NOT_IMPLEMENTED,
             format!("graphical protocol not supported: {protocol}"),
@@ -62,8 +63,9 @@ async fn approved(
     target: &Definition,
     host: &str,
     block_private: bool,
+    resolver: &dyn Resolver,
 ) -> Result<Vec<IpAddr>, ApiError> {
-    connector_addresses(host, block_private, &SystemResolver)
+    connector_addresses(host, block_private, resolver)
         .await
         .map_err(|error| refused(target, &error))
 }
@@ -83,13 +85,24 @@ async fn dial_any(
     Err(last)
 }
 
+/// Where the console of an RFB target is, if it may be reached.
+async fn locate_rfb(
+    target: &Definition,
+    block_private: bool,
+    resolver: &dyn Resolver,
+) -> Result<(Vec<IpAddr>, u16), ApiError> {
+    let endpoint = parse_rfb_endpoint(target.endpoint.as_deref());
+    let (host, port) = endpoint.map_err(|error| refused(target, &error))?;
+    let addresses = approved(target, &host, block_private, resolver).await?;
+    Ok((addresses, port))
+}
+
 async fn rfb(
     target: &Definition,
     block_private: bool,
+    resolver: &dyn Resolver,
 ) -> Result<Arc<dyn GraphicalSession>, ApiError> {
-    let endpoint = parse_rfb_endpoint(target.endpoint.as_deref());
-    let (host, port) = endpoint.map_err(|error| refused(target, &error))?;
-    let addresses = approved(target, &host, block_private).await?;
+    let (addresses, port) = locate_rfb(target, block_private, resolver).await?;
     let secret = target.secret.as_deref().filter(|secret| !secret.is_empty());
     let options = RfbOptions {
         password: secret.map(|secret| VncPassword::new(secret.as_bytes())),
@@ -110,10 +123,11 @@ async fn rfb(
 async fn litevirt(
     target: &Definition,
     block_private: bool,
+    resolver: &dyn Resolver,
 ) -> Result<Arc<dyn GraphicalSession>, ApiError> {
     let endpoint = parse_litevirt_endpoint(target.endpoint.as_deref());
     let (host, port) = endpoint.map_err(|error| refused(target, &error))?;
-    let addresses = approved(target, &host, block_private).await?;
+    let addresses = approved(target, &host, block_private, resolver).await?;
     let insecure = target.config.get("insecure_no_tls") == Some(&Value::Bool(true));
     let security = if insecure {
         LitevirtSecurity::InsecureLoopback
@@ -147,4 +161,110 @@ async fn litevirt(
         return Err(failed(StatusCode::BAD_GATEWAY, HANDSHAKE_FAILED, &error));
     }
     Ok(client)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+    use std::net::SocketAddr;
+    use std::sync::Mutex;
+
+    use async_trait::async_trait;
+    use axum::response::IntoResponse as _;
+    use serde_json::json;
+    use tokio::net::TcpListener;
+
+    use super::*;
+    use crate::graphical::{InMemoryRegistry, Registry as _, Scope};
+
+    /// The addresses of the hosts it lists, and which were asked for.
+    struct Recorded(Value, Mutex<Vec<String>>);
+
+    #[async_trait]
+    impl Resolver for Recorded {
+        async fn resolve(&self, host: &str) -> io::Result<Vec<IpAddr>> {
+            self.1.lock().unwrap().push(host.to_owned());
+            let found = self.0[host].as_array().unwrap().iter();
+            Ok(found
+                .map(|ip| ip.as_str().unwrap().parse().unwrap())
+                .collect())
+        }
+    }
+
+    fn definition(target: &Value) -> Definition {
+        let text = |key: &str| target[key].as_str().unwrap_or_default().to_owned();
+        Definition {
+            target_id: text("target_id"),
+            tenant_id: text("tenant_id"),
+            protocol: text("protocol"),
+            endpoint: target["endpoint"].as_str().map(str::to_owned),
+            ..Definition::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_console_is_dialled_at_the_addresses_that_were_checked() {
+        let corpus = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../provide-uterm-ts/testdata/security_connectors_golden.json"
+        ));
+        let corpus: Value = serde_json::from_str(corpus).unwrap();
+        // The targets and the names are those of the relay's section.
+        let registry = InMemoryRegistry::new();
+        for target in corpus["vnc_upstream"]["targets"].as_array().unwrap() {
+            registry.add_static(&definition(target)).unwrap();
+        }
+        let cases = corpus["gui_attach"].as_array().unwrap();
+        assert_eq!(cases.len(), 9);
+        let acme = Scope::for_tenant("acme").unwrap();
+        for case in cases {
+            let names = corpus["vnc_upstream"]["resolver"].clone();
+            let resolver = Recorded(names, Mutex::default());
+            let strict = case["block_private"] == true;
+            let id = case["target_id"].as_str().unwrap();
+            let mut dialled = Vec::new();
+            let status = match registry.get(&acme, id).unwrap() {
+                None => 404,
+                Some(target) if target.protocol == "memory" => {
+                    assert!(open(&target, strict, &resolver).await.is_ok());
+                    200
+                }
+                Some(target) => match locate_rfb(&target, strict, &resolver).await {
+                    Err(refused) => {
+                        let opened = open(&target, strict, &resolver).await;
+                        let refused = refused.into_response().status();
+                        assert_eq!(opened.err().unwrap().into_response().status(), refused);
+                        refused.as_u16()
+                    }
+                    // Nothing answered there when the corpus was recorded.
+                    Ok((addresses, port)) => {
+                        let sockets = addresses.into_iter().map(|ip| SocketAddr::new(ip, port));
+                        dialled = sockets.map(|socket| socket.to_string()).collect();
+                        assert_eq!(resolver.1.lock().unwrap().len(), 1);
+                        502
+                    }
+                },
+            };
+            assert_eq!(case["dialled"], json!(dialled), "{case}");
+            assert_eq!(case["status"], status, "{case}");
+        }
+    }
+
+    /// Nothing listens on the first address, and what listens on the second is
+    /// no console.
+    #[tokio::test]
+    async fn every_checked_address_is_tried_and_the_name_is_looked_up_once() {
+        let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let names = json!({"console.invalid": ["::1", "127.0.0.1"]});
+        let resolver = Recorded(names, Mutex::default());
+        let target = definition(&json!({
+            "protocol": "rfb", "endpoint": format!("console.invalid:{port}"),
+        }));
+        let hangs_up = async { drop(listener.accept().await.unwrap()) };
+        let (opened, ()) = tokio::join!(open(&target, false, &resolver), hangs_up);
+        let status = opened.err().unwrap().into_response().status();
+        assert_eq!(status, StatusCode::BAD_GATEWAY);
+        assert_eq!(*resolver.1.lock().unwrap(), ["console.invalid"]);
+    }
 }
