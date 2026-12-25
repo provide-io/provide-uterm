@@ -34,7 +34,7 @@ func TestTunnelWSHappyPath(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	conn, _, err := websocket.Dial(ctx, wsURL, nil)
+	conn, _, err := websocket.Dial(ctx, wsURL, signedInDial())
 	if err != nil {
 		t.Fatalf("dial tunnel: %v", err)
 	}
@@ -102,7 +102,7 @@ func TestTunnelWorkerConnMethods(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	conn, _, err := websocket.Dial(ctx, wsURL, nil)
+	conn, _, err := websocket.Dial(ctx, wsURL, signedInDial())
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}

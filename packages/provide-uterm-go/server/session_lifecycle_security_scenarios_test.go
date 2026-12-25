@@ -224,7 +224,7 @@ func executeLifecycleFragmentation(t *testing.T, scenario lifecycleScenario) lif
 			messageType = websocket.MessageBinary
 			payload = tunnelclient.EncodeFrame(tunnelclient.ChannelData, payload, tunnelclient.FlagData)
 		}
-		worker, _, err := websocket.Dial(ctx, wsBase+path, nil)
+		worker, _, err := websocket.Dial(ctx, wsBase+path, signedInDial())
 		if err != nil {
 			t.Fatalf("%s dial: %v", input.Transport, err)
 		}
