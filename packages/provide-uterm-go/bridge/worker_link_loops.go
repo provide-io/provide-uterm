@@ -24,9 +24,12 @@ func (b *TermBridge) enqueueHello() {
 		"max":       MaxProtocolVersion,
 		"preferred": PreferredProtocolVersion,
 	}
+	b.mu.Lock()
+	mode := b.inputMode
+	b.mu.Unlock()
 	payload := map[string]any{
 		"type":       "worker_hello",
-		"input_mode": b.inputMode,
+		"input_mode": mode,
 		"ts":         nowTS(),
 		"protocol":   protocol,
 	}

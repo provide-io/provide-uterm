@@ -104,6 +104,12 @@ type CaptureConnector struct {
 	// via reconfigure). An admin-set path wins over a 0x06 announcement: if
 	// this is non-empty, 0x06 frames are a no-op. (Decision 2.)
 	configStdinSocketPath string
+	// configCols and configRows are the size the config last named, which the
+	// producer's own (cols, rows) may have replaced since.
+	configCols, configRows int
+	// repaint is that Reconfigure changed the size: the next poll returns a
+	// snapshot, as for a geometry frame.
+	repaint bool
 
 	mu          sync.Mutex
 	capture     *CaptureSocket
@@ -123,44 +129,22 @@ type CaptureConnector struct {
 // NewCaptureConnector validates config and builds a capture connector. Port of
 // CaptureConnector.__init__.
 func NewCaptureConnector(sessionID, displayName string, config map[string]any) (*CaptureConnector, error) {
-	if err := checkUnknownKeys("CaptureConnector", config, captureConnectorKeys); err != nil {
+	set, err := parseCaptureConfig(config, captureConfig{cols: 80, rows: 24, connectTimeout: 5})
+	if err != nil {
 		return nil, err
 	}
-	if _, ok := config["socket_path"]; !ok {
-		return nil, fmt.Errorf("CaptureConnector requires 'socket_path' in connector_config")
-	}
-	socketPath := fmt.Sprintf("%v", config["socket_path"])
-	stdinPath, _ := optString(config, "stdin_socket_path")
-	// The permissions the socket is bound with. The server sets it from
-	// pam.capture_socket_mode on every capture session, over anything the
-	// stored config says.
-	socketMode := OwnerOnlySocketMode
-	if v, ok := config["socket_mode"]; ok {
-		m, err := CheckSocketMode(v)
-		if err != nil {
-			return nil, err
-		}
-		socketMode = m
-	}
-
-	timeout := 5.0
-	switch t := config["connect_timeout_s"].(type) {
-	case float64:
-		timeout = t
-	case int:
-		timeout = float64(t)
-	}
-
 	return &CaptureConnector{
 		sessionID:             sessionID,
 		displayName:           displayName,
-		socketPath:            socketPath,
-		socketMode:            socketMode,
-		cols:                  coerceIntOr(config["cols"], 80),
-		rows:                  coerceIntOr(config["rows"], 24),
-		connectTimeout:        timeout,
-		stdinSocketPath:       stdinPath,
-		configStdinSocketPath: stdinPath,
+		socketPath:            set.socketPath,
+		socketMode:            set.socketMode,
+		cols:                  set.cols,
+		rows:                  set.rows,
+		configCols:            set.cols,
+		configRows:            set.rows,
+		connectTimeout:        set.connectTimeout,
+		stdinSocketPath:       set.stdinSocketPath,
+		configStdinSocketPath: set.stdinSocketPath,
 	}, nil
 }
 
@@ -296,23 +280,11 @@ func (c *CaptureConnector) PollMessages() []Frame {
 	}
 	// The last valid size of the drain, as Python applies it: once, and only
 	// if it differs from the size the drain started at.
-	resized := wantCols != c.cols || wantRows != c.rows
-	c.cols, c.rows = wantCols, wantRows
+	resized := c.repaint || wantCols != c.cols || wantRows != c.rows
+	c.cols, c.rows, c.repaint = wantCols, wantRows, false
 	// Apply the 0x06 announcement, if one arrived and changed the path.
 	if newStdinPath != nil {
-		c.stdinSocketPath = *newStdinPath
-		// The next keystroke connects to the new socket (or no socket, if the
-		// path was withdrawn). Close any open writer so it reconnects. Inlined
-		// (not c.closeStdinWriter()) because we already hold c.mu — calling
-		// closeStdinWriter here would deadlock on the re-entrant Lock.
-		if c.stdinWriter != nil {
-			w := c.stdinWriter
-			c.stdinWriter = nil
-			// Close outside the critical section would need an unlock/relock
-			// dance; Close on a Unix conn is cheap and non-blocking enough to
-			// do under the lock, matching the Python path.
-			_ = w.Close()
-		}
+		c.setStdinPathLocked(*newStdinPath)
 	}
 	var frames []Frame
 	if changed && c.pending != "" {
@@ -331,9 +303,7 @@ func (c *CaptureConnector) PollMessages() []Frame {
 // HandleInput forwards keystrokes to the stdin socket when configured. Port of
 // CaptureConnector.handle_input.
 func (c *CaptureConnector) HandleInput(ctx context.Context, data string) []Frame {
-	if c.stdinSocketPath != "" {
-		c.forwardStdin([]byte(data))
-	}
+	c.forwardStdin([]byte(data))
 	return nil
 }
 
@@ -342,6 +312,10 @@ func (c *CaptureConnector) HandleInput(ctx context.Context, data string) []Frame
 func (c *CaptureConnector) forwardStdin(data []byte) {
 	for attempt := 0; attempt < 2; attempt++ {
 		c.mu.Lock()
+		if c.stdinSocketPath == "" {
+			c.mu.Unlock()
+			return
+		}
 		if c.stdinWriter == nil {
 			conn, err := net.Dial("unix", c.stdinSocketPath)
 			if err != nil {
@@ -369,6 +343,17 @@ func (c *CaptureConnector) closeStdinWriter() {
 	c.mu.Unlock()
 	if w != nil {
 		_ = w.Close()
+	}
+}
+
+// setStdinPathLocked has the next keystroke connect to path, or go nowhere when
+// it is empty. Close on a Unix conn is cheap and non-blocking enough to do
+// under c.mu, which the caller holds.
+func (c *CaptureConnector) setStdinPathLocked(path string) {
+	c.stdinSocketPath = path
+	if c.stdinWriter != nil {
+		_ = c.stdinWriter.Close()
+		c.stdinWriter = nil
 	}
 }
 

@@ -258,6 +258,27 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Fatalf("timed out waiting for %s", what)
 }
 
+// A worker that reconnects announces the mode its session was put in since.
+func TestAReconnectAnnouncesTheModeOfNow(t *testing.T) {
+	hub := newFakeHub(t)
+	b := New(Config{Worker: &mockWorker{}, WorkerID: "bot1", ManagerURL: hub.baseURL(), InputMode: "hijack"})
+	b.Start(context.Background())
+	defer b.Stop()
+	conn := hub.awaitConn(t)
+	if hello := hub.awaitControl(t, "worker_hello"); hello["input_mode"] != "hijack" {
+		t.Fatalf("first hello %v", hello)
+	}
+	b.SetInputMode("open")
+	hub.mu.Lock()
+	hub.ctrl = nil
+	hub.mu.Unlock()
+	_ = conn.Close(websocket.StatusNormalClosure, "")
+	hub.awaitConn(t)
+	if hello := hub.awaitControl(t, "worker_hello"); hello["input_mode"] != "open" {
+		t.Fatalf("second hello %v", hello)
+	}
+}
+
 func TestTermBridgeEndToEnd(t *testing.T) {
 	hub := newFakeHub(t)
 	session := &mockSession{snapshot: map[string]any{"screen": "HELLO", "cols": float64(80), "rows": float64(25)}}

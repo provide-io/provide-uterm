@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
+	"reflect"
 	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
@@ -79,6 +80,8 @@ func (r *SessionRegistryImpl) StartSession(ctx context.Context, id string) (*ser
 	}
 	e.lastErr = nil
 	e.conn = conn // may be nil for "no live connector" types
+	// A PATCH during the dial stored a config that this was not built from.
+	e.restartOwed = conn != nil && !reflect.DeepEqual(def.ConnectorConfig, e.def.ConnectorConfig)
 	e.lifecycle = server.LifecycleRunning
 	if keeper := r.keeperFor(e); keeper != nil {
 		keeper.attach(conn)
@@ -222,15 +225,11 @@ func (r *SessionRegistryImpl) SetMode(ctx context.Context, id, mode string) (*se
 		r.mu.Unlock()
 		return nil, server.ErrSessionNotFound
 	}
-	if mode != "hijack" && mode != "open" {
+	if !knownInputMode(mode) {
 		r.mu.Unlock()
-		return nil, &server.SessionValidationError{Msg: "invalid input_mode: " + mode}
+		return nil, unknownInputMode(id, mode)
 	}
-	e.inputMode = mode
-	e.def.InputMode = mode
-	if e.conn != nil {
-		_ = e.conn.SetMode(mode) // mode already validated above
-	}
+	setModeLocked(e, mode)
 	flush := r.setDefinitionLocked(e)
 	st := r.snapshotStatus(e)
 	r.mu.Unlock()
@@ -239,6 +238,18 @@ func (r *SessionRegistryImpl) SetMode(ctx context.Context, id, mode string) (*se
 	}
 	r.syncHubInputMode(ctx, id, mode)
 	return st, nil
+}
+
+// setModeLocked puts a session, its connector and its worker bridge in mode, a
+// known one. The hub is the caller's, once r.mu, which it holds, is released.
+func setModeLocked(e *sessionEntry, mode string) {
+	e.inputMode, e.def.InputMode = mode, mode
+	if e.conn != nil {
+		_ = e.conn.SetMode(mode)
+	}
+	if e.bridge != nil {
+		e.bridge.SetInputMode(mode)
+	}
 }
 
 // ClearSession clears the emulated screen when a live connector exists.

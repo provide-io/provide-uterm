@@ -39,6 +39,8 @@ type sessionEntry struct {
 	lifecycle server.SessionLifecycleState
 	inputMode string
 	conn      connectors.Connector // nil when no live connector
+	// restartOwed is that conn runs with another connector_config than def's.
+	restartOwed bool
 	// bridge is the worker-side link that attaches this session to the hub
 	// (nil when no hub is wired, or the session is stopped). See
 	// registry_worker.go.
@@ -217,7 +219,9 @@ func (r *SessionRegistryImpl) snapshotStatus(e *sessionEntry) *server.SessionSta
 		Owner:              e.def.Owner,
 		Visibility:         e.def.Visibility,
 		StoppedAt:          e.stoppedAt,
-		LastError:          e.lastErr,
+
+		ConfigPendingRestart: e.restartOwed,
+		LastError:            e.lastErr,
 	}
 }
 
@@ -422,51 +426,6 @@ func retireIn(store recording.Store, id string) error {
 		return nil
 	}
 	return recording.Retire(store, id)
-}
-
-// UpdateSession applies a partial update (display_name, input_mode, visibility,
-// tags). Unknown id → 404.
-func (r *SessionRegistryImpl) UpdateSession(_ context.Context, id string, payload map[string]any) (*server.SessionStatus, error) {
-	if err := unusableSessionField(payload); err != nil {
-		return nil, err
-	}
-	var flush func()
-	// Deferred first, so it runs once r.mu is released: no disk under the lock.
-	defer func() {
-		if flush != nil {
-			flush()
-		}
-	}()
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	e, ok := r.entries[id]
-	if !ok {
-		return nil, server.ErrSessionNotFound
-	}
-	visibility, given := payload["visibility"]
-	if given && !knownVisibility(visibility) {
-		return nil, &server.SessionValidationError{
-			Msg: "Value error, invalid visibility for " + id + ": " + server.PythonRepr(visibility),
-		}
-	}
-	if v, ok := payload["display_name"].(string); ok {
-		e.def.DisplayName = v
-	}
-	if v, ok := payload["input_mode"].(string); ok {
-		if v != "hijack" && v != "open" {
-			return nil, &server.SessionValidationError{Msg: "invalid input_mode: " + v}
-		}
-		e.inputMode = v
-		e.def.InputMode = v
-	}
-	if given {
-		e.def.Visibility = visibility.(string)
-	}
-	if tags, given := server.StringList(payload["tags"]); given {
-		e.def.Tags = tags
-	}
-	flush = r.setDefinitionLocked(e)
-	return r.snapshotStatus(e), nil
 }
 
 // DeleteSession removes a session (idempotent), detaching its worker bridge and

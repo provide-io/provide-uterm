@@ -252,6 +252,10 @@ func (s *Server) handlePatchSession(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusUnprocessableEntity, "invalid request body")
 		return
 	}
+	if _, given := body["owner"]; given && !s.deps.Authz.IsAdmin(principalOf(r)) {
+		detailError(w, http.StatusForbidden, "admin privileges required to reassign owner")
+		return
+	}
 	st, err := s.deps.Registry.UpdateSession(r.Context(), id, body)
 	if err != nil {
 		var ve *SessionValidationError
