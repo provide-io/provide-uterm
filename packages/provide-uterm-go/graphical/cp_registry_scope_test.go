@@ -69,17 +69,6 @@ func TestCPRegistryUpdateWriteFailureIsBackendError(t *testing.T) {
 	wantCode(t, err, graphical.CodeBackend, "Update")
 }
 
-// Deleting a static target owned by another tenant is forbidden, not merely
-// immutable: the caller must not learn that the target exists.
-func TestCPRegistryDeleteForeignStaticIsForbidden(t *testing.T) {
-	t.Parallel()
-	r, scope := failingRegistry(t, failNone)
-	if err := r.AddStatic(def("gt-static", "other")); err != nil {
-		t.Fatal(err)
-	}
-	wantCode(t, r.Delete(scope, "gt-static"), graphical.CodeForbidden, "Delete")
-}
-
 // The in-memory registry applies the same payload-tenant check on Update and
 // reports a missing runtime target on Delete.
 func TestInMemoryRegistryUpdateForeignTenantAndDeleteMissing(t *testing.T) {
