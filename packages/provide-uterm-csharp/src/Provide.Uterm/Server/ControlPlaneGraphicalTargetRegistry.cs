@@ -177,8 +177,9 @@ public sealed class ControlPlaneGraphicalTargetRegistry : IGraphicalTargetRegist
                 throw scope.Permits(seeded.TenantId)
                     ? new GraphicalTargetException(
                         GraphicalTargetErrorCode.Immutable, "static graphical target is immutable")
+                    // Not "forbidden": that would tell one tenant what another has.
                     : new GraphicalTargetException(
-                        GraphicalTargetErrorCode.Forbidden, "graphical target tenant scope denied");
+                        GraphicalTargetErrorCode.NotFound, "graphical target not found");
             }
 
             var store = _engine.GraphicalTargets();

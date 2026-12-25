@@ -112,6 +112,10 @@ public sealed class GraphicalTargetDefinition
         return copy;
     }
 
+    /// <summary><c>host:port</c> as the parsers read it, an IPv6 host in brackets.</summary>
+    private static string JoinEndpoint((string Host, int Port) endpoint) =>
+        endpoint.Host.Contains(':') ? $"[{endpoint.Host}]:{endpoint.Port}" : $"{endpoint.Host}:{endpoint.Port}";
+
     public void Validate()
     {
         if (!GraphicalTargetModels.GraphicalNamePattern.IsMatch(TargetId))
@@ -128,15 +132,13 @@ public sealed class GraphicalTargetDefinition
 
         if (protocol == GraphicalTargetConstants.ProtocolRfb)
         {
-            var parsed = GraphicalTargetParsing.ParseRfbEndpoint(Endpoint);
-            Endpoint = $"{parsed.Host}:{parsed.Port}";
+            Endpoint = JoinEndpoint(GraphicalTargetParsing.ParseRfbEndpoint(Endpoint));
         }
         else if (protocol == GraphicalTargetConstants.ProtocolLitevirt)
         {
             // A litevirt endpoint is a plain host:port gRPC target (no rfb:// scheme).
             // Require it non-empty and shaped like host:port, but do not impose a scheme.
-            var parsed = GraphicalTargetParsing.ParseLitevirtEndpoint(Endpoint);
-            Endpoint = $"{parsed.Host}:{parsed.Port}";
+            Endpoint = JoinEndpoint(GraphicalTargetParsing.ParseLitevirtEndpoint(Endpoint));
         }
 
         if (Width < 1 || Width > 8192)
