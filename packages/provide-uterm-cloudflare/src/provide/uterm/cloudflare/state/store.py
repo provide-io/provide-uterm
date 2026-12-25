@@ -522,7 +522,9 @@ class SqliteStateStore:
     # ------------------------------------------------------------------
 
     def create_resume_token(self, token: str, worker_id: str, role: str, ttl_s: float) -> None:
+        """Keep a new token, and none that ran out: nobody asks for those any more."""
         now = time.time()
+        self._run("DELETE FROM resume_tokens WHERE expires_at <= ?", now)
         self._run(
             """
             INSERT INTO resume_tokens(token, worker_id, role, was_hijack_owner, created_at, expires_at)
@@ -567,11 +569,6 @@ class SqliteStateStore:
 
     def revoke_resume_token(self, token: str) -> None:
         self._run("DELETE FROM resume_tokens WHERE token = ?", token)
-
-    def cleanup_expired_tokens(self) -> int:
-        now = time.time()
-        self._run("DELETE FROM resume_tokens WHERE expires_at <= ?", now)
-        return 0  # row count not available through all executors
 
     # Row-shape adapters live in ``_row_utils`` so this module stays focused
     # on SQL/state behaviour. Exposed as staticmethods on the class for

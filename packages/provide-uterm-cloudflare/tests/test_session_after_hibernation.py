@@ -146,3 +146,23 @@ async def test_a_shell_of_the_edge_starts_again() -> None:
         await edge.runtime.webSocketMessage(browser, "help\r")
         shown = "".join(str(frame.get("data", "")) for frame in browser.take())
         assert "help" in shown
+
+
+async def test_no_token_is_kept_that_ran_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every browser that comes gets one, and so does every one that comes back."""
+    clock = _Clock(monkeypatch)
+    edge = Edge()
+    for _ in range(3):
+        await edge.browser()
+        clock.now += 301
+    assert edge.rows()["resume_tokens"] == 1
+
+    staying = await edge.browser()
+    token = staying.take()[0]["resume_token"]
+    await edge.browser()
+    clock.now += 100
+    await edge.say(await edge.browser(), {"type": "resume", "token": token})
+    clock.now += 250
+    assert edge.rows()["resume_tokens"] == 3
+    await edge.browser()
+    assert edge.rows()["resume_tokens"] == 3
