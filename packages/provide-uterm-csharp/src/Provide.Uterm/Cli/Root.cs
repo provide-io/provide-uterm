@@ -743,7 +743,7 @@ public static class Root
     /// Test hook for the interactive Ctrl-C wait. Production default blocks until
     /// SIGINT; tests assign a no-op to exercise non-<c>--once</c> command paths.
     /// </summary>
-    internal static Action WaitForCancel { get; set; } = Provide.Uterm.Platform.ConsoleCancel.WaitForCtrlC;
+    internal static Action WaitForCancel { get; set; } = Provide.Uterm.Platform.ConsoleCancel.WaitForStop;
 
     private static void WaitCancel() => WaitForCancel();
 }

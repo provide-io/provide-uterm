@@ -6,6 +6,7 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using Provide.Uterm.Cli;
 using Provide.Uterm.Manager;
 using Provide.Uterm.Platform;
@@ -45,7 +46,7 @@ public sealed class Coverage100CliTests
         ConsoleCancel.Unsubscribe = h => removed = h;
         try
         {
-            var waiting = Task.Run(ConsoleCancel.WaitForCtrlC);
+            var waiting = Task.Run(ConsoleCancel.WaitForStop);
             var handler = await subscribed.Task.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.False(waiting.IsCompleted);
             var args = CtrlC();
@@ -58,6 +59,35 @@ public sealed class Coverage100CliTests
         {
             ConsoleCancel.Subscribe = savedSub;
             ConsoleCancel.Unsubscribe = savedUnsub;
+        }
+    }
+
+    [Fact]
+    public async Task The_wait_returns_on_the_signal_that_ends_a_service_and_consumes_it()
+    {
+        // The real registration is harmless to add and remove in a test host.
+        ConsoleCancel.OnTerminate(_ => { }).Dispose();
+
+        var saved = ConsoleCancel.OnTerminate;
+        var registered = new TaskCompletionSource<Action<PosixSignalContext>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        ConsoleCancel.OnTerminate = h =>
+        {
+            registered.TrySetResult(h);
+            return new MemoryStream();
+        };
+        try
+        {
+            var waiting = Task.Run(ConsoleCancel.WaitForStop);
+            var handler = await registered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.False(waiting.IsCompleted);
+            var signal = new PosixSignalContext(PosixSignal.SIGTERM);
+            handler(signal);
+            await waiting.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.True(signal.Cancel);
+        }
+        finally
+        {
+            ConsoleCancel.OnTerminate = saved;
         }
     }
 
