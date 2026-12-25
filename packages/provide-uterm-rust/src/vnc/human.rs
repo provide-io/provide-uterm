@@ -21,12 +21,16 @@ use tonic::transport::Channel;
 
 use super::error::{Step, VncError};
 use super::filter::{filter_rfb_input, RelayPrincipal};
+use super::pressed::Pressed;
 use super::proxy::{open_proxy_vnc, ProxyReader, ProxyWriter};
 use super::wire::{self, WRITE_TIMEOUT};
 use super::PolicyEngine;
 
 /// How often the relay asks for an update, when it does: about 25 a second.
 pub const DEFAULT_UPDATE_DRIVE_INTERVAL: Duration = Duration::from_millis(40);
+/// How long a console may take to hear that everything was let go of, once its
+/// viewer is gone.
+pub(crate) const FAREWELL: Duration = Duration::from_secs(1);
 /// How long the update driver waits for the browser's own first request.
 pub const DRIVE_HANDSHAKE_WAIT: Duration = Duration::from_secs(10);
 /// The update request the relay injects: incremental and the whole surface,
@@ -45,7 +49,8 @@ pub fn relay_websocket_config() -> WebSocketConfig {
 }
 
 /// Relay a console between a browser and litevirt until either side ends,
-/// dropping whatever input `policy` refuses ([`filter_rfb_input`]).
+/// dropping whatever input `policy` refuses ([`filter_rfb_input`]). What the
+/// viewer holds down at the end is let go of.
 ///
 /// `ws` is an upgraded connection: whoever upgraded it has authorised the
 /// caller, refused cross-origin browsers and applied
@@ -70,7 +75,7 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let log = provide_telemetry::get_logger(Some(module_path!()));
-    let (reader, writer) = match open_proxy_vnc(channel, vm_name).await {
+    let (mut reader, mut writer) = match open_proxy_vnc(channel, vm_name).await {
         Ok(upstream) => upstream,
         Err(err) => {
             log.error(&format!("proxyvnc dial failed error={err}"));
@@ -78,6 +83,7 @@ where
             return Err(err);
         }
     };
+    let pressed = Pressed::default();
     let result = {
         let (mut to_browser, from_browser) = (&mut ws).split();
         let ready = Notify::new();
@@ -85,11 +91,19 @@ where
         let input = StreamReader::new(Box::pin(from_browser.map(payload)));
         // Whichever ends first ends the relay; dropping the others stops them.
         tokio::select! {
-            ended = pump_screen(reader, &mut to_browser) => ended,
-            ended = filter_rfb_input(&mut upstream, input, policy, who, || ready.notify_one()) => ended,
-            () = drive(writer, &ready, drive_updates) => Ok(()),
+            ended = pump_screen(&mut reader, &mut to_browser) => ended,
+            ended = filter_rfb_input(&mut upstream, input, policy, who, &pressed, || ready.notify_one()) => ended,
+            () = drive(writer.clone(), &ready, drive_updates) => Ok(()),
         }
     };
+    // Dropping the call would drop what is on its way; the console ends it.
+    let _ = timeout(FAREWELL, async {
+        if let Ok(true) = pressed.let_go(&mut writer).await {
+            drop(writer);
+            while let Some(Ok(_)) = reader.next().await {}
+        }
+    })
+    .await;
     match &result {
         Ok(()) => close(&mut ws, CloseCode::Normal, "eof").await,
         Err(err) => {
@@ -123,7 +137,7 @@ fn payload(message: Result<Message, WsError>) -> io::Result<Bytes> {
 }
 
 /// Move the console's screen to the browser.
-async fn pump_screen<K>(mut reader: ProxyReader, browser: &mut K) -> Result<(), VncError>
+async fn pump_screen<K>(reader: &mut ProxyReader, browser: &mut K) -> Result<(), VncError>
 where
     K: Sink<Message, Error = WsError> + Unpin,
 {

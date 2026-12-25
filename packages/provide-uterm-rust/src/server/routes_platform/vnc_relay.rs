@@ -7,7 +7,6 @@
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::task::{ready, Context, Poll};
 use std::time::Duration;
 
@@ -19,11 +18,13 @@ use tokio::time::{sleep, timeout};
 use tokio_util::io::StreamReader;
 use tokio_util::sync::PollSender;
 
+use crate::hub::TermHub;
 use crate::policy::PolicyError;
 use crate::server::{AppState, WsMessage, WsReader, WsSender};
 use crate::vnc::{
-    filter_rfb_input, PolicyEngine, ProxyReader, ProxyWriter, RelayPrincipal, StrictPolicyEngine,
-    VncError, DEFAULT_UPDATE_DRIVE_INTERVAL, DRIVE_FBUR, DRIVE_HANDSHAKE_WAIT,
+    filter_rfb_input, PolicyEngine, Pressed, ProxyReader, ProxyWriter, RelayPrincipal,
+    StrictPolicyEngine, VncError, DEFAULT_UPDATE_DRIVE_INTERVAL, DRIVE_FBUR, DRIVE_HANDSHAKE_WAIT,
+    FAREWELL,
 };
 
 /// The most of the screen sent in one message.
@@ -32,10 +33,11 @@ const CHUNK: usize = 65_536;
 const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 /// Messages waiting for the console.
 const QUEUE: usize = 64;
-/// How often the lease is looked at.
-const LEASE_CHECK: Duration = Duration::from_secs(1);
+/// How often the lease is looked at while the viewer says nothing.
+const LEASE_CHECK: Duration = Duration::from_millis(100);
 
 type Reader = Pin<Box<dyn AsyncRead + Send>>;
+type Pump = Pin<Box<dyn Future<Output = io::Result<()>> + Send>>;
 
 /// Who is watching.
 pub(super) struct Viewer {
@@ -50,7 +52,7 @@ pub(super) struct Console {
     screen: Reader,
     input: Input,
     /// What takes the input queue to a plain connection.
-    pump: Option<Pin<Box<dyn Future<Output = io::Result<()>> + Send>>>,
+    pump: Option<Pump>,
 }
 
 impl Console {
@@ -70,7 +72,7 @@ impl Console {
                     let late = |_| io::Error::from(io::ErrorKind::TimedOut);
                     timeout(WRITE_TIMEOUT, write).await.map_err(late)??;
                 }
-                Ok(())
+                writer.shutdown().await
             })),
         }
     }
@@ -117,8 +119,35 @@ impl AsyncWrite for Input {
     }
 }
 
-/// The policy of every console, for as long as the lease lasts.
-struct WhileLeased<'a>(&'a AtomicBool);
+/// The policy of every console, for as long as the lease lasts. It is looked at
+/// each time.
+struct WhileLeased<'a> {
+    hub: &'a TermHub,
+    viewer: &'a Viewer,
+}
+
+impl WhileLeased<'_> {
+    fn holds(&self) -> bool {
+        let Viewer {
+            worker_id,
+            hijack_id,
+            ..
+        } = self.viewer;
+        self.hub.check_hijack_valid(worker_id, hijack_id)
+    }
+
+    /// Lets go of what the viewer holds down once the lease has ended, if he
+    /// says nothing more himself. Never ends.
+    async fn watch(&self, pressed: &Pressed, mut console: Input) {
+        loop {
+            sleep(LEASE_CHECK).await;
+            if !self.holds() {
+                // One that takes nothing any more ends the relay by itself.
+                let _ = pressed.let_go(&mut console).await;
+            }
+        }
+    }
+}
 
 impl PolicyEngine for WhileLeased<'_> {
     fn can_inject(
@@ -128,11 +157,7 @@ impl PolicyEngine for WhileLeased<'_> {
         principal_id: &str,
         principal_role: &str,
     ) -> Result<(), PolicyError> {
-        let lease_id = if self.0.load(Ordering::Relaxed) {
-            lease_id
-        } else {
-            ""
-        };
+        let lease_id = if self.holds() { lease_id } else { "" };
         StrictPolicyEngine.can_inject(session_id, lease_id, principal_id, principal_role)
     }
 
@@ -143,7 +168,7 @@ impl PolicyEngine for WhileLeased<'_> {
         lease_owned: bool,
         session_active: bool,
     ) -> Result<(), PolicyError> {
-        let lease_owned = lease_owned && self.0.load(Ordering::Relaxed);
+        let lease_owned = lease_owned && self.holds();
         StrictPolicyEngine.can_perform(op, role, lease_owned, session_active)
     }
 }
@@ -160,7 +185,7 @@ fn payload(message: WsMessage) -> Bytes {
     }
 }
 
-/// Relays until either side ends.
+/// Relays until either side ends, and lets go of what the viewer holds down.
 pub(super) async fn relay(
     state: &AppState,
     viewer: &Viewer,
@@ -169,12 +194,15 @@ pub(super) async fn relay(
     reader: &mut WsReader,
 ) -> Result<(), VncError> {
     let Console {
-        screen,
+        mut screen,
         mut input,
-        pump,
+        mut pump,
     } = console;
-    let leased = AtomicBool::new(true);
-    let policy = WhileLeased(&leased);
+    let policy = WhileLeased {
+        hub: &state.hub,
+        viewer,
+    };
+    let pressed = Pressed::default();
     let who = RelayPrincipal {
         session_id: &viewer.hijack_id,
         lease_id: &viewer.hijack_id,
@@ -186,31 +214,53 @@ pub(super) async fn relay(
         Some((Ok::<_, io::Error>(payload(message)), reader))
     }));
     let ready = Notify::new();
-    let driver = input.clone();
-    let pump = async {
-        match pump {
-            Some(pump) => pump.await,
-            None => std::future::pending().await,
-        }
+    let (driver, watcher) = (input.clone(), input.clone());
+    let pumped = async {
+        let Some(running) = &mut pump else {
+            return std::future::pending().await;
+        };
+        let ended = running.await;
+        pump = None;
+        ended
     };
-    let input = filter_rfb_input(
+    let filtered = filter_rfb_input(
         &mut input,
         StreamReader::new(messages),
         Some(&policy),
         &who,
+        &pressed,
         || ready.notify_one(),
     );
-    tokio::select! {
-        ended = show(screen, sender) => ended,
-        ended = input => ended,
-        ended = pump => ended.map_err(|source| VncError::Io { step: "rfb relay to console", source }),
+    let ended = tokio::select! {
+        ended = show(&mut screen, sender) => ended,
+        ended = filtered => ended,
+        ended = pumped => ended.map_err(|source| VncError::Io { step: "rfb relay to console", source }),
         () = drive(driver, &ready) => Ok(()),
-        () = watch_lease(state, viewer, &leased) => Ok(()),
+        () = policy.watch(&pressed, watcher) => Ok(()),
+    };
+    let _ = timeout(FAREWELL, farewell(&pressed, input, pump, screen)).await;
+    ended
+}
+
+/// Lets go of what a viewer who left holds down. The console hears of it before
+/// the connection is dropped, which could overtake what is on its way.
+async fn farewell(pressed: &Pressed, mut input: Input, pump: Option<Pump>, mut screen: Reader) {
+    let letting_go = async {
+        let any = pressed.let_go(&mut input).await;
+        drop(input);
+        any
+    };
+    let any = match pump {
+        Some(pump) => tokio::join!(letting_go, pump).0,
+        None => letting_go.await,
+    };
+    if let Ok(true) = any {
+        let _ = tokio::io::copy(&mut screen, &mut tokio::io::sink()).await;
     }
 }
 
 /// Takes the screen to the browser.
-async fn show(mut screen: Reader, sender: &WsSender) -> Result<(), VncError> {
+async fn show(screen: &mut Reader, sender: &WsSender) -> Result<(), VncError> {
     const STEP: &str = "rfb relay to browser";
     let failed = |source| VncError::Io { step: STEP, source };
     let mut chunk = vec![0; CHUNK];
@@ -240,19 +290,4 @@ async fn drive(mut console: Input, ready: &Notify) {
         }
     }
     std::future::pending::<()>().await;
-}
-
-/// Notes the end of the lease, after which the viewer only watches. Never
-/// ends.
-async fn watch_lease(state: &AppState, viewer: &Viewer, leased: &AtomicBool) {
-    loop {
-        sleep(LEASE_CHECK).await;
-        let lease = state
-            .hub
-            .get_rest_session(&viewer.worker_id, &viewer.hijack_id);
-        // A hub too busy to answer has not taken the lease away.
-        if let Ok(lease) = lease.await {
-            leased.store(lease.is_some(), Ordering::Relaxed);
-        }
-    }
 }
