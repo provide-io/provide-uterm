@@ -18,10 +18,13 @@ cargo-fuzz = true
 [workspace]
 
 [dependencies]
+axum = { version = "0.8", default-features = false }
 flate2 = "1"
 libfuzzer-sys = "0.4"
 provide-uterm = { path = ".." }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
+tokio = { version = "1", features = ["rt", "time"] }
+tower = { version = "0.5", features = ["util"] }
 
 [[bin]]
 name = "annotation_pattern"
@@ -159,6 +162,27 @@ bench = false
 [[bin]]
 name = "gui_session"
 path = "fuzz_targets/gui_session.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "manager_config"
+path = "fuzz_targets/manager_config.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "manager_request"
+path = "fuzz_targets/manager_request.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "manager_worker_config"
+path = "fuzz_targets/manager_worker_config.rs"
 test = false
 doc = false
 bench = false
