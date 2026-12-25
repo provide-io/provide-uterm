@@ -77,6 +77,8 @@ export interface ServerAppOptions {
   testMode?: boolean | undefined;
   /** The whole configuration, as the schema reads it. The defaults unless given. */
   config?: Readonly<Record<string, unknown>> | undefined;
+  /** Let session webhooks go to this machine: the effective permission, which only bootstrap works out. */
+  allowLoopbackDestinations?: boolean | undefined;
   /** What every response carries besides its own headers. */
   securityHeaders?: ReadonlyArray<readonly [string, string]> | undefined;
 }
@@ -155,6 +157,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     revocations,
     streams: new EventStreams(options.hub.maxConnectionsPerPrincipal),
     clock: options.now ?? (() => Date.now() / 1000),
+    shareEnds: [],
     config: options.config ?? coerceServerConfig(SERVER_CONFIG_DEFAULTS),
   };
   for (const feature of FEATURES) {

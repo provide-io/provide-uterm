@@ -356,6 +356,14 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
     answers: [400, 200],
   }),
 
+  "webhooks.allow_loopback_destinations": () => ({
+    given: { ...JWT, server: { host: "0.0.0.0" } },
+    set: { webhooks: { allow_loopback_destinations: true } },
+    ask: async (server) =>
+      (await ask(server, "POST", "/api/sessions/provide-shell/webhooks", { url: engineUrl }, bearer(server))).status,
+    answers: [422, 200],
+  }),
+
   "governance.policy_webhook_url": () => ({
     set: { governance: { policy_webhook_url: engineUrl } },
     ask: policy,

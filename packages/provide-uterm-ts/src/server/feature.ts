@@ -27,6 +27,12 @@ export interface AppServices extends ServerAppOptions {
   revocations: ShareViewerRevocations;
   /** The event streams that are open. */
   streams: EventStreams;
+  /**
+   * When the tunnel share of a session ends, in wall-clock seconds, asked of
+   * each part of the server that hands them out. No share is undefined, and one
+   * whose end nobody knows is NaN.
+   */
+  readonly shareEnds: ((sessionId: string) => number | undefined)[];
   /** Wall-clock seconds, by the application's own clock. */
   clock(): number;
   /** The configuration, as the schema reads it. */

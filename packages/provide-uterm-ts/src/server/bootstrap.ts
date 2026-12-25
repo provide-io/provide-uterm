@@ -164,11 +164,8 @@ export interface BootstrappedServer {
    * `conformance/EGRESS_GUARD.md`. Computed here, once, because this is where
    * the server is built from configuration: a permission recomputed at each
    * call site is a permission that ends up answered two different ways, and
-   * the bind term in particular is easy to forget in one of them.
-   *
-   * Exposed rather than held privately because the thing that consumes it —
-   * webhook registration and delivery — is not in this port yet. Whoever adds
-   * it takes this value; it must not derive its own.
+   * the bind term in particular is easy to forget in one of them. The
+   * session webhooks are handed this value.
    */
   allowLoopbackDestinations: boolean;
 }
@@ -311,6 +308,9 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     defaultVisibility: section(config, "security").default_session_visibility as string,
     blockPrivateConnectorTargets: security.block_private_connector_targets,
   });
+  // Read off the merged document, so a deployment that never mentioned
+  // `[webhooks]` still gets the reference's own default and the bind term.
+  const allowLoopbackDestinations = effectiveAllowLoopbackDestinations(config as unknown as WebhookEgressConfig);
   const app = createServerApp({
     registry,
     auth,
@@ -327,10 +327,8 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     allowAdhocBrowserObservers: section(config, "auth").allow_adhoc_browser_observers as boolean,
     testMode: options.testMode,
     config,
+    allowLoopbackDestinations,
   });
-  // Read off the merged document, so a deployment that never mentioned
-  // `[webhooks]` still gets the reference's own default and the bind term.
-  const allowLoopbackDestinations = effectiveAllowLoopbackDestinations(config as unknown as WebhookEgressConfig);
   // The address that was judged above, and no other spelling of it.
   const listen = { host, port: section(config, "server").port as number };
   return { app, registry, hub, runtimes, auth, token, listen, config, metrics, allowLoopbackDestinations };

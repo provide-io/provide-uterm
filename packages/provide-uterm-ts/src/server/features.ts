@@ -15,6 +15,7 @@ import { PRESENCE } from "./presence.ts";
 import { RECORDINGS } from "./recording-routes.ts";
 import { SESSION_OUTPUT } from "./session-output-routes.ts";
 import { SESSIONS } from "./session-routes.ts";
+import { SESSION_WEBHOOKS } from "./session-webhooks.ts";
 import { TERMINAL_SOCKETS } from "./terminal-sockets.ts";
 import { VIEWERS } from "./viewer-routes.ts";
 import { WORKERS } from "./worker-routes.ts";
@@ -32,4 +33,5 @@ export const FEATURES: readonly ServerFeature[] = [
   APPROVALS_SWEEP,
   FANOUT,
   PRESENCE,
+  SESSION_WEBHOOKS,
 ];

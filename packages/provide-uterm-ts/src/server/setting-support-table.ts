@@ -146,7 +146,7 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "security.block_private_connector_targets": applied("which addresses a session may connect to"),
   "security.metrics_require_auth": warned("it serves no metrics route"),
   "security.default_session_visibility": applied("who may see a session that was made without saying"),
-  "security.egress_proxy_url": applied("what the policy webhook is reached through"),
+  "security.egress_proxy_url": applied("what the policy webhook and the session webhooks are reached through"),
 
   "tunnel.token_ttl_s": warned(NO_TUNNELS),
   "tunnel.token_transport": warned(NO_TUNNELS),
@@ -154,7 +154,9 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "tunnel.cookie_samesite": warned(NO_TUNNELS),
   "tunnel.ip_binding": warned(NO_TUNNELS),
 
-  "webhooks.allow_loopback_destinations": warned("it serves no session webhooks"),
+  "webhooks.allow_loopback_destinations": applied(
+    "whether session webhooks may go to this machine when others can reach the server",
+  ),
 
   "session_persistence.persist_capture": refused(NO_CAPTURE),
   "session_persistence.previous_keep_days": refused(NO_CAPTURE),
