@@ -13,12 +13,14 @@ line + branch coverage.
 
 from __future__ import annotations
 
+import traceback
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from websockets.exceptions import ConnectionClosed
 from websockets.protocol import State
 
+from provide.uterm.transports import ws_transport
 from provide.uterm.transports.ws_transport import WebSocketTransport
 
 
@@ -365,3 +367,40 @@ class TestImportGuard:
         # Restore a clean, importable module for the rest of the suite.
         monkeypatch.undo()
         importlib.reload(mod)
+
+
+_LOGIN = "user:hunter2"
+
+
+@pytest.mark.parametrize(
+    ("url", "shown", "reason"),
+    [
+        (f"ws://{_LOGIN}@127.0.0.1:1/ws?token=hunter2", "ws://127.0.0.1:1/ws", None),
+        (
+            f"http://{_LOGIN}@h.example/ws?token=hunter2",
+            "http://h.example/ws",
+            "scheme isn't ws or wss",
+        ),
+        (
+            f"wss://{_LOGIN}@h.example/ws#hunter2",
+            "wss://h.example/ws",
+            "fragment identifier is meaningless",
+        ),
+        (f"wss://{_LOGIN}/x@h.example/ws", "***", None),
+    ],
+)
+async def test_a_failed_connect_shows_no_credentials(url: str, shown: str, reason: str | None) -> None:
+    with pytest.raises(ConnectionError) as caught:
+        await WebSocketTransport().connect("ignored", 1, url=url)
+    assert str(caught.value) == f"Failed to connect to {shown}"
+    assert "hunter2" not in "".join(traceback.format_exception(caught.value, capture_locals=False))
+    if reason is not None:
+        assert str(caught.value.__cause__) == reason
+
+
+async def test_a_connection_is_logged_without_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    logger = MagicMock()
+    monkeypatch.setattr(ws_transport, "logger", logger)
+    monkeypatch.setattr(ws_transport.websockets, "connect", AsyncMock())
+    await WebSocketTransport().connect("ignored", 1, url=f"wss://{_LOGIN}@h.example/ws?token=hunter2")
+    logger.debug.assert_called_once_with("WebSocketTransport connected to %s", "wss://h.example/ws")

@@ -9,11 +9,12 @@ from __future__ import annotations
 import asyncio
 import contextlib
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 try:
     import websockets
     from websockets.asyncio.client import ClientConnection
-    from websockets.exceptions import ConnectionClosed, InvalidStatus, SecurityError
+    from websockets.exceptions import ConnectionClosed, InvalidStatus, InvalidURI, SecurityError
     from websockets.protocol import State
 except ImportError as _e:
     raise ImportError(
@@ -32,6 +33,23 @@ from provide.uterm.transport_close import (
 from provide.uterm.transports.base import ConnectionTransport
 
 logger = get_logger(__name__)
+
+
+_UNREADABLE = "***"
+
+
+def _shown_url(url: str) -> str:
+    """*url* as errors and logs may show it: no user info, query or fragment.
+
+    Any of the three can hold a credential. A URL that cannot be read is not
+    shown at all: a password with a ``/`` in it is found where the port belongs.
+    """
+    try:
+        parts = urlsplit(url)
+        _ = parts.port
+    except ValueError:
+        return _UNREADABLE
+    return urlunsplit((parts.scheme, parts.netloc.rpartition("@")[2], parts.path, "", ""))
 
 
 def _close_from_websockets(exc: ConnectionClosed) -> TransportClose:
@@ -99,10 +117,16 @@ class WebSocketTransport(ConnectionTransport):
         try:
             self._ws = await websockets.connect(self._url, **forwarded)
             self._connected = True
-            logger.debug("WebSocketTransport connected to %s", self._url)
+            logger.debug("WebSocketTransport connected to %s", _shown_url(self._url))
         except Exception as exc:
             self._connected = False
-            raise ConnectionError(f"Failed to connect to {self._url}") from exc
+            shown = _shown_url(self._url)
+            cause: Exception | None = exc
+            if isinstance(exc, InvalidURI):
+                cause = ValueError(exc.msg)  # its own text begins with the URL
+            elif shown == _UNREADABLE:
+                cause = None  # it quotes what stands where the port belongs
+            raise ConnectionError(f"Failed to connect to {shown}") from cause
 
     async def disconnect(self) -> None:
         """Close the connection."""
