@@ -40,6 +40,7 @@ pub use human::{
 };
 pub use litevirt::LitevirtAiClient;
 pub use proxy::{dial_litevirt, LitevirtSecurity};
+pub(crate) use proxy::{open_proxy_vnc, ProxyReader, ProxyWriter};
 pub use rfb::{encode_key_event, encode_pointer_event};
 pub use rfb_client::{dial_rfb, RfbClient, RfbOptions};
 pub use tracker::FramebufferTracker;

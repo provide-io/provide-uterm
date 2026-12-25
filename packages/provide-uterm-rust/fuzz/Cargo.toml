@@ -484,8 +484,22 @@ doc = false
 bench = false
 
 [[bin]]
+name = "server_platform_body"
+path = "fuzz_targets/server_platform_body.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "server_sessions_body"
 path = "fuzz_targets/server_sessions_body.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "server_tunnel_frame"
+path = "fuzz_targets/server_tunnel_frame.rs"
 test = false
 doc = false
 bench = false
