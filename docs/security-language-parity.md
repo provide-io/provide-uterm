@@ -105,9 +105,9 @@ is not a synthetic skipped result. Label definitions:
 
 | Scenario | Python | Go | C# | Rust | Cloudflare | TypeScript |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
-| Fragmented browser WebSocket message | served | served | served | no test | served | unserved |
-| Fragmented worker WebSocket message | served | served | served | no test | served | unserved |
-| Fragmented tunnel WebSocket message | served | served | served | no test | unserved | unserved |
+| Fragmented browser WebSocket message | served | served | served | served | served | unserved |
+| Fragmented worker WebSocket message | served | served | served | served | served | unserved |
+| Fragmented tunnel WebSocket message | served | served | served | served | unserved | unserved |
 | Browser quota rejection, rollback, recovery | served | served | served | served (hub golden) | unsupported (501) | unserved |
 | Signed governance allow | served | unsupported (501) | unsupported (501) | served | unsupported (501) | unserved |
 | Signed governance deny | served | unsupported (501) | unsupported (501) | served | unsupported (501) | unserved |
@@ -125,10 +125,9 @@ signed governance.
 
 Rust has no adapter in that runner, and `spec/` lists no `rust` backend. Its
 cells rest on the crate's own tests against a running server
-(`tests/server_ws_browser.rs`, `tests/server_ws_resume.rs`,
-`tests/server_policy_webhook.rs`) and, for the quota,
-on the hub golden (`tests/hub_connection.rs`). No Rust test sends a fragmented
-message, so those cells say so rather than `served`.
+(`tests/server_ws_fragments.rs`, `tests/server_ws_browser.rs`,
+`tests/server_ws_resume.rs`, `tests/server_policy_webhook.rs`) and, for the
+quota, on the hub golden (`tests/hub_connection.rs`).
 
 Cloudflare's tunnel cell is about the multiplexed *transport*, not about the
 endpoint. The Worker does mount a tunnel agent WebSocket: `entry/registry.py`
