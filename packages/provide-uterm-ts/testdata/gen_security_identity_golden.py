@@ -38,6 +38,12 @@ differently admits somebody the reference refuses.
   ``limits`` holds the longest answer and the longest wait for one, in all; how
   long a set is believed; and how long after a fetch an unknown key id, and
   after a failure anything, causes no other.
+* ``jwks_cache``: one key set over time, by those limits. Each step is a token
+  that names ``kid`` and comes ``at`` seconds after the first, while the issuer
+  publishes the keys ``published`` (null: it answers 503). ``fetched`` is whether
+  this token caused a fetch, ``found`` whether its key was there. A known key is
+  good without a fetch until the set is too old; then only a fetch that succeeds
+  makes any key good.
 * ``adhoc_worker``: the role a browser gets on worker ``w1``, which has no
   registered session; null is a refusal (close code 1008). An admin whose
   ``admin_session_scope`` is set is not a global one, whatever it names.
@@ -86,7 +92,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from _security_identity_auth import jwks_cases, jwks_fetch_cases, jwt_cases, startup_cases
+from _security_identity_auth import jwks_cache_cases, jwks_cases, jwks_fetch_cases, jwt_cases, startup_cases
 from fastapi import Request, WebSocketException
 from fastapi.responses import JSONResponse
 from provide.uterm.gateway._ssh_handler import _make_no_auth_server_class
@@ -575,6 +581,7 @@ def main() -> None:
             for target_id in ("acme-seed", "globex-seed", "missing")
         ],
         "jwks_fetch": jwks_fetch_cases(),
+        "jwks_cache": jwks_cache_cases(),
         "jwks_key_confusion": jwks_cases(),
         "jwt_key_confusion": jwt_cases(),
         "header_mode": [_header_case(*case) for case in HEADER_CASES],

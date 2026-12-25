@@ -227,26 +227,102 @@ def test_an_answer_that_is_no_key_set_is_a_failure(issuer: _Issuer, body: bytes)
         _client(issuer).get_signing_key("k1")
 
 
-def test_an_unknown_key_id_does_not_cause_a_second_fetch(issuer: _Issuer) -> None:
-    client = _client(issuer)
-    for kid in ("made-up", "another", "k1"):
-        if kid == "k1":
-            assert client.get_signing_key(kid).key_id == kid
-        else:
-            with pytest.raises(jwt.PyJWKClientError, match="Unable to find a signing key"):
-                client.get_signing_key(kid)
-    assert len(issuer.requests) == 1
+class _Clock:
+    """The seconds the key set, and the library under it, believe have passed."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.now = 1000.0
+        fake = SimpleNamespace(monotonic=lambda: self.now)
+        monkeypatch.setattr(jwks, "time", fake)
+        for module in ("jwks_client", "jwk_set_cache", "api_jwk"):
+            monkeypatch.setattr(f"jwt.{module}.time", fake)
 
 
-def test_a_withdrawn_key_stops_verifying(issuer: _Issuer) -> None:
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch) -> _Clock:
+    return _Clock(monkeypatch)
+
+
+def _verifies(client: JwksClient, kid: str) -> bool:
+    try:
+        return client.get_signing_key(kid).key_id == kid
+    except jwt.PyJWKClientError:
+        return False
+
+
+def test_a_withdrawn_key_is_good_for_five_minutes_at_most(issuer: _Issuer, clock: _Clock) -> None:
     client = _client(issuer)
-    assert client.get_signing_key("k1").key_id == "k1"
+    assert _verifies(client, "k1")
     issuer.answer = lambda handler: _Issuer.send(handler, _key_set("k2"))
-    assert client.jwk_set_cache is not None
-    assert client.jwk_set_cache.lifespan == 300
-    client.jwk_set_cache = type(client.jwk_set_cache)(300)  # as when it is over
-    with pytest.raises(jwt.PyJWKClientError, match="Unable to find a signing key"):
-        client.get_signing_key("k1")
+    clock.now += 299
+    assert _verifies(client, "k1")
+    assert len(issuer.requests) == 1
+    clock.now += 2
+    assert not _verifies(client, "k1")
+    assert _verifies(client, "k2")
+    assert len(issuer.requests) == 2
+
+
+def test_a_new_key_is_looked_for_once_the_set_is_half_a_minute_old(issuer: _Issuer, clock: _Clock) -> None:
+    client = _client(issuer)
+    assert _verifies(client, "k1")
+    issuer.answer = lambda handler: _Issuer.send(handler, _key_set("k2"))
+    clock.now += 29
+    assert not _verifies(client, "k2")
+    assert _verifies(client, "k1")
+    clock.now += 1
+    assert _verifies(client, "k2")
+    # The new set replaced the old one, before that was too old.
+    assert not _verifies(client, "k1")
+    assert len(issuer.requests) == 2
+
+
+def test_made_up_key_ids_cause_two_fetches_a_minute(issuer: _Issuer, clock: _Clock) -> None:
+    client = _client(issuer)
+    for number in range(600):
+        assert not _verifies(client, f"made-up-{number}")
+        clock.now += 0.1
+    assert len(issuer.requests) == 2
+
+
+def test_a_set_outlives_failed_fetches_but_not_its_time(issuer: _Issuer, clock: _Clock) -> None:
+    client = _client(issuer)
+    assert _verifies(client, "k1")
+    issuer.answer = lambda handler: _Issuer.send(handler, b"", 503)
+    clock.now += 200
+    for _ in range(99):
+        assert not _verifies(client, "made-up")
+        assert _verifies(client, "k1")
+        clock.now += 1
+    # One failed fetch in five seconds, however many tokens ask.
+    assert len(issuer.requests) == 1 + 20
+    clock.now += 2
+    assert not _verifies(client, "k1")
+
+
+def test_a_known_key_does_not_wait_for_a_fetch(issuer: _Issuer, clock: _Clock) -> None:
+    """Or a made-up key id and an issuer that hangs would hold up everybody."""
+    client = _client(issuer)
+    assert _verifies(client, "k1")
+    asked, over = threading.Event(), threading.Event()
+
+    def hang(handler: BaseHTTPRequestHandler) -> None:
+        asked.set()
+        over.wait(8)
+        _Issuer.send(handler, _key_set())
+
+    issuer.answer = hang
+    clock.now += 31
+    stranger = threading.Thread(target=_verifies, args=(client, "made-up"))
+    stranger.start()
+    assert asked.wait(5)
+    known = threading.Thread(target=_verifies, args=(client, "k1"), daemon=True)
+    known.start()
+    known.join(3)
+    waited = known.is_alive()
+    over.set()
+    stranger.join()
+    assert not waited
 
 
 def test_an_error_does_not_name_the_credentials_of_the_url(monkeypatch: pytest.MonkeyPatch) -> None:

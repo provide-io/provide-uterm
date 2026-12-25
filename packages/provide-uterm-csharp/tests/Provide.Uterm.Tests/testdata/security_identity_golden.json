@@ -4845,6 +4845,410 @@
       "status": 200
     }
   ],
+  "jwks_cache": [
+    {
+      "name": "a withdrawn key",
+      "steps": [
+        {
+          "at": 0,
+          "fetched": true,
+          "found": true,
+          "kid": "k1",
+          "published": [
+            "k1"
+          ]
+        },
+        {
+          "at": 299,
+          "fetched": false,
+          "found": true,
+          "kid": "k1",
+          "published": [
+            "k2"
+          ]
+        },
+        {
+          "at": 301,
+          "fetched": true,
+          "found": false,
+          "kid": "k1",
+          "published": [
+            "k2"
+          ]
+        },
+        {
+          "at": 301,
+          "fetched": false,
+          "found": true,
+          "kid": "k2",
+          "published": [
+            "k2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a new key",
+      "steps": [
+        {
+          "at": 0,
+          "fetched": true,
+          "found": true,
+          "kid": "k1",
+          "published": [
+            "k1"
+          ]
+        },
+        {
+          "at": 29,
+          "fetched": false,
+          "found": false,
+          "kid": "k2",
+          "published": [
+            "k1",
+            "k2"
+          ]
+        },
+        {
+          "at": 29,
+          "fetched": false,
+          "found": true,
+          "kid": "k1",
+          "published": [
+            "k1",
+            "k2"
+          ]
+        },
+        {
+          "at": 31,
+          "fetched": true,
+          "found": true,
+          "kid": "k2",
+          "published": [
+            "k1",
+            "k2"
+          ]
+        },
+        {
+          "at": 31,
+          "fetched": false,
+          "found": true,
+          "kid": "k1",
+          "published": [
+            "k1",
+            "k2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "a key replaced early",
+      "steps": [
+        {
+          "at": 0,
+          "fetched": true,
+          "found": true,
+          "kid": "k1",
+          "published": [
+            "k1"
+          ]
+        },
+        {
+          "at": 31,
+          "fetched": true,
+          "found": true,
+          "kid": "k2",
+          "published": [
+            "k2"
+          ]
+        },
+        {
+          "at": 31,
+          "fetched": false,
+          "found": false,
+          "kid": "k1",
+          "published": [
+            "k2"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "made-up key ids",
+      "steps": [
+        {
+          "at": 0,
+          "fetched": true,
+          "found": false,
+          "kid": "x1",
+          "published": [
+            "k1"
+          ]
+        },
+        {
+          "at": 0,
+          "fetched": false,
+          "found": false,
+          "kid": "x2",
+          "published": [
+            "k1"
+          ]
+        },
+        {
+          "at": 0,
+          "fetched": false,
+          "found": true,
+          "kid": "k1",
+          "published": [
+            "k1"
+          ]
+        },
+        {
+          "at": 0,
+          "fetched": false,
+          "found": false,
+          "kid": "x3",
+          "published": [
+            "k1"
+          ]
+        },
+        {
+          "at": 29,
+          "fetched": false,
+          "found": false,
+          "kid": "x4",
+          "published": [
+            "k1"
+          ]
+        },
+        {
+          "at": 29,
+          "fetched": false,
+          "found": false,
+          "kid": "x5",
+          "published": [
+            "k1"
+          ]
+        },
+        {
+          "at": 31,
+          "fetched": true,
+          "found": false,
+          "kid": "x6",
+          "published": [
+            "k1"
+          ]
+        },
+        {
+          "at": 31,
+          "fetched": false,
+          "found": false,
+          "kid": "x7",
+          "published": [
+            "k1"
+          ]
+        },
+        {
+          "at": 31,
+          "fetched": false,
+          "found": false,
+          "kid": "x8",
+          "published": [
+            "k1"
+          ]
+        },
+        {
+          "at": 31,
+          "fetched": false,
+          "found": true,
+          "kid": "k1",
+          "published": [
+            "k1"
+          ]
+        },
+        {
+          "at": 60,
+          "fetched": false,
+          "found": false,
+          "kid": "x9",
+          "published": [
+            "k1"
+          ]
+        },
+        {
+          "at": 62,
+          "fetched": true,
+          "found": false,
+          "kid": "x10",
+          "published": [
+            "k1"
+          ]
+        },
+        {
+          "at": 62,
+          "fetched": false,
+          "found": false,
+          "kid": "x11",
+          "published": [
+            "k1"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an issuer that goes down",
+      "steps": [
+        {
+          "at": 0,
+          "fetched": true,
+          "found": true,
+          "kid": "k1",
+          "published": [
+            "k1"
+          ]
+        },
+        {
+          "at": 200,
+          "fetched": true,
+          "found": false,
+          "kid": "x1",
+          "published": null
+        },
+        {
+          "at": 200,
+          "fetched": false,
+          "found": false,
+          "kid": "x2",
+          "published": null
+        },
+        {
+          "at": 200,
+          "fetched": false,
+          "found": true,
+          "kid": "k1",
+          "published": null
+        },
+        {
+          "at": 204,
+          "fetched": false,
+          "found": false,
+          "kid": "x3",
+          "published": null
+        },
+        {
+          "at": 206,
+          "fetched": true,
+          "found": false,
+          "kid": "x4",
+          "published": null
+        },
+        {
+          "at": 206,
+          "fetched": false,
+          "found": false,
+          "kid": "x5",
+          "published": null
+        },
+        {
+          "at": 206,
+          "fetched": false,
+          "found": true,
+          "kid": "k1",
+          "published": null
+        },
+        {
+          "at": 299,
+          "fetched": false,
+          "found": true,
+          "kid": "k1",
+          "published": null
+        },
+        {
+          "at": 301,
+          "fetched": true,
+          "found": false,
+          "kid": "k1",
+          "published": null
+        },
+        {
+          "at": 301,
+          "fetched": false,
+          "found": false,
+          "kid": "k1",
+          "published": null
+        },
+        {
+          "at": 305,
+          "fetched": false,
+          "found": false,
+          "kid": "k1",
+          "published": null
+        },
+        {
+          "at": 307,
+          "fetched": true,
+          "found": true,
+          "kid": "k1",
+          "published": [
+            "k1"
+          ]
+        },
+        {
+          "at": 307,
+          "fetched": false,
+          "found": false,
+          "kid": "x6",
+          "published": [
+            "k1"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "an issuer that was never up",
+      "steps": [
+        {
+          "at": 0,
+          "fetched": true,
+          "found": false,
+          "kid": "k1",
+          "published": null
+        },
+        {
+          "at": 0,
+          "fetched": false,
+          "found": false,
+          "kid": "k1",
+          "published": null
+        },
+        {
+          "at": 0,
+          "fetched": false,
+          "found": false,
+          "kid": "x1",
+          "published": null
+        },
+        {
+          "at": 4,
+          "fetched": false,
+          "found": false,
+          "kid": "k1",
+          "published": [
+            "k1"
+          ]
+        },
+        {
+          "at": 6,
+          "fetched": true,
+          "found": true,
+          "kid": "k1",
+          "published": [
+            "k1"
+          ]
+        }
+      ]
+    }
+  ],
   "jwks_fetch": {
     "cases": [
       {

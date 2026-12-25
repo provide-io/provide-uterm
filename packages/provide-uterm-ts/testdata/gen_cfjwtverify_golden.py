@@ -12,8 +12,10 @@ JWKS endpoint, and what a verified token becomes.
 **A flapping JWKS endpoint must not take down authentication.** The cache has
 a TTL, and when a refresh fails with a usable copy still held, that copy is
 served and further attempts are suppressed for a short negative TTL — so a
-known-bad endpoint is not re-hit on every request. A first-ever fetch with
-nothing to fall back on still fails, because serving nothing is not an option.
+known-bad endpoint is not re-hit on every request. A copy as old as
+``stale_max_s`` is not served any more, or a withdrawn key would be good for as
+long as its issuer is down. With nothing to fall back on a step fails, whether
+the endpoint is asked (``fetched``) or was a moment ago.
 
 **A service token is one carrying ``common_name`` and no human identity.** An
 ``email`` claim means a user token, which can never be elevated as a service
@@ -119,6 +121,11 @@ async def _cache_scenario() -> list[dict[str, Any]]:
         await step("again, inside the negative ttl", advance=1.0)
         await step("after the negative ttl, still down", advance=5.0)
         await step("after the negative ttl, recovered", advance=6.0, fail=False)
+        await step("the endpoint down again, the copy nearly as old as it may be", advance=299.0, fail=True)
+        await step("inside the negative ttl, the copy too old to serve", advance=1.0)
+        await step("after the negative ttl, nothing left to serve", advance=5.0)
+        await step("inside the negative ttl, nothing left to serve", advance=4.0)
+        await step("recovered from nothing", advance=1.0, fail=False)
     return steps
 
 
@@ -239,6 +246,7 @@ async def _build() -> dict[str, Any]:
     """Everything verification decides outside the signature check itself."""
     return {
         "cache_ttl_s": jwt_mod._JWKS_CACHE_TTL_S,
+        "stale_max_s": jwt_mod._JWKS_STALE_MAX_S,
         "negative_ttl_s": jwt_mod._JWKS_NEGATIVE_TTL_S,
         "cache_steps": await _cache_scenario(),
         "first_fetch_failure": await _first_fetch_failure(),
