@@ -20,7 +20,8 @@ through the module object so that patch keeps taking effect.
 Browser sockets reach this router only after the browser route authenticates
 and authorizes them, so the membership table is the authorized live terminal
 stream. With no output policy gate, broadcasts preserve exact gameplay screen
-semantics. A configured gate may apply role-scoped redaction. This differs from
+semantics. A configured gate may apply role-scoped redaction, to a frame held
+for a browser that is still starting up as much as to a live one. This differs from
 the public event ring/EventBus/SSE/API/MCP egress, which is always redacted at
 event commit time in :mod:`router_impl`.
 """
@@ -164,9 +165,16 @@ async def activate_browser_broadcasts(hub: Any, worker_id: str, ws: WebSocket) -
             queued.clear()
 
         for buffered in batch:
+            # A held screen is the only held frame the output policy covers, and
+            # it is redacted here rather than when it was held: the rules are for
+            # this browser's role. A policy that fails is left to end the
+            # connection, so the screen is never sent as it stands.
+            frame = buffered
+            if hub._output_policy_gate is not None and buffered.get("type") == _SNAPSHOT_FRAME_TYPE:
+                frame = await hub.redact_snapshot_for_recipient(worker_id, buffered, ws)
             try:
                 await asyncio.wait_for(
-                    ws.send_text(_encode_browser_frame(buffered)),
+                    ws.send_text(_encode_browser_frame(frame)),
                     timeout=router_impl._BROADCAST_SEND_TIMEOUT_S,
                 )
             except Exception:

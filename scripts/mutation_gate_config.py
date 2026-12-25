@@ -296,6 +296,7 @@ BRIDGE_HUB_MUTATION_TESTS: Final[tuple[str, ...]] = (
     "packages/provide-uterm-server/tests/bridge/hub/test_router_broadcast_hijack_recovery_kill.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_router_broadcast_policy_kill.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_startup_broadcast_window.py",
+    "packages/provide-uterm-server/tests/bridge/hub/test_startup_window_redaction.py",
     "packages/provide-uterm-server/tests/bridge/test_snapshot_egress_fence.py",
     "packages/provide-uterm-server/tests/bridge/test_snapshot_broadcast_trace.py",
     "packages/provide-uterm-server/tests/bridge/test_browser_quota_leak_m5.py",
