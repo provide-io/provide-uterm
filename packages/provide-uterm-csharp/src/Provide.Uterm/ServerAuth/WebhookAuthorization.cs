@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-using System.Net.Http.Headers;
 using System.Text.Json;
 using Provide.Uterm.ServerConfig;
 
@@ -16,42 +15,24 @@ namespace Provide.Uterm.ServerAuth;
 /// </summary>
 public sealed class WebhookAuthorizationProvider : IAuthorizationProvider, IDisposable
 {
-    private readonly HttpClient _http;
-    private readonly bool _ownsHttp;
+    private readonly Server.OperatorWebhook _webhook;
 
-    public string Url { get; }
-    public string Secret { get; }
-    public double TimeoutS { get; }
-    public bool RequireSignedResponse { get; }
+    public string Url => _webhook.Url;
+    public string Secret => _webhook.Secret;
+    public double TimeoutS => _webhook.TimeoutS;
+    public bool RequireSignedResponse => _webhook.RequireSignedResponse;
 
     /// <summary>Injectable clock (Unix seconds). Defaults to wall clock.</summary>
-    public Func<double> Now { get; set; } = WebhookSigning.WallClock;
-
-    public WebhookAuthorizationProvider(string url, string secret, double timeoutS = 2.0, HttpClient? httpClient = null)
+    public Func<double> Now
     {
-        Url = url;
-        Secret = secret ?? "";
-        TimeoutS = timeoutS <= 0 ? 2.0 : timeoutS;
-        RequireSignedResponse = !string.IsNullOrWhiteSpace(Secret);
-        if (httpClient is null)
-        {
-            _http = new HttpClient { Timeout = TimeSpan.FromSeconds(TimeoutS) };
-            _ownsHttp = true;
-        }
-        else
-        {
-            _http = httpClient;
-            _ownsHttp = false;
-        }
+        get => _webhook.Now;
+        set => _webhook.Now = value;
     }
 
-    public void Dispose()
-    {
-        if (_ownsHttp)
-        {
-            _http.Dispose();
-        }
-    }
+    public WebhookAuthorizationProvider(string url, string secret, double timeoutS = 2.0, HttpClient? httpClient = null) =>
+        _webhook = new Server.OperatorWebhook(url, secret, timeoutS, httpClient);
+
+    public void Dispose() => _webhook.Dispose();
 
     public bool HasCapability(Principal p, string capability) => Check(p, capability, null);
 
@@ -200,80 +181,6 @@ public sealed class WebhookAuthorizationProvider : IAuthorizationProvider, IDisp
         }
     }
 
-    private byte[]? Post(byte[] body)
-    {
-        try
-        {
-            Server.EgressGuard.AssertWebhookTargetAllowedAsync(Url).GetAwaiter().GetResult();
-            using var req = new HttpRequestMessage(HttpMethod.Post, Url)
-            {
-                Content = new ByteArrayContent(body),
-            };
-            req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
-            ApplySignedHeaders(req, body);
-
-            // Prefer SendAsync: custom HttpMessageHandler stubs typically only override
-            // SendAsync; the sync Send path throws NotSupportedException on base handlers.
-            using var resp = _http.SendAsync(req).ConfigureAwait(false).GetAwaiter().GetResult();
-            if ((int)resp.StatusCode != 200)
-            {
-                return null;
-            }
-
-            using var stream = resp.Content.ReadAsStreamAsync().ConfigureAwait(false).GetAwaiter().GetResult();
-            using var ms = new MemoryStream();
-            // Cap at 1 MiB like Go (io.LimitReader 1<<20).
-            var buffer = new byte[8192];
-            long total = 0;
-            int n;
-            while ((n = stream.Read(buffer, 0, buffer.Length)) > 0)
-            {
-                total += n;
-                if (total > 1 << 20)
-                {
-                    return null;
-                }
-
-                ms.Write(buffer, 0, n);
-            }
-
-            var raw = ms.ToArray();
-            if (!ResponseSignatureOk(raw, resp.Headers))
-            {
-                return null;
-            }
-
-            return raw;
-        }
-        catch (Exception)
-        {
-            return null;
-        }
-    }
-
-    private void ApplySignedHeaders(HttpRequestMessage req, byte[] body)
-    {
-        if (string.IsNullOrWhiteSpace(Secret))
-        {
-            return;
-        }
-
-        var ts = WebhookSigning.FormatTimestamp(Now());
-        req.Headers.TryAddWithoutValidation("X-Uterm-Timestamp", ts);
-        req.Headers.TryAddWithoutValidation("X-Uterm-Signature", WebhookSigning.BuildWebhookSignature(Secret, body, ts));
-    }
-
-    private bool ResponseSignatureOk(byte[] body, HttpResponseHeaders headers)
-    {
-        if (!RequireSignedResponse)
-        {
-            return true;
-        }
-
-        headers.TryGetValues("X-Uterm-Signature", out var sigVals);
-        headers.TryGetValues("X-Uterm-Timestamp", out var tsVals);
-        var sig = sigVals?.FirstOrDefault() ?? "";
-        var ts = tsVals?.FirstOrDefault() ?? "";
-        return WebhookSigning.VerifyWebhookSignature(Secret, body, sig, ts, WebhookSigning.DefaultMaxAgeS, Now());
-    }
+    // IAuthorizationProvider is synchronous; ASP.NET Core has no synchronization context to deadlock.
+    private byte[]? Post(byte[] body) => _webhook.PostAsync(body).GetAwaiter().GetResult();
 }

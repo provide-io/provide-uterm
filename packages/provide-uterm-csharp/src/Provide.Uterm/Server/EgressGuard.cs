@@ -107,9 +107,10 @@ public static class EgressGuard
     /// <summary>
     /// Refuse a webhook the operator configured (a policy engine) unless its URL
     /// names a host that is safe to reach. Cloud metadata never is; an internal
-    /// host may be, since a policy engine is often one.
+    /// host may be, since a policy engine is often one. Returns the addresses that
+    /// were checked, the only ones the request may be sent to.
     /// </summary>
-    internal static async Task AssertWebhookTargetAllowedAsync(string url)
+    internal static async Task<IPAddress[]> AssertWebhookTargetAllowedAsync(string url)
     {
         var host = Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.DnsSafeHost : "";
         if (host.Length == 0)
@@ -138,6 +139,8 @@ public static class EgressGuard
         {
             throw new InvalidOperationException($"webhook target '{url}' resolves to a blocked metadata address");
         }
+
+        return addresses;
     }
 
     private static void CheckIp(IPAddress ip, string host, bool blockPrivate)
