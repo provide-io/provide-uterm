@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import secrets
 import time
 import uuid
@@ -19,14 +20,16 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from provide.uterm.cloudflare.cf_types import Response, json_response
-    from provide.uterm.cloudflare.state.registry import entry_has_digest_of
+    from provide.uterm.cloudflare.state.registry import entry_has_digest_of, kv_text
 else:
     try:
         from provide.uterm.cloudflare.cf_types import Response, json_response
-        from provide.uterm.cloudflare.state.registry import entry_has_digest_of
+        from provide.uterm.cloudflare.state.registry import entry_has_digest_of, kv_text
     except ImportError:  # pragma: no cover
         from cf_types import Response, json_response  # type: ignore[import-not-found,no-redef]
-        from state.registry import entry_has_digest_of  # type: ignore[import-not-found,no-redef]
+        from state.registry import entry_has_digest_of, kv_text  # type: ignore[import-not-found,no-redef]
+
+logger = logging.getLogger(__name__)
 
 _TUNNEL_INVITE_TTL_S = 300
 _INVITE_DIGESTS = ("share_invite_hash", "control_invite_hash")
@@ -209,13 +212,13 @@ async def handle_tunnel_revoke_tokens(
     if kv is None:
         return json_response({"error": "SESSION_REGISTRY not configured"}, status=500)
     try:
-        raw = await kv.get(f"session:{tunnel_id}")
+        raw = await kv_text(kv, f"session:{tunnel_id}")
     except Exception:
         return None
     if raw is None:
         return json_response({"error": "not found"}, status=404)
     try:
-        entry = json.loads(str(raw))
+        entry = json.loads(raw)
     except (json.JSONDecodeError, TypeError):
         return json_response({"error": "corrupt entry"}, status=500)
     if not _principal_can_manage_tunnel(principal, entry):
@@ -245,13 +248,13 @@ async def handle_tunnel_rotate_tokens(
     if kv is None:
         return json_response({"error": "SESSION_REGISTRY not configured"}, status=500)
     try:
-        raw = await kv.get(f"session:{tunnel_id}")
+        raw = await kv_text(kv, f"session:{tunnel_id}")
     except Exception:
         return None
     if raw is None:
         return json_response({"error": "not found"}, status=404)
     try:
-        entry = json.loads(str(raw))
+        entry = json.loads(raw)
     except (json.JSONDecodeError, TypeError):
         return json_response({"error": "corrupt entry"}, status=500)
     if not _principal_can_manage_tunnel(principal, entry):
@@ -300,13 +303,13 @@ async def resolve_share_context(
     if kv is None:
         return None
     try:
-        raw = await kv.get(f"session:{tunnel_id}")
+        raw = await kv_text(kv, f"session:{tunnel_id}")
     except Exception:
         return None
     if raw is None:
         return None
     try:
-        session = json.loads(str(raw))
+        session = json.loads(raw)
     except (json.JSONDecodeError, TypeError):
         return None
 

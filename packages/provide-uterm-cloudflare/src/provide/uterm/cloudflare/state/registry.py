@@ -28,6 +28,16 @@ def is_described(entry: dict[str, Any]) -> bool:
     return bool(entry.get("visibility"))
 
 
+async def kv_text(kv: Any, key: str) -> str | None:
+    """What is stored under *key*, or ``None``.
+
+    At the edge a key that is not there gives JavaScript's ``null``, which is an
+    object of its own in Python and not ``None``. It is only falsy.
+    """
+    raw = await kv.get(key)
+    return str(raw) if raw else None
+
+
 async def update_kv_session(
     env: Any,
     worker_id: str,
@@ -112,14 +122,14 @@ async def _read_entry(kv: Any, key: str) -> dict[str, Any] | None:
     alarm writes the status. A document that is corrupt has none to lose.
     """
     try:
-        raw = await kv.get(key)
+        raw = await kv_text(kv, key)
     except Exception as exc:
         logger.warning("kv get %s failed, its status is not written: %s", key, exc)
         return None
     if raw is None:
         return {}
     try:
-        data = json.loads(str(raw))
+        data = json.loads(raw)
     except (json.JSONDecodeError, TypeError):
         return {}
     return data if isinstance(data, dict) else {}
@@ -132,8 +142,8 @@ async def get_kv_session(env: Any, worker_id: str) -> dict[str, Any] | None:
         return None
     key = f"{_KV_PREFIX}{worker_id}"
     try:
-        raw = await kv.get(key)
-        return json.loads(raw) if raw else None
+        raw = await kv_text(kv, key)
+        return json.loads(raw) if raw is not None else None
     except Exception as exc:
         logger.debug("kv get %s failed: %s", key, exc)
         return None
@@ -151,8 +161,8 @@ async def entry_has_digest_of(env: object, session_id: str, secret: str, digests
     if kv is None:
         return False
     try:
-        raw = await kv.get(f"session:{session_id}")
-        entry: Any = json.loads(str(raw)) if raw is not None else {}
+        raw = await kv_text(kv, f"session:{session_id}")
+        entry: Any = json.loads(raw) if raw is not None else {}
     except Exception:
         return True
     return isinstance(entry, dict) and any(verify_token(secret, str(entry.get(name) or "")) for name in digests)
@@ -223,8 +233,8 @@ async def list_kv_sessions(env: Any) -> list[dict[str, Any]]:
         if not key_name:
             continue
         try:
-            raw = await kv.get(key_name)
-            if raw:
+            raw = await kv_text(kv, key_name)
+            if raw is not None:
                 entry = json.loads(raw)
                 if isinstance(entry, dict):
                     sessions.append(_public_session_row(entry))

@@ -26,20 +26,20 @@ if TYPE_CHECKING:
     from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
     from provide.uterm.cloudflare.cf_types import CFWebSocket, DurableObject
     from provide.uterm.cloudflare.config import CloudflareConfig
-    from provide.uterm.cloudflare.state.registry import is_described
+    from provide.uterm.cloudflare.state.registry import is_described, kv_text
     from provide.uterm.cloudflare.state.store import SqliteStateStore
 else:
     try:
         from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
         from provide.uterm.cloudflare.cf_types import CFWebSocket, DurableObject
         from provide.uterm.cloudflare.config import CloudflareConfig
-        from provide.uterm.cloudflare.state.registry import is_described
+        from provide.uterm.cloudflare.state.registry import is_described, kv_text
         from provide.uterm.cloudflare.state.store import SqliteStateStore
     except Exception:  # pragma: no cover
         from bridge.hijack import HijackCoordinator
         from cf_types import CFWebSocket, DurableObject
         from config import CloudflareConfig
-        from state.registry import is_described
+        from state.registry import is_described, kv_text
         from state.store import SqliteStateStore
 
 from .auth import _AuthMixin
@@ -218,8 +218,8 @@ class SessionRuntime(
         if kv is None:
             return None
         try:
-            raw = await kv.get(f"session:{self.worker_id}")
-            entry = json.loads(str(raw)) if raw is not None else None
+            raw = await kv_text(kv, f"session:{self.worker_id}")
+            entry = json.loads(raw) if raw is not None else None
         except Exception as exc:
             logger.warning("registry entry unreadable worker_id=%s: %s", self.worker_id, exc)
             self._registry_unreadable = True

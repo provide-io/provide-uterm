@@ -27,6 +27,16 @@ WORKER_BEARER = "the-bearer-every-worker-of-the-deployment-has"
 ORIGIN = "https://uterm.example.test"
 
 
+class JsNull:
+    """JavaScript's ``null``, which Pyodide does not turn into ``None``."""
+
+    def __bool__(self) -> bool:
+        return False
+
+    def __repr__(self) -> str:
+        return "jsnull"
+
+
 class Registry:
     """The fleet registry, that can fail to answer."""
 
@@ -35,11 +45,11 @@ class Registry:
         self.fails = False
         self.reads = 0
 
-    async def get(self, key: str) -> str | None:
+    async def get(self, key: str) -> str | JsNull:
         self.reads += 1
         if self.fails:
             raise RuntimeError("the registry is out of reach")
-        return self.data.get(key)
+        return self.data.get(key, JsNull())
 
     async def put(self, key: str, value: str) -> None:
         self.data[key] = value

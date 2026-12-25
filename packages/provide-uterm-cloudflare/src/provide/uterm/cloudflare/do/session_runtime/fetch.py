@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from provide.uterm.cloudflare.cf_types import Response
     from provide.uterm.cloudflare.contracts import RuntimeProtocol
     from provide.uterm.cloudflare.do.ushell import init_ushell
-    from provide.uterm.cloudflare.state.registry import update_kv_session
+    from provide.uterm.cloudflare.state.registry import kv_text, update_kv_session
 else:
     try:
         from provide.uterm.cloudflare.api._cross_site import is_cross_site
@@ -45,14 +45,14 @@ else:
         from provide.uterm.cloudflare.auth.jwt import extract_bearer_or_cookie
         from provide.uterm.cloudflare.cf_types import Response
         from provide.uterm.cloudflare.do.ushell import init_ushell
-        from provide.uterm.cloudflare.state.registry import update_kv_session
+        from provide.uterm.cloudflare.state.registry import kv_text, update_kv_session
     except Exception:  # pragma: no cover
         from api._cross_site import is_cross_site  # type: ignore[import-not-found,no-redef]
         from api.http_routes import route_http  # type: ignore[import-not-found,no-redef]
         from auth.jwt import extract_bearer_or_cookie  # type: ignore[import-not-found,no-redef]
         from cf_types import Response  # type: ignore[import-not-found]
         from do.ushell import init_ushell  # type: ignore[import-not-found,no-redef]
-        from state.registry import update_kv_session  # type: ignore[import-not-found,no-redef]
+        from state.registry import kv_text, update_kv_session  # type: ignore[import-not-found,no-redef]
 
 logger = logging.getLogger(__name__)
 tracer = get_tracer(__name__)
@@ -115,8 +115,8 @@ class _FetchMixin:
             if kv is None:
                 return Response.json({"error": "not_found"}, status=404)
             try:
-                raw = await kv.get(f"session:{self.worker_id}")
-                session = json.loads(str(raw)) if raw is not None else None
+                raw = await kv_text(kv, f"session:{self.worker_id}")
+                session = json.loads(raw) if raw is not None else None
             except Exception:
                 session = None
             if not isinstance(session, dict):
