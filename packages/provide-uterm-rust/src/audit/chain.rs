@@ -121,7 +121,18 @@ impl AuditChain {
         self.checkpoint()
     }
 
+    /// Where the log ends. Raises the alarm if it is not as it was left.
     fn read(&self) -> Result<Head, AuditChainError> {
+        let (head, alarm) = self.verified()?;
+        if let Some(alarm) = alarm {
+            super::log().error(&format!("audit_chain_integrity_alarm {}", alarm.detail));
+            announce(&alarm, self.clock.wall());
+        }
+        Ok(head)
+    }
+
+    /// Where the log ends, and the alarm to raise about it.
+    fn verified(&self) -> Result<(Head, Option<AuditEvent>), AuditChainError> {
         let known = match self.engine.as_ref().map(|engine| engine.audit_head()) {
             Some(Ok(head)) => head,
             Some(Err(error)) => {
@@ -138,32 +149,29 @@ impl AuditChain {
         });
         let result = verify_audit_log(&self.path, known.as_ref())?;
         // No log and nothing known of one is a first start.
-        if !result.ok && (known.is_some() || self.path.exists()) {
+        let is_alarming = !result.ok && (known.is_some() || self.path.exists());
+        let alarm = is_alarming.then(|| {
             let reason = result.reason.as_deref().unwrap_or_default();
-            super::log().error(&format!(
-                "audit_chain_integrity_alarm reason={reason:?} first_bad_seq={:?}",
-                result.first_bad_seq
-            ));
             let bad = result.first_bad_seq.and_then(|seq| i64::try_from(seq).ok());
-            let alarm = AuditEvent {
+            AuditEvent {
                 action: "audit.chain_integrity_alarm".to_owned(),
                 principal: String::new(),
                 session_id: String::new(),
                 source_ip: String::new(),
                 detail: json!({"reason": reason, "first_bad_seq": bad}),
-            };
-            announce(&alarm, self.clock.wall());
-        }
+            }
+        });
         // Where the file ends, whatever was known: the records to come must
         // follow the last one there is.
         let seq = result.head_seq.and_then(|seq| i64::try_from(seq).ok());
-        Ok(match seq.zip(result.head_hash) {
+        let head = match seq.zip(result.head_hash) {
             Some((seq, hash)) => Head { seq, hash },
             None => Head {
                 seq: 0,
                 hash: GENESIS_HASH.to_owned(),
             },
-        })
+        };
+        Ok((head, alarm))
     }
 
     /// Appends a record and waits until it is on disk.
