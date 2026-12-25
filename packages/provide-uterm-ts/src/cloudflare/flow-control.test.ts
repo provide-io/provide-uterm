@@ -43,6 +43,14 @@ interface FlowGolden {
     recovered: { all_active_congested: boolean; decision: string; paused: boolean };
   };
   recovered: { before: string[]; after: string[]; again: string[] };
+  let_go: {
+    on_the_boundary: { decision: string; is_congested: boolean };
+    past_it: { decision: string; is_congested: boolean };
+    recovered: string[];
+    after_more: { is_congested: boolean; recovered: string[] };
+    speaks_again: boolean;
+  };
+  wake: { in_flight: number; then_congested: boolean };
   forget: { before: FlowState; after: FlowState; forget_unknown_raises: boolean };
   decisions: Array<{ name: string; decision: string | null; paused: boolean }>;
 }
@@ -118,13 +126,30 @@ describe("a browser that has gone quiet", () => {
     expect(subject.decide(now)).toBeUndefined();
   });
 
-  it("counts up to and including the grace window", () => {
+  it("is sent everything again past the grace window, after a screen", () => {
     // A browser exactly at the limit has not yet gone quiet.
     const subject = controller();
-    subject.onSent("stuck", HIGH + 1);
-    subject.onAck("stuck", 0, 0.0);
-    expect(subject.allActiveCongested(GRACE)).toBe(golden.silent_client.on_the_boundary);
-    expect(subject.allActiveCongested(GRACE + 0.001)).toBe(golden.silent_client.just_past_the_boundary);
+    const look = (now: number) => ({ decision: subject.decide(now), is_congested: subject.isCongested("a") });
+    subject.onSent("a", HIGH + 1);
+    subject.onAck("a", 0, 0);
+    expect(look(GRACE)).toEqual(golden.let_go.on_the_boundary);
+    expect(look(GRACE + 1)).toEqual(golden.let_go.past_it);
+    expect([...subject.takeRecovered()]).toEqual(golden.let_go.recovered);
+    subject.onSent("a", HIGH);
+    expect({ is_congested: subject.isCongested("a"), recovered: [...subject.takeRecovered()] }).toEqual(
+      golden.let_go.after_more,
+    );
+    // It speaks again, and is as far behind as it was.
+    subject.onAck("a", 1, GRACE + 2);
+    expect(subject.isCongested("a")).toBe(golden.let_go.speaks_again);
+  });
+
+  it("misses nothing if it kept up until then", () => {
+    const subject = controller();
+    subject.onSent("a", 10);
+    subject.onAck("a", 10, 0);
+    subject.decide(GRACE + 1);
+    expect([...subject.takeRecovered()]).toEqual([]);
   });
 
   it("never pauses a session where nobody has acknowledged at all", () => {
@@ -137,12 +162,22 @@ describe("a browser that has gone quiet", () => {
     expect(subject.maxInflight(1.0)).toBe(golden.no_ackers.max_inflight);
   });
 
-  it("still marks it congested for its own frames", () => {
-    // Congestion decides whether droppable frames are sent to *that* browser,
-    // which is a separate question from whether the producer should pause.
+  it("is spared nothing if it never said a word", () => {
+    // Nobody could tell when it has caught up, and needs a fresh screen.
     const subject = controller();
     subject.onSent("a", HIGH * 10);
     expect(subject.isCongested("a")).toBe(golden.no_ackers.is_congested);
+  });
+});
+
+describe("a browser that was there before the runtime was", () => {
+  it("was sent at least what it says it has read", () => {
+    const subject = controller();
+    subject.onSent("a", 100);
+    subject.onAck("a", 50_000, 1);
+    expect(subject.maxInflight(1)).toBe(golden.wake.in_flight);
+    subject.onSent("a", HIGH + 1);
+    expect(subject.isCongested("a")).toBe(golden.wake.then_congested);
   });
 });
 

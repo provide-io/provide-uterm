@@ -168,10 +168,11 @@ export class Deployment {
   }
 }
 
-/** A session with a worker, and nothing said yet. */
+/** A session with a worker, and nothing said since it was told whether to wait. */
 export async function hosted(settings: Record<string, unknown> = {}) {
   const app = new Deployment("s1", settings);
   const worker = await app.worker();
+  worker.take();
   return { app, worker };
 }
 

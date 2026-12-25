@@ -173,7 +173,7 @@ const analyze: SessionHandler = async (asked) => {
   const { session } = asked;
   const { state } = session;
   state.analysis = undefined;
-  if (!(await session.controlWorker("analyze", "", 0))) {
+  if (!session.requestAnalysis()) {
     throw new Refusal(409, "no_worker");
   }
   await pollUntil(() => state.analysis !== undefined, ANALYSIS_TIMEOUT_MS, ANALYSIS_POLL_MS);

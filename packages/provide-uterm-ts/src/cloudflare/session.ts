@@ -32,7 +32,7 @@ import {
   socketKind,
 } from "./attachment.ts";
 import type { CloudflareConfig } from "./config.ts";
-import { FlowController, PAUSE } from "./flow-control.ts";
+import { FlowController, type FlowDecision, PAUSE, RESUME } from "./flow-control.ts";
 import { KV_REFRESH_S, updateKvSession } from "./registry.ts";
 import { SessionEntry } from "./session-entry.ts";
 import { broadcastHijackState, type HijackStateInput, hijackStateFrame } from "./session-io.ts";
@@ -48,7 +48,14 @@ import { SocketRegistry, wsKey } from "./socket-registry.ts";
 import type { SessionEvent } from "./store.ts";
 import { frameForTunnel } from "./tunnel-socket.ts";
 import { WebhookDeliveries } from "./webhook-delivery.ts";
-import { type DurableObjectContext, monotonicNow, type RuntimeSocket, type WorkerEnv, wallNow } from "./workerd.ts";
+import {
+  type DurableObjectContext,
+  monotonicNow,
+  type RuntimeSocket,
+  sleep,
+  type WorkerEnv,
+  wallNow,
+} from "./workerd.ts";
 import { frameForWire } from "./ws-send.ts";
 
 /** How many random bytes a resume token is made of. */
@@ -88,6 +95,8 @@ export class Session {
   /** Sockets that left, which the runtime may go on listing. */
   readonly #gone = new WeakSet<RuntimeSocket>();
   readonly #limits = new WeakMap<RuntimeSocket, BrowserLimits>();
+  /** Whether somebody looks after a worker that waits. */
+  #watching = false;
   #turn: Promise<unknown> = Promise.resolve();
   #registryWrites: Promise<void> = Promise.resolve();
 
@@ -310,6 +319,10 @@ export class Session {
         case "send_hijack_state":
           this.send(socket, { ...this.hijackState(socket) });
           break;
+        case "tell_worker_flow":
+          // What it was told before may hold no longer.
+          this.#tellFlow(this.flow.paused ? PAUSE : RESUME);
+          break;
         case "broadcast_browsers":
           this.broadcast(action.frame);
           break;
@@ -352,6 +365,8 @@ export class Session {
       });
     }
     this.registry.remove(socket);
+    // It may have been the one that the worker was waiting for.
+    this.applyFlow();
   }
 
   /** Make this the worker that is listened to, in the place of any other. */
@@ -438,9 +453,12 @@ export class Session {
 
   /** Send every browser a frame, as far as they keep up. */
   broadcast(frame: Record<string, unknown>, except?: RuntimeSocket): void {
+    // Who gets output again needs the screen first, to which this is added.
+    this.applyFlow();
     const message = frameForWire(frame);
-    if (message.length > this.config.limits.max_buffer_bytes) {
-      console.warn(`frame of ${message.length} is over the buffer limit worker_id=${this.state.workerId}`);
+    const size = Buffer.byteLength(message);
+    if (size > this.config.limits.max_buffer_bytes) {
+      console.warn(`frame of ${size} bytes is over the buffer limit worker_id=${this.state.workerId}`);
       return;
     }
     for (const socket of this.browsers) {
@@ -458,20 +476,50 @@ export class Session {
   applyFlow(): void {
     const decision = this.flow.decide(monotonicNow());
     if (decision !== undefined) {
-      this.sendWorker({
-        type: "control",
-        action: decision === PAUSE ? "flow_pause" : "flow_resume",
-        ts: wallNow(),
-      });
+      this.#tellFlow(decision);
     }
-    if (this.flow.takeRecovered().size > 0) {
-      this.requestSnapshot();
+    if (this.flow.paused && !this.#watching) {
+      // The object stays awake for as long as this waits.
+      void this.#watchFlow();
     }
+    const recovered = this.flow.takeRecovered();
+    if (recovered.size === 0) {
+      return;
+    }
+    // What is known of the screen, which for a tunnel is all there is. The
+    // worker is asked for how it is now.
+    const { snapshot } = this.state;
+    for (const socket of snapshot === undefined ? [] : this.browsers) {
+      if (recovered.has(wsKey(socket))) {
+        this.send(socket, snapshot as Record<string, unknown>);
+      }
+    }
+    this.requestSnapshot();
+  }
+
+  /** Tell the worker whether to wait. */
+  #tellFlow(decision: NonNullable<FlowDecision>): void {
+    this.sendWorker({ type: "control", action: decision === PAUSE ? "flow_pause" : "flow_resume", ts: wallNow() });
+  }
+
+  /** Look again while the worker waits: it says nothing then, and nor does who fell silent. */
+  async #watchFlow(): Promise<void> {
+    this.#watching = true;
+    while (this.flow.paused) {
+      await sleep(this.config.limits.backpressure_ack_grace_s * 1000);
+      this.applyFlow();
+    }
+    this.#watching = false;
   }
 
   /** Ask the worker for the whole screen. */
   requestSnapshot(): void {
     this.sendWorker({ type: "snapshot_req", req_id: crypto.randomUUID(), ts: wallNow() });
+  }
+
+  /** Ask the worker what it makes of the screen. @returns Whether there is one that was asked. */
+  requestAnalysis(): boolean {
+    return this.sendWorker({ type: "analyze_req", req_id: crypto.randomUUID(), ts: wallNow() });
   }
 
   /** Record what the worker said, and pass it on to whoever is watching or asked for it. */
@@ -502,12 +550,8 @@ export class Session {
     return false;
   }
 
-  /** Have the worker pause, step, go on, or say what it makes of the screen. */
-  async controlWorker(
-    action: "pause" | "step" | "resume" | "analyze",
-    owner: string,
-    leaseS: number,
-  ): Promise<boolean> {
+  /** Have the worker pause, step or go on. */
+  async controlWorker(action: "pause" | "step" | "resume", owner: string, leaseS: number): Promise<boolean> {
     return this.sendWorker(controlFrame(action, owner, leaseS));
   }
 

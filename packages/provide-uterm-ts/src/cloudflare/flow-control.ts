@@ -14,6 +14,11 @@
  * have consumed. Each reports a cumulative byte count, and what is in flight
  * is what was sent minus what was acknowledged.
  *
+ * Saying so is an offer: a browser that does is spared output while it is
+ * behind. One that never did, or has gone silent, is sent everything, as every
+ * browser is by the hosted server, and never pauses the producer. See
+ * `docs/ard-cloudflare-backpressure.md`.
+ *
  * Pure logic: the session runtime wires it into the broadcast and
  * acknowledgement paths.
  */
@@ -74,9 +79,15 @@ export class FlowController {
    * Only ever forwards. These are cumulative counts, so a stale or replayed
    * one carrying a lower number must not rewind what a browser is known to
    * have consumed — that would invent congestion that is not there.
+   *
+   * A browser counts from when it connected, and this from when the runtime
+   * started, which may be a hibernation later. Nobody can have consumed more
+   * than was sent, so that much was sent at least.
    */
   onAck(wsId: string, ackedBytes: number, now: number): void {
-    this.#acked.set(wsId, Math.max(this.#acked.get(wsId) ?? 0, ackedBytes));
+    const acked = Math.max(this.#acked.get(wsId) ?? 0, ackedBytes);
+    this.#acked.set(wsId, acked);
+    this.#sent.set(wsId, Math.max(this.#sent.get(wsId) ?? 0, acked));
     this.#lastAck.set(wsId, now);
     this.#refreshCongestion(wsId);
   }
@@ -135,6 +146,17 @@ export class FlowController {
     return best;
   }
 
+  /** Treat a browser that says nothing any more as one that never did. */
+  #letSilentGo(now: number): void {
+    for (const wsId of [...this.#lastAck.keys()].filter((id) => !this.#isActive(id, now))) {
+      this.#lastAck.delete(wsId);
+      if (this.isCongested(wsId)) {
+        this.#congested.delete(wsId);
+        this.#recovered.add(wsId);
+      }
+    }
+  }
+
   /**
    * Update one browser's sticky congestion.
    *
@@ -143,6 +165,9 @@ export class FlowController {
    * threshold, pausing and resuming on every frame.
    */
   #refreshCongestion(wsId: string): void {
+    if (!this.#lastAck.has(wsId)) {
+      return;
+    }
     const inflight = this.#inflight(wsId);
     if (this.#congested.get(wsId) !== true) {
       if (inflight > this.#highWater) {
@@ -183,6 +208,7 @@ export class FlowController {
    * told to pause repeatedly while it already is.
    */
   decide(now: number): FlowDecision {
+    this.#letSilentGo(now);
     const congested = this.allActiveCongested(now);
     if (!this.#paused && congested) {
       this.#paused = true;

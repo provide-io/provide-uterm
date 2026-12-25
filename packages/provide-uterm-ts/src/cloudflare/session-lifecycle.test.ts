@@ -221,6 +221,7 @@ describe("a socket arriving", () => {
   it("announces a worker and marks it connected", () => {
     expect(onSocketOpen(openState({ role: "worker" }))).toEqual([
       { kind: "activate_worker_socket", accepted: true },
+      { kind: "tell_worker_flow" },
       {
         kind: "broadcast_worker_frame",
         frame: { type: "worker_connected", worker_id: golden.worker_id, ts: golden.fixed_ts },

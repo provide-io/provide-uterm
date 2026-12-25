@@ -507,7 +507,7 @@ describe("an analysis", () => {
     await app.say(worker, { type: "analysis", formatted: "old" });
     const asked = as(app, ANN, "POST", "/analyze");
     await heard(worker);
-    expect(worker.take()).toEqual([{ type: "control", action: "analyze", owner: "", lease_s: 0, ts: START }]);
+    expect(worker.take()).toEqual([{ type: "analyze_req", req_id: expect.any(String), ts: START }]);
     await app.say(worker, { type: "analysis", formatted: "" });
     await vi.advanceTimersByTimeAsync(400);
     await app.say(worker, { type: "analysis", formatted: "new" });

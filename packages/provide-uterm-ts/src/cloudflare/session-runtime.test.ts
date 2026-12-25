@@ -324,6 +324,7 @@ describe("a worker", () => {
     const second = await app.worker();
     expect(second.take()).toEqual([
       { type: "control", action: "pause", owner: "browser", lease_s: 40, ts: START + 20 },
+      { type: "control", action: "flow_resume", ts: START + 20 },
     ]);
   });
 
@@ -383,6 +384,7 @@ describe("a plain terminal", () => {
     await app.say(worker, { type: "snapshot", screen: "$ ls", ts: 1 });
     const raw = await app.connect("/ws/raw/s1/term", { token: WORKER_TOKEN });
     expect(raw.sent.splice(0)).toEqual(["$ ls"]);
+    worker.take();
     await app.say(worker, "file\r\n");
     await app.say(worker, { type: "snapshot", screen: "$ ", ts: 2 });
     await app.say(worker, { type: "analysis", formatted: "a prompt", ts: 2 });
@@ -399,6 +401,7 @@ describe("a plain terminal", () => {
     const app = new Deployment("s1", { MAX_WS_MESSAGE_BYTES: "1024" });
     const worker = await app.worker();
     const raw = await app.connect("/ws/raw/s1/term", { token: WORKER_TOKEN });
+    worker.take();
     await app.say(raw, "\u00e9".repeat(512));
     expect(worker.take()).toHaveLength(1);
     await app.say(raw, "\u00e9".repeat(513));
