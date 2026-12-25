@@ -127,6 +127,7 @@ func hostKeyCallback(o SSHOptions) (ssh.HostKeyCallback, error) {
 // authMethods assembles the auth methods from the options (key then password).
 func authMethods(o SSHOptions) ([]ssh.AuthMethod, error) {
 	var methods []ssh.AuthMethod
+	var signers []ssh.Signer
 	if len(o.Key.PrivateKeyPEM) > 0 {
 		var signer ssh.Signer
 		var err error
@@ -138,7 +139,11 @@ func authMethods(o SSHOptions) ([]ssh.AuthMethod, error) {
 		if err != nil {
 			return nil, fmt.Errorf("ssh: parse private key: %w", err)
 		}
-		methods = append(methods, ssh.PublicKeys(signer))
+		signers = append(signers, signer)
+	}
+	signers = append(signers, o.Signers...)
+	if len(signers) > 0 {
+		methods = append(methods, ssh.PublicKeys(signers...))
 	}
 	if o.Password != "" {
 		methods = append(methods, ssh.Password(o.Password))

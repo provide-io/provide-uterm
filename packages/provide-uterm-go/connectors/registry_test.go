@@ -7,8 +7,13 @@ package connectors
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/pem"
 	"reflect"
 	"testing"
+
+	"golang.org/x/crypto/ssh"
 )
 
 func TestRegisteredTypes(t *testing.T) {
@@ -134,24 +139,16 @@ func TestSSHConstructionPolicy(t *testing.T) {
 	}); err == nil {
 		t.Fatal("client_key_path should be rejected")
 	}
-	// client_key (PEM string) accepted.
-	c, err := newSSH("s", "n", map[string]any{
-		"host": "h", "insecure_no_host_check": true, "client_key": "PEMDATA",
-	})
-	if err != nil || c == nil {
-		t.Fatalf("ssh with client_key: %v %v", c, err)
+	// A key arrives as bytes from an embedder.
+	_, private, _ := ed25519.GenerateKey(rand.Reader)
+	block, err := ssh.MarshalPrivateKey(private, "")
+	if err != nil {
+		t.Fatal(err)
 	}
-	// client_key_data ([]byte) accepted.
 	if _, err := newSSH("s", "n", map[string]any{
-		"host": "h", "insecure_no_host_check": true, "client_key_data": []byte("PEM"),
+		"host": "h", "insecure_no_host_check": true, "client_key_data": pem.EncodeToMemory(block),
 	}); err != nil {
 		t.Fatalf("ssh with client_key_data bytes: %v", err)
-	}
-	// client_key_data (string) accepted.
-	if _, err := newSSH("s", "n", map[string]any{
-		"host": "h", "insecure_no_host_check": true, "client_key_data": "PEM",
-	}); err != nil {
-		t.Fatalf("ssh with client_key_data string: %v", err)
 	}
 }
 

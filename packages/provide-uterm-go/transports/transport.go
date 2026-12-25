@@ -14,6 +14,8 @@ import (
 	"errors"
 	"net/http"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 )
 
 // Common transport defaults, mirroring the Python TelnetTransport constructor
@@ -75,6 +77,8 @@ type SSHOptions struct {
 	Password string
 	// Key enables public-key auth when PrivateKeyPEM is non-empty.
 	Key SSHKeyAuth
+	// Signers are further, already parsed client keys, offered after Key.
+	Signers []ssh.Signer
 	// KnownHostsFiles are OpenSSH known_hosts files used for host-key
 	// verification. When empty and InsecureSkipHostKeyVerify is false, Connect
 	// fails closed rather than trusting an unknown host.
