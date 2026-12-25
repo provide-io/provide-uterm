@@ -7,3 +7,4 @@
 
 export * from "./chain.ts";
 export * from "./startup.ts";
+export * from "./writer.ts";

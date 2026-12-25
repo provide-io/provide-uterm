@@ -4,7 +4,8 @@
 //
 
 import { describe, expect, it } from "vitest";
-import { appendCapped, PtyConnector, QUEUE_CAP, spawnNodePty } from "./index.ts";
+import type { Logger } from "../telemetry/index.ts";
+import { appendCapped, INPUT_CAP, PtyConnector, QUEUE_CAP, spawnNodePty } from "./index.ts";
 
 /** Poll until `predicate` holds, or give up. A real child takes real time. */
 async function until(predicate: () => boolean, attempts = 200): Promise<boolean> {
@@ -157,6 +158,42 @@ describe("a real pseudo-terminal", () => {
     });
     await backend.close();
     expect(seen).toContain("marker-value");
+  });
+
+  /** A program that has said `go`, and does `then` with the terminal passing on every byte. */
+  async function raw(then: string, more: { logger?: Logger } = {}) {
+    const backend = await spawnNodePty({
+      command: "/bin/sh",
+      args: ["-c", `stty raw -echo; echo go; ${then}`],
+      ...more,
+    });
+    let seen = "";
+    const shows = (text: string) =>
+      until(() => {
+        seen += new TextDecoder().decode(backend.read());
+        return seen.includes(text);
+      });
+    await shows("go");
+    return { backend, shows };
+  }
+
+  it("takes in a paste far larger than a terminal holds", async () => {
+    const { backend, shows } = await raw("sleep 0.2; head -c 100000 | wc -c");
+    backend.write(new TextEncoder().encode("p".repeat(99_999)));
+    backend.write(new TextEncoder().encode("q"));
+    expect(await shows("100000")).toBe(true);
+    await backend.close();
+  });
+
+  it("drops what does not fit in front of a program that reads nothing, and says so", async () => {
+    const said: unknown[][] = [];
+    const logger = { warn: (...line: unknown[]) => said.push(line) } as unknown as Logger;
+    const { backend } = await raw("sleep 5", { logger });
+    backend.write(new Uint8Array(INPUT_CAP).fill(97));
+    expect(said).toEqual([]);
+    backend.write(new Uint8Array(INPUT_CAP).fill(97));
+    expect(said).toEqual([[{ pid: backend.pid, bytes: INPUT_CAP }, "pty_input_dropped"]]);
+    await backend.close();
   });
 
   it("hands over each chunk once", async () => {

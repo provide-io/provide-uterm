@@ -30,8 +30,9 @@
 
 import { ANONYMOUS_SUBJECT } from "../serverauth/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
+import { type AuditChainSettings, AuditLog } from "./audit-log.ts";
 import { EventStreams } from "./event-streams.ts";
-import { type AppServices, type FeatureRoute, refusal } from "./feature.ts";
+import { type AppServices, type FeatureRoute, refusal, type Stop } from "./feature.ts";
 import { FEATURES } from "./features.ts";
 import { healthReport, livenessReport, readinessReport } from "./health.ts";
 import type { RecordingAccess } from "./recording-routes.ts";
@@ -68,6 +69,8 @@ export interface ServerAppOptions {
   now?: (() => number) | undefined;
   /** Where audit records go. The runtime's own logger unless one is supplied. */
   logger?: Logger | undefined;
+  /** The audit chain to write them to as well, if one is kept. */
+  auditChain?: AuditChainSettings | undefined;
   /** The pages besides this server's own that may open a WebSocket: `server.allowed_origins`. */
   allowedOrigins?: readonly string[] | undefined;
   /** Let anybody the server knows watch a worker that has no session: `auth.allow_adhoc_browser_observers`. */
@@ -96,12 +99,13 @@ export interface ServerApp {
    */
   upgrade(request: Request, clientAddress?: string): Promise<Response | SocketHandler>;
   /**
-   * Begin what is done in the background, once something serves the application.
+   * Begin what is done in the background, before anything serves the application.
    *
    * @returns What ends it: from then on the application is not ready, and the
    *   promise resolves when nothing is left running.
+   * @throws {Error} When a part of it cannot begin. Nothing is left running then.
    */
-  start(): () => Promise<void>;
+  start(): Promise<Stop>;
   /**
    * Whether startup finished.
    *
@@ -149,6 +153,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   const revocations = new ShareViewerRevocations();
   const services: AppServices = {
     ...options,
+    audit: new AuditLog(options.logger, options.now),
     revocations,
     streams: new EventStreams(options.hub.maxConnectionsPerPrincipal),
     clock: options.now ?? (() => Date.now() / 1000),
@@ -236,12 +241,21 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     return socket.open(services, { request, url, params, principal, clientAddress });
   }
 
-  function start(): () => Promise<void> {
-    const stops = FEATURES.flatMap(({ services: begin = [] }) => begin.map((one) => one(services)));
-    return async () => {
+  async function start(): Promise<Stop> {
+    const stops: Stop[] = [];
+    const stop = async () => {
       app.ready = false;
-      await Promise.all(stops.map((stop) => stop()));
+      await Promise.all(stops.map((one) => one()));
     };
+    try {
+      for (const begin of FEATURES.flatMap(({ services: all = [] }) => all)) {
+        stops.push(await begin(services));
+      }
+    } catch (error) {
+      await stop();
+      throw error;
+    }
+    return stop;
   }
 
   return {

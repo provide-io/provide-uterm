@@ -32,6 +32,7 @@ import { encodeWorkerFrame } from "./frames.ts";
 import type { Connection, HijackSession, WorkerTermState } from "./models.ts";
 import { type OutputRecipient, type OutputRules, redactEventsForRecipient } from "./output-redaction.ts";
 import type { WorkerRegistry } from "./registry.ts";
+import { WORKER_SEND_TIMEOUT_S, withTimeout } from "./router.ts";
 
 /** Shortest dashboard lease the hub will grant, in seconds. */
 export const DASHBOARD_LEASE_MIN_SECONDS = 1;
@@ -218,15 +219,14 @@ export class HijackLeaseManager {
     try {
       // Phase 2 — pause the worker, outside the reservation's critical section.
       try {
-        await workerWs.sendText(
-          encodeWorkerFrame({
-            type: "control",
-            action: "pause",
-            owner: options.owner,
-            hijack_id: options.hijackId,
-            ts: this.#wallNow(),
-          }),
-        );
+        const pause = encodeWorkerFrame({
+          type: "control",
+          action: "pause",
+          owner: options.owner,
+          hijack_id: options.hijackId,
+          ts: this.#wallNow(),
+        });
+        await withTimeout(workerWs.sendText(pause), WORKER_SEND_TIMEOUT_S);
       } catch {
         // A worker that cannot be paused is gone. Clearing the socket stops
         // the next acquire believing there is still a worker there.

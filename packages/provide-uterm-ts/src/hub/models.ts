@@ -284,6 +284,8 @@ export class WorkerTermState {
   #hijackOwner: Connection | undefined;
   #hijackSession: HijackSession | undefined;
   #ownershipGeneration = 0;
+  /** Which place the worker's connection has in the order of their arrival. */
+  workerArrival = 0;
   /** Attached browsers and the role each holds. */
   browsers = new Map<Connection, BrowserRole>();
   /** Monotonic expiry of the dashboard hijack lease. */

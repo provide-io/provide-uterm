@@ -53,3 +53,12 @@ class TestClassifyRunError:
 
     def test_os_error_is_retry(self) -> None:
         assert _classify_run_error(OSError("transient")) == "retry"
+
+    def test_a_close_is_retried_unless_another_worker_took_over(self) -> None:
+        def closed(code: int) -> Exception:
+            exc = RuntimeError("closed")
+            exc.rcvd = SimpleNamespace(code=code)  # type: ignore[attr-defined]
+            return exc
+
+        assert _classify_run_error(closed(4409)) == "replaced"
+        assert _classify_run_error(closed(1000)) == "retry"

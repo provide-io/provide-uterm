@@ -152,8 +152,11 @@ export function hijackOwnerLabel(isDashboard: boolean, isRest: boolean, holdsLea
   return undefined;
 }
 
-/** Resolve once a promise settles or `seconds` elapse, whichever is first. */
-async function withTimeout(work: Promise<void>, seconds: number): Promise<void> {
+/** How long a worker may take to take in what it is sent. */
+export const WORKER_SEND_TIMEOUT_S = 5;
+
+/** Settle as `work` does, or reject once `seconds` have gone by. */
+export async function withTimeout(work: Promise<void>, seconds: number): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const expiry = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => reject(new Error("send timed out")), seconds * 1000);

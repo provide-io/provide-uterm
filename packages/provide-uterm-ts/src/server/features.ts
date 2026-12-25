@@ -7,6 +7,7 @@
 
 import { APPROVALS } from "./approval-routes.ts";
 import { APPROVALS_SWEEP } from "./approvals-sweep.ts";
+import { AUDIT_CHAIN } from "./audit-log.ts";
 import { SESSION_EVENTS } from "./event-routes.ts";
 import type { ServerFeature } from "./feature.ts";
 import { LEASES } from "./lease-routes.ts";
@@ -28,4 +29,5 @@ export const FEATURES: readonly ServerFeature[] = [
   TERMINAL_SOCKETS,
   APPROVALS,
   APPROVALS_SWEEP,
+  AUDIT_CHAIN,
 ];

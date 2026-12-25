@@ -37,7 +37,7 @@ from provide.telemetry import get_logger
 from provide.uterm.redaction import redact_structure
 from provide.uterm.server.bridge.frames import make_hijack_state_frame
 from provide.uterm.server.bridge.hub import snapshot_metrics
-from provide.uterm.server.bridge.hub.event_view import EventView
+from provide.uterm.server.bridge.hub.event_view import EventView, policy_redactor
 from provide.uterm.server.bridge.hub.redaction import StreamRedactor
 from provide.uterm.server.bridge.hub.router_behavioral import (
     audit_all_browsers as _audit_all_browsers_impl,
@@ -565,8 +565,8 @@ class MessageRouter:
         if gate is None:
             return snapshot
         context = await hub.prepare_policy_context(recipient, worker_id, action="output")
-        rules = await gate.get_redaction_rules(context)
-        if not rules:
+        redactor = await policy_redactor(gate, context)
+        if redactor is None:
             return snapshot
         # Force the snapshot frame type so _redact_frame_fields' field map fires
         # even if a stored snapshot somehow lacks an explicit ``type`` key (the
@@ -574,7 +574,7 @@ class MessageRouter:
         # a copy — the stored last_snapshot is never mutated. Setting the key
         # when it is already "snapshot" is a harmless idempotent overwrite.
         to_redact = {**snapshot, "type": "snapshot"}
-        return _redact_frame_fields(to_redact, StreamRedactor(rules))
+        return _redact_frame_fields(to_redact, redactor)
 
     async def redact_texts_for_recipient(self, worker_id: str, texts: list[str], recipient: Any) -> list[str]:
         """Return *texts* as the output-redaction policy lets *recipient* read them.
@@ -589,10 +589,9 @@ class MessageRouter:
         if gate is None:
             return texts
         context = await hub.prepare_policy_context(recipient, worker_id, action="output")
-        rules = await gate.get_redaction_rules(context)
-        if not rules:
+        redactor = await policy_redactor(gate, context)
+        if redactor is None:
             return texts
-        redactor = StreamRedactor(rules)
         return [redactor.redact(text) for text in texts]
 
     async def redact_text_for_principal(self, worker_id: str, text: str, principal: Any) -> str:
@@ -600,8 +599,8 @@ class MessageRouter:
         gate = self._hub._output_policy_gate
         if gate is None:
             return text
-        rules = await gate.get_redaction_rules(self._hub.state.policy_context_for(principal, worker_id, "output"))
-        return StreamRedactor(rules).redact(text)
+        redactor = await policy_redactor(gate, self._hub.state.policy_context_for(principal, worker_id, "output"))
+        return text if redactor is None else redactor.redact(text)
 
     async def get_last_snapshot(self, worker_id: str, recipient: Any = None) -> dict[str, Any] | None:
         """Return an owned copy of the latest snapshot, or ``None`` if not registered.
@@ -649,10 +648,9 @@ class MessageRouter:
         if gate is None:
             return events
         context = await self._hub.prepare_policy_context(recipient, worker_id, action="output")
-        rules = await gate.get_redaction_rules(context)
-        if not rules:
+        redactor = await policy_redactor(gate, context)
+        if redactor is None:
             return events
-        redactor = StreamRedactor(rules)
         return [redact_event(event, redactor) for event in events]
 
     async def event_view(self, worker_id: str, recipient: Any, pattern: str | None = None) -> EventView | None:

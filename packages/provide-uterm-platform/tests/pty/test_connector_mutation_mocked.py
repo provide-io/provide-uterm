@@ -438,6 +438,14 @@ async def test_start_sets_the_size_of_the_terminal(cols: int, rows: int, size: b
     ioctl.assert_called_once_with(32, termios.TIOCSWINSZ, size + bytes(4))
 
 
+async def test_start_looks_for_the_capture_library_only_to_use_it() -> None:
+    patches = _parent_patches()
+    library = patch("provide.uterm.pty.connector.get_capture_lib_path", return_value=None)
+    with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], library as looked_for:
+        await _conn().start()
+    looked_for.assert_not_called()
+
+
 async def test_start_sets_master_nonblocking_and_clears_echo() -> None:
     conn = _conn()
     with (

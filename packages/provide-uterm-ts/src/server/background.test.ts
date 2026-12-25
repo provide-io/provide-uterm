@@ -71,7 +71,7 @@ describe("the server's own", () => {
       expiresAt: clock + 10,
     });
     clock += 11;
-    const stop = app.start();
+    const stop = await app.start();
     await vi.advanceTimersByTimeAsync(29_999);
     expect(hub.approvals.get("a")?.status).toBe("pending");
     await vi.advanceTimersByTimeAsync(1);

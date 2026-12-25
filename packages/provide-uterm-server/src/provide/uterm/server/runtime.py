@@ -51,6 +51,10 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+#: ``last_error`` of a session that nobody stopped.
+_UPSTREAM_ENDED = "the session's program or peer ended"
+_REPLACED = "another worker took over this session"
+
 
 class HostedSessionRuntime(ConnectionRecordingMixin):
     """Long-lived worker runtime for one named hosted session."""
@@ -246,10 +250,7 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
         except Exception as exc:
             failure = failure or exc
         self._task = None
-        if self._screen_keeper is not None and self._connector is not None:
-            # The last screen, taken before the connector goes: what a restart
-            # paints back, or what the session leaves as its previous one.
-            await self._screen_keeper.save_now(self._connector)
+        await self._keep_last_screen()
         await self._discard_connector()
         self._state = "stopped"
         self._stopped_at = time.time()
@@ -438,6 +439,15 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
             self._escape_carry = ""
             self._read_annotation_keys.clear()
             self._snapshot_only_keys.clear()
+
+    async def _keep_last_screen(self) -> None:
+        """Take the last screen before the connector goes.
+
+        It is what a restart paints back, or what the session leaves as its
+        previous one.
+        """
+        if self._screen_keeper is not None and self._connector is not None:
+            await self._screen_keeper.save_now(self._connector)
 
     async def _discard_connector(self) -> None:
         """Drop the connector alone, leaving the recording where it is.
@@ -687,6 +697,7 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
         decoder = ControlFrameDecoder(max_control_payload_bytes=1_048_576, on_error=self._on_metric)
         self._state = "running"
         self._connected = True
+        self._last_error = None  # what it recovered from
         await self._enqueue_messages(await connector.set_mode(self.definition.input_mode))
         await self._enqueue_messages([await connector.get_snapshot()])
         await self._log_event("runtime_started", {"session_id": self.definition.session_id})
@@ -714,6 +725,8 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
                     raw_text = raw if isinstance(raw, str) else raw.decode("latin-1", errors="replace")
                     await self._process_inbound(ws, connector, decoder, raw_text)
                     continue
+                if not connector.is_connected():
+                    return  # what it said last has been sent
                 if recv_task is None:
                     recv_task = asyncio.create_task(ws.recv())
                 poll_task = asyncio.create_task(connector.poll_messages())
@@ -783,6 +796,10 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
                     outcome == "cancelled"
                 ):  # pragma: no cover — break exit only reachable on shutdown cancellation, covered by integration
                     break
+                if outcome == "replaced":
+                    logger.warning("hosted_session_replaced session_id=%s", self.definition.session_id)
+                    self._last_error = connection_error = _REPLACED
+                    break
                 self._state = "error"
                 self._connected = False
                 # str(exc) can quote what the connector was handed (a URL with
@@ -833,6 +850,13 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
                 # The recording belongs to the connection that just ended; the
                 # connector belongs to the session and outlives it.
                 await self._end_connection_recording(connection_error)
+            if self._connector is not None and not self._connector.is_connected():
+                # The program or the peer is gone, not the hub. A new one would
+                # run its command once more, which nobody has asked for.
+                logger.info("hosted_session_upstream_ended session_id=%s", self.definition.session_id)
+                self._last_error = _UPSTREAM_ENDED
+                await self._keep_last_screen()
+                break
         await self._stop_connector()
         self._state = "stopped"
         self._stopped_at = time.time()

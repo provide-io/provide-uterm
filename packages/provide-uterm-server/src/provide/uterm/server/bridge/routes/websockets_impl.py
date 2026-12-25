@@ -45,7 +45,7 @@ from provide.uterm.server.bridge.frames import (
     make_worker_disconnected_frame,
 )
 from provide.uterm.server.bridge.hub.approval_announcements import show_pending_approvals
-from provide.uterm.server.bridge.hub.connection import WorkerReplacedError, worker_arrivals
+from provide.uterm.server.bridge.hub.connection import WorkerReplacedError, close_replaced, worker_arrivals
 from provide.uterm.server.bridge.models import VALID_ROLES
 from provide.uterm.server.bridge.ratelimit import TokenBucket
 from provide.uterm.server.bridge.routes.browser_handlers import handle_browser_message
@@ -108,8 +108,7 @@ async def _ws_worker_term(hub: TermHub, websocket: WebSocket, worker_id: str) ->
         prev_was_hijacked = await hub.register_worker(worker_id, websocket, arrival=arrival)
     except WorkerReplacedError:
         logger.info("worker_replaced_before_registration worker_id=%s", worker_id)
-        with suppress(Exception):
-            await websocket.close()
+        await close_replaced(websocket)
         return
     await hub.touch_activity(worker_id)
     with get_tracer(__name__).start_as_current_span("uterm.ws.worker.connect") as _w_span:
@@ -134,9 +133,8 @@ async def _ws_worker_term(hub: TermHub, websocket: WebSocket, worker_id: str) ->
                 logger.warning("ws_worker_oversized worker_id=%s size=%d", worker_id, len(raw))
                 continue
             if not await hub.is_active_worker(worker_id, websocket):
-                with suppress(Exception):
-                    await websocket.close()
-                    logger.debug("ws_worker_closed_inactive worker_id=%s", worker_id)
+                await close_replaced(websocket)
+                logger.debug("ws_worker_closed_inactive worker_id=%s", worker_id)
                 break
             try:
                 events = decoder.feed(raw)

@@ -156,14 +156,14 @@ class TestAnnotateValidation:
         assert exc.value.status_code == 400
         assert exc.value.detail == "invalid severity: catastrophic"
 
-    async def test_a_session_without_a_runtime_is_a_404(self) -> None:
+    async def test_a_session_without_a_runtime_is_annotated(self) -> None:
         reg = _registry(get_runtime=MagicMock(return_value=None))
 
-        with pytest.raises(HTTPException) as exc:
-            await _annotate({"label": "x"}, registry=reg)
+        result, audit, _hub = await _annotate({"label": "x"}, registry=reg)
 
-        assert exc.value.status_code == 404
-        assert exc.value.detail == f"no active runtime for session: {_SID}"
+        assert result == {"ts": 1234.0, "seq": 7}
+        assert audit.call_args.kwargs["detail"]["label"] == "x"
+        reg.get_runtime.assert_called_once_with(_SID)
 
 
 class TestAnnotateEffects:

@@ -297,9 +297,7 @@ interface InputVector {
 }
 
 /** `capture_input_frame` from spec/behavior_vectors.json, generated from the Python reference. */
-const inputVectors = loadSpec<{ capture_input_frame: InputVector[] }>(
-  "behavior_vectors.json",
-).capture_input_frame;
+const inputVectors = loadSpec<{ capture_input_frame: InputVector[] }>("behavior_vectors.json").capture_input_frame;
 
 function fromHex(text: string): Uint8Array {
   return Uint8Array.from(text.match(/../g) ?? [], (pair) => Number.parseInt(pair, 16));
