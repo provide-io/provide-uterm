@@ -31,6 +31,8 @@ async-trait = "0.1"
 base64 = "0.22"
 blake2 = "0.10"
 bytes = "1"
+# No `color` or `wrap_help`: usage text is the same whatever it is written to.
+clap = { version = "4", default-features = false, features = ["derive", "error-context", "help", "std", "suggestions", "usage"] }
 # Classic VNC authentication is a DES challenge; nothing else here uses DES.
 des = { version = "0.8", features = ["zeroize"] }
 fancy-regex = "0.14"
