@@ -451,6 +451,7 @@ async fn a_watch_ends_when_it_has_enough_or_time_is_up() {
         max_events,
         event_types: vec!["note".to_owned()],
         pattern: None,
+        reader: None,
     };
     // Below the least there is, so it is that.
     let idle = within(rig.sessions.watch_events("a", params(1, 1))).await;

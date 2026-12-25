@@ -12,12 +12,11 @@ mod server_ws_kit;
 
 use std::sync::{Arc, Mutex};
 
-use axum::body::Body;
 use axum::response::Response;
 use provide_uterm::serverauth::verify_webhook_signature;
 use provide_uterm::serverconfig::Secret;
 use serde_json::{json, Value};
-use server_admin_kit::{Received, Receiver};
+use server_admin_kit::{signed_by, Received, Receiver};
 use server_support::{token, Reply, TestServer};
 use server_ws_kit::{browser, eventually, hub, worker, Peer, Setup};
 
@@ -101,11 +100,9 @@ impl Fleet {
     }
 }
 
-fn says(status: u16, body: impl Into<Body>) -> Response {
-    Response::builder()
-        .status(status)
-        .body(body.into())
-        .unwrap()
+/// An answer the engine signed.
+fn says(status: u16, body: String) -> Response {
+    signed_by(SECRET, status, body)
 }
 
 async fn engine(status: u16, body: String) -> Receiver {
@@ -176,6 +173,19 @@ async fn whatever_is_no_yes_is_a_no() {
         assert_eq!(fleet.typed().await, Vec::<String>::new());
         fleet.server.stop().await;
     }
+}
+
+/// Whoever sits between the server and its engine can say yes, but not sign it.
+#[tokio::test]
+async fn a_yes_the_engine_did_not_sign_is_a_no() {
+    let forged = |_: &Received| Response::new(r#"{"action": "allow"}"#.to_owned().into());
+    let engine = Receiver::start(forged).await;
+    let mut fleet = Fleet::asking(Some(engine.url("/"))).await;
+    for result in [fleet.rest("ls\n").await, fleet.socket("ls\n").await] {
+        assert_eq!(result["error"], BLOCKED);
+    }
+    assert_eq!(fleet.typed().await, Vec::<String>::new());
+    fleet.server.stop().await;
 }
 
 #[tokio::test]

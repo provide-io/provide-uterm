@@ -125,6 +125,7 @@ pty-process = { version = "0.5", features = ["async"] }
 tempfile = "3"
 
 [dev-dependencies]
+log = { version = "0.4", features = ["std"] }
 proptest = "1"
 rcgen = { version = "0.14", default-features = false, features = ["aws_lc_rs", "crypto", "pem"] }
 tempfile = "3"

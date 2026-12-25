@@ -118,6 +118,10 @@ pub(super) struct Downloader {
 }
 
 impl Downloader {
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "what a shell user fetches is their own doing, as in the reference"
+    )]
     fn client(&self) -> Result<&Client, DownloadError> {
         if let Some(client) = self.client.get() {
             return Ok(client);

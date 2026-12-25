@@ -86,6 +86,10 @@ impl ProxyLimits {
         Ok(self)
     }
 
+    #[allow(
+        clippy::disallowed_methods,
+        reason = "a client program: its user names the upstream"
+    )]
     pub(super) fn upstream_client(self) -> Result<reqwest::Client, InspectError> {
         let tls = crate::client::wsconn::tls_config()
             .map_err(|e| InspectError::Upstream(e.to_string()))?;

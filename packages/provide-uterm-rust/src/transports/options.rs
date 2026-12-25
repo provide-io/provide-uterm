@@ -13,6 +13,7 @@ use tokio_tungstenite::tungstenite::http::{HeaderName, HeaderValue, Uri};
 
 use super::error::TransportError;
 use super::net::join_host_port;
+use crate::pycompat::display_url;
 use crate::screen::decode_cp437;
 
 /// Fallback terminal column count.
@@ -138,7 +139,7 @@ impl fmt::Debug for WsOptions {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let names: Vec<&str> = self.headers.iter().map(|(name, _)| name.as_str()).collect();
         f.debug_struct("WsOptions")
-            .field("url", &self.url.as_deref().map(redact_url))
+            .field("url", &self.url.as_deref().map(display_url))
             .field("origin", &self.origin)
             .field("header_names", &names)
             .field("send_binary", &self.send_binary)
@@ -243,23 +244,6 @@ fn validate_url(url: &str) -> Result<(), TransportError> {
         return Err(bad("no host"));
     }
     Ok(())
-}
-
-/// `url` without its userinfo, query string and fragment, any of which can
-/// carry a token. Safe to log.
-pub(super) fn redact_url(url: &str) -> String {
-    let base = url.split(['?', '#']).next().unwrap_or_default();
-    match base.split_once("://") {
-        Some((scheme, rest)) => {
-            let (authority, path) = match rest.split_once('/') {
-                Some((authority, path)) => (authority, format!("/{path}")),
-                None => (rest, String::new()),
-            };
-            let host = authority.rsplit('@').next().unwrap_or_default();
-            format!("{scheme}://{host}{path}")
-        }
-        None => base.to_owned(),
-    }
 }
 
 /// A private key for SSH public-key authentication.

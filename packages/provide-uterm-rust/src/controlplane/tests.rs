@@ -701,3 +701,22 @@ fn engines_are_shareable() {
     fn check<T: Send + Sync + ?Sized>() {}
     check::<Arc<dyn Engine>>();
 }
+
+/// A URL of another kind of database is refused, and may hold a password.
+#[test]
+fn a_database_url_is_never_told() {
+    for url in [
+        "postgres://ops:hunter2@db/uterm", // pragma: allowlist secret
+        "sqlite://ops:hunter2@db/uterm",   // pragma: allowlist secret
+        "sqlite:///nowhere/hunter2/%00/db",
+    ] {
+        let config = Config::sqlite(url);
+        let shown = format!("{config:?}");
+        assert!(!shown.contains("ops:hunter2"), "{shown}");
+        let error = bootstrap::new(config).open().unwrap_err();
+        assert!(
+            !format!("{error} {error:?}").contains("hunter2"),
+            "{error:?}"
+        );
+    }
+}

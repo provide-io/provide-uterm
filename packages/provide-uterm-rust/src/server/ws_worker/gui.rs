@@ -19,6 +19,7 @@ use super::console;
 use super::hijack::lease;
 use crate::graphical::Scope;
 use crate::gui::{encode_image, GraphicalSession, GuiError};
+use crate::hub::HijackSession;
 use crate::server::routes::RouteGroup;
 use crate::server::state::AppState;
 use crate::server::WorkerAccess::{Hijack, Read};
@@ -26,7 +27,7 @@ use crate::server::{
     json_response, log_info, log_warn, read_body, ApiError, AuthPrincipal, HijackPath, WorkerId,
     GUI_FAILED, HUB_FAILED, MAX_BODY_BYTES,
 };
-use crate::serverauth::{Capability, Principal};
+use crate::serverauth::{Capability, Principal, SystemResolver};
 
 const LEFT_BUTTON: u8 = 1;
 
@@ -156,7 +157,7 @@ async fn attach(
         .ok_or_else(|| ApiError::error(StatusCode::NOT_FOUND, "target not found"))?;
 
     let block_private = state.config.security.block_private_connector_targets;
-    let session = console::open(&target, block_private).await?;
+    let session = console::open(&target, block_private, &SystemResolver).await?;
     put(&state, &worker_id, &session)?;
     log_info(&format!(
         "gui_attach_ok worker_id={worker_id} target_id={target_id}"
@@ -199,9 +200,12 @@ fn console_of(state: &AppState, worker_id: &str) -> Result<Arc<dyn GraphicalSess
     session.ok_or_else(|| ApiError::error(StatusCode::NOT_FOUND, "No graphical session attached."))
 }
 
-async fn screenshot(State(state): State<AppState>, path: HijackPath) -> Result<Response, ApiError> {
-    let held = lease(&state, &path).await?;
-    let console = console_of(&state, &path.worker_id)?;
+async fn screenshot(
+    State(state): State<AppState>,
+    principal: AuthPrincipal,
+    path: HijackPath,
+) -> Result<Response, ApiError> {
+    let (held, console) = leased(&state, &principal, &path).await?;
     // Encoding a large screen takes a while.
     let png = tokio::task::spawn_blocking(move || {
         console.screenshot().and_then(|image| encode_image(&image))
@@ -222,13 +226,13 @@ async fn screenshot(State(state): State<AppState>, path: HijackPath) -> Result<R
     ))
 }
 
-/// The console behind a lease that is the caller's own: knowing the lease's id
-/// is not enough to use it.
-async fn driven(
+/// The caller's own lease and the console behind it. Reading a console and
+/// driving it are both for who holds the lease: knowing its id is not enough.
+async fn leased(
     state: &AppState,
     principal: &Principal,
     path: &HijackPath,
-) -> Result<Arc<dyn GraphicalSession>, ApiError> {
+) -> Result<(HijackSession, Arc<dyn GraphicalSession>), ApiError> {
     let held = lease(state, path).await?;
     let taker = held.acquired_by.as_deref();
     if taker.is_some_and(|taker| taker != principal.subject_id) {
@@ -237,7 +241,8 @@ async fn driven(
             "hijack lease not owned by caller",
         ));
     }
-    console_of(state, &path.worker_id)
+    let console = console_of(state, &path.worker_id)?;
+    Ok((held, console))
 }
 
 fn done(outcome: Result<(), GuiError>) -> Result<Response, ApiError> {
@@ -256,7 +261,7 @@ async fn click(
     path: HijackPath,
     body: axum::body::Body,
 ) -> Result<Response, ApiError> {
-    let console = driven(&state, &principal, &path).await?;
+    let (_, console) = leased(&state, &principal, &path).await?;
     let body = Lenient::read(body).await?;
     let mask = button_mask(body.text("button").unwrap_or("left")).ok_or_else(|| {
         ApiError::error(
@@ -275,7 +280,7 @@ async fn type_text(
     path: HijackPath,
     body: axum::body::Body,
 ) -> Result<Response, ApiError> {
-    let console = driven(&state, &principal, &path).await?;
+    let (_, console) = leased(&state, &principal, &path).await?;
     let body = Lenient::read(body).await?;
     let mut keys = body.text("text").unwrap_or_default().chars();
     done(keys.try_for_each(|key| press(console.as_ref(), key.into())))
@@ -287,7 +292,7 @@ async fn key(
     path: HijackPath,
     body: axum::body::Body,
 ) -> Result<Response, ApiError> {
-    let console = driven(&state, &principal, &path).await?;
+    let (_, console) = leased(&state, &principal, &path).await?;
     let body = Lenient::read(body).await?;
     let sym = key_sym(body.text("key_name").unwrap_or_default());
     done(press(console.as_ref(), sym))
@@ -299,7 +304,7 @@ async fn drag(
     path: HijackPath,
     body: axum::body::Body,
 ) -> Result<Response, ApiError> {
-    let console = driven(&state, &principal, &path).await?;
+    let (_, console) = leased(&state, &principal, &path).await?;
     let body = Lenient::read(body).await?;
     let start = (body.int("start_x"), body.int("start_y"));
     let end = (body.int("end_x"), body.int("end_y"));

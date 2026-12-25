@@ -10,6 +10,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use provide_uterm::controlchannel::{Chunk, Decoder, DecoderOptions};
 use provide_uterm::fanout::{
     FanOutAuthorizer, FanOutController, FanOutControllerConfig, FanOutGroup, FanOutPolicyGate,
     FanOutResolution, FanOutResult, APPROVAL_TIMEOUT_S,
@@ -80,6 +81,10 @@ struct Rig {
 
 /// Group `g1` has `w1`, which is connected, and `w2`, which is not.
 async fn rig(decision: Result<PolicyDecision, PolicyGateError>) -> Rig {
+    rig_of(decision, &["w1", "w2"]).await
+}
+
+async fn rig_of(decision: Result<PolicyDecision, PolicyGateError>, members: &[&str]) -> Rig {
     let clock = Arc::new(ManualClock::new(1000.0));
     let hub = TermHub::new(TermHubConfig {
         clock: Some(clock.clone()),
@@ -98,7 +103,7 @@ async fn rig(decision: Result<PolicyDecision, PolicyGateError>) -> Rig {
         ..FanOutControllerConfig::default()
     };
     let controller = FanOutController::new(Arc::new(hub.clone()), config);
-    let members = vec!["w1".to_owned(), "w2".to_owned()];
+    let members = members.iter().map(|&id| id.to_owned()).collect();
     let group = FanOutGroup::new("g1", "fleet", members, 1000.0);
     controller.create_group(group, "alice").unwrap();
     Rig {
@@ -113,10 +118,27 @@ async fn rig(decision: Result<PolicyDecision, PolicyGateError>) -> Rig {
 
 impl Rig {
     async fn send(&self) -> FanOutResult {
+        self.send_command("reboot\n").await
+    }
+
+    async fn send_command(&self, command: &str) -> FanOutResult {
         let alice = Principal::new("alice", [Role::Admin, Role::Viewer]);
         self.controller
-            .send("g1", "reboot\n", &alice, Some(5), Some(50))
+            .send("g1", command, &alice, Some(5), Some(50))
             .await
+    }
+
+    /// What the worker was given to type.
+    fn typed(&self) -> String {
+        let mut decoder = Decoder::new(DecoderOptions::default());
+        let sent = self.worker.0.lock().unwrap().concat();
+        let chunks = decoder.feed(&sent).unwrap().into_iter();
+        chunks
+            .filter_map(|chunk| match chunk {
+                Chunk::Data(data) => Some(data),
+                Chunk::Control(_) => None,
+            })
+            .collect()
     }
 
     async fn resolve(&self, id: &str, approve: bool) -> Option<FanOutResolution> {
@@ -223,6 +245,38 @@ async fn an_approved_command_is_judged_again() {
             assert_eq!(done.detail.as_deref(), Some(want));
         }
         assert_eq!(rig.inputs(), usize::from(want.is_none()));
+    }
+}
+
+/// Only a deny stops an approved command, by the reference's corpus.
+#[tokio::test]
+async fn an_approved_command_is_released_as_the_reference_releases_it() {
+    let corpus = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../provide-uterm-ts/testdata/security_identity_golden.json"
+    );
+    let corpus = std::fs::read_to_string(corpus).unwrap();
+    let corpus: serde_json::Value = serde_json::from_str(&corpus).unwrap();
+    let cases = corpus["fanout_release"].as_array().unwrap();
+    assert_eq!(cases.len(), 4);
+    for case in cases {
+        let rig = rig_of(Ok(decision(PolicyAction::Hold)), &["w1"]).await;
+        let command = case["command"].as_str().unwrap();
+        let id = rig.send_command(command).await.approval_id.unwrap();
+        assert_eq!(rig.typed(), "");
+        let mut now = decision(match case["now"]["action"].as_str().unwrap() {
+            "allow" => PolicyAction::Allow,
+            "hold" => PolicyAction::Hold,
+            "deny" => PolicyAction::Deny,
+            other => panic!("no action {other}"),
+        });
+        now.reason = case["now"]["reason"].as_str().map(str::to_owned);
+        *rig.gate.0.lock().unwrap() = Ok(now);
+        let done = rig.resolve(&id, true).await.unwrap();
+        let is_delivered = done.status == ApprovalStatus::Approved;
+        assert_eq!(case["delivered"], is_delivered, "{case}");
+        assert_eq!(case["detail"], json!(done.detail), "{case}");
+        assert_eq!(case["typed"], rig.typed(), "{case}");
     }
 }
 

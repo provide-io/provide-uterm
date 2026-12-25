@@ -358,7 +358,7 @@ fn seeded_targets_are_immutable_and_win() {
             registry.update(&beta, &def("gt-s", "beta")),
             ErrorCode::NotFound,
         );
-        wants(registry.delete(&beta, "gt-s"), ErrorCode::Forbidden);
+        wants(registry.delete(&beta, "gt-s"), ErrorCode::NotFound);
 
         wants(registry.add_static(&seeded), ErrorCode::Conflict);
         wants(

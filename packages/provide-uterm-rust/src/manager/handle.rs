@@ -16,6 +16,8 @@ use super::BoxFuture;
 /// own clean-up before they are killed.
 const STRAGGLER_GRACE: Duration = Duration::from_millis(500);
 const STRAGGLER_POLL: Duration = Duration::from_millis(20);
+/// How long a group that was sent `SIGKILL` is watched until nobody is left.
+const KILLED_GRACE: Duration = Duration::from_secs(10);
 
 /// The process did not exit within the time given.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -51,7 +53,8 @@ pub trait ProcessHandle: Send + Sync {
     }
 }
 
-/// A real child process leading its own group. Dropping it kills the group.
+/// A real child process leading its own group. Dropping it kills the group,
+/// unless the leader has exited: its number may be another group's by then.
 #[derive(Debug)]
 pub struct ManagedProcess {
     pid: i32,
@@ -76,16 +79,30 @@ impl ManagedProcess {
             .and_then(|pid| i32::try_from(pid).ok())
             .ok_or_else(|| io::Error::other("child has no process id"))?;
         let (sender, exit) = watch::channel(None);
-        tokio::spawn(reap(child, sender));
+        tokio::spawn(reap(pid, child, sender));
         Ok(Self { pid, exit })
     }
 }
 
-async fn reap(mut child: Child, exit: watch::Sender<Option<i32>>) {
+async fn reap(pid: i32, mut child: Child, exit: watch::Sender<Option<i32>>) {
     let status = child.wait().await;
     let code = status.as_ref().ok().and_then(ExitStatus::code);
-    // Nobody is left to tell when the handle was dropped first.
-    let _ = exit.send(Some(code.unwrap_or(-1)));
+    if exit.send(Some(code.unwrap_or(-1))).is_err() {
+        // The handle was dropped first, which killed the group.
+        kill_the_rest(pid).await;
+    }
+}
+
+/// Kills a group until nobody is left in it. A signal reaches the processes a
+/// group has at one moment. The child of one that is forking just then is not
+/// among them, and lives on when its parent dies (seen on macOS: the kernel
+/// completes the fork). While it does, the group's number is not given away.
+async fn kill_the_rest(leader: i32) {
+    let deadline = tokio::time::Instant::now() + KILLED_GRACE;
+    while group::signal(leader, GroupSignal::Kill).is_ok() && tokio::time::Instant::now() < deadline
+    {
+        tokio::time::sleep(STRAGGLER_POLL).await;
+    }
 }
 
 impl ProcessHandle for ManagedProcess {
@@ -122,8 +139,7 @@ impl ProcessHandle for ManagedProcess {
             let deadline = tokio::time::Instant::now() + STRAGGLER_GRACE;
             while group::is_alive(self.pid) {
                 if tokio::time::Instant::now() >= deadline {
-                    // Gone in the meantime is what was wanted.
-                    let _ = group::signal(self.pid, GroupSignal::Kill);
+                    kill_the_rest(self.pid).await;
                     return;
                 }
                 tokio::time::sleep(STRAGGLER_POLL).await;
@@ -134,7 +150,8 @@ impl ProcessHandle for ManagedProcess {
 
 impl Drop for ManagedProcess {
     fn drop(&mut self) {
-        // Fails when the process has exited, which is what was wanted.
+        // Fails when the process has exited, which is what was wanted. The
+        // reaper sees to whoever this one misses.
         let _ = self.signal_group(GroupSignal::Kill);
     }
 }

@@ -114,6 +114,35 @@ pub async fn read_body(body: Body, limit: usize) -> Result<Vec<u8>, ApiError> {
     }
 }
 
+/// `text` with the numbers past every double that Python's `json` has names for
+/// written as numbers, for each field to refuse in its own words. A `NaN` is
+/// one of them here: there is no number to write it as.
+fn spelled_out(text: &str) -> String {
+    const NAMES: [(&str, &str); 3] = [
+        ("NaN", " 1e999 "),
+        ("Infinity", " 1e999 "),
+        ("-Infinity", " -1e999 "),
+    ];
+    let mut out = String::with_capacity(text.len());
+    let (mut rest, mut quoted) = (text, false);
+    while let Some(next) = rest.chars().next() {
+        let named = NAMES.iter().find(|(name, _)| rest.starts_with(name));
+        let taken = if let Some((name, number)) = named.filter(|_| !quoted) {
+            out.push_str(number);
+            name.len()
+        } else {
+            quoted ^= next == '"';
+            // What a backslash is before belongs to it.
+            let characters = 1 + usize::from(next == '\\');
+            let taken = rest.chars().take(characters).map(char::len_utf8).sum();
+            out.push_str(rest.get(..taken).unwrap_or_default());
+            taken
+        };
+        rest = rest.get(taken..).unwrap_or_default();
+    }
+    out
+}
+
 /// Whether a content type is `application/json` or `application/*+json`.
 fn is_json(content_type: &str) -> bool {
     let essence = content_type.split(';').next().unwrap_or_default();
@@ -137,8 +166,9 @@ impl<S: Send + Sync> FromRequest<S> for JsonBody {
         if !json {
             return Ok(Self(Some(text.into())));
         }
+        let value = loads(&text).or_else(|_| loads(&spelled_out(&text)));
         // The error's own text is not Python's, so it is not passed on.
-        loads(&text).map(|value| Self(Some(value))).map_err(|_| {
+        value.map(|value| Self(Some(value))).map_err(|_| {
             ApiError::invalid(&[Invalid {
                 kind: "json_invalid",
                 loc: vec!["body".into()],
@@ -201,4 +231,36 @@ pub(super) fn python_int(text: &str) -> Option<i64> {
         }
     }
     after_digit.then_some(if negative { -value } else { value })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::spelled_out;
+
+    #[test]
+    fn only_a_name_that_is_a_value_is_a_number() {
+        let read = |text: &str| crate::pycompat::loads(&spelled_out(text)).ok();
+        let same = |text: &str, as_if: &str| {
+            assert_eq!(read(text), crate::pycompat::loads(as_if).ok(), "{text}");
+            assert!(read(text).is_some(), "{text}");
+        };
+        same("NaN", "1e999");
+        same("[NaN,Infinity, -Infinity ]", "[1e999,1e999,-1e999]");
+        same(r#"{"NaN":NaN}"#, r#"{"NaN":1e999}"#);
+        same(
+            r#"["\"NaN","\\",NaN,"é\"Infinity"]"#,
+            r#"["\"NaN","\\",1e999,"é\"Infinity"]"#,
+        );
+        for broken in [
+            "-NaN",
+            "1NaN",
+            "NaN1",
+            "- Infinity",
+            "nan",
+            "\"\\",
+            "NaNNaN",
+        ] {
+            assert_eq!(read(broken), None, "{broken}");
+        }
+    }
 }

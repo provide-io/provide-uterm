@@ -7,7 +7,7 @@
 //! question's nonce. Whatever goes wrong, the session keeps having no owner
 //! and the login never waits.
 
-use std::sync::{Arc, LazyLock};
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use axum::http::{HeaderMap, HeaderValue};
@@ -21,8 +21,7 @@ use crate::pty::PamEvent;
 use crate::pycompat::{dumps, loads, DumpsOptions};
 use crate::server::{log_info, log_warn, AppState};
 use crate::serverauth::{
-    assert_webhook_target_allowed, build_webhook_signature, verify_webhook_signature, HttpClient,
-    SystemResolver, WebhookError,
+    build_webhook_signature, verify_webhook_signature, HttpClient, WebhookError,
 };
 
 /// Most keys of a login that are looked at.
@@ -118,12 +117,6 @@ async fn ask(
     let (Some(url), Some(secret)) = (configured, pam.capture_owner_hook_secret.as_ref()) else {
         return Err("not_configured".to_owned());
     };
-    if assert_webhook_target_allowed(url, &SystemResolver)
-        .await
-        .is_err()
-    {
-        return Err("egress_blocked".to_owned());
-    }
     let mut random = [0; 16];
     getrandom::getrandom(&mut random).map_err(|_| "no_randomness")?;
     let nonce = URL_SAFE_NO_PAD.encode(random);
@@ -146,7 +139,6 @@ async fn ask(
     let signature = build_webhook_signature(secret.expose(), &body, &timestamp);
     let mut headers = HeaderMap::new();
     for (name, value) in [
-        ("content-type", "application/json"),
         ("x-uterm-timestamp", &timestamp),
         ("x-uterm-signature", &signature),
         ("x-uterm-nonce", &nonce),
@@ -156,18 +148,17 @@ async fn ask(
     }
     let limit = Duration::try_from_secs_f64(pam.capture_owner_hook_timeout_s);
     let limit = limit.unwrap_or(Duration::from_secs(1));
-    let client = HttpClient::new(limit, Some(Arc::new(SystemResolver)));
-    // The client's own limit, once more around the look-up of the name.
-    let answer = tokio::time::timeout(limit, client.post(url, headers, body)).await;
-    let answer = answer
-        .map_err(|_| "timeout")?
-        .map_err(|error| match error {
-            WebhookError::Status(status) => format!("status_{status}"),
-            WebhookError::Egress(_) => "egress_blocked".to_owned(),
-            WebhookError::TooLarge => "body_too_large".to_owned(),
-            WebhookError::Http(text) if text.starts_with("timed out") => "timeout".to_owned(),
-            WebhookError::Http(_) | WebhookError::Response(_) => "connection_refused".to_owned(),
-        })?;
+    let client = HttpClient::new(limit, state.egress.clone());
+    let answer = client.post(url, headers, body).await;
+    let answer = answer.map_err(|error| match error {
+        WebhookError::Status(status) => format!("status_{status}"),
+        WebhookError::Egress(_) => "egress_blocked".to_owned(),
+        WebhookError::TooLarge => "body_too_large".to_owned(),
+        WebhookError::Http(text) if text.starts_with("timed out") => "timeout".to_owned(),
+        WebhookError::Http(_) | WebhookError::Response(_) | WebhookError::Unsigned => {
+            "connection_refused".to_owned()
+        }
+    })?;
     let signed = verify_webhook_signature(
         secret.expose(),
         &answer.body,

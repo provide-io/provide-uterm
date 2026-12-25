@@ -21,6 +21,14 @@
 
 [[equivalent]]
 file = "src/audit/verify.rs"
+function = "<impl Deserialize<'de> for Name>::deserialize::<impl Visitor<'_> for Bytes>::expecting"
+code = "f.write_str(\"a string\")"
+original = "<body>"
+replacement = "Ok(Default::default())"
+reason = "The text goes into the error of a value that is no string, and the scan reads only text between quotation marks and drops errors."
+
+[[equivalent]]
+file = "src/audit/verify.rs"
 function = "repeats_a_key"
 code = "at += 1;"
 original = "+="

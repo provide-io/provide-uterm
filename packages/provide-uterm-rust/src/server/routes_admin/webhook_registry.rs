@@ -5,6 +5,7 @@
 //! `webhooks.WebhookManager`).
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use indexmap::IndexMap;
@@ -14,14 +15,19 @@ use tokio::sync::oneshot;
 
 use super::webhook_delivery::{Address, Courier, Ended, SharedCourier};
 use super::webhook_guard::WebhookGuard;
-use crate::hub::{new_real_clock, MetricFn, SharedClock, Subscription, TermHub};
+use crate::hub::{new_real_clock, EventReader, MetricFn, SharedClock, TermHub, WatchError};
+use crate::pycompat::display_url;
 use crate::server::{ServerCore, WebhookManager, WebhookRejected, WebhookRequest};
-use crate::serverauth::{Resolver, SystemResolver, Trace};
+use crate::serverauth::{Egress, SystemResolver, Trace};
 use crate::serverconfig::{is_loopback_host, UtermServerConfig};
 use crate::tunnel;
 
 /// Most webhooks a session may have.
 const MAX_WEBHOOKS_PER_SESSION: usize = 100;
+
+/// How long finding the addresses of a new webhook may take, while the caller
+/// waits.
+const REGISTER_RESOLVE_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// The logger of webhooks. It is never told a URL or a secret: a URL can hold
 /// a credential.
@@ -41,8 +47,8 @@ pub struct WebhookOptions {
     pub share_live: Option<ShareCheck>,
     /// Where deliveries are counted.
     pub on_metric: Option<MetricFn>,
-    /// Resolves the hosts of webhooks.
-    pub resolver: Arc<dyn Resolver>,
+    /// The way deliveries leave.
+    pub egress: Egress,
     /// Times signatures and retries.
     pub clock: SharedClock,
 }
@@ -54,7 +60,7 @@ impl Default for WebhookOptions {
             allow_loopback: false,
             share_live: None,
             on_metric: None,
-            resolver: Arc::new(SystemResolver),
+            egress: Egress::direct(Arc::new(SystemResolver)),
             clock: new_real_clock(),
         }
     }
@@ -91,8 +97,11 @@ impl WebhookOptions {
                 || is_loopback_host(&config.server.host),
             share_live: Some(Arc::new(share_live)),
             on_metric: Some(core.metrics.hook()),
+            egress: Egress::new(
+                Arc::new(SystemResolver),
+                config.security.egress_proxy_url.clone(),
+            ),
             clock: Arc::clone(&core.clock),
-            ..Self::default()
         }
     }
 }
@@ -140,7 +149,7 @@ impl WebhookRegistry {
             hub,
             courier: Arc::new(Courier {
                 guard: WebhookGuard {
-                    resolver: options.resolver,
+                    egress: options.egress,
                     allow_loopback: options.allow_loopback,
                 },
                 share_live: options.share_live,
@@ -149,6 +158,11 @@ impl WebhookRegistry {
             }),
             entries: Arc::default(),
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn courier(&self) -> &Courier {
+        &self.courier
     }
 
     /// Ends every delivery and forgets every webhook. Nothing is sent once
@@ -162,15 +176,26 @@ impl WebhookRegistry {
 
     /// Subscribes to a session's events; `None` when the hub has no bus, which
     /// leaves the webhook inert.
-    fn subscribe(&self, request: &WebhookRequest) -> Result<Option<Subscription>, WebhookRejected> {
+    async fn subscribe(
+        &self,
+        request: &WebhookRequest,
+    ) -> Result<Option<EventReader>, WebhookRejected> {
         let Some(bus) = self.hub.event_bus() else {
             return Ok(None);
         };
         let types: Vec<&str> = request.event_types.iter().map(String::as_str).collect();
         let types = (!types.is_empty()).then_some(types.as_slice());
-        bus.watch(&request.session_id, types, request.pattern.as_deref())
-            .map(Some)
-            .map_err(|error| WebhookRejected(error.to_string()))
+        let (pattern, reader) = (request.pattern.as_deref(), request.reader.as_ref());
+        let events = self
+            .hub
+            .read_events(bus, &request.session_id, types, pattern, reader);
+        events.await.map(Some).map_err(|error| match error {
+            WatchError::Bus(error) => WebhookRejected(error.to_string()),
+            WatchError::Policy(error) => {
+                log().error(&format!("webhook_output_policy_failed error={error}"));
+                WebhookRejected("output policy unavailable".to_owned())
+            }
+        })
     }
 }
 
@@ -185,7 +210,7 @@ async fn end(entry: Entry) {
 async fn run(
     courier: SharedCourier,
     address: Address,
-    events: Subscription,
+    events: EventReader,
     unregistered: oneshot::Receiver<()>,
     entries: Weak<Entries>,
 ) {
@@ -203,10 +228,9 @@ async fn run(
 #[async_trait]
 impl WebhookManager for WebhookRegistry {
     async fn validate_url(&self, url: &str) -> Result<(), WebhookRejected> {
-        let checked = self.courier.guard.check(url).await;
-        checked
-            .map(drop)
-            .map_err(|refused| WebhookRejected(refused.to_string()))
+        let guard = &self.courier.guard;
+        let checked = guard.check(url, REGISTER_RESOLVE_TIMEOUT).await;
+        checked.map_err(|refused| WebhookRejected(refused.to_string()))
     }
 
     fn validate_pattern(&self, pattern: &str) -> Result<(), WebhookRejected> {
@@ -224,13 +248,13 @@ impl WebhookManager for WebhookRegistry {
             self.validate_pattern(pattern)?;
         }
         // Subscribed before the caller is told, so that it misses nothing.
-        let events = self.subscribe(&request)?;
+        let events = self.subscribe(&request).await?;
         let webhook_id = uuid::Uuid::new_v4().simple().to_string();
         let types = &request.event_types;
         let document = json!({
             "webhook_id": webhook_id,
             "session_id": request.session_id,
-            "url": request.url,
+            "url": display_url(&request.url),
             "event_types": (!types.is_empty()).then_some(types),
             "pattern": request.pattern,
         });

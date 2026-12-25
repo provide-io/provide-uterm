@@ -6,12 +6,12 @@
 //! `provide.uterm.server.bridge.hub.ext`.
 
 use std::fmt;
-use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde_json::json;
 
-use super::egress::Resolver;
+use super::outbound::WebhookError;
+use super::route::Egress;
 use super::webhook_policy::{decision, Oracle, NO_DECISION};
 use crate::hub::{
     BehavioralAuditGate, BehavioralThresholds, ConnectionHeuristics, PolicyAction, PolicyContext,
@@ -26,7 +26,8 @@ const TIMEOUT_S: f64 = 2.0;
 ///
 /// The answer is `{"action": "allow" | "deny" | "hold"}`, optionally with a
 /// `reason`. A service that gives none, for whatever cause, denies, unless the
-/// gate fails open.
+/// gate fails open. With a secret, an answer that is not signed denies in any
+/// case.
 pub struct WebhookBehavioralAuditGate {
     service: Oracle,
     fail_open: bool,
@@ -41,18 +42,17 @@ impl fmt::Debug for WebhookBehavioralAuditGate {
 }
 
 impl WebhookBehavioralAuditGate {
-    /// A gate that asks the service at `url`. `resolver` finds its address, and
-    /// is asked again for each connection.
+    /// A gate that asks the service at `url`. `egress` is the way there.
     #[must_use]
     pub fn new(
         url: impl Into<String>,
         secret: Option<Secret>,
         fail_open: bool,
-        resolver: Arc<dyn Resolver>,
+        egress: Egress,
         clock: SharedClock,
     ) -> Self {
         Self {
-            service: Oracle::new(url.into(), secret, TIMEOUT_S, resolver, clock),
+            service: Oracle::new(url.into(), secret, TIMEOUT_S, egress, clock),
             fail_open,
         }
     }
@@ -88,7 +88,10 @@ impl BehavioralAuditGate for WebhookBehavioralAuditGate {
         });
         Ok(decided.unwrap_or_else(|error| {
             super::warn(&format!("behavioral_audit_webhook_failed error={error}"));
-            PolicyDecision::new(if self.fail_open {
+            // Failing open is for a service that could not answer. An answer it
+            // did not sign is somebody else's.
+            let is_forged = matches!(error, WebhookError::Unsigned);
+            PolicyDecision::new(if self.fail_open && !is_forged {
                 PolicyAction::Allow
             } else {
                 PolicyAction::Deny

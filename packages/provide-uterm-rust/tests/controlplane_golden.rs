@@ -8,6 +8,7 @@
 // Reason: a broken fixture should stop the test where it broke.
 #![allow(clippy::expect_used)]
 
+use provide_uterm::controlplane::sqlite::resolve_database_path;
 use provide_uterm::controlplane::{
     bootstrap, ApprovalRecord, ApprovalState, Backend, Config, Engine, EngineCapabilities,
     LeaseRecord, LifecycleState, ResumeTokenRecord, SessionRecord, SessionTokenRecord, Transaction,
@@ -353,6 +354,23 @@ fn stores() {
         });
         assert_eq!(got, golden("stores"));
     });
+}
+
+/// What a database URL opens, or why it is refused.
+#[test]
+fn database_urls() {
+    let rows = golden("database_url");
+    let rows = rows.as_array().unwrap();
+    assert_eq!(rows.len(), 30);
+    for row in rows {
+        let url = row["url"].as_str().unwrap();
+        let (path, error) = match resolve_database_path(url) {
+            Ok(path) => (Some(path), None),
+            Err(error) => (None, Some(error.to_string())),
+        };
+        let got = json!({"url": url, "path": path, "error": error});
+        assert_eq!(got, *row);
+    }
 }
 
 #[test]

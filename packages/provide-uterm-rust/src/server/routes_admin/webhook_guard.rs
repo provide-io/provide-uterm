@@ -8,13 +8,12 @@
 //! only addresses on the internet are allowed, and loopback where the server
 //! itself listens on loopback only or is configured to.
 
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
-use std::sync::Arc;
+use std::net::IpAddr;
 use std::time::Duration;
 
-use url::{Host, Url};
+use url::Url;
 
-use crate::serverauth::{assert_ip_allowed, names_a_host, Resolver, EGRESS_RESOLVE_TIMEOUT_S};
+use crate::serverauth::{assert_ip_allowed, names_a_host, Egress, NoRoute, Route};
 
 /// The longest URL accepted, in bytes.
 const MAX_URL_BYTES: usize = 8192;
@@ -34,66 +33,45 @@ pub(super) enum Refused {
     Unresolved,
 }
 
-/// A checked destination.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Destination {
-    pub(super) url: Url,
-    /// What its host resolved to, all of it checked. Connect to these.
-    pub(super) addresses: Vec<IpAddr>,
-    /// Whether any address is this machine's own.
-    pub(super) loopback: bool,
+impl From<NoRoute> for Refused {
+    fn from(error: NoRoute) -> Self {
+        match error {
+            NoRoute::NoHost => Self::NoHost,
+            NoRoute::Blocked => Self::Host,
+            NoRoute::Unresolved => Self::Unresolved,
+        }
+    }
 }
 
 /// Decides about destinations.
 pub(super) struct WebhookGuard {
-    pub(super) resolver: Arc<dyn Resolver>,
+    pub(super) egress: Egress,
     /// Whether loopback may be used at all.
     pub(super) allow_loopback: bool,
 }
 
 impl WebhookGuard {
-    /// Resolves and checks `url`. Every address must be allowed.
-    pub(super) async fn check(&self, url: &str) -> Result<Destination, Refused> {
-        let url = parse(url)?;
-        let addresses = match url.host() {
-            None => return Err(Refused::NoHost),
-            Some(Host::Ipv4(ip)) => vec![IpAddr::V4(ip)],
-            Some(Host::Ipv6(ip)) => vec![IpAddr::V6(ip)],
-            Some(Host::Domain(name)) => self.addresses_of(name).await?,
-        };
-        let mut loopback = false;
-        for address in &addresses {
-            if is_loopback(*address) {
-                loopback = true;
-            } else if assert_ip_allowed(&address.to_string(), true).is_err() {
-                return Err(Refused::Host);
-            }
+    fn is_allowed(&self, address: IpAddr) -> bool {
+        if is_loopback(address) {
+            self.allow_loopback
+        } else {
+            assert_ip_allowed(&address.to_string(), true).is_ok()
         }
-        if loopback && !self.allow_loopback {
-            return Err(Refused::Host);
-        }
-        Ok(Destination {
-            url,
-            addresses,
-            loopback,
-        })
     }
 
-    async fn addresses_of(&self, name: &str) -> Result<Vec<IpAddr>, Refused> {
-        // The parser has put the name in lower case.
-        let bare = name.trim_end_matches('.');
-        if bare == "metadata.google.internal" {
-            return Err(Refused::Host);
-        }
-        if bare == "localhost" || bare.ends_with(".localhost") {
-            // Loopback by definition (RFC 6761), whatever a resolver says.
-            return Ok(vec![Ipv4Addr::LOCALHOST.into(), Ipv6Addr::LOCALHOST.into()]);
-        }
-        let limit = Duration::from_secs(EGRESS_RESOLVE_TIMEOUT_S);
-        match tokio::time::timeout(limit, self.resolver.resolve(name)).await {
-            Ok(Ok(addresses)) if !addresses.is_empty() => Ok(addresses),
-            _ => Err(Refused::Unresolved),
-        }
+    /// Checks `url`. Every address must be allowed, and be found within `limit`.
+    pub(super) async fn check(&self, url: &str, limit: Duration) -> Result<(), Refused> {
+        let is_allowed = |address| self.is_allowed(address);
+        let parsed = parse(url)?;
+        let checked = self.egress.check(url, &parsed, limit, is_allowed).await;
+        Ok(checked.map(drop)?)
+    }
+
+    /// The same, returning the way there.
+    pub(super) async fn route(&self, url: &str, limit: Duration) -> Result<Route, Refused> {
+        let is_allowed = |address| self.is_allowed(address);
+        let parsed = parse(url)?;
+        Ok(self.egress.route(url, parsed, limit, is_allowed).await?)
     }
 }
 
@@ -123,6 +101,6 @@ fn parse(text: &str) -> Result<Url, Refused> {
 
 /// Whether an address is this machine's own. Of the IPv6 forms that hold an
 /// IPv4 address only the mapped one reaches it; the others are internal.
-fn is_loopback(ip: IpAddr) -> bool {
+pub(super) fn is_loopback(ip: IpAddr) -> bool {
     ip.to_canonical().is_loopback()
 }

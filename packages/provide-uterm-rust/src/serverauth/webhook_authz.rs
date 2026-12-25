@@ -5,21 +5,16 @@
 
 use std::collections::BTreeSet;
 use std::fmt;
-use std::sync::Arc;
 
 use async_trait::async_trait;
 use serde_json::{json, Map, Value};
 
 use super::authorization::{AuthorizationProvider, Capability};
-use super::egress::{assert_webhook_target_allowed, Resolver};
 use super::object;
-use super::outbound::{
-    configured, signed_headers, timeout_from, HttpClient, WebhookError, SIGNATURE_HEADER,
-    TIMESTAMP_HEADER,
-};
+use super::outbound::{signed_headers, timeout_from, HttpClient, WebhookError};
 use super::principal::Principal;
 use super::roles::Role;
-use super::signing::verify_webhook_signature;
+use super::route::Egress;
 use crate::hub::SharedClock;
 use crate::pycompat::{dumps, loads, DumpsOptions};
 use crate::serverconfig::{ConnectionProfile, Secret, SessionDefinition};
@@ -55,7 +50,6 @@ impl WebhookAuthzOptions {
 pub struct WebhookAuthorizationProvider {
     options: WebhookAuthzOptions,
     http: HttpClient,
-    resolver: Arc<dyn Resolver>,
     clock: SharedClock,
 }
 
@@ -67,18 +61,12 @@ impl fmt::Debug for WebhookAuthorizationProvider {
 }
 
 impl WebhookAuthorizationProvider {
-    /// A provider. `resolver` finds the engine's address, and is asked again
-    /// for each connection.
+    /// A provider. `egress` is the way to the engine.
     #[must_use]
-    pub fn new(
-        options: WebhookAuthzOptions,
-        resolver: Arc<dyn Resolver>,
-        clock: SharedClock,
-    ) -> Self {
+    pub fn new(options: WebhookAuthzOptions, egress: Egress, clock: SharedClock) -> Self {
         Self {
-            http: HttpClient::new(timeout_from(options.timeout_s), Some(resolver.clone())),
+            http: HttpClient::new(timeout_from(options.timeout_s), egress),
             options,
-            resolver,
             clock,
         }
     }
@@ -87,20 +75,9 @@ impl WebhookAuthorizationProvider {
         let options = &self.options;
         let body = dumps(question, &DumpsOptions::COMPACT).into_bytes();
         let headers = signed_headers(options.secret.as_ref(), &body, &self.clock)?;
-        assert_webhook_target_allowed(&options.url, self.resolver.as_ref()).await?;
         let reply = self.http.post(&options.url, headers, body).await?;
-        if let Some(secret) = configured(options.secret.as_ref()) {
-            let signature = reply.header(SIGNATURE_HEADER);
-            let timestamp = reply.header(TIMESTAMP_HEADER);
-            let now = self.clock.wall();
-            let secret = secret.expose();
-            if options.require_signed_response
-                && !verify_webhook_signature(secret, &reply.body, signature, timestamp, now)
-            {
-                return Err(WebhookError::Response(
-                    "response signature verification failed",
-                ));
-            }
+        if options.require_signed_response {
+            reply.require_signature(options.secret.as_ref(), &self.clock)?;
         }
         std::str::from_utf8(&reply.body)
             .ok()
