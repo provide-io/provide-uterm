@@ -1,0 +1,274 @@
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+use std::io::Write as _;
+
+use proptest::prelude::*;
+use serde_json::{json, Value};
+
+use super::super::auditcanonical::{canonical_payload, compute_record_hash};
+use super::{
+    parse_record, verify_audit_log, verify_lines, verify_records, ExpectedHead, VerifyResult,
+    GENESIS_HASH, HASH_KEY, MAX_AUDIT_LINE_BYTES,
+};
+use crate::cli::testing::golden;
+
+fn chain(details: &[Value]) -> Vec<Value> {
+    let mut prev = GENESIS_HASH.to_owned();
+    let mut out = Vec::new();
+    for (index, detail) in details.iter().enumerate() {
+        let mut record = json!({
+            "seq": index + 1, "ts": 1_700_000_000.5, "mono_ns": 5, "action": "a",
+            "principal": "p", "session_id": "s", "source_ip": "", "detail": detail,
+            "prev_hash": prev,
+        });
+        prev = compute_record_hash(&canonical_payload(record.as_object().unwrap()));
+        record[HASH_KEY] = prev.clone().into();
+        out.push(record);
+    }
+    out
+}
+
+fn log(records: &[Value]) -> String {
+    records
+        .iter()
+        .fold(String::new(), |log, r| log + &r.to_string() + "\n")
+}
+
+fn verify(text: &str) -> VerifyResult {
+    verify_lines(text.as_bytes(), None).unwrap()
+}
+
+fn reason(result: &VerifyResult) -> &str {
+    result.reason.as_deref().unwrap_or_default()
+}
+
+fn small(n: i128) -> i64 {
+    i64::try_from(n).expect("small")
+}
+
+fn expected(value: &Value) -> Option<ExpectedHead> {
+    Some(ExpectedHead {
+        seq: value.get(0)?.as_i64()?.into(),
+        hash: value.get(1)?.as_str()?.to_owned(),
+    })
+}
+
+#[test]
+fn the_reference_corpus_verifies_as_the_reference_says() {
+    let golden = golden("auditchain_golden.json");
+    assert_eq!(golden["genesis"], GENESIS_HASH);
+    let good = golden["chain"].as_array().unwrap();
+    assert!(verify_records(good, None).ok);
+    let cases = golden["verified"].as_array().unwrap();
+    assert_eq!(cases.len(), 20);
+    for case in cases {
+        let records = case["records"].as_array().unwrap();
+        let head = expected(&case["expected_head"]);
+        for got in [
+            verify_records(records, head.as_ref()),
+            verify_lines(log(records).as_bytes(), head.as_ref()).unwrap(),
+        ] {
+            let got = json!({
+                "ok": got.ok, "count": got.count, "head_seq": got.head_seq.map(small),
+                "head_hash": got.head_hash, "reason": got.reason,
+                "first_bad_seq": got.first_bad_seq.map(small),
+            });
+            assert_eq!(got, case["result"], "{}", case["name"]);
+        }
+    }
+}
+
+#[test]
+fn the_canonical_form_is_the_reference_form() {
+    let golden = golden("auditchain_golden.json");
+    let first = &golden["chain"][0];
+    let mut record = first.as_object().unwrap().clone();
+    record.insert("detail".to_owned(), json!({"z": 1, "a": {"nested": true}}));
+    let canonical = String::from_utf8(canonical_payload(&record)).unwrap();
+    assert_eq!(golden["canonical"], canonical);
+}
+
+#[test]
+fn lines_end_as_in_a_text_file_and_blank_ones_do_not_count() {
+    let records = chain(&[json!({}), json!({"n": 1}), json!(null)]);
+    let text = log(&records);
+    for text in [
+        text.clone(),
+        text.replace('\n', "\r\n"),
+        text.replace('\n', "\r"),
+        text.replace('\n', "\n \t\n\n"),
+        text.trim_end().to_owned(),
+    ] {
+        let result = verify(&text);
+        assert!(result.ok, "{result:?}");
+        assert_eq!((result.count, result.head_seq), (3, Some(3)));
+    }
+    // A pair split between two reads is still one line end.
+    let reader = std::io::BufReader::with_capacity(1, "{}\r\nx".as_bytes());
+    assert_eq!(
+        reason(&verify_lines(reader, None).unwrap()),
+        "unparseable line 2"
+    );
+}
+
+#[test]
+fn a_line_that_is_not_json_is_reported_by_number() {
+    let first = log(&chain(&[json!({})]));
+    for bad in [
+        &b"nope"[..],
+        b"{",
+        b"{} {}",
+        b"\xff\xfe",
+        br#"{"a":"\ud800"}"#,
+        b"NaN",
+    ] {
+        let text = [first.as_bytes(), b"\n", bad, b"\n"].concat();
+        let result = verify_lines(&text[..], None).unwrap();
+        assert_eq!(reason(&result), "unparseable line 3");
+        assert_eq!(
+            (result.ok, result.count, result.first_bad_seq),
+            (false, 1, Some(3))
+        );
+    }
+}
+
+#[test]
+fn a_line_without_an_end_is_not_read_to_it() {
+    let endless = std::io::BufReader::new(std::io::Read::take(
+        std::io::repeat(b' '),
+        MAX_AUDIT_LINE_BYTES as u64 * 1000,
+    ));
+    let result = verify_lines(endless, None).unwrap();
+    assert_eq!(reason(&result), "unparseable line 1");
+}
+
+#[test]
+fn a_field_the_hash_does_not_cover_is_not_accepted() {
+    let mut records = chain(&[json!({})]);
+    let line = records[0].to_string();
+    // The reference verifies both of these.
+    let twice = line.replacen('{', r#"{"principal":"mallory","#, 1);
+    assert_eq!(reason(&verify(&twice)), "malformed record");
+    let nested = line.replacen(r#""detail":{}"#, r#""detail":{"a":1,"\u0061":1}"#, 1);
+    assert_eq!(parse_record(&nested), Some(Value::Null));
+    records[0]["note"] = json!("not hashed");
+    assert_eq!(reason(&verify_records(&records, None)), "malformed record");
+}
+
+#[test]
+fn the_same_key_in_two_objects_is_fine() {
+    let text = r#"{"a":{"b":":","c":["b","b",{"b":"\\"}]},"b":"a"}"#;
+    assert!(parse_record(text).unwrap().is_object());
+    assert_eq!(parse_record(r#"[{"k" : 1, "k" :2}]"#), Some(Value::Null));
+}
+
+#[test]
+fn values_that_are_not_records_are_malformed() {
+    for text in [
+        "1",
+        "null",
+        "[]",
+        "\"x\"",
+        "{}",
+        r#"{"seq":1}"#,
+        r#"{"seq":1.0}"#,
+    ] {
+        assert_eq!(reason(&verify(text)), "malformed record", "{text}");
+    }
+    assert_eq!(verify(r#"{"seq":7}"#).first_bad_seq, Some(7));
+}
+
+#[test]
+fn a_sequence_has_an_end() {
+    let mut record = chain(&[json!({})]).remove(0);
+    for seq in [i128::MAX, i128::MIN] {
+        record["seq"] = serde_json::from_str(&seq.to_string()).unwrap();
+        let hash = compute_record_hash(&canonical_payload(record.as_object().unwrap()));
+        record[HASH_KEY] = hash.into();
+        let result = verify_records([&record, &record], None);
+        assert_eq!(reason(&result), "non-contiguous sequence");
+    }
+}
+
+#[test]
+fn a_log_that_is_not_there_is_a_result_and_one_that_cannot_be_read_an_error() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = verify_audit_log(&dir.path().join("none"), None).unwrap();
+    assert_eq!(
+        (missing.ok, reason(&missing)),
+        (false, "audit log not found")
+    );
+    assert!(verify_audit_log(dir.path(), None).is_err());
+    let path = dir.path().join("audit.log");
+    let mut file = std::fs::File::create(&path).unwrap();
+    file.write_all(log(&chain(&[json!(1), json!(2)])).as_bytes())
+        .unwrap();
+    assert_eq!(verify_audit_log(&path, None).unwrap().count, 2);
+}
+
+fn details() -> impl Strategy<Value = Vec<Value>> {
+    let leaf = prop_oneof![
+        any::<i64>().prop_map(Value::from),
+        any::<bool>().prop_map(Value::from),
+        proptest::num::f64::NORMAL.prop_map(Value::from),
+        ".{0,12}".prop_map(Value::from),
+        Just(Value::Null),
+    ];
+    let value = leaf.prop_recursive(3, 16, 4, |inner| {
+        prop_oneof![
+            proptest::collection::vec(inner.clone(), 0..4).prop_map(Value::from),
+            proptest::collection::btree_map(".{0,6}", inner, 0..4)
+                .prop_map(|map| Value::Object(map.into_iter().collect())),
+        ]
+    });
+    proptest::collection::vec(value, 2..8)
+}
+
+proptest! {
+    #[test]
+    fn a_written_chain_verifies_and_its_canonical_form_reads_back(details in details()) {
+        let records = chain(&details);
+        prop_assert!(verify(&log(&records)).ok);
+        for record in &records {
+            let mut fields = record.as_object().unwrap().clone();
+            let canonical = canonical_payload(&fields);
+            fields.remove(HASH_KEY);
+            let back: Value = serde_json::from_slice(&canonical).unwrap();
+            let back = back.as_object().unwrap();
+            prop_assert_eq!(back.len(), fields.len());
+            prop_assert_eq!(canonical_payload(back), canonical);
+        }
+    }
+
+    #[test]
+    fn any_change_to_the_records_is_noticed(
+        details in details(),
+        at in any::<prop::sample::Index>(),
+        other in any::<prop::sample::Index>(),
+        change in 0..5u8,
+    ) {
+        let records = chain(&details);
+        let last = records.last().unwrap();
+        let head = ExpectedHead {
+            seq: records.len() as i128,
+            hash: last[HASH_KEY].as_str().unwrap().to_owned(),
+        };
+        let mut changed = records.clone();
+        let (at, other) = (at.index(records.len()), other.index(records.len()));
+        match change {
+            0 => drop(changed.remove(at)),
+            1 => changed.swap(at, other),
+            2 => changed.insert(at, records[other].clone()),
+            3 => changed[at]["principal"] = json!("q"),
+            _ => changed.truncate(at),
+        }
+        prop_assume!(changed != records);
+        prop_assert!(!verify_records(&changed, Some(&head)).ok);
+    }
+
+    #[test]
+    fn no_text_makes_the_verifier_panic(text in any::<Vec<u8>>()) {
+        prop_assert!(verify_lines(&text[..], None).is_ok());
+    }
+}
