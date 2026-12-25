@@ -107,6 +107,10 @@ class RecordingRuntime:
     async def push_worker_control(self, op: str, **_kwargs: Any) -> None:
         pass
 
+    async def _apply_flow_control(self) -> None:
+        # Decided by the flow controller, which has a corpus of its own.
+        pass
+
     async def send_ws(self, ws: Any, frame: dict[str, Any]) -> None:
         if ws.ws_id in self._failing:
             raise RuntimeError("socket gone")

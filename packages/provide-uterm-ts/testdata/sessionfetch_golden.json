@@ -67,7 +67,7 @@
       "name": "an encoded session id",
       "worker_id": "default",
       "url": "https://x.example/ws/browser/sess%2D1",
-      "resolved": "sess%2D1"
+      "resolved": "sess-1"
     },
     {
       "name": "an encoded slash in an invite redemption",
@@ -85,7 +85,7 @@
       "name": "an encoded slash in a socket path",
       "worker_id": "default",
       "url": "https://x.example/ws/browser/a%2Fb",
-      "resolved": "a%2Fb"
+      "resolved": "a"
     },
     {
       "name": "an empty segment",

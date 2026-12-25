@@ -46,8 +46,8 @@ class _FakeKV:
     async def delete(self, key: str) -> None:
         self._data.pop(key, None)
 
-    async def list(self, prefix: str = "") -> list[dict[str, str]]:
-        return [{"name": k} for k in self._data if k.startswith(prefix)]
+    async def list(self, prefix: str = "") -> SimpleNamespace:
+        return SimpleNamespace(keys=[SimpleNamespace(name=k) for k in self._data if k.startswith(prefix)])
 
 
 def _jwt_config() -> CloudflareConfig:

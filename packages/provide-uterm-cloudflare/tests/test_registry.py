@@ -24,7 +24,7 @@ def _make_kv() -> SimpleNamespace:
         store.pop(key, None)
 
     async def list_keys(*, prefix: str = "") -> SimpleNamespace:
-        keys = [{"name": k} for k in store if k.startswith(prefix)]
+        keys = [SimpleNamespace(name=k) for k in store if k.startswith(prefix)]
         return SimpleNamespace(keys=keys)
 
     kv = SimpleNamespace(put=put, get=get, delete=delete, list=list_keys)

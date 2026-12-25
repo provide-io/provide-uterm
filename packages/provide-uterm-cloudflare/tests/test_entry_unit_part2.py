@@ -114,7 +114,7 @@ async def test_route_def_tunnel_wrappers_and_missing_session_binding() -> None:
     revoke.assert_awaited_once()
     rotate.assert_awaited_once()
 
-    session_request = SimpleNamespace(url="https://x/api/sessions/session-1", method="GET", headers={})
+    session_request = SimpleNamespace(url="https://x/api/sessions/session-1/events", method="GET", headers={})
     with (
         patch("provide.uterm.cloudflare.entry.route_defs._require_jwt", new=AsyncMock(return_value=None)),
         patch("provide.uterm.cloudflare.entry.route_defs._authorize_roles", new=AsyncMock(return_value=None)),
@@ -123,7 +123,7 @@ async def test_route_def_tunnel_wrappers_and_missing_session_binding() -> None:
             session_request,
             SimpleNamespace(),
             config,
-            "/api/sessions/session-1",
+            "/api/sessions/session-1/events",
         )
     assert missing is not None and missing.status == 500
 
