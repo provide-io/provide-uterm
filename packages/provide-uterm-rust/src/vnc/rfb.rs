@@ -23,6 +23,8 @@ pub(super) const ENCODING_COPY_RECT: i32 = 1;
 
 /// The security type that needs no credential.
 pub(super) const SECURITY_NONE: u8 = 1;
+/// Classic VNC authentication.
+pub(super) const SECURITY_VNC_AUTH: u8 = 2;
 
 /// The version this client speaks when the server offers it.
 pub(super) const VERSION_38: &[u8; 12] = b"RFB 003.008\n";

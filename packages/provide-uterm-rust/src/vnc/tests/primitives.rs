@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Encoders, the tracker and wire reads.
+//! Encoders, the tracker, authentication and wire reads.
 
 use std::io::ErrorKind;
 use std::time::Duration;
@@ -9,6 +9,7 @@ use std::time::Duration;
 use proptest::prelude::*;
 use tokio::io::AsyncWriteExt;
 
+use super::super::auth::VncPassword;
 use super::super::rfb::{
     encode_key_event, encode_pointer_event, encode_set_encodings, encode_set_pixel_format,
     encode_update_request, parse_server_init, Rect,
@@ -103,6 +104,26 @@ fn server_init_is_validated() {
         assert!(parse(w, h, 0).unwrap_err().contains("out of range"));
     }
     assert!(parse(64, 64, 4097).unwrap_err().contains("name too long"));
+}
+
+/// Expected values: OpenSSL `enc -des-ede3 -nopad` with the bit-reversed key
+/// given three times, which is single DES, over bytes 0..16.
+#[test]
+fn vnc_password_answers_a_challenge() {
+    let mut challenge = [0; 16];
+    for (i, byte) in (0..).zip(&mut challenge) {
+        *byte = i;
+    }
+    for (password, want) in [
+        ("password", "b866924125c8eebb9debc1db61c538e2"), // pragma: allowlist secret
+        ("abc", "9c22b4f2088c3465a1562c4b9d6edb04"),      // pragma: allowlist secret
+        ("longer-than-eight", "d7f5512dcd81e076eaf94d16cb29ec75"), // pragma: allowlist secret
+        ("longer-t", "d7f5512dcd81e076eaf94d16cb29ec75"), // pragma: allowlist secret
+    ] {
+        let password = VncPassword::new(password.as_bytes());
+        assert_eq!(hex::encode(password.respond(challenge)), want);
+        assert_eq!(format!("{password:?}"), "VncPassword(<redacted>)");
+    }
 }
 
 #[tokio::test]

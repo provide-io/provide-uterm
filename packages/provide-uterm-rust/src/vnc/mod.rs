@@ -15,6 +15,7 @@
 //! stalls half-way ends the session. Whether a target may be dialled at all
 //! (the egress guard) is decided by the caller, as in the Go port.
 
+mod auth;
 mod console;
 mod error;
 mod filter;
@@ -30,6 +31,7 @@ mod wire;
 #[cfg(test)]
 mod tests;
 
+pub use auth::VncPassword;
 pub use error::VncError;
 pub use filter::{filter_rfb_input, RelayPrincipal, MAX_CUT_TEXT};
 pub use human::{

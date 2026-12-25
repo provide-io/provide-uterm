@@ -12,12 +12,13 @@ use tokio::net::TcpStream;
 use tokio::sync::{watch, Mutex};
 use tokio::time::timeout;
 
+use super::auth::VncPassword;
 use super::console::{pump_input, Console};
 use super::error::{Step, VncError};
 use super::rfb::{
     encode_key_event, encode_pointer_event, encode_set_encodings, encode_set_pixel_format,
     encode_update_request, parse_server_init, Rect, ENCODING_COPY_RECT, ENCODING_RAW,
-    SECURITY_NONE, SERVER_FRAMEBUFFER_UPDATE, VERSION_38,
+    SECURITY_NONE, SECURITY_VNC_AUTH, SERVER_FRAMEBUFFER_UPDATE, VERSION_38,
 };
 use super::tracker::FramebufferTracker;
 use super::wire::{self, Wire};
@@ -31,12 +32,15 @@ const MAX_RECTS: u16 = 4096;
 pub struct RfbOptions {
     /// How long connecting and the handshake may take together.
     pub timeout: Duration,
+    /// Used only when the server does not offer the no-credential type.
+    pub password: Option<VncPassword>,
 }
 
 impl Default for RfbOptions {
     fn default() -> Self {
         Self {
             timeout: Duration::from_secs(10),
+            password: None,
         }
     }
 }
@@ -88,7 +92,7 @@ impl RfbClient {
     {
         let (reader, mut writer) = tokio::io::split(stream);
         let mut wire = Wire(reader);
-        let handshake = handshake(&mut wire, &mut writer);
+        let handshake = handshake(&mut wire, &mut writer, options.password.as_ref());
         let size = timeout(options.timeout, handshake)
             .await
             .map_err(|_| VncError::Timeout("rfb handshake"))??;
@@ -169,13 +173,17 @@ impl GraphicalSession for RfbClient {
 }
 
 /// Run the whole handshake; the result is the validated screen size.
-async fn handshake<R, W>(wire: &mut Wire<R>, writer: &mut W) -> Result<(u16, u16), VncError>
+async fn handshake<R, W>(
+    wire: &mut Wire<R>,
+    writer: &mut W,
+    password: Option<&VncPassword>,
+) -> Result<(u16, u16), VncError>
 where
     R: AsyncRead + Unpin,
     W: AsyncWrite + Unpin,
 {
     let version = negotiate_version(wire, writer).await?;
-    negotiate_security(wire, writer, version).await?;
+    negotiate_security(wire, writer, version, password).await?;
     wire::send(writer, &[1], "rfb client init").await?; // shared
     let size = read_server_init(wire).await?;
     // Little-endian with blue lowest: BGRA on the wire.
@@ -221,6 +229,7 @@ pub(super) async fn negotiate_security<R, W>(
     wire: &mut Wire<R>,
     writer: &mut W,
     version: [u8; 12],
+    password: Option<&VncPassword>,
 ) -> Result<(), VncError>
 where
     R: AsyncRead + Unpin,
@@ -230,10 +239,12 @@ where
     if !is_38 && !names_version(&version, b"003.007") {
         // 3.3: the server dictates a single type as a u32.
         let dictated = u32::from_be_bytes(wire.array().await.step("rfb security type")?);
-        return if dictated == u32::from(SECURITY_NONE) {
-            Ok(())
-        } else {
-            Err(VncError::UnsupportedSecurityType(dictated))
+        return match password {
+            _ if dictated == u32::from(SECURITY_NONE) => Ok(()),
+            Some(password) if dictated == u32::from(SECURITY_VNC_AUTH) => {
+                vnc_auth(wire, writer, password).await
+            }
+            _ => Err(VncError::UnsupportedSecurityType(dictated)),
         };
     }
 
@@ -252,9 +263,28 @@ where
             Ok(())
         };
     }
+    if let Some(password) = password.filter(|_| offered.contains(&SECURITY_VNC_AUTH)) {
+        wire::send(writer, &[SECURITY_VNC_AUTH], "rfb security select").await?;
+        return vnc_auth(wire, writer, password).await;
+    }
     offered.sort_unstable();
     let list: Vec<String> = offered.iter().map(ToString::to_string).collect();
     Err(VncError::SecurityNotOffered(list.join(", ")))
+}
+
+/// Answer a VNC authentication challenge. Every version reports the result.
+async fn vnc_auth<R, W>(
+    wire: &mut Wire<R>,
+    writer: &mut W,
+    password: &VncPassword,
+) -> Result<(), VncError>
+where
+    R: AsyncRead + Unpin,
+    W: AsyncWrite + Unpin,
+{
+    let challenge = wire.array().await.step("rfb auth challenge")?;
+    wire::send(writer, &password.respond(challenge), "rfb auth response").await?;
+    read_security_result(wire).await
 }
 
 async fn read_security_result<R: AsyncRead + Unpin>(wire: &mut Wire<R>) -> Result<(), VncError> {

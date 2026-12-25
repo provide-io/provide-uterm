@@ -15,7 +15,7 @@ use super::super::rfb_client::{
     bgra_to_rgba, negotiate_security, negotiate_version, read_server_init, updates,
 };
 use super::super::wire::{Wire, STALL_TIMEOUT};
-use super::super::{dial_rfb, FramebufferTracker, RfbClient, RfbOptions, VncError};
+use super::super::{dial_rfb, FramebufferTracker, RfbClient, RfbOptions, VncError, VncPassword};
 use super::support::{handshake, raw_update, rect, scripted, server_init, update_header, Recorder};
 use crate::gui::{GraphicalSession, RgbaImage};
 
@@ -50,10 +50,15 @@ async fn version_prefers_38_and_refuses_a_non_rfb_peer() {
     assert!(writer.messages().is_empty());
 }
 
-async fn security(script: &[u8], version: &[u8; 12]) -> (Result<(), String>, Vec<Vec<u8>>, usize) {
+async fn security(
+    script: &[u8],
+    version: &[u8; 12],
+    password: Option<&str>,
+) -> (Result<(), String>, Vec<Vec<u8>>, usize) {
+    let password = password.map(|p| VncPassword::new(p.as_bytes()));
     let writer = Recorder::new();
     let mut wire = Wire(script);
-    let got = negotiate_security(&mut wire, &mut writer.clone(), *version).await;
+    let got = negotiate_security(&mut wire, &mut writer.clone(), *version, password.as_ref()).await;
     (
         got.map_err(|err| err.to_string()),
         writer.messages(),
@@ -64,10 +69,13 @@ async fn security(script: &[u8], version: &[u8; 12]) -> (Result<(), String>, Vec
 #[tokio::test]
 async fn security_across_versions() {
     let ok = |sent: &[&[u8]], left| (Ok(()), sent.iter().map(|m| m.to_vec()).collect(), left);
-    assert_eq!(security(&[2, 1, 2, 0, 0, 0, 0], V38).await, ok(&[&[1]], 0));
+    assert_eq!(
+        security(&[2, 1, 2, 0, 0, 0, 0], V38, None).await,
+        ok(&[&[1]], 0)
+    );
     // 3.7 has no SecurityResult for type None: what follows is not consumed.
-    assert_eq!(security(&[1, 1, 9], V37).await, ok(&[&[1]], 1));
-    assert_eq!(security(&[0, 0, 0, 1], V33).await, ok(&[], 0));
+    assert_eq!(security(&[1, 1, 9], V37, None).await, ok(&[&[1]], 1));
+    assert_eq!(security(&[0, 0, 0, 1], V33, None).await, ok(&[], 0));
 }
 
 #[tokio::test]
@@ -80,9 +88,33 @@ async fn security_refusals() {
         (&[0, 0, 0, 2], V33, "unsupported RFB security type 2"),
         (&[0, 0], V33, "rfb security type: "),
     ] {
-        let err = security(script, version).await.0.unwrap_err();
+        let err = security(script, version, None).await.0.unwrap_err();
         assert!(err.contains(want), "{err}");
     }
+}
+
+#[tokio::test]
+async fn vnc_auth_is_used_only_when_needed() {
+    let challenge: Vec<u8> = (0..16).collect();
+    let answer = hex::decode("b866924125c8eebb9debc1db61c538e2").unwrap();
+    let password = Some("password");
+    let script = [&[1, 2][..], &challenge, &[0; 4]].concat();
+    for version in [V38, V37] {
+        let (got, sent, left) = security(&script, version, password).await;
+        assert_eq!((got, left), (Ok(()), 0));
+        assert_eq!(sent, [vec![2], answer.clone()]);
+    }
+    let dictated = [&[0, 0, 0, 2][..], &challenge, &[0; 4]].concat();
+    let (got, sent, _) = security(&dictated, V33, password).await;
+    assert_eq!((got, sent), (Ok(()), vec![answer]));
+
+    // The server's verdict stands.
+    let wrong = [&[1, 2][..], &challenge, &[0, 0, 0, 1]].concat();
+    let err = security(&wrong, V38, password).await.0.unwrap_err();
+    assert_eq!(err, "RFB security rejected");
+    // No response is given away when none is needed.
+    let (_, sent, _) = security(&[2, 2, 1, 0, 0, 0, 0], V38, password).await;
+    assert_eq!(sent, [[1]]);
 }
 
 #[tokio::test]
@@ -187,6 +219,7 @@ async fn a_silent_server_cannot_hold_the_handshake() {
     peer.write_all(V38).await.unwrap();
     let options = RfbOptions {
         timeout: Duration::from_secs(3),
+        password: None,
     };
     let err = RfbClient::from_stream(stream, &options).await.unwrap_err();
     assert_eq!(err.to_string(), "rfb handshake: timed out");

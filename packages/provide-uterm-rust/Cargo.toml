@@ -26,6 +26,8 @@ async-trait = "0.1"
 base64 = "0.22"
 blake2 = "0.10"
 bytes = "1"
+# Classic VNC authentication is a DES challenge; nothing else here uses DES.
+des = { version = "0.8", features = ["zeroize"] }
 fancy-regex = "0.14"
 getrandom = { version = "0.2", features = ["std"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
@@ -60,6 +62,7 @@ tokio-util = { version = "0.7", features = ["io"] }
 tonic = { version = "0.14", default-features = false, features = ["channel", "codegen", "tls-native-roots", "tls-ring"] }
 tonic-prost = "0.14"
 uuid = { version = "1", features = ["v4"] }
+zeroize = "1"
 
 # O_NOFOLLOW for the recording sink (fileio).
 [target.'cfg(unix)'.dependencies]
