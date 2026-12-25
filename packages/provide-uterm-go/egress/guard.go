@@ -72,7 +72,7 @@ func NewGuard(resolver Resolver, now func() float64) *Guard {
 		now = func() float64 { return float64(time.Now().UnixNano()) / 1e9 }
 	}
 	return &Guard{
-		ResolveTimeout: 5 * time.Second, // _EGRESS_RESOLVE_TIMEOUT_S
+		ResolveTimeout: 5 * time.Second,  // _EGRESS_RESOLVE_TIMEOUT_S
 		ConnectTimeout: 10 * time.Second, // _CONNECT_TIMEOUT_S
 		resolver:       resolver, now: now, cache: map[string]cacheEntry{},
 	}
