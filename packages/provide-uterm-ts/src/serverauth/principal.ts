@@ -224,7 +224,7 @@ export function principalFromJwtToken(
   now?: (() => number) | undefined,
 ): ServerPrincipal {
   const key = settings.jwt_public_key_pem;
-  if (key === null || key === "") {
+  if (key === null || pyStrip(key) === "") {
     throw new JwtError("ValueError", "jwt_public_key_pem or jwt_jwks_url must be configured in jwt mode");
   }
   const claims = decodeJwt(token, {

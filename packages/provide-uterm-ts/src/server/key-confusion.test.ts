@@ -138,3 +138,18 @@ describe("what is taken for a public key", () => {
     expect(() => start(secret, null)).not.toThrow();
   });
 });
+
+describe("a secret of nothing but whitespace", () => {
+  it.each([" ", "\t\n", " ".repeat(40), "\x1c\x85"])("is none: %j", (blank) => {
+    const token = encodeJwt(
+      { sub: "mallory", roles: ["admin"], exp: golden.now + 60, iss: "provide-uterm", aud: "provide-uterm-server" },
+      blank,
+    );
+    expect(() => principalFromJwtToken(token, settings(blank, ["HS256"]), () => golden.now)).toThrow(
+      new JwtError("ValueError", "jwt_public_key_pem or jwt_jwks_url must be configured in jwt mode"),
+    );
+    expect(() => start(blank, null)).toThrow(
+      new ServerBootstrapError("configure auth.jwt_public_key_pem or auth.jwt_jwks_url when auth.mode='jwt'"),
+    );
+  });
+});

@@ -21,7 +21,7 @@
  */
 
 import { DEFAULT_AUTO_TRANSFER_IDLE_S } from "../deckmux/index.ts";
-import { pyFloat, pyInt } from "../pycompat/index.ts";
+import { pyFloat, pyInt, pyStrip } from "../pycompat/index.ts";
 import { HMAC_ALGORITHMS, isPublicKeyText } from "../serverauth/public-key.ts";
 
 /** JWT settings. */
@@ -323,7 +323,9 @@ export function configFromEnv(env: unknown): CloudflareConfig {
     .split(",")
     .map((part) => part.trim())
     .filter((part) => part !== "");
-  const publicKeyPem = get("JWT_PUBLIC_KEY_PEM") || null;
+  // Whitespace is no key: as an HMAC secret, anybody could guess it.
+  const pinned = get("JWT_PUBLIC_KEY_PEM") ?? "";
+  const publicKeyPem = pyStrip(pinned) === "" ? null : pinned;
   const jwksUrl = get("JWT_JWKS_URL") || null;
   const jwt: JwtConfig = {
     mode,
