@@ -6,11 +6,20 @@
 import { describe, expect, it } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
 import type { JwtConfig } from "./index.ts";
-import { decodeJwt, defaultConfig, JwksCache, JwtValidationError, requestJwks, verifyRs256 } from "./index.ts";
+import {
+  decodeJwt,
+  defaultConfig,
+  JWKS_STALE_MAX_S,
+  JwksCache,
+  JwtValidationError,
+  requestJwks,
+  verifyRs256,
+} from "./index.ts";
 
 interface VerifyGolden {
   cache_ttl_s: number;
   negative_ttl_s: number;
+  stale_max_s: number;
   cache_steps: Array<{
     name: string;
     elapsed: number;
@@ -78,12 +87,18 @@ describe("the JWKS cache", () => {
       previous = step.elapsed;
       endpoint.failing = step.endpoint_failing;
       const before = endpoint.calls;
-      const result = await cache.get(JWKS_URL);
-      expect({ fetched: endpoint.calls > before, keys: (result as { keys: unknown }).keys }).toEqual({
+      const keys = await cache.get(JWKS_URL).then(
+        (jwks) => (jwks as { keys: unknown }).keys,
+        () => null,
+      );
+      expect({ name: step.name, fetched: endpoint.calls > before, keys }).toEqual({
+        name: step.name,
         fetched: step.fetched,
         keys: step.keys,
       });
     }
+    expect(golden.cache_steps).toHaveLength(12);
+    expect(JWKS_STALE_MAX_S).toBe(golden.stale_max_s);
   });
 
   it("serves a cached copy without touching the endpoint", async () => {

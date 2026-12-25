@@ -24,11 +24,23 @@ import { extractRoles, findJwk, JwtValidationError, type Principal, parseJwtPart
 export const JWKS_CACHE_TTL_S = 60;
 
 /**
- * How long a failed refresh is remembered before another is attempted.
+ * How long a set is still served when it cannot be refreshed, from its fetch.
+ *
+ * As long as the server believes one. Without an end a withdrawn key would be
+ * good for as long as its issuer is down.
+ */
+export const JWKS_STALE_MAX_S = 300;
+
+/**
+ * How long a failed fetch is remembered before another is attempted.
  *
  * Without it a known-bad endpoint is re-hit on every single request.
  */
 export const JWKS_NEGATIVE_TTL_S = 5;
+
+/** How long a fetch may take in all, and how long an answer may be. */
+const JWKS_FETCH_TIMEOUT_S = 10;
+const JWKS_MAX_BYTES = 1 << 20;
 
 /** The one algorithm this verifier implements. */
 const SUPPORTED_ALGORITHM = "RS256";
@@ -57,12 +69,11 @@ export interface JwksCacheOptions {
  * A network round-trip on every authenticated request would be expensive
  * enough; a JWKS endpoint that flaps would be worse, because it would take
  * down all authentication while it did. So when a refresh fails and a
- * previously-fetched copy is still held, that copy is served and further
- * attempts are suppressed for the negative TTL.
+ * previously-fetched copy is still held, that copy is served, until it is
+ * {@link JWKS_STALE_MAX_S} old.
  *
- * A first-ever fetch with nothing to fall back on still fails: there is no
- * copy to serve, and inventing one would mean accepting tokens signed by
- * anything.
+ * Without such a copy it fails: inventing one would mean accepting tokens
+ * signed by anything. Either way no other attempt is made for the negative TTL.
  */
 export class JwksCache {
   readonly #fetch: (url: string) => Promise<unknown>;
@@ -83,28 +94,28 @@ export class JwksCache {
 
   /** The keys for one endpoint, fetched or served from cache. */
   async get(url: string): Promise<unknown> {
-    const now = this.#now();
-    const cached = this.#entries.get(url);
-    if (cached !== undefined) {
-      if (now - cached.fetchedAt < this.#ttlS) {
+    const cached = this.#entries.get(url) ?? { fetchedAt: Number.NEGATIVE_INFINITY, jwks: undefined };
+    const isYounger = (thanS: number): boolean => this.#now() - cached.fetchedAt < thanS;
+    if (isYounger(this.#ttlS)) {
+      return cached.jwks;
+    }
+    if (this.#now() < (this.#retryAfter.get(url) ?? Number.NEGATIVE_INFINITY)) {
+      if (isYounger(JWKS_STALE_MAX_S)) {
         return cached.jwks;
       }
-      // Stale, but a recent refresh failed: keep serving it rather than
-      // re-hitting an endpoint already known to be down.
-      if (now < (this.#retryAfter.get(url) ?? 0)) {
-        return cached.jwks;
-      }
+      throw new JwtValidationError("the signing keys could not be fetched a moment ago");
     }
 
     let fetched: unknown;
     try {
       fetched = await this.#fetch(url);
     } catch (error) {
-      if (cached === undefined) {
-        throw error;
+      // From now, not from before: a fetch that hung has taken its time.
+      this.#retryAfter.set(url, this.#now() + this.#negativeTtlS);
+      if (isYounger(JWKS_STALE_MAX_S)) {
+        return cached.jwks;
       }
-      this.#retryAfter.set(url, now + this.#negativeTtlS);
-      return cached.jwks;
+      throw error;
     }
 
     this.#entries.set(url, { fetchedAt: this.#now(), jwks: fetched });
@@ -188,6 +199,20 @@ export async function verifyRs256(
   return payload as Record<string, unknown>;
 }
 
+/** The text of an answer, read no further than it may be long. */
+async function readAnswer(response: Response): Promise<string> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for await (const chunk of response.body ?? []) {
+    size += chunk.length;
+    if (size > JWKS_MAX_BYTES) {
+      throw new JwtValidationError("JWKS fetch failed: the answer is too long");
+    }
+    chunks.push(chunk);
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
+}
+
 /**
  * Fetch a JWKS document over HTTP.
  *
@@ -195,19 +220,32 @@ export async function verifyRs256(
  * deployment configuration and should always be http(s); refusing anything
  * else turns an assumption into a preflight check, and keeps a misconfigured
  * `file:` URL from being opened.
+ *
+ * Whoever answers here decides whose tokens are good, so only the configured
+ * endpoint does: a redirect is a failure, as is every status but 200. What it
+ * may take of the isolate's time and memory is limited.
  */
 export async function requestJwks(url: string): Promise<unknown> {
   if (!url.startsWith("http://") && !url.startsWith("https://")) {
     throw new JwtValidationError("JWKS URL must be http(s)");
   }
-  const response = await fetch(url).catch((error: Error) => {
+  try {
+    const response = await fetch(url, {
+      // Not "error", which a Worker does not know.
+      redirect: "manual",
+      signal: AbortSignal.timeout(JWKS_FETCH_TIMEOUT_S * 1000),
+    });
+    if (response.status !== 200) {
+      throw new JwtValidationError(`JWKS fetch failed: ${response.status}`);
+    }
+    return JSON.parse(await readAnswer(response)) as unknown;
+  } catch (error) {
+    if (error instanceof JwtValidationError) {
+      throw error;
+    }
     // Only its kind: what fetch says may quote the URL.
-    throw new JwtValidationError(`JWKS fetch failed: ${error.name}`);
-  });
-  if (!response.ok) {
-    throw new JwtValidationError(`JWKS fetch failed: ${response.status}`);
+    throw new JwtValidationError(`JWKS fetch failed: ${(error as Error).name}`);
   }
-  return response.json();
 }
 
 /**
