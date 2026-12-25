@@ -40,7 +40,8 @@ internal static class WatchPattern
     private record struct Group(bool Quantifier, bool Alternation);
 
     /// <summary>Refuse a repeated group that itself repeats something or offers alternatives.</summary>
-    private static void RefuseUnsafe(string pattern)
+    /// <exception cref="ArgumentException">It holds one.</exception>
+    internal static void RefuseUnsafe(string pattern)
     {
         var open = new Stack<Group>();
         Group? justClosed = null;
@@ -80,9 +81,14 @@ internal static class WatchPattern
             }
             else if (c is '+' or '*' || (c == '{' && IsCount(pattern, i)))
             {
-                if (justClosed is { } group && (group.Quantifier || group.Alternation))
+                if (justClosed is { Quantifier: true })
                 {
-                    throw new ArgumentException("unsafe pattern: a repeated group may not repeat or alternate inside");
+                    throw new ArgumentException("unsafe watch pattern: nested quantified groups are not allowed");
+                }
+
+                if (justClosed is { Alternation: true })
+                {
+                    throw new ArgumentException("unsafe watch pattern: quantified groups containing alternation are not allowed");
                 }
 
                 justClosed = null;

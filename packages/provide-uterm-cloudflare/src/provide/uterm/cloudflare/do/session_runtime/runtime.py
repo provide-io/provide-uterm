@@ -17,6 +17,7 @@ import json
 import logging
 import secrets
 import time
+from time import monotonic
 from typing import TYPE_CHECKING, Any
 
 from provide.telemetry import get_tracer
@@ -25,17 +26,20 @@ if TYPE_CHECKING:
     from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
     from provide.uterm.cloudflare.cf_types import CFWebSocket, DurableObject
     from provide.uterm.cloudflare.config import CloudflareConfig
+    from provide.uterm.cloudflare.state.registry import is_described, kv_text
     from provide.uterm.cloudflare.state.store import SqliteStateStore
 else:
     try:
         from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
         from provide.uterm.cloudflare.cf_types import CFWebSocket, DurableObject
         from provide.uterm.cloudflare.config import CloudflareConfig
+        from provide.uterm.cloudflare.state.registry import is_described, kv_text
         from provide.uterm.cloudflare.state.store import SqliteStateStore
     except Exception:  # pragma: no cover
         from bridge.hijack import HijackCoordinator
         from cf_types import CFWebSocket, DurableObject
         from config import CloudflareConfig
+        from state.registry import is_described, kv_text
         from state.store import SqliteStateStore
 
 from .auth import _AuthMixin
@@ -48,10 +52,13 @@ from .ws_helpers import _WsHelperMixin
 logger = logging.getLogger(__name__)
 tracer = get_tracer(__name__)
 
-# Tunnel token hashes are re-read from KV on this TTL so a revoked/rotated
-# token stops working within the window and the hashes survive DO hibernation
-# (where _restore_state sets _meta_loaded=True from SQLite without them).
-_CREDENTIAL_TTL_S = 60.0
+# How long what the registry said of this session is believed.
+_ENTRY_TTL_S = 60.0
+
+# How long it is not asked again after it said nothing. Short, because it takes
+# a while to show a new session everywhere, and the agent of a tunnel made a
+# moment ago comes back until it is let in.
+_ENTRY_RETRY_S = 5.0
 
 
 class SessionRuntime(
@@ -100,15 +107,16 @@ class SessionRuntime(
         self.input_mode: str = "hijack"
         self.lifecycle_state: str = "stopped"
         self._deleted_at: float | None = None
+        # What the session is. It has a ``visibility`` once somebody said so, and
+        # until then the session is an admin's only; see _ensure_entry.
         self.meta: dict[str, Any] = {
             "display_name": self.worker_id,
             "connector_type": "unknown",
             "created_at": 0.0,
             "tags": [],
-            "visibility": "public",
             "owner": None,
         }
-        self._meta_loaded: bool = False
+        self._meta_stored = False
         # BLAKE2b digests of the tunnel-issued bearer tokens. The plain
         # values exist only in the JSON response of the create/rotate API;
         # the DO never sees them in cleartext. See provide.uterm.tunnel.
@@ -122,9 +130,11 @@ class SessionRuntime(
         # share-cookie auth path so a cookie stops authorizing WS/fetch traffic
         # once the lifetime elapses, mirroring resolve_share_context's HTTP gate.
         self._session_expires_at: float | None = None
-        # Timestamp of the last _ensure_credentials() KV read (None = not loaded).
-        # Independent of _meta_loaded so revocation and post-hibernation recovery work.
-        self._credentials_loaded_at: float | None = None
+        # When the registry is asked of this session the next time. A runtime
+        # after a hibernation asks at once: the digests are kept nowhere else.
+        self._entry_due_at = float("-inf")
+        # The registry could not be asked, so whether it knows the session is open.
+        self._registry_unreadable = False
         # Durable Objects are single-addressed, but awaits in a fetch handler can
         # otherwise allow a second redemption to observe the same invite state.
         self._tunnel_invite_lock = asyncio.Lock()
@@ -148,76 +158,70 @@ class SessionRuntime(
                 logger.debug("failed to derive worker_id from durable object name: %s", exc)
         return "default"  # fallback: hex-ID addressed DO, not name-addressed
 
-    async def _ensure_meta(self) -> None:
-        """Lazy-load session metadata from KV on first contact, persist to SQLite."""
-        if self._meta_loaded:
-            return
-        self._meta_loaded = True
-        kv = getattr(self.env, "SESSION_REGISTRY", None)
-        if kv is None:
-            return
-        try:
-            raw = await kv.get(f"session:{self.worker_id}")
-            if raw is not None:
-                data = json.loads(str(raw))
-                self.meta = {
-                    "display_name": data.get("display_name") or self.worker_id,
-                    "connector_type": data.get("connector_type") or "unknown",
-                    "created_at": float(data.get("created_at") or time.time()),
-                    "tags": data.get("tags") or [],
-                    "visibility": data.get("visibility") or "public",
-                    "owner": data.get("owner"),
-                }
-                self._tunnel_worker_token_hash = str(data.get("worker_token_hash") or "") or None
-                self._share_token_hash = str(data.get("share_token_hash") or "") or None
-                self._control_token_hash = str(data.get("control_token_hash") or "") or None
-                self._issued_ip = str(data.get("issued_ip") or "") or None
-                exp = data.get("expires_at")
-                self._session_expires_at = float(exp) if isinstance(exp, (int, float)) else None
-        except Exception:
-            logger.debug("_ensure_meta kv read failed for %s", self.worker_id)
-        self.store.save_session_meta(self.worker_id, self.meta)
+    async def _ensure_entry(self) -> None:
+        """Take over what the registry says of this session, if it is time to ask.
 
-    async def _ensure_credentials(self) -> None:
-        """Refresh tunnel token hashes from KV on a short TTL.
+        The entry holds the digests of the tunnel's tokens and what the session
+        is. The digests are read anew every ``_ENTRY_TTL_S``, which is how long
+        a revoked token goes on working here: revoking writes nulls over them.
+        An entry that is not there, or cannot be read, revokes nothing, and what
+        was known last stands.
 
-        Unlike _ensure_meta (one-time, gated by _meta_loaded), this always
-        re-reads the credential fields from KV so a revoked/rotated token takes
-        effect within _CREDENTIAL_TTL_S, and the hashes are restored after DO
-        hibernation. KV is authoritative for *present* entries: the Default
-        Worker writes a present-but-nulled entry to revoke/rotate, and that
-        explicit null path nulls the in-memory hashes.
-
-        A *transiently missing* entry (``raw is None``) is NOT treated as a
-        revocation — it leaves the last-known hashes intact. Otherwise a brief
-        KV miss (eventual consistency / not-yet-propagated write) would cause up
-        to _CREDENTIAL_TTL_S of false revocation, breaking tunnel/share/control
-        auth for a live session.
+        What the session is, is learned once and changed here from then on. As
+        long as nobody said, the session is private and nobody's. That is an
+        assumption: the registry shows a new session late, so it is stored
+        nowhere, and the registry is asked again after ``_ENTRY_RETRY_S``.
         """
-        now = time.time()
-        if self._credentials_loaded_at is not None and (now - self._credentials_loaded_at) < _CREDENTIAL_TTL_S:
+        now = monotonic()
+        if now < self._entry_due_at:
             return
+        entry = await self._read_entry()
+        if entry is None:
+            self._entry_due_at = now + _ENTRY_RETRY_S
+            return
+        self._entry_due_at = now + _ENTRY_TTL_S
+        self._tunnel_worker_token_hash = str(entry.get("worker_token_hash") or "") or None
+        self._share_token_hash = str(entry.get("share_token_hash") or "") or None
+        self._control_token_hash = str(entry.get("control_token_hash") or "") or None
+        self._issued_ip = str(entry.get("issued_ip") or "") or None
+        exp = entry.get("expires_at")
+        self._session_expires_at = float(exp) if isinstance(exp, (int, float)) else None
+        if is_described(self.meta):
+            return
+        if not is_described(entry):
+            # What a worker's connection left there says nothing of the session.
+            self._entry_due_at = now + _ENTRY_RETRY_S
+            return
+        self.meta = {
+            "display_name": entry.get("display_name") or self.worker_id,
+            "connector_type": entry.get("connector_type") or "unknown",
+            "created_at": entry.get("created_at") or time.time(),
+            "tags": entry.get("tags") or [],
+            "visibility": entry["visibility"],
+            "owner": entry.get("owner"),
+        }
+
+    def _admit(self) -> None:
+        """Put away what only counts for whoever was let in.
+
+        Not earlier: whoever is turned away leaves nothing behind.
+        """
+        self._record_runtime_activation()
+        if is_described(self.meta) and not self._meta_stored:
+            self.store.save_session_meta(self.worker_id, self.meta)
+            self._meta_stored = True
+
+    async def _read_entry(self) -> dict[str, Any] | None:
+        """This session's entry in the registry, or ``None`` if there is none to be had."""
+        self._registry_unreadable = False
         kv = getattr(self.env, "SESSION_REGISTRY", None)
         if kv is None:
-            self._credentials_loaded_at = now
-            return
+            return None
         try:
-            raw = await kv.get(f"session:{self.worker_id}")
-            if raw is not None:
-                # Key present → authoritative. A real revoke writes the entry
-                # with nulled hash fields, so these resolve to None correctly.
-                data = json.loads(str(raw))
-                self._tunnel_worker_token_hash = str(data.get("worker_token_hash") or "") or None
-                self._share_token_hash = str(data.get("share_token_hash") or "") or None
-                self._control_token_hash = str(data.get("control_token_hash") or "") or None
-                self._issued_ip = str(data.get("issued_ip") or "") or None
-                exp = data.get("expires_at")
-                self._session_expires_at = float(exp) if isinstance(exp, (int, float)) else None
-            # else: key absent → transient miss, keep the last-known hashes.
-            self._credentials_loaded_at = now
-        except Exception:
-            logger.debug("_ensure_credentials kv read failed for %s", self.worker_id)
-            # Back off for the TTL on a KV error instead of re-hitting KV on
-            # every auth check while it is down; the last-known hashes stay in
-            # effect (same posture as a transient miss).
-            self._credentials_loaded_at = now
+            raw = await kv_text(kv, f"session:{self.worker_id}")
+            entry = json.loads(raw) if raw is not None else None
+        except Exception as exc:
+            logger.warning("registry entry unreadable worker_id=%s: %s", self.worker_id, exc)
+            self._registry_unreadable = True
+            return None
+        return entry if isinstance(entry, dict) else None

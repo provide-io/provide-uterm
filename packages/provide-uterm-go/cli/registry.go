@@ -113,6 +113,9 @@ type SessionRegistryImpl struct {
 	// tunnels holds the share links and tokens of the sessions, which go when
 	// their session does. Wired by SetTunnelStore; nil in a registry without.
 	tunnels tunnel.Store
+	// webhooks holds the webhooks of the sessions, which go with them too. Wired
+	// by SetWebhooks; nil in a registry without.
+	webhooks *server.WebhookRegistry
 	// hub, managerURL and workerToken are the hub link a started session
 	// attaches itself to; bridgeCtx bounds the worker bridges' lifetime. All
 	// four are wired once by SetHubLink (registry_worker.go) and are nil/empty
@@ -162,6 +165,14 @@ func (r *SessionRegistryImpl) SetTunnelStore(store tunnel.Store) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.tunnels = store
+}
+
+// SetWebhooks wires where the webhooks of the sessions are registered. Call it
+// once, at server boot.
+func (r *SessionRegistryImpl) SetWebhooks(webhooks *server.WebhookRegistry) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.webhooks = webhooks
 }
 
 // blocksPrivate reports whether a session with this connector_config is kept off
@@ -433,8 +444,9 @@ func retireIn(store recording.Store, id string) error {
 
 // DeleteSession removes a session (idempotent), detaching its worker bridge and
 // stopping any live connector. However a session ends for good, it ends here,
-// and the credentials of its tunnel, tokens and pending invites, go with it:
-// they would otherwise open a later session of the same name.
+// and the credentials of its tunnel, tokens and pending invites, go with it, as
+// do its webhooks: they would otherwise open a later session of the same name,
+// or be sent its events.
 func (r *SessionRegistryImpl) DeleteSession(ctx context.Context, id string) error {
 	return r.remove(ctx, id, nil)
 }
@@ -483,6 +495,9 @@ func (r *SessionRegistryImpl) remove(ctx context.Context, id string, only *sessi
 	if r.tunnels != nil {
 		r.tunnels.DeleteToken(id)
 		r.tunnels.DiscardInvitesForSession(id)
+	}
+	if r.webhooks != nil {
+		r.webhooks.UnregisterSession(id)
 	}
 	capture := r.capture
 	locked = false

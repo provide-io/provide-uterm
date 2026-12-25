@@ -217,14 +217,17 @@ func (d *DeckMuxPresence) handlePresenceUpdate(workerID string, store *PresenceS
 		return err
 	}
 	// Reset the auto-transfer warning if the active owner is typing.
-	if user.IsOwner && pythonTruthy(fields["typing"]) {
+	if user.IsOwner && PythonTruthy(fields["typing"]) {
 		d.GetTransferManager(workerID, nil).ResetWarning()
 	}
 	return nil
 }
 
 func (d *DeckMuxPresence) handleQueuedInput(workerID string, store *PresenceStore, userID string, msg map[string]any) error {
-	rawKeys, _ := msg["keys"].(string)
+	rawKeys, isText := msg["keys"].(string)
+	if _, given := msg["keys"]; given && !isText {
+		return nil
+	}
 	tm := d.GetTransferManager(workerID, nil)
 	display := tm.QueueKeystroke(userID, rawKeys)
 	// queued_keys is a known, non-validated field, so this update cannot error;

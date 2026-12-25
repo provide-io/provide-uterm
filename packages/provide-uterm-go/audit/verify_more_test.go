@@ -73,7 +73,7 @@ func TestVerifyRecordsCanonicalError(t *testing.T) {
 	rec := baseFields(1, GenesisHash)
 	rec["detail"] = struct{}{} // present (shape ok) but unencodable
 	rec["record_hash"] = "deadbeef"
-	res := verifyRecords([]map[string]any{rec}, nil)
+	res := verifyRecords([]map[string]any{rec}, nil, nil)
 	if res.OK || res.Reason != "malformed record" {
 		t.Fatalf("verify result = %+v, want malformed record", res)
 	}

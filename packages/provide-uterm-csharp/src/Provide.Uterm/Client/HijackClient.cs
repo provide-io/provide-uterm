@@ -7,6 +7,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Provide.Uterm.Screen;
 
 namespace Provide.Uterm.Client;
 
@@ -42,7 +43,7 @@ public sealed class InputNotTypedException(int statusCode, string status, object
 /// </summary>
 public sealed class HijackClient : IDisposable
 {
-    private static readonly Regex SafeIdPattern = new(@"^[A-Za-z0-9._-]+$", RegexOptions.Compiled);
+    private static readonly Regex SafeIdPattern = new(@"^[A-Za-z0-9._-]+\z", RegexOptions.Compiled);
 
     private readonly string _baseUrl;
     private readonly string _entityPrefix;
@@ -95,7 +96,7 @@ public sealed class HijackClient : IDisposable
     {
         if (!IsSafeId(value))
         {
-            throw new ArgumentException($"invalid {kind}: \"{value}\"");
+            throw new ArgumentException($"invalid {kind}: {PyText.PyRepr(value)}");
         }
 
         return value;
@@ -167,15 +168,11 @@ public sealed class HijackClient : IDisposable
     public Task<Dictionary<string, object?>> Send(string workerId, string hijackId, string keys, string? expectPromptId = null, string? expectRegex = null, int timeoutMs = 2000, int pollIntervalMs = 120, CancellationToken ct = default) =>
         SendAsync(workerId, hijackId, keys, expectPromptId, expectRegex, timeoutMs, pollIntervalMs, ct);
 
-    public Task<Dictionary<string, object?>> StepAsync(string workerId, string hijackId, int steps = 1, CancellationToken ct = default) =>
-        RequestObjectAsync(HttpMethod.Post, Hp(workerId, hijackId) + "/step",
-            new Dictionary<string, object?> { ["steps"] = steps }, ct);
+    public Task<Dictionary<string, object?>> StepAsync(string workerId, string hijackId, CancellationToken ct = default) =>
+        RequestObjectAsync(HttpMethod.Post, Hp(workerId, hijackId) + "/step", null, ct);
 
     public Task<Dictionary<string, object?>> Step(string workerId, string hijackId, CancellationToken ct = default) =>
-        StepAsync(workerId, hijackId, 1, ct);
-
-    public Task<Dictionary<string, object?>> Step(string workerId, string hijackId, int steps, CancellationToken ct = default) =>
-        StepAsync(workerId, hijackId, steps, ct);
+        StepAsync(workerId, hijackId, ct);
 
     public Task<Dictionary<string, object?>> ReleaseAsync(string workerId, string hijackId, CancellationToken ct = default) =>
         RequestObjectAsync(HttpMethod.Post, Hp(workerId, hijackId) + "/release", null, ct);
@@ -378,22 +375,20 @@ public sealed class HijackClient : IDisposable
 
         using var resp = await _http.SendAsync(req, cts.Token).ConfigureAwait(false);
         var raw = await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
-        object? parsed = null;
-        if (!string.IsNullOrWhiteSpace(raw))
+        object? parsed;
+        try
         {
-            try
-            {
-                using var doc = JsonDocument.Parse(raw);
-                // One decoding for every JSON shape: an object becomes a
-                // dictionary, an array a list, and a scalar itself. Decoding
-                // only objects and handing back the undecoded bytes for
-                // everything else made a null body arrive as the string "null".
-                parsed = JsonElementToObject(doc.RootElement.Clone());
-            }
-            catch
-            {
-                parsed = raw;
-            }
+            using var doc = JsonDocument.Parse(raw);
+            // One decoding for every JSON shape: an object becomes a
+            // dictionary, an array a list, and a scalar itself. Decoding
+            // only objects and handing back the undecoded bytes for
+            // everything else made a null body arrive as the string "null".
+            parsed = JsonElementToObject(doc.RootElement.Clone());
+        }
+        catch (JsonException)
+        {
+            // No JSON, or no body at all.
+            parsed = new Dictionary<string, object?> { ["raw"] = raw };
         }
 
         if (!resp.IsSuccessStatusCode)

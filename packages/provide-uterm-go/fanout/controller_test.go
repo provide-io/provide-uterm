@@ -34,7 +34,20 @@ func (h *blockingParallelHub) SendWorker(ctx context.Context, workerID string, _
 }
 
 func (h *blockingParallelHub) Broadcast(context.Context, string, map[string]any) error { return nil }
-func (h *blockingParallelHub) EventBus() *hub.EventBus                                 { return h.bus }
+func (*blockingParallelHub) AppendEventData(context.Context, string, string, map[string]any) (map[string]any, error) {
+	return nil, nil
+}
+
+func (*blockingParallelHub) RedactTextForPrincipal(_ context.Context, _, text string, _ *hub.Principal) (string, error) {
+	return text, nil
+}
+
+func (*blockingParallelHub) AnnounceFanoutHold(context.Context, *hub.ApprovalRequest) {}
+
+func (*blockingParallelHub) AnnounceFanoutOutcome(context.Context, *hub.ApprovalRequest, string, string) {
+}
+
+func (h *blockingParallelHub) EventBus() *hub.EventBus { return h.bus }
 
 func newCtrl(h Hub) *Controller {
 	return NewController(h, Config{
@@ -464,7 +477,7 @@ func TestFanoutControllerClosesEveryPreparedCaptureExactlyOnce(t *testing.T) {
 			closed := map[string]int{}
 			ctrl.openCapture = func(_ *hub.EventBus, workerID string) (*Capture, error) {
 				return &Capture{
-					sub: &hub.Subscription{Queue: make(chan map[string]any)},
+					sub: &hub.Subscription{},
 					remove: func() {
 						mu.Lock()
 						closed[workerID]++
@@ -674,5 +687,11 @@ func TestValidateErrorPatternEmpty(t *testing.T) {
 	re, err := validateErrorPattern("")
 	if re != nil || err != nil {
 		t.Fatalf("empty pattern = %v, %v", re, err)
+	}
+}
+
+func TestErrorPatternLengthIsInCharacters(t *testing.T) {
+	if _, err := validateErrorPattern(strings.Repeat("é", maxErrorPatternLen)); err != nil {
+		t.Error(err)
 	}
 }

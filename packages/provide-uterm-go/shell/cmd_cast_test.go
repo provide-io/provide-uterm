@@ -8,11 +8,8 @@ package shell
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -35,17 +32,8 @@ func serveText(t *testing.T, body string) (*CommandDispatcher, string) {
 	}))
 	t.Cleanup(srv.Close)
 	d := newDispatcher(nil)
-	d.client = srv.Client()
+	d.web = srv.Client().Transport
 	return d, srv.URL
-}
-
-func writeTemp(t *testing.T, content string) string {
-	t.Helper()
-	p := filepath.Join(t.TempDir(), "demo.cast")
-	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	return p
 }
 
 func dispatchResult(t *testing.T, d *CommandDispatcher, line string) Result {
@@ -84,22 +72,6 @@ func TestCastBadURLScheme(t *testing.T) {
 	}
 }
 
-func TestCastFileNotFound(t *testing.T) {
-	d := newDispatcher(nil)
-	if got := dispatchText(t, d, "cast file:///nonexistent/path/demo.cast"); !strings.Contains(got, "file not found") {
-		t.Fatalf("= %q", got)
-	}
-}
-
-func TestCastFileURLSuccess(t *testing.T) {
-	p := writeTemp(t, makeCastText(2, [][2]any{{0.0, "hello "}, {0.5, "world\r\n"}}))
-	d := newDispatcher(nil)
-	r := dispatchResult(t, d, "cast file://"+p)
-	if r.Animated == nil || len(r.Animated.Frames) <= 1 || r.Animated.Loop {
-		t.Fatalf("cast file = %+v", r)
-	}
-}
-
 func TestCastHTTPSuccess(t *testing.T) {
 	d, url := serveText(t, makeCastText(2, [][2]any{{0.0, "hi\r\n"}, {1.0, "bye\r\n"}}))
 	r := dispatchResult(t, d, "cast "+url)
@@ -111,10 +83,10 @@ func TestCastHTTPSuccess(t *testing.T) {
 func TestCastNetworkError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	url := srv.URL
-	client := srv.Client()
+	web := srv.Client().Transport
 	srv.Close()
 	d := newDispatcher(nil)
-	d.client = client
+	d.web = web
 	if got := dispatchText(t, d, "cast "+url); !strings.Contains(got, "cannot fetch") {
 		t.Fatalf("= %q", got)
 	}
@@ -163,44 +135,39 @@ func TestCastSkipsMalformedEventLines(t *testing.T) {
 	good1, _ := json.Marshal([]any{0.0, "o", "good output\r\n"})
 	good2, _ := json.Marshal([]any{1.0, "o", "more output\r\n"})
 	text := strings.Join([]string{string(header), "BROKEN", string(good1), `{"not": "a list"}`, string(good2)}, "\n")
-	p := writeTemp(t, text)
-	d := newDispatcher(nil)
-	r := dispatchResult(t, d, "cast file://"+p)
+	d, url := serveText(t, text)
+	r := dispatchResult(t, d, "cast "+url)
 	if r.Animated == nil || !anyFrameContains(r.Animated.Frames, "good output") {
 		t.Fatalf("= %+v", r)
 	}
 }
 
 func TestCastEmptyLeadingBuckets(t *testing.T) {
-	p := writeTemp(t, makeCastText(2, [][2]any{{2.0, "delayed output\r\n"}}))
-	d := newDispatcher(nil)
-	r := dispatchResult(t, d, "cast file://"+p)
+	d, url := serveText(t, makeCastText(2, [][2]any{{2.0, "delayed output\r\n"}}))
+	r := dispatchResult(t, d, "cast "+url)
 	if r.Animated == nil || !anyFrameContains(r.Animated.Frames, "delayed output") {
 		t.Fatalf("= %+v", r)
 	}
 }
 
 func TestCastAllEmptyData(t *testing.T) {
-	p := writeTemp(t, makeCastText(2, [][2]any{{0.0, ""}, {0.1, ""}}))
-	d := newDispatcher(nil)
-	if got := dispatchText(t, d, "cast file://"+p); !strings.Contains(got, "no displayable output") {
+	d, url := serveText(t, makeCastText(2, [][2]any{{0.0, ""}, {0.1, ""}}))
+	if got := dispatchText(t, d, "cast "+url); !strings.Contains(got, "no displayable output") {
 		t.Fatalf("= %q", got)
 	}
 }
 
 func TestCastLoopFlag(t *testing.T) {
-	p := writeTemp(t, makeCastText(2, [][2]any{{0.0, "hello\r\n"}, {0.5, "world\r\n"}}))
-	d := newDispatcher(nil)
-	r := dispatchResult(t, d, "cast --loop file://"+p)
+	d, url := serveText(t, makeCastText(2, [][2]any{{0.0, "hello\r\n"}, {0.5, "world\r\n"}}))
+	r := dispatchResult(t, d, "cast --loop "+url)
 	if r.Animated == nil || !r.Animated.Loop {
 		t.Fatalf("= %+v", r)
 	}
 }
 
 func TestCastFPSFlag(t *testing.T) {
-	p := writeTemp(t, makeCastText(2, [][2]any{{0.0, "hello\r\n"}, {2.0, "world\r\n"}}))
-	d := newDispatcher(nil)
-	r := dispatchResult(t, d, "cast --fps 5 file://"+p)
+	d, url := serveText(t, makeCastText(2, [][2]any{{0.0, "hello\r\n"}, {2.0, "world\r\n"}}))
+	r := dispatchResult(t, d, "cast --fps 5 "+url)
 	if r.Animated == nil || r.Animated.FPS != 5.0 {
 		t.Fatalf("= %+v", r)
 	}
@@ -208,7 +175,7 @@ func TestCastFPSFlag(t *testing.T) {
 
 func TestCastBadFPSValue(t *testing.T) {
 	d := newDispatcher(nil)
-	if got := dispatchText(t, d, "cast --fps abc file:///x"); !strings.Contains(got, "invalid --fps") {
+	if got := dispatchText(t, d, "cast --fps abc http://x"); !strings.Contains(got, "invalid --fps") {
 		t.Fatalf("= %q", got)
 	}
 }
@@ -247,23 +214,6 @@ func TestCastMalformedHTTPURL(t *testing.T) {
 	}
 }
 
-func TestCastFileReadError(t *testing.T) {
-	p := writeTemp(t, makeCastText(2, [][2]any{{0.0, "hi\r\n"}}))
-	orig := readLocalFile
-	readLocalFile = func(path string) ([]byte, error) {
-		if path != p {
-			t.Errorf("read %q, want %q", path, p)
-		}
-		return nil, errors.New("injected read failure")
-	}
-	t.Cleanup(func() { readLocalFile = orig })
-	d := newDispatcher(nil)
-	got := dispatchText(t, d, "cast file://"+p)
-	if !strings.Contains(got, "cannot fetch") || !strings.Contains(got, "injected read failure") {
-		t.Fatalf("= %q", got)
-	}
-}
-
 func anyFrameContains(frames []string, sub string) bool {
 	for _, f := range frames {
 		if strings.Contains(f, sub) {
@@ -273,39 +223,18 @@ func anyFrameContains(frames []string, sub string) bool {
 	return false
 }
 
-// A speed or an event time sizes the frame list, and the recording comes from
-// anywhere: neither may ask for more frames than memory holds.
-func TestCastRefusesUnboundedFrameCounts(t *testing.T) {
-	d := newDispatcher(nil)
-	p := writeTemp(t, makeCastText(2, [][2]any{{0.1, "x"}, {1.5, "y"}}))
-	for _, fps := range []string{"1e18", "1000.5", "0", "-5", "nan", "inf", "-inf", "1e400"} {
-		if got := dispatchText(t, d, "cast --fps "+fps+" file://"+p); !strings.Contains(got, "invalid --fps value: "+fps) {
-			t.Errorf("--fps %s: %q", fps, got)
-		}
-	}
-	if r := dispatchResult(t, d, "cast --fps 1000 file://"+p); r.Animated == nil {
-		t.Errorf("--fps 1000: %+v", r)
-	}
-	for _, ts := range []any{1e18, 1e300, maxCastFrames/defaultCastFPS + 1} {
-		long := writeTemp(t, makeCastText(2, [][2]any{{0.1, "x"}, {ts, "y"}}))
-		if got := dispatchText(t, d, "cast file://"+long); !strings.Contains(got, "cast file is too long") {
-			t.Errorf("event at %v: %q", ts, got)
-		}
-	}
-}
-
 // A time that is not finite is no time, so its line is skipped; one out of
 // order is played in the first or last frame.
 func TestCastOddEventTimes(t *testing.T) {
-	d := newDispatcher(nil)
-	p := writeTemp(t, makeCastText(2, [][2]any{
-		{"nan", "N"}, {"inf", "I"}, {-1e300, "early"}, {1e300, "late"}, {0.1, "x"},
+	d, url := serveText(t, makeCastText(2, [][2]any{
+		{"nan", "N"}, {"inf", "I"}, {"0x1p3", "H"}, {nil, "0"}, {-1e300, "early"}, {1e300, "late"},
+		{0.1, 7}, {false, nil}, {true, true}, {" 0.1 ", false},
 	}))
-	r := dispatchResult(t, d, "cast file://"+p)
+	r := dispatchResult(t, d, "cast "+url)
 	if r.Animated == nil {
 		t.Fatalf("result = %+v", r)
 	}
-	if got := strings.Join(r.Animated.Frames[1:], "|"); got != "early|latex" {
+	if got := strings.Join(r.Animated.Frames[1:], "|"); got != "earlyNone|late7TrueFalse" {
 		t.Errorf("frames = %q", got)
 	}
 }

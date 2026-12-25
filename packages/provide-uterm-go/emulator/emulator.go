@@ -94,22 +94,9 @@ func (e *TerminalEmulator) Process(data []byte) {
 		text = screen.DecodeCP437(data)
 	}
 	e.stream.Feed(text)
-	if text != "" {
-		combined := e.rawTail + text
-		if len(combined) > rawTailMax {
-			// Trim to the byte budget without splitting a rune.
-			cut := len(combined) - rawTailMax
-			for cut < len(combined) && !isRuneStart(combined[cut]) {
-				cut++
-			}
-			combined = combined[cut:]
-		}
-		e.rawTail = combined
-	}
+	e.rawTail = screen.LastChars(e.rawTail+text, rawTailMax)
 	e.dirty = true
 }
-
-func isRuneStart(b byte) bool { return b&0xC0 != 0x80 }
 
 // RawTail returns the bounded rolling tail of raw decoded output (ANSI
 // intact).

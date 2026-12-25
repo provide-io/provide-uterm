@@ -39,9 +39,9 @@ func TestSendBrowserOwnedInputDeliversToWorker(t *testing.T) {
 	b := newBrowserWS("b1")
 	registerActiveBrowser(t, h, "w", b, "admin")
 
-	sent, err := h.SendBrowserOwnedInput(bg(), "w", b, inputMsg("ls\n"))
+	result, err := h.SendBrowserOwnedInput(bg(), "w", b, inputMsg("ls\n"))
 	mustTrue(t, err == nil, "unexpected error")
-	mustTrue(t, sent, "owned input was not delivered")
+	mustTrue(t, result.Sent, "owned input was not delivered")
 	mustEqual(t, decodeTerminalData(t, worker.last()), "ls\n", "delivered payload")
 }
 
@@ -49,25 +49,25 @@ func TestSendBrowserOwnedInputRejectsNilBrowser(t *testing.T) {
 	h, _ := newTestHub(t, nil)
 	registerWorkerState(h, "w", &fakeWorkerWS{})
 
-	sent, err := h.SendBrowserOwnedInput(bg(), "w", nil, inputMsg("x"))
+	result, err := h.SendBrowserOwnedInput(bg(), "w", nil, inputMsg("x"))
 	mustTrue(t, err == nil, "unexpected error")
-	mustFalse(t, sent, "a nil browser must never own input")
+	mustFalse(t, result.Sent, "a nil browser must never own input")
 }
 
 func TestSendBrowserOwnedInputRejectsUnregisteredBrowser(t *testing.T) {
 	h, _ := newTestHub(t, nil)
 	registerWorkerState(h, "w", &fakeWorkerWS{})
 
-	sent, err := h.SendBrowserOwnedInput(bg(), "w", newBrowserWS("stranger"), inputMsg("x"))
+	result, err := h.SendBrowserOwnedInput(bg(), "w", newBrowserWS("stranger"), inputMsg("x"))
 	mustTrue(t, err == nil, "unexpected error")
-	mustFalse(t, sent, "an unregistered browser must never own input")
+	mustFalse(t, result.Sent, "an unregistered browser must never own input")
 }
 
 func TestSendBrowserOwnedInputUnknownWorker(t *testing.T) {
 	h, _ := newTestHub(t, nil)
-	sent, err := h.SendBrowserOwnedInput(bg(), "missing", newBrowserWS("b"), inputMsg("x"))
+	result, err := h.SendBrowserOwnedInput(bg(), "missing", newBrowserWS("b"), inputMsg("x"))
 	mustTrue(t, err == nil, "unexpected error")
-	mustFalse(t, sent, "input accepted for an unknown worker")
+	mustFalse(t, result.Sent, "input accepted for an unknown worker")
 }
 
 func TestSendBrowserOwnedInputRejectsDetachedWorker(t *testing.T) {
@@ -79,9 +79,9 @@ func TestSendBrowserOwnedInputRejectsDetachedWorker(t *testing.T) {
 	h.registry.Get("w").WorkerWS = nil
 	h.lock.Unlock()
 
-	sent, err := h.SendBrowserOwnedInput(bg(), "w", b, inputMsg("x"))
+	result, err := h.SendBrowserOwnedInput(bg(), "w", b, inputMsg("x"))
 	mustTrue(t, err == nil, "unexpected error")
-	mustFalse(t, sent, "input accepted for a detached worker")
+	mustFalse(t, result.Sent, "input accepted for a detached worker")
 }
 
 func TestSendBrowserOwnedInputWaitsForLifecycleReservation(t *testing.T) {
@@ -95,8 +95,8 @@ func TestSendBrowserOwnedInputWaitsForLifecycleReservation(t *testing.T) {
 	waitCtx, reached := WithReservationWaitBarrier(bg())
 	done := make(chan bool, 1)
 	go func() {
-		sent, _ := h.SendBrowserOwnedInput(waitCtx, "w", b, inputMsg("ls\n"))
-		done <- sent
+		result, _ := h.SendBrowserOwnedInput(waitCtx, "w", b, inputMsg("ls\n"))
+		done <- result.Sent
 	}()
 	select {
 	case <-reached:
@@ -118,8 +118,8 @@ func TestSendBrowserOwnedInputCancelledWhileWaitingOnLifecycle(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(bg())
 	cancel()
-	sent, err := h.SendBrowserOwnedInput(ctx, "w", b, inputMsg("x"))
-	mustFalse(t, sent, "input delivered on a cancelled context")
+	result, err := h.SendBrowserOwnedInput(ctx, "w", b, inputMsg("x"))
+	mustFalse(t, result.Sent, "input delivered on a cancelled context")
 	mustTrue(t, errors.Is(err, context.Canceled), "expected context.Canceled")
 }
 
@@ -132,8 +132,8 @@ func TestSendBrowserOwnedInputCancelledWhileWaitingOnInputReservation(t *testing
 
 	ctx, cancel := context.WithCancel(bg())
 	cancel()
-	sent, err := h.SendBrowserOwnedInput(ctx, "w", b, inputMsg("x"))
-	mustFalse(t, sent, "input delivered on a cancelled context")
+	result, err := h.SendBrowserOwnedInput(ctx, "w", b, inputMsg("x"))
+	mustFalse(t, result.Sent, "input delivered on a cancelled context")
 	mustTrue(t, errors.Is(err, context.Canceled), "expected context.Canceled")
 }
 
@@ -146,8 +146,8 @@ func TestSendBrowserOwnedInputPropagatesCancelledSendFailure(t *testing.T) {
 	b := newBrowserWS("b1")
 	registerActiveBrowser(t, h, "w", b, "admin")
 
-	sent, err := h.SendBrowserOwnedInput(ctx, "w", b, inputMsg("x"))
-	mustFalse(t, sent, "cancelled send reported as delivered")
+	result, err := h.SendBrowserOwnedInput(ctx, "w", b, inputMsg("x"))
+	mustFalse(t, result.Sent, "cancelled send reported as delivered")
 	mustTrue(t, err != nil, "cancelled send must propagate its error")
 }
 

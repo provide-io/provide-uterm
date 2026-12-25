@@ -19,14 +19,6 @@ namespace Provide.Uterm.Tests.Gateway;
 
 public class GatewayDriveTests
 {
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var p = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return p;
-    }
 
     // DEL is legal in server art and terminals ignore it: only newlines change.
     [Fact]

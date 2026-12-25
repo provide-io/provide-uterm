@@ -146,7 +146,8 @@ func (e *eventSource) collect(ctx context.Context, maxEvents int) (events []map[
 		select {
 		case <-ctx.Done():
 			return events, true, nil
-		case event := <-e.Queue:
+		case <-e.Ready():
+			event := e.Take()
 			if event == nil { // worker disconnected
 				return events, false, nil
 			}

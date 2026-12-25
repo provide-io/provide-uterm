@@ -1,0 +1,54 @@
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+
+# The Cloudflare Worker in TypeScript.
+#
+# It takes the place of the Python Worker, whose wire format, routes, bindings
+# and tables it has. To let it take over a deployment with the sessions in it,
+# give it that deployment's `name` and the id of that one's SESSION_REGISTRY:
+# the Durable Objects belong to the Worker of that name, and the migration below
+# is one they have been through. Under a name of its own it starts empty.
+#
+# Every REPLACE_ME has to be filled in before a deployment. Keep the values out
+# of version control, for instance in a copy of this file that is given to
+# wrangler with --config.
+name = "provide-uterm-worker"
+main = "src/cloudflare/entry.ts"
+compatibility_date = "2026-10-01"
+# For node:crypto, Buffer and process.hrtime.
+compatibility_flags = ["nodejs_compat"]
+
+# Secrets, which are set with `wrangler secret put NAME` and never written here:
+#   WORKER_BEARER_TOKEN  what workers show; at least 32 characters. Required.
+
+[vars]
+ENVIRONMENT = "production"
+AUTH_MODE = "jwt"
+# Who vouches for the callers. For Cloudflare Access: the certificates and the
+# address of the team, and the application's audience tag.
+JWT_JWKS_URL = "https://REPLACE_ME/cdn-cgi/access/certs"
+JWT_ISSUER = "https://REPLACE_ME"
+JWT_AUDIENCE = "REPLACE_ME"
+JWT_ALGORITHMS = "RS256"
+# What a caller may do whose token names no role.
+JWT_DEFAULT_ROLE = "viewer"
+
+[[durable_objects.bindings]]
+name = "SESSION_RUNTIME"
+class_name = "SessionRuntime"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["SessionRuntime"]
+
+# Which sessions there are: every session's object writes its status here.
+# Make one with `wrangler kv namespace create SESSION_REGISTRY`.
+[[kv_namespaces]]
+binding = "SESSION_REGISTRY"
+id = "REPLACE_ME"
+
+[observability]
+enabled = true
+head_sampling_rate = 1.0

@@ -7,7 +7,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"maps"
 	"reflect"
 	"time"
@@ -184,7 +183,7 @@ func (r *SessionRegistryImpl) StopSession(ctx context.Context, id string) (*serv
 	}
 	conn, rec, keeper := e.conn, e.recorder, e.keeper
 	br := takeBridge(e)
-	e.conn = nil
+	e.conn, e.restartOwed = nil, false
 	e.dialing = nil // Whoever dials for it finds that it is no longer wanted.
 	e.lifecycle = server.LifecycleStopped
 	now := float64(time.Now().UnixNano()) / 1e9
@@ -272,7 +271,8 @@ func setModeLocked(e *sessionEntry, mode string) {
 	}
 }
 
-// ClearSession clears the emulated screen when a live connector exists.
+// ClearSession clears the emulated screen when a live connector exists, and has
+// the hub sent the empty one.
 func (r *SessionRegistryImpl) ClearSession(_ context.Context, id string) (*server.SessionStatus, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -282,6 +282,9 @@ func (r *SessionRegistryImpl) ClearSession(_ context.Context, id string) (*serve
 	}
 	if e.conn != nil {
 		_ = e.conn.Clear()
+		if e.bridge != nil {
+			e.bridge.Repaint()
+		}
 	}
 	return r.snapshotStatus(e), nil
 }
@@ -304,26 +307,6 @@ func (r *SessionRegistryImpl) AnalyzeSession(_ context.Context, id string) (map[
 	if e.conn != nil {
 		out["analysis"] = e.conn.Analysis()
 	}
-	return out, nil
-}
-
-// LastSnapshot returns the latest emulator snapshot, or nil when no live
-// connector exists.
-func (r *SessionRegistryImpl) LastSnapshot(_ context.Context, id string) (map[string]any, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	e, ok := r.entries[id]
-	if !ok || e.conn == nil {
-		return nil, nil
-	}
-	snap := e.conn.Snapshot()
-	raw, err := json.Marshal(snap)
-	if err != nil {
-		return nil, err
-	}
-	// raw is a marshaled struct, so always a JSON object: this cannot fail.
-	var out map[string]any
-	_ = json.Unmarshal(raw, &out)
 	return out, nil
 }
 
@@ -361,6 +344,9 @@ func defaultConnect(ctx context.Context, def serverconfig.SessionDefinition) (co
 	return connectPrepared(ctx, def, nil)
 }
 
+// isCapture reports whether def shows a terminal that is somebody else's.
+func isCapture(def serverconfig.SessionDefinition) bool { return def.ConnectorType == "pty_capture" }
+
 // withCaptureSocketMode is def with the server's capture socket mode in the
 // config a pty_capture connector is built from, over anything the stored
 // config says: who may connect to a socket this server binds is not a
@@ -368,7 +354,7 @@ func defaultConnect(ctx context.Context, def serverconfig.SessionDefinition) (co
 // never written to a kept session's file. Any other connector is given def
 // unchanged. Port of the reference runtime's _effective_connector_config.
 func withCaptureSocketMode(def serverconfig.SessionDefinition, mode int) serverconfig.SessionDefinition {
-	if def.ConnectorType != "pty_capture" {
+	if !isCapture(def) {
 		return def
 	}
 	config := maps.Clone(def.ConnectorConfig)

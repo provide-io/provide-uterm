@@ -27,27 +27,40 @@ fn a_timestamp_must_be_a_finite_number() {
 }
 
 #[test]
-fn a_replay_is_seen_until_it_is_stale() {
-    let mut cache = ReplayCache::new(300.0, REPLAY_CACHE_MAX_ENTRIES);
-    assert!(!cache.seen_or_record("a", 0.0));
-    assert!(cache.seen_or_record("a", 300.0));
-    assert!(!cache.seen_or_record("b", 200.0));
-    assert!(!cache.seen_or_record("a", 301.0));
-    assert!(cache.seen_or_record("b", 301.0));
-    assert_eq!(cache.len(), 2);
-    assert!(!cache.seen_or_record("c", 1000.0));
+fn a_replay_is_seen_until_it_no_longer_verifies() {
+    let mut cache = ReplayCache::new(REPLAY_CACHE_MAX_ENTRIES);
+    let mut seen = |signature, timestamp, now| cache.seen_or_record(signature, timestamp, now);
+    assert!(!seen("a", None, 0.0));
+    assert!(seen("a", None, 300.0));
+    assert!(!seen("b", Some("400"), 200.0), "dated ahead");
+    assert!(!seen("a", None, 301.0));
+    assert!(!seen("c", Some("1"), 301.0), "dated behind");
+    assert!(seen("c", None, 601.0));
+    assert!(seen("b", None, 700.0));
+    assert!(!seen("b", None, 700.5));
+    // What is not signed at all may say any time.
+    for (signature, timestamp) in [("d", "1e300"), ("e", "nan"), ("f", "soon")] {
+        assert!(!seen(signature, Some(timestamp), 1000.0));
+        assert!(seen(signature, Some(timestamp), 1300.0));
+        assert!(!seen(signature, Some(timestamp), 1300.5));
+    }
+    assert_eq!(cache.len(), 3);
+    assert!(!cache.seen_or_record("g", None, 2000.0));
     assert_eq!(cache.len(), 1);
 }
 
 #[test]
 fn the_replay_cache_is_bounded() {
-    let mut cache = ReplayCache::new(300.0, 3);
+    let mut cache = ReplayCache::new(3);
     for signature in ["a", "b", "c", "d"] {
-        assert!(!cache.seen_or_record(signature, 1.0));
+        assert!(!cache.seen_or_record(signature, None, 1.0));
     }
     assert_eq!(cache.len(), 3);
-    assert!(cache.seen_or_record("b", 1.0));
-    assert!(!cache.seen_or_record("a", 1.0), "the oldest made room");
+    assert!(cache.seen_or_record("b", None, 1.0));
+    assert!(
+        !cache.seen_or_record("a", None, 1.0),
+        "the oldest made room"
+    );
 }
 
 proptest! {

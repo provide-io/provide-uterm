@@ -12,6 +12,9 @@
 /** A worker-protocol message. */
 export type WorkerMessage = Record<string, unknown>;
 
+/** A start that no later attempt can bring about: what the session asks for is refused, not down. */
+export class ConnectorRefusedError extends Error {}
+
 /** The upstream a hosted session is attached to. */
 export interface SessionConnector {
   /** Start the upstream session. */
@@ -34,4 +37,12 @@ export interface SessionConnector {
   setMode(mode: string): Promise<WorkerMessage[]>;
   /** Reset the visible state. */
   clear(): Promise<WorkerMessage[]>;
+  /**
+   * Take new settings, whole, while it runs.
+   *
+   * @returns Whether it now runs with them. Without this, or when not, they
+   *   wait for the next start.
+   * @throws {Error} On settings it cannot use, and then it has taken none.
+   */
+  reconfigure?(config: Readonly<Record<string, unknown>>): boolean;
 }

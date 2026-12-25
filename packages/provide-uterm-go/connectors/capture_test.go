@@ -366,4 +366,9 @@ func TestCaptureTransportBoundsTheRedraw(t *testing.T) {
 	if !bytes.HasSuffix(tr.sinceClear, []byte("yyy")) || bytes.Contains(tr.sinceClear, []byte("head")) {
 		t.Fatal("the redraw must keep the newest output")
 	}
+	// It does not begin within a character.
+	tr.noteOutput([]byte("é" + strings.Repeat("y", captureReplayMax-1)))
+	if len(tr.sinceClear) != captureReplayMax-1 || tr.sinceClear[0] != 'y' {
+		t.Fatalf("the redraw is %d bytes and begins with %q", len(tr.sinceClear), tr.sinceClear[:2])
+	}
 }

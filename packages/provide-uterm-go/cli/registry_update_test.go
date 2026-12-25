@@ -100,7 +100,7 @@ func TestARefusedUpdateChangesNothing(t *testing.T) {
 		{"s", "display_name", float64(7), "Input should be a valid string"},
 		{"s", "owner", true, "Input should be a valid string"},
 		{"s", "input_mode", "shared", "Value error, invalid input_mode for s: shared"},
-		{"s", "input_mode", nil, "Value error, invalid input_mode for s: None"},
+		{"s", "input_mode", nil, "input_mode must be 'open' or 'hijack'"},
 		{"s", "auto_start", nil, "Input should be a valid boolean"},
 		{"s", "auto_start", "maybe", "Input should be a valid boolean, unable to interpret input"},
 		{"s", "recording_enabled", float64(2), "Input should be a valid boolean, unable to interpret input"},
@@ -183,6 +183,10 @@ func TestARestartIsOwedForAConfigNotRunning(t *testing.T) {
 	}
 	if st := updated(t, r, "s", change); !st.ConfigPendingRestart {
 		t.Error("a connector without Reconfigure is taken to have applied the config")
+	}
+	// What is stopped owes nothing: the next start reads the stored config.
+	if st, err := r.StopSession(ctx, "s"); err != nil || st.ConfigPendingRestart {
+		t.Errorf("after a stop: %+v, %v", st, err)
 	}
 }
 

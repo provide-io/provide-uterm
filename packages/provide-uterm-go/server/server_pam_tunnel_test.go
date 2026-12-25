@@ -6,11 +6,14 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -283,7 +286,7 @@ func TestPamTunnelBridgePTYPump(t *testing.T) {
 	conn := &fakePTYConnector{out: pr}
 	ft := newFakeTunnel()
 
-	b := NewPamTunnelBridge("wss://x", "tok", conn, quietLogger())
+	b := NewPamTunnelBridge("wss://x", "tok", conn, nil, quietLogger())
 	b.newTunnel = func(string, string) tunnelConn { return ft }
 	if err := b.Start(context.Background()); err != nil {
 		t.Fatalf("Start: %v", err)
@@ -320,7 +323,7 @@ func TestPamTunnelBridgePTYInboundEOF(t *testing.T) {
 	t.Cleanup(func() { _ = pw.Close() })
 	conn := &fakePTYConnector{out: pr}
 	ft := newFakeTunnel()
-	b := NewPamTunnelBridge("wss://x", "tok", conn, quietLogger())
+	b := NewPamTunnelBridge("wss://x", "tok", conn, nil, quietLogger())
 	b.newTunnel = func(string, string) tunnelConn { return ft }
 	if err := b.Start(context.Background()); err != nil {
 		t.Fatalf("Start: %v", err)
@@ -339,7 +342,7 @@ func TestPamTunnelBridgePTYOutputEOF(t *testing.T) {
 	r := &eofReader{done: make(chan struct{})}
 	conn := &fakePTYConnector{out: r}
 	ft := newFakeTunnel()
-	b := NewPamTunnelBridge("wss://x", "tok", conn, quietLogger())
+	b := NewPamTunnelBridge("wss://x", "tok", conn, nil, quietLogger())
 	b.newTunnel = func(string, string) tunnelConn { return ft }
 	if err := b.Start(context.Background()); err != nil {
 		t.Fatalf("Start: %v", err)
@@ -354,7 +357,7 @@ func TestPamTunnelBridgePTYWriteError(t *testing.T) {
 	t.Cleanup(func() { _ = pw.Close() })
 	conn := &fakePTYConnector{out: pr, writeErr: errFixed("write boom")}
 	ft := newFakeTunnel()
-	b := NewPamTunnelBridge("wss://x", "tok", conn, quietLogger())
+	b := NewPamTunnelBridge("wss://x", "tok", conn, nil, quietLogger())
 	b.newTunnel = func(string, string) tunnelConn { return ft }
 	if err := b.Start(context.Background()); err != nil {
 		t.Fatalf("Start: %v", err)
@@ -383,7 +386,7 @@ func TestPamTunnelBridgePTYReaderCancel(t *testing.T) {
 	conn := &fakePTYConnector{out: repeatReader{}}
 	ft := newFakeTunnel()
 	ft.sendBlock = make(chan struct{}) // never closed → SendData parks on ctx
-	b := NewPamTunnelBridge("wss://x", "tok", conn, quietLogger())
+	b := NewPamTunnelBridge("wss://x", "tok", conn, nil, quietLogger())
 	b.newTunnel = func(string, string) tunnelConn { return ft }
 	if err := b.Start(context.Background()); err != nil {
 		t.Fatalf("Start: %v", err)
@@ -398,7 +401,7 @@ func TestPamTunnelBridgePTYSendError(t *testing.T) {
 	conn := &fakePTYConnector{out: pr}
 	ft := newFakeTunnel()
 	ft.sendErr = errFixed("send boom")
-	b := NewPamTunnelBridge("wss://x", "tok", conn, quietLogger())
+	b := NewPamTunnelBridge("wss://x", "tok", conn, nil, quietLogger())
 	b.newTunnel = func(string, string) tunnelConn { return ft }
 	if err := b.Start(context.Background()); err != nil {
 		t.Fatalf("Start: %v", err)
@@ -415,7 +418,7 @@ func TestPamTunnelBridgeCapturePump(t *testing.T) {
 	conn := newFakeCaptureConnector()
 	t.Cleanup(func() { close(conn.closeCh) })
 	ft := newFakeTunnel()
-	b := NewPamTunnelBridge("wss://x", "tok", conn, quietLogger())
+	b := NewPamTunnelBridge("wss://x", "tok", conn, nil, quietLogger())
 	b.newTunnel = func(string, string) tunnelConn { return ft }
 	if err := b.Start(context.Background()); err != nil {
 		t.Fatalf("Start: %v", err)
@@ -438,7 +441,7 @@ func TestPamTunnelBridgeCaptureSendError(t *testing.T) {
 	t.Cleanup(func() { close(conn.closeCh) })
 	ft := newFakeTunnel()
 	ft.sendErr = errFixed("send boom")
-	b := NewPamTunnelBridge("wss://x", "tok", conn, quietLogger())
+	b := NewPamTunnelBridge("wss://x", "tok", conn, nil, quietLogger())
 	b.newTunnel = func(string, string) tunnelConn { return ft }
 	if err := b.Start(context.Background()); err != nil {
 		t.Fatalf("Start: %v", err)
@@ -451,7 +454,7 @@ func TestPamTunnelBridgeCaptureSendError(t *testing.T) {
 func TestPamTunnelBridgeConnectError(t *testing.T) {
 	ft := newFakeTunnel()
 	ft.connectErr = errFixed("dial boom")
-	b := NewPamTunnelBridge("wss://x", "tok", &fakePTYConnector{out: io.MultiReader()}, quietLogger())
+	b := NewPamTunnelBridge("wss://x", "tok", &fakePTYConnector{out: io.MultiReader()}, nil, quietLogger())
 	b.newTunnel = func(string, string) tunnelConn { return ft }
 	if err := b.Start(context.Background()); err == nil {
 		t.Fatal("Start must fail when Connect errors")
@@ -462,7 +465,7 @@ func TestPamTunnelBridgeConnectError(t *testing.T) {
 func TestPamTunnelBridgeOpenError(t *testing.T) {
 	ft := newFakeTunnel()
 	ft.openErr = errFixed("open boom")
-	b := NewPamTunnelBridge("wss://x", "tok", &fakePTYConnector{out: io.MultiReader()}, quietLogger())
+	b := NewPamTunnelBridge("wss://x", "tok", &fakePTYConnector{out: io.MultiReader()}, nil, quietLogger())
 	b.newTunnel = func(string, string) tunnelConn { return ft }
 	if err := b.Start(context.Background()); err == nil {
 		t.Fatal("Start must fail when OpenTerminal errors")
@@ -474,7 +477,7 @@ func TestPamTunnelBridgeOpenError(t *testing.T) {
 
 func TestPamTunnelBridgeUnpumpableConnector(t *testing.T) {
 	ft := newFakeTunnel()
-	b := NewPamTunnelBridge("wss://x", "tok", struct{}{}, quietLogger())
+	b := NewPamTunnelBridge("wss://x", "tok", struct{}{}, nil, quietLogger())
 	b.newTunnel = func(string, string) tunnelConn { return ft }
 	if err := b.Start(context.Background()); err != nil {
 		t.Fatalf("Start should succeed with no pump: %v", err)
@@ -483,13 +486,13 @@ func TestPamTunnelBridgeUnpumpableConnector(t *testing.T) {
 }
 
 func TestPamTunnelBridgeStopNeverStarted(t *testing.T) {
-	b := NewPamTunnelBridge("wss://x", "tok", struct{}{}, quietLogger())
+	b := NewPamTunnelBridge("wss://x", "tok", struct{}{}, nil, quietLogger())
 	b.Stop() // no cancel, no tunnel — must be a clean no-op
 }
 
 func TestPamTunnelBridgeDefaultFactory(t *testing.T) {
 	// A freshly constructed bridge wires the real tunnel client factory.
-	b := NewPamTunnelBridge("wss://x", "tok", struct{}{}, quietLogger())
+	b := NewPamTunnelBridge("wss://x", "tok", struct{}{}, nil, quietLogger())
 	if b.newTunnel == nil {
 		t.Fatal("default tunnel factory must be set")
 	}
@@ -625,6 +628,25 @@ func TestPamProvisionTunnelStartFailure(t *testing.T) {
 	pi.bridgesMu.Unlock()
 	if n != 0 {
 		t.Fatalf("start failure → bridge not stored, got %d", n)
+	}
+}
+
+// What the relay answers is no more trusted than the relay is: its endpoint has
+// to pass the integration's own guard.
+func TestTheRelaysTunnelEndpointIsGuarded(t *testing.T) {
+	relay := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"worker_token":"t","ws_endpoint":"ws://tunnel.example/t"}`)
+	}))
+	defer relay.Close()
+	var log bytes.Buffer
+	reg := &fakeConnectorRegistry{fakeRegistry: newFakeRegistry(), connector: newFakeCaptureConnector()}
+	pi := NewPamIntegration(serverconfig.PamConfig{
+		Mode: "notify", RelayURL: strptr(relay.URL), RelayToken: strptr("t"),
+	}, reg, NewEgressGuard(fixedResolver("169.254.169.254"), nil), slog.New(slog.NewTextHandler(&log, nil)))
+	pi.provisionTunnel(context.Background(), pty.PamEvent{Username: "a"}, "s1")
+	if len(pi.bridges) != 0 || !strings.Contains(log.String(), "pam_tunnel_start_failed") ||
+		!strings.Contains(log.String(), "blocked metadata address") {
+		t.Errorf("%d bridges, %s", len(pi.bridges), log.String())
 	}
 }
 

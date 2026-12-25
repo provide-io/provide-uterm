@@ -119,7 +119,13 @@ func readHijack(t *testing.T, ts *testServer, as map[string]string, _ string, pu
 	if rec.Code != http.StatusOK {
 		t.Fatalf("hijack events: %d %s", rec.Code, rec.Body.String())
 	}
-	return readEvents(t, decode(t, rec.Body.Bytes())["events"])
+	events := readEvents(t, decode(t, rec.Body.Bytes())["events"])
+	for _, event := range events {
+		if number, numbered := event.Data["event_seq"].(float64); numbered {
+			event.Data["event_seq"] = number - seq.(float64) // the lease was an event before them
+		}
+	}
+	return events
 }
 
 // readWebhook registers an endpoint as the reader and collects what it is sent.
@@ -168,7 +174,7 @@ func eventServer(t *testing.T, gate hub.OutputPolicyGate) *testServer {
 	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
 		bus := hub.NewEventBus(hub.EventBusOptions{})
 		deps.Hub = hub.NewTermHub(hub.TermHubConfig{
-			Clock: deps.Clock, OutputPolicyGate: gate, Redactor: hub.RedactFrameFields, EventBus: bus,
+			Clock: deps.Clock, OutputPolicyGate: gate, EventBus: bus,
 		})
 		webhooks := NewWebhookRegistry(WebhookOptions{
 			EventBus: bus, AllowLoopbackDestinations: true, RetryDelays: []time.Duration{}, Logger: quietLogger(),
@@ -198,13 +204,6 @@ func TestEventReadersCorpus(t *testing.T) {
 		if row.Pattern != nil {
 			pattern = *row.Pattern
 		}
-		for i := range row.Seen {
-			if row.Seen[i].Type == "snapshot" { // the reference's own bookkeeping
-				for _, name := range []string{"event_seq", "prompt_id", "type"} {
-					delete(row.Seen[i].Data, name)
-				}
-			}
-		}
 		for name, read := range readers {
 			if pattern != "" && !filtered[name] {
 				continue
@@ -219,7 +218,10 @@ func TestEventReadersCorpus(t *testing.T) {
 				headers := as("admin1", row.Role)
 				got := read(t, ts, headers, pattern, func() {
 					for _, event := range corpus.Published {
-						if _, err := ts.hub.AppendEventData(context.Background(), eventSession, event.Type, event.Data); err != nil {
+						if event.Type == "snapshot" {
+							worker := ts.hub.Registry.Get(eventSession).WorkerWS
+							ts.hub.CommitSnapshot(eventSession, worker, event.Data)
+						} else if _, err := ts.hub.AppendEventData(context.Background(), eventSession, event.Type, event.Data); err != nil {
 							t.Error(err)
 						}
 					}

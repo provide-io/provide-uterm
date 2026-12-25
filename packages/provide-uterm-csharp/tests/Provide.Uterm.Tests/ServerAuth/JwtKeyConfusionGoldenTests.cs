@@ -125,6 +125,116 @@ public sealed class JwtKeyConfusionGoldenTests
         Assert.True(wrong.Count == 0, string.Join('\n', wrong));
     }
 
+    /// <summary>The Edwards curves, secp256k1 and the curves .NET knows itself.</summary>
+    [Fact]
+    public async Task Every_kind_of_public_key_verifies_its_own_signatures()
+    {
+        var section = Golden.GetProperty("jwt_key_kinds");
+        var wrong = new List<string>();
+        foreach (var row in Cases(section, 48))
+        {
+            var auth = Auth(row);
+            auth.JwtPublicKeyPem = section.GetProperty("pems").GetProperty(row.GetProperty("pem").GetString()!).GetString();
+            var got = await Outcome(auth, row);
+            if (got != row.GetProperty("outcome").GetString()) wrong.Add($"{row}: {got}");
+        }
+
+        var document = JsonSerializer.Serialize(new { keys = section.GetProperty("keys") });
+        var jwks = new JwksClient(IssuerKeys, httpClient: new(new Document(document)));
+        var published = section.GetProperty("jwks_cases").EnumerateArray().ToList();
+        Assert.Equal(114, published.Count);
+        foreach (var row in published)
+        {
+            var got = await Outcome(Auth(row), row, jwks);
+            if (got != row.GetProperty("outcome").GetString()) wrong.Add($"{row}: {got}");
+        }
+
+        Assert.True(wrong.Count == 0, string.Join('\n', wrong));
+    }
+
+    /// <summary>A signature of the right kind and length counts only if the key's owner made it.</summary>
+    [Fact]
+    public async Task A_changed_token_is_refused_by_every_kind_of_key()
+    {
+        var section = Golden.GetProperty("jwt_key_kinds");
+        foreach (var row in Cases(section, 48).Where(row => row.GetProperty("outcome").GetString() == "accepted"))
+        {
+            var auth = Auth(row);
+            auth.JwtPublicKeyPem = section.GetProperty("pems").GetProperty(row.GetProperty("pem").GetString()!).GetString();
+            var parts = row.GetProperty("token").GetString()!.Split('.');
+            var claims = Encoding.UTF8.GetString(Base64UrlEncoder.DecodeBytes(parts[1])).Replace("mallory", "alice", StringComparison.Ordinal);
+            string[] changed =
+            [
+                $"{parts[0]}.{Base64UrlEncoder.Encode(claims)}.{parts[2]}",
+                $"{parts[0]}.{parts[1]}.{Base64UrlEncoder.Encode(Base64UrlEncoder.DecodeBytes(parts[2])[..^1])}",
+                $"{parts[0]}.{parts[1]}.",
+            ];
+            foreach (var token in changed)
+            {
+                await Assert.ThrowsAnyAsync<SecurityTokenException>(() => Subject(auth, token));
+            }
+        }
+    }
+
+    /// <summary>What the token library may ask of any key.</summary>
+    [Fact]
+    public void A_key_that_BouncyCastle_verifies_with_is_a_public_one()
+    {
+        var pems = Golden.GetProperty("jwt_key_kinds").GetProperty("pems");
+        foreach (var (name, algorithm, size) in new[] { ("Ed25519", "EdDSA", 256), ("Ed448", "EdDSA", 448), ("secp256k1", "ES256K", 256) })
+        {
+            var key = Assert.IsType<BouncyKey>(JwtKeys.FromText(pems.GetProperty(name).GetString()!));
+            Assert.Equal((size, PrivateKeyStatus.DoesNotExist), (key.KeySize, key.PrivateKeyStatus));
+#pragma warning disable CS0618 // The library still declares it.
+            Assert.False(key.HasPrivateKey);
+#pragma warning restore CS0618
+            using var verifier = key.CryptoProviderFactory.CreateForVerifying(key, algorithm);
+            Assert.Throws<NotSupportedException>(() => verifier.Sign([1]));
+            key.CryptoProviderFactory.ReleaseSignatureProvider(verifier);
+        }
+    }
+
+    /// <summary>One without its coordinates, or for another kind's algorithm, leaves the others of use.</summary>
+    [Fact]
+    public async Task A_published_key_that_cannot_be_used_is_passed_over()
+    {
+        var section = Golden.GetProperty("jwt_key_kinds");
+        var sound = section.GetProperty("keys").EnumerateArray().First(k => k.GetProperty("kid").GetString() == "secp256k1").GetRawText();
+        var x = section.GetProperty("keys").EnumerateArray().First(k => k.GetProperty("kid").GetString() == "secp256k1").GetProperty("x").GetString();
+        string[] unusable =
+        [
+            """{"kid":"1","kty":"EC","crv":"secp256k1"}""",
+            $$"""{"kid":"2","kty":"EC","crv":"secp256k1","x":"{{x}}"}""",
+            """{"kid":"3","kty":"OKP","crv":"Ed25519"}""",
+            """{"kid":"4","kty":"OKP","crv":"Ed448","alg":"EdDSA"}""",
+            """{"kid":"5","kty":"RSA","alg":"EdDSA","n":"AQAB","e":"AQAB"}""",
+            """{"kid":"6","kty":"oct","alg":"RS256","k":"c2VjcmV0"}""",
+            """{"kid":"7","kty":"other","alg":"RS256"}""",
+        ];
+        var jwks = new JwksClient(IssuerKeys, httpClient: new(new Document($$"""{"keys":[{{string.Join(',', unusable)}},{{sound}}]}""")));
+        Assert.IsType<BouncyKey>(await jwks.KeyAsync("secp256k1"));
+        for (var kid = 1; kid <= unusable.Length; kid++)
+        {
+            await Assert.ThrowsAsync<SecurityTokenException>(() => jwks.KeyAsync($"{kid}"));
+        }
+    }
+
+    [Fact]
+    public async Task An_OpenSSH_Edwards_key_verifies_its_owners_tokens()
+    {
+        var section = Golden.GetProperty("jwt_key_kinds");
+        var row = Cases(section, 48).First(row => row.GetProperty("pem").GetString() == "Ed25519");
+        var x = section.GetProperty("keys").EnumerateArray().First(k => k.GetProperty("kid").GetString() == "Ed25519").GetProperty("x").GetString()!;
+        const string type = "ssh-ed25519";
+        var auth = Auth(row);
+        auth.JwtPublicKeyPem = OpenSsh(type, Encoding.UTF8.GetBytes(type), Base64UrlEncoder.DecodeBytes(x));
+        Assert.Equal("mallory", await Subject(auth, row.GetProperty("token").GetString()!));
+
+        auth.JwtPublicKeyPem = OpenSsh(type, Encoding.UTF8.GetBytes(type), Base64UrlEncoder.DecodeBytes(x)[1..]);
+        var refused = await Assert.ThrowsAnyAsync<SecurityTokenException>(() => Subject(auth, row.GetProperty("token").GetString()!));
+        Assert.Contains("as a public key", refused.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void An_HMAC_beside_a_JWKS_is_refused_at_startup()
     {

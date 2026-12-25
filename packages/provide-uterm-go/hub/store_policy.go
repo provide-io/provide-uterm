@@ -151,6 +151,12 @@ func (s *StateStore) PreparePolicyContext(
 		principal = principalFromWS(ws)
 	}
 
+	return s.policyContextFor(principal, workerID, action, role), nil
+}
+
+// policyContextFor is the [PolicyContext] of principal, whose roles beat role.
+// Port of policy_context_for.
+func (s *StateStore) policyContextFor(principal any, workerID string, action, role *string) PolicyContext {
 	pr, isPrincipal := principalObj(principal)
 	if principalTruthy(principal) && isPrincipal {
 		roles := s.mapRoles(pr)
@@ -194,7 +200,7 @@ func (s *StateStore) PreparePolicyContext(
 		Role:     role,
 		Action:   action,
 		Metadata: metadata,
-	}, nil
+	}
 }
 
 // mapRoles maps a principal to a role set. Port of _map_roles.

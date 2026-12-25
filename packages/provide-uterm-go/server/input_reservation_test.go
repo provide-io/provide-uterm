@@ -232,7 +232,7 @@ func TestBrowserReleaseWaitsForReservedInputDelivery(t *testing.T) {
 	entered, releaseSend := worker.blockNextMatching(t, func(payload string) bool { return payload == "id" })
 	sendDone := make(chan struct{})
 	go func() {
-		ts.srv.sendBrowserInput(context.Background(), "reserved-browser", browser, "id")
+		ts.srv.browserInputGated(context.Background(), "reserved-browser", browser, map[string]any{"data": "id"})
 		close(sendDone)
 	}()
 	select {
@@ -275,7 +275,7 @@ func TestDeadBrowserRemovalWaitsForReservedInputDelivery(t *testing.T) {
 	state.HijackOwnerExpiresAt = &expires
 	ts.hub.Registry.Put("reserved-dead-browser", state)
 	entered, releaseSend := worker.blockNextMatching(t, func(payload string) bool { return payload == "id" })
-	go ts.srv.sendBrowserInput(context.Background(), "reserved-dead-browser", browser, "id")
+	go ts.srv.browserInputGated(context.Background(), "reserved-dead-browser", browser, map[string]any{"data": "id"})
 	select {
 	case <-entered:
 	case <-time.After(5 * time.Second):
@@ -309,7 +309,7 @@ func TestBrowserDisconnectWaitsForReservedInputDelivery(t *testing.T) {
 	state.HijackOwnerExpiresAt = &expires
 	ts.hub.Registry.Put("reserved-disconnect", state)
 	entered, releaseSend := worker.blockNextMatching(t, func(payload string) bool { return payload == "id" })
-	go ts.srv.sendBrowserInput(context.Background(), "reserved-disconnect", browser, "id")
+	go ts.srv.browserInputGated(context.Background(), "reserved-disconnect", browser, map[string]any{"data": "id"})
 	select {
 	case <-entered:
 	case <-time.After(5 * time.Second):
@@ -344,7 +344,7 @@ func TestWorkerReplacementWaitsForReservedInputDelivery(t *testing.T) {
 	state.HijackOwnerExpiresAt = &expires
 	ts.hub.Registry.Put("reserved-replacement", state)
 	entered, releaseSend := original.blockNextMatching(t, func(payload string) bool { return payload == "id" })
-	go ts.srv.sendBrowserInput(context.Background(), "reserved-replacement", browser, "id")
+	go ts.srv.browserInputGated(context.Background(), "reserved-replacement", browser, map[string]any{"data": "id"})
 	select {
 	case <-entered:
 	case <-time.After(5 * time.Second):
@@ -382,7 +382,7 @@ func TestCompetingAcquireWaitsForReservedInputDelivery(t *testing.T) {
 	state.Browsers[owner] = "admin"
 	ts.hub.Registry.Put("reserved-competitor", state)
 	entered, releaseSend := worker.blockNextMatching(t, func(payload string) bool { return payload == "id" })
-	go ts.srv.sendBrowserInput(context.Background(), "reserved-competitor", owner, "id")
+	go ts.srv.browserInputGated(context.Background(), "reserved-competitor", owner, map[string]any{"data": "id"})
 	select {
 	case <-entered:
 	case <-time.After(5 * time.Second):
@@ -432,7 +432,7 @@ func TestBrowserReleaseResumeCompletesBeforeCompetingAcquire(t *testing.T) {
 	})
 	releaseDone := make(chan struct{})
 	go func() {
-		ts.srv.browserHijackRelease(context.Background(), "release-order", owner)
+		ts.srv.browserHijackRelease(context.Background(), "release-order", owner, true)
 		close(releaseDone)
 	}()
 	select {

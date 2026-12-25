@@ -183,12 +183,11 @@ func TestE2EWorkerBrowserFlow(t *testing.T) {
 	session := &e2eSession{}
 	worker := &e2eWorker{session: session, hijacked: make(chan bool, 4)}
 	br := bridge.New(bridge.Config{
-		Worker:      worker,
-		WorkerID:    "e2e",
-		ManagerURL:  httpSrv.URL,
-		InputMode:   "hijack",
-		Encoding:    "latin-1",
-		BearerToken: harnessToken,
+		Worker:     worker,
+		WorkerID:   "e2e",
+		ManagerURL: httpSrv.URL,
+		InputMode:  "hijack",
+		Encoding:   "latin-1",
 	})
 	br.Start(ctx)
 	defer br.Stop()

@@ -236,8 +236,8 @@ func TestFanoutGroupKeepsItsFields(t *testing.T) {
 		`{"error_pattern": null, "quiesce_ms": null, "max_response_ms": null, "divergence_threshold": null}`: {
 			WorkerIDs: []string{}, Mode: "parallel", QuiesceMS: 500, MaxResponseMS: 10_000, DivergenceThreshold: 0.8,
 		},
-		`{"quiesce_ms": 0, "max_response_ms": -1, "divergence_threshold": 0}`: {
-			WorkerIDs: []string{}, Mode: "parallel", MaxResponseMS: -1,
+		`{"quiesce_ms": 0, "max_response_ms": 0, "divergence_threshold": 0}`: {
+			WorkerIDs: []string{}, Mode: "parallel",
 		},
 	} {
 		fields, ok := decodeJSONText(body)

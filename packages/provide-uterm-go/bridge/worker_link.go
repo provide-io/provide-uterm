@@ -18,6 +18,7 @@ import (
 	ptel "github.com/provide-io/provide-telemetry/go"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
@@ -119,6 +120,10 @@ type Config struct {
 	// settleLoop): set when the session records its own screen as it
 	// changes (recording.screen_interval_s > 0). Off, no ticker runs.
 	RecordScreens bool
+	// ScreensOnRequest keeps a changed screen from being sent unasked (see
+	// screenChanged): for a session that only passes on what somebody else's
+	// terminal shows, as the reference's capture connector does.
+	ScreensOnRequest bool
 }
 
 // defaultReconnectBackoff mirrors the Python _RECONNECT_BACKOFF tuple.
@@ -140,12 +145,16 @@ type TermBridge struct {
 	logger            *slog.Logger
 	observer          Observer
 	recordScreens     bool
+	screensOnRequest  bool
 
 	// reconnectBackoff is the backoff schedule (overridable in tests).
 	reconnectBackoff []time.Duration
 	// settleTick is how often a recorded connection's settle loop offers the
 	// observer the screen (overridable in tests). See settleLoop.
 	settleTick time.Duration
+	// pushDelay is how long a changed screen waits for more changes before it
+	// is sent (overridable in tests). See screenChanged.
+	pushDelay time.Duration
 
 	sendQ chan queuedFrame
 
@@ -156,6 +165,7 @@ type TermBridge struct {
 	done            chan struct{}
 	attachedSession Session
 	latestSnapshot  map[string]any
+	pushArmed       bool // a changed screen waits to be sent
 	resumeToken     string
 	customHandlers  map[string]MessageHandler
 	// endErr is what ended the current connection: the first error a send or
@@ -221,8 +231,10 @@ func New(cfg Config) *TermBridge {
 		logger:            logger,
 		observer:          observer,
 		recordScreens:     cfg.RecordScreens && cfg.Observer != nil,
+		screensOnRequest:  cfg.ScreensOnRequest,
 		reconnectBackoff:  defaultReconnectBackoff,
 		settleTick:        defaultSettleTick,
+		pushDelay:         defaultPushDelay,
 		sendQ:             make(chan queuedFrame, 2000),
 		resumeToken:       cfg.ResumeToken,
 		customHandlers:    map[string]MessageHandler{},
@@ -298,10 +310,17 @@ func (b *TermBridge) AttachSession() {
 		if len(raw) == 0 {
 			return
 		}
-		data := b.encodeTermBytes(raw)
-		if !b.enqueue(queuedFrame{isTerm: true, data: data}) {
-			b.logger.Debug("term_bridge_drop", "worker_id", b.workerID, "reason", "queue_full")
+		// The hub keeps so many characters of one event and no more, and a client
+		// that comes back reads the events: what is longer goes in pieces.
+		for data := b.encodeTermBytes(raw); data != ""; {
+			piece := screen.FirstChars(data, defaults.MaxEventDataChars)
+			if !b.enqueue(queuedFrame{isTerm: true, data: piece}) {
+				b.logger.Debug("term_bridge_drop", "worker_id", b.workerID, "reason", "queue_full")
+				break
+			}
+			data = data[len(piece):]
 		}
+		b.screenChanged()
 	})
 }
 

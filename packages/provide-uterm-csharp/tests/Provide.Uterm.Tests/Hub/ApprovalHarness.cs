@@ -77,6 +77,30 @@ internal class RecordingWorker : IWorkerWs
         }
     }
 
+    /// <summary>How often it was asked for its screen.</summary>
+    public int Requests
+    {
+        get
+        {
+            lock (_sent) return _sent.Count(p => p.Contains("\"snapshot_req\"", StringComparison.Ordinal));
+        }
+    }
+
+    /// <summary>What it was told to do: pause, resume, step.</summary>
+    public IReadOnlyList<string> Actions
+    {
+        get
+        {
+            lock (_sent)
+            {
+                return [.. _sent.Where(ControlChannelCodec.IsControlFrame)
+                    .SelectMany(p => new ControlFrameDecoder().Feed(p)).OfType<ControlChunk>()
+                    .Where(chunk => chunk.Control.GetValueOrDefault("type") as string == "control")
+                    .Select(chunk => (string)chunk.Control["action"]!)];
+            }
+        }
+    }
+
     public virtual Task SendTextAsync(string payload, CancellationToken cancellationToken = default)
     {
         Record(payload);

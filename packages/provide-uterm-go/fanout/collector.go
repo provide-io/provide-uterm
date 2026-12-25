@@ -8,9 +8,9 @@ package fanout
 import (
 	"context"
 	"math"
-	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 )
@@ -32,6 +32,20 @@ import (
 // (Python reads time.monotonic directly), not an injected clock — the quiesce /
 // hard-cap waits are inherently wall-time bound.
 type OutputCollector struct{}
+
+// maxOutputBytes bounds what is kept of a member's output. Port of
+// _collector.DEFAULT_MAX_OUTPUT_BYTES.
+const maxOutputBytes = 1024 * 1024
+
+// newestOutput returns the end of output, as much as is kept, from the start of
+// a character. Port of _collector._newest_utf8_suffix.
+func newestOutput(output []byte) []byte {
+	start := max(0, len(output)-maxOutputBytes)
+	for start < len(output) && !utf8.RuneStart(output[start]) {
+		start++
+	}
+	return output[start:]
+}
 
 // Capture is an output subscription prepared before worker input is sent.
 // Close is idempotent so every dispatch exit path can release it safely.
@@ -113,8 +127,7 @@ func collectSubscription(
 	start := time.Now()
 	deadline := start.Add(milliseconds(maxMS))
 
-	var termChunks strings.Builder
-	hadTerm := false
+	var termOutput []byte
 	lastSnapshot := ""
 
 loop:
@@ -129,8 +142,9 @@ loop:
 		}
 		timer := time.NewTimer(wait)
 		select {
-		case ev := <-sub.Queue:
+		case <-sub.Ready():
 			timer.Stop()
+			ev := sub.Take()
 			if ev == nil {
 				// Worker-disconnected sentinel.
 				break loop
@@ -139,14 +153,13 @@ loop:
 			data, _ := ev["data"].(map[string]any)
 			if etype == "term" {
 				if text, _ := data["data"].(string); text != "" {
-					termChunks.WriteString(text)
-					hadTerm = true
+					termOutput = newestOutput(append(termOutput, text...))
 				}
 			} else {
 				// The subscription filter restricts to {term, snapshot}, so the
 				// non-term branch is always the snapshot path.
 				if screen, _ := data["screen"].(string); screen != "" {
-					lastSnapshot = screen
+					lastSnapshot = string(newestOutput([]byte(screen)))
 				}
 			}
 		case <-timer.C:
@@ -174,8 +187,8 @@ loop:
 	// quiet leaves nothing pending.
 	deadlineExceeded := sub.Pending() > 0
 
-	if hadTerm {
-		return termChunks.String(), elapsedMS, deadlineExceeded
+	if len(termOutput) > 0 {
+		return string(termOutput), elapsedMS, deadlineExceeded
 	}
 	return lastSnapshot, elapsedMS, deadlineExceeded
 }

@@ -4,7 +4,8 @@
 #
 """Subprocess server launcher for multi-backend Playwright parity.
 
-Select backend with env ``UTERM_TEST_BACKEND`` = ``python`` | ``go`` | ``csharp`` | ``rust``.
+Select backend with env ``UTERM_TEST_BACKEND`` = ``python`` | ``go`` | ``csharp`` | ``rust`` |
+``typescript``.
 Test-only hooks require ``UTERM_TEST_MODE=1`` on the child process (never default).
 """
 
@@ -29,14 +30,22 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 FRONTEND_DIR = REPO_ROOT / "packages" / "provide-uterm-server" / "src" / "provide" / "uterm" / "server" / "frontend"
 
 #: Where ``make -C packages/provide-uterm-<port> build-server`` leaves the ``uterm``
-#: command of a port. Only ever that one is started: ``go run``, ``dotnet run``
+#: command of a port; the TypeScript one runs from source. Only ever that one is started: ``go run``, ``dotnet run``
 #: and ``cargo run`` would build inside the start-up wait, and the first two do
 #: not pass on the signal that ends them, so their server outlived the tests.
 PORT_COMMANDS = {
     "go": REPO_ROOT / "packages" / "provide-uterm-go" / "bin" / "uterm",
     "csharp": REPO_ROOT / "packages/provide-uterm-csharp/cmd/Uterm/bin/Release/net10.0/uterm.dll",
     "rust": REPO_ROOT / "packages" / "provide-uterm-rust" / "target" / "release" / "uterm",
+    "typescript": REPO_ROOT / "packages" / "provide-uterm-ts" / "bin" / "uterm-ts.mjs",
 }
+
+#: What runs the command of a port that is no program of its own.
+RUNNERS = {"csharp": ["dotnet"], "typescript": ["node"]}
+
+#: The ports that say where they listen: the system can pick their port, and
+#: nothing can take it in between.
+ANNOUNCING_BACKENDS = ("rust", "typescript")
 
 WORKER_BEARER = "parity-test-worker-token"
 
@@ -155,7 +164,7 @@ def port_command(backend: str) -> list[str]:
     command = PORT_COMMANDS[backend]
     if not command.is_file():
         raise RuntimeError(f"{command} is not built: run `make -C packages/provide-uterm-{backend} build-server`")
-    return ["dotnet", str(command)] if backend == "csharp" else [str(command)]
+    return [*RUNNERS.get(backend, []), str(command)]
 
 
 def build_server_cmd(config_path: Path) -> list[str]:
@@ -163,8 +172,9 @@ def build_server_cmd(config_path: Path) -> list[str]:
     if backend == "python":
         return [sys.executable, "-m", "provide.uterm.server.cli", "--config", str(config_path)]
     command = [*port_command(backend), "server", "--config", str(config_path)]
-    # C#'s takes it from the environment, as its image has it.
-    return command if backend == "csharp" else [*command, "--frontend-dir", str(FRONTEND_DIR)]
+    # C#'s takes it from the environment, as its image has it. TypeScript's
+    # serves no pages of its own; those of the suites come from the runner.
+    return command if backend in RUNNERS else [*command, "--frontend-dir", str(FRONTEND_DIR)]
 
 
 def build_proxy_cmd(telnet_port: int, port: int) -> list[str]:
@@ -245,9 +255,7 @@ def spawn_backend_server(config: str = SUITE_CONFIG) -> Generator[BackendServer,
     err_path = run_dir / "stderr"
     proc: subprocess.Popen[bytes] | None = None
     try:
-        # The Rust server says where it listens, so the system can pick its port
-        # and nothing can take it in between.
-        port = 0 if backend == "rust" else _free_port()
+        port = 0 if backend in ANNOUNCING_BACKENDS else _free_port()
         config_path = _write_config(run_dir, port, config)
         env = isolated_env(run_dir)
         token_path = Path(env["UTERM_DEV_TOKEN_PATH"])

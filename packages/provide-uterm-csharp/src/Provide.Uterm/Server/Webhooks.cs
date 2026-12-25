@@ -274,6 +274,12 @@ public sealed partial class WebhookManager
         }
     }
 
+    /// <summary>Drop every webhook of a session that ends.</summary>
+    public void UnregisterSession(string sessionId)
+    {
+        foreach (var webhook in ListWebhooks(sessionId)) Unregister(webhook.WebhookId);
+    }
+
     /// <summary>
     /// Drop a webhook and release its delivery worker.
     /// </summary>

@@ -16,7 +16,7 @@ const SECRET = "hunter2"; // pragma: allowlist secret
 
 describe("a configured URL", () => {
   it("has every row", () => {
-    expect(rows).toHaveLength(12);
+    expect(rows).toHaveLength(21);
   });
 
   it.each(rows)("$url is shown as $shown", ({ url, shown }) => {
@@ -55,7 +55,10 @@ describe("a configured URL", () => {
     ["https://example.com/hook#", "https://example.com/hook"],
     ["https://example.com/a?b?c#d#e\nf", "https://example.com/a?***#***"],
     ["//user:hunter2@example.com/hook", "//***@example.com/hook"], // pragma: allowlist secret
-    ["1http://user:hunter2@example.com/hook?a", "1http://user:hunter2@example.com/hook?***"], // pragma: allowlist secret
+    ["1http://user:hunter2@example.com/hook?a", "***"], // pragma: allowlist secret
+    ["1http://example.com/hook?a", "1http://example.com/hook?***"],
+    ["https://example.com/a?b=@c", "***"],
+    ["https://example.com/a#@", "***"],
     ["not a url", "not a url"],
     ["", ""],
   ])("%j is shown as %j", (url, shown) => {

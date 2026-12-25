@@ -114,12 +114,48 @@ func TestSetWorkerHello(t *testing.T) {
 	mustFalse(t, ok, "unknown worker")
 }
 
-func TestUpdateLastSnapshot(t *testing.T) {
-	h, _ := newTestHub(t, nil)
-	st := registerWorkerState(h, "w1", &fakeWorkerWS{})
-	h.Conn.UpdateLastSnapshot(bg(), "w1", map[string]any{"screen": "s"})
-	mustEqual(t, st.LastSnapshot["screen"], "s", "snapshot stored")
-	h.Conn.UpdateLastSnapshot(bg(), "ghost", map[string]any{"screen": "x"}) // no-op
+// A screen is stored as it was sent, and is an event without its secrets. One of
+// a worker that another has replaced is neither, nor is one of an unknown worker.
+func TestCommitSnapshot(t *testing.T) {
+	h, _ := newTestHub(t, func(c *TermHubConfig) { c.EventBus = NewEventBus(EventBusOptions{}) })
+	seen, unwatch, err := h.EventBus().Watch("w1", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unwatch()
+	worker, replaced := &fakeWorkerWS{}, &fakeWorkerWS{}
+	st := registerWorkerState(h, "w1", worker)
+	const secret = "ghp_1234567890abcdefghijklmnopqrstuvwxAB" // pragma: allowlist secret
+	sent := map[string]any{"type": "snapshot", "screen": secret, "prompt_detected": map[string]any{"prompt_id": "p1"}}
+	shown := h.CommitSnapshot("w1", worker, sent)
+	mustEqual(t, shown["screen"], secret, "broadcast as sent")
+	mustEqual(t, shown["event_seq"], 1, "broadcast with its number")
+	mustDeepEqual(t, st.LastSnapshot, shown, "stored as broadcast")
+	mustEqual(t, len(sent), 3, "what was sent is left alone")
+	data := st.Events[0]["data"].(map[string]any)
+	mustFalse(t, contains2(data["screen"].(string), secret), "the event keeps no secret")
+	mustEqual(t, data["prompt_id"], "p1", "the event's prompt")
+	mustEqual(t, data["event_seq"], 1, "the event's number")
+	mustDeepEqual(t, recv(seen)["data"], st.Events[0]["data"], "who watches gets the event")
+
+	mustTrue(t, h.CommitSnapshot("w1", replaced, map[string]any{"screen": "old"}) == nil, "a replaced worker's")
+	mustTrue(t, h.CommitSnapshot("ghost", worker, map[string]any{"screen": "old"}) == nil, "an unknown worker's")
+	mustDeepEqual(t, st.LastSnapshot, shown, "the current screen stays")
+	mustEqual(t, len(st.Events), 1, "no further event")
+}
+
+func TestSnapshotPromptID(t *testing.T) {
+	for _, c := range []struct{ prompt, want any }{
+		{nil, nil},
+		{"nope", nil},
+		{map[string]any{}, nil},
+		{map[string]any{"prompt_id": ""}, nil},
+		{map[string]any{"prompt_id": 3}, nil},
+		{map[string]any{"prompt_id": "p1"}, "p1"},
+	} {
+		mustEqual(t, SnapshotPromptID(map[string]any{"prompt_detected": c.prompt}), c.want, "prompt id")
+	}
+	mustEqual(t, SnapshotPromptID(nil), nil, "no screen")
 }
 
 func TestDeregisterWorker(t *testing.T) {

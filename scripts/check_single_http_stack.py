@@ -49,7 +49,7 @@ DOCUMENTED_EXCEPTIONS: Final[frozenset[str]] = frozenset(
         "packages/provide-uterm-server/tests/helpers/http_mock.py",
         "packages/provide-uterm-server/tests/conftest_part1.py",
         "packages/provide-uterm-server/src/provide/uterm/server/_http.py",
-        "CLAUDE.md",
+        "AGENTS.md",
     }
 )
 

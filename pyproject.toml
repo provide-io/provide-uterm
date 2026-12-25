@@ -497,7 +497,7 @@ source_paths = [
     #   arithmetic mutant satisfies. Bound by tests/bridge/hub/test_router_behavioral_kill.py.
     "src/provide/uterm/server/bridge/hub/router_behavioral.py",
     # approvals.py — the approval_store service, one of the nine refactor-#16 hub
-    #   services CLAUDE.md describes as being on the perimeter. It was not.
+    #   services AGENTS.md describes as being on the perimeter. It was not.
     #   105 mutants; the 16 survivors were the revision fence, the inclusive
     #   expiry boundary, and whether an async expiry subscriber is awaited at all.
     "src/provide/uterm/server/bridge/hub/approvals.py",

@@ -53,6 +53,32 @@ func TestAuthStartupCorpus(t *testing.T) {
 	}
 }
 
+// A server that is to ask an identity provider, and was not told which, does not
+// start: nobody would notice that it judges callers by itself.
+func TestAnIdentityProviderNeedsAURL(t *testing.T) {
+	blank, url := " ", "https://idp.example.test/resolve"
+	for _, row := range []struct {
+		provider string
+		url      *string
+		starts   bool
+	}{
+		{"webhook", nil, false}, {"webhook", new(""), false}, {"webhook", &blank, false},
+		{"webhook", &url, true}, {"local", nil, true}, {"local", &url, true},
+	} {
+		for _, host := range []string{loopbackBind, publicBind} {
+			for _, mode := range []string{"jwt", "header", "api_key", "webhook"} {
+				cfg := startupConfig(mode, host)
+				cfg.Auth.TrustedProxyIPs = []string{"10.0.0.1"}
+				cfg.Auth.IdentityProvider, cfg.Auth.WebhookIDPURL = row.provider, row.url
+				err := ValidateStartup(cfg)
+				if (err == nil) != row.starts || err != nil && !strings.Contains(err.Error(), "auth.webhook_idp_url is required") {
+					t.Errorf("%s at %v, %s on %s: %v", row.provider, row.url, mode, host, err)
+				}
+			}
+		}
+	}
+}
+
 // startAuth is what a server does with its auth settings before it serves.
 func startAuth(t *testing.T, mapping map[string]any) error {
 	t.Helper()
@@ -73,7 +99,8 @@ func startAuth(t *testing.T, mapping map[string]any) error {
 
 // What a bind that others can reach refuses beyond the credentials.
 func TestARoutableBindRefusesDevelopmentSettings(t *testing.T) {
-	webhook := func(c *settings) { c.Auth.IdentityProvider = "webhook" }
+	idp := "https://idp.example.test/resolve"
+	webhook := func(c *settings) { c.Auth.IdentityProvider, c.Auth.WebhookIDPURL = "webhook", &idp }
 	for _, row := range []struct {
 		name, host string
 		change     func(*settings)
@@ -85,16 +112,14 @@ func TestARoutableBindRefusesDevelopmentSettings(t *testing.T) {
 		{"relaxed headers acknowledged", publicBind, func(c *settings) {
 			c.Security.Mode, c.Security.DevModeAcknowledged = "dev", true
 		}, ""},
-		{"an identity provider that fails open", publicBind, func(c *settings) {
-			c.Auth.WebhookIDPOnFailure = "viewer"
-		}, "auth.webhook_idp_on_failure='viewer'"},
-		{"one that fails open in development", publicBind, func(c *settings) {
-			c.Environment, c.Auth.WebhookIDPOnFailure = "dev", "viewer"
-		}, ""},
 		{"unsigned identities", publicBind, func(c *settings) {
 			webhook(c)
 			c.Auth.WebhookIDPRequireSignedResponse = false
 		}, "auth.webhook_idp_require_signed_response=false"},
+		{"unsigned identities in development", publicBind, func(c *settings) {
+			webhook(c)
+			c.Environment, c.Auth.WebhookIDPRequireSignedResponse = "dev", false
+		}, ""},
 		{"signed identities", publicBind, webhook, ""},
 		{"unsigned identities nobody asks for", publicBind, func(c *settings) {
 			c.Auth.WebhookIDPRequireSignedResponse = false

@@ -51,6 +51,10 @@ class FakeHub implements FanOutControllerHub {
     this.events.push({ workerId, eventType, data });
   }
 
+  async readableOutput(_workerId: string, output: string): Promise<string> {
+    return output;
+  }
+
   addApproval(request: Record<string, unknown>): ApprovalIdentity | undefined {
     const id = String(request.id);
     if (this.approvals.some((approval) => approval.id === id)) {
@@ -125,6 +129,16 @@ function group(workerIds: string[], overrides: Partial<FanOutGroup> = {}): FanOu
     ...overrides,
   };
 }
+
+const { fanout_hold: FANOUT_HOLD } = loadGolden<{
+  fanout_hold: Array<{
+    principal: string;
+    group_id: string;
+    unreadable: string[];
+    command: string;
+    events: Record<string, { type: string; data: Record<string, unknown> }[]>;
+  }>;
+}>("security_identity_golden.json");
 
 describe("FanOutController member admission", () => {
   it("splits members into the readable and the refused", async () => {
@@ -408,15 +422,29 @@ describe("FanOutController policy", () => {
     expect(hub.approvals).toHaveLength(1);
   });
 
-  it("audits the hold", async () => {
+  it.each(FANOUT_HOLD)("audits the hold in the log of every session it would type in: $group_id", async (hold) => {
     // A held command is a security event; it has to be in the log whether or
-    // not anyone ever approves it.
-    const { controller, hub } = build({ policyGate: { interceptFanout: async () => ({ action: "hold" }) } });
-    await controller.createGroup(group(["w1"]), "alice");
-    await controller.send("g1", "reboot", actor("alice"));
-    expect(hub.events).toHaveLength(1);
-    expect(hub.events[0]?.eventType).toBe("terminal.fanout.hold");
-    expect(hub.events[0]?.workerId).toBe("group:g1");
+    // not anyone ever approves it, and where those who decide about it read.
+    // Its secrets are not, wherever the cut falls.
+    const { controller, hub } = build({
+      policyGate: { interceptFanout: async () => ({ action: "hold" }) },
+      canReadSession: async (_principal, definition) =>
+        !hold.unreadable.includes((definition as { workerId: string }).workerId),
+    });
+    // The member it cannot type in comes first, so that skipping it is seen.
+    const members = Object.keys(hold.events);
+    await controller.createGroup(group(members, { groupId: hold.group_id, createdBy: hold.principal }), hold.principal);
+    const held = await controller.send(hold.group_id, hold.command, actor(hold.principal));
+    expect(hub.events).toStrictEqual(
+      members.flatMap((workerId) =>
+        (hold.events[workerId] ?? []).map(({ type, data }) => ({
+          workerId,
+          eventType: type,
+          data: { ...data, request_id: held.approvalId },
+        })),
+      ),
+    );
+    expect(hub.events.map((event) => event.workerId)).toStrictEqual(["w1", "w2"]);
   });
 
   it("truncates a long command in the audit record", async () => {
@@ -424,8 +452,9 @@ describe("FanOutController policy", () => {
     // let a caller write as much as they like into it.
     const { controller, hub } = build({ policyGate: { interceptFanout: async () => ({ action: "hold" }) } });
     await controller.createGroup(group(["w1"]), "alice");
-    await controller.send("g1", "x".repeat(900), actor("alice"));
-    expect(String(hub.events[0]?.data?.command).length).toBe(500);
+    // Characters are counted, so none is cut in two.
+    await controller.send("g1", "\u{1F600}".repeat(900), actor("alice"));
+    expect(hub.events[0]?.data?.command).toBe("\u{1F600}".repeat(500));
   });
 
   it("leaves no releasable approval when hold auditing fails, including on retry", async () => {

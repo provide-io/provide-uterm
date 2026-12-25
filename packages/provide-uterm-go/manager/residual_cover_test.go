@@ -62,6 +62,13 @@ func (p *fakeProc) SignalGroup(sig syscall.Signal) error {
 	return nil
 }
 
+func (p *fakeProc) FinishGroup() {}
+
+func (p *fakeProc) GroupLives() bool {
+	_, exited := p.Poll()
+	return !exited
+}
+
 func (p *fakeProc) sent() []syscall.Signal {
 	p.mu.Lock()
 	defer p.mu.Unlock()

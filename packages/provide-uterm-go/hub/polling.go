@@ -47,31 +47,56 @@ func SnapshotMatches(snapshot map[string]any, expectPromptID string, expectRegex
 	return snapshotMatches(snapshot, expectPromptID, expectRegex)
 }
 
-// WaitForSnapshot requests a fresh snapshot and polls until one arrives (with a
-// ts newer than the request) or timeoutMs elapses. Port of wait_for_snapshot.
-func (p *PollingCoordinator) WaitForSnapshot(ctx context.Context, workerID string, timeoutMs int) (map[string]any, error) {
+// snapshotPollS is how often WaitForSnapshot looks.
+const snapshotPollS = 0.08
+
+// WaitForSnapshot requests a snapshot and polls until there is one that lease has
+// not been given yet, which it then has, or timeoutMs elapses. A worker sends its
+// screen when it changes: the one to wait for may be there already, and its ts is
+// older than the request. Without a lease, or an event_seq, there is only the ts
+// to go by. Port of wait_for_snapshot.
+func (p *PollingCoordinator) WaitForSnapshot(
+	ctx context.Context, workerID string, lease *HijackSession, timeoutMs int,
+) (map[string]any, error) {
 	reqTS := p.clock.Wall()
 	end := p.clock.Monotonic() + float64(timeoutMs)/1000.0
 	if err := p.requestSnapshot(ctx, workerID); err != nil {
 		return nil, err
 	}
-	for p.clock.Monotonic() < end {
-		p.lock.Lock()
-		st := p.registry.Get(workerID)
-		if st == nil {
-			p.lock.Unlock()
-			return nil, nil
+	for {
+		snapshot, known := p.nextSnapshot(workerID, lease, reqTS)
+		if snapshot != nil || !known || p.clock.Monotonic() >= end {
+			return snapshot, nil
 		}
-		snap := st.LastSnapshot
-		p.lock.Unlock()
-		if snap != nil && coerceFloat(snap["ts"], 0) > reqTS {
-			return snap, nil
-		}
-		if err := p.clock.Sleep(ctx, 0.08); err != nil {
+		if err := p.clock.Sleep(ctx, snapshotPollS); err != nil {
 			return nil, err
 		}
 	}
-	return nil, nil
+}
+
+// nextSnapshot returns the current screen of workerID if it is news to lease, and
+// whether the worker is known.
+func (p *PollingCoordinator) nextSnapshot(
+	workerID string, lease *HijackSession, reqTS float64,
+) (snapshot map[string]any, known bool) {
+	p.lock.Lock()
+	defer p.lock.Unlock()
+	st := p.registry.Get(workerID)
+	if st == nil {
+		return nil, false
+	}
+	seq, numbered := st.LastSnapshot["event_seq"].(int)
+	if lease == nil || !numbered {
+		if coerceFloat(st.LastSnapshot["ts"], 0) > reqTS {
+			return st.LastSnapshot, true
+		}
+		return nil, true
+	}
+	if seq <= lease.LastServedEventSeq {
+		return nil, true
+	}
+	lease.LastServedEventSeq = seq
+	return st.LastSnapshot, true
 }
 
 // compileGuardRegex compiles expectRegex, returning (pattern, errMsg). It

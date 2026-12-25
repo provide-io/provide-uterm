@@ -448,11 +448,8 @@ public sealed class ConformanceLiveDriverServerTests : IClassFixture<LiveDriverS
 
     private static string ClosedBaseUrl()
     {
-        // Take a port and give it straight back, so nothing is listening on it.
-        var probe = new TcpListener(IPAddress.Loopback, 0);
-        probe.Start();
-        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
+        // Nothing is listening on it.
+        var port = FreePort();
         return $"http://{IPAddress.Loopback}:{port}";
     }
 

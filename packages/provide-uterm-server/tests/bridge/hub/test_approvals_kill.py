@@ -4,7 +4,7 @@
 #
 """Mutation kill-suite for ``approvals`` — the fencing, the clock, and the delivery.
 
-``InMemoryApprovalStore`` is the ``approval_store`` service. CLAUDE.md lists it
+``InMemoryApprovalStore`` is the ``approval_store`` service. AGENTS.md lists it
 among the nine hub services on the mutation perimeter; it was never in
 ``source_paths``, so none of it was enforced. Measured cold it killed 89 of 105
 mutants, and the 16 that lived are the parts that decide whether a held command

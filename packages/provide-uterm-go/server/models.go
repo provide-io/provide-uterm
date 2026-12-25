@@ -109,11 +109,10 @@ type SessionRegistry interface {
 	// placeholder) without the connector-target egress check. Port of
 	// create_session(validate_connector_target=False).
 	CreateSessionInternal(ctx context.Context, payload map[string]any) (*SessionStatus, error)
-	// UpdateSession applies a partial update. *SessionValidationError → 422,
-	// ErrSessionNotFound → 404.
 	// UpdateSession applies the fields of payload that may change after a
 	// session was created. An owner is one of them, which only an administrator
-	// may name: the caller checks that.
+	// may name: the caller checks that. *SessionValidationError → 422,
+	// ErrSessionNotFound → 404; after either, nothing has changed.
 	UpdateSession(ctx context.Context, sessionID string, payload map[string]any) (*SessionStatus, error)
 	// DeleteSession removes a session (idempotent).
 	DeleteSession(ctx context.Context, sessionID string) error
@@ -128,8 +127,6 @@ type SessionRegistry interface {
 	ClearSession(ctx context.Context, sessionID string) (*SessionStatus, error)
 	// AnalyzeSession returns an opaque analysis object. ErrSessionNotFound → 404.
 	AnalyzeSession(ctx context.Context, sessionID string) (map[string]any, error)
-	// LastSnapshot returns the latest snapshot dict, or nil when absent.
-	LastSnapshot(ctx context.Context, sessionID string) (map[string]any, error)
 	// AnnotateSession records an operator annotation, returning (ts, seq).
 	// ErrNoRuntime → 404.
 	AnnotateSession(ctx context.Context, sessionID string, ann Annotation) (float64, int, error)

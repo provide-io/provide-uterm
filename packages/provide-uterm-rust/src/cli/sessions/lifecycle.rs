@@ -312,6 +312,9 @@ impl Inner {
         // Stopped first: what it writes last belongs to the recording that is
         // put away, not to a successor's.
         self.stop_within_limit(entry).await;
+        if let Some(webhooks) = &self.parts.webhooks {
+            webhooks.forget_session(&entry.id).await;
+        }
         let (store, capture) = (
             Arc::clone(&self.parts.recording),
             self.parts.capture_state.clone(),

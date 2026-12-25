@@ -10,6 +10,7 @@ import {
   getKvSession,
   KV_REFRESH_S,
   listKvSessions,
+  listSessionKeys,
   type SessionRegistryKV,
   type UpdateKvSessionOptions,
   updateKvSession,
@@ -258,6 +259,28 @@ describe("when the store misbehaves", () => {
     const kv = new FakeKV({ "session:w1": "{}" }, "get");
     expect(await getKvSession({ SESSION_REGISTRY: kv }, "w1")).toBeUndefined();
     expect(golden.reads.get_failure).toBeNull();
+  });
+
+  it("reads a listing to its end, and goes nowhere twice", async () => {
+    const asked: Array<string | undefined> = [];
+    const pages: Record<string, unknown> = {
+      "": { keys: [{ name: "session:a" }], list_complete: false, cursor: "2" },
+      "2": { keys: [{ name: "session:b" }], list_complete: false, cursor: "3" },
+      "3": { keys: [{ name: "session:c" }], list_complete: true, cursor: "4" },
+    };
+    const kv = new FakeKV();
+    kv.list = async ({ cursor }: { prefix: string; cursor?: string }) => {
+      asked.push(cursor);
+      return pages[cursor ?? ""];
+    };
+    expect(await listSessionKeys(kv)).toStrictEqual(["session:a", "session:b", "session:c"]);
+    expect(asked).toStrictEqual([undefined, "2", "3"]);
+    for (const cursor of ["3", "", 7, undefined]) {
+      asked.length = 0;
+      pages["3"] = { keys: [], list_complete: false, cursor };
+      expect(await listSessionKeys(kv)).toStrictEqual(["session:a", "session:b"]);
+      expect(asked).toHaveLength(3);
+    }
   });
 
   it("returns nothing when a listing fails", async () => {

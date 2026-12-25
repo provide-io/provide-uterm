@@ -138,19 +138,12 @@ func TestConnectorPauseResume(t *testing.T) {
 	if !anyType(c.HandleControl("pause"), "snapshot") {
 		t.Fatal("pause should return snapshot")
 	}
-	// Paused with data → poll returns nil.
 	c.feed([]byte("data"))
-	if got := c.PollMessages(); got != nil {
-		t.Fatalf("paused poll should be nil, got %+v", got)
+	if got := c.PollMessages(); got == nil {
+		t.Fatal("who holds the hijack reads nothing")
 	}
 	if !anyType(c.HandleControl("resume"), "snapshot") {
 		t.Fatal("resume should return snapshot")
-	}
-	// step also resumes
-	c.HandleControl("pause")
-	c.HandleControl("step")
-	if got := c.PollMessages(); got == nil {
-		t.Fatal("after step, poll with data should return snapshot")
 	}
 }
 
@@ -223,16 +216,9 @@ func TestConnectorFeedBufferCap(t *testing.T) {
 	if len(c.buffer) != bufferCap {
 		t.Fatalf("buffer len = %d, want %d", len(c.buffer), bufferCap)
 	}
-}
-
-func TestConnectorHandleInputWhenPausedNoWrite(t *testing.T) {
-	c := makeConn(t, "/bin/cat", nil, nil)
-	_ = c.Start(context.Background())
-	defer func() { _ = c.Stop(context.Background()) }()
-	c.HandleControl("pause")
-	// Should not raise / should still return a snapshot.
-	if !anyType(c.HandleInput(context.Background(), "ignored\n"), "snapshot") {
-		t.Fatal("handle_input while paused should still return a snapshot")
+	c.feed([]byte(strings.Repeat("é", bufferCap+1)))
+	if c.buffer != strings.Repeat("é", bufferCap) {
+		t.Fatalf("buffer of %d bytes, want %d characters", len(c.buffer), bufferCap)
 	}
 }
 

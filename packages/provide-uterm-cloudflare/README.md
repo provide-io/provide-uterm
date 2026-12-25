@@ -45,7 +45,7 @@ npx wrangler secret put WEBHOOK_SECRET_KEY            # base64 AES-256 key
 ## Key features
 
 - **Durable Object per session** — `SessionRuntime` DO holds all session state (leases, snapshots, event sequence) in SQLite.
-- **Fleet-wide session registry** — `SESSION_REGISTRY` Workers KV namespace; `GET /api/sessions` returns all active sessions across the fleet.
+- **Fleet-wide session registry** — `SESSION_REGISTRY` Workers KV namespace; `GET /api/sessions` returns all active sessions across the fleet. Whoever creates a session says there who may see it. A session that nobody described, or whose entry cannot be read, is an admin's only.
 - **CF Access JWT auth** — validates Cloudflare Access JWTs via JWKS; `JWT_DEFAULT_ROLE` env var assigns a role when the JWT carries no role claim.
 - **Hijack REST API** — `POST /hijack/{id}/acquire`, `POST /hijack/{id}/send`, `POST /hijack/{id}/release`, `GET /hijack/{id}/snapshot`.
 - **WebSocket proxy** — three WS endpoints per session:

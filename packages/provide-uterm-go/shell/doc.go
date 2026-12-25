@@ -49,7 +49,6 @@
 //
 // Deviations from the Python are documented at each call site and summarised
 // in the porting report; the notable ones are: CF-binding duck typing is
-// replaced by the Go interfaces in context.go; fetch uses net/http (http/https
-// only) instead of urllib; and the connector's analysis "context_names" line
+// replaced by the Go interfaces in context.go; and the connector's analysis "context_names" line
 // replaces the sandbox-namespace line.
 package shell

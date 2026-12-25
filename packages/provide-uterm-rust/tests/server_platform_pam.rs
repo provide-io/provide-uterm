@@ -248,6 +248,15 @@ async fn service(router: Router) -> String {
 /// An owner service that answers with `answer` and the nonce it was asked
 /// with, signed with `secret`.
 async fn owner_service(answer: Value, secret: &'static str) -> (String, Arc<Mutex<Vec<Value>>>) {
+    owner_service_padded(answer, secret, 0).await
+}
+
+/// [`owner_service`], with blanks after the answer up to `length` bytes.
+async fn owner_service_padded(
+    answer: Value,
+    secret: &'static str,
+    length: usize,
+) -> (String, Arc<Mutex<Vec<Value>>>) {
     let asked: Arc<Mutex<Vec<Value>>> = Arc::default();
     let questions = Arc::clone(&asked);
     let answer = move |headers: HeaderMap, body: Bytes| async move {
@@ -267,7 +276,11 @@ async fn owner_service(answer: Value, secret: &'static str) -> (String, Arc<Mute
         let mut answer = answer.clone();
         answer["nonce"] = question["nonce"].clone();
         questions.lock().unwrap().push(question);
-        let answer = answer.to_string();
+        let mut answer = answer.to_string();
+        answer.extend(std::iter::repeat_n(
+            ' ',
+            length.saturating_sub(answer.len()),
+        ));
         let signature = build_webhook_signature(secret, answer.as_bytes(), timestamp);
         let headers = [
             ("x-uterm-signature", signature),
@@ -292,7 +305,8 @@ async fn hooked(url: String) -> Host {
 #[tokio::test]
 async fn a_service_may_say_whose_login_it_is() {
     let answer = json!({"owner": "ada@example.org", "visibility": "private"});
-    let (url, asked) = owner_service(answer, SECRET).await;
+    // As long as an answer may be.
+    let (url, asked) = owner_service_padded(answer, SECRET, 1024 * 1024).await;
     let host = hooked(url).await;
     host.tell(capture(77, &host.path("uterm-cap-77.sock")))
         .await;
@@ -324,10 +338,13 @@ async fn an_owner_service_that_cannot_be_trusted_changes_nothing() {
     let refusing = Router::new().fallback(|| async { StatusCode::FORBIDDEN });
     let (forged, _) = owner_service(json!({"owner": "eve"}), "another").await;
     let (public, _) = owner_service(json!({"visibility": "public"}), SECRET).await;
+    let (endless, _) =
+        owner_service_padded(json!({"owner": "ada"}), SECRET, (1024 * 1024) + 1).await;
     for url in [
         service(refusing).await,
         forged,
         public,
+        endless,
         // The cloud's metadata.
         "https://169.254.169.254/owner".to_owned(),
     ] {

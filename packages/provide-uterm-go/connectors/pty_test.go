@@ -9,9 +9,14 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/processgroup"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/processgroup/processgrouptest"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
 )
 
@@ -152,5 +157,49 @@ func TestPTYTransportDisconnectIdempotent(t *testing.T) {
 	}
 	if tr.IsConnected() {
 		t.Fatal("should be disconnected")
+	}
+}
+
+// macOS gives a program that ends 0.6 s for its output to be read, then may drop
+// it, unless somebody else has the terminal open as well.
+func TestTheShellsOutputIsNotLostWhileTheReaderIsHeldUp(t *testing.T) {
+	master, stop, err := NewPTYTransport([]string{"/bin/echo", "hi"}).spawnCommand(t.Context(), 80, 25)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	defer func() { _ = master.Close() }()
+	time.Sleep(time.Second)
+	if got, _ := io.ReadAll(master); string(got) != "hi\r\n" {
+		t.Errorf("read %q", got)
+	}
+}
+
+// Disconnect ends the shell and whoever its group is forking just then.
+func TestPTYTransportDisconnectLeavesNobodyInTheGroup(t *testing.T) {
+	ctx := context.Background()
+	for range 6 {
+		tr := NewPTYTransport([]string{"/bin/sh", "-c", "echo $$.; " + processgrouptest.Forking})
+		if err := tr.Connect(ctx, "", 0, transports.ConnectOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		var got []byte
+		for deadline := time.Now().Add(10 * time.Second); !bytes.Contains(got, []byte("up")); {
+			data, err := tr.Receive(ctx, 4096, 200*time.Millisecond)
+			if err != nil || time.Now().After(deadline) {
+				t.Fatalf("read %q, %v", got, err)
+			}
+			got = append(got, data...)
+		}
+		number, _, _ := strings.Cut(string(got), ".")
+		leader, err := strconv.Atoi(number)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = tr.Disconnect(ctx)
+		if processgroup.Alive(leader, time.Now().Add(time.Minute)) {
+			t.Error("somebody got away")
+		}
+		processgroup.KillTheRest(leader)
 	}
 }

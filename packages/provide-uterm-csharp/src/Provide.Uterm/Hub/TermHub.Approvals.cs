@@ -343,13 +343,18 @@ public sealed partial class TermHub
         return new ApprovalDelivery(true, all ? replay.Detail : "replay_failed");
     }
 
-    private Task BroadcastApprovalResolvedAsync(
+    /// <summary>
+    /// Tell the browsers of a session what became of an approval, and keep it as an
+    /// event, which is how watchers and webhooks hear of it.
+    /// </summary>
+    private async Task BroadcastApprovalResolvedAsync(
         string workerId,
         string requestId,
         string outcome,
         string? detail,
-        CancellationToken cancellationToken) =>
-        Conn.BroadcastToBrowsersAsync(
+        CancellationToken cancellationToken)
+    {
+        await Conn.BroadcastToBrowsersAsync(
             workerId,
             new Dictionary<string, object?>
             {
@@ -358,7 +363,14 @@ public sealed partial class TermHub
                 ["request_id"] = requestId,
                 ["detail"] = detail,
             },
-            cancellationToken);
+            cancellationToken).ConfigureAwait(false);
+        Router.AppendEvent(workerId, "approval_resolved", new()
+        {
+            ["request_id"] = requestId,
+            ["outcome"] = outcome,
+            ["detail"] = detail,
+        });
+    }
 
     /// <summary>Unpark a browser and drop what it typed meanwhile.</summary>
     private void ReleaseParkedBrowser(object? ws)
@@ -371,13 +383,17 @@ public sealed partial class TermHub
         }
     }
 
-    /// <summary>Let whoever waits for a now-expired approval type again.</summary>
-    private void ReleaseSubmitterOf(string requestId)
+    /// <summary>
+    /// Let whoever waits for a now-expired approval type again, and tell the browsers.
+    /// The store's caller does not wait for them: a slow one must not hold up a sweep.
+    /// </summary>
+    private void SettleExpired(string requestId)
     {
         if (Approvals.Get(requestId) is { } request)
         {
             ReleaseParkedBrowser(request.OriginBrowser);
             ReleaseRestInput(request);
+            _ = BroadcastApprovalResolvedAsync(request.WorkerId, requestId, "timeout", "expired", CancellationToken.None);
         }
     }
 

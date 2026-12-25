@@ -10,6 +10,7 @@ import (
 	"maps"
 	"math"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -117,6 +118,19 @@ func setList(dst reflect.Value, value any, at string) error {
 	return nil
 }
 
+var intText = regexp.MustCompile(`^([+-]?[0-9]+(?:_[0-9]+)*)(\.0+)?$`)
+
+// ReadInt reads an integer from a text as pydantic does, and says whether zeros
+// followed a point.
+func ReadInt(text string) (number int, pointed, ok bool) {
+	parts := intText.FindStringSubmatch(strings.TrimSpace(text))
+	if parts == nil {
+		return 0, false, false
+	}
+	number, err := strconv.Atoi(strings.ReplaceAll(parts[1], "_", ""))
+	return number, parts[2] != "", err == nil
+}
+
 // laxInt reads a whole number: also from a text, and 1 and 0 from a boolean.
 func laxInt(value any) (int64, InputError) {
 	switch v := value.(type) {
@@ -137,11 +151,11 @@ func laxInt(value any) (int64, InputError) {
 			return int64(v), ""
 		}
 	case string:
-		number, err := strconv.ParseInt(strings.TrimSpace(v), 10, 64)
-		if err != nil {
+		number, _, ok := ReadInt(v)
+		if !ok {
 			return 0, "Input should be a valid integer, unable to parse string as an integer"
 		}
-		return number, ""
+		return int64(number), ""
 	}
 	return 0, "Input should be a valid integer"
 }

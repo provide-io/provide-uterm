@@ -18,6 +18,12 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
+// The values of two fields, as a refusal names them.
+const (
+	inputModes   = "'open' or 'hijack'"
+	visibilities = "'public', 'operator', or 'private'"
+)
+
 // unusableSessionField says which field of a session body has a type no session
 // can hold, nil if none. Port of unusable_session_field.
 func unusableSessionField(payload map[string]any) error {
@@ -29,6 +35,13 @@ func unusableSessionField(payload map[string]any) error {
 	if tags, given := payload["tags"]; given {
 		if _, isList := server.StringList(tags); !isList {
 			return &server.SessionValidationError{Msg: "tags must be a list of strings"}
+		}
+	}
+	for _, field := range []struct{ name, values string }{{"input_mode", inputModes}, {"visibility", visibilities}} {
+		if value, given := payload[field.name]; given {
+			if _, isText := value.(string); !isText {
+				return refused("%s must be %s", field.name, field.values)
+			}
 		}
 	}
 	return nil
@@ -88,7 +101,7 @@ func definitionFromPayload(payload map[string]any, defaultVisibility string) (se
 	}
 	id := server.PythonStr(payload["session_id"])
 	quoted := server.PythonRepr(id)
-	if !sessionIDValid(id) {
+	if !serverconfig.IsSessionID(id) {
 		return def, refused(`session_id must match ^[\w\-]+$, got: %s`, quoted)
 	}
 	if len(id) > serverconfig.MaxSessionIDBytes {
@@ -102,10 +115,10 @@ func definitionFromPayload(payload map[string]any, defaultVisibility string) (se
 		return def, err
 	}
 	if !knownInputMode(def.InputMode) {
-		return def, refused("input_mode must be 'open' or 'hijack', got: %s", server.PythonRepr(def.InputMode))
+		return def, refused("input_mode must be %s, got: %s", inputModes, server.PythonRepr(def.InputMode))
 	}
 	if !knownVisibility(def.Visibility) {
-		return def, refused("visibility must be 'public', 'operator', or 'private', got: %s", server.PythonRepr(def.Visibility))
+		return def, refused("visibility must be %s, got: %s", visibilities, server.PythonRepr(def.Visibility))
 	}
 	def.SessionID, def.DisplayName = id, cmp.Or(textOr(payload, "display_name", id), id)
 	def.ConnectorConfig, _ = payload["connector_config"].(map[string]any)
@@ -127,26 +140,4 @@ func definitionFromPayload(payload map[string]any, defaultVisibility string) (se
 		def.RecordingEnabled = &records
 	}
 	return def, nil
-}
-
-// sessionIDValid mirrors the ^[\w\-]+$ constraint without pulling in the
-// unexported serverconfig validator.
-func sessionIDValid(id string) bool {
-	if id == "" {
-		return false
-	}
-	for _, c := range id {
-		// The accepted classes are one boolean statement rather than a switch
-		// with an empty arm: Go's cover tool instruments case BODIES, not case
-		// expressions, so in switch form every comparison here lands outside any
-		// covered block and the mutation gate reports it NOT COVERED —
-		// unkillable by any test. As an assignment the comparisons sit inside a
-		// covered block, so the boundary mutants are reachable and killed by
-		// TestSessionIDValidCharsetBoundaries.
-		allowed := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-'
-		if !allowed {
-			return false
-		}
-	}
-	return true
 }

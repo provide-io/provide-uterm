@@ -1,0 +1,184 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+/**
+ * The Worker as it is deployed, in a workerd of this machine.
+ *
+ * What the unit tests take for granted is what is looked at here: that the
+ * bundle starts, that a socket goes from the Worker to its object, and that a
+ * session outlives the runtime it is in. Run with `npm run test:workerd`.
+ */
+
+import { setTimeout as sleep } from "node:timers/promises";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ORIGIN, tokenFor, WORKER_TOKEN } from "../cf-session.ts";
+import { LocalWorkerd, type Peer } from "./local-workerd.ts";
+
+/** How long workerd keeps an object in memory that nobody has asked for anything. */
+const EVICTED_AFTER_MS = 10_000;
+const EVICTION_MARGIN_MS = 4_000;
+
+let app: LocalWorkerd;
+beforeAll(async () => {
+  app = await LocalWorkerd.start();
+});
+afterAll(async () => await app?.stop());
+
+const admin = async (subject = "admin-1") => ({ token: await tokenFor(subject, ["admin"]) });
+const viewer = async () => ({ token: await tokenFor("viewer-1", ["viewer"]) });
+const workerOf = async (id: string): Promise<Peer> =>
+  await app.connect(`/ws/worker/${id}/term`, { token: WORKER_TOKEN });
+const browserOf = async (id: string, who: { token: string }): Promise<Peer> =>
+  await app.connect(`/ws/browser/${id}/term`, who);
+
+describe("the deployment", () => {
+  it("answers, with its security headers", async () => {
+    const response = await app.ask("/api/health");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ ok: true, environment: "production" });
+    expect(response.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(response.headers.get("Content-Security-Policy")).toContain("default-src");
+  });
+
+  it("lets nobody in who does not say who they are", async () => {
+    expect((await app.ask("/api/sessions")).status).toBe(401);
+    expect((await app.ask("/api/sessions", { token: "x.y.z" })).status).toBe(401);
+    expect(await app.upgrade("/ws/worker/w0/term")).toBe(403);
+    expect(await app.upgrade("/ws/worker/w0/term", { token: "another-token" })).toBe(403);
+    expect(await app.upgrade("/ws/raw/w0/term", await admin())).toBe(403);
+    expect(await app.upgrade("/ws/browser/w0/term")).toBe(401);
+    expect(await app.upgrade("/ws/browser/w0/term", { token: WORKER_TOKEN })).toBe(401);
+    expect(
+      await app.upgrade("/ws/browser/w0/term", { ...(await admin()), headers: { Origin: `${ORIGIN}.evil` } }),
+    ).toBe(403);
+    expect((await app.ask("/ws/browser/w0/term", await admin())).status).toBe(404);
+  });
+});
+
+describe("a session", () => {
+  it("is made, and is its maker's", async () => {
+    const response = await app.ask("/api/connect", {
+      method: "POST",
+      body: { display_name: "mine" },
+      ...(await viewer()),
+    });
+    const made = (await response.json()) as { session_id: string };
+    expect(made).toMatchObject({ display_name: "mine", owner: "viewer-1", visibility: "private" });
+    const seenBy = async (who: { token: string }) =>
+      ((await (await app.ask("/api/sessions", who)).json()) as Array<{ session_id: string }>).map((s) => s.session_id);
+    const other = { token: await tokenFor("viewer-2", ["viewer"]) };
+    expect(await seenBy(await viewer())).toContain(made.session_id);
+    expect(await seenBy(other)).not.toContain(made.session_id);
+    expect(await app.upgrade(`/ws/browser/${made.session_id}/term`, other)).toBe(403);
+    const own = await browserOf(made.session_id, await viewer());
+    expect(await own.next("hello")).toMatchObject({ role: "operator", worker_online: false });
+  });
+
+  it("goes from its worker to who is watching, and back from who drives", async () => {
+    const worker = await workerOf("w1");
+    const browser = await browserOf("w1", await admin());
+    expect(await browser.next("hello")).toMatchObject({ worker_id: "w1", worker_online: true, can_hijack: true });
+    expect(await browser.next("hijack_state")).toMatchObject({ hijacked: false });
+    const watching = await browserOf("w1", await viewer());
+    expect(await watching.next("hello")).toMatchObject({ role: "viewer", can_hijack: false });
+    const raw = await app.connect("/ws/raw/w1/term", { token: WORKER_TOKEN });
+
+    worker.say("\u001b[1mh\u00e9llo\u001b[0m");
+    for (const peer of [browser, watching, raw]) {
+      expect(await peer.next("term")).toEqual({ type: "term", data: "\u001b[1mh\u00e9llo\u001b[0m" });
+    }
+    browser.say("too early");
+    expect(await browser.next("error")).toMatchObject({ message: "not_hijacked" });
+    browser.say({ type: "hijack_request" });
+    expect(await worker.next("control")).toMatchObject({ action: "pause", owner: "browser", lease_s: 60 });
+    expect(await browser.next("hijack_state")).toMatchObject({ hijacked: true, owner: "me" });
+    expect(await watching.next("hijack_state")).toMatchObject({ hijacked: true, owner: "other" });
+    browser.say("ls\r");
+    expect(await worker.next("term")).toMatchObject({ data: "ls\r" });
+    watching.say("rm\r");
+    expect(await watching.next("error")).toMatchObject({ message: "not_owner" });
+
+    expect(await browser.close()).toMatchObject({ code: 1000 });
+    expect(await worker.next("control")).toMatchObject({ action: "resume", owner: "browser_disconnected" });
+    expect(await watching.next("hijack_state")).toMatchObject({ hijacked: false });
+    expect(await worker.close()).toMatchObject({ code: 1000 });
+    expect(await watching.next("worker_disconnected")).toMatchObject({ worker_id: "w1" });
+  });
+
+  it("has one worker", async () => {
+    const first = await workerOf("w2");
+    const second = await workerOf("w2");
+    expect(await first.gone()).toEqual({ code: 1012, reason: "worker replaced" });
+    const browser = await browserOf("w2", await admin());
+    second.say("still here");
+    expect(await browser.next("term")).toMatchObject({ data: "still here" });
+  });
+
+  it("is given back to who comes back to it", async () => {
+    const worker = await workerOf("w3");
+    worker.say({ type: "snapshot", screen: "$ ", ts: 1 });
+    const before = await browserOf("w3", await admin());
+    const { resume_token: token } = await before.next("hello");
+    before.say({ type: "hijack_request" });
+    await worker.next("control");
+    before.drop();
+    expect(await worker.next("control")).toMatchObject({ action: "resume" });
+    const after = await browserOf("w3", await admin());
+    await after.next("hello");
+    after.say({ type: "resume", token });
+    expect(await after.next("hello")).toMatchObject({ resumed: true, can_hijack: true });
+    expect(await after.next("hijack_state")).toMatchObject({ hijacked: true, owner: "me" });
+    expect(await after.next("snapshot")).toMatchObject({ screen: "$ " });
+    expect(await worker.next("control")).toMatchObject({ action: "pause" });
+  });
+
+  it("goes on with its sockets after workerd has put it away", async () => {
+    const worker = await workerOf("w4");
+    const browser = await browserOf("w4", await admin());
+    const raw = await app.connect("/ws/raw/w4/term", { token: WORKER_TOKEN });
+    browser.say({ type: "hijack_request" });
+    expect(await worker.next("control")).toMatchObject({ action: "pause" });
+    browser.say({ type: "ping" });
+    const before = await browser.next("heartbeat");
+    expect(before).toMatchObject({ runtime_activation_seq: 1 });
+
+    await sleep(EVICTED_AFTER_MS + EVICTION_MARGIN_MS);
+
+    browser.say("pwd\r");
+    expect(await worker.next("term")).toMatchObject({ data: "pwd\r" });
+    worker.say("/root\r\n");
+    expect(await browser.next("term")).toMatchObject({ data: "/root\r\n" });
+    expect(await raw.next("term")).toMatchObject({ data: "/root\r\n" });
+    browser.say({ type: "ping" });
+    const after = await browser.next("heartbeat");
+    // Or it was in memory all along, and nothing was looked at here.
+    expect(after).toMatchObject({ runtime_activation_seq: 2 });
+    expect(after.runtime_incarnation).not.toBe(before.runtime_incarnation);
+    browser.say({ type: "hijack_release" });
+    expect(await worker.next("control")).toMatchObject({ action: "resume", owner: "browser" });
+  });
+});
+
+describe("a lease that runs out", () => {
+  let brief: LocalWorkerd;
+  beforeAll(async () => {
+    brief = await LocalWorkerd.start({ HIJACK_LEASE_S: "15" });
+  });
+  afterAll(async () => await brief?.stop());
+
+  it("is ended by the alarm, in a runtime that was started for it", async () => {
+    const worker = await brief.connect("/ws/worker/w5/term", { token: WORKER_TOKEN });
+    const browser = await brief.connect("/ws/browser/w5/term", await admin());
+    await browser.next("hijack_state");
+    browser.say({ type: "hijack_request" });
+    expect(await worker.next("control")).toMatchObject({ action: "pause", lease_s: 15 });
+    expect(await browser.next("hijack_state")).toMatchObject({ hijacked: true });
+    await sleep(EVICTED_AFTER_MS);
+    expect(await worker.next("control")).toMatchObject({ action: "resume", owner: "lease_expired" });
+    expect(await browser.next("hijack_state")).toMatchObject({ hijacked: false });
+    browser.say({ type: "ping" });
+    expect(await browser.next("heartbeat")).toMatchObject({ runtime_activation_seq: 2 });
+  });
+});

@@ -150,9 +150,6 @@ func validateAuth(a *AuthConfig) error {
 	if !inSet(a.IdentityProvider, "local", "webhook") {
 		return literalError("auth.identity_provider", "local", "webhook")
 	}
-	if !inSet(a.WebhookIDPOnFailure, "deny", "viewer") {
-		return literalError("auth.webhook_idp_on_failure", "deny", "viewer")
-	}
 	if a.RequireUpstreamProxySecret && strings.TrimSpace(ptrOr(a.UpstreamProxySecret)) == "" {
 		return fmt.Errorf(
 			"auth.upstream_proxy_secret is required when auth.require_upstream_proxy_secret=True") // pragma: allowlist secret
@@ -459,7 +456,7 @@ func validatePam(p *PamConfig) error {
 		return fmt.Errorf("pam.capture_owner_hook_timeout_s must be between 0.1 and 5.0, got: %s", pyFloat(s))
 	}
 	if p.CaptureOwner == "hook" {
-		if p.CaptureOwnerHookURL == nil {
+		if p.CaptureOwnerHookURL == nil || *p.CaptureOwnerHookURL == "" {
 			return fmt.Errorf("pam.capture_owner_hook_url is required when pam.capture_owner is hook")
 		}
 		// A blank one signs for anybody, who could then name an owner.

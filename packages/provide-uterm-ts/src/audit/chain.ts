@@ -101,8 +101,8 @@ export function canonicalPayload(record: AuditRecord): string {
     },
     // Sorted and compact, and non-ASCII left as itself — the reference's
     // `json.dumps(..., sort_keys=True, separators=(",", ":"),
-    // ensure_ascii=False)`.
-    { sortKeys: true, ensureAscii: false, separators: [",", ":"] },
+    // ensure_ascii=False, allow_nan=False)`.
+    { sortKeys: true, ensureAscii: false, separators: [",", ":"], allowNan: false },
   );
 }
 
@@ -146,6 +146,17 @@ function refuse(count: number, seq: number | undefined, reason: VerifyReason): V
   return { ok: false, count, head_seq: undefined, head_hash: undefined, first_bad_seq: seq, reason };
 }
 
+/** What a log is held to besides its own links, which its missing end does not break. */
+export interface HeadOptions {
+  /** The head the log has to end with. */
+  expectedHead?: readonly [number, string];
+  /**
+   * A head the log had once: some record must be it, and more may follow, as
+   * after a crash that came before the next one was kept.
+   */
+  checkpoint?: readonly [number, string];
+}
+
 /**
  * Verify that a run of records forms an unbroken chain.
  *
@@ -155,13 +166,15 @@ function refuse(count: number, seq: number | undefined, reason: VerifyReason): V
  */
 export function verifyRecords(
   records: Iterable<AuditRecord>,
-  options: { genesis?: string; expectedHead?: readonly [number, string] } = {},
+  options: HeadOptions & { genesis?: string } = {},
 ): VerifyResult {
   let previous = options.genesis ?? GENESIS_HASH;
   let expectedSeq: number | undefined;
   let count = 0;
   let lastSeq: number | undefined;
   let lastHash: string | undefined;
+  const isLast = ([wantSeq, wantHash]: readonly [number, string]) => lastSeq === wantSeq && lastHash === wantHash;
+  let checkpointMissing = options.checkpoint !== undefined;
 
   for (const record of records) {
     count += 1;
@@ -205,22 +218,22 @@ export function verifyRecords(
     lastSeq = seq;
     lastHash = record.record_hash as string;
     expectedSeq += 1;
+    if (options.checkpoint !== undefined && isLast(options.checkpoint)) {
+      checkpointMissing = false;
+    }
   }
 
-  if (options.expectedHead !== undefined) {
-    const [wantSeq, wantHash] = options.expectedHead;
-    if (lastSeq !== wantSeq || lastHash !== wantHash) {
-      // The only tampering the log itself cannot show: a chain with its end
-      // cut off is a perfectly valid chain.
-      return {
-        ok: false,
-        count,
-        head_seq: lastSeq,
-        head_hash: lastHash,
-        first_bad_seq: lastSeq,
-        reason: "head mismatch — log truncated or rolled back",
-      };
-    }
+  if (checkpointMissing || (options.expectedHead !== undefined && !isLast(options.expectedHead))) {
+    // The only tampering the log itself cannot show: a chain with its end
+    // cut off is a perfectly valid chain.
+    return {
+      ok: false,
+      count,
+      head_seq: lastSeq,
+      head_hash: lastHash,
+      first_bad_seq: lastSeq,
+      reason: "head mismatch — log truncated or rolled back",
+    };
   }
 
   return { ok: true, count, head_seq: lastSeq, head_hash: lastHash, first_bad_seq: undefined, reason: undefined };
@@ -284,9 +297,16 @@ function linesOf(contents: string | Uint8Array): (string | undefined)[] {
     });
 }
 
-/** Whether text that parsed says something that has no UTF-8 form, which an escape can. */
-function hidesHalfACharacter(parsed: unknown): boolean {
-  return LONE_SURROGATE.test(pyJsonDumps(parsed, { ensureAscii: false }));
+/**
+ * Whether text that parsed says something that another verifier could not read:
+ * half a character, which an escape can spell, or a number as large as `1e999`.
+ */
+function saysTheUnreadable(parsed: unknown): boolean {
+  try {
+    return LONE_SURROGATE.test(pyJsonDumps(parsed, { ensureAscii: false, allowNan: false }));
+  } catch {
+    return true;
+  }
 }
 
 /** What verifying a written log found, including one that will not parse. */
@@ -298,17 +318,14 @@ export interface VerifyLogResult extends Omit<VerifyResult, "reason"> {
  * Verify a log as it was written: one JSON record per line.
  *
  * A blank line is skipped. One that is not UTF-8, not JSON, holds half a
- * character or nests deeper than {@link MAX_RECORD_DEPTH} is named by its
+ * character or a number that is not finite, or nests deeper than {@link MAX_RECORD_DEPTH} is named by its
  * number, because "somewhere in this file" is not something an operator can act
  * on. A missing file is reported rather than raised.
  *
  * @param contents The file as it is on disk. Hand over its bytes: decoding them
  *   first would hide the ones that are not text.
  */
-export function verifyAuditLog(
-  contents: string | Uint8Array | undefined,
-  options: { expectedHead?: readonly [number, string] } = {},
-): VerifyLogResult {
+export function verifyAuditLog(contents: string | Uint8Array | undefined, options: HeadOptions = {}): VerifyLogResult {
   if (contents === undefined) {
     return {
       ok: false,
@@ -349,11 +366,11 @@ export function verifyAuditLog(
     if (depth === undefined) {
       return refuseLine("duplicate field on");
     }
-    if (depth > MAX_RECORD_DEPTH || hidesHalfACharacter(parsed)) {
+    if (depth > MAX_RECORD_DEPTH || saysTheUnreadable(parsed)) {
       return refuseLine("unparseable");
     }
     records.push(parsed as AuditRecord);
   }
 
-  return verifyRecords(records, options.expectedHead === undefined ? {} : { expectedHead: options.expectedHead });
+  return verifyRecords(records, options);
 }

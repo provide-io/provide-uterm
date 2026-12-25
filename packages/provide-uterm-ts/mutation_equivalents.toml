@@ -151,30 +151,14 @@ difference between the two option objects because only the resolved value of \
 [[equivalent]]
 file = "src/serverconfig/posture.ts"
 mutator = "StringLiteral"
-code = "if (text(config.auth.webhook_idp_on_failure, \"deny\") === \"viewer\") {"
-original = "\"deny\""
-replacement = "\"\""
-reason = """\
-computeSecurityPosture: `text(config.auth.webhook_idp_on_failure, "deny")` -> \
-`text(config.auth.webhook_idp_on_failure, "")`. The `fallback` parameter of \
-`text()` only has an effect when `config.auth.webhook_idp_on_failure` is \
-null/undefined (see `text`'s own `value ?? fallback`), and the resulting \
-string is used *only* in `=== "viewer"`. Neither "deny" nor "" equals \
-"viewer", so for every input where the fallback is actually consulted, the \
-`if` this feeds evaluates to `false` under both the original and the mutant \
--- the fallback's specific text is never observable, only whether it happens \
-to equal "viewer" (which it does not, either way)."""
-
-[[equivalent]]
-file = "src/serverconfig/posture.ts"
-mutator = "StringLiteral"
 code = "const identityProvider = text(config.auth.identity_provider, \"local\");"
 original = "\"local\""
 replacement = "\"\""
 reason = """\
 computeSecurityPosture: `text(config.auth.identity_provider, "local")` -> \
-`text(config.auth.identity_provider, "")`. Same shape as the entry above: the \
-resulting `identityProvider` value is compared only against `"webhook"` \
+`text(config.auth.identity_provider, "")`. The `fallback` \
+parameter of `text()` only has an effect when the setting is null/undefined, \
+and the resulting `identityProvider` value is compared only against `"webhook"` \
 (twice, in the two `identityProvider === "webhook"` checks below) and is \
 never otherwise exposed (it is not a field of the returned SecurityPosture). \
 Neither "local" nor "" equals "webhook", so the fallback's specific text \
@@ -226,28 +210,6 @@ reading: a fuzz over a bracket-heavy alphabet built 300k candidate URLs, of \
 which 76,119 parsed and 8 produced a bracketed hostname, with zero results \
 differing from the anchored form. Verified 2026-08-12.\
 """
-
-[[equivalent]]
-file = "src/serverconfig/schema.ts"
-mutator = "MethodExpression"
-code = "return /^[+-]?\\d+$/.test(value.trim()) ? { value: Number(value.trim()) } : { error: \"int_parsing\" };"
-original = "value.trim()"
-replacement = "value"
-occurrence = 2
-reason = """\
-coerceInt's success branch: `Number(value.trim())` -> `Number(value)` (the \
-`.trim()` on the *argument to Number* is dropped; the regex test on the \
-previous line, `/^[+-]?\\d+$/.test(value.trim())`, is untouched and still \
-requires the trimmed content to be a bare signed integer with no interior \
-whitespace). ECMAScript's `ToNumber` on a string uses the same StrWhiteSpace \
-grammar to skip leading/trailing whitespace that `String.prototype.trim` \
-uses to strip it, so `Number(value)` and `Number(value.trim())` parse to the \
-identical number for any string whose only whitespace is leading/trailing \
-(verified directly: `Number(' 5 ') === Number('5') === 5`, and equivalently \
-for tabs/newlines). Since the regex already guarantees `value.trim()` has no \
-*interior* whitespace, the only difference `value` vs `value.trim()` could \
-ever carry into `Number()` is exactly the leading/trailing whitespace both \
-coercions already strip identically."""
 
 [[equivalent]]
 file = "src/serverconfig/schema.ts"
@@ -376,4 +338,3 @@ before the try and left at its initial `undefined`, so control reaches the \
 same value. The catch's own return is a short-circuit for a case the next \
 check already covers.\
 """
-

@@ -8,8 +8,10 @@ package cli
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/charmbracelet/lipgloss"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
 // humanSize formats a byte count like the Textual app's human_size.
@@ -154,11 +156,11 @@ func detailLines(ex *exchange) []string {
 }
 
 func truncate(s string, n int) string {
-	if len(s) <= n {
+	if utf8.RuneCountInString(s) <= n {
 		return s
 	}
 	if n <= 1 {
-		return s[:n]
+		return screen.FirstChars(s, n)
 	}
-	return s[:n-1] + "…"
+	return screen.FirstChars(s, n-1) + "…"
 }

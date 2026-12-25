@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
 
@@ -28,7 +29,7 @@ const viewerRevokedReason = "viewer access revoked"
 
 // registerViewerRoutes wires POST /api/sessions/{session_id}/viewers/revoke
 // (port of routes/viewers.py). Runtime-native, not a shared RouteDef.
-func (s *Server) registerViewerRoutes(mux *http.ServeMux) {
+func (s *Server) registerViewerRoutes(mux *routetable.Table) {
 	mux.HandleFunc("POST /api/sessions/{session_id}/viewers/revoke", s.authenticated(s.handleRevokeViewers))
 }
 

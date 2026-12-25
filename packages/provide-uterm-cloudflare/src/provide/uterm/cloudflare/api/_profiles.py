@@ -24,11 +24,14 @@ from provide.uterm.cloudflare.api._body import body_problem, read_json_or_defaul
 
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.cf_types import json_response
+    from provide.uterm.cloudflare.state.registry import kv_text
 else:
     try:
         from provide.uterm.cloudflare.cf_types import json_response
+        from provide.uterm.cloudflare.state.registry import kv_text
     except ImportError:  # pragma: no cover
         from cf_types import json_response  # type: ignore[import-not-found,no-redef]
+        from state.registry import kv_text  # type: ignore[import-not-found,no-redef]
 
 _MUTABLE_FIELDS = {
     "name": "string",
@@ -90,10 +93,10 @@ async def route_profiles(
 
 
 async def _kv_get_profile(kv: object, pid: str) -> dict[str, Any] | None:
-    raw = await kv.get(f"profile:{pid}")  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+    raw = await kv_text(kv, f"profile:{pid}")
     if raw is None:
         return None
-    decoded: dict[str, Any] = json.loads(str(raw) if isinstance(raw, str) else raw)
+    decoded: dict[str, Any] = json.loads(raw)
     return decoded
 
 
@@ -115,11 +118,11 @@ async def _list(kv: object, principal_id: str) -> object:
     keys = [k.get("name") or k for k in (getattr(keys_result, "keys", None) or keys_result or [])]
     profiles = []
     for key in keys:
-        raw = await kv.get(str(key))  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-        if not raw:
+        raw = await kv_text(kv, str(key))
+        if raw is None:
             continue
         try:
-            p = json.loads(str(raw) if isinstance(raw, str) else raw)
+            p = json.loads(raw)
         except (json.JSONDecodeError, TypeError):
             continue
         if _can_access(p, principal_id):

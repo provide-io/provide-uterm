@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { AuthorizablePrincipal } from "../server/authorization.ts";
-import { openOutputCapture, type OutputCapture } from "./collector.ts";
+import { type OutputCapture, openOutputCapture } from "./collector.ts";
 import { type ApprovalIdentity, FanOutController, type FanOutControllerHub, type SendOptions } from "./controller.ts";
 import { type FanOutResult, fanOutGroup, InMemoryFanOutStore } from "./models.ts";
 import { createFanoutRoutes, type FanoutRoutesController } from "./routes.ts";
@@ -132,6 +132,10 @@ class ScenarioHub implements FanOutControllerHub {
   }
 
   async appendEvent(): Promise<void> {}
+
+  async readableOutput(_workerId: string, output: string): Promise<string> {
+    return output;
+  }
 
   addApproval(request: Record<string, unknown>): ApprovalIdentity | undefined {
     const id = String(request.id);

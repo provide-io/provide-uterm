@@ -8,8 +8,10 @@ package hub
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
+	"os"
 	"strings"
 	"testing"
 )
@@ -49,16 +51,32 @@ func TestTheBehavioralAuditGoesOn(t *testing.T) {
 	mustEqual(t, strings.Count(log.String(), "behavioral_audit_loop_error"), 2, "rounds that failed")
 }
 
-// A close frame has room for 123 bytes, and the decision is the webhook's.
-func TestADenialClosesWithAReasonThatFits(t *testing.T) {
-	blank, long := "", strings.Repeat("x", 122)+"é"
-	for given, want := range map[*string]string{&blank: "Behavioral anomaly", &long: strings.Repeat("x", 122)} {
-		h, _ := newTestHub(t, func(c *TermHubConfig) { c.BehavioralAuditGate = denyGate{reason: given} })
+// TestDenialsCorpus replays router_behavioral_golden.json: a close frame has room
+// for 123 bytes, and the reason is the webhook's.
+func TestDenialsCorpus(t *testing.T) {
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/router_behavioral_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		Denials []struct {
+			Reason *string
+			Close  struct {
+				Code   int
+				Reason string
+			}
+		}
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil || len(corpus.Denials) == 0 {
+		t.Fatalf("%d rows, %v", len(corpus.Denials), err)
+	}
+	for _, row := range corpus.Denials {
+		h, _ := newTestHub(t, func(c *TermHubConfig) { c.BehavioralAuditGate = denyGate{reason: row.Reason} })
 		ws := newBrowserWS("b")
 		registerWorkerState(h, "w1", &fakeWorkerWS{}).Browsers[ws] = "operator"
 		mustEqual(t, h.Router.AuditAllBrowsers(bg()), nil, "audit err")
-		mustEqual(t, ws.closeCode, 1008, "close code")
-		mustEqual(t, ws.closeMsg, want, "close reason")
+		mustEqual(t, ws.closeCode, row.Close.Code, "close code")
+		mustEqual(t, ws.closeMsg, row.Close.Reason, "close reason")
 	}
 }
 

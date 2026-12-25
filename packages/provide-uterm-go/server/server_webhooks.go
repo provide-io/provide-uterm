@@ -266,7 +266,8 @@ func (m *WebhookRegistry) deliveryLoop(e *webhookEntry, sub *hub.Subscription, d
 		select {
 		case <-done:
 			return
-		case event := <-sub.Queue:
+		case <-sub.Ready():
+			event := sub.Take()
 			if event == nil {
 				return // worker-disconnected sentinel
 			}
@@ -458,6 +459,14 @@ func (m *WebhookRegistry) Unregister(webhookID string) bool {
 	}
 	e.stop()
 	return true
+}
+
+// UnregisterSession drops every webhook of a session that is gone, so that a
+// later one of the same name does not send its events to them.
+func (m *WebhookRegistry) UnregisterSession(sessionID string) {
+	for _, webhook := range m.ListWebhooks(sessionID) {
+		m.Unregister(webhook["webhook_id"].(string))
+	}
 }
 
 // Shutdown releases every delivery loop and clears the registry, then waits for

@@ -46,10 +46,9 @@ var supportedProtocols = map[string]struct{}{ProtocolMemory: {}, ProtocolRfb: {}
 
 // namePattern ports GraphicalTargetModels.GraphicalNamePattern (also the tenant
 // name pattern). secretRefPattern ports GraphicalTargetModels.SecretRefPattern.
-// One newline may follow, as where the reference's $ matches.
 var (
-	namePattern      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\n?$`)
-	secretRefPattern = regexp.MustCompile(`^(?:env:[A-Za-z_][A-Za-z0-9_]*|file:/[^\x00]+)\n?$`)
+	namePattern      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
+	secretRefPattern = regexp.MustCompile(`^(?:env:[A-Za-z_][A-Za-z0-9_]*|file:/[^\x00]+)$`)
 )
 
 // PayloadKeys ports GraphicalTargetModels.GraphicalTargetPayloadKeys — the

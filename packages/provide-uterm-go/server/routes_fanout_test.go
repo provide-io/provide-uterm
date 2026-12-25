@@ -6,13 +6,16 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"reflect"
 	"strings"
 	"testing"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/audit"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -31,6 +34,32 @@ func permissiveFanoutTestServer(t *testing.T) *testServer {
 	return newTestServer(t, func(cfg *serverconfig.UtermServerConfig, _ *Deps) {
 		cfg.FanoutAllowUnknownMembers = true
 	})
+}
+
+// TestAuditCommandsCorpus replays fanout_routes_golden.json: the audit log quotes
+// the beginning of a command, and none of it that a cut has made unrecognizable
+// as a secret.
+func TestAuditCommandsCorpus(t *testing.T) {
+	var rows []struct{ Data, Command string }
+	decodeCorpus(t, "fanout_routes", "audit_commands", &rows)
+	var log bytes.Buffer
+	ts := newTestServer(t, func(cfg *serverconfig.UtermServerConfig, deps *Deps) {
+		cfg.FanoutAllowUnknownMembers = true
+		deps.Audit = audit.NewTrail(slog.New(slog.NewJSONHandler(&log, nil)))
+	})
+	created := decodeBody(t, ts.do("POST", "/api/fanout/groups", `{"worker_ids":["w1"]}`, adminHeaders()).Body.String())
+	path := "/api/fanout/groups/" + created.(map[string]any)["group_id"].(string) + "/send"
+	for _, row := range rows {
+		log.Reset()
+		body, _ := json.Marshal(map[string]any{"data": row.Data, "quiesce_ms": 1, "max_response_ms": 1})
+		if rec := ts.do("POST", path, string(body), adminHeaders()); rec.Code != 200 {
+			t.Fatalf("send: %d %s", rec.Code, rec.Body)
+		}
+		var line struct{ Detail struct{ Command string } }
+		if err := json.Unmarshal(log.Bytes(), &line); err != nil || line.Detail.Command != row.Command {
+			t.Errorf("%q is recorded as %q, want %q (%v)", row.Data, line.Detail.Command, row.Command, err)
+		}
+	}
 }
 
 func TestFanoutCreateListSendDelete(t *testing.T) {

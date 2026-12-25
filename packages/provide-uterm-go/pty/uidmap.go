@@ -12,6 +12,8 @@ import (
 	"os/user"
 	"strconv"
 	"strings"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
 // lookupUser and lookupUserID read the account database; variables so a test can
@@ -98,7 +100,7 @@ func (m *UidMap) Resolve(username string, opts ResolveOpts) (*ResolvedUser, erro
 
 	u, err := lookupUser(username)
 	if err != nil {
-		return nil, newUidMapError("no such OS user: %q", username)
+		return nil, newUidMapError("no such OS user: %s", screen.PyStrRepr(username))
 	}
 	return m.fromUserRecord(u, opts.RunAsGID)
 }
@@ -184,11 +186,11 @@ func (m *UidMap) resolveSpec(spec string, runAsGID *int) (*ResolvedUser, error) 
 		parts := strings.SplitN(spec, ":", 2)
 		uid, err := strconv.Atoi(parts[0])
 		if err != nil {
-			return nil, fmt.Errorf("invalid uid in spec %q: %w", spec, err)
+			return nil, fmt.Errorf("invalid uid in spec %s: %w", screen.PyStrRepr(spec), err)
 		}
 		gid, err := strconv.Atoi(parts[1])
 		if err != nil {
-			return nil, fmt.Errorf("invalid gid in spec %q: %w", spec, err)
+			return nil, fmt.Errorf("invalid gid in spec %s: %w", screen.PyStrRepr(spec), err)
 		}
 		return m.fromUID(uid, &gid)
 	}
@@ -199,7 +201,7 @@ func (m *UidMap) resolveSpec(spec string, runAsGID *int) (*ResolvedUser, error) 
 
 	u, err := lookupUser(spec)
 	if err != nil {
-		return nil, newUidMapError("no such OS user: %q", spec)
+		return nil, newUidMapError("no such OS user: %s", screen.PyStrRepr(spec))
 	}
 	return m.fromUserRecord(u, runAsGID)
 }

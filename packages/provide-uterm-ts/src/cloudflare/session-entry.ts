@@ -1,0 +1,92 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+/**
+ * What the fleet registry says of one session, as its Durable Object holds it.
+ *
+ * Port of `_ensure_credentials` and of the reading half of `_ensure_meta` in
+ * `provide.uterm.cloudflare.do.session_runtime.runtime`.
+ *
+ * The Worker writes the digests of a tunnel's tokens to the registry, and
+ * writes nulls over them to revoke one. The object reads them again after
+ * {@link ENTRY_TTL_S}, which is how long a revoked token goes on working here.
+ */
+
+import type { SessionMeta, SessionRegistryKV } from "./registry.ts";
+import { monotonicNow } from "./workerd.ts";
+
+/** How long what the registry said is believed. */
+export const ENTRY_TTL_S = 60;
+
+/**
+ * How long nothing is asked again after it said nothing.
+ *
+ * Short, because the registry takes a while to show a new session everywhere:
+ * the agent of a tunnel that was made a moment ago comes back until it is let
+ * in.
+ */
+export const MISSING_ENTRY_TTL_S = 5;
+
+/** The digest a field holds, or nothing. */
+function digest(value: unknown): string | undefined {
+  return typeof value === "string" && value !== "" ? value : undefined;
+}
+
+/** A session's entry in the registry. */
+export class SessionEntry {
+  readonly #kv: SessionRegistryKV | undefined;
+  #freshUntil = Number.NEGATIVE_INFINITY;
+
+  workerTokenHash: string | undefined;
+  shareTokenHash: string | undefined;
+  controlTokenHash: string | undefined;
+  issuedIp: string | undefined;
+  expiresAt: number | undefined;
+  presence = false;
+  /** What the session is, once the registry said. */
+  meta: SessionMeta | undefined;
+  /** The registry could not be asked, so whether it knows the session is open. */
+  unreadable = false;
+
+  constructor(kv: SessionRegistryKV | undefined) {
+    this.#kv = kv;
+  }
+
+  /**
+   * Read the entry again, if it is time to.
+   *
+   * An entry that is not there is not a revocation, which is written as one:
+   * what was known last stands, and so it does when the registry fails.
+   */
+  async refresh(workerId: string): Promise<void> {
+    if (this.#kv === undefined || monotonicNow() < this.#freshUntil) {
+      return;
+    }
+    let entry: unknown;
+    this.unreadable = false;
+    try {
+      const raw = await this.#kv.get(`session:${workerId}`);
+      entry = raw ? JSON.parse(raw) : undefined;
+    } catch {
+      this.unreadable = true;
+    }
+    if (typeof entry !== "object" || entry === null) {
+      this.#freshUntil = monotonicNow() + MISSING_ENTRY_TTL_S;
+      return;
+    }
+    this.#freshUntil = monotonicNow() + ENTRY_TTL_S;
+    this.#read(entry as Record<string, unknown>);
+  }
+
+  #read(entry: Record<string, unknown>): void {
+    this.workerTokenHash = digest(entry.worker_token_hash);
+    this.shareTokenHash = digest(entry.share_token_hash);
+    this.controlTokenHash = digest(entry.control_token_hash);
+    this.issuedIp = digest(entry.issued_ip);
+    this.expiresAt = typeof entry.expires_at === "number" ? entry.expires_at : undefined;
+    this.presence = Boolean(entry.presence);
+    this.meta = entry;
+  }
+}

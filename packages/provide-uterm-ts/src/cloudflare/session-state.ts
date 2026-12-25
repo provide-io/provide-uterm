@@ -1,0 +1,248 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+/**
+ * What a session is, in memory and in its Durable Object's SQLite.
+ *
+ * Port of the state half of
+ * `provide.uterm.cloudflare.do.session_runtime.runtime` and `.io`, and of
+ * `provide.uterm.cloudflare.do.persistence`.
+ *
+ * The runtime may be thrown away between any two events. Whatever changes is
+ * therefore written as it changes, and read back by the next runtime: the
+ * lease, the mode, the last screen, which worker is the current one, and that
+ * the session was deleted.
+ *
+ * A lease counts on the monotonic clock here and is stored on the wall clock,
+ * since the monotonic one starts again with every runtime.
+ */
+
+import { randomBytes } from "node:crypto";
+import { HijackCoordinator } from "../bridge/coordinator.ts";
+import type { HijackSession } from "../hub/index.ts";
+import type { CloudflareConfig } from "./config.ts";
+import type { SessionMeta } from "./registry.ts";
+import type { SessionEntry } from "./session-entry.ts";
+import { UNKNOWN_WORKER_ID } from "./session-fetch.ts";
+import { monoToWall, wallToMono } from "./session-io.ts";
+import { SqliteStateStore } from "./store.ts";
+import { type DurableObjectContext, monotonicNow, wallNow } from "./workerd.ts";
+
+/** How input reaches a session. */
+export type SessionInputMode = "hijack" | "open";
+
+/** Whether the session's worker is there. */
+export type LifecycleState = "stopped" | "running" | "error" | "deleted";
+
+/** What the last screen was. */
+export type Snapshot = Record<string, unknown>;
+
+/** How many random bytes name an incarnation, a socket and a worker's generation. */
+const ID_ENTROPY_BYTES = 18;
+
+/** A name nobody can guess, safe in a URL. */
+export function randomId(bytes = ID_ENTROPY_BYTES): string {
+  return randomBytes(bytes).toString("base64url");
+}
+
+/** What a session is as long as nobody said. */
+function defaultMeta(workerId: string): SessionMeta {
+  return {
+    display_name: workerId,
+    connector_type: "unknown",
+    created_at: 0,
+    tags: [],
+    visibility: "public",
+    owner: null,
+  };
+}
+
+/** One session, and the storage it outlives its runtime in. */
+export class SessionState {
+  readonly store: SqliteStateStore;
+  readonly hijack = new HijackCoordinator();
+  /** Tells one runtime of this session from the next. */
+  readonly incarnation = randomId();
+  readonly #ctx: DurableObjectContext;
+
+  workerId = UNKNOWN_WORKER_ID;
+  meta: SessionMeta = defaultMeta(UNKNOWN_WORKER_ID);
+  lifecycle: LifecycleState = "stopped";
+  /** How many runtimes this session has had. Zero until this one is counted. */
+  activationSeq = 0;
+  #metaStored = false;
+  #inputMode: SessionInputMode = "hijack";
+  #snapshot: Snapshot | undefined;
+  #workerGeneration: string | undefined;
+  #alarm: Promise<void> = Promise.resolve();
+
+  constructor(ctx: DurableObjectContext, config: CloudflareConfig) {
+    this.#ctx = ctx;
+    const sql = ctx.storage.sql;
+    if (sql === undefined) {
+      throw new Error("Durable Object sqlite storage is required");
+    }
+    this.store = new SqliteStateStore((query, ...bindings) => sql.exec(query, ...bindings), {
+      maxEventsPerWorker: config.limits.max_events_per_worker,
+    });
+    this.store.migrate();
+    const workerId = ctx.id.name ?? this.store.storedWorkerId();
+    if (workerId !== undefined) {
+      this.name(workerId);
+    }
+  }
+
+  /** Learn which session this is, unless that is known, and what was put away of it. */
+  name(workerId: string): void {
+    if (this.workerId !== UNKNOWN_WORKER_ID) {
+      return;
+    }
+    this.workerId = workerId;
+    this.meta = defaultMeta(workerId);
+    const meta = this.store.loadSessionMeta(workerId);
+    if (meta !== undefined) {
+      this.meta = meta as SessionMeta;
+      this.#metaStored = true;
+    }
+    const row = this.store.loadSession(workerId);
+    if (row === undefined) {
+      return;
+    }
+    if (typeof row.deleted_at === "number") {
+      this.lifecycle = "deleted";
+      return;
+    }
+    if (row.input_mode === "open") {
+      this.#inputMode = "open";
+    }
+    if (typeof row.last_snapshot === "object" && row.last_snapshot !== null) {
+      this.#snapshot = row.last_snapshot as Snapshot;
+    }
+    if (typeof row.worker_generation === "string") {
+      this.#workerGeneration = row.worker_generation;
+    }
+    if (typeof row.hijack_id === "string" && typeof row.owner === "string") {
+      this.hijack.restore({
+        hijackId: row.hijack_id,
+        owner: row.owner,
+        leaseExpiresAt: wallToMono(Number(row.lease_expires_at), wallNow(), monotonicNow()),
+        acquiredBy: typeof row.acquired_by === "string" ? row.acquired_by : undefined,
+      });
+    }
+  }
+
+  /** Whether somebody deleted the session. */
+  get deleted(): boolean {
+    return this.lifecycle === "deleted";
+  }
+
+  /**
+   * Count this runtime, once.
+   *
+   * Not on being started: whoever is turned away leaves nothing behind.
+   */
+  activate(): void {
+    if (this.activationSeq === 0) {
+      this.activationSeq = this.store.recordRuntimeActivation(this.workerId, this.incarnation).activation_seq;
+    }
+  }
+
+  /**
+   * Take over what the registry says the session is, unless that is known.
+   *
+   * Nothing is put away of a session the registry does not know: it shows a
+   * new one late, and a private session would be public from then on. As long
+   * as the registry cannot be asked, the session is nobody's but an admin's.
+   */
+  describe(entry: SessionEntry): void {
+    if (this.#metaStored) {
+      return;
+    }
+    const said = entry.meta;
+    if (said === undefined) {
+      this.meta = { ...defaultMeta(this.workerId), visibility: entry.unreadable ? "private" : "public" };
+      return;
+    }
+    this.meta = {
+      display_name: said.display_name || this.workerId,
+      connector_type: said.connector_type || "unknown",
+      created_at: said.created_at || wallNow(),
+      tags: said.tags || [],
+      visibility: said.visibility || "public",
+      owner: said.owner ?? null,
+    };
+    this.store.saveSessionMeta(this.workerId, this.meta);
+    this.#metaStored = true;
+  }
+
+  /** Whether what the session is was ever learned, and is not just assumed. */
+  get described(): boolean {
+    return this.#metaStored;
+  }
+
+  get inputMode(): SessionInputMode {
+    return this.#inputMode;
+  }
+
+  set inputMode(mode: SessionInputMode) {
+    this.#inputMode = mode;
+    this.store.saveInputMode(this.workerId, mode);
+  }
+
+  /** The last screen, for whoever arrives next. */
+  get snapshot(): Snapshot | undefined {
+    return this.#snapshot;
+  }
+
+  set snapshot(snapshot: Snapshot) {
+    this.#snapshot = snapshot;
+    this.store.saveSnapshot(this.workerId, snapshot);
+  }
+
+  /** Which worker is listened to. Every other one is turned away. */
+  get workerGeneration(): string | undefined {
+    return this.#workerGeneration;
+  }
+
+  set workerGeneration(generation: string | undefined) {
+    this.#workerGeneration = generation;
+    this.store.saveWorkerGeneration(this.workerId, generation ?? null);
+  }
+
+  /** Put a lease away, and see to it that its end is noticed. */
+  persistLease(session: HijackSession): void {
+    const expiresAt = monoToWall(session.leaseExpiresAt, wallNow(), monotonicNow()) as number;
+    this.store.saveLease({
+      workerId: this.workerId,
+      hijackId: session.hijackId,
+      owner: session.owner,
+      leaseExpiresAt: expiresAt,
+      acquiredBy: session.acquiredBy ?? null,
+    });
+    this.wakeAt(expiresAt);
+  }
+
+  /** Forget the lease that was put away. */
+  clearLease(): void {
+    this.store.clearLease(this.workerId);
+  }
+
+  /**
+   * Have the object woken by then, in seconds since the epoch.
+   *
+   * There is one alarm for everything that has to be seen to, so it is only
+   * ever moved forward. Whoever is woken too early asks again.
+   */
+  wakeAt(wallSeconds: number): void {
+    const at = Math.trunc(wallSeconds * 1000);
+    this.#alarm = this.#alarm.then(async () => {
+      const set = await this.#ctx.storage.getAlarm();
+      if (set === null || at < set) {
+        await this.#ctx.storage.setAlarm(at);
+      }
+    });
+    this.#ctx.waitUntil(this.#alarm);
+  }
+}

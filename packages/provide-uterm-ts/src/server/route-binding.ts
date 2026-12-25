@@ -194,3 +194,20 @@ export function matchesShape(path: string, template: string): boolean {
     return expected.startsWith("{") ? actual !== "" : actual === expected;
   });
 }
+
+/** A segment of a path as it was meant. One that is not well encoded stands for itself. */
+export function decoded(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
+
+/**
+ * What a session is called in the paths that are not of the shared contract.
+ *
+ * The reference's `^[\w\-]+$` as its framework reads it, whose `\w` is any
+ * script's: a session that may be called `café` is reached by that name.
+ */
+export const SESSION_IN_PATH = /^[\p{Alphabetic}\p{M}\p{Nd}\p{Pc}\p{Join_Control}-]+$/u;

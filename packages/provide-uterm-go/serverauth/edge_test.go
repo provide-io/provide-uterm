@@ -46,6 +46,12 @@ func TestPrincipalNameAndHeader(t *testing.T) {
 	}
 }
 
+func TestSetFlags(t *testing.T) {
+	if flags := NewSet("admin", "viewer").Flags(); len(flags) != 2 || !flags["admin"] || !flags["viewer"] {
+		t.Errorf("Flags = %v", flags)
+	}
+}
+
 func TestAsStrDefault(t *testing.T) {
 	if asStr(123) != "123" || asStr(nil) != "" || asStr("x") != "x" {
 		t.Errorf("asStr wrong")

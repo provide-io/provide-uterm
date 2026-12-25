@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
 
@@ -22,7 +23,7 @@ var sseHeartbeatInterval = 15 * time.Second
 var sseOpenHook = func(string) {}
 
 // registerSSERoutes wires the SSE event stream. Port of sse.py.
-func (s *Server) registerSSERoutes(mux *http.ServeMux) {
+func (s *Server) registerSSERoutes(mux *routetable.Table) {
 	mux.HandleFunc("GET /api/sessions/{session_id}/events/stream", s.authenticated(s.handleEventStream))
 }
 
@@ -87,7 +88,8 @@ func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
 			if !sseWrite(w, flusher, canFlush, []byte(`{"type":"heartbeat"}`)) {
 				return
 			}
-		case evt := <-source.Queue:
+		case <-source.Ready():
+			evt := source.Take()
 			if evt == nil {
 				sseWrite(w, flusher, canFlush, []byte(`{"type":"worker_disconnected"}`))
 				return
@@ -101,10 +103,7 @@ func (s *Server) handleEventStream(w http.ResponseWriter, r *http.Request) {
 			if evt == nil {
 				continue
 			}
-			data, mErr := json.Marshal(evt)
-			if mErr != nil {
-				continue
-			}
+			data, _ := json.Marshal(evt) // the bus holds nothing that is not JSON
 			if !sseWrite(w, flusher, canFlush, data) {
 				return
 			}

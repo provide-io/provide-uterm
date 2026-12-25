@@ -35,6 +35,15 @@ import (
 // for a Principal's roles and scopes.
 type Set map[string]struct{}
 
+// Flags is s as the hub's principals hold their roles.
+func (s Set) Flags() map[string]bool {
+	flags := make(map[string]bool, len(s))
+	for item := range s {
+		flags[item] = true
+	}
+	return flags
+}
+
 // NewSet builds a Set from the given items.
 func NewSet(items ...string) Set {
 	s := make(Set, len(items))

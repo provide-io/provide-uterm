@@ -9,6 +9,8 @@ import (
 	"net/http"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
 
 // registerApprovalRoutes wires the /api/approvals list + approve/reject routes.
@@ -16,7 +18,7 @@ import (
 // which claims the request exactly once, re-injects the held command to the
 // worker (approve) or broadcasts a terminal rejection (reject), releases parked
 // browsers, and broadcasts approval_resolved.
-func (s *Server) registerApprovalRoutes(mux *http.ServeMux) {
+func (s *Server) registerApprovalRoutes(mux *routetable.Table) {
 	mux.HandleFunc("GET /api/approvals", s.authenticated(s.handleListApprovals))
 	mux.HandleFunc("POST /api/approvals/{request_id}/approve", s.authenticated(s.handleApprove))
 	mux.HandleFunc("POST /api/approvals/{request_id}/reject", s.authenticated(s.handleReject))
@@ -134,20 +136,29 @@ func (s *Server) fanoutDecided(w http.ResponseWriter, r *http.Request, requestID
 	}
 	s.logger.Info("approval_resolved",
 		"request_id", requestID, "worker_id", request.WorkerID, "approved", approve,
-		"delivered", resolution.Delivered, "detail", resolution.Detail, "resolver", principalOf(r).SubjectID)
+		"delivered", resolution.Delivered, "detail", resolution.Explained(), "resolver", principalOf(r).SubjectID)
 	if !resolution.Delivered {
-		detailError(w, http.StatusConflict, "Approval delivery refused: "+resolution.Detail)
+		detailError(w, http.StatusConflict, "Approval delivery refused: "+resolution.Explained())
 		return true
 	}
 	answer := map[string]any{"status": "rejected"}
 	if approve {
 		answer["status"] = "approved"
 	}
-	if resolution.Detail != "" {
-		answer["detail"] = resolution.Detail
+	if detail := resolution.Explained(); detail != "" {
+		answer["detail"] = detail
 	}
 	writeJSON(w, http.StatusOK, answer)
 	return true
+}
+
+// mayDecide reports whether [Server.requireApprovalAdmin] would let the principal
+// of ws decide.
+func (s *Server) mayDecide(ws hub.BrowserConn) bool {
+	browser, ok := ws.(interface {
+		serverPrincipal() *serverauth.Principal
+	})
+	return ok && browser.serverPrincipal() != nil && s.deps.Authz.IsAdmin(browser.serverPrincipal())
 }
 
 // resolverPrincipal adapts the request principal to a hub.Principal for the

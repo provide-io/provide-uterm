@@ -50,7 +50,7 @@ public class ClientDefaultsAuthConfigTests
         await client.AcquireAsync("w1", "operator", 30);
         await client.HeartbeatAsync("w1", "h1", 30);
         await client.SendAsync("w1", "h1", "keys");
-        await client.StepAsync("w1", "h1", 2);
+        await client.StepAsync("w1", "h1");
         await client.SnapshotAsync("w1", "h1", 100);
         await client.EventsAsync("w1", "h1", 0, 10);
         await client.SetInputModeAsync("w1", "open");

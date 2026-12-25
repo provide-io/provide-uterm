@@ -6,8 +6,8 @@
 /**
  * Running a {@link ServerApp} on Node's `http`.
  *
- * The only file in `src/server/` that touches a runtime, and the reason it is
- * not re-exported from the package's default entry: everything else here
+ * With `node-socket.ts` the only file in `src/server/` that touches a runtime,
+ * and the reason neither is re-exported from the package's default entry: everything else here
  * speaks `Request` and `Response`, which a Worker has too, and a Worker that
  * pulled in `node:http` by importing the server would not start.
  *
@@ -19,8 +19,13 @@
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
+import { type Duplex, Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import type { ReadableStream } from "node:stream/web";
 import { SERVER_HOST } from "../defaults/index.ts";
+import { getLogger } from "../telemetry/index.ts";
 import type { ServerApp } from "./app.ts";
+import { NodeSockets, refuseUpgrade } from "./node-socket.ts";
 
 /** Where a server ended up listening, and how to stop it. */
 export interface RunningServer {
@@ -40,8 +45,35 @@ export interface ListenOptions {
   port?: number | undefined;
 }
 
+/** Longest request body that is read, in bytes. */
+export const MAX_BODY_BYTES = 1024 * 1024;
+
+/** A request whose body is longer than {@link MAX_BODY_BYTES}. */
+export class BodyTooLargeError extends Error {}
+
 /** Turn one of Node's requests into the `Request` the app speaks. */
-export async function toRequest(message: IncomingMessage, baseUrl: string): Promise<Request> {
+export async function toRequest(message: IncomingMessage, baseUrl: string, signal?: AbortSignal): Promise<Request> {
+  const headers = headersOf(message);
+  const method = message.method ?? "GET";
+  // A GET or a HEAD may not carry a body, and constructing a `Request` with
+  // one throws — so the body is only read for the methods that can have it.
+  const init: RequestInit = { method, headers, ...(signal && { signal }) };
+  if (method !== "GET" && method !== "HEAD") {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    for await (const chunk of message as AsyncIterable<Buffer>) {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        throw new BodyTooLargeError("request body too large");
+      }
+      chunks.push(chunk);
+    }
+    init.body = Buffer.concat(chunks);
+  }
+  return new Request(new URL(message.url ?? "/", baseUrl), init);
+}
+
+function headersOf(message: IncomingMessage): Headers {
   const headers = new Headers();
   for (const [name, value] of Object.entries(message.headers)) {
     if (value === undefined) {
@@ -53,28 +85,28 @@ export async function toRequest(message: IncomingMessage, baseUrl: string): Prom
       headers.append(name, one);
     }
   }
-
-  const method = message.method ?? "GET";
-  // A GET or a HEAD may not carry a body, and constructing a `Request` with
-  // one throws — so the body is only read for the methods that can have it.
-  const init: RequestInit = { method, headers };
-  if (method !== "GET" && method !== "HEAD") {
-    const chunks: Buffer[] = [];
-    for await (const chunk of message) {
-      chunks.push(Buffer.from(chunk as Buffer));
-    }
-    init.body = Buffer.concat(chunks);
-  }
-  return new Request(new URL(message.url ?? "/", baseUrl), init);
+  return headers;
 }
 
-/** Write a `Response` back out through Node's stream. */
+/**
+ * Write a `Response` back out through Node's stream.
+ *
+ * One that goes on for as long as there is something to say is written as it
+ * comes, as fast as its reader takes it, and ends when its reader does.
+ */
 export async function writeResponse(response: Response, out: ServerResponse): Promise<void> {
   const headers: Record<string, string | string[]> = {};
   for (const [name, value] of response.headers.entries()) {
     headers[name] = value;
   }
   out.writeHead(response.status, headers);
+  if (response.headers.get("content-type")?.startsWith("text/event-stream")) {
+    // Sent now: the first thing to say may be a while.
+    out.flushHeaders();
+    // The headers are out, so there is no other answer left to give than the end.
+    await pipeline(Readable.fromWeb(response.body as ReadableStream), out).catch(() => undefined);
+    return;
+  }
   out.end(Buffer.from(await response.arrayBuffer()));
 }
 
@@ -86,10 +118,16 @@ export async function writeResponse(response: Response, out: ServerResponse): Pr
  */
 export function serveApp(app: ServerApp, options: ListenOptions = {}): Promise<RunningServer> {
   const host = options.host ?? SERVER_HOST;
-  const server: Server = createServer((message, out) => {
+  // An offer of anything but a WebSocket, HTTP/2 say, is answered as if it had not been made.
+  const shouldUpgradeCallback = ({ headers }: IncomingMessage) => headers.upgrade?.toLowerCase() === "websocket";
+  const server: Server = createServer({ shouldUpgradeCallback }, (message, out) => {
     // The base is only there to make a URL out of a path; the address a
     // caller used is theirs, and nothing here reads it back.
     void handle(app, message, out, `http://${host}`);
+  });
+  const sockets = new NodeSockets(getLogger("provide.uterm.server.ws"));
+  server.on("upgrade", (message, raw, head) => {
+    void upgrade(app, sockets, message, raw, head, `http://${host}`);
   });
 
   return new Promise<RunningServer>((resolve, reject) => {
@@ -99,19 +137,22 @@ export function serveApp(app: ServerApp, options: ListenOptions = {}): Promise<R
     server.listen(options.port ?? 0, host, () => {
       server.removeListener("error", reject);
       const address = server.address() as AddressInfo;
+      const stop = app.start();
       resolve({
         host: address.address,
         port: address.port,
         baseUrl: `http://${host}:${address.port}`,
-        close: () =>
-          new Promise<void>((done) => {
-            // Sockets a client left open would otherwise hold the process up
-            // long past the harness's patience.
-            server.closeAllConnections();
-            server.close(() => {
-              done();
-            });
-          }),
+        close: async () => {
+          const closed = new Promise<void>((done) => {
+            server.close(() => done());
+          });
+          await sockets.close();
+          await stop();
+          // Connections a client left open would otherwise hold the process up
+          // long past the harness's patience.
+          server.closeAllConnections();
+          await closed;
+        },
       });
     });
   });
@@ -122,13 +163,48 @@ async function handle(app: ServerApp, message: IncomingMessage, out: ServerRespo
   try {
     // The socket's own address, not `X-Forwarded-For`: what the rate limit is
     // keyed on has to be something the caller cannot choose for itself.
-    const request = await toRequest(message, base);
+    // One that hangs up is known to whoever still waits on its behalf.
+    const gone = new AbortController();
+    out.once("close", () => gone.abort());
+    const request = await toRequest(message, base, gone.signal);
     await writeResponse(await app.handle(request, message.socket.remoteAddress), out);
-  } catch {
+  } catch (error) {
+    if (error instanceof BodyTooLargeError) {
+      // The rest of it is not read, so the connection is of no further use.
+      out.writeHead(413, { "content-type": "application/json", connection: "close" });
+      out.end(JSON.stringify({ detail: error.message }), () => message.destroy());
+      return;
+    }
     // A handler that threw is this server's fault, and the connection must
     // still be answered: a client left hanging cannot tell a crash from a
     // slow response.
     out.writeHead(500, { "content-type": "application/json" });
     out.end(JSON.stringify({ detail: "Internal Server Error" }));
+  }
+}
+
+/** One upgrade: the conversation it asks for, or the refusal. */
+async function upgrade(
+  app: ServerApp,
+  sockets: NodeSockets,
+  message: IncomingMessage,
+  raw: Duplex,
+  head: Buffer,
+  base: string,
+): Promise<void> {
+  // A client that is gone before it was answered must not end the process.
+  raw.on("error", () => raw.destroy());
+  try {
+    const opened = await app.upgrade(
+      new Request(new URL(message.url as string, base), { headers: headersOf(message) }),
+      message.socket.remoteAddress,
+    );
+    if (opened instanceof Response) {
+      await refuseUpgrade(opened, raw);
+    } else {
+      sockets.accept(message, raw, head, opened);
+    }
+  } catch {
+    await refuseUpgrade(Response.json({ detail: "Internal Server Error" }, { status: 500 }), raw);
   }
 }

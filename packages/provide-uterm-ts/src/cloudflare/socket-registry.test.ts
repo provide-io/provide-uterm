@@ -5,7 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
-import { type RegistrySocket, SocketRegistry, wsKey } from "./index.ts";
+import { encodeAttachment, type RegistrySocket, SocketRegistry, wsKey } from "./index.ts";
 
 interface RegistryGolden {
   steps: Array<{
@@ -243,6 +243,19 @@ describe("a connection's identity", () => {
   it("differs between sockets", () => {
     expect(wsKey({})).not.toBe(wsKey({}));
     expect(golden.keys_differ).toBe(true);
+  });
+
+  it("is the one that was attached, whichever object the runtime hands back", () => {
+    const attached = (value: unknown): RegistrySocket => ({ deserializeAttachment: () => value });
+    const written = encodeAttachment({ kind: "browser", role: "viewer", workerId: "w1", socketId: "s1" });
+    expect(wsKey(attached(written))).toBe("s1");
+    expect(wsKey(attached(written))).toBe(wsKey(attached(written)));
+    // Neither names one, so a key is stamped on.
+    for (const value of ["browser:viewer:w1", 'uterm-v2:{"socket_id":""}']) {
+      const socket = attached(value);
+      expect(wsKey(socket)).toMatch(/^\d+_[0-9a-f]{8}$/);
+      expect(wsKey(socket)).toBe(wsKey(socket));
+    }
   });
 
   it("is stamped on the socket", () => {

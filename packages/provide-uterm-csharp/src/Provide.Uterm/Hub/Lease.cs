@@ -271,6 +271,7 @@ public sealed partial class HijackLeaseManager
                 return new(false, "no_worker");
             }
 
+            if (st.InputMode == InputModes.Open) return new(false, "open_mode");
             if (!st.Browsers.ContainsKey(ws)
                 || ws is IAbortableBrowserWs { IsActive: false })
             {
@@ -336,6 +337,9 @@ public sealed partial class HijackLeaseManager
             {
                 var st = _registry.Get(workerId);
                 if (st?.WorkerWs is null) return new(false, "no_worker");
+
+                // Nobody has the session alone in open mode, by a lease neither.
+                if (st.InputMode == InputModes.Open) return new(false, "open_mode");
                 if (!st.Browsers.ContainsKey(ws)
                     || ws is IAbortableBrowserWs { IsActive: false })
                 {

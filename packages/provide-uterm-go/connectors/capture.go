@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/emulator"
 	uptty "github.com/provide-io/provide-uterm/packages/provide-uterm-go/pty"
@@ -379,6 +380,9 @@ func (t *CaptureTransport) noteOutput(data []byte) {
 		t.sinceClear = append(t.sinceClear, data...)
 	}
 	if over := len(t.sinceClear) - captureReplayMax; over > 0 {
+		for over < len(t.sinceClear) && !utf8.RuneStart(t.sinceClear[over]) {
+			over++
+		}
 		t.sinceClear = bytes.Clone(t.sinceClear[over:])
 	}
 }

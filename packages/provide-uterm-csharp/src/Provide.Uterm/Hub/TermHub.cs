@@ -32,7 +32,16 @@ public sealed class TermHubConfig
     public double RestAcquireRateLimitPerSec { get; set; } = 5;
     public double RestSendRateLimitPerSec { get; set; } = 20;
     public string? WorkerToken { get; set; }
+
+    /// <summary>
+    /// Admit every worker when there is no <see cref="WorkerToken"/>, or a blank one.
+    /// Otherwise such a hub admits none.
+    /// </summary>
+    public bool AllowWorkersWithoutToken { get; set; }
     public int EventDequeMaxlen { get; set; } = 2000;
+
+    /// <summary><c>drop</c> a frame of a worker that nobody can use, or <c>reject</c> the worker for it.</summary>
+    public string WorkerFrameOnInvalid { get; set; } = "drop";
     public int MaxWorkers { get; set; } = 10000;
     public int MaxConnectionsPerPrincipal { get; set; } = 25;
     public TimeSpan BrowserSendTimeout { get; set; } = TimeSpan.FromSeconds(5);
@@ -106,6 +115,8 @@ public sealed partial class TermHub : ILeaseHub
     /// </summary>
     internal EventBus OperationBus { get; } = new();
 
+    internal PollingCoordinator Polling { get; }
+
     private readonly Action<string, string>? _onLog;
     private readonly Action<string, string, string?, string?, Dictionary<string, object?>?>? _onTelemetry;
 
@@ -151,6 +162,12 @@ public sealed partial class TermHub : ILeaseHub
 
     public string? WorkerToken { get; }
 
+    /// <summary>See <see cref="TermHubConfig.AllowWorkersWithoutToken"/>.</summary>
+    public bool AllowWorkersWithoutToken { get; }
+
+    /// <summary><c>drop</c> a frame of a worker that nobody can use, or <c>reject</c> the worker for it.</summary>
+    internal string WorkerFrameOnInvalid { get; }
+
     public TermHub(TermHubConfig? config = null)
     {
         config ??= new TermHubConfig();
@@ -166,6 +183,8 @@ public sealed partial class TermHub : ILeaseHub
             : TimeSpan.FromSeconds(5);
         MaxWsMessageBytes = Math.Max(1024, config.MaxWsMessageBytes <= 0 ? 1_048_576 : config.MaxWsMessageBytes);
         WorkerToken = config.WorkerToken;
+        AllowWorkersWithoutToken = config.AllowWorkersWithoutToken;
+        WorkerFrameOnInvalid = config.WorkerFrameOnInvalid;
         _onLog = config.OnLog;
         _onTelemetry = config.OnTelemetryEvent;
         // Floored the way the reference floors them (`core_impl`: max(0.1, ...)),
@@ -193,7 +212,7 @@ public sealed partial class TermHub : ILeaseHub
         // else ever unparks it: the browser is held until an approve, a reject,
         // or this. The store retires deadlines inline on every read and write,
         // so the release lands whether or not a sweep is running.
-        Approvals.OnExpired = ReleaseSubmitterOf;
+        Approvals.OnExpired = SettleExpired;
         State = new StateStore(
             Registry,
             SharedLock,
@@ -213,6 +232,7 @@ public sealed partial class TermHub : ILeaseHub
         Router = new MessageRouter(this, config.EventDequeMaxlen <= 0 ? 2000 : config.EventDequeMaxlen);
         Conn = new ConnectionManager(this);
         Presence = new PresenceManager(this);
+        Polling = new PollingCoordinator(this);
     }
 
     // -- ILeaseHub ------------------------------------------------------------

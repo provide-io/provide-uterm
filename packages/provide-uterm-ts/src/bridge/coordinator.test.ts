@@ -204,17 +204,15 @@ describe("HijackCoordinator.release", () => {
     expect(coordinator.release(result.session?.hijackId ?? "").ok).toBe(true);
   });
 
-  it("finds nothing once the lapsed lease has been swept", () => {
-    // Reading `session` is not free: it clears a lease it finds expired. So
-    // whether a late release succeeds depends on whether anything looked
-    // first — faithful to the reference, and worth stating because it makes
-    // an innocuous-looking read change the outcome.
+  it("still clears it after somebody looked", () => {
+    // Whether a late release succeeds must not depend on who read a status
+    // in between.
     const clock = { now: NOW };
     const coordinator = new HijackCoordinator({ now: () => clock.now });
     const result = coordinator.acquire("alice", 1, NOW);
     clock.now = NOW + 1000;
     expect(coordinator.session).toBeUndefined();
-    expect(coordinator.release(result.session?.hijackId ?? "").error).toBe("not_hijacked");
+    expect(coordinator.release(result.session?.hijackId ?? "").ok).toBe(true);
   });
 });
 
@@ -292,14 +290,40 @@ describe("HijackCoordinator.session", () => {
     expect(coordinator.canSendInput(result.session?.hijackId)).toBe(false);
   });
 
-  it("clears a lapsed lease as it reads it", () => {
-    // The sweep happens on read, so a later acquire does not have to know
-    // that the previous holder ever existed.
+  it("leaves a lapsed lease for whoever has to end it", () => {
+    // Reading a status is not an occasion to end a lease: the worker behind it
+    // is still paused, and nobody would be left to tell it to go on.
     const clock = { now: NOW };
     const coordinator = new HijackCoordinator({ now: () => clock.now });
-    coordinator.acquire("alice", 1, NOW);
+    const { session } = coordinator.acquire("alice", 1, NOW);
     clock.now = NOW + 5;
     expect(coordinator.session).toBeUndefined();
+    expect(coordinator.takeExpired()).toBe(session);
     expect(coordinator.acquire("bob", 90, NOW + 5).ok).toBe(true);
+  });
+});
+
+describe("HijackCoordinator.takeExpired", () => {
+  it("ends a lapsed lease once, and no live one", () => {
+    const clock = { now: NOW };
+    const coordinator = new HijackCoordinator({ now: () => clock.now });
+    expect(coordinator.takeExpired()).toBeUndefined();
+    const { session } = coordinator.acquire("alice", 10, NOW);
+    clock.now = NOW + 9.999;
+    expect(coordinator.takeExpired()).toBeUndefined();
+    expect(coordinator.session).toBe(session);
+    clock.now = NOW + 10;
+    expect(coordinator.takeExpired()).toBe(session);
+    expect(coordinator.takeExpired()).toBeUndefined();
+  });
+});
+
+describe("HijackCoordinator.restore", () => {
+  it("takes up a lease that was put away", () => {
+    const coordinator = new HijackCoordinator({ now: () => NOW });
+    coordinator.restore({ hijackId: "h1", owner: "alice", leaseExpiresAt: NOW + 5, acquiredBy: "user-1" });
+    expect(coordinator.session?.acquiredBy).toBe("user-1");
+    expect(coordinator.acquire("bob", 90, NOW).error).toBe("already_hijacked");
+    expect(coordinator.release("h1").ok).toBe(true);
   });
 });

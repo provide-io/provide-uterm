@@ -191,11 +191,3 @@ replacement = "<"
 hangs = true
 reason = "The first signature recorded is evicted, and an empty cache stays below its bound for ever."
 
-[[equivalent]]
-file = "src/serverauth/signing.rs"
-function = "ReplayCache::evict_oldest"
-code = "if let Some(oldest) = self.order.pop_front() {"
-original = "<body>"
-replacement = "()"
-hangs = true
-reason = "Nothing leaves the cache, so neither eviction loop ends."

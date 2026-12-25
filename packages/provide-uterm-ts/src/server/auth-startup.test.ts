@@ -19,8 +19,8 @@ interface Row {
 const { auth_startup: rows } = loadGolden<{ auth_startup: Row[] }>("security_identity_golden.json");
 const start = ({ host, auth }: Pick<Row, "host" | "auth">) => bootstrapServer({ document: { server: { host }, auth } });
 
-/** A mode the reference has, or falls through to, and this server does not serve. */
-const unservedMode = ({ auth }: Row) => !["jwt", "dev_token", "dev", "none"].includes(auth.mode.trim().toLowerCase());
+/** A mode the reference has and this server does not serve. */
+const unservedMode = ({ auth }: Row) => ["header", "api_key", "webhook"].includes(auth.mode);
 /** Settings of a feature this server does not have, that stop it for that reason alone. */
 const unservedSetting = ({ auth, error }: Row) =>
   auth.identity_provider !== undefined ||
@@ -31,27 +31,40 @@ const unserved = rows.filter((row) => !unservedMode(row) && unservedSetting(row)
 const served = rows.filter((row) => !unservedMode(row) && !unservedSetting(row));
 
 describe("an auth mode this server does not serve", () => {
-  it.each(["", " ", "api_key", "webhook", "header", "unheard-of", "jwt2", "JWT,api_key"])(
-    "is never jwt: %j",
-    (mode) => {
-      // Everything jwt mode needs is there, so a server that fell back to it would start.
-      for (const options of [
-        { document: { auth: { ...JWT_AUTH, mode } } },
-        { document: { auth: JWT_AUTH }, authMode: mode },
-      ]) {
-        expect(() => bootstrapServer(options)).toThrow(
-          new ServerBootstrapError(
-            "auth.mode: the TypeScript server does not implement this value: it serves dev_token, jwt",
-          ),
-        );
-      }
-    },
-  );
+  it.each(["api_key", "webhook", "header"])("is never jwt: %j", (mode) => {
+    // Everything jwt mode needs is there, so a server that fell back to it would start.
+    for (const options of [
+      { document: { auth: { ...JWT_AUTH, mode } } },
+      { document: { auth: JWT_AUTH }, authMode: mode },
+    ]) {
+      expect(() => bootstrapServer(options)).toThrow(
+        new ServerBootstrapError(
+          "auth.mode: the TypeScript server does not implement this value: it serves dev_token, jwt",
+        ),
+      );
+    }
+  });
+});
+
+describe("an auth mode there is none of", () => {
+  it.each(["", " ", "unheard-of", "jwt2", "JWT,api_key"])("is never jwt: %j", (mode) => {
+    const read = mode.trim().toLowerCase();
+    for (const options of [
+      { document: { auth: { ...JWT_AUTH, mode } } },
+      { document: { auth: JWT_AUTH }, authMode: mode },
+    ]) {
+      expect(() => bootstrapServer(options)).toThrow(
+        new ServerBootstrapError(
+          `auth.mode must be one of 'dev_token', 'jwt', 'header', 'api_key', 'webhook'; got: '${read}'`, // pragma: allowlist secret
+        ),
+      );
+    }
+  });
 });
 
 describe("the auth settings a server starts with", () => {
   it("has every row", () => {
-    expect([rows.length, served.length, unserved.length, elsewhere.length]).toEqual([411, 190, 74, 147]);
+    expect([rows.length, served.length, unserved.length, elsewhere.length]).toEqual([423, 202, 82, 139]);
   });
 
   it.each(served)("$auth on $host", (row) => {

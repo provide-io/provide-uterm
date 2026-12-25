@@ -23,6 +23,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/capturestate"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/processgroup"
 	uptty "github.com/provide-io/provide-uterm/packages/provide-uterm-go/pty"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
@@ -40,7 +41,7 @@ import (
 // it names a live login. A host that cannot tell is given one.
 func selfStartTicks(t *testing.T) int64 {
 	t.Helper()
-	fields, ok := uptty.ProcStat(os.Getpid())
+	fields, ok := processgroup.ProcStat(os.Getpid())
 	if !ok {
 		saved := pamLoginAlive
 		t.Cleanup(func() { pamLoginAlive = saved })
@@ -183,9 +184,7 @@ func TestAStoppingSessionSavesItsLastScreenAndADeletedOneIsKept(t *testing.T) {
 	writeCaptureFrame(t, socket, uptty.ChannelStdout, "$ exit")
 	ctx := context.Background()
 	waitFor(t, "the output", func() bool {
-		snap, _ := r.LastSnapshot(ctx, id)
-		s, _ := snap["screen"].(string)
-		return strings.Contains(s, "$ exit")
+		return strings.Contains(screenOf(r.SessionRegistryImpl, id), "$ exit")
 	})
 	if _, err := r.StopSession(ctx, id); err != nil {
 		t.Fatal(err)
@@ -213,9 +212,7 @@ func TestADeletedRunningSessionSavesItsScreenFirst(t *testing.T) {
 	writeCaptureFrame(t, socket, uptty.ChannelStdout, "still running")
 	ctx := context.Background()
 	waitFor(t, "the output", func() bool {
-		snap, _ := r.LastSnapshot(ctx, id)
-		s, _ := snap["screen"].(string)
-		return strings.Contains(s, "still running")
+		return strings.Contains(screenOf(r.SessionRegistryImpl, id), "still running")
 	})
 	if err := r.DeleteSession(ctx, id); err != nil {
 		t.Fatal(err)

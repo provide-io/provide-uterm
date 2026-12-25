@@ -39,6 +39,24 @@ if TYPE_CHECKING:
 
     from provide.uterm.cloudflare.contracts import RuntimeProtocol
 
+    from provide.uterm.bridge.coordinator import HijackSession
+
+
+async def _subject(runtime: RuntimeProtocol, request: object) -> str | None:
+    """Who asks, if he signed in. A guest with a share link did not."""
+    principal, _refusal = await runtime.resolve_principal(request)
+    return principal.subject_id if principal is not None else None
+
+
+async def _may_release(runtime: RuntimeProtocol, request: object, session: HijackSession) -> bool:
+    """Whether a caller who is an admin here may end a hijack whose id he has.
+
+    Whoever signed in is an admin of the deployment. A guest with a control
+    link is one of this session only, and leaves alone what somebody acquired
+    who signed in.
+    """
+    return session.acquired_by is None or await _subject(runtime, request) is not None
+
 
 async def route_hijack(
     runtime: RuntimeProtocol,
@@ -58,17 +76,12 @@ async def route_hijack(
         lease_s, lease_error = _parse_lease_s(payload)
         if lease_error is not None or lease_s is None:
             return json_response({"error": lease_error or "invalid lease_s"}, status=400)
-        resolve_principal = getattr(runtime, "resolve_principal", None)
-        principal, _ = await resolve_principal(request) if callable(resolve_principal) else (None, None)
-        acquired_by = principal.subject_id if principal is not None else None
+        acquired_by = await _subject(runtime, request)
         async with runtime.input_delivery_guard():
             active = runtime.hijack.session
-            if (
-                active is not None
-                and active.owner == owner
-                and active.acquired_by is not None
-                and active.acquired_by != acquired_by
-            ):
+            # The label is the caller's own word. Only who acquired the lease
+            # renews it, and a browser's lease is nobody's to renew here.
+            if active is not None and active.owner == owner and active.acquired_by != acquired_by:
                 return json_response({"error": "owner_mismatch"}, status=409)
             result = runtime.hijack.acquire(owner, lease_s)
             if not result.ok:
@@ -103,9 +116,7 @@ async def route_hijack(
         lease_s, lease_error = _parse_lease_s(payload)
         if lease_error is not None or lease_s is None:
             return json_response({"error": lease_error or "invalid lease_s"}, status=400)
-        resolve_principal = getattr(runtime, "resolve_principal", None)
-        principal, _ = await resolve_principal(request) if callable(resolve_principal) else (None, None)
-        acquired_by = principal.subject_id if principal is not None else None
+        acquired_by = await _subject(runtime, request)
         async with runtime.input_delivery_guard():
             session = runtime.hijack.session
             if session is not None and session.acquired_by is not None and session.acquired_by != acquired_by:
@@ -131,6 +142,9 @@ async def route_hijack(
         if not hijack_id:
             return json_response({"error": "not_found", "path": path}, status=404)
         async with runtime.input_delivery_guard():
+            session = runtime.hijack.session
+            if session is not None and not await _may_release(runtime, request, session):
+                return json_response({"error": "not_lease_owner"}, status=403)
             result = runtime.hijack.release(hijack_id)
             if not result.ok:
                 return json_response({"error": result.error}, status=409)
@@ -172,19 +186,21 @@ async def route_hijack(
         hijack_id = _extract_hijack_id(path)
         if not hijack_id:
             return json_response({"error": "not_found", "path": path}, status=404)
+        session = runtime.hijack.session
+        if session is None or session.hijack_id != hijack_id:
+            return json_response({"error": "invalid or expired hijack session"}, status=404)
         # Prefer in-memory snapshot (most recent); fall back to store for DOs
         # that resumed after hibernation and have not yet received a new snapshot.
         snapshot: dict[str, object] | None = runtime.last_snapshot
         if snapshot is None:
             row = runtime.store.load_session(runtime.worker_id)
             snapshot = row.get("last_snapshot") if row else None
-        session = runtime.hijack.session
         return json_response(
             build_hijack_snapshot_response(
                 worker_id=runtime.worker_id,
                 hijack_id=hijack_id,
                 snapshot=snapshot,
-                lease_expires_at=_mono_to_wall(session.lease_expires_at) if session is not None else None,
+                lease_expires_at=_mono_to_wall(session.lease_expires_at),
             )
         )
 

@@ -9,7 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -21,6 +21,7 @@ from cf_fencing_helpers import (
     _runtime,
     _send,
 )
+from cf_session_doubles import Registry, js_request_modules
 from provide.uterm.cloudflare.api._tunnel_api import _clear_tunnel_invite, consume_tunnel_invite
 from provide.uterm.cloudflare.api.http_routes._hijack import route_hijack
 from provide.uterm.cloudflare.api.http_routes._shared import _looks_like_counted_quantifier, compile_expect_regex
@@ -389,6 +390,7 @@ def test_clear_single_tunnel_invite_uses_role_prefix() -> None:
 
 async def test_tunnel_invite_proxy_handles_js_and_fail_closed_responses(monkeypatch: pytest.MonkeyPatch) -> None:
     request = SimpleNamespace(url="https://example.invalid/s/tid?invite=one")
+    registry = Registry({"tid": {"share_invite_hash": hash_token("one")}})
 
     class Stub:
         def __init__(self, response: object) -> None:
@@ -407,23 +409,34 @@ async def test_tunnel_invite_proxy_handles_js_and_fail_closed_responses(monkeypa
         def get(self, _value: str) -> Stub:
             return Stub(self.response)
 
-    js = ModuleType("js")
-    js.Request = lambda url, init: SimpleNamespace(url=url, init=init)  # type: ignore[attr-defined]
-    monkeypatch.setitem(sys.modules, "js", js)
+    for name, module in js_request_modules().items():
+        monkeypatch.setitem(sys.modules, name, module)
     response = SimpleNamespace(
         status=200,
         text=AsyncMock(return_value=json.dumps({"page": "session", "role": "viewer", "token": "token"})),
     )
-    assert await consume_tunnel_invite(request, SimpleNamespace(SESSION_RUNTIME=Namespace(response)), "tid") == (
+    assert await consume_tunnel_invite(
+        request, SimpleNamespace(SESSION_REGISTRY=registry, SESSION_RUNTIME=Namespace(response)), "tid"
+    ) == (
         "session",
         "viewer",
         "token",
     )
 
     non_ok = SimpleNamespace(status=409, body="")
-    assert await consume_tunnel_invite(request, SimpleNamespace(SESSION_RUNTIME=Namespace(non_ok)), "tid") is None
+    assert (
+        await consume_tunnel_invite(
+            request, SimpleNamespace(SESSION_REGISTRY=registry, SESSION_RUNTIME=Namespace(non_ok)), "tid"
+        )
+        is None
+    )
     invalid = SimpleNamespace(status=200, body=json.dumps({"page": 1, "role": "viewer", "token": "token"}))
-    assert await consume_tunnel_invite(request, SimpleNamespace(SESSION_RUNTIME=Namespace(invalid)), "tid") is None
+    assert (
+        await consume_tunnel_invite(
+            request, SimpleNamespace(SESSION_REGISTRY=registry, SESSION_RUNTIME=Namespace(invalid)), "tid"
+        )
+        is None
+    )
 
     class BrokenNamespace(Namespace):
         def get(self, _value: str) -> Stub:
@@ -432,7 +445,7 @@ async def test_tunnel_invite_proxy_handles_js_and_fail_closed_responses(monkeypa
     assert (
         await consume_tunnel_invite(
             request,
-            SimpleNamespace(SESSION_RUNTIME=BrokenNamespace(response)),
+            SimpleNamespace(SESSION_REGISTRY=registry, SESSION_RUNTIME=BrokenNamespace(response)),
             "tid",
         )
         is None

@@ -59,8 +59,9 @@ func NewLocalIdentityProvider(auth *serverconfig.AuthConfig, store *ApiKeyStore,
 }
 
 // Authenticate ports resolve_principal_sync: API-key auth takes precedence,
-// then the configured mode (header / jwt) resolves the principal. Unknown modes
-// return an error; unauthenticated requests return the anonymous principal.
+// then the configured mode (header / jwt) resolves the principal. Unknown modes,
+// which no server starts with, return an error; unauthenticated requests return
+// the anonymous principal.
 func (p *LocalIdentityProvider) Authenticate(_ context.Context, req *Request) (*Principal, error) {
 	if apiKeyPrincipal := p.PrincipalFromAPIKey(req); apiKeyPrincipal != nil {
 		return apiKeyPrincipal, nil
@@ -76,6 +77,9 @@ func (p *LocalIdentityProvider) Authenticate(_ context.Context, req *Request) (*
 			return AnonymousPrincipal(), nil
 		}
 		return p.PrincipalFromHeaderAuth(req), nil
+	}
+	if mode == "api_key" || mode == "webhook" {
+		return AnonymousPrincipal(), nil // an API key would have been found above
 	}
 	if mode != "jwt" {
 		return nil, fmt.Errorf("unknown auth mode: %q", mode)

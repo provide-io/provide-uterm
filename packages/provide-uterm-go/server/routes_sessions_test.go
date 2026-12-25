@@ -132,7 +132,6 @@ func TestSessionReadOps(t *testing.T) {
 	ts := newTestServer(t, nil)
 	ts.reg.add("s1", "admin1", "public")
 	ts.reg.analysis = map[string]any{"foo": "bar"}
-	ts.reg.snapshot = map[string]any{"screen": "hi"}
 
 	for _, path := range []string{
 		"/api/sessions/s1/snapshot",

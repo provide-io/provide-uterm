@@ -25,31 +25,13 @@ import { BAD_TOKEN } from "../conformance/transport.ts";
 import { NullRecordingStore } from "../recording/index.ts";
 import { encodeJwt } from "../serverauth/index.ts";
 import { JWT_AUTH } from "../testing/jwt-auth.ts";
-import {
-  createServerApp,
-  parseListQuery,
-  SERVED_ROUTES,
-  stampSnapshotFreshness,
-  UNAUTHENTICATED_DETAIL,
-  unservedCapability,
-} from "./app.ts";
+import { stillSessions } from "../testing/sessions.ts";
+import { createServerApp, UNAUTHENTICATED_DETAIL } from "./app.ts";
 import { bootstrapServer, SERVER_VERSION, ServerBootstrapError } from "./bootstrap.ts";
-import { SESSION_HUB_REST_ACQUIRE_RATE, SESSION_HUB_REST_SEND_RATE, SessionHub } from "./session-hub.ts";
+import { SESSION_HUB_REST_ACQUIRE_RATE, SESSION_HUB_REST_SEND_RATE } from "./session-hub.ts";
 import { SessionRegistry } from "./session-registry.ts";
+import { parseListQuery } from "./session-routes.ts";
 import { sessionDefinitionFrom } from "./session-status.ts";
-
-/**
- * The connectors of a server that has started none.
- *
- * Every app in this file is built to answer *reads*, and a read never reaches
- * a connector. A mode change would, and the tests that make one build a server
- * that has actually started something.
- */
-const noConnectors = {
-  setMode: async () => {
-    // Nothing is running, so there is nothing to tell.
-  },
-};
 
 /** No recordings: the no-op store, which holds none. */
 const noRecordings = {
@@ -175,41 +157,12 @@ describe("the reference's own answers, probe by probe", () => {
       expect(response.status).toBe(probe.status);
       expect(mask(await response.json(), VOLATILE_PATHS[probe.id] ?? [])).toEqual(probe.body);
       expect(response.headers.get("content-type")).toBe(probe.headers["content-type"]);
+      expect(response.headers.get("allow")).toBe(probe.headers.allow ?? null);
     });
   }
 });
 
 describe("where this port answers differently, and why", () => {
-  it("advertises only the verbs it binds when it refuses a method", async () => {
-    // The reference binds the whole session family, so its Allow header on
-    // this path names three verbs. This port binds the read half, and a
-    // router that advertised operations it cannot serve would send a client
-    // to a verb that 404s. Stated as an assertion so the gap cannot close by
-    // accident and go unnoticed.
-    const reference = CORPUS.probes.find((probe) => probe.id === "wrong_method_session") as Probe;
-    expect(reference.headers.allow).toBe("DELETE, GET, PATCH");
-
-    const { app, token } = server();
-    const response = await app.handle(
-      new Request(`${BASE}/api/sessions/provide-shell`, {
-        method: "PUT",
-        headers: authHeader("token", token),
-        body: "{}",
-      }),
-    );
-    expect(response.status).toBe(reference.status);
-    expect(response.headers.get("allow")).toBe("GET");
-    expect(SERVED_ROUTES.map((route) => route.capability)).toEqual([
-      "sessions.list",
-      "sessions.get",
-      "sessions.set_mode",
-      "sessions.snapshot",
-      "sessions.recording",
-      "sessions.recording_entries",
-      "sessions.recording_download",
-    ]);
-  });
-
   it("matches the reference's Allow header where it binds the same verbs", async () => {
     const reference = CORPUS.probes.find((probe) => probe.id === "wrong_method_health") as Probe;
     const { app } = server();
@@ -301,8 +254,7 @@ describe("listing sessions", () => {
     return createServerApp({
       registry,
       auth,
-      hub: new SessionHub(),
-      connectors: noConnectors,
+      ...stillSessions(registry),
       recordings: noRecordings,
       version: "0.0.0",
       controlPlaneBackend: "memory",
@@ -359,8 +311,7 @@ describe("listing sessions", () => {
     const app = createServerApp({
       registry,
       auth: shared.auth,
-      hub: new SessionHub(),
-      connectors: noConnectors,
+      ...stillSessions(registry),
       recordings: noRecordings,
       version: "0.0.0",
       controlPlaneBackend: "memory",
@@ -438,8 +389,7 @@ describe("fetching one session", () => {
     const app = createServerApp({
       registry,
       auth,
-      hub: new SessionHub(),
-      connectors: noConnectors,
+      ...stillSessions(registry),
       recordings: noRecordings,
       version: "0.0.0",
       controlPlaneBackend: "memory",
@@ -463,11 +413,11 @@ describe("fetching one session", () => {
 
   it("reports an uptime of zero when nothing recorded a start", async () => {
     const { auth } = server();
+    const registry = new SessionRegistry([], false);
     const app = createServerApp({
-      registry: new SessionRegistry([], false),
+      registry,
       auth,
-      hub: new SessionHub(),
-      connectors: noConnectors,
+      ...stillSessions(registry),
       recordings: noRecordings,
       version: "0.0.0",
       controlPlaneBackend: "memory",
@@ -475,16 +425,6 @@ describe("fetching one session", () => {
     });
     const health = (await (await app.handle(new Request(`${BASE}/api/health`))).json()) as { uptime_s: number };
     expect(health.uptime_s).toBe(0);
-  });
-});
-
-describe("a capability nobody bound", () => {
-  it("raises rather than answering, because reaching it is a fault in the wiring", async () => {
-    // Every capability in the shared inventory needs an entry or the binding
-    // refuses outright. The ones this server does not serve are never
-    // selected, so nothing can reach this — and if something did, a status
-    // code would tell a client the wrong story about why.
-    await expect(unservedCapability()).rejects.toThrow("unregistered shared API capability invoked");
   });
 });
 
@@ -646,53 +586,5 @@ describe("bootstrapping", () => {
     await runtimes.startAutoStart();
     await runtimes.stopAll();
     expect(registry.status(registry.definitions()[0]?.session_id ?? "")?.stopped_at).toBe(424242);
-  });
-});
-
-describe("saying how old a snapshot is, and where it came from", () => {
-  // A cached screen is byte-identical to a live one, so an idle terminal and a
-  // worker that stopped answering an hour ago render exactly the same. These
-  // three fields are the only thing that tells them apart.
-
-  it("dates a snapshot from its timestamp, in milliseconds", () => {
-    const stamped = stampSnapshotFreshness({ ts: Date.now() / 1000 - 30 });
-    expect(stamped.snapshot_age_ms as number).toBeGreaterThanOrEqual(29_000);
-    expect(stamped.snapshot_age_ms as number).toBeLessThan(60_000);
-  });
-
-  it("clamps a timestamp from the future to zero", () => {
-    // Clock skew between the worker and this process. A negative age says
-    // nothing, and would sail past any staleness threshold a caller compares
-    // against.
-    expect(stampSnapshotFreshness({ ts: Date.now() / 1000 + 60 }).snapshot_age_ms).toBe(0);
-  });
-
-  it.each([
-    ["absent", undefined],
-    ["zero, the not-set default rather than 1970", 0],
-    ["negative", -1],
-    ["a string", "1700000000"],
-    ["null", null],
-    ["NaN", Number.NaN],
-    ["Infinity", Number.POSITIVE_INFINITY],
-  ])("reports an unknown age when the timestamp is %s", (_label, ts) => {
-    // Unknown, not zero: zero would claim the snapshot had just arrived.
-    expect(stampSnapshotFreshness({ ts }).snapshot_age_ms).toBeNull();
-  });
-
-  it("says the screen came from cache, and that nobody asked the worker", () => {
-    // This hub has no waitForSnapshot, so a caller cannot force a round trip.
-    // That matches what the reference answers for a read with no `wait_ms` —
-    // but `snapshot_requested` has to stay honest about it either way, or a
-    // timed-out poll becomes indistinguishable from a plain cache read.
-    const stamped = stampSnapshotFreshness({ ts: Date.now() / 1000 });
-    expect(stamped.snapshot_source).toBe("cache");
-    expect(stamped.snapshot_requested).toBe(false);
-  });
-
-  it("leaves the screen it was handed alone", () => {
-    const stamped = stampSnapshotFreshness({ type: "snapshot", screen: "hi", ts: 1 });
-    expect(stamped.type).toBe("snapshot");
-    expect(stamped.screen).toBe("hi");
   });
 });

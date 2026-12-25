@@ -137,7 +137,7 @@ func (r *SessionRegistryImpl) UpdateSession(ctx context.Context, id string, payl
 		flush()
 	}
 	if _, given := payload["input_mode"]; given {
-		r.tellHubInputMode(ctx, id, def.InputMode)
+		r.syncHubInputMode(ctx, id, def.InputMode)
 	}
 	return st, nil
 }

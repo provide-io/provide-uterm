@@ -31,9 +31,6 @@ func TestSmallHelpers(t *testing.T) {
 	if clampInt(5, 1, 3) != 3 || clampInt(0, 1, 3) != 1 || clampInt(2, 1, 3) != 2 {
 		t.Fatal("clampInt")
 	}
-	if truncate("abcdef", 3) != "abc" || truncate("ab", 5) != "ab" {
-		t.Fatal("truncate")
-	}
 	if strDefault("", "d") != "d" || strDefault("x", "d") != "x" {
 		t.Fatal("strDefault")
 	}
@@ -78,15 +75,6 @@ func TestBridgeHelpers(t *testing.T) {
 		if got := wsHijackErrorMessage(c.in); got != c.want {
 			t.Fatalf("wsHijackErrorMessage(%q)=%q", c.in, got)
 		}
-	}
-	if extractPromptID(nil) != nil {
-		t.Fatal("extractPromptID nil")
-	}
-	if extractPromptID(map[string]any{"prompt_detected": map[string]any{"prompt_id": "p1"}}) != "p1" {
-		t.Fatal("extractPromptID value")
-	}
-	if extractPromptID(map[string]any{"prompt_detected": "nope"}) != nil {
-		t.Fatal("extractPromptID non-map")
 	}
 	if intField(map[string]any{"x": 3}, "x", 0) != 3 || intField(nil, "x", 9) != 9 {
 		t.Fatal("intField")

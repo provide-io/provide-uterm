@@ -147,6 +147,9 @@ public sealed class RecordingConfig
     public bool EnabledByDefault { get; set; }
     public string Directory { get; set; } = ".uterm-recordings";
     public long MaxBytes { get; set; }
+
+    /// <summary>After how many seconds without a write a recording on file is deleted; 0 keeps them all.</summary>
+    public long RetentionS { get; set; }
     public string ControlChannelMode { get; set; } = "exclude";
     public bool RedactSensitive { get; set; } = true;
     public string StoreType { get; set; } = "local";
@@ -156,6 +159,15 @@ public sealed class ControlPlaneConfig
 {
     public string Backend { get; set; } = "memory";
     public string? DatabaseUrl { get; set; }
+    /// <summary>How often the head of the audit chain is written to it, in seconds.</summary>
+    public long ReapIntervalS { get; set; } = 3600;
+}
+
+/// <summary>The tamper-evident log of audited actions; see docs/worm-audit.md.</summary>
+public sealed class AuditConfig
+{
+    public bool ChainEnabled { get; set; }
+    public string? ChainFile { get; set; }
 }
 
 public sealed class SecurityConfig
@@ -283,6 +295,7 @@ public sealed class UtermServerConfig
     public ServerBindConfig Server { get; set; } = new();
     public AuthConfig Auth { get; set; } = new();
     public ControlPlaneConfig ControlPlane { get; set; } = new();
+    public AuditConfig Audit { get; set; } = new();
     public UiConfig Ui { get; set; } = new();
     public RecordingConfig Recording { get; set; } = new();
     public ProfileStoreConfig Profiles { get; set; } = new();
@@ -409,6 +422,9 @@ public sealed class UtermServerConfig
 
     public int MaxConnectionsPerPrincipal { get; set; } = 25;
     public int MaxWorkers { get; set; } = 10000;
+
+    /// <summary><c>drop</c> a frame of a worker that nobody can use, or <c>reject</c> the worker for it.</summary>
+    public string WorkerFrameOnInvalid { get; set; } = "drop";
 
     public static UtermServerConfig Default()
     {

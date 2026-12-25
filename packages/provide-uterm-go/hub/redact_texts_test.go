@@ -17,7 +17,6 @@ import (
 func TestTextsAreRedactedByTheOutputPolicy(t *testing.T) {
 	h, _ := newTestHub(t, func(c *TermHubConfig) {
 		c.OutputPolicyGate = staticOutputGate{rules: []RedactionRule{{Pattern: "secret", Replacement: "[REDACTED]"}}}
-		c.Redactor = RedactFrameFields
 	})
 	got, err := h.RedactTextsForRecipient(bg(), "w1", []string{"a secret", "none"}, newBrowserWS("r"))
 	if err != nil || !reflect.DeepEqual(got, []string{"a [REDACTED]", "none"}) {
@@ -29,10 +28,7 @@ func TestTextsPassUnchangedWithoutAPolicyToApply(t *testing.T) {
 	texts := []string{"a secret"}
 	for name, opt := range map[string]func(*TermHubConfig){
 		"no gate":  func(*TermHubConfig) {},
-		"no rules": func(c *TermHubConfig) { c.OutputPolicyGate = staticOutputGate{}; c.Redactor = RedactFrameFields },
-		"no redactor": func(c *TermHubConfig) {
-			c.OutputPolicyGate = staticOutputGate{rules: []RedactionRule{{Pattern: "secret"}}}
-		},
+		"no rules": func(c *TermHubConfig) { c.OutputPolicyGate = staticOutputGate{} },
 	} {
 		h, _ := newTestHub(t, opt)
 		got, err := h.RedactTextsForRecipient(bg(), "w1", texts, newBrowserWS("r"))

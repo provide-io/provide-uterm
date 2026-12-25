@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -35,6 +36,9 @@ func refuse(format string, args ...any) error { return fmt.Errorf(format, args..
 const highEntropy = "Use at least 32 chars of high-entropy material " +
 	"(e.g. `python -c 'import secrets; print(secrets.token_urlsafe(32))'`)."
 
+// authModes are the values of auth.mode.
+var authModes = []string{"dev_token", "jwt", "header", "api_key", "webhook"}
+
 // ValidateStartup refuses a configuration under which the server would let in
 // callers that it should not. Its errors name settings, never their values. Port
 // of _validate_auth_config, _validate_security_config and
@@ -47,6 +51,8 @@ func ValidateStartup(cfg *serverconfig.UtermServerConfig) error {
 	case mode == "dev" || mode == "none":
 		return refuse("AUTH_MODE=dev and 'none' have been removed for security reasons. " +
 			"Use 'dev_token' for local development or 'jwt' for production.")
+	case !slices.Contains(authModes, mode):
+		return refuse("auth.mode must be one of '%s'; got: %s", strings.Join(authModes, "', '"), screen.PyStrRepr(mode))
 	case mode == "header" && !cfg.Auth.HeaderModeAcknowledged:
 		return refuse("auth.mode='header' requires auth.header_mode_acknowledged=true. " +
 			"This mode trusts X-Principal/X-Role from all callers — only safe behind a reverse proxy.")
@@ -56,6 +62,8 @@ func ValidateStartup(cfg *serverconfig.UtermServerConfig) error {
 			"that can reach the listener can claim any role via X-Uterm-Role.", normalized(cfg.Server.Host))
 	case isBlank(cfg.Auth.WorkerBearerToken):
 		return refuse("auth.worker_bearer_token is required when auth.mode='%s'", mode)
+	case cfg.Auth.IdentityProvider == "webhook" && isBlank(cfg.Auth.WebhookIDPURL):
+		return refuse("auth.webhook_idp_url is required when auth.identity_provider='webhook'")
 	}
 	if !loopback || cfg.Auth.RequireJWTInProduction {
 		if err := realSecrets(&cfg.Auth, mode); err != nil {
@@ -166,19 +174,13 @@ func usableJWT(auth *serverconfig.AuthConfig) error {
 // hardened refuses, on a bind others can reach, the settings that are there for
 // development.
 func hardened(cfg *serverconfig.UtermServerConfig) error {
-	switch production := cfg.Environment == "production"; {
+	switch {
 	case cfg.Security.Mode == "dev" && !cfg.Security.DevModeAcknowledged:
 		return refuse("security.mode='dev' on a non-loopback bind ('%s') strips HSTS/CSP/"+
 			"X-Frame-Options, disabling clickjacking/transport/content-injection protection. "+
 			"Use security.mode='strict', or set security.dev_mode_acknowledged=true to "+
 			"intentionally serve the relaxed header set on a routable host.", normalized(cfg.Server.Host))
-	case production && cfg.Auth.WebhookIDPOnFailure == "viewer":
-		return refuse("environment='production' on a non-loopback bind refuses " +
-			"auth.webhook_idp_on_failure='viewer': this fails open to an anonymous " +
-			"viewer principal whenever the webhook IdP errors (timeout, HTTP error, " +
-			"network down). Use auth.webhook_idp_on_failure='deny', or set " +
-			"environment='dev' to intentionally accept the fail-open behaviour.")
-	case production && cfg.Auth.IdentityProvider == "webhook" && !cfg.Auth.WebhookIDPRequireSignedResponse:
+	case cfg.Environment == "production" && cfg.Auth.IdentityProvider == "webhook" && !cfg.Auth.WebhookIDPRequireSignedResponse:
 		return refuse("environment='production' on a non-loopback bind refuses " +
 			"auth.identity_provider='webhook' with auth.webhook_idp_require_signed_response=false: " +
 			"an unsigned IdP response can be forged in transit to mint any principal. Set " +

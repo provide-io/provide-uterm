@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // Default bounds for watch-pattern compilation. Port of the module constants
@@ -32,8 +33,8 @@ func compilePattern(pattern string, maxPatternLength int) (*regexp.Regexp, error
 	if effectiveMax < 1 {
 		effectiveMax = 1
 	}
-	if len(pattern) > effectiveMax {
-		return nil, fmt.Errorf("watch pattern is too long: %d > %d", len(pattern), maxPatternLength)
+	if length := utf8.RuneCountInString(pattern); length > effectiveMax {
+		return nil, fmt.Errorf("watch pattern is too long: %d > %d", length, maxPatternLength)
 	}
 	if err := validatePatternSafety(pattern); err != nil {
 		return nil, err

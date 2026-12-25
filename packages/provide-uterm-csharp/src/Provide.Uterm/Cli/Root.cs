@@ -4,6 +4,7 @@
 //
 
 using System.Text.RegularExpressions;
+using Provide.Uterm.Audit;
 using Provide.Uterm.Auth;
 using Provide.Uterm.Client;
 using Provide.Uterm.Defaults;

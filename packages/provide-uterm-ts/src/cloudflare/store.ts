@@ -18,6 +18,8 @@
  * a row is a plain object, so there is nothing to adapt and no shim here.
  */
 
+import { UNKNOWN_WORKER_ID } from "./session-fetch.ts";
+
 /** Runs one statement and hands back whatever rows it produced. */
 export type SqlExecutor = (sql: string, ...params: unknown[]) => Iterable<Record<string, unknown>> | undefined;
 
@@ -426,6 +428,17 @@ export class SqliteStateStore {
       throw new Error("runtime activation witness was not persisted");
     }
     return witness;
+  }
+
+  /**
+   * The session this storage belongs to, if one was ever activated on it.
+   *
+   * An object that is woken by an alarm has no request to read it from. One
+   * that did not know its name either was counted under a name of nobody's.
+   */
+  storedWorkerId(): string | undefined {
+    const row = this.#row("SELECT worker_id FROM runtime_activations WHERE worker_id != ? LIMIT 1", UNKNOWN_WORKER_ID);
+    return row === undefined ? undefined : String(row.worker_id);
   }
 
   /** The witness the last cold runtime left, if any has run. */

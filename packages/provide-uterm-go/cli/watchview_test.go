@@ -75,6 +75,12 @@ func TestTruncate(t *testing.T) {
 	if got := truncate("abcdef", 4); got != "abc…" {
 		t.Errorf("got %q", got)
 	}
+	if got := truncate("éßçñ", 4); got != "éßçñ" {
+		t.Errorf("got %q", got)
+	}
+	if got := truncate("éßçñü", 4); got != "éßç…" {
+		t.Errorf("got %q", got)
+	}
 	if got := truncate("ab", 1); got != "a" {
 		t.Errorf("got %q", got)
 	}

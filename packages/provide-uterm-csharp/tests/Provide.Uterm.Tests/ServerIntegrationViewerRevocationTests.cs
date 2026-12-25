@@ -3,12 +3,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
 using Provide.Uterm.ControlChannel;
+using Provide.Uterm.Audit;
 using Provide.Uterm.Hub;
 using Provide.Uterm.Server;
 using Provide.Uterm.ServerAuth;
@@ -43,19 +45,13 @@ public sealed class ServerIntegrationViewerRevocationTests
         }
     }
 
-    private static int FreePort()
-    {
-        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
-    }
-
     internal static async Task<(UtermServer Server, int Port)> BootAsync() =>
         await BootAsync(new AuthorizationService());
 
-    internal static async Task<(UtermServer Server, int Port)> BootAsync(AuthorizationService authz, params IEnumerable<string> others)
+    internal static Task<(UtermServer Server, int Port)> BootAsync(AuthorizationService authz, params IEnumerable<string> others) =>
+        BootAsync(authz, new AuditTrail(), others);
+
+    private static async Task<(UtermServer Server, int Port)> BootAsync(AuthorizationService authz, AuditTrail audit, IEnumerable<string> others)
     {
         var port = FreePort();
         var cfg = UtermServerConfig.Default();
@@ -72,7 +68,7 @@ public sealed class ServerIntegrationViewerRevocationTests
         });
         cfg.Sessions.AddRange(others.Select(id => new SessionDefinition { SessionId = id, AutoStart = false }));
         var clock = new RealClock();
-        var hub = new TermHub(new TermHubConfig { Clock = clock });
+        var hub = new TermHub(new TermHubConfig { Clock = clock, AllowWorkersWithoutToken = true });
         hub.Registry.Put("bb", new WorkerTermState());
         var server = new UtermServer(new ServerDeps
         {
@@ -83,6 +79,7 @@ public sealed class ServerIntegrationViewerRevocationTests
             Registry = new InMemorySessionRegistry(cfg.Sessions),
             Clock = clock,
             Version = "revoke",
+            Audit = audit,
         });
         server.Build(new[] { $"http://127.0.0.1:{port}" });
         await server.StartAsync();
@@ -437,13 +434,11 @@ public sealed class ServerIntegrationViewerRevocationTests
     public async Task A_cutoff_the_cap_evicts_is_audited_by_session_and_principal()
     {
         var authz = new AuthorizationService();
+        var records = new ConcurrentQueue<IReadOnlyDictionary<string, object?>>();
         var (server, port) = await BootAsync(
-            authz, Enumerable.Range(0, AuthorizationService.ShareViewerRevocationsPerPrincipalMax).Select(i => "mine-" + i));
-        var records = new List<IReadOnlyDictionary<string, object?>>();
-        UtermServer.ViewersAudit = fields =>
-        {
-            lock (records) records.Add(fields);
-        };
+            authz,
+            new AuditTrail { OnAction = records.Enqueue },
+            Enumerable.Range(0, AuthorizationService.ShareViewerRevocationsPerPrincipalMax).Select(i => "mine-" + i));
         try
         {
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
@@ -452,15 +447,13 @@ public sealed class ServerIntegrationViewerRevocationTests
                 authz.RevokeShareViewers("mine-" + i, now, "owner1");
             }
             Assert.Equal(HttpStatusCode.OK, (await PostRevokeAsync(port, "owner1", "operator")).StatusCode);
-            var record = Assert.Single(records);
-            Assert.Equal("session.viewers.cutoff_evicted", record["action"]);
+            var record = Assert.Single(records, one => (string)one["action"]! == "session.viewers.cutoff_evicted");
             Assert.Equal("owner1", record["principal"]);
             Assert.Equal("mine-0", record["session_id"]);
-            Assert.Equal("bb", record["revoked_session_id"]);
+            Assert.Equal("bb", Assert.IsType<Dictionary<string, object?>>(record["detail"])["revoked_session_id"]);
         }
         finally
         {
-            UtermServer.ViewersAudit = static _ => { };
             await server.StopAsync();
         }
     }

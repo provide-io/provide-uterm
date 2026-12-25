@@ -53,7 +53,7 @@ func encode(b *strings.Builder, v any) error {
 // encodeNumber renders a json.Number the way Python's json module would: an
 // integer literal is emitted verbatim (== str(int)); a fractional/exponential
 // literal is parsed to float64 and re-rendered through Python's repr() layout so
-// the bytes match json.dumps regardless of the source form.
+// the bytes match json.dumps regardless of the source form. "-0" is the integer 0.
 func encodeNumber(b *strings.Builder, n json.Number) error {
 	s := string(n)
 	if strings.ContainsAny(s, ".eE") {
@@ -63,6 +63,9 @@ func encodeNumber(b *strings.Builder, n json.Number) error {
 		}
 		b.WriteString(floatRepr(f))
 		return nil
+	}
+	if s == "-0" {
+		s = "0"
 	}
 	b.WriteString(s)
 	return nil

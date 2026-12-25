@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using Provide.Uterm.Tests.Coverage100;
@@ -35,8 +36,8 @@ internal static class SecurityCorpus
         HttpClient http, string method, string path, string? body = null)
     {
         using var response = await http.SendAsync(Request(method, path, body), HttpCompletionOption.ResponseHeadersRead);
-        // A stream that is accepted never ends by itself.
-        return response.Content.Headers.ContentType?.MediaType == "text/event-stream"
+        // A stream that is accepted never ends by itself, and some answers have no body.
+        return response.Content.Headers.ContentType?.MediaType == "text/event-stream" || response.StatusCode == HttpStatusCode.NoContent
             ? ((int)response.StatusCode, default)
             : ((int)response.StatusCode, await C100Server.ReadJsonAsync(response));
     }

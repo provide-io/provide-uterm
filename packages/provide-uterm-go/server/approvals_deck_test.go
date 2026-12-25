@@ -75,12 +75,11 @@ func (w *recWorker) RequestStep(context.Context) error       { return nil }
 // startWorkerBridge dials a real worker bridge into the server.
 func startWorkerBridge(ctx context.Context, url, workerID string, session *recSession) *bridge.TermBridge {
 	br := bridge.New(bridge.Config{
-		Worker:      &recWorker{session: session},
-		WorkerID:    workerID,
-		ManagerURL:  url,
-		InputMode:   "hijack",
-		Encoding:    "latin-1",
-		BearerToken: harnessToken,
+		Worker:     &recWorker{session: session},
+		WorkerID:   workerID,
+		ManagerURL: url,
+		InputMode:  "hijack",
+		Encoding:   "latin-1",
 	})
 	br.Start(ctx)
 	return br
@@ -93,10 +92,11 @@ func newApprovalServer(t *testing.T) (*testServer, *hub.TermHub) {
 	var appHub *hub.TermHub
 	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
 		appHub = hub.NewTermHub(hub.TermHubConfig{
-			Clock:      deps.Clock,
-			PolicyGate: holdGate{},
-			OnMetric:   deps.Metrics.Inc,
-			Logger:     deps.Logger,
+			Clock:                    deps.Clock,
+			PolicyGate:               holdGate{},
+			AllowWorkersWithoutToken: true,
+			OnMetric:                 deps.Metrics.Inc,
+			Logger:                   deps.Logger,
 		})
 		deps.Hub = appHub
 	})
@@ -293,7 +293,7 @@ func TestBrowserInputDenyGate(t *testing.T) {
 	var appHub *hub.TermHub
 	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
 		appHub = hub.NewTermHub(hub.TermHubConfig{
-			Clock: deps.Clock, PolicyGate: denyGate{}, OnMetric: deps.Metrics.Inc, Logger: deps.Logger,
+			Clock: deps.Clock, PolicyGate: denyGate{}, AllowWorkersWithoutToken: true, OnMetric: deps.Metrics.Inc, Logger: deps.Logger,
 		})
 		deps.Hub = appHub
 	})
@@ -494,7 +494,7 @@ func TestBrowserInputGateError(t *testing.T) {
 	var appHub *hub.TermHub
 	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
 		appHub = hub.NewTermHub(hub.TermHubConfig{
-			Clock: deps.Clock, PolicyGate: errGate{}, OnMetric: deps.Metrics.Inc, Logger: deps.Logger,
+			Clock: deps.Clock, PolicyGate: errGate{}, AllowWorkersWithoutToken: true, OnMetric: deps.Metrics.Inc, Logger: deps.Logger,
 		})
 		deps.Hub = appHub
 	})

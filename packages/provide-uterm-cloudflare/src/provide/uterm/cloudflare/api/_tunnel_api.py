@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import secrets
 import time
 import uuid
@@ -19,13 +20,20 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from provide.uterm.cloudflare.cf_types import Response, json_response
+    from provide.uterm.cloudflare.state.registry import entry_has_digest_of, kv_text
 else:
     try:
         from provide.uterm.cloudflare.cf_types import Response, json_response
+        from provide.uterm.cloudflare.state.registry import entry_has_digest_of, kv_text
     except ImportError:  # pragma: no cover
         from cf_types import Response, json_response  # type: ignore[import-not-found,no-redef]
+        from state.registry import entry_has_digest_of, kv_text  # type: ignore[import-not-found,no-redef]
+
+logger = logging.getLogger(__name__)
 
 _TUNNEL_INVITE_TTL_S = 300
+
+_INVITE_DIGESTS = ("share_invite_hash", "control_invite_hash")
 
 
 def _issue_tunnel_invites(
@@ -205,13 +213,13 @@ async def handle_tunnel_revoke_tokens(
     if kv is None:
         return json_response({"error": "SESSION_REGISTRY not configured"}, status=500)
     try:
-        raw = await kv.get(f"session:{tunnel_id}")
+        raw = await kv_text(kv, f"session:{tunnel_id}")
     except Exception:
         return None
     if raw is None:
         return json_response({"error": "not found"}, status=404)
     try:
-        entry = json.loads(str(raw))
+        entry = json.loads(raw)
     except (json.JSONDecodeError, TypeError):
         return json_response({"error": "corrupt entry"}, status=500)
     if not _principal_can_manage_tunnel(principal, entry):
@@ -241,13 +249,13 @@ async def handle_tunnel_rotate_tokens(
     if kv is None:
         return json_response({"error": "SESSION_REGISTRY not configured"}, status=500)
     try:
-        raw = await kv.get(f"session:{tunnel_id}")
+        raw = await kv_text(kv, f"session:{tunnel_id}")
     except Exception:
         return None
     if raw is None:
         return json_response({"error": "not found"}, status=404)
     try:
-        entry = json.loads(str(raw))
+        entry = json.loads(raw)
     except (json.JSONDecodeError, TypeError):
         return json_response({"error": "corrupt entry"}, status=500)
     if not _principal_can_manage_tunnel(principal, entry):
@@ -296,14 +304,17 @@ async def resolve_share_context(
     if kv is None:
         return None
     try:
-        raw = await kv.get(f"session:{tunnel_id}")
+        raw = await kv_text(kv, f"session:{tunnel_id}")
     except Exception:
         return None
     if raw is None:
         return None
     try:
-        session = json.loads(str(raw))
+        session = json.loads(raw)
     except (json.JSONDecodeError, TypeError):
+        return None
+
+    if not isinstance(session, dict):
         return None
 
     # Explicit revocation: handle_tunnel_revoke_tokens sets this flag.  Without
@@ -374,7 +385,8 @@ async def consume_tunnel_invite(request: object, env: object, tunnel_id: str) ->
         invite = (query.get("invite", [None]) or [None])[0]
     except Exception:
         invite = None
-    if not invite:
+    # A made-up invitation wakes no object, let alone one that nobody created.
+    if not invite or not await entry_has_digest_of(env, tunnel_id, invite, _INVITE_DIGESTS):
         return None
 
     try:
@@ -388,8 +400,9 @@ async def consume_tunnel_invite(request: object, env: object, tunnel_id: str) ->
         headers = {"X-Provide-Uterm-Internal": "worker-invite-redemption-v1", "content-type": "application/json"}
         try:
             from js import Request  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]
+            from pyodide.ffi import to_js
 
-            internal_request = Request(url, {"method": "POST", "headers": headers, "body": payload})
+            internal_request = Request.new(url, method="POST", headers=to_js(list(headers.items())), body=payload)
         except ImportError:
             from types import SimpleNamespace
 
@@ -405,8 +418,8 @@ async def consume_tunnel_invite(request: object, env: object, tunnel_id: str) ->
         page, role, token = data.get("page"), data.get("role"), data.get("token")
         if isinstance(page, str) and isinstance(role, str) and isinstance(token, str):
             return page, role, token
-    except Exception:
-        return None
+    except Exception as exc:
+        logger.warning("tunnel invite not redeemed tunnel_id=%s: %s", tunnel_id, type(exc).__name__)
     return None
 
 

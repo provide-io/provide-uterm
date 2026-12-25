@@ -8,6 +8,7 @@ package server
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
@@ -29,24 +30,50 @@ func shareReq(path, cookieName, cookieVal string) *http.Request {
 	return r
 }
 
-func TestShareSessionIDFor(t *testing.T) {
-	cases := map[string]string{
-		"/api/sessions/s1":          "s1",
-		"/api/sessions/s1/status":   "s1",
-		"/app/session/s2":           "s2",
-		"/app/operator/s2":          "s2",
-		"/app/replay/s2":            "s2",
-		"/app/inspect/s2":           "s2",
-		"/ws/browser/s3/term":       "s3",
-		"/worker/s4/hijack":         "s4",
-		"/worker/s4/hijack/acquire": "s4",
-		"/app/connect":              "",
-		"/app/":                     "",
-		"/healthz":                  "",
+// TestSharePathsCorpus replays security_identity_golden.json § share_paths: the
+// session whose share cookie a path takes, with the pages where ui.app_path says.
+func TestSharePathsCorpus(t *testing.T) {
+	var rows []struct {
+		AppPath string `json:"app_path"`
+		Path    string
+		Session string
 	}
-	for path, want := range cases {
-		if got := shareSessionIDFor(path); got != want {
-			t.Errorf("shareSessionIDFor(%q)=%q want %q", path, got, want)
+	decodeCorpus(t, "security_identity", "share_paths", &rows)
+	for _, row := range rows {
+		cfg, err := serverconfig.ConfigFromMapping(map[string]any{"ui": map[string]any{"app_path": row.AppPath}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := shareSessionIDFor(row.Path, shareSessionPatterns(&cfg.UI)); got != row.Session {
+			t.Errorf("app_path %q: %s is for %q, want %q", row.AppPath, row.Path, got, row.Session)
+		}
+	}
+}
+
+func TestSharePathsTakeAnyLetters(t *testing.T) {
+	const word = "\u00e9t\u00e9"
+	if got := shareSessionIDFor("/api/sessions/"+word, shareSessionPatterns(&serverconfig.UiConfig{})); got != word {
+		t.Errorf("the session is %q", got)
+	}
+}
+
+// A share link leads to a page that lets its holder in, wherever the pages are.
+func TestAShareLinkLeadsToThePage(t *testing.T) {
+	for _, appPath := range []string{"/", "/app", "/tools/a.b"} {
+		ts := newTestServer(t, func(cfg *serverconfig.UtermServerConfig, _ *Deps) { cfg.UI.AppPath = appPath })
+		made := bodyMap(t, ts.do("POST", "/api/tunnels", `{}`, adminHeaders()).Body.Bytes())
+		id, _ := made["tunnel_id"].(string)
+		ts.reg.add(id, "admin", "private")
+		link, _ := made["share_url"].(string)
+		rec := ts.do("GET", link[strings.Index(link, "/s/"):], "", nil)
+		want := strings.TrimSuffix(appPath, "/") + "/session/" + id
+		if got := rec.Header().Get("Location"); got != want {
+			t.Fatalf("%s: the link leads to %q, want %q", appPath, got, want)
+		}
+		cookie, _, _ := strings.Cut(rec.Header().Get("Set-Cookie"), ";")
+		page := ts.do("GET", want, "", map[string]string{"Cookie": cookie})
+		if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `"app_path":"`+strings.TrimSuffix(appPath, "/")+`"`) {
+			t.Errorf("%s: the page is %d", appPath, page.Code)
 		}
 	}
 }

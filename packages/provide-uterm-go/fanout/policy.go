@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
 
@@ -61,16 +62,27 @@ func refusal(decision hub.PolicyDecision) string {
 func approvalWorker(groupID string) string { return "group:" + groupID }
 
 // hold keeps d until somebody decides it.
-func (c *Controller) hold(d *dispatch) Result {
+func (c *Controller) hold(ctx context.Context, d *dispatch) Result {
 	now := c.clock.Wall()
 	request := &hub.ApprovalRequest{
 		ID: c.newID(), WorkerID: approvalWorker(d.group.GroupID), SubmitterID: d.principal.SubjectID,
 		Command: d.command, Status: hub.ApprovalPending, CreatedAt: now, ExpiresAt: now + approvalTimeoutS,
-		GroupID: &d.group.GroupID, IsFanout: true, Held: d,
+		GroupID: &d.group.GroupID, IsFanout: true, WorkerIDs: d.group.WorkerIDs, Held: d,
 	}
 	if c.approvals == nil || !c.approvals.Add(request) {
 		return c.refusedResult(d.group.GroupID, d.command, noApprovalStore)
 	}
+	// A group has no events of its own; those of the sessions it would type in
+	// are what somebody who decides about them reads.
+	const shown = 500
+	command := screen.FirstChars(hub.WithoutSecrets(d.command), shown)
+	for _, workerID := range d.group.WorkerIDs {
+		_, _ = c.hub.AppendEventData(ctx, workerID, "terminal.fanout.hold", map[string]any{
+			"group_id": d.group.GroupID, "command": command,
+			"request_id": request.ID, "principal": d.principal.SubjectID,
+		})
+	}
+	c.hub.AnnounceFanoutHold(ctx, request)
 	result := c.emptyResult(d.group.GroupID, d.command)
 	result.SendID, result.ApprovalID = request.ID, request.ID
 	return result
@@ -82,11 +94,20 @@ type Resolution struct {
 	Resolved bool
 	// Delivered is false when the command was approved and reached nobody.
 	Delivered bool
-	// Detail says why not, or whom it did not reach; "" when there is nothing
+	// Detail says why not, or that it did not reach all; "" when there is nothing
 	// to say.
 	Detail string
 	// Result is what the members answered.
 	Result Result
+}
+
+// Explained is Detail for who decided: with the members that were not reached.
+// They are not the business of whoever reads the events of another.
+func (r Resolution) Explained() string {
+	if r.Result.Error != "" || len(r.Result.FailedSessions) == 0 {
+		return r.Detail
+	}
+	return r.Detail + ":" + strings.Join(r.Result.FailedSessions, ",")
 }
 
 // Resolve decides request, a command that [Controller.Send] held, once. Approved,
@@ -103,12 +124,15 @@ func (c *Controller) Resolve(ctx context.Context, request *hub.ApprovalRequest, 
 		return Resolution{}
 	}
 	if !approve {
+		c.hub.AnnounceFanoutOutcome(ctx, request, "rejected", "")
 		return Resolution{Resolved: true, Delivered: true}
 	}
-	resolution := delivery(c.release(ctx, held))
+	resolution, outcome := delivery(c.release(ctx, held)), "approved"
 	if !resolution.Delivered {
+		outcome = "refused"
 		c.approvals.SetStatusRevision(request.ID, request.Revision, hub.ApprovalRefused)
 	}
+	c.hub.AnnounceFanoutOutcome(ctx, request, outcome, resolution.Detail)
 	return resolution
 }
 
@@ -136,14 +160,14 @@ func delivery(result Result) Resolution {
 		reached = reached || session.OK
 	}
 	resolution := Resolution{Resolved: true, Delivered: reached, Result: result}
-	failed := strings.Join(result.FailedSessions, ",")
+	failed := len(result.FailedSessions) != 0
 	switch {
 	case result.Error != "":
 		resolution.Detail = "fanout_error:" + result.Error
-	case failed != "" && reached:
-		resolution.Detail = "fanout_partial_failure:" + failed
-	case failed != "":
-		resolution.Detail = "fanout_delivery_failed:" + failed
+	case failed && reached:
+		resolution.Detail = "fanout_partial_failure"
+	case failed:
+		resolution.Detail = "fanout_delivery_failed"
 	case !reached:
 		resolution.Detail = "fanout_no_targets"
 	}

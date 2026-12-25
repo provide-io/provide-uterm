@@ -27,20 +27,24 @@ type TermHubConfig struct {
 	BrowserControlRateLimitPerSec float64
 	RestAcquireRateLimitPerSec    float64
 	RestSendRateLimitPerSec       float64
-	WorkerToken                   *string
-	WorkerFrameOnInvalid          string
-	EventDequeMaxlen              int
-	ResumeStore                   ResumeTokenStore
-	ResumeTTLS                    float64
-	EventBus                      *EventBus
-	WSIdleTimeoutS                float64
-	PolicyGate                    PolicyGate
-	IdentityProvider              IdentityProvider
+	// WorkerToken is what a worker has to present; nil or blank is none.
+	WorkerToken *string
+	// AllowWorkersWithoutToken admits every worker while there is no WorkerToken.
+	// Whoever reaches such a hub can then answer for any session; without it the
+	// hub admits none.
+	AllowWorkersWithoutToken bool
+	WorkerFrameOnInvalid     string
+	EventDequeMaxlen         int
+	ResumeStore              ResumeTokenStore
+	ResumeTTLS               float64
+	EventBus                 *EventBus
+	WSIdleTimeoutS           float64
+	PolicyGate               PolicyGate
+	IdentityProvider         IdentityProvider
 	// DelegateRoles selects principal-role passthrough (Python default True).
 	// nil → true.
 	DelegateRoles              *bool
 	OutputPolicyGate           OutputPolicyGate
-	Redactor                   Redactor
 	BehavioralAuditGate        BehavioralAuditGate
 	BehavioralThresholds       BehavioralThresholds
 	BehavioralAuditIntervalS   float64
@@ -81,6 +85,12 @@ type TermHub struct {
 	Conn      *ConnectionManager
 	Presence  *PresenceManager
 
+	// MayDecide reports whether the approval routes would let the principal of a
+	// browser decide; nil lets nobody. An admin of the one session, by a share link
+	// say, is not one of them. Set it before the hub serves. It runs outside the
+	// lock.
+	MayDecide func(BrowserConn) bool
+
 	lock     *sync.Mutex
 	registry *WorkerRegistry
 	clock    Clock
@@ -101,6 +111,7 @@ type TermHub struct {
 	maxWorkers                    int
 	behavioralAuditIntervalS      float64
 	workerToken                   *string
+	allowWorkersWithoutToken      bool
 	delegateRoles                 bool
 
 	// Optional collaborators.
@@ -108,7 +119,6 @@ type TermHub struct {
 	resumeStore         ResumeTokenStore
 	policyGate          PolicyGate
 	outputPolicyGate    OutputPolicyGate
-	redactor            Redactor
 	behavioralAuditGate BehavioralAuditGate
 	behavioralThresh    BehavioralThresholds
 	telemetrySink       TelemetrySink
@@ -214,13 +224,13 @@ func NewTermHub(cfg TermHubConfig) *TermHub {
 		maxWorkers:                    clampMin(defInt(cfg.MaxWorkers, 10000), 1),
 		behavioralAuditIntervalS:      clampMinF(defF(cfg.BehavioralAuditIntervalS, 30), 1),
 		workerToken:                   cfg.WorkerToken,
+		allowWorkersWithoutToken:      cfg.AllowWorkersWithoutToken,
 		delegateRoles:                 delegate,
 
 		eventBus:            cfg.EventBus,
 		resumeStore:         cfg.ResumeStore,
 		policyGate:          policyGate,
 		outputPolicyGate:    cfg.OutputPolicyGate,
-		redactor:            cfg.Redactor,
 		behavioralAuditGate: auditGate,
 		behavioralThresh:    cfg.BehavioralThresholds,
 		telemetrySink:       cfg.TelemetrySink,

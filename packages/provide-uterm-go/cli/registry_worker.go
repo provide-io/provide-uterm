@@ -65,6 +65,9 @@ func (r *SessionRegistryImpl) newWorkerBridge(e *sessionEntry) *bridge.TermBridg
 		// The Go emulator decodes CP437 itself, so the bridge carries raw
 		// bytes through byte-faithfully rather than decoding them twice.
 		Encoding: "latin-1",
+		// A capture's screen is read only when somebody looks: the reference's
+		// connector sends what was printed and no screen.
+		ScreensOnRequest: isCapture(e.def),
 	}
 	cfg.Observer, cfg.RecordScreens = r.observerFor(e)
 	return bridge.New(cfg)
@@ -155,18 +158,6 @@ func (r *SessionRegistryImpl) syncHubInputMode(ctx context.Context, id, mode str
 		_, _ = h.ForceReleaseHijack(ctx, id)
 	}
 	_, _, _ = h.SetInputMode(ctx, id, mode)
-}
-
-// tellHubInputMode is syncHubInputMode without the release: the hub refuses to
-// open a session that somebody holds, and an update of its definition takes no
-// lease from anybody.
-func (r *SessionRegistryImpl) tellHubInputMode(ctx context.Context, id, mode string) {
-	r.mu.Lock()
-	h := r.hub
-	r.mu.Unlock()
-	if h != nil {
-		_, _, _ = h.SetInputMode(ctx, id, mode)
-	}
 }
 
 // WorkersAttached reports whether every auto_start session has both come up and

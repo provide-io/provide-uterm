@@ -23,6 +23,7 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
@@ -98,9 +99,6 @@ func (r *simpleRegistry) SetMode(context.Context, string, string) (*server.Sessi
 }
 func (r *simpleRegistry) AnalyzeSession(context.Context, string) (map[string]any, error) {
 	return map[string]any{}, nil
-}
-func (r *simpleRegistry) LastSnapshot(context.Context, string) (map[string]any, error) {
-	return nil, nil
 }
 func (r *simpleRegistry) AnnotateSession(_ context.Context, _ string, _ server.Annotation) (float64, int, error) {
 	return float64(time.Now().UnixNano()) / 1e9, 1, nil
@@ -235,8 +233,8 @@ func main() {
 
 func trim(s string, n int) string {
 	s = strings.ReplaceAll(s, "\n", " ")
-	if len(s) > n {
-		return s[:n] + "…"
+	if cut := screen.FirstChars(s, n); cut != s {
+		return cut + "…"
 	}
 	return s
 }

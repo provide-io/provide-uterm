@@ -18,7 +18,7 @@ use provide_uterm::server::{
     MemoryRegistry, ServerBuilder, ServerCore, WebhookOptions, WebhookRegistry,
 };
 use provide_uterm::serverauth::{
-    AuthError, AuthRequest, IdentityProvider, Principal, Resolver, Role,
+    AuthError, AuthRequest, Egress, IdentityProvider, Principal, Resolver, Role,
 };
 use provide_uterm::serverconfig::{
     ConfigValue, ConnectorTypes, SessionDefinition, UtermServerConfig,
@@ -57,7 +57,7 @@ fn server() -> &'static (Runtime, Router) {
         config.auth.api_keys_enabled = true;
         let core = ServerCore::new(&config, new_real_clock(), |_| {}).unwrap();
         let options = WebhookOptions {
-            resolver: Arc::new(Nowhere),
+            egress: Egress::direct(Arc::new(Nowhere)),
             ..WebhookOptions::for_server(&config, &core, Arc::new(MemStore::new()))
         };
         let webhooks = Arc::new(WebhookRegistry::new(core.hub.clone(), options));

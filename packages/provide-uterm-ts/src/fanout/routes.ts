@@ -21,10 +21,19 @@
  */
 
 import { PromptRegexError } from "../hub/index.ts";
+import { pyTake } from "../pycompat/index.ts";
+import { defaultRedactionRules, StreamRedactor } from "../redaction/index.ts";
 import type { AuthorizablePrincipal } from "../server/authorization.ts";
 import { FanOutGroupRejectedError } from "./controller.ts";
 import { type FanOutGroup, type FanOutResult, fanOutGroup } from "./models.ts";
-import { fieldsOf, groupFields, millisecondsField, textField, UnusableBodyError } from "./request-fields.ts";
+import {
+  fieldsOf,
+  groupFields,
+  LONGEST_GRANTEE,
+  millisecondsField,
+  textField,
+  UnusableBodyError,
+} from "./request-fields.ts";
 
 /** A request, as much of one as these handlers read. */
 export interface FanoutRequest {
@@ -117,8 +126,8 @@ export const FANOUT_ROUTE_PATHS: readonly string[] = [
 /** How much of a command reaches the audit record. */
 const AUDIT_COMMAND_CHARS = 120;
 
-/** How long a generated group identifier is. */
-const GROUP_ID_CHARS = 32;
+/** Every secret the server knows the look of, masked. */
+const REDACTOR = new StreamRedactor(defaultRedactionRules());
 
 /** Group defaults, applied when the body leaves a field out. */
 const DEFAULTS = {
@@ -129,13 +138,7 @@ const DEFAULTS = {
 
 /** A hex identifier, the shape the reference's `uuid4().hex` produces. */
 function randomId(): string {
-  let out = "";
-  while (out.length < GROUP_ID_CHARS) {
-    out += Math.floor(Math.random() * 0x10000)
-      .toString(16)
-      .padStart(4, "0");
-  }
-  return out.slice(0, GROUP_ID_CHARS);
+  return crypto.randomUUID().replaceAll("-", "");
 }
 
 /** A refusal, in the reference's shape. */
@@ -350,8 +353,9 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
         group_id: groupId,
         send_id: result.sendId,
         // The audit trail is not a transcript: a pasted script would bury the
-        // events either side of it.
-        command: data.slice(0, AUDIT_COMMAND_CHARS),
+        // events either side of it. Redacted whole: a cut could leave part of
+        // a secret that no rule knows.
+        command: pyTake(REDACTOR.redact(data), AUDIT_COMMAND_CHARS),
       });
       return {
         status: 200,
@@ -393,7 +397,7 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
       if (existing.createdBy !== principal) {
         return refusal(403, "only the group creator can grant access");
       }
-      const grantee = textField(fieldsOf(request.body), "grantee");
+      const grantee = textField(fieldsOf(request.body), "grantee", LONGEST_GRANTEE);
       await ctrl.grantAccess(groupId, grantee, principal);
       record("fanout.grant_access", principal, { group_id: groupId, grantee });
       return { status: 204, body: null };

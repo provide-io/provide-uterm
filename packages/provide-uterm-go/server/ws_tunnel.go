@@ -7,38 +7,36 @@ package server
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/json"
 	"net/http"
 
 	"github.com/coder/websocket"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
 )
 
 // registerTunnelWS wires GET/WS /tunnel/{worker_id} — binary tunnel protocol
 // (Python tunnel/fastapi_routes.register_tunnel_routes).
-func (s *Server) registerTunnelWS(mux *http.ServeMux) {
+func (s *Server) registerTunnelWS(mux *routetable.Table) {
 	mux.HandleFunc("/tunnel/{worker_id}", s.handleTunnelWS)
 }
 
 // tunnelWorkerAuthorized reports whether the caller of r may be workerID's
 // tunnel agent: it holds the server's worker token or, while that is live, the
-// worker token the tunnel was created with. A tunnel with neither is open to
-// signed-in callers only. Port of resolve_tunnel_ws_worker_principal and the
+// worker token the tunnel was created with. A tunnel without a token of its own
+// takes whom the hub takes as a worker. Port of resolve_tunnel_ws_worker_principal and the
 // check in tunnel/fastapi_routes.ws_tunnel.
 func (s *Server) tunnelWorkerAuthorized(r *http.Request, workerID string) bool {
 	provided := bearerToken(r)
-	global := s.deps.Hub.WorkerToken()
-	if global != nil && provided != "" && subtle.ConstantTimeCompare([]byte(provided), []byte(*global)) == 1 {
-		return true
+	entry, ok := s.deps.TunnelStore.GetToken(workerID)
+	if !ok {
+		return s.deps.Hub.AdmitsWorker(provided)
 	}
-	if entry, ok := s.deps.TunnelStore.GetToken(workerID); ok {
-		return s.tunnelTokensLive(r, workerID, entry) && tunnel.VerifyToken(provided, entry.WorkerTokenHash)
-	}
-	return global == nil && !isAnonymous(s.resolvePrincipal(r))
+	return s.deps.Hub.IsWorkerToken(provided) ||
+		s.tunnelTokensLive(r, workerID, entry) && tunnel.VerifyToken(provided, entry.WorkerTokenHash)
 }
 
 // handleTunnelWS accepts a tunnel agent, registers it as the worker, and fans
@@ -117,7 +115,7 @@ func (s *Server) tunnelRecvLoop(ctx context.Context, conn *websocket.Conn, worke
 			continue
 		}
 		if frame.IsControl() {
-			s.handleTunnelControl(bg, workerID, frame.Payload)
+			s.handleTunnelControl(bg, workerID, wc, frame.Payload)
 			continue
 		}
 		if frame.Channel == tunnelclient.ChannelHTTP {
@@ -146,7 +144,7 @@ func (s *Server) tunnelRecvLoop(ctx context.Context, conn *websocket.Conn, worke
 	}
 }
 
-func (s *Server) handleTunnelControl(ctx context.Context, workerID string, payload []byte) {
+func (s *Server) handleTunnelControl(ctx context.Context, workerID string, wc *tunnelWorkerConn, payload []byte) {
 	msg, err := tunnelclient.DecodeControl(payload)
 	if err != nil {
 		return
@@ -159,10 +157,12 @@ func (s *Server) handleTunnelControl(ctx context.Context, workerID string, paylo
 			_, _ = s.deps.Hub.SetWorkerHello(ctx, workerID, mode, nil)
 		}
 	case "snapshot":
-		screen, _ := msg["screen"].(string)
-		snap := map[string]any{"type": "snapshot", "screen": screen, "ts": s.clock.Wall()}
-		s.deps.Hub.UpdateLastSnapshot(ctx, workerID, snap)
-		_ = s.deps.Hub.Broadcast(ctx, workerID, snap)
+		snapshot, err := buildWorkerFrame(msg, s.clock.Wall())
+		if err != nil {
+			s.logger.Warn("tunnel_bad_snapshot", "worker_id", workerID, "error", err)
+			return
+		}
+		s.showSnapshot(ctx, workerID, wc, snapshot)
 	}
 }
 

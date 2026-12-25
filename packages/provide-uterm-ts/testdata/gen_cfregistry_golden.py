@@ -22,9 +22,15 @@ same document, because a Durable Object needs them to bootstrap a tunnel.
 Listing sessions must not hand them out — during an invite window that would
 be a long-lived credential in an unauthenticated-ish list response.
 
+**Only a description is written as one.** What the session is and who may see
+it goes along if whoever created the session said so. An object that did not
+learn it writes its state alone, and an entry without a visibility is listed as
+private and nobody's.
+
 Everything degrades rather than raising. KV is a network call: a status write
 that failed because the store was briefly unreachable must not take the
-session down with it, and a corrupt entry must not break the whole listing.
+session down with it, and a corrupt entry must not break the whole listing. An
+entry that cannot be read is not written over, since it may hold credentials.
 
 Usage (from the repository root)::
 
@@ -147,6 +153,7 @@ async def _record_updates() -> list[dict[str, Any]]:
             },
         ),
         ("an empty meta", {}, {"connected": True, "meta": {}}),
+        ("a meta that nobody described", {}, {"connected": True, "meta": {"display_name": "w1", "owner": None}}),
         (
             "a meta whose fields are empty",
             {},
@@ -197,7 +204,7 @@ async def _record_degradation() -> dict[str, Any]:
 
     return {
         "put_failure_is_silent": True,
-        "get_failure_still_writes": json.loads(get_fails.data["session:w1"]),
+        "get_failure_writes_nothing": get_fails.data == {},
         "delete_failure_is_silent": True,
         "corrupt_entry_is_replaced": json.loads(corrupt.data["session:w1"]),
         "non_object_entry_is_replaced": json.loads(not_an_object.data["session:w1"]),

@@ -121,7 +121,8 @@ func TestAppendEventEnqueuesToBus(t *testing.T) {
 	defer remove()
 	_, _ = h.Router.AppendEvent(bg(), "w1", "term", map[string]any{"data": "x"})
 	select {
-	case ev := <-sub.Queue:
+	case <-sub.Ready():
+		ev := sub.Take()
 		mustEqual(t, ev["type"], "term", "event delivered to bus subscriber")
 	default:
 		t.Fatal("event not enqueued to bus")
@@ -139,17 +140,6 @@ func TestHijackStateMsgForRestLease(t *testing.T) {
 	mustTrue(t, frame.Hijacked, "rest hijack reflected")
 	mustEqual(t, *frame.Owner, "other", "rest owner is other")
 	mustEqual(t, *frame.LeaseExpiresAt, 5100.0, "rest lease mono->wall")
-}
-
-func TestRedactSnapshotNoRedactorWithRules(t *testing.T) {
-	h, _ := newTestHub(t, func(c *TermHubConfig) {
-		c.OutputPolicyGate = staticOutputGate{rules: []RedactionRule{{Pattern: "x"}}}
-		// No Redactor wired.
-	})
-	snap := map[string]any{"screen": "raw"}
-	out, err := h.Router.RedactSnapshotForRecipient(bg(), "w1", snap, newBrowserWS("r"))
-	mustEqual(t, err, nil, "no err")
-	mustEqual(t, out["screen"], "raw", "rules but no redactor -> unchanged (documented deviation)")
 }
 
 func TestGetRecentEventsFewerThanLimit(t *testing.T) {

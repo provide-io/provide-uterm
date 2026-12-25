@@ -70,11 +70,6 @@ type captureBridgeConnector interface {
 	ReadFrame(ctx context.Context) (pty.CaptureFrame, error)
 }
 
-// defaultNewTunnel builds the real tunnel client. Overridable per-bridge for tests.
-func defaultNewTunnel(wsURL, token string) tunnelConn {
-	return tunnelclient.NewClient(wsURL, token)
-}
-
 // PamTunnelBridge connects a local PTY or capture connector to a CF DO tunnel.
 // Port of PamTunnelBridge.
 type PamTunnelBridge struct {
@@ -91,14 +86,17 @@ type PamTunnelBridge struct {
 }
 
 // NewPamTunnelBridge builds a bridge for a connector. Nothing is dialled until
-// Start. Port of PamTunnelBridge.__init__.
-func NewPamTunnelBridge(wsURL, token string, connector any, logger loggerLike) *PamTunnelBridge {
+// Start, and then only what guard allows: wsURL is what the relay answered. Port
+// of PamTunnelBridge.__init__.
+func NewPamTunnelBridge(wsURL, token string, connector any, guard *egress.Guard, logger loggerLike) *PamTunnelBridge {
 	return &PamTunnelBridge{
 		wsURL:     wsURL,
 		token:     token,
 		connector: connector,
 		logger:    logger,
-		newTunnel: defaultNewTunnel,
+		newTunnel: func(wsURL, token string) tunnelConn {
+			return tunnelclient.NewGuardedClient(wsURL, token, guard)
+		},
 	}
 }
 
@@ -287,14 +285,13 @@ func (p *PamIntegration) createRelayTunnel(ctx context.Context, sessionID, displ
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+*p.cfg.RelayToken)
-	resp, err := p.client.Do(req)
+	answer, err := p.client.Exchange(req)
 	if err != nil {
 		p.logger.Warn("create_relay_tunnel_failed", "url", egress.DisplayURL(url), "error", egress.ErrorText(err))
 		return "", "", err
 	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode >= http.StatusBadRequest {
-		err := fmt.Errorf("relay tunnel provisioning returned status %d", resp.StatusCode)
+	if answer.Status >= http.StatusBadRequest {
+		err := fmt.Errorf("relay tunnel provisioning returned status %d", answer.Status)
 		p.logger.Warn("create_relay_tunnel_failed", "url", egress.DisplayURL(url), "error", egress.ErrorText(err))
 		return "", "", err
 	}
@@ -302,7 +299,7 @@ func (p *PamIntegration) createRelayTunnel(ctx context.Context, sessionID, displ
 		WorkerToken string `json:"worker_token"`
 		WSEndpoint  string `json:"ws_endpoint"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
+	if err := json.Unmarshal(answer.Body, &parsed); err != nil {
 		p.logger.Warn("create_relay_tunnel_failed", "url", egress.DisplayURL(url), "error", egress.ErrorText(err))
 		return "", "", err
 	}
@@ -323,7 +320,7 @@ func (p *PamIntegration) provisionTunnel(ctx context.Context, ev pty.PamEvent, s
 	if connector == nil {
 		return
 	}
-	bridge := NewPamTunnelBridge(wsEndpoint, workerToken, connector, p.logger)
+	bridge := NewPamTunnelBridge(wsEndpoint, workerToken, connector, p.guard, p.logger)
 	if p.newTunnel != nil {
 		bridge.newTunnel = p.newTunnel
 	}

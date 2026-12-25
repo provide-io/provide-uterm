@@ -47,6 +47,8 @@ public static class ConfigLoader
 
         cfg.Unserved = SettingReader.Read(model);
         Apply(cfg, model);
+        // Meant from where the file is: the server is started from wherever its operator is.
+        cfg.Recording.Directory = Path.GetFullPath(cfg.Recording.Directory, Path.GetDirectoryName(Path.GetFullPath(path))!);
         cfg.Server.DerivePublicBaseUrl();
         return cfg;
     }
@@ -60,6 +62,7 @@ public static class ConfigLoader
         Take<double>(root, "browser_rate_limit_per_sec", v => cfg.BrowserRateLimitPerSec = v);
         Take<double>(root, "rest_acquire_rate_limit_per_sec", v => cfg.RestAcquireRateLimitPerSec = v);
         Take<double>(root, "rest_send_rate_limit_per_sec", v => cfg.RestSendRateLimitPerSec = v);
+        Take<string>(root, "worker_frame_on_invalid", v => cfg.WorkerFrameOnInvalid = v);
         Take<long>(root, "max_workers", v => cfg.MaxWorkers = Clamped(v));
         Take<long>(root, "max_connections_per_principal", v => cfg.MaxConnectionsPerPrincipal = Clamped(v));
         Take<bool>(root, "fanout_allow_unknown_members", v => cfg.FanoutAllowUnknownMembers = v);
@@ -74,6 +77,12 @@ public static class ConfigLoader
         {
             Take<string>(t, "backend", v => cfg.ControlPlane.Backend = v);
             Take<string>(t, "database_url", v => cfg.ControlPlane.DatabaseUrl = v);
+            Take<long>(t, "reap_interval_s", v => cfg.ControlPlane.ReapIntervalS = v);
+        });
+        Take<TomlTable>(root, "audit", t =>
+        {
+            Take<bool>(t, "chain_enabled", v => cfg.Audit.ChainEnabled = v);
+            Take<string>(t, "chain_file", v => cfg.Audit.ChainFile = v);
         });
         Take<TomlTable>(root, "security", t => ApplySecurity(cfg.Security, t));
         Take<TomlTable>(root, "governance", t => ApplyGovernance(cfg.Governance, t));
@@ -124,6 +133,7 @@ public static class ConfigLoader
         Take<bool>(t, "enabled_by_default", v => r.EnabledByDefault = v);
         Take<string>(t, "directory", v => r.Directory = v);
         Take<long>(t, "max_bytes", v => r.MaxBytes = v);
+        Take<long>(t, "retention_s", v => r.RetentionS = v);
         Take<string>(t, "control_channel_mode", v => r.ControlChannelMode = v);
         Take<bool>(t, "redact_sensitive", v => r.RedactSensitive = v);
         Take<string>(t, "store_type", v => r.StoreType = v);

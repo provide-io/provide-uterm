@@ -12,33 +12,42 @@ import (
 	"os"
 	"os/exec"
 	"sync"
+	"syscall"
 	"time"
 
-	"github.com/creack/pty"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/processgroup"
+	uptty "github.com/provide-io/provide-uterm/packages/provide-uterm-go/pty"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/ptychild"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
 )
 
 // PTYTransport spawns a local command in a freshly-allocated pseudo-terminal and
 // exposes it as a transports.ConnectionTransport, so the shell connector can
 // reuse the same TransportSession machinery as the network connectors. It is
-// backed by github.com/creack/pty (the openpty/fork/setsid/TIOCSCTTY dance,
-// portable across macOS and Linux) and follows the channel-based Receive design
+// backed by the ptychild package and follows the channel-based Receive design
 // of SSHTransport so a parked reader never leaks on Disconnect.
 //
-// Deviation from Python: there is no PTY connector in the Python server (its
-// ShellSessionConnector is an in-memory reference). This transport is the Go
-// mechanism that makes the shell connector a real local terminal.
+// Deviation from Python: its ShellSessionConnector is an in-memory reference.
+// This transport is the Go mechanism that makes the shell connector a real local
+// terminal. The pty connector uses it with a spawn of its own.
 type PTYTransport struct {
-	command []string
+	command   []string
+	sessionID string    // names the session in the log
+	spawn     spawnFunc // nil runs command
 
 	mu      sync.Mutex
-	master  *os.File
-	cmd     *exec.Cmd
+	master  io.ReadWriteCloser
+	stop    func()
 	rxCh    chan []byte
 	closed  chan struct{} // closed by readLoop when the PTY ends
 	quit    chan struct{} // closed by Disconnect to unblock a parked readLoop
 	remnant []byte
 }
+
+// spawnFunc starts a program in a terminal of that size. It returns the program's
+// end of the terminal, whose reads fail when the program has ended, and what ends
+// it.
+type spawnFunc func(ctx context.Context, cols, rows int) (master io.ReadWriteCloser, stop func(), err error)
 
 var _ transports.ConnectionTransport = (*PTYTransport)(nil)
 
@@ -62,7 +71,7 @@ func (t *PTYTransport) resolveCommand() []string {
 
 // Connect spawns the command in a new PTY and starts the reader. host/port are
 // ignored (there is no network peer); opts.Cols/Rows size the PTY.
-func (t *PTYTransport) Connect(_ context.Context, _ string, _ int, opts transports.ConnectOptions) error {
+func (t *PTYTransport) Connect(ctx context.Context, _ string, _ int, opts transports.ConnectOptions) error {
 	cols, rows := opts.Cols, opts.Rows
 	if cols <= 0 {
 		cols = transports.DefaultCols
@@ -70,17 +79,18 @@ func (t *PTYTransport) Connect(_ context.Context, _ string, _ int, opts transpor
 	if rows <= 0 {
 		rows = transports.DefaultRows
 	}
-	argv := t.resolveCommand()
-	c := exec.Command(argv[0], argv[1:]...) //nolint:gosec // operator-chosen command, by design
-	master, err := pty.Start(c)
+	spawn := t.spawn
+	if spawn == nil {
+		spawn = t.spawnCommand
+	}
+	master, stop, err := spawn(ctx, cols, rows)
 	if err != nil {
 		return fmt.Errorf("pty start: %w", err)
 	}
-	_ = pty.Setsize(master, &pty.Winsize{Rows: uint16(rows), Cols: uint16(cols)}) //nolint:gosec // sizes fit uint16
 
 	t.mu.Lock()
 	t.master = master
-	t.cmd = c
+	t.stop = stop
 	t.rxCh = make(chan []byte)
 	t.closed = make(chan struct{})
 	t.quit = make(chan struct{})
@@ -90,6 +100,27 @@ func (t *PTYTransport) Connect(_ context.Context, _ string, _ int, opts transpor
 
 	go t.readLoop(master, rxCh, closed, quit)
 	return nil
+}
+
+// spawnCommand runs the transport's command as this process's own user.
+func (t *PTYTransport) spawnCommand(_ context.Context, cols, rows int) (io.ReadWriteCloser, func(), error) {
+	argv := t.resolveCommand()
+	c := exec.Command(argv[0], argv[1:]...) //nolint:gosec // operator-chosen command, by design
+	c.Env = uptty.Environment{}.Of(os.Environ())
+	master, err := ptychild.Start(c, func(terminal *os.File) error {
+		return ptychild.Size(terminal, cols, rows)
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return programTerminal{master, uptty.NewKeyboard(master, t.sessionID, nil)}, func() {
+		// Not reaped, the child keeps its number, so the signal cannot stray. It
+		// leads its session, so the group is its own.
+		_ = processgroup.Signal(c.Process.Pid, syscall.SIGKILL)
+		_ = c.Process.Kill()
+		_ = c.Wait()
+		processgroup.KillTheRest(c.Process.Pid)
+	}, nil
 }
 
 // readLoop pumps PTY master output into rxCh until EOF/error or Disconnect.
@@ -113,14 +144,14 @@ func (t *PTYTransport) readLoop(master io.Reader, rxCh chan []byte, closed, quit
 	}
 }
 
-// Disconnect closes the PTY master and reaps the child. Idempotent.
+// Disconnect closes the PTY master and ends the program. Idempotent.
 func (t *PTYTransport) Disconnect(_ context.Context) error {
 	t.mu.Lock()
 	master := t.master
-	cmd := t.cmd
+	stop := t.stop
 	quit := t.quit
 	t.master = nil
-	t.cmd = nil
+	t.stop = nil
 	t.quit = nil
 	t.mu.Unlock()
 
@@ -130,9 +161,8 @@ func (t *PTYTransport) Disconnect(_ context.Context) error {
 	if master != nil {
 		_ = master.Close()
 	}
-	if cmd != nil && cmd.Process != nil {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
+	if stop != nil {
+		stop()
 	}
 	return nil
 }

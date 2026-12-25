@@ -37,6 +37,7 @@ async def test_public_session_viewer_cannot_register_webhook(monkeypatch: pytest
         meta={"visibility": "public", "owner": "owner-1"},
         browser_role_for_request=_role,
         browser_subject_for_request=_subject,
+        may_read_session=AsyncMock(return_value=True),
         request_json=AsyncMock(return_value={"url": "https://example.com/hook"}),
     )
 
@@ -49,7 +50,7 @@ async def test_public_session_viewer_cannot_register_webhook(monkeypatch: pytest
     )
     # Avoid CSRF block
     monkeypatch.setattr(
-        "provide.uterm.cloudflare.api.http_routes._dispatch._is_cross_site",
+        "provide.uterm.cloudflare.api.http_routes._dispatch.is_cross_site",
         lambda *_a, **_k: False,
     )
     resp = await route_http(runtime, req)

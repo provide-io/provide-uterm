@@ -126,6 +126,9 @@ interface RawSocket {
   close(code?: number, reason?: string): void;
 }
 
+/** What a close frame has room for: its 125 bytes, less the two of the code. */
+const CLOSE_REASON_BYTES = 123;
+
 /** Adapt a socket to the pull-based shape the rest of the port reads. */
 function connectionFor(
   socket: RawSocket,
@@ -156,7 +159,10 @@ function connectionFor(
       socket.send(data);
     },
     close(code?: number, reason?: string): void {
-      socket.close(code, reason);
+      // A longer reason is not sent at all, and leaves the connection open.
+      // Cut between two characters.
+      const { read } = new TextEncoder().encodeInto(reason ?? "", new Uint8Array(CLOSE_REASON_BYTES));
+      socket.close(code, reason?.slice(0, read));
     },
     async receive(): Promise<string | Uint8Array | undefined> {
       while (pending.length === 0 && !ended) {

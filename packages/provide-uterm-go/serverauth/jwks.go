@@ -18,6 +18,7 @@ import (
 	"math"
 	"math/big"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -41,6 +42,7 @@ type jwkKey struct {
 	Kty string `json:"kty"`
 	Kid string `json:"kid"`
 	Use string `json:"use"`
+	Alg any    `json:"alg"`
 	N   string `json:"n"`
 	E   string `json:"e"`
 	K   string `json:"k"`
@@ -134,15 +136,15 @@ func (s *keySet) fetch(ctx context.Context) (map[string]any, error) {
 	if err != nil {
 		return nil, errors.New(egress.ErrorText(err)) // the set's URL may hold a password
 	}
-	status, body, err := s.client.Exchange(req)
+	answer, err := s.client.Exchange(req)
 	if err != nil {
 		return nil, errors.New(egress.ErrorText(err))
 	}
-	if status != http.StatusOK {
-		return nil, fmt.Errorf("JWKS fetch failed: status %d", status)
+	if answer.Status != http.StatusOK {
+		return nil, fmt.Errorf("JWKS fetch failed: status %d", answer.Status)
 	}
 	var set jwkSet
-	if err := json.Unmarshal(body, &set); err != nil {
+	if err := json.Unmarshal(answer.Body, &set); err != nil {
 		return nil, err
 	}
 	out := map[string]any{}
@@ -160,9 +162,24 @@ func (s *keySet) fetch(ctx context.Context) (map[string]any, error) {
 	return out, nil
 }
 
+// algorithms are those that a key of each type can say it is for.
+var algorithms = map[string][]string{
+	"RSA": {"RS256", "RS384", "RS512", "PS256", "PS384", "PS512"},
+	"oct": {"HS256", "HS384", "HS512"},
+	"EC":  {"ES256", "ES384", "ES512", "ES521"},
+	"OKP": {"EdDSA"},
+}
+
 // key returns what k verifies with. Its type is what keeps it to its own kind of
 // signature: only bytes verify an HMAC, and nothing else.
+//
+// The reference also has Ed448 keys and, for ES256K, those on secp256k1. Neither
+// the standard library nor golang-jwt does, so tokens signed with them are
+// refused, and no other algorithm stands in for one.
 func (k jwkKey) key() (any, error) {
+	if alg, _ := k.Alg.(string); k.Alg != nil && k.Alg != "" && !slices.Contains(algorithms[k.Kty], alg) {
+		return nil, fmt.Errorf("a key of the type %q is for no algorithm %v", k.Kty, k.Alg)
+	}
 	switch k.Kty {
 	case "RSA":
 		return rsaFromJWK(k)

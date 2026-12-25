@@ -136,3 +136,35 @@ func TestWSBrowserFanoutSendRequiresGlobalAdminWithoutWorkerInput(t *testing.T) 
 		})
 	}
 }
+
+// A group or a command that is no text is refused, and nothing is looked up or
+// sent; one that is missing is an empty one, which nobody has.
+func TestWSBrowserFanoutSendTakesOnlyText(t *testing.T) {
+	d := newDashboard(t, nil)
+	if _, err := d.srv.fanout.CreateGroup(&fanout.Group{
+		GroupID: "grp", Name: "g", WorkerIDs: []string{"wx"},
+		Mode: "parallel", QuiesceMS: 20, MaxResponseMS: 50, DivergenceThreshold: 0.8,
+	}, "admin1"); err != nil {
+		t.Fatal(err)
+	}
+	browser := func() *browserClient { // a new one each time: what one may send is limited
+		b := d.browser("admin1")
+		b.waitFrame(t, "presence_sync", 5*time.Second)
+		return b
+	}
+	for _, value := range []any{nil, 5, true, []any{"grp"}, map[string]any{"a": "grp"}} {
+		b := browser()
+		for field, msg := range map[string]map[string]any{
+			"group_id": {"type": "fanout_send", "group_id": value, "data": value},
+			"data":     {"type": "fanout_send", "group_id": "grp", "data": value},
+		} {
+			said, last := d.does(b, msg)
+			if len(said) != 1 || last["type"] != "error" || last["message"] != field+" must be a string" {
+				t.Errorf("%v: %v, %v", msg, said, last)
+			}
+		}
+	}
+	if said, _ := d.does(browser(), map[string]any{"type": "fanout_send", "data": "id\n"}); len(said) != 0 {
+		t.Errorf("without a group: %v", said)
+	}
+}

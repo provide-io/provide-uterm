@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,6 +29,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/graphical"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
@@ -134,6 +136,7 @@ type Server struct {
 	clock   hub.Clock
 	logger  *slog.Logger
 	handler http.Handler
+	routes  *routetable.Table
 
 	// ui renders the HTML dashboard/session pages, caching the built-frontend
 	// Vite + vanilla manifests. Built in registerPageRoutes from deps.FrontendDir.
@@ -179,6 +182,9 @@ type Server struct {
 	// relay webhook announcers (port of provide.uterm.server.egress). Always
 	// constructed with the default (real DNS) resolver + the server clock.
 	egress *EgressGuard
+
+	// sharePatterns are the paths that a session's share cookie is good for.
+	sharePatterns []*regexp.Regexp
 }
 
 // fanoutAuthorizer adapts the server's current registry and authorization
@@ -249,7 +255,10 @@ func New(deps Deps) (*Server, error) {
 		clock:     deps.Clock,
 		logger:    deps.Logger,
 		startTime: deps.Clock.Wall(),
+
+		sharePatterns: shareSessionPatterns(&deps.Config.UI),
 	}
+	deps.Hub.MayDecide = s.mayDecide
 	s.computeAllowedOrigins()
 	policy, _ := deps.Hub.PolicyGate().(fanout.PolicyGate)
 	if policy == nil && configured(deps.Config.Governance.PolicyWebhookURL) {
@@ -288,7 +297,8 @@ func (s *Server) computeAllowedOrigins() {
 // middleware chain (outermost → innermost: request-logging/metrics, security
 // headers, CORS/origin).
 func (s *Server) buildHandler() http.Handler {
-	mux := http.NewServeMux()
+	mux := routetable.New()
+	s.routes = mux
 	s.registerHealthRoutes(mux)
 	s.registerAPIRoutes(mux)
 	s.registerSessionRoutes(mux)
@@ -304,7 +314,7 @@ func (s *Server) buildHandler() http.Handler {
 	s.registerFanoutRoutes(mux)
 	s.registerWSRoutes(mux)
 	s.registerPageRoutes(mux)
-	return s.requestLogging(s.securityHeaders(s.corsAndOrigin(routeFallback(mux))))
+	return s.requestLogging(s.securityHeaders(s.corsAndOrigin(routeFallback(mux.ServeMux))))
 }
 
 // Handler returns the fully-wrapped HTTP handler for in-process testing via

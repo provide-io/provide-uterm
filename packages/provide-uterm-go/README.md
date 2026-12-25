@@ -69,6 +69,9 @@ Highlights:
 - platform `manager` (agent-fleet External Management Tier) → `manager`
   (+ `cmd/uterm-manager` binary)
 - platform `pty` (+ `pam.py` / `pam_listener.py`) → `pty`
+- (Go only) `routetable`: the mux that lists its routes, so that a test can ask each one
+  without credentials (`server/public_routes_test.go`, `manager/public_routes_test.go`)
+- (Go only) `processgroup`: ends a child together with everybody in its process group
 - `provide-uterm-annotation` package → `annotation`
 - `cli` + `server/cli` → `cli` (logic) + `cmd/uterm` / `cmd/uterm-mcp` /
   `cmd/uterm-manager` (binaries)
@@ -116,6 +119,10 @@ setting in it what this server does:
 A name that the schema does not define and a value of the wrong type stop the
 server too. A setting that is new in the schema fails a test until the table
 says what becomes of it.
+
+Of the token signatures that `auth.jwt_algorithms` can name, ES256K and EdDSA
+with an Ed448 key verify nothing: no library this uses has them, so a token
+signed with one is refused.
 
 ## Dependencies
 

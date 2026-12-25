@@ -11,12 +11,11 @@ import (
 	"net"
 	"os"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 )
 
-// chmodSocket tightens a freshly bound socket's mode (os.Chmod). A variable
+// chmodSocket sets a freshly bound socket's mode (os.Chmod). A variable
 // only so a test can fail it: on a socket this process just created, the chmod
 // cannot be made to fail from outside.
 var chmodSocket = os.Chmod
@@ -61,23 +60,46 @@ func removeStaleSocket(path string) {
 	}
 }
 
-// bindUmaskMu serialises every umask set, bind and restore in this package.
-// The umask is process-wide: two binds running at once interleave, the second
-// reading the first's bind umask as the one to restore, and leave it behind
-// for every file the process creates afterwards. At a capture mode of 0o660
-// that is 0o117, wider than a service's 0o077 in the group bits. Port of the
-// reference's synchronous bind, which its single-threaded event loop makes
-// atomic. A file another goroutine creates inside the window still sees the
-// bind's umask, which is why the window is the bind call alone.
-var bindUmaskMu sync.Mutex
+// newSocket is syscall.Socket, a variable for a test that has none left.
+var newSocket = syscall.Socket
 
-// listenUnderUmask listens on the Unix socket at path, bound under mask and
-// with the previous umask restored before it returns.
-func listenUnderUmask(path string, mask int) (net.Listener, error) {
-	bindUmaskMu.Lock()
-	defer bindUmaskMu.Unlock()
-	prev := umaskSet(mask)
-	ln, err := net.Listen("unix", path)
-	umaskSet(prev)
-	return ln, err
+// listenWithMode listens on the Unix socket at path so that nobody whom mode
+// does not let can ever connect.
+//
+// The mode is set between bind and listen: until it listens, a socket refuses
+// every connection, whatever its permissions. A umask would set it with the bind,
+// but is the whole process's: a directory that another goroutine makes at that
+// moment could not be entered, and a child started then would keep it for life.
+// Port of socket_utils.bind_with_mode.
+func listenWithMode(path string, mode os.FileMode) (net.Listener, error) {
+	failed := func(err error) error {
+		return &net.OpError{Op: "listen", Net: "unix", Addr: &net.UnixAddr{Name: path, Net: "unix"}, Err: err}
+	}
+	syscall.ForkLock.RLock()
+	fd, err := newSocket(syscall.AF_UNIX, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		syscall.ForkLock.RUnlock()
+		return nil, failed(os.NewSyscallError("socket", err))
+	}
+	syscall.CloseOnExec(fd)
+	syscall.ForkLock.RUnlock()
+	socket := os.NewFile(uintptr(fd), path)
+	defer func() { _ = socket.Close() }() // the listener has its own
+	if err := syscall.Bind(fd, &syscall.SockaddrUnix{Name: path}); err != nil {
+		return nil, failed(os.NewSyscallError("bind", err))
+	}
+	var ln net.Listener
+	err = chmodSocket(path, mode)
+	if err == nil {
+		err = os.NewSyscallError("listen", syscall.Listen(fd, syscall.SOMAXCONN))
+	}
+	if err == nil {
+		ln, err = net.FileListener(socket)
+	}
+	if err != nil {
+		_ = os.Remove(path)
+		return nil, failed(err)
+	}
+	ln.(*net.UnixListener).SetUnlinkOnClose(true)
+	return ln, nil
 }

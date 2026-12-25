@@ -76,7 +76,7 @@ func TestExchangeTimesOutAsAWhole(t *testing.T) {
 	}
 	synctest.Test(t, func(t *testing.T) {
 		started := time.Now()
-		_, _, err := NewGuard(slow, nil).WebhookClient(time.Second).Exchange(get(t.Context(), t, "http://hook.example/in"))
+		_, err := NewGuard(slow, nil).WebhookClient(time.Second).Exchange(get(t.Context(), t, "http://hook.example/in"))
 		if waited := time.Since(started); err == nil || waited != time.Second {
 			t.Errorf("%v after %v", err, waited)
 		}
@@ -95,10 +95,10 @@ func TestExchangeReadsNoCompressedAnswer(t *testing.T) {
 			}
 			_, _ = w.Write([]byte("{}"))
 		}))
-		status, body, err := NewGuard(nil, nil).WebhookClient(time.Minute).Exchange(get(t.Context(), t, server.URL))
+		answer, err := NewGuard(nil, nil).WebhookClient(time.Minute).Exchange(get(t.Context(), t, server.URL))
 		server.Close()
-		if (err != nil) != refused || !refused && (status != http.StatusOK || string(body) != "{}") {
-			t.Errorf("%q: %d %q %v", encoding, status, body, err)
+		if (err != nil) != refused || !refused && (answer.Status != http.StatusOK || string(answer.Body) != "{}") {
+			t.Errorf("%q: %d %q %v", encoding, answer.Status, answer.Body, err)
 		}
 	}
 }
@@ -118,10 +118,10 @@ func TestExchangeReadsAWholeAnswerOrNone(t *testing.T) {
 			w.Header().Set("Content-Length", strconv.Itoa(tc.promised))
 			_, _ = w.Write(make([]byte, tc.sent))
 		}))
-		_, body, err := NewGuard(nil, nil).WebhookClient(time.Minute).Exchange(get(t.Context(), t, server.URL))
+		answer, err := NewGuard(nil, nil).WebhookClient(time.Minute).Exchange(get(t.Context(), t, server.URL))
 		server.Close()
-		if (err == nil) != tc.read || tc.read && len(body) != tc.sent {
-			t.Errorf("%d of %d bytes: read %d, %v", tc.sent, tc.promised, len(body), err)
+		if (err == nil) != tc.read || tc.read && len(answer.Body) != tc.sent {
+			t.Errorf("%d of %d bytes: read %d, %v", tc.sent, tc.promised, len(answer.Body), err)
 		}
 	}
 }

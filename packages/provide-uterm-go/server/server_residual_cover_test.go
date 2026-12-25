@@ -71,16 +71,13 @@ func (s *msgSink) seen(msg string) bool {
 	}
 }
 
-func TestControlMsgAndPromptIDHelpers(t *testing.T) {
+func TestControlMsg(t *testing.T) {
 	m := controlMsg("pause", "op", 30, 1.5, "h-1")
 	if m["hijack_id"] != "h-1" || m["action"] != "pause" {
 		t.Fatalf("controlMsg = %v", m)
 	}
 	if _, ok := controlMsg("step", "op", 0, 1, "")["hijack_id"]; ok {
 		t.Fatal("empty hijack id must be omitted")
-	}
-	if got := extractPromptID(map[string]any{"prompt_detected": map[string]any{"prompt_id": ""}}); got != nil {
-		t.Fatalf("empty prompt id = %v, want nil", got)
 	}
 }
 

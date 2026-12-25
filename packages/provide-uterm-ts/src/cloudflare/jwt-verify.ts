@@ -238,7 +238,12 @@ export async function requestJwks(url: string): Promise<unknown> {
     if (response.status !== 200) {
       throw new JwtValidationError(`JWKS fetch failed: ${response.status}`);
     }
-    return JSON.parse(await readAnswer(response)) as unknown;
+    const answer: unknown = JSON.parse(await readAnswer(response));
+    // A key set is an object; anything else must not replace the one held.
+    if (typeof answer !== "object" || answer === null || Array.isArray(answer)) {
+      throw new JwtValidationError("JWKS fetch failed: the answer is no key set");
+    }
+    return answer;
   } catch (error) {
     if (error instanceof JwtValidationError) {
       throw error;

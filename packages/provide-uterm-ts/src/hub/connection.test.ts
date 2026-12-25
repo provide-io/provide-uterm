@@ -350,6 +350,10 @@ describe("a hello against a decided input mode", () => {
 
     expect(manager.setWorkerHello("w1", "hijack")).toBe(true);
     expect(hub.registry.get("w1")?.inputMode).toBe("hijack");
+    // Which retires the decision: the mode is the worker's now, so it may go
+    // back to what it and the operator both asked for.
+    expect(manager.setWorkerHello("w1", "open")).toBe(true);
+    expect(hub.registry.get("w1")?.inputMode).toBe("open");
   });
 
   it("does not treat agreement with a decided open as a downgrade", () => {
@@ -360,6 +364,7 @@ describe("a hello against a decided input mode", () => {
     state.inputModeSetByOperator = true;
 
     expect(manager.setWorkerHello("w1", "open")).toBe(true);
+    expect(state.inputModeSetByOperator).toBe(true);
   });
 
   it("holds the decision across repeated reconnects", () => {

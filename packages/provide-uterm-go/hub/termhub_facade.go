@@ -53,6 +53,12 @@ func (h *TermHub) RedactTextsForRecipient(
 	return h.Router.RedactTextsForRecipient(ctx, workerID, texts, recipient)
 }
 
+// RedactTextForPrincipal returns text as the output policy lets principal read
+// it. See MessageRouter.RedactTextForPrincipal.
+func (h *TermHub) RedactTextForPrincipal(ctx context.Context, workerID, text string, principal *Principal) (string, error) {
+	return h.Router.RedactTextForPrincipal(ctx, workerID, text, principal)
+}
+
 // GetRecentEvents returns up to limit recent events for workerID.
 func (h *TermHub) GetRecentEvents(ctx context.Context, workerID string, limit int) []map[string]any {
 	return h.Router.GetRecentEvents(ctx, workerID, limit)
@@ -125,6 +131,12 @@ func (h *TermHub) AllowRESTSendFor(clientID string) bool { return h.Conn.AllowRE
 
 // WorkerToken returns the configured worker bearer token.
 func (h *TermHub) WorkerToken() *string { return h.Conn.WorkerToken() }
+
+// IsWorkerToken reports whether provided is the worker bearer token.
+func (h *TermHub) IsWorkerToken(provided string) bool { return h.Conn.IsWorkerToken(provided) }
+
+// AdmitsWorker reports whether a peer that presents provided may register a worker.
+func (h *TermHub) AdmitsWorker(provided string) bool { return h.Conn.AdmitsWorker(provided) }
 
 // -- Worker lifecycle facade -------------------------------------------------
 
@@ -203,9 +215,10 @@ func (h *TermHub) HasWorkerHello(workerID string) bool {
 	return st != nil && st.HelloApplied
 }
 
-// UpdateLastSnapshot stores the most recent snapshot for workerID.
-func (h *TermHub) UpdateLastSnapshot(ctx context.Context, workerID string, snapshot map[string]any) {
-	h.Conn.UpdateLastSnapshot(ctx, workerID, snapshot)
+// CommitSnapshot makes snapshot the current screen of workerID and an event of
+// the session; nil when worker no longer serves workerID.
+func (h *TermHub) CommitSnapshot(workerID string, worker WorkerWS, snapshot map[string]any) map[string]any {
+	return h.Router.CommitSnapshot(workerID, worker, snapshot)
 }
 
 // DeregisterWorker clears ws and closes the EventBus stream on true disconnect.

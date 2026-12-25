@@ -111,13 +111,12 @@ func TestRawTailBounded(t *testing.T) {
 	if len(e.RawTail()) != rawTailMax {
 		t.Fatalf("tail len = %d", len(e.RawTail()))
 	}
-	// Multi-byte CP437 output must not be split mid-rune by the trim.
+	// It is that many characters, not bytes.
 	e2 := New(20, 4, "")
 	e2.Process([]byte(strings.Repeat("y", rawTailMax-1)))
-	e2.Process([]byte{0xC9, 0xC9}) // ╔╔ — 3 UTF-8 bytes each
-	tail := e2.RawTail()
-	if len(tail) > rawTailMax || !strings.HasSuffix(tail, "╔╔") {
-		t.Fatalf("tail len=%d suffix=%q", len(tail), tail[len(tail)-8:])
+	e2.Process([]byte{0xC9, 0xC9}) // ╔╔, three bytes each in UTF-8.
+	if want := strings.Repeat("y", rawTailMax-2) + "╔╔"; e2.RawTail() != want {
+		t.Fatalf("tail of %d bytes, want %d", len(e2.RawTail()), len(want))
 	}
 	// Empty writes leave the tail untouched.
 	before := e2.RawTail()
@@ -125,22 +124,6 @@ func TestRawTailBounded(t *testing.T) {
 	if e2.RawTail() != before {
 		t.Fatal("empty process changed tail")
 	}
-	// A tail made entirely of multi-byte runes forces the trim to walk
-	// forward off a continuation byte.
-	e3 := New(20, 4, "")
-	e3.Process(bytesRepeat(0xC9, 2000)) // ╔ ×2000 → 6000 UTF-8 bytes
-	tail3 := e3.RawTail()
-	if len(tail3) > rawTailMax || len(tail3)%3 != 0 || !strings.HasPrefix(tail3, "╔") {
-		t.Fatalf("tail3 len=%d", len(tail3))
-	}
-}
-
-func bytesRepeat(b byte, n int) []byte {
-	out := make([]byte, n)
-	for i := range out {
-		out[i] = b
-	}
-	return out
 }
 
 func TestCursorAtEndHeuristic(t *testing.T) {

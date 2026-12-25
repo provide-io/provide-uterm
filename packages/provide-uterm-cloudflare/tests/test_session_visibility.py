@@ -11,6 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from cf_reader_double import Reader
 from provide.uterm.cloudflare.api.http_routes import route_http
 from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
 from provide.uterm.cloudflare.config import CloudflareConfig
@@ -23,7 +24,7 @@ class _Req:
         self.headers = headers or {}
 
 
-class _Runtime:
+class _Runtime(Reader):
     def __init__(self) -> None:
         self.worker_id = "w1"
         self.meta: dict = {
@@ -47,6 +48,9 @@ class _Runtime:
 
     async def request_json(self, request: object) -> dict[str, object]:
         return json.loads(getattr(request, "_body", "{}"))
+
+    async def resolve_principal(self, _request: object) -> tuple[None, None]:
+        return None, None
 
     async def browser_role_for_request(self, request: object) -> str:
         return self._role

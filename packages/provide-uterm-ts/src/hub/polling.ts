@@ -61,6 +61,12 @@ export interface PollingCoordinatorOptions {
   compileGuard?: (pattern?: string) => RegExp | undefined;
 }
 
+/** Arguments for {@link PollingCoordinator.waitForSnapshot}. */
+export interface SnapshotWaitOptions {
+  /** The number of the last frame this caller was served. Any after it is new to them. */
+  afterEventSeq?: number | undefined;
+}
+
 /** Arguments for {@link PollingCoordinator.waitForGuard}. */
 export interface GuardWaitOptions {
   /** Wait until the detected prompt has this id. */
@@ -96,34 +102,41 @@ export class PollingCoordinator {
   }
 
   /**
-   * Wait for a snapshot taken *after* this call.
+   * Wait for a snapshot the caller has not had.
    *
-   * The worker has almost always got an older snapshot sitting there, and
-   * returning it would answer a question the caller did not ask — so the
-   * request timestamp is the floor. It is wall time, because that is the
-   * clock the worker stamps its snapshots with.
+   * With `afterEventSeq` that is any frame numbered after it, one the worker
+   * pushed just before this call included. Without it, or for a frame nobody
+   * numbered, it is one taken after this call, by the wall clock the worker
+   * stamps its snapshots with.
    */
   async waitForSnapshot(
     workerId: string,
     timeoutMs: number = DEFAULT_SNAPSHOT_TIMEOUT_MS,
+    { afterEventSeq }: SnapshotWaitOptions = {},
   ): Promise<Record<string, unknown> | undefined> {
     const requestedAt = this.#wallNow();
     const deadline = this.#hub.monotonic() + timeoutMs / 1000;
     await this.#hub.requestSnapshot(workerId);
-    while (this.#hub.monotonic() < deadline) {
+    for (;;) {
       const state = this.#hub.registry.get(workerId);
       if (state === undefined) {
         // The worker has gone; sleeping out the timeout would only delay
         // telling the caller so.
         return undefined;
       }
-      const snapshot = state.lastSnapshot;
-      if (snapshot !== undefined && Number(snapshot.ts ?? 0) > requestedAt) {
-        return snapshot;
+      const { lastSnapshot: snapshot } = state;
+      if (snapshot !== undefined) {
+        const { event_seq: seq, ts } = snapshot;
+        const numbered = afterEventSeq !== undefined && typeof seq === "number";
+        if (numbered ? seq > afterEventSeq : Number(ts ?? 0) > requestedAt) {
+          return snapshot;
+        }
+      }
+      if (this.#hub.monotonic() >= deadline) {
+        return undefined;
       }
       await this.#hub.sleep(SNAPSHOT_POLL_INTERVAL_S);
     }
-    return undefined;
   }
 
   /**

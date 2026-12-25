@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"unicode/utf8"
 )
 
 // maxExpectRegexLen is the maximum allowed prompt-guard regex length. Port of
@@ -49,7 +50,7 @@ func compileExpectRegex(expectRegex string) (*regexp.Regexp, error) {
 	if expectRegex == "" {
 		return nil, nil
 	}
-	if len(expectRegex) > maxExpectRegexLen {
+	if utf8.RuneCountInString(expectRegex) > maxExpectRegexLen {
 		return nil, &PromptRegexError{Message: "expect_regex too long", Kind: "too_long"}
 	}
 	if err := validatePatternSafety(expectRegex); err != nil {

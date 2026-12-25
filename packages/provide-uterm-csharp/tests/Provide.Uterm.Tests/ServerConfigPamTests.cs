@@ -114,7 +114,7 @@ public sealed class ServerConfigPamTests
         var models = root.GetProperty("models").EnumerateArray()
             .Where(record => record.GetProperty("model").GetString() == "PamConfig").ToList();
         var owners = root.GetProperty("pam_owner").EnumerateArray().ToList();
-        Assert.Equal((14, 10), (models.Count, owners.Count));
+        Assert.Equal((14, 13), (models.Count, owners.Count));
         foreach (var record in models.Concat(owners))
         {
             var name = record.GetProperty("name").GetString();

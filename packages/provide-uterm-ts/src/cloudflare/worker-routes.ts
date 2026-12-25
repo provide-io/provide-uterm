@@ -21,12 +21,6 @@
  * filesystem or a KV key would read differently than this does.
  */
 
-/** The path that answers without asking anything. */
-export const HEALTH_PATH = "/api/health";
-
-/** Everything under here is served as an asset. */
-export const ASSET_PREFIX = "/assets/";
-
 /**
  * A static file this Worker will serve.
  *
@@ -45,22 +39,34 @@ export interface PublicRoute {
 }
 
 /**
+ * Everything served without asking who is calling. The first match wins.
+ *
+ * `route-access.test.ts` names each one again.
+ */
+export const PUBLIC_ROUTES: ReadonlyArray<{
+  kind: PublicRoute["kind"];
+  pattern: RegExp;
+  /** Where in the path the name to load begins, for what loads one. */
+  nameFrom?: number;
+}> = [
+  { kind: "health", pattern: /^\/api\/health$/ },
+  { kind: "asset", pattern: /^\/assets\//, nameFrom: "/assets/".length },
+  { kind: "static", pattern: STATIC_ASSET_PATTERN, nameFrom: 1 },
+];
+
+/**
  * Whether this path is served without asking who is calling.
  *
  * @returns What to serve, or nothing when the path is not public — in which
  *   case the caller goes on to the routes that do ask.
  */
 export function publicRoute(path: string): PublicRoute | undefined {
-  if (path === HEALTH_PATH) {
-    return { kind: "health" };
+  const found = PUBLIC_ROUTES.find(({ pattern }) => pattern.test(path));
+  if (found === undefined) {
+    return undefined;
   }
-  if (path.startsWith(ASSET_PREFIX)) {
-    return { kind: "asset", name: path.slice(ASSET_PREFIX.length) };
-  }
-  if (STATIC_ASSET_PATTERN.test(path)) {
-    return { kind: "static", name: path.slice(1) };
-  }
-  return undefined;
+  const { kind, nameFrom } = found;
+  return nameFrom === undefined ? { kind } : { kind, name: path.slice(nameFrom) };
 }
 
 /** A page the single-page app serves. */

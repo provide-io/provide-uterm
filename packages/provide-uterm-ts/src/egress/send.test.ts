@@ -15,7 +15,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { loadGolden } from "../testing/golden.ts";
 import { OutboundWire } from "../testing/outbound-wire.ts";
 import { assertWebhookTargetAllowed, clearEgressCache, type EgressRoute, webhookDeliveryRoute } from "./index.ts";
-import { type OutboundPost, postAlongRoute } from "./send.ts";
+import { MAX_ANSWER_BYTES, type OutboundPost, postAlongRoute } from "./send.ts";
 
 interface Dial {
   address: string;
@@ -304,6 +304,26 @@ describe("a request on its way", () => {
       );
       expect(silent.destroyed).toBe(true);
     }
+  });
+
+  it("takes an answer of a mebibyte, and reads on no further", async () => {
+    wire.answer = () => ({ body: "x".repeat(MAX_ANSWER_BYTES) });
+    expect((await post(TARGET, DIRECT)).body).toHaveLength(MAX_ANSWER_BYTES);
+
+    let sent = 0;
+    const endless = new Duplex({
+      read() {
+        const chunk = sent === 0 ? "HTTP/1.1 200 OK\r\n\r\n" : "x".repeat(65_536);
+        sent += chunk.length;
+        setImmediate(() => this.push(chunk));
+      },
+      write: (_chunk, _encoding, done) => done(),
+    });
+    await expect(post("http://hook.example/in", DIRECT, { dial: async () => endless })).rejects.toThrow(
+      "the answer is longer than 1048576 bytes",
+    );
+    expect(endless.destroyed).toBe(true);
+    expect(sent).toBeLessThan(2 * MAX_ANSWER_BYTES);
   });
 
   it("fails when the connection does", async () => {

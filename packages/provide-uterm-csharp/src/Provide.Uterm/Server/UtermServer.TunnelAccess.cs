@@ -99,15 +99,14 @@ public sealed partial class UtermServer
 
     /// <summary>
     /// Whether the caller may connect as the worker of tunnel <paramref name="workerId"/>:
-    /// with the token the tunnel was opened with, or as any worker of the server.
+    /// with the token the tunnel was opened with or the server's own. A tunnel nobody
+    /// opened here has none, and its client is admitted like any worker.
     /// </summary>
     private bool MayServeTunnel(HttpContext ctx, string workerId)
     {
-        var authorization = ctx.Request.Headers.Authorization.ToString();
-        return WorkerBearerAuthentication.IsAuthorized(authorization, _deps.Hub.WorkerToken)
-            || (LiveTunnelTokens(ctx, workerId) is { } tokens
-                && TunnelTokens.VerifyToken(
-                    LocalIdentityProvider.ExtractBearerToken(new AuthRequest { Headers = { ["authorization"] = authorization } }),
-                    tokens.WorkerTokenHash));
+        var provided = WorkerBearerAuthentication.Presented(ctx.Request.Headers.Authorization);
+        return LiveTunnelTokens(ctx, workerId) is { } tokens
+            ? _deps.Hub.IsWorkerToken(provided) || TunnelTokens.VerifyToken(provided, tokens.WorkerTokenHash)
+            : _deps.Hub.AdmitsWorker(provided);
     }
 }

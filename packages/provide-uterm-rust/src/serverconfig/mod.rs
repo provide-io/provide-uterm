@@ -60,6 +60,7 @@ pub use sections::{
     TokenTransport, TunnelConfig, UiConfig, WebhooksConfig, FITADDON_CDN_DEFAULT,
     FONTS_CDN_DEFAULT, MAX_PREVIOUS_KEEP_DAYS, MAX_PREVIOUS_SCROLLBACK_LINES, XTERM_CDN_DEFAULT,
 };
+pub(crate) use session::session_id_fault;
 pub use session::{
     ConnectorTypes, KeystrokeQueue, SessionDefinition, SessionInputMode, Visibility,
     BUILTIN_CONNECTOR_TYPES, MAX_SESSION_ID_BYTES,

@@ -163,7 +163,7 @@ function coerceBool(value: unknown): Coerced {
     return value === 0 || value === 1 ? { value: value === 1 } : { error: "bool_parsing" };
   }
   if (typeof value === "string") {
-    const word = value.trim().toLowerCase();
+    const word = value.toLowerCase();
     if (TRUE_WORDS.has(word)) {
       return { value: true };
     }
@@ -171,6 +171,9 @@ function coerceBool(value: unknown): Coerced {
   }
   return { error: "bool_type" };
 }
+
+/** Text that spells a whole number: digits, apart by single underscores, and a fraction of nothing. */
+const INTEGER_TEXT = /^([+-]?\d+(?:_\d+)*)(?:\.0+)?$/;
 
 /** Read an `int` field as the reference's model does. */
 export function coerceInt(value: unknown): Coerced {
@@ -181,7 +184,8 @@ export function coerceInt(value: unknown): Coerced {
     return Number.isInteger(value) ? { value } : { error: "int_from_float" };
   }
   if (typeof value === "string") {
-    return /^[+-]?\d+$/.test(value.trim()) ? { value: Number(value.trim()) } : { error: "int_parsing" };
+    const whole = INTEGER_TEXT.exec(value.trim())?.[1];
+    return whole === undefined ? { error: "int_parsing" } : { value: Number(whole.replaceAll("_", "")) };
   }
   return { error: "int_type" };
 }
@@ -346,15 +350,7 @@ const BEFORE_RULES: Readonly<Record<string, Record<string, FieldRule>>> = {
       if (sessionId === "") {
         return "session_id is required for each [[sessions]] entry";
       }
-      // CPython's `\w` is Unicode-aware, so `café` and `端末` are identifiers
-      // and a JavaScript `\w` — ASCII-only — would refuse them. A combining
-      // accent is not a letter, so `cafe\u0301` is refused by both.
-      if (!SESSION_ID_PATTERN.test(sessionId)) {
-        return `session_id must match ^[\\w\\-]+$, got: ${pyRepr(sessionId)}`;
-      }
-      return Buffer.byteLength(sessionId) > MAX_SESSION_ID_BYTES
-        ? `session_id must be at most ${MAX_SESSION_ID_BYTES} bytes (UTF-8), got: ${pyRepr(sessionId)}`
-        : undefined;
+      return sessionIdComplaint(sessionId);
     },
   },
 };
@@ -366,8 +362,29 @@ const BEFORE_RULES: Readonly<Record<string, Record<string, FieldRule>>> = {
  */
 export const MAX_SESSION_ID_BYTES = 200;
 
-/** What the reference's `\w` matches: a letter, a number, or an underscore. */
+/**
+ * What the reference's `\w` matches: a letter, a number, or an underscore.
+ *
+ * CPython's is Unicode-aware, so `café` and `端末` are identifiers and a
+ * JavaScript `\w` — ASCII-only — would refuse them. A combining accent is not
+ * a letter, so `cafe\u0301` is refused by both.
+ */
 const SESSION_ID_PATTERN = /^[\p{L}\p{N}_-]+$/u;
+
+/** Why no session can have the id `value`, or nothing when one can. */
+export function sessionIdComplaint(value: string): string | undefined {
+  if (!SESSION_ID_PATTERN.test(value)) {
+    return `session_id must match ^[\\w\\-]+$, got: ${pyRepr(value)}`;
+  }
+  return Buffer.byteLength(value) > MAX_SESSION_ID_BYTES
+    ? `session_id must be at most ${MAX_SESSION_ID_BYTES} bytes (UTF-8), got: ${pyRepr(value)}`
+    : undefined;
+}
+
+/** Whether a session could have the id `value`. */
+export function isSessionId(value: string): boolean {
+  return sessionIdComplaint(value) === undefined;
+}
 
 /** How the reference names the entry a complaint is about. */
 function sessionLabel(accepted: Readonly<Record<string, unknown>>): string {
@@ -446,13 +463,8 @@ const TOP_LEVEL_RULES: Readonly<Record<string, FieldRule>> = {
   // The browser ceiling shares the rule because it shares the bucket: same
   // burst-equals-rate relationship, so the same floor follows. In the reference
   // it is the more dangerous of the three — `RateLimiter.__init__` clamps the
-  // REST rates, but the browser rate reaches `TokenBucket` unclamped from
-  // `websockets_impl`, so a configured 0 denied every browser message for the
-  // life of the process. This port cannot reach that state by a different
-  // route: it binds no WebSocket, so nothing consumes the value at all and no
-  // browser bucket is ever minted from it. The refusal is here for parity and
-  // for the day a browser transport lands — a value that already means "never"
-  // must not be sitting in a config file waiting to take effect.
+  // REST rates, but the browser rate reaches `TokenBucket` unclamped, so a
+  // configured 0 would deny every browser message for the life of the process.
   browser_rate_limit_per_sec: (value) => rateComplaint("browser_rate_limit_per_sec", value),
   max_workers: (value) => notBelow(value, 1, `max_workers must be >= 1, got: ${value as number}`),
   // Refused at load rather than at the first request: a server that boots with
@@ -512,11 +524,18 @@ const SECTION_PRE: Readonly<Record<string, (input: Record<string, unknown>) => R
  * `recording_enabled` silently configures nothing and recording stays off.
  * The reference's behaviour, carried over rather than corrected, because a
  * connector's own options are open-ended and have to reach it somehow.
+ *
+ * @throws {Error} When `connector_config` is not a table. Its value is not
+ *   named: it may be a credential written in the wrong place.
  */
 function foldConnectorConfig(input: Record<string, unknown>): Record<string, unknown> {
   const known = SECTIONS.get("SessionDefinition") as ReadonlyMap<string, FieldSpec>;
   const data: Record<string, unknown> = {};
-  const connectorConfig: Record<string, unknown> = { ...((input.connector_config as Record<string, unknown>) ?? {}) };
+  const { connector_config: given = {} } = input;
+  if (!isTable(given)) {
+    throw new Error(`invalid connector_config for ${pyStr(input.session_id)}: it must be a table`);
+  }
+  const connectorConfig: Record<string, unknown> = { ...given };
   for (const [key, value] of Object.entries(input)) {
     if (known.has(key)) {
       data[key] = value;
@@ -641,17 +660,18 @@ function checkFields(
  *   operator's.
  */
 export function validateSection(section: string, input: Record<string, unknown>): ConfigError[] {
-  const { errors, values } = checkFields(
-    fieldsOf(section),
-    SECTION_PRE[section]?.(input) ?? input,
-    FIELD_RULES[section] ?? {},
-    FIELD_TRANSFORMS[section] ?? {},
-    BEFORE_RULES[section] ?? {},
-  );
-  if (errors.length > 0) {
-    return errors;
-  }
+  const fields = fieldsOf(section);
   try {
+    const { errors, values } = checkFields(
+      fields,
+      SECTION_PRE[section]?.(input) ?? input,
+      FIELD_RULES[section] ?? {},
+      FIELD_TRANSFORMS[section] ?? {},
+      BEFORE_RULES[section] ?? {},
+    );
+    if (errors.length > 0) {
+      return errors;
+    }
     SECTION_RULES[section]?.(values);
   } catch (error) {
     return [{ type: "value_error", loc: [], msg: `Value error, ${(error as Error).message}` }];

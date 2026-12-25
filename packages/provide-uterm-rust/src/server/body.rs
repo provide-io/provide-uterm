@@ -13,7 +13,7 @@ use http_body_util::{BodyExt as _, LengthLimitError, Limited};
 use serde_json::{json, Map, Value};
 
 use super::error::{ApiError, Invalid};
-use crate::pycompat::{loads, strip};
+use crate::pycompat::{loads, spelled_out, strip};
 
 /// Largest request body read, in bytes.
 pub const MAX_BODY_BYTES: usize = 1024 * 1024;
@@ -112,35 +112,6 @@ pub async fn read_body(body: Body, limit: usize) -> Result<Vec<u8>, ApiError> {
             "request body timed out",
         )),
     }
-}
-
-/// `text` with the numbers past every double that Python's `json` has names for
-/// written as numbers, for each field to refuse in its own words. A `NaN` is
-/// one of them here: there is no number to write it as.
-fn spelled_out(text: &str) -> String {
-    const NAMES: [(&str, &str); 3] = [
-        ("NaN", " 1e999 "),
-        ("Infinity", " 1e999 "),
-        ("-Infinity", " -1e999 "),
-    ];
-    let mut out = String::with_capacity(text.len());
-    let (mut rest, mut quoted) = (text, false);
-    while let Some(next) = rest.chars().next() {
-        let named = NAMES.iter().find(|(name, _)| rest.starts_with(name));
-        let taken = if let Some((name, number)) = named.filter(|_| !quoted) {
-            out.push_str(number);
-            name.len()
-        } else {
-            quoted ^= next == '"';
-            // What a backslash is before belongs to it.
-            let characters = 1 + usize::from(next == '\\');
-            let taken = rest.chars().take(characters).map(char::len_utf8).sum();
-            out.push_str(rest.get(..taken).unwrap_or_default());
-            taken
-        };
-        rest = rest.get(taken..).unwrap_or_default();
-    }
-    out
 }
 
 /// Whether a content type is `application/json` or `application/*+json`.
@@ -254,7 +225,7 @@ pub(super) fn python_int(text: &str) -> Option<i64> {
 
 #[cfg(test)]
 mod tests {
-    use super::spelled_out;
+    use crate::pycompat::spelled_out;
 
     #[test]
     fn only_a_name_that_is_a_value_is_a_number() {

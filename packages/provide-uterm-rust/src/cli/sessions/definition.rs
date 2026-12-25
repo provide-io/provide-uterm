@@ -8,7 +8,9 @@ use serde_json::{Map, Value};
 
 use crate::pycompat::truthy;
 use crate::server::{RegistryError, RegistryResult};
-use crate::serverconfig::{ConfigValue, ConnectorTypes, SessionDefinition, Table, Visibility};
+use crate::serverconfig::{
+    session_id_fault, ConfigValue, ConnectorTypes, SessionDefinition, Table, Visibility,
+};
 
 /// What a create request may set. Its creation time is the server's to say,
 /// and anything else is ignored, as in the reference.
@@ -94,6 +96,11 @@ pub fn create_definition(
     table.retain(|_, value| !matches!(value, ConfigValue::Null));
     if !table.contains_key("session_id") {
         return Err(RegistryError::Invalid("session_id is required".to_owned()));
+    }
+    // A configuration may have blanks around it, a request may not.
+    let id = payload.get("session_id").and_then(Value::as_str);
+    if let Some(fault) = id.and_then(session_id_fault) {
+        return Err(RegistryError::Invalid(fault));
     }
     unusable_field(payload)?;
     let auto_start = table.entry("auto_start".to_owned());

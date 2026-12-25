@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from cf_reader_double import Reader
 from provide.uterm.cloudflare.api.http_routes._dispatch import route_http
 from provide.uterm.cloudflare.api.http_routes._recording import route_recording
 from provide.uterm.cloudflare.api.http_routes._shared import _session_status_item
@@ -36,7 +37,7 @@ class _HijackStub:
     session: object = None
 
 
-class _Runtime:
+class _Runtime(Reader):
     def __init__(self, store: SqliteStateStore, worker_id: str = "w1") -> None:
         self.store = store
         self.worker_id = worker_id
@@ -189,7 +190,7 @@ def test_save_session_meta_defaults() -> None:
     assert loaded["display_name"] == "w1"  # falls back to worker_id
     assert loaded["connector_type"] == "unknown"
     assert loaded["tags"] == []
-    assert loaded["visibility"] == "public"
+    assert loaded["visibility"] == "private"
 
 
 def test_status_item_uses_meta() -> None:

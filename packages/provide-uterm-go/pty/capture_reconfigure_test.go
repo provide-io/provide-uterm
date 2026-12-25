@@ -101,7 +101,7 @@ func TestAnUnusableCaptureConfigChangesNothing(t *testing.T) {
 		change map[string]any
 		want   string
 	}{
-		{map[string]any{"colour": "red"}, "unknown config keys for CaptureConnector: [colour]"},
+		{map[string]any{"colour": "red"}, "unknown config keys for CaptureConnector: ['colour']"},
 		{map[string]any{"cols": "wide"}, "invalid literal for int() with base 10: 'wide'"},
 		{map[string]any{"rows": nil}, "int() argument must be a string, a bytes-like object or a real number, not 'NoneType'"},
 		{map[string]any{"rows": []any{}}, "int() argument must be a string, a bytes-like object or a real number, not 'list'"},

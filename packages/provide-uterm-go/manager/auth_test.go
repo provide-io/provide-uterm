@@ -6,8 +6,12 @@
 package manager
 
 import (
+	"cmp"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"strings"
 	"testing"
 )
 
@@ -25,6 +29,107 @@ func newMW() *AuthMiddleware {
 		token:          "secret",
 		publicPaths:    map[string]struct{}{"/dashboard": {}},
 		publicPrefixes: []string{"/static/"},
+	}
+}
+
+// TestAuthCorpus replays manager_auth_golden.json: which token opens what, and
+// where a request carries it. One that is not ASCII is wrong like any other.
+func TestAuthCorpus(t *testing.T) {
+	type tokens struct {
+		Enforce   bool `json:"enforce_per_agent"`
+		HasSecret bool `json:"has_secret"`
+		Token     string
+		Method    string
+		Path      string
+		Want      bool `json:"authorized"`
+	}
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/manager_auth_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		Secret   string
+		Operator string `json:"operator_token"`
+		Fleet    string `json:"fleet_token"`
+		Derived  []struct {
+			Secret, Token string
+			AgentID       string `json:"agent_id"`
+		}
+		Routes []struct {
+			Method, Path string
+			AgentID      *string `json:"agent_id"`
+		}
+		Authorized []tokens
+		NoFleet    []tokens `json:"no_fleet_token"`
+		Extracted  []struct {
+			Name  string
+			Scope struct {
+				Type, Method string
+				Query        string `json:"query_string"`
+				Headers      [][2]string
+			}
+			Token string
+			Pass  bool `json:"pass_through"`
+		}
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil {
+		t.Fatal(err)
+	}
+	if len(corpus.Derived) == 0 || len(corpus.Routes) == 0 || len(corpus.Authorized) == 0 || len(corpus.NoFleet) == 0 || len(corpus.Extracted) == 0 {
+		t.Fatal("no rows")
+	}
+	for _, row := range corpus.Derived {
+		if got := deriveAgentToken(row.Secret, row.AgentID); got != row.Token {
+			t.Errorf("%+v: %s", row, got)
+		}
+	}
+	for _, row := range corpus.Routes {
+		if id, ok := extractSelfReportAgentID(row.Path, row.Method); ok != (row.AgentID != nil) || ok && id != *row.AgentID {
+			t.Errorf("%s %s: %q, %t", row.Method, row.Path, id, ok)
+		}
+	}
+	presented := map[string]string{
+		"the operator token":                     corpus.Operator,
+		"the fleet token":                        corpus.Fleet,
+		"this agent's own derived token":         deriveAgentToken(corpus.Secret, "agent-1"),
+		"a derived token":                        deriveAgentToken(corpus.Secret, "agent-1"),
+		"another agent's derived token":          deriveAgentToken(corpus.Secret, "agent-2"),
+		"a token derived under the wrong secret": deriveAgentToken("other-secret", "agent-1"),
+		"no token at all":                        "",
+		"nothing":                                "",
+		"a token that is nearly the operator's":  corpus.Operator + " ",
+		"the operator token in capitals":         strings.ToUpper(corpus.Operator),
+		"a token that is not ASCII":              "résumé",
+	}
+	check := func(mw *AuthMiddleware, row tokens) {
+		t.Helper()
+		token, known := presented[row.Token]
+		if got := mw.isAuthorized(token, row.Path, row.Method); !known || got != row.Want {
+			t.Errorf("%+v: %t", row, got)
+		}
+	}
+	for _, row := range corpus.Authorized {
+		mw := &AuthMiddleware{token: corpus.Operator, workerToken: &corpus.Fleet, enforcePerAgent: row.Enforce}
+		if row.HasSecret {
+			mw.workerSecret = &corpus.Secret
+		}
+		check(mw, row)
+	}
+	for _, row := range corpus.NoFleet {
+		row.Method, row.Path = "POST", "/agent/agent-1/status"
+		check(&AuthMiddleware{token: corpus.Operator}, row)
+	}
+	for _, row := range corpus.Extracted {
+		r := httptest.NewRequest(cmp.Or(row.Scope.Method, "GET"), "/x?"+row.Scope.Query, nil)
+		for _, header := range row.Scope.Headers {
+			r.Header.Set(header[0], header[1])
+		}
+		if row.Scope.Type == "websocket" {
+			r.Header.Set("Upgrade", "websocket")
+		}
+		if token, pass := extractRequestToken(r); token != row.Token || pass != row.Pass {
+			t.Errorf("%s: %q, %t", row.Name, token, pass)
+		}
 	}
 }
 

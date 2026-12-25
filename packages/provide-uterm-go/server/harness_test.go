@@ -25,14 +25,8 @@ import (
 // empty X-Subject yields the anonymous principal.
 type fakeAuth struct{}
 
-// harnessToken signs a worker bridge in, which can send nothing else.
-const harnessToken = "harness-token"
-
 func (fakeAuth) Authenticate(_ context.Context, req *serverauth.Request) (*serverauth.Principal, error) {
 	subject := req.Header("x-subject")
-	if req.Header("authorization") == "Bearer "+harnessToken {
-		subject = "worker"
-	}
 	if subject == "" {
 		return serverauth.AnonymousPrincipal(), nil
 	}
@@ -80,10 +74,8 @@ type fakeRegistry struct {
 	updateErr   error
 	annotateErr error
 	controlErr  error
-	snapErr     error
 	analysisErr error
 	analysis    map[string]any
-	snapshot    map[string]any
 	// created / stopped / deleted capture create/stop/delete calls for the PAM
 	// integration tests.
 	updates []map[string]any
@@ -223,10 +215,6 @@ func (f *fakeRegistry) AnalyzeSession(_ context.Context, id string) (map[string]
 	return f.analysis, nil
 }
 
-func (f *fakeRegistry) LastSnapshot(context.Context, string) (map[string]any, error) {
-	return f.snapshot, f.snapErr
-}
-
 func (f *fakeRegistry) AnnotateSession(context.Context, string, Annotation) (float64, int, error) {
 	if f.annotateErr != nil {
 		return 0, 0, f.annotateErr
@@ -253,7 +241,9 @@ func newTestServer(t *testing.T, opt func(cfg *serverconfig.UtermServerConfig, d
 	clock := hub.NewRealClock()
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
 	bus := hub.NewEventBus(hub.EventBusOptions{})
-	h := hub.NewTermHub(hub.TermHubConfig{Clock: clock, OnMetric: metrics.Inc, Logger: quiet, EventBus: bus})
+	h := hub.NewTermHub(hub.TermHubConfig{
+		Clock: clock, OnMetric: metrics.Inc, Logger: quiet, EventBus: bus, AllowWorkersWithoutToken: true,
+	})
 	reg := newFakeRegistry()
 	apiKeys := serverauth.NewApiKeyStore()
 	deps := Deps{

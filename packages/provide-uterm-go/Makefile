@@ -54,11 +54,14 @@ vet:
 lint:
 	$(GOLANGCI_LINT) run ./...
 
+# -count=1 runs the tests even if nothing changed that Go knows of. Its cache of
+# results looks only at files in this module, and the corpora are in another
+# package: a new row that fails would still read "ok (cached)".
 test:
-	$(GO) test ./...
+	$(GO) test -count=1 ./...
 
 race:
-	$(GO) test -race ./...
+	$(GO) test -race -count=1 ./...
 
 # Cover libraries only. Denominator filters:
 #   - cmd/ mains and demo programs (validated by build-binaries / manual demos)
@@ -76,7 +79,7 @@ race:
 #     TestGUIAttach* against a live fake LiteVirt server.
 cover:
 	@rm -f coverage.raw coverage.out
-	@$(GO) test -coverprofile=coverage.raw -covermode=atomic ./...
+	@$(GO) test -count=1 -coverprofile=coverage.raw -covermode=atomic ./...
 	@test -s coverage.raw || { echo "cover: empty coverage.raw"; exit 1; }
 	@head -1 coverage.raw > coverage.out
 	@grep -E '^(mode:|.*\.go:)' coverage.raw | grep -vE '(/cmd/|/vnc/gen/|/benchmarks/)' | grep -v '^mode:' >> coverage.out || true

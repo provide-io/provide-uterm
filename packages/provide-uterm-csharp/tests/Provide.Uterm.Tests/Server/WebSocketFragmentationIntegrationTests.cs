@@ -13,6 +13,7 @@ using Provide.Uterm.Server;
 using Provide.Uterm.ServerAuth;
 using Provide.Uterm.ServerConfig;
 using Provide.Uterm.TunnelClient;
+using Provide.Uterm.Tests.Hub;
 
 namespace Provide.Uterm.Tests.Server;
 
@@ -176,16 +177,16 @@ public sealed class WebSocketFragmentationIntegrationTests
         await worker.ConnectAsync(fixture.WorkerUri, CancellationToken.None);
 
         var snapshot = Encoding.UTF8.GetBytes(ControlChannelCodec.EncodeControlFrame(
-            new Dictionary<string, object?> { ["type"] = "snapshot", ["text"] = "whole" }));
+            new Dictionary<string, object?> { ["type"] = "snapshot", ["screen"] = "whole" }));
         await SendFragmentedAsync(worker, snapshot, WebSocketMessageType.Text);
         await WaitUntilAsync(() => fixture.Hub.Registry.Get(fixture.WorkerId)?.LastSnapshot is not null);
-        Assert.Equal("whole", fixture.Hub.Registry.Get(fixture.WorkerId)!.LastSnapshot!["text"]?.ToString());
+        Assert.Equal("whole", fixture.Hub.Registry.Get(fixture.WorkerId)!.LastSnapshot!["screen"]?.ToString());
 
         var unicodeSnapshot = Encoding.UTF8.GetBytes(ControlChannelCodec.EncodeControlFrame(
-            new Dictionary<string, object?> { ["type"] = "snapshot", ["text"] = "café 東京" }));
+            new Dictionary<string, object?> { ["type"] = "snapshot", ["screen"] = "café 東京" }));
         await SendFragmentedAsync(worker, unicodeSnapshot, WebSocketMessageType.Binary);
         await WaitUntilAsync(() =>
-            fixture.Hub.Registry.Get(fixture.WorkerId)?.LastSnapshot?["text"]?.ToString() == "café 東京");
+            fixture.Hub.Registry.Get(fixture.WorkerId)?.LastSnapshot?["screen"]?.ToString() == "café 東京");
 
         await SendFragmentedAsync(worker, Encoding.UTF8.GetBytes("terminal"), WebSocketMessageType.Text);
         Assert.Contains("terminal", await ReceiveUntilAsync(browser, "terminal"));
@@ -267,6 +268,7 @@ public sealed class WebSocketFragmentationIntegrationTests
         socket.Options.SetRequestHeader("Authorization", "Bearer " + fixture.BrowserToken);
         await socket.ConnectAsync(fixture.BrowserUri, CancellationToken.None);
         for (var i = 0; i < 3; i++) await ReceiveTextAsync(socket);
+        await fixture.Hub.BrowsersStartedAsync();
         return socket;
     }
 
@@ -291,10 +293,7 @@ public sealed class WebSocketFragmentationIntegrationTests
         IWorkerWs? existingWorker = null,
         Action<string, int, bool>? fragmentObserved = null)
     {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
+        var port = FreePort();
 
         var cfg = UtermServerConfig.Default();
         cfg.Server.Host = "127.0.0.1";

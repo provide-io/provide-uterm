@@ -38,8 +38,9 @@ func TestEventBusDropMetricReachesMetricsRegistry(t *testing.T) {
 	}
 	defer remove()
 
-	// One event past the queue depth forces exactly the ring-buffer drop path.
-	for i := 0; i <= cap(sub.Queue); i++ {
+	// Until the queue holds no more: one is dropped for the last.
+	for held := -1; sub.Pending() > held; {
+		held = sub.Pending()
 		bus.Enqueue("w-drop", map[string]any{"type": "output"})
 	}
 	if sub.Dropped() == 0 {

@@ -91,6 +91,45 @@ func TestSpawnPolicyCorpus(t *testing.T) {
 	}
 }
 
+// TestSignedSpawnPolicyCorpus: with a secret configured, only an answer under a
+// fresh signature over its own bytes lets an agent spawn.
+func TestSignedSpawnPolicyCorpus(t *testing.T) {
+	var corpus struct {
+		Section struct {
+			Now    float64
+			Secret string
+			Cases  []struct {
+				Name    string
+				Headers map[string]string
+				Body    string
+				Allowed bool
+			}
+		} `json:"spawn_policy_signed"`
+	}
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/security_platform_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil || len(corpus.Section.Cases) == 0 {
+		t.Fatalf("%d rows, %v", len(corpus.Section.Cases), err)
+	}
+	for _, row := range corpus.Section.Cases {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			for name, value := range row.Headers {
+				w.Header().Set(name, value)
+			}
+			_, _ = w.Write([]byte(row.Body))
+		}))
+		gate := NewWebhookAgentSpawnPolicyGate(srv.URL, corpus.Section.Secret, 2, nil)
+		gate.now = func() float64 { return corpus.Section.Now }
+		got := gate.InterceptSpawn(context.Background(), "a", "c", nil)
+		srv.Close()
+		if got != row.Allowed {
+			t.Errorf("%s: allowed = %v", row.Name, got)
+		}
+	}
+}
+
 // An operator has to be able to see why no agent spawns, and to paste that
 // anywhere.
 func TestAFailedSpawnPolicyIsLogged(t *testing.T) {

@@ -118,12 +118,6 @@ func TestBuildAuthenticatorWebhook(t *testing.T) {
 	if _, ok := auth.(*serverauth.WebhookIdentityProvider); !ok {
 		t.Fatalf("want WebhookIdentityProvider, got %T", auth)
 	}
-
-	// Invalid on_failure → constructor error.
-	cfg.Auth.WebhookIDPOnFailure = "bogus"
-	if _, _, err := buildAuthenticator(cfg, serverauth.NewApiKeyStore(), server.NewEgressGuard(nil, nil), nil); err == nil {
-		t.Fatal("expected webhook constructor error")
-	}
 }
 
 func TestWebhookForwardSets(t *testing.T) {

@@ -8,6 +8,9 @@
   "engines": {
     "node": ">=26"
   },
+  "bin": {
+    "uterm-ts": "./bin/uterm-ts.mjs"
+  },
   "exports": {
     ".": "./src/index.ts",
     "./*": "./src/*/index.ts"
@@ -19,6 +22,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
+    "test:workerd": "vitest run --config vitest.workerd.config.ts",
     "test:mutation": "stryker run",
     "lint": "biome lint src/",
     "fix": "biome check --write --unsafe src/",

@@ -318,14 +318,6 @@ public class ModuleSurfaceTests
         };
         // Bind OS-ephemeral ports explicitly — StartAsync(port:0) maps to fixed
         // Gateway*Port defaults which collide under parallel CI hosts.
-        static int FreePort()
-        {
-            var l = new TcpListener(IPAddress.Loopback, 0);
-            l.Start();
-            var p = ((IPEndPoint)l.LocalEndpoint).Port;
-            l.Stop();
-            return p;
-        }
 
         await telnet.StartAsync("127.0.0.1", FreePort());
         Assert.True(telnet.Port > 0);
@@ -416,7 +408,6 @@ public class ModuleSurfaceTests
         Assert.True(filtered.Has("admin"));
         Assert.True(filtered.Has("viewer"));
     }
-
 
     [Fact]
     public void Expect_Session_Helpers()

@@ -447,6 +447,24 @@ describe("typing through a lease", () => {
   });
 });
 
+describe("reading the screen through a lease", () => {
+  it("waits for a frame after the last one this lease was served", async () => {
+    const { through, hub } = await leased();
+    const wait = vi.spyOn(hub.polling, "waitForSnapshot");
+    const served = [
+      { screen: "one", event_seq: 7 },
+      undefined,
+      { screen: "not numbered" },
+      { screen: "two", event_seq: 9 },
+    ];
+    for (const snapshot of [...served, undefined]) {
+      wait.mockResolvedValueOnce(snapshot);
+      expect(await (await through("snapshot")).json()).toMatchObject({ snapshot: snapshot ?? null });
+    }
+    expect(wait.mock.calls.map(([, , options]) => options?.afterEventSeq)).toEqual([0, 7, 7, 7, 9]);
+  });
+});
+
 describe("stepping through a lease", () => {
   it("says so when the worker has gone", async () => {
     const { through, hub } = await leased();

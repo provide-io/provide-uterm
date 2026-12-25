@@ -71,6 +71,8 @@ type fakeHub struct {
 	sends      []sendCall
 	broadcasts []bcastCall
 	onSend     func(string)
+	// redact, if given, is the output policy.
+	redact func(text string, principal *hub.Principal) (string, error)
 }
 
 func newFakeHub(bus *hub.EventBus, connected ...string) *fakeHub {
@@ -99,6 +101,21 @@ func (f *fakeHub) Broadcast(_ context.Context, workerID string, msg map[string]a
 	f.broadcasts = append(f.broadcasts, bcastCall{WorkerID: workerID, Msg: msg})
 	return nil
 }
+
+func (f *fakeHub) AppendEventData(context.Context, string, string, map[string]any) (map[string]any, error) {
+	return nil, nil
+}
+
+func (f *fakeHub) RedactTextForPrincipal(_ context.Context, _, text string, principal *hub.Principal) (string, error) {
+	if f.redact == nil {
+		return text, nil
+	}
+	return f.redact(text, principal)
+}
+
+func (*fakeHub) AnnounceFanoutHold(context.Context, *hub.ApprovalRequest) {}
+
+func (*fakeHub) AnnounceFanoutOutcome(context.Context, *hub.ApprovalRequest, string, string) {}
 
 func (f *fakeHub) EventBus() *hub.EventBus { return f.bus }
 

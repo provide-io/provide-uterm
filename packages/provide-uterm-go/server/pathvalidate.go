@@ -8,11 +8,13 @@ package server
 import (
 	"net/http"
 	"regexp"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
 // idPattern is the `^[\w\-]+$` path-param constraint FastAPI applies to
 // session/worker/profile ids.
-var idPattern = regexp.MustCompile(`^[\w\-]+$`)
+var idPattern = regexp.MustCompile(`^[` + screen.PydanticWord + `\-]+$`)
 
 // hijackIDPattern is the `^[0-9a-f\-]{1,64}$` constraint on hijack ids.
 var hijackIDPattern = regexp.MustCompile(`^[0-9a-f\-]{1,64}$`)

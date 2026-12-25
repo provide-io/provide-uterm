@@ -20,7 +20,10 @@ func mustWatch(t *testing.T, b *EventBus, workerID string, eventTypes []string, 
 	return sub, remove
 }
 
-func recv(sub *Subscription) map[string]any { return <-sub.Queue }
+func recv(sub *Subscription) map[string]any {
+	<-sub.Ready()
+	return sub.Take()
+}
 
 func TestEventBusSubscribeReceivesEnqueued(t *testing.T) {
 	b := NewEventBus(EventBusOptions{})
@@ -43,10 +46,10 @@ func TestEventBusEnqueueUnknownWorker(t *testing.T) {
 
 func TestEventBusEnqueueRecoversPanic(t *testing.T) {
 	logger, buf := captureLogger()
-	b := NewEventBus(EventBusOptions{Logger: logger})
-	sub, _ := mustWatch(t, b, "w1", nil, nil)
-	close(sub.Queue) // send on closed channel -> panic inside deliver
+	b := NewEventBus(EventBusOptions{Logger: logger, MaxQueueDepth: 1, OnMetric: func(string, int) { panic("metric") }})
+	mustWatch(t, b, "w1", nil, nil)
 	b.Enqueue("w1", evt(1, "snapshot", map[string]any{}))
+	b.Enqueue("w1", evt(2, "snapshot", map[string]any{})) // drops the first
 	mustTrue(t, logContains(buf.String(), "event_bus_enqueue_error"), "panic recovered + logged")
 }
 
@@ -69,7 +72,7 @@ func TestEventBusEventTypesFilter(t *testing.T) {
 	b.Enqueue("w1", evt(1, "snapshot", map[string]any{}))
 	item := recv(sub)
 	mustEqual(t, item["type"].(string), "snapshot", "only snapshot")
-	mustEqual(t, len(sub.Queue), 0, "input_send blocked")
+	mustEqual(t, sub.Pending(), 0, "input_send blocked")
 }
 
 func TestEventBusEventTypesMissingTypeBlocked(t *testing.T) {
@@ -77,7 +80,7 @@ func TestEventBusEventTypesMissingTypeBlocked(t *testing.T) {
 	sub, remove := mustWatch(t, b, "w1", []string{"snapshot"}, nil)
 	defer remove()
 	b.Enqueue("w1", map[string]any{"seq": 1}) // no "type" key
-	mustEqual(t, len(sub.Queue), 0, "typeless blocked")
+	mustEqual(t, sub.Pending(), 0, "typeless blocked")
 }
 
 func TestEventBusPatternFilter(t *testing.T) {
@@ -88,10 +91,10 @@ func TestEventBusPatternFilter(t *testing.T) {
 	mustEqual(t, recv(sub)["seq"].(int), 1, "matching screen")
 
 	b.Enqueue("w1", evt(2, "snapshot", map[string]any{"screen": "hello"}))
-	mustEqual(t, len(sub.Queue), 0, "non-matching blocked")
+	mustEqual(t, sub.Pending(), 0, "non-matching blocked")
 
 	b.Enqueue("w1", evt(3, "snapshot", map[string]any{}))
-	mustEqual(t, len(sub.Queue), 0, "no screen field blocked")
+	mustEqual(t, sub.Pending(), 0, "no screen field blocked")
 }
 
 func TestEventBusPatternNonStringScreen(t *testing.T) {
@@ -107,7 +110,7 @@ func TestEventBusPatternBoundsScreen(t *testing.T) {
 	sub, remove := mustWatch(t, b, "w1", nil, strp("Z"))
 	defer remove()
 	b.Enqueue("w1", evt(1, "snapshot", map[string]any{"screen": "abcdefghZ"}))
-	mustEqual(t, len(sub.Queue), 0, "Z beyond truncation blocked")
+	mustEqual(t, sub.Pending(), 0, "Z beyond truncation blocked")
 }
 
 func TestEventBusQueueOverflowDropsOldest(t *testing.T) {
@@ -117,7 +120,7 @@ func TestEventBusQueueOverflowDropsOldest(t *testing.T) {
 	for i := 0; i < 4; i++ {
 		b.Enqueue("w1", evt(i, "x", map[string]any{}))
 	}
-	mustEqual(t, len(sub.Queue), 2, "two fit")
+	mustEqual(t, sub.Pending(), 2, "two fit")
 	mustEqual(t, recv(sub)["seq"].(int), 2, "oldest two dropped")
 	mustEqual(t, recv(sub)["seq"].(int), 3, "seq 3")
 }
@@ -161,7 +164,7 @@ func TestEventBusCloseFullQueueDeliversSentinel(t *testing.T) {
 	b := NewEventBus(EventBusOptions{MaxQueueDepth: 1})
 	sub, _ := mustWatch(t, b, "w1", nil, nil)
 	b.Enqueue("w1", evt(1, "x", map[string]any{}))
-	mustEqual(t, len(sub.Queue), 1, "full")
+	mustEqual(t, sub.Pending(), 1, "full")
 	b.CloseWorker("w1")
 	mustTrue(t, recv(sub) == nil, "sentinel delivered (oldest dropped)")
 }
@@ -173,7 +176,7 @@ func TestEventBusContextExitRemoves(t *testing.T) {
 	remove()
 	mustEqual(t, b.SubscriberCount("w1"), 0, "removed")
 	b.Enqueue("w1", evt(1, "x", map[string]any{}))
-	mustEqual(t, len(sub.Queue), 0, "no delivery after removal")
+	mustEqual(t, sub.Pending(), 0, "no delivery after removal")
 }
 
 func TestEventBusSubscriberCountTracks(t *testing.T) {
@@ -231,7 +234,7 @@ func TestEventBusPatternNoDataKeyBlocked(t *testing.T) {
 	sub, remove := mustWatch(t, b, "w1", nil, strp("x"))
 	defer remove()
 	b.Enqueue("w1", map[string]any{"seq": 1, "type": "snapshot"}) // no "data" key
-	mustEqual(t, len(sub.Queue), 0, "no data -> empty screen -> blocked")
+	mustEqual(t, sub.Pending(), 0, "no data -> empty screen -> blocked")
 }
 
 func TestEventBusCloseFullQueueRecordsDropMetric(t *testing.T) {
