@@ -42,6 +42,11 @@ func (*blockingParallelHub) RedactTextForPrincipal(_ context.Context, _, text st
 	return text, nil
 }
 
+func (*blockingParallelHub) AnnounceFanoutHold(context.Context, *hub.ApprovalRequest) {}
+
+func (*blockingParallelHub) AnnounceFanoutOutcome(context.Context, *hub.ApprovalRequest, string, string) {
+}
+
 func (h *blockingParallelHub) EventBus() *hub.EventBus { return h.bus }
 
 func newCtrl(h Hub) *Controller {

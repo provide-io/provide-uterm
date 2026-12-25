@@ -5,7 +5,10 @@
 
 package hub
 
-import "sync"
+import (
+	"slices"
+	"sync"
+)
 
 // ApprovalStatus is the lifecycle state of an approval request. Port of
 // provide.uterm.server.bridge.hub.approvals.ApprovalStatus.
@@ -32,6 +35,8 @@ type ApprovalRequest struct {
 	ExpiresAt   float64
 	GroupID     *string
 	IsFanout    bool
+	// WorkerIDs are the sessions a held fan-out would type in.
+	WorkerIDs []string
 	// Revision is an opaque store-assigned identity. It distinguishes records
 	// when a pruned caller-controlled ID is later reused.
 	Revision uint64
@@ -109,6 +114,7 @@ func cloneApprovalRequest(req *ApprovalRequest) *ApprovalRequest {
 		groupID := *req.GroupID
 		copy.GroupID = &groupID
 	}
+	copy.WorkerIDs = slices.Clone(req.WorkerIDs)
 	return &copy
 }
 

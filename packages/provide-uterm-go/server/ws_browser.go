@@ -202,6 +202,7 @@ func (s *Server) browserHandshake(ctx context.Context, conn *websocket.Conn, wor
 		_ = conn.Close(websocket.StatusInternalError, "output policy unavailable")
 		return false
 	}
+	s.deps.Hub.ShowPendingApprovals(ctx, workerID, bc, role)
 	return true
 }
 

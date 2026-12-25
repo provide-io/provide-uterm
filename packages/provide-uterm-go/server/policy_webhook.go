@@ -24,10 +24,6 @@ type PolicyWebhook struct {
 	webhook *serverauth.SignedWebhook
 }
 
-// governanceRedactor takes out what the built-in rules know for a secret. Nothing
-// changes it once it is built.
-var governanceRedactor = hub.NewStreamRedactor(hub.DefaultRules())
-
 var (
 	_ hub.PolicyGate    = (*PolicyWebhook)(nil)
 	_ fanout.PolicyGate = (*PolicyWebhook)(nil)
@@ -68,7 +64,7 @@ func configured(url *string) bool { return url != nil && *url != "" }
 func (p *PolicyWebhook) InterceptInput(
 	ctx context.Context, data string, pc hub.PolicyContext,
 ) (hub.PolicyDecision, error) {
-	answer := p.ask(ctx, pc, map[string]any{"action": pc.Action, "data": governanceRedactor.Redact(data)})
+	answer := p.ask(ctx, pc, map[string]any{"action": pc.Action, "data": hub.WithoutSecrets(data)})
 	if _, decides := answer["action"]; !decides && answer["allow"] == true {
 		return hub.AllowDecision(), nil
 	}
@@ -79,7 +75,7 @@ func (p *PolicyWebhook) InterceptInput(
 func (p *PolicyWebhook) InterceptFanout(
 	ctx context.Context, command string, pc hub.PolicyContext, groupID string,
 ) hub.PolicyDecision {
-	return policyDecision(p.ask(ctx, pc, map[string]any{"command": governanceRedactor.Redact(command), "group_id": groupID}))
+	return policyDecision(p.ask(ctx, pc, map[string]any{"command": hub.WithoutSecrets(command), "group_id": groupID}))
 }
 
 // ask posts payload with who asks, and returns the answer, nil when there is

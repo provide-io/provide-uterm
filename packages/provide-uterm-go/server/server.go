@@ -258,6 +258,7 @@ func New(deps Deps) (*Server, error) {
 
 		sharePatterns: shareSessionPatterns(&deps.Config.UI),
 	}
+	deps.Hub.MayDecide = s.mayDecide
 	s.computeAllowedOrigins()
 	policy, _ := deps.Hub.PolicyGate().(fanout.PolicyGate)
 	if policy == nil && configured(deps.Config.Governance.PolicyWebhookURL) {

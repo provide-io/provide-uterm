@@ -6,8 +6,10 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 )
 
@@ -16,7 +18,8 @@ import (
 var ErrApprovalOwnershipInvalid = errors.New("approval input ownership is no longer valid")
 var ErrApprovalDuplicateID = errors.New("approval request id already exists")
 
-// PendingApprovals returns a snapshot slice of every request still PENDING.
+// PendingApprovals returns a snapshot slice of every request still PENDING, in the
+// order they came in.
 // The store lock is held only for the snapshot; callers iterate the returned
 // copy. Port of the “hub.approval_store._requests.values()“ iteration the
 // Python “GET /api/approvals“ route performs (which this exposes as a proper
@@ -30,6 +33,7 @@ func (s *InMemoryApprovalStore) PendingApprovals() []*ApprovalRequest {
 			out = append(out, cloneApprovalRequest(req))
 		}
 	}
+	slices.SortFunc(out, func(a, b *ApprovalRequest) int { return cmp.Compare(a.Revision, b.Revision) })
 	return out
 }
 
@@ -87,7 +91,7 @@ func (h *TermHub) TryHoldBrowserInput(ws BrowserConn, data string) (held, tooLon
 
 // ParkBrowserForApproval registers a pending approval for command, parks ws
 // (further input is buffered by HoldBrowserInput until the decision), and
-// broadcasts an approval_pending frame to every browser of workerID. Returns
+// tells every browser of workerID that it waits. Returns
 // the request id. Port of the “decision.action == "hold"“ branch of
 // _handle_input.
 func (h *TermHub) ParkBrowserForApproval(
@@ -119,7 +123,7 @@ func (h *TermHub) ParkBrowserForApproval(
 	}
 	h.pausedBrowsers[ws] = true
 	h.lock.Unlock()
-	return request.ID, h.Router.Broadcast(ctx, workerID, approvalPendingFrame(request))
+	return request.ID, h.announceHold(ctx, request)
 }
 
 // ResolveApproval resolves a pending approval exactly once. It claims the
@@ -183,7 +187,7 @@ func (h *TermHub) ResolveApproval(
 				"delivered", batch.Delivered, "total", batch.Total, "reason", batch.Reason)
 		}
 	} else if err := h.Router.Broadcast(ctx, workerID, map[string]any{
-		"type": "term", "data": rejectMessage(command, reason),
+		"type": "term", "data": rejectMessage(WithoutSecrets(strings.TrimSpace(command)), reason),
 	}); err != nil {
 		return true, err
 	}
@@ -213,8 +217,12 @@ func (h *TermHub) ResolveApproval(
 // answered in time, dropping what it typed meanwhile, and tells every browser of
 // the worker. Port of core_orchestration.handle_expired_approval.
 func (h *TermHub) settleExpiredApproval(req *ApprovalRequest) {
-	h.releaseWaiting(req)
 	ctx := context.Background() // a sweep's work, on nobody's behalf; every send has its own deadline
+	if req.IsFanout {
+		h.AnnounceFanoutOutcome(ctx, req, "timeout", "expired")
+		return
+	}
+	h.releaseWaiting(req)
 	_ = h.Router.Broadcast(ctx, req.WorkerID, map[string]any{
 		"type": "approval_resolved", "outcome": "timeout", "request_id": req.ID, "detail": "expired",
 	})
@@ -255,10 +263,9 @@ func (h *TermHub) releaseParkedBrowser(ws BrowserConn) {
 }
 
 // rejectMessage builds the red terminal rejection banner. Byte-identical to the
-// Python resolve_approval deny branch (command stripped of surrounding
-// whitespace; optional yellow reason clause).
+// Python resolve_approval deny branch (with an optional yellow reason clause).
 func rejectMessage(command string, reason *string) string {
-	msg := "\r\x1b[31m[REJECTED] Command '" + strings.TrimSpace(command) + "' blocked by Admin.\x1b[0m"
+	msg := "\r\x1b[31m[REJECTED] Command '" + command + "' blocked by Admin.\x1b[0m"
 	if reason != nil && *reason != "" {
 		msg += " \x1b[33mReason: " + *reason + "\x1b[0m"
 	}
