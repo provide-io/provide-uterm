@@ -319,7 +319,7 @@ class TestCreateSession:
                 "input_mode": "hijack",
                 "visibility": "private",
                 "auto_start": True,
-                "tags": ["a", 2],
+                "tags": ["a", "2"],
                 "recording_enabled": True,
                 "owner": "alice",
                 "ephemeral": True,
@@ -331,7 +331,7 @@ class TestCreateSession:
         assert s.input_mode == "hijack"
         assert s.visibility == "private"
         assert s.auto_start is True
-        assert s.tags == ["a", "2"]  # each tag str()-ed
+        assert s.tags == ["a", "2"]
         assert s.recording_enabled is True
         assert s.owner == "alice"
         assert s.ephemeral is True

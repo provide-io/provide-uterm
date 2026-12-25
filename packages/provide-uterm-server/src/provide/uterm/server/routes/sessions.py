@@ -68,6 +68,7 @@ from provide.uterm.server.registry import SessionValidationError
 from provide.uterm.server.routes._helpers import (
     SessionId,
     authz,
+    finite_number,
     principal,
     registry,
     session_definition,
@@ -135,7 +136,7 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         if not isinstance(filt, dict):
             raise HTTPException(status_code=422, detail="filter must be an object")
         filter_state = str(filt.get("state", "")).strip() or None
-        older_than_s = filt.get("older_than_s")
+        older_than_s = finite_number(filt, "older_than_s")
         reg = registry(request)
         pairs = await reg.list_sessions_with_definitions()
 
@@ -151,7 +152,7 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
                 continue
             if older_than_s is not None:
                 stopped_at = dumped.get("stopped_at")
-                if stopped_at is None or (now - float(stopped_at)) < float(older_than_s):
+                if stopped_at is None or (now - float(stopped_at)) < older_than_s:
                     continue
             to_delete.append(definition.session_id)
         for sid in to_delete:

@@ -124,3 +124,13 @@ def validation_error_message(exc: ValidationError) -> str:
         return str(exc)
     first = errors[0]
     return str(first.get("msg", exc))
+
+
+def unusable_session_field(payload: dict[str, Any]) -> str | None:
+    """Say which field of a session body has a type no session can hold, if any."""
+    if not isinstance(payload.get("connector_config", {}), dict):
+        return "connector_config must be an object"
+    tags = payload.get("tags", [])
+    if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
+        return "tags must be a list of strings"
+    return None

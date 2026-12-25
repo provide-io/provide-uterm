@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import TYPE_CHECKING, Annotated, Any, cast
 
 from fastapi import HTTPException, Path, Request
@@ -87,6 +88,23 @@ def whole_number(payload: dict[str, Any], key: str) -> int | None:
     except (TypeError, ValueError, OverflowError):
         pass
     raise HTTPException(status_code=422, detail=f"{key} must be a whole number")
+
+
+def finite_number(payload: dict[str, Any], key: str) -> float | None:
+    """Read an optional number body field; one that is not finite is a 422.
+
+    ``json`` reads ``NaN`` and ``1e999``, and every comparison with a NaN is
+    false, so a filter built on one lets everything through.
+    """
+    raw = payload.get(key)
+    if raw is None:
+        return None
+    try:
+        if not isinstance(raw, bool) and math.isfinite(number := float(raw)):
+            return number
+    except (TypeError, ValueError, OverflowError):
+        pass
+    raise HTTPException(status_code=422, detail=f"{key} must be a finite number")
 
 
 def watch_pattern(pattern: str | None) -> str | None:

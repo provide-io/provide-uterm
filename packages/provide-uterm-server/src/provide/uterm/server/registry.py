@@ -33,6 +33,7 @@ from provide.uterm.server.models import (
     SessionDefinition,
     SessionRuntimeStatus,
     Visibility,
+    unusable_session_field,
     validation_error_message,
 )
 from provide.uterm.server.runtime import HostedSessionRuntime
@@ -375,6 +376,8 @@ class SessionRegistry:
         known = registered_types()
         if connector_type_raw not in known:
             raise SessionValidationError(f"connector_type must be one of {sorted(known)}, got: {connector_type_raw!r}")
+        if (problem := unusable_session_field(payload)) is not None:
+            raise SessionValidationError(problem)
         input_mode_raw = str(payload.get("input_mode", "open"))
         if input_mode_raw not in {"open", "hijack"}:
             raise SessionValidationError(f"input_mode must be 'open' or 'hijack', got: {input_mode_raw!r}")
@@ -415,7 +418,7 @@ class SessionRegistry:
             connector_config=connector_config,
             input_mode=input_mode_raw,
             auto_start=bool(payload.get("auto_start")),
-            tags=[str(v) for v in payload.get("tags", [])],
+            tags=list(payload.get("tags", [])),
             recording_enabled=(
                 None if payload.get("recording_enabled") is None else bool(payload.get("recording_enabled"))
             ),
@@ -455,6 +458,8 @@ class SessionRegistry:
         updates = {k: v for k, v in payload.items() if k in _MUTABLE_SESSION_FIELDS}
         if allow_owner_change and "owner" in payload:
             updates["owner"] = payload["owner"]
+        if (problem := unusable_session_field(updates)) is not None:
+            raise SessionValidationError(problem)
         async with self._lock:
             session = self._require_session(session_id)
             if not updates:

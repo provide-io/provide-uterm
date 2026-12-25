@@ -13,7 +13,11 @@
 * ``unusable``: requests an admin sends that no handler can use, against a
   server holding one stopped session, ``s1``. Each is answered with ``status``
   and ``detail`` and changes nothing: ``sessions`` is what exists afterwards.
-  The rows answered 200 are the nearest ones that can be used.
+  The rows answered 200 are the nearest ones that can be used. ``{group}`` in a
+  path is a fan-out group that holds ``s1``, which stopped long ago.
+* ``cloudflare_tunnel``: the Cloudflare worker's own ``POST /api/tunnels`` for
+  each raw body. ``tags`` is what the created tunnel holds, or null when it was
+  refused.
 
 # uv-package: provide-uterm-server
 
@@ -25,6 +29,7 @@ Usage (from the repository root)::
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import tempfile
@@ -86,6 +91,8 @@ QUICK_CONNECTS: list[tuple[str, dict[str, Any]]] = [
 
 
 FANOUT = "/api/fanout/groups"
+# "{group}" is a group that holds "s1".
+SEND = f"{FANOUT}/{{group}}/send"
 WATCH = "/api/sessions/s1/events/watch?timeout_ms=100"
 STREAM = "/api/sessions/s1/events/stream"
 
@@ -123,11 +130,63 @@ UNUSABLE: list[tuple[str, str, str, str | None]] = [
     ),
     ("a key lifetime too short", "POST", "/api/keys", '{"name": "k", "scopes": ["viewer"], "expires_in_s": 59}'),
     ("a key lifetime as text", "POST", "/api/keys", '{"name": "k", "scopes": ["viewer"], "expires_in_s": "60"}'),
+    ("a connector config that is null", "POST", "/api/sessions", '{"session_id": "s2", "connector_config": null}'),
+    ("a connector config changed to null", "PATCH", "/api/sessions/s1", '{"connector_config": null}'),
+    (
+        "a connector config that is a list of pairs",
+        "POST",
+        "/api/sessions",
+        '{"session_id": "s2", "connector_config": [["host", "x"]]}',
+    ),
+    (
+        "a connector config changed to a list of pairs",
+        "PATCH",
+        "/api/sessions/s1",
+        '{"connector_config": [["host", "x"]]}',
+    ),
+    ("a connector config that is text", "POST", "/api/sessions", '{"session_id": "s2", "connector_config": "x"}'),
+    ("a connector config changed to text", "PATCH", "/api/sessions/s1", '{"connector_config": "x"}'),
+    ("tags that are null", "POST", "/api/sessions", '{"session_id": "s2", "tags": null}'),
+    ("tags changed to null", "PATCH", "/api/sessions/s1", '{"tags": null}'),
+    ("tags that are text", "POST", "/api/sessions", '{"session_id": "s2", "tags": "ops"}'),
+    ("tags changed to text", "PATCH", "/api/sessions/s1", '{"tags": "ops"}'),
+    ("tags that are a list of numbers", "POST", "/api/sessions", '{"session_id": "s2", "tags": [1]}'),
+    ("tags changed to a list of numbers", "PATCH", "/api/sessions/s1", '{"tags": [1]}'),
+    ("tags that are an object", "POST", "/api/sessions", '{"session_id": "s2", "tags": {"ops": 1}}'),
+    ("tags changed to an object", "PATCH", "/api/sessions/s1", '{"tags": {"ops": 1}}'),
+    ("a bulk delete by an age that is NaN", "DELETE", "/api/sessions", '{"filter": {"older_than_s": NaN}}'),
+    ("a bulk delete by an age that is NaN as text", "DELETE", "/api/sessions", '{"filter": {"older_than_s": "nan"}}'),
+    ("a bulk delete by an age that is infinite", "DELETE", "/api/sessions", '{"filter": {"older_than_s": Infinity}}'),
+    (
+        "a bulk delete by an age that is past the largest double",
+        "DELETE",
+        "/api/sessions",
+        '{"filter": {"older_than_s": 1e999}}',
+    ),
+    ("a bulk delete by an age that is in words", "DELETE", "/api/sessions", '{"filter": {"older_than_s": "old"}}'),
+    ("a bulk delete by an age that is a list", "DELETE", "/api/sessions", '{"filter": {"older_than_s": [60]}}'),
+    ("a bulk delete by an age that is a boolean", "DELETE", "/api/sessions", '{"filter": {"older_than_s": true}}'),
+    ("fan-out members that are null", "POST", FANOUT, '{"worker_ids": null}'),
+    ("fan-out members that are text", "POST", FANOUT, '{"worker_ids": "s1"}'),
+    ("fan-out members that are an object", "POST", FANOUT, '{"worker_ids": {"s1": 1}}'),
+    ("fan-out members that are a list of numbers", "POST", FANOUT, '{"worker_ids": [1]}'),
+    ("fan-out members that are a list of lists", "POST", FANOUT, '{"worker_ids": [["s1"]]}'),
+    ("fan-out input that is null", "POST", SEND, '{"data": null}'),
+    ("fan-out input that is a number", "POST", SEND, '{"data": 5}'),
+    ("fan-out input that is a list", "POST", SEND, '{"data": ["ls"]}'),
+    ("fan-out input that is text", "POST", SEND, '{"data": "ls"}'),
+    # Last: this one deletes "s1".
+    (
+        "a bulk delete by an age that is a number as text",
+        "DELETE",
+        "/api/sessions",
+        '{"filter": {"older_than_s": "60"}}',
+    ),
 ]
 
 
-def _unusable_case(client: Any, name: str, method: str, path: str, body: str | None) -> dict[str, Any]:
-    response = client.request(method, path, content=body, headers=ADMIN)
+def _unusable_case(client: Any, group: str, name: str, method: str, path: str, body: str | None) -> dict[str, Any]:
+    response = client.request(method, path.format(group=group), content=body, headers=ADMIN)
     return {
         "name": name,
         "method": method,
@@ -136,6 +195,40 @@ def _unusable_case(client: Any, name: str, method: str, path: str, body: str | N
         "status": response.status_code,
         "detail": response.json()["detail"] if response.status_code != 200 else None,
         "sessions": [session["session_id"] for session in client.get("/api/sessions", headers=ADMIN).json()],
+    }
+
+
+# (name, raw body).
+CLOUDFLARE_TUNNELS: list[tuple[str, str]] = [
+    ("an object", '{"tags": ["ops"]}'),
+    ("nothing", ""),
+    ("not JSON", "{"),
+    ("a list", "[]"),
+    ("null", "null"),
+    ("text", '"x"'),
+    ("a number", "5"),
+    ("tags that are null", '{"tags": null}'),
+    ("tags that are text", '{"tags": "ops"}'),
+    ("tags that are a number", '{"tags": 5}'),
+    ("tags that are a list of numbers", '{"tags": [1]}'),
+]
+
+
+async def _cloudflare_tunnel_case(name: str, body: str) -> dict[str, Any]:
+    from provide.uterm.cloudflare.api._tunnel_api import handle_tunnels
+
+    async def parse() -> Any:
+        return json.loads(body)
+
+    kv = mock.Mock(put=mock.AsyncMock())
+    request = mock.Mock(method="POST", url="https://uterm.example/api/tunnels", headers={}, json=parse)
+    response: Any = await handle_tunnels(request, mock.Mock(SESSION_REGISTRY=kv))
+    return {
+        "name": name,
+        "body": body,
+        "status": response.status,
+        "error": json.loads(response.body).get("error"),
+        "tags": json.loads(kv.put.await_args.args[1])["tags"] if kv.put.await_args else None,
     }
 
 
@@ -185,8 +278,12 @@ def _corpus(home: str) -> dict[str, Any]:
     # No connector is ever built: what is recorded is what one would be given.
     with mock.patch("provide.uterm.server.runtime.HostedSessionRuntime.start", mock.AsyncMock()):
         assert client.post("/api/sessions", json={"session_id": "s1"}, headers=ADMIN).status_code == 200
+        # It stopped long ago, so an age filter that lets everything through deletes it.
+        client.app.state.uterm_registry._runtimes["s1"]._stopped_at = 1.0  # type: ignore[attr-defined]
+        group = client.post(FANOUT, json={"worker_ids": ["s1"]}, headers=ADMIN).json()["group_id"]
         return {
-            "unusable": [_unusable_case(client, *case) for case in UNUSABLE],
+            "cloudflare_tunnel": [asyncio.run(_cloudflare_tunnel_case(*case)) for case in CLOUDFLARE_TUNNELS],
+            "unusable": [_unusable_case(client, group, *case) for case in UNUSABLE],
             "tunnel_ttl": [_tunnel_case(client, *case) for case in TUNNEL_TTLS],
             "quick_connect": [_connect_case(client, *case) for case in QUICK_CONNECTS],
         }
