@@ -191,8 +191,11 @@ def _link_violations(path: Path, content: str, anchor_map: dict[Path, set[str]])
             violations.append(f"{path}: missing link target {link}")
             continue
         if anchor:
-            anchors = anchor_map.get(target_path, set())
-            if anchor not in anchors:
+            # A page may link to a heading of a file outside DOC_PATHS, such as a
+            # package's README, whose headings nobody has collected yet.
+            if target_path not in anchor_map and target_path.suffix == ".md":
+                anchor_map[target_path] = _extract_anchors(target_path.read_text(encoding="utf-8"))
+            if anchor not in anchor_map.get(target_path, set()):
                 violations.append(f"{path}: missing anchor #{anchor} in {target_path}")
     return violations
 

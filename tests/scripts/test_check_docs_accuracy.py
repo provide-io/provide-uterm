@@ -51,3 +51,14 @@ def test_wrong_claims_are_violations(tmp_path: Path) -> None:
     assert len(found) == 2
     assert "says 7 packages under packages/, found 1 directories" in found[0]
     assert "does not document the 'webhook' auth mode" in found[1]
+
+
+def test_a_link_to_a_heading_outside_docs_is_looked_up_there(tmp_path: Path) -> None:
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "package").mkdir()
+    (tmp_path / "package/README.md").write_text("# Package\n\n### Settings\n", encoding="utf-8")
+    page = tmp_path / "docs/page.md"
+    page.write_text("[right](../package/README.md#settings) [wrong](../package/README.md#nowhere)\n", encoding="utf-8")
+    assert [v for v in check_docs_accuracy.check_docs(tmp_path) if "anchor" in v] == [
+        f"{page.resolve()}: missing anchor #nowhere in {(tmp_path / 'package/README.md').resolve()}"
+    ]
