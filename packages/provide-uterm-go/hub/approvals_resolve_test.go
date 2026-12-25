@@ -466,6 +466,9 @@ func TestIsNoOpPolicyGate(t *testing.T) {
 	if custom.IsNoOpPolicyGate() {
 		t.Fatal("custom gate should not report as no-op")
 	}
+	if _, ok := custom.PolicyGate().(NoOpPolicyGate); ok {
+		t.Error("the custom gate is not the one the hub uses")
+	}
 }
 
 // TestResolveApprovalRaceClaimsOnce drives many concurrent resolves and asserts

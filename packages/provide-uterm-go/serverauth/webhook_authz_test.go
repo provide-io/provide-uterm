@@ -57,9 +57,6 @@ func TestWebhookAuthzNoSecretAllowsUnsigned(t *testing.T) {
 	defer srv.Close()
 
 	p := NewWebhookAuthorizationProvider(srv.URL, "", 2, nil)
-	if p.RequireSignedResponse {
-		t.Fatal("empty secret must not require signed response")
-	}
 	prin := &Principal{SubjectID: "alice", Roles: NewSet("admin")}
 	if !p.HasCapability(prin, "session.read") {
 		t.Fatal("unsigned allow ok when no secret")

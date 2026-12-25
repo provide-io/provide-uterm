@@ -180,7 +180,12 @@ func buildServerFromConfig(
 	// The bus takes the same metric sink as the hub, or its subscriber-drop
 	// counter never reaches /api/metrics.
 	bus := hub.NewEventBus(hub.EventBusOptions{OnMetric: metrics.Inc})
+	var policy hub.PolicyGate
+	if webhook := server.NewPolicyWebhook(cfg, guard.Guard, clock.Wall); webhook != nil {
+		policy = webhook
+	}
 	h := hub.NewTermHub(hub.TermHubConfig{
+		PolicyGate:                 policy,
 		Clock:                      clock,
 		Logger:                     logger,
 		EventBus:                   bus,

@@ -28,6 +28,7 @@ import (
 	xterm "golang.org/x/term"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/session"
@@ -60,6 +61,28 @@ func TestLiveServerDevTokenWriteFailureStopsTheBuild(t *testing.T) {
 	srv, err := NewLiveServer(context.Background(), ln, LiveServerOptions{AuthMode: "dev_token"})
 	if err == nil || srv != nil || !strings.Contains(err.Error(), "not a directory") {
 		t.Fatalf("NewLiveServer = %v, %v; want a dev-token write failure", srv, err)
+	}
+}
+
+// The configured policy webhook is the hub's gate, and server.New makes the same
+// one judge fan-out.
+func TestBuildServerAsksTheConfiguredPolicyWebhook(t *testing.T) {
+	for _, url := range []string{"", "https://policy.example.test/"} {
+		cfg := buildFailureConfig()
+		cfg.Governance.PolicyWebhookURL = &url
+		var got hub.PolicyGate
+		_, err := buildServerFromConfig(context.Background(), cfg, "", func(s *buildSeams) {
+			s.newServer = func(d server.Deps) (*server.Server, error) {
+				got = d.Hub.PolicyGate()
+				return nil, errResidual
+			}
+		})
+		if !errors.Is(err, errResidual) {
+			t.Fatalf("err = %v", err)
+		}
+		if _, asks := got.(*server.PolicyWebhook); asks != (url != "") {
+			t.Errorf("with %q the gate is %T", url, got)
+		}
 	}
 }
 

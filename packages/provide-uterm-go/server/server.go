@@ -242,9 +242,16 @@ func New(deps Deps) (*Server, error) {
 		startTime: deps.Clock.Wall(),
 	}
 	s.computeAllowedOrigins()
+	policy, _ := deps.Hub.PolicyGate().(fanout.PolicyGate)
+	if policy == nil && configured(deps.Config.Governance.PolicyWebhookURL) {
+		return nil, errors.New("governance.policy_webhook_url is set, but the hub does not ask it: " +
+			"give hub.TermHubConfig a server.NewPolicyWebhook")
+	}
 	s.fanout = fanout.NewController(deps.Hub, fanout.Config{
 		Clock:      deps.Clock,
 		Authorizer: fanoutAuthorizer{registry: deps.Registry, authz: deps.Authz},
+		Policy:     policy,
+		Approvals:  deps.Hub.Approvals,
 	})
 	s.egress = deps.Egress
 	if s.egress == nil {

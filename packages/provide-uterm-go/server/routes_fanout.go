@@ -13,7 +13,6 @@ import (
 )
 
 const (
-	unsupportedFanoutGovernance = "fanout governance is not supported by this server"
 	// unavailableFanoutAuthorization matches the Python create_group wiring
 	// gate's body so the cross-language contract canonicalizes it identically.
 	unavailableFanoutAuthorization = "fan-out authorization is unavailable"
@@ -176,10 +175,6 @@ func (s *Server) handleFanoutSend(w http.ResponseWriter, r *http.Request) {
 		bridgeError(w, http.StatusNotFound, "group not found")
 		return
 	}
-	if s.fanoutGovernanceUnsupported() {
-		bridgeError(w, http.StatusNotImplemented, unsupportedFanoutGovernance)
-		return
-	}
 	body, ok := jsonObjectBody(w, r)
 	if !ok {
 		return
@@ -202,19 +197,7 @@ func (s *Server) handleFanoutSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.audit(r, "fanout.send", map[string]any{"group_id": groupID, "send_id": result.SendID})
-	writeJSON(w, http.StatusOK, map[string]any{
-		"group_id":           result.GroupID,
-		"send_id":            result.SendID,
-		"command":            result.Command,
-		"sent_at":            result.SentAt,
-		"results":            result.ResultMaps(),
-		"divergent_sessions": result.DivergentSessions,
-		"failed_sessions":    result.FailedSessions,
-	})
-}
-
-func (s *Server) fanoutGovernanceUnsupported() bool {
-	return s.cfg.Governance.PolicyWebhookURL != nil && *s.cfg.Governance.PolicyWebhookURL != ""
+	writeJSON(w, http.StatusOK, result.Map())
 }
 
 // handleFanoutGrant grants another principal access to a group (creator only).

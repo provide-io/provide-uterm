@@ -41,6 +41,9 @@ func (h *TermHub) IsNoOpPolicyGate() bool {
 	return ok
 }
 
+// PolicyGate is the gate that judges input.
+func (h *TermHub) PolicyGate() PolicyGate { return h.policyGate }
+
 // IsBrowserParked reports whether ws is currently held awaiting an approval
 // decision (Python “ws in hub._paused_browsers“).
 func (h *TermHub) IsBrowserParked(ws BrowserConn) bool {

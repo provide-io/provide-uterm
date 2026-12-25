@@ -42,6 +42,8 @@ type ApprovalRequest struct {
 	// RESTHijackID is the lease a command came from that no browser typed; it is
 	// delivered under that lease or not at all.
 	RESTHijackID string
+	// Held is what the fan-out controller needs to send the command it held.
+	Held any
 }
 
 // approvalPruneTTL is how long a terminal-state request lingers past its

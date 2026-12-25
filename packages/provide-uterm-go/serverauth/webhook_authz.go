@@ -6,88 +6,30 @@
 package serverauth
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	"strconv"
 	"strings"
-	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
 // WebhookAuthorizationProvider ports Python WebhookAuthorizationProvider:
-// every decision is delegated to an external webhook. When Secret is non-empty,
-// responses must carry a valid X-Uterm-Signature (fail closed on unsigned allow).
+// every decision is delegated to an external webhook, and an answer that does
+// not verify (see [SignedWebhook]) is the least privilege.
 type WebhookAuthorizationProvider struct {
-	URL                   string
-	Secret                string
-	TimeoutS              float64
-	RequireSignedResponse bool
-	Now                   func() float64
-	client                *egress.WebhookClient
+	SignedWebhook
 }
 
-// NewWebhookAuthorizationProvider builds a provider. requireSigned defaults true
-// when secret is non-empty (parity with Python). A nil guard is one with the
+// NewWebhookAuthorizationProvider builds a provider. A nil guard is one with the
 // defaults.
 func NewWebhookAuthorizationProvider(url, secret string, timeoutS float64, guard *egress.Guard) *WebhookAuthorizationProvider {
-	if timeoutS <= 0 {
-		timeoutS = 2.0
-	}
-	return &WebhookAuthorizationProvider{
-		URL:                   url,
-		Secret:                secret,
-		TimeoutS:              timeoutS,
-		RequireSignedResponse: strings.TrimSpace(secret) != "",
-		Now:                   wallClock,
-		client:                guard.WebhookClient(time.Duration(timeoutS * float64(time.Second))),
-	}
+	return &WebhookAuthorizationProvider{*NewSignedWebhook(url, secret, timeoutS, guard)}
 }
 
-func (w *WebhookAuthorizationProvider) signedHeaders(body []byte) http.Header {
-	h := make(http.Header)
-	h.Set("Content-Type", "application/json")
-	if strings.TrimSpace(w.Secret) != "" {
-		ts := strconv.FormatFloat(w.Now(), 'f', -1, 64)
-		h.Set("X-Uterm-Timestamp", ts)
-		h.Set("X-Uterm-Signature", BuildWebhookSignature(w.Secret, body, ts))
-	}
-	return h
-}
-
-func (w *WebhookAuthorizationProvider) responseSignatureOK(body []byte, hdr http.Header) bool {
-	if !w.RequireSignedResponse {
-		return true
-	}
-	now := w.Now()
-	return VerifyWebhookSignature(
-		w.Secret, body, hdr.Get("X-Uterm-Signature"), hdr.Get("X-Uterm-Timestamp"), DefaultMaxAgeS, &now)
-}
-
-// ask posts body and decodes the answer into into. It reports false, which every
-// caller reads as the least privilege, unless the webhook is one the egress
-// guard allows and answers 200 under a signature that verifies.
 func (w *WebhookAuthorizationProvider) ask(body []byte, into any) bool {
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, w.URL, bytes.NewReader(body))
-	if err != nil {
-		return false
-	}
-	req.Header = w.signedHeaders(body)
-	resp, err := w.client.Do(req)
-	if err != nil {
-		return false
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil || resp.StatusCode != http.StatusOK || !w.responseSignatureOK(raw, resp.Header) {
-		return false
-	}
-	return json.Unmarshal(raw, into) == nil
+	return w.Ask(context.Background(), body, into)
 }
 
 func (w *WebhookAuthorizationProvider) check(p *Principal, action string, extra map[string]any) bool {
