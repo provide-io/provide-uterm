@@ -18,6 +18,7 @@ mod fanout;
 mod pages;
 mod sse;
 pub(in crate::server) mod streams;
+mod terminal;
 mod ui;
 
 use std::sync::Arc;
@@ -25,6 +26,7 @@ use std::sync::Arc;
 use axum::routing::{delete, get, post, MethodRouter};
 
 use self::pages::{page, Page};
+pub(crate) use self::terminal::terminal_page;
 use self::ui::Ui;
 use super::routes::RouteGroup;
 use super::state::AppState;

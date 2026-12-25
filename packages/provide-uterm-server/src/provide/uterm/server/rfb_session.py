@@ -50,6 +50,7 @@ SECURITY_NONE = 1
 
 #: Server→client message types.
 _MSG_FRAMEBUFFER_UPDATE = 0
+_MSG_SET_COLOUR_MAP_ENTRIES = 1
 _MSG_BELL = 2
 _MSG_SERVER_CUT_TEXT = 3
 
@@ -224,6 +225,9 @@ class RfbGraphicalSession:
                 message_type = _read_exact(self._reader, 1)[0]
                 if message_type == _MSG_BELL:
                     continue
+                if message_type == _MSG_SET_COLOUR_MAP_ENTRIES:
+                    self._skip_colour_map()
+                    continue
                 if message_type == _MSG_SERVER_CUT_TEXT:
                     self._skip_cut_text()
                     continue
@@ -244,6 +248,11 @@ class RfbGraphicalSession:
                 logger.info("rfb_read_loop_ended error=%s", exc)
         finally:
             self._closed.set()
+
+    def _skip_colour_map(self) -> None:
+        """Read past a palette; the pixels we ask for are true colour."""
+        (count,) = struct.unpack(">3xH", _read_exact(self._reader, 5))
+        _read_exact(self._reader, count * 6)
 
     def _skip_cut_text(self) -> None:
         """Read past what somebody copied on the console."""

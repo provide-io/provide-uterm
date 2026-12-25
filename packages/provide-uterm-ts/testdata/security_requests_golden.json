@@ -393,6 +393,56 @@
       }
     }
   ],
+  "shown_urls": [
+    {
+      "shown": "https://example.com/hook",
+      "url": "https://example.com/hook"
+    },
+    {
+      "shown": "https://example.com:8443/hook",
+      "url": "https://example.com:8443/hook"
+    },
+    {
+      "shown": "https://***@example.com/hook",
+      "url": "https://@example.com/hook"
+    },
+    {
+      "shown": "https://***@example.com/hook",
+      "url": "https://user:hunter2@example.com/hook"
+    },
+    {
+      "shown": "https://***@example.com:8443/hook",
+      "url": "https://hunter2@example.com:8443/hook"
+    },
+    {
+      "shown": "https://***@example.com/hook",
+      "url": "https://user@hunter2@example.com/hook"
+    },
+    {
+      "shown": "https://example.com/hook?***",
+      "url": "https://example.com/hook?key=hunter2"
+    },
+    {
+      "shown": "https://example.com/hook#***",
+      "url": "https://example.com/hook#hunter2"
+    },
+    {
+      "shown": "wss://***@[::1]:9/s?***#***",
+      "url": "wss://user:hunter2@[::1]:9/s?key=hunter2#hunter2"
+    },
+    {
+      "shown": "***",
+      "url": "https://user:hunter2/2@example.com/hook"
+    },
+    {
+      "shown": "***",
+      "url": "https://user:hunter2@example.com:99999/hook"
+    },
+    {
+      "shown": "***",
+      "url": "https://user:hunter2@[::1/hook"
+    }
+  ],
   "tunnel_ttl": [
     {
       "body": "{}",

@@ -86,8 +86,8 @@ NAMED = struct.pack(">I", len(KEY_TYPE)) + KEY_TYPE
 KEY = NAMED + bytes(36)
 
 
-def _line(blob: bytes, padding: str = "") -> str:
-    return f"publickey ssh-ed25519 {base64.b64encode(blob).decode()}{padding}"
+def _line(blob: bytes) -> str:
+    return f"publickey ssh-ed25519 {base64.b64encode(blob).decode()}"
 
 
 @pytest.mark.parametrize("blob", [KEY, NAMED, NAMED + b"x", NAMED + b"xy"])
@@ -98,16 +98,21 @@ def test_a_key_gets_the_fingerprint_openssh_gives_it(blob: bytes) -> None:
     ]
 
 
+def test_needless_padding_does_not_change_the_key() -> None:
+    # Python versions disagree on whether strict base64 allows it.
+    assert fingerprint_ssh_keys([_line(KEY) + "="]) == fingerprint_ssh_keys([_line(KEY)])
+
+
 @pytest.mark.parametrize(
     "line",
     [
         "publickey ssh-ed25519",
         "publickey ssh-ed25519 AAAAA",  # not a whole number of base64 groups
-        _line(KEY, padding="="),  # more padding than there is room for
         _line(b""),
         _line(b"abc"),  # no room for the length
         _line(bytes(3)),
         _line(NAMED[:-1]),  # a key type that is cut short
+        _line(NAMED[:-1]).replace("ed25519", "ed2551"),  # however the line names it
         _line(struct.pack(">I", 2) + b"\xff\xfe"),  # and one that is not text
         _line(struct.pack(">I", 7) + b"ssh-rsa"),
     ],

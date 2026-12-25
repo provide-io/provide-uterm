@@ -261,3 +261,18 @@ def test_health_does_not_list_it_for_owner_only_sockets() -> None:
 
 def test_health_does_not_list_it_for_a_config_without_pam() -> None:
     assert server_features(None) == ["viewers.revoke.subject"]
+
+
+# ── the internal-address block ───────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("connector_type", ["ssh", "telnet", "websocket"])
+@pytest.mark.parametrize("server", [False, True])
+@pytest.mark.parametrize("session", [None, False, True])
+def test_a_session_can_only_make_the_internal_address_block_stricter(
+    connector_type: str, server: bool, session: bool | None
+) -> None:
+    stored = {} if session is None else {"block_private_connector_targets": session}
+    runtime = _runtime_for(_definition(connector_type, stored), block_private_connector_targets=server)
+    effective = runtime._effective_connector_config(stored)
+    assert effective["block_private_connector_targets"] is (server or bool(session))

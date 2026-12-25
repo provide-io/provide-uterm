@@ -97,6 +97,27 @@ export interface SessionRuntimeOptions {
    * reference's built-in rules, as its server factory does for every runtime.
    */
   detector?: PatternDetector | undefined;
+  /** `security.block_private_connector_targets`. Off unless supplied. */
+  blockPrivateConnectorTargets?: boolean | undefined;
+}
+
+/** The connectors that dial a host a session names. */
+const REMOTE_CONNECTOR_TYPES: ReadonlySet<string> = new Set(["ssh", "telnet", "websocket"]);
+
+/**
+ * The settings a connector is built from: the stored ones, the session's input
+ * mode, and the server's own rule over both.
+ *
+ * Port of `HostedSessionRuntime._effective_connector_config`. Which addresses a
+ * connector may reach is the deployment's to say, so what a session's own
+ * settings say about it is replaced, whichever way they say it.
+ */
+export function connectorSettings(definition: SessionDefinition, blockPrivate: boolean): Record<string, unknown> {
+  return {
+    ...definition.connector_config,
+    input_mode: definition.input_mode,
+    ...(REMOTE_CONNECTOR_TYPES.has(definition.connector_type) ? { block_private_connector_targets: blockPrivate } : {}),
+  };
 }
 
 /** What went wrong, as `last_error` carries it. */
@@ -134,6 +155,7 @@ export class SessionRuntimes {
   readonly #recordingStore: RecordingStore;
   readonly #recordingSettings: RecordingSettings;
   readonly #detector: PatternDetector | undefined;
+  readonly #blockPrivate: boolean;
 
   constructor(registry: SessionRegistry, hub: SessionHub, options: SessionRuntimeOptions = {}) {
     this.#registry = registry;
@@ -144,6 +166,7 @@ export class SessionRuntimes {
     this.#recordingSettings =
       options.recordingSettings ?? recordingSettingsFrom(SERVER_CONFIG_DEFAULTS.recording as Record<string, unknown>);
     this.#detector = options.detector;
+    this.#blockPrivate = options.blockPrivateConnectorTargets ?? false;
   }
 
   /** Where a local store writes, which a download must resolve inside. */
@@ -249,9 +272,9 @@ export class SessionRuntimes {
         sessionId,
         definition.display_name,
         definition.connector_type,
-        // Copied: a connector that normalised its settings in place would
+        // A copy: a connector that normalised its settings in place would
         // otherwise rewrite the definition every request is answered from.
-        { ...definition.connector_config },
+        connectorSettings(definition, this.#blockPrivate),
       );
       await built.start();
       connector = built;

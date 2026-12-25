@@ -13,7 +13,7 @@ Verifies:
 
 Dual-mode:
 - default python → in-process TermHub + tunnel routes (fast)
-- UTERM_MULTI_BACKEND / go / csharp → real language server /tunnel + page.route UI
+- UTERM_MULTI_BACKEND / a language port → real language server /tunnel + page.route UI
 """
 
 from __future__ import annotations
@@ -60,13 +60,11 @@ def inspect_server():
     """Session-scoped inspect surface (dual-mode).
 
     * default python in-process TermHub + /tunnel + /app/inspect
-    * multi-backend / go / csharp → subprocess server; UI via page.route
+    * multi-backend / a language port → subprocess server; UI via page.route
     """
     import importlib.resources
 
     if multi_backend_env():
-        backend = os.environ.get("UTERM_TEST_BACKEND", "python").strip().lower() or "python"
-        os.environ["UTERM_TEST_BACKEND"] = backend if backend in ("python", "go", "csharp") else "python"
         from .backend_server import spawn_backend_server
 
         os.environ["UTERM_TEST_WORKER_BEARER"] = WORKER_BEARER

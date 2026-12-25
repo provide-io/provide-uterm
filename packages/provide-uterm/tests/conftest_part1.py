@@ -213,20 +213,15 @@ def hijack_server() -> Generator[tuple[str, object], None, None]:
 
     * Default (no ``UTERM_TEST_BACKEND`` / ``python``): in-process FastAPI
       TermHub with ``/test-page`` + ``/ui`` (historic, fast CI).
-    * ``UTERM_TEST_BACKEND=go|csharp`` (or ``python`` with
+    * ``UTERM_TEST_BACKEND=go|csharp|rust`` (or ``python`` with
       ``UTERM_MULTI_BACKEND=1``): real language server subprocess under
       ``UTERM_TEST_MODE=1``. Test HTML/UI assets are page.route'd (see
       ``playwright/ui_routes.py``).
     """
-    import os
+    from .playwright.backend_server import WORKER_BEARER, spawn_backend_server, subprocess_backend
 
-    multi = os.environ.get("UTERM_MULTI_BACKEND", "").strip() in ("1", "true", "yes")
-    backend = os.environ.get("UTERM_TEST_BACKEND", "python").strip().lower() or "python"
-    if multi or backend in ("go", "csharp"):
-        os.environ["UTERM_TEST_BACKEND"] = backend if backend in ("python", "go", "csharp") else "python"
-        from .playwright.backend_server import WORKER_BEARER, spawn_backend_server
-
-        os.environ["UTERM_TEST_WORKER_BEARER"] = WORKER_BEARER
+    if subprocess_backend():
+        _os.environ["UTERM_TEST_WORKER_BEARER"] = WORKER_BEARER
         with spawn_backend_server() as srv:
             yield srv.base_url, None
         return

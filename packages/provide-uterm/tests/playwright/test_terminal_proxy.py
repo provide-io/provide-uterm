@@ -2,7 +2,12 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-"""Playwright end-to-end coverage for the mounted browser terminal + WS/telnet proxy."""
+"""Playwright end-to-end coverage for the browser terminal + WS/telnet proxy.
+
+* python → ``mount_terminal_ui`` + ``WsTerminalProxy`` in a FastAPI app
+* rust → the page ``uterm proxy --frontend-dir`` serves
+* go / csharp → skipped: their ``uterm proxy`` has the socket but no page
+"""
 
 from __future__ import annotations
 
@@ -20,7 +25,7 @@ from playwright.sync_api import Page, expect
 from provide.uterm.fastapi_utils import WsTerminalProxy, mount_terminal_ui
 from provide.uterm.transports.telnet_server import _build_telnet_handshake
 
-from .backend_server import backend_name, stop_uvicorn_thread
+from .backend_server import backend_name, spawn_rust_proxy, stop_uvicorn_thread
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -90,18 +95,16 @@ class _EchoTelnetHandler(socketserver.BaseRequestHandler):
 
 
 def _skip_terminal_proxy_product_gap() -> None:
-    """Permanent de-scope: FastAPI mount_terminal_ui embed is Python-only.
+    """Permanent de-scope: Go and C# serve no terminal page beside the proxy.
 
-    Go/C# already ship wire-equivalent ``uterm proxy`` CLI (WS → telnet/SSH).
-    This suite exercises the FastAPI embedding helper + static terminal page,
-    not the multi-backend hub contract.
+    They ship the wire-equivalent ``uterm proxy`` CLI (WS → telnet/SSH); this
+    suite needs the page as well.
     """
     name = backend_name()
     if name in ("go", "csharp"):
         pytest.skip(
-            f"permanent de-scope: FastAPI mount_terminal_ui/WsTerminalProxy embed is "
-            f"Python-only; Go/C# wire proxy is `uterm proxy` CLI "
-            f"(UTERM_TEST_BACKEND={name})"
+            f"permanent de-scope: Go/C# `uterm proxy` serves the WebSocket without a "
+            f"terminal page (UTERM_TEST_BACKEND={name})"
         )
 
 
@@ -112,6 +115,7 @@ def _skip_non_python_terminal_proxy() -> None:
 
 @pytest.fixture(scope="session")
 def terminal_proxy_server() -> Generator[tuple[str, list[bytes]], None, None]:
+    """The address of the terminal page, and what the telnet host received."""
     _skip_terminal_proxy_product_gap()
     received_chunks: list[bytes] = []
     telnet_server = _ThreadedEchoServer(("127.0.0.1", 0), received_chunks)
@@ -119,6 +123,17 @@ def terminal_proxy_server() -> Generator[tuple[str, list[bytes]], None, None]:
     telnet_thread.start()
 
     telnet_port = telnet_server.server_address[1]
+    if backend_name() == "rust":
+        try:
+            with spawn_rust_proxy(telnet_port) as url:
+                yield url, received_chunks
+        finally:
+            telnet_server.shutdown()
+            telnet_server.shutdown_connections()
+            telnet_server.server_close()
+            telnet_thread.join(timeout=5)
+        return
+
     app = FastAPI()
     mount_terminal_ui(app)
     # terminal-page.js resolves to /ws/raw/{workerId}/term (default workerId="demo")
@@ -137,7 +152,7 @@ def terminal_proxy_server() -> Generator[tuple[str, list[bytes]], None, None]:
         time.sleep(0.05)
 
     port = server.servers[0].sockets[0].getsockname()[1]
-    yield f"http://127.0.0.1:{port}", received_chunks
+    yield f"http://127.0.0.1:{port}/terminal/terminal.html", received_chunks
 
     # Order matters: drop the proxy first (it owns the telnet client sockets),
     # then stop accepting, then force any still-parked handler out of recv().
@@ -154,8 +169,8 @@ class TestTerminalProxyPage:
         page: Page,
         terminal_proxy_server: tuple[str, list[bytes]],
     ) -> None:
-        base_url, received_chunks = terminal_proxy_server
-        page.goto(f"{base_url}/terminal/terminal.html", wait_until="domcontentloaded")
+        page_url, received_chunks = terminal_proxy_server
+        page.goto(page_url, wait_until="domcontentloaded")
 
         expect(page.locator(".terminal-div")).to_be_visible(timeout=5000)
         expect(page.locator(".loading")).to_be_hidden(timeout=5000)
@@ -185,8 +200,8 @@ class TestTerminalProxyPage:
         page: Page,
         terminal_proxy_server: tuple[str, list[bytes]],
     ) -> None:
-        base_url, _received_chunks = terminal_proxy_server
-        page.goto(f"{base_url}/terminal/terminal.html", wait_until="domcontentloaded")
+        page_url, _received_chunks = terminal_proxy_server
+        page.goto(page_url, wait_until="domcontentloaded")
 
         page.get_by_role("button", name="Settings").click()
         expect(page.locator(".settings-panel.open")).to_be_visible(timeout=5000)
@@ -227,8 +242,8 @@ class TestTerminalProxyPage:
         page: Page,
         terminal_proxy_server: tuple[str, list[bytes]],
     ) -> None:
-        base_url, _received_chunks = terminal_proxy_server
-        page.goto(f"{base_url}/terminal/terminal.html", wait_until="domcontentloaded")
+        page_url, _received_chunks = terminal_proxy_server
+        page.goto(page_url, wait_until="domcontentloaded")
 
         expect(page.locator(".terminal-div")).to_be_visible(timeout=5000)
         page.wait_for_function("Boolean(window.demoTerminal)")

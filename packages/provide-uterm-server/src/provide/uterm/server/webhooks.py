@@ -59,6 +59,7 @@ from urllib.parse import urlparse
 from provide.telemetry import get_logger
 from provide.uterm.server import _http
 from provide.uterm.server._net import _CGNAT_V4, _METADATA_IPS, EgressRoute, _resolve_host, addresses_in_host
+from provide.uterm.server.connector_secrets import display_url
 from provide.uterm.server.egress import EgressBlockedError, route_via_proxy
 from provide.uterm.server.tracing import inject_trace_context
 
@@ -141,8 +142,8 @@ def validate_webhook_url(url: str, *, allow_loopback_destinations: bool = False,
     """
     try:
         parsed = urlparse(url)
-    except ValueError as exc:  # pragma: no cover — urlparse practically never raises on str input
-        raise ValueError("webhook url is invalid") from exc
+    except ValueError:  # pragma: no cover — urlparse practically never raises on str input
+        raise ValueError("webhook url is invalid") from None
 
     if parsed.scheme not in {"http", "https"}:
         raise ValueError("webhook url must use http or https")
@@ -210,6 +211,11 @@ class WebhookConfig:
     event_types: frozenset[str] | None  # None = all types
     pattern: str | None
     secret: str | None  # HMAC-SHA256 signing key; None = unsigned
+
+    @property
+    def shown_url(self) -> str:
+        """The URL as logs and listings may show it: without the credentials in it."""
+        return display_url(self.url)
 
 
 class WebhookManager:
@@ -436,7 +442,7 @@ class WebhookManager:
             "webhook_delivery_blocked webhook_id=%s url=%s session_id=%s "
             "reason=loopback_destination_while_tunnel_shared",
             cfg.webhook_id,
-            cfg.url,
+            cfg.shown_url,
             cfg.session_id,
         )
         return True
@@ -483,7 +489,7 @@ class WebhookManager:
             logger.warning(
                 "webhook_delivery_blocked webhook_id=%s url=%s reason=unsafe_destination count=%d",
                 cfg.webhook_id,
-                cfg.url,
+                cfg.shown_url,
                 count,
             )
             if count >= _MAX_BLOCKED_DELIVERIES:
@@ -491,7 +497,7 @@ class WebhookManager:
                 logger.error(
                     "webhook_auto_unregistered webhook_id=%s url=%s reason=ssrf_guard_threshold count=%d",
                     cfg.webhook_id,
-                    cfg.url,
+                    cfg.shown_url,
                     count,
                 )
                 # Schedule unregister in the background so we don't try to
@@ -539,7 +545,7 @@ class WebhookManager:
                 logger.warning(
                     "webhook_delivery_failed webhook_id=%s url=%s status=%d attempt=%d",
                     cfg.webhook_id,
-                    cfg.url,
+                    cfg.shown_url,
                     resp.status_code,
                     attempt + 1,
                 )
@@ -547,8 +553,8 @@ class WebhookManager:
                 logger.warning(
                     "webhook_delivery_error webhook_id=%s url=%s error=%s attempt=%d",
                     cfg.webhook_id,
-                    cfg.url,
-                    exc,
+                    cfg.shown_url,
+                    _http.error_text(exc),
                     attempt + 1,
                 )
             if delay is not None:
@@ -557,7 +563,7 @@ class WebhookManager:
         logger.error(
             "webhook_delivery_giving_up webhook_id=%s url=%s",
             cfg.webhook_id,
-            cfg.url,
+            cfg.shown_url,
         )
 
 

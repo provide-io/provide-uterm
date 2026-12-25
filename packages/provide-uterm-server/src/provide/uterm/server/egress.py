@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 from provide.uterm.server._net import _CGNAT_V4, _METADATA_IPS, EgressRoute, _resolve_host, addresses_in_host
+from provide.uterm.server.connector_secrets import display_url
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -172,7 +173,7 @@ async def assert_webhook_target_allowed(url: str, *, egress_proxy_url: str | Non
     """
     host = urlparse(url).hostname
     if not host:
-        raise EgressBlockedError(f"webhook target {url!r} has no host")
+        raise EgressBlockedError(f"webhook target {display_url(url)!r} has no host")
     if egress_proxy_url is not None:
         return await route_via_proxy(host, egress_proxy_url, allowed=lambda address: not is_metadata_address(address))
     h = host.strip().strip("[]")
@@ -184,17 +185,17 @@ async def assert_webhook_target_allowed(url: str, *, egress_proxy_url: str | Non
         try:
             addresses = await _resolve_cached(h)
         except OSError:
-            raise EgressBlockedError(f"webhook target {url!r} could not be resolved") from None
+            raise EgressBlockedError(f"webhook target {display_url(url)!r} could not be resolved") from None
         # An empty resolve must fail closed (parity with the connector guard);
         # otherwise the loop below never runs and the URL is silently allowed.
         if not addresses:
-            raise EgressBlockedError(f"webhook target {url!r} could not be resolved") from None
+            raise EgressBlockedError(f"webhook target {display_url(url)!r} could not be resolved") from None
     for addr in addresses:
         # Unwrapped so a wrapped or zoned metadata address can't slip past the
         # membership check.  In a NAT64 cluster 64:ff9b::169.254.169.254 is
         # reachable.
         if is_metadata_address(addr):
-            raise EgressBlockedError(f"webhook target {url!r} resolves to a blocked metadata address")
+            raise EgressBlockedError(f"webhook target {display_url(url)!r} resolves to a blocked metadata address")
     return EgressRoute(addresses)
 
 
@@ -340,7 +341,11 @@ async def assert_session_egress_allowed(
         url = connector_config.get("url")
         if url is None:
             raise EgressBlockedError("websocket connector requires connector_config.url")
-        parsed = urlparse(str(url))
+        try:
+            parsed = urlparse(str(url))
+        except ValueError:
+            # Not chained: urllib may quote the user info.
+            raise EgressBlockedError("websocket connector_config.url is not a valid URL") from None
         if parsed.scheme not in {"ws", "wss"}:
             raise EgressBlockedError("websocket connector_config.url scheme must be ws or wss")
         target_host = parsed.hostname

@@ -27,8 +27,10 @@ is `unserved` for every server surface below.
 | GUI inject principal-bound (`acquired_by`) | Y | N/A | Y | Y | Y | Cross-language |
 | Hijack `pending` blocks WS acquire | Y | N/A (REST hijack) | Y | Y | Y | Cross-language |
 
-TypeScript has no column in this table: its `partial` Node server serves none
-of these controls, so every cell would read `unserved`.
+TypeScript has no column in this table: its `partial` Node server binds no
+WebSocket and serves few of these controls. A setting for a protection it does
+not implement stops it at startup, rather than being ignored; the
+[package README](../packages/provide-uterm-ts/README.md#settings) lists them.
 
 ## Fan-out authorization and governance
 
@@ -67,9 +69,10 @@ then; and keys sent with REST `hijack send` are judged like a browser's.
 The TypeScript Node server asks that webhook too, for the one way to type that it
 serves: REST `hijack send`. A denied command is a 403 and a held one a 202, and
 the answer must be signed when a secret is set
-(`packages/provide-uterm-ts/src/server/rest-input.test.ts`). It serves no route
-that decides an approval, so a held command is typed only if an embedder calls
-`SessionHub.resolveApproval`, and lapses otherwise.
+(`packages/provide-uterm-ts/src/server/rest-input.test.ts`). It serves the routes
+that list and decide held commands
+(`packages/provide-uterm-ts/src/server/approval-routes.test.ts`); as in Python,
+nobody approves a command of their own.
 
 The browser-WS row reads "not implemented" rather than `unserved` because
 nothing exists to mount. Python dispatches a `fanout_send` control message on

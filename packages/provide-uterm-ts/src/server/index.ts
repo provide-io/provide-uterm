@@ -17,6 +17,7 @@
  */
 
 export * from "./app.ts";
+export * from "./approval-routes.ts";
 export * from "./authorization.ts";
 export * from "./bootstrap.ts";
 export * from "./health.ts";

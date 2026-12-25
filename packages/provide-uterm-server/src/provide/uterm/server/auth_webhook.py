@@ -16,6 +16,7 @@ from provide.telemetry import get_logger
 from provide.uterm.server.audit import audit_event as _direct_audit_event
 from provide.uterm.server.auth_roles import _DEFAULT_ROLE, _filter_known_roles
 from provide.uterm.server.bridge.identity import IdentityProvider, Principal
+from provide.uterm.server.connector_secrets import display_url
 from provide.uterm.server.tracing import inject_trace_context
 
 if TYPE_CHECKING:
@@ -258,10 +259,11 @@ class WebhookIdentityProvider(IdentityProvider):
                     display_name=data.get("display_name"),
                 )
         except Exception as exc:
+            shown, error = display_url(self.url), _http.error_text(exc)
             logger.warning(
                 "webhook_auth_failed url=%s error=%s on_failure=%s",
-                self.url,
-                exc,
+                shown,
+                error,
                 self.on_failure,
             )
             # Surface the fail-open/attack signal in the structured audit
@@ -269,7 +271,7 @@ class WebhookIdentityProvider(IdentityProvider):
             # headers from the detail so they never reach the audit log.
             audit_event(
                 "auth.webhook_idp_failure",
-                detail={"url": self.url, "on_failure": self.on_failure, "error": str(exc)},
+                detail={"url": shown, "on_failure": self.on_failure, "error": error},
             )
             if self.on_failure == "viewer":
                 return Principal(subject_id="anonymous", roles=frozenset({"viewer"}), scopes=frozenset())

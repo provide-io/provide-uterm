@@ -42,11 +42,69 @@ The Node server currently binds these seven shared HTTP capabilities:
 | `sessions.recording_entries` | `GET /api/sessions/{session_id}/recording/entries` |
 | `sessions.recording_download` | `GET /api/sessions/{session_id}/recording/download` |
 
-It also serves `/api/health`, `/healthz`, and `/readyz`, plus the REST hijack
-lease operations (`acquire`, `heartbeat`, `snapshot`, `send`, `step`, and
-`release`). Session create/update/delete and the remaining lifecycle/data
-routes, the hijack events poll, REST rate-limit wiring, and browser/worker
-WebSocket endpoints are still outstanding.
+It also serves `/api/health`, `/healthz`, and `/readyz`, the REST hijack lease
+operations (`acquire`, `heartbeat`, `snapshot`, `send`, `step`, and `release`)
+with their per-address rate limits, `POST /api/sessions/{session_id}/viewers/revoke`,
+and the approval routes: `GET /api/approvals`,
+`POST /api/approvals/{id}/approve` and `POST /api/approvals/{id}/reject`.
+
+It does **not** serve:
+
+- browser, worker or tunnel WebSockets, so nobody watches or types through one;
+- session create, update and delete, or the other lifecycle and data routes;
+- the hijack events poll;
+- fan-out, graphical consoles, connection profiles, tunnel sharing, session
+  webhooks, `/metrics`, `/api/security-posture` or the web interface;
+- PAM capture, previous sessions, or any state that outlives the process
+  except the recordings;
+- `header`, `api_key` and webhook authentication, key sets, and any token
+  algorithm but HS256;
+- authorization, behavioral, telemetry and registry webhooks, and the audit chain.
+
+Some of these exist here as tested libraries. The server registers only the
+`shell` connector; a program that embeds it calls `registerConnector` for
+telnet, SSH and WebSocket sessions.
+
+### Settings
+
+The configuration document is the one every backend reads, and
+[`src/server/setting-support-table.ts`](src/server/setting-support-table.ts)
+says of each setting in it what this server does:
+
+- **applied**: it acts on the setting;
+- **refused**: ignoring the setting would leave a protection off or lose data,
+  so the server does not start when it is set to anything but its default;
+- **warned**: ignoring it is harmless, and the server logs
+  `setting_without_effect` with its name.
+
+A name the schema does not define stops the server too. These settings are
+refused:
+
+| Setting | Because the server |
+|---|---|
+| `auth.mode` other than `dev_token` and `jwt` | authenticates in no other way |
+| `auth.jwt_algorithms` | verifies HS256 only |
+| `auth.jwt_jwks_url`, `auth.cf_access_team_domain` | fetches no key set |
+| `auth.identity_provider` | asks no external identity provider |
+| `auth.delegate_roles` | always takes a caller's roles as the token names them |
+| `auth.require_upstream_proxy_secret` | checks no upstream proxy's signature |
+| `governance.authz_webhook_url` | decides who may do what by itself |
+| `governance.behavioral_audit_url` | audits nobody's behavior |
+| `governance.telemetry_webhook_url` | sends no telemetry |
+| `governance.registry_webhook_url` | announces itself to no registry |
+| `audit.chain_enabled` | keeps no audit chain |
+| `control_plane.backend` | keeps its state in memory only |
+| `recording.store_type` other than `local`, `memory` and `null` | delivers no recording to a webhook |
+| `recording.retention_s` | deletes no old recording |
+| `recording.screen_interval_s` | samples no screens between those a session sends |
+| `session_persistence.persist_capture`, `session_persistence.previous_keep_days` | keeps no captured sessions |
+| `pam.notify_socket` | listens for no logins |
+| `session_idle_timeout_s` | disconnects no idle session |
+| `browser_rate_limit_per_sec` | limits no browser |
+
+Of the example configurations in the repository, it starts from
+`scripts/uterm-server.example.toml`. The others ask for an authentication mode,
+key set or webhook in this list.
 
 ## Compatibility contract
 

@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     import argparse
 
 from provide.uterm.defaults import TerminalDefaults
+from provide.uterm.server.connector_secrets import display_url
 from provide.uterm.tunnel.http_proxy import (
     encode_body,
     format_log_line,
@@ -317,7 +318,7 @@ async def _run_inspect(
                 await send({"type": "http.response.body", "body": resp_body})
 
         except Exception as exc:
-            log.warning("inspect_proxy_error url=%s error=%s", target_url, exc)
+            log.warning("inspect_proxy_error url=%s error=%s", display_url(target_url), exc)
             await send({"type": "http.response.start", "status": 502, "headers": [(b"content-type", b"text/plain")]})
             await send({"type": "http.response.body", "body": f"Bad Gateway: {exc}".encode()})
 
