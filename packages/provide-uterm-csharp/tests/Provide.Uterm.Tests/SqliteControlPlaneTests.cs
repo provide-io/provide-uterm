@@ -58,46 +58,28 @@ public sealed class SqliteControlPlaneTests
         Assert.Equal(expected, SqliteEngine.ResolveDatabasePath(input));
 
     /// <summary>
+    /// Every way to write a database, against testdata/controlplane_golden.json, a
+    /// copy of the TypeScript corpus gen_controlplane_golden.py records from Python.
     /// Another database's URL is a mistake, not a file: taken as a path it made
     /// directories named after its password, and an empty database in them.
     /// </summary>
-    [Theory]
-    [InlineData("postgres://user:hunter2@host/db")] // pragma: allowlist secret
-    [InlineData("postgresql+asyncpg://user:hunter2@host/db")] // pragma: allowlist secret
-    [InlineData("MYSQL://hunter2")]
-    [InlineData("file:///hunter2.db")]
-    [InlineData("sqlite3:///hunter2.db")]
-    [InlineData(" sqlite:///hunter2.db")]
-    [InlineData("://hunter2")]
-    public async Task The_url_of_another_database_is_refused(string url)
+    [Fact]
+    public async Task A_database_url_names_the_path_it_does_in_the_reference_or_none()
     {
-        var error = await Assert.ThrowsAsync<SqliteConnectionException>(() => new SqliteEngine(url).OpenAsync());
-        Assert.Contains("sqlite:///path/to/db", error.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("hunter2", error.ToString(), StringComparison.Ordinal);
-    }
+        foreach (var row in SecurityCorpus.Rows("controlplane_golden.json", "database_url", 30))
+        {
+            var url = SecurityCorpus.Text(row, "url")!;
+            if (SecurityCorpus.Text(row, "path") is { } path)
+            {
+                Assert.Equal((url, path), (url, SqliteEngine.ResolveDatabasePath(url)));
+                continue;
+            }
 
-    /// <summary>Almost always the 2-slash form written for the 3-slash one; the host was dropped.</summary>
-    [Theory]
-    [InlineData("sqlite://hunter2/cp.db")]
-    [InlineData("sqlite://hunter2.db")]
-    [InlineData("sqlite://user:hunter2@host/cp.db")] // pragma: allowlist secret
-    public void A_sqlite_url_that_names_a_host_is_refused(string url)
-    {
-        var error = Assert.Throws<SqliteConnectionException>(() => SqliteEngine.ResolveDatabasePath(url));
-        Assert.Contains("host component", error.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("hunter2", error.Message, StringComparison.Ordinal);
+            var error = await Assert.ThrowsAsync<SqliteConnectionException>(() => new SqliteEngine(url).OpenAsync());
+            Assert.Equal((url, SecurityCorpus.Text(row, "error")), (url, error.Message));
+            Assert.DoesNotContain("hunter2", error.ToString(), StringComparison.Ordinal);
+        }
     }
-
-    /// <summary>A drive is no scheme, and a path may have anything in it.</summary>
-    [Theory]
-    [InlineData("C:/db/cp.db")]
-    [InlineData("C://db/cp.db")]
-    [InlineData("/srv/a://b.db")]
-    [InlineData("dir/a://b.db")]
-    [InlineData("a:b.db")]
-    [InlineData("relative.db")]
-    public void A_path_with_a_colon_in_it_is_a_path(string path) =>
-        Assert.Equal(path, SqliteEngine.ResolveDatabasePath(path));
 
     [Fact]
     public async Task Migrate_CreatesEveryTableAndRecordsVersions()
