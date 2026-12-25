@@ -83,6 +83,10 @@ IRRELEVANT: tuple[Irrelevant, ...] = (
         "The C# port. Stryker.NET gates it, and no Python test imports or reads it.",
     ),
     Irrelevant(
+        "packages/provide-uterm-rust/",
+        "The Rust port. It is built and gated by its own toolchain, and no Python test imports or reads it.",
+    ),
+    Irrelevant(
         "packages/provide-uterm-cloudflare/",
         "The Worker's JavaScript, TypeScript and config. Its Python (Pyodide) code and TOML are excluded.",
         excluded_suffixes=(".py", ".pyi", ".toml"),
