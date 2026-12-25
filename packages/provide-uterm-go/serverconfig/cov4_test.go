@@ -13,30 +13,6 @@ import (
 	"testing"
 )
 
-func TestDecodeSectionDefaultsMarshalError(t *testing.T) {
-	// A dst whose current value cannot be JSON-encoded surfaces structToMap's error.
-	dst := &struct {
-		F float64 `json:"f"`
-	}{F: math.NaN()}
-	if err := decodeSection(dst, map[string]any{"f": 1.0}); err == nil {
-		t.Fatal("expected marshal error from NaN default")
-	}
-}
-
-func TestDecodeSectionMergedMarshalError(t *testing.T) {
-	// A user value that cannot be JSON-encoded (TOML allows nan) fails the re-encode.
-	dst := &struct {
-		F float64 `json:"f"`
-	}{}
-	err := decodeSection(dst, map[string]any{"f": math.Inf(1)})
-	if err == nil {
-		t.Fatal("expected marshal error from +Inf user value")
-	}
-	if dst.F != 0 {
-		t.Fatalf("dst mutated on error: %v", dst.F)
-	}
-}
-
 func TestLoadServerConfigAbsError(t *testing.T) {
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "server.toml")

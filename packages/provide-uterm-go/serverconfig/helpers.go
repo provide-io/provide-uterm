@@ -31,16 +31,6 @@ func asString(v any) string {
 	}
 }
 
-func strOr(v any, fallback string) string {
-	if v == nil {
-		return fallback
-	}
-	if s, ok := v.(string); ok {
-		return s
-	}
-	return asString(v)
-}
-
 // asInt coerces a numeric decoded value (int64/float64/int) to int.
 func asInt(v any) (int, bool) {
 	switch t := v.(type) {

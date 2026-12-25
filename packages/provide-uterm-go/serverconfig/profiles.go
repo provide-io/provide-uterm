@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 )
@@ -69,8 +68,7 @@ func (e *InvalidProfileError) Error() string { return e.Reason }
 // profileLiteralError is what the reference tells a caller whose profile names
 // a value that does not exist.
 func profileLiteralError(options ...string) error {
-	last := len(options) - 1
-	return &InvalidProfileError{fmt.Sprintf("Input should be '%s' or '%s'", strings.Join(options[:last], "', '"), options[last])}
+	return &InvalidProfileError{oneOf(options)}
 }
 
 // profileMutableFields mirrors profiles._MUTABLE_FIELDS.

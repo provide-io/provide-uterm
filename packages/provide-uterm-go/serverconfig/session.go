@@ -7,6 +7,8 @@ package serverconfig
 
 import (
 	"fmt"
+	"maps"
+	"reflect"
 	"regexp"
 	"time"
 )
@@ -70,12 +72,14 @@ var sessionKnownFields = map[string]struct{}{
 // mapping, reproducing SessionDefinition's model/field validators exactly:
 // the before-validator collects unknown keys into connector_config and
 // defaults display_name to session_id; the field validators enforce
-// session_id/input_mode/visibility/connector_type.
-func sessionFromMapping(value map[string]any) (SessionDefinition, error) {
-	data := collectConnectorConfig(value)
-
+// session_id/input_mode/visibility/connector_type. at is what the entry is
+// called in an error.
+func sessionFromMapping(value map[string]any, at string) (SessionDefinition, error) {
+	data, err := collectConnectorConfig(value, at)
+	if err != nil {
+		return SessionDefinition{}, err
+	}
 	sd := SessionDefinition{
-		ConnectorConfig:   map[string]any{},
 		InputMode:         "open",
 		AutoStart:         true,
 		Tags:              []string{},
@@ -85,112 +89,58 @@ func sessionFromMapping(value map[string]any) (SessionDefinition, error) {
 		KeystrokeQueue:    "display",
 		ConnectorType:     "shell",
 	}
-
-	sid, err := validateSessionID(asString(data["session_id"]))
-	if err != nil {
+	// These two are looked at before their type is.
+	inputMode, setsInputMode := data["input_mode"]
+	visibility, setsVisibility := data["visibility"]
+	delete(data, "input_mode")
+	delete(data, "visibility")
+	if err := setFields(reflect.ValueOf(&sd).Elem(), data, at+"."); err != nil {
 		return SessionDefinition{}, err
 	}
-	sd.SessionID = sid
 
-	if v, ok := data["connector_config"].(map[string]any); ok {
-		sd.ConnectorConfig = v
-	}
-
-	ct, err := validateConnectorType(strOr(data["connector_type"], "shell"), sid)
-	if err != nil {
+	if sd.SessionID, err = validateSessionID(sd.SessionID); err != nil {
 		return SessionDefinition{}, err
 	}
-	sd.ConnectorType = ct
-
-	sd.DisplayName = validateDisplayName(displayNameInput(data), sid)
-
-	if raw, present := data["input_mode"]; present {
-		im, err := validateInputMode(asString(raw), sid)
-		if err != nil {
+	if sd.ConnectorType, err = validateConnectorType(sd.ConnectorType, sd.SessionID); err != nil {
+		return SessionDefinition{}, err
+	}
+	sd.DisplayName = validateDisplayName(sd.DisplayName, sd.SessionID)
+	if setsInputMode {
+		if sd.InputMode, err = validateInputMode(asString(inputMode), sd.SessionID); err != nil {
 			return SessionDefinition{}, err
 		}
-		sd.InputMode = im
 	}
-	if raw, present := data["visibility"]; present {
-		vis, err := validateVisibility(raw, sid)
-		if err != nil {
+	if setsVisibility {
+		if sd.Visibility, err = validateVisibility(visibility, sd.SessionID); err != nil {
 			return SessionDefinition{}, err
 		}
-		sd.Visibility = vis
 	}
-	if raw, present := data["keystroke_queue"]; present {
-		kq := asString(raw)
-		if kq != "display" && kq != "replay" {
-			return SessionDefinition{}, fmt.Errorf("keystroke_queue must be 'display' or 'replay', got: %q", kq)
-		}
-		sd.KeystrokeQueue = kq
+	if !inSet(sd.KeystrokeQueue, "display", "replay") {
+		return SessionDefinition{}, literalError("keystroke_queue", "display", "replay")
 	}
-
-	applyScalarSessionFields(&sd, data)
 	return sd, nil
 }
 
-// applyScalarSessionFields copies the remaining plain-typed fields.
-func applyScalarSessionFields(sd *SessionDefinition, data map[string]any) {
-	if v, ok := data["auto_start"].(bool); ok {
-		sd.AutoStart = v
-	}
-	if v, ok := data["ephemeral"].(bool); ok {
-		sd.Ephemeral = v
-	}
-	if v, ok := data["presence"].(bool); ok {
-		sd.Presence = v
-	}
-	if v, ok := asInt(data["auto_transfer_idle_s"]); ok {
-		sd.AutoTransferIdleS = v
-	}
-	sd.Tags = asStringSlice(data["tags"])
-	if sd.Tags == nil {
-		sd.Tags = []string{}
-	}
-	if v, ok := data["owner"].(string); ok {
-		sd.Owner = &v
-	}
-	if v, ok := data["recording_enabled"].(bool); ok {
-		sd.RecordingEnabled = &v
-	}
-}
-
 // collectConnectorConfig mirrors _collect_connector_config: unknown top-level
-// keys are moved into connector_config; a missing/None display_name defaults
-// to session_id.
-func collectConnectorConfig(value map[string]any) map[string]any {
-	data := make(map[string]any, len(value))
-	for k, v := range value {
-		data[k] = v
+// keys are moved into connector_config, and a null display_name is none.
+func collectConnectorConfig(value map[string]any, at string) (map[string]any, error) {
+	config := map[string]any{}
+	if given, ok := value["connector_config"]; ok {
+		table, ok := given.(map[string]any)
+		if !ok {
+			return nil, settingError(at+".connector_config", "Input should be a valid dictionary")
+		}
+		config = maps.Clone(table)
 	}
-	if dn, ok := data["display_name"]; !ok || dn == nil {
-		if sid := trimSpace(asString(data["session_id"])); sid != "" {
-			data["display_name"] = sid
+	data := map[string]any{"connector_config": config}
+	for key, v := range value {
+		if _, known := sessionKnownFields[key]; !known {
+			config[key] = v
+		} else if key != "connector_config" && (key != "display_name" || v != nil) {
+			data[key] = v
 		}
 	}
-	cc := map[string]any{}
-	if existing, ok := data["connector_config"].(map[string]any); ok {
-		for k, v := range existing {
-			cc[k] = v
-		}
-	}
-	for key, v := range data {
-		if _, known := sessionKnownFields[key]; known {
-			continue
-		}
-		cc[key] = v
-		delete(data, key)
-	}
-	data["connector_config"] = cc
-	return data
-}
-
-func displayNameInput(data map[string]any) string {
-	if v, ok := data["display_name"]; ok && v != nil {
-		return asString(v)
-	}
-	return ""
+	return data, nil
 }
 
 func validateSessionID(value string) (string, error) {

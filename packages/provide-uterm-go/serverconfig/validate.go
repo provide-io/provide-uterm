@@ -99,11 +99,13 @@ func normalizeUI(ui *UiConfig) {
 }
 
 func literalError(field string, options ...string) error {
-	quoted := make([]string, len(options))
-	for i, o := range options {
-		quoted[i] = "'" + o + "'"
-	}
-	return fmt.Errorf("%s: input should be %s", field, strings.Join(quoted, " or "))
+	return settingError(field, InputError(oneOf(options)))
+}
+
+// oneOf is the reference's refusal of a value that is none of options.
+func oneOf(options []string) string {
+	last := len(options) - 1
+	return fmt.Sprintf("Input should be '%s' or '%s'", strings.Join(options[:last], "', '"), options[last])
 }
 
 func inSet(v string, options ...string) bool {

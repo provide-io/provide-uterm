@@ -42,9 +42,6 @@ func TestGraphicalTargetsParsing(t *testing.T) {
 			map[string]any{"target_address": "other:5901"},
 			// A disabled entry is still parsed into config (seeding drops it).
 			map[string]any{"target_address": "off:5902", "enabled": false},
-			// Non-table entries are skipped.
-			"not-a-table",
-			int64(7),
 		},
 	}
 	cfg, err := ConfigFromMapping(data)

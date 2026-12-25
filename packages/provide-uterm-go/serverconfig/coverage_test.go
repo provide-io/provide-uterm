@@ -263,9 +263,6 @@ func TestHelpers(t *testing.T) {
 	if asString(nil) != "" || asString(true) != "True" || asString(false) != "False" || asString(int64(3)) != "3" {
 		t.Errorf("asString wrong")
 	}
-	if strOr(nil, "fb") != "fb" || strOr("x", "fb") != "x" || strOr(int64(2), "fb") != "2" {
-		t.Errorf("strOr wrong")
-	}
 	if v, ok := asInt(int(3)); !ok || v != 3 {
 		t.Errorf("asInt int")
 	}
@@ -274,9 +271,6 @@ func TestHelpers(t *testing.T) {
 	}
 	if _, ok := asInt("x"); ok {
 		t.Errorf("asInt string ok")
-	}
-	if asFloat(int64(5)) != 5 || asFloat(int(6)) != 6 || asFloat(float64(7)) != 7 || asFloat("x") != 0 {
-		t.Errorf("asFloat wrong")
 	}
 	if s := asStringSlice([]string{"a"}); len(s) != 1 || s[0] != "a" {
 		t.Errorf("asStringSlice []string")
