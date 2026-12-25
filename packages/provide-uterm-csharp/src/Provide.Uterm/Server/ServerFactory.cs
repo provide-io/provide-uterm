@@ -45,18 +45,8 @@ public static class ServerFactory
         TextWriter? logWriter = null,
         IHostResolver? hostResolver = null)
     {
+        var devToken = StartupAuth.Prepare(cfg);
         var apiKeys = new ApiKeyStore();
-        string? devToken = null;
-        if (cfg.Auth.Mode.Equals("dev_token", StringComparison.OrdinalIgnoreCase))
-        {
-            devToken = DevIdp.Setup(cfg.Auth);
-        }
-
-        if (cfg.Auth.Mode.Trim().Equals("jwt", StringComparison.OrdinalIgnoreCase))
-        {
-            JwtKeys.RefuseAlgorithmConfusion(cfg.Auth);
-        }
-
         var auth = new LocalIdentityProvider(cfg.Auth, apiKeys);
         var authz = AuthorizationService.FromConfig(cfg);
         clock ??= new RealClock();

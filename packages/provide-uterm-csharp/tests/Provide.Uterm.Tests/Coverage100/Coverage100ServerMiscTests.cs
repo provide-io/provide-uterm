@@ -230,6 +230,7 @@ public sealed class Coverage100ServerMiscTests
         cfg.Server.Port = C100Server.FreePort();
         cfg.Auth.Mode = "jwt";
         cfg.Auth.JwtPublicKeyPem = "factory-secret-factory-secret-factory-secret";
+        cfg.Auth.WorkerBearerToken = "factory-worker";
         cfg.Sessions.Add(new SessionDefinition { SessionId = "fs", ConnectorType = "shell" });
         var (server, _) = ServerFactory.CreateFromConfig(cfg);
         await using (server)

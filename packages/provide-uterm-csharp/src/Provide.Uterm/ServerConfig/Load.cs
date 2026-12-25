@@ -643,6 +643,7 @@ public static class ConfigLoader
         if (t.TryGetValue("jwt_jwks_url", out var jwks) && jwks is string jwkss) a.JwtJwksUrl = jwkss;
         if (t.TryGetValue("worker_bearer_token", out var wt) && wt is string wts) a.WorkerBearerToken = wts;
         if (t.TryGetValue("api_keys_enabled", out var apiKeysEn) && apiKeysEn is bool apiKeysEnB) a.ApiKeysEnabled = apiKeysEnB;
+        if (t.TryGetValue("require_jwt_in_production", out var rjp) && rjp is bool rjpb) a.RequireJwtInProduction = rjpb;
         if (t.TryGetValue("header_mode_acknowledged", out var hma) && hma is bool hmab) a.HeaderModeAcknowledged = hmab;
         if (t.TryGetValue("allow_adhoc_browser_observers", out var aabo) && aabo is bool aabob) a.AllowAdhocBrowserObservers = aabob;
         if (t.TryGetValue("jwt_tenant_claim", out var tcl) && tcl is string tcls) a.JWTTenantClaim = tcls;

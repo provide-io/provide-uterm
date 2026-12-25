@@ -51,6 +51,8 @@ public sealed class AuthConfig
 
     public bool ApiKeysEnabled { get; set; }
     public bool HeaderModeAcknowledged { get; set; }
+    /// <summary>Hold the secrets to their floor on a loopback bind too.</summary>
+    public bool RequireJwtInProduction { get; set; }
     public List<string> TrustedProxyIps { get; set; } = new();
     public string IdentityProvider { get; set; } = "local";
     public bool DelegateRoles { get; set; } = true;

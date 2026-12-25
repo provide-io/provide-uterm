@@ -80,6 +80,7 @@ public sealed class JwtKeyConfusionGoldenTests : IDisposable
     {
         var config = UtermServerConfig.Default();
         config.Auth = auth;
+        auth.WorkerBearerToken = "the worker's";
         try
         {
             ServerFactory.CreateFromConfig(config);
