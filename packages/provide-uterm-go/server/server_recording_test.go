@@ -305,6 +305,60 @@ func (r *flushingRegistry) FlushRecording(id string) error {
 	return r.err
 }
 
+// bufferingRegistry holds entries back from store until it is flushed.
+type bufferingRegistry struct {
+	*fakeRegistry
+	store    recording.Store
+	buffered []recording.Event
+}
+
+func (r *bufferingRegistry) FlushRecording(id string) error {
+	defer func() { r.buffered = nil }()
+	return r.store.AppendEvents(id, r.buffered)
+}
+
+// TestRecordingReadsCorpus: whoever reads or downloads a recording gets what
+// was still buffered too (security_output § recording_reads).
+func TestRecordingReadsCorpus(t *testing.T) {
+	var rows []struct {
+		Read   string
+		Events []string
+	}
+	decodeCorpus(t, "security_output", "recording_reads", &rows)
+	for _, row := range rows {
+		dir := t.TempDir()
+		store := recording.NewLocalFileStore(dir)
+		if err := store.StartSession("s1", map[string]any{}); err != nil {
+			t.Fatal(err)
+		}
+		ts := newTestServer(t, func(cfg *serverconfig.UtermServerConfig, deps *Deps) {
+			cfg.Recording.Directory = dir
+			deps.Recording = store
+			deps.Registry = &bufferingRegistry{
+				fakeRegistry: deps.Registry.(*fakeRegistry), store: store,
+				buffered: []recording.Event{{"ts": 1.0, "event": "note", "data": map[string]any{}, "session_id": "s1"}},
+			}
+		})
+		ts.reg.add("s1", "admin1", "public")
+		rec := ts.do("GET", "/api/sessions/s1/recording/"+row.Read, "", adminHeaders())
+		text := rec.Body.String()
+		if row.Read == "download" { // JSON lines
+			text = "[" + strings.Join(strings.Split(strings.TrimSpace(text), "\n"), ",") + "]"
+		}
+		var entries []struct{ Event string }
+		if err := json.Unmarshal([]byte(text), &entries); err != nil {
+			t.Fatalf("%s: %d %s", row.Read, rec.Code, text)
+		}
+		events := []string{}
+		for _, entry := range entries {
+			events = append(events, entry.Event)
+		}
+		if !reflect.DeepEqual(events, row.Events) {
+			t.Errorf("%s: %v, want %v", row.Read, events, row.Events)
+		}
+	}
+}
+
 // A registry that buffers recordings is flushed before the meta and entries
 // routes read the store, as the reference's registry flushes the session's
 // runtime first (_flush_runtime_recording) — otherwise a reader sees the

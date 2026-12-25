@@ -49,8 +49,9 @@ func (s *Server) flushRecording(w http.ResponseWriter, id string) bool {
 	return true
 }
 
-// recordingGate resolves the session, enforces CanReadRecording, and returns the
-// session id, or writes the error response and returns ok=false.
+// recordingGate resolves the session, enforces CanReadRecording, flushes the
+// recording, and returns the session id, or writes the error response and
+// returns ok=false.
 func (s *Server) recordingGate(w http.ResponseWriter, r *http.Request) (string, bool) {
 	id := r.PathValue("session_id")
 	if !requireID(w, "session_id", id) {
@@ -64,16 +65,13 @@ func (s *Server) recordingGate(w http.ResponseWriter, r *http.Request) (string, 
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return "", false
 	}
-	return id, true
+	return id, s.flushRecording(w, id)
 }
 
 // handleRecordingMeta returns the recording metadata (session_id/exists/size).
 func (s *Server) handleRecordingMeta(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.recordingGate(w, r)
 	if !ok {
-		return
-	}
-	if !s.flushRecording(w, id) {
 		return
 	}
 	meta, err := s.deps.Recording.RecordingMeta(id)
@@ -124,9 +122,6 @@ func (s *Server) handleRecordingEntries(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		q.Offset = &off
-	}
-	if !s.flushRecording(w, id) {
-		return
 	}
 	entries, err := s.deps.Recording.GetEntries(id, q)
 	if err != nil {
