@@ -180,6 +180,8 @@ UNUSABLE: list[tuple[str, str, str, str | None]] = [
     ("a bulk delete that matches nothing", "DELETE", "/api/sessions", '{"filter": {"state": "error"}}'),
     ("a session with nothing in it", "POST", "/api/sessions", "{}"),
     ("a session with a null id", "POST", "/api/sessions", '{"session_id": null}'),
+    ("a session id with a newline after it", "POST", "/api/sessions", '{"session_id": "s2\\n"}'),
+    ("a session id with a newline in it", "POST", "/api/sessions", '{"session_id": "s2\\ns3"}'),
     ("a profile port in words", "POST", "/api/profiles", '{"port": "ssh"}'),
     ("a profile port that is a list", "POST", "/api/profiles", '{"port": [22]}'),
     ("a profile port that is a boolean", "POST", "/api/profiles", '{"port": true}'),

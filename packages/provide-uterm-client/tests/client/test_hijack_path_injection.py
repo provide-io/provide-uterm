@@ -18,7 +18,7 @@ import pytest
 from provide.uterm.client.hijack import HijackClient, _safe_id
 
 GOOD_IDS = ["worker-1", "wh1", "s1", "session.1", "a_b-C.3", "UUID-1234-5678", "x"]
-BAD_IDS = ["../../api/keys", "..", ".", "a/b", "w%2fx", "", "wo rker", "a\\b", "with/slash", "tab\tid"]
+BAD_IDS = ["../../api/keys", "..", ".", "a/b", "w%2fx", "", "wo rker", "a\\b", "with/slash", "tab\tid", "worker-1\n"]
 
 
 @pytest.mark.parametrize("value", GOOD_IDS)

@@ -739,6 +739,28 @@
       "status": 422
     },
     {
+      "body": "{\"session_id\": \"s2\\n\"}",
+      "detail": "session_id must match ^[\\w\\-]+$, got: 's2\\n'",
+      "method": "POST",
+      "name": "a session id with a newline after it",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\\ns3\"}",
+      "detail": "session_id must match ^[\\w\\-]+$, got: 's2\\ns3'",
+      "method": "POST",
+      "name": "a session id with a newline in it",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
       "body": "{\"port\": \"ssh\"}",
       "detail": "port must be a whole number",
       "method": "POST",

@@ -12,6 +12,11 @@
   who that makes the caller, null for nobody. An answer lets one caller in: its
   digest is remembered for as long as its timestamp could still be good, and
   the header may be spelt in several ways that hold the same digest.
+* ``owner_hook``: what the PAM owner hook's ``answer`` says about a login, once
+  its signature and nonce were right. ``refused`` leaves the session ownerless,
+  as does an ``owner`` of null.
+* ``ssh_keys``: the ``fingerprint`` the owner hook is told for one ``line`` of
+  ``SSH_AUTH_INFO_0``, null for a line that is left out.
 
 Usage (from the repository root)::
 
@@ -21,6 +26,7 @@ Usage (from the repository root)::
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -31,6 +37,7 @@ import httpx2
 
 from provide.uterm.server import egress
 from provide.uterm.server.auth_webhook import WebhookIdentityProvider
+from provide.uterm.server.pam_owner_hook import HookError, fingerprint_ssh_keys, validate_hook_answer
 from provide.uterm.server.webhook_signing import build_webhook_signature
 
 OUT = Path(__file__).with_name("webhookanswers_golden.json")
@@ -86,6 +93,54 @@ REPLAYS: list[tuple[str, list[Step]]] = [
 ]
 
 
+OWNER_ANSWERS: list[dict[str, Any]] = [
+    {"owner": "alice"},
+    {"owner": "alice.admin:x_1@host-01"},
+    {"owner": "alice", "visibility": "private"},
+    {"owner": "alice", "visibility": "operator"},
+    {"owner": "alice", "visibility": "public"},
+    {"owner": "alice", "visibility": "private\n"},
+    {"owner": None},
+    {},
+    {"owner": ""},
+    {"owner": "alice\n"},
+    {"owner": "\nalice"},
+    {"owner": "alice\nbob"},
+    {"owner": "alice "},
+    {"owner": "-alice"},
+    {"owner": "\u00e9lise"},
+    {"owner": "a" * 128},
+    {"owner": "a" * 129},
+    {"owner": "a" * 128 + "\n"},
+    {"owner": "share:abc"},
+    {"owner": "shared"},
+    {"owner": 5},
+]
+
+KEY_BLOB = base64.b64encode(b"\x00\x00\x00\x0bssh-ed25519" + b"\x00\x00\x00\x20" + b"k" * 32).decode()
+KEY_LINES = [
+    f"publickey ssh-ed25519 {KEY_BLOB}",
+    f"publickey ssh-ed25519 {KEY_BLOB}\n",
+    f"\npublickey ssh-ed25519 {KEY_BLOB}",
+    f"publickey ssh-ed25519 {KEY_BLOB} comment",
+    f"publickey ssh-rsa {KEY_BLOB}",
+    f"password ssh-ed25519 {KEY_BLOB}",
+]
+
+
+def _owner_case(answer: dict[str, Any]) -> dict[str, Any]:
+    try:
+        told = validate_hook_answer(json.dumps({**answer, "nonce": "n"}).encode(), "n")
+    except HookError:
+        return {"answer": answer, "refused": True}
+    return {"answer": answer, "refused": False, "owner": told.owner, "visibility": told.visibility}
+
+
+def _key_case(line: str) -> dict[str, Any]:
+    keys = fingerprint_ssh_keys([line])
+    return {"line": line, "fingerprint": keys[0].fingerprint if keys else None}
+
+
 def _answering(response: httpx2.Response) -> Any:
     async def answer(_transport: Any, _request: httpx2.Request) -> httpx2.Response:
         return response
@@ -126,6 +181,8 @@ def main() -> None:
     corpus = {
         "secret": SECRET,
         "idp_replay": [asyncio.run(_replay_case(*case)) for case in REPLAYS],
+        "owner_hook": [_owner_case(answer) for answer in OWNER_ANSWERS],
+        "ssh_keys": [_key_case(line) for line in KEY_LINES],
     }
     OUT.write_text(json.dumps(corpus, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"wrote {OUT}")

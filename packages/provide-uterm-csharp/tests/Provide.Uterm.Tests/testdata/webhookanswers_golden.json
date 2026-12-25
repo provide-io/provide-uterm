@@ -247,5 +247,177 @@
       ]
     }
   ],
-  "secret": "webhook-signing-secret-of-the-corpus"
+  "owner_hook": [
+    {
+      "answer": {
+        "owner": "alice"
+      },
+      "owner": "alice",
+      "refused": false,
+      "visibility": null
+    },
+    {
+      "answer": {
+        "owner": "alice.admin:x_1@host-01"
+      },
+      "owner": "alice.admin:x_1@host-01",
+      "refused": false,
+      "visibility": null
+    },
+    {
+      "answer": {
+        "owner": "alice",
+        "visibility": "private"
+      },
+      "owner": "alice",
+      "refused": false,
+      "visibility": "private"
+    },
+    {
+      "answer": {
+        "owner": "alice",
+        "visibility": "operator"
+      },
+      "owner": "alice",
+      "refused": false,
+      "visibility": "operator"
+    },
+    {
+      "answer": {
+        "owner": "alice",
+        "visibility": "public"
+      },
+      "refused": true
+    },
+    {
+      "answer": {
+        "owner": "alice",
+        "visibility": "private\n"
+      },
+      "refused": true
+    },
+    {
+      "answer": {
+        "owner": null
+      },
+      "owner": null,
+      "refused": false,
+      "visibility": null
+    },
+    {
+      "answer": {},
+      "owner": null,
+      "refused": false,
+      "visibility": null
+    },
+    {
+      "answer": {
+        "owner": ""
+      },
+      "refused": true
+    },
+    {
+      "answer": {
+        "owner": "alice\n"
+      },
+      "refused": true
+    },
+    {
+      "answer": {
+        "owner": "\nalice"
+      },
+      "refused": true
+    },
+    {
+      "answer": {
+        "owner": "alice\nbob"
+      },
+      "refused": true
+    },
+    {
+      "answer": {
+        "owner": "alice "
+      },
+      "refused": true
+    },
+    {
+      "answer": {
+        "owner": "-alice"
+      },
+      "refused": true
+    },
+    {
+      "answer": {
+        "owner": "\u00e9lise"
+      },
+      "refused": true
+    },
+    {
+      "answer": {
+        "owner": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "owner": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "refused": false,
+      "visibility": null
+    },
+    {
+      "answer": {
+        "owner": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "refused": true
+    },
+    {
+      "answer": {
+        "owner": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
+      },
+      "refused": true
+    },
+    {
+      "answer": {
+        "owner": "share:abc"
+      },
+      "refused": true
+    },
+    {
+      "answer": {
+        "owner": "shared"
+      },
+      "owner": "shared",
+      "refused": false,
+      "visibility": null
+    },
+    {
+      "answer": {
+        "owner": 5
+      },
+      "refused": true
+    }
+  ],
+  "secret": "webhook-signing-secret-of-the-corpus",
+  "ssh_keys": [
+    {
+      "fingerprint": "SHA256:sArVyTbDlP2ByuRNM59Xf/iwOUmdy69sxylyNl3iUQQ",
+      "line": "publickey ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGtra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tr"
+    },
+    {
+      "fingerprint": null,
+      "line": "publickey ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGtra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tr\n"
+    },
+    {
+      "fingerprint": null,
+      "line": "\npublickey ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGtra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tr"
+    },
+    {
+      "fingerprint": null,
+      "line": "publickey ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGtra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tr comment"
+    },
+    {
+      "fingerprint": null,
+      "line": "publickey ssh-rsa AAAAC3NzaC1lZDI1NTE5AAAAIGtra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tr"
+    },
+    {
+      "fingerprint": null,
+      "line": "password ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGtra2tra2tra2tra2tra2tra2tra2tra2tra2tra2tr"
+    }
+  ]
 }

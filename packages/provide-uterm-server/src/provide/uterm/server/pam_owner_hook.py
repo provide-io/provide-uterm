@@ -68,13 +68,13 @@ logger = logging.getLogger(__name__)
 # stricter than the live PATCH's (which takes any string). Must not start with
 # "share:" (the prefix uterm gives share viewers; an owner of that shape would
 # hand owner rights to a share token's subject).
-_OWNER_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}$")
+_OWNER_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@-]{0,127}")
 _SHARE_PREFIX = "share:"
 
 # A public-key line from SSH_AUTH_INFO_0: "publickey <key type> <base64 blob>".
 # At most four, each checked against this and dropped whole if it fails. A line
 # is never truncated: half a key fingerprints as a different key.
-_PUBLICKEY_LINE = re.compile(r"^publickey ([A-Za-z0-9@.-]{1,64}) ([A-Za-z0-9+/]{1,4096}={0,2})$")
+_PUBLICKEY_LINE = re.compile(r"publickey ([A-Za-z0-9@.-]{1,64}) ([A-Za-z0-9+/]{1,4096}={0,2})")
 
 
 @dataclass(frozen=True)
@@ -115,7 +115,7 @@ def fingerprint_ssh_keys(ssh_auth_info: list[str] | None) -> list[SshKey]:
         return []
     keys: list[SshKey] = []
     for line in ssh_auth_info[:4]:
-        match = _PUBLICKEY_LINE.match(line)
+        match = _PUBLICKEY_LINE.fullmatch(line)
         if match is None:
             continue
         key_type = match.group(1)
@@ -164,7 +164,7 @@ def validate_owner(owner: str | None) -> str | None:
         return None
     if owner.startswith(_SHARE_PREFIX):
         raise HookError("owner_share_prefix")
-    if not _OWNER_PATTERN.match(owner):
+    if not _OWNER_PATTERN.fullmatch(owner):
         raise HookError("owner_pattern")
     return owner
 
