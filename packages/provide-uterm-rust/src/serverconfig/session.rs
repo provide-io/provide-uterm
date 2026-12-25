@@ -361,7 +361,7 @@ impl SessionDefinition {
     }
 
     /// The session a server without a config hosts.
-    pub(super) fn provide_shell() -> Self {
+    pub(crate) fn provide_shell() -> Self {
         Self {
             session_id: "provide-shell".to_owned(),
             display_name: "Provide Shell".to_owned(),

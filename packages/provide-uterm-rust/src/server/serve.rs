@@ -102,6 +102,9 @@ impl Server {
         if self.state.test_mode {
             super::log_warn(testmode::WARNING);
         }
+        for line in super::unused::unused_settings(&self.state.config) {
+            super::log_warn(&line);
+        }
         super::audit::resume(&self.state).await;
         let mut loops = JoinSet::new();
         for run in &self.loops {

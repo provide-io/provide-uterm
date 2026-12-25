@@ -307,6 +307,9 @@ Known differences:
 
 - The policy webhook also judges keys sent with REST `hijack send`, and judges
   an approved fan-out command again when it is released.
+- `tunnel.token_transport`, `governance.external_connectors` and a session's
+  `presence`, `auto_transfer_idle_s` and `keystroke_queue` are accepted and have
+  no effect; the server says so when it starts.
 - The Python sandbox behind the `py` command of `ushell` is not ported.
 - Smaller ones are listed in the documentation of the module concerned.
 
