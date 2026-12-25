@@ -96,15 +96,34 @@ public sealed partial class UtermServer
             : (null, DetailError(422, key + " must be a whole number"));
     }
 
-    /// <summary>Read an optional duration; one that no clock can wait for is refused too.</summary>
-    private static (int? Value, IResult? Refusal) Milliseconds(Dictionary<string, JsonElement> body, string key) =>
-        WholeNumber(body, key, maxBits: 63);
+    /// <summary>The longest a fan-out may wait for a member, in milliseconds.</summary>
+    private const int LongestWaitMs = 600_000;
 
-    /// <summary>The refusal of a field that holds anything but text, or null.</summary>
-    private static IResult? TextRefusal(Dictionary<string, JsonElement> body, string key) =>
-        !body.TryGetValue(key, out var el) || el.ValueKind == JsonValueKind.String
-            ? null
-            : DetailError(422, key + " must be a string");
+    /// <summary>Read an optional duration, at most <see cref="LongestWaitMs"/>.</summary>
+    private static (int? Value, IResult? Refusal) Milliseconds(Dictionary<string, JsonElement> body, string key)
+    {
+        var (value, refusal) = WholeNumber(body, key, maxBits: 63);
+        return value is < 0 or > LongestWaitMs
+            ? (null, DetailError(422, $"{key} must be a whole number from 0 to {LongestWaitMs}"))
+            : (value, refusal);
+    }
+
+    /// <summary>Read an optional number from 0 to 1.</summary>
+    private static (double? Value, IResult? Refusal) Fraction(Dictionary<string, JsonElement> body, string key)
+    {
+        var (value, refusal) = FiniteNumber(body, key);
+        return value is < 0 or > 1 ? (null, DetailError(422, key + " must be a number from 0 to 1")) : (value, refusal);
+    }
+
+    /// <summary>The refusal of a field that holds anything but text, or more than <paramref name="longest"/> characters; or null.</summary>
+    private static IResult? TextRefusal(Dictionary<string, JsonElement> body, string key, int longest = int.MaxValue)
+    {
+        if (!body.TryGetValue(key, out var el)) return null;
+        if (el.ValueKind != JsonValueKind.String) return DetailError(422, key + " must be a string");
+        return el.GetString()!.EnumerateRunes().Count() > longest
+            ? DetailError(422, $"{key} must be a string of at most {longest} characters")
+            : null;
+    }
 
     /// <summary>Read an optional text field of at most <paramref name="max"/> characters. Null when absent or <c>null</c>.</summary>
     private static (string? Value, IResult? Refusal) OptionalText(Dictionary<string, JsonElement> body, string key, int max)

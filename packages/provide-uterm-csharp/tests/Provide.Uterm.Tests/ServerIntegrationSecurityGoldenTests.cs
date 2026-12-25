@@ -128,7 +128,7 @@ public sealed class ServerIntegrationSecurityGoldenTests
     [Fact]
     public async Task A_request_no_handler_can_use_is_refused_and_changes_nothing()
     {
-        foreach (var row in Rows("security_requests_golden.json", "unusable", 109))
+        foreach (var row in Rows("security_requests_golden.json", "unusable", 137))
         {
             var name = Text(row, "name");
             var clock = new ManualClock();
@@ -150,6 +150,19 @@ public sealed class ServerIntegrationSecurityGoldenTests
                 (name, string.Join(',', row.GetProperty("sessions").EnumerateArray())),
                 (name, string.Join(',', s.Deps.Registry.ListWithDefinitions().Select(item => item.Definition!.SessionId))));
         }
+    }
+
+    /// <summary>A name in a path ends where it ends: a newline after it is no part of a good one.</summary>
+    [Theory]
+    [InlineData("GET", "/api/sessions/s1%0A/webhooks", "invalid session_id")]
+    [InlineData("GET", "/api/profiles/p1%0A", "invalid profile_id")]
+    [InlineData("POST", "/worker/s1%0A/hijack/acquire", "invalid worker_id")]
+    public async Task A_name_with_a_newline_after_it_is_refused(string method, string path, string detail)
+    {
+        await using var s = await C100Server.StartAsync();
+        using var http = s.Http(s.AdminToken);
+        var (status, body) = await SendAsync(http, method, path);
+        Assert.Equal((422, detail), (status, Detail(body)));
     }
 
     [Fact]

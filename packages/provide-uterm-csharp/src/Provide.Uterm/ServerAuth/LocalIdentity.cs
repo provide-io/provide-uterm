@@ -19,7 +19,7 @@ namespace Provide.Uterm.ServerAuth;
 /// </summary>
 public sealed class LocalIdentityProvider : IAuthenticator
 {
-    private static readonly Regex TenantPattern = new(@"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$", RegexOptions.Compiled);
+    private static readonly Regex TenantPattern = new(@"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\z", RegexOptions.Compiled);
     private const string AdminSessionScopeClaim = "admin_session_scope";
     private static readonly Regex AdminSessionScopePattern = new(@"^[A-Za-z0-9_-]{1,128}\z", RegexOptions.Compiled);
     private readonly AuthConfig _auth;

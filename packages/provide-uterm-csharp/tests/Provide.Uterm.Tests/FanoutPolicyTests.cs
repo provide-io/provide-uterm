@@ -252,10 +252,10 @@ public sealed class FanoutPolicyTests
     [InlineData("10000", "10000", """{"data":"ls\n","quiesce_ms":0}""")]
     [InlineData("10000", "10000", """{"data":"ls\n","max_response_ms":0}""")]
     [InlineData("10000", "0", """{"data":"ls\n"}""")]
-    [InlineData("9223372036854775807", "1", """{"data":"ls\n"}""")]
-    [InlineData("1", "9223372036854775807", """{"data":"ls\n"}""")]
-    [InlineData("10000", "10000", """{"data":"ls\n","quiesce_ms":1,"max_response_ms":9223372036854775807}""")]
-    [InlineData("10000", "10000", """{"data":"ls\n","quiesce_ms":9223372036854775807,"max_response_ms":1}""")]
+    [InlineData("600000", "1", """{"data":"ls\n"}""")]
+    [InlineData("1", "600000", """{"data":"ls\n"}""")]
+    [InlineData("10000", "10000", """{"data":"ls\n","quiesce_ms":1,"max_response_ms":600000}""")]
+    [InlineData("10000", "10000", """{"data":"ls\n","quiesce_ms":600000,"max_response_ms":1}""")]
     public async Task A_send_waits_as_long_as_it_is_told(string quiesce, string most, string send)
     {
         await using var s = await C100Server.StartAsync();

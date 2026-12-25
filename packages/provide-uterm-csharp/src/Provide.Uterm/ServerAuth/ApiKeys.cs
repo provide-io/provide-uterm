@@ -25,7 +25,7 @@ public sealed class ApiKeyRecord
 /// <summary>In-memory API key registry with timing-safe validation.</summary>
 public sealed class ApiKeyStore
 {
-    private static readonly Regex TenantPattern = new(@"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$", RegexOptions.Compiled);
+    private static readonly Regex TenantPattern = new(@"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\z", RegexOptions.Compiled);
     private readonly object _gate = new();
     private readonly Dictionary<string, ApiKeyRecord> _keys = new();
     private Func<double> _now = () => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;

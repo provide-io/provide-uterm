@@ -42,7 +42,7 @@ public sealed class InputNotTypedException(int statusCode, string status, object
 /// </summary>
 public sealed class HijackClient : IDisposable
 {
-    private static readonly Regex SafeIdPattern = new(@"^[A-Za-z0-9._-]+$", RegexOptions.Compiled);
+    private static readonly Regex SafeIdPattern = new(@"^[A-Za-z0-9._-]+\z", RegexOptions.Compiled);
 
     private readonly string _baseUrl;
     private readonly string _entityPrefix;
