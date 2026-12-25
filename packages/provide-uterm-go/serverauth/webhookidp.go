@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -172,7 +171,7 @@ func (w *WebhookIdentityProvider) post(ctx context.Context, body []byte, headers
 		return nil, nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	content, err := io.ReadAll(resp.Body)
+	content, err := readResponse(resp.Body)
 	if err != nil {
 		return nil, nil, err
 	}

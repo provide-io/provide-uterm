@@ -8,11 +8,11 @@ package serverauth
 import (
 	"crypto/rsa"
 	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/big"
 	"net/http"
 	"sync"
@@ -91,7 +91,7 @@ func fetchJWKS(url string) (map[string]any, error) {
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("JWKS fetch failed: status %d", resp.StatusCode)
 	}
-	body, err := io.ReadAll(resp.Body)
+	body, err := readResponse(resp.Body)
 	if err != nil {
 		return nil, err
 	}
@@ -106,7 +106,7 @@ func fetchJWKS(url string) (map[string]any, error) {
 		}
 		pub, err := rsaFromJWK(k)
 		if err != nil {
-			return nil, err
+			continue // it may serve another client; it does not spoil the set
 		}
 		out[k.Kid] = pub
 	}
@@ -114,6 +114,21 @@ func fetchJWKS(url string) (map[string]any, error) {
 		return nil, errors.New("JWKS document contained no usable RSA keys")
 	}
 	return out, nil
+}
+
+// maxResponseBytes bounds what a key set or an identity provider may answer.
+const maxResponseBytes = 1 << 20
+
+// readResponse reads all of body, refusing one longer than maxResponseBytes.
+func readResponse(body io.Reader) ([]byte, error) {
+	raw, err := io.ReadAll(io.LimitReader(body, maxResponseBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(raw) > maxResponseBytes {
+		return nil, fmt.Errorf("the response is longer than %d bytes", maxResponseBytes)
+	}
+	return raw, nil
 }
 
 func rsaFromJWK(k jwkKey) (*rsa.PublicKey, error) {
@@ -125,13 +140,11 @@ func rsaFromJWK(k jwkKey) (*rsa.PublicKey, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Left-pad the exponent to 8 bytes for uint64 decoding.
-	padded := make([]byte, 8)
-	copy(padded[8-len(eBytes):], eBytes)
-	return &rsa.PublicKey{
-		N: new(big.Int).SetBytes(nBytes),
-		E: int(binary.BigEndian.Uint64(padded)),
-	}, nil
+	exponent := new(big.Int).SetBytes(eBytes)
+	if !exponent.IsInt64() || exponent.Int64() < 2 || exponent.Int64() > math.MaxInt32 {
+		return nil, errors.New("the RSA exponent is not one crypto/rsa can use")
+	}
+	return &rsa.PublicKey{N: new(big.Int).SetBytes(nBytes), E: int(exponent.Int64())}, nil
 }
 
 // resetJWKSCache clears the cache (test hook).
