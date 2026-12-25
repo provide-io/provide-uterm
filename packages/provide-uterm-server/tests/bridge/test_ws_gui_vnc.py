@@ -9,9 +9,11 @@ from __future__ import annotations
 import io
 import threading
 import time
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import APIRouter, FastAPI
@@ -305,18 +307,20 @@ _PASTE = bytes([6, 0, 0, 0, 0, 0, 0, 1]) + b"x"
 _ASK = bytes([3, 1]) + bytes(8)
 
 
-@pytest.mark.parametrize("end", ["released", "expired", "taken over", "gone with the worker"])
-@pytest.mark.parametrize("typed", [_CTRL, _CLICK, _PASTE])
-def test_input_ends_with_the_lease(end: str, typed: bytes) -> None:
-    """The role and the lease were looked at when the socket was opened, and never again."""
+_CTRL_UP = bytes([4, 0]) + _CTRL[2:]
+_CLICK_END = bytes([5, 0]) + _CLICK[2:]
+_ENDINGS = ["released", "expired", "taken over", "gone with the worker"]
+
+
+@contextmanager
+def _leased_console(*, start: bytes = b"") -> Iterator[tuple[Any, _FakeUpstreamW, Callable[[str], None]]]:
+    """A console on a real hub: its socket, what the VNC server gets, and how the lease ends."""
     hub = TermHub()
-    up_r, up_w = _FakeUpstreamR(), _FakeUpstreamW()
-    hub.vnc_upstream_factory = AsyncMock(return_value=(up_r, up_w))  # type: ignore[attr-defined]
-    client = _relay_client(hub)
-    with client:
+    up_w = _FakeUpstreamW()
+    hub.vnc_upstream_factory = AsyncMock(return_value=(_FakeUpstreamR(), up_w))  # type: ignore[attr-defined]
+    with _relay_client(hub) as client:
         call = client.portal.call  # type: ignore[union-attr]
-        worker = AsyncMock()
-        call(hub.register_worker, WID, worker)
+        call(hub.register_worker, WID, AsyncMock())
 
         def acquire(hijack_id: str) -> None:
             async def acquired() -> bool:
@@ -328,25 +332,71 @@ def test_input_ends_with_the_lease(end: str, typed: bytes) -> None:
 
             assert call(acquired)
 
-        acquire(HID)
-        with client.websocket_connect(PATH + "?target_id=lab-vnc") as ws:
-            assert ws.receive_bytes().startswith(b"RFB ")
-            ws.send_bytes(b"RFB 003.008\n" + bytes([1, 1]))
-            ws.send_bytes(typed)
-            _until(lambda: typed in bytes(up_w.buf))
-
-            if end == "expired":
+        def end(how: str) -> None:
+            if how == "expired":
                 hub.registry.get(WID).hijack_session.lease_expires_at = time.monotonic()  # type: ignore[union-attr]
-            elif end == "gone with the worker":
+            elif how == "gone with the worker":
                 hub.registry._workers.clear()
             else:
                 call(hub.release_rest_hijack, WID, HID)
-                if end == "taken over":
+                if how == "taken over":
                     acquire("bb" * 16)
-            ws.send_bytes(typed)
-            ws.send_bytes(_ASK)
-            _until(lambda: _ASK in bytes(up_w.buf))
-            assert bytes(up_w.buf).count(typed) == 1
+
+        acquire(HID)
+        with client.websocket_connect(PATH + "?target_id=lab-vnc") as ws:
+            assert ws.receive_bytes().startswith(b"RFB ")
+            ws.send_bytes(b"RFB 003.008\n" + bytes([1, 1]) + start)
+            _until(lambda: start in bytes(up_w.buf))
+            yield ws, up_w, end
+
+
+@pytest.mark.parametrize("how", _ENDINGS)
+@pytest.mark.parametrize("typed", [_CTRL + _CTRL_UP, _CLICK + _CLICK_END, _PASTE])
+def test_input_ends_with_the_lease(how: str, typed: bytes) -> None:
+    """The role and the lease were looked at when the socket was opened, and never again."""
+    with _leased_console(start=typed) as (ws, up_w, end):
+        end(how)
+        ws.send_bytes(typed)
+        ws.send_bytes(_ASK)
+        _until(lambda: _ASK in bytes(up_w.buf))
+        assert bytes(up_w.buf).count(typed) == 1
+
+
+@pytest.mark.parametrize("how", _ENDINGS)
+def test_what_is_held_down_when_the_lease_ends_is_let_go(how: str) -> None:
+    """The next one who drives would drive with it. The holder's own release comes too late, and is dropped."""
+    shift = bytes([4, 1, 0, 0, 0, 0, 0xFF, 0xE1])
+    moved = bytes([5, 1, 0, 20, 0, 30])
+    typed = _CTRL + shift + _CTRL + _CLICK + moved
+    with _leased_console(start=typed) as (ws, up_w, end):
+        end(how)
+        released = bytes([4, 0]) + shift[2:] + _CTRL_UP + bytes([5, 0]) + moved[2:]
+        _until(lambda: released in bytes(up_w.buf))
+        ws.send_bytes(_CTRL_UP + _CLICK_END + _ASK)
+        _until(lambda: _ASK in bytes(up_w.buf))
+        assert bytes(up_w.buf).count(_CTRL_UP) == 1
+        assert _CLICK_END not in bytes(up_w.buf)
+
+
+def test_what_is_held_down_when_the_socket_closes_is_let_go() -> None:
+    with _leased_console(start=_CTRL + _CLICK) as (ws, up_w, _end):
+        ws.close()
+        _until(lambda: bytes(up_w.buf).endswith(_CTRL_UP + _CLICK_END))
+
+
+def test_what_was_let_go_is_not_let_go_again() -> None:
+    with _leased_console(start=_CTRL + _CLICK + _CTRL_UP + _CLICK_END) as (_ws, up_w, end):
+        end("released")
+        time.sleep(0.3)
+    assert bytes(up_w.buf).endswith(_CTRL + _CLICK + _CTRL_UP + _CLICK_END)
+
+
+def test_a_console_that_is_gone_needs_no_release() -> None:
+    with _leased_console(start=_CTRL) as (_ws, up_w, end):
+        up_w.write = MagicMock(side_effect=BrokenPipeError)  # type: ignore[method-assign]
+        end("released")
+        _until(lambda: up_w.write.called)  # type: ignore[attr-defined]
+    assert up_w.write.call_count == 1  # type: ignore[attr-defined]
 
 
 def test_ws_factory_error_closes_connection() -> None:

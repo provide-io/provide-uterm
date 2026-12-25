@@ -66,6 +66,7 @@ def run_human_relay_streams(
     principal_id: str,
     principal_role: str,
     on_upstream_eof: Callable[[], None] | None = None,
+    on_client_gone: Callable[[], None] | None = None,
     drive_update_interval_s: float | None = None,
 ) -> None:
     """Relay RFB between browser and upstream streams until either side EOFs.
@@ -94,6 +95,9 @@ def run_human_relay_streams(
     down the browser side — otherwise the browser→upstream filter stays parked
     reading an idle browser forever, hanging the relay after the VNC server has
     already gone away.
+
+    *on_client_gone*, if given, is invoked once nothing of the client comes any
+    more, while *upstream_w* can still be written to.
     """
     pump_errors: list[BaseException] = []
 
@@ -179,6 +183,8 @@ def run_human_relay_streams(
         stop_driver.set()
         if driver is not None:
             driver.join(timeout=_JOIN_TIMEOUT_S)
+        if on_client_gone is not None:
+            on_client_gone()
         # Unblock a stuck FD-backed pump without clobbering BytesIO fixtures.
         _unblock_fd_stream(upstream_r)
         _unblock_fd_stream(browser_w)
