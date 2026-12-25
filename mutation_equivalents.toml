@@ -470,22 +470,6 @@ reason = "getattr(config, 'auth_worker_token_env_var', <default>): ManagerConfig
 mutant = "provide.uterm.manager.process_impl.xǁAgentProcessManagerǁ_scope_worker_tokens__mutmut_13"
 reason = "getattr(config, 'auth_worker_token_env_var', <default>): ManagerConfig always defines auth_worker_token_env_var (Pydantic field, config.py:44), so the getattr default is never reached; mutating or dropping it is dead code."
 
-# _stop_process_tree was extracted into the sibling process_impl_spawn.py as a
-# module-level function (see the process_impl.py split), so its mutmut mutants are
-# now named with module-function mangling (x__stop_process_tree__mutmut_N) under
-# the process_impl_spawn module path; the trailing numbers count that function's own mutants.
-[[equivalent]]
-mutant = "provide.uterm.manager.process_impl_spawn.x__stop_process_tree__mutmut_13"
-reason = "contextlib.suppress(OSError, ProcessLookupError) -> (OSError,): ProcessLookupError is a subclass of OSError, so suppressing OSError already catches it — identical."
-
-[[equivalent]]
-mutant = "provide.uterm.manager.process_impl_spawn.x__stop_process_tree__mutmut_34"
-reason = "contextlib.suppress(OSError, ProcessLookupError) -> (OSError,): ProcessLookupError is a subclass of OSError, so suppressing OSError already catches it — identical."
-
-[[equivalent]]
-mutant = "provide.uterm.manager.process_impl_spawn.x__stop_process_tree__mutmut_42"
-reason = "contextlib.suppress(TimeoutError, OSError, RuntimeError) -> (OSError, RuntimeError): TimeoutError is a subclass of OSError (Python 3.10+), so it is still suppressed by OSError — behaviorally identical."
-
 [[equivalent]]
 mutant = "provide.uterm.manager.process_impl.xǁAgentProcessManagerǁmonitor_processes__mutmut_12"
 reason = "_monitor_iter += 1 -> -= 1: _monitor_iter is consumed ONLY by `_monitor_iter % 360 == 0`; -360 % 360 == 0 just like 360 % 360, so the hourly log cleanup still fires every 360 iterations of the infinite loop — observably identical."
