@@ -173,6 +173,11 @@ public static class Builders
         foreach (var k in keys)
         {
             var v = entry[k];
+            if (v is null && k is not ("pattern" or "action"))
+            {
+                continue; // an optional field sent as null is a field not sent
+            }
+
             var err = ValidateField(k, v);
             if (err is not null)
             {

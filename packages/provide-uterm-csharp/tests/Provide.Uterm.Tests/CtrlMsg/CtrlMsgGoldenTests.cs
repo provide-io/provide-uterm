@@ -94,6 +94,22 @@ public sealed class CtrlMsgGoldenTests
         }
     }
 
+    [Fact]
+    public void Link_patterns_match_the_reference()
+    {
+        foreach (var row in Rows("link_patterns"))
+        {
+            SameFrame(row.GetProperty("frame"), Builders.MakeLinkPatterns(Entries(row.GetProperty("entries"))));
+        }
+
+        foreach (var row in Rows("link_pattern_rejects"))
+        {
+            var error = Assert.Throws<ArgumentException>(
+                () => Builders.MakeLinkPatterns(Entries(row.GetProperty("entries"))));
+            Assert.StartsWith(row.GetProperty("error_prefix").GetString()!, error.Message, StringComparison.Ordinal);
+        }
+    }
+
     // The secrets gen_builder_golden.py signs with; every other row is unsigned.
     private static readonly Dictionary<string, byte[]> BuilderSecrets = new()
     {
