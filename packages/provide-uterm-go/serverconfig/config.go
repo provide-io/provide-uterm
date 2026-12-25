@@ -14,7 +14,11 @@
 // deep-merge over DefaultServerConfig(), then per-model validators run.
 package serverconfig
 
-import "github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+import (
+	"strings"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+)
 
 // CDN URLs for xterm.js and fonts loaded into the operator dashboard HTML.
 // These mirror config_schema.py's module constants byte-for-byte.
@@ -130,6 +134,10 @@ type UiConfig struct {
 	XtermCDNIntegrity    string `json:"xterm_cdn_integrity" toml:"xterm_cdn_integrity"`
 	FitAddonCDNIntegrity string `json:"fitaddon_cdn_integrity" toml:"fitaddon_cdn_integrity"`
 }
+
+// PagesPrefix is what the path of a page begins with: AppPath, but nothing where
+// that is the root. A link that began "//" would name another host.
+func (u *UiConfig) PagesPrefix() string { return strings.TrimSuffix(u.AppPath, "/") }
 
 func defaultUiConfig() UiConfig {
 	return UiConfig{

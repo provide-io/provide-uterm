@@ -254,7 +254,7 @@ type sessionConnected struct {
 }
 
 func (s *Server) sessionConnectResponse(st *SessionStatus) sessionConnected {
-	return sessionConnected{URL: s.cfg.UI.AppPath + "/session/" + st.SessionID, SessionStatus: st}
+	return sessionConnected{URL: s.cfg.UI.PagesPrefix() + "/session/" + st.SessionID, SessionStatus: st}
 }
 
 // allowedProfileUpdates filters a PUT body to the profile update allow-list.

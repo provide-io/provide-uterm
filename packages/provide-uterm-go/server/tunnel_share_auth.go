@@ -12,6 +12,7 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
 )
 
@@ -19,23 +20,25 @@ import (
 const shareSession = `(?P<session_id>[` + screen.PyWord + `\-]+)`
 
 // shareSessionPatterns are the request paths a tunnel-share cookie may
-// authenticate, each capturing the session_id. Port of _SHARE_SESSION_PATTERNS
-// (app/factory_impl.py): the session REST surface, the four session-scoped app
-// pages, the browser terminal WebSocket, and the worker hijack path. The /app
-// prefix is literal here exactly as in Python — a non-default UI.AppPath is not
-// share-eligible in either implementation. Any non-matching path yields no
-// session id, so share resolution is skipped and the configured IdP runs.
-var shareSessionPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`^/api/sessions/` + shareSession + `(?:/.*)?$`),
-	regexp.MustCompile(`^/app/(?:session|operator|replay|inspect)/` + shareSession + `$`),
-	regexp.MustCompile(`^/ws/browser/` + shareSession + `/term$`),
-	regexp.MustCompile(`^/worker/` + shareSession + `/hijack(?:/.*)?$`),
+// authenticate, each capturing the session_id. Port of share_session_patterns
+// (app/factory_tunnel_auth.py): the session REST surface, the four session-scoped
+// pages, wherever they are, the browser terminal WebSocket, and the worker hijack
+// path. Any non-matching path yields no session id, so share resolution is
+// skipped and the configured IdP runs.
+func shareSessionPatterns(ui *serverconfig.UiConfig) []*regexp.Regexp {
+	return []*regexp.Regexp{
+		regexp.MustCompile(`^/api/sessions/` + shareSession + `(?:/.*)?$`),
+		regexp.MustCompile(`^` + regexp.QuoteMeta(ui.PagesPrefix()) +
+			`/(?:session|operator|replay|inspect)/` + shareSession + `$`),
+		regexp.MustCompile(`^/ws/browser/` + shareSession + `/term$`),
+		regexp.MustCompile(`^/worker/` + shareSession + `/hijack(?:/.*)?$`),
+	}
 }
 
 // shareSessionIDFor returns the session id a share-eligible path maps to, or ""
 // when the path is not share-eligible. Port of share_session_id_for.
-func shareSessionIDFor(path string) string {
-	for _, pat := range shareSessionPatterns {
+func shareSessionIDFor(path string, patterns []*regexp.Regexp) string {
+	for _, pat := range patterns {
 		m := pat.FindStringSubmatch(path)
 		if m == nil {
 			continue
@@ -77,7 +80,7 @@ func (s *Server) tunnelTokensLive(r *http.Request, sessionID string, entry tunne
 // share:{id}:viewer); an operator's admin grant is confined to its own session
 // via AdminSessionScope so it cannot escalate to other sessions.
 func (s *Server) resolveShareprincipal(r *http.Request) *serverauth.Principal {
-	sessionID := shareSessionIDFor(r.URL.Path)
+	sessionID := shareSessionIDFor(r.URL.Path, s.sharePatterns)
 	if sessionID == "" {
 		return nil
 	}
