@@ -26,18 +26,19 @@
  * hub router. Mount these behind it.
  */
 
-import { assertConnectorTargetAllowed, dialFirst, dialTcp, type Resolver } from "../egress/index.ts";
+import type { Duplex } from "node:stream";
+import { assertConnectorTargetAllowed, type Resolver } from "../egress/index.ts";
 import {
   type GraphicalTarget,
   type GraphicalTargetScope,
   PROTOCOL_MEMORY,
   PROTOCOL_RFB,
-  parseRfbEndpoint,
   scopeForTenant,
 } from "../graphical/index.ts";
 import { pyStr } from "../pycompat/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
-import { RfbGraphicalSession, type RfbStream } from "./rfb.ts";
+import { RfbGraphicalSession } from "./rfb.ts";
+import { openRfb, type RfbDial, rfbDialOf } from "./rfb-dial.ts";
 import { encodeRgbaPng, type GraphicalSession, MemoryGraphicalSession } from "./session.ts";
 
 /** The capability attaching a console needs. */
@@ -53,9 +54,6 @@ export const CAP_GRAPHICAL_ATTACH = "graphical.session.attach";
  */
 export const ATTACH_EGRESS_REFUSED = "invalid endpoint: the target's host is not an allowed destination";
 export const ATTACH_RFB_FAILED = "rfb connect failed: the console did not accept a session";
-
-/** How long one address of a console may take to accept a connection. */
-export const RFB_CONNECT_TIMEOUT_S = 5.0;
 
 /** Key name to X11 keysym, as the C# and Go ports spell it. */
 export const GUI_KEY_SYMS: Readonly<Record<string, number>> = {
@@ -117,7 +115,9 @@ export interface GuiDeps {
   /** Refuse private/loopback rfb endpoints. Off by default, as the references have it. */
   blockPrivateConnectorTargets?: boolean;
   /** Connect to one checked address, or reject. TCP unless a test says otherwise. */
-  dialRfb?: (address: string, port: number) => Promise<RfbStream>;
+  dialRfb?: (address: string, port: number) => Promise<Duplex>;
+  /** Certificates a console over TLS is verified against. The platform's unless supplied. */
+  rfbCa?: string | undefined;
   /** How a console's name is turned into addresses. The platform's unless a test says otherwise. */
   resolve?: Resolver;
   /** Where a refused or failed attach's detail goes. Defaults to the server logger. */
@@ -180,18 +180,6 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/**
- * Open an RFB console at the first of `addresses` that accepts a connection.
- *
- * They are the ones the egress guard checked. The console's name is not
- * resolved again: a second answer is one nobody checked.
- */
-async function connectRfb(addresses: readonly string[], port: number, deps: GuiDeps): Promise<GraphicalSession> {
-  const dial = deps.dialRfb ?? ((address) => dialTcp(address, port, RFB_CONNECT_TIMEOUT_S));
-  const stream = await dialFirst<RfbStream>(addresses, (address) => dial(address, port));
-  return await RfbGraphicalSession.connect("", port, { dial: () => stream });
-}
-
 /** Attach a graphical session to a worker. */
 export async function guiAttach(deps: GuiDeps, request: GuiRequest, workerId: string): Promise<RouteResponse> {
   // First, so a refusal says nothing about which targets exist.
@@ -225,10 +213,9 @@ export async function guiAttach(deps: GuiDeps, request: GuiRequest, workerId: st
 
   let session: GraphicalSession;
   if (protocol === PROTOCOL_RFB) {
-    let host: string;
-    let port: number;
+    let dial: RfbDial;
     try {
-      [host, port] = parseRfbEndpoint(target.endpoint);
+      dial = rfbDialOf(target);
     } catch (error) {
       return { status: 403, body: { error: `invalid endpoint: ${errorText(error)}` } };
     }
@@ -238,16 +225,20 @@ export async function guiAttach(deps: GuiDeps, request: GuiRequest, workerId: st
       // who can name a target must not be able to name 169.254.169.254.
       // blockPrivate stays off by default because reaching an internal console
       // is the point; cloud-metadata is refused either way.
-      addresses = await assertConnectorTargetAllowed(host, {
+      addresses = await assertConnectorTargetAllowed(dial.host, {
         blockPrivate: deps.blockPrivateConnectorTargets ?? false,
         ...(deps.resolve === undefined ? {} : { resolve: deps.resolve }),
       });
     } catch (error) {
-      attachLogger(deps).info({ target: target.targetId, host, reason: errorText(error) }, "gui_attach_egress_blocked");
+      attachLogger(deps).info(
+        { target: target.targetId, host: dial.host, reason: errorText(error) },
+        "gui_attach_egress_blocked",
+      );
       return { status: 403, body: { error: ATTACH_EGRESS_REFUSED } };
     }
     try {
-      session = await connectRfb(addresses, port, deps);
+      const stream = await openRfb(addresses, dial, { connect: deps.dialRfb, ca: deps.rfbCa });
+      session = await RfbGraphicalSession.connect("", dial.port, { dial: () => stream });
     } catch (error) {
       // The registry entry is valid and the console is not answering, which is
       // a gateway failure rather than a bad request.
