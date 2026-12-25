@@ -112,7 +112,7 @@ fn endpoints() {
 
 #[test]
 fn definitions() {
-    for case in cases("definitions", 45) {
+    for case in cases("definitions", 48) {
         let mut target = definition(&case);
         let got = target.validate().map(|()| wire(&target));
         if got.is_ok() {
@@ -126,7 +126,7 @@ fn definitions() {
 #[test]
 fn wire_key_order() {
     let mut seen = 0;
-    for case in cases("definitions", 45) {
+    for case in cases("definitions", 48) {
         if let Some(expected) = case["wire"].as_object() {
             let mut target = definition(&case);
             target.validate().unwrap();

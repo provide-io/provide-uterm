@@ -353,10 +353,10 @@ fn seeded_targets_are_immutable_and_win() {
             ErrorCode::Immutable,
         );
         wants(registry.delete(&acme, "gt-s"), ErrorCode::Immutable);
-        // To another tenant it is just a target out of reach.
+        // Another tenant is not told that it is seeded.
         wants(
             registry.update(&beta, &def("gt-s", "beta")),
-            ErrorCode::Forbidden,
+            ErrorCode::NotFound,
         );
         wants(registry.delete(&beta, "gt-s"), ErrorCode::Forbidden);
 
@@ -479,4 +479,23 @@ fn runtime_targets_survive_a_restart_and_seeded_ones_do_not() {
     let second = ControlPlaneRegistry::new(bootstrap::new(config));
     assert_eq!(second.get(&scope, "gt-1").unwrap(), Some(created));
     assert_eq!(second.get(&scope, "gt-static").unwrap(), None);
+}
+
+proptest::proptest! {
+    /// What is stored is an endpoint a client could send back.
+    #[test]
+    fn a_stored_endpoint_reads_back(ip: std::net::Ipv6Addr, port in 1u16..) {
+        for protocol in ["rfb", "litevirt"] {
+            let mut target = rfb("t");
+            protocol.clone_into(&mut target.protocol);
+            target.endpoint = Some(format!("[{ip}]:{port}"));
+            target.validate().unwrap();
+            let stored = target.endpoint.clone();
+            target.validate().unwrap();
+            proptest::prop_assert_eq!(&target.endpoint, &stored);
+            let read = parse_rfb_endpoint(stored.as_deref()).unwrap();
+            proptest::prop_assert_eq!(&read, &(ip.to_string(), port));
+            proptest::prop_assert_eq!(parse_litevirt_endpoint(stored.as_deref()).unwrap(), read);
+        }
+    }
 }

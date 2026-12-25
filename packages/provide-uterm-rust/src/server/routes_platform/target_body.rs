@@ -5,8 +5,7 @@
 
 use serde_json::{Map, Value};
 
-use super::endpoint::bracketed;
-use crate::graphical::{Definition, PublicDefinition, PAYLOAD_KEYS};
+use crate::graphical::{Definition, PAYLOAD_KEYS};
 use crate::pycompat::strip;
 
 /// The body of a create or update request, read but not yet judged: the
@@ -83,13 +82,4 @@ fn integer(body: &Map<String, Value>, key: &str, default: i64) -> Result<i64, St
     }
     // One too long for an `i64` is out of range, which the registry says.
     Ok(digits.parse().unwrap_or(i64::MAX))
-}
-
-/// A target as clients see it, an IPv6 address in brackets.
-pub(super) fn wire(target: &PublicDefinition) -> Value {
-    let mut wire = target.to_wire();
-    if let Some(Value::String(endpoint)) = wire.get_mut("endpoint") {
-        *endpoint = bracketed(endpoint);
-    }
-    Value::Object(wire)
 }

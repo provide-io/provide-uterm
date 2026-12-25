@@ -165,7 +165,11 @@ impl Definition {
             Protocol::Litevirt => Some(parse_litevirt_endpoint(self.endpoint.as_deref())?),
         };
         if let Some((host, port)) = parsed {
-            self.endpoint = Some(format!("{host}:{port}"));
+            self.endpoint = Some(if host.contains(':') {
+                format!("[{host}]:{port}")
+            } else {
+                format!("{host}:{port}")
+            });
         }
         if !(1..=MAX_DIMENSION).contains(&self.width) {
             return Err(GraphicalError::invalid("width out of range"));

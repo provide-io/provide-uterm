@@ -146,7 +146,7 @@ impl Registry for ControlPlaneRegistry {
     fn delete(&self, scope: &Scope, target_id: &str) -> Result<()> {
         let overlay = self.lock();
         overlay.ensure_open(scope)?;
-        overlay.ensure_runtime(scope, target_id)?;
+        overlay.ensure_deletable(scope, target_id)?;
         self.write(|store| {
             owned(scope, load(store, target_id)?)?;
             store
