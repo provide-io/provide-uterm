@@ -166,7 +166,7 @@ public sealed class ServerIntegrationSecurityGoldenTests
             Assert.Equal((name, row.GetProperty("status").GetInt32(), Text(row, "detail")), (name, status, Detail(body)));
             Assert.Equal(
                 (name, string.Join(',', row.GetProperty("sessions").EnumerateArray())),
-                (name, string.Join(',', s.Deps.Registry.ListWithDefinitions().Select(item => item.Definition.SessionId))));
+                (name, string.Join(',', s.Deps.Registry.ListWithDefinitions().Select(item => item.Definition!.SessionId))));
         }
     }
 
