@@ -146,10 +146,19 @@ pub(super) fn connect(database_url: &str) -> Result<Connection> {
                 | OpenFlags::SQLITE_OPEN_NO_MUTEX,
         )
     }
-    .map_err(|error| failed(&error))?;
+    .map_err(|error| failed(&opening(&error)))?;
     configure(&connection, in_memory).map_err(|error| failed(&error))?;
     migration::check_version(&connection)?;
     Ok(connection)
+}
+
+/// Why a database does not open. The library's own text ends in the path, which
+/// the configuration treats as a secret.
+fn opening(error: &rusqlite::Error) -> String {
+    match error.sqlite_error() {
+        Some(code) => format!("unable to open the database: {code}"),
+        None => "unable to open the database".to_owned(),
+    }
 }
 
 fn configure(connection: &Connection, in_memory: bool) -> rusqlite::Result<()> {

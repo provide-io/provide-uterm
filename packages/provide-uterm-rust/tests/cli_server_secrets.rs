@@ -12,6 +12,7 @@
 
 mod hosted_kit;
 
+use std::path::Path;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -20,10 +21,10 @@ use axum::http::StatusCode;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
 use futures_util::{SinkExt as _, StreamExt as _};
-use hosted_kit::{ask, call, until, websocket, within, Home, WAIT};
+use hosted_kit::{ask, call, until, websocket, within, Home, NO_SESSIONS, WAIT};
 use serde_json::{json, Value};
-use tokio::io::{AsyncBufReadExt as _, AsyncRead, BufReader};
-use tokio::net::TcpStream;
+use tokio::io::{AsyncBufReadExt as _, AsyncRead, AsyncWriteExt as _, BufReader};
+use tokio::net::{TcpStream, UnixStream};
 use tokio::process::{Child, Command};
 use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::Message;
@@ -70,6 +71,25 @@ fn read(
     })
 }
 
+/// The command that runs a server which keeps to `home`.
+fn uterm_server(home: &Home, config: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_uterm"));
+    command
+        .args(["server", "--port", "0", "--config"])
+        .arg(config)
+        .current_dir(home.path())
+        .env("HOME", home.path())
+        .env("XDG_CACHE_HOME", home.path())
+        .env("XDG_CONFIG_HOME", home.path())
+        .env("UTERM_DEV_TOKEN_PATH", home.path().join("token"))
+        .env("PROVIDE_LOG_LEVEL", "TRACE")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    command
+}
+
 impl Process {
     /// With `recording` in the section that [`Home`] writes, and `config` after it.
     async fn start(home: &Home, recording: &str, config: &str) -> Self {
@@ -77,21 +97,7 @@ impl Process {
         let text = std::fs::read_to_string(&path).expect("read");
         let text = text.replacen("[recording]\n", &format!("[recording]\n{recording}\n"), 1);
         std::fs::write(&path, text).expect("written");
-        let mut child = Command::new(env!("CARGO_BIN_EXE_uterm"))
-            .args(["server", "--port", "0", "--config"])
-            .arg(path)
-            .current_dir(home.path())
-            .env("HOME", home.path())
-            .env("XDG_CACHE_HOME", home.path())
-            .env("XDG_CONFIG_HOME", home.path())
-            .env("UTERM_DEV_TOKEN_PATH", home.path().join("token"))
-            .env("PROVIDE_LOG_LEVEL", "TRACE")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .expect("spawned");
+        let mut child = uterm_server(home, &path).spawn().expect("spawned");
         let said = Arc::new(Mutex::new(String::new()));
         let readers = vec![
             read(child.stdout.take().expect("piped"), &said),
@@ -231,15 +237,16 @@ async fn credentials_that_are_taken_are_not_written_down() {
     let recording = format!(
         "enabled_by_default = true\nstore_type = \"webhook\"\nflush_batch_size = 1\n\
          webhook_{}\nwebhook_secret = \"{}\"",
-        // It answers nobody: a refusal is not reported.
-        hook("recording").replace(&service, "127.0.0.1:1"),
+        hook("recording"),
         secret("recording-key"),
     );
     let config = format!(
         "[auth]\nmode = \"dev_token\"\napi_keys_enabled = true\n\
          upstream_proxy_secret = \"{}\"\n\
+         [control_plane]\nbackend = \"sqlite\"\ndatabase_url = \"sqlite:///{}/{}.db\"\n\
          [pam]\nnotify_socket = \"{}/pam.sock\"\nrelay_url = \"http://{service}\"\n\
-         relay_token = \"{}\"\n\
+         relay_token = \"{}\"\nmode = \"capture\"\nrequire_peer_uids = [{}]\n\
+         capture_owner = \"hook\"\ncapture_owner_hook_{}\ncapture_owner_hook_secret = \"{}\"\n\
          [governance]\nbehavioral_fail_open = true\nbehavioral_audit_interval_s = 0.2\n\
          policy_webhook_{}\npolicy_webhook_secret = \"{}\"\n\
          behavioral_audit_{}\nbehavioral_audit_secret = \"{}\"\n\
@@ -248,7 +255,12 @@ async fn credentials_that_are_taken_are_not_written_down() {
          [[sessions]]\nsession_id = \"main\"\nconnector_type = \"shell\"\ninput_mode = \"open\"\n",
         secret("proxy"),
         home.path().display(),
+        secret("database"),
+        home.path().display(),
         secret("relay"),
+        rustix::process::geteuid().as_raw(),
+        hook("owner"),
+        secret("owner-key"),
         hook("policy"),
         secret("policy-key"),
         hook("audit"),
@@ -291,6 +303,18 @@ async fn credentials_that_are_taken_are_not_written_down() {
     server.says("ws_browser_resumed").await;
     server.says("behavioral_audit_webhook_failed").await;
     drop(browser);
+
+    // A login whose owner has to be asked for.
+    let login = json!({
+        "event": "open", "username": "ada", "tty": "/dev/pts/3", "pid": 77, "mode": "capture",
+        "capture_socket": home.path().join("uterm-cap-77.sock"),
+    });
+    let mut notify = UnixStream::connect(home.path().join("pam.sock"))
+        .await
+        .expect("connected");
+    let login = format!("{login}\n");
+    notify.write_all(login.as_bytes()).await.expect("told");
+    drop(notify);
 
     // Sessions that cannot connect, to where nothing listens.
     let password = secret("password");
@@ -366,6 +390,7 @@ async fn credentials_that_are_taken_are_not_written_down() {
         "telemetry_webhook_failed",
         "recording_webhook_write_failed",
         "pam_integration_started",
+        "pam_capture_owner_hook_failed",
         "webhook_delivery_",
         "tunnel_token_validation_failed",
         "node_registry",
@@ -406,5 +431,35 @@ async fn credentials_that_are_refused_are_not_written_down() {
         }
         server.says(report).await;
         assert_kept(&server.stop().await, &[]);
+    }
+}
+
+/// Where the database is can name an account, so a server that cannot open it
+/// does not say.
+#[tokio::test]
+async fn a_database_that_cannot_be_opened_is_not_written_down() {
+    let home = Home::new();
+    let directory = home.path().display().to_string();
+    std::fs::create_dir(home.path().join(secret("database"))).expect("created");
+    for url in [
+        // A directory.
+        format!("sqlite:///{directory}/{}", secret("database")),
+        // What is no directory in the way of it.
+        format!(
+            "sqlite:///{directory}/server.toml/{}.db",
+            secret("database")
+        ),
+        format!("sqlite://{}@host/x.db", secret("database")),
+    ] {
+        let config = home.config(&format!(
+            "[control_plane]\nbackend = \"sqlite\"\ndatabase_url = \"{url}\"\n{NO_SESSIONS}"
+        ));
+        let output = within(uterm_server(&home, &config).output()).await;
+        let output = output.expect("ran");
+        assert!(!output.status.success(), "{url}");
+        let said = [output.stdout, output.stderr].concat();
+        let said = String::from_utf8(said).expect("text");
+        assert!(!said.is_empty());
+        assert_kept(&said, &[]);
     }
 }
