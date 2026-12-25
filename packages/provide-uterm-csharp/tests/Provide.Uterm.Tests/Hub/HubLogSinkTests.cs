@@ -162,6 +162,7 @@ public sealed class HubLogSinkTests
         {
             Hub = new TermHub(new TermHubConfig
             {
+                AllowWorkersWithoutToken = true,
                 OnLog = (_, message) => log.Enqueue(message),
                 OnMetric = (name, _) => metrics.Enqueue(name),
             }),

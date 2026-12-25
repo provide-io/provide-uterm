@@ -55,7 +55,12 @@ public sealed class SessionWorkerAttachParityTests
         });
         var server = new UtermServer(new ServerDeps
         {
-            Hub = new TermHub(new TermHubConfig { RestAcquireRateLimitPerSec = 1000, RestSendRateLimitPerSec = 1000 }),
+            Hub = new TermHub(new TermHubConfig
+            {
+                AllowWorkersWithoutToken = true,
+                RestAcquireRateLimitPerSec = 1000,
+                RestSendRateLimitPerSec = 1000,
+            }),
             Auth = new LocalIdentityProvider(cfg.Auth, new ApiKeyStore()),
             Authz = new AuthorizationService(),
             Config = cfg,

@@ -72,7 +72,7 @@ public sealed class ServerIntegrationViewerRevocationTests
         });
         cfg.Sessions.AddRange(others.Select(id => new SessionDefinition { SessionId = id, AutoStart = false }));
         var clock = new RealClock();
-        var hub = new TermHub(new TermHubConfig { Clock = clock });
+        var hub = new TermHub(new TermHubConfig { Clock = clock, AllowWorkersWithoutToken = true });
         hub.Registry.Put("bb", new WorkerTermState());
         var server = new UtermServer(new ServerDeps
         {

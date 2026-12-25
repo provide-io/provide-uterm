@@ -6,10 +6,14 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
+using System.Text;
 using Provide.Uterm.Hub;
 using Provide.Uterm.Server;
 using Provide.Uterm.ServerAuth;
 using Provide.Uterm.ServerConfig;
+using Provide.Uterm.Tests.Coverage100;
+using Provide.Uterm.Tunnel;
+using static Provide.Uterm.Tests.SecurityCorpus;
 
 namespace Provide.Uterm.Tests.Server;
 
@@ -58,6 +62,64 @@ public sealed class WorkerAdmissionIntegrationTests
         Assert.Null(fixture.Hub.Registry.Get("rejected"));
         Assert.True(fixture.Registry.TryGetStatus("rejected", out var status));
         Assert.False(status.Connected);
+    }
+
+    /// <summary>A program that builds its own hub gives it a token, or says that none is needed.</summary>
+    [Fact]
+    public async Task Who_may_register_a_worker()
+    {
+        foreach (var row in Rows("security_identity_golden.json", "worker_admission", 22))
+        {
+            await using var s = await C100Server.StartAsync(new C100Server.Options
+            {
+                Hub = hub =>
+                {
+                    hub.WorkerToken = Text(row, "hub_token");
+                    hub.AllowWorkersWithoutToken = row.GetProperty("allow_workers_without_token").GetBoolean();
+                },
+                Deps = (cfg, hub) => C100Server.Default(cfg, hub, tunnels: new MemoryTunnelStore()),
+            });
+            if (Text(row, "tunnel_token") is { } own)
+            {
+                s.Deps.TunnelStore!.PutToken("w1", new TokenRecord
+                {
+                    WorkerTokenHash = TunnelTokens.HashToken(own),
+                    CreatedAt = s.Hub.Clock.Wall(),
+                    ExpiresAt = s.Hub.Clock.Wall() + 60,
+                });
+            }
+
+            foreach (var (path, kind) in new[] { ("/ws/worker/w1/term", "worker"), ("/tunnel/w1", "tunnel") })
+            {
+                var admitted = await UpgradeAsync(s, path, Text(row, "presented")) == HttpStatusCode.SwitchingProtocols;
+                Assert.Equal((row.GetRawText(), kind, row.GetProperty(kind).GetBoolean()), (row.GetRawText(), kind, admitted));
+            }
+        }
+    }
+
+    [Fact]
+    public async Task A_wrong_worker_token_is_refused_whatever_its_characters()
+    {
+        await using var s = await C100Server.StartAsync();
+        foreach (var row in Rows("security_identity_golden.json", "worker_token_refusals", 6))
+        {
+            var status = await UpgradeAsync(s, Text(row, "path")!, Text(row, "presented"));
+            Assert.Equal((row.GetRawText(), row.GetProperty("status").GetInt32()), (row.GetRawText(), (int)status));
+        }
+    }
+
+    /// <summary>What the server answers a WebSocket upgrade with; the token goes out as Latin-1.</summary>
+    private static async Task<HttpStatusCode> UpgradeAsync(C100Server s, string path, string? token)
+    {
+        using var http = new HttpClient(new SocketsHttpHandler { RequestHeaderEncodingSelector = (_, _) => Encoding.Latin1 });
+        using var request = new HttpRequestMessage(HttpMethod.Get, s.BaseUrl + path);
+        request.Headers.TryAddWithoutValidation("Connection", "Upgrade");
+        request.Headers.TryAddWithoutValidation("Upgrade", "websocket");
+        request.Headers.TryAddWithoutValidation("Sec-WebSocket-Version", "13");
+        request.Headers.TryAddWithoutValidation("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==");
+        if (token is not null) request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + token);
+        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        return response.StatusCode;
     }
 
     [Fact]

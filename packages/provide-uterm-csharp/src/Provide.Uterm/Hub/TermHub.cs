@@ -32,6 +32,12 @@ public sealed class TermHubConfig
     public double RestAcquireRateLimitPerSec { get; set; } = 5;
     public double RestSendRateLimitPerSec { get; set; } = 20;
     public string? WorkerToken { get; set; }
+
+    /// <summary>
+    /// Admit every worker when there is no <see cref="WorkerToken"/>, or a blank one.
+    /// Otherwise such a hub admits none.
+    /// </summary>
+    public bool AllowWorkersWithoutToken { get; set; }
     public int EventDequeMaxlen { get; set; } = 2000;
 
     /// <summary><c>drop</c> a frame of a worker that nobody can use, or <c>reject</c> the worker for it.</summary>
@@ -156,6 +162,9 @@ public sealed partial class TermHub : ILeaseHub
 
     public string? WorkerToken { get; }
 
+    /// <summary>See <see cref="TermHubConfig.AllowWorkersWithoutToken"/>.</summary>
+    public bool AllowWorkersWithoutToken { get; }
+
     /// <summary><c>drop</c> a frame of a worker that nobody can use, or <c>reject</c> the worker for it.</summary>
     internal string WorkerFrameOnInvalid { get; }
 
@@ -174,6 +183,7 @@ public sealed partial class TermHub : ILeaseHub
             : TimeSpan.FromSeconds(5);
         MaxWsMessageBytes = Math.Max(1024, config.MaxWsMessageBytes <= 0 ? 1_048_576 : config.MaxWsMessageBytes);
         WorkerToken = config.WorkerToken;
+        AllowWorkersWithoutToken = config.AllowWorkersWithoutToken;
         WorkerFrameOnInvalid = config.WorkerFrameOnInvalid;
         _onLog = config.OnLog;
         _onTelemetry = config.OnTelemetryEvent;

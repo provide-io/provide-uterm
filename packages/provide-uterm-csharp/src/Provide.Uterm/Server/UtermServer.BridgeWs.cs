@@ -416,10 +416,8 @@ public sealed partial class UtermServer
             return;
         }
 
-        // Optional worker bearer. Refusal remains an HTTP 401 before upgrade.
-        if (!WorkerBearerAuthentication.IsAuthorized(
-                ctx.Request.Headers.Authorization.ToString(),
-                _deps.Hub.WorkerToken))
+        // Refused with an HTTP 401 before the upgrade.
+        if (!_deps.Hub.AdmitsWorker(WorkerBearerAuthentication.Presented(ctx.Request.Headers.Authorization)))
         {
             ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
             return;

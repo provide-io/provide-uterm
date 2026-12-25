@@ -624,7 +624,7 @@ public class CoverageTo97Wave5Tests
             Subject = "owner-a",
             Roles = new[] { "admin" },
         });
-        var hub = new TermHub();
+        var hub = new TermHub(new TermHubConfig { AllowWorkersWithoutToken = true });
         hub.Conn.RegisterWorker("pub", new EchoWs());
         await using var server = new UtermServer(new ServerDeps
         {

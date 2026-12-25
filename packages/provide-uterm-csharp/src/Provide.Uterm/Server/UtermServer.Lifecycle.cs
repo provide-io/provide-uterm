@@ -4,6 +4,7 @@
 //
 
 using System.Collections.Concurrent;
+using System.Text;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
@@ -32,7 +33,10 @@ public sealed partial class UtermServer
             ApplicationName = typeof(UtermServer).Assembly.FullName,
         });
         builder.Logging.ClearProviders(); // requires Microsoft.Extensions.Logging
-        builder.WebHost.UseKestrel();
+        // A token of other characters than ASCII is a wrong one, and not a request that
+        // cannot be read. Headers are Latin-1 by the letter of HTTP, and in the reference.
+        builder.WebHost.UseKestrel(kestrel => kestrel.RequestHeaderEncodingSelector =
+            name => name.Equals("Authorization", StringComparison.OrdinalIgnoreCase) ? Encoding.Latin1 : null);
         if (urls is { Length: > 0 })
         {
             builder.WebHost.UseUrls(urls);
