@@ -54,10 +54,10 @@ fn cookie_name(session_id: &str) -> String {
     format!("uterm_tunnel_{session_id}")
 }
 
-/// The session whose share cookie opens `path`, if one does.
-fn shared_session<'a>(state: &AppState, path: &'a str) -> Option<&'a str> {
-    let app = mount_prefix(&state.config.ui.app_path);
-    let page = path.strip_prefix(app).and_then(|page| {
+/// The session whose share cookie opens `path`, if one does, on a server whose
+/// pages are under `app_path`.
+pub(super) fn shared_session<'a>(app_path: &str, path: &'a str) -> Option<&'a str> {
+    let page = path.strip_prefix(mount_prefix(app_path)).and_then(|page| {
         let (kind, id) = page.strip_prefix('/')?.split_once('/')?;
         matches!(kind, "session" | "operator" | "replay" | "inspect").then_some(id)
     });
@@ -121,7 +121,7 @@ pub(in crate::server) fn resolve_share_principal(
     path: &str,
     request: &AuthRequest,
 ) -> Option<(Principal, ShareLink)> {
-    let id = shared_session(state, path)?;
+    let id = shared_session(&state.config.ui.app_path, path)?;
     let presented = request.cookie(&cookie_name(id))?;
     let record = live_record(state, id, request)?;
     let subject = |role: &str| format!("share:{id}:{role}");

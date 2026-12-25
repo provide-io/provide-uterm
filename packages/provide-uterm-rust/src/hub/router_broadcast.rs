@@ -161,16 +161,40 @@ impl TermHub {
             .filter(|(sent, _)| sent.is_err())
             .map(|(_, (ws, _))| ws.clone())
             .collect();
-        if !dead.is_empty() {
-            Self::log().debug(&format!(
-                "broadcast_send_failed worker_id={worker_id} dead={}",
-                dead.len()
-            ));
-            if self.remove_dead_browsers(worker_id, dead).await? {
-                self.broadcast_hijack_state(worker_id).await;
-            }
+        self.forget_dead(worker_id, dead).await
+    }
+
+    /// Lets go of browsers that could not be sent to.
+    pub(super) async fn forget_dead(
+        &self,
+        worker_id: &str,
+        dead: Vec<BrowserConn>,
+    ) -> Result<(), HubError> {
+        if dead.is_empty() {
+            return Ok(());
+        }
+        Self::log().debug(&format!(
+            "broadcast_send_failed worker_id={worker_id} dead={}",
+            dead.len()
+        ));
+        if self.remove_dead_browsers(worker_id, dead).await? {
+            self.broadcast_hijack_state(worker_id).await;
         }
         Ok(())
+    }
+
+    /// The browsers of a worker that are not starting up any more.
+    pub(super) fn live_browsers(&self, worker_id: &str) -> Vec<(BrowserConn, Role)> {
+        let state = self.registry.lock();
+        let Some(st) = state.workers.get(worker_id) else {
+            return Vec::new();
+        };
+        let is_live = |ws: &BrowserConn| {
+            let record = state.browsers.get(ws);
+            record.is_none_or(|record| record.startup.is_none())
+        };
+        let live = st.browsers.iter().filter(|(ws, _)| is_live(ws));
+        live.map(|(ws, role)| (ws.clone(), *role)).collect()
     }
 
     /// Who is to be sent `msg` now, or `None` when it is out of date. Browsers

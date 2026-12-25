@@ -3,6 +3,9 @@
 
 use std::sync::Arc;
 
+use serde_json::{json, Value};
+
+use super::share::shared_session;
 use super::sweep_once;
 use crate::hub::ManualClock;
 use crate::server::{MemoryRegistry, ServerBuilder, ServerCore};
@@ -40,4 +43,21 @@ fn expired_tokens_are_forgotten() {
     assert_eq!(left(1010.0), [true, true]);
     assert_eq!(left(1015.0), [false, true]);
     assert_eq!(left(1021.0), [false, false]);
+}
+
+/// The share cookie of a session opens its pages wherever they are.
+#[test]
+fn share_paths_golden() {
+    let golden: Value = serde_json::from_str(include_str!(
+        "../../../../provide-uterm-ts/testdata/security_identity_golden.json"
+    ))
+    .unwrap();
+    let rows = golden["share_paths"].as_array().unwrap();
+    assert_eq!(rows.len(), 55);
+    for row in rows {
+        let config = json!({"ui": {"app_path": row["app_path"]}});
+        let config = UtermServerConfig::from_value(&(&config).into()).unwrap();
+        let found = shared_session(&config.ui.app_path, row["path"].as_str().unwrap());
+        assert_eq!(json!(found), row["session"], "{row}");
+    }
 }

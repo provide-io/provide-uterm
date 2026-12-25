@@ -376,7 +376,7 @@ model! {
     pub struct GovernanceConfig {
         /// Decides on input.
         policy_webhook_url: Option<String> = None,
-        /// Signs those calls.
+        /// Sent with those calls as a bearer token. Nothing is signed with it.
         policy_webhook_secret: Option<Secret> = None,
         /// How long one may take.
         policy_webhook_timeout_s: f64 = 2.0 => seconds("governance.policy_webhook_timeout_s"),
@@ -384,20 +384,20 @@ model! {
         discovery_provider: String = "webhook".to_owned(),
         /// The registry workers are discovered from.
         registry_webhook_url: Option<String> = None,
-        /// Signs those calls.
+        /// Sent with those calls as a bearer token. Nothing is signed with it.
         registry_webhook_secret: Option<Secret> = None,
         /// How often it is asked.
         registry_webhook_interval_s: f64 = 60.0
             => seconds("governance.registry_webhook_interval_s"),
         /// Decides who may do what.
         authz_webhook_url: Option<String> = None,
-        /// Signs those calls.
+        /// Sent with those calls as a bearer token. Nothing is signed with it.
         authz_webhook_secret: Option<Secret> = None,
         /// How long one may take.
         authz_webhook_timeout_s: f64 = 2.0 => seconds("governance.authz_webhook_timeout_s"),
         /// Is told how people type.
         behavioral_audit_url: Option<String> = None,
-        /// Signs those calls.
+        /// Sent with those calls as a bearer token. Nothing is signed with it.
         behavioral_audit_secret: Option<Secret> = None,
         /// How often it is told.
         behavioral_audit_interval_s: f64 = 30.0
@@ -411,7 +411,7 @@ model! {
         behavioral_fail_open: bool = false,
         /// Is sent events.
         telemetry_webhook_url: Option<String> = None,
-        /// Signs those calls.
+        /// Sent with those calls as a bearer token. Nothing is signed with it.
         telemetry_webhook_secret: Option<Secret> = None,
         /// How long one may take.
         telemetry_webhook_timeout_s: f64 = 2.0

@@ -135,6 +135,16 @@ async fn an_exit_is_the_far_ends_close() {
     assert!(!transport.is_connected());
 }
 
+/// macOS drops it 0.6 s after the end, unless somebody has the terminal open.
+#[tokio::test]
+async fn the_last_output_waits_for_its_reader() {
+    let transport = running(&["echo", "bye"]).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    read_until(&transport, "bye\r\n", 64).await;
+    let ended = transport.receive(64, SOON).await;
+    assert!(matches!(ended, Err(TransportError::Closed(_))), "{ended:?}");
+}
+
 #[tokio::test]
 async fn disconnecting_wakes_whoever_waits() {
     let transport = running(&["cat"]).await;
@@ -179,6 +189,18 @@ async fn a_dropped_transport_takes_its_children_along() {
         !processgroup::is_alive(group.as_raw_pid())
     })
     .await;
+}
+
+/// On macOS a program is not gone before its output is read.
+#[tokio::test]
+async fn whoever_has_unread_output_goes_too() {
+    for script in ["echo unread; exec cat", "echo unread"] {
+        let transport = running(&["/bin/sh", "-c", script]).await;
+        let group = pid(&transport);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        drop(transport);
+        eventually("the child is reaped", || test_kill_process(group).is_err()).await;
+    }
 }
 
 #[tokio::test]

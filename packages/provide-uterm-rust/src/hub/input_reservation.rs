@@ -8,6 +8,7 @@
 
 use std::sync::{Mutex, PoisonError};
 
+use super::approvals::ApprovalRequest;
 use super::encode::kind;
 use super::errors::OwnedInputDenied;
 use super::eventbus::Event;
@@ -66,24 +67,24 @@ pub(super) struct ReservedWorker {
     worker: WorkerConn,
     is_tunnel: bool,
     source: Option<BrowserConn>,
-    /// Broadcasts to make once the worker is free again: removing a dead
+    /// Commands to announce once the worker is free again: removing a dead
     /// browser waits for the reservation, so the holder must not wait for a
     /// broadcast.
-    deferred: Mutex<Vec<Event>>,
+    deferred: Mutex<Vec<ApprovalRequest>>,
     _reservation: Option<Reservation>,
 }
 
 impl ReservedWorker {
-    /// Queues a broadcast for after the reservation.
-    pub(super) fn defer(&self, msg: Event) {
+    /// Has `held` announced after the reservation.
+    pub(super) fn defer(&self, held: ApprovalRequest) {
         self.deferred
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .push(msg);
+            .push(held);
     }
 
-    /// Frees the worker and returns the queued broadcasts.
-    pub(super) fn finish(self) -> Vec<Event> {
+    /// Frees the worker and returns what is to be announced.
+    pub(super) fn finish(self) -> Vec<ApprovalRequest> {
         self.deferred
             .into_inner()
             .unwrap_or_else(PoisonError::into_inner)

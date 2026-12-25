@@ -40,7 +40,8 @@ pub type BackgroundLoop =
 ///
 /// A route is authenticated unless [`RouteGroup::public`] says otherwise. The
 /// check runs once path and method have matched, so a 404 or 405 comes before
-/// a 401, as in the reference. Paths use axum's `{name}` syntax.
+/// a 401, as in the reference; [`RouteGroup::route_of_every_method`] is the
+/// exception. Paths use axum's `{name}` syntax.
 ///
 /// Adding a route panics when its path is malformed or taken. That happens
 /// while the server is built, never on a request.
@@ -80,6 +81,13 @@ impl RouteGroup {
             return self.worker_route(path, WorkerAccess::Admin, handlers);
         }
         let handlers = handlers.route_layer(from_fn_with_state(self.state.clone(), require_http));
+        self.public(path, handlers)
+    }
+
+    /// Handlers for authenticated callers, at a path whose other methods answer
+    /// 405 to them alone, as where the reference has several routes for a path.
+    pub fn route_of_every_method(self, path: &str, handlers: MethodRouter<AppState>) -> Self {
+        let handlers = handlers.layer(from_fn_with_state(self.state.clone(), require_http));
         self.public(path, handlers)
     }
 

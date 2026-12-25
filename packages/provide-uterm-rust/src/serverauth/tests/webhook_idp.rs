@@ -17,7 +17,7 @@ use super::security::document;
 use super::{
     clock, loopback, names, nowhere, plain, recorder, serve, signed, signed_at, KEY, NOW, NOW_S,
 };
-use crate::serverconfig::{IdpFailure, Secret, UtermServerConfig};
+use crate::serverconfig::{Secret, UtermServerConfig};
 
 fn options(url: &str) -> WebhookIdpOptions {
     WebhookIdpOptions {
@@ -195,14 +195,13 @@ async fn failures_deny_or_make_a_viewer() {
     }
     let (audit, events) = recorder();
     let mut options = options(&serve(|_, _| plain(503, "")).await);
-    options.on_failure = IdpFailure::Viewer;
     options.url.push_str("?key=hunter2");
     let idp = WebhookIdentityProvider::new(options, loopback(), clock(), Some(audit));
-    assert_eq!(ask(&idp).await, Some(anonymous()));
+    assert_eq!(ask(&idp).await, None);
     let events = events.lock().unwrap();
     assert_eq!(events[0].action, "auth.webhook_idp_failure");
     assert_eq!(events[0].detail["error"], json!("HTTP status 503"));
-    assert_eq!(events[0].detail["on_failure"], json!("viewer"));
+    assert_eq!(events[0].detail.len(), 2, "that, and the url");
     assert!(!format!("{events:?}{idp:?}").contains("hunter2"));
 }
 

@@ -127,13 +127,13 @@ async fn events_are_signed_and_arrive_in_order() {
     let failures = || crate::testlog::logged("telemetry_webhook_failed").len();
     let before = failures();
     let (url, sent) = service(500, "it does not matter").await;
-    let sink = sink(&url, 2.0, loopback());
-    sink.drain(Duration::ZERO).await; // Nothing to wait for.
+    let sink = sink(&url, 10.0, loopback());
+    sink.drain().await; // Nothing to wait for.
     for id in ["a", "b", "c"] {
         sink.emit(event(id)).await.unwrap();
     }
     sink.emit(event(&"x".repeat(1 << 20))).await.unwrap();
-    sink.drain(WAIT).await;
+    sink.drain().await;
     let sent = sent.lock().unwrap();
     let ids: Vec<Value> = sent
         .iter()
@@ -160,7 +160,13 @@ async fn a_service_that_never_answers_holds_nothing_up() {
         .await
         .unwrap();
     let url = format!("http://{}/", silent.local_addr().unwrap());
-    let sink = sink(&url, 600.0, loopback());
+    let said = |text: &str| crate::testlog::logged(text).len();
+    let (dropped, late) = (
+        "telemetry_events_dropped reason=webhook_is_behind",
+        "telemetry_webhook_drain_timed_out",
+    );
+    let before = (said(dropped), said(late));
+    let sink = sink(&url, 2.0, loopback());
     // More than are ever kept.
     let reported = async {
         for _ in 0..5000 {
@@ -168,8 +174,9 @@ async fn a_service_that_never_answers_holds_nothing_up() {
         }
     };
     tokio::time::timeout(WAIT, reported).await.unwrap();
-    let drained = sink.drain(Duration::from_millis(1));
-    tokio::time::timeout(WAIT, drained).await.unwrap();
+    assert_eq!(said(dropped), before.0 + 1, "once, not for every event");
+    tokio::time::timeout(WAIT, sink.drain()).await.unwrap();
+    assert_eq!(said(late), before.1 + 1);
 }
 
 #[tokio::test]
@@ -177,5 +184,5 @@ async fn events_go_to_no_metadata_address() {
     let sink = sink("http://fleet.example/", 2.0, found_at("169.254.169.254"));
     sink.emit(event("w")).await.unwrap();
     // Refused at once: nothing is ever dialed there.
-    tokio::time::timeout(WAIT, sink.drain(WAIT)).await.unwrap();
+    tokio::time::timeout(WAIT, sink.drain()).await.unwrap();
 }

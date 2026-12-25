@@ -40,7 +40,7 @@ mod url;
 mod value;
 
 pub(crate) use auth::is_blank;
-pub use auth::{AuthConfig, IdentityProvider, IdpFailure};
+pub use auth::{AuthConfig, IdentityProvider};
 pub use egress_proxy::EgressProxy;
 pub use error::{ConfigError, ErrorDetail, ErrorKind, Loc};
 pub use field::Secret;

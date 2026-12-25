@@ -274,3 +274,33 @@ async fn without_persistence_the_live_files_are_left_alone() {
     assert_eq!(rig.sessions.count().await, 0);
     assert_eq!(dir.live(ID)["session"]["session_id"], ID);
 }
+
+/// Whoever owns the session of a login learns the size of its terminal later
+/// than the login is known.
+#[tokio::test]
+async fn a_running_capture_takes_a_new_size_but_not_another_socket() {
+    let dir = Dir::new();
+    let (rig, _) = kept(&dir);
+    rig.create(session(ID, &dir.socket())).await;
+    rig.sessions.start(ID).await.expect("started");
+    let wide = "x".repeat(90);
+    show(&dir.socket(), &wide).await;
+    rig.shows(ID, &format!("{}\n", "x".repeat(80))).await;
+    let update = |config: Value| {
+        let change = object(json!({"connector_config": config}));
+        rig.sessions.update(ID, change)
+    };
+    let sized = json!({"socket_path": dir.socket(), "cols": 132});
+    let status = update(sized.clone()).await.expect("changed");
+    assert!(!status.config_pending_restart, "it is applied");
+    rig.shows(ID, &wide).await;
+
+    let elsewhere = json!({"socket_path": format!("{}2", dir.socket()), "cols": 132});
+    let status = update(elsewhere).await.expect("changed");
+    assert!(status.config_pending_restart, "only a restart binds it");
+    let status = update(sized).await.expect("changed");
+    assert!(!status.config_pending_restart, "it is as it runs again");
+    let refused = update(json!({"socket_path": dir.socket(), "cols": 0})).await;
+    assert!(matches!(refused, Err(RegistryError::Invalid(_))));
+    rig.sessions.stop(ID).await.expect("stopped");
+}

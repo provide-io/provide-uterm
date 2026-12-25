@@ -9,8 +9,7 @@ use super::super::*;
 use super::security::section;
 use super::{clock, KEY};
 use crate::serverconfig::{
-    ConfigValue, Environment, IdentityProvider as Idp, IdpFailure, Secret, SecurityMode,
-    UtermServerConfig,
+    ConfigValue, Environment, IdentityProvider as Idp, Secret, SecurityMode, UtermServerConfig,
 };
 
 const PUBLIC: &str = "0.0.0.0";
@@ -253,14 +252,10 @@ fn jwt_keys_and_algorithms_must_fit() {
 
 #[test]
 fn relaxed_settings_stay_on_loopback() {
-    let cases: [(Change, &str); 5] = [
+    let cases: [(Change, &str); 4] = [
         // Which answers must be signed is nothing to a server that asks nobody.
         (|c| c.auth.webhook_idp_require_signed_response = false, "ok"),
         (|c| c.security.mode = SecurityMode::Dev, "security.mode"),
-        (
-            |c| c.auth.webhook_idp_on_failure = IdpFailure::Viewer,
-            "auth.webhook_idp_on_failure",
-        ),
         (
             |c| {
                 c.auth.identity_provider = Idp::Webhook;
@@ -273,7 +268,6 @@ fn relaxed_settings_stay_on_loopback() {
             |c| {
                 c.security.mode = SecurityMode::Dev;
                 c.security.dev_mode_acknowledged = true;
-                c.auth.webhook_idp_on_failure = IdpFailure::Viewer;
                 c.environment = Environment::Dev;
             },
             "ok",

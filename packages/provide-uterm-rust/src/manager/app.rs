@@ -16,6 +16,7 @@ use super::core::{AgentManager, ManagerOptions};
 use super::gate::{GateError, WebhookSpawnPolicyGate};
 use super::{http, log, routes_agent, routes_fleet};
 use crate::hub::new_real_clock;
+use crate::pycompat::str_repr;
 use crate::serverauth::webhook_egress;
 
 const CORS_ORIGINS_ENV_VAR: &str = "UTERM_CORS_ORIGINS";
@@ -31,9 +32,10 @@ pub enum ManagerError {
     Gate(#[from] GateError),
     /// The bind address is routable and no operator token is set.
     #[error(
-        "Manager API token is required when binding to a non-loopback host ({host:?}). \
+        "Manager API token is required when binding to a non-loopback host ({}). \
          Set the {token_var} environment variable, bind to 127.0.0.1/localhost/::1, \
-         or set {ALLOW_UNAUTH_ENV_VAR}=1 to explicitly run unauthenticated"
+         or set {ALLOW_UNAUTH_ENV_VAR}=1 to explicitly run unauthenticated.",
+        str_repr(.host)
     )]
     AuthTokenRequired {
         /// The configured bind host.

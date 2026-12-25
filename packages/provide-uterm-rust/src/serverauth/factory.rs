@@ -37,8 +37,8 @@ pub(crate) fn webhook_egress(proxy: Option<EgressProxy>, clock: &SharedClock) ->
 /// [`validate_startup`](super::validate_startup) has accepted.
 ///
 /// A webhook gets the headers and cookies that carry credentials, plus those
-/// the configuration adds. Without a URL it cannot be asked, and its
-/// `on_failure` applies to every request.
+/// the configuration adds. Without a URL it cannot be asked, and
+/// nobody gets in.
 #[must_use]
 pub fn identity_provider_from_config(
     config: &UtermServerConfig,
@@ -68,7 +68,6 @@ pub fn identity_provider_from_config(
         url: auth.webhook_idp_url.clone().unwrap_or_default(),
         secret: auth.webhook_idp_secret.clone(),
         timeout_s: auth.webhook_idp_timeout_s,
-        on_failure: auth.webhook_idp_on_failure,
         require_signed_response: auth.webhook_idp_require_signed_response,
         require_response_nonce: auth.webhook_idp_require_response_nonce,
         forward_headers: headers

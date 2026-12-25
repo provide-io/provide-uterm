@@ -56,7 +56,7 @@ fn security_postures() {
         expected["environment"] = supported(&expected["environment"]);
         assert_eq!(Value::Object(report), expected, "{}", case["name"]);
     }
-    assert_eq!(cases.len(), 29);
+    assert_eq!(cases.len(), 28);
 }
 
 fn query_items(query: &QueryParams) -> Value {

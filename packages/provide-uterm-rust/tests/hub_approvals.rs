@@ -40,6 +40,7 @@ fn request(id: &str, expires_at: f64) -> ApprovalRequest {
         expires_at,
         group_id: None,
         is_fanout: false,
+        worker_ids: Vec::new(),
         revision: 0,
         origin_browser: None,
         origin_generation: None,
