@@ -74,12 +74,15 @@ const API = [
 
 /** A session's own, whose Durable Object asks. */
 const PROXIED = [
-  ["^\\/ws\\/browser\\/(?<worker_id>[a-zA-Z0-9_-]{1,64})\\/term$", "/ws/browser/s/term"],
-  ["^\\/ws\\/worker\\/(?<worker_id>[a-zA-Z0-9_-]{1,64})\\/term$", "/ws/worker/s/term"],
-  ["^\\/ws\\/raw\\/(?<worker_id>[a-zA-Z0-9_-]{1,64})\\/term$", "/ws/raw/s/term"],
-  ["^\\/tunnel\\/(?<worker_id>[a-zA-Z0-9_-]{1,64})$", "/tunnel/s"],
-  ["^\\/worker\\/(?<worker_id>[a-zA-Z0-9_-]{1,64})\\/hijack(?:\\/.*)?$", "/worker/s/hijack/acquire"],
-  ["^\\/worker\\/(?<worker_id>[a-zA-Z0-9_-]{1,64})\\/(?:input_mode|disconnect_worker)$", "/worker/s/input_mode"],
+  ["^\\/ws\\/browser\\/(?<worker_id>[\\p{L}\\p{Nd}\\p{Nl}_-]{1,200})\\/term$", "/ws/browser/s/term"],
+  ["^\\/ws\\/worker\\/(?<worker_id>[\\p{L}\\p{Nd}\\p{Nl}_-]{1,200})\\/term$", "/ws/worker/s/term"],
+  ["^\\/ws\\/raw\\/(?<worker_id>[\\p{L}\\p{Nd}\\p{Nl}_-]{1,200})\\/term$", "/ws/raw/s/term"],
+  ["^\\/tunnel\\/(?<worker_id>[\\p{L}\\p{Nd}\\p{Nl}_-]{1,200})$", "/tunnel/s"],
+  ["^\\/worker\\/(?<worker_id>[\\p{L}\\p{Nd}\\p{Nl}_-]{1,200})\\/hijack(?:\\/.*)?$", "/worker/s/hijack/acquire"],
+  [
+    "^\\/worker\\/(?<worker_id>[\\p{L}\\p{Nd}\\p{Nl}_-]{1,200})\\/(?:input_mode|disconnect_worker)$",
+    "/worker/s/input_mode",
+  ],
 ];
 
 /** The Worker's own, for somebody with a token. */
@@ -120,9 +123,11 @@ describe("the Worker's routes", () => {
     expect(extractWorkerId(path as string)).toBe("s");
   });
 
-  it.each(PAGES)("ask who is calling: %s", (path) => {
+  it.each(PAGES)("ask who is calling: %s", async (path) => {
     expect(publicRoute(path)).toBeUndefined();
     expect(resolveSpaRoute(path)).toBeDefined();
+    // Of a link nobody is told whether it is one.
+    expect((await handleRequest(request(path), ENV)).status).toBe(path === "/s/s" ? 404 : 401);
   });
 
   it.each(OWN)("ask who is calling: %s", async (path) => {

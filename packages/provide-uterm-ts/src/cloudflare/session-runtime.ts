@@ -23,6 +23,7 @@ import { Session, tryClose } from "./session.ts";
 import { type Caller, callerOf, mayRead } from "./session-access.ts";
 import { hasWorkerToken, type SessionAuthContext, sessionAuthContext, shareRoleForRequest } from "./session-auth.ts";
 import { INVITE_REDEEM_PREFIX, lazyWorkerId } from "./session-fetch.ts";
+import { pathOf } from "./session-id.ts";
 import { handleInternalRequest } from "./session-internal.ts";
 import { handleMessage } from "./session-messages.ts";
 import { handleSessionRequest } from "./session-routes.ts";
@@ -80,7 +81,7 @@ export class SessionRuntime {
     const { state, entry } = this.#session;
     state.name(lazyWorkerId(state.workerId, request.url));
     const url = new URL(request.url);
-    const path = url.pathname;
+    const path = pathOf(request);
     const kind = isUpgrade(request.headers) ? socketFor(path) : undefined;
 
     if (path.startsWith(INVITE_REDEEM_PREFIX)) {
@@ -103,7 +104,7 @@ export class SessionRuntime {
       return jsonResponse({ error: "cross_site_blocked" }, 403);
     }
     if (kind === undefined) {
-      const response = await handleSessionRequest({ session: this.#session, request, url, caller });
+      const response = await handleSessionRequest({ session: this.#session, request, url, path, caller });
       if (response.status < BAD_REQUEST) {
         state.activate();
       }

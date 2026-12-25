@@ -225,14 +225,14 @@ export const SESSION_CAPABILITIES: Readonly<Record<string, SessionHandler>> = {
 
 /** Answer a request about the session itself, for somebody who may see it. */
 async function handleApiRequest(asked: SessionRequest): Promise<Response> {
-  const { session, request, url, caller } = asked;
+  const { session, request, path, caller } = asked;
   const { workerId, meta } = session.state;
-  const found = dispatchApiRoute(request.method, url.pathname, API_ROUTE_REGISTRY);
+  const found = dispatchApiRoute(request.method, path, API_ROUTE_REGISTRY);
   // What is no route of the contract has no capability, and so no handler.
   const { capability, params } = found as { capability: string; params: Record<string, string> };
   const handler = SESSION_CAPABILITIES[capability];
   if (handler === undefined || params.session_id !== workerId) {
-    return notFound(url.pathname);
+    return notFound(path);
   }
   if (!mayRead(caller, meta)) {
     throw new Refusal(403, "forbidden");
@@ -243,7 +243,7 @@ async function handleApiRequest(asked: SessionRequest): Promise<Response> {
 /** Answer somebody who was let in, and whose request is no other site's. */
 export async function handleSessionRequest(asked: SessionRequest): Promise<Response> {
   try {
-    return await (asked.url.pathname.startsWith("/api/") ? handleApiRequest(asked) : handleHijackRequest(asked));
+    return await (asked.path.startsWith("/api/") ? handleApiRequest(asked) : handleHijackRequest(asked));
   } catch (error) {
     if (error instanceof Refusal) {
       return error.response;

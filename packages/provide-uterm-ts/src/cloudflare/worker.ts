@@ -27,6 +27,7 @@ import { servePage } from "./pages.ts";
 import { requirePrincipal } from "./principal.ts";
 import { hasWorkerToken } from "./session-auth.ts";
 import { SessionEntry } from "./session-entry.ts";
+import { namesASession, pathOf } from "./session-id.ts";
 import { askSession, deleteSession } from "./session-stub.ts";
 import { extractWorkerId, publicRoute, resolveSpaRoute } from "./worker-routes.ts";
 import type { WorkerEnv } from "./workerd.ts";
@@ -68,7 +69,7 @@ export async function handleRequest(request: Request, env: WorkerEnv): Promise<R
 }
 
 async function route(request: Request, env: WorkerEnv, config: CloudflareConfig): Promise<Response> {
-  const path = new URL(request.url).pathname;
+  const path = pathOf(request);
   // Everything that changes something takes the cookie that somebody signed in with.
   if (isStateChanging(request.method) && isCrossSite(request)) {
     return jsonResponse({ error: "cross_site_blocked" }, 403);
@@ -130,6 +131,9 @@ async function apiRoute(request: Request, env: WorkerEnv, config: CloudflareConf
   }
 
   const { capability, params, scope } = found;
+  if (params.session_id !== undefined && !namesASession(params.session_id)) {
+    return jsonResponse({ error: "invalid route parameter" }, 422);
+  }
   if (GUEST_CAPABILITIES.has(capability) && (await guestOf(request, env, config, params.session_id as string))) {
     return await askSession(request, env, params.session_id as string);
   }

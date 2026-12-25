@@ -43,6 +43,8 @@ export interface SessionRequest {
   session: Session;
   request: Request;
   url: URL;
+  /** The path, decoded. */
+  path: string;
   caller: Caller;
 }
 

@@ -55,20 +55,16 @@ describe("which session a request is for", () => {
     expect(lazyWorkerId(UNKNOWN_WORKER_ID, "https://x.example/ws/browser/sess-1#frag")).toBe("sess-1");
   });
 
-  it("leaves an encoded segment encoded outside the invite route", () => {
-    // Not decoding is what stops `%2F` becoming a separator: whatever the
-    // path literally said is the id, and it cannot name another session.
-    expect(lazyWorkerId(UNKNOWN_WORKER_ID, "https://x.example/ws/browser/a%2Fb")).toBe("a%2Fb");
-    expect(lazyWorkerId(UNKNOWN_WORKER_ID, "https://x.example/ws/browser/sess%2D1")).toBe("sess%2D1");
-  });
-
-  it("decodes on the invite route and then refuses a slash", () => {
-    // That route does decode, so the slash check has to live there — and it
-    // does: an encoded separator yields nothing rather than another session.
-    expect(lazyWorkerId(UNKNOWN_WORKER_ID, `https://x.example${INVITE_REDEEM_PREFIX}sess%2D1/redeem`)).toBe("sess-1");
-    expect(lazyWorkerId(UNKNOWN_WORKER_ID, `https://x.example${INVITE_REDEEM_PREFIX}a%2Fb/redeem`)).toBe(
-      UNKNOWN_WORKER_ID,
-    );
+  it("reads a path as the Worker read it, before it takes it apart", () => {
+    for (const [path, id] of [
+      ["/ws/browser/a%2Fb", "a"],
+      ["/ws/browser/sess%2D1/term", "sess-1"],
+      ["/tunnel/%E7%AB%AF%E6%9C%AB-1", "端末-1"],
+      [`${INVITE_REDEEM_PREFIX}sess%2D1/redeem`, "sess-1"],
+      [`${INVITE_REDEEM_PREFIX}a%2Fb/redeem`, UNKNOWN_WORKER_ID],
+    ] as const) {
+      expect(lazyWorkerId(UNKNOWN_WORKER_ID, `https://x.example${path}`)).toBe(id);
+    }
   });
 
   it("takes nothing from a path that names nothing", () => {
@@ -164,8 +160,8 @@ describe("who may redeem a tunnel invite", () => {
 
   it("reads a session id out of an internal path, and what is asked of it", () => {
     expect(internalRequest(`${INVITE_REDEEM_PREFIX}sess-1/redeem`)).toEqual({ sessionId: "sess-1", action: "redeem" });
-    expect(internalRequest(`${INVITE_REDEEM_PREFIX}sess%2D1/credentials`)).toEqual({
-      sessionId: "sess-1",
+    expect(internalRequest(`${INVITE_REDEEM_PREFIX}端末-1/credentials`)).toEqual({
+      sessionId: "端末-1",
       action: "credentials",
     });
   });
@@ -181,12 +177,5 @@ describe("who may redeem a tunnel invite", () => {
     ]) {
       expect(internalRequest(path)).toBeUndefined();
     }
-  });
-
-  it("leaves a malformed escape as it found it", () => {
-    // Which is what `unquote` does, and refusing here would answer a
-    // different question than the one being asked.
-    expect(internalRequest(`${INVITE_REDEEM_PREFIX}a%ZZ/redeem`)?.sessionId).toBe("a%ZZ");
-    expect(lazyWorkerId(UNKNOWN_WORKER_ID, `https://x.example${INVITE_REDEEM_PREFIX}a%ZZ/redeem`)).toBe("a%ZZ");
   });
 });

@@ -6,7 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hashToken } from "../serverauth/token-hash.ts";
 import type { FakeSocket } from "../testing/cf-durable-object.ts";
-import { type Asked, Deployment, stubWorkerd, tokenFor } from "../testing/cf-session.ts";
+import { type Asked, Deployment, stubWorkerd, tokenFor, WORKER_TOKEN } from "../testing/cf-session.ts";
 
 const START = 1_800_000_000;
 
@@ -107,6 +107,20 @@ const CHANGES = [
   ["POST", "/annotate"],
   ["POST", "/analyze"],
 ] as const;
+
+describe("a session whose name is in another script", () => {
+  it("is asked like any other", async () => {
+    const app = new Deployment(null);
+    app.register({ visibility: "public" }, "端末-1");
+    await app.connect("/ws/worker/端末-1/term", { token: WORKER_TOKEN });
+    const token = await tokenFor("root", ["admin"]);
+    const response = await app.ask("/api/sessions/端末-1", { token });
+    expect(await response.json()).toMatchObject({ session_id: "端末-1", connected: true });
+    const open = { method: "POST", token, body: { input_mode: "open" } };
+    expect((await app.ask("/worker/端末-1/input_mode", open)).status).toBe(200);
+    expect((await app.ask("/api/sessions/端", { token })).status).toBe(404);
+  });
+});
 
 describe("who may ask", () => {
   it.each(READS)("GET %s is for whoever may see the session", async (path) => {

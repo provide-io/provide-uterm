@@ -58,7 +58,7 @@ describe("every answer", () => {
 
   it("is not found where nothing is", async () => {
     const edge = new Edge();
-    for (const path of ["/nowhere", "/ws/browser/s1", "/ws/worker/a%2Fb/term", `/tunnel/${"x".repeat(65)}`]) {
+    for (const path of ["/nowhere", "/ws/browser/s1", "/ws/worker/a/b/term", `/tunnel/${"x".repeat(201)}`]) {
       expect(await edge.told(path)).toEqual([404, { error: "not_found", path }]);
     }
     expect(edge.asked).toEqual([]);
@@ -106,8 +106,19 @@ describe("a route of the shared contract", () => {
     expect(response.headers.get("Allow")).toBe("POST");
     expect(await response.json()).toEqual({ error: "method not allowed" });
     expect((await edge.ask("/api/sessions", { method: "PUT" })).headers.get("Allow")).toBe("DELETE, GET, POST");
-    expect(await edge.told("/api/sessions/a%2Fb")).toEqual([422, { error: "invalid route parameter" }]);
+    for (const id of ["a.b", "a%20b", "x%C2%B2", "%E7%AB%AF".repeat(67)]) {
+      expect(await edge.told(`/api/sessions/${id}`)).toEqual([422, { error: "invalid route parameter" }]);
+    }
     expect(await edge.told("/api/nowhere")).toEqual([404, { error: "not_found", path: "/api/nowhere" }]);
+  });
+
+  it("is about a session whose name is in any script", async () => {
+    const edge = new Edge();
+    const name = "端末-1";
+    for (const path of [`/api/sessions/${name}`, `/worker/${name}/hijack/acquire`]) {
+      expect((await edge.ask(path, await as("admin"))).status).toBe(200);
+    }
+    expect(edge.asked.map((asked) => asked.name)).toEqual([name, name]);
   });
 
   it("asks who is calling, and what they may", async () => {
