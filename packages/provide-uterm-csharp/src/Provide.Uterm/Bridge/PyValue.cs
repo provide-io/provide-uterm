@@ -65,9 +65,9 @@ internal static partial class PyValue
         return (long)BigInteger.Clamp(BigInteger.Parse(digits, CultureInfo.InvariantCulture), long.MinValue, long.MaxValue);
     }
 
-    /// <summary>The value as <c>float()</c> has it, or <paramref name="absent"/> where that cannot read it.</summary>
+    /// <summary>The finite number <c>float()</c> makes of the value, or <paramref name="absent"/> where it makes none.</summary>
     public static double Number(object? value, double absent) =>
-        LaxValue.Number(value, out var number) is null ? number : absent;
+        LaxValue.Number(value, out var number) is null && double.IsFinite(number) ? number : absent;
 
     [GeneratedRegex(@"^[+-]?\d+(?:_\d+)*\z")]
     private static partial Regex WholeText();
