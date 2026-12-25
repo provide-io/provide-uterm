@@ -283,8 +283,8 @@ func TestRecordingStoreErrors500(t *testing.T) {
 		"/api/sessions/s1/recording/download",
 	} {
 		rec := ts.do("GET", path, "", adminHeaders())
-		if rec.Code != 500 {
-			t.Fatalf("%s: want 500, got %d", path, rec.Code)
+		if rec.Code != 500 || decode(t, rec.Body.Bytes())["detail"] != recordingFailed {
+			t.Fatalf("%s: %d %s", path, rec.Code, rec.Body)
 		}
 	}
 }

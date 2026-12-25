@@ -43,10 +43,16 @@ func (s *Server) flushRecording(w http.ResponseWriter, id string) bool {
 		return true
 	}
 	if err := f.FlushRecording(id); err != nil {
-		detailError(w, http.StatusInternalServerError, err.Error())
+		s.recordingError(w, id, err)
 		return false
 	}
 	return true
+}
+
+// recordingError hides what a recording store reports behind a 500.
+func (s *Server) recordingError(w http.ResponseWriter, id string, err error) {
+	s.hideError(w, detailError, http.StatusInternalServerError, recordingFailed,
+		"recording_read_failed", err, "session_id", id)
 }
 
 // recordingGate resolves the session, enforces CanReadRecording, flushes the
@@ -76,7 +82,7 @@ func (s *Server) handleRecordingMeta(w http.ResponseWriter, r *http.Request) {
 	}
 	meta, err := s.deps.Recording.RecordingMeta(id)
 	if err != nil {
-		detailError(w, http.StatusInternalServerError, err.Error())
+		s.recordingError(w, id, err)
 		return
 	}
 	// The reference answers {**meta, "enabled": recording_enabled}. Meta
@@ -125,7 +131,7 @@ func (s *Server) handleRecordingEntries(w http.ResponseWriter, r *http.Request) 
 	}
 	entries, err := s.deps.Recording.GetEntries(id, q)
 	if err != nil {
-		detailError(w, http.StatusInternalServerError, err.Error())
+		s.recordingError(w, id, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, entries)
@@ -142,7 +148,7 @@ func (s *Server) handleRecordingDownload(w http.ResponseWriter, r *http.Request)
 	}
 	path, err := s.deps.Recording.GetPath(id)
 	if err != nil {
-		detailError(w, http.StatusInternalServerError, err.Error())
+		s.recordingError(w, id, err)
 		return
 	}
 	if path == "" || !recordingPathAllowed(path, s.cfg.Recording.Directory) {
