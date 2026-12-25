@@ -81,6 +81,7 @@ from provide.uterm.server.bridge.rest_helpers import (
     extract_prompt_id,
 )
 from provide.uterm.server.bridge.routes.rest_gui import register_gui_routes
+from provide.uterm.server.bridge.routes.rest_input import admit_rest_input
 from provide.uterm.server.bridge.routes.rest_workerctl import register_workerctl_routes
 from provide.uterm.server.bridge.routes.ws_gui_vnc import register_gui_vnc_ws_routes
 
@@ -329,6 +330,7 @@ async def _hijack_snapshot(
 
 async def _hijack_events(
     hub: TermHub,
+    http_request: Request,
     worker_id: str,
     hijack_id: str,
     after_seq: int,
@@ -339,7 +341,7 @@ async def _hijack_events(
     if hs is None:
         return JSONResponse({"error": "Invalid or expired hijack session."}, status_code=404)
     events_data = await hub.get_hijack_events_data(worker_id, hijack_id, hs, after_seq, limit)
-    rows = events_data["rows"]
+    rows = await hub.router.redact_events_for_recipient(worker_id, events_data["rows"], http_request)
     latest_seq = events_data["latest_seq"]
     min_event_seq = events_data["min_event_seq"]
     fresh_expires = events_data["fresh_expires"]
@@ -395,12 +397,15 @@ async def _hijack_send(
             {"error": reason or "prompt_guard_not_satisfied", "current_prompt_id": extract_prompt_id(snapshot)},
             status_code=409,
         )
+    keys = await admit_rest_input(hub, http_request, worker_id, hijack_id, request.keys)
+    if isinstance(keys, JSONResponse):
+        return keys
     # Revalidate the exact lease only after the guard wait, then reserve
     # that ownership through delivery. Release/expiry transitions take the
     # same per-worker fence, without holding the global hub lock over I/O.
     ok, error = await hub.send_owned_worker(
         worker_id,
-        {"type": "input", "data": request.keys, "ts": time.time()},
+        {"type": "input", "data": keys, "ts": time.time()},
         rest_hijack_id=hijack_id,
     )
     if error == "invalid_owner":
@@ -412,14 +417,14 @@ async def _hijack_send(
         worker_id,
         hijack_id,
         _client_id,
-        len(request.keys),
+        len(keys),
     )
     await hub.append_event(
         worker_id,
         "hijack_send",
         {
             "hijack_id": hijack_id,
-            "keys": request.keys[:120],
+            "keys": keys[:120],
             "expect_prompt_id": request.expect_prompt_id,
             "expect_regex": request.expect_regex,
         },
@@ -431,7 +436,7 @@ async def _hijack_send(
         "ok": True,
         "worker_id": worker_id,
         "hijack_id": hijack_id,
-        "sent": request.keys,
+        "sent": keys,
         "matched_prompt_id": extract_prompt_id(snapshot),
         "lease_expires_at": _mono_to_wall(fresh_expires),
     }
@@ -560,12 +565,13 @@ def register_rest_routes(hub: TermHub, router: APIRouter) -> None:
 
     @router.get("/worker/{worker_id}/hijack/{hijack_id}/events")
     async def hijack_events(
+        http_request: Request,
         worker_id: str = Path(pattern=r"^[\w\-]+$"),
         hijack_id: str = Path(pattern=r"^[0-9a-f\-]{1,64}$"),
         after_seq: int = Query(default=0, ge=0),
         limit: int = Query(default=200, ge=1, le=2000),
     ) -> Any:
-        return await _hijack_events(hub, worker_id, hijack_id, after_seq, limit)
+        return await _hijack_events(hub, http_request, worker_id, hijack_id, after_seq, limit)
 
     @router.post("/worker/{worker_id}/hijack/{hijack_id}/send")
     async def hijack_send(

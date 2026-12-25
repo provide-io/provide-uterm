@@ -983,7 +983,12 @@ class TestWebhookRoutes:
             "uterm_registry": registry,
             "uterm_authz": authz,
             "uterm_webhooks": webhooks,
-            "uterm_hub": hub if hub is not None else SimpleNamespace(event_bus="bus-sentinel"),
+            "uterm_hub": hub
+            if hub is not None
+            else SimpleNamespace(
+                event_bus="bus-sentinel",
+                router=SimpleNamespace(event_view=AsyncMock(return_value="view-sentinel")),
+            ),
         }
         return _request(app_state=app_state, state={"uterm_principal": principal})
 
@@ -1081,7 +1086,9 @@ class TestWebhookRoutes:
             pattern=r"\$ ",
             secret="sek",  # pragma: allowlist secret
             event_bus="bus-sentinel",
+            view="view-sentinel",
         )
+        req.app.state.uterm_hub.router.event_view.assert_awaited_once_with("s1", req, r"\$ ")
 
     async def test_register_event_types_none(self) -> None:
         register = _endpoint(self._router(), self._REG, "POST")
@@ -1104,6 +1111,7 @@ class TestWebhookRoutes:
             pattern=None,
             secret=None,
             event_bus="bus-sentinel",
+            view="view-sentinel",
         )
 
     async def test_register_unknown_session_404(self) -> None:
@@ -2942,7 +2950,7 @@ class TestSseRoutes:
         assert isinstance(resp, StreamingResponse)
         assert resp.media_type == "text/event-stream"
         reg.stream_session_events.assert_called_once_with(
-            "s1", event_types=["a", "b", "c"], pattern="p", heartbeat_s=15.0
+            "s1", event_types=["a", "b", "c"], pattern="p", heartbeat_s=15.0, recipient=req
         )
 
     async def test_stream_no_event_types_passes_none(self) -> None:

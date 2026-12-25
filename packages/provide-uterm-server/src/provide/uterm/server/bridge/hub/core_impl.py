@@ -479,8 +479,8 @@ class TermHub:
     async def browser_count_total(self) -> int:
         return await self.router.browser_count_total()
 
-    async def get_recent_events(self, worker_id: str, limit: int) -> list[dict[str, Any]]:
-        return await self.router.get_recent_events(worker_id, limit)
+    async def get_recent_events(self, worker_id: str, limit: int, recipient: Any = None) -> list[dict[str, Any]]:
+        return await self.router.get_recent_events(worker_id, limit, recipient)
 
     def _record_keystroke(self, source: Any) -> None:
         self.router.record_keystroke(source)

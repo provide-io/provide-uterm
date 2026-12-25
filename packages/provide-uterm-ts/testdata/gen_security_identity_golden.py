@@ -18,6 +18,16 @@ differently admits somebody the reference refuses.
 * ``admin_session_scope``: the JWT claim confining an admin to one session. A
   claim that is present but unreadable refuses the token (``refused``); only an
   absent claim means unscoped.
+* ``adhoc_worker``: the role a browser gets on worker ``w1``, which has no
+  registered session; null is a refusal (close code 1008). An admin whose
+  ``admin_session_scope`` is set is not a global one, whatever it names.
+  ``observers`` is ``auth.allow_adhoc_browser_observers``.
+* ``fanout_release``: a fan-out the policy held, approved once the policy says
+  ``now``. It is asked again; only a deny keeps the command from the members,
+  since holding is what the approval answers. ``typed`` is what they received.
+* ``graphical_static_targets``: the error each registry call gives a tenant for a
+  seeded target of its own, one of another tenant's, and one that does not
+  exist. The last two are the same, so nobody learns what another tenant has.
 * ``hijack_lease``: who may release a REST lease ``alice`` took on ``carol``'s
   session, asked at the first moment anybody can know its id: while the state
   change that announces it is being broadcast. ``status`` is the release's.
@@ -27,6 +37,12 @@ differently admits somebody the reference refuses.
 * ``webhook_browser_role``: the role a policy webhook's answer gives a browser.
   With a secret configured the response must be signed, over ``ts.body`` under
   that secret and fresh at ``now``; an unproven answer is a ``viewer``.
+* ``governance_answers``: what each governance gate makes of its webhook's
+  answer, under the same rule. ``input``, ``fanout`` and ``behavioral`` answer
+  an action, and an unproven answer is a ``deny`` -- for ``behavioral`` even
+  when it fails open, which excuses an outage and not a forgery. ``output``
+  answers redaction patterns, and falls back to the built-in rules
+  (``"built-in"``).
 * ``webhook_timestamps``: whether a correctly signed request with this
   timestamp header is fresh. One that names no instant never is.
 
@@ -39,20 +55,42 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import tempfile
 from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from fastapi import Request
+from fastapi import Request, WebSocketException
 from fastapi.responses import JSONResponse
 from provide.uterm.gateway._ssh_handler import _make_no_auth_server_class
 
 from provide.uterm.auth import ResolvedIdentity
+from provide.uterm.control_channel import ControlFrameDecoder
 from provide.uterm.server.auth import LocalIdentityProvider, _admin_session_scope_from_claims
 from provide.uterm.server.authorization import WebhookAuthorizationProvider
+from provide.uterm.server.bridge.fanout._controller import FanOutController
+from provide.uterm.server.bridge.fanout._models import FanOutGroup
 from provide.uterm.server.bridge.hub import TermHub
+from provide.uterm.server.bridge.hub.ext import (
+    BehavioralThresholds,
+    ConnectionHeuristics,
+    PolicyContext,
+    PolicyDecision,
+    WebhookBehavioralAuditGate,
+    WebhookFanOutPolicyGate,
+    WebhookOutputPolicyGate,
+    WebhookPolicyGate,
+)
+from provide.uterm.server.bridge.hub.redaction_defaults import default_rules
 from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.bridge.routes.rest import _hijack_acquire, _hijack_release
+from provide.uterm.server.graphical_targets import (
+    GraphicalTargetDefinition,
+    GraphicalTargetError,
+    InMemoryGraphicalTargetRegistry,
+    scope_for_tenant,
+)
 from provide.uterm.server.models import AuthConfig
 from provide.uterm.server.webhook_signing import build_webhook_signature, verify_webhook_signature
 
@@ -199,14 +237,16 @@ BROWSER_ROLE_CASES: list[tuple[str, bool, int, str, str | None, str | None, floa
 ]
 
 
+def _signature_headers(signer: str, body: str, age: float) -> dict[str, str]:
+    timestamp = str(WEBHOOK_NOW - age)
+    signature = build_webhook_signature(signer, body.encode(), timestamp)
+    return {"X-Uterm-Timestamp": timestamp, "X-Uterm-Signature": signature}
+
+
 async def _browser_role_case(
     name: str, with_secret: bool, status: int, body: str, signer: str | None, signed_body: str | None, age: float
 ) -> dict[str, Any]:
-    headers: dict[str, str] = {}
-    if signer is not None:
-        timestamp = str(WEBHOOK_NOW - age)
-        signature = build_webhook_signature(signer, (signed_body or body).encode(), timestamp)
-        headers = {"X-Uterm-Timestamp": timestamp, "X-Uterm-Signature": signature}
+    headers = {} if signer is None else _signature_headers(signer, signed_body or body, age)
     provider = WebhookAuthorizationProvider("https://policy.invalid/", WEBHOOK_SECRET if with_secret else None)
     principal = Principal(subject_id="alice", roles=frozenset({"viewer"}))
     response = _Response(body, status, headers)
@@ -224,6 +264,65 @@ async def _browser_role_case(
         "body": body,
         "headers": headers,
         "role": role,
+    }
+
+
+GATE_ALLOWS = '{"action": "allow", "rules": [{"pattern": "x"}]}'
+
+# (name, secret configured, response status, secret that signed it, body it
+# signed or None for the one sent, seconds before now it was signed).
+GATE_ANSWERS: list[tuple[str, bool, int, str | None, str | None, float]] = [
+    ("signed", True, 200, WEBHOOK_SECRET, None, 0),
+    ("unsigned", True, 200, None, None, 0),
+    ("signed under another secret", True, 200, "not-the-secret", None, 0),
+    ("a signature over another body", True, 200, WEBHOOK_SECRET, '{"action": "deny"}', 0),
+    ("signed too long ago", True, 200, WEBHOOK_SECRET, None, 301),
+    ("signed, but not a 200", True, 503, WEBHOOK_SECRET, None, 0),
+    ("no secret configured, unsigned", False, 200, None, None, 0),
+]
+
+
+async def _gate_outcome(gate_name: str, secret: str | None, response: _Response) -> str | list[str]:
+    context = PolicyContext(worker_id="w1")
+    url = "https://policy.invalid/"
+    if gate_name == "input":
+        gate: Any = WebhookPolicyGate(url, secret)
+        ask = gate.intercept_input("ls", context)
+    elif gate_name == "fanout":
+        gate = WebhookFanOutPolicyGate(url, secret)
+        ask = gate.intercept_fanout("ls", context)
+    elif gate_name == "output":
+        gate = WebhookOutputPolicyGate(url, secret)
+        ask = gate.get_redaction_rules(context)
+    else:
+        gate = WebhookBehavioralAuditGate(url, secret, fail_open=gate_name == "behavioral_fail_open")
+        heuristics = ConnectionHeuristics(cps=1.0, jitter=0.0, timestamp=0.0)
+        ask = gate.audit_connection(heuristics, context, BehavioralThresholds())
+    with (
+        mock.patch("provide.uterm.server.bridge.hub.ext._assert_webhook_target_allowed", mock.AsyncMock()),
+        mock.patch("provide.uterm.server.webhook_signing.time.time", return_value=WEBHOOK_NOW),
+        mock.patch.object(gate._client, "post", mock.AsyncMock(return_value=response)),
+    ):
+        answer = await ask
+    await gate.aclose()
+    if gate_name != "output":
+        return str(answer.action)
+    return "built-in" if answer == default_rules() else [rule.pattern for rule in answer]
+
+
+async def _gate_answer_case(
+    name: str, with_secret: bool, status: int, signer: str | None, signed_body: str | None, age: float
+) -> dict[str, Any]:
+    headers = {} if signer is None else _signature_headers(signer, signed_body or GATE_ALLOWS, age)
+    secret = WEBHOOK_SECRET if with_secret else None
+    gates = ("input", "fanout", "behavioral", "behavioral_fail_open", "output")
+    return {
+        "name": name,
+        "secret": secret,
+        "status": status,
+        "body": GATE_ALLOWS,
+        "headers": headers,
+        "outcome": {gate: await _gate_outcome(gate, secret, _Response(GATE_ALLOWS, status, headers)) for gate in gates},
     }
 
 
@@ -340,9 +439,114 @@ async def _lease_case(name: str, acquirer: str | None, releaser: str, admin: boo
     }
 
 
+# (action, reason) of the policy by the time of the approval.
+RELEASES: list[tuple[str, str | None]] = [("allow", None), ("hold", None), ("deny", "frozen"), ("deny", None)]
+
+
+async def _release_case(action: Any, reason: str | None) -> dict[str, Any]:
+    gate = mock.Mock(intercept_fanout=mock.AsyncMock(return_value=PolicyDecision(action="hold")))
+    hub = TermHub()
+    worker = mock.AsyncMock()
+    await hub.register_worker("w1", worker)
+    controller = FanOutController(
+        hub,
+        fanout_policy_gate=gate,
+        is_global_admin=mock.AsyncMock(return_value=True),
+        resolve_session=mock.AsyncMock(return_value=mock.Mock()),
+        can_read_session=mock.AsyncMock(return_value=True),
+    )
+    hub.fan_out_controller = controller
+    alice = Principal(subject_id="alice", roles=frozenset({"admin"}))
+    group = FanOutGroup(group_id="g1", name="g", worker_ids=["w1"], created_by="alice", created_at=0.0)
+    await controller.create_group(group, principal=alice)
+    held = await controller.send("g1", "ls\n", principal=alice, quiesce_ms=1, max_response_ms=200)
+    assert held.approval_id is not None
+    gate.intercept_fanout.return_value = PolicyDecision(action=action, reason=reason)
+    delivered, detail = await hub.resolve_approval(
+        "group:g1", held.approval_id, PolicyDecision(action="allow"), held.command
+    )
+    received = [e for c in worker.send_text.await_args_list for e in ControlFrameDecoder().feed(c.args[0])]
+    return {
+        "command": "ls\n",
+        "now": {"action": action, "reason": reason},
+        "delivered": delivered,
+        "detail": detail,
+        "typed": "".join(event.data for event in received if hasattr(event, "data")),
+    }
+
+
+# (role, admin_session_scope).
+ADHOC_CALLERS: list[tuple[str, str | None]] = [
+    ("admin", None),
+    ("admin", "w1"),
+    ("admin", "another-session"),
+    ("operator", None),
+    ("viewer", None),
+]
+
+
+def _adhoc_cases() -> list[dict[str, Any]]:
+    cases = []
+    with tempfile.TemporaryDirectory() as home:
+        isolated = {
+            "HOME": home,
+            "XDG_CACHE_HOME": f"{home}/cache",
+            "XDG_CONFIG_HOME": f"{home}/config",
+            "UTERM_DEV_TOKEN_PATH": f"{home}/dev_token",
+        }
+        with mock.patch.dict(os.environ, isolated):
+            from provide.uterm.server import create_server_app, default_server_config
+
+            for observers in (False, True):
+                config = default_server_config()
+                config.auth.allow_adhoc_browser_observers = observers
+                hub = create_server_app(config, api_only=True).state.uterm_hub
+                for role, scope in ADHOC_CALLERS:
+                    caller = Principal(subject_id="alice", roles=frozenset({role}), admin_session_scope=scope)
+                    browser = mock.Mock()
+                    browser.state.uterm_principal = caller
+                    try:
+                        given = asyncio.run(hub._resolve_browser_role(browser, "w1"))
+                    except WebSocketException as exc:
+                        assert exc.code == 1008
+                        given = None
+                    cases.append(
+                        {"observers": observers, "role": role, "admin_session_scope": scope, "browser_role": given}
+                    )
+    return cases
+
+
+def _graphical_case(call: str, target_id: str) -> dict[str, Any]:
+    registry = InMemoryGraphicalTargetRegistry()
+    for tenant in ("acme", "globex"):
+        registry.add_static(GraphicalTargetDefinition(target_id=f"{tenant}-seed", tenant_id=tenant, protocol="memory"))
+    scope, _ = scope_for_tenant("acme")
+    assert scope is not None
+    error = None
+    try:
+        if call == "delete":
+            registry.delete(scope, target_id)
+        else:
+            registry.update(scope, GraphicalTargetDefinition(target_id=target_id, tenant_id="acme", protocol="memory"))
+    except GraphicalTargetError as exc:
+        error = {"code": exc.code.value, "message": exc.message}
+    return {"call": call, "tenant": "acme", "target_id": target_id, "error": error}
+
+
 def main() -> None:
     corpus = {
         "admin_session_scope": [_scope_case(*case) for case in SCOPE_CASES],
+        "governance_answers": {
+            "now": WEBHOOK_NOW,
+            "cases": [asyncio.run(_gate_answer_case(*case)) for case in GATE_ANSWERS],
+        },
+        "adhoc_worker": _adhoc_cases(),
+        "fanout_release": [asyncio.run(_release_case(*case)) for case in RELEASES],
+        "graphical_static_targets": [
+            _graphical_case(call, target_id)
+            for call in ("update", "delete")
+            for target_id in ("acme-seed", "globex-seed", "missing")
+        ],
         "header_mode": [_header_case(*case) for case in HEADER_CASES],
         "hijack_lease": [asyncio.run(_lease_case(*case)) for case in LEASE_CASES],
         "ssh_gateway": [asyncio.run(_ssh_case(*case)) for case in SSH_SEQUENCES],

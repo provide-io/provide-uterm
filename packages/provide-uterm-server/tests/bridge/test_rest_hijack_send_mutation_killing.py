@@ -55,6 +55,7 @@ from typing import Any
 import pytest
 from fastapi.responses import JSONResponse
 
+from provide.uterm.server.bridge.hub.ext import NoOpPolicyGate
 from provide.uterm.server.bridge.models import HijackSendRequest
 from provide.uterm.server.bridge.routes import rest
 from provide.uterm.server.bridge.routes.rest import _hijack_send
@@ -122,6 +123,8 @@ class _Hub:
         fresh_expires: float = 0.0,
     ) -> None:
         self._expected_client_id = expected_client_id
+        # No policy: test_rest_input_policy.py is about having one.
+        self._policy_gate = NoOpPolicyGate()
         self._allow_send = allow_send
         self._rest_session = rest_session
         self.max_input_chars = max_input_chars

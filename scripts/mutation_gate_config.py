@@ -74,6 +74,8 @@ MUTATION_SUPPORT_FILES: Final[tuple[str, ...]] = (
     # Loaded by path from the root conftest and packages/provide-uterm/conftest.py
     # in every test run, so it is part of the pytest bootstrap too.
     "hypothesis_profiles.py",
+    # Loaded by path from every conftest: it moves the dev token of a test run.
+    "scripts/dev_token_isolation.py",
     ".github/workflows/ci.yml",
     ".github/workflows/mutation-shards.yml",
     "ci/prepare_mutation_args.sh",
@@ -179,6 +181,10 @@ BRIDGE_HUB_MUTATION_TESTS: Final[tuple[str, ...]] = (
     "packages/provide-uterm-server/tests/bridge/test_rest_gui.py",
     "packages/provide-uterm-server/tests/bridge/test_rest_gui_mutation_killing.py",
     "packages/provide-uterm-server/tests/server/test_gui_routes_integration.py",
+    # Every reader of the events (ring, long-poll, SSE, hijack route, webhooks)
+    # against the output policy of its role, in process and without a socket.
+    "packages/provide-uterm-server/tests/server/test_event_output_policy.py",
+    "packages/provide-uterm-server/tests/bridge/test_rest_input_policy.py",
     "packages/provide-uterm-server/tests/server/test_gui_principal_bind.py",
     "packages/provide-uterm-server/tests/bridge/test_browser_handlers_mutations.py",
     "packages/provide-uterm-server/tests/bridge/test_browser_handlers_coverage.py",

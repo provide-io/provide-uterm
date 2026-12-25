@@ -83,6 +83,8 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
         ctrl = _get_controller(hub)
         body = await _json_object(request)
         worker_ids = body.get("worker_ids", [])
+        if not isinstance(worker_ids, list) or not all(isinstance(worker_id, str) for worker_id in worker_ids):
+            raise HTTPException(status_code=422, detail="worker_ids must be a list of strings")
         name = body.get("name", "")
         mode = body.get("mode", "parallel")
         stop_on_first_error = body.get("stop_on_first_error", False)
@@ -174,6 +176,8 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
             return JSONResponse({"error": "group not found"}, status_code=404)
         body = await _json_object(request)
         data = body.get("data", "")
+        if not isinstance(data, str):
+            raise HTTPException(status_code=422, detail="data must be a string")
         quiesce_ms = body.get("quiesce_ms")
         max_response_ms = body.get("max_response_ms")
         result = await ctrl.send(

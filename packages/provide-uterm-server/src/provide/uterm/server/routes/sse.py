@@ -83,6 +83,7 @@ def sse_capability_handlers() -> dict[str, Callable[..., object]]:
             event_types=event_types_list,
             pattern=watch_pattern(pattern),
             heartbeat_s=_HEARTBEAT_S,
+            recipient=request,
         )
         # A share viewer's stream is ended if the session's viewers are revoked.
         streams = share_viewer_streams(request.app)

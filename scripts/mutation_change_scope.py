@@ -120,9 +120,9 @@ IRRELEVANT: tuple[Irrelevant, ...] = (
     Irrelevant(
         "scripts/",
         "Repo tooling. The repo root is off sys.path in a test run (root conftest.py), so no test imports "
-        "it. The gate's own scripts are support files, classified first, and example_server.py, which the "
-        "conftest parts load by file path, is excluded.",
-        excluded=("scripts/example_server.py",),
+        "it. The gate's own scripts are support files, classified first, and the two that conftest files "
+        "load by file path are excluded.",
+        excluded=("scripts/dev_token_isolation.py", "scripts/example_server.py"),
     ),
     Irrelevant(
         "LICENSES/",

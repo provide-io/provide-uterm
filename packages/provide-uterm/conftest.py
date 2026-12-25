@@ -12,8 +12,20 @@ editable install in .venv.
 from __future__ import annotations
 
 import os
+import runpy
 import sys
 from pathlib import Path
+
+import pytest
+
+# --- Dev token: never the operator's own ------------------------------------
+# Before anything below can import a server: modules here build one while being
+# imported, which is too early for a fixture. See scripts/dev_token_isolation.py.
+_isolation = runpy.run_path(
+    str(next(p for d in Path(__file__).resolve().parents if (p := d / "scripts" / "dev_token_isolation.py").is_file()))
+)
+_isolation["isolate_dev_token"]()
+default_dev_token_untouched = pytest.fixture(autouse=True, scope="session")(_isolation["default_dev_token_untouched"])
 
 if os.environ.get("MUTANT_UNDER_TEST"):
     _here = Path(__file__).resolve().parent  # mutants/ when run by mutmut

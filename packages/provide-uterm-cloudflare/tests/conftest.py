@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import runpy
 import sqlite3
 import subprocess
 import sys
@@ -23,6 +24,15 @@ import warnings
 from pathlib import Path
 
 import pytest
+
+# --- Dev token: never the operator's own ------------------------------------
+# Before anything below can import a server: modules here build one while being
+# imported, which is too early for a fixture. See scripts/dev_token_isolation.py.
+_isolation = runpy.run_path(
+    str(next(p for d in Path(__file__).resolve().parents if (p := d / "scripts" / "dev_token_isolation.py").is_file()))
+)
+_isolation["isolate_dev_token"]()
+default_dev_token_untouched = pytest.fixture(autouse=True, scope="session")(_isolation["default_dev_token_untouched"])
 
 _PACKAGE_ROOT = Path(__file__).resolve().parents[1]
 _CF_VENDOR_MISSING = not (_PACKAGE_ROOT / "python_modules").exists()

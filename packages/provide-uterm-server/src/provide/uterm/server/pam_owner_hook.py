@@ -39,6 +39,7 @@ Signing reuses ``webhook_signing.build_webhook_signature`` /
 from __future__ import annotations
 
 import base64
+import functools
 import hashlib
 import json
 import logging
@@ -56,6 +57,7 @@ from provide.uterm.server.webhook_signing import build_webhook_signature, verify
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from provide.uterm.server._net import EgressRoute
     from provide.uterm.server.config_schema import PamConfig
 
 logger = logging.getLogger(__name__)
@@ -223,6 +225,7 @@ async def call_capture_owner_hook(
     start_ticks: int | None,
     ssh_keys: list[SshKey],
     adopted: bool = False,
+    egress_proxy_url: str | None = None,
     http_post=None,
     clock=time.time,
 ) -> HookAnswer:
@@ -246,7 +249,7 @@ async def call_capture_owner_hook(
 
     # The egress chokepoint: cloud-metadata IPs are never a legitimate target.
     try:
-        await assert_webhook_target_allowed(url)
+        route = await assert_webhook_target_allowed(url, egress_proxy_url=egress_proxy_url)
     except EgressBlockedError as exc:
         raise HookError("egress_blocked") from exc
 
@@ -278,7 +281,7 @@ async def call_capture_owner_hook(
     }
 
     if http_post is None:
-        http_post = _http_post
+        http_post = functools.partial(_http_post, route)
     try:
         status_code, response_headers, response_body = await http_post(url, headers, body, timeout_s)
     except TimeoutError as exc:
@@ -313,7 +316,7 @@ async def call_capture_owner_hook(
 
 
 async def _http_post(
-    url: str, headers: Mapping[str, str], body: bytes, timeout_s: float
+    route: EgressRoute, url: str, headers: Mapping[str, str], body: bytes, timeout_s: float
 ) -> tuple[int, Mapping[str, str], bytes]:
     """The real HTTP client. Uses the package's shared httpx2 client.
 
@@ -326,7 +329,7 @@ async def _http_post(
     import httpx2
 
     try:
-        async with _http.async_client(timeout=timeout_s) as http:
+        async with _http.async_client(timeout=timeout_s, route=route) as http:
             resp = await http.post(url, content=body, headers=dict(headers))
     except httpx2.TimeoutException as exc:
         raise TimeoutError(str(exc)) from exc

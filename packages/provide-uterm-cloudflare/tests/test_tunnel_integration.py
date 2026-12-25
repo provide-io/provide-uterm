@@ -481,3 +481,29 @@ class TestCookieAuth:
         result = await resolve_share_context(req, env, "tunnel-abc123")
         assert result is not None
         assert result[1] == "operator"
+
+
+class TestHandleTunnelsBody:
+    @staticmethod
+    async def _create(body: Any) -> tuple[Any, Any]:
+        env = _mock_env()
+        req = MagicMock(method="POST", url="https://example.com/api/tunnels", headers={})
+        req.json = AsyncMock(return_value=body)
+        return await handle_tunnels(req, env), env.SESSION_REGISTRY.put
+
+    @pytest.mark.parametrize("body", [[], None, "x", 5])
+    async def test_a_body_that_is_not_an_object_is_refused(self, body: Any) -> None:
+        resp, put = await self._create(body)
+        assert (resp.status, json.loads(resp.body)) == (422, {"error": "request body must be a JSON object"})
+        put.assert_not_called()
+
+    @pytest.mark.parametrize("tags", [None, "ops", 5, {"ops": 1}, ["ops", 1]])
+    async def test_tags_that_are_not_a_list_of_strings_are_refused(self, tags: Any) -> None:
+        resp, put = await self._create({"tags": tags})
+        assert (resp.status, json.loads(resp.body)) == (422, {"error": "tags must be a list of strings"})
+        put.assert_not_called()
+
+    async def test_tags_are_stored(self) -> None:
+        resp, put = await self._create({"tags": ["ops"]})
+        assert resp.status == 200
+        assert json.loads(put.call_args[0][1])["tags"] == ["ops"]

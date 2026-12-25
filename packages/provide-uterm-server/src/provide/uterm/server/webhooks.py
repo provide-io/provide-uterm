@@ -47,20 +47,24 @@ import ipaddress
 import json
 import re
 import socket
+import threading
 import time
 import uuid
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from concurrent.futures import Future
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 from provide.telemetry import get_logger
 from provide.uterm.server import _http
-from provide.uterm.server._net import _CGNAT_V4, _METADATA_IPS, _resolve_host
+from provide.uterm.server._net import _CGNAT_V4, _METADATA_IPS, EgressRoute, _resolve_host, addresses_in_host
+from provide.uterm.server.egress import EgressBlockedError, route_via_proxy
 from provide.uterm.server.tracing import inject_trace_context
 
 if TYPE_CHECKING:
     from provide.uterm.server.bridge.hub import EventBus
+    from provide.uterm.server.bridge.hub.event_view import EventView
 
 from provide.uterm.server.bridge.hub.event_bus import _compile_pattern
 
@@ -89,26 +93,33 @@ Resolver = Callable[[str], Sequence[str] | Awaitable[Sequence[str]]]
 _OnMetric = Callable[[str, int], None] | None
 
 _REGISTER_DNS_TIMEOUT_S = 2.0
+# getaddrinfo has no timeout of its own, and a delivery may not wait for one.
+_DELIVERY_DNS_TIMEOUT_S = 5.0
 
 
 def _resolve_hostname_sync(hostname: str) -> tuple[str, ...]:
     """Resolve *hostname* to IP strings using the blocking stdlib resolver.
 
-    A short global default timeout is applied so a hostile / slow DNS server
-    can't stall webhook registration. Any error is re-raised as ``ValueError``
-    by callers — DNS failures must be treated as "not allowed" rather than
-    "allowed by default".
+    ``getaddrinfo`` ignores ``socket.setdefaulttimeout``, so it runs in a thread
+    of its own that is abandoned after ``_REGISTER_DNS_TIMEOUT_S``: a hostile /
+    slow DNS server can't stall webhook registration. Any error is re-raised as
+    ``ValueError`` by callers — DNS failures must be treated as "not allowed"
+    rather than "allowed by default".
     """
-    previous_timeout = socket.getdefaulttimeout()
-    socket.setdefaulttimeout(_REGISTER_DNS_TIMEOUT_S)
-    try:
-        infos = socket.getaddrinfo(hostname, None, type=socket.SOCK_STREAM)
-    finally:
-        socket.setdefaulttimeout(previous_timeout)
+    answer: Future[Any] = Future()
+
+    def resolve() -> None:
+        try:
+            answer.set_result(socket.getaddrinfo(hostname, None, type=socket.SOCK_STREAM))
+        except Exception as exc:
+            answer.set_exception(exc)
+
+    threading.Thread(target=resolve, name="webhook-dns", daemon=True).start()
+    infos = answer.result(timeout=_REGISTER_DNS_TIMEOUT_S)
     return tuple({str(info[4][0]) for info in infos})
 
 
-def validate_webhook_url(url: str, *, allow_loopback_destinations: bool = False) -> str:
+def validate_webhook_url(url: str, *, allow_loopback_destinations: bool = False, via_proxy: bool = False) -> str:
     """Validate and normalize a webhook delivery URL.
 
     For DNS hostnames the resolver is queried with a short timeout and every
@@ -123,6 +134,10 @@ def validate_webhook_url(url: str, *, allow_loopback_destinations: bool = False)
     private, link-local, multicast, unspecified, reserved and cloud-metadata
     destinations are refused unconditionally and there is deliberately no
     config key that re-opens any of them.
+
+    ``via_proxy`` says deliveries leave through ``security.egress_proxy_url``.
+    An address in the URL is checked all the same, but a name is not resolved:
+    the proxy does that, and is responsible for refusing internal addresses.
     """
     try:
         parsed = urlparse(url)
@@ -137,6 +152,12 @@ def validate_webhook_url(url: str, *, allow_loopback_destinations: bool = False)
     hostname = parsed.hostname.rstrip(".").lower()
     if hostname == "metadata.google.internal":
         raise ValueError("webhook url host is not allowed")
+    if via_proxy:
+        # Raises for a host that hides an address.
+        written = addresses_in_host(hostname)
+        if not all(_address_allowed(a, allow_loopback_destinations=allow_loopback_destinations) for a in written):
+            raise ValueError("webhook url host is not allowed")
+        return url
     if hostname in {"localhost"} or hostname.endswith(".localhost"):
         if allow_loopback_destinations:
             return url
@@ -206,6 +227,7 @@ class WebhookManager:
         allow_loopback_destinations: bool = False,
         on_metric: _OnMetric = None,
         tunnel_tokens: Mapping[str, Mapping[str, object]] | None = None,
+        egress_proxy_url: str | None = None,
     ) -> None:
         """Build a webhook registry.
 
@@ -222,6 +244,8 @@ class WebhookManager:
                 ``None`` disables that guard, for embedders and unit tests that
                 have no tunnel state. Same injection idiom as
                 ``SessionRegistry(tunnel_tokens=...)``.
+            egress_proxy_url: ``security.egress_proxy_url``: the proxy every
+                delivery but a loopback one goes through, or ``None``.
         """
         self._webhooks: dict[str, WebhookConfig] = {}  # webhook_id → config
         self._tasks: dict[str, asyncio.Task[None]] = {}  # webhook_id → task
@@ -229,6 +253,7 @@ class WebhookManager:
         self._allow_loopback_destinations = bool(allow_loopback_destinations)
         self._on_metric = on_metric
         self._tunnel_tokens = tunnel_tokens
+        self._egress_proxy_url = egress_proxy_url
         # Per-webhook count of consecutive deliveries blocked by the SSRF
         # guard. After ``_MAX_BLOCKED_DELIVERIES`` the webhook is auto-
         # unregistered to avoid burning CPU re-evaluating it forever.
@@ -237,7 +262,11 @@ class WebhookManager:
         self._unregister_tasks: set[asyncio.Task[bool]] = set()
 
     def validate_url(self, url: str) -> str:
-        return validate_webhook_url(url, allow_loopback_destinations=self._allow_loopback_destinations)
+        return validate_webhook_url(
+            url,
+            allow_loopback_destinations=self._allow_loopback_destinations,
+            via_proxy=self._egress_proxy_url is not None,
+        )
 
     @staticmethod
     def validate_pattern(pattern: str | None) -> str | None:
@@ -252,6 +281,7 @@ class WebhookManager:
         pattern: str | None = None,
         secret: str | None = None,
         event_bus: EventBus | None = None,
+        view: EventView | None = None,
     ) -> WebhookConfig:
         """Register a webhook and start its background delivery task.
 
@@ -263,8 +293,11 @@ class WebhookManager:
             secret: HMAC-SHA256 signing key.  ``None`` = no signature.
             event_bus: EventBus instance to subscribe to.  When ``None``
                 the delivery task exits immediately (graceful no-op).
+            view: How whoever registers it may see the session, *pattern*
+                included.  ``None`` = no output policy applies.
         """
-        url = self.validate_url(url)
+        # In a thread: the resolver it may wait for must not stop the server.
+        url = await asyncio.to_thread(self.validate_url, url)
         pattern = self.validate_pattern(pattern)
         cfg = WebhookConfig(
             webhook_id=uuid.uuid4().hex,
@@ -275,7 +308,7 @@ class WebhookManager:
             secret=secret,
         )
         self._webhooks[cfg.webhook_id] = cfg
-        task = asyncio.create_task(self._delivery_loop(cfg, event_bus))
+        task = asyncio.create_task(self._delivery_loop(cfg, event_bus, view))
         task.add_done_callback(
             lambda t: (
                 logger.error(
@@ -326,7 +359,9 @@ class WebhookManager:
     # Delivery internals
     # ------------------------------------------------------------------
 
-    async def _delivery_loop(self, cfg: WebhookConfig, event_bus: EventBus | None) -> None:
+    async def _delivery_loop(
+        self, cfg: WebhookConfig, event_bus: EventBus | None, view: EventView | None = None
+    ) -> None:
         """Background task: subscribe to EventBus and POST each event."""
         if event_bus is None:
             return
@@ -335,7 +370,7 @@ class WebhookManager:
         async with event_bus.watch(
             cfg.session_id,
             event_types=event_types,
-            pattern=cfg.pattern,
+            pattern=cfg.pattern if view is None else None,
         ) as sub:
             while True:
                 try:
@@ -344,6 +379,15 @@ class WebhookManager:
                     return
                 if item is None:  # worker disconnected sentinel
                     return
+                if view is not None:
+                    try:
+                        item = await view.show(item)
+                    except Exception as exc:
+                        # What must be hidden is not known, so nothing is sent.
+                        logger.warning("webhook_output_policy_failed webhook_id=%s error=%s", cfg.webhook_id, exc)
+                        continue
+                    if item is None:
+                        continue
                 await self._deliver(cfg, item)
 
     def _refuse_loopback_while_tunnel_shared(self, cfg: WebhookConfig, addresses: tuple[str, ...]) -> bool:
@@ -397,6 +441,24 @@ class WebhookManager:
         )
         return True
 
+    async def _delivery_route(self, url: str) -> EgressRoute | None:
+        """How to deliver to *url*, or ``None`` when its destination is refused."""
+        allow_loopback = self._allow_loopback_destinations
+        if self._egress_proxy_url is None:
+            addresses = await _delivery_addresses(url, self._resolver, allow_loopback_destinations=allow_loopback)
+            return EgressRoute(addresses) if addresses else None
+        parsed = urlparse(url)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            return None
+        try:
+            return await route_via_proxy(
+                parsed.hostname,
+                self._egress_proxy_url,
+                allowed=lambda address: _address_allowed(address, allow_loopback_destinations=allow_loopback),
+            )
+        except EgressBlockedError:
+            return None
+
     async def _deliver(self, cfg: WebhookConfig, event: dict[str, Any]) -> None:
         """POST *event* to *cfg.url* with retries.
 
@@ -413,12 +475,8 @@ class WebhookManager:
         switch; booking a permanently-dead webhook there would keep it alive
         forever, re-evaluated on every event for as long as the process runs.
         """
-        addresses = await _delivery_addresses(
-            cfg.url,
-            self._resolver,
-            allow_loopback_destinations=self._allow_loopback_destinations,
-        )
-        if not addresses:
+        route = await self._delivery_route(cfg.url)
+        if route is None:
             self._blocked_counts[cfg.webhook_id] = self._blocked_counts.get(cfg.webhook_id, 0) + 1
             count = self._blocked_counts[cfg.webhook_id]
             self._on_metric and self._on_metric("webhook_delivery_blocked_total", 1)
@@ -449,7 +507,9 @@ class WebhookManager:
         # not evidence that the destination has gone bad.
         self._blocked_counts.pop(cfg.webhook_id, None)
 
-        if self._refuse_loopback_while_tunnel_shared(cfg, addresses):
+        # Loopback is never reached through the proxy, so a proxied delivery has
+        # nothing for the share guard to rule on.
+        if route.proxy is None and self._refuse_loopback_while_tunnel_shared(cfg, route.addresses):
             return
 
         payload = {
@@ -471,7 +531,7 @@ class WebhookManager:
 
         for attempt, delay in enumerate((*_RETRY_DELAYS, None)):
             try:
-                async with _http.async_client(timeout=_DELIVER_TIMEOUT_S, addresses=addresses) as http:
+                async with _http.async_client(timeout=_DELIVER_TIMEOUT_S, route=route) as http:
                     resp = await http.post(cfg.url, content=body, headers=headers)
                 if resp.is_success:
                     return
@@ -567,7 +627,7 @@ async def _delivery_addresses(
     try:
         addresses_result = _literal_or_resolved_addresses(host, resolver)
         if isinstance(addresses_result, Awaitable):
-            resolved_addresses = await addresses_result
+            resolved_addresses = await asyncio.wait_for(addresses_result, _DELIVERY_DNS_TIMEOUT_S)
         else:
             resolved_addresses = addresses_result
     except Exception:

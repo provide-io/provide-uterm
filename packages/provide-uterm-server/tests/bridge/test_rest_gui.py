@@ -196,7 +196,7 @@ class TestAttach:
         """The socket error names the console's address; the caller named a target id."""
         from provide.uterm.server import rfb_session
 
-        def _refuse(_target: Any) -> Any:
+        def _refuse(_target: Any, _addresses: tuple[str, ...]) -> Any:
             raise ConnectionRefusedError(61, "Connect call failed ('10.9.8.7', 5900)")
 
         monkeypatch.setattr(rfb_session.RfbGraphicalSession, "connect", staticmethod(_refuse))
@@ -247,6 +247,29 @@ class TestAttach:
         assert _status(resp) == 403
         assert _body(resp) == {"error": rest_gui.ATTACH_EGRESS_REFUSED}
         assert "resolv" not in json.dumps(_body(resp))
+
+    async def test_the_console_is_dialled_at_the_checked_address(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """A second DNS answer, given after the check, is never asked for."""
+        from provide.uterm.server import egress, vnc_upstream
+
+        registry = _seeded_targets()
+        registry.add_static(
+            GraphicalTargetDefinition(
+                target_id="gt-name", tenant_id="acme", protocol="rfb", endpoint="console.example:5900"
+            )
+        )
+        monkeypatch.setattr(egress, "_resolve_host", AsyncMock(return_value=("10.9.8.7", "10.9.8.8")))
+        dialled: list[tuple[str, int]] = []
+
+        def _connect(address: tuple[str, int], _timeout: float) -> Any:
+            dialled.append(address)
+            raise ConnectionRefusedError("refused")
+
+        monkeypatch.setattr(vnc_upstream.socket, "create_connection", _connect)
+        ep = _endpoint(_hub(), ATTACH)
+        req = _FakeRequest(principal=_principal(), authz=_authz(), targets=registry, body={"target_id": "gt-name"})
+        assert _status(await ep(req, WID)) == 502
+        assert dialled == [("10.9.8.7", 5900), ("10.9.8.8", 5900)]
 
     async def test_memory_success_creates_worker_state(self) -> None:
         hub = _hub()  # no worker state pre-registered
@@ -355,14 +378,14 @@ class TestScreenshot:
     async def test_no_hijack_session(self) -> None:
         hub = _hub(rest_session=None)
         ep = _endpoint(hub, SHOT)
-        resp = await ep(WID, HID)
+        resp = await ep(_FakeRequest(), WID, HID)
         assert _status(resp) == 404
         assert _body(resp)["error"] == "Invalid or expired hijack session."
 
     async def test_no_graphical_session_unattached_worker(self) -> None:
         hub = _hub(worker_state=WorkerTermState())  # worker present, graphical_session None
         ep = _endpoint(hub, SHOT)
-        resp = await ep(WID, HID)
+        resp = await ep(_FakeRequest(), WID, HID)
         assert _status(resp) == 404
         assert _body(resp)["error"] == "No graphical session attached."
 
@@ -371,15 +394,26 @@ class TestScreenshot:
         # (exercises the ``st is None`` branch of ``_graphical_session``).
         hub = _hub(worker_state=None)
         ep = _endpoint(hub, SHOT)
-        resp = await ep(WID, HID)
+        resp = await ep(_FakeRequest(), WID, HID)
         assert _status(resp) == 404
         assert _body(resp)["error"] == "No graphical session attached."
+
+    async def test_the_lease_is_its_owners(self) -> None:
+        """Knowing the hijack id is not enough to read somebody else's console."""
+        st = WorkerTermState(graphical_session=MemoryGraphicalSession(4, 3))
+        lease = SimpleNamespace(lease_expires_at=time.monotonic() + 60, acquired_by="alice")
+        ep = _endpoint(_hub(rest_session=lease, worker_state=st), SHOT)
+        for caller in (SimpleNamespace(subject_id="bob"), None):
+            resp = await ep(_FakeRequest(principal=caller), WID, HID)
+            assert _status(resp) == 403
+            assert _body(resp) == {"error": "hijack lease not owned by caller"}
+        assert (await ep(_FakeRequest(principal=SimpleNamespace(subject_id="alice")), WID, HID))["ok"] is True
 
     async def test_success_returns_png(self) -> None:
         st = WorkerTermState(graphical_session=MemoryGraphicalSession(4, 3))
         hub = _hub(worker_state=st)
         ep = _endpoint(hub, SHOT)
-        resp = await ep(WID, HID)
+        resp = await ep(_FakeRequest(), WID, HID)
         assert resp["ok"] is True
         assert resp["worker_id"] == WID
         assert resp["hijack_id"] == HID

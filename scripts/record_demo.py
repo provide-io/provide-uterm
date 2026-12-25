@@ -216,6 +216,9 @@ def record_playwright() -> Path:
 
 
 if __name__ == "__main__":
+    from dev_token_isolation import isolate_dev_token
+
+    isolate_dev_token()
     if "--run-demo" in sys.argv:
         asyncio.run(run_demo())
     else:

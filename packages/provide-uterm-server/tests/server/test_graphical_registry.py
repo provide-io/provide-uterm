@@ -225,13 +225,16 @@ class TestRegistry:
             reg.delete(scope, "gt-static")
         assert exc.value.code is GraphicalTargetErrorCode.IMMUTABLE
 
-    def test_delete_static_cross_tenant_forbidden(self) -> None:
+    def test_delete_does_not_say_another_tenant_has_it(self) -> None:
         reg = _registry_with_static()
         other, _ = scope_for_tenant("other")
         assert other is not None
         with pytest.raises(GraphicalTargetError) as exc:
             reg.delete(other, "gt-static")
-        assert exc.value.code is GraphicalTargetErrorCode.FORBIDDEN
+        with pytest.raises(GraphicalTargetError) as missing:
+            reg.delete(other, "gt-missing")
+        assert exc.value.code is missing.value.code is GraphicalTargetErrorCode.NOT_FOUND
+        assert str(exc.value) == str(missing.value)
 
     def test_delete_not_found(self) -> None:
         reg = InMemoryGraphicalTargetRegistry()

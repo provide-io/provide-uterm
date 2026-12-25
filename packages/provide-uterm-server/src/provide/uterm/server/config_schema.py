@@ -18,11 +18,12 @@ from pathlib import Path
 from typing import Literal
 from urllib.parse import urlparse
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
+from pydantic import ConfigDict, Field, ValidationInfo, field_validator, model_validator
 
-from provide.uterm.bridge.contracts import Visibility  # noqa: TC001 — Pydantic needs it at runtime
 from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.server.bridge.ratelimit import MIN_RATE_PER_SEC
+from provide.uterm.server.config_schema_base import ServerBaseModel as ServerBaseModel
+from provide.uterm.server.config_schema_security import SecurityConfig as SecurityConfig
 
 # CDN URLs for xterm.js and fonts loaded into the operator dashboard HTML.
 XTERM_CDN_DEFAULT = "https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0"
@@ -65,12 +66,6 @@ def mount_prefix(path: str) -> str:
     Mirrors the C# port's ``UiPaths.MountPrefix``.
     """
     return "" if path == "/" else path
-
-
-class ServerBaseModel(BaseModel):
-    """Base class for mutable server models with strict validation."""
-
-    model_config = ConfigDict(extra="forbid")
 
 
 class AuthConfig(ServerBaseModel):
@@ -256,7 +251,7 @@ class UiConfig(ServerBaseModel):
 class RecordingConfig(ServerBaseModel):
     """Session recording settings."""
 
-    model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True)
+    model_config = ConfigDict(extra="forbid", arbitrary_types_allowed=True, hide_input_in_errors=True)
 
     enabled_by_default: bool = False
     directory: Path = Path(".uterm-recordings")
@@ -342,44 +337,6 @@ class ControlPlaneConfig(ServerBaseModel):
         if self.backend == "sqlite" and not str(self.database_url or "").strip():
             raise ValueError("control_plane.database_url is required when control_plane.backend='sqlite'")
         return self
-
-
-class SecurityConfig(ServerBaseModel):
-    """Configurable security response headers."""
-
-    mode: Literal["strict", "dev"] = "strict"
-    # Escape hatch for intentionally serving the relaxed (dev) header set on a
-    # non-loopback host. Mirrors AuthConfig.header_mode_acknowledged: the
-    # startup validator rejects security.mode='dev' on a routable bind unless
-    # this flag is set, so a dev config can't silently ship to prod.
-    dev_mode_acknowledged: bool = False
-    csp: str | None = None
-    hsts: str | None = None
-    x_frame_options: str | None = None
-    x_content_type_options: str | None = None
-    referrer_policy: str | None = None
-    permissions_policy: str | None = None
-    # When True, connector targets that resolve to private / loopback /
-    # link-local / multicast / unspecified / reserved addresses are blocked.
-    # Default False preserves the intended use-case: SSHing into internal
-    # servers is the tool's purpose.  Enable in multi-tenant / hosted
-    # deployments where tenants must not reach the operator's internal network.
-    # Cloud-metadata IPs (169.254.169.254, 100.100.100.200, fd00:ec2::254) are
-    # ALWAYS blocked regardless of this flag.
-    block_private_connector_targets: bool = False
-    # When True, /metrics and /metrics/prometheus require an authenticated
-    # (non-anonymous) principal. Default False keeps them open for the usual
-    # Prometheus scraping convention (protect at the network/proxy layer);
-    # enable it to require auth when the endpoints are reachable from untrusted
-    # networks.
-    metrics_require_auth: bool = False
-    # Visibility applied to a session created WITHOUT an explicit ``visibility``.
-    # ``public`` (default, back-compat) means any authenticated viewer can list,
-    # read, and subscribe to it; ``operator`` restricts it to the operator role
-    # and ``private`` to the owner/admins. Set ``private`` for a "private unless
-    # shared" posture so a low-trust viewer cannot enumerate every default
-    # session. An explicit per-session ``visibility`` always overrides this.
-    default_session_visibility: Visibility = "public"
 
 
 class TunnelConfig(ServerBaseModel):

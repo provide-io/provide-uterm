@@ -270,17 +270,17 @@ def test_connect_refuses_a_target_it_cannot_dial(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr("provide.uterm.server.rfb_session.dial_config_from_target", lambda _t: None)
     target = type("T", (), {"target_id": "nope"})()
     with pytest.raises(ConnectionError, match="not a dialable rfb target"):
-        RfbGraphicalSession.connect(target)  # type: ignore[arg-type]
+        RfbGraphicalSession.connect(target, ("10.0.0.1",))  # type: ignore[arg-type]
 
 
 def test_connect_completes_the_handshake_and_requests_a_full_update(monkeypatch: pytest.MonkeyPatch) -> None:
     script = b"RFB 003.008\n" + bytes([1, 1]) + struct.pack(">I", 0) + _server_init(8, 4)
     reader, writer = BytesIO(script), BytesIO()
     monkeypatch.setattr("provide.uterm.server.rfb_session.dial_config_from_target", lambda _t: object())
-    monkeypatch.setattr("provide.uterm.server.rfb_session.open_rfb_upstream", lambda _d: (reader, writer))
+    monkeypatch.setattr("provide.uterm.server.rfb_session.dial_checked", lambda _d, _a: (reader, writer))
 
     target = type("T", (), {"target_id": "lab"})()
-    session = RfbGraphicalSession.connect(target)  # type: ignore[arg-type]
+    session = RfbGraphicalSession.connect(target, ("10.0.0.1",))  # type: ignore[arg-type]
     session._thread.join(timeout=5.0)
 
     assert (session.width, session.height) == (8, 4)
@@ -304,11 +304,11 @@ def test_connect_closes_both_streams_when_the_handshake_fails(monkeypatch: pytes
 
     reader, writer = _Tracked(b"HTTP/1.1 200", "r"), _Tracked(b"", "w")
     monkeypatch.setattr("provide.uterm.server.rfb_session.dial_config_from_target", lambda _t: object())
-    monkeypatch.setattr("provide.uterm.server.rfb_session.open_rfb_upstream", lambda _d: (reader, writer))
+    monkeypatch.setattr("provide.uterm.server.rfb_session.dial_checked", lambda _d, _a: (reader, writer))
 
     target = type("T", (), {"target_id": "lab"})()
     with pytest.raises(ConnectionError, match="not an RFB server"):
-        RfbGraphicalSession.connect(target)  # type: ignore[arg-type]
+        RfbGraphicalSession.connect(target, ("10.0.0.1",))  # type: ignore[arg-type]
     assert sorted(closed) == ["r", "w"]
 
 

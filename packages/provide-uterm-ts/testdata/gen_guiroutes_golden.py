@@ -320,9 +320,7 @@ async def _run(case: dict[str, Any]) -> dict[str, Any]:
     )
 
     handler = _endpoint(hub, case["path"])
-    if case["path"] == SHOT:
-        answer = _answer(await handler(worker_id=WORKER, hijack_id=HIJACK))
-    elif case["path"] == ATTACH:
+    if case["path"] == ATTACH:
         answer = _answer(await handler(request, worker_id=WORKER))
     else:
         answer = _answer(await handler(request, worker_id=WORKER, hijack_id=HIJACK))

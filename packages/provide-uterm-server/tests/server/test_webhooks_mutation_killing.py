@@ -27,16 +27,17 @@ import asyncio
 import contextlib
 import json
 import socket
+import threading
 import time
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from provide.uterm.server._net import EgressRoute
 from provide.uterm.server.webhooks import (
     _DELIVER_TIMEOUT_S,
     _MAX_BLOCKED_DELIVERIES,
-    _REGISTER_DNS_TIMEOUT_S,
     WebhookConfig,
     WebhookManager,
     _address_allowed,
@@ -125,28 +126,31 @@ class TestResolveHostnameSync:
         assert set(result) == {"1.2.3.4", "5.6.7.8"}
         assert len(result) == 2  # deduped
 
-    def test_sets_short_timeout_then_restores_previous(self, mock_getaddrinfo: MagicMock) -> None:
-        seen: list[float | None] = []
-        mock_getaddrinfo.side_effect = lambda *a, **k: (seen.append(socket.getdefaulttimeout()), _addrinfo(_PUBLIC_IP))[
-            1
-        ]
-        socket.setdefaulttimeout(37.0)
-        try:
-            _resolve_hostname_sync("example.com")
-            assert seen == [_REGISTER_DNS_TIMEOUT_S], "short timeout must be active during getaddrinfo"
-            assert socket.getdefaulttimeout() == 37.0, "previous timeout must be restored"
-        finally:
-            socket.setdefaulttimeout(None)
-
-    def test_restores_timeout_even_when_getaddrinfo_raises(self, mock_getaddrinfo: MagicMock) -> None:
+    def test_a_lookup_failure_reaches_the_caller(self, mock_getaddrinfo: MagicMock) -> None:
         mock_getaddrinfo.side_effect = socket.gaierror("boom")
-        socket.setdefaulttimeout(11.0)
+        with pytest.raises(socket.gaierror, match="boom"):
+            _resolve_hostname_sync("example.com")
+
+    def test_a_lookup_that_never_ends_is_abandoned(self, mock_getaddrinfo: MagicMock) -> None:
+        threads: list[threading.Thread] = []
+        release = threading.Event()
+
+        def hangs(*_args: Any, **_kwargs: Any) -> Any:
+            threads.append(threading.current_thread())
+            release.wait(5)
+            return _addrinfo(_PUBLIC_IP)
+
+        mock_getaddrinfo.side_effect = hangs
         try:
-            with pytest.raises(socket.gaierror):
+            with (
+                patch("provide.uterm.server.webhooks._REGISTER_DNS_TIMEOUT_S", 0.05),
+                pytest.raises(TimeoutError),
+            ):
                 _resolve_hostname_sync("example.com")
-            assert socket.getdefaulttimeout() == 11.0
         finally:
-            socket.setdefaulttimeout(None)
+            release.set()
+        # Daemon, so an abandoned lookup cannot keep the process from exiting.
+        assert [(thread.name, thread.daemon) for thread in threads] == [("webhook-dns", True)]
 
 
 class TestResolveHostAsync:
@@ -431,6 +435,14 @@ class TestDeliveryAddresses:
             _PUBLIC_IP,
         )
 
+    async def test_an_async_resolver_that_never_answers_is_denied(self) -> None:
+        async def _hangs(_h: str) -> tuple[str, ...]:
+            await asyncio.sleep(5)
+            return (_PUBLIC_IP,)
+
+        with patch("provide.uterm.server.webhooks._DELIVERY_DNS_TIMEOUT_S", 0.01):
+            assert await _delivery_addresses("https://h.example", _hangs, allow_loopback_destinations=False) == ()
+
     async def test_sync_resolver_unsafe_denied(self) -> None:
         assert (
             await _delivery_addresses("https://h.example", lambda _h: ("10.0.0.1",), allow_loopback_destinations=False)
@@ -599,10 +611,11 @@ class TestRegistryCrud:
             patch.object(mgr, "_delivery_loop", AsyncMock(side_effect=RuntimeError("loop boom"))),
             patch("provide.uterm.server.webhooks.logger") as log,
         ):
-            cfg = await mgr.register("s1", _URL, event_bus=bus)
-            # the delivery loop is started with the exact (cfg, event_bus) — kills the
+            view = MagicMock()
+            cfg = await mgr.register("s1", _URL, event_bus=bus, view=view)
+            # the delivery loop is started with the exact (cfg, event_bus, view) — kills the
             # create_task(self._delivery_loop(None, ...)) / (..., None) arg mutants.
-            mgr._delivery_loop.assert_called_once_with(cfg, bus)
+            mgr._delivery_loop.assert_called_once_with(cfg, bus, view)
             with pytest.raises(RuntimeError):
                 await mgr._tasks[cfg.webhook_id]
         log.error.assert_called_once()
@@ -644,7 +657,7 @@ class TestRegistryCrud:
         mgr = _make_manager()
         started = asyncio.Event()
 
-        async def _block(_cfg: WebhookConfig, _bus: Any) -> None:
+        async def _block(_cfg: WebhookConfig, _bus: Any, _view: Any) -> None:
             started.set()
             await asyncio.Event().wait()  # never completes until cancelled
 
@@ -669,7 +682,7 @@ class TestRegistryCrud:
         mgr = _make_manager()
         started = asyncio.Event()
 
-        async def _brief(_cfg: WebhookConfig, _bus: Any) -> None:
+        async def _brief(_cfg: WebhookConfig, _bus: Any, _view: Any) -> None:
             # Completes on its own shortly. If shutdown's ``if not task.done()`` guard
             # is mutated to ``if task.done()`` it WON'T cancel this still-running task,
             # so the task finishes normally (not cancelled) — a fast assertion failure
@@ -755,6 +768,29 @@ class TestDeliveryLoop:
         # bounded: the `is None`→`is not None` sentinel mutant would hang here on the
         # now-empty queue; wait_for turns that into a fast TimeoutError kill.
         await asyncio.wait_for(mgr._delivery_loop(_cfg(), bus), timeout=5.0)  # cfg.event_types is None
+        bus.watch.assert_called_once_with("s1", event_types=None, pattern=None)
+
+    async def test_with_a_view_only_what_it_shows_is_delivered(self) -> None:
+        """Its failure is logged and skips that event alone: nobody can say what to hide in it."""
+        mgr = _make_manager()
+        queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+        for item in ({"n": 1}, {"n": 2}, {"n": 3}, {"n": 4}, None):
+            queue.put_nowait(item)
+        sub = MagicMock(queue=queue)
+        watch_cm = MagicMock(__aenter__=AsyncMock(return_value=sub), __aexit__=AsyncMock(return_value=False))
+        bus = MagicMock(watch=MagicMock(return_value=watch_cm))
+        down = RuntimeError("down")
+        view = MagicMock(show=AsyncMock(side_effect=[None, down, {"shown": 3}, {"shown": 4}]))
+        cfg = WebhookConfig("wh1", "s1", _URL, None, r"\$", None)
+        with (
+            patch.object(mgr, "_deliver", AsyncMock()) as deliver,
+            patch("provide.uterm.server.webhooks.logger") as log,
+        ):
+            await asyncio.wait_for(mgr._delivery_loop(cfg, bus, view), timeout=5.0)
+        assert [call.args for call in deliver.await_args_list] == [(cfg, {"shown": 3}), (cfg, {"shown": 4})]
+        assert [call.args for call in view.show.await_args_list] == [({"n": n},) for n in (1, 2, 3, 4)]
+        log.warning.assert_called_once_with("webhook_output_policy_failed webhook_id=%s error=%s", "wh1", down)
+        # The pattern is the view's to apply: matching here would tell what it hides.
         bus.watch.assert_called_once_with("s1", event_types=None, pattern=None)
 
 
@@ -888,7 +924,9 @@ class TestDeliver:
         mgr = _make_manager()
         with patch("provide.uterm.server.webhooks._http.async_client", denv.client_cls):
             await mgr._deliver(_cfg(), _make_event())
-        denv.client_cls.assert_called_once_with(timeout=_DELIVER_TIMEOUT_S, addresses=(_PUBLIC_IP, "93.184.216.35"))
+        denv.client_cls.assert_called_once_with(
+            timeout=_DELIVER_TIMEOUT_S, route=EgressRoute((_PUBLIC_IP, "93.184.216.35"))
+        )
 
     async def test_the_share_guard_rules_on_the_addresses_to_be_dialled(self, denv: _DeliverEnv) -> None:
         denv.guard.return_value = ("127.0.0.1",)
@@ -1018,3 +1056,61 @@ class TestDeliver:
         assert first.args[2] == _URL
         assert isinstance(first.args[3], RuntimeError)
         assert first.args[4] == 1
+
+
+# ---------------------------------------------------------------------------
+# Leaving through ``security.egress_proxy_url``
+# ---------------------------------------------------------------------------
+
+# An address, so that reaching the proxy takes no DNS answer.
+_PROXY = "http://10.9.9.9:3128"
+_VIA_PROXY = EgressRoute(("10.9.9.9",), _PROXY)
+
+
+class TestEgressProxy:
+    @pytest.mark.parametrize(
+        ("url", "loopback", "route"),
+        [
+            (_URL, False, _VIA_PROXY),
+            ("http://example.com/hook", False, _VIA_PROXY),
+            (f"https://{_PUBLIC_IP}/hook", False, _VIA_PROXY),
+            ("https://10.0.0.1/hook", True, None),
+            ("https://127.0.0.1/hook", False, None),
+            ("https://127.0.0.1/hook", True, EgressRoute(("127.0.0.1",))),
+            ("ftp://example.com/hook", False, None),
+            ("https:///hook", False, None),
+        ],
+    )
+    async def test_route(self, url: str, loopback: bool, route: EgressRoute | None) -> None:
+        mgr = _make_manager(egress_proxy_url=_PROXY, allow_loopback_destinations=loopback)
+        assert await mgr._delivery_route(url) == route
+
+    async def test_without_a_proxy_the_route_is_the_checked_addresses(self) -> None:
+        assert await _make_manager()._delivery_route(_URL) == EgressRoute((_PUBLIC_IP,))
+        assert await _make_manager(())._delivery_route(_URL) is None
+
+    async def test_a_proxied_delivery_is_not_the_share_guards_business(self, denv: _DeliverEnv) -> None:
+        mgr = _make_manager(egress_proxy_url=_PROXY)
+        with (
+            patch.object(mgr, "_refuse_loopback_while_tunnel_shared", return_value=True) as refuse,
+            patch("provide.uterm.server.webhooks._http.async_client", denv.client_cls),
+        ):
+            await mgr._deliver(_cfg(), _make_event())
+        refuse.assert_not_called()
+        denv.client_cls.assert_called_once_with(timeout=_DELIVER_TIMEOUT_S, route=_VIA_PROXY)
+
+    def test_registration_checks_what_is_written_and_resolves_nothing(self, mock_getaddrinfo: MagicMock) -> None:
+        mgr = _make_manager(egress_proxy_url=_PROXY)
+        assert mgr.validate_url(_URL) == _URL
+        for url in ("https://10.0.0.1/hook", "https://127.0.0.1/hook", "https://localhost/hook"):
+            with pytest.raises(ValueError, match="^webhook url host is not allowed$"):
+                mgr.validate_url(url)
+        loopback = _make_manager(egress_proxy_url=_PROXY, allow_loopback_destinations=True)
+        assert loopback.validate_url("https://localhost/hook") == "https://localhost/hook"
+        mock_getaddrinfo.assert_not_called()
+
+    def test_registration_without_a_proxy_resolves(self, mock_getaddrinfo: MagicMock) -> None:
+        mock_getaddrinfo.return_value = _addrinfo("10.0.0.1")
+        for validate in (validate_webhook_url, _make_manager().validate_url):
+            with pytest.raises(ValueError, match="not allowed"):
+                validate(_URL)

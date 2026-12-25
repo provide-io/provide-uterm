@@ -230,7 +230,7 @@ async def test_webhook_fanout_gate_handles_200_non_200_and_exception() -> None:
     with http_mock.mock(assert_all_called=False) as r:
         gate = WebhookFanOutPolicyGate(url="http://hook.test/fanout", secret="s", timeout_s=1.0)
         route = r.post("http://hook.test/fanout").mock(
-            return_value=httpx2.Response(200, json={"action": "deny", "reason": "policy"})
+            return_value=http_mock.signed_response("s", {"action": "deny", "reason": "policy"})
         )
         d = await gate.intercept_fanout("ls", ctx, group_id="g1")
     assert d.action == "deny"
@@ -312,7 +312,7 @@ async def test_webhook_output_policy_gate_returns_rules_and_handles_failures() -
     payload = {"rules": [{"pattern": r"\d+", "replacement": "###"}]}
     with http_mock.mock(assert_all_called=False) as r:
         gate = WebhookOutputPolicyGate(url="http://hook.test/output", secret="s", timeout_s=1.0)
-        route = r.post("http://hook.test/output").mock(return_value=httpx2.Response(200, json=payload))
+        route = r.post("http://hook.test/output").mock(return_value=http_mock.signed_response("s", payload))
         rules = await gate.get_redaction_rules(ctx)
     assert len(rules) == 1
     assert rules[0].pattern == r"\d+"

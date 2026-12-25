@@ -97,7 +97,9 @@ def _request(
     principal: Any = None,
     event_bus: Any = "bus",
 ) -> MagicMock:
-    hub = SimpleNamespace(event_bus=event_bus) if event_bus is not None else SimpleNamespace()
+    hub = SimpleNamespace(router=SimpleNamespace(event_view=AsyncMock(return_value="view")))
+    if event_bus is not None:
+        hub.event_bus = event_bus
     req = MagicMock(name="request")
     req.app.state = SimpleNamespace(
         uterm_registry=registry if registry is not None else _registry(),
@@ -269,6 +271,7 @@ class TestRegisterWebhookWiring:
 
         assert mgr.register.await_args.args[0] == _SID
         assert mgr.register.await_args.kwargs["event_bus"] == "bus"
+        assert mgr.register.await_args.kwargs["view"] == "view"
 
     async def test_a_hub_without_an_event_bus_registers_none(self) -> None:
         _result, mgr = await _register({"url": "u"}, event_bus=None)

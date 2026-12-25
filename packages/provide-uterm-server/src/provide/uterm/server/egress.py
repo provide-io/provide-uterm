@@ -12,10 +12,10 @@ import time
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
-from provide.uterm.server._net import _CGNAT_V4, _METADATA_IPS, _resolve_host
+from provide.uterm.server._net import _CGNAT_V4, _METADATA_IPS, EgressRoute, _resolve_host, addresses_in_host
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
 # TTL for the per-host DNS cache used by assert_webhook_target_allowed.
 _EGRESS_DNS_TTL_S: float = 60.0
@@ -47,10 +47,9 @@ _NAT64_WELL_KNOWN = ipaddress.ip_network("64:ff9b::/96")
 #   That closes the rebinding window (we validate the IP we actually reached).
 #   The telnet connector cannot reach the peer IP without a public accessor on
 #   its (cross-package) transport, so it remains create-time-only for now.
-#   Webhook delivery to a registered URL dials the very addresses it checked
-#   (``_http.async_client(addresses=...)``), so it has no window.  The
-#   operator-configured webhooks guarded below are bounded by the 60s
-#   ``_resolve_cache`` TTL (a rebind is caught on the next cache miss).
+#   Webhooks -- delivery to a registered URL and the operator-configured ones
+#   guarded below -- dial the very addresses that were checked
+#   (``_http.async_client(route=...)``), so they have no window.
 
 
 def _decode_embedded_ipv4(ip: ipaddress.IPv6Address) -> ipaddress.IPv4Address | None:
@@ -94,6 +93,11 @@ def _policy_address(
     return _decode_embedded_ipv4(ip) or ipaddress.IPv6Address(int(ip))
 
 
+def is_metadata_address(address: str) -> bool:
+    """Whether *address*, in whatever wrapper, is a cloud-metadata service."""
+    return _policy_address(ipaddress.ip_address(address)) in _METADATA_IPS
+
+
 async def _resolve_cached(host: str) -> tuple[str, ...]:
     """Return resolved addresses for *host*, using a TTL-bounded in-process cache.
 
@@ -111,17 +115,66 @@ async def _resolve_cached(host: str) -> tuple[str, ...]:
     return addrs
 
 
-async def assert_webhook_target_allowed(url: str) -> None:
-    """Raise EgressBlockedError unless the webhook URL names a host that is safe to reach.
+async def _proxy_addresses(proxy: str) -> tuple[str, ...]:
+    """The addresses to reach the operator's *proxy* at; none if it has none to use.
+
+    None is an unreachable proxy, not a refused target, so it is left to the
+    connection to fail.
+    """
+    host = (urlparse(proxy).hostname or "").removesuffix(".")
+    try:
+        addresses: tuple[str, ...] = (str(ipaddress.ip_address(host)),)
+    except ValueError:
+        try:
+            addresses = await _resolve_cached(host)
+        except OSError:
+            return ()
+    return () if any(is_metadata_address(address) for address in addresses) else addresses
+
+
+async def route_via_proxy(host: str, proxy: str, *, allowed: Callable[[str], bool]) -> EgressRoute:
+    """The route to *host* when outbound requests leave through *proxy*.
+
+    An address written in the URL is checked with *allowed*, as it is without a
+    proxy. Any other name is not resolved here: the proxy resolves it, and is
+    responsible for refusing internal addresses. Loopback means this machine,
+    not the proxy's, so where it is allowed it is dialled directly.
+    """
+    try:
+        addresses = addresses_in_host(host)
+    except ValueError:
+        raise EgressBlockedError(f"webhook host {host!r} is not allowed") from None
+    if not all(allowed(address) for address in addresses):
+        raise EgressBlockedError(f"webhook host {host!r} is a blocked address")
+    if any(_is_this_machine(address) for address in addresses):
+        return EgressRoute(addresses)
+    return EgressRoute(await _proxy_addresses(proxy), proxy)
+
+
+def _is_this_machine(address: str) -> bool:
+    ip = _policy_address(ipaddress.ip_address(address))
+    # Connecting to the unspecified address reaches loopback.
+    return ip.is_loopback or ip.is_unspecified
+
+
+async def assert_webhook_target_allowed(url: str, *, egress_proxy_url: str | None = None) -> EgressRoute:
+    """The route to a webhook URL, or EgressBlockedError if its host is not safe to reach.
+
+    The caller must dial the route returned, not the name again.
 
     Metadata IPs are never a legitimate webhook target.  Private/internal hosts
     ARE allowed — a policy engine may be internal; HTTPS + TLS cert validation
     (enforced at config-load) cover the rest.  DNS results are cached for
     ``_EGRESS_DNS_TTL_S`` seconds to avoid per-request resolver storms.
+
+    With *egress_proxy_url* the route leads through that proxy; see
+    :func:`route_via_proxy`.
     """
     host = urlparse(url).hostname
     if not host:
         raise EgressBlockedError(f"webhook target {url!r} has no host")
+    if egress_proxy_url is not None:
+        return await route_via_proxy(host, egress_proxy_url, allowed=lambda address: not is_metadata_address(address))
     h = host.strip().strip("[]")
     try:
         addresses: tuple[str, ...] = (str(ipaddress.ip_address(h)),)
@@ -140,8 +193,9 @@ async def assert_webhook_target_allowed(url: str) -> None:
         # Unwrapped so a wrapped or zoned metadata address can't slip past the
         # membership check.  In a NAT64 cluster 64:ff9b::169.254.169.254 is
         # reachable.
-        if _policy_address(ipaddress.ip_address(addr)) in _METADATA_IPS:
+        if is_metadata_address(addr):
             raise EgressBlockedError(f"webhook target {url!r} resolves to a blocked metadata address")
+    return EgressRoute(addresses)
 
 
 class EgressBlockedError(ValueError):

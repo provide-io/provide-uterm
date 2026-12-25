@@ -37,6 +37,8 @@ from __future__ import annotations
 
 import functools
 import inspect
+import json
+import time
 from typing import TYPE_CHECKING, Any
 from unittest import mock as _umock
 from urllib.parse import parse_qsl, urlsplit, urlunsplit
@@ -44,15 +46,25 @@ from urllib.parse import parse_qsl, urlsplit, urlunsplit
 import httpx2
 
 from provide.uterm.server import _http
+from provide.uterm.server.webhook_signing import build_webhook_signature
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
-__all__ = ["Response", "Router", "get", "mock", "post", "request"]
+__all__ = ["Response", "Router", "get", "mock", "post", "request", "signed_response"]
 
 # Tests build expected responses with this name; re-exported so a test file
 # never imports the HTTP library directly (which is what the CI guard forbids).
 Response = _http.Response
+
+
+def signed_response(secret: str, body: Any) -> _http.Response:
+    """A 200 answer carrying *body* as JSON, signed the way a policy webhook signs one."""
+    content = json.dumps(body).encode()
+    timestamp = str(time.time())
+    signature = build_webhook_signature(secret, content, timestamp)
+    headers = {"X-Uterm-Timestamp": timestamp, "X-Uterm-Signature": signature}
+    return Response(200, content=content, headers=headers)
 
 
 class _Call:
@@ -267,7 +279,7 @@ def _current() -> Router:
 def _build_client(router: Router, **kwargs: Any) -> Any:
     """An async client whose transport is the router, bypassing the network."""
     kwargs.pop("transport", None)
-    kwargs.pop("addresses", None)
+    kwargs.pop("route", None)
     return httpx2.AsyncClient(transport=httpx2.MockTransport(router.handler), **kwargs)
 
 

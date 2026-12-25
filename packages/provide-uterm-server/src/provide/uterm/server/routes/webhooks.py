@@ -22,6 +22,7 @@ Exposes:
 
 from __future__ import annotations
 
+import asyncio
 from typing import TYPE_CHECKING, Annotated, Any, cast
 
 from fastapi import APIRouter, Body, HTTPException, Path, Request
@@ -95,7 +96,8 @@ def webhook_capability_handlers() -> dict[str, Callable[..., object]]:
             raise HTTPException(status_code=422, detail="url is required")
         manager = _webhook_manager(request)
         try:
-            url = manager.validate_url(url)
+            # In a thread: the resolver it may wait for must not stop the server.
+            checked_url: str = await asyncio.to_thread(manager.validate_url, url)
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
@@ -110,14 +112,18 @@ def webhook_capability_handlers() -> dict[str, Callable[..., object]]:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         secret = payload.get("secret")
 
-        event_bus = getattr(request.app.state.uterm_hub, "event_bus", None)
+        hub = request.app.state.uterm_hub
+        event_bus = getattr(hub, "event_bus", None)
+        # The endpoint reads the session as whoever registered it may.
+        view = await hub.router.event_view(session_id, request, pattern)
         cfg = await manager.register(
             session_id,
-            url,
+            checked_url,
             event_types=event_types,
             pattern=pattern,
             secret=secret,
             event_bus=event_bus,
+            view=view,
         )
         return {
             "webhook_id": cfg.webhook_id,

@@ -428,6 +428,11 @@
         ],
         "optional": false,
         "required": false
+      },
+      "egress_proxy_url": {
+        "kind": "str",
+        "optional": true,
+        "required": false
       }
     },
     "TunnelConfig": {
@@ -1060,7 +1065,8 @@
         "permissions_policy": null,
         "block_private_connector_targets": false,
         "metrics_require_auth": false,
-        "default_session_visibility": "public"
+        "default_session_visibility": "public",
+        "egress_proxy_url": null
       }
     },
     {
@@ -1080,7 +1086,8 @@
         "permissions_policy": null,
         "block_private_connector_targets": false,
         "metrics_require_auth": false,
-        "default_session_visibility": "public"
+        "default_session_visibility": "public",
+        "egress_proxy_url": null
       }
     },
     {
@@ -1164,7 +1171,8 @@
         "permissions_policy": null,
         "block_private_connector_targets": false,
         "metrics_require_auth": false,
-        "default_session_visibility": "private"
+        "default_session_visibility": "private",
+        "egress_proxy_url": null
       }
     },
     {
@@ -1184,7 +1192,8 @@
         "permissions_policy": null,
         "block_private_connector_targets": false,
         "metrics_require_auth": false,
-        "default_session_visibility": "public"
+        "default_session_visibility": "public",
+        "egress_proxy_url": null
       }
     },
     {
@@ -1204,7 +1213,8 @@
         "permissions_policy": null,
         "block_private_connector_targets": false,
         "metrics_require_auth": true,
-        "default_session_visibility": "public"
+        "default_session_visibility": "public",
+        "egress_proxy_url": null
       }
     },
     {
@@ -1224,7 +1234,8 @@
         "permissions_policy": null,
         "block_private_connector_targets": false,
         "metrics_require_auth": true,
-        "default_session_visibility": "public"
+        "default_session_visibility": "public",
+        "egress_proxy_url": null
       }
     },
     {
@@ -1292,7 +1303,8 @@
         "permissions_policy": null,
         "block_private_connector_targets": false,
         "metrics_require_auth": true,
-        "default_session_visibility": "public"
+        "default_session_visibility": "public",
+        "egress_proxy_url": null
       }
     },
     {
@@ -1312,7 +1324,8 @@
         "permissions_policy": null,
         "block_private_connector_targets": false,
         "metrics_require_auth": false,
-        "default_session_visibility": "public"
+        "default_session_visibility": "public",
+        "egress_proxy_url": null
       }
     },
     {
@@ -1452,7 +1465,8 @@
         "permissions_policy": null,
         "block_private_connector_targets": false,
         "metrics_require_auth": false,
-        "default_session_visibility": "public"
+        "default_session_visibility": "public",
+        "egress_proxy_url": null
       }
     },
     {
@@ -1466,6 +1480,415 @@
           "type": "string_type",
           "loc": [
             "csp"
+          ],
+          "msg": "Input should be a valid string"
+        }
+      ]
+    },
+    {
+      "model": "SecurityConfig",
+      "name": "an egress proxy",
+      "kwargs": {
+        "egress_proxy_url": "http://proxy.example:3128"
+      },
+      "accepted": {
+        "mode": "strict",
+        "dev_mode_acknowledged": false,
+        "csp": null,
+        "hsts": null,
+        "x_frame_options": null,
+        "x_content_type_options": null,
+        "referrer_policy": null,
+        "permissions_policy": null,
+        "block_private_connector_targets": false,
+        "metrics_require_auth": false,
+        "default_session_visibility": "public",
+        "egress_proxy_url": "http://proxy.example:3128"
+      }
+    },
+    {
+      "model": "SecurityConfig",
+      "name": "an egress proxy over TLS, with a trailing slash",
+      "kwargs": {
+        "egress_proxy_url": "https://10.0.0.5:3129/"
+      },
+      "accepted": {
+        "mode": "strict",
+        "dev_mode_acknowledged": false,
+        "csp": null,
+        "hsts": null,
+        "x_frame_options": null,
+        "x_content_type_options": null,
+        "referrer_policy": null,
+        "permissions_policy": null,
+        "block_private_connector_targets": false,
+        "metrics_require_auth": false,
+        "default_session_visibility": "public",
+        "egress_proxy_url": "https://10.0.0.5:3129/"
+      }
+    },
+    {
+      "model": "SecurityConfig",
+      "name": "an egress proxy on this machine",
+      "kwargs": {
+        "egress_proxy_url": "http://[::1]:3128"
+      },
+      "accepted": {
+        "mode": "strict",
+        "dev_mode_acknowledged": false,
+        "csp": null,
+        "hsts": null,
+        "x_frame_options": null,
+        "x_content_type_options": null,
+        "referrer_policy": null,
+        "permissions_policy": null,
+        "block_private_connector_targets": false,
+        "metrics_require_auth": false,
+        "default_session_visibility": "public",
+        "egress_proxy_url": "http://[::1]:3128"
+      }
+    },
+    {
+      "model": "SecurityConfig",
+      "name": "an egress proxy with credentials",
+      "kwargs": {
+        "egress_proxy_url": "http://ops:hunter2@proxy.example:3128"
+      },
+      "accepted": {
+        "mode": "strict",
+        "dev_mode_acknowledged": false,
+        "csp": null,
+        "hsts": null,
+        "x_frame_options": null,
+        "x_content_type_options": null,
+        "referrer_policy": null,
+        "permissions_policy": null,
+        "block_private_connector_targets": false,
+        "metrics_require_auth": false,
+        "default_session_visibility": "public",
+        "egress_proxy_url": "http://***@proxy.example:3128"
+      }
+    },
+    {
+      "model": "SecurityConfig",
+      "name": "an egress proxy with a user name alone",
+      "kwargs": {
+        "egress_proxy_url": "http://hunter2@proxy.example:3128"
+      },
+      "accepted": {
+        "mode": "strict",
+        "dev_mode_acknowledged": false,
+        "csp": null,
+        "hsts": null,
+        "x_frame_options": null,
+        "x_content_type_options": null,
+        "referrer_policy": null,
+        "permissions_policy": null,
+        "block_private_connector_targets": false,
+        "metrics_require_auth": false,
+        "default_session_visibility": "public",
+        "egress_proxy_url": "http://***@proxy.example:3128"
+      }
+    },
+    {
+      "model": "SecurityConfig",
+      "name": "an egress proxy that is empty",
+      "kwargs": {
+        "egress_proxy_url": ""
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [
+            "egress_proxy_url"
+          ],
+          "msg": "Value error, security.egress_proxy_url must use http or https"
+        }
+      ]
+    },
+    {
+      "model": "SecurityConfig",
+      "name": "an egress proxy without a scheme",
+      "kwargs": {
+        "egress_proxy_url": "proxy.example:3128"
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [
+            "egress_proxy_url"
+          ],
+          "msg": "Value error, security.egress_proxy_url must use http or https"
+        }
+      ]
+    },
+    {
+      "model": "SecurityConfig",
+      "name": "a SOCKS egress proxy",
+      "kwargs": {
+        "egress_proxy_url": "socks5://proxy.example:1080"
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [
+            "egress_proxy_url"
+          ],
+          "msg": "Value error, security.egress_proxy_url must use http or https"
+        }
+      ]
+    },
+    {
+      "model": "SecurityConfig",
+      "name": "an egress proxy without a host",
+      "kwargs": {
+        "egress_proxy_url": "http://:3128"
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [
+            "egress_proxy_url"
+          ],
+          "msg": "Value error, security.egress_proxy_url must include a host"
+        }
+      ]
+    },
+    {
+      "model": "SecurityConfig",
+      "name": "an egress proxy with two at signs",
+      "kwargs": {
+        "egress_proxy_url": "http://ops:hunt@er2@proxy.example:3128"
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [
+            "egress_proxy_url"
+          ],
+          "msg": "Value error, security.egress_proxy_url must include a host"
+        }
+      ]
+    },
+    {
+      "model": "SecurityConfig",
+      "name": "an egress proxy without a port",
+      "kwargs": {
+        "egress_proxy_url": "http://proxy.example"
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [
+            "egress_proxy_url"
+          ],
+          "msg": "Value error, security.egress_proxy_url must include a port between 1 and 65535"
+        }
+      ]
+    },
+    {
+      "model": "SecurityConfig",
+      "name": "an egress proxy on port zero",
+      "kwargs": {
+        "egress_proxy_url": "http://proxy.example:0"
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [
+            "egress_proxy_url"
+          ],
+          "msg": "Value error, security.egress_proxy_url must include a port between 1 and 65535"
+        }
+      ]
+    },
+    {
+      "model": "SecurityConfig",
+      "name": "an egress proxy on a port past the last",
+      "kwargs": {
+        "egress_proxy_url": "http://proxy.example:65536"
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [
+            "egress_proxy_url"
+          ],
+          "msg": "Value error, security.egress_proxy_url must be http(s)://host:port with a valid port"
+        }
+      ]
+    },
+    {
+      "model": "SecurityConfig",
+      "name": "an egress proxy whose port is a password",
+      "kwargs": {
+        "egress_proxy_url": "http://ops:hunter2"
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [
+            "egress_proxy_url"
+          ],
+          "msg": "Value error, security.egress_proxy_url must be http(s)://host:port with a valid port"
+        }
+      ]
+    },
+    {
+      "model": "SecurityConfig",
+      "name": "an egress proxy with a path",
+      "kwargs": {
+        "egress_proxy_url": "http://proxy.example:3128/path"
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [
+            "egress_proxy_url"
+          ],
+          "msg": "Value error, security.egress_proxy_url must not have a path, a query or a fragment"
+        }
+      ]
+    },
+    {
+      "model": "SecurityConfig",
+      "name": "an egress proxy with an empty query",
+      "kwargs": {
+        "egress_proxy_url": "http://proxy.example:3128?"
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [
+            "egress_proxy_url"
+          ],
+          "msg": "Value error, security.egress_proxy_url must not have a path, a query or a fragment"
+        }
+      ]
+    },
+    {
+      "model": "SecurityConfig",
+      "name": "an egress proxy with an empty fragment",
+      "kwargs": {
+        "egress_proxy_url": "http://proxy.example:3128/#"
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [
+            "egress_proxy_url"
+          ],
+          "msg": "Value error, security.egress_proxy_url must not have a path, a query or a fragment"
+        }
+      ]
+    },
+    {
+      "model": "SecurityConfig",
+      "name": "an egress proxy with a line feed",
+      "kwargs": {
+        "egress_proxy_url": "http://proxy.example:3128\n"
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [
+            "egress_proxy_url"
+          ],
+          "msg": "Value error, security.egress_proxy_url must not contain spaces, control characters or backslashes"
+        }
+      ]
+    },
+    {
+      "model": "SecurityConfig",
+      "name": "an egress proxy with a backslash",
+      "kwargs": {
+        "egress_proxy_url": "http://ops:hunter2\\@proxy.example:3128"
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [
+            "egress_proxy_url"
+          ],
+          "msg": "Value error, security.egress_proxy_url must not contain spaces, control characters or backslashes"
+        }
+      ]
+    },
+    {
+      "model": "SecurityConfig",
+      "name": "an egress proxy at a metadata address",
+      "kwargs": {
+        "egress_proxy_url": "http://169.254.169.254:80"
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [
+            "egress_proxy_url"
+          ],
+          "msg": "Value error, security.egress_proxy_url host is not allowed"
+        }
+      ]
+    },
+    {
+      "model": "SecurityConfig",
+      "name": "an egress proxy at a mapped metadata address",
+      "kwargs": {
+        "egress_proxy_url": "http://[::ffff:169.254.169.254]:80"
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [
+            "egress_proxy_url"
+          ],
+          "msg": "Value error, security.egress_proxy_url host is not allowed"
+        }
+      ]
+    },
+    {
+      "model": "SecurityConfig",
+      "name": "an egress proxy at the metadata name",
+      "kwargs": {
+        "egress_proxy_url": "http://metadata.google.internal:80"
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [
+            "egress_proxy_url"
+          ],
+          "msg": "Value error, security.egress_proxy_url host is not allowed"
+        }
+      ]
+    },
+    {
+      "model": "SecurityConfig",
+      "name": "an egress proxy at a metadata address as a number",
+      "kwargs": {
+        "egress_proxy_url": "http://2852039166:80"
+      },
+      "errors": [
+        {
+          "type": "value_error",
+          "loc": [
+            "egress_proxy_url"
+          ],
+          "msg": "Value error, security.egress_proxy_url host is not allowed"
+        }
+      ]
+    },
+    {
+      "model": "SecurityConfig",
+      "name": "an egress proxy that is not a string",
+      "kwargs": {
+        "egress_proxy_url": 3128
+      },
+      "errors": [
+        {
+          "type": "string_type",
+          "loc": [
+            "egress_proxy_url"
           ],
           "msg": "Input should be a valid string"
         }
@@ -3988,7 +4411,8 @@
           "permissions_policy": null,
           "block_private_connector_targets": false,
           "metrics_require_auth": false,
-          "default_session_visibility": "public"
+          "default_session_visibility": "public",
+          "egress_proxy_url": null
         },
         "tunnel": {
           "token_ttl_s": 3600,
@@ -4198,7 +4622,8 @@
           "permissions_policy": null,
           "block_private_connector_targets": false,
           "metrics_require_auth": false,
-          "default_session_visibility": "public"
+          "default_session_visibility": "public",
+          "egress_proxy_url": null
         },
         "tunnel": {
           "token_ttl_s": 3600,
@@ -4408,7 +4833,8 @@
           "permissions_policy": null,
           "block_private_connector_targets": false,
           "metrics_require_auth": false,
-          "default_session_visibility": "public"
+          "default_session_visibility": "public",
+          "egress_proxy_url": null
         },
         "tunnel": {
           "token_ttl_s": 3600,
@@ -4603,7 +5029,8 @@
           "permissions_policy": null,
           "block_private_connector_targets": false,
           "metrics_require_auth": false,
-          "default_session_visibility": "public"
+          "default_session_visibility": "public",
+          "egress_proxy_url": null
         },
         "tunnel": {
           "token_ttl_s": 3600,
@@ -4798,7 +5225,8 @@
           "permissions_policy": null,
           "block_private_connector_targets": false,
           "metrics_require_auth": false,
-          "default_session_visibility": "public"
+          "default_session_visibility": "public",
+          "egress_proxy_url": null
         },
         "tunnel": {
           "token_ttl_s": 3600,
@@ -4993,7 +5421,8 @@
           "permissions_policy": null,
           "block_private_connector_targets": false,
           "metrics_require_auth": false,
-          "default_session_visibility": "public"
+          "default_session_visibility": "public",
+          "egress_proxy_url": null
         },
         "tunnel": {
           "token_ttl_s": 3600,
@@ -5188,7 +5617,8 @@
           "permissions_policy": null,
           "block_private_connector_targets": false,
           "metrics_require_auth": false,
-          "default_session_visibility": "public"
+          "default_session_visibility": "public",
+          "egress_proxy_url": null
         },
         "tunnel": {
           "token_ttl_s": 3600,
@@ -5383,7 +5813,8 @@
           "permissions_policy": null,
           "block_private_connector_targets": false,
           "metrics_require_auth": false,
-          "default_session_visibility": "public"
+          "default_session_visibility": "public",
+          "egress_proxy_url": null
         },
         "tunnel": {
           "token_ttl_s": 3600,
@@ -5785,7 +6216,8 @@
           "permissions_policy": null,
           "block_private_connector_targets": false,
           "metrics_require_auth": false,
-          "default_session_visibility": "public"
+          "default_session_visibility": "public",
+          "egress_proxy_url": null
         },
         "tunnel": {
           "token_ttl_s": 120,
@@ -6022,7 +6454,8 @@
           "permissions_policy": null,
           "block_private_connector_targets": false,
           "metrics_require_auth": false,
-          "default_session_visibility": "public"
+          "default_session_visibility": "public",
+          "egress_proxy_url": null
         },
         "tunnel": {
           "token_ttl_s": 3600,

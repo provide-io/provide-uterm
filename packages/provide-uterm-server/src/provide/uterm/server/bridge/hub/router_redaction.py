@@ -74,4 +74,24 @@ def _redact_frame_fields(msg: dict[str, Any], redactor: StreamRedactor) -> dict[
     return msg
 
 
-__all__ = ["_redact_frame_fields", "_redact_value"]
+# Events that carry what the terminal showed, or somebody's words about it.
+CONTENT_EVENT_TYPES = frozenset({"term", "snapshot", "analysis", "annotation"})
+
+
+def redact_event(event: dict[str, Any], redactor: StreamRedactor) -> dict[str, Any]:
+    """Return *event* with its content redacted, as the frame it records would be.
+
+    An ``annotation`` has no fixed content field, so every string in it is.
+    Other event types carry no terminal content and are returned unchanged.
+    """
+    kind = event["type"]
+    if kind not in CONTENT_EVENT_TYPES:
+        return event
+    data = event["data"]
+    if kind == "annotation":
+        return {**event, "data": _redact_value(data, redactor)}
+    redacted = _redact_frame_fields({**data, "type": kind}, redactor)
+    return {**event, "data": {name: redacted[name] for name in redacted if name in data}}
+
+
+__all__ = ["CONTENT_EVENT_TYPES", "_redact_frame_fields", "_redact_value", "redact_event"]

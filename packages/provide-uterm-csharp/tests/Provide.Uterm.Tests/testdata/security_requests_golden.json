@@ -1,4 +1,314 @@
 {
+  "cloudflare_tunnel": [
+    {
+      "body": "{\"tags\": [\"ops\"]}",
+      "error": null,
+      "name": "an object",
+      "status": 200,
+      "tags": [
+        "ops"
+      ]
+    },
+    {
+      "body": "",
+      "error": null,
+      "name": "nothing",
+      "status": 200,
+      "tags": []
+    },
+    {
+      "body": "{",
+      "error": null,
+      "name": "not JSON",
+      "status": 200,
+      "tags": []
+    },
+    {
+      "body": "[]",
+      "error": "request body must be a JSON object",
+      "name": "a list",
+      "status": 422,
+      "tags": null
+    },
+    {
+      "body": "null",
+      "error": "request body must be a JSON object",
+      "name": "null",
+      "status": 422,
+      "tags": null
+    },
+    {
+      "body": "\"x\"",
+      "error": "request body must be a JSON object",
+      "name": "text",
+      "status": 422,
+      "tags": null
+    },
+    {
+      "body": "5",
+      "error": "request body must be a JSON object",
+      "name": "a number",
+      "status": 422,
+      "tags": null
+    },
+    {
+      "body": "{\"tags\": null}",
+      "error": "tags must be a list of strings",
+      "name": "tags that are null",
+      "status": 422,
+      "tags": null
+    },
+    {
+      "body": "{\"tags\": \"ops\"}",
+      "error": "tags must be a list of strings",
+      "name": "tags that are text",
+      "status": 422,
+      "tags": null
+    },
+    {
+      "body": "{\"tags\": 5}",
+      "error": "tags must be a list of strings",
+      "name": "tags that are a number",
+      "status": 422,
+      "tags": null
+    },
+    {
+      "body": "{\"tags\": [1]}",
+      "error": "tags must be a list of strings",
+      "name": "tags that are a list of numbers",
+      "status": 422,
+      "tags": null
+    }
+  ],
+  "hijack_send_policy": [
+    {
+      "name": "allowed",
+      "steps": [
+        {
+          "action": "send",
+          "answer": {
+            "ok": true,
+            "sent": "ls\r"
+          },
+          "keys": "ls\r",
+          "status": 200,
+          "typed": "ls\r"
+        }
+      ]
+    },
+    {
+      "name": "denied",
+      "steps": [
+        {
+          "action": "send",
+          "answer": {
+            "error": "Command part blocked by policy: rm -rf /\n"
+          },
+          "keys": "rm -rf /\n",
+          "status": 403,
+          "typed": ""
+        },
+        {
+          "action": "send",
+          "answer": {
+            "ok": true,
+            "sent": "ls\n"
+          },
+          "keys": "ls\n",
+          "status": 200,
+          "typed": "ls\n"
+        }
+      ]
+    },
+    {
+      "name": "one part of it denied",
+      "steps": [
+        {
+          "action": "send",
+          "answer": {
+            "error": "Command part blocked by policy: rm x"
+          },
+          "keys": "ls; rm x\n",
+          "status": 403,
+          "typed": ""
+        }
+      ]
+    },
+    {
+      "name": "denied before the line is complete",
+      "steps": [
+        {
+          "action": "send",
+          "answer": {
+            "error": "Command part blocked by policy: rm"
+          },
+          "keys": "rm",
+          "status": 403,
+          "typed": ""
+        }
+      ]
+    },
+    {
+      "name": "a command in pieces",
+      "steps": [
+        {
+          "action": "send",
+          "answer": {
+            "ok": false,
+            "status": "buffered"
+          },
+          "keys": "r",
+          "status": 202,
+          "typed": ""
+        },
+        {
+          "action": "send",
+          "answer": {
+            "ok": false,
+            "status": "buffered"
+          },
+          "keys": "m",
+          "status": 202,
+          "typed": ""
+        },
+        {
+          "action": "send",
+          "answer": {
+            "error": "Command part blocked by policy: rm x\n"
+          },
+          "keys": " x\n",
+          "status": 403,
+          "typed": ""
+        },
+        {
+          "action": "send",
+          "answer": {
+            "ok": false,
+            "status": "buffered"
+          },
+          "keys": "l",
+          "status": 202,
+          "typed": ""
+        },
+        {
+          "action": "send",
+          "answer": {
+            "ok": true,
+            "sent": "ls\n"
+          },
+          "keys": "s\n",
+          "status": 200,
+          "typed": "ls\n"
+        }
+      ]
+    },
+    {
+      "name": "approved",
+      "steps": [
+        {
+          "action": "send",
+          "answer": {
+            "ok": false,
+            "status": "approval_required"
+          },
+          "keys": "ls; sudo id\n",
+          "status": 202,
+          "typed": ""
+        },
+        {
+          "action": "send",
+          "answer": {
+            "error": "Earlier input is waiting for approval."
+          },
+          "keys": "ls\n",
+          "status": 409,
+          "typed": ""
+        },
+        {
+          "action": "approve",
+          "delivered": true,
+          "detail": null,
+          "typed": "ls; sudo id\n"
+        },
+        {
+          "action": "send",
+          "answer": {
+            "ok": true,
+            "sent": "ls\n"
+          },
+          "keys": "ls\n",
+          "status": 200,
+          "typed": "ls; sudo id\nls\n"
+        }
+      ]
+    },
+    {
+      "name": "rejected",
+      "steps": [
+        {
+          "action": "send",
+          "answer": {
+            "ok": false,
+            "status": "approval_required"
+          },
+          "keys": "sudo id\n",
+          "status": 202,
+          "typed": ""
+        },
+        {
+          "action": "reject",
+          "delivered": true,
+          "detail": null,
+          "typed": ""
+        },
+        {
+          "action": "send",
+          "answer": {
+            "ok": true,
+            "sent": "ls\n"
+          },
+          "keys": "ls\n",
+          "status": 200,
+          "typed": "ls\n"
+        }
+      ]
+    },
+    {
+      "name": "approved for a lease that is gone",
+      "steps": [
+        {
+          "action": "send",
+          "answer": {
+            "ok": false,
+            "status": "approval_required"
+          },
+          "keys": "sudo id\n",
+          "status": 202,
+          "typed": ""
+        },
+        {
+          "action": "retake",
+          "typed": ""
+        },
+        {
+          "action": "approve",
+          "delivered": false,
+          "detail": "invalid_owner",
+          "typed": ""
+        },
+        {
+          "action": "send",
+          "answer": {
+            "ok": true,
+            "sent": "ls\n"
+          },
+          "keys": "ls\n",
+          "status": 200,
+          "typed": "ls\n"
+        }
+      ]
+    }
+  ],
   "quick_connect": [
     {
       "connector_config": {
@@ -486,6 +796,345 @@
       "sessions": [
         "s1"
       ],
+      "status": 200
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"connector_config\": null}",
+      "detail": "connector_config must be an object",
+      "method": "POST",
+      "name": "a connector config that is null",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"connector_config\": null}",
+      "detail": "connector_config must be an object",
+      "method": "PATCH",
+      "name": "a connector config changed to null",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"connector_config\": [[\"host\", \"x\"]]}",
+      "detail": "connector_config must be an object",
+      "method": "POST",
+      "name": "a connector config that is a list of pairs",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"connector_config\": [[\"host\", \"x\"]]}",
+      "detail": "connector_config must be an object",
+      "method": "PATCH",
+      "name": "a connector config changed to a list of pairs",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"connector_config\": \"x\"}",
+      "detail": "connector_config must be an object",
+      "method": "POST",
+      "name": "a connector config that is text",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"connector_config\": \"x\"}",
+      "detail": "connector_config must be an object",
+      "method": "PATCH",
+      "name": "a connector config changed to text",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"tags\": null}",
+      "detail": "tags must be a list of strings",
+      "method": "POST",
+      "name": "tags that are null",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"tags\": null}",
+      "detail": "tags must be a list of strings",
+      "method": "PATCH",
+      "name": "tags changed to null",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"tags\": \"ops\"}",
+      "detail": "tags must be a list of strings",
+      "method": "POST",
+      "name": "tags that are text",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"tags\": \"ops\"}",
+      "detail": "tags must be a list of strings",
+      "method": "PATCH",
+      "name": "tags changed to text",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"tags\": [1]}",
+      "detail": "tags must be a list of strings",
+      "method": "POST",
+      "name": "tags that are a list of numbers",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"tags\": [1]}",
+      "detail": "tags must be a list of strings",
+      "method": "PATCH",
+      "name": "tags changed to a list of numbers",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"tags\": {\"ops\": 1}}",
+      "detail": "tags must be a list of strings",
+      "method": "POST",
+      "name": "tags that are an object",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"tags\": {\"ops\": 1}}",
+      "detail": "tags must be a list of strings",
+      "method": "PATCH",
+      "name": "tags changed to an object",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"older_than_s\": NaN}}",
+      "detail": "older_than_s must be a finite number",
+      "method": "DELETE",
+      "name": "a bulk delete by an age that is NaN",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"older_than_s\": \"nan\"}}",
+      "detail": "older_than_s must be a finite number",
+      "method": "DELETE",
+      "name": "a bulk delete by an age that is NaN as text",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"older_than_s\": Infinity}}",
+      "detail": "older_than_s must be a finite number",
+      "method": "DELETE",
+      "name": "a bulk delete by an age that is infinite",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"older_than_s\": 1e999}}",
+      "detail": "older_than_s must be a finite number",
+      "method": "DELETE",
+      "name": "a bulk delete by an age that is past the largest double",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"older_than_s\": \"old\"}}",
+      "detail": "older_than_s must be a finite number",
+      "method": "DELETE",
+      "name": "a bulk delete by an age that is in words",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"older_than_s\": [60]}}",
+      "detail": "older_than_s must be a finite number",
+      "method": "DELETE",
+      "name": "a bulk delete by an age that is a list",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"filter\": {\"older_than_s\": true}}",
+      "detail": "older_than_s must be a finite number",
+      "method": "DELETE",
+      "name": "a bulk delete by an age that is a boolean",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": null}",
+      "detail": "worker_ids must be a list of strings",
+      "method": "POST",
+      "name": "fan-out members that are null",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": \"s1\"}",
+      "detail": "worker_ids must be a list of strings",
+      "method": "POST",
+      "name": "fan-out members that are text",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": {\"s1\": 1}}",
+      "detail": "worker_ids must be a list of strings",
+      "method": "POST",
+      "name": "fan-out members that are an object",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [1]}",
+      "detail": "worker_ids must be a list of strings",
+      "method": "POST",
+      "name": "fan-out members that are a list of numbers",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"worker_ids\": [[\"s1\"]]}",
+      "detail": "worker_ids must be a list of strings",
+      "method": "POST",
+      "name": "fan-out members that are a list of lists",
+      "path": "/api/fanout/groups",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": null}",
+      "detail": "data must be a string",
+      "method": "POST",
+      "name": "fan-out input that is null",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": 5}",
+      "detail": "data must be a string",
+      "method": "POST",
+      "name": "fan-out input that is a number",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": [\"ls\"]}",
+      "detail": "data must be a string",
+      "method": "POST",
+      "name": "fan-out input that is a list",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"data\": \"ls\"}",
+      "detail": null,
+      "method": "POST",
+      "name": "fan-out input that is text",
+      "path": "/api/fanout/groups/{group}/send",
+      "sessions": [
+        "s1"
+      ],
+      "status": 200
+    },
+    {
+      "body": "{\"filter\": {\"older_than_s\": \"60\"}}",
+      "detail": null,
+      "method": "DELETE",
+      "name": "a bulk delete by an age that is a number as text",
+      "path": "/api/sessions",
+      "sessions": [],
       "status": 200
     }
   ]

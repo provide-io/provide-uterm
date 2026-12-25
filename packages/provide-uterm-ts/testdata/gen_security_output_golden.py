@@ -14,6 +14,13 @@
   answers with. Holding the lease does not exempt its holder: ``stored`` goes
   through the output policy for ``role``, and ``prompt_id`` is read from what
   is left (``snapshot`` and ``prompt_id`` are the answer's own fields).
+* ``event_readers``: what a reader of each role gets of the session's events
+  ``published``, from any reader: the event ring, the long-poll, the SSE stream,
+  ``GET /worker/{id}/hijack/{hid}/events``, and a session webhook, which reads as
+  whoever registered it. ``pattern`` filters what the reader is shown, never
+  what is stored, or it would tell what the policy hides.
+* ``recording_reads``: the events each way to read a running session's recording
+  shows right after ``note`` was recorded, before the recorder's own flush.
 * ``page_bootstrap``: the script element a page carries its data in, for a
   session called ``title``. No ``<`` survives in ``element`` between its tags.
 
@@ -29,6 +36,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -37,11 +45,15 @@ from unittest import mock
 from fastapi import Request
 
 from provide.uterm.control_channel import ControlFrameDecoder
-from provide.uterm.server.bridge.hub import TermHub
+from provide.uterm.recording import LocalFileRecordingStore
+from provide.uterm.server.bridge.hub import EventBus, TermHub
 from provide.uterm.server.bridge.hub.ext import RedactionRule
 from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.bridge.routes.rest import _hijack_snapshot
+from provide.uterm.server.models import RecordingConfig, SessionDefinition
+from provide.uterm.server.registry import SessionRegistry
 from provide.uterm.server.ui import _bootstrap_tag
+from provide.uterm.session_logger import SessionLogger
 
 OUT = Path(__file__).with_name("security_output_golden.json")
 
@@ -134,10 +146,86 @@ async def _hijack_case(
     }
 
 
+PUBLISHED: list[tuple[str, dict[str, Any]]] = [
+    ("term", {"data": "code SECRET-1"}),
+    (
+        "snapshot",
+        {
+            "screen": "code SECRET-1",
+            "raw_tail": "code SECRET-1",
+            "prompt_detected": {"prompt_id": "login", "matched": "SECRET-1"},
+        },
+    ),
+    ("analysis", {"formatted": "saw SECRET-1", "raw": {"found": ["SECRET-1"]}}),
+    ("annotation", {"text": "SECRET-1 is shown", "level": 2}),
+    ("hijack_step", {"owner": "alice"}),
+]
+READERS: list[tuple[str, str, bool, str | None]] = [
+    ("a viewer", "viewer", True, None),
+    ("an operator", "operator", True, None),
+    ("no policy", "viewer", False, None),
+    ("a viewer's pattern matches what is hidden", "viewer", True, "SECRET"),
+    ("a viewer's pattern matches the replacement", "viewer", True, "hidden"),
+    ("an operator's pattern matches what is shown", "operator", True, "SECRET"),
+]
+
+
+async def _event_case(name: str, role: str, governed: bool, pattern: str | None) -> dict[str, Any]:
+    policy = VIEWER_POLICY if governed else None
+    hub = TermHub(output_policy_gate=None if policy is None else _Policy(policy), event_bus=EventBus())
+    await hub.register_worker("w1", mock.AsyncMock())
+    reader = Request(
+        {
+            "type": "http",
+            "state": {"uterm_principal": Principal(subject_id="alice", roles=frozenset({role}), scopes=frozenset())},
+        }
+    )
+    registry = SessionRegistry([], hub=hub, public_base_url="", recording=RecordingConfig())
+    watching = asyncio.ensure_future(registry.watch_session_events("w1", pattern=pattern, recipient=reader))
+    while not hub.event_bus.subscriber_count("w1"):
+        await asyncio.sleep(0)
+    for kind, data in PUBLISHED:
+        if kind == "snapshot":
+            await hub.commit_snapshot_event("w1", {"type": kind, **data})
+        else:
+            await hub.append_event("w1", kind, data)
+    hub.event_bus.close_worker("w1")
+    seen = [{"type": event["type"], "data": event["data"]} for event in (await watching)["events"]]
+    ring = await registry.events("w1", recipient=reader)
+    if pattern is None and seen != [{"type": event["type"], "data": event["data"]} for event in ring]:
+        raise AssertionError(f"{name}: the ring and the bus disagree")
+    return {"name": name, "role": role, "policy": policy, "pattern": pattern, "seen": seen}
+
+
+async def _recording_case(read: str) -> dict[str, Any]:
+    with tempfile.TemporaryDirectory() as directory:
+        store = LocalFileRecordingStore(Path(directory))
+        session = SessionDefinition(session_id="s1", display_name="s1", connector_type="shell")
+        registry = SessionRegistry(
+            [session], hub=TermHub(), public_base_url="", recording=RecordingConfig(), recording_store=store
+        )
+        recorder = SessionLogger(store)
+        registry._runtime_for(session)._logger = recorder
+        await recorder.start("s1")
+        await recorder.log_event("note", {})
+        if read == "download":
+            path = await registry.recording_path("s1")
+            shown = [json.loads(line) for line in path.read_text().splitlines()] if path else []
+        else:
+            shown = await registry.recording_entries("s1")
+        await recorder.stop()
+    return {"read": read, "events": [entry["event"] for entry in shown]}
+
+
 def main() -> None:
     corpus = {
         "startup_window": [asyncio.run(_startup_case(*case)) for case in STARTUP_CASES],
         "hijack_snapshot": [asyncio.run(_hijack_case(*case)) for case in HIJACK_CASES],
+        "event_readers": {
+            "published": [{"type": kind, "data": data} for kind, data in PUBLISHED],
+            "cases": [asyncio.run(_event_case(*case)) for case in READERS],
+        },
+        "recording_reads": [asyncio.run(_recording_case(read)) for read in ("entries", "download")],
         "page_bootstrap": [{"title": title, "element": _bootstrap_tag({"title": title})} for title in TITLES],
     }
     OUT.write_text(json.dumps(corpus, indent=2, sort_keys=True) + "\n", encoding="utf-8")

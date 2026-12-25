@@ -1,4 +1,1377 @@
 {
+  "egress_proxy": {
+    "cases": [
+      {
+        "addresses": [
+          "93.184.216.34"
+        ],
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "https://hook.example/in"
+      },
+      {
+        "addresses": [
+          "93.184.216.34"
+        ],
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "https://hook.example/in"
+      },
+      {
+        "addresses": [
+          "93.184.216.34"
+        ],
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "https://hook.example/in"
+      },
+      {
+        "authority": "hook.example:443",
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "CONNECT",
+        "target": "https://hook.example/in"
+      },
+      {
+        "authority": "hook.example:443",
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "CONNECT",
+        "target": "https://hook.example/in"
+      },
+      {
+        "authority": "hook.example:443",
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "CONNECT",
+        "target": "https://hook.example/in"
+      },
+      {
+        "addresses": [
+          "93.184.216.34"
+        ],
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "https://hook.example:8443/in"
+      },
+      {
+        "addresses": [
+          "93.184.216.34"
+        ],
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "https://hook.example:8443/in"
+      },
+      {
+        "addresses": [
+          "93.184.216.34"
+        ],
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "https://hook.example:8443/in"
+      },
+      {
+        "authority": "hook.example:8443",
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "CONNECT",
+        "target": "https://hook.example:8443/in"
+      },
+      {
+        "authority": "hook.example:8443",
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "CONNECT",
+        "target": "https://hook.example:8443/in"
+      },
+      {
+        "authority": "hook.example:8443",
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "CONNECT",
+        "target": "https://hook.example:8443/in"
+      },
+      {
+        "addresses": [
+          "93.184.216.34"
+        ],
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "https://HOOK.example/in"
+      },
+      {
+        "addresses": [
+          "93.184.216.34"
+        ],
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "https://HOOK.example/in"
+      },
+      {
+        "addresses": [
+          "93.184.216.34"
+        ],
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "https://HOOK.example/in"
+      },
+      {
+        "authority": "hook.example:443",
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "CONNECT",
+        "target": "https://HOOK.example/in"
+      },
+      {
+        "authority": "hook.example:443",
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "CONNECT",
+        "target": "https://HOOK.example/in"
+      },
+      {
+        "authority": "hook.example:443",
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "CONNECT",
+        "target": "https://HOOK.example/in"
+      },
+      {
+        "addresses": [
+          "93.184.216.34"
+        ],
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "http://hook.example/in"
+      },
+      {
+        "addresses": [
+          "93.184.216.34"
+        ],
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "http://hook.example/in"
+      },
+      {
+        "addresses": [
+          "93.184.216.34"
+        ],
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "http://hook.example/in"
+      },
+      {
+        "authority": "hook.example",
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "absolute-form",
+        "target": "http://hook.example/in"
+      },
+      {
+        "authority": "hook.example",
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "absolute-form",
+        "target": "http://hook.example/in"
+      },
+      {
+        "authority": "hook.example",
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "absolute-form",
+        "target": "http://hook.example/in"
+      },
+      {
+        "addresses": [
+          "93.184.216.34"
+        ],
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "http://hook.example:8080/in"
+      },
+      {
+        "addresses": [
+          "93.184.216.34"
+        ],
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "http://hook.example:8080/in"
+      },
+      {
+        "addresses": [
+          "93.184.216.34"
+        ],
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "http://hook.example:8080/in"
+      },
+      {
+        "authority": "hook.example:8080",
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "absolute-form",
+        "target": "http://hook.example:8080/in"
+      },
+      {
+        "authority": "hook.example:8080",
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "absolute-form",
+        "target": "http://hook.example:8080/in"
+      },
+      {
+        "authority": "hook.example:8080",
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "absolute-form",
+        "target": "http://hook.example:8080/in"
+      },
+      {
+        "addresses": [
+          "2606:2800:220:1::1"
+        ],
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "http://[2606:2800:220:1::1]:8080/in"
+      },
+      {
+        "addresses": [
+          "2606:2800:220:1::1"
+        ],
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "http://[2606:2800:220:1::1]:8080/in"
+      },
+      {
+        "addresses": [
+          "2606:2800:220:1::1"
+        ],
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "http://[2606:2800:220:1::1]:8080/in"
+      },
+      {
+        "authority": "[2606:2800:220:1::1]:8080",
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "absolute-form",
+        "target": "http://[2606:2800:220:1::1]:8080/in"
+      },
+      {
+        "authority": "[2606:2800:220:1::1]:8080",
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "absolute-form",
+        "target": "http://[2606:2800:220:1::1]:8080/in"
+      },
+      {
+        "authority": "[2606:2800:220:1::1]:8080",
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "absolute-form",
+        "target": "http://[2606:2800:220:1::1]:8080/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://internal.example/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://internal.example/in"
+      },
+      {
+        "addresses": [
+          "10.0.0.1"
+        ],
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "https://internal.example/in"
+      },
+      {
+        "authority": "internal.example:443",
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "CONNECT",
+        "target": "https://internal.example/in"
+      },
+      {
+        "authority": "internal.example:443",
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "CONNECT",
+        "target": "https://internal.example/in"
+      },
+      {
+        "authority": "internal.example:443",
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "CONNECT",
+        "target": "https://internal.example/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://metadata.example/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://metadata.example/in"
+      },
+      {
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://metadata.example/in"
+      },
+      {
+        "authority": "metadata.example:443",
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "CONNECT",
+        "target": "https://metadata.example/in"
+      },
+      {
+        "authority": "metadata.example:443",
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "CONNECT",
+        "target": "https://metadata.example/in"
+      },
+      {
+        "authority": "metadata.example:443",
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "CONNECT",
+        "target": "https://metadata.example/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://unknown.example/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://unknown.example/in"
+      },
+      {
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://unknown.example/in"
+      },
+      {
+        "authority": "unknown.example:443",
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "CONNECT",
+        "target": "https://unknown.example/in"
+      },
+      {
+        "authority": "unknown.example:443",
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "CONNECT",
+        "target": "https://unknown.example/in"
+      },
+      {
+        "authority": "unknown.example:443",
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "CONNECT",
+        "target": "https://unknown.example/in"
+      },
+      {
+        "addresses": [
+          "93.184.216.34"
+        ],
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "https://93.184.216.34/in"
+      },
+      {
+        "addresses": [
+          "93.184.216.34"
+        ],
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "https://93.184.216.34/in"
+      },
+      {
+        "addresses": [
+          "93.184.216.34"
+        ],
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "https://93.184.216.34/in"
+      },
+      {
+        "authority": "93.184.216.34:443",
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "CONNECT",
+        "target": "https://93.184.216.34/in"
+      },
+      {
+        "authority": "93.184.216.34:443",
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "CONNECT",
+        "target": "https://93.184.216.34/in"
+      },
+      {
+        "authority": "93.184.216.34:443",
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "CONNECT",
+        "target": "https://93.184.216.34/in"
+      },
+      {
+        "addresses": [
+          "2606:2800:220:1::1"
+        ],
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "https://[2606:2800:220:1::1]/in"
+      },
+      {
+        "addresses": [
+          "2606:2800:220:1::1"
+        ],
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "https://[2606:2800:220:1::1]/in"
+      },
+      {
+        "addresses": [
+          "2606:2800:220:1::1"
+        ],
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "https://[2606:2800:220:1::1]/in"
+      },
+      {
+        "authority": "[2606:2800:220:1::1]:443",
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "CONNECT",
+        "target": "https://[2606:2800:220:1::1]/in"
+      },
+      {
+        "authority": "[2606:2800:220:1::1]:443",
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "CONNECT",
+        "target": "https://[2606:2800:220:1::1]/in"
+      },
+      {
+        "authority": "[2606:2800:220:1::1]:443",
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "CONNECT",
+        "target": "https://[2606:2800:220:1::1]/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://10.0.0.1/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://10.0.0.1/in"
+      },
+      {
+        "addresses": [
+          "10.0.0.1"
+        ],
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "https://10.0.0.1/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://10.0.0.1/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://10.0.0.1/in"
+      },
+      {
+        "authority": "10.0.0.1:443",
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "CONNECT",
+        "target": "https://10.0.0.1/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://[::ffff:10.0.0.1]/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://[::ffff:10.0.0.1]/in"
+      },
+      {
+        "addresses": [
+          "::ffff:10.0.0.1"
+        ],
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "https://[::ffff:10.0.0.1]/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://[::ffff:10.0.0.1]/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://[::ffff:10.0.0.1]/in"
+      },
+      {
+        "authority": "[::ffff:10.0.0.1]:443",
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "proxy",
+        "proxy": "http://proxy.example:3128",
+        "request": "CONNECT",
+        "target": "https://[::ffff:10.0.0.1]/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://169.254.169.254/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://169.254.169.254/in"
+      },
+      {
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://169.254.169.254/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://169.254.169.254/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://169.254.169.254/in"
+      },
+      {
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://169.254.169.254/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://169.254.169.254./in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://169.254.169.254./in"
+      },
+      {
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://169.254.169.254./in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://169.254.169.254./in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://169.254.169.254./in"
+      },
+      {
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://169.254.169.254./in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://[::ffff:169.254.169.254]/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://[::ffff:169.254.169.254]/in"
+      },
+      {
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://[::ffff:169.254.169.254]/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://[::ffff:169.254.169.254]/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://[::ffff:169.254.169.254]/in"
+      },
+      {
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://[::ffff:169.254.169.254]/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://[64:ff9b::169.254.169.254]/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://[64:ff9b::169.254.169.254]/in"
+      },
+      {
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://[64:ff9b::169.254.169.254]/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://[64:ff9b::169.254.169.254]/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://[64:ff9b::169.254.169.254]/in"
+      },
+      {
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://[64:ff9b::169.254.169.254]/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://[fd00:ec2::254%251]/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://[fd00:ec2::254%251]/in"
+      },
+      {
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://[fd00:ec2::254%251]/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://[fd00:ec2::254%251]/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://[fd00:ec2::254%251]/in"
+      },
+      {
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://[fd00:ec2::254%251]/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://metadata.google.internal/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://metadata.google.internal/in"
+      },
+      {
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://metadata.google.internal/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://metadata.google.internal/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://metadata.google.internal/in"
+      },
+      {
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://metadata.google.internal/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://2852039166/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://2852039166/in"
+      },
+      {
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://2852039166/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://2852039166/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://2852039166/in"
+      },
+      {
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://2852039166/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://0xa9fea9fe/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://0xa9fea9fe/in"
+      },
+      {
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://0xa9fea9fe/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://0xa9fea9fe/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://0xa9fea9fe/in"
+      },
+      {
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://0xa9fea9fe/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://169.254.43518/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://169.254.43518/in"
+      },
+      {
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "https://169.254.43518/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://169.254.43518/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://169.254.43518/in"
+      },
+      {
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "https://169.254.43518/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "http://localhost:9000/in"
+      },
+      {
+        "addresses": [
+          "127.0.0.1",
+          "::1"
+        ],
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "http://localhost:9000/in"
+      },
+      {
+        "addresses": [
+          "127.0.0.1",
+          "::1"
+        ],
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "http://localhost:9000/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "http://localhost:9000/in"
+      },
+      {
+        "addresses": [
+          "127.0.0.1",
+          "::1"
+        ],
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": "http://proxy.example:3128",
+        "target": "http://localhost:9000/in"
+      },
+      {
+        "addresses": [
+          "127.0.0.1",
+          "::1"
+        ],
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": "http://proxy.example:3128",
+        "target": "http://localhost:9000/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "http://app.localhost:9000/in"
+      },
+      {
+        "addresses": [
+          "127.0.0.1",
+          "::1"
+        ],
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "http://app.localhost:9000/in"
+      },
+      {
+        "addresses": [
+          "127.0.0.1",
+          "::1"
+        ],
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "http://app.localhost:9000/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "http://app.localhost:9000/in"
+      },
+      {
+        "addresses": [
+          "127.0.0.1",
+          "::1"
+        ],
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": "http://proxy.example:3128",
+        "target": "http://app.localhost:9000/in"
+      },
+      {
+        "addresses": [
+          "127.0.0.1",
+          "::1"
+        ],
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": "http://proxy.example:3128",
+        "target": "http://app.localhost:9000/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "http://127.0.0.1:9000/in"
+      },
+      {
+        "addresses": [
+          "127.0.0.1"
+        ],
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "http://127.0.0.1:9000/in"
+      },
+      {
+        "addresses": [
+          "127.0.0.1"
+        ],
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "http://127.0.0.1:9000/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "http://127.0.0.1:9000/in"
+      },
+      {
+        "addresses": [
+          "127.0.0.1"
+        ],
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": "http://proxy.example:3128",
+        "target": "http://127.0.0.1:9000/in"
+      },
+      {
+        "addresses": [
+          "127.0.0.1"
+        ],
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": "http://proxy.example:3128",
+        "target": "http://127.0.0.1:9000/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "http://[::1]:9000/in"
+      },
+      {
+        "addresses": [
+          "::1"
+        ],
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "http://[::1]:9000/in"
+      },
+      {
+        "addresses": [
+          "::1"
+        ],
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "http://[::1]:9000/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "http://[::1]:9000/in"
+      },
+      {
+        "addresses": [
+          "::1"
+        ],
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": "http://proxy.example:3128",
+        "target": "http://[::1]:9000/in"
+      },
+      {
+        "addresses": [
+          "::1"
+        ],
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": "http://proxy.example:3128",
+        "target": "http://[::1]:9000/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "http://0.0.0.0:9000/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": null,
+        "target": "http://0.0.0.0:9000/in"
+      },
+      {
+        "addresses": [
+          "0.0.0.0"
+        ],
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": null,
+        "target": "http://0.0.0.0:9000/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": false,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "http://0.0.0.0:9000/in"
+      },
+      {
+        "kind": "session",
+        "loopback_permitted": true,
+        "outcome": "refused",
+        "proxy": "http://proxy.example:3128",
+        "target": "http://0.0.0.0:9000/in"
+      },
+      {
+        "addresses": [
+          "0.0.0.0"
+        ],
+        "kind": "operator",
+        "loopback_permitted": true,
+        "outcome": "direct",
+        "proxy": "http://proxy.example:3128",
+        "target": "http://0.0.0.0:9000/in"
+      }
+    ],
+    "resolver": {
+      "app.localhost": [
+        "127.0.0.1",
+        "::1"
+      ],
+      "hook.example": [
+        "93.184.216.34"
+      ],
+      "internal.example": [
+        "10.0.0.1"
+      ],
+      "localhost": [
+        "127.0.0.1",
+        "::1"
+      ],
+      "metadata.example": [
+        "169.254.169.254"
+      ],
+      "proxy.example": [
+        "10.9.9.9"
+      ]
+    }
+  },
   "egress_zone_ids": [
     {
       "address": "fd00:ec2::254",
@@ -44,6 +1417,251 @@
       "address": "2001:4860:4860::8888%1",
       "permissive_blocked": false,
       "strict_blocked": false
+    }
+  ],
+  "gui_attach": [
+    {
+      "block_private": false,
+      "dialled": [
+        "93.184.216.34:5900"
+      ],
+      "status": 502,
+      "target_id": "acme-public"
+    },
+    {
+      "block_private": false,
+      "dialled": [
+        "93.184.216.34:5900",
+        "93.184.216.36:5900"
+      ],
+      "status": 502,
+      "target_id": "acme-two"
+    },
+    {
+      "block_private": false,
+      "dialled": [
+        "10.0.0.7:5901"
+      ],
+      "status": 502,
+      "target_id": "acme-inside"
+    },
+    {
+      "block_private": true,
+      "dialled": [],
+      "status": 403,
+      "target_id": "acme-inside"
+    },
+    {
+      "block_private": false,
+      "dialled": [],
+      "status": 403,
+      "target_id": "acme-metadata"
+    },
+    {
+      "block_private": false,
+      "dialled": [],
+      "status": 403,
+      "target_id": "acme-rebound"
+    },
+    {
+      "block_private": false,
+      "dialled": [],
+      "status": 403,
+      "target_id": "acme-nowhere"
+    },
+    {
+      "block_private": false,
+      "dialled": [],
+      "status": 200,
+      "target_id": "acme-memory"
+    },
+    {
+      "block_private": false,
+      "dialled": [],
+      "status": 404,
+      "target_id": "globex-public"
+    }
+  ],
+  "gui_lease": [
+    {
+      "acquired_by": "alice",
+      "caller": "alice",
+      "status": {
+        "click": 200,
+        "drag": 200,
+        "key": 200,
+        "screenshot": 200,
+        "type": 200
+      }
+    },
+    {
+      "acquired_by": "alice",
+      "caller": "bob",
+      "status": {
+        "click": 403,
+        "drag": 403,
+        "key": 403,
+        "screenshot": 403,
+        "type": 403
+      }
+    },
+    {
+      "acquired_by": "alice",
+      "caller": null,
+      "status": {
+        "click": 403,
+        "drag": 403,
+        "key": 403,
+        "screenshot": 403,
+        "type": 403
+      }
+    },
+    {
+      "acquired_by": null,
+      "caller": "bob",
+      "status": {
+        "click": 200,
+        "drag": 200,
+        "key": 200,
+        "screenshot": 200,
+        "type": 200
+      }
+    }
+  ],
+  "operator_webhooks": [
+    {
+      "dials": [
+        {
+          "address": "93.184.216.34",
+          "host_header": "ops.example:8443",
+          "port": 8443,
+          "server_name": "ops.example"
+        }
+      ],
+      "kinds": [
+        "authorization",
+        "behavioral_audit",
+        "discovery",
+        "fanout_policy",
+        "identity_provider",
+        "input_policy",
+        "output_policy",
+        "pam_owner",
+        "recording",
+        "telemetry"
+      ],
+      "name": "a public address",
+      "resolved": [
+        "93.184.216.34"
+      ],
+      "unreachable": [],
+      "url": "https://ops.example:8443/in"
+    },
+    {
+      "dials": [
+        {
+          "address": "10.0.0.1",
+          "host_header": "ops.example",
+          "port": 443,
+          "server_name": "ops.example"
+        }
+      ],
+      "kinds": [
+        "authorization",
+        "behavioral_audit",
+        "discovery",
+        "fanout_policy",
+        "identity_provider",
+        "input_policy",
+        "output_policy",
+        "pam_owner",
+        "recording",
+        "telemetry"
+      ],
+      "name": "an internal address",
+      "resolved": [
+        "10.0.0.1"
+      ],
+      "unreachable": [],
+      "url": "https://ops.example/in"
+    },
+    {
+      "dials": [
+        {
+          "address": "10.0.0.1",
+          "host_header": "ops.example",
+          "port": 443,
+          "server_name": "ops.example"
+        },
+        {
+          "address": "10.0.0.2",
+          "host_header": "ops.example",
+          "port": 443,
+          "server_name": "ops.example"
+        }
+      ],
+      "kinds": [
+        "authorization",
+        "behavioral_audit",
+        "discovery",
+        "fanout_policy",
+        "identity_provider",
+        "input_policy",
+        "output_policy",
+        "pam_owner",
+        "recording",
+        "telemetry"
+      ],
+      "name": "the first is unreachable",
+      "resolved": [
+        "10.0.0.1",
+        "10.0.0.2"
+      ],
+      "unreachable": [
+        "10.0.0.1"
+      ],
+      "url": "https://ops.example/in"
+    },
+    {
+      "dials": [],
+      "kinds": [
+        "authorization",
+        "behavioral_audit",
+        "discovery",
+        "fanout_policy",
+        "identity_provider",
+        "input_policy",
+        "output_policy",
+        "pam_owner",
+        "recording",
+        "telemetry"
+      ],
+      "name": "one address is metadata",
+      "resolved": [
+        "93.184.216.34",
+        "169.254.169.254"
+      ],
+      "unreachable": [],
+      "url": "https://ops.example/in"
+    },
+    {
+      "dials": [],
+      "kinds": [
+        "authorization",
+        "behavioral_audit",
+        "discovery",
+        "fanout_policy",
+        "identity_provider",
+        "input_policy",
+        "output_policy",
+        "pam_owner",
+        "recording",
+        "telemetry"
+      ],
+      "name": "no address",
+      "resolved": [],
+      "unreachable": [],
+      "url": "https://ops.example/in"
     }
   ],
   "ssh_credentials": [
@@ -206,6 +1824,10 @@
       "rebound.acme.example": [
         "93.184.216.34",
         "169.254.169.254"
+      ],
+      "two.acme.example": [
+        "93.184.216.34",
+        "93.184.216.36"
       ]
     },
     "targets": [
@@ -213,6 +1835,12 @@
         "endpoint": "console.acme.example:5900",
         "protocol": "rfb",
         "target_id": "acme-public",
+        "tenant_id": "acme"
+      },
+      {
+        "endpoint": "two.acme.example:5900",
+        "protocol": "rfb",
+        "target_id": "acme-two",
         "tenant_id": "acme"
       },
       {
@@ -381,6 +2009,18 @@
       "resolved": [],
       "unreachable": [],
       "url": "https://hook.example/in"
+    },
+    {
+      "dials": [],
+      "name": "the resolver never answers",
+      "resolved": null,
+      "unreachable": [],
+      "url": "https://hook.example/in"
     }
-  ]
+  ],
+  "webhook_dns_timeouts": {
+    "delivery_s": 5.0,
+    "operator_guard_s": 5.0,
+    "registration_s": 2.0
+  }
 }

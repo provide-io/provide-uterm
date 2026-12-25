@@ -31,6 +31,7 @@ principal's tenant scope against the graphical-target registry.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import time
 from typing import TYPE_CHECKING, Any, cast
@@ -50,6 +51,7 @@ from provide.uterm.server.vnc_upstream import dial_config_from_target
 if TYPE_CHECKING:
     from provide.uterm.server.authorization import AuthorizationService
     from provide.uterm.server.bridge.hub import TermHub
+    from provide.uterm.server.bridge.models import HijackSession
     from provide.uterm.server.graphical_targets import InMemoryGraphicalTargetRegistry
 
 logger = get_logger(__name__)
@@ -178,13 +180,15 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
                 # private/loopback follows block_private_connector_targets so an
                 # internal console stays reachable when the flag is off. Without
                 # this a tenant who can name a target can name 169.254.169.254.
-                await assert_connector_target_allowed(dial.host, block_private=_block_private(request))
+                addresses = await assert_connector_target_allowed(dial.host, block_private=_block_private(request))
             except Exception as exc:
                 logger.info("gui_attach_egress_blocked target=%s host=%s reason=%s", target.target_id, dial.host, exc)
                 return JSONResponse({"error": ATTACH_EGRESS_REFUSED}, status_code=403)
 
             try:
-                session = RfbGraphicalSession.connect(target)
+                # To the addresses just checked, and off the loop: the console
+                # decides how long the handshake takes.
+                session = await asyncio.to_thread(RfbGraphicalSession.connect, target, addresses)
             except (ConnectionError, OSError) as exc:
                 # The registry entry is valid and the console is unreachable, so
                 # this is a bad gateway rather than a bad request.
@@ -211,15 +215,14 @@ def register_gui_routes(hub: TermHub, router: APIRouter) -> None:
 
     @router.get("/worker/{worker_id}/hijack/{hijack_id}/gui/screenshot")
     async def gui_screenshot(
+        request: Request,
         worker_id: str = Path(pattern=r"^[\w\-]+$"),
         hijack_id: str = Path(pattern=r"^[0-9a-f\-]{1,64}$"),
     ) -> Any:
-        hs = await hub.get_rest_session(worker_id, hijack_id)
-        if hs is None:
-            return JSONResponse({"error": "Invalid or expired hijack session."}, status_code=404)
-        gui = _graphical_session(hub, worker_id)
-        if gui is None:
-            return JSONResponse({"error": "No graphical session attached."}, status_code=404)
+        leased = await _leased_graphical_session(hub, request, worker_id, hijack_id)
+        if isinstance(leased, JSONResponse):
+            return leased
+        hs, gui = leased
         img = gui.screenshot()
         png = encode_rgba_png(img.width, img.height, img.pixels)
         return {
@@ -309,9 +312,17 @@ def _graphical_session(hub: TermHub, worker_id: str) -> GraphicalSession | None:
 async def _require_graphical_session(
     hub: TermHub, request: Request, worker_id: str, hijack_id: str
 ) -> GraphicalSession | JSONResponse:
-    """Resolve the graphical session behind an active hijack, else an error response.
+    """The graphical session behind the caller's own lease, else an error response."""
+    leased = await _leased_graphical_session(hub, request, worker_id, hijack_id)
+    return leased if isinstance(leased, JSONResponse) else leased[1]
 
-    Inject is principal-bound: the caller must match ``acquired_by`` on the
+
+async def _leased_graphical_session(
+    hub: TermHub, request: Request, worker_id: str, hijack_id: str
+) -> tuple[HijackSession, GraphicalSession] | JSONResponse:
+    """The lease and the graphical session it covers, else an error response.
+
+    Reading the console and driving it are both principal-bound: the caller must match ``acquired_by`` on the
     lease (not merely possess the hijack_id). Missing lease/session → 404;
     ownership mismatch → 403.
     """
@@ -326,4 +337,4 @@ async def _require_graphical_session(
     gui = _graphical_session(hub, worker_id)
     if gui is None:
         return JSONResponse({"error": "No graphical session attached."}, status_code=404)
-    return gui
+    return hs, gui

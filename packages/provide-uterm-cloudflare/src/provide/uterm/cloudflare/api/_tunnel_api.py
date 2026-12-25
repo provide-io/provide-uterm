@@ -97,6 +97,11 @@ async def handle_tunnels(request: object, env: object, principal: object | None 
         body = raw.to_py() if hasattr(raw, "to_py") else raw
     except Exception:
         body = {}
+    if not isinstance(body, dict):
+        return json_response({"error": "request body must be a JSON object"}, status=422)
+    tags = body.get("tags", [])
+    if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
+        return json_response({"error": "tags must be a list of strings"}, status=422)
     requested_ttl = _requested_ttl(body.get("ttl_s"))
     if requested_ttl is None:
         return json_response({"error": "ttl_s must be a whole number"}, status=422)
@@ -131,7 +136,7 @@ async def handle_tunnels(request: object, env: object, principal: object | None 
         "input_mode": "open",
         "connected": False,
         "auto_start": False,
-        "tags": list(body.get("tags") or []),
+        "tags": tags,
         "recording_enabled": True,
         "recording_available": False,
         "owner": owner,

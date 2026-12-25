@@ -33,14 +33,14 @@ from provide.uterm.server.models import (
     SessionDefinition,
     SessionRuntimeStatus,
     Visibility,
+    unusable_session_field,
     validation_error_message,
 )
 from provide.uterm.server.runtime import HostedSessionRuntime
 
 logger = get_logger(__name__)
 
-# How long a create waits for a teardown holding its id (see
-# SessionRegistry._reserve_for_create).
+# How long a create waits for a teardown holding its id (_reserve_for_create).
 _RESERVED_ID_WAIT_S = 15.0
 
 # How long a removal waits for the session's runtime to stop before it retires
@@ -64,6 +64,7 @@ if TYPE_CHECKING:
     from provide.uterm.annotation import PatternDetector
     from provide.uterm.recording import RecordingStore
     from provide.uterm.server.bridge.hub import TermHub
+    from provide.uterm.server.bridge.hub.event_view import EventView
     from provide.uterm.server.capture_state import CaptureRecord, CaptureStateStore
 
 
@@ -374,6 +375,8 @@ class SessionRegistry:
         known = registered_types()
         if connector_type_raw not in known:
             raise SessionValidationError(f"connector_type must be one of {sorted(known)}, got: {connector_type_raw!r}")
+        if (problem := unusable_session_field(payload)) is not None:
+            raise SessionValidationError(problem)
         input_mode_raw = str(payload.get("input_mode", "open"))
         if input_mode_raw not in {"open", "hijack"}:
             raise SessionValidationError(f"input_mode must be 'open' or 'hijack', got: {input_mode_raw!r}")
@@ -414,7 +417,7 @@ class SessionRegistry:
             connector_config=connector_config,
             input_mode=input_mode_raw,
             auto_start=bool(payload.get("auto_start")),
-            tags=[str(v) for v in payload.get("tags", [])],
+            tags=list(payload.get("tags", [])),
             recording_enabled=(
                 None if payload.get("recording_enabled") is None else bool(payload.get("recording_enabled"))
             ),
@@ -454,6 +457,8 @@ class SessionRegistry:
         updates = {k: v for k, v in payload.items() if k in _MUTABLE_SESSION_FIELDS}
         if allow_owner_change and "owner" in payload:
             updates["owner"] = payload["owner"]
+        if (problem := unusable_session_field(updates)) is not None:
+            raise SessionValidationError(problem)
         async with self._lock:
             session = self._require_session(session_id)
             if not updates:
@@ -637,8 +642,15 @@ class SessionRegistry:
         snapshot["snapshot_requested"] = requested_fresh
         return snapshot
 
-    async def events(self, session_id: str, limit: int = 100) -> list[dict[str, Any]]:
-        return await self._hub.get_recent_events(session_id, limit)
+    async def events(self, session_id: str, limit: int = 100, recipient: Any = None) -> list[dict[str, Any]]:
+        """Recent events, as *recipient*'s output policy lets it read them."""
+        return await self._hub.get_recent_events(session_id, limit, recipient)
+
+    async def _event_view(self, session_id: str, recipient: Any, pattern: str | None) -> EventView | None:
+        """How *recipient* may see the events; ``None`` when nothing but *pattern* filters them."""
+        if recipient is None:
+            return None
+        return await self._hub.router.event_view(session_id, recipient, pattern)
 
     async def watch_session_events(
         self,
@@ -648,6 +660,7 @@ class SessionRegistry:
         event_types: list[str] | None = None,
         pattern: str | None = None,
         max_events: int = 50,
+        recipient: Any = None,
     ) -> dict[str, Any]:
         """Long-poll: subscribe to EventBus and return events as they arrive.
 
@@ -655,7 +668,7 @@ class SessionRegistry:
         """
         event_bus = getattr(self._hub, "event_bus", None)
         if event_bus is None:
-            recent = await self._hub.get_recent_events(session_id, limit=max_events)
+            recent = await self._hub.get_recent_events(session_id, limit=max_events, recipient=recipient)
             return {"events": recent, "dropped_count": 0, "timed_out": False}
 
         collected: list[dict[str, Any]] = []
@@ -663,8 +676,11 @@ class SessionRegistry:
         timeout_s = timeout_ms / 1000
         deadline = time.monotonic() + timeout_s
         dropped = 0
+        view = await self._event_view(session_id, recipient, pattern)
 
-        async with event_bus.watch(session_id, event_types=event_types, pattern=pattern) as sub:
+        async with event_bus.watch(
+            session_id, event_types=event_types, pattern=pattern if view is None else None
+        ) as sub:
             while len(collected) < max_events:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:  # pragma: no cover — race: clock advanced between iterations
@@ -677,6 +693,10 @@ class SessionRegistry:
                     break
                 if item is None:  # worker-disconnected sentinel
                     break
+                if view is not None:
+                    item = await view.show(item)
+                    if item is None:
+                        continue
                 collected.append(item)
             dropped = sub.dropped
 
@@ -689,6 +709,7 @@ class SessionRegistry:
         event_types: list[str] | None = None,
         pattern: str | None = None,
         heartbeat_s: float = 15.0,
+        recipient: Any = None,
     ) -> AsyncGenerator[str, None]:
         """Async generator of SSE-formatted strings for *session_id*.
 
@@ -704,8 +725,11 @@ class SessionRegistry:
         event_bus = getattr(self._hub, "event_bus", None)
         if event_bus is None:
             return
+        view = await self._event_view(session_id, recipient, pattern)
 
-        async with event_bus.watch(session_id, event_types=event_types, pattern=pattern) as sub:
+        async with event_bus.watch(
+            session_id, event_types=event_types, pattern=pattern if view is None else None
+        ) as sub:
             while True:
                 try:
                     item = await asyncio.wait_for(sub.queue.get(), timeout=heartbeat_s)
@@ -715,6 +739,10 @@ class SessionRegistry:
                 if item is None:  # worker-disconnected sentinel
                     yield 'data: {"type":"worker_disconnected"}\n\n'
                     return
+                if view is not None:
+                    item = await view.show(item)
+                    if item is None:
+                        continue
                 yield f"data: {json.dumps(item)}\n\n"
 
     async def _flush_runtime_recording(self, session_id: str) -> None:
@@ -734,6 +762,7 @@ class SessionRegistry:
         return {**meta, "enabled": enabled}
 
     async def recording_path(self, session_id: str) -> Path | None:
+        await self._flush_runtime_recording(session_id)
         return await self._recording_store.get_path(session_id)
 
     async def recording_entries(

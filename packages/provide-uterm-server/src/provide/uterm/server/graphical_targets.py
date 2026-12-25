@@ -420,9 +420,8 @@ class InMemoryGraphicalTargetRegistry:
             static_target = self._static.get(target_id)
             if static_target is not None:
                 if not scope.permits(static_target.tenant_id):
-                    raise GraphicalTargetError(
-                        GraphicalTargetErrorCode.FORBIDDEN, "graphical target tenant scope denied"
-                    )
+                    # As for one nobody has: the refusal must not say it exists.
+                    raise GraphicalTargetError(GraphicalTargetErrorCode.NOT_FOUND, "graphical target not found")
                 raise GraphicalTargetError(GraphicalTargetErrorCode.IMMUTABLE, "static graphical target is immutable")
             current = self._runtime.get(target_id)
             if current is None:

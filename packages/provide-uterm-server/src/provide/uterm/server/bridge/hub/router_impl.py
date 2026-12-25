@@ -37,6 +37,7 @@ from provide.telemetry import get_logger
 from provide.uterm.redaction import redact_structure
 from provide.uterm.server.bridge.frames import make_hijack_state_frame
 from provide.uterm.server.bridge.hub import snapshot_metrics
+from provide.uterm.server.bridge.hub.event_view import EventView
 from provide.uterm.server.bridge.hub.redaction import StreamRedactor
 from provide.uterm.server.bridge.hub.router_behavioral import (
     audit_all_browsers as _audit_all_browsers_impl,
@@ -69,8 +70,10 @@ from provide.uterm.server.bridge.hub.router_broadcast import (
 # Re-exported so the ``router_impl`` namespace (and tests importing these from
 # it) is unchanged after the redaction helpers moved to ``router_redaction``.
 from provide.uterm.server.bridge.hub.router_redaction import (
+    CONTENT_EVENT_TYPES,
     _redact_frame_fields,
     _redact_value,
+    redact_event,
 )
 from provide.uterm.server.bridge.rest_helpers import extract_prompt_id
 
@@ -114,7 +117,7 @@ class MessageRouter:
     # is free text an operator (or a detector quoting the screen) wrote, so it
     # carries the same secrets. Other event types (hijack_*, input_send,
     # worker_status, ...) carry control metadata and pass through unredacted.
-    _REDACTED_EVENT_TYPES = frozenset({"term", "snapshot", "analysis", "annotation"})
+    _REDACTED_EVENT_TYPES = CONTENT_EVENT_TYPES
 
     __slots__ = ("_event_redactor", "_hub", "_keystroke_timestamps")
 
@@ -623,15 +626,53 @@ class MessageRouter:
         async with hub._lock:
             return sum(len(st.browsers) for st in hub.registry.all())
 
-    async def get_recent_events(self, worker_id: str, limit: int) -> list[dict[str, Any]]:
-        """Return owned copies of recent events (up to *limit*, clamped to 1-500)."""
+    async def redact_events_for_recipient(
+        self, worker_id: str, events: list[dict[str, Any]], recipient: Any
+    ) -> list[dict[str, Any]]:
+        """Return *events* as the output-redaction policy lets *recipient* read them.
+
+        The ring holds one copy for every reader, redacted by the server's own
+        rules only. The policy of the reader's role, which the live screen is
+        redacted by, is applied here. The rules are asked for once for all of
+        them; unchanged when no gate is configured or it yields no rules.
+        """
+        gate = self._hub._output_policy_gate
+        if gate is None:
+            return events
+        context = await self._hub.prepare_policy_context(recipient, worker_id, action="output")
+        rules = await gate.get_redaction_rules(context)
+        if not rules:
+            return events
+        redactor = StreamRedactor(rules)
+        return [redact_event(event, redactor) for event in events]
+
+    async def event_view(self, worker_id: str, recipient: Any, pattern: str | None = None) -> EventView | None:
+        """How *recipient* may see events as they happen; ``None`` when no policy applies.
+
+        *pattern* is the reader's filter on the screen. It has to be given here,
+        and not to the bus, when a policy applies: matching the stored event
+        would tell the reader what its copy hides.
+        """
+        gate = self._hub._output_policy_gate
+        if gate is None:
+            return None
+        context = await self._hub.prepare_policy_context(recipient, worker_id, action="output")
+        return EventView(gate, context, pattern)
+
+    async def get_recent_events(self, worker_id: str, limit: int, recipient: Any = None) -> list[dict[str, Any]]:
+        """Return owned copies of recent events (up to *limit*, clamped to 1-500).
+
+        With a *recipient*, as its role's output policy lets it read them.
+        """
         hub = self._hub
         async with hub._lock:
             st = hub.registry.get(worker_id)
             if st is None:
                 return []
-            events = list(st.events)[-max(1, min(limit, 500)) :]
-        return deepcopy(events)
+            events = deepcopy(list(st.events)[-max(1, min(limit, 500)) :])
+        if recipient is None:
+            return events
+        return await self.redact_events_for_recipient(worker_id, events, recipient)
 
 
 __all__ = ["MessageRouter", "_redact_frame_fields", "_redact_value"]

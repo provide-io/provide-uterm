@@ -362,4 +362,9 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
+    import runpy
+
+    runpy.run_path(str(Path(__file__).resolve().parents[1] / "scripts" / "dev_token_isolation.py"))[
+        "isolate_dev_token"
+    ]()
     asyncio.run(main())

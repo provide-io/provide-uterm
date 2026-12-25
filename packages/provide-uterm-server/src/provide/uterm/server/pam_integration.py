@@ -71,7 +71,9 @@ _hook_tasks: set[asyncio.Task[None]] = set()
 _TTY_SLUG_RE = re.compile(r"[^a-zA-Z0-9]+")
 
 
-async def _forward_to_relay(event_json: dict[str, object], relay_url: str, relay_token: str) -> None:
+async def _forward_to_relay(
+    event_json: dict[str, object], relay_url: str, relay_token: str, *, egress_proxy_url: str | None = None
+) -> None:
     """POST PAM event to relay service /api/pam-events. Best-effort — never raises."""
     url = relay_url.rstrip("/") + "/api/pam-events"
     try:
@@ -83,9 +85,9 @@ async def _forward_to_relay(event_json: dict[str, object], relay_url: str, relay
         # would otherwise leak PAM event data + the relay bearer token. On a
         # blocked target this raises EgressBlockedError, which the except below
         # already swallows (log + skip the POST), so the PAM loop never crashes.
-        await assert_webhook_target_allowed(relay_url)
+        route = await assert_webhook_target_allowed(relay_url, egress_proxy_url=egress_proxy_url)
 
-        async with _http.async_client(timeout=5.0) as client:
+        async with _http.async_client(timeout=5.0, route=route) as client:
             await client.post(
                 url,
                 json=event_json,
@@ -96,7 +98,7 @@ async def _forward_to_relay(event_json: dict[str, object], relay_url: str, relay
 
 
 async def _create_relay_tunnel(
-    relay_url: str, relay_token: str, session_id: str, display_name: str
+    relay_url: str, relay_token: str, session_id: str, display_name: str, *, egress_proxy_url: str | None = None
 ) -> tuple[str, str] | None:
     """POST /api/tunnels → (worker_token, ws_endpoint). Returns None on failure."""
     url = relay_url.rstrip("/") + "/api/tunnels"
@@ -108,9 +110,9 @@ async def _create_relay_tunnel(
         # provisioning (which carries the relay bearer token) to a metadata IP or
         # rebound internal host. EgressBlockedError lands in the except below,
         # which logs and returns None — the existing failure path for this call.
-        await assert_webhook_target_allowed(relay_url)
+        route = await assert_webhook_target_allowed(relay_url, egress_proxy_url=egress_proxy_url)
 
-        async with _http.async_client(timeout=5.0) as client:
+        async with _http.async_client(timeout=5.0, route=route) as client:
             resp = await client.post(
                 url,
                 json={
@@ -301,9 +303,19 @@ async def run_pam_integration(
             ev.mode,
         )
         if ev.event == "open":
-            await _on_open(ev, pam_cfg, registry, _bridges, _instances, on_metric=on_metric)
+            await _on_open(
+                ev,
+                pam_cfg,
+                registry,
+                _bridges,
+                _instances,
+                on_metric=on_metric,
+                egress_proxy_url=config.security.egress_proxy_url,
+            )
         elif ev.event == "close":  # pragma: no branch
-            await _on_close(ev, pam_cfg, registry, _bridges, _instances)
+            await _on_close(
+                ev, pam_cfg, registry, _bridges, _instances, egress_proxy_url=config.security.egress_proxy_url
+            )
 
     listener = PamNotifyListener(pam_cfg.notify_socket, require_peer_uids=pam_cfg.require_peer_uids)
     await listener.start(handle)
@@ -332,6 +344,7 @@ async def _on_open(
     *,
     on_metric: Callable[[str, int], None] | None = None,
     adopted: bool = False,
+    egress_proxy_url: str | None = None,
 ) -> None:
     """Create the login's session, then relay the event.
 
@@ -353,7 +366,9 @@ async def _on_open(
         _remember_login(instances, _login_key(ev), session_id)
 
     if cfg.mode == "capture" and ev.capture_socket:
-        await _create_capture_session(ev, cfg, registry, session_id, on_metric=on_metric, adopted=adopted)
+        await _create_capture_session(
+            ev, cfg, registry, session_id, on_metric=on_metric, adopted=adopted, egress_proxy_url=egress_proxy_url
+        )
     elif cfg.auto_session:
         await _create_notify_session(ev, cfg, registry, session_id)
 
@@ -370,8 +385,11 @@ async def _on_open(
             },
             cfg.relay_url,
             cfg.relay_token,
+            egress_proxy_url=egress_proxy_url,
         )
-        result = await _create_relay_tunnel(cfg.relay_url, cfg.relay_token, session_id, display_name)
+        result = await _create_relay_tunnel(
+            cfg.relay_url, cfg.relay_token, session_id, display_name, egress_proxy_url=egress_proxy_url
+        )
         if result is not None and bridges is not None:
             worker_token, ws_endpoint = result
             connector = _get_connector(registry, session_id)
@@ -392,6 +410,8 @@ async def _on_close(
     registry: SessionRegistry,
     bridges: dict[str, object] | None = None,
     instances: dict[tuple[str, int], str] | None = None,
+    *,
+    egress_proxy_url: str | None = None,
 ) -> None:
     ev = event
     cfg = pam_cfg
@@ -418,6 +438,7 @@ async def _on_close(
             {"event": "close", "username": ev.username, "tty": ev.tty, "pid": ev.pid},
             cfg.relay_url,
             cfg.relay_token,
+            egress_proxy_url=egress_proxy_url,
         )
 
     try:
@@ -469,6 +490,7 @@ async def _create_capture_session(
     *,
     on_metric: Callable[[str, int], None] | None = None,
     adopted: bool = False,
+    egress_proxy_url: str | None = None,
 ) -> None:
     ev = event
     if ev.capture_socket is None:
@@ -517,7 +539,15 @@ async def _create_capture_session(
     # ── hook (capture_owner = "hook") ────────────────────────────────────────
     if pam_cfg.capture_owner == "hook":
         task = asyncio.create_task(
-            _resolve_owner_via_hook(ev, pam_cfg, registry, session_id, on_metric=on_metric, adopted=adopted)
+            _resolve_owner_via_hook(
+                ev,
+                pam_cfg,
+                registry,
+                session_id,
+                on_metric=on_metric,
+                adopted=adopted,
+                egress_proxy_url=egress_proxy_url,
+            )
         )
         _hook_tasks.add(task)
         task.add_done_callback(_hook_tasks.discard)
@@ -534,6 +564,7 @@ async def _resolve_owner_via_hook(
     *,
     on_metric: Callable[[str, int], None] | None = None,
     adopted: bool = False,
+    egress_proxy_url: str | None = None,
 ) -> None:
     """Ask the configured hook who owns a capture session's login.
 
@@ -567,6 +598,7 @@ async def _resolve_owner_via_hook(
             start_ticks=ev.start_ticks,
             ssh_keys=ssh_keys,
             adopted=adopted,
+            egress_proxy_url=egress_proxy_url,
         )
     except HookError as exc:
         logger.warning(

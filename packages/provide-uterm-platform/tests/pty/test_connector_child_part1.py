@@ -50,6 +50,8 @@ async def test_start_env_sets_user_home_shell_logname() -> None:
         patches[10],
         patches[11],
         patches[12],
+        # An inherited HOME wins, and this process may have one of its own.
+        patch.dict(os.environ, _strip_user_vars(), clear=True),
     ):
         conn = make_connector("/bin/echo", ["x"], run_as_uid=os.geteuid())
         with pytest.raises(SystemExit):

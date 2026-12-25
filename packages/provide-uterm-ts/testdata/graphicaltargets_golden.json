@@ -2237,8 +2237,8 @@
           "op": "delete",
           "scope": "other",
           "target_id": "seed",
-          "error": "FORBIDDEN",
-          "message": "graphical target tenant scope denied"
+          "error": "NOT_FOUND",
+          "message": "graphical target not found"
         },
         {
           "op": "get",

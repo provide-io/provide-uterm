@@ -17,7 +17,7 @@ from provide.uterm.server.bridge.fanout._collector import OutputCollector
 from provide.uterm.server.bridge.fanout._divergence import compute_divergence
 from provide.uterm.server.bridge.fanout._models import FanOutResult, SessionFanOutResult
 from provide.uterm.server.bridge.fanout._store import InMemoryFanOutStore
-from provide.uterm.server.bridge.hub.ext import FanOutPolicyGate, PolicyDecision
+from provide.uterm.server.bridge.hub.ext import FanOutPolicyGate, PolicyContext, PolicyDecision
 from provide.uterm.server.bridge.rest_helpers import compile_expect_regex
 
 if TYPE_CHECKING:
@@ -28,6 +28,8 @@ if TYPE_CHECKING:
     from provide.uterm.server.bridge.hub import TermHub
     from provide.uterm.server.bridge.identity import Principal
     from provide.uterm.server.models import SessionDefinition
+
+_BLOCKED_BY_POLICY = "Command blocked by fan-out policy"
 
 
 class FanOutGroupRejectedError(ValueError):
@@ -258,6 +260,17 @@ class FanOutController:
             result.failed_sessions.append(worker_id)
         return result
 
+    async def _ask_policy(self, group_id: str, data: str, principal: Principal) -> PolicyDecision:
+        """What the fan-out policy says about *principal* sending *data* to the group."""
+        context = PolicyContext(
+            worker_id=f"group:{group_id}",
+            client_id=principal.subject_id,
+            role=self._strongest_role(principal),
+            action="fanout_send",
+            metadata={"is_fanout": True, "group_id": group_id},
+        )
+        return await self._get_fanout_policy_gate().intercept_fanout(data, context, group_id)
+
     # -- Send --------------------------------------------------------------
 
     async def send(
@@ -280,32 +293,10 @@ class FanOutController:
 
         # 1. Check Policy for Fan-Out
         from provide.uterm.server.bridge.hub.approvals import ApprovalRequest, ApprovalStatus
-        from provide.uterm.server.bridge.hub.ext import PolicyContext
 
-        # We don't have a WebSocket here necessarily (could be REST),
-        # so we pass a dummy or use the principal for context.
-        context = PolicyContext(
-            worker_id=f"group:{group_id}",
-            client_id=principal.subject_id,
-            role=self._strongest_role(principal),
-            action="fanout_send",
-            metadata={"is_fanout": True, "group_id": group_id},
-        )
-
-        gate = self._get_fanout_policy_gate()
-        decision = await gate.intercept_fanout(data, context, group_id)
-
+        decision = await self._ask_policy(group_id, data, principal)
         if decision.action == "deny":
-            return FanOutResult(
-                group_id=group_id,
-                send_id=uuid.uuid4().hex,
-                command=data,
-                sent_at=time.time(),
-                results=[],
-                divergent_sessions=[],
-                failed_sessions=[],
-                error=decision.reason or "Command blocked by fan-out policy",
-            )
+            return self._error_result(group_id, data, decision.reason or _BLOCKED_BY_POLICY)
 
         if decision.action == "hold":
             request_id = uuid.uuid4().hex
@@ -384,13 +375,16 @@ class FanOutController:
         q_ms = pending["quiesce_ms"]
         m_ms = pending["max_response_ms"]
 
-        # Note: This executes the send *again* but now with approval bypass logic
-        # For simplicity, we just call the underlying send helpers directly.
         dispatch_group, refused, auth_error = await self._authorized_dispatch_snapshot(group_id, command, principal)
         if auth_error is not None:
             return auth_error
         if dispatch_group is None:  # pragma: no cover - narrowed by auth_error
             return self._error_result(group_id, command, "fan-out authorization failed")
+        # The policy may have come to forbid it since. That it would hold the
+        # command once more is what the approval is for.
+        decision = await self._ask_policy(group_id, command, principal)
+        if decision.action == "deny":
+            return self._error_result(group_id, command, decision.reason or _BLOCKED_BY_POLICY)
 
         q_ms = q_ms if q_ms is not None else dispatch_group.quiesce_ms
         m_ms = m_ms if m_ms is not None else dispatch_group.max_response_ms

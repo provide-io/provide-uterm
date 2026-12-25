@@ -120,6 +120,18 @@ async def test_an_admin_may_observe_an_unregistered_worker() -> None:
     assert await _resolver(app)(_ws(_principal("admin")), _WORKER) == "admin"
 
 
+@pytest.mark.parametrize("scope", [_WORKER, "another-session"])
+async def test_an_admin_of_one_session_is_no_admin_of_an_unregistered_worker(scope: str) -> None:
+    """The scope names a session, and an ad-hoc worker has none."""
+    scoped = Principal(subject_id="guest", roles=frozenset({"admin"}), scopes=frozenset(), admin_session_scope=scope)
+
+    with pytest.raises(WebSocketException) as refusal:
+        await _resolver(_app())(_ws(scoped), _WORKER)
+
+    assert refusal.value.code == status.WS_1008_POLICY_VIOLATION
+    assert await _resolver(_app(allow_adhoc=True))(_ws(scoped), _WORKER) == "viewer"
+
+
 @pytest.mark.parametrize("role", ["operator", "viewer"])
 async def test_a_non_admin_is_refused_an_unregistered_worker_by_default(role: str) -> None:
     """Failing closed is the default; the refusal code is what the frontend routes on."""
