@@ -166,7 +166,9 @@ async fn ask(
             WebhookError::Egress(_) => "egress_blocked".to_owned(),
             WebhookError::TooLarge => "body_too_large".to_owned(),
             WebhookError::Http(text) if text.starts_with("timed out") => "timeout".to_owned(),
-            WebhookError::Http(_) | WebhookError::Response(_) => "connection_refused".to_owned(),
+            WebhookError::Http(_) | WebhookError::Response(_) | WebhookError::Unsigned => {
+                "connection_refused".to_owned()
+            }
         })?;
     let signed = verify_webhook_signature(
         secret.expose(),

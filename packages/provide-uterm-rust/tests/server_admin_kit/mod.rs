@@ -20,7 +20,7 @@ use axum::http::HeaderMap;
 use axum::response::Response;
 use axum::Router;
 use provide_uterm::hub::{ManualClock, SharedClock};
-use provide_uterm::serverauth::Resolver;
+use provide_uterm::serverauth::{build_webhook_signature, Resolver};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -159,4 +159,18 @@ pub async fn until(done: impl Fn() -> bool) {
     tokio::time::timeout(crate::server_support::WAIT, waited)
         .await
         .unwrap();
+}
+
+/// An answer its service signed just now.
+pub fn signed_by(secret: &str, status: u16, body: String) -> Response {
+    let now = std::time::SystemTime::now();
+    let now = now.duration_since(std::time::UNIX_EPOCH).unwrap();
+    let timestamp = now.as_secs().to_string();
+    let signature = build_webhook_signature(secret, body.as_bytes(), &timestamp);
+    Response::builder()
+        .status(status)
+        .header("x-uterm-timestamp", timestamp)
+        .header("x-uterm-signature", signature)
+        .body(body.into())
+        .unwrap()
 }

@@ -28,7 +28,8 @@ const HTTP_OK: u16 = 200;
 pub(super) const NO_DECISION: WebhookError =
     WebhookError::Response("the answer is no policy decision");
 
-/// A service that is asked signed questions and answers with a JSON object.
+/// A service that is asked signed questions and answers with a JSON object,
+/// signed as well if there is a secret.
 pub(super) struct Oracle {
     url: String,
     secret: Option<Secret>,
@@ -62,6 +63,7 @@ impl Oracle {
         if reply.status != HTTP_OK {
             return Err(WebhookError::Status(reply.status));
         }
+        reply.require_signature(self.secret.as_ref(), &self.clock)?;
         std::str::from_utf8(&reply.body)
             .ok()
             .and_then(|text| loads(text).ok())
@@ -73,8 +75,8 @@ impl Oracle {
 /// Asks a webhook about input and about fan-out commands.
 ///
 /// Whatever is not a clear yes is a no: a blocked address, a timeout, a status
-/// other than 200, an answer that is too large or of the wrong form. The answer
-/// is `{"action": "allow" | "deny" | "hold"}`, optionally with `reason`,
+/// other than 200, an answer that is unsigned although there is a secret, too
+/// large or of the wrong form. The answer is `{"action": "allow" | "deny" | "hold"}`, optionally with `reason`,
 /// `request_id` and `timeout_s`, or in short `{"allow": true}`, which only the
 /// JSON `true` makes a yes. The reference takes the short form for input alone;
 /// here both questions, which go to one address, may be answered alike.

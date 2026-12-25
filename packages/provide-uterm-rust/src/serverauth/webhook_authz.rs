@@ -13,13 +13,9 @@ use serde_json::{json, Map, Value};
 use super::authorization::{AuthorizationProvider, Capability};
 use super::egress::{assert_webhook_target_allowed, Resolver};
 use super::object;
-use super::outbound::{
-    configured, signed_headers, timeout_from, HttpClient, WebhookError, SIGNATURE_HEADER,
-    TIMESTAMP_HEADER,
-};
+use super::outbound::{signed_headers, timeout_from, HttpClient, WebhookError};
 use super::principal::Principal;
 use super::roles::Role;
-use super::signing::verify_webhook_signature;
 use crate::hub::SharedClock;
 use crate::pycompat::{dumps, loads, DumpsOptions};
 use crate::serverconfig::{ConnectionProfile, Secret, SessionDefinition};
@@ -89,18 +85,8 @@ impl WebhookAuthorizationProvider {
         let headers = signed_headers(options.secret.as_ref(), &body, &self.clock)?;
         assert_webhook_target_allowed(&options.url, self.resolver.as_ref()).await?;
         let reply = self.http.post(&options.url, headers, body).await?;
-        if let Some(secret) = configured(options.secret.as_ref()) {
-            let signature = reply.header(SIGNATURE_HEADER);
-            let timestamp = reply.header(TIMESTAMP_HEADER);
-            let now = self.clock.wall();
-            let secret = secret.expose();
-            if options.require_signed_response
-                && !verify_webhook_signature(secret, &reply.body, signature, timestamp, now)
-            {
-                return Err(WebhookError::Response(
-                    "response signature verification failed",
-                ));
-            }
+        if options.require_signed_response {
+            reply.require_signature(options.secret.as_ref(), &self.clock)?;
         }
         std::str::from_utf8(&reply.body)
             .ok()

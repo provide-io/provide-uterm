@@ -128,15 +128,19 @@ where
 
 /// An answer signed as of [`NOW`].
 pub(super) fn signed(body: &Value) -> Response {
-    let body = body.to_string();
+    signed_text(200, &body.to_string())
+}
+
+pub(super) fn signed_text(status: u16, body: &str) -> Response {
     let timestamp = NOW_S.to_string();
     let signature = build_webhook_signature(KEY, body.as_bytes(), &timestamp);
     (
+        StatusCode::from_u16(status).unwrap(),
         [
             ("x-uterm-signature", signature),
             ("x-uterm-timestamp", timestamp),
         ],
-        body,
+        body.to_owned(),
     )
         .into_response()
 }

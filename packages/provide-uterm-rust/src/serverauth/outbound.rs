@@ -14,7 +14,7 @@ use reqwest::{redirect, Client, RequestBuilder, Response};
 use zeroize::Zeroizing;
 
 use super::egress::{check_webhook_address, EgressError, Resolver};
-use super::signing::build_webhook_signature;
+use super::signing::{build_webhook_signature, verify_webhook_signature};
 use super::trace::Trace;
 use crate::hub::SharedClock;
 use crate::pycompat::{float_repr, strip};
@@ -43,6 +43,9 @@ pub enum WebhookError {
     /// The answer is not a success.
     #[error("HTTP status {0}")]
     Status(u16),
+    /// The answer is not signed as it must be.
+    #[error("response signature verification failed")]
+    Unsigned,
     /// The answer is over 1 MiB.
     #[error("the answer is larger than 1 MiB")]
     TooLarge,
@@ -67,6 +70,27 @@ impl Reply {
     /// A header, if it is there and is text.
     pub(crate) fn header(&self, name: &str) -> Option<&str> {
         self.headers.get(name)?.to_str().ok()
+    }
+
+    /// Refuses an answer that lacks a fresh signature over its own bytes: with
+    /// a secret, whoever is between the server and the service cannot answer
+    /// for it. Without one there is nothing to verify against.
+    pub(super) fn require_signature(
+        &self,
+        secret: Option<&Secret>,
+        clock: &SharedClock,
+    ) -> Result<(), WebhookError> {
+        let Some(secret) = configured(secret) else {
+            return Ok(());
+        };
+        let signature = self.header(SIGNATURE_HEADER);
+        let timestamp = self.header(TIMESTAMP_HEADER);
+        let now = clock.wall();
+        if verify_webhook_signature(secret.expose(), &self.body, signature, timestamp, now) {
+            Ok(())
+        } else {
+            Err(WebhookError::Unsigned)
+        }
     }
 }
 
@@ -200,6 +224,6 @@ pub(super) fn signed_headers(
 }
 
 /// The secret, unless it is blank.
-pub(super) fn configured(secret: Option<&Secret>) -> Option<&Secret> {
+fn configured(secret: Option<&Secret>) -> Option<&Secret> {
     secret.filter(|secret| !strip(secret.expose()).is_empty())
 }

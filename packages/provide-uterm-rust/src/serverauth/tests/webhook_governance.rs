@@ -9,7 +9,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 
 use super::super::*;
-use super::{clock, loopback, plain, serve, Fixed, KEY, NOW};
+use super::{clock, loopback, serve, signed_text, Fixed, KEY, NOW};
 use crate::hub::{
     BehavioralAuditGate as _, BehavioralThresholds, ConnectionHeuristics, PolicyAction,
     PolicyContext, PolicyDecision, TelemetryEvent, TelemetrySink as _,
@@ -31,7 +31,7 @@ async fn service(status: u16, answer: &str) -> (String, Sent) {
         let good = verify_webhook_signature(KEY, body, signature, header("x-uterm-timestamp"), NOW);
         let body = String::from_utf8(body.to_vec()).unwrap();
         note.lock().unwrap().push((body, good));
-        plain(status, &answer)
+        signed_text(status, &answer)
     })
     .await;
     (url, sent)

@@ -12,6 +12,7 @@ use async_trait::async_trait;
 use serde_json::json;
 
 use super::egress::Resolver;
+use super::outbound::WebhookError;
 use super::webhook_policy::{decision, Oracle, NO_DECISION};
 use crate::hub::{
     BehavioralAuditGate, BehavioralThresholds, ConnectionHeuristics, PolicyAction, PolicyContext,
@@ -26,7 +27,8 @@ const TIMEOUT_S: f64 = 2.0;
 ///
 /// The answer is `{"action": "allow" | "deny" | "hold"}`, optionally with a
 /// `reason`. A service that gives none, for whatever cause, denies, unless the
-/// gate fails open.
+/// gate fails open. With a secret, an answer that is not signed denies in any
+/// case.
 pub struct WebhookBehavioralAuditGate {
     service: Oracle,
     fail_open: bool,
@@ -88,7 +90,10 @@ impl BehavioralAuditGate for WebhookBehavioralAuditGate {
         });
         Ok(decided.unwrap_or_else(|error| {
             super::warn(&format!("behavioral_audit_webhook_failed error={error}"));
-            PolicyDecision::new(if self.fail_open {
+            // Failing open is for a service that could not answer. An answer it
+            // did not sign is somebody else's.
+            let is_forged = matches!(error, WebhookError::Unsigned);
+            PolicyDecision::new(if self.fail_open && !is_forged {
                 PolicyAction::Allow
             } else {
                 PolicyAction::Deny
