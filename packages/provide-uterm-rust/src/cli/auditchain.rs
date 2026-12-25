@@ -1,0 +1,363 @@
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Verifying a tamper-evident audit log. Reference
+//! `provide.uterm.server.audit_chain`.
+//!
+//! Each record carries the hash of the one before it and a hash over its own
+//! fields, so inserting, removing, reordering or altering a record breaks the
+//! chain. Removing records from the end does not, which is what
+//! [`ExpectedHead`] is for.
+
+use std::collections::HashSet;
+use std::fs::File;
+use std::io::{self, BufRead, BufReader, Read as _};
+use std::path::Path;
+
+use serde_json::Value;
+use subtle::ConstantTimeEq as _;
+
+use super::auditcanonical::{canonical_payload, compute_record_hash, HASH_KEY};
+use crate::pycompat::strip;
+
+/// The `prev_hash` of a chain's first record.
+pub const GENESIS_HASH: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+
+/// The fields of a record, all of them required and no other allowed.
+pub const RECORD_KEYS: [&str; 10] = [
+    "seq",
+    "ts",
+    "mono_ns",
+    "action",
+    "principal",
+    "session_id",
+    "source_ip",
+    "detail",
+    "prev_hash",
+    HASH_KEY,
+];
+
+/// Longest line read from a log. The reference has no bound.
+pub const MAX_AUDIT_LINE_BYTES: usize = 16 * 1024 * 1024;
+
+const MALFORMED: &str = "malformed record";
+const NON_CONTIGUOUS: &str = "non-contiguous sequence";
+const BROKEN_LINK: &str = "broken hash link";
+const ALTERED: &str = "record hash mismatch — content altered";
+const HEAD_MISMATCH: &str = "head mismatch — log truncated or rolled back";
+const NOT_FOUND: &str = "audit log not found";
+
+/// The last record a log must end with, known from elsewhere.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExpectedHead {
+    /// Its sequence number.
+    pub seq: i128,
+    /// Its hash.
+    pub hash: String,
+}
+
+/// What verifying a chain found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifyResult {
+    /// Whether the chain holds.
+    pub ok: bool,
+    /// Records read, the bad one included.
+    pub count: usize,
+    /// The last record's sequence number, when every record was read.
+    pub head_seq: Option<i128>,
+    /// The last record's hash, when every record was read.
+    pub head_hash: Option<String>,
+    /// Where the chain breaks, or the line that is not JSON.
+    pub first_bad_seq: Option<i128>,
+    /// Why the chain does not hold.
+    pub reason: Option<String>,
+}
+
+impl VerifyResult {
+    fn bad(count: usize, seq: Option<i128>, reason: impl Into<String>) -> Self {
+        Self {
+            ok: false,
+            count,
+            head_seq: None,
+            head_hash: None,
+            first_bad_seq: seq,
+            reason: Some(reason.into()),
+        }
+    }
+}
+
+/// An integer as Python's `json` reads one: no fraction, no exponent.
+fn integer(value: &Value) -> Option<i128> {
+    match value {
+        Value::Number(number) => number.to_string().parse().ok(),
+        _ => None,
+    }
+}
+
+/// Compares digests without telling how much of one was right.
+fn same_digest(value: Option<&Value>, want: &str) -> bool {
+    value
+        .and_then(Value::as_str)
+        .is_some_and(|got| got.as_bytes().ct_eq(want.as_bytes()).into())
+}
+
+/// Verifies a chain a record at a time.
+#[derive(Debug, Clone)]
+pub struct ChainVerifier {
+    prev: String,
+    next_seq: Option<i128>,
+    count: usize,
+    head: Option<(i128, String)>,
+    failure: Option<VerifyResult>,
+}
+
+impl Default for ChainVerifier {
+    fn default() -> Self {
+        Self::new(GENESIS_HASH)
+    }
+}
+
+impl ChainVerifier {
+    /// A verifier for a chain that starts after `genesis`.
+    #[must_use]
+    pub fn new(genesis: &str) -> Self {
+        Self {
+            prev: genesis.to_owned(),
+            next_seq: None,
+            count: 0,
+            head: None,
+            failure: None,
+        }
+    }
+
+    /// Checks the next record. After the first bad one, records are only
+    /// counted.
+    pub fn push(&mut self, record: &Value) {
+        self.count = self.count.saturating_add(1);
+        if self.failure.is_none() {
+            let broken = self.check(record).err();
+            self.failure = broken.map(|(seq, reason)| VerifyResult::bad(self.count, seq, reason));
+        }
+    }
+
+    /// Where the chain breaks at `record`, and how.
+    fn check(&mut self, record: &Value) -> Result<(), (Option<i128>, &'static str)> {
+        let Value::Object(record) = record else {
+            return Err((None, MALFORMED));
+        };
+        let seq = record.get("seq").and_then(integer);
+        let complete = record.len() == RECORD_KEYS.len()
+            && RECORD_KEYS.iter().all(|key| record.contains_key(*key));
+        let Some(number) = seq.filter(|_| complete) else {
+            return Err((seq, MALFORMED));
+        };
+        if self.next_seq.is_some_and(|next| next != number) {
+            return Err((seq, NON_CONTIGUOUS));
+        }
+        if !same_digest(record.get("prev_hash"), &self.prev) {
+            return Err((seq, BROKEN_LINK));
+        }
+        let hash = compute_record_hash(&canonical_payload(record));
+        if !same_digest(record.get(HASH_KEY), &hash) {
+            return Err((seq, ALTERED));
+        }
+        // Past the largest number no record can follow.
+        self.next_seq = Some(number.checked_add(1).unwrap_or(i128::MIN));
+        self.prev.clone_from(&hash);
+        self.head = Some((number, hash));
+        Ok(())
+    }
+
+    /// Records seen so far.
+    #[must_use]
+    pub fn count(&self) -> usize {
+        self.count
+    }
+
+    /// The verdict, once every record was pushed. The chain must end in
+    /// `expected`, if one is given.
+    #[must_use]
+    pub fn finish(self, expected: Option<&ExpectedHead>) -> VerifyResult {
+        if let Some(failure) = self.failure {
+            return failure;
+        }
+        let (head_seq, head_hash) = self.head.unzip();
+        let as_expected = expected.is_none_or(|expected| {
+            let hash = head_hash.as_deref().unwrap_or_default();
+            head_seq == Some(expected.seq)
+                && bool::from(hash.as_bytes().ct_eq(expected.hash.as_bytes()))
+        });
+        VerifyResult {
+            ok: as_expected,
+            count: self.count,
+            first_bad_seq: head_seq.filter(|_| !as_expected),
+            head_seq,
+            head_hash,
+            reason: (!as_expected).then(|| HEAD_MISMATCH.to_owned()),
+        }
+    }
+}
+
+/// Verifies records already parsed.
+#[must_use]
+pub fn verify_records<'a>(
+    records: impl IntoIterator<Item = &'a Value>,
+    expected: Option<&ExpectedHead>,
+) -> VerifyResult {
+    let mut verifier = ChainVerifier::default();
+    records.into_iter().for_each(|record| verifier.push(record));
+    verifier.finish(expected)
+}
+
+/// Whether any object in `text`, which is valid JSON, names a key twice.
+/// Decoders keep one of the two, and the hash covers only that one: the other
+/// would be read by whoever looks at the file, and vouched for.
+fn repeats_a_key(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    let mut open: Vec<HashSet<String>> = Vec::new();
+    let mut at = 0;
+    while let Some(byte) = bytes.get(at) {
+        at += 1;
+        match byte {
+            // An array has no keys of its own, but its brackets must pair.
+            b'{' | b'[' => open.push(HashSet::new()),
+            b'}' | b']' => drop(open.pop()),
+            b'"' => {
+                let start = at - 1;
+                while let Some(byte) = bytes.get(at) {
+                    at += 1;
+                    match byte {
+                        b'\\' => at += 1,
+                        b'"' => break,
+                        _ => {}
+                    }
+                }
+                let after = bytes.get(at..).unwrap_or_default();
+                let next = after.iter().find(|b| !b.is_ascii_whitespace());
+                if next != Some(&b':') {
+                    continue;
+                }
+                let key = text.get(start..at).map(serde_json::from_str::<String>);
+                if let (Some(keys), Some(Ok(key))) = (open.last_mut(), key) {
+                    if !keys.insert(key) {
+                        return true;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Parses one line of a log; `None` if it is not JSON. A record that names a
+/// field twice comes back as `null`, which no verifier accepts.
+#[must_use]
+pub fn parse_record(line: &str) -> Option<Value> {
+    // Not `pycompat::loads`, which reads a lone surrogate as U+FFFD: two texts
+    // would then have one hash.
+    let value: Value = serde_json::from_str(line).ok()?;
+    Some(if repeats_a_key(line) {
+        Value::Null
+    } else {
+        value
+    })
+}
+
+/// Lines ending in `\n`, `\r\n` or `\r`, as Python's text mode splits them.
+struct Lines<R> {
+    reader: R,
+}
+
+enum Line {
+    Text(Vec<u8>),
+    TooLong,
+}
+
+impl<R: BufRead> Lines<R> {
+    fn next(&mut self) -> io::Result<Option<Line>> {
+        let mut line = Vec::new();
+        loop {
+            let available = match self.reader.fill_buf() {
+                Ok(available) => available,
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) => return Err(e),
+            };
+            if available.is_empty() {
+                return Ok((!line.is_empty()).then_some(Line::Text(line)));
+            }
+            let end = available.iter().position(|b| matches!(b, b'\n' | b'\r'));
+            let taken = available.get(..end.unwrap_or(available.len()));
+            let taken = taken.unwrap_or_default();
+            if taken.len() > MAX_AUDIT_LINE_BYTES.saturating_sub(line.len()) {
+                return Ok(Some(Line::TooLong));
+            }
+            line.extend_from_slice(taken);
+            let Some(end) = end else {
+                let read = available.len();
+                self.reader.consume(read);
+                continue;
+            };
+            let carriage = available.get(end) == Some(&b'\r');
+            self.reader.consume(end + 1);
+            if carriage && self.reader.fill_buf()?.first() == Some(&b'\n') {
+                self.reader.consume(1);
+            }
+            return Ok(Some(Line::Text(line)));
+        }
+    }
+}
+
+/// Verifies the JSON-lines log at `path`. Blank lines are skipped, and a line
+/// that is not JSON is reported before any break in the chain ahead of it, as
+/// the reference parses the whole log first.
+///
+/// # Errors
+///
+/// When the log exists but cannot be read. One that does not exist is a
+/// result.
+pub fn verify_audit_log(path: &Path, expected: Option<&ExpectedHead>) -> io::Result<VerifyResult> {
+    let file = match File::open(path) {
+        Ok(file) => file,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            return Ok(VerifyResult::bad(0, None, NOT_FOUND));
+        }
+        Err(e) => return Err(e),
+    };
+    // As long as it is now: a log being written to has an end.
+    let length = file.metadata()?;
+    let length = if length.is_file() {
+        length.len()
+    } else {
+        u64::MAX
+    };
+    verify_lines(BufReader::new(file.take(length)), expected)
+}
+
+fn verify_lines(reader: impl BufRead, expected: Option<&ExpectedHead>) -> io::Result<VerifyResult> {
+    let mut lines = Lines { reader };
+    let mut verifier = ChainVerifier::default();
+    let mut number: i128 = 0;
+    while let Some(line) = lines.next()? {
+        number = number.saturating_add(1);
+        let text = match &line {
+            Line::Text(bytes) => std::str::from_utf8(bytes).ok(),
+            Line::TooLong => None,
+        };
+        let record = match text.map(strip) {
+            Some("") => continue,
+            Some(text) => parse_record(text),
+            None => None,
+        };
+        let Some(record) = record else {
+            let reason = format!("unparseable line {number}");
+            return Ok(VerifyResult::bad(verifier.count(), Some(number), reason));
+        };
+        verifier.push(&record);
+    }
+    Ok(verifier.finish(expected))
+}
+
+#[cfg(test)]
+#[path = "auditchain_tests.rs"]
+mod tests;
