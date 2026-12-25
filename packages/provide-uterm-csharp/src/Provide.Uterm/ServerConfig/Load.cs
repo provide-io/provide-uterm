@@ -47,6 +47,8 @@ public static class ConfigLoader
 
         cfg.Unserved = SettingReader.Read(model);
         Apply(cfg, model);
+        // Meant from where the file is: the server is started from wherever its operator is.
+        cfg.Recording.Directory = Path.GetFullPath(cfg.Recording.Directory, Path.GetDirectoryName(Path.GetFullPath(path))!);
         cfg.Server.DerivePublicBaseUrl();
         return cfg;
     }

@@ -26,7 +26,10 @@ internal static class PamRules
             foreach (var needed in new[] { "capture_owner_hook_url", "capture_owner_hook_secret" })
             {
                 // Nobody signs with a blank secret, and nobody meant to.
-                if (!pam.TryGetValue(needed, out var given) || string.IsNullOrWhiteSpace(given as string)) throw new ArgumentException($"pam.{needed} is required when pam.capture_owner is hook");
+                if (!pam.TryGetValue(needed, out var given) || string.IsNullOrWhiteSpace(given as string))
+                {
+                    throw new ArgumentException($"pam.{needed} is required when pam.capture_owner is hook");
+                }
             }
         }
 
