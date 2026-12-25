@@ -69,6 +69,16 @@ def _clear_tunnel_invite(entry: dict[str, Any], role: str) -> None:
         entry.pop(f"{prefix}_invite_{suffix}", None)
 
 
+def _requested_ttl(raw: Any) -> int | None:
+    """The lifetime a create body asks for, or ``None`` when it cannot be read."""
+    if raw is None:
+        return 3600
+    try:
+        return None if isinstance(raw, bool) else int(raw)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
 async def handle_tunnels(request: object, env: object, principal: object | None = None) -> object:
     """Handle POST /api/tunnels — create a tunnel session with share tokens.
 
@@ -87,6 +97,9 @@ async def handle_tunnels(request: object, env: object, principal: object | None 
         body = raw.to_py() if hasattr(raw, "to_py") else raw
     except Exception:
         body = {}
+    requested_ttl = _requested_ttl(body.get("ttl_s"))
+    if requested_ttl is None:
+        return json_response({"error": "ttl_s must be a whole number"}, status=422)
     tunnel_type = str(body.get("tunnel_type", "terminal"))
     display_name = str(body.get("display_name") or "")
     tunnel_id = f"tunnel-{uuid.uuid4().hex[:12]}"
@@ -98,8 +111,7 @@ async def handle_tunnels(request: object, env: object, principal: object | None 
     control_token = secrets.token_urlsafe(32)
 
     now = time.time()
-    ttl_s = int(body.get("ttl_s", 3600))
-    ttl_s = max(60, min(ttl_s, 86400))
+    ttl_s = max(60, min(requested_ttl, 86400))
     expires_at = now + ttl_s
 
     owner = getattr(principal, "subject_id", None) if principal is not None else None

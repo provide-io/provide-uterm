@@ -68,3 +68,20 @@ async def session_definition(request: Request, session_id: str) -> SessionDefini
 
 def sid_not_found(session_id: str) -> HTTPException:
     return HTTPException(status_code=404, detail=f"unknown session: {session_id}")
+
+
+def whole_number(payload: dict[str, Any], key: str) -> int | None:
+    """Read an optional integer body field; anything ``int()`` cannot read is a 422.
+
+    Absent and ``null`` both mean the field was not given. A boolean is an
+    ``int`` to Python and never a number the caller meant.
+    """
+    raw = payload.get(key)
+    if raw is None:
+        return None
+    try:
+        if not isinstance(raw, bool):
+            return int(raw)
+    except (TypeError, ValueError, OverflowError):
+        pass
+    raise HTTPException(status_code=422, detail=f"{key} must be a whole number")

@@ -7,7 +7,7 @@
 Part of the ``tunnels.py`` 4.98% repair (see the header of
 ``test_routes_tunnels_connect_mutation_killing.py`` for why this whole module
 went unmutated until 9bc4dd0c un-decorated it). Split three ways for the
-777-line cap: scrubbing + quick-connect, this file, and the revoke/rotate pair.
+777-line cap: quick-connect, this file, and the revoke/rotate pair.
 
 ``create_tunnel`` mints the bearer tokens that grant access to a shared
 terminal, so most of what is pinned here is security-load-bearing:

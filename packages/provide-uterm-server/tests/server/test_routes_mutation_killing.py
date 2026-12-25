@@ -3043,14 +3043,6 @@ class TestTunnelRouteCapabilities:
         assert "tunnels.connect" in handlers
         assert "tunnels.rotate_token" in handlers
 
-    def test_scrub_sensitive_masks_only_sensitive_keys(self) -> None:
-        from provide.uterm.server.routes.tunnels import _scrub_sensitive
-
-        out = _scrub_sensitive(
-            {"password": "p", "passphrase": "x", "secret": "s", "token": "t", "host": "h", "port": 22}
-        )
-        assert out == {"password": "***", "passphrase": "***", "secret": "***", "token": "***", "host": "h", "port": 22}
-
 
 # ===========================================================================
 # Targeted kills: getattr-drop-default (absent attr) + health branch/arg

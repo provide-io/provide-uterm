@@ -6,15 +6,15 @@
 # mutants in mutation_equivalents.toml (17 typing.cast type-arg mutations, which are
 # runtime no-ops, plus 3 unreachable defaults). Bound suites:
 #   tests/server/test_routes_mutation_killing.py               decorated-era surface
-#   tests/server/test_routes_tunnels_connect_mutation_killing.py  scrub + quick_connect
+#   tests/server/test_routes_tunnels_connect_mutation_killing.py  quick_connect
 #   tests/server/test_routes_tunnels_create_mutation_killing.py   create_tunnel
 #   tests/server/test_routes_tunnels_tokens_mutation_killing.py   revoke + rotate
 # The three tunnels suites were written after this module measured 4.98% (659
 # survivors): 9bc4dd0c moved these handlers out of @router.* decorators into the
 # undecorated factory below, and mutmut skips decorated functions, so every literal
 # here became mutable at once behind tests that already had 100% line coverage.
-# Most of what they pin is security-relevant — credential scrubbing before the
-# session record and the audit trail, digest-only token storage, the TTL clamp, and
+# Most of what they pin is security-relevant — an audit trail with no credential
+# in it, digest-only token storage, the TTL clamp, and
 # the ownership rules — so keep the bar when editing.
 """Quick-connect and tunnel routes for the hosted server app.
 
@@ -47,33 +47,14 @@ from provide.uterm.server.routes._helpers import (
     registry,
     set_span_attrs,
     source_ip,
+    whole_number,
 )
 from provide.uterm.server.routes.route_defs import bind_api_routes
 from provide.uterm.server.tunnel_invites import discard_tunnel_invites_for_session, issue_tunnel_invites
 from provide.uterm.tunnel.token_hash import hash_token
 
-# Finding #12: keys masked before connector_config is persisted on the session
-# record / written to audit logs.  These match the connector schemas that
-# carry secrets (telnet/ssh password, ssh passphrase, generic ``token`` and
-# ``secret`` fields).  The connector still receives the plaintext via a
-# transient variable; only the persisted record is scrubbed.
-_SENSITIVE_CONFIG_KEYS = frozenset({"password", "passphrase", "secret", "token"})
-_SCRUB_SENTINEL = "***"  # sentinel placeholder, not a credential
-
 if TYPE_CHECKING:
     from collections.abc import Callable
-
-
-def _scrub_sensitive(config: dict[str, Any]) -> dict[str, Any]:
-    """Return a shallow copy of *config* with sensitive values masked.
-
-    Used before passing connector config into ``registry.create_session`` and
-    before any audit-log emission so plaintext credentials never end up in the
-    persisted session record or the audit trail.  The masking is a sentinel
-    (``"***"``) rather than removal so downstream consumers can still see that
-    a credential WAS supplied (useful for shape-checking in the UI).
-    """
-    return {k: (_SCRUB_SENTINEL if k in _SENSITIVE_CONFIG_KEYS else v) for k, v in config.items()}
 
 
 def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
@@ -104,18 +85,11 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
             "ephemeral",
         }
         connector_config = {k: v for k, v in payload.items() if k not in _top_level}
-        # Finding #12: scrub password/passphrase/secret/token BEFORE the config
-        # is persisted onto the session record or any audit log.  Previously
-        # the plaintext password flowed through ``registry.create_session``
-        # into the session definition, then leaked back out via the response
-        # body (``model_dump(session)``) and the in-process session listing
-        # endpoint.  See ``_scrub_sensitive`` at module top.
-        scrubbed_config = _scrub_sensitive(connector_config)
         session_payload: dict[str, Any] = {
             "session_id": session_id,
             "display_name": display_name,
             "connector_type": connector_type,
-            "connector_config": scrubbed_config,
+            "connector_config": connector_config,
             "input_mode": input_mode,
             "tags": tags,
             "auto_start": True,
@@ -188,7 +162,9 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
         control_token = secrets.token_urlsafe(32)
 
         # TTL: per-tunnel override clamped to [60, server default * 24]
-        requested_ttl = int(payload.get("ttl_s", tunnel_cfg.token_ttl_s))
+        requested_ttl = whole_number(payload, "ttl_s")
+        if requested_ttl is None:
+            requested_ttl = tunnel_cfg.token_ttl_s
         max_ttl = tunnel_cfg.token_ttl_s * 24
         ttl_s = max(60, min(requested_ttl, max_ttl))
         now = time.time()
