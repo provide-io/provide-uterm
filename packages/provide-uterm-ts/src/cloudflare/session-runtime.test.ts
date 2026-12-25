@@ -74,6 +74,44 @@ describe("who is let in", () => {
     expect((await app.upgrade(path, { token: await tokenFor("user-1", ["viewer"]) })).status).toBe(101);
   });
 
+  it("raises whose session it is, and nobody else", async () => {
+    const app = new Deployment();
+    app.register({ visibility: "public", owner: "ann" });
+    for (const [who, role] of [
+      ["ann", "operator"],
+      ["bob", "viewer"],
+    ] as const) {
+      const browser = await app.connect("/ws/browser/s1/term", { token: await tokenFor(who, ["viewer"]) });
+      expect(browser.take()[0]).toMatchObject({ type: "hello", role });
+    }
+  });
+
+  it("starts the session when it comes in, and not when it asks for what there is not", async () => {
+    const app = new Deployment();
+    const admin = { token: await tokenFor("root", ["admin"]) };
+    const bad = { ...admin, method: "POST", body: { lease_s: "soon" } };
+    expect((await app.ask("/worker/s1/hijack/acquire", bad)).status).toBe(400);
+    expect(app.ctx.rows("runtime_activations")).toBe(0);
+    await app.browser();
+    expect(app.ctx.rows("runtime_activations")).toBe(1);
+    const other = new Deployment();
+    await other.worker();
+    expect(other.ctx.rows("runtime_activations")).toBe(1);
+  });
+
+  it("says how the session lost its worker", async () => {
+    const app = new Deployment();
+    const admin = { token: await tokenFor("root", ["admin"]) };
+    const state = async (): Promise<unknown> =>
+      ((await (await app.ask("/api/sessions/s1", admin)).json()) as Record<string, unknown>).lifecycle_state;
+    await app.hangUp(await app.worker());
+    expect(await state()).toBe("stopped");
+    const worker = await app.worker();
+    expect(await state()).toBe("running");
+    await app.runtime.webSocketError(worker);
+    expect(await state()).toBe("error");
+  });
+
   it("leaves nothing behind when it may not see the session", async () => {
     const app = new Deployment();
     app.register({ visibility: "private", owner: "ann" });
@@ -478,6 +516,20 @@ describe("a request that names no session", () => {
 });
 
 describe("the alarm", () => {
+  it("does nothing for a session that is deleted", async () => {
+    const app = new Deployment();
+    const admin = { token: await tokenFor("root", ["admin"]) };
+    await app.worker();
+    expect((await app.ask("/worker/s1/hijack/acquire", { ...admin, method: "POST" })).status).toBe(200);
+    expect((await app.ask("/api/sessions/s1", { ...admin, method: "DELETE" })).status).toBe(200);
+    app.kv.entries.clear();
+    app.ctx.alarmAt = undefined;
+    later(30);
+    await app.ring();
+    expect(app.kv.entries.size).toBe(0);
+    expect(app.ctx.alarmAt).toBeUndefined();
+  });
+
   it("ends a lease that nobody extended", async () => {
     const app = new Deployment();
     const worker = await app.worker();

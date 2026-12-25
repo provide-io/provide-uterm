@@ -293,12 +293,12 @@ const HANDLERS: Readonly<Record<string, HijackHandler>> = {
 /** Answer a request about the hijack, or say that there is nothing at its path. */
 export async function handleHijackRequest(asked: SessionRequest): Promise<Response> {
   const { session, request, url, caller } = asked;
-  const found = ROUTE.exec(url.pathname)?.groups;
-  const handler = HANDLERS[`${request.method} ${found?.whole ?? found?.verb}`];
-  if (handler === undefined || found?.session !== session.state.workerId) {
+  const found = ROUTE.exec(url.pathname)?.groups ?? {};
+  const handler = HANDLERS[`${request.method} ${found.whole ?? found.verb}`];
+  if (handler === undefined || found.session !== session.state.workerId) {
     return notFound(url.pathname);
   }
   requireAdmin(caller);
   const payload = await readPayload(request);
-  return jsonResponse(await handler({ ...asked, payload, hijackId: found.id ?? "" }));
+  return jsonResponse(await handler({ ...asked, payload, hijackId: found.id as string }));
 }

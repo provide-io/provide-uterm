@@ -269,6 +269,10 @@ describe("a change of what the session is", () => {
     expect((await as(app, ANN, "GET", ""))[1]).toEqual(STATUS);
   });
 
+  it.each(["public", "operator", "private"])("makes a session %s", async (visibility) => {
+    expect(await as(session(), ANN, "PATCH", "", { visibility })).toMatchObject([200, { visibility }]);
+  });
+
   it("makes a description of what an admin says, which is private if they do not say", async () => {
     const app = new Deployment();
     app.kv.entries.clear();
@@ -492,6 +496,12 @@ describe("a note", () => {
     expect(JSON.stringify(shown)).not.toMatch(/abcdefghijkl|hunter2/);
     const [, page] = await as(app, ANN, "GET", "/events?after_seq=1");
     expect(page.events).toEqual([{ seq: 2, ts: START, type: "annotation", data: shown }]);
+  });
+
+  it("describes what it is about", async () => {
+    const { app, browser } = await running();
+    await as(app, ANN, "POST", "/annotate", { label: "here", description: "the build broke" });
+    expect(browser.take()).toMatchObject([{ label: "here", description: "the build broke" }]);
   });
 
   it("says as little as a label", async () => {

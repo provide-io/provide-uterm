@@ -100,6 +100,11 @@ describe("the last line of a log a crash cut off", () => {
     expect(resumed.needsLineEnd).toBe(false);
   });
 
+  it("may end within a character that follows a whole one", () => {
+    const begun = Buffer.concat([bytes(`${whole}{"seq":2,"ts":1.0}`), Buffer.from([0xe2, 0x98])]);
+    expect(resumeAuditLog(begun, undefined).torn).toEqual(begun.subarray(bytes(whole).length));
+  });
+
   it("is no part of a record if it nests past what a parser follows", () => {
     const deep = `{"seq":2,"ts":${"[".repeat(200_000)}${"]".repeat(200_000)}}`;
     const resumed = resumeAuditLog(bytes(whole + deep), undefined);

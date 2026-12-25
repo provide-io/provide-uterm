@@ -77,6 +77,10 @@ describe("a browser that arrives", () => {
     expect(app.ctx.rows("resume_tokens")).toBe(0);
     await app.say(browser, { type: "resume", token: "anything" });
     expect(browser.take()).toEqual([]);
+    // Nor by a token from before it was switched off.
+    app.store.createResumeToken("before", "s1", "admin", 300);
+    await app.say(browser, { type: "resume", token: "before" });
+    expect(browser.take()).toEqual([]);
     // Its lease is in the name of its socket then.
     await app.say(browser, { type: "hijack_request" });
     expect(browser.take()).toMatchObject([{ type: "hijack_state", owner: "me" }]);
@@ -120,6 +124,9 @@ describe("what a worker says", () => {
     const { app, worker } = await hosted();
     const mode = () => app.ctx.db.prepare("SELECT input_mode FROM session_state").get()?.input_mode;
     await app.say(worker, { type: "worker_hello", input_mode: "open" });
+    expect(mode()).toBe("open");
+    // One that says nothing of it changes nothing.
+    await app.say(worker, { type: "worker_hello" });
     expect(mode()).toBe("open");
     await app.say(worker, { type: "worker_hello", input_mode: "hijack" });
     expect(mode()).toBe("hijack");
@@ -322,6 +329,7 @@ describe("the hijack", () => {
     expect(admin.take()).toMatchObject([{ type: "worker_disconnected" }, error("no_worker")]);
     await app.say(admin, "ls\r");
     expect(admin.take()).toEqual([error("not_hijacked")]);
+    expect(app.ctx.db.prepare("SELECT hijack_id FROM session_state").get()).toEqual({ hijack_id: null });
   });
 
   it("is given up although the worker has gone", async () => {
@@ -354,6 +362,16 @@ describe("the hijack", () => {
     later(60);
     await app.say(admin, { type: "heartbeat" });
     expect(admin.take()).toEqual([]);
+  });
+
+  it("lasts as long in the next runtime", async () => {
+    const { app, admin } = await hijacked();
+    later(50);
+    await app.say(admin, { type: "heartbeat" });
+    later(50);
+    const [worker, adminNow] = app.evict() as [FakeSocket, FakeSocket];
+    await app.say(adminNow, "ls\r");
+    expect(worker.take()).toEqual([typed("ls\r")]);
   });
 
   it("is ended once when it is given up by a browser that leaves", async () => {
@@ -418,6 +436,53 @@ describe("coming back", () => {
     const [workerNow, , afterNow] = app.evict() as [FakeSocket, FakeSocket, FakeSocket];
     await app.say(afterNow, "pwd\r");
     expect(workerNow.take()).toEqual([typed("pwd\r")]);
+  });
+
+  it("gives the hijack back again by the token that came with it", async () => {
+    const { app, worker, admin, token } = await hijacked();
+    await app.hangUp(admin);
+    const second = await app.browser();
+    second.take();
+    await app.say(second, { type: "resume", token });
+    const next = second.take().find(({ type }) => type === "hello")?.resume_token;
+    // The runtime ends, and with it what it knew. The connection is lost later.
+    const [, secondNow] = app.evict() as [FakeSocket, FakeSocket];
+    await app.hangUp(secondNow);
+    worker.take();
+    const third = await app.browser();
+    third.take();
+    await app.say(third, { type: "resume", token: String(next) });
+    expect(third.take()).toContainEqual(expect.objectContaining({ type: "hijack_state", owner: "me" }));
+  });
+
+  it("gives no hijack to who had none, or where everybody types", async () => {
+    const { app, worker } = await hosted();
+    const before = await app.browser();
+    const token = String(before.take()[0]?.resume_token);
+    await app.hangUp(before);
+    const after = await app.browser();
+    after.take();
+    await app.say(after, { type: "resume", token });
+    expect(after.take()).toMatchObject([
+      { type: "hello", role: "admin", resumed: true },
+      { type: "hijack_state", hijacked: false },
+    ]);
+
+    await app.say(after, { type: "hijack_request" });
+    const driver = after.take();
+    expect(driver).toMatchObject([{ type: "hijack_state", owner: "me" }]);
+    const own = app.ctx.db.prepare("SELECT token FROM resume_tokens ORDER BY rowid DESC").get()?.token;
+    await app.hangUp(after);
+    await app.say(worker, { type: "worker_hello", input_mode: "open" });
+    worker.take();
+    const last = await app.browser();
+    last.take();
+    await app.say(last, { type: "resume", token: String(own) });
+    expect(last.take()).toMatchObject([
+      { type: "hello", resumed: true },
+      { type: "hijack_state", hijacked: false },
+    ]);
+    expect(worker.take()).toEqual([]);
   });
 
   it("does not lose the hijack to the connection it left", async () => {

@@ -148,13 +148,14 @@ export class SessionRuntime {
     await this.#session.leave(socket, "error");
   }
 
-  /** End a lease that has run out, and keep the registry's entry fresh. */
+  /**
+   * End a lease that has run out, and keep the registry's entry fresh.
+   *
+   * A deleted session has neither a lease nor a worker, so nothing is done.
+   */
   async alarm(): Promise<void> {
     const session = this.#session;
     const { state } = session;
-    if (state.deleted) {
-      return;
-    }
     const expired = await session.exclusive(async () => {
       const lease = state.hijack.takeExpired();
       if (lease !== undefined) {

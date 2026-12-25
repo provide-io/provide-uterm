@@ -222,6 +222,16 @@ describe("a route of the shared contract", () => {
     expect(edge.asked).toHaveLength(2);
   });
 
+  it("reads the registry only for a guest who shows a cookie of the session", async () => {
+    const edge = new Edge();
+    const read = vi.spyOn(edge.kv, "get");
+    await edge.ask("/api/sessions/s1", await as("admin"));
+    await edge.ask("/api/sessions/s1", { headers: { Cookie: "uterm_tunnel_s2=look" } });
+    expect(read).not.toHaveBeenCalled();
+    await edge.ask("/api/sessions/s1", { headers: { Cookie: "uterm_tunnel_s1=look" } });
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
   it("goes to the object of its session", async () => {
     const edge = new Edge();
     const admin = await as("admin");

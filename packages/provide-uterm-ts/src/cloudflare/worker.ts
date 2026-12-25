@@ -18,17 +18,19 @@ import { API_ROUTE_REGISTRY, type RouteDef } from "../api-routes/index.ts";
 import { dispatchApiRoute, rolesSatisfyRoute } from "./api-dispatch.ts";
 import { type CloudflareConfig, configFromEnv } from "./config.ts";
 import { FLEET_CAPABILITIES } from "./fleet.ts";
-import { isCrossSite, isStateChanging, isUpgrade, jsonResponse, notFound, withSecurityHeaders } from "./http.ts";
+import {
+  isCrossSite,
+  isStateChanging,
+  isUpgrade,
+  jsonResponse,
+  notFound,
+  readCookie,
+  withSecurityHeaders,
+} from "./http.ts";
 import { extractBearerOrCookie } from "./jwt.ts";
 import { requirePrincipal } from "./principal.ts";
 import { deleteKvSession } from "./registry.ts";
-import {
-  hasWorkerToken,
-  readCookie,
-  sessionAuthContext,
-  shareCookieName,
-  shareRoleForRequest,
-} from "./session-auth.ts";
+import { hasWorkerToken, sessionAuthContext, shareCookieName, shareRoleForRequest } from "./session-auth.ts";
 import { SessionEntry } from "./session-entry.ts";
 import { INVITE_REDEEM_HEADER } from "./session-fetch.ts";
 import { extractWorkerId, publicRoute } from "./worker-routes.ts";
@@ -182,7 +184,7 @@ async function isGuest(
   config: CloudflareConfig,
   sessionId: string,
 ): Promise<boolean> {
-  if (readCookie(request.headers.get("Cookie") ?? "", shareCookieName(sessionId)) === undefined) {
+  if (readCookie(request.headers.get("Cookie"), shareCookieName(sessionId)) === undefined) {
     return false;
   }
   const entry = new SessionEntry(env.SESSION_REGISTRY);

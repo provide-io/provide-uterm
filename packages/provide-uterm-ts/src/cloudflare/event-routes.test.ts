@@ -54,6 +54,8 @@ describe("events", () => {
       events: [event(2, "b")],
     });
     expect(await (await ask(app, "events?after_seq=3")).json()).toMatchObject({ has_more: false, events: [] });
+    // A full page may be the last one. That is found out by asking for the next.
+    expect(await (await ask(app, "events?limit=3")).json()).toMatchObject({ has_more: true, events: [{}, {}, {}] });
   });
 
   it.each([

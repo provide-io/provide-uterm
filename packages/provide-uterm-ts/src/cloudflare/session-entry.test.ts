@@ -114,10 +114,25 @@ describe("what the registry says of a session", () => {
     expect(asked).toHaveLength(2);
   });
 
+  it.each(["5", '"text"', "null"])("is not what is stored there if that is %s", async (stored) => {
+    let answer = JSON.stringify(ENTRY);
+    const { kv, asked } = registry(() => answer);
+    const entry = new SessionEntry(kv);
+    await entry.refresh("s1");
+    answer = stored;
+    vi.advanceTimersByTime(ENTRY_TTL_S * 1000);
+    await entry.refresh("s1");
+    expect(entry.workerTokenHash).toBe("w-digest");
+    vi.advanceTimersByTime(MISSING_ENTRY_TTL_S * 1000);
+    await entry.refresh("s1");
+    expect(asked).toHaveLength(3);
+  });
+
   it("is nothing where no registry is bound", async () => {
     const entry = new SessionEntry(undefined);
     await entry.refresh("s1");
     expect(entry.meta).toBeUndefined();
+    expect(entry.presence).toBe(false);
     expect(entry.unreadable).toBe(false);
   });
 });

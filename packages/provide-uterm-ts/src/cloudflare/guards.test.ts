@@ -61,6 +61,10 @@ describe("a prompt guard", () => {
     const long = refusal("a".repeat(MAX_EXPECT_REGEX_LEN + 1));
     expect(long).toBeInstanceOf(PromptRegexError);
     expect(long).toMatchObject({ kind: "too_long", maxLength: MAX_EXPECT_REGEX_LEN });
+    // Which is that it repeats nothing, and not that it extends anything.
+    expect(refusal("?")).toMatchObject({ message: expect.stringMatching(/^invalid expect_regex: ./) });
+    expect(refusal("a{2,10}b+")).toMatchObject({ message: expect.stringContaining("multiple variable-width") });
+    expect(compileGuard("(a)?")).toBeInstanceOf(RegExp);
     expect(refusal("(")).toMatchObject({ kind: "invalid", message: expect.stringMatching(/^invalid expect_regex: ./) });
   });
 });

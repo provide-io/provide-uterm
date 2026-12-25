@@ -235,6 +235,9 @@ describe("acquire", () => {
     app.evict();
     expect(await bob.post(`hijack/${id}/heartbeat`)).toEqual([409, { error: "owner_mismatch" }]);
     expect((await ann.post(`hijack/${id}/release`))[0]).toBe(200);
+    // And nobody's in the one after it was let go.
+    app.evict();
+    expect((await bob.post("hijack/acquire"))[0]).toBe(200);
   });
 });
 
@@ -311,6 +314,10 @@ describe("whoever holds the hijack", () => {
     expect(worker.sent).toEqual([]);
     expect((await bob.post(path))[0]).toBe(200);
     expect(worker.take()).toMatchObject([{ action: "resume" }]);
+    // What nobody is known to have taken goes by its id.
+    const guests = await app.ask("/worker/s1/hijack/acquire", { method: "POST", ...cookie });
+    const { hijack_id: theirs } = (await guests.json()) as { hijack_id: string };
+    expect((await carl.post(`hijack/${theirs}/release`, undefined, cookie))[0]).toBe(200);
     // What a caller took is theirs to give up, by whatever they came in.
     const own = (await carl.post("hijack/acquire", {}, cookie))[1].hijack_id;
     expect((await carl.post(`hijack/${own}/release`, undefined, cookie))[0]).toBe(200);
@@ -439,6 +446,7 @@ describe("send", () => {
     const id = await ann.acquire();
     worker.take();
     const asked = ann.post(`hijack/${id}/send`, { keys: "x", expect_regex: "\\$ $", poll_interval_ms: 100 });
+    setTimeout(() => void app.say(worker, { type: "snapshot", screen: "busy", ts: 4 }), 150);
     setTimeout(() => void app.say(worker, { type: "snapshot", screen: "$ ", ts: 5 }), 250);
     expect(await timed(asked, worker, 10_000)).toBe(300);
     const again = ann.post(`hijack/${id}/send`, { keys: "x", expect_regex: "\\$ $" });

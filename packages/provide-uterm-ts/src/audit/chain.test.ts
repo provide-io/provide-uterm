@@ -205,6 +205,13 @@ describe("verifying a chain", () => {
     }
   });
 
+  it("refuses a record with another field in the place of one it needs", () => {
+    const records = copyOf(golden.chain);
+    const { record_hash, ...rest } = records[1] as AuditRecord;
+    records[1] = { ...rest, hash: record_hash } as unknown as AuditRecord;
+    expect(verifyRecords(records)).toMatchObject({ reason: "malformed record", first_bad_seq: rest.seq });
+  });
+
   it("refuses a sequence number that is not one", () => {
     // Including a boolean, which is a number in more languages than it should
     // be — `true` must not pass for one.
@@ -283,6 +290,10 @@ describe("verifying a log as it was written", () => {
 
   it("reads a log written one record per line", () => {
     expect(verifyAuditLog(written).ok).toBe(true);
+  });
+
+  it("does not look for a field twice in what is no record", () => {
+    expect(verifyAuditLog('{"seq":1,"seq":1')).toMatchObject({ reason: "unparseable line 1", first_bad_seq: 1 });
   });
 
   it("skips blank lines", () => {

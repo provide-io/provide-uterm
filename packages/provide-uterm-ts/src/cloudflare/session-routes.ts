@@ -226,8 +226,9 @@ async function handleApiRequest(asked: SessionRequest): Promise<Response> {
   const { session, request, url, caller } = asked;
   const { workerId, meta } = session.state;
   const found = dispatchApiRoute(request.method, url.pathname, API_ROUTE_REGISTRY);
-  const handler = found.outcome === "matched" ? SESSION_CAPABILITIES[found.capability] : undefined;
-  const { params } = found as { params: Record<string, string> };
+  // What is no route of the contract has no capability, and so no handler.
+  const { capability, params } = found as { capability: string; params: Record<string, string> };
+  const handler = SESSION_CAPABILITIES[capability];
   if (handler === undefined || params.session_id !== workerId) {
     return notFound(url.pathname);
   }

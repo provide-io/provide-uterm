@@ -18,9 +18,9 @@ import { validatePatternSafety } from "../hub/pattern-safety.ts";
 import { MAX_EXPECT_REGEX_LEN, PromptRegexError } from "../hub/rest-helpers.ts";
 import { compilePyPattern, pyIsDigit } from "../pycompat/index.ts";
 
-/** How often something is repeated, if that is what `text` begins with: `2,` for `{2,}`. */
-function countOf(text: string): string | undefined {
-  const [, count] = /^\{([^,}]*(?:,[^,}]*)?)\}/.exec(text) ?? [];
+/** How often something is repeated, if `text` begins with such a range: `2,` for `{2,}`. */
+function rangeOf(text: string): string | undefined {
+  const count = /^\{([^,}]*,[^,}]*)\}/.exec(text)?.[1];
   return count?.split(",").every((bound) => bound === "" || pyIsDigit(bound)) ? count : undefined;
 }
 
@@ -29,10 +29,10 @@ function danger(pattern: string): string | undefined {
   let varying = 0;
   let inClass = false;
   let escaped = false;
-  let previous = "";
+  let opened = false;
   for (const [index, char] of pattern.split("").entries()) {
-    const opened = previous === "(";
-    previous = "";
+    const isFirst = opened;
+    opened = false;
     if (escaped) {
       if (char === "g" || pyIsDigit(char)) {
         return "backreferences are not allowed";
@@ -46,15 +46,15 @@ function danger(pattern: string): string | undefined {
       inClass = true;
     } else if (char === "|") {
       return "alternation is not allowed";
-    } else if (opened && char === "?") {
+    } else if (isFirst && char === "?") {
       return "regex extensions and lookarounds are not allowed";
     } else {
-      previous = char;
-      const count = countOf(pattern.slice(index));
-      if (count?.startsWith(",")) {
+      opened = char === "(";
+      const range = rangeOf(pattern.slice(index));
+      if (range?.startsWith(",")) {
         return "counted quantifiers require a lower bound";
       }
-      if ("+*?".includes(char) || count?.includes(",")) {
+      if ("+*?".includes(char) || range !== undefined) {
         varying += 1;
       }
       if (varying > 1) {
