@@ -120,6 +120,16 @@ describe("a console in a browser", () => {
     await vi.waitFor(() => expect(gone.closed).toEqual({ code: 1000, reason: "eof" }));
   });
 
+  it("is over when the console takes nothing more", async () => {
+    const server = build();
+    const path = `${await takenOver(server, ROOT)}/gui/vnc?target_id=console`;
+    const deaf = new Duplex({ read: () => undefined, write: (_chunk, _encoding, done) => done(new Error("gone")) });
+    vi.mocked(gui.dialConsole).mockResolvedValue(deaf);
+    const socket = await open(server, path);
+    await say(socket, ...HELLO);
+    await vi.waitFor(() => expect(socket.closed).toEqual({ code: 1000, reason: "eof" }));
+  });
+
   it("is given up when the console stops reading", async () => {
     const server = build();
     const path = `${await takenOver(server, ROOT)}/gui/vnc?target_id=console`;

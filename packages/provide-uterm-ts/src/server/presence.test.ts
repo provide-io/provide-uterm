@@ -10,6 +10,8 @@ import { must } from "../testing/golden.ts";
 import { NOW, serve } from "../testing/served.ts";
 import { type FakeSocket, joinBrowser, known, settled } from "../testing/socket-harness.ts";
 import type { BootstrapOptions } from "./bootstrap.ts";
+import type { BrowserSession } from "./ws/browser-messages.ts";
+import type { BrowserPeer } from "./ws/browser-peer.ts";
 
 type Frame = Record<string, unknown>;
 
@@ -111,6 +113,18 @@ describe("a browser that leaves", () => {
     await alice.leave();
     // Whoever comes next finds nobody in control.
     expect((await join()).of("presence_sync").at(-1)).toMatchObject({ users: [{ is_owner: false }] });
+  });
+
+  it("is nobody's business in a session that has been put away meanwhile", async () => {
+    const { hub, join } = build();
+    const alice = await join();
+    alice.news();
+    const peer = [...must(hub.registry.get("w1"), "the session").browsers.keys()][0] as BrowserPeer;
+    for (const hook of hub.browserLeaveHooks) {
+      await hook({ workerId: "gone", peer } as BrowserSession);
+    }
+    expect(alice.news()).toEqual([]);
+    expect(roster(await join(BOB))).toEqual(["alice", "bob"]);
   });
 });
 

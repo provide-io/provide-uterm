@@ -96,6 +96,15 @@ describe("a conversation", () => {
     await expect(connection.sendBytes(Uint8Array.of(1))).rejects.toThrow("connection closed");
   });
 
+  it("says when bytes did not get out", async () => {
+    const { connection } = await pair();
+    const send = vi
+      .spyOn(WebSocket.prototype, "send")
+      .mockImplementation(((_data: unknown, done: (e: Error) => void) => done(new Error("write EPIPE"))) as never);
+    await expect(connection.sendBytes(Uint8Array.of(1))).rejects.toThrow("write EPIPE");
+    send.mockRestore();
+  });
+
   it("ends for its handler when the peer leaves, after what it still said", async () => {
     const { connection, peer } = await pair();
     peer.send("last");

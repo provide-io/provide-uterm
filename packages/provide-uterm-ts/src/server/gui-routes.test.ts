@@ -67,6 +67,16 @@ describe("a console", () => {
     });
   });
 
+  it("is anybody's who may read the session, on a lease that says of nobody whose it is", async () => {
+    const server = build();
+    server.hub.registerWorker("s1", { sendText: async () => undefined }, "hijack");
+    const lease = { owner: "o", leaseSeconds: 60, hijackId: "abc", now: server.hub.monotonic() };
+    await server.hub.lease.tryAcquireRest("s1", lease);
+    await attach(server);
+    const seen = await ask(server, "GET", "/worker/s1/hijack/abc/gui/screenshot", undefined, VIEWER);
+    expect(seen.status).toBe(200);
+  });
+
   it("is reached as the session is: looked at by who may read, the rest by who may take over", async () => {
     const server = build();
     const read = "/worker/s1/hijack/abc/gui/screenshot";

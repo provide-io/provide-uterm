@@ -5,7 +5,8 @@
 
 /** Which consoles there are, for whom, and what may be changed about them. */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { InMemoryGraphicalTargetRegistry } from "../graphical/index.ts";
 import { ask, bearer, NOW, serve } from "../testing/served.ts";
 import type { BootstrappedServer } from "./bootstrap.ts";
 
@@ -206,6 +207,16 @@ describe("a change to a target", () => {
     const { target_id: id } = await created(server, { protocol: "memory" });
     expect((await ask(server, "DELETE", `${PATH}/${id}`, undefined, ACME)).status).toBe(204);
     expect(await ask(server, "GET", `${PATH}/${id}`, undefined, ACME)).toEqual(NOT_FOUND);
+  });
+});
+
+describe("a registry that fails", () => {
+  it("is not told to the caller as something they did", async () => {
+    const list = vi.spyOn(InMemoryGraphicalTargetRegistry.prototype, "list").mockImplementation(() => {
+      throw new Error("out of order");
+    });
+    await expect(ask(serve([]), "GET", PATH, undefined, ACME)).rejects.toThrow("out of order");
+    list.mockRestore();
   });
 });
 
