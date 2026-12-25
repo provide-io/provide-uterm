@@ -21,8 +21,10 @@ cargo-fuzz = true
 flate2 = "1"
 libfuzzer-sys = "0.4"
 provide-uterm = { path = ".." }
+russh = { version = "0.67", default-features = false, features = ["aws-lc-rs"] }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
 tokio = { version = "1", features = ["io-util", "net", "rt", "time"] }
+tokio = { version = "1", features = ["io-util", "rt", "time"] }
 tokio = { version = "1", features = ["rt", "time"] }
 
 [[bin]]
@@ -357,6 +359,34 @@ bench = false
 [[bin]]
 name = "shell_linebuffer"
 path = "fuzz_targets/shell_linebuffer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "transports_known_hosts"
+path = "fuzz_targets/transports_known_hosts.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "transports_telnet_parse"
+path = "fuzz_targets/transports_telnet_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "transports_telnet_session"
+path = "fuzz_targets/transports_telnet_session.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "transports_utf8"
+path = "fuzz_targets/transports_utf8.rs"
 test = false
 doc = false
 bench = false
