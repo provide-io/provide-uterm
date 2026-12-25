@@ -5,7 +5,8 @@
 
 import { describe, expect, it } from "vitest";
 import { type ControlChunk, ControlFrameDecoder } from "../control-channel/index.ts";
-import { loadGolden } from "../testing/golden.ts";
+import { signIdentity } from "../ctrlmsg/index.ts";
+import { loadGoCorpus, loadGolden } from "../testing/golden.ts";
 import {
   identityAsPrincipal,
   PresenceStore,
@@ -123,7 +124,9 @@ describe("verifying a signed identity frame", () => {
 
   it("signs a canonical string, not the frame", () => {
     // Assemble it differently in any port and every frame is rejected.
-    expect(golden.canonical_example).toBe('1:sre:alice:SHA256:abc:ssh:{"display_name":"Alice","role":"operator"}');
+    expect(golden.canonical_example).toBe(
+      '[1,"sre:alice","SHA256:abc","ssh",{"display_name":"Alice","role":"operator"}]',
+    );
   });
 
   it("refuses a frame with no usable signature", () => {
@@ -198,14 +201,76 @@ describe("verifying a signed identity frame", () => {
   });
 });
 
-describe("an identity frame off the wire", () => {
-  /** The frame as a hub receives it: framed, then decoded. */
-  function receive(raw: string): Record<string, unknown> {
-    const length = Buffer.byteLength(raw).toString(16).padStart(8, "0");
-    const [chunk] = new ControlFrameDecoder().feed(`\x10\x02${length}:${raw}`);
-    return (chunk as ControlChunk).control;
-  }
+/** The frame as a hub receives it: framed, then decoded. */
+function receive(raw: string): Record<string, unknown> {
+  const length = Buffer.byteLength(raw).toString(16).padStart(8, "0");
+  const [chunk] = new ControlFrameDecoder().feed(`\x10\x02${length}:${raw}`);
+  return (chunk as ControlChunk).control;
+}
 
+/** The frames the Go corpus records, forgeries that move text between fields among them. */
+const shared = loadGoCorpus<{
+  identity_wire: Array<{ raw: string; secret: string; accepted: boolean; accepted_unsigned: boolean }>;
+}>("deckmux/testdata/python_golden.json").identity_wire;
+
+describe("the wire frames every port replays", () => {
+  it.each(shared)("reads $raw as the reference does", (record) => {
+    const frame = receive(record.raw);
+    expect({
+      accepted: parseIdentityFrame(frame, record.secret) !== undefined,
+      accepted_unsigned: parseIdentityFrame(frame) !== undefined,
+    }).toStrictEqual({ accepted: record.accepted, accepted_unsigned: record.accepted_unsigned });
+  });
+
+  it("holds both genuine and forged frames", () => {
+    expect(shared).toHaveLength(48);
+    expect(shared.filter((record) => record.accepted).length).toBeGreaterThan(10);
+    expect(shared.filter((record) => record.accepted_unsigned && !record.accepted).length).toBeGreaterThan(10);
+  });
+});
+
+describe("a hostile identity frame", () => {
+  const secret = "k"; // pragma: allowlist secret
+  const base = { type: "identity", version: 1, subject: "a", signature: "0".repeat(64) };
+
+  it.each([
+    ["a non-ascii signature as long as a digest in characters", { signature: "\u00e9".repeat(64) }],
+    ["a non-ascii signature as long as a digest in bytes", { signature: "\u00e9".repeat(32) }],
+    ["a lone surrogate for a signature", { signature: "\ud800" }],
+    ["a list for a signature", { signature: ["0".repeat(64)] }],
+    ["a mapping for a signature", { signature: {} }],
+    ["claims no JSON text holds", { claims: { n: Number.POSITIVE_INFINITY } }],
+  ])("is nobody, and nothing is thrown: %s", (_name, fields) => {
+    expect(parseIdentityFrame({ ...base, ...fields }, secret)).toBeUndefined();
+  });
+
+  it.each([[[1]], [{}], ["1"], [null], [undefined], [false]])("has no version in %j", (version) => {
+    expect(parseIdentityFrame({ ...base, version }, secret)).toBeUndefined();
+    expect(parseIdentityFrame({ ...base, version })).toBeUndefined();
+  });
+
+  it("is refused for claims nested past any stack", () => {
+    let deep: unknown = [];
+    for (let level = 0; level < 200_000; level += 1) {
+      deep = [deep];
+    }
+    expect(parseIdentityFrame({ ...base, claims: { deep } }, secret)).toBeUndefined();
+  });
+
+  it("counts a field of the wrong type as empty before the signature is checked", () => {
+    const empty = { version: 1, subject: "a", fingerprint: "", transport: "", claims: {} };
+    const frame = {
+      ...base,
+      fingerprint: 7,
+      transport: ["ssh"],
+      claims: "role",
+      signature: signIdentity(empty, secret),
+    };
+    expect(parseIdentityFrame(frame, secret)).toStrictEqual({ subject: "a", claims: {}, fingerprint: "" });
+  });
+});
+
+describe("an identity frame off the wire", () => {
   it.each(golden.wire)("reads $raw as the reference does", (record) => {
     // 1, 1.0 and true are all version 1 to Python and each signs as printed;
     // a float claim keeps its point in the signed text.
@@ -227,7 +292,7 @@ describe("an identity frame off the wire", () => {
       ["1", "1"],
       ["1.0", "1.0"],
       ["1e0", "1.0"],
-      ["true", "True"],
+      ["true", "true"],
       ["1", "1"],
     ]);
   });

@@ -82,7 +82,7 @@ export function penSgr(attrs: Char): string {
  */
 function lastCellRedraw(screen: Screen, y: number, exact: boolean): string | undefined {
   // An absent cell is a blank, as the reference's default cell is.
-  const dataAt = (x: number): string => screen.peek(y, x)?.data ?? " ";
+  const dataAt = (x: number): string => screen.read(y, x)?.data ?? " ";
   let column = screen.cols - 1;
   let marks = "";
   const last = dataAt(column);
@@ -97,7 +97,7 @@ function lastCellRedraw(screen: Screen, y: number, exact: boolean): string | und
     return undefined;
   }
   // A row scrolled away under a resting cursor leaves no cell: a blank.
-  const cell = screen.peek(y, column);
+  const cell = screen.read(y, column);
   const sgr = cell === undefined ? ANSI_RESET : styleToSgr(cellStyle(cell));
   const text = cell === undefined || cell.data === "" ? " " : cell.data;
   const base = String.fromCodePoint(text.codePointAt(0) as number);

@@ -6,9 +6,9 @@
 /**
  * Caps on state that terminal output can grow.
  *
- * pyte has none; real programs stay far below all of them, so output within
- * them renders identically. The numbers are the Go port's. Its fourth, on OSC
- * text, has no counterpart here because the stream never stores that text.
+ * The numbers are those of the Python module `provide.uterm._vt_limits`; real
+ * programs stay far below all of them. The reference's fourth, on OSC text, has
+ * no counterpart here because the stream never stores that text.
  */
 
 import { nfc } from "./normalize.ts";

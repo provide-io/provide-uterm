@@ -23,9 +23,10 @@
  * at its word.
  */
 
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 import type { ResolvedIdentity } from "../auth/index.ts";
-import { PyFloat, pyJsonDumps } from "../pycompat/index.ts";
+import { type IdentitySignatureFields, signIdentity } from "../ctrlmsg/index.ts";
+import { PyFloat } from "../pycompat/index.ts";
 import { generateColor, generateInitials, generateName } from "./names.ts";
 import type { UserPresence } from "./presence.ts";
 
@@ -82,35 +83,26 @@ function claimedName(claims: Record<string, unknown>, subject: string): string |
 }
 
 /**
- * A frame's version as Python's f-string prints it in the signed text, or
- * nothing when it is not the one understood version, 1.
+ * Whether a frame's version is the one understood version, 1.
  *
  * The reference tests membership in `{1}`, and `1 == 1.0 == True` there, so
- * all three are accepted and print differently.
+ * all three are accepted. They sign differently, so the signature is checked
+ * against the version as the frame spelt it.
  */
-function versionText(version: unknown): string | undefined {
-  if (version === 1) {
-    return "1";
-  }
-  if (version === true) {
-    return "True";
-  }
-  return version instanceof PyFloat && version.value === 1 ? "1.0" : undefined;
+function isSupportedVersion(version: unknown): boolean {
+  return version === 1 || version === true || (version instanceof PyFloat && version.value === 1);
 }
 
-/** The string a signature covers. */
-function canonical(
-  version: string,
-  subject: string,
-  fingerprint: string,
-  transport: string,
-  claims: Record<string, unknown>,
-): string {
-  // Key-sorted and separator-free, so a proxy and a hub need not agree on
-  // insertion order — and so that assembling it differently in any port
-  // rejects every frame the others accept.
-  const claimsJson = pyJsonDumps(claims, { sortKeys: true, separators: [",", ":"] });
-  return `${version}:${subject}:${fingerprint}:${transport}:${claimsJson}`;
+/**
+ * The signature the frame ought to carry, or nothing when its claims hold a
+ * value JSON cannot, and so were never signed by anybody.
+ */
+function expectedSignature(fields: IdentitySignatureFields, secret: string): string | undefined {
+  try {
+    return signIdentity(fields, secret);
+  } catch {
+    return undefined;
+  }
 }
 
 /** Whether two hex digests match, without leaking where they first differ. */
@@ -136,11 +128,11 @@ function digestsMatch(left: string, right: string): boolean {
  * fingerprint is treated the same way.
  *
  * When `expectedSecret` is given the frame must also carry a signature over
- * {@link canonical}. An **empty** secret counts as no secret at all and skips
+ * `identitySignaturePayload`. An **empty** secret counts as no secret at all and skips
  * the check — a deployment that reads a missing environment variable into an
  * empty string is not verifying anything, which is worth knowing.
  *
- * The signature covers the claims and version as Python prints them, where 3
+ * The signature covers the claims and version as CPython writes them, where 3
  * and 3.0 differ. Take the frame from `ControlFrameDecoder`, or parse it
  * with `pyJsonLoads`: `JSON.parse` turns both into 3, which is read as an int.
  * Such a claim reaches the caller as the `PyFloat` or `PyInt` it was signed as.
@@ -152,8 +144,8 @@ export function parseIdentityFrame(
   if (frame.type !== "identity") {
     return undefined;
   }
-  const version = versionText(frame.version);
-  if (version === undefined) {
+  const version = frame.version;
+  if (!isSupportedVersion(version)) {
     return undefined;
   }
   const subject = frame.subject;
@@ -175,10 +167,8 @@ export function parseIdentityFrame(
       return undefined;
     }
     const transport = typeof frame.transport === "string" ? frame.transport : "";
-    const expected = createHmac("sha256", expectedSecret)
-      .update(canonical(version, subject, fingerprint, transport, claims), "utf-8")
-      .digest("hex");
-    if (!digestsMatch(signature, expected)) {
+    const expected = expectedSignature({ version, subject, fingerprint, transport, claims }, expectedSecret);
+    if (expected === undefined || !digestsMatch(signature, expected)) {
       return undefined;
     }
   }

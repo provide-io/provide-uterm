@@ -161,6 +161,12 @@ DRIVE_CASES: list[tuple[str, dict[str, Any], list[bytes], list[tuple[str, Any]]]
         [("poll", None)],
     ),
     (
+        "line breaks that are neither CR nor LF",
+        {"hub_overlay": False},
+        [b"one\x0btwo\x0cthree\x1cfour\x1dfive\x1esix\n"],
+        [("poll", None)],
+    ),
+    (
         "more lines than the screen has, with no overlay",
         {"hub_overlay": False},
         [("\n".join(f"row {index}" for index in range(30))).encode()],

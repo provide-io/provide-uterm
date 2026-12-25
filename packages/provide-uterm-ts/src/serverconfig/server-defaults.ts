@@ -108,6 +108,10 @@ export const SERVER_CONFIG_DEFAULTS: ServerConfigDocument = deepFreeze({
   pam: {
     auto_session: false,
     auto_session_command: "/bin/bash",
+    capture_owner: "pam_user",
+    capture_owner_hook_secret: null,
+    capture_owner_hook_timeout_s: 1,
+    capture_owner_hook_url: null,
     capture_socket_dir: null,
     capture_socket_mode: 0o600,
     mode: "notify",

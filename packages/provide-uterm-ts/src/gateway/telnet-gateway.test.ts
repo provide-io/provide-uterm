@@ -247,6 +247,47 @@ describe("a listener somebody connects to", () => {
     });
   });
 
+  it("reads a client that never answered once, not twice", async () => {
+    // The reader that waits for the answers has to stop when the window runs
+    // out: with two of them a lone IAC is held twice, and the pair reads as an
+    // escaped one.
+    await withGateway({ iacNegotiateTimeoutS: 0.01 }, async (running, opened) => {
+      const socket = await client(running.port);
+      await until(() => opened.length === 1);
+      socket.write(Buffer.from([104, 105, IAC]));
+      await until(() => (opened[0]?.sent.join("") ?? "").includes("hi"));
+      socket.write(Buffer.from([244, 33]));
+      expect(await until(() => (opened[0]?.sent.join("") ?? "").includes("!"))).toBe(true);
+      socket.destroy();
+      expect(opened[0]?.sent.join("")).toBe("hi\x03!");
+    });
+  });
+
+  it("keeps what a client types while the session is being opened", async () => {
+    const sent: string[] = [];
+    let open = (): void => {};
+    const opening = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    let asked = false;
+    const connectSlowly = async (): Promise<UpstreamSession> => {
+      asked = true;
+      await opening;
+      return { send: async (data) => void sent.push(new TextDecoder().decode(data)), close: async () => {} };
+    };
+    await withGateway({ connect: connectSlowly }, async (running) => {
+      const socket = await client(running.port);
+      socket.write(ttypeIs("vt100"));
+      socket.write(environIs);
+      expect(await until(() => asked)).toBe(true);
+      socket.write(Buffer.from("typed"));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      open();
+      expect(await until(() => sent.join("") === "typed")).toBe(true);
+      socket.destroy();
+    });
+  });
+
   it("keeps answering the client after the session is open", async () => {
     // A client can offer an option at any time, and silence is how a
     // handshake stalls.

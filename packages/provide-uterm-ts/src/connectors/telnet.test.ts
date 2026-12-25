@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { EgressBlockedError } from "../egress/index.ts";
 import { loadGolden, must } from "../testing/golden.ts";
 import {
+  overlaySnapshot,
   TELNET_COLS,
   TELNET_CONNECTOR_KEYS,
   TELNET_ROWS,
@@ -153,6 +154,7 @@ function stepsFor(record: DriveCase): ((connector: TelnetSessionConnector) => Pr
     "more output than the screen holds": [poll],
     "more output than the buffer holds": [poll],
     "a line wider than the screen": [poll],
+    "line breaks that are neither CR nor LF": [poll],
     "more lines than the screen has, with no overlay": [poll],
   };
   return scripts[record.name] as ((connector: TelnetSessionConnector) => Promise<Record<string, unknown>[]>)[];
@@ -359,6 +361,10 @@ describe("a telnet session that goes wrong", () => {
       const record = golden.drive_cases.find((entry) => entry.name === name) as DriveCase;
       expect((await drive(record)).messages[1]).toMatchObject({ cursor });
     }
+  });
+
+  it("counts the cursor's column in characters, not UTF-16 units", () => {
+    expect(overlaySnapshot("one\n\u{1F3AE}\u{1F3AE}", "telnet_stream", 0)).toMatchObject({ cursor: { x: 2, y: 1 } });
   });
 
   it("says nothing once it is not connected", async () => {

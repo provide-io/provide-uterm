@@ -28,22 +28,35 @@ export interface MakeIdentityOptions {
   secret?: string | Uint8Array;
 }
 
-/**
- * Build the byte string the identity signature is taken over.
- *
- * The claims segment is CPython-canonical JSON — sorted keys, compact
- * separators, `ensure_ascii` on — because the HMAC covers these exact bytes
- * and any difference is a rejected identity rather than a cosmetic one.
- */
-function canonicalIdentitySignaturePayload(args: {
-  version: number;
+/** The five values an identity signature covers. */
+export interface IdentitySignatureFields {
+  /** `1`, or the `1.0` or `true` a frame spelt it as; each signs differently. */
+  version: unknown;
   subject: string;
   fingerprint: string;
   transport: string;
   claims: Record<string, unknown>;
-}): Buffer {
-  const claimsJson = pyJsonDumps(args.claims);
-  return Buffer.from(`${args.version}:${args.subject}:${args.fingerprint}:${args.transport}:${claimsJson}`, "utf-8");
+}
+
+/**
+ * The text an `identity` frame's HMAC-SHA256 signature covers.
+ *
+ * The compact JSON array `[version,subject,fingerprint,transport,claims]` as
+ * CPython's `json.dumps` writes it: object keys sorted by code point at every
+ * depth, no whitespace, and everything outside printable ASCII escaped, so the
+ * text is ASCII. The quoting marks where each field ends, so no text can move
+ * from one field to the next under the same signature. Numbers keep their JSON
+ * type: a float that JavaScript would read as an int has to arrive as the
+ * `PyFloat` that `pyJsonLoads` makes of it.
+ */
+export function identitySignaturePayload(fields: IdentitySignatureFields): string {
+  const { version, subject, fingerprint, transport, claims } = fields;
+  return pyJsonDumps([version, subject, fingerprint, transport, claims], { sortKeys: true, separators: [",", ":"] });
+}
+
+/** The lowercase hex signature of an identity frame under `secret`. */
+export function signIdentity(fields: IdentitySignatureFields, secret: string | Uint8Array): string {
+  return createHmac("sha256", secret).update(identitySignaturePayload(fields), "ascii").digest("hex");
 }
 
 /**
@@ -73,15 +86,8 @@ export function makeIdentity(subject: string, options: MakeIdentityOptions = {})
   // An empty string or empty byte array is falsy in the reference, so it
   // leaves the frame unsigned rather than signing with an empty key.
   if (secret !== undefined && secret.length > 0) {
-    const key = typeof secret === "string" ? Buffer.from(secret, "utf-8") : Buffer.from(secret);
-    const payload = canonicalIdentitySignaturePayload({
-      version: 1,
-      subject,
-      fingerprint,
-      transport,
-      claims: (message.claims as Record<string, unknown> | undefined) ?? {},
-    });
-    message.signature = createHmac("sha256", key).update(payload).digest("hex");
+    const claims = options.claims ?? {};
+    message.signature = signIdentity({ version: 1, subject, fingerprint, transport, claims }, secret);
   }
   return message;
 }

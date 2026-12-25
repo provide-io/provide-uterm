@@ -7,9 +7,10 @@
  * The default menu-option pattern, matched in linear time.
  *
  * The reference's pattern is
- * `[<\[\(]([A-Z0-9])[>\]\)]\s+([^<\[\(\n]+?)(?=\s*[<\[\(]|$)`. Backtracking it
- * is cubic in a whitespace run followed by a line the lookahead never accepts,
- * and the text is whatever a remote host printed. Port of the Go package's
+ * `[<\[\(]([A-Z0-9])[>\]\)]\s++([^<\[\(\n]++)(?=\s*+[<\[\(]|$)`, whose possessive
+ * repeats keep it linear on whatever a remote host printed. JavaScript has no
+ * possessive repeats, and backtracking the pattern without them is cubic in a
+ * whitespace run, so this scans by hand. Port of the Go package's
  * `screen.menuScan`, which finds the same matches.
  */
 

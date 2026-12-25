@@ -13,6 +13,9 @@
  *
  * * **Every IAC byte comes out of the stream.** What the client typed is what
  *   goes upstream; a stray `IAC` reaching a shell is a byte nobody typed.
+ * * **An interrupt, a break or an end of file is a key somebody pressed**, so
+ *   it goes upstream as the control character a terminal types for it. The
+ *   reference does this only where it is not negotiating.
  * * **A subnegotiation can arrive in pieces**, since this is a byte stream, so
  *   what is incomplete is held and carried on with.
  * * **The buffer is capped**, so a client that opens a subnegotiation and
@@ -27,6 +30,14 @@ const WONT = 252;
 const WILL = 251;
 const SB = 250;
 const SE = 240;
+/** What a client sends for its interrupt, break and end-of-file keys. */
+const IP = 244;
+const BREAK = 243;
+const EOF = 236;
+
+/** The characters a terminal types for them. */
+const CTRL_C = 0x03;
+const CTRL_D = 0x04;
 
 /** Terminal type (RFC 1091). */
 const OPT_TTYPE = 24;
@@ -201,7 +212,12 @@ export class IacNegotiator {
         index += 3;
         continue;
       }
-      // A control the outer gateway already handles. Not application data.
+      if (command === IP || command === BREAK) {
+        cleaned.push(CTRL_C);
+      } else if (command === EOF) {
+        cleaned.push(CTRL_D);
+      }
+      // Any other command says nothing a session can use.
       index += 2;
     }
 

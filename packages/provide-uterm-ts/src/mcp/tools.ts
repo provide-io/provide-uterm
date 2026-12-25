@@ -22,6 +22,7 @@
  * fed them is a prompt-injection surface.
  */
 
+import { pySplitLines } from "../pycompat/index.ts";
 import { stripAnsi } from "../screen/index.ts";
 import { isAllowedConnector, isInternalHost } from "./policy.ts";
 
@@ -96,7 +97,7 @@ export function trimTail(screen: string, tailLines: number | undefined): string 
   if (tailLines === undefined || tailLines <= 0) {
     return screen;
   }
-  const lines = splitLines(screen);
+  const lines = pySplitLines(screen);
   if (lines.length <= tailLines) {
     return screen;
   }
@@ -159,13 +160,4 @@ function urlHost(url: string): string | undefined {
     ? afterUserinfo.slice(1, afterUserinfo.indexOf("]"))
     : (afterUserinfo.split(":")[0] as string);
   return host === "" ? undefined : host;
-}
-
-/** Split as Python's `str.splitlines()` does, dropping a trailing break. */
-function splitLines(text: string): string[] {
-  const lines = text.split(/\r\n|\r|\n/);
-  if (lines[lines.length - 1] === "") {
-    lines.pop();
-  }
-  return lines;
 }

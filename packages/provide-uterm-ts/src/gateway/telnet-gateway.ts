@@ -163,7 +163,7 @@ export class TelnetGateway {
       // Bounded: a client that never answers is still a client, and it gets
       // the default colour mode rather than a connection that hangs.
       const deadline = sleep(this.#options.iacNegotiateTimeoutS ?? DEFAULT_NEGOTIATE_TIMEOUT_S);
-      await Promise.race([deadline, this.#negotiate(socket, negotiator, pending)]);
+      await this.#negotiate(socket, negotiator, pending, deadline);
     }
 
     const session = await this.#options.connect({
@@ -189,27 +189,44 @@ export class TelnetGateway {
     socket.on("close", () => {
       void session.close();
     });
+    socket.resume();
   }
 
-  /** Read until the client has answered both questions. */
-  #negotiate(socket: Socket, negotiator: IacNegotiator, pending: Uint8Array[]): Promise<void> {
-    return new Promise<void>((resolve) => {
-      const onData = (chunk: Buffer): void => {
-        const { reply, cleaned } = negotiator.feed(new Uint8Array(chunk));
-        if (reply.length > 0) {
-          socket.write(Buffer.from(reply));
-        }
-        if (cleaned.length > 0) {
-          // Held rather than dropped: a client that types before it is asked
-          // has still typed.
-          pending.push(cleaned);
-        }
-        if (negotiator.done()) {
-          socket.removeListener("data", onData);
-          resolve();
-        }
-      };
-      socket.on("data", onData);
+  /**
+   * Read until the client has answered both questions or `deadline` passes.
+   *
+   * The socket is left paused with nobody reading it, so what the client types
+   * before the session is open waits there, and the negotiator is only ever
+   * fed by one reader.
+   */
+  async #negotiate(
+    socket: Socket,
+    negotiator: IacNegotiator,
+    pending: Uint8Array[],
+    deadline: Promise<void>,
+  ): Promise<void> {
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
     });
+    const onData = (chunk: Buffer): void => {
+      const { reply, cleaned } = negotiator.feed(new Uint8Array(chunk));
+      if (reply.length > 0) {
+        socket.write(Buffer.from(reply));
+      }
+      if (cleaned.length > 0) {
+        // Held rather than dropped: a client that types before it is asked
+        // has still typed.
+        pending.push(cleaned);
+      }
+      if (negotiator.done()) {
+        socket.pause();
+        answer();
+      }
+    };
+    socket.on("data", onData);
+    await Promise.race([deadline, answered]);
+    socket.pause();
+    socket.removeListener("data", onData);
   }
 }
