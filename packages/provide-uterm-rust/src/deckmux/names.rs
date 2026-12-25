@@ -8,7 +8,7 @@ use std::hash::BuildHasher;
 
 use sha2::{Digest, Sha256};
 
-use super::is_py_space;
+use crate::pycompat::is_py_space;
 
 // Order is load-bearing: the hash indexes into these tables.
 pub(super) const ADJECTIVES: [&str; 32] = [

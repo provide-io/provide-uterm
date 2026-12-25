@@ -23,6 +23,8 @@
  * The frame header is pure ASCII, where the two coincide.
  */
 
+import { pyJsonLoads } from "../pycompat/index.ts";
+
 /** Data Link Escape — the control-frame introducer. */
 export const DLE = "\x10";
 /** Start of Text — the second byte of the control-frame magic. */
@@ -287,7 +289,10 @@ export class ControlFrameDecoder {
     } catch (error) {
       throw this.#reportError((error as Error).message);
     }
-    return record;
+    // An identity frame is signed over its numbers as Python prints them, and
+    // `JSON.parse` has already lost whether a 3 was written 3.0. Every other
+    // frame's consumers want plain numbers.
+    return record.type === "identity" ? (pyJsonLoads(raw) as Record<string, unknown>) : record;
   }
 
   /**

@@ -9,8 +9,8 @@ use serde_json::{Map, Value};
 use sha2::Sha256;
 
 use super::obj;
-use crate::deckmux::canonical::{dumps_object, COMPACT_SORTED, DEFAULT};
 use crate::deckmux::*;
+use crate::pycompat::{dumps_map, DumpsOptions};
 
 fn scalar() -> impl Strategy<Value = Value> {
     prop_oneof![
@@ -77,7 +77,7 @@ fn signed(
     fingerprint: &str,
     claims: &Map<String, Value>,
 ) -> Map<String, Value> {
-    let claims_json = dumps_object(claims, COMPACT_SORTED, MAX_CLAIMS_BYTES).expect("bounded");
+    let claims_json = dumps_map(claims, &DumpsOptions::CANONICAL);
     let mut mac = Hmac::<Sha256>::new_from_slice(secret).expect("any key length");
     mac.update(format!("1:{subject}:{fingerprint}:ssh:{claims_json}").as_bytes());
     obj(serde_json::json!({
@@ -98,11 +98,11 @@ impl Broadcaster for Sink {
 proptest! {
     #[test]
     fn canonical_json_round_trips(map in object()) {
-        for style in [COMPACT_SORTED, DEFAULT] {
-            let text = dumps_object(&map, style, usize::MAX).expect("shallow");
+        for style in [DumpsOptions::CANONICAL, DumpsOptions::PYTHON_DEFAULT] {
+            let text = dumps_map(&map, &style);
             prop_assert!(text.is_ascii());
             let back: Value = serde_json::from_str(&text).expect("valid JSON");
-            prop_assert_eq!(dumps_object(back.as_object().expect("object"), style, usize::MAX), Some(text));
+            prop_assert_eq!(dumps_map(back.as_object().expect("object"), &style), text);
         }
     }
 

@@ -17,7 +17,7 @@ import { pyJsonDumps } from "../pycompat/index.ts";
 import { makePresenceSync } from "./protocol.ts";
 
 /**
- * Largest a `selection` or `pin` may encode to.
+ * Largest a `selection`, a `pin` or any other browser-set value may encode to.
  *
  * A legitimate selection is a handful of small integers. The value is stored
  * and re-broadcast verbatim to every joiner, so an unbounded one is memory
@@ -28,27 +28,43 @@ export const MAX_PRESENCE_DICT_BYTES = 2048;
 /** Most top-level keys such a value may carry. */
 export const MAX_PRESENCE_DICT_KEYS = 16;
 
-/** The fields whose values come straight from a browser. */
+/** The fields whose shape is checked: absent, or a small object. */
 export const VALIDATED_PRESENCE_FIELDS: readonly string[] = ["pin", "selection"];
 
 const VALIDATED = new Set(VALIDATED_PRESENCE_FIELDS);
 
-/** One person in a session. */
+/** The other fields a browser sets, which are held to the size cap alone. */
+const SIZE_CAPPED = new Set(["scroll_line", "scroll_range", "total_lines", "typing", "cols", "rows"]);
+
+/** What Python's `list(value)` can take, for the one field `to_dict` lists. */
+function pyList(value: unknown): unknown[] | undefined {
+  if (typeof value === "string" || Array.isArray(value)) {
+    return [...value];
+  }
+  return typeof value === "object" && value !== null ? Object.keys(value) : undefined;
+}
+
+/**
+ * One person in a session.
+ *
+ * The `unknown` fields are what a browser sent, which the reference stores and
+ * sends on unchecked: usually numbers, but nothing here may assume so.
+ */
 export interface UserPresence {
   userId: string;
   name: string;
   color: string;
   role: string;
   initials: string;
-  scrollLine: number;
-  scrollRange: [number, number];
-  totalLines: number;
+  scrollLine: unknown;
+  scrollRange: readonly unknown[];
+  totalLines: unknown;
   selection?: Record<string, unknown> | undefined;
   pin?: Record<string, unknown> | undefined;
-  typing: boolean;
+  typing: unknown;
   queuedKeys: string;
-  cols: number;
-  rows: number;
+  cols: unknown;
+  rows: unknown;
   lastActivityAt: number;
   isOwner: boolean;
 }
@@ -99,7 +115,7 @@ export function presenceToWire(presence: UserPresence): Record<string, unknown> 
     const value = presence[key];
     // A range travels as a list, and an absent selection or pin as null: a
     // consumer should not have to tell absent from unset.
-    wire[name] = key === "scrollRange" ? [...(value as [number, number])] : (value ?? null);
+    wire[name] = key === "scrollRange" ? [...(value as readonly unknown[])] : (value ?? null);
   }
   return wire;
 }
@@ -152,9 +168,36 @@ export function validatePresenceDict(field: string, value: unknown): void {
   if (keys > MAX_PRESENCE_DICT_KEYS) {
     throw new Error(`invalid presence ${field}: too many keys (${keys} > ${MAX_PRESENCE_DICT_KEYS})`);
   }
+  checkPresenceSize(field, value);
+}
+
+/** Apply the byte cap to one untrusted value. */
+function checkPresenceSize(field: string, value: unknown): void {
   const encoded = encodedLength(value);
   if (encoded > MAX_PRESENCE_DICT_BYTES) {
     throw new Error(`invalid presence ${field}: too large (${encoded} > ${MAX_PRESENCE_DICT_BYTES} bytes)`);
+  }
+}
+
+/**
+ * Check a value a browser set, before any of its update is stored.
+ *
+ * The reference checks only `selection` and `pin`. The rest are stored and
+ * re-broadcast the same way, so they are held to the same size; and a
+ * `scroll_range` that is not iterable, which the reference stores and then
+ * raises on whenever it serializes that user, is refused. The Go port does
+ * both too.
+ *
+ * @throws {Error} When the value is refused.
+ */
+function validatePresenceField(field: string, value: unknown): void {
+  if (VALIDATED.has(field)) {
+    validatePresenceDict(field, value);
+  } else if (SIZE_CAPPED.has(field)) {
+    if (field === "scroll_range" && pyList(value) === undefined) {
+      throw new Error(`invalid presence ${field}: must be a list`);
+    }
+    checkPresenceSize(field, value);
   }
 }
 
@@ -210,7 +253,7 @@ export class PresenceStore {
    *
    * @returns The updated presence, or nothing when there is no such user.
    * @throws {Error} On a field the record does not have, or an untrusted
-   *   value that fails {@link validatePresenceDict}.
+   *   value that fails {@link validatePresenceField}.
    */
   update(userId: string, fields: Record<string, unknown>): UserPresence | undefined {
     const presence = this.#users.get(userId);
@@ -221,12 +264,11 @@ export class PresenceStore {
       if (!Object.hasOwn(FIELD_NAMES, name)) {
         throw new Error(`Unknown presence field: ${name}`);
       }
-      if (VALIDATED.has(name)) {
-        validatePresenceDict(name, value);
-      }
+      validatePresenceField(name, value);
     }
     for (const [name, value] of Object.entries(fields)) {
-      (presence as unknown as Record<string, unknown>)[FIELD_NAMES[name] as string] = value;
+      (presence as unknown as Record<string, unknown>)[FIELD_NAMES[name] as string] =
+        name === "scroll_range" ? pyList(value) : value;
     }
     presence.lastActivityAt = this.#now();
     return presence;

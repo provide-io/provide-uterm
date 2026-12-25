@@ -138,12 +138,26 @@ def _upgrade_inputs() -> list[str]:
 # A non-default palette proves the palette argument is honoured throughout.
 CUSTOM_PALETTE = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
 
-# Tokens whose digits CPython reads as Unicode decimal digits but ECMAScript
-# and Go's RE2 do not. Recorded so the boundary is visible rather than found
-# in production.
+# Tokens whose digits CPython's \d reads as Unicode decimal digits but the
+# ECMAScript and RE2 \d do not, so a port has to spell the class out.
 # The Arabic-Indic digits are the point of these cases, so RUF001's
 # ambiguous-character warning is exactly backwards here.
 DIALECT_DIVERGENCE_INPUTS = ["{F١٢٣}", "|٠٧", "{P٥}"]  # noqa: RUF001
+
+# The same digits through the public functions. The last two rows of digits come
+# from the mathematical block, where five runs of ten sit back to back.
+UNICODE_DIGIT_INPUTS = [
+    "{F\u0661\u0662\u0663}",
+    "{P\u0663}",
+    "{B\uff11\uff12}",
+    "{F1\u0662}",
+    "{P\u0661\u0666}",
+    "{F\u00b2}",
+    "{F\u0661\u0662\u0663\u0664}",
+    "|\u0661\u0662",
+    "{T\U0001d7ce}",
+    "{F\U0001d7d8\U0001d7e3\U0001d7ff}",
+]
 
 
 def main() -> int:
@@ -176,6 +190,15 @@ def main() -> int:
                 "truecolor": upgrade_to_truecolor(t, CUSTOM_PALETTE),
             }
             for t in ["\x1b[31mX", "\x1b[1;31mX", "\x1b[41mX", "{P1}", "{T1}"]
+        ],
+        "unicode_digits": [
+            {
+                "text": t,
+                "normalized": normalize_colors(t),
+                "to256": upgrade_to_256(t),
+                "truecolor": upgrade_to_truecolor(t),
+            }
+            for t in UNICODE_DIGIT_INPUTS
         ],
         "dialect_divergences": [
             {
