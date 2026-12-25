@@ -46,7 +46,7 @@ export interface FanOutPolicyDecision {
   /** Whether to run it, refuse it, or hold it for approval. */
   action: "allow" | "deny" | "hold";
   /** Why, when it was refused. Surfaced to the caller. */
-  reason?: string;
+  reason?: string | undefined;
 }
 
 /** Gate consulted before a fan-out command runs. */
