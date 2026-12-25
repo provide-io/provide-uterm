@@ -1,0 +1,102 @@
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Sessions, previous sessions, connection profiles and the counters.
+//!
+//! Go: `routes_sessions*.go`, `routes_api.go`, `routes_previous_sessions*.go`,
+//! `routes_profiles.go`.
+//!
+//! What a session's recording holds is served by the `routes_admin` group.
+//!
+//! # Differences from the reference
+//!
+//! - A bad watch pattern is a 422, not a 500, and is refused before waiting.
+//! - A `filter` or profile field of the wrong type is a 422, not a 500.
+//! - A caller has at most `max_connections_per_principal` long polls and event
+//!   streams open together; one more is a 429.
+//! - A screen the output policy cannot judge is a 503 on every route.
+
+pub(super) mod audit;
+mod control;
+mod crud;
+mod events;
+mod id;
+mod list;
+mod metrics;
+mod previous;
+mod profiles;
+
+use axum::http::StatusCode;
+use axum::response::Response;
+use axum::routing::{get, post};
+
+pub(super) use self::events::watch_filter;
+pub(super) use self::id::RouteId;
+use super::error::{json_of, ApiError, SERVER_FAILED};
+use super::models::SessionStatus;
+use super::registry::RegistryResult;
+use super::routes::RouteGroup;
+use super::state::AppState;
+
+/// This group's routes.
+pub(crate) fn routes(state: &AppState) -> RouteGroup {
+    let sessions = get(list::list).post(crud::create).delete(list::bulk_delete);
+    let session = get(crud::read).patch(crud::update).delete(crud::delete);
+    let profile = get(profiles::read)
+        .put(profiles::update)
+        .delete(profiles::delete);
+    RouteGroup::new(state)
+        .route("/api/sessions", sessions)
+        .route("/api/sessions/{session_id}", session)
+        .route("/api/sessions/{session_id}/connect", post(control::connect))
+        .route(
+            "/api/sessions/{session_id}/disconnect",
+            post(control::disconnect),
+        )
+        .route("/api/sessions/{session_id}/restart", post(control::restart))
+        .route("/api/sessions/{session_id}/mode", post(control::set_mode))
+        .route("/api/sessions/{session_id}/clear", post(control::clear))
+        .route(
+            "/api/sessions/{session_id}/annotate",
+            post(control::annotate),
+        )
+        .route("/api/sessions/{session_id}/analyze", post(control::analyze))
+        .route("/api/sessions/{session_id}/snapshot", get(events::snapshot))
+        .route("/api/sessions/{session_id}/events", get(events::recent))
+        .route(
+            "/api/sessions/{session_id}/events/watch",
+            get(events::watch),
+        )
+        .route("/api/previous-sessions", get(previous::list))
+        .route(
+            "/api/previous-sessions/{session_id}",
+            get(previous::read).patch(previous::update),
+        )
+        .route("/api/profiles", get(profiles::list).post(profiles::create))
+        .route("/api/profiles/{profile_id}", profile)
+        .route(
+            "/api/profiles/{profile_id}/connect",
+            post(profiles::connect),
+        )
+        .route("/api/metrics", get(metrics::json))
+        .route("/api/metrics/prometheus", get(metrics::prometheus))
+}
+
+/// The answer to a call that leaves a session with a status.
+fn status_of(
+    session_id: &str,
+    outcome: RegistryResult<SessionStatus>,
+) -> Result<Response, ApiError> {
+    let status = outcome.map_err(|error| ApiError::from_registry(session_id, &error))?;
+    json_of(StatusCode::OK, &status)
+}
+
+/// Runs a call that waits for the disk.
+async fn blocking<T: Send + 'static>(
+    operation: &'static str,
+    call: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, ApiError> {
+    tokio::task::spawn_blocking(call)
+        .await
+        .map_err(|error| ApiError::internal(operation, &error, SERVER_FAILED))
+}

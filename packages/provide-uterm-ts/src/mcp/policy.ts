@@ -139,8 +139,12 @@ export function isAllowedConnector(connectorType: string): boolean {
   return ALLOWED_CONNECTOR_TYPES.has(connectorType);
 }
 
-/** How long a caller-supplied regex may be before it is refused outright. */
-export const MAX_USER_PATTERN_LEN = 512;
+/**
+ * How long a caller-supplied regex may be before it is refused outright.
+ *
+ * No longer than the server takes: it refuses a longer one itself.
+ */
+export const MAX_USER_PATTERN_LEN = 200;
 
 /** How many bytes of keystrokes one send may carry. */
 export const MAX_KEYSTROKE_BYTES = 4096;

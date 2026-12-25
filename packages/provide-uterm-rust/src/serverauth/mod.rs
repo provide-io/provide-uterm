@@ -59,6 +59,7 @@ pub use factory::{authorization_service_from_config, identity_provider_from_conf
 pub use jwt::{JwtError, JwtOptions, JwtVerifier, MAX_TOKEN_BYTES, MIN_HMAC_KEY_BYTES};
 pub use local::LocalIdentityProvider;
 pub use outbound::WebhookError;
+pub(crate) use outbound::{HttpClient, Reply};
 pub use principal::{
     anonymous, AuditEvent, AuditHook, AuthError, IdentityProvider, Principal, ANONYMOUS,
 };

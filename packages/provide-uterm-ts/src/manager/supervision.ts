@@ -18,10 +18,30 @@
  *   agents' reports in one place.
  */
 
+import { pyRepr } from "../pycompat/index.ts";
 import { deriveAgentToken } from "./auth.ts";
 
 /** What an agent id looks like: the word, then a number. */
 const AGENT_ID_PATTERN = /^agent_(\d+)$/;
+
+/**
+ * An id fit to be spawned under.
+ *
+ * It names the agent's config, its log and an argument of its command line, so
+ * it holds no separator and does not open with the dash of an option.
+ */
+const SPAWNABLE_AGENT_ID = /^[A-Za-z0-9_][A-Za-z0-9_-]*$/;
+
+/**
+ * Refuse an agent id the manager would not spawn.
+ *
+ * @throws {Error} With the reference's message.
+ */
+export function assertAgentId(agentId: string): void {
+  if (!SPAWNABLE_AGENT_ID.test(agentId)) {
+    throw new Error(`Invalid agent id: ${pyRepr(agentId)}`);
+  }
+}
 
 /** The variable a worker's client reads its token from. */
 export const DEFAULT_OPERATOR_TOKEN_VAR = "UTERM_MANAGER_API_TOKEN";
@@ -117,6 +137,7 @@ export interface TokenVars {
  * @param environment The child's environment, changed in place as the
  *   reference changes it.
  * @param fleetSecret What the manager holds, or nothing when none is set.
+ * @throws {Error} When the id is not one the manager would spawn.
  */
 export function scopeWorkerTokens(
   environment: Record<string, string>,
@@ -124,6 +145,7 @@ export function scopeWorkerTokens(
   fleetSecret: string | undefined,
   vars: TokenVars = {},
 ): void {
+  assertAgentId(agentId);
   const operatorVar = vars.operatorVar ?? DEFAULT_OPERATOR_TOKEN_VAR;
   const workerVar = vars.workerVar ?? DEFAULT_WORKER_TOKEN_VAR;
 

@@ -241,6 +241,19 @@ describe("the settings a WebSocket session takes", () => {
     }
   });
 
+  it("connects with the credentials it never shows", async () => {
+    const url = "wss://ada:pw@feed.example/s?token=x#frag"; // pragma: allowlist secret
+    const opened: string[] = [];
+    const connect = async (endpoint: string) => {
+      opened.push(endpoint);
+      return new ScriptedSocket();
+    };
+    const connector = new WebSocketSessionConnector("sess-1", "Demo Session", { url }, { connect });
+    await connector.start();
+    expect(opened).toEqual([url]);
+    expect((await connector.getSnapshot()).screen).toContain("Connected to wss://***@feed.example/s?***#***");
+  });
+
   it("takes an endpoint with a port, a path and a query", () => {
     expect(() => connectorFor({ url: "wss://feed.example:8443/s?token=x" })).not.toThrow();
   });

@@ -15,6 +15,7 @@
 
 import { createHash } from "node:crypto";
 import { MAX_PROTOCOL_VERSION, MIN_PROTOCOL_VERSION, PREFERRED_PROTOCOL_VERSION } from "../bridge/index.ts";
+import { pySplitLines } from "../pycompat/index.ts";
 import type { SessionConnector, WorkerMessage } from "./base.ts";
 
 /** Screen width the connector reports. */
@@ -268,8 +269,8 @@ export class ShellSessionConnector implements SessionConnector {
   /** The snapshot message for the current screen. */
   #snapshot(): WorkerMessage {
     const screen = this.#renderScreen();
-    const rendered = screen.split("\n");
-    // `split` always yields at least one element, so there is a last line.
+    const rendered = pySplitLines(screen);
+    // The prompt is never empty, so there is always a last line.
     const lastLine = rendered.at(-1) as string;
     return {
       type: "snapshot",

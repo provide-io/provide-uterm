@@ -19,6 +19,8 @@
  * attack host keys exist to stop.
  */
 
+import { createPrivateKey } from "node:crypto";
+import ssh2 from "ssh2";
 import { MAX_PROTOCOL_VERSION, MIN_PROTOCOL_VERSION, PREFERRED_PROTOCOL_VERSION } from "../bridge/index.ts";
 import { SSH_REMOTE_PORT, TELNET_HOST } from "../defaults/index.ts";
 import { assertIpAllowed } from "../egress/index.ts";
@@ -47,6 +49,8 @@ const READ_SIZE = 4096;
 
 /** The user a session connects as when it names nobody. */
 const DEFAULT_USERNAME = "guest";
+
+const { utils } = ssh2;
 
 /** The settings this connector will take. */
 export const SSH_CONNECTOR_KEYS: ReadonlySet<string> = new Set([
@@ -98,7 +102,7 @@ export interface SshConnectOptions {
   password: string | undefined;
   /** A path to a known-hosts file, or nothing when the check is turned off. */
   knownHosts: string | undefined;
-  /** Whatever key material the settings named, in the order they named it. */
+  /** The private keys the settings carried, as text and in the order they gave them. */
   clientKeys: readonly string[];
   cols: number;
   rows: number;
@@ -117,8 +121,8 @@ export interface SshConnectorOptions {
  * Connect a hosted session to a remote SSH shell.
  *
  * @throws {Error} On construction, when the settings carry a name this
- *   connector does not have, name a key file it cannot load, or leave the host
- *   key unchecked without saying so.
+ *   connector does not have, name a key file rather than carry the key, or leave
+ *   the host key unchecked without saying so.
  */
 export class SshSessionConnector implements SessionConnector {
   readonly #sessionId: string;
@@ -161,10 +165,9 @@ export class SshSessionConnector implements SessionConnector {
     this.#knownHosts =
       config.known_hosts === undefined || config.known_hosts === null ? undefined : String(config.known_hosts);
     if (this.#knownHosts === undefined) {
-      // Read Python's way on purpose: an empty list is false there and true
-      // here, and reading this flag with `Boolean()` would turn
-      // `insecure_no_host_check = []` into a switched-off host-key check.
-      if (!pyTruthy(config.insecure_no_host_check)) {
+      // The boolean and nothing else: the string `"false"` is truthy, and it
+      // does not ask for the check to be skipped.
+      if (config.insecure_no_host_check !== true) {
         throw new Error(
           `ssh_connector requires known_hosts for session '${sessionId}' connecting to ${this.#host}; ` +
             "set connector_config.known_hosts to a known_hosts file path, " +
@@ -183,7 +186,7 @@ export class SshSessionConnector implements SessionConnector {
     this.#banner = `Connected to ssh://${this.#username}@${this.#host}:${this.#port}`;
   }
 
-  /** The key material the settings named, for a caller to make sense of. */
+  /** The private keys the settings carried. */
   get clientKeys(): readonly string[] {
     return this.#clientKeys;
   }
@@ -367,36 +370,49 @@ export class SshSessionConnector implements SessionConnector {
   }
 }
 
+/** Whether text is a private key itself, in a form an SSH client reads. */
+function isPrivateKey(text: string): boolean {
+  const parsed = utils.parseKey(text);
+  if (!(parsed instanceof Error)) {
+    return parsed.isPrivateKey();
+  }
+  try {
+    // PKCS#8, which `ssh2` does not read.
+    createPrivateKey(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
- * The key material a session named, in the order it named it.
+ * The private keys a session carries, in the order it named them.
  *
- * `client_key_path` is refused rather than ignored: a session naming a key
- * file and silently connecting without it would look like it worked until the
- * far end asked for the key.
+ * Material only, never a path: a path would be opened with the server's own
+ * permissions on behalf of whoever wrote the session's settings.
  *
- * @throws {Error} When the settings name a key path.
+ * @throws {Error} When the settings name a key path, or anything else that is
+ *   not a private key.
  */
 function collectClientKeys(config: Readonly<Record<string, unknown>>): string[] {
-  const keys: string[] = [];
-  const named = config.client_keys;
-  if (named !== undefined && named !== null) {
-    if (Array.isArray(named)) {
-      // A hole in the list is skipped rather than passed on as nothing.
-      keys.push(...named.filter((key) => key !== null && key !== undefined).map((key) => String(key)));
-    } else {
-      keys.push(String(named));
-    }
-  }
-  if (config.client_key_path !== undefined && config.client_key_path !== null) {
+  if ((config.client_key_path ?? null) !== null) {
     throw new Error("ssh connector_config.client_key_path is not supported");
   }
-  if (config.client_key !== undefined && config.client_key !== null) {
-    keys.push(String(config.client_key));
-  }
-  if (config.client_key_data !== undefined && config.client_key_data !== null) {
-    keys.push(String(config.client_key_data));
-  }
-  return keys;
+  const { client_keys: named, client_key: key, client_key_data: data } = config;
+  const values: [string, unknown][] = [
+    ...(Array.isArray(named) ? named : [named]).map((value): [string, unknown] => ["client_keys", value]),
+    ["client_key", key],
+    ["client_key_data", data],
+  ];
+  // A hole in the list is skipped rather than passed on as nothing.
+  return values
+    .filter(([, value]) => (value ?? null) !== null)
+    .map(([name, value]) => {
+      if (typeof value !== "string" || !isPrivateKey(value)) {
+        throw new Error(`ssh connector_config.${name} must be private key material`);
+      }
+      return value;
+    });
 }
 
 /** Text back into bytes the way `str.encode("latin-1", errors="replace")` does. */

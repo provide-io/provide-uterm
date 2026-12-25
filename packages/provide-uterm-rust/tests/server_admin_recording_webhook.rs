@@ -202,7 +202,13 @@ async fn a_slow_endpoint_never_holds_up_recording() {
     // Accepts no connection: the backlog takes it and nobody answers.
     let deaf = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("http://{}", deaf.local_addr().unwrap());
-    let store = store(&url, None, Names::of(&[]));
+    // The endpoint is given a minute to answer and the calls must return in
+    // well under that: a single call that waited for it would not, however
+    // busy the machine running the test is.
+    let endpoint_timeout_s = 60.0;
+    let store = Arc::new(
+        WebhookRecordingStore::new(&url, None, endpoint_timeout_s, Names::of(&[])).unwrap(),
+    );
     let started = std::time::Instant::now();
     let large = [event(json!({"event": "read", "data": "x".repeat(1 << 20)}))];
     for _ in 0..40 {
@@ -211,7 +217,7 @@ async fn a_slow_endpoint_never_holds_up_recording() {
     for _ in 0..2000 {
         store.end_session("s1").unwrap();
     }
-    assert!(started.elapsed().as_secs() < 2, "{:?}", started.elapsed());
+    assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
 }
 
 #[test]

@@ -11,6 +11,7 @@
  * misalignment note.
  */
 
+export * from "./client-auth.ts";
 export * from "./host-key.ts";
 export * from "./iac.ts";
 export * from "./ssh-policy.ts";

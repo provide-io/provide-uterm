@@ -23,7 +23,7 @@
  * The frame header is pure ASCII, where the two coincide.
  */
 
-import { PyFloat, pyJsonDumps, pyJsonLoads } from "../pycompat/index.ts";
+import { pyJsonLoads } from "../pycompat/index.ts";
 
 /** Data Link Escape — the control-frame introducer. */
 export const DLE = "\x10";
@@ -112,14 +112,6 @@ export function encodeTerminalData(data: string): string {
   return data.replaceAll(DLE, DLE + DLE);
 }
 
-/** Whether a float with no JSON literal is anywhere in `value`. */
-function holdsNonFiniteFloat(value: unknown): boolean {
-  if (value instanceof PyFloat) {
-    return !Number.isFinite(value.value);
-  }
-  return typeof value === "object" && value !== null && Object.values(value).some(holdsNonFiniteFloat);
-}
-
 /** Frames whose numbers keep the spelling Python reads and writes them with. */
 const EXACT_NUMBER_FRAMES: ReadonlySet<unknown> = new Set(["identity", "presence_update"]);
 
@@ -129,15 +121,10 @@ const EXACT_NUMBER_FRAMES: ReadonlySet<unknown> = new Set(["identity", "presence
  * The serialisation is compact — no whitespace between tokens — and
  * non-ASCII characters are emitted literally, matching CPython's
  * `json.dumps(..., ensure_ascii=False, separators=(",", ":"))`. A `PyFloat`
- * keeps its point, and an infinite one is written `Infinity` as CPython writes
- * it, which `JSON.parse` does not accept.
+ * keeps its point.
  */
 export function encodeControlFrame(payload: Record<string, unknown>): string {
-  let serialized = JSON.stringify(payload);
-  // JSON.stringify writes null for one, so most frames need no second look.
-  if (serialized.includes("null") && holdsNonFiniteFloat(payload)) {
-    serialized = pyJsonDumps(payload, { sortKeys: false, ensureAscii: false });
-  }
+  const serialized = JSON.stringify(payload);
   const length = Buffer.byteLength(serialized, "utf-8").toString(16).padStart(8, "0");
   return `${DLE}${STX}${length}:${serialized}`;
 }

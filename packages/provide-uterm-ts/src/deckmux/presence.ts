@@ -188,10 +188,23 @@ function checkPresenceSize(field: string, value: unknown): void {
 }
 
 /**
+ * Whether a value is, or holds, a number JSON cannot carry.
+ *
+ * `1e400` decodes to infinity, which encodes to a bare `Infinity` that no
+ * viewer's decoder accepts.
+ */
+function holdsNonFinite(value: unknown): boolean {
+  if (typeof value === "number" || value instanceof PyFloat) {
+    return !Number.isFinite(typeof value === "number" ? value : value.value);
+  }
+  return typeof value === "object" && value !== null && Object.values(value).some(holdsNonFinite);
+}
+
+/**
  * Check a value a browser set, before any of its update is stored.
  *
- * The reference checks only `selection` and `pin`. The rest are stored and
- * re-broadcast the same way, so they are held to the same size; and a
+ * The reference checks the shape of `selection` and `pin` alone. The rest are
+ * stored and re-broadcast the same way, so they are held to the same size; and a
  * `scroll_range` that is not iterable, which the reference stores and then
  * raises on whenever it serializes that user, is refused. The Go port does
  * both too.
@@ -199,6 +212,9 @@ function checkPresenceSize(field: string, value: unknown): void {
  * @throws {Error} When the value is refused.
  */
 function validatePresenceField(field: string, value: unknown): void {
+  if (holdsNonFinite(value)) {
+    throw new Error(`invalid presence ${field}: not a JSON number`);
+  }
   if (VALIDATED.has(field)) {
     validatePresenceDict(field, value);
   } else if (SIZE_CAPPED.has(field)) {
