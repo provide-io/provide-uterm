@@ -50,6 +50,15 @@ def _mono_to_wall(mono_ts: float | None) -> float | None:
     return time.time() + (mono_ts - time.monotonic())
 
 
+# What a WebSocket close frame has room for, after the two bytes of its code.
+_CLOSE_REASON_MAX_BYTES = 123
+
+
+def _close_reason(text: str) -> str:
+    """As much of *text* as a close frame holds: with more, the socket stays open."""
+    return text.encode(errors="replace")[:_CLOSE_REASON_MAX_BYTES].decode(errors="ignore")
+
+
 class BrowserRoleResolutionError(RuntimeError):
     """Raised when a browser-role resolver fails and the WS should be rejected."""
 
@@ -61,6 +70,7 @@ __all__ = [
     "MetricCallback",
     "ResumeCallback",
     "WorkerEmptyCallback",
+    "_close_reason",
     "_encode_browser_frame",
     "_encode_worker_frame",
     "_mono_to_wall",

@@ -221,6 +221,26 @@ async def test_a_denial_without_a_reason_still_closes_with_a_stated_one() -> Non
     assert browser.close.await_args.kwargs["reason"] == "Behavioral anomaly"
 
 
+@pytest.mark.parametrize(
+    ("reason", "sent"),
+    [
+        ("r" * 123, "r" * 123),
+        ("r" * 124, "r" * 123),
+        ("é" * 61 + "ab", "é" * 61 + "a"),
+        ("é" * 62, "é" * 61),
+        ("🔑" * 31, "🔑" * 30),
+        ("a \ud800 b", "a ? b"),
+    ],
+)
+async def test_a_denied_browser_is_closed_whatever_the_gate_says(reason: str, sent: str) -> None:
+    """A close frame holds 123 bytes of UTF-8. The socket refuses more, and stays open."""
+    hub, browser = await _hub_with_gate(_RecordingGate(PolicyDecision(action="deny", reason=reason)))
+
+    await hub.router.audit_all_browsers()
+
+    browser.close.assert_awaited_once_with(code=1008, reason=sent)
+
+
 async def test_an_allowed_browser_is_left_open() -> None:
     """Only ``deny`` closes. Any other action -- including an unknown one -- does not."""
     gate = _RecordingGate(PolicyDecision(action="allow", reason=None))
