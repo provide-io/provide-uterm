@@ -40,15 +40,6 @@ public class CoverageTo99Wave9Tests : IDisposable
 
     public void Dispose() => Root.WaitForCancel = _prevWait;
 
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var p = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return p;
-    }
-
     [Fact]
     public void Cli_Root_KnownHosts_BadProtocol_TunnelNoOnce()
     {

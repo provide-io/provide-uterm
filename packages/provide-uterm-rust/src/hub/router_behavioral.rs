@@ -110,7 +110,8 @@ impl TermHub {
             .audit_connection(self.get_heuristics(ws), &context, thresholds)
             .await?;
         if decision.action == PolicyAction::Deny {
-            let reason = decision.reason.as_deref().unwrap_or("Behavioral anomaly");
+            let reason = decision.reason.as_deref().filter(|given| !given.is_empty());
+            let reason = reason.unwrap_or("Behavioral anomaly");
             Self::log().warn(&format!(
                 "behavioral_audit_denied worker_id={worker_id} reason={reason}"
             ));

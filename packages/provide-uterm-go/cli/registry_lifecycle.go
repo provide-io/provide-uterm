@@ -183,7 +183,7 @@ func (r *SessionRegistryImpl) StopSession(ctx context.Context, id string) (*serv
 	}
 	conn, rec, keeper := e.conn, e.recorder, e.keeper
 	br := takeBridge(e)
-	e.conn = nil
+	e.conn, e.restartOwed = nil, false
 	e.dialing = nil // Whoever dials for it finds that it is no longer wanted.
 	e.lifecycle = server.LifecycleStopped
 	now := float64(time.Now().UnixNano()) / 1e9

@@ -19,7 +19,7 @@ use crate::server::{
     RouteGroup, WebhookManager, WebhookRejected, WebhookRequest,
 };
 use crate::serverauth::Capability;
-use crate::serverconfig::Secret;
+use crate::serverconfig::{Secret, SessionDefinition};
 
 pub(super) fn routes(group: RouteGroup) -> RouteGroup {
     group
@@ -39,9 +39,9 @@ async fn admit(
     state: &AppState,
     principal: &AuthPrincipal,
     session_id: &str,
-) -> Result<(), ApiError> {
+) -> Result<Arc<SessionDefinition>, ApiError> {
     let allowed = state.mutable_session(principal, session_id, Capability::SessionUpdate);
-    allowed.await.map(drop)
+    allowed.await
 }
 
 fn manager(state: &AppState) -> Result<&Arc<dyn WebhookManager>, ApiError> {
@@ -123,12 +123,24 @@ async fn register(
     body: JsonBody,
 ) -> Result<Response, ApiError> {
     let body = body.object(BodyShape::Dict)?;
-    admit(&state, &principal, &session_id).await?;
+    let session = admit(&state, &principal, &session_id).await?;
     let mut request = read(&body, &session_id, &state).await?;
     let reader = state.hub_principal(&principal);
     request.reader = Some(BrowserConn::recipient(Some(reader)));
-    let webhook = manager(&state)?.register(request).await.map_err(rejected)?;
+    let manager = manager(&state)?;
+    let webhook = manager.register(request).await.map_err(rejected)?;
     let id = webhook.get("webhook_id").and_then(Value::as_str);
+    // Looking the address up takes time, in which the session may have gone or
+    // changed hands, or another one may have taken its id.
+    let refused = match admit(&state, &principal, &session_id).await {
+        Ok(now) if now.created_at == session.created_at => None,
+        Ok(_) => Some(ApiError::unknown_session(&session_id)),
+        Err(refused) => Some(refused),
+    };
+    if let Some(refused) = refused {
+        manager.unregister(id.unwrap_or_default()).await;
+        return Err(refused);
+    }
     Audit {
         action: "webhook.register",
         principal: &principal.subject_id,

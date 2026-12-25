@@ -12,7 +12,7 @@
  */
 
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
@@ -29,7 +29,11 @@ const PACKAGE_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 const START_TIMEOUT_MS = 60_000;
 const STOP_TIMEOUT_MS = 10_000;
 const FRAME_TIMEOUT_MS = 10_000;
+/** workerd ends the connection behind a socket that an object closed when the object falls asleep, after 10 s. */
+const GONE_TIMEOUT_MS = 20_000;
 const POLL_MS = 25;
+/** Where workerd keeps what an object stores, named for the object's id. */
+const OBJECT_DATABASE = /(^|\/)do\/.*\/[0-9a-f]{64}\.sqlite$/;
 
 /** What a message of a socket holds, as {@link Peer.next} hands it out. */
 export type Frame = Record<string, unknown>;
@@ -98,7 +102,7 @@ export class Peer {
   }
 
   async gone(): Promise<{ code: number; reason: string }> {
-    return await until("the end of a socket", FRAME_TIMEOUT_MS, () => this.closed);
+    return await until("the end of a socket", GONE_TIMEOUT_MS, () => this.closed);
   }
 }
 
@@ -130,8 +134,13 @@ export class LocalWorkerd {
     }
   }
 
-  /** Start it, with some of its settings changed. */
-  static async start(settings: Record<string, string> = {}): Promise<LocalWorkerd> {
+  /**
+   * Start it, with some of its settings changed.
+   *
+   * @param script - Another Worker than the one that is deployed, from the
+   *   package's root.
+   */
+  static async start(settings: Record<string, string> = {}, script?: string): Promise<LocalWorkerd> {
     const jwks = JSON.stringify(await publicKeys());
     const identityProvider = createServer((_, response) => {
       response.setHeader("Content-Type", "application/json").end(jwks);
@@ -146,6 +155,7 @@ export class LocalWorkerd {
       [
         wrangler,
         "dev",
+        ...(script === undefined ? [] : [script]),
         "--local",
         ...["--ip", LOOPBACK, "--port", "0", "--inspector-port", "0", "--persist-to", state],
         ...["--show-interactive-dev-session", "false"],
@@ -187,6 +197,12 @@ export class LocalWorkerd {
     });
   }
 
+  /** How many objects have been started, each of which has a database. */
+  async objects(): Promise<number> {
+    const files = await readdir(this.#state, { recursive: true });
+    return files.filter((name) => OBJECT_DATABASE.test(name)).length;
+  }
+
   /** What wrangler and the Worker have written. */
   get log(): string {
     return this.#log;
@@ -199,7 +215,11 @@ export class LocalWorkerd {
   async ask(path: string, { method = "GET", token, headers = {}, body }: Call = {}): Promise<Response> {
     return await fetch(`${this.#origin}${path}`, {
       method,
-      headers: { ...headers, ...(token === undefined ? {} : { Authorization: `Bearer ${token}` }) },
+      headers: {
+        ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        ...headers,
+        ...(token === undefined ? {} : { Authorization: `Bearer ${token}` }),
+      },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
   }

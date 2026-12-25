@@ -151,30 +151,14 @@ difference between the two option objects because only the resolved value of \
 [[equivalent]]
 file = "src/serverconfig/posture.ts"
 mutator = "StringLiteral"
-code = "if (text(config.auth.webhook_idp_on_failure, \"deny\") === \"viewer\") {"
-original = "\"deny\""
-replacement = "\"\""
-reason = """\
-computeSecurityPosture: `text(config.auth.webhook_idp_on_failure, "deny")` -> \
-`text(config.auth.webhook_idp_on_failure, "")`. The `fallback` parameter of \
-`text()` only has an effect when `config.auth.webhook_idp_on_failure` is \
-null/undefined (see `text`'s own `value ?? fallback`), and the resulting \
-string is used *only* in `=== "viewer"`. Neither "deny" nor "" equals \
-"viewer", so for every input where the fallback is actually consulted, the \
-`if` this feeds evaluates to `false` under both the original and the mutant \
--- the fallback's specific text is never observable, only whether it happens \
-to equal "viewer" (which it does not, either way)."""
-
-[[equivalent]]
-file = "src/serverconfig/posture.ts"
-mutator = "StringLiteral"
 code = "const identityProvider = text(config.auth.identity_provider, \"local\");"
 original = "\"local\""
 replacement = "\"\""
 reason = """\
 computeSecurityPosture: `text(config.auth.identity_provider, "local")` -> \
-`text(config.auth.identity_provider, "")`. Same shape as the entry above: the \
-resulting `identityProvider` value is compared only against `"webhook"` \
+`text(config.auth.identity_provider, "")`. The `fallback` \
+parameter of `text()` only has an effect when the setting is null/undefined, \
+and the resulting `identityProvider` value is compared only against `"webhook"` \
 (twice, in the two `identityProvider === "webhook"` checks below) and is \
 never otherwise exposed (it is not a field of the returned SecurityPosture). \
 Neither "local" nor "" equals "webhook", so the fallback's specific text \
@@ -353,4 +337,59 @@ before the try and left at its initial `undefined`, so control reaches the \
 `if (authInfo === undefined) return fallback;` two lines below and returns the \
 same value. The catch's own return is a short-circuit for a case the next \
 check already covers.\
+"""
+
+[[equivalent]]
+file = "src/audit/chain.ts"
+mutator = "BlockStatement"
+code = '} catch {'
+original = """\
+{
+    return undefined;
+  }\
+"""
+replacement = '{}'
+reason = """\
+`canonicalForm` ends behind the emptied catch, and a function that ends without \
+a `return` returns `undefined`, which is what the block returns. The statement \
+is there because the declared type asks every path to say so.\
+"""
+
+[[equivalent]]
+file = "src/audit/chain.ts"
+mutator = "BlockStatement"
+code = '} catch {'
+original = """\
+{
+        return undefined;
+      }\
+"""
+replacement = '{}'
+reason = """\
+The arrow function that reads one line ends behind the emptied catch and so \
+returns `undefined` for a line that is not UTF-8, exactly as the block does.\
+"""
+
+[[equivalent]]
+file = "src/cloudflare/jwt-verify.ts"
+mutator = "BooleanLiteral"
+code = 'key = await crypto.subtle.importKey("jwk", jwk as never, WEB_CRYPTO_ALGORITHM, false, ["verify"]);'
+original = 'false'
+replacement = 'true'
+reason = """\
+The flag says whether the imported key may be exported again. It is a public \
+key, nothing exports it, and it does not leave `verifyRs256`: the only use is \
+`crypto.subtle.verify`, which does not look at the flag.\
+"""
+
+[[equivalent]]
+file = "src/cloudflare/session-runtime.ts"
+mutator = "StringLiteral"
+code = 'await this.#session.leave(socket, "error");'
+original = '"error"'
+replacement = '""'
+reason = """\
+`Session.leave` and `lifecycleStateAfter` ask only whether the event is `"close"` \
+(and the latter whether it is `"open"`). Whatever else it is counts as an error, \
+the empty text included. The type allows no other caller to pass one.\
 """

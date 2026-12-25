@@ -65,10 +65,7 @@ func TestAnIdentityIsBounded(t *testing.T) {
 	}{{egress.MaxAnswerBytes, false}, {egress.MaxAnswerBytes + 1, true}} {
 		pad := func(document string) string { return document + strings.Repeat(" ", c.size-len(document)) }
 
-		idp, err := NewWebhookIdentityProvider(serving(t, pad(`{"subject_id":"ada"}`)), WebhookIDPOptions{})
-		if err != nil {
-			t.Fatal(err)
-		}
+		idp := NewWebhookIdentityProvider(serving(t, pad(`{"subject_id":"ada"}`)), WebhookIDPOptions{})
 		if body, _, err := idp.post(context.Background(), nil, nil); (err != nil) != c.refused {
 			t.Errorf("an identity of %d bytes: %d bytes, %v", c.size, len(body), err)
 		}

@@ -92,8 +92,8 @@ var lineEnds = strings.NewReplacer("\r\n", "\n", "\r", "\n")
 const maxRecordDepth = 64
 
 // Verify verifies an on-disk JSONL audit log. Every log gets a verdict:
-// a line that is not UTF-8, not JSON, holds a lone surrogate or nests deeper
-// than maxRecordDepth is an "unparseable line". With a head, the log has to end
+// a line that is not UTF-8, not JSON, holds a lone surrogate or a number that is
+// not finite, or nests deeper than maxRecordDepth is an "unparseable line". With a head, the log has to end
 // at it. Mirrors verify_audit_log.
 func Verify(path string, head *Head) Result { return verifyFile(path, head, nil) }
 
@@ -155,7 +155,8 @@ func parseRecordLine(line string) (map[string]any, error) {
 	if !ok {
 		return nil, errors.New("record is not an object")
 	}
-	if nestsDeeper(m, maxRecordDepth) || hasLoneSurrogate(line) {
+	// A number as large as 1e999 has none either.
+	if nestsDeeper(m, maxRecordDepth) || hasLoneSurrogate(line) || encode(&strings.Builder{}, m) != nil {
 		return nil, errors.New("no canonical form")
 	}
 	return m, nil

@@ -86,10 +86,7 @@ func signedResponse(w http.ResponseWriter, now float64, nonce string, obj map[st
 
 func newIDP(t *testing.T, url string, opts WebhookIDPOptions, now float64) *WebhookIdentityProvider {
 	t.Helper()
-	idp, err := NewWebhookIdentityProvider(url, opts)
-	if err != nil {
-		t.Fatal(err)
-	}
+	idp := NewWebhookIdentityProvider(url, opts)
 	idp.now = func() float64 { return now }
 	return idp
 }
@@ -120,18 +117,10 @@ func TestWebhookIDPFailClosed(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	// deny (default) → nil
 	idp := newIDP(t, srv.URL, WebhookIDPOptions{}, 1e6)
 	p, err := idp.Authenticate(context.Background(), &Request{})
 	if err != nil || p != nil {
 		t.Errorf("deny fail-closed: %v %+v", err, p)
-	}
-
-	// viewer → anonymous viewer
-	idp2 := newIDP(t, srv.URL, WebhookIDPOptions{OnFailure: "viewer"}, 1e6)
-	p2, err := idp2.Authenticate(context.Background(), &Request{})
-	if err != nil || p2 == nil || p2.SubjectID != "anonymous" || !p2.Roles.Has("viewer") {
-		t.Errorf("viewer fail-open: %v %+v", err, p2)
 	}
 }
 
@@ -199,7 +188,7 @@ func TestWebhookIDPAuditHook(t *testing.T) {
 	defer srv.Close()
 
 	var captured []map[string]any
-	idp := newIDP(t, srv.URL, WebhookIDPOptions{OnFailure: "deny", AuditHook: func(action string, detail map[string]any) {
+	idp := newIDP(t, srv.URL, WebhookIDPOptions{AuditHook: func(action string, detail map[string]any) {
 		if action == "auth.webhook_idp_failure" {
 			captured = append(captured, detail)
 		}
@@ -211,7 +200,7 @@ func TestWebhookIDPAuditHook(t *testing.T) {
 		t.Fatalf("audit events = %d", len(captured))
 	}
 	d := captured[0]
-	if d["url"] != srv.URL || d["on_failure"] != "deny" || d["error"] == nil {
+	if len(d) != 2 || d["url"] != srv.URL || d["error"] == nil {
 		t.Errorf("audit detail wrong: %+v", d)
 	}
 	if _, hasSecret := d["secret"]; hasSecret {
@@ -314,12 +303,6 @@ func TestWebhookIDPResponseSignatureRequired(t *testing.T) {
 	}
 }
 
-func TestWebhookIDPInvalidOnFailure(t *testing.T) {
-	if _, err := NewWebhookIdentityProvider("https://x", WebhookIDPOptions{OnFailure: "bogus"}); err == nil {
-		t.Error("invalid on_failure accepted")
-	}
-}
-
 func TestWebhookIDPForwardFilters(t *testing.T) {
 	falseVal := false
 	var gotBody []byte
@@ -370,7 +353,7 @@ func TestAnIDPThatFailsIsNamedWithoutItsCredentials(t *testing.T) {
 	for _, target := range credentialURLs {
 		var logs bytes.Buffer
 		var audited map[string]any
-		idp := newIDP(t, target, WebhookIDPOptions{OnFailure: "deny", AuditHook: func(_ string, detail map[string]any) {
+		idp := newIDP(t, target, WebhookIDPOptions{AuditHook: func(_ string, detail map[string]any) {
 			audited = detail
 		}}, 1e6)
 		idp.logger = slog.New(slog.NewTextHandler(&logs, nil))

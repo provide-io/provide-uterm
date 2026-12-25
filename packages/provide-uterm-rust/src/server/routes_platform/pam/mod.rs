@@ -220,7 +220,7 @@ impl Integration {
         let mut logins = self.logins.lock().await;
         let id = logins.close(event, self.now());
         lock(&self.bridges).remove(&id);
-        match self.state.registry.delete(&id).await {
+        match self.state.remove_session(&id).await {
             Ok(()) => log_info(&format!("pam_session_deleted session_id={id:?}")),
             // Its open may never have made one.
             Err(RegistryError::NotFound) => {}

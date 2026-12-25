@@ -38,6 +38,10 @@ public sealed class ServerDeps
     public IProfileStore? Profiles { get; init; }
     /// <summary>Server metrics counters.</summary>
     public ServerMetrics Metrics { get; init; } = new();
+    /// <summary>Where audited actions go.</summary>
+    public Audit.AuditTrail Audit { get; init; } = new();
+    /// <summary>Keeps the head of the audit chain across restarts. It has to be open.</summary>
+    public ControlPlane.IEngine ControlPlane { get; init; } = new ControlPlane.MemoryEngine();
     /// <summary>API key registry (admin /api/keys).</summary>
     public ApiKeyStore? ApiKeys { get; init; }
     /// <summary>Optional path to built frontend assets (SPA hosting).</summary>
@@ -48,6 +52,9 @@ public sealed class ServerDeps
     /// rather than to be configured in production.
     /// </summary>
     internal TimeSpan? ApprovalSweepInterval { get; init; }
+
+    /// <summary>How often old recordings are looked for. Null is the 300 s of the reference.</summary>
+    internal TimeSpan? RecordingSweepInterval { get; init; }
 
     /// <summary>Internal deterministic seam for post-registration setup-failure tests.</summary>
     internal Func<Task>? BrowserSetupHook { get; init; }
@@ -60,8 +67,8 @@ public sealed class ServerDeps
 /// </summary>
 public sealed partial class UtermServer : IAsyncDisposable
 {
-    private static readonly Regex SafeId = new(@"^[A-Za-z0-9._-]+$", RegexOptions.Compiled);
-    private static readonly Regex HijackIdPattern = new(@"^[A-Za-z0-9._-]{1,128}$", RegexOptions.Compiled);
+    private static readonly Regex SafeId = new(@"^[A-Za-z0-9._-]+\z", RegexOptions.Compiled);
+    private static readonly Regex HijackIdPattern = new(@"^[A-Za-z0-9._-]{1,128}\z", RegexOptions.Compiled);
     private static readonly JsonSerializerOptions JsonOpts = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
@@ -234,6 +241,7 @@ public sealed partial class UtermServer : IAsyncDisposable
             }
 
             await DeleteSessionAsync(sessionId).ConfigureAwait(false);
+            Audit(ctx, "session.delete", p, sessionId);
             return Results.Json(new { ok = true }, JsonOpts);
         });
 

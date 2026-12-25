@@ -39,10 +39,7 @@ func TestJWTNegativeSkewClamped(t *testing.T) {
 
 func TestWebhookIDPMetadataURLBlocked(t *testing.T) {
 	// URL host resolves to a metadata IP → egress guard fails → deny → nil.
-	idp, err := NewWebhookIdentityProvider("https://169.254.169.254/resolve", WebhookIDPOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	idp := NewWebhookIdentityProvider("https://169.254.169.254/resolve", WebhookIDPOptions{})
 	idp.now = func() float64 { return 1e6 }
 	if p, err := idp.Authenticate(context.Background(), &Request{}); err != nil || p != nil {
 		t.Errorf("metadata URL not blocked: %v %+v", err, p)

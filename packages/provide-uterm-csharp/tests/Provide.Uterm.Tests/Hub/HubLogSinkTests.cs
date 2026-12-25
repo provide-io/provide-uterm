@@ -162,6 +162,7 @@ public sealed class HubLogSinkTests
         {
             Hub = new TermHub(new TermHubConfig
             {
+                AllowWorkersWithoutToken = true,
                 OnLog = (_, message) => log.Enqueue(message),
                 OnMetric = (name, _) => metrics.Enqueue(name),
             }),
@@ -207,14 +208,5 @@ public sealed class HubLogSinkTests
 
         Assert.Fail($"no log line containing '{needle}' arrived; saw: {string.Join(" | ", log)}");
         return "";
-    }
-
-    private static int FreePort()
-    {
-        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
     }
 }

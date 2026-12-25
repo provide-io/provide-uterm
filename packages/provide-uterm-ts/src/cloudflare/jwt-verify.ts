@@ -94,14 +94,14 @@ export class JwksCache {
 
   /** The keys for one endpoint, fetched or served from cache. */
   async get(url: string): Promise<unknown> {
-    const cached = this.#entries.get(url) ?? { fetchedAt: Number.NEGATIVE_INFINITY, jwks: undefined };
-    const isYounger = (thanS: number): boolean => this.#now() - cached.fetchedAt < thanS;
+    const { fetchedAt = Number.NEGATIVE_INFINITY, jwks }: Partial<CacheEntry> = this.#entries.get(url) ?? {};
+    const isYounger = (thanS: number): boolean => this.#now() - fetchedAt < thanS;
     if (isYounger(this.#ttlS)) {
-      return cached.jwks;
+      return jwks;
     }
     if (this.#now() < (this.#retryAfter.get(url) ?? Number.NEGATIVE_INFINITY)) {
       if (isYounger(JWKS_STALE_MAX_S)) {
-        return cached.jwks;
+        return jwks;
       }
       throw new JwtValidationError("the signing keys could not be fetched a moment ago");
     }
@@ -113,17 +113,12 @@ export class JwksCache {
       // From now, not from before: a fetch that hung has taken its time.
       this.#retryAfter.set(url, this.#now() + this.#negativeTtlS);
       if (isYounger(JWKS_STALE_MAX_S)) {
-        return cached.jwks;
+        return jwks;
       }
       throw error;
     }
 
     this.#entries.set(url, { fetchedAt: this.#now(), jwks: fetched });
-    // Housekeeping rather than logic: a success can only happen once the
-    // deadline has passed, so the stale deadline could never suppress a
-    // later refresh. Kept so the map does not grow one entry per endpoint
-    // that ever failed.
-    this.#retryAfter.delete(url);
     return fetched;
   }
 }
@@ -154,22 +149,20 @@ export async function verifyRs256(
   // The deployment's list first: `none` is the classic forgery — a token
   // asking not to be checked — and it is refused here rather than reaching
   // the verifier.
-  // The type test narrows for the comparison below; at runtime the
-  // membership check alone would refuse a non-string just as surely, since
-  // the configured list holds only strings.
-  if (typeof alg !== "string" || !config.algorithms.includes(alg)) {
+  // The list holds only strings, so whatever is none is refused with the rest.
+  if (!config.algorithms.includes(alg as string)) {
     throw new JwtValidationError(`unsupported algorithm: ${String(alg)}`);
   }
   // Then what this verifier actually implements. A deployment configuring
   // ES256 has to be told, not handed an RS256 check against an EC key.
   if (alg !== SUPPORTED_ALGORITHM) {
-    throw new JwtValidationError(`Web Crypto path only supports RS256, got ${alg}`);
+    throw new JwtValidationError(`Web Crypto path only supports RS256, got ${String(alg)}`);
   }
 
   // Reachable only once the algorithm check has passed, so the header is
   // known to carry fields by here.
   const kid = fields.kid;
-  const jwk = findJwk(jwks, typeof kid === "string" ? kid : undefined, alg);
+  const jwk = findJwk(jwks, typeof kid === "string" ? kid : undefined, SUPPORTED_ALGORITHM);
 
   let key: Awaited<ReturnType<typeof crypto.subtle.importKey>>;
   try {

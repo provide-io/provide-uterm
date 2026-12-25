@@ -100,10 +100,7 @@ public sealed class Coverage100GatewayTests
     [Fact]
     public async Task Connect_failure_to_a_closed_port_propagates()
     {
-        var probe = new TcpListener(IPAddress.Loopback, 0);
-        probe.Start();
-        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
+        var port = FreePort();
         await Assert.ThrowsAnyAsync<Exception>(() =>
             GatewayDrive.RunAsync(new ScriptedDuplexStream(), $"ws://127.0.0.1:{port}/ws"));
     }
@@ -160,13 +157,32 @@ public sealed class Coverage100GatewayTests
         await ok.Task.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
-    private static int FreePort()
+    /// <summary>Stopped just when it has taken a client and is about to wait for the next.</summary>
+    [Fact]
+    public async Task An_accept_loop_between_two_clients_can_be_stopped()
     {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var port = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return port;
+        var loop = new TcpAcceptLoop();
+        var taken = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var goOn = new ManualResetEventSlim();
+        var port = loop.Start(
+            "127.0.0.1",
+            0,
+            () =>
+            {
+                taken.TrySetResult();
+                goOn.Wait();
+                return null;
+            },
+            CancellationToken.None);
+        using var client = new TcpClient();
+        await client.ConnectAsync(IPAddress.Loopback, port);
+        await taken.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var stopped = loop.StopAsync();
+        goOn.Set();
+        await stopped;
+        using var late = new TcpClient();
+        await Assert.ThrowsAsync<SocketException>(() => late.ConnectAsync(IPAddress.Loopback, port));
     }
 
     private static async Task AssertClosedByServerAsync(int port)

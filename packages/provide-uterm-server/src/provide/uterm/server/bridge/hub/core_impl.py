@@ -324,8 +324,10 @@ class TermHub:
     def admits_worker(self, provided: str) -> bool:
         return self.connection_mgr.admits_worker(provided)
 
-    async def register_worker(self, worker_id: str, ws: WebSocket, *, is_tunnel_worker: bool = False) -> bool:
-        return await _conn.register_worker(self, worker_id, ws, is_tunnel_worker=is_tunnel_worker)
+    async def register_worker(
+        self, worker_id: str, ws: WebSocket, *, is_tunnel_worker: bool = False, arrival: int | None = None
+    ) -> bool:
+        return await _conn.register_worker(self, worker_id, ws, is_tunnel_worker=is_tunnel_worker, arrival=arrival)
 
     async def is_active_worker(self, worker_id: str, ws: WebSocket) -> bool:
         return await self.connection_mgr.is_active_worker(worker_id, ws)

@@ -63,13 +63,33 @@ fn modes() {
         ("dev_token", "127.0.0.2", "server.host"),
         ("dev", "127.0.0.1", "auth.mode"),
         ("none", "127.0.0.1", "auth.mode"),
-        ("", "127.0.0.1", "ok"),
+        ("", "127.0.0.1", "auth.mode"),
         ("api_key", PUBLIC, "ok"),
         ("webhook", PUBLIC, "ok"),
-        ("oauth", "127.0.0.1", "ok"),
+        ("oauth", "127.0.0.1", "auth.mode"),
         ("header", "127.0.0.1", "auth.header_mode_acknowledged"),
     ] {
         assert_eq!(refused(config(mode, host)), field, "{mode} on {host}");
+    }
+}
+
+/// Without an address it would start and refuse every login.
+#[test]
+fn a_webhook_that_says_who_is_calling_has_an_address() {
+    const URL: &str = "https://idp.example.com/verify";
+    for mode in ["jwt", "dev_token", "webhook"] {
+        for (url, field) in [
+            (None, "auth.webhook_idp_url"),
+            (Some(""), "auth.webhook_idp_url"),
+            (Some(" \t"), "auth.webhook_idp_url"),
+            (Some(URL), "ok"),
+        ] {
+            let mut config = config(mode, "127.0.0.1");
+            config.auth.webhook_idp_url = url.map(str::to_owned);
+            assert_eq!(refused(config.clone()), "ok", "{mode} {url:?}");
+            config.auth.identity_provider = Idp::Webhook;
+            assert_eq!(refused(config), field, "{mode} {url:?}");
+        }
     }
 }
 
@@ -245,6 +265,7 @@ fn relaxed_settings_stay_on_loopback() {
             |c| {
                 c.auth.identity_provider = Idp::Webhook;
                 c.auth.webhook_idp_require_signed_response = false;
+                c.auth.webhook_idp_url = Some("https://idp.example.com/verify".to_owned());
             },
             "auth.webhook_idp_require_signed_response",
         ),
@@ -364,7 +385,7 @@ fn a_key_that_checks_nothing_is_reported() {
 #[test]
 fn a_server_starts_when_the_reference_does() {
     let mut differ = Vec::new();
-    for row in section("security_identity_golden.json", "auth_startup", 411) {
+    for row in section("security_identity_golden.json", "auth_startup", 423) {
         let document = json!({"auth": row["auth"], "server": {"host": row["host"]}});
         let read = UtermServerConfig::from_value(&ConfigValue::from(&document));
         let error = match read {

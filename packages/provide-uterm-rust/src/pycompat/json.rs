@@ -135,6 +135,35 @@ pub fn loads(text: &str) -> serde_json::Result<Value> {
     serde_json::from_str(&replace_lone_surrogates(text))
 }
 
+/// `text` with the numbers past every double that Python's `json` has names for
+/// written as numbers, for each field to refuse in its own words. A `NaN` is
+/// one of them here: there is no number to write it as.
+pub(crate) fn spelled_out(text: &str) -> String {
+    const NAMES: [(&str, &str); 3] = [
+        ("NaN", " 1e999 "),
+        ("Infinity", " 1e999 "),
+        ("-Infinity", " -1e999 "),
+    ];
+    let mut out = String::with_capacity(text.len());
+    let (mut rest, mut quoted) = (text, false);
+    while let Some(next) = rest.chars().next() {
+        let named = NAMES.iter().find(|(name, _)| rest.starts_with(name));
+        let taken = if let Some((name, number)) = named.filter(|_| !quoted) {
+            out.push_str(number);
+            name.len()
+        } else {
+            quoted ^= next == '"';
+            // What a backslash is before belongs to it.
+            let characters = 1 + usize::from(next == '\\');
+            let taken = rest.chars().take(characters).map(char::len_utf8).sum();
+            out.push_str(rest.get(..taken).unwrap_or_default());
+            taken
+        };
+        rest = rest.get(taken..).unwrap_or_default();
+    }
+    out
+}
+
 /// Rewrites lone `\uD800`–`\uDFFF` escapes as `\ufffd`.
 pub(crate) fn replace_lone_surrogates(text: &str) -> Cow<'_, str> {
     if !text.contains("\\ud") && !text.contains("\\uD") {

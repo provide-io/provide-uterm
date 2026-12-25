@@ -17,7 +17,7 @@ use tokio::time::timeout;
 use super::base::lock;
 use super::LOGGER;
 use crate::processgroup::{self, GroupSignal};
-use crate::pty::{validate_args, FORK};
+use crate::pty::{child_environment, validate_args, Additions, FORK};
 use crate::transports::{
     close_from_io_error, CloseInitiator, ConnectOptions, ConnectionTransport, TransportClose,
     TransportClosedError, TransportError, TransportFuture,
@@ -33,8 +33,8 @@ const REAP_WAIT: Duration = Duration::from_secs(5);
 /// Runs a command on a terminal of its own, whose output is what is received
 /// and whose input is what is sent. Echo is left on, as a shell expects.
 ///
-/// The child runs as this process does and with its environment; who may name
-/// the command is the server's to decide. It and its process group are killed
+/// The child runs as this process does, but learns little of its environment,
+/// which holds secrets; who may name the command is the server's to decide. It and its process group are killed
 /// when the transport disconnects or is dropped.
 #[derive(Debug)]
 pub struct PtyTransport {
@@ -133,7 +133,11 @@ impl PtyTransport {
             target: program.clone(),
             source: io_error(error).into(),
         };
-        let command = Command::new(program).args(args).kill_on_drop(true);
+        let command = Command::new(program)
+            .args(args)
+            .env_clear()
+            .envs(child_environment(std::env::vars_os(), Additions::default()))
+            .kill_on_drop(true);
         let (pty, child) = {
             // No other child may inherit this terminal: see `FORK`.
             let _guard = lock(&FORK);

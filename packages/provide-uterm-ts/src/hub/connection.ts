@@ -70,8 +70,8 @@ export interface ConnectionManagerOptions {
   hub: ConnectionHubCallbacks;
   /** Monotonic clock in seconds. */
   now?: () => number;
-  /** Mints a resume token, when a resume store is configured. */
-  createResumeToken?: (workerId: string, role: BrowserRole) => Promise<string>;
+  /** Makes the token `ws` may come back with, when there is anywhere to keep one. */
+  createResumeToken?: ((workerId: string, role: BrowserRole, ws: Connection) => Promise<string>) | undefined;
 }
 
 /** What a browser is told about the session it has just joined. */
@@ -154,7 +154,7 @@ function principalSubjectId(ws: Connection): string | undefined {
 export class ConnectionManager {
   readonly #hub: ConnectionHubCallbacks;
   readonly #now: () => number;
-  readonly #createResumeToken: ((workerId: string, role: BrowserRole) => Promise<string>) | undefined;
+  readonly #createResumeToken: ConnectionManagerOptions["createResumeToken"];
   /**
    * Which browsers each authenticated principal currently holds.
    *
@@ -165,8 +165,6 @@ export class ConnectionManager {
   readonly #principalBrowsers = new Map<string, Set<Connection>>();
   /** Which principal each browser was counted against. */
   readonly #wsPrincipal = new Map<Connection, string>();
-  /** Resume tokens minted per browser. */
-  readonly #wsResumeToken = new Map<Connection, string>();
 
   constructor(options: ConnectionManagerOptions) {
     this.#hub = options.hub;
@@ -257,6 +255,12 @@ export class ConnectionManager {
     if (wouldLower && (state.inputModeSetByOperator || this.#hub.isHijacked(state))) {
       return false;
     }
+    // A hello that raised over a decided `open` has replaced what somebody
+    // decided, so the decision no longer holds the worker to anything: kept, it
+    // would refuse the worker its own way back to `open` for good.
+    if (mode !== state.inputMode) {
+      state.inputModeSetByOperator = false;
+    }
     state.inputMode = mode;
     if (protocolVersion !== undefined) {
       state.protocolVersion = protocolVersion;
@@ -294,8 +298,7 @@ export class ConnectionManager {
     try {
       let resumeToken: string | undefined;
       if (this.#createResumeToken !== undefined) {
-        resumeToken = await this.#createResumeToken(workerId, role);
-        this.#wsResumeToken.set(ws, resumeToken);
+        resumeToken = await this.#createResumeToken(workerId, role, ws);
       }
       const state = this.#hub.registry.setDefault(workerId, new WorkerTermState({ now: this.#now }));
       state.browsers.set(ws, role);
@@ -428,7 +431,6 @@ export class ConnectionManager {
    * and by a clean disconnect, so the two can never drift apart.
    */
   #releaseQuota(ws: Connection): void {
-    this.#wsResumeToken.delete(ws);
     const subjectId = this.#wsPrincipal.get(ws);
     if (subjectId === undefined) {
       return;

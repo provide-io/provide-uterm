@@ -10,7 +10,7 @@ use serde_json::json;
 
 use super::pam::FakePam;
 use super::*;
-use crate::processgroup::tests::{nobody_is_left, FORKING};
+use crate::processgroup::tests::{forking, nobody_is_left};
 use crate::pty::connector::read_loop;
 use crate::pty::spawn::disable_echo;
 
@@ -345,7 +345,7 @@ async fn dropping_a_connector_kills_and_reaps_the_child() {
 #[tokio::test]
 async fn whoever_is_forked_during_the_kill_is_killed_too() {
     for round in 0..6 {
-        let connector = shell(&format!("echo $$; {FORKING}"));
+        let connector = shell(&format!("echo $$; {}", forking()));
         connector.start().await.unwrap();
         let screen = screen_with(&connector, "up").await;
         let group = screen.lines().next().unwrap().trim().parse().unwrap();
@@ -509,4 +509,26 @@ async fn a_username_alone_is_resolved_without_pam() {
 fn only_a_terminal_can_stop_echoing() {
     let (reader, _writer) = std::io::pipe().unwrap();
     assert!(disable_echo(&reader).is_err());
+}
+
+/// Whoever may type in the session can print it all.
+#[tokio::test]
+async fn the_servers_own_environment_stays_with_the_server() {
+    // Cargo sets this one for every test, as an operator sets a secret.
+    const OF_THE_SERVER: &str = "CARGO_MANIFEST_DIR";
+    assert!(std::env::var_os(OF_THE_SERVER).is_some());
+    // Names only, so that a failure prints nobody's secrets.
+    let script = "env | sed 's/=.*//'; echo over";
+    let connector = PtyConnector::new(
+        "s",
+        "d",
+        object(json!({"command": "/bin/sh", "args": ["-c", script], "env": {"MINE": "1"}})),
+    )
+    .unwrap();
+    connector.start().await.unwrap();
+    let screen = screen_with(&connector, "over").await;
+    let names: Vec<_> = screen.lines().collect();
+    assert!(!names.contains(&OF_THE_SERVER));
+    assert!(names.contains(&"PATH") && names.contains(&"MINE"));
+    connector.stop().await;
 }

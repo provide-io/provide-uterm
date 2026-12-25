@@ -23,11 +23,13 @@ try:
 except ImportError as _e:  # pragma: no cover
     raise ImportError("fastapi is required: pip install 'provide-uterm[websocket]'") from _e
 
+from provide.uterm.control_channel import ControlFrameDecoder, encode_control_frame
 from provide.uterm.server.bridge.frames import (
     make_term_frame,
     make_worker_connected_frame,
     make_worker_disconnected_frame,
 )
+from provide.uterm.server.bridge.hub.connection import WorkerReplacedError, worker_arrivals
 from provide.uterm.server.bridge.routes.websockets_worker import _build_worker_frame
 from provide.uterm.tunnel.protocol import (
     CHANNEL_DATA,
@@ -80,10 +82,17 @@ def register_tunnel_routes(hub: TermHub, router: APIRouter) -> None:
             await websocket.close(code=1008, reason="authentication required")
             return
 
+        arrival = next(worker_arrivals)
         await websocket.accept()
         # Register the socket and its codec atomically so input cannot observe
         # a tunnel worker through the regular JSON-worker send path.
-        prev_was_hijacked = await hub.register_worker(worker_id, websocket, is_tunnel_worker=True)
+        try:
+            prev_was_hijacked = await hub.register_worker(worker_id, websocket, is_tunnel_worker=True, arrival=arrival)
+        except WorkerReplacedError:
+            logger.info("worker_replaced_before_registration worker_id=%s", worker_id)
+            with suppress(Exception):
+                await websocket.close()
+            return
         registry = getattr(getattr(app, "state", object()), "uterm_registry", None)
         if registry is not None:
             await registry.set_tunnel_connected(worker_id, True)
@@ -116,15 +125,12 @@ def register_tunnel_routes(hub: TermHub, router: APIRouter) -> None:
                 elif frame.channel == CHANNEL_HTTP:
                     # HTTP inspection: broadcast structured JSON as control frame
                     try:
-                        http_msg = json.loads(frame.payload)
-                        http_msg["_channel"] = "http"
-                        await hub.broadcast(
-                            worker_id,
-                            cast("dict[str, Any]", http_msg),
-                        )
-                        await hub.append_event(worker_id, http_msg.get("type", "http"), http_msg)
-                    except (json.JSONDecodeError, UnicodeDecodeError):
-                        logger.warning("tunnel_bad_http_frame worker_id=%s", worker_id)
+                        http_msg = _http_message(frame.payload)
+                    except (ValueError, RecursionError) as exc:
+                        logger.warning("tunnel_bad_http_frame worker_id=%s error=%s", worker_id, exc)
+                        continue
+                    await hub.broadcast(worker_id, http_msg)
+                    await hub.append_event(worker_id, http_msg.get("type", "http"), http_msg)
                 elif frame.channel >= CHANNEL_DATA and frame.payload:
                     text = frame.payload.decode("utf-8", errors="replace")
                     await hub.broadcast(
@@ -161,6 +167,21 @@ def register_tunnel_routes(hub: TermHub, router: APIRouter) -> None:
             await hub.prune_if_idle(worker_id)
 
 
+def _http_message(payload: bytes) -> dict[str, Any]:
+    """The message of an HTTP frame, as it goes to the viewers.
+
+    Raises ``ValueError`` or ``RecursionError`` for one they could not read, for
+    it would end their connections and the tunnel: one that is no object, holds
+    a number that is not finite or half a character, nests too deep or is too long.
+    """
+    message = json.loads(payload)
+    if not isinstance(message, dict) or not isinstance(message.get("type", "http"), str):
+        raise ValueError("not a message")
+    message["_channel"] = "http"
+    ControlFrameDecoder().feed(encode_control_frame(message))
+    return message
+
+
 async def _handle_control(
     hub: TermHub,
     websocket: WebSocket,
@@ -187,9 +208,9 @@ async def _handle_control(
             msg.get("term_size"),
         )
     elif msg_type == "resize":
-        logger.debug("tunnel_resize worker_id=%s %dx%d", worker_id, msg.get("cols", 0), msg.get("rows", 0))
+        logger.debug("tunnel_resize worker_id=%s %sx%s", worker_id, msg.get("cols", 0), msg.get("rows", 0))
     elif msg_type == "close":
-        logger.info("tunnel_close worker_id=%s channel=%d", worker_id, msg.get("channel", 1))
+        logger.info("tunnel_close worker_id=%s channel=%s", worker_id, msg.get("channel", 1))
     elif msg_type == "snapshot":
         try:
             snapshot = _build_worker_frame("snapshot", msg)

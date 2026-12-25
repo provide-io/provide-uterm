@@ -376,3 +376,31 @@ def test_an_unrecognized_mtype_still_falls_through_to_status() -> None:
 def test_opt_int_preserves_a_negative_int() -> None:
     """A negative reading is still a real ``int``, not "absent"."""
     assert _opt_int(-5) == -5
+
+
+# ---------------------------------------------------------------------------
+# A frame that no viewer can be sent
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("mtype", "msg"),
+    [
+        ("snapshot", {"screen": "\ud800"}),
+        ("analysis", {"formatted": "a", "raw": {"deep": ["\udfff"]}}),
+        ("status", {"\ud800": 1}),
+        ("status", {"load": float("inf")}),
+        ("status", {"load": float("nan")}),
+    ],
+)
+def test_a_frame_that_is_no_json_in_utf8_is_refused(mtype: str, msg: dict[str, Any]) -> None:
+    with pytest.raises(ValueError, match=r"surrogates not allowed|Out of range float"):
+        _build_worker_frame(mtype, msg)
+
+
+def test_any_character_may_stand_in_a_frame() -> None:
+    assert _build_worker_frame("status", {"state": "\U0001f600é", "ts": 1}) == {
+        "type": "status",
+        "state": "\U0001f600é",
+        "ts": 1,
+    }

@@ -150,7 +150,9 @@ func (p *PamIntegration) readLoginRecord(
 	case !PamLoginAlive(ev.PID, ev.StartTicks):
 		return ev, &recordRefusal{reason: "login_dead", quiet: true}
 	}
-	if _, exists := p.registry.GetDefinition(ctx, pamSessionID(ev)); exists {
+	id := pamSessionID(ev)
+	if _, exists := p.registry.GetDefinition(ctx, id); exists {
+		p.rememberLogin(ev, id) // whose close is still to come
 		return ev, &recordRefusal{reason: "already_in_registry", quiet: true}
 	}
 	return ev, nil

@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
 import type { JwtConfig } from "./index.ts";
 import {
@@ -120,6 +120,23 @@ describe("the JWKS cache", () => {
     clock.advance(golden.cache_ttl_s);
     await cache.get(JWKS_URL);
     expect(endpoint.calls).toBe(2);
+  });
+
+  it("goes by the clock of the runtime when given none", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const fetch = vi.fn(async () => ({ keys: [] }));
+      const cache = new JwksCache({ fetch, ttlS: 10 });
+      await cache.get("https://keys.example.test/");
+      vi.advanceTimersByTime(9_999);
+      await cache.get("https://keys.example.test/");
+      expect(fetch).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(1);
+      await cache.get("https://keys.example.test/");
+      expect(fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("refreshes once the copy is stale", async () => {
@@ -566,8 +583,8 @@ describe("checking a signature", () => {
     // A malformed JWK must be a refusal, not an exception escaping into the
     // request path.
     const token = await sign((await keyPair()).privateKey, { alg: "RS256", kid: "k1" }, claims);
-    await expect(verifyRs256(token, { keys: [{ kid: "k1", kty: "oct" }] }, config(), NOW)).rejects.toThrow(
-      JwtValidationError,
-    );
+    const refused = expect(verifyRs256(token, { keys: [{ kid: "k1", kty: "oct" }] }, config(), NOW)).rejects;
+    await refused.toThrow(JwtValidationError);
+    await refused.toThrow(/^unusable key in JWKS: ./);
   });
 });

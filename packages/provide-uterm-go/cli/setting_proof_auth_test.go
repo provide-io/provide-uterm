@@ -286,12 +286,6 @@ var authProofs = map[string]func(*testing.T) proof{
 			ask:   status(ask{path: sessionsPath}), answers: [2]any{200, 401},
 		}
 	},
-	// Nobody gets in with either, as in the reference: what "viewer" makes of the
-	// caller is nobody, whom every route turns away. Production refuses it.
-	"auth.webhook_idp_on_failure": just(proof{
-		given: exposed, set: inAuth(document{"webhook_idp_on_failure": "viewer"}),
-		ask: running, answers: [2]any{"running", notStarted},
-	}),
 	"auth.webhook_idp_require_signed_response": func(t *testing.T) proof {
 		unsigned := idp
 		unsigned.unsigned = true

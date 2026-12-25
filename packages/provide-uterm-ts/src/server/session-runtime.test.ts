@@ -325,11 +325,12 @@ describe("a session that will not come up", () => {
     await runtimes.start("one");
 
     expect(observe(registry, "one")).toEqual({
-      lifecycle_state: "stopped",
+      lifecycle_state: "error",
       connected: false,
       last_error: "upstream refused",
-      stopped_at_set: true,
+      stopped_at_set: false,
     });
+    await runtimes.stopAll();
   });
 
   it("does not hold on to a connector that never started", async () => {
@@ -493,28 +494,39 @@ describe("the vocabulary a session's state is named in", () => {
     expect(VOCABULARY_IS_THE_REFERENCES).toBe(true);
   });
 
-  it("keeps `error`, which this runtime never assigns, because the reference has it", async () => {
-    // `error` lives inside the reference's retry loop and is observable only
-    // between attempts. With no retry loop here there is no such moment, so
-    // nothing this runtime does can produce it — start, fail, stop and start
-    // again, and the name never appears.
-    const registry = registryOf({ session_id: "one", connector_type: "no-such-connector" }, { session_id: "two" });
+  it("says `error` between two attempts, and `stopped` once there are no more", async () => {
+    const registry = registryOf({ session_id: "one" });
+    const seen: string[] = [];
+    const setState = registry.setState.bind(registry);
+    registry.setState = (sessionId, change) => {
+      if (change.lifecycle_state !== undefined) {
+        seen.push(change.lifecycle_state);
+      }
+      setState(sessionId, change);
+    };
+    let attempts = 0;
     const runtimes = new SessionRuntimes(registry, new SessionHub(), {
-      build: (_id, _name, type) => {
-        if (type === "no-such-connector") {
-          throw new Error("unsupported connector_type");
-        }
-        return new FakeConnector();
+      build: () => {
+        attempts += 1;
+        return new FakeConnector(attempts < 3 ? { failWith: "upstream refused" } : {});
       },
+      backoffMs: [1],
     });
 
-    await runtimes.startAutoStart();
-    await runtimes.stopAll();
     await runtimes.start("one");
+    await expect.poll(() => registry.status("one")?.connected, { interval: 1 }).toBe(true);
+    await runtimes.stopAll();
 
-    expect(registry.statuses().map((one) => one.lifecycle_state)).not.toContain("error");
-    // Still a name a client of this server has to know how to read.
-    expect(SESSION_LIFECYCLES).toContain("error");
+    expect(seen).toStrictEqual([
+      "starting",
+      "starting",
+      "error",
+      "starting",
+      "error",
+      "starting",
+      "running",
+      "stopped",
+    ]);
   });
 
   it("names every state a status can actually hold", () => {
@@ -608,8 +620,9 @@ describe("recording a session", () => {
 
     await runtimes.start("one");
 
-    expect(observe(registry, "one")).toMatchObject({ lifecycle_state: "stopped", last_error: "no screen" });
+    expect(observe(registry, "one")).toMatchObject({ lifecycle_state: "error", last_error: "no screen" });
     expect(await recorded(store, "one")).toStrictEqual(["log_start", "runtime_started", "log_stop"]);
+    await runtimes.stopAll();
   });
 
   it("still never throws when the recording cannot be closed either", async () => {
@@ -629,8 +642,9 @@ describe("recording a session", () => {
     });
 
     await expect(runtimes.start("one")).resolves.toBeUndefined();
-    // The failure the session reports is the one that stopped it.
-    expect(observe(registry, "one")).toMatchObject({ lifecycle_state: "stopped", last_error: "no screen" });
+    // Both failures are told, the one that ended the attempt first.
+    expect(observe(registry, "one")).toMatchObject({ lifecycle_state: "error", last_error: "no screen; store gone" });
+    await runtimes.stopAll().catch(() => undefined);
   });
 
   it("opens no recording for a connector that never started", async () => {
@@ -645,6 +659,7 @@ describe("recording a session", () => {
     await runtimes.start("one");
 
     expect(await store.getEntries("one")).toStrictEqual([]);
+    await runtimes.stopAll();
   });
 
   it("has nothing to flush for a session that is not up", async () => {

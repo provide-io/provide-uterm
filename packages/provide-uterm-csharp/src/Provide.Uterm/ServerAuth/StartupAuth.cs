@@ -66,6 +66,11 @@ internal static class StartupAuth
             RefuseUntrustedHeaders(auth, host);
         }
 
+        if (auth.IdentityProvider == "webhook" && string.IsNullOrEmpty(auth.WebhookIdpUrl))
+        {
+            throw new ArgumentException("auth.webhook_idp_url is required when auth.identity_provider='webhook'");
+        }
+
         if (IsBlank(auth.WorkerBearerToken))
         {
             throw new ArgumentException($"auth.worker_bearer_token is required when auth.mode='{mode}'");
@@ -95,12 +100,6 @@ internal static class StartupAuth
         if (auth.WebhookIdpOnFailure is not ("deny" or "viewer"))
         {
             throw new ArgumentException("auth.webhook_idp_on_failure: Input should be 'deny' or 'viewer'");
-        }
-
-        // Python authenticates locally then, which nobody who wrote this asked for.
-        if (auth.IdentityProvider == "webhook" && IsBlank(auth.WebhookIdpUrl))
-        {
-            throw new ArgumentException("auth.identity_provider='webhook' requires auth.webhook_idp_url");
         }
 
         SecureUrl.Require(auth.WebhookIdpUrl, "auth.webhook_idp_url");

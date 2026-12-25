@@ -70,6 +70,10 @@ type Hub interface {
 	Broadcast(ctx context.Context, workerID string, msg map[string]any) error
 	// AppendEventData appends an event to those of workerID.
 	AppendEventData(ctx context.Context, workerID, eventType string, data map[string]any) (map[string]any, error)
+	// AnnounceFanoutHold tells who can decide about request that it waits, and
+	// AnnounceFanoutOutcome its sessions what became of it.
+	AnnounceFanoutHold(ctx context.Context, request *hub.ApprovalRequest)
+	AnnounceFanoutOutcome(ctx context.Context, request *hub.ApprovalRequest, outcome, detail string)
 	// RedactTextForPrincipal returns text as the output policy lets principal
 	// read it.
 	RedactTextForPrincipal(ctx context.Context, workerID, text string, principal *hub.Principal) (string, error)

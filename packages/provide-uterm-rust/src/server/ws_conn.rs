@@ -28,7 +28,7 @@ use tokio_tungstenite::tungstenite::protocol::{CloseFrame, Role, WebSocketConfig
 use tokio_tungstenite::tungstenite::{Error, Message};
 use tokio_tungstenite::WebSocketStream;
 
-use super::auth::{hub_principal, AuthPrincipal};
+use super::auth::AuthPrincipal;
 use super::core::Admitted;
 use super::error::ApiError;
 use super::serve::Slot;
@@ -501,7 +501,7 @@ impl AppState {
     pub fn admit_browser(&self, sender: WsSender, principal: &AuthPrincipal) -> AdmittedBrowser {
         let conn = BrowserConn::new(BrowserConnection {
             sender,
-            principal: PrincipalRef::Principal(hub_principal(principal)),
+            principal: PrincipalRef::Principal((&**principal).into()),
         });
         AdmittedBrowser {
             admitted: self.roles.admit(conn, Arc::clone(&principal.0)),

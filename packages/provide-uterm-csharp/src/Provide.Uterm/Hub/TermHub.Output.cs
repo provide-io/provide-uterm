@@ -24,10 +24,14 @@ public sealed partial class TermHub
     }
 
     /// <summary>The session's screen, as the policy lets <paramref name="context"/> see it; null for none.</summary>
-    public async Task<Dictionary<string, object?>?> GetLastSnapshotForAsync(
-        PolicyContext context, CancellationToken cancellationToken = default)
+    public Task<Dictionary<string, object?>?> GetLastSnapshotForAsync(
+        PolicyContext context, CancellationToken cancellationToken = default) =>
+        ShownToAsync(Router.GetLastSnapshot(context.WorkerId), context, cancellationToken);
+
+    /// <summary>A screen, as the policy lets <paramref name="context"/> see it; null for none.</summary>
+    internal async Task<Dictionary<string, object?>?> ShownToAsync(
+        Dictionary<string, object?>? snapshot, PolicyContext context, CancellationToken cancellationToken)
     {
-        var snapshot = Router.GetLastSnapshot(context.WorkerId);
         return snapshot is not null && await RedactorForAsync(context, cancellationToken).ConfigureAwait(false) is { } redactor
             ? OutputRedaction.Data("snapshot", snapshot, redactor)
             : snapshot;

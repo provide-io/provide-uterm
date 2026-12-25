@@ -78,7 +78,7 @@ func TestAuditChainCorpus(t *testing.T) {
 	if err := json.Unmarshal(raw, &corpus); err != nil {
 		t.Fatal(err)
 	}
-	if len(corpus.Verified) != 21 || len(corpus.Lines) != 14 || len(corpus.Unreadable) != 11 {
+	if len(corpus.Verified) != 21 || len(corpus.Lines) != 14 || len(corpus.Unreadable) != 16 {
 		t.Fatalf("%d records rows, %d lines rows, %d unreadable rows",
 			len(corpus.Verified), len(corpus.Lines), len(corpus.Unreadable))
 	}

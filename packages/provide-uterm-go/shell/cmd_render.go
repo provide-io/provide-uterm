@@ -7,12 +7,11 @@ package shell
 
 import (
 	"context"
-	"math"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/render"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
 // imageRenderer converts image bytes to ANSI frames plus a source FPS. It
@@ -27,7 +26,7 @@ const renderUsage = "usage: render [--mode truecolor|256|16] [--cols N] [--rows 
 //
 // The Python "missing dependency" ImportError branch is unreachable here: the
 // render package is always compiled in, so there is no optional import to fail.
-func cmdRender(ctx context.Context, client *http.Client, renderImage imageRenderer, arg string) Result {
+func cmdRender(ctx context.Context, web http.RoundTripper, renderImage imageRenderer, arg string) Result {
 	if arg == "" {
 		return textResult(ErrorMsg(renderUsage) + Prompt)
 	}
@@ -46,28 +45,27 @@ func cmdRender(ctx context.Context, client *http.Client, renderImage imageRender
 		case tok == "--mode" && i+1 < len(tokens):
 			raw := tokens[i+1]
 			if raw != "truecolor" && raw != "256" && raw != "16" {
-				return textResult(ErrorMsg("unknown mode '"+raw+"' (use truecolor, 256, or 16)") + Prompt)
+				return textResult(ErrorMsg("unknown mode "+screen.PyStrRepr(raw)+" (use truecolor, 256, or 16)") + Prompt)
 			}
 			mode = render.ColorMode(raw)
 			i += 2
 		case tok == "--cols" && i+1 < len(tokens):
-			v, err := strconv.Atoi(tokens[i+1])
-			if err != nil {
+			v, ok := wholeNumber(tokens[i+1], render.MaxCols)
+			if !ok {
 				return textResult(ErrorMsg("invalid --cols value: "+tokens[i+1]) + Prompt)
 			}
 			cols = v
 			i += 2
 		case tok == "--rows" && i+1 < len(tokens):
-			v, err := strconv.Atoi(tokens[i+1])
-			if err != nil {
+			v, ok := wholeNumber(tokens[i+1], render.MaxRows)
+			if !ok {
 				return textResult(ErrorMsg("invalid --rows value: "+tokens[i+1]) + Prompt)
 			}
 			rows = v
 			i += 2
 		case tok == "--fps" && i+1 < len(tokens):
-			// Zero and less is a still image.
-			v, err := strconv.ParseFloat(tokens[i+1], 64)
-			if err != nil || math.IsNaN(v) || v > maxFPS {
+			v, ok := speed(tokens[i+1])
+			if !ok {
 				return textResult(ErrorMsg("invalid --fps value: "+tokens[i+1]) + Prompt)
 			}
 			fpsOverride = &v
@@ -87,9 +85,9 @@ func cmdRender(ctx context.Context, client *http.Client, renderImage imageRender
 		return textResult(ErrorMsg(renderUsage) + Prompt)
 	}
 
-	data, errRes, ok := fetchBytes(ctx, client, url)
-	if !ok {
-		return errRes
+	data, err := download(ctx, web, url)
+	if err != nil {
+		return textResult(ErrorMsg("cannot fetch: "+err.Error()) + Prompt)
 	}
 
 	frames, sourceFPS, err := renderImage(data, cols, rows, mode)
@@ -97,7 +95,7 @@ func cmdRender(ctx context.Context, client *http.Client, renderImage imageRender
 		return textResult(ErrorMsg("cannot decode image: "+err.Error()) + Prompt)
 	}
 
-	fpsFinal := sourceFPS
+	fpsFinal := min(sourceFPS, maxFPS)
 	if fpsOverride != nil {
 		fpsFinal = *fpsOverride
 	}

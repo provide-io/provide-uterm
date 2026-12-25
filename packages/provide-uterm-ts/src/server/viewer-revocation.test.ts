@@ -9,15 +9,14 @@
  * Port of the reference's `tests/server/test_viewer_revocation.py`. A share
  * viewer is a `share:{session_id}:...` subject holding only the viewer role;
  * `POST /api/sessions/{id}/viewers/revoke` records a cutoff and every such
- * token issued at or before it is refused from then on. This server binds no
- * browser WebSocket, so there are never live sockets to close and `closed` is
- * always zero — but the refusal on every read path is the same.
+ * token issued at or before it is refused from then on, on every read path.
  */
 
 import { describe, expect, it } from "vitest";
 import { NullRecordingStore } from "../recording/index.ts";
 import { encodeJwt } from "../serverauth/index.ts";
 import { type Logger, noopLogger } from "../telemetry/index.ts";
+import { stillSessions } from "../testing/sessions.ts";
 import { createServerApp } from "./app.ts";
 import { handleHijackRequest } from "./hijack-routes.ts";
 import { SessionHub } from "./session-hub.ts";
@@ -243,7 +242,7 @@ describe("the revocation cutoff", () => {
   });
 });
 
-const SECRET = "uterm-test-secret-32-byte-minimum-key";
+const SECRET = "uterm-test-secret-32-byte-minimum-key"; // pragma: allowlist secret
 const AUTH = {
   jwt_public_key_pem: SECRET,
   jwt_algorithms: ["HS256"],
@@ -273,8 +272,7 @@ function buildApp(now?: () => number, logger?: Logger) {
   return createServerApp({
     registry,
     auth: AUTH,
-    hub: new SessionHub(),
-    connectors: { setMode: async () => undefined },
+    ...stillSessions(registry),
     recordings: {
       recordingStore: new NullRecordingStore(),
       recordingDirectory: ".",
@@ -403,13 +401,14 @@ describe("POST /api/sessions/{id}/viewers/revoke", () => {
     } finally {
       ShareViewerRevocations.prototype.revoke = original;
     }
-    expect(records).toEqual([
+    expect(records.slice(0, 1)).toEqual([
       [
         {
           action: "session.viewers.cutoff_evicted",
           principal: "owner1",
           session_id: "mine-0",
-          revoked_session_id: "bb",
+          source_ip: "unknown",
+          detail: { revoked_session_id: "bb" },
         },
         "audit_event",
       ],

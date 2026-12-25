@@ -296,7 +296,7 @@ def _lives_in(stat: Path, group: int) -> bool:
     """Whether a ``/proc/<pid>/stat``, ``pid (name) state ppid pgrp ...``, is of a living member."""
     try:
         # A process may give itself any name, ")" included.
-        state, _parent, its_group = stat.read_text("latin-1").rpartition(")")[2].split()[:3]
+        state, _parent, its_group = stat.read_bytes().rpartition(b")")[2].split()[:3]
     except (OSError, ValueError):
         return False  # it ended meanwhile
-    return its_group == str(group) and state not in "ZXx"
+    return its_group == b"%d" % group and state not in (b"Z", b"X", b"x")

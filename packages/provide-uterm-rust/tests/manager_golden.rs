@@ -108,6 +108,7 @@ fn named_token(golden: &Value, name: &str) -> String {
         "this agent's own derived token" | "a derived token" => derived(secret, "agent-1"),
         "another agent's derived token" => derived(secret, "agent-2"),
         "a token derived under the wrong secret" => derived("other-secret", "agent-1"),
+        "a token that is not ASCII" => "r\u{e9}sum\u{e9}".to_owned(),
         "no token at all" | "nothing" => String::new(),
         other => panic!("unknown token {other:?}"),
     }

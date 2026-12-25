@@ -18,8 +18,7 @@ import (
 
 // dispatchBrowserMessage handles one inbound browser control/input frame and
 // returns the (possibly updated) hijack-ownership flag. Port of the core of
-// dispatch_browser_event + handle_browser_message (the interop subset — see the
-// deviation note on handleBrowserWS).
+// dispatch_browser_event + handle_browser_message.
 func (s *Server) dispatchBrowserMessage(ctx context.Context, conn *websocket.Conn, workerID string, bc *browserConn, role string, canHijack, owned bool, msg map[string]any) bool {
 	mtype, _ := msg["type"].(string)
 	switch mtype {
@@ -32,7 +31,16 @@ func (s *Server) dispatchBrowserMessage(ctx context.Context, conn *websocket.Con
 	case "hijack_step":
 		s.browserHijackStep(ctx, workerID, bc)
 	case "snapshot_req":
-		_ = s.deps.Hub.RequestSnapshot(ctx, workerID)
+		// During somebody else's hijack it would disturb what that one waits for.
+		if s.deps.Hub.TouchIfOwner(workerID, bc) != nil || !s.deps.Hub.CheckStillHijacked(workerID) {
+			_ = s.deps.Hub.RequestSnapshot(ctx, workerID)
+		}
+	case "analyze_req":
+		if s.deps.Hub.TouchIfOwner(workerID, bc) != nil {
+			_ = s.deps.Hub.RequestAnalysis(ctx, workerID)
+		}
+	case "http_action", "http_intercept_toggle", "http_inspect_toggle":
+		_, _ = s.deps.Hub.SendBrowserOwnedInput(ctx, workerID, bc, msg) // the hub knows who may
 	case "heartbeat":
 		s.browserHeartbeat(ctx, conn, workerID, bc)
 	case "resume":
@@ -43,8 +51,6 @@ func (s *Server) dispatchBrowserMessage(ctx context.Context, conn *websocket.Con
 		s.deckHandle(workerID, bc, msg)
 	case "fanout_send":
 		s.browserFanoutSend(ctx, bc, msg)
-	default:
-		// Unhandled types (http_*) are dropped in this interop-subset port.
 	}
 	return owned
 }

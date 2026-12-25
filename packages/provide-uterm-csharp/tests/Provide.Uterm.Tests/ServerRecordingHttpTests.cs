@@ -19,14 +19,6 @@ namespace Provide.Uterm.Tests;
 /// <summary>HTTP parity tests for annotate + recording meta/entries/download.</summary>
 public class ServerRecordingHttpTests
 {
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var port = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return port;
-    }
 
     private static async Task<(UtermServer Server, HttpClient Client, string SessionId, IRecordingStore Store)> StartAsync(
         IRecordingStore? store = null,

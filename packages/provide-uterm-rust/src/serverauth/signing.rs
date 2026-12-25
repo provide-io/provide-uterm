@@ -58,7 +58,7 @@ pub fn verify_webhook_signature(
     let (Some(signature), Some(timestamp)) = (signature, timestamp) else {
         return false;
     };
-    if strip(secret).is_empty() || !is_fresh(timestamp, now) {
+    if strip(secret).is_empty() || fresh(timestamp, now).is_none() {
         return false;
     }
     let supplied = strip(signature);
@@ -70,28 +70,31 @@ pub fn verify_webhook_signature(
     !supplied.is_empty() && bool::from(supplied.as_bytes().ct_eq(expected.as_bytes()))
 }
 
-fn is_fresh(timestamp: &str, now: f64) -> bool {
-    let read = strip(timestamp).parse::<f64>();
-    read.is_ok_and(|at| (now - at).abs() <= WEBHOOK_SIGNATURE_MAX_AGE_S)
+/// The time in `timestamp`, if a signature made then verifies `now`.
+fn fresh(timestamp: &str, now: f64) -> Option<f64> {
+    let at = strip(timestamp).parse::<f64>().ok()?;
+    ((now - at).abs() <= WEBHOOK_SIGNATURE_MAX_AGE_S).then_some(at)
 }
 
-/// The response signatures seen within the freshness window. One seen twice is
-/// a replay.
+/// The response signatures seen, each for as long as it verifies. One seen
+/// twice is a replay.
+///
+/// A signature may be dated ahead of this clock, and then it verifies until
+/// the maximum age after its date, not after it was first seen.
 ///
 /// Bounded in time and number. Per process: a response replayed to another
 /// node of a cluster is caught by the nonce binding instead.
 #[derive(Debug)]
 pub(super) struct ReplayCache {
-    max_age_s: f64,
     max_entries: usize,
+    /// When each was signed, or first seen if that is later.
     seen: HashMap<String, f64>,
     order: VecDeque<String>,
 }
 
 impl ReplayCache {
-    pub(super) fn new(max_age_s: f64, max_entries: usize) -> Self {
+    pub(super) fn new(max_entries: usize) -> Self {
         Self {
-            max_age_s,
             max_entries,
             seen: HashMap::new(),
             order: VecDeque::new(),
@@ -99,36 +102,35 @@ impl ReplayCache {
     }
 
     /// Whether `signature` was already presented; it is recorded if not.
-    pub(super) fn seen_or_record(&mut self, signature: &str, now: f64) -> bool {
-        while let Some(oldest) = self.order.front() {
-            let stale = self
-                .seen
-                .get(oldest)
-                .is_none_or(|at| now - at > self.max_age_s);
-            if !stale {
-                break;
-            }
-            self.evict_oldest();
-        }
+    /// `timestamp` is what came with it. One that cannot verify, which matters
+    /// only where no signature is required, counts for nothing.
+    pub(super) fn seen_or_record(
+        &mut self,
+        signature: &str,
+        timestamp: Option<&str>,
+        now: f64,
+    ) -> bool {
+        self.seen
+            .retain(|_, at| now - *at <= WEBHOOK_SIGNATURE_MAX_AGE_S);
+        self.order.retain(|kept| self.seen.contains_key(kept));
         if self.seen.contains_key(signature) {
             return true;
         }
-        self.seen.insert(signature.to_owned(), now);
+        let signed = timestamp.and_then(|timestamp| fresh(timestamp, now));
+        let at = signed.map_or(now, |signed| signed.max(now));
+        self.seen.insert(signature.to_owned(), at);
         self.order.push_back(signature.to_owned());
         while self.order.len() > self.max_entries {
-            self.evict_oldest();
+            if let Some(oldest) = self.order.pop_front() {
+                self.seen.remove(&oldest);
+            }
         }
         false
     }
 
-    fn evict_oldest(&mut self) {
-        if let Some(oldest) = self.order.pop_front() {
-            self.seen.remove(&oldest);
-        }
-    }
-
     #[cfg(test)]
     pub(super) fn len(&self) -> usize {
+        assert_eq!(self.seen.len(), self.order.len());
         self.seen.len()
     }
 }

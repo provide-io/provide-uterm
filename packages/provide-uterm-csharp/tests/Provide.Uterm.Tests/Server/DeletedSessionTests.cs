@@ -6,6 +6,7 @@
 using System.Net;
 using System.Text.Json;
 using Provide.Uterm.Tests.Coverage100;
+using Provide.Uterm.Tests.Hub;
 
 namespace Provide.Uterm.Tests.Server;
 
@@ -44,7 +45,7 @@ public sealed class DeletedSessionTests
         var id = made.GetProperty("session_id").GetString()!;
         using var browser = await server.BrowserAsync(server.AdminToken, id);
         Assert.NotNull(await C100Server.NextMessageAsync(browser));
-        while (server.Hub.StartupPendingBrowsers.Count > 0) await Task.Delay(5);
+        await server.Hub.BrowsersStartedAsync();
         Assert.Equal(HttpStatusCode.OK, (await admin.DeleteAsync("/api/sessions/" + id)).StatusCode);
 
         string? message;

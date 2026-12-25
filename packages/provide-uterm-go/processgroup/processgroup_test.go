@@ -48,6 +48,26 @@ func TestProcStatReadsPastTheCommandName(t *testing.T) {
 	}
 }
 
+// A child is waited for and stays to be reaped; without one there is no wait.
+func TestAwaitEndLeavesTheChildToBeReaped(t *testing.T) {
+	child := exec.Command("/bin/sh", "-c", "sleep 0.2; exit 3")
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	begun := time.Now()
+	AwaitEnd(child.Process.Pid)
+	if took := time.Since(begun); took < 150*time.Millisecond {
+		t.Errorf("waited %s", took)
+	}
+	if err := child.Process.Signal(syscall.Signal(0)); err != nil {
+		t.Errorf("its number is given away: %v", err)
+	}
+	if _ = child.Wait(); child.ProcessState.ExitCode() != 3 {
+		t.Errorf("reaped %v", child.ProcessState)
+	}
+	AwaitEnd(child.Process.Pid)
+}
+
 func TestTheProcessTableTellsWhoLivesInAGroup(t *testing.T) {
 	for stat, lives := range map[string]bool{
 		"7 (sh) S 1 7 7 0":           true,

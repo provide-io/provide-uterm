@@ -64,7 +64,7 @@ pub(super) async fn ingest(
     let tty = text(&body, "tty", "");
     let session_id = format!("pam-{username}-{}", tty_slug(&tty));
     let action = if event == "close" {
-        match state.registry.delete(&session_id).await {
+        match state.remove_session(&session_id).await {
             Ok(()) | Err(RegistryError::NotFound) => "deleted",
             Err(error) => return Err(ApiError::from_registry(&session_id, &error)),
         }

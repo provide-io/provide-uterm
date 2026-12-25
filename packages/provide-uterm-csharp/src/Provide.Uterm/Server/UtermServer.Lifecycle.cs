@@ -4,6 +4,7 @@
 //
 
 using System.Collections.Concurrent;
+using System.Text;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.DependencyInjection;
@@ -32,7 +33,10 @@ public sealed partial class UtermServer
             ApplicationName = typeof(UtermServer).Assembly.FullName,
         });
         builder.Logging.ClearProviders(); // requires Microsoft.Extensions.Logging
-        builder.WebHost.UseKestrel();
+        // A token of other characters than ASCII is a wrong one, and not a request that
+        // cannot be read. Headers are Latin-1 by the letter of HTTP, and in the reference.
+        builder.WebHost.UseKestrel(kestrel => kestrel.RequestHeaderEncodingSelector =
+            name => name.Equals("Authorization", StringComparison.OrdinalIgnoreCase) ? Encoding.Latin1 : null);
         if (urls is { Length: > 0 })
         {
             builder.WebHost.UseUrls(urls);
@@ -62,31 +66,31 @@ public sealed partial class UtermServer
     /// <summary>Start listening and mark ready. Returns when the host stops.</summary>
     public async Task RunAsync(CancellationToken cancellationToken = default)
     {
-        var app = _app ?? Build();
-        await app.StartAsync(cancellationToken).ConfigureAwait(false);
-        await OnStartedAsync(app, cancellationToken).ConfigureAwait(false);
+        var app = await StartHostAsync(cancellationToken).ConfigureAwait(false);
         _runTask = app.WaitForShutdownAsync(cancellationToken);
         await _runTask.ConfigureAwait(false);
     }
 
     /// <summary>Start in background; useful for CLI and tests.</summary>
-    public async Task StartAsync(CancellationToken cancellationToken = default)
+    public async Task StartAsync(CancellationToken cancellationToken = default) =>
+        await StartHostAsync(cancellationToken).ConfigureAwait(false);
+
+    /// <summary>Everything that starting is, in one place so the two ways to do it cannot drift apart.</summary>
+    private async Task<WebApplication> StartHostAsync(CancellationToken cancellationToken)
     {
         var app = _app ?? Build();
-        await app.StartAsync(cancellationToken).ConfigureAwait(false);
-        await OnStartedAsync(app, cancellationToken).ConfigureAwait(false);
-    }
+        // Before the first request, whose actions are audited.
+        if (_deps.Config.Audit.ChainEnabled && _deps.Config.Audit.ChainFile is { } chain)
+        {
+            await _deps.Audit.ResumeAsync(chain, _deps.ControlPlane, cancellationToken).ConfigureAwait(false);
+        }
 
-    /// <summary>
-    /// Everything that happens once the host is listening, in one place so the
-    /// two ways of starting cannot drift apart.
-    /// </summary>
-    private async Task OnStartedAsync(WebApplication app, CancellationToken cancellationToken)
-    {
+        await app.StartAsync(cancellationToken).ConfigureAwait(false);
         BaseAddress = app.Urls.FirstOrDefault();
         MarkReady();
-        StartApprovalSweep();
+        StartSweeps();
         await StartAutoStartSessionsAsync(cancellationToken).ConfigureAwait(false);
+        return app;
     }
 
     /// <summary>
@@ -165,7 +169,7 @@ public sealed partial class UtermServer
         // is still up, and stopping them first means nothing is mid-delivery
         // against a half-disposed server.
         await ShutdownWebhooksAsync().ConfigureAwait(false);
-        await StopApprovalSweepAsync().ConfigureAwait(false);
+        await StopSweepsAsync().ConfigureAwait(false);
         if (_app is not null)
         {
             // Disposing says nothing to what waits for the end, unlike stopping.
@@ -173,6 +177,9 @@ public sealed partial class UtermServer
             await _app.DisposeAsync().ConfigureAwait(false);
             _app = null;
         }
+
+        // Nothing is audited any more, so this head is that of the whole log.
+        await _deps.Audit.KeepHeadAsync().ConfigureAwait(false);
 
         // After the app, not before: annotate and the session logger write to the
         // recording sink from inside the request pipeline, so closing it while

@@ -115,7 +115,7 @@ fn ids(sessions: &Value) -> Value {
 
 /// Whether an answer is not the recorded one, and how.
 fn differs(case: &Value, status: u16, body: &str, sessions: &Value) -> Option<String> {
-    let answer: Value = serde_json::from_str(body).unwrap();
+    let answer: Value = serde_json::from_str(body).unwrap_or_default();
     let as_told = case["detail"].is_null() || answer == json!({"detail": case["detail"]});
     let is_same = case["status"] == status && as_told && case["sessions"] == *sessions;
     (!is_same).then(|| format!("{}: {status} {body} leaves {sessions}", case["name"]))
@@ -134,7 +134,7 @@ async fn what_no_handler_can_use_is_refused_and_changes_nothing() {
     let corpus = golden("security_requests");
     let cases = corpus["unusable"].as_array().unwrap();
     let cases = cases.iter().filter(|case| case["sessions"] != json!([]));
-    assert_eq!(cases.clone().count(), 108);
+    assert_eq!(cases.clone().count(), 136);
     let bearer = format!("Bearer {}", server.token);
     let members = json!({"worker_ids": ["s1"]});
     let (_, group) = server

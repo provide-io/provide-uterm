@@ -30,7 +30,7 @@ use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::WebSocketStream;
 
-use crate::server_support::{object, session, within, TestServer, WORKER_TOKEN};
+use super::server_support::{object, session, within, TestServer, WORKER_TOKEN};
 
 pub type Object = Map<String, Value>;
 
@@ -92,7 +92,7 @@ pub struct Setup {
 impl Setup {
     /// Resuming on, limits out of the way.
     pub fn new() -> Self {
-        let mut config = crate::server_support::config();
+        let mut config = super::server_support::config();
         config.browser_rate_limit_per_sec = 1000.0;
         config.rest_acquire_rate_limit_per_sec = 1000.0;
         config.rest_send_rate_limit_per_sec = 1000.0;

@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Provide.Uterm.Bridge;
+using Provide.Uterm.Audit;
 using Provide.Uterm.Cli;
 using Provide.Uterm.Client;
 using Provide.Uterm.Connectors;
@@ -36,14 +37,6 @@ namespace Provide.Uterm.Tests;
 /// </summary>
 public class CoverageTo95Tests
 {
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var p = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return p;
-    }
 
     private sealed class EchoWorker : IWorkerWs
     {

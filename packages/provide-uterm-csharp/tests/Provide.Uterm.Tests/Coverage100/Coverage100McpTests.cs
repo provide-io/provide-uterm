@@ -115,7 +115,7 @@ public sealed class Coverage100McpTests
                 ("hijack_read", new { worker_id = session, hijack_id = id, mode = "snapshot", wait_ms = 0 }),
                 ("hijack_read", new { worker_id = session, hijack_id = id, mode = "events", after_seq = 0, limit = 5 }),
                 ("hijack_read", new { worker_id = session, hijack_id = id, mode = "events" }),
-                ("hijack_send", new { worker_id = session, hijack_id = id, keys = "ls\n", timeout_ms = 100, poll_interval_ms = 10 }),
+                ("hijack_send", new { worker_id = session, hijack_id = id, keys = "ls\n", timeout_ms = 100, poll_interval_ms = 50 }),
                 ("hijack_step", new { worker_id = session, hijack_id = id }),
                 ("hijack_release", new { worker_id = session, hijack_id = id }),
             })

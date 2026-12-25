@@ -138,11 +138,11 @@ public sealed class Coverage100ProxyTests
         using (var pre = new CancellationTokenSource())
         {
             pre.Cancel();
-            await ProxyCommand.RunAsync(new ProxyCommand.Options { Bind = "127.0.0.1", Port = C100Server.FreePort() }, pre.Token)
+            await ProxyCommand.RunAsync(new ProxyCommand.Options { Bind = "127.0.0.1", Port = FreePort() }, pre.Token)
                 .WaitAsync(TimeSpan.FromSeconds(10));
         }
 
-        var port = C100Server.FreePort();
+        var port = FreePort();
         using var cts = new CancellationTokenSource();
         var run = ProxyCommand.RunAsync(new ProxyCommand.Options { Bind = "127.0.0.1", Port = port }, cts.Token);
         using var http = new HttpClient();

@@ -112,16 +112,14 @@ func TestARoutableBindRefusesDevelopmentSettings(t *testing.T) {
 		{"relaxed headers acknowledged", publicBind, func(c *settings) {
 			c.Security.Mode, c.Security.DevModeAcknowledged = "dev", true
 		}, ""},
-		{"an identity provider that fails open", publicBind, func(c *settings) {
-			c.Auth.WebhookIDPOnFailure = "viewer"
-		}, "auth.webhook_idp_on_failure='viewer'"},
-		{"one that fails open in development", publicBind, func(c *settings) {
-			c.Environment, c.Auth.WebhookIDPOnFailure = "dev", "viewer"
-		}, ""},
 		{"unsigned identities", publicBind, func(c *settings) {
 			webhook(c)
 			c.Auth.WebhookIDPRequireSignedResponse = false
 		}, "auth.webhook_idp_require_signed_response=false"},
+		{"unsigned identities in development", publicBind, func(c *settings) {
+			webhook(c)
+			c.Environment, c.Auth.WebhookIDPRequireSignedResponse = "dev", false
+		}, ""},
 		{"signed identities", publicBind, webhook, ""},
 		{"unsigned identities nobody asks for", publicBind, func(c *settings) {
 			c.Auth.WebhookIDPRequireSignedResponse = false

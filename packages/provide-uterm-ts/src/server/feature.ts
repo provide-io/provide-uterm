@@ -1,0 +1,97 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+/**
+ * What a part of the server is made of, so that each can be a file of its own.
+ *
+ * A feature names its routes, its sockets and what it does in the background.
+ * Adding one is a module and a line in `features.ts`: the application builds its
+ * route table from there, answers nothing that is not in it, and asks who is
+ * calling before any handler below runs. A handler can therefore take
+ * `call.principal` as somebody the server knows.
+ */
+
+import { API_ROUTES, type HttpMethod, type RouteDef } from "../api-routes/index.ts";
+import type { ServerPrincipal } from "../serverauth/index.ts";
+import type { ServerAppOptions } from "./app.ts";
+import type { EventStreams } from "./event-streams.ts";
+import { routeGuard, SESSION_IN_PATH } from "./route-binding.ts";
+import type { ShareViewerRevocations } from "./viewer-revocation.ts";
+import type { SocketHandler } from "./ws/connection.ts";
+
+/** What every handler may use. One per application. */
+export interface AppServices extends ServerAppOptions {
+  /** The share viewers whose access was taken back. */
+  revocations: ShareViewerRevocations;
+  /** The event streams that are open. */
+  streams: EventStreams;
+  /** Wall-clock seconds, by the application's own clock. */
+  clock(): number;
+}
+
+/** One request, once it is known who sent it. */
+export interface RouteCall {
+  request: Request;
+  url: URL;
+  /** The parts of the path in braces, decoded. */
+  params: Readonly<Record<string, string>>;
+  principal: ServerPrincipal;
+  /** The connection's own remote address, when the runtime can tell. */
+  clientAddress: string | undefined;
+}
+
+/** A route, and what answers it. */
+export interface FeatureRoute {
+  method: HttpMethod;
+  template: string;
+  handle(app: AppServices, call: RouteCall): Promise<Response>;
+}
+
+/** A path that is upgraded to a WebSocket. */
+export interface FeatureSocket {
+  template: string;
+  /** The conversation to have, or the answer when there is to be none. */
+  open(app: AppServices, call: RouteCall): SocketHandler | Response;
+}
+
+/**
+ * A route of the contract the backends share, by the name it has there.
+ *
+ * Its path and method are the contract's, and so is what an id in it may be.
+ */
+export function sharedRoute(capability: string, handle: FeatureRoute["handle"]): FeatureRoute {
+  const route = API_ROUTES.find((one) => one.capability === capability) as RouteDef;
+  return {
+    method: route.method,
+    template: route.template,
+    handle: async (app, call) => (await routeGuard(route, call.url.pathname)) ?? handle(app, call),
+  };
+}
+
+/**
+ * Something done for as long as the server runs.
+ *
+ * Called once it listens. What is returned ends it, and resolves when it has.
+ */
+export type BackgroundService = (app: AppServices) => () => Promise<void>;
+
+/** One part of the server. */
+export interface ServerFeature {
+  routes?: readonly FeatureRoute[];
+  sockets?: readonly FeatureSocket[];
+  services?: readonly BackgroundService[];
+}
+
+/** One refusal, in the shape the reference's framework emits. */
+export function refusal(status: number, detail: string, headers: Record<string, string> = {}): Response {
+  return Response.json({ detail }, { status, headers });
+}
+
+/** The refusal for a path parameter that is no id, or nothing. */
+export function malformedId(...ids: (string | undefined)[]): Response | undefined {
+  return ids.every((id) => id !== undefined && SESSION_IN_PATH.test(id))
+    ? undefined
+    : refusal(422, "invalid route path parameters");
+}

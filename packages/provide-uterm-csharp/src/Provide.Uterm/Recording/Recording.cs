@@ -433,6 +433,37 @@ public sealed class LocalFileStore : IRecordingStore, IDisposable
         await fs.DisposeAsync();
     }
 
+    /// <summary>Internal seam for a file that cannot be deleted.</summary>
+    internal Action<string> DeleteFile { get; init; } = File.Delete;
+
+    /// <summary>
+    /// Delete the recordings last written <paramref name="seconds"/> or more before
+    /// <paramref name="now"/>. A handle still open for one is closed first, so that a
+    /// session that goes on is recorded into a new file and not into the deleted one.
+    /// </summary>
+    internal void DeleteOlderThan(long seconds, double now, Action<string, double> deleted, Action<string, Exception> failed)
+    {
+        if (!Directory.Exists(_directory)) return;
+        foreach (var path in Directory.EnumerateFiles(_directory, "*.jsonl"))
+        {
+            try
+            {
+                lock (_lock)
+                {
+                    var age = now - new DateTimeOffset(File.GetLastWriteTimeUtc(path)).ToUnixTimeMilliseconds() / 1000.0;
+                    if (age < seconds) continue;
+                    if (_files.Remove(Path.GetFileNameWithoutExtension(path), out var open)) open.Dispose();
+                    DeleteFile(path);
+                    deleted(path, age);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                failed(path, ex);
+            }
+        }
+    }
+
     public Task<Meta> RecordingMetaAsync(string sessionId)
     {
         var path = PathFor(sessionId);

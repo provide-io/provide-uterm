@@ -51,6 +51,29 @@ func TestStoppingAWorkerLeavesNobody(t *testing.T) {
 	}
 }
 
+// A worker that ended by itself may have left its children, which are stopped
+// when it is.
+func TestStoppingAnEndedWorkerStopsItsChildren(t *testing.T) {
+	m := testManager(t, nil)
+	proc, err := m.PM.spawnProcess("agent_001", []string{"/bin/sh", "-c", "sleep 60 & exit 3"}, map[string]string{"PATH": os.Getenv("PATH")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { processgroup.KillTheRest(proc.PID()) })
+	if err := proc.WaitExit(5 * time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if !proc.GroupLives() {
+		t.Fatal("nobody is left to be stopped")
+	}
+	m.PM.stopProcessTree("agent_001", proc, time.Second)
+	if processgroup.Alive(proc.PID(), time.Now().Add(time.Minute)) {
+		t.Error("somebody got away")
+	}
+	// Once nobody is left, the number may be somebody else's.
+	waitFor(t, "the group to be known as gone", func() bool { return !proc.GroupLives() })
+}
+
 // Whoever needs a moment to clean up when the worker is gone has it.
 func TestStoppingAWorkerLetsTheOthersFinish(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "done")

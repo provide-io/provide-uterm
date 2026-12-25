@@ -30,14 +30,6 @@ namespace Provide.Uterm.Tests;
 /// </summary>
 public sealed class SessionWorkerAttachParityTests
 {
-    private static int FreePort()
-    {
-        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
-    }
 
     private static async Task<(UtermServer Server, HttpClient Http, int Port)> StartAsync()
     {
@@ -55,7 +47,12 @@ public sealed class SessionWorkerAttachParityTests
         });
         var server = new UtermServer(new ServerDeps
         {
-            Hub = new TermHub(new TermHubConfig { RestAcquireRateLimitPerSec = 1000, RestSendRateLimitPerSec = 1000 }),
+            Hub = new TermHub(new TermHubConfig
+            {
+                AllowWorkersWithoutToken = true,
+                RestAcquireRateLimitPerSec = 1000,
+                RestSendRateLimitPerSec = 1000,
+            }),
             Auth = new LocalIdentityProvider(cfg.Auth, new ApiKeyStore()),
             Authz = new AuthorizationService(),
             Config = cfg,

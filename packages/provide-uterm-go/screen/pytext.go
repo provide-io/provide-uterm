@@ -23,6 +23,38 @@ const (
 		`\p{M}\p{Nd}\p{Pc}\x{200C}\x{200D}`
 )
 
+// PyStrRepr quotes s as repr() does: in single quotes, unless it holds a single
+// quote and no double quote.
+func PyStrRepr(s string) string {
+	quote := '\''
+	if strings.ContainsRune(s, '\'') && !strings.ContainsRune(s, '"') {
+		quote = '"'
+	}
+	var b strings.Builder
+	b.WriteRune(quote)
+	for _, c := range s {
+		switch {
+		case c == quote || c == '\\':
+			b.WriteByte('\\')
+			b.WriteRune(c)
+		case c == '\n':
+			b.WriteString(`\n`)
+		case c == '\r':
+			b.WriteString(`\r`)
+		case c == '\t':
+			b.WriteString(`\t`)
+		case c < 0x20 || c == 0x7f:
+			b.WriteString(`\x`)
+			b.WriteByte("0123456789abcdef"[c>>4])
+			b.WriteByte("0123456789abcdef"[c&15])
+		default:
+			b.WriteRune(c)
+		}
+	}
+	b.WriteRune(quote)
+	return b.String()
+}
+
 // isPySpace reports whether r matches Python's re \s (equivalently
 // str.isspace) for str patterns. That set is Go's unicode.IsSpace plus the
 // information separators U+001C-U+001F (bidirectional classes B/S), which

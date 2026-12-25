@@ -204,10 +204,7 @@ public class TermSessionCliServerTests
     [Fact]
     public async Task Server_CreateHandler_And_Factory_HealthSessions()
     {
-        var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
+        var port = FreePort();
 
         var cfg = UtermServerConfig.Default();
         cfg.Server.Host = "127.0.0.1";
@@ -247,7 +244,6 @@ public class TermSessionCliServerTests
             Assert.Contains("s1", json, StringComparison.Ordinal);
         }
     }
-
 
     [Fact]
     public void Tunnel_AllChannels_RoundTrip()
@@ -289,15 +285,5 @@ public class TermSessionCliServerTests
         using var br2 = new BinaryReader(ms2);
         Provide.Uterm.Filters.InputFilters.ConsumeEscape(br2);
         Assert.Equal((byte)'Q', br2.ReadByte());
-    }
-
-
-    private static int FreePort()
-    {
-        var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        probe.Start();
-        var p = ((System.Net.IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
-        return p;
     }
 }

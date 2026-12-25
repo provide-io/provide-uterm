@@ -58,6 +58,8 @@ export interface SessionDefinition {
   created_at: string;
   owner: string | null;
   visibility: Visibility;
+  /** Gone with its last browser. */
+  ephemeral: boolean;
 }
 
 /** What a running session knows about itself that its definition does not. */
@@ -67,6 +69,8 @@ export interface SessionRuntimeState {
   /** When it stopped, in seconds, or `null` while it has not. */
   stopped_at: number | null;
   last_error: string | null;
+  /** Whether a change of its connector's settings waits for the next start. */
+  config_pending_restart: boolean;
 }
 
 /** One session, in the shape `GET /api/sessions` answers with. */
@@ -99,6 +103,7 @@ export const INITIAL_RUNTIME_STATE: SessionRuntimeState = {
   connected: false,
   stopped_at: null,
   last_error: null,
+  config_pending_restart: false,
 };
 
 /**
@@ -145,12 +150,7 @@ export function sessionRuntimeStatus(
     visibility: definition.visibility,
     stopped_at: state.stopped_at,
     last_error: state.last_error,
-    // Always false here. The reference sets it when a PATCH changes the
-    // connector_config of a running session whose connector cannot apply it
-    // live; this port has no session PATCH route, so no stored change can ever
-    // be waiting on a restart. The key is still emitted: a client reading the
-    // reference's shape must not find it missing.
-    config_pending_restart: false,
+    config_pending_restart: state.config_pending_restart,
   };
 }
 
@@ -187,5 +187,6 @@ export function sessionDefinitionFrom(entry: Readonly<Record<string, unknown>>, 
     created_at: createdAtOf(entry.created_at) ?? createdAt,
     owner: (entry.owner as string | null) ?? null,
     visibility: (entry.visibility as Visibility) ?? "public",
+    ephemeral: (entry.ephemeral as boolean) ?? false,
   };
 }

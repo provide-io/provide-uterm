@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
+	"unicode/utf8"
 )
 
 // mend sees to it that the next record does not go on with the last line of the
@@ -53,6 +55,23 @@ func tornRecord(checkpoint *Head) func(before, last []byte) bool {
 		}
 		begin := fmt.Appendf(nil, `{"seq":%d,"ts":`, next)
 		common := min(len(begin), len(last))
-		return result.OK && bytes.Equal(last[:common], begin[:common]) && !json.Valid(last)
+		return result.OK && bytes.Equal(last[:common], begin[:common]) && mayGoOn(last)
 	}
+}
+
+// mayGoOn reports whether text may be a part of an object that was written to
+// here: it is no whole JSON, and only its last character may be cut. Port of
+// audit_chain._may_go_on.
+func mayGoOn(text []byte) bool {
+	for rest := text; len(rest) > 0; {
+		char, size := utf8.DecodeRune(rest)
+		if char == utf8.RuneError && size == 1 {
+			return !utf8.FullRune(rest)
+		}
+		rest = rest[size:]
+	}
+	var value any
+	err := json.Unmarshal(text, &value)
+	// No record of ours nests too deep to be read, so this is no part of one.
+	return err != nil && !strings.Contains(err.Error(), "exceeded max depth")
 }

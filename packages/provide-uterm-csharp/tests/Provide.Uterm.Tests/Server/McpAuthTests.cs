@@ -17,14 +17,6 @@ namespace Provide.Uterm.Tests.Server;
 /// <summary>M7: MCP endpoint rejects query tokens and requires authentication.</summary>
 public class McpAuthTests
 {
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var port = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return port;
-    }
 
     private static async Task<(UtermServer Server, string BaseUrl)> StartAsync()
     {

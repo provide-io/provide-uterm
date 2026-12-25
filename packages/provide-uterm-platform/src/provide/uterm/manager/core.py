@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, cast
 from fastapi import WebSocket  # noqa: TC002
 from provide.telemetry import get_logger
 
+from provide.uterm.manager.auth import refuse_unauthenticated_bind
 from provide.uterm.manager.constants import (
     ACTIVE_STATES,
     RUNNING_STATES,
@@ -375,6 +376,8 @@ class AgentManager:
 
         _host = host or self.config.host
         _port = port or self.config.port
+        # The app was built for the address of the configuration at that time.
+        refuse_unauthenticated_bind(_host, env_var=self.config.auth_token_env_var)
         logger.info("swarm_manager_starting", host=_host, port=_port)
 
         def _hold(task: asyncio.Task[Any]) -> None:

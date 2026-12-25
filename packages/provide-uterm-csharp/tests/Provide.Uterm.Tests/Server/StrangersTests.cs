@@ -4,57 +4,126 @@
 //
 
 using System.Net;
+using System.Net.WebSockets;
+using System.Reflection;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.Routing.Patterns;
+using Provide.Uterm.Server;
 using Provide.Uterm.Tests.Coverage100;
+using Provide.Uterm.Tests.Hub;
 
 namespace Provide.Uterm.Tests.Server;
 
 /// <summary>
-/// What somebody who does not say who they are gets: 401, on every route but the few that
-/// have to answer before a caller can be known. Python hangs its
-/// <c>_require_authenticated</c> on every router; the same four are open there.
+/// What somebody who does not say who they are gets: 401, on every route and every socket
+/// but the few that have to answer before a caller can be known. Python hangs its
+/// <c>_require_authenticated</c> on every router; the same are open there.
 /// </summary>
 public sealed class StrangersTests
 {
-    /// <summary>The four, and three sockets that ask for themselves once somebody opens them.</summary>
+    /// <summary>
+    /// Everything that answers a stranger, and what: first what is asked for as a page is,
+    /// then what is opened as a socket is. The scripts and styles of the pages are no
+    /// routes but files, and open wherever a server is given any, as in Python.
+    /// </summary>
     private static readonly string[] Open =
     [
-        "/api/health", "/healthz", "/readyz", "/s/{sessionId}", "/tunnel/{workerId}", "/ws/browser/{workerId}/term", "/ws/worker/{workerId}/term",
+        "GET /api/health: 200",
+        "GET /healthz: 200",
+        "GET /readyz: 200",
+        "GET /s/{sessionId}: 302",
+        "GET /tunnel/{workerId}: 400",
+        "GET /ws/browser/{workerId}/term: 400",
+        "GET /ws/worker/{workerId}/term: 400",
+        "socket /api/health: 200",
+        "socket /healthz: 200",
+        "socket /readyz: 200",
     ];
 
-    [Fact]
-    public async Task A_stranger_is_asked_who_they_are_on_every_route()
+    /// <summary>What a stranger is told on every route of a server, but for the 401 of the gate.</summary>
+    private static async Task<List<string>> AnswersAsync(C100Server server)
     {
-        await using var server = await C100Server.StartAsync(new() { Configure = c => c.Auth.WorkerBearerToken = new string('w', 40) });
         using var stranger = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new Uri(server.BaseUrl) };
-        var routes = server.Server.Endpoints.OfType<RouteEndpoint>().ToList();
-        Assert.True(routes.Count > 60, $"only {routes.Count} routes were found");
-
         var answers = new List<string>();
-        foreach (var route in routes)
+        foreach (var route in server.Server.Endpoints.OfType<RouteEndpoint>())
         {
             var path = string.Concat(route.RoutePattern.PathSegments.Select(s => "/" + string.Concat(s.Parts.Select(p => p switch
             {
                 RoutePatternLiteralPart literal => literal.Content,
                 _ => C100Server.Session,
             }))));
-            foreach (var method in route.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? ["GET"])
+            var methods = route.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? ["GET"];
+            foreach (var method in methods)
             {
                 using var request = new HttpRequestMessage(new HttpMethod(method), path);
                 using var answer = await stranger.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
-                if (answer.StatusCode != HttpStatusCode.Unauthorized)
-                {
-                    answers.Add($"{method} {route.RoutePattern.RawText}: {(int)answer.StatusCode}");
-                }
-                else
-                {
-                    Assert.Equal("authentication required", (await C100Server.ReadJsonAsync(answer)).GetProperty("detail").GetString());
-                }
+                var gate = answer.StatusCode == HttpStatusCode.Unauthorized
+                    && answer.Content.Headers.ContentType?.MediaType == "application/json"
+                    && (await C100Server.ReadJsonAsync(answer)).GetProperty("detail").GetString() == "authentication required";
+                if (!gate) answers.Add($"{method} {route.RoutePattern.RawText}: {(int)answer.StatusCode}");
+            }
+
+            if (methods.Contains("GET") && await OpenedAsync(new Uri($"ws{server.BaseUrl[4..]}{path}")) is { } opened)
+            {
+                answers.Add($"socket {route.RoutePattern.RawText}: {opened}");
             }
         }
 
-        Assert.Equal(Open, answers.Select(a => a.Split(' ', ':')[1]).Order(StringComparer.Ordinal));
+        return [.. answers.Order(StringComparer.Ordinal)];
+    }
+
+    /// <summary>What becomes of a socket that a stranger opens; null when it is refused with 401.</summary>
+    private static async Task<string?> OpenedAsync(Uri uri)
+    {
+        using var socket = new ClientWebSocket();
+        socket.Options.CollectHttpResponseDetails = true;
+        try
+        {
+            await socket.ConnectAsync(uri, CancellationToken.None);
+        }
+        catch (WebSocketException)
+        {
+            return socket.HttpStatusCode == HttpStatusCode.Unauthorized ? null : $"{(int)socket.HttpStatusCode}";
+        }
+
+        return await C100Server.NextMessageAsync(socket) is { } message
+            ? $"is told {message}"
+            : $"closed {(int)socket.CloseStatus!} {socket.CloseStatusDescription}";
+    }
+
+    [Fact]
+    public async Task A_stranger_is_asked_who_they_are_on_every_route()
+    {
+        await using var server = await C100Server.StartAsync(new() { Configure = c => c.Auth.WorkerBearerToken = new string('w', 40) });
+        server.Hub.Conn.RegisterWorker(C100Server.Session, new RecordingWorker());
+        var routes = server.Server.Endpoints.OfType<RouteEndpoint>().Count();
+        Assert.True(routes > 60, $"only {routes} routes were found");
+        Assert.Equal(Open, await AnswersAsync(server));
+    }
+
+    /// <summary>
+    /// The list is of what is open and not of what is known: a new route is behind the gate,
+    /// and one that is let through it fails the test above until somebody writes it down.
+    /// </summary>
+    [Fact]
+    public async Task A_new_route_that_is_open_is_noticed()
+    {
+        await using var server = await C100Server.StartAsync(new() { Start = false });
+        var app = (WebApplication)typeof(UtermServer)
+            .GetField("_app", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(server.Server)!;
+        app.MapGet("/new/{id}", () => "for those who are known");
+        app.MapPost("/new/open", () => "for all").AllowAnonymous();
+        app.Map("/new/socket", async (HttpContext context) =>
+        {
+            using var socket = await context.WebSockets.AcceptWebSocketAsync();
+            await socket.CloseAsync(WebSocketCloseStatus.NormalClosure, "seen", CancellationToken.None);
+        }).AllowAnonymous();
+        await server.Server.StartAsync();
+
+        var added = (await AnswersAsync(server)).Except(Open);
+        Assert.Equal(["GET /new/socket: 500", "POST /new/open: 200", "socket /new/socket: closed 1000 seen"], added);
     }
 
     [Fact]

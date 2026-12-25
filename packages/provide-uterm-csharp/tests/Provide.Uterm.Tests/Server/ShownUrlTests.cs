@@ -28,7 +28,7 @@ public sealed class ShownUrlTests
     {
         var rows = JsonDocument.Parse(File.ReadAllText(TestData.PathTo("security_requests_golden.json")))
             .RootElement.GetProperty("shown_urls").EnumerateArray().ToList();
-        Assert.Equal(12, rows.Count);
+        Assert.Equal(21, rows.Count);
         Assert.Equal(
             rows.Select(row => (row.GetProperty("url").GetString(), row.GetProperty("shown").GetString())),
             rows.Select(row => (row.GetProperty("url").GetString(), (string?)ConnectorSecrets.DisplayUrl(row.GetProperty("url").GetString()!))));
@@ -149,7 +149,7 @@ public sealed class ShownUrlTests
     {
         var rows = JsonDocument.Parse(await File.ReadAllTextAsync(TestData.PathTo("ws_transport_golden.json")))
             .RootElement.GetProperty("shown_urls").EnumerateArray().ToList();
-        Assert.Equal(10, rows.Count);
+        Assert.Equal(15, rows.Count);
 
         // Nothing is asked of a name server, nor of a port that somebody may serve.
         static string Here(JsonElement row, string key) => row.GetProperty(key).GetString()!
@@ -174,7 +174,7 @@ public sealed class ShownUrlTests
     {
         using var said = new StringWriter();
         using var errors = new StringWriter();
-        var code = Root.Execute([.. args, args[0] == "proxy" ? "--bind" : "--host", "127.0.0.1", "--port", $"{Coverage100.C100Server.FreePort()}", "--once"], said, errors);
+        var code = Root.Execute([.. args, args[0] == "proxy" ? "--bind" : "--host", "127.0.0.1", "--port", $"{FreePort()}", "--once"], said, errors);
         Assert.Equal((0, ""), (code, errors.ToString()));
         Assert.Contains("ws://***@127.0.0.1:9/ws?***", said.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain(Password, said.ToString(), StringComparison.Ordinal);

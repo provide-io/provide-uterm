@@ -189,6 +189,44 @@ fn documents() {
     }
 }
 
+/// A value of the wrong type is refused, unless it spells one of the right one.
+#[test]
+fn field_values() {
+    let golden = golden("configloader");
+    let cases = cases(&golden, "field_values");
+    assert_eq!(cases.len(), 302);
+    let mut differ = Vec::new();
+    for case in cases {
+        let (section, field) = (case["section"].as_str().unwrap(), &case["field"]);
+        let field = field.as_str().unwrap();
+        let mut fields = json!({field: case["value"]});
+        if section == "sessions" && field != "session_id" {
+            fields["session_id"] = json!("s1");
+        }
+        let fields = if section == "sessions" {
+            json!([fields])
+        } else {
+            fields
+        };
+        let read = config_from_mapping(&table(&json!({section: fields})), &LoadOptions::default());
+        let got = read.ok().map(|config| {
+            let config = config.to_value().to_json().unwrap();
+            let section = &config[section];
+            section.get(0).unwrap_or(section)[field].clone()
+        });
+        let is_right = match &got {
+            Some(got) => {
+                case["accepted"] == true && comparable(got) == comparable(&case["becomes"])
+            }
+            None => case["accepted"] == false,
+        };
+        if !is_right {
+            differ.push(format!("{case} becomes {got:?}"));
+        }
+    }
+    assert!(differ.is_empty(), "{}", differ.join("\n"));
+}
+
 #[test]
 fn defaults() {
     let golden = golden("serverdefaults");

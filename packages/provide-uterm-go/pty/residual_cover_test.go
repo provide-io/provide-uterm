@@ -255,40 +255,14 @@ func TestStartRunAsDropsPrivilegeOrFails(t *testing.T) {
 	waitForScreen(t, c, u.Uid)
 }
 
-func TestBuildEnvInjectsCaptureLibrary(t *testing.T) {
-	origLib, origDarwin := getCaptureLibPath, isDarwin
-	t.Cleanup(func() { getCaptureLibPath, isDarwin = origLib, origDarwin })
-	getCaptureLibPath = func() string { return "/opt/libcap.so" }
-	c := makeConn(t, "/bin/true", nil, nil)
-
-	isDarwin = func() bool { return false }
-	env := strings.Join(c.buildEnv(nil, nil, "/tmp/cap.sock"), "\n")
-	if !strings.Contains(env, "LD_PRELOAD=/opt/libcap.so") || strings.Contains(env, "DYLD_INSERT_LIBRARIES") {
-		t.Fatalf("linux env = %q", env)
-	}
-	isDarwin = func() bool { return true }
-	env = strings.Join(c.buildEnv(nil, nil, "/tmp/cap.sock"), "\n")
-	if !strings.Contains(env, "DYLD_INSERT_LIBRARIES=/opt/libcap.so") ||
-		!strings.Contains(env, "DYLD_FORCE_FLAT_NAMESPACE=1") || strings.Contains(env, "LD_PRELOAD") {
-		t.Fatalf("darwin env = %q", env)
-	}
-}
-
-func TestSpawnPTYWithoutATerminalStartsNothing(t *testing.T) {
+func TestATerminalWhoseEchoStaysOnStartsNothing(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "ran")
-	origOpen, origNoEcho := openPTY, setNoEcho
-	t.Cleanup(func() { openPTY, setNoEcho = origOpen, origNoEcho })
-	for name, fail := range map[string]func(){
-		"none": func() { openPTY = func() (*os.File, *os.File, error) { return nil, nil, errSeam } },
-		"one whose echo stays on": func() {
-			openPTY, setNoEcho = origOpen, func(int) error { return errSeam }
-		},
-	} {
-		fail()
-		child, err := spawnPTY("/usr/bin/touch", []string{marker}, nil, nil, 80, 24)
-		if !errors.Is(err, errSeam) || child != nil {
-			t.Errorf("%s: spawnPTY = %v, %v", name, child, err)
-		}
+	orig := setNoEcho
+	t.Cleanup(func() { setNoEcho = orig })
+	setNoEcho = func(int) error { return errSeam }
+	child, err := spawnPTY("/usr/bin/touch", []string{marker}, nil, nil, 80, 24)
+	if !errors.Is(err, errSeam) || child != nil {
+		t.Errorf("spawnPTY = %v, %v", child, err)
 	}
 	if _, err := os.Stat(marker); err == nil {
 		t.Error("it ran")

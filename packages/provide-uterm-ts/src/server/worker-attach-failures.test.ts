@@ -188,12 +188,14 @@ describe("a recording store that fails under the poll loop", () => {
       sleep,
       logger,
     });
+    const broadcast = hub.router.broadcast;
     hub.router.broadcast = async () => {
       throw new Error("broadcast failed");
     };
 
     connector.pending.push([{ type: "term", data: "out" }], [{ type: "term", data: "again" }]);
     await vi.waitFor(() => expect(recovered(waits)).toBe(true));
+    hub.router.broadcast = broadcast;
     await attachment.detach();
 
     // The poll itself succeeded each time, but what it returned could not be
@@ -214,7 +216,11 @@ describe("a recording store that fails under the poll loop", () => {
 
   it("logs through the reference's runtime logger when nobody hands it one", async () => {
     const records: LogRecord[] = [];
-    const restore = setLogSink((record) => records.push(record));
+    const restore = setLogSink((record) => {
+      if (record.level === "warn") {
+        records.push(record);
+      }
+    });
     try {
       const connector = new EmittingConnector();
       connector.pollMessages = async () => {
@@ -280,6 +286,7 @@ describe("a failure on the way back from the link", () => {
       logger,
       onError: (error) => errors.push(error),
     });
+    const broadcast = hub.router.broadcast;
     hub.router.broadcast = async () => {
       throw new Error("broadcast failed");
     };
@@ -290,6 +297,7 @@ describe("a failure on the way back from the link", () => {
     expect(socket).toBeDefined();
     await socket?.sendText(encodeControlFrame({ type: "snapshot_req" }));
     await vi.waitFor(() => expect(errors).toStrictEqual(["broadcast failed"]));
+    hub.router.broadcast = broadcast;
     await attachment.detach();
 
     expect(warnings.map((warning) => warning.fields)).toStrictEqual([{ session_id: "w1", error: "broadcast failed" }]);
@@ -392,7 +400,9 @@ describe("a recording that fails partway through a batch", () => {
     });
     const broadcast: unknown[] = [];
     hub.router.broadcast = async (_workerId, message) => {
-      broadcast.push((message as WorkerMessage).screen);
+      if (message.type === "snapshot") {
+        broadcast.push(message.screen);
+      }
     };
     // Only the first frame's write fails, as a store that recovers would.
     let refusals = 1;

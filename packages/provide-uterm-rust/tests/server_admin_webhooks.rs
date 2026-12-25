@@ -1,9 +1,8 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Session webhooks: their routes, and what is delivered where (Go
-//! `server_webhooks_test.go`, `server_egress_webhook_test.go`; the cases of
-//! `conformance/EGRESS_GUARD.md` section 6).
+//! Session webhooks: their routes, and what is delivered (Go
+//! `server_webhooks_test.go`). Where to is `server_admin_webhook_egress.rs`.
 
 #![cfg(test)]
 
@@ -11,23 +10,23 @@ mod server_admin_kit;
 mod server_support;
 
 use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use async_trait::async_trait;
 use axum::response::Response;
 use provide_uterm::hub::{ManualClock, TermHub};
 use provide_uterm::server::{
-    MemoryRegistry, Metrics, ServerBuilder, ServerCore, WebhookManager as _, WebhookOptions,
-    WebhookRegistry, WebhookRequest,
+    AppState, MemoryRegistry, Metrics, ServerBuilder, ServerCore, SessionRegistry as _,
+    WebhookManager as _, WebhookOptions, WebhookRegistry,
 };
 use provide_uterm::serverauth::{
     validate_startup, verify_webhook_signature, DevIdpOptions, Egress, Resolver,
 };
-use provide_uterm::serverconfig::{Secret, UtermServerConfig};
+use provide_uterm::serverconfig::UtermServerConfig;
 use provide_uterm::tunnel::{MemStore, Store as _, TokenRecord};
 use serde_json::{json, Value};
 use server_admin_kit::{clock, status, until, Names, Receiver};
-use server_support::{config, golden, object, Reply, TestServer};
+use server_support::{config, golden, object, padded_answer, session, Reply, TestServer};
 
 const NOW: f64 = 1_700_000_000.123_456;
 
@@ -403,6 +402,31 @@ async fn a_retry_ends_with_the_first_success() {
     rig.server.stop().await;
 }
 
+/// What the receiver says is not read, however long it is: the event is not
+/// sent again.
+#[tokio::test]
+async fn an_answers_status_is_all_that_counts() {
+    let corpus = golden("webhookanswers")["answer_limit"].clone();
+    let rows = corpus.as_array().unwrap().iter();
+    let rows: Vec<_> = rows
+        .filter(|row| row["webhook"] == "session_webhook")
+        .collect();
+    assert_eq!(rows.len(), 3);
+    for row in rows {
+        assert_eq!(row["taken"], true);
+        let text = padded_answer(row);
+        let answer = move |_: &server_admin_kit::Received| Response::new(text.clone().into());
+        let mut receiver = Receiver::start(answer).await;
+        let rig = rig(config(), Names::of(&[])).await;
+        rig.hook(json!({"url": receiver.url("/")})).await;
+        for kind in ["one", "two"] {
+            rig.publish(json!({"type": kind}));
+            assert_eq!(receiver.next().await.json()["event"]["type"], kind);
+        }
+        rig.server.stop().await;
+    }
+}
+
 /// The Go client follows them, which leads past the guard.
 #[tokio::test]
 async fn a_redirect_is_not_followed() {
@@ -547,134 +571,100 @@ async fn deliveries_end_with_the_webhook_and_with_the_server() {
     assert!(receiver.is_quiet());
 }
 
-/// Whether a server with this configuration takes a webhook to `url`.
-fn guard(host: &str, allow: bool, names: &Arc<Names>) -> WebhookRegistry {
-    let mut config = config();
-    host.clone_into(&mut config.server.host);
-    config.webhooks.allow_loopback_destinations = allow;
-    let clock = provide_uterm::hub::new_real_clock();
-    let core = ServerCore::new(&config, clock, |_| {}).unwrap();
-    let options = WebhookOptions {
-        egress: Egress::direct(names.clone()),
-        ..WebhookOptions::for_server(&config, &core, Arc::new(MemStore::new()))
-    };
-    WebhookRegistry::new(core.hub, options)
-}
-
-/// Section 6 of the contract, up to its delivery rows.
+/// Whoever has the id next is somebody else, whose output is none of the last
+/// owner's business.
 #[tokio::test]
-async fn the_egress_contract() {
-    let names = Names::of(&[
-        ("private.example", &["10.1.2.3"]),
-        ("mixed.example", &["93.184.216.34", "169.254.169.254"]),
-        (
-            "public.example",
-            &["93.184.216.34", "2606:2800:220:1:248:1893:25c8:1946"],
-        ),
-        ("empty.example", &[]),
-        ("local.example", &["127.0.0.1"]),
-        // What the guard must refuse by name alone.
-        ("metadata.google.internal", &["93.184.216.34"]),
-    ]);
-    let refused = Some("webhook url host is not allowed");
-    let unresolved = Some("webhook url host could not be resolved");
-    // The bind address, the key, and what becomes of loopback.
-    for (host, allow, loopback) in [
-        ("127.0.0.1", false, None),
-        ("localhost", false, None),
-        ("0.0.0.0", false, refused),
-        ("0.0.0.0", true, None),
-        ("127.0.0.1", true, None),
+async fn webhooks_end_with_their_session() {
+    let mut receiver = Receiver::start(|_| status(200)).await;
+    let rig = rig(config(), Names::of(&[])).await;
+    let (admin, oper) = (&rig.server.tokens.admin, &rig.server.tokens.operator);
+    let url = json!({"url": receiver.url("/")});
+    let path = "/api/sessions/other/webhooks";
+    let kept = rig.server.send("POST", path, oper, Some(&url)).await;
+    assert_eq!(kept.status, 200, "{}", kept.body);
+    rig.server.registry.start("other").await.unwrap();
+    let stopped = json!({"filter": {"state": "stopped"}});
+    for (deletion, body) in [
+        ("/api/sessions/demo", None),
+        ("/api/sessions", Some(&stopped)),
     ] {
-        let webhooks = guard(host, allow, &names);
-        for (url, expected) in [
-            ("http://127.0.0.1:9/", loopback),
-            ("http://127.8.8.8/", loopback),
-            ("http://[::1]/", loopback),
-            ("http://[::ffff:127.0.0.1]/", loopback),
-            ("http://localhost/", loopback),
-            ("http://LOCALHOST./", loopback),
-            ("http://a.localhost/", loopback),
-            ("http://local.example/", loopback),
-            // The parser reads these as 127.0.0.1, and so does the client.
-            ("http://127.1/", loopback),
-            ("http://2130706433/", loopback),
-            ("http://0x7f.0.0.1/", loopback),
-            ("http://169.254.169.254/latest/meta-data/", refused),
-            ("http://100.100.100.200/", refused),
-            ("http://[fd00:ec2::254]/", refused),
-            (
-                "http://[fd00:ec2::254%251]/",
-                Some("webhook url is invalid"),
-            ),
-            ("http://[64:ff9b::169.254.169.254]/", refused),
-            ("http://[64:ff9b::127.0.0.1]/", refused),
-            ("http://[2002:7f00:1::]/", refused),
-            ("http://[::ffff:10.0.0.1]/", refused),
-            ("http://10.0.0.1/", refused),
-            ("http://192.168.1.1/", refused),
-            ("http://172.16.0.1/", refused),
-            ("http://100.64.0.1/", refused),
-            ("http://169.254.1.1/", refused),
-            ("http://[fe80::1]/", refused),
-            ("http://0.0.0.0/", refused),
-            ("http://224.0.0.1/", refused),
-            ("http://255.255.255.255/", refused),
-            ("http://metadata.google.internal/", refused),
-            ("http://Metadata.Google.Internal./", refused),
-            ("http://private.example/", refused),
-            ("http://mixed.example/", refused),
-            ("http://empty.example/", unresolved),
-            ("http://unknown.example/", unresolved),
-            ("https://public.example/hook", None),
-            ("https://93.184.216.34/hook", None),
-        ] {
-            let verdict = webhooks.validate_url(url).await.err();
-            let verdict = verdict.as_ref().map(|error| error.0.as_str());
-            assert_eq!(verdict, expected, "{url} on {host}, {allow}");
+        rig.hook(url.clone()).await;
+        let reply = rig.server.send("DELETE", deletion, admin, body).await;
+        assert_eq!(reply.status, 200, "{deletion}: {}", reply.body);
+        let bus = rig.hub.event_bus().unwrap();
+        assert_eq!(bus.subscriber_count("demo"), 0, "{deletion}");
+        rig.server.add_session("demo", Some("oper1"), "public");
+        rig.publish(json!({"type": "term", "data": {"data": "of another"}}));
+        let list = rig.server.get("/api/sessions/demo/webhooks", oper).await;
+        assert_eq!(list.json(), json!({"webhooks": []}), "{deletion}");
+    }
+    assert_eq!(rig.webhooks.list("other").len(), 1);
+    assert!(receiver.is_quiet());
+    rig.server.stop().await;
+}
+
+/// What happens to a session `demo` the moment a webhook's address is looked
+/// up.
+#[derive(Default)]
+struct Meanwhile(OnceLock<(AppState, Arc<MemoryRegistry>)>, Mutex<Vec<Value>>);
+
+impl Meanwhile {
+    async fn happen(&self, steps: &[Value]) {
+        let (state, registry) = self.0.get().unwrap();
+        for step in steps {
+            if step == "create" {
+                registry.insert(session("demo", Some("oper1"), "public"));
+            } else {
+                state.remove_session("demo").await.unwrap();
+            }
         }
-        // Registering checks again: it is not only the routes that call it.
-        let request = WebhookRequest {
-            session_id: "demo".to_owned(),
-            url: "http://10.0.0.1/".to_owned(),
-            secret: Some(Secret::new("s")),
-            ..WebhookRequest::default()
-        };
-        assert!(webhooks.register(request).await.is_err());
     }
 }
 
-/// Go `TestEgressIPClassificationParity` over the literals both ports share.
-/// Loopback is internal there and has a rule of its own here, which is closed.
+#[async_trait]
+impl Resolver for Meanwhile {
+    async fn resolve(&self, _: &str) -> std::io::Result<Vec<std::net::IpAddr>> {
+        let steps = std::mem::take(&mut *self.1.lock().unwrap());
+        self.happen(&steps).await;
+        Ok(vec!["127.0.0.1".parse().unwrap()])
+    }
+}
+
+/// A webhook is its session's, and not the next one's that takes the id.
 #[tokio::test]
-async fn literal_addresses_golden() {
-    let webhooks = guard("0.0.0.0", false, &Names::of(&[]));
-    let go = format!(
-        "{}/../provide-uterm-go/server/testdata/egress_golden.json",
-        env!("CARGO_MANIFEST_DIR")
-    );
-    let go: Value = serde_json::from_str(&std::fs::read_to_string(go).unwrap()).unwrap();
-    let mut verdicts: Vec<(String, bool)> = Vec::new();
-    for case in go["ips"].as_array().unwrap() {
-        let ip = case["ip"].as_str().unwrap().to_owned();
-        verdicts.push((ip, case["blocked_private"].as_bool().unwrap()));
+async fn a_webhook_lives_as_long_as_in_the_reference() {
+    let rows = golden("reports")["webhook_lifetime"].clone();
+    let rows = rows.as_array().unwrap();
+    assert_eq!(rows.len(), 6);
+    for row in rows {
+        let mut receiver = Receiver::start(|_| status(200)).await;
+        let names = Arc::new(Meanwhile::default());
+        let rig = rig(config(), names.clone()).await;
+        let known = (
+            rig.server.server.state().clone(),
+            rig.server.registry.clone(),
+        );
+        assert!(names.0.set(known).is_ok());
+        let steps = row["meanwhile"].as_array().unwrap();
+        if row["when"] == "during" {
+            names.1.lock().unwrap().clone_from(steps);
+        }
+        let url = format!("http://hook.example:{}/", receiver.port);
+        let hook = json!({"url": url, "event_types": ["snapshot"]});
+        assert_eq!(rig.register(&hook).await.status, row["registered"], "{row}");
+        if row["when"] == "after" {
+            names.happen(steps).await;
+        }
+        let listed = rig.webhooks.list("demo").len();
+        assert_eq!(json!(listed), row["listed"], "{row}");
+        let watched = rig.hub.event_bus().unwrap().subscriber_count("demo");
+        assert_eq!(watched, listed, "{row}");
+        rig.publish(json!({"type": "snapshot", "data": {"screen": "the next user's"}}));
+        for screen in row["delivered"].as_array().unwrap() {
+            let event = receiver.next().await.json()["event"].clone();
+            assert_eq!(&event["data"]["screen"], screen);
+        }
+        assert!(receiver.is_quiet(), "{row}");
+        rig.server.stop().await;
     }
-    for case in golden("egress")["literals"].as_array().unwrap() {
-        let ip = case["input"].as_str().unwrap().to_owned();
-        verdicts.push((ip, !case["strict"].is_null()));
-    }
-    let mut checked = 0;
-    for (ip, blocked) in &verdicts {
-        let Ok(address) = ip.parse::<std::net::IpAddr>() else {
-            continue;
-        };
-        let url = match address {
-            std::net::IpAddr::V4(ip) => format!("http://{ip}/"),
-            std::net::IpAddr::V6(ip) => format!("http://[{ip}]/"),
-        };
-        let refused = webhooks.validate_url(&url).await.is_err();
-        assert_eq!(refused, *blocked, "{ip}");
-        checked += 1;
-    }
-    assert_eq!((verdicts.len(), checked), (85, 83));
 }

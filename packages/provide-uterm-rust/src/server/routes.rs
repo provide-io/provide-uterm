@@ -47,6 +47,8 @@ pub type BackgroundLoop =
 #[must_use]
 pub struct RouteGroup {
     router: Router<AppState>,
+    /// What was added to `router`, which does not tell.
+    paths: Vec<String>,
     state: AppState,
     loops: Vec<BackgroundLoop>,
 }
@@ -54,7 +56,7 @@ pub struct RouteGroup {
 impl std::fmt::Debug for RouteGroup {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("RouteGroup")
-            .field("router", &self.router)
+            .field("paths", &self.paths)
             .field("loops", &self.loops.len())
             .finish_non_exhaustive()
     }
@@ -65,6 +67,7 @@ impl RouteGroup {
     pub fn new(state: &AppState) -> Self {
         Self {
             router: Router::new(),
+            paths: Vec::new(),
             state: state.clone(),
             loops: Vec::new(),
         }
@@ -97,6 +100,7 @@ impl RouteGroup {
     /// Handlers for anyone, without a principal.
     pub fn public(mut self, path: &str, handlers: MethodRouter<AppState>) -> Self {
         self.router = self.router.route(path, handlers);
+        self.paths.push(path.to_owned());
         self
     }
 
@@ -116,9 +120,16 @@ impl RouteGroup {
         self
     }
 
+    /// The path of every route, in axum's syntax.
+    #[must_use]
+    pub fn paths(&self) -> &[String] {
+        &self.paths
+    }
+
     /// Both groups' routes and loops.
     pub fn merge(mut self, other: Self) -> Self {
         self.router = self.router.merge(other.router);
+        self.paths.extend(other.paths);
         self.loops.extend(other.loops);
         self
     }

@@ -158,6 +158,6 @@ async function judge(
   }
   lease.awaitingApproval = approval.id;
   const known = { request_id: approval.id, expires_at: approval.expiresAt };
-  await hub.router.broadcast(context.workerId, { type: "approval_pending", command, ...known });
+  await hub.approvalFlow.announce(approval);
   return Response.json({ ok: false, status: "approval_required", ...known }, { status: 202 });
 }

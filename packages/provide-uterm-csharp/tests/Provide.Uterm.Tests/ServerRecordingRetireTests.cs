@@ -37,15 +37,6 @@ public sealed class ServerRecordingRetireTests : IDisposable
         }
     }
 
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var port = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return port;
-    }
-
     internal static async Task<(UtermServer Server, HttpClient Client)> StartAsync(
         IRecordingStore store, Func<ISessionRegistry, ISessionRegistry>? wrapRegistry = null)
     {

@@ -94,7 +94,19 @@ async fn snapshots_are_rebuilt() {
         }))
         .await;
     let mut snapshot = watcher.until("snapshot").await;
-    assert!(snapshot.remove("event_seq").is_some_and(|seq| seq.is_u64()));
+    let seq = snapshot.remove("event_seq").unwrap();
+    // It is an event of the session too, which a watch or a webhook that looks
+    // for a text on the screen waits for.
+    let timeline = events(&server, "s");
+    let (_, event) = timeline
+        .iter()
+        .find(|(kind, _)| kind == "snapshot")
+        .unwrap();
+    assert!(seq.is_u64() && event["event_seq"] == seq);
+    assert_eq!(
+        (&event["screen"], &event["prompt_id"]),
+        (&json!("7"), &json!("sh"))
+    );
     assert_eq!(
         Value::Object(snapshot),
         json!({

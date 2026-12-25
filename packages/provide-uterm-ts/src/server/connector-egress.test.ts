@@ -12,106 +12,53 @@
  */
 
 import { once } from "node:events";
-import { connect, createServer, type Server, type Socket } from "node:net";
+import { type AddressInfo, createServer } from "node:net";
+import ssh2 from "ssh2";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  registerConnector,
-  SshReadTimeout,
-  SshSessionConnector,
-  TelnetSessionConnector,
-  WebSocketSessionConnector,
-  WsReadTimeout,
-} from "../connectors/index.ts";
+import { WebSocketServer } from "ws";
 import { loadGolden } from "../testing/golden.ts";
 import { type BootstrappedServer, bootstrapServer } from "./bootstrap.ts";
 import { serveApp } from "./node-http.ts";
 
-let listener: Server;
-let port: number;
-const accepted = new Set<Socket>();
-
-/** Open a socket to the listener and give what every connector asks of one. */
-async function dial() {
-  const socket = connect({ host: "127.0.0.1", port });
-  await once(socket, "connect");
-  const close = async (): Promise<void> => void socket.destroy();
-  return { peerIp: () => socket.remoteAddress, close, isOpen: () => !socket.destroyed };
-}
+const HERE = "127.0.0.1";
+const CONNECTORS: Record<"telnet" | "ssh" | "websocket", Record<string, unknown>> = {
+  telnet: { host: HERE },
+  ssh: { host: HERE, insecure_no_host_check: true },
+  websocket: {},
+};
+const stops: (() => void)[] = [];
 
 beforeAll(async () => {
-  listener = createServer((socket) => {
-    accepted.add(socket);
-    socket.on("error", () => {});
+  const telnet = createServer((socket) => {
+    socket.on("error", () => undefined);
+    stops.push(() => socket.destroy());
   });
-  listener.listen(0, "127.0.0.1");
-  await once(listener, "listening");
-  port = (listener.address() as { port: number }).port;
-
-  registerConnector("telnet", (id, name, config) => {
-    let open: Awaited<ReturnType<typeof dial>> | undefined;
-    return new TelnetSessionConnector(id, name, config, {
-      transport: {
-        connect: async () => {
-          open = await dial();
-        },
-        disconnect: async () => open?.close(),
-        isConnected: () => open?.isOpen() ?? false,
-        peerIp: () => open?.peerIp(),
-        receive: async () => new Uint8Array(),
-        send: async () => {},
-      },
+  const ssh = new ssh2.Server({ hostKeys: [ssh2.utils.generateKeyPairSync("ed25519").private] }, (connection) => {
+    connection.on("error", () => undefined);
+    connection.on("authentication", (context) => context.accept());
+    connection.on("session", (accept) => {
+      accept()
+        .on("pty", (acceptPty) => acceptPty())
+        .on("shell", (acceptShell) => acceptShell());
     });
   });
-  registerConnector(
-    "ssh",
-    (id, name, config) =>
-      new SshSessionConnector(id, name, config, {
-        connect: async () => {
-          const { peerIp, close } = await dial();
-          return {
-            peerIp,
-            closeConnection: close,
-            closeProcess: async () => {},
-            writeEof: async () => {},
-            write: async () => {},
-            read: async () => {
-              throw new SshReadTimeout();
-            },
-          };
-        },
-      }),
-  );
-  registerConnector(
-    "websocket",
-    (id, name, config) =>
-      new WebSocketSessionConnector(id, name, config, {
-        connect: async () => {
-          const { peerIp, close } = await dial();
-          return {
-            peerIp,
-            close,
-            send: async () => {},
-            receive: async () => {
-              throw new WsReadTimeout();
-            },
-          };
-        },
-      }),
-  );
+  const websocket = new WebSocketServer({ host: HERE, port: 0 });
+  telnet.listen(0, HERE);
+  ssh.listen(0, HERE);
+  const servers = [telnet, ssh, websocket];
+  await Promise.all(servers.map((server) => once(server, "listening")));
+  stops.push(...servers.map((server) => () => void server.close()));
+  const portOf = (server: { address(): unknown }) => (server.address() as AddressInfo).port;
+  CONNECTORS.telnet.port = portOf(telnet);
+  CONNECTORS.ssh.port = portOf(ssh);
+  CONNECTORS.websocket.url = `ws://${HERE}:${portOf(websocket)}/`;
 });
 
 afterAll(() => {
-  for (const socket of accepted) {
-    socket.destroy();
+  for (const stop of stops) {
+    stop();
   }
-  listener.close();
 });
-
-const CONNECTORS = {
-  telnet: { host: "console.example" },
-  ssh: { host: "console.example", insecure_no_host_check: true },
-  websocket: { url: "ws://console.example/" },
-};
 
 /** What a running server says became of one session. */
 async function outcome(server: BootstrappedServer): Promise<{ state: string; error: string | null }> {

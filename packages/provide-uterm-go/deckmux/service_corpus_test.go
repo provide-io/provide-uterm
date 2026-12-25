@@ -105,3 +105,61 @@ func replayUpdate(t *testing.T, raw string, sent []string, warningReset bool) {
 		t.Errorf("%s: warning reset = %v, Python %v", label, got, warningReset)
 	}
 }
+
+// TestServiceCorpusQueue replays § queue: what is typed by who may not type yet.
+// What is no text is no keystroke: it changes nothing, and nothing is said of it.
+func TestServiceCorpusQueue(t *testing.T) {
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/deckmux_service_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type records []struct {
+		Msg json.RawMessage `json:"msg"`
+	}
+	var corpus struct {
+		Queue struct {
+			Queue  records `json:"broadcast_on_queue"`
+			Arrow  records `json:"broadcast_on_arrow"`
+			None   records `json:"broadcast_on_no_keys"`
+			After  records `json:"broadcast_after_no_text"`
+			NoText []struct {
+				Keys      json.RawMessage `json:"keys"`
+				Broadcast records         `json:"broadcast"`
+			} `json:"broadcast_on_no_text"`
+		} `json:"queue"`
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil {
+		t.Fatal(err)
+	}
+	queue := corpus.Queue
+	if len(queue.Queue) != 1 || len(queue.NoText) == 0 {
+		t.Fatal("empty corpus")
+	}
+	d, h := newService()
+	ws, who := &fakeWS{}, fakePrincipal{subjectID: "00000000000000000000000000000001", displayName: "Coral Cobra"}
+	_, _ = d.OnBrowserConnect("w1", ws, "viewer", who)
+	replay := func(sent string, want records) {
+		t.Helper()
+		h.reset()
+		var msg map[string]any
+		decodeUseNumber(t, sent, &msg)
+		if err := d.HandleMessage("w1", ws, msg, who); err != nil {
+			t.Fatalf("%s: %v", sent, err)
+		}
+		if h.count() != len(want) {
+			t.Fatalf("%s: %d broadcasts, Python sends %d", sent, h.count(), len(want))
+		}
+		if len(want) == 1 {
+			if got, wanted := canonical(t, mustJSON(t, h.last().msg)), canonical(t, string(want[0].Msg)); got != wanted {
+				t.Errorf("%s:\n  go:     %s\n  python: %s", sent, got, wanted)
+			}
+		}
+	}
+	replay(`{"type":"queued_input","keys":"ls"}`, queue.Queue)
+	replay(`{"type":"queued_input","keys":"\u001b[A"}`, queue.Arrow)
+	replay(`{"type":"queued_input"}`, queue.None)
+	for _, row := range queue.NoText {
+		replay(`{"type":"queued_input","keys":`+string(row.Keys)+`}`, row.Broadcast)
+	}
+	replay(`{"type":"queued_input","keys":"!"}`, queue.After)
+}

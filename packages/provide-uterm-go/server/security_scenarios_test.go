@@ -187,6 +187,10 @@ func (*semanticHub) RedactTextForPrincipal(_ context.Context, _, text string, _ 
 	return text, nil
 }
 
+func (*semanticHub) AnnounceFanoutHold(context.Context, *hub.ApprovalRequest) {}
+
+func (*semanticHub) AnnounceFanoutOutcome(context.Context, *hub.ApprovalRequest, string, string) {}
+
 func (h *semanticHub) EventBus() *hub.EventBus { return h.bus }
 
 // semanticRouteSocket is a worker or an observer of the served scenarios. It says

@@ -103,11 +103,12 @@ public class TelnetUpstreamTests
 
         var hub = new EmbedHub();
         var session = await hub.CreateSessionAsync();
-        await session.ConnectUpstreamAsync(up);
+        // The client first: the bytes are there already, and are for whoever is attached.
         var client = await session.AttachClientAsync(new ClientAttachOptions
         {
             Metadata = new ClientMetadata { ClientId = "c1" },
         });
+        await session.ConnectUpstreamAsync(up);
 
         // First receive may be empty if only IAC processed then GO
         var app = await client.ReceiveAsync();

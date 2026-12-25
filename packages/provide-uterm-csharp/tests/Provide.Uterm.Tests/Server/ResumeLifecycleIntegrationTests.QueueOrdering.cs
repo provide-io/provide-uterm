@@ -68,12 +68,12 @@ public sealed partial class ResumeLifecycleIntegrationTests
         Assert.True(hub.Conn.RegisterWorker(workerId, original));
         hub.Conn.RegisterBrowser(workerId, owner, "admin");
         hub.Conn.RegisterBrowser(workerId, viewer, "admin");
-        Assert.True(hub.Router.SetInputMode(workerId, InputModes.Open).Ok);
         var pause = original.DelayNextPause();
         original.DelayNextResume();
 
         var acquire = hub.Lease.TryAcquireWsAsync(workerId, owner);
         await pause.Attempted.WaitAsync(TimeSpan.FromSeconds(1));
+        Assert.True(hub.Router.SetInputMode(workerId, InputModes.Open).Ok);
         var firstTransition = hub.Conn.RegisterWorkerAsync(workerId, firstReplacement);
         var finalTransition = hub.Conn.RegisterWorkerAsync(workerId, finalReplacement);
         var state = hub.Registry.Get(workerId)!;
@@ -115,7 +115,6 @@ public sealed partial class ResumeLifecycleIntegrationTests
         Assert.True(hub.Conn.RegisterWorker(workerId, original));
         hub.Conn.RegisterBrowser(workerId, owner, "admin");
         hub.Conn.RegisterBrowser(workerId, inputBrowser, "admin");
-        Assert.True(hub.Router.SetInputMode(workerId, InputModes.Open).Ok);
         var pause = original.DelayNextPause();
         var continuationAttempted = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
@@ -129,6 +128,7 @@ public sealed partial class ResumeLifecycleIntegrationTests
 
         var acquire = hub.Lease.TryAcquireWsAsync(workerId, owner);
         await pause.Attempted.WaitAsync(TimeSpan.FromSeconds(1));
+        Assert.True(hub.Router.SetInputMode(workerId, InputModes.Open).Ok);
         var replacing = hub.Conn.RegisterWorkerAsync(workerId, replacement);
         pause.Release();
 
