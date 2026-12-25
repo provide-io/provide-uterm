@@ -9,10 +9,9 @@ using Provide.Uterm.ServerConfig;
 namespace Provide.Uterm.Tests;
 
 /// <summary>
-/// <c>[pam] capture_socket_mode</c> loads as the reference loads it: this port
-/// binds no capture socket, but it accepts a config that names 0o600 or 0o660
-/// and refuses any other mode, or a value that is not an integer, with the
-/// reference's own text.
+/// <c>[pam]</c> loads as the reference loads it: this port binds no capture
+/// socket and asks no owner hook, but it refuses a config the reference refuses,
+/// with the reference's own text.
 /// </summary>
 public sealed class ServerConfigPamTests
 {
@@ -85,50 +84,64 @@ public sealed class ServerConfigPamTests
         throw new FileNotFoundException("serverconfig_golden.json not found above " + AppContext.BaseDirectory);
     }
 
+    /// <summary>One recorded case as a TOML body: its JSON values are TOML literals too.</summary>
+    private static string Body(JsonElement kwargs) =>
+        string.Join('\n', kwargs.EnumerateObject().Select(pair => $"{pair.Name} = {pair.Value.GetRawText()}"));
+
+    private static string? Error(Action load)
+    {
+        try
+        {
+            load();
+            return null;
+        }
+        catch (ArgumentException error)
+        {
+            return error.Message;
+        }
+    }
+
     /// <summary>
-    /// The <c>capture_socket_mode</c> cases of the shared corpus
+    /// The PamConfig and capture-owner cases of the shared corpus
     /// (<c>gen_serverconfig_golden.py</c>) are accepted or refused with the
-    /// reference's text. The corpus's other PamConfig cases are the relay URL
-    /// rule, which this port, carrying no PAM model, does not check.
+    /// reference's text.
     /// </summary>
     [Fact]
-    public void TheCaptureSocketModeMatchesTheReferenceCorpus()
+    public void PamSectionsMatchTheReferenceCorpus()
     {
         using var document = JsonDocument.Parse(File.ReadAllText(CorpusPath()));
-        var failures = new List<string>();
-        var count = 0;
-        foreach (var record in document.RootElement.GetProperty("models").EnumerateArray())
+        var root = document.RootElement;
+        var models = root.GetProperty("models").EnumerateArray()
+            .Where(record => record.GetProperty("model").GetString() == "PamConfig").ToList();
+        var owners = root.GetProperty("pam_owner").EnumerateArray().ToList();
+        Assert.Equal((14, 10), (models.Count, owners.Count));
+        foreach (var record in models.Concat(owners))
         {
-            if (record.GetProperty("model").GetString() != "PamConfig"
-                || !record.GetProperty("kwargs").TryGetProperty("capture_socket_mode", out var value))
-            {
-                continue;
-            }
-
-            count++;
-            var want = record.GetProperty("error").ValueKind == JsonValueKind.Null
-                ? null
-                : record.GetProperty("error").GetString();
-            string? got = null;
-            try
-            {
-                // The recorded JSON is already a TOML literal, as the reference
-                // wrote it: 432.0 stays a float and 432 an integer, a number list
-                // is an array, and a plain recorded string a basic string.
-                Load("capture_socket_mode = " + value.GetRawText());
-            }
-            catch (ArgumentException error)
-            {
-                got = error.Message;
-            }
-
-            if (got != want)
-            {
-                failures.Add($"{record.GetProperty("name").GetString()}: got {got}, want {want}");
-            }
+            var name = record.GetProperty("name").GetString();
+            var got = Error(() => Load(Body(record.GetProperty("kwargs"))));
+            Assert.Equal((name, record.GetProperty("error").GetString()), (name, got));
         }
-
-        Assert.True(count > 0, "the corpus recorded no capture_socket_mode cases");
-        Assert.Empty(failures);
     }
+
+    [Fact]
+    public void OutboundUrlsMatchTheReferenceCorpus()
+    {
+        using var document = JsonDocument.Parse(File.ReadAllText(CorpusPath()));
+        var rows = document.RootElement.GetProperty("urls").EnumerateArray().ToList();
+        Assert.Equal(16, rows.Count);
+        foreach (var row in rows)
+        {
+            var name = row.GetProperty("name").GetString();
+            var got = Error(() => SecureUrl.Require(row.GetProperty("url").GetString(), "auth.webhook_idp_url"));
+            Assert.Equal((name, row.GetProperty("error").GetString()), (name, got));
+        }
+    }
+
+    [Theory]
+    [InlineData("capture_owner = \"login\"", "pam.capture_owner: Input should be 'pam_user', 'hook' or 'none'")]
+    [InlineData("capture_owner = 1", "pam.capture_owner: Input should be 'pam_user', 'hook' or 'none'")]
+    [InlineData("capture_owner_hook_timeout_s = \"soon\"", "pam.capture_owner_hook_timeout_s: Input should be a valid number")]
+    [InlineData("capture_owner_hook_timeout_s = nan", "pam.capture_owner_hook_timeout_s must be between 0.1 and 5.0, got: nan")]
+    public void AnOwnerSettingOfNoUseIsRefused(string body, string message) =>
+        Assert.Equal(message, Error(() => Load(body)));
 }
