@@ -43,7 +43,7 @@ internal static class StartupAuth
         string? devToken = null;
         if (Normal(auth.Mode) == "dev_token")
         {
-            if (!LoopbackHosts.Contains(host))
+            if (!IsLoopback(host))
             {
                 throw new InvalidOperationException(
                     "auth.mode='dev_token' is only permitted when server.host is a loopback address "
@@ -71,7 +71,7 @@ internal static class StartupAuth
             throw new ArgumentException($"auth.worker_bearer_token is required when auth.mode='{mode}'");
         }
 
-        if (auth.RequireJwtInProduction || !LoopbackHosts.Contains(host))
+        if (auth.RequireJwtInProduction || !IsLoopback(host))
         {
             RefuseWeakSecrets(auth, mode);
         }
@@ -117,7 +117,7 @@ internal static class StartupAuth
                 + "This mode trusts X-Principal/X-Role from all callers — only safe behind a reverse proxy.");
         }
 
-        if (!LoopbackHosts.Contains(host) && auth.TrustedProxyIps.Count == 0)
+        if (!IsLoopback(host) && auth.TrustedProxyIps.Count == 0)
         {
             throw new ArgumentException(
                 $"auth.mode='header' on a non-loopback bind ({PyText.PyRepr(host)}) requires "
@@ -211,7 +211,9 @@ internal static class StartupAuth
         JwtKeys.RefuseAlgorithmConfusion(auth);
     }
 
-    private static string Normal(string text) => PyText.PyStrip(text).ToLowerInvariant();
+    internal static bool IsLoopback(string host) => LoopbackHosts.Contains(Normal(host));
+
+    internal static string Normal(string text) => PyText.PyStrip(text).ToLowerInvariant();
 
     /// <summary>Whether a secret is missing. Whitespace is none: anybody can guess it.</summary>
     internal static bool IsBlank(string? value) => PyText.PyStrip(value ?? "").Length == 0;

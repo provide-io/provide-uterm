@@ -30,8 +30,9 @@ public sealed class StartupAuthTests
             value.GetRawText(), @"\\ud[89ab]..\\ud[c-f]..", pair => JsonSerializer.Deserialize<string>($"\"{pair}\"")!);
         var auth = row.GetProperty("auth").EnumerateObject().Where(p => p.Value.ValueKind != JsonValueKind.Null);
         var path = Path.Combine(Directory.CreateTempSubdirectory("uterm-startup-").FullName, "server.toml");
+        // The rows are about the auth settings alone, so nothing else may refuse them.
         File.WriteAllLines(path, [
-            "[server]", $"host = {Raw(row.GetProperty("host"))}", "port = 0",
+            "environment = 'dev'", "[server]", $"host = {Raw(row.GetProperty("host"))}", "port = 0",
             "[auth]", .. auth.Select(p => $"{p.Name} = {Raw(p.Value)}"),
         ]);
         return path;

@@ -46,6 +46,7 @@ public static class ServerFactory
         IHostResolver? hostResolver = null)
     {
         var devToken = StartupAuth.Prepare(cfg);
+        StartupProfile.Require(cfg);
         var apiKeys = new ApiKeyStore();
         var auth = new LocalIdentityProvider(cfg.Auth, apiKeys);
         var authz = AuthorizationService.FromConfig(cfg);
