@@ -98,6 +98,7 @@ def _authorized_cases() -> list[dict[str, Any]]:
         ("no token at all", ""),
         ("a token that is nearly the operator's", OPERATOR_TOKEN + " "),
         ("the operator token in capitals", OPERATOR_TOKEN.upper()),
+        ("a token that is not ASCII", "r\u00e9sum\u00e9"),
     ]
     targets: list[tuple[str, str, str]] = [
         ("its own status route", "POST", "/agent/agent-1/status"),

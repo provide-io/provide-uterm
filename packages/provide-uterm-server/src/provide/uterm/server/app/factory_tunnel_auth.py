@@ -13,11 +13,11 @@ dependency.
 
 from __future__ import annotations
 
-import secrets
 import time
 from typing import TYPE_CHECKING
 
 from provide.telemetry import get_logger
+from provide.uterm.same_secret import same_secret
 from provide.uterm.server.auth import extract_bearer_token
 from provide.uterm.server.bridge.identity import Principal
 
@@ -136,7 +136,7 @@ def resolve_tunnel_ws_worker_principal(
     # Tunnel workers in JWT mode should still be able to authenticate with
     # the raw global worker token.  This keeps CLI/runtime behaviour
     # aligned with /ws/worker/ auth before JWT resolution is attempted.
-    if config.auth.worker_bearer_token is not None and secrets.compare_digest(
+    if config.auth.worker_bearer_token is not None and same_secret(
         provided,
         config.auth.worker_bearer_token,
     ):

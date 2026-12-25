@@ -58,6 +58,9 @@ differently admits somebody the reference refuses.
   (``worker``) and as its tunnel agent (``tunnel``), where the tunnel may have a
   token of its own. A hub without a token, or with a blank one, admits nobody
   unless the program that made it set ``allow_workers_without_token``.
+* ``worker_token_refusals``: the HTTP ``status`` a whole server (``jwt`` mode)
+  answers an upgrade to ``path`` with, for a wrong worker token. ``presented`` is
+  sent as Latin-1: a token that is not ASCII is as wrong as any other.
 * ``fanout_hold``: the events of each session of a group after ``principal`` sent
   ``command`` and the policy held it. The group itself has none. A session in
   ``unreadable`` is one the sender may not read, which the command would not
@@ -108,6 +111,7 @@ from fastapi import FastAPI, Request, WebSocketException
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from provide.uterm.gateway._ssh_handler import _make_no_auth_server_class
+from starlette.testclient import WebSocketDenialResponse
 
 from provide.uterm.auth import ResolvedIdentity
 from provide.uterm.control_channel import ControlFrameDecoder
@@ -142,7 +146,7 @@ from provide.uterm.tunnel.fastapi_routes import register_tunnel_routes
 from provide.uterm.tunnel.token_hash import hash_token
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
 
 OUT = Path(__file__).with_name("security_identity_golden.json")
 
@@ -535,6 +539,26 @@ def _admission_cases() -> list[dict[str, Any]]:
     ]
 
 
+def _worker_token_refusals() -> list[dict[str, Any]]:
+    from provide.uterm.server import create_server_app, default_server_config
+
+    config = default_server_config()
+    config.auth.mode = "jwt"
+    config.auth.jwt_algorithms = ["HS256"]
+    config.auth.jwt_public_key_pem = config.auth.worker_bearer_token = "k" * 40
+    client = TestClient(create_server_app(config, api_only=True))
+    cases = []
+    for path in ("/ws/worker/w1/term", "/tunnel/w1"):
+        for presented in ("another", "r\u00e9sum\u00e9", "\u00ff"):
+            headers = {"Authorization": f"Bearer {presented}".encode("latin-1")}
+            try:
+                with client.websocket_connect(path, headers=cast("dict[str, str]", headers)):
+                    raise AssertionError("admitted")
+            except WebSocketDenialResponse as refused:
+                cases.append({"path": path, "presented": presented, "status": refused.status_code})
+    return cases
+
+
 async def _hold_case() -> dict[str, Any]:
     gate = mock.Mock(intercept_fanout=mock.AsyncMock(return_value=PolicyDecision(action="hold")))
     hub = TermHub()
@@ -610,7 +634,28 @@ ADHOC_CALLERS: list[tuple[str, str | None]] = [
 
 
 def _adhoc_cases() -> list[dict[str, Any]]:
+    from provide.uterm.server import create_server_app, default_server_config
+
     cases = []
+    for observers in (False, True):
+        config = default_server_config()
+        config.auth.allow_adhoc_browser_observers = observers
+        hub = create_server_app(config, api_only=True).state.uterm_hub
+        for role, scope in ADHOC_CALLERS:
+            caller = Principal(subject_id="alice", roles=frozenset({role}), admin_session_scope=scope)
+            browser = mock.Mock()
+            browser.state.uterm_principal = caller
+            try:
+                given = asyncio.run(hub._resolve_browser_role(browser, "w1"))
+            except WebSocketException as exc:
+                assert exc.code == 1008
+                given = None
+            cases.append({"observers": observers, "role": role, "admin_session_scope": scope, "browser_role": given})
+    return cases
+
+
+def _isolated(record: Callable[[], list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    """What *record* returns when the server it starts cannot find the operator's own files."""
     with tempfile.TemporaryDirectory() as home:
         isolated = {
             "HOME": home,
@@ -619,25 +664,7 @@ def _adhoc_cases() -> list[dict[str, Any]]:
             "UTERM_DEV_TOKEN_PATH": f"{home}/dev_token",
         }
         with mock.patch.dict(os.environ, isolated):
-            from provide.uterm.server import create_server_app, default_server_config
-
-            for observers in (False, True):
-                config = default_server_config()
-                config.auth.allow_adhoc_browser_observers = observers
-                hub = create_server_app(config, api_only=True).state.uterm_hub
-                for role, scope in ADHOC_CALLERS:
-                    caller = Principal(subject_id="alice", roles=frozenset({role}), admin_session_scope=scope)
-                    browser = mock.Mock()
-                    browser.state.uterm_principal = caller
-                    try:
-                        given = asyncio.run(hub._resolve_browser_role(browser, "w1"))
-                    except WebSocketException as exc:
-                        assert exc.code == 1008
-                        given = None
-                    cases.append(
-                        {"observers": observers, "role": role, "admin_session_scope": scope, "browser_role": given}
-                    )
-    return cases
+            return record()
 
 
 def _graphical_case(call: str, target_id: str) -> dict[str, Any]:
@@ -664,9 +691,10 @@ def main() -> None:
             "now": WEBHOOK_NOW,
             "cases": [asyncio.run(_gate_answer_case(*case)) for case in GATE_ANSWERS],
         },
-        "adhoc_worker": _adhoc_cases(),
+        "adhoc_worker": _isolated(_adhoc_cases),
         "auth_startup": startup_cases(),
         "worker_admission": _admission_cases(),
+        "worker_token_refusals": _isolated(_worker_token_refusals),
         "fanout_hold": asyncio.run(_hold_case()),
         "fanout_release": [asyncio.run(_release_case(*case)) for case in RELEASES],
         "graphical_static_targets": [

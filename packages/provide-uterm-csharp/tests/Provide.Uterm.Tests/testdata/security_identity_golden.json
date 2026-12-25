@@ -12534,5 +12534,37 @@
       "tunnel_token": "tunnel-token",
       "worker": false
     }
+  ],
+  "worker_token_refusals": [
+    {
+      "path": "/ws/worker/w1/term",
+      "presented": "another",
+      "status": 401
+    },
+    {
+      "path": "/ws/worker/w1/term",
+      "presented": "r\u00e9sum\u00e9",
+      "status": 401
+    },
+    {
+      "path": "/ws/worker/w1/term",
+      "presented": "\u00ff",
+      "status": 401
+    },
+    {
+      "path": "/tunnel/w1",
+      "presented": "another",
+      "status": 401
+    },
+    {
+      "path": "/tunnel/w1",
+      "presented": "r\u00e9sum\u00e9",
+      "status": 401
+    },
+    {
+      "path": "/tunnel/w1",
+      "presented": "\u00ff",
+      "status": 401
+    }
   ]
 }
