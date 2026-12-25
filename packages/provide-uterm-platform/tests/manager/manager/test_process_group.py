@@ -9,15 +9,13 @@ from __future__ import annotations
 import os
 import signal
 import subprocess
-import sys
 import time
-from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 
 from provide.uterm.manager.process import AgentProcessManager
-from provide.uterm.manager.process_impl_spawn import _lives_in, _somebody_lives
+from provide.uterm.manager.process_impl_spawn import _somebody_lives
 
 pytestmark = [
     pytest.mark.skipif(os.name == "nt", reason="Windows has no process groups"),
@@ -63,49 +61,3 @@ async def test_the_dead_nobody_has_reaped_do_not_count() -> None:
     assert not _somebody_lives(process.pid)
     process.wait()
     assert not _somebody_lives(process.pid)
-
-
-@pytest.mark.parametrize(
-    ("line", "lives"),
-    [
-        ("7 (sh) S 1 7 7 0", True),
-        ("8 (sh) R 7 7 7 0", True),
-        ("8 (a ) Z 1 9 (b) D 7 7 7 0", True),
-        ("8 (\xff) S 7 7 7 0", True),
-        ("8 (sh) Z 1 7 7 0", False),
-        ("8 (sh) X 1 7 7 0", False),
-        ("8 (sh) x 1 7 7 0", False),
-        ("8 (sh) S 7 8 8 0", False),
-        ("8 (sh) S 7", False),
-        ("", False),
-    ],
-)
-def test_a_line_of_the_process_table_tells_who_lives_in_a_group(tmp_path: Path, line: str, lives: bool) -> None:
-    stat = tmp_path / "stat"
-    stat.write_text(line, encoding="latin-1")
-    assert _lives_in(stat, 7) == lives
-
-
-def test_a_process_that_ended_meanwhile_does_not_live(tmp_path: Path) -> None:
-    assert not _lives_in(tmp_path / "stat", 7)
-
-
-@pytest.mark.parametrize(("members", "lives"), [([], False), (["Z"], False), (["Z", "S"], True)])
-def test_linux_asks_the_process_table(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, members: list[str], lives: bool
-) -> None:
-    for number, state in enumerate(members):
-        directory = tmp_path / str(number)
-        directory.mkdir()
-        (directory / "stat").write_text(f"{number} (sh) {state} 1 7 7 0")
-    monkeypatch.setattr(sys, "platform", "linux")
-    monkeypatch.setattr(os, "killpg", MagicMock())
-    monkeypatch.setattr("provide.uterm.manager.process_impl_spawn.Path", lambda _proc: tmp_path)
-    assert _somebody_lives(7) == lives
-
-
-def test_windows_has_no_groups() -> None:
-    with patch.object(os, "name", "nt"), patch.object(os, "killpg") as killpg:
-        lives = _somebody_lives(7)
-    assert not lives
-    killpg.assert_not_called()

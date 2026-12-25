@@ -14,9 +14,8 @@ config file is where a deployment's posture is set, and a field that quietly
 takes a value it should not have taken has made a decision on the operator's
 behalf:
 
-* **A closed set of choices.** ``security.mode``, ``auth.identity_provider``,
-  ``webhook_idp_on_failure`` and the rest are enumerations, and every one of
-  them names a *less* safe option alongside the default. A value outside the
+* **A closed set of choices.** ``security.mode``, ``auth.identity_provider``
+  and the rest are enumerations, and every one of them names a *less* safe option alongside the default. A value outside the
   set must be refused rather than falling back, because falling back picks one
   of those options without saying so.
 * **A field nobody defined.** Every section forbids extras, so a typo is a
@@ -227,8 +226,7 @@ CASES: list[tuple[str, str, dict[str, Any]]] = [
     ),
     ("SecurityConfig", "an egress proxy that is not a string", {"egress_proxy_url": 3128}),
     ("AuthConfig", "an identity provider outside the set", {"identity_provider": "ldap"}),
-    ("AuthConfig", "a failure mode outside the set", {"webhook_idp_on_failure": "allow"}),
-    ("AuthConfig", "the fail-open failure mode, named", {"webhook_idp_on_failure": "viewer"}),
+    ("AuthConfig", "a setting there is none of", {"webhook_idp_on_failure": "deny"}),
     ("AuthConfig", "a clock skew that is not a number", {"clock_skew_seconds": "fifteen"}),
     ("AuthConfig", "a clock skew written as a string", {"clock_skew_seconds": "30"}),
     ("AuthConfig", "a clock skew written as a whole float", {"clock_skew_seconds": 30.0}),

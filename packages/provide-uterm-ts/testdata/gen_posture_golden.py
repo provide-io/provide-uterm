@@ -99,7 +99,6 @@ CASES: list[tuple[str, dict[str, Any]]] = [
     ("headers acknowledged without dev mode", {"security__dev_mode_acknowledged": True}),
     ("header auth acknowledged", {"auth__mode": "header", "auth__header_mode_acknowledged": True}),
     ("header acknowledgement without header auth", {"auth__header_mode_acknowledged": True}),
-    ("an anonymous viewer fallback", {"auth__webhook_idp_on_failure": "viewer"}),
     ("ad-hoc observers", {"auth__allow_adhoc_browser_observers": True}),
     ("connectors reaching internal hosts", {"security__block_private_connector_targets": False}),
     # Webhook IdP: signing and replay.
@@ -136,7 +135,6 @@ CASES: list[tuple[str, dict[str, Any]]] = [
             "auth__mode": "dev_token",
             "security__mode": "dev",
             "security__dev_mode_acknowledged": True,
-            "auth__webhook_idp_on_failure": "viewer",
             "auth__allow_adhoc_browser_observers": True,
             "security__block_private_connector_targets": False,
         },

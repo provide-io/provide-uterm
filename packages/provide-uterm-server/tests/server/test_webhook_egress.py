@@ -313,11 +313,11 @@ async def test_webhook_output_policy_gate_metadata_url_fails_closed(monkeypatch:
 
 
 @pytest.mark.asyncio
-async def test_webhook_idp_metadata_url_returns_none_on_deny() -> None:
-    """WebhookIdentityProvider with metadata-IP URL must return None (deny path)."""
+async def test_webhook_idp_metadata_url_returns_none() -> None:
+    """WebhookIdentityProvider with metadata-IP URL must return None."""
     from provide.uterm.server.auth import WebhookIdentityProvider
 
-    idp = WebhookIdentityProvider(url="https://169.254.169.254/idp", on_failure="deny")
+    idp = WebhookIdentityProvider(url="https://169.254.169.254/idp")
 
     class MockConn:
         headers: dict = {}
@@ -325,23 +325,6 @@ async def test_webhook_idp_metadata_url_returns_none_on_deny() -> None:
 
     result = await idp.resolve_principal(MockConn())
     assert result is None
-
-
-@pytest.mark.asyncio
-async def test_webhook_idp_metadata_url_fail_open_returns_viewer() -> None:
-    """WebhookIdentityProvider with metadata-IP URL and on_failure='viewer' must return anonymous viewer."""
-    from provide.uterm.server.auth import WebhookIdentityProvider
-
-    idp = WebhookIdentityProvider(url="https://169.254.169.254/idp", on_failure="viewer")
-
-    class MockConn:
-        headers: dict = {}
-        cookies: dict = {}
-
-    result = await idp.resolve_principal(MockConn())
-    assert result is not None
-    assert result.subject_id == "anonymous"
-    assert "viewer" in result.roles
 
 
 @pytest.mark.asyncio

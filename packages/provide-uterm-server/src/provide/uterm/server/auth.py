@@ -10,7 +10,6 @@ import asyncio
 import re
 import threading
 import time  # noqa: F401  # re-exported so legacy ``auth.time`` monkeypatches reach the webhook replay clock
-from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from provide.telemetry import get_logger
@@ -65,18 +64,6 @@ _JWKS_CLIENT_CACHE_MAX = 16
 _JWKS_CLIENT_CACHE_LOCK = threading.Lock()
 
 
-def _provider(auth: AuthConfig, api_key_store: Any = None) -> LocalIdentityProvider:
-    return LocalIdentityProvider(auth, api_key_store)
-
-
-def _cookie_value(cookies: dict[str, str], key: str) -> str | None:
-    value = cookies.get(key)
-    if value is None:
-        return None
-    text = str(value).strip()
-    return text or None
-
-
 _ADMIN_SESSION_SCOPE_CLAIM = "admin_session_scope"
 _ADMIN_SESSION_SCOPE = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
 
@@ -99,50 +86,6 @@ def _admin_session_scope_from_claims(claims: dict[str, Any]) -> str | None:
     if not _ADMIN_SESSION_SCOPE.fullmatch(text):
         raise ValueError(f"invalid {_ADMIN_SESSION_SCOPE_CLAIM} claim")
     return text
-
-
-def _roles_from_claims(claims: dict[str, Any], auth: AuthConfig) -> frozenset[str]:
-    return _provider(auth)._roles_from_claims(claims)
-
-
-def _scopes_from_claims(claims: dict[str, Any], auth: AuthConfig) -> frozenset[str]:
-    return _provider(auth)._scopes_from_claims(claims)
-
-
-def _resolve_jwt_key(token: str, auth: AuthConfig) -> Any:
-    return _provider(auth)._resolve_jwt_key(token)
-
-
-def _principal_from_jwt_token(token: str, auth: AuthConfig) -> Principal:
-    return _provider(auth)._principal_from_jwt_token(token)
-
-
-def _principal_from_header_auth(
-    headers: Any,
-    cookies: dict[str, str],
-    auth: AuthConfig,
-) -> Principal:
-    return _provider(auth)._principal_from_header_auth(headers, cookies)
-
-
-def _anonymous_principal() -> Principal:
-    return Principal(subject_id="anonymous", roles=frozenset({"viewer"}))
-
-
-def _resolve_principal(
-    headers: Any,
-    cookies: dict[str, str],
-    auth: AuthConfig,
-    api_key_store: Any,
-) -> Principal:
-    connection = _HeadersAndCookies(headers=headers, cookies=cookies)
-    return _provider(auth, api_key_store).resolve_principal_sync(connection)  # type: ignore[arg-type]  # ty:ignore[invalid-argument-type]
-
-
-@dataclass(slots=True)
-class _HeadersAndCookies:
-    headers: Any = field(default_factory=dict)
-    cookies: dict[str, str] = field(default_factory=dict)
 
 
 def extract_bearer_token(headers: Any) -> str | None:
@@ -401,11 +344,6 @@ class LocalIdentityProvider(IdentityProvider):
             scopes=scopes,
             claims={"key_id": record.key_id, "key_name": record.name},
         )
-
-
-def _principal_from_api_key(headers: Any, auth: AuthConfig, api_key_store: Any) -> Principal | None:
-    """Backward-compatible module helper for API key principal resolution."""
-    return LocalIdentityProvider(auth, api_key_store)._principal_from_api_key(headers)
 
 
 class _AwaitablePrincipal:

@@ -299,7 +299,6 @@ def main() -> int:
         "auth_defaults": {
             "mode": AuthConfig().mode,
             "identity_provider": AuthConfig().identity_provider,
-            "webhook_idp_on_failure": AuthConfig().webhook_idp_on_failure,
             "webhook_idp_require_signed_response": AuthConfig().webhook_idp_require_signed_response,
             "webhook_idp_require_response_nonce": AuthConfig().webhook_idp_require_response_nonce,
             "delegate_roles": AuthConfig().delegate_roles,
