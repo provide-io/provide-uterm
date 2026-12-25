@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 import tomllib
@@ -141,7 +142,13 @@ def describe(key: AllowKey) -> str:
 
 
 def run_stryker() -> None:
-    subprocess.run(["npx", "stryker", "run"], cwd=MODULE_ROOT, check=False)
+    # A run that fails before it reports would leave the last one's report to be scored.
+    REPORT_FILE.unlink(missing_ok=True)
+    # Stryker has each of its runners use one vitest worker, and this variable
+    # overrides that. With several, the test that kills a mutant ends the others
+    # before any result is in, and a mutant without results counts as a survivor.
+    env = {name: value for name, value in os.environ.items() if name != "VITEST_MAX_WORKERS"}
+    subprocess.run(["npx", "stryker", "run"], cwd=MODULE_ROOT, check=False, env=env)
 
 
 def collect_survivors() -> list[dict[str, object]]:
