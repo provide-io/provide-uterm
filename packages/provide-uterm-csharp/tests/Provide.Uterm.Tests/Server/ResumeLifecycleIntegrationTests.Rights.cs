@@ -166,6 +166,9 @@ public sealed partial class ResumeLifecycleIntegrationTests
         await r.HijackAsync(other);
         var holder = r.State.HijackOwner;
         var (socket, _) = await r.AttachAsync("admin");
+        // The other browser stays, though nothing below speaks of its socket again.
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
         var hello = await ResumeAsync(socket, token);
         Assert.Equal((allowed, !allowed), (hello is not null, r.StillGood(token)));
         Assert.Same(holder, r.State.HijackOwner);

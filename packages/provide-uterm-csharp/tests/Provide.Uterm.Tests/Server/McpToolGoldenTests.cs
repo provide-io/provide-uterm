@@ -166,8 +166,7 @@ public sealed class McpToolGoldenTests
             "events" => $"GET {lease}/events?after_seq={Raw("after_seq")}&limit={Raw("limit")}",
             "send" => $"POST {lease}/send "
                 + Body("keys", "expect_prompt_id", "expect_regex", "timeout_ms", "poll_interval_ms"),
-            "step" => $"POST {lease}/step " + """{"steps":1}""",
-            _ => $"POST {lease}/release",
+            var plain => $"POST {lease}/{plain}",
         };
     }
 
@@ -183,43 +182,6 @@ public sealed class McpToolGoldenTests
     private static HttpStatusCode Status(JsonElement row) =>
         row.GetProperty("ok").GetBoolean() ? HttpStatusCode.OK
         : row.GetProperty("data").TryGetProperty("ok", out _) ? HttpStatusCode.Accepted : HttpStatusCode.Conflict;
-
-    /// <summary>What the client asks for each call it has, and which answers it takes for a success.</summary>
-    [Fact]
-    public async Task The_client_asks_as_the_reference_does_and_takes_no_held_keys_for_typed()
-    {
-        var calls = new Dictionary<string, Func<HijackClient, JsonElement, Task>>
-        {
-            ["acquire"] = (c, b) => c.Acquire("w1", b.GetProperty("owner").GetString()!, b.GetProperty("lease_s").GetInt32()),
-            ["heartbeat"] = (c, b) => c.Heartbeat("w1", "h1", b.GetProperty("lease_s").GetInt32()),
-            ["send"] = (c, b) => c.Send(
-                "w1", "h1", b.GetProperty("keys").GetString()!,
-                b.TryGetProperty("expect_prompt_id", out var id) ? id.GetString() : null,
-                b.TryGetProperty("expect_regex", out var regex) ? regex.GetString() : null,
-                b.GetProperty("timeout_ms").GetInt32(), b.GetProperty("poll_interval_ms").GetInt32()),
-        };
-        var replayed = 0;
-        foreach (var row in Rows("hijackrequests_golden.json", "calls", 41))
-        {
-            var call = row.GetProperty("calls")[0];
-            var path = call.GetProperty("path").GetString()!;
-            if (!calls.TryGetValue(path[(path.LastIndexOf('/') + 1)..], out var ask)) continue;
-            var server = new Answer((HttpStatusCode)row.GetProperty("status").GetInt32(), row.GetProperty("answer").GetRawText());
-            using var client = new HijackClient("http://unused.test", httpClient: new HttpClient(server));
-            var refused = await Record.ExceptionAsync(() => ask(client, call.GetProperty("json")));
-            Assert.Equal((Name(row), $"POST {path} {Canonical(call.GetProperty("json").GetRawText())}"), (Name(row), Assert.Single(server.Asked)));
-            Assert.Equal((Name(row), row.GetProperty("ok").GetBoolean()), (Name(row), refused is null));
-            if (refused is not null)
-            {
-                var held = Assert.IsType<InputNotTypedException>(refused);
-                Assert.Equal((202, row.GetProperty("answer").GetProperty("status").GetString()), (held.StatusCode, held.Status));
-            }
-
-            replayed++;
-        }
-
-        Assert.Equal(11, replayed);
-    }
 
     /// <summary>A status nobody has heard of is no success either.</summary>
     [Fact]

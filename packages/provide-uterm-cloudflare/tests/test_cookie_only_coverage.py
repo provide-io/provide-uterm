@@ -5,6 +5,7 @@ import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from cf_session_doubles import Registry
 from cf_tokens import JWKS_URL
 
 from provide.uterm.tunnel.token_hash import hash_token
@@ -199,7 +200,8 @@ async def test_consume_tunnel_invite_accepts_control_invite() -> None:
     )
     namespace = SimpleNamespace(idFromName=lambda session_id: f"do:{session_id}", get=lambda _id: stub)
     request = SimpleNamespace(url="https://example.invalid/s/tunnel-abc?invite=control-invite")
-    env = SimpleNamespace(SESSION_RUNTIME=namespace)
+    registry = Registry({"tunnel-abc": {"control_invite_hash": hash_token("control-invite")}})
+    env = SimpleNamespace(SESSION_RUNTIME=namespace, SESSION_REGISTRY=registry)
 
     assert await consume_tunnel_invite(request, env, "tunnel-abc") == ("operator", "operator", "control-tok")
     internal_request = stub.fetch.await_args.args[0]
@@ -220,7 +222,8 @@ async def test_consume_tunnel_invite_skips_non_matching_control_then_matches_sha
     )
     namespace = SimpleNamespace(idFromName=lambda session_id: f"do:{session_id}", get=lambda _id: stub)
     request = SimpleNamespace(url="https://example.invalid/s/tunnel-abc?invite=share-invite")
-    env = SimpleNamespace(SESSION_RUNTIME=namespace)
+    registry = Registry({"tunnel-abc": {"share_invite_hash": hash_token("share-invite")}})
+    env = SimpleNamespace(SESSION_RUNTIME=namespace, SESSION_REGISTRY=registry)
 
     assert await consume_tunnel_invite(request, env, "tunnel-abc") == ("session", "viewer", "share-tok")
     internal_request = stub.fetch.await_args.args[0]

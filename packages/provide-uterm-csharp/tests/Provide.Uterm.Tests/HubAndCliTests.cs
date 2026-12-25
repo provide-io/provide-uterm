@@ -28,7 +28,6 @@ public class HubAndCliTests
         }
     }
 
-
     [Fact]
     public async Task Hub_Lease_Acquire_Heartbeat_Release()
     {

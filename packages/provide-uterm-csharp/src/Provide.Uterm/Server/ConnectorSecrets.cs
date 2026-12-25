@@ -21,8 +21,9 @@ internal static partial class ConnectorSecrets
     /// <summary>
     /// Mask the user info, query and fragment of a URL, where an endpoint's
     /// credentials live; scheme, host, port and path stay readable. One that cannot
-    /// be read is masked whole: a password with a <c>/</c> in it, for instance, ends
-    /// up where the port is looked for.
+    /// be read is masked whole, and so is one with an <c>@</c> after the host: a user
+    /// name or a password with a <c>/</c>, <c>?</c> or <c>#</c> in it ended the host
+    /// early there, and what looks like host, port and path is part of it.
     /// </summary>
     internal static string DisplayUrl(string url) => Shown(url, Mask + "@", "?" + Mask, "#" + Mask);
 
@@ -37,7 +38,8 @@ internal static partial class ConnectorSecrets
         var parts = UrlParts().Match(url).Groups;
         var authority = parts["authority"].Value;
         var at = authority.LastIndexOf('@');
-        if (authority.Length > 0 && !IsReadable(authority[..Math.Max(at, 0)], authority[Math.Max(at + 1, 2)..]))
+        if ((authority.Length > 0 && !IsReadable(authority[..Math.Max(at, 0)], authority[Math.Max(at + 1, 2)..]))
+            || url.AsSpan(parts["path"].Index).Contains('@'))
         {
             return Mask;
         }

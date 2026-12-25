@@ -42,6 +42,9 @@ public sealed class HijackSession
 
     /// <summary>The approval that input under this lease waits for, if any.</summary>
     public string? AwaitingApproval { get; set; }
+
+    /// <summary>The event of the last screen read under this lease; a screen read next is newer.</summary>
+    public int LastServedEventSeq { get; set; }
 }
 
 /// <summary>View over dashboard-WS and REST hijack fields.</summary>

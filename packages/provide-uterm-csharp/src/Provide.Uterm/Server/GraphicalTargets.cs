@@ -31,9 +31,9 @@ public static class GraphicalTargetConstants
 
 public static class GraphicalTargetModels
 {
-    public static readonly Regex GraphicalNamePattern = new(@"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$", RegexOptions.Compiled);
+    public static readonly Regex GraphicalNamePattern = new(@"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\z", RegexOptions.Compiled);
     public static readonly Regex TenantNamePattern = GraphicalNamePattern;
-    public static readonly Regex SecretRefPattern = new(@"^(?:env:[A-Za-z_][A-Za-z0-9_]*|file:/[^\x00]+)$", RegexOptions.Compiled);
+    public static readonly Regex SecretRefPattern = new(@"^(?:env:[A-Za-z_][A-Za-z0-9_]*|file:/[^\x00]+)\z", RegexOptions.Compiled);
 
     public static readonly HashSet<string> GraphicalTargetPayloadKeys = new(StringComparer.Ordinal)
     {

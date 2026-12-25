@@ -276,7 +276,7 @@ public sealed partial class ResumeLifecycleIntegrationTests
         await fixture.Worker.PauseAttempted.WaitAsync(TimeSpan.FromSeconds(5));
         var error = await ReceiveUntilAsync(browser, frame => Type(frame) == "error");
 
-        Assert.Equal("Hijack failed: no_worker", error["message"]?.ToString());
+        Assert.Equal("No worker connected for this session.", error["message"]?.ToString());
         Assert.Null(fixture.Hub.Registry.Get("resume-worker")!.HijackOwner);
         Assert.Equal(["resume"], fixture.Worker.Actions);
     }

@@ -27,7 +27,7 @@ internal sealed class LoopbackWsServer : IAsyncDisposable
 
     public static async Task<LoopbackWsServer> StartAsync(Func<WebSocket, HttpContext, Task> handler)
     {
-        var port = C100Server.FreePort();
+        var port = FreePort();
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { Args = Array.Empty<string>() });
         builder.Logging.ClearProviders();
         builder.WebHost.UseKestrel().UseUrls($"http://127.0.0.1:{port}");

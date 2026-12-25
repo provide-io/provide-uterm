@@ -100,15 +100,6 @@ public partial class HighCoverageBoostTests
             Task.FromResult(Responder(request));
     }
 
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var port = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return port;
-    }
-
     // ---------- VT Screen + Cursor + Edit + Stream + Normalize ----------
 
     [Fact]
@@ -416,7 +407,6 @@ public partial class HighCoverageBoostTests
     }
 
     // ---------- Mcp ----------
-
 
     // ---------- Auth ----------
 

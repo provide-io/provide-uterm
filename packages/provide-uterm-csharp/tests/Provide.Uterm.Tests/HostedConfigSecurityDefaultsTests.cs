@@ -40,14 +40,6 @@ namespace Provide.Uterm.Tests;
 /// </summary>
 public sealed class HostedConfigSecurityDefaultsTests
 {
-    private static int FreePort()
-    {
-        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
-    }
 
     private static string WriteToml(string body)
     {

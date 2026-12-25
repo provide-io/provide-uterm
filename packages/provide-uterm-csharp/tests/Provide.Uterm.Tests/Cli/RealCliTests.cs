@@ -7,6 +7,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using Provide.Uterm.Audit;
 using Provide.Uterm.Cli;
 using Provide.Uterm.CtrlMsg;
 
@@ -194,14 +195,5 @@ public class RealCliTests
             await app.StopAsync();
             await app.DisposeAsync().AsTask();
         }
-    }
-
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var p = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return p;
     }
 }

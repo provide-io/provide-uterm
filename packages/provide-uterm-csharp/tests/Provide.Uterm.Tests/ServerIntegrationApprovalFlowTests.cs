@@ -34,15 +34,6 @@ public sealed class ServerIntegrationApprovalFlowTests
 {
     private const string WorkerId = "demo";
 
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var port = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return port;
-    }
-
     private sealed record Fixture(
         UtermServer Server,
         HttpClient Http,

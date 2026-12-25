@@ -57,7 +57,8 @@ public sealed partial class UtermServer
             ["principal"] = p.SubjectId,
         };
 
-        var (ts, seq) = await RecordAnnotationAsync(sessionId, annotationData).ConfigureAwait(false);
+        var (ts, seq, stored) = await RecordAnnotationAsync(sessionId, annotationData).ConfigureAwait(false);
+        Audit(ctx, "session.annotate", p, sessionId, stored);
         return Results.Json(new { ts, seq }, JsonOpts);
     }
 
@@ -65,9 +66,10 @@ public sealed partial class UtermServer
     /// Write one operator annotation to a session: the hub's event ring (what a
     /// watcher sees live) and, while the session is recorded, its recording. Only
     /// the annotate route comes through here; what the rules find is recorded by
-    /// <see cref="SessionRecorder"/> and never enters the ring.
+    /// <see cref="SessionRecorder"/> and never enters the ring. Answers with what the
+    /// ring holds, which hides what a description gives away.
     /// </summary>
-    private async Task<(double Ts, int Seq)> RecordAnnotationAsync(
+    private async Task<(double Ts, int Seq, Dictionary<string, object?> Stored)> RecordAnnotationAsync(
         string sessionId, Dictionary<string, object?> annotationData)
     {
         var ts = _clock.Wall();
@@ -89,7 +91,7 @@ public sealed partial class UtermServer
             ]).ConfigureAwait(false);
         }
 
-        return (ts, seq);
+        return (ts, seq, (Dictionary<string, object?>)evt["data"]!);
     }
 
     /// <summary>

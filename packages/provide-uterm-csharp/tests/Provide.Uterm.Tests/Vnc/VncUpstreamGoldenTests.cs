@@ -187,6 +187,6 @@ public sealed class VncUpstreamGoldenTests
         using var tcp = await s.Server.RfbDialer([IPAddress.IPv6Loopback, IPAddress.Loopback], console.Port, default);
         Assert.Equal(IPAddress.Loopback, ((IPEndPoint)tcp.Client.RemoteEndPoint!).Address.MapToIPv4());
         await Assert.ThrowsAnyAsync<SocketException>(
-            () => s.Server.RfbDialer([IPAddress.Loopback], C100Server.FreePort(), default));
+            () => s.Server.RfbDialer([IPAddress.Loopback], FreePort(), default));
     }
 }

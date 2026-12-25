@@ -90,6 +90,7 @@ public sealed partial class UtermServer
             ReleaseId(id);
         }
 
+        Audit(ctx, "session.create", p, id);
         if (def.AutoStart) await ActivateSessionAsync(id, def, ctx.RequestAborted).ConfigureAwait(false);
         return StatusOrNotFound(id, _deps.Registry.TryGetStatus(id, out var status) ? status : null);
     }
@@ -116,7 +117,19 @@ public sealed partial class UtermServer
         if (FirstProblem(sessionId, body, changes) is { } problem) return DetailError(422, problem);
 
         var before = _deps.Registry.TryGetStatus(sessionId, out var was) ? was.InputMode : null;
-        var st = _deps.Registry.PatchSession(sessionId, def => changes.ForEach(change => change(def)));
+        string? owner = null, newOwner = null;
+        var st = _deps.Registry.PatchSession(sessionId, def =>
+        {
+            owner = def.Owner;
+            changes.ForEach(change => change(def));
+            newOwner = def.Owner;
+        });
+        // At once, for whatever fails after this does not bring the old owner back.
+        if (newOwner != owner)
+        {
+            Audit(ctx, "session.owner_change", p!, sessionId, new() { ["from"] = owner, ["to"] = newOwner });
+        }
+
         if (st is not null && st.InputMode != before)
         {
             await _deps.Hub.Router.SetInputModeAsync(sessionId, st.InputMode, ctx.RequestAborted).ConfigureAwait(false);

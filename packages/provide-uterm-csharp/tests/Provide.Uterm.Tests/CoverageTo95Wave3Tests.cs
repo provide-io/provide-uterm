@@ -28,14 +28,6 @@ namespace Provide.Uterm.Tests;
 /// <summary>Third wave to close the remaining ~1% to 95%.</summary>
 public class CoverageTo95Wave3Tests
 {
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var p = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return p;
-    }
 
     /// <summary>IDictionary&lt;string,object?&gt; that is NOT IReadOnlyDictionary (hits WriteValue branch).</summary>
     private sealed class DictOnly : IDictionary<string, object?>

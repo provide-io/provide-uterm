@@ -133,10 +133,16 @@ internal sealed class JwksClient(string url, EgressProxy? egressProxy = null, Ht
 
     /// <summary>
     /// The key a JWK holds, or null (or an error) for one of no use here. A symmetric key that
-    /// spells a public key is of none: anybody can sign with it.
+    /// spells a public key is of none: anybody can sign with it. Nor is one for the algorithm of
+    /// another kind of key, nor, as in PyJWT, an Ed448 one that names no algorithm.
     /// </summary>
     private static SecurityKey? FromJwk(JwkKey k)
     {
+        if (k.Alg is not null && !Algorithms(k.Kty).Contains(k.Alg))
+        {
+            return null;
+        }
+
         switch (k.Kty)
         {
             case "RSA":
@@ -149,6 +155,12 @@ internal sealed class JwksClient(string url, EgressProxy? egressProxy = null, Ht
                 return JwtKeys.FromPoint(
                     k.Crv.Replace("P-", "nistp", StringComparison.Ordinal),
                     Base64UrlEncoder.DecodeBytes(k.X), Base64UrlEncoder.DecodeBytes(k.Y));
+            case "EC" when k is { Crv: "secp256k1", X: not null, Y: not null }:
+                return BouncyKey.Secp256K1(Base64UrlEncoder.DecodeBytes(k.X), Base64UrlEncoder.DecodeBytes(k.Y));
+            case "OKP" when k is { Crv: "Ed25519", X: not null }:
+                return BouncyKey.Ed25519(Base64UrlEncoder.DecodeBytes(k.X));
+            case "OKP" when k is { Crv: "Ed448", X: not null, Alg: not null }:
+                return BouncyKey.Ed448(Base64UrlEncoder.DecodeBytes(k.X));
             case "oct" when !string.IsNullOrEmpty(k.K):
                 var secret = Base64UrlEncoder.DecodeBytes(k.K);
                 return PublicKeyText.IsKey(Encoding.Latin1.GetString(secret)) ? null : JwtKeys.FromSecret(secret);
@@ -156,6 +168,16 @@ internal sealed class JwksClient(string url, EgressProxy? egressProxy = null, Ht
                 return null;
         }
     }
+
+    /// <summary>What a kind of key can sign.</summary>
+    private static string[] Algorithms(string? kind) => kind switch
+    {
+        "RSA" => ["RS256", "RS384", "RS512", "PS256", "PS384", "PS512"],
+        "EC" => ["ES256", "ES384", "ES512", BouncyKey.Es256K],
+        "OKP" => [BouncyKey.EdDsa],
+        "oct" => ["HS256", "HS384", "HS512"],
+        _ => [],
+    };
 
     /// <summary>Single JWK entry.</summary>
     private sealed class JwkKey
@@ -165,6 +187,9 @@ internal sealed class JwksClient(string url, EgressProxy? egressProxy = null, Ht
 
         [JsonPropertyName("kid")]
         public string? Kid { get; set; }
+
+        [JsonPropertyName("alg")]
+        public string? Alg { get; set; }
 
         [JsonPropertyName("n")]
         public string? N { get; set; }

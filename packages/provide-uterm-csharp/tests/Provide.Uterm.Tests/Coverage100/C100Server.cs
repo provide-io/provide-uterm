@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Collections.Concurrent;
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Sockets;
@@ -11,6 +12,8 @@ using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using Microsoft.IdentityModel.Tokens;
+using Provide.Uterm.Audit;
+using Provide.Uterm.ControlPlane;
 using Provide.Uterm.Hub;
 using Provide.Uterm.Recording;
 using Provide.Uterm.Server;
@@ -37,6 +40,10 @@ internal sealed class C100Server : IAsyncDisposable
         BaseUrl = baseUrl;
         Deps = deps;
     }
+
+    // A socket nobody refers to any more is collected, and that closes it: to the
+    // server the browser has gone, whenever the garbage collector happened to run.
+    private readonly ConcurrentBag<ClientWebSocket> _browsers = [];
 
     public UtermServer Server { get; }
     public TermHub Hub { get; }
@@ -101,7 +108,8 @@ internal sealed class C100Server : IAsyncDisposable
 
     public static ServerDeps Default(
         UtermServerConfig cfg, TermHub hub, ApiKeyStore? keys = null, IClock? clock = null, AuthorizationService? authz = null,
-        IRecordingStore? recording = null, MemoryTunnelStore? tunnels = null)
+        IRecordingStore? recording = null, MemoryTunnelStore? tunnels = null, TimeSpan? recordingSweep = null,
+        WebhookManager? webhooks = null, AuditTrail? audit = null, IEngine? controlPlane = null)
     {
         keys ??= new ApiKeyStore();
         return new ServerDeps
@@ -117,6 +125,10 @@ internal sealed class C100Server : IAsyncDisposable
             Version = "c100",
             Recording = recording,
             TunnelStore = tunnels,
+            RecordingSweepInterval = recordingSweep,
+            Webhooks = webhooks,
+            Audit = audit ?? new AuditTrail(),
+            ControlPlane = controlPlane ?? new MemoryEngine(),
         };
     }
 
@@ -173,6 +185,7 @@ internal sealed class C100Server : IAsyncDisposable
     public async Task<ClientWebSocket> BrowserAsync(string token, string worker = Session)
     {
         var ws = new ClientWebSocket();
+        _browsers.Add(ws);
         ws.Options.SetRequestHeader("Authorization", "Bearer " + token);
         await ws.ConnectAsync(new Uri($"ws{BaseUrl[4..]}/ws/browser/{worker}/term"), CancellationToken.None);
         return ws;
@@ -200,14 +213,9 @@ internal sealed class C100Server : IAsyncDisposable
     public static async Task<JsonElement> ReadJsonAsync(HttpResponseMessage resp) =>
         JsonDocument.Parse(await resp.Content.ReadAsStringAsync()).RootElement.Clone();
 
-    public static int FreePort()
+    public async ValueTask DisposeAsync()
     {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var port = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return port;
+        await Server.DisposeAsync();
+        foreach (var browser in _browsers) browser.Dispose();
     }
-
-    public ValueTask DisposeAsync() => Server.DisposeAsync();
 }

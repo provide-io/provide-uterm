@@ -59,6 +59,11 @@ class _Runtime:
     def input_delivery_guard(self):
         return nullcontext()
 
+    async def _send_worker_frame(self, payload: dict) -> bool:
+        if self.worker_ws is not None:
+            await self.send_ws(self.worker_ws, payload)
+        return self.worker_ws is not None
+
     async def push_worker_input(self, data: str) -> bool:
         self._pushed.append(data)
         return True

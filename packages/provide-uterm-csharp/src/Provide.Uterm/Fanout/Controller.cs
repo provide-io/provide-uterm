@@ -16,11 +16,16 @@ public interface IFanoutHub
     Task BroadcastAsync(string workerId, IReadOnlyDictionary<string, object?> msg, CancellationToken ct = default);
     IFanoutOutputSubscription SubscribeOutput(string workerId) => EmptyFanoutOutputSubscription.Instance;
 
+    /// <summary>A member's output, as the output policy lets <paramref name="reader"/> see it.</summary>
+    Task<string> ShownToAsync(string workerId, string output, Principal reader, CancellationToken ct) => Task.FromResult(output);
+
     /// <summary>
     /// Asks for an approval of <paramref name="command"/>, on which <paramref name="release"/>
-    /// sends it. Returns the id of the request, or null where nobody can approve.
+    /// sends it, and tells the sessions in <paramref name="members"/> about it, which
+    /// it would type in. Returns the id of the request, or null where nobody can approve.
     /// </summary>
-    string? Hold(string groupId, string command, string submitter, Func<CancellationToken, Task<ApprovalDelivery>> release) => null;
+    string? Hold(
+        string groupId, IReadOnlyList<string> members, string command, string submitter, Func<CancellationToken, Task<ApprovalDelivery>> release) => null;
 }
 
 public interface IFanoutAuthorizer
@@ -292,14 +297,14 @@ public sealed partial class Controller
         {
             throw new FanoutAuthorizationException("fanout member authorization failed", error);
         }
-        if (await AskPolicyAsync(groupId, data, principal, quiesceMs, maxResponseMs, approved, ct).ConfigureAwait(false) is { } stopped)
+        if (await AskPolicyAsync(groupId, allowed, data, principal, quiesceMs, maxResponseMs, approved, ct).ConfigureAwait(false) is { } stopped)
         {
             return stopped;
         }
 
         var dispatchGroup = CopyGroupWithWorkers(group, allowed);
         var result = await SendGroupAsync(
-            dispatchGroup, data, principal.SubjectId, quiesceMs, maxResponseMs, ct).ConfigureAwait(false);
+            dispatchGroup, data, principal, quiesceMs, maxResponseMs, ct).ConfigureAwait(false);
         AddFailures(result, refused);
         return result;
     }
@@ -307,7 +312,7 @@ public sealed partial class Controller
     private async Task<Result> SendGroupAsync(
         Group group,
         string data,
-        string principal,
+        Principal principal,
         int quiesceMs,
         int maxResponseMs,
         CancellationToken ct)
@@ -350,7 +355,7 @@ public sealed partial class Controller
     }
 
     private async Task SendParallelAsync(
-        Group group, Result result, string data, string principal, int quiesceMs, int maxResponseMs, CancellationToken ct)
+        Group group, Result result, string data, Principal principal, int quiesceMs, int maxResponseMs, CancellationToken ct)
     {
         var subscriptions = new IFanoutOutputSubscription?[group.WorkerIds.Count];
         try
@@ -372,9 +377,9 @@ public sealed partial class Controller
             // accepted, or a slow one would use up the response of the rest.
             var sends = group.WorkerIds.Select((wid, index) => subscriptions[index] is null
                 ? Task.FromResult(false)
-                : DispatchAsync(group, result, wid, data, principal, ct)).ToArray();
+                : DispatchAsync(group, result, wid, data, principal.SubjectId, ct)).ToArray();
             var rows = group.WorkerIds.Select((wid, index) => AnswerAsync(
-                wid, sends[index], subscriptions[index], quiesceMs, maxResponseMs, ct)).ToArray();
+                wid, sends[index], subscriptions[index], principal, quiesceMs, maxResponseMs, ct)).ToArray();
             result.Results.AddRange(await Task.WhenAll(rows).ConfigureAwait(false));
             result.FailedSessions.AddRange(result.Results.Where(row => !row.Ok).Select(row => row.WorkerId));
         }
@@ -386,7 +391,7 @@ public sealed partial class Controller
     }
 
     private async Task SendSequentialAsync(
-        Group group, Result result, string data, string principal, int quiesceMs, int maxResponseMs, CancellationToken ct)
+        Group group, Result result, string data, Principal principal, int quiesceMs, int maxResponseMs, CancellationToken ct)
     {
         Regex? errorPattern = string.IsNullOrEmpty(group.ErrorPattern)
             ? null
@@ -408,7 +413,7 @@ public sealed partial class Controller
             try
             {
                 var row = await AnswerAsync(
-                    wid, DispatchAsync(group, result, wid, data, principal, ct), subscription, quiesceMs, maxResponseMs, ct)
+                    wid, DispatchAsync(group, result, wid, data, principal.SubjectId, ct), subscription, principal, quiesceMs, maxResponseMs, ct)
                     .ConfigureAwait(false);
                 var failed = group.StopOnFirstError && errorPattern is not null && errorPattern.IsMatch(row.OutputDelta ?? "");
                 result.Results.Add(row);
@@ -460,15 +465,18 @@ public sealed partial class Controller
     }
 
     /// <summary>What a member answered. Its time to answer starts when it has accepted the input, however long that took.</summary>
-    private static async Task<SessionResult> AnswerAsync(
-        string workerId, Task<bool> dispatch, IFanoutOutputSubscription? subscription, int quiesceMs, int maxResponseMs,
-        CancellationToken ct)
+    private async Task<SessionResult> AnswerAsync(
+        string workerId, Task<bool> dispatch, IFanoutOutputSubscription? subscription, Principal principal, int quiesceMs,
+        int maxResponseMs, CancellationToken ct)
     {
         if (!await dispatch.ConfigureAwait(false)) return new SessionResult { WorkerId = workerId, Ok = false };
         try
         {
             var (output, elapsed, cutShort) = await OutputCollector.CollectAsync(
                 subscription!, quiesceMs, maxResponseMs, ct).ConfigureAwait(false);
+            // The error pattern and the comparison between members see this text too:
+            // judged by the output itself, they would tell the sender what its copy hides.
+            output = await _hub!.ShownToAsync(workerId, output, principal, ct).ConfigureAwait(false);
             // Delivered to, but still talking when its time ran out. Keep the
             // partial output on the row and report the member as not ok, so the
             // caller cannot read a truncated response as a complete one. Both send

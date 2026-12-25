@@ -34,14 +34,6 @@ namespace Provide.Uterm.Tests.Server;
 /// </summary>
 public sealed partial class WebhookEgressGuardTests
 {
-    private static int FreePort()
-    {
-        var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
-    }
 
     /// <summary>
     /// Boot through the production factory from an actual TOML file.
@@ -493,5 +485,4 @@ public sealed partial class WebhookEgressGuardTests
         // finish inside 5s, so that bound alone cannot tell the two apart.
         Assert.True(started.Elapsed < TimeSpan.FromSeconds(1), $"took {started.Elapsed}");
     }
-
 }

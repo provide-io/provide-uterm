@@ -1,0 +1,192 @@
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+"""A Durable Object on the bench: its storage, its registry, its sockets.
+
+The storage outlives the runtime, as it does at the edge, so that a second
+runtime over the same one is the session after a hibernation.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import patch
+
+from cf_lifecycle_ws import decode
+from cf_tokens import JWKS_URL, signed
+from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
+
+WORKER_BEARER = "the-bearer-every-worker-of-the-deployment-has"
+ORIGIN = "https://uterm.example.test"
+
+
+class Registry:
+    """The fleet registry, that can fail to answer."""
+
+    def __init__(self, entries: dict[str, dict[str, Any]] | None = None) -> None:
+        self.data = {f"session:{name}": json.dumps(entry) for name, entry in (entries or {}).items()}
+        self.fails = False
+        self.reads = 0
+
+    async def get(self, key: str) -> str | None:
+        self.reads += 1
+        if self.fails:
+            raise RuntimeError("the registry is out of reach")
+        return self.data.get(key)
+
+    async def put(self, key: str, value: str) -> None:
+        self.data[key] = value
+
+    async def delete(self, key: str) -> None:
+        self.data.pop(key, None)
+
+    async def list(self, prefix: str = "") -> SimpleNamespace:
+        return SimpleNamespace(keys=[SimpleNamespace(name=key) for key in self.data if key.startswith(prefix)])
+
+    def entry(self, name: str) -> dict[str, Any] | None:
+        raw = self.data.get(f"session:{name}")
+        return None if raw is None else json.loads(raw)
+
+    def say(self, name: str, **fields: Any) -> None:
+        self.data[f"session:{name}"] = json.dumps({"session_id": name, **fields})
+
+
+def for_everybody(name: str = "s1", **fields: Any) -> Registry:
+    """A registry with a session that anybody who signed in may see."""
+    return Registry({name: {"session_id": name, "visibility": "public", "owner": None, **fields}})
+
+
+class Socket:
+    """The server's end of a WebSocket. Its attachment outlives the runtime."""
+
+    def __init__(self) -> None:
+        self.attachment: Any = None
+        self.sent: list[str] = []
+        self.closed: tuple[int, str] | None = None
+        self.fails = False
+
+    def serializeAttachment(self, value: Any) -> None:  # noqa: N802
+        self.attachment = value
+
+    def deserializeAttachment(self) -> Any:  # noqa: N802
+        return self.attachment
+
+    def send(self, message: str) -> None:
+        if self.fails:
+            raise RuntimeError("the socket is gone")
+        self.sent.append(message)
+
+    def close(self, code: int, reason: str) -> None:
+        self.closed = (code, reason)
+
+    def take(self) -> list[dict[str, Any]]:
+        """The frames that were sent since the last look."""
+        sent, self.sent = self.sent, []
+        return [frame for message in sent for frame in decode(message)]
+
+
+class Edge:
+    """What is there for as long as the session is, whatever runtime runs."""
+
+    def __init__(self, name: str = "s1", registry: Registry | None = None, **settings: str) -> None:
+        self.name = name
+        self.database = sqlite3.connect(":memory:")
+        self.registry = registry if registry is not None else Registry()
+        self.sockets: list[Socket] = []
+        self.alarm: int | None = None
+        self.settings = settings
+        self.runtime = self.wake()
+
+    def wake(self) -> SessionRuntime:
+        """The session in a new runtime, which knows only what was put away."""
+
+        async def set_alarm(at: int) -> None:
+            self.alarm = at
+
+        async def get_alarm() -> int | None:
+            return self.alarm
+
+        context = SimpleNamespace(
+            storage=SimpleNamespace(
+                sql=SimpleNamespace(exec=self.database.execute), setAlarm=set_alarm, getAlarm=get_alarm
+            ),
+            id=SimpleNamespace(name=lambda: self.name),
+            getWebSockets=lambda: [socket for socket in self.sockets if socket.closed is None],
+            acceptWebSocket=self.sockets.append,
+            waitUntil=lambda _work: None,
+        )
+        env = SimpleNamespace(
+            AUTH_MODE="jwt",
+            JWT_JWKS_URL=JWKS_URL,
+            WORKER_BEARER_TOKEN=WORKER_BEARER,
+            SESSION_REGISTRY=self.registry,
+            **self.settings,
+        )
+        self.runtime = SessionRuntime(context, env)
+        return self.runtime
+
+    def rows(self) -> dict[str, int]:
+        """How much each table of the session's database holds."""
+        tables = self.database.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+        counts = {name: self.database.execute(f"SELECT COUNT(*) FROM {name}").fetchone()[0] for (name,) in tables}  # noqa: S608
+        return {name: count for name, count in counts.items() if count and not name.startswith("sqlite_")}
+
+    async def ask(
+        self, path: str, *, method: str = "GET", body: object = None, headers: dict[str, str] | None = None
+    ) -> tuple[int, Any]:
+        """Make a request of the object. @returns the status and the body."""
+        with _js(WebSocketPair=None):
+            response = await self.runtime.fetch(request(path, method=method, body=body, headers=headers))
+        return response.status, json.loads(response.body) if response.body else None
+
+    async def join(self, path: str, headers: dict[str, str]) -> Socket:
+        """Open a WebSocket to the object."""
+        server = Socket()
+        pair = SimpleNamespace(new=lambda: SimpleNamespace(object_values=lambda: (object(), server)))
+        with _js(WebSocketPair=pair):
+            response = await self.runtime.fetch(request(path, headers={**headers, "Upgrade": "websocket"}))
+        assert response.status == 101, response.body
+        return server
+
+    async def worker(self) -> Socket:
+        return await self.join(f"/ws/worker/{self.name}/term", bearer(WORKER_BEARER))
+
+    async def raw(self) -> Socket:
+        return await self.join(f"/ws/raw/{self.name}/term", bearer(WORKER_BEARER))
+
+    async def browser(self, role: str = "admin", subject: str = "someone") -> Socket:
+        return await self.join(f"/ws/browser/{self.name}/term", signed_in(role, subject))
+
+
+@contextmanager
+def _js(**names: Any) -> Iterator[None]:
+    with patch.dict(sys.modules, {"js": SimpleNamespace(**names)}):
+        yield
+
+
+def bearer(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def signed_in(role: str = "admin", subject: str = "someone") -> dict[str, str]:
+    return bearer(signed({"sub": subject, "roles": [role], "exp": 4_102_444_800}))
+
+
+def request(
+    path: str, *, method: str = "GET", body: object = None, headers: dict[str, str] | None = None
+) -> SimpleNamespace:
+    async def text() -> str:
+        return "" if body is None else json.dumps(body)
+
+    async def read_json() -> object:
+        return body
+
+    sent = {"Content-Type": "application/json", **(headers or {})}
+    return SimpleNamespace(url=ORIGIN + path, method=method, headers=sent, text=text, json=read_json)

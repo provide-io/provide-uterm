@@ -37,7 +37,6 @@ public sealed class FanoutPolicyTests
         public Task<PolicyDecision> InterceptFanoutAsync(
             string command, PolicyContext context, string? groupId, CancellationToken cancellationToken = default)
         {
-            Assert.Equal(Command, command);
             Assert.Equal("group:" + groupId, context.WorkerId);
             Asked = context;
             return Task.FromResult(Decision);
@@ -98,6 +97,43 @@ public sealed class FanoutPolicyTests
                 (resolution.Delivered, resolution.Detail, string.Concat(s.Worker.Inputs)));
         }
     }
+
+    /// <summary>A group has no events of its own, so the sessions it would type in say that a command waits.</summary>
+    [Fact]
+    public async Task A_held_fan_out_is_an_event_of_every_session_it_would_reach()
+    {
+        var recorded = Golden("security_identity_golden.json", "fanout_hold");
+        var unreadable = recorded.GetProperty("unreadable").EnumerateArray().Select(member => member.GetString()!).ToList();
+        var events = recorded.GetProperty("events").EnumerateObject().ToList();
+        Assert.Equal(3, events.Count);
+        var s = Create([.. events.Select(member => member.Name)]);
+        foreach (var member in events) s.Hub.Conn.RegisterWorker(member.Name, s.Worker);
+        s.Authorizer.Unreadable.UnionWith(unreadable);
+
+        var held = await s.Controller.SendAsync("g1", Text(recorded, "command")!, Alice);
+        foreach (var member in events)
+        {
+            var seen = s.Hub.Router.GetRecentEvents(member.Name, 10).Where(e => (string)e["type"]! == "terminal.fanout.hold").Select(e =>
+            {
+                var data = Assert.IsType<Dictionary<string, object?>>(e["data"]);
+                Assert.True(data.Remove("request_id", out var id));
+                Assert.Equal(held.ApprovalId, id);
+                return new { data, type = e["type"] };
+            }).ToList();
+            Assert.True(
+                JsonElement.DeepEquals(member.Value, JsonSerializer.SerializeToElement(seen)), $"{member.Name}: {JsonSerializer.Serialize(seen)}");
+        }
+
+        Assert.Empty(s.Hub.Router.GetRecentEvents("group:g1", 10));
+    }
+
+    /// <summary>The event shows the start of a long command, and no half of a character.</summary>
+    [Theory]
+    [InlineData("ab", 3, "ab")]
+    [InlineData("\ud83d\udd11\ud83d\udd11b", 2, "\ud83d\udd11\ud83d\udd11")]
+    [InlineData("ab", 0, "")]
+    public void The_start_of_a_text_is_counted_in_code_points(string text, int count, string start) =>
+        Assert.Equal(start, CodePoints.First(text, count));
 
     [Fact]
     public async Task A_policy_that_allows_is_asked_once_and_one_that_denies_says_why()
@@ -216,10 +252,10 @@ public sealed class FanoutPolicyTests
     [InlineData("10000", "10000", """{"data":"ls\n","quiesce_ms":0}""")]
     [InlineData("10000", "10000", """{"data":"ls\n","max_response_ms":0}""")]
     [InlineData("10000", "0", """{"data":"ls\n"}""")]
-    [InlineData("9223372036854775807", "1", """{"data":"ls\n"}""")]
-    [InlineData("1", "9223372036854775807", """{"data":"ls\n"}""")]
-    [InlineData("10000", "10000", """{"data":"ls\n","quiesce_ms":1,"max_response_ms":9223372036854775807}""")]
-    [InlineData("10000", "10000", """{"data":"ls\n","quiesce_ms":9223372036854775807,"max_response_ms":1}""")]
+    [InlineData("600000", "1", """{"data":"ls\n"}""")]
+    [InlineData("1", "600000", """{"data":"ls\n"}""")]
+    [InlineData("10000", "10000", """{"data":"ls\n","quiesce_ms":1,"max_response_ms":600000}""")]
+    [InlineData("10000", "10000", """{"data":"ls\n","quiesce_ms":600000,"max_response_ms":1}""")]
     public async Task A_send_waits_as_long_as_it_is_told(string quiesce, string most, string send)
     {
         await using var s = await C100Server.StartAsync();

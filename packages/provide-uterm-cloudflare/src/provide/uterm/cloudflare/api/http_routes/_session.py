@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 from urllib.parse import parse_qs, urlparse
 
 from provide.uterm.api_routes import API_ROUTES, RouteDef, RouteRegistry, RouteScope
-from provide.uterm.cloudflare.state.registry import update_kv_session
+from provide.uterm.cloudflare.state.registry import is_described, update_kv_session
 
 from ._recording import route_recording
 from ._shared import (
@@ -280,6 +280,10 @@ async def _update(
     unsupported = sorted(set(payload) - supported)
     if not payload or unsupported:
         return json_response({"error": "unsupported session update fields", "fields": unsupported}, status=422)
+    if not is_described(runtime.meta) and runtime._registry_unreadable:
+        # The session may be somebody's, whose description this one would take
+        # the place of.
+        return json_response({"error": "registry_unavailable"}, status=503)
     next_meta = dict(runtime.meta)
     if "display_name" in payload:
         display_name = payload["display_name"]
@@ -296,6 +300,8 @@ async def _update(
         if visibility not in {"public", "operator", "private"}:
             return json_response({"error": "visibility must be public, operator, or private"}, status=422)
         next_meta["visibility"] = visibility
+    if not is_described(next_meta):
+        next_meta["visibility"] = "private"
     runtime.meta = next_meta
     runtime.store.save_session_meta(runtime.worker_id, runtime.meta)
     await update_kv_session(

@@ -7,6 +7,7 @@ using System.Net.Http.Headers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Provide.Uterm.Audit;
 using Provide.Uterm.Server;
 using Provide.Uterm.ServerConfig;
 
@@ -27,7 +28,11 @@ public sealed class WebhookIdentityProvider : IAuthenticator, IDisposable
     private readonly HttpClient _http;
     private readonly HashSet<string> _forwardHeaders;
     private readonly HashSet<string> _forwardCookies;
-    private readonly SeenSignatures _seen = new(WebhookSigning.DefaultMaxAgeS);
+    /// <summary>
+    /// A signature is good from one freshness window before its timestamp until one after,
+    /// so for twice as long as that from when it was first seen.
+    /// </summary>
+    private readonly SeenSignatures _seen = new(2 * WebhookSigning.DefaultMaxAgeS);
 
     public WebhookIdentityProvider(AuthConfig auth, EgressProxy? egressProxy = null, HttpClient? httpClient = null)
     {
@@ -52,6 +57,9 @@ public sealed class WebhookIdentityProvider : IAuthenticator, IDisposable
     /// <summary>Hears of every caller who could not be resolved, and why.</summary>
     public Action<string> OnFailure { get; set; } = _ => { };
 
+    /// <summary>Records the same, without the secret or anything the caller sent.</summary>
+    public AuditTrail Audit { get; init; } = new();
+
     public async Task<Principal> AuthenticateAsync(AuthRequest request, CancellationToken cancellationToken = default)
     {
         try
@@ -60,9 +68,12 @@ public sealed class WebhookIdentityProvider : IAuthenticator, IDisposable
         }
         catch (Exception ex)
         {
-            OnFailure(
-                $"webhook_auth_failed url={ConnectorSecrets.DisplayUrl(_auth.WebhookIdpUrl!)} "
-                + $"error={ex.Message} on_failure={_auth.WebhookIdpOnFailure}");
+            var url = ConnectorSecrets.DisplayUrl(_auth.WebhookIdpUrl!);
+            OnFailure($"webhook_auth_failed url={url} error={ex.Message} on_failure={_auth.WebhookIdpOnFailure}");
+            Audit.Record("auth.webhook_idp_failure", detail: new Dictionary<string, object?>
+            {
+                ["url"] = url, ["on_failure"] = _auth.WebhookIdpOnFailure, ["error"] = ex.Message,
+            });
 
             // The same for "deny" and "viewer", as in Python: a server lets the
             // anonymous viewer do no more than somebody it did not recognise.
@@ -112,19 +123,16 @@ public sealed class WebhookIdentityProvider : IAuthenticator, IDisposable
     /// <summary>Refuse an answer that is not signed as required, or that was given before.</summary>
     private void RequireGenuine(byte[] answer, HttpResponseHeaders headers, string secret)
     {
-        var signature = First(headers, "X-Uterm-Signature");
-        var now = Now();
-        if (_auth.WebhookIdpRequireSignedResponse && !WebhookSigning.VerifyWebhookSignature(
-            secret, answer, signature, First(headers, "X-Uterm-Timestamp"), WebhookSigning.DefaultMaxAgeS, now))
+        if (!_auth.WebhookIdpRequireSignedResponse)
         {
-            throw new InvalidOperationException("webhook IdP response signature verification failed");
+            return;
         }
 
-        // A signature is accepted with or without its prefix, and in any case. Each
-        // spelling is the same answer.
-        var digest = signature.Trim().ToLowerInvariant();
-        digest = digest.StartsWith("sha256=", StringComparison.Ordinal) ? digest["sha256=".Length..].Trim() : digest;
-        if (digest.Length > 0 && _seen.Contains(digest, now))
+        var now = Now();
+        var digest = WebhookSigning.VerifiedDigest(
+                secret, answer, First(headers, "X-Uterm-Signature"), First(headers, "X-Uterm-Timestamp"), WebhookSigning.DefaultMaxAgeS, now)
+            ?? throw new InvalidOperationException("webhook IdP response signature verification failed");
+        if (_seen.Contains(digest, now))
         {
             throw new InvalidOperationException("webhook IdP response replay detected");
         }
@@ -167,7 +175,7 @@ public sealed class WebhookIdentityProvider : IAuthenticator, IDisposable
     public void Dispose() => _http.Dispose();
 
     /// <summary>
-    /// The signatures of recent answers. One older than the window is refused for its
+    /// The digests of recent answers. One older than the window is refused for its
     /// timestamp, so forgetting it loses nothing. Other processes have their own:
     /// <see cref="AuthConfig.WebhookIdpRequireResponseNonce"/> is for several nodes.
     /// </summary>

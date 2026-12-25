@@ -68,7 +68,7 @@ class SqliteStateStore:
             """CREATE TABLE IF NOT EXISTS session_meta (
                 worker_id TEXT PRIMARY KEY, display_name TEXT NOT NULL DEFAULT '',
                 connector_type TEXT NOT NULL DEFAULT 'unknown', created_at REAL NOT NULL DEFAULT 0,
-                tags_json TEXT NOT NULL DEFAULT '[]', visibility TEXT NOT NULL DEFAULT 'public',
+                tags_json TEXT NOT NULL DEFAULT '[]', visibility TEXT NOT NULL DEFAULT 'private',
                 owner TEXT)""",
             """CREATE TABLE IF NOT EXISTS tunnel_invite_state (
                 worker_id TEXT PRIMARY KEY, entry_json TEXT NOT NULL, updated_at REAL NOT NULL)""",
@@ -99,7 +99,7 @@ class SqliteStateStore:
             str(meta.get("connector_type") or "unknown"),
             float(meta.get("created_at") or time.time()),
             json.dumps(meta.get("tags") or [], ensure_ascii=True),
-            str(meta.get("visibility") or "public"),
+            str(meta.get("visibility") or "private"),
             meta.get("owner"),
         )
 
@@ -120,7 +120,7 @@ class SqliteStateStore:
             "connector_type": str(rv(r, "connector_type", 1) or "unknown"),
             "created_at": float(rv(r, "created_at", 2) or 0),
             "tags": json.loads(str(rv(r, "tags_json", 3) or "[]")),
-            "visibility": str(rv(r, "visibility", 4) or "public"),
+            "visibility": str(rv(r, "visibility", 4) or "private"),
             "owner": rv(r, "owner", 5),
         }
 

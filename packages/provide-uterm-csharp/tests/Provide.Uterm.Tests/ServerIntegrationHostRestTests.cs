@@ -37,15 +37,6 @@ public sealed class ServerIntegrationHostRestTests
         return def;
     }
 
-    private static int FreePort()
-    {
-        var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
-        l.Start();
-        var p = ((System.Net.IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return p;
-    }
-
     private static async Task<(UtermServer Server, HttpClient Http, string Token, TermHub Hub)> StartAsync()
     {
         var port = FreePort();
@@ -192,6 +183,7 @@ public sealed class ServerIntegrationHostRestTests
             var owner = new CapturingWorkerWs();
             hub.Conn.RegisterBrowser("demo", owner, "admin", principalSubjectId: "other-user");
             await hub.Conn.ActivateBrowserBroadcastsAsync("demo", owner);
+            Assert.True(hub.Router.SetInputMode("demo", InputModes.Hijack).Ok);
             var (acquired, why) = hub.Lease.TryAcquireWs("demo", owner);
             Assert.True(acquired, why);
             var generation = hub.Registry.Get("demo")!.HijackOwnershipVersion;

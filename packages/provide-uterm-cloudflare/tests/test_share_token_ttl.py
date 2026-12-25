@@ -111,10 +111,9 @@ def test_share_token_accepted_when_no_expiry_set() -> None:
 async def test_ensure_meta_loads_expires_at() -> None:
     """_ensure_meta populates _session_expires_at from a numeric KV expires_at."""
     rt = _make_runtime("w-meta")
-    rt._meta_loaded = False
     rt.env.SESSION_REGISTRY = _make_fake_kv(json.dumps({"display_name": "t", "expires_at": 1234.5}))
 
-    await rt._ensure_meta()
+    await rt._ensure_entry()
 
     assert rt._session_expires_at == 1234.5
 
@@ -123,10 +122,9 @@ async def test_ensure_meta_loads_expires_at() -> None:
 async def test_ensure_meta_non_numeric_expires_at_is_none() -> None:
     """A missing/non-numeric expires_at leaves _session_expires_at as None."""
     rt = _make_runtime("w-meta2")
-    rt._meta_loaded = False
     rt.env.SESSION_REGISTRY = _make_fake_kv(json.dumps({"display_name": "t", "expires_at": "soon"}))
 
-    await rt._ensure_meta()
+    await rt._ensure_entry()
 
     assert rt._session_expires_at is None
 
@@ -135,10 +133,10 @@ async def test_ensure_meta_non_numeric_expires_at_is_none() -> None:
 async def test_ensure_credentials_loads_expires_at() -> None:
     """_ensure_credentials refreshes _session_expires_at on its TTL (rotation propagation)."""
     rt = _make_runtime("w-cred")
-    rt._credentials_loaded_at = None
+    rt._entry_due_at = 0.0
     rt.env.SESSION_REGISTRY = _make_fake_kv(json.dumps({"expires_at": 9999.0}))
 
-    await rt._ensure_credentials()
+    await rt._ensure_entry()
 
     assert rt._session_expires_at == 9999.0
 
@@ -147,9 +145,9 @@ async def test_ensure_credentials_loads_expires_at() -> None:
 async def test_ensure_credentials_non_numeric_expires_at_is_none() -> None:
     """A non-numeric expires_at from KV resolves to None in the credential refresh."""
     rt = _make_runtime("w-cred2")
-    rt._credentials_loaded_at = None
+    rt._entry_due_at = 0.0
     rt.env.SESSION_REGISTRY = _make_fake_kv(json.dumps({"expires_at": None}))
 
-    await rt._ensure_credentials()
+    await rt._ensure_entry()
 
     assert rt._session_expires_at is None

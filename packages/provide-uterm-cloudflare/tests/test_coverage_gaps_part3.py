@@ -134,6 +134,8 @@ class TestEntryDispatchGaps:
         """Short-share /s/{id} for an HTTP tunnel must redirect to /app/inspect/."""
         import json
 
+        from provide.uterm.tunnel.token_hash import hash_token
+
         stub = SimpleNamespace(
             fetch=AsyncMock(
                 return_value=SimpleNamespace(
@@ -143,7 +145,8 @@ class TestEntryDispatchGaps:
             )
         )
         namespace = SimpleNamespace(idFromName=lambda session_id: f"do:{session_id}", get=lambda _id: stub)
-        d = _make_dev_default(SESSION_RUNTIME=namespace)
+        kv = SimpleNamespace(get=AsyncMock(return_value=json.dumps({"share_invite_hash": hash_token("invite-tok")})))
+        d = _make_dev_default(SESSION_RUNTIME=namespace, SESSION_REGISTRY=kv)
         req = _req("/s/my-http-tunnel?invite=invite-tok")
         resp = await d.fetch(req)
         assert resp.status == 302
@@ -189,7 +192,6 @@ class TestEntryDispatchGaps:
         ):
             resp = await d.fetch(req)
         assert resp.status == 404
-        kv.get.assert_not_awaited()
 
     async def test_share_redirect_kv_exception_is_not_found(self) -> None:
         """Short-share KV lookup failure must not expose a guessed app URL."""

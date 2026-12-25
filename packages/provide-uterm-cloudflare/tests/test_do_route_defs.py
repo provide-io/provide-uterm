@@ -50,6 +50,9 @@ class _Runtime:
     async def request_json(self, request: object) -> dict[str, object]:
         return json.loads(request._body)
 
+    async def resolve_principal(self, _request: object) -> tuple[None, None]:
+        return None, None
+
     async def browser_role_for_request(self, _request: object) -> str:
         return "admin"
 

@@ -140,13 +140,4 @@ public class RootCoverageTests
         Assert.Equal("host", f["_0"]);
         Assert.Equal("23", f["_1"]);
     }
-
-    private static int FreePort()
-    {
-        var l = new TcpListener(IPAddress.Loopback, 0);
-        l.Start();
-        var p = ((IPEndPoint)l.LocalEndpoint).Port;
-        l.Stop();
-        return p;
-    }
 }

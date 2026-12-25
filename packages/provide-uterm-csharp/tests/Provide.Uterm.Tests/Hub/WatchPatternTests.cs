@@ -25,8 +25,10 @@ public sealed class WatchPatternTests
             var pattern = row.GetProperty("pattern").GetString();
             // One this port's regex engine cannot read is refused too, for that reason.
             var error = Record.Exception(() => WatchPattern.Compile(pattern, WatchPattern.DefaultMaxLength));
-            var unsafePattern = error is not null && error.Message.StartsWith("unsafe pattern", StringComparison.Ordinal);
-            Assert.Equal((pattern, row.GetProperty("safe").GetBoolean()), (pattern, !unsafePattern));
+            var refused = error?.Message is { } message && message.StartsWith("unsafe watch pattern", StringComparison.Ordinal)
+                ? message
+                : null;
+            Assert.Equal((pattern, row.GetProperty("error").GetString()), (pattern, refused));
         }
     }
 }

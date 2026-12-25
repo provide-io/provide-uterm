@@ -50,6 +50,7 @@ internal static class JwtKeys
         {
             // An OpenSSH key counts only at the very start, as PyJWT has it.
             return text.StartsWith("ssh-rsa", StringComparison.Ordinal)
+                || text.StartsWith("ssh-ed25519", StringComparison.Ordinal)
                 || text.StartsWith("ecdsa-sha2-", StringComparison.Ordinal)
                 ? FromOpenSsh(text)
                 : FromPem(text);
@@ -85,6 +86,12 @@ internal static class JwtKeys
     /// <summary>A certificate is not a key, and verifies nothing.</summary>
     private static AsymmetricSecurityKey FromPem(string pem)
     {
+        if (PemEncoding.TryFind(pem, out var found) && pem[found.Label] == "PUBLIC KEY"
+            && BouncyKey.FromDer(Convert.FromBase64String(pem[found.Base64Data])) is { } key)
+        {
+            return key;
+        }
+
         var rsa = RSA.Create();
         try
         {
@@ -101,14 +108,20 @@ internal static class JwtKeys
         return new ECDsaSecurityKey(ec);
     }
 
-    /// <summary><c>type base64 comment</c>, where the base64 is a list of fields (RFC 4253, 5656).</summary>
+    /// <summary><c>type base64 comment</c>, where the base64 is a list of fields (RFC 4253, 5656, 8709).</summary>
     private static AsymmetricSecurityKey FromOpenSsh(string line)
     {
         var parts = line.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
         var fields = Fields(Convert.FromBase64String(parts.ElementAtOrDefault(1) ?? ""));
-        if (fields.Count != 3 || Encoding.UTF8.GetString(fields[0]) != parts[0])
+        var isEdwards = parts[0] == "ssh-ed25519";
+        if (fields.Count != (isEdwards ? 2 : 3) || Encoding.UTF8.GetString(fields[0]) != parts[0])
         {
             throw new FormatException("not an OpenSSH public key");
+        }
+
+        if (isEdwards)
+        {
+            return BouncyKey.Ed25519(fields[1]);
         }
 
         if (parts[0] == "ssh-rsa")

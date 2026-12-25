@@ -45,7 +45,7 @@ public sealed class StartupAuthTests
     [Fact]
     public void A_server_built_from_its_config_starts_or_says_why_not()
     {
-        Assert.Equal(411, Rows.Count);
+        Assert.Equal(423, Rows.Count);
         var wrong = new List<string>();
         foreach (var row in Rows)
         {
@@ -107,11 +107,11 @@ public sealed class StartupAuthTests
         Assert.StartsWith("error: auth.mode='dev_token' is only permitted", errors.ToString(), StringComparison.Ordinal);
     }
 
-    /// <summary>What the rows leave alone. Python refuses all but the missing URL, and then does not ask the service.</summary>
+    /// <summary>What the rows leave alone.</summary>
     [Theory]
     [InlineData("identity_provider = 'ldap'", "auth.identity_provider: Input should be 'local' or 'webhook'")]
     [InlineData("webhook_idp_on_failure = 'admin'", "auth.webhook_idp_on_failure: Input should be 'deny' or 'viewer'")]
-    [InlineData("identity_provider = 'webhook'", "auth.identity_provider='webhook' requires auth.webhook_idp_url")]
+    [InlineData("identity_provider = 'webhook'\nwebhook_idp_secret = 's'", "auth.webhook_idp_url is required when auth.identity_provider='webhook'")]
     [InlineData("webhook_idp_url = 'ftp://idp.invalid/'", "auth.webhook_idp_url must use http(s)")]
     [InlineData("jwt_jwks_url = 'http://idp.invalid/'", "auth.jwt_jwks_url must use https:// (cleartext http:// is only allowed for loopback hosts)")]
     public void An_unusable_identity_provider_is_refused(string setting, string refusal)

@@ -362,7 +362,7 @@ class TestEnsureMetaTunnelToken:
         rt = SessionRuntime(ctx, env)
         rt.worker_id = "tunnel-tok-test"
 
-        await rt._ensure_meta()
+        await rt._ensure_entry()
         # The DO holds a digest, not the plain token; verify via the helper.
         from provide.uterm.tunnel.token_hash import verify_token
 
@@ -392,7 +392,7 @@ class TestEnsureMetaTunnelToken:
         rt = SessionRuntime(ctx, env)
         rt.worker_id = "tunnel-no-tok"
 
-        await rt._ensure_meta()
+        await rt._ensure_entry()
         assert rt._tunnel_worker_token_hash is None
 
 

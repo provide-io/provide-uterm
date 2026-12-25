@@ -37,14 +37,6 @@ namespace Provide.Uterm.Tests;
 /// </summary>
 public sealed class SessionLifecycleParityTests
 {
-    private static int FreePort()
-    {
-        var listener = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        var port = ((System.Net.IPEndPoint)listener.LocalEndpoint).Port;
-        listener.Stop();
-        return port;
-    }
 
     /// <summary>Start a real server on *cfg*, the way the live driver does.</summary>
     private static async Task<(UtermServer Server, HttpClient Http)> StartAsync(
@@ -193,7 +185,6 @@ public sealed class SessionLifecycleParityTests
 
         public SessionStatus? PatchSession(string sessionId, Action<SessionDefinition> change) =>
             _inner.PatchSession(sessionId, change);
-
     }
 
     // -- the lifecycle vocabulary is the reference's ---------------------------

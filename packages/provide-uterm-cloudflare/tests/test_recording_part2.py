@@ -189,7 +189,7 @@ def test_save_session_meta_defaults() -> None:
     assert loaded["display_name"] == "w1"  # falls back to worker_id
     assert loaded["connector_type"] == "unknown"
     assert loaded["tags"] == []
-    assert loaded["visibility"] == "public"
+    assert loaded["visibility"] == "private"
 
 
 def test_status_item_uses_meta() -> None:

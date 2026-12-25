@@ -7,6 +7,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Provide.Uterm.Fanout;
+using Provide.Uterm.ServerAuth;
 
 namespace Provide.Uterm.Server;
 
@@ -70,6 +71,9 @@ public sealed partial class UtermServer
         /// <summary>How long a held fan-out waits for its approval, whatever the policy answers, as in the reference.</summary>
         private const int ApprovalTimeoutS = 300;
 
+        /// <summary>How much of a held command its event shows.</summary>
+        private const int ShownCommandChars = 500;
+
         private readonly Hub.TermHub _hub;
         public HubFanoutAdapter(Hub.TermHub hub) => _hub = hub;
 
@@ -98,8 +102,13 @@ public sealed partial class UtermServer
             return new HubOutputSubscription(subscription, unsubscribe);
         }
 
+        public async Task<string> ShownToAsync(string workerId, string output, Principal reader, CancellationToken ct) =>
+            await _hub.RedactorForAsync(ReadsOutput(workerId, reader), ct).ConfigureAwait(false) is { } redactor
+                ? redactor.Redact(output)
+                : output;
+
         public string? Hold(
-            string groupId, string command, string submitter, Func<CancellationToken, Task<Hub.ApprovalDelivery>> release)
+            string groupId, IReadOnlyList<string> members, string command, string submitter, Func<CancellationToken, Task<Hub.ApprovalDelivery>> release)
         {
             var workerId = "group:" + groupId;
             var now = _hub.Clock.Wall();
@@ -115,6 +124,19 @@ public sealed partial class UtermServer
                 IsFanout = true,
                 Release = release,
             };
+            // A group has no events of its own; those of the sessions it would type
+            // in are what somebody who decides about them reads.
+            foreach (var member in members)
+            {
+                _hub.AppendEventData(member, "terminal.fanout.hold", new()
+                {
+                    ["group_id"] = groupId,
+                    ["command"] = Hub.CodePoints.First(command, ShownCommandChars),
+                    ["request_id"] = approval.Id,
+                    ["principal"] = submitter,
+                });
+            }
+
             _hub.Approvals.Add(approval);
             return approval.Id;
         }
@@ -160,15 +182,21 @@ public sealed partial class UtermServer
         if (el.ValueKind != JsonValueKind.Array) return outList;
         foreach (var item in el.EnumerateArray())
         {
-            if (item.ValueKind == JsonValueKind.String)
-            {
-                var s = item.GetString();
-                if (!string.IsNullOrEmpty(s)) outList.Add(s);
-            }
+            if (item.ValueKind == JsonValueKind.String) outList.Add(item.GetString()!);
         }
 
         return outList;
     }
+
+    /// <summary>The longest group name, and the longest subject a group is shared with, in characters.</summary>
+    private const int LongestFanoutName = 200;
+    private const int LongestGrantee = 1024;
+
+    /// <summary>Whether a session may have this id: letters and digits of any script, <c>_</c> and <c>-</c>.</summary>
+    private static bool IsMemberId(string id) =>
+        id.Length > 0
+        && System.Text.Encoding.UTF8.GetByteCount(id) <= MaxSessionIdBytes
+        && id.EnumerateRunes().All(rune => rune.Value is '_' or '-' || System.Text.Rune.IsLetter(rune) || System.Text.Rune.IsNumber(rune));
 
     private async Task<IResult> HandleFanoutCreate(HttpContext ctx)
     {
@@ -177,7 +205,8 @@ public sealed partial class UtermServer
         if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body) return NotAnObject();
         if (StringListRefusal(body, "worker_ids") is { } badMembers) return badMembers;
         var workerIds = body.TryGetValue("worker_ids", out var w) ? StringList(w) : new List<string>();
-        if (TextRefusal(body, "name") is { } badName) return badName;
+        if (!workerIds.All(IsMemberId)) return DetailError(422, "worker_ids must be a list of session ids");
+        if (TextRefusal(body, "name", LongestFanoutName) is { } badName) return badName;
         var name = Str(body, "name");
         var mode = "parallel";
         if (body.TryGetValue("mode", out var named))
@@ -197,7 +226,7 @@ public sealed partial class UtermServer
         if (badQuiesce is not null) return badQuiesce;
         var (maxResponseMs, badMax) = Milliseconds(body, "max_response_ms");
         if (badMax is not null) return badMax;
-        var (threshold, badThreshold) = FiniteNumber(body, "divergence_threshold");
+        var (threshold, badThreshold) = Fraction(body, "divergence_threshold");
         if (badThreshold is not null) return badThreshold;
 
         var fanout = EnsureFanout();
@@ -238,6 +267,7 @@ public sealed partial class UtermServer
         try
         {
             var groupId = fanout.CreateGroup(group, p.SubjectId);
+            Audit(ctx, "fanout.create_group", p, detail: new() { ["group_id"] = groupId, ["name"] = name });
             return Results.Json(new
             {
                 group_id = groupId,
@@ -305,6 +335,7 @@ public sealed partial class UtermServer
         }
 
         fanout.DeleteGroup(groupId, p.SubjectId);
+        Audit(ctx, "fanout.delete_group", p, detail: new() { ["group_id"] = groupId });
         return Results.NoContent();
     }
 
@@ -332,6 +363,10 @@ public sealed partial class UtermServer
             WindowOf(quiesceMs),
             WindowOf(maxResponseMs),
             ctx.RequestAborted).ConfigureAwait(false);
+        Audit(ctx, "fanout.send", p, detail: new()
+        {
+            ["group_id"] = groupId, ["send_id"] = result.SendId, ["command"] = AuditedCommand(Str(body, "data")),
+        });
         return Results.Json(FanoutAnswer(result), JsonOpts);
     }
 
@@ -394,9 +429,10 @@ public sealed partial class UtermServer
         }
 
         if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body) return NotAnObject();
-        if (TextRefusal(body, "grantee") is { } badGrantee) return badGrantee;
+        if (TextRefusal(body, "grantee", LongestGrantee) is { } badGrantee) return badGrantee;
         var grantee = Str(body, "grantee");
         fanout.GrantAccess(groupId, grantee, p.SubjectId);
+        Audit(ctx, "fanout.grant_access", p, detail: new() { ["group_id"] = groupId, ["grantee"] = grantee });
         return Results.NoContent();
     }
 }

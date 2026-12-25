@@ -23,7 +23,7 @@ public sealed partial class Controller
     /// the approval is for.
     /// </param>
     private async Task<Result?> AskPolicyAsync(
-        string groupId, string data, Principal principal, int quiesceMs, int maxResponseMs, bool approved, CancellationToken ct)
+        string groupId, List<string> members, string data, Principal principal, int quiesceMs, int maxResponseMs, bool approved, CancellationToken ct)
     {
         if (_policyGate is null)
         {
@@ -50,7 +50,7 @@ public sealed partial class Controller
         }
 
         var approvalId = _hub?.Hold(
-            groupId, data, principal.SubjectId, release => ReleaseAsync(groupId, data, principal, quiesceMs, maxResponseMs, release));
+            groupId, members, data, principal.SubjectId, release => ReleaseAsync(groupId, data, principal, quiesceMs, maxResponseMs, release));
         return approvalId is null
             ? Refusal(groupId, data, "fan-out approval store is unavailable")
             : new Result

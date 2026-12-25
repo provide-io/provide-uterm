@@ -31,8 +31,8 @@ from provide.uterm.bridge.contracts import (
 from provide.uterm.control_channel import encode_control_frame
 
 if TYPE_CHECKING:
+    from provide.uterm.cloudflare.api._cross_site import is_cross_site
     from provide.uterm.cloudflare.api.http_routes import route_http
-    from provide.uterm.cloudflare.api.http_routes._dispatch import _is_cross_site
     from provide.uterm.cloudflare.auth.jwt import extract_bearer_or_cookie
     from provide.uterm.cloudflare.cf_types import Response
     from provide.uterm.cloudflare.contracts import RuntimeProtocol
@@ -40,15 +40,15 @@ if TYPE_CHECKING:
     from provide.uterm.cloudflare.state.registry import update_kv_session
 else:
     try:
+        from provide.uterm.cloudflare.api._cross_site import is_cross_site
         from provide.uterm.cloudflare.api.http_routes import route_http
-        from provide.uterm.cloudflare.api.http_routes._dispatch import _is_cross_site
         from provide.uterm.cloudflare.auth.jwt import extract_bearer_or_cookie
         from provide.uterm.cloudflare.cf_types import Response
         from provide.uterm.cloudflare.do.ushell import init_ushell
         from provide.uterm.cloudflare.state.registry import update_kv_session
     except Exception:  # pragma: no cover
+        from api._cross_site import is_cross_site  # type: ignore[import-not-found,no-redef]
         from api.http_routes import route_http  # type: ignore[import-not-found,no-redef]
-        from api.http_routes._dispatch import _is_cross_site  # type: ignore[import-not-found,no-redef]
         from auth.jwt import extract_bearer_or_cookie  # type: ignore[import-not-found,no-redef]
         from cf_types import Response  # type: ignore[import-not-found]
         from do.ushell import init_ushell  # type: ignore[import-not-found,no-redef]
@@ -82,8 +82,8 @@ class _FetchMixin:
         _tunnel_invite_lock: Any
 
         # Methods from other mixins
-        async def _ensure_meta(self) -> None: ...
-        async def _ensure_credentials(self) -> None: ...
+        async def _ensure_entry(self) -> None: ...
+        def _admit(self) -> None: ...
         async def resolve_principal(self, request: Any) -> tuple[Any, Response | None]: ...
         async def browser_role_for_request(self, request: Any) -> str: ...
         async def browser_subject_for_request(self, request: Any) -> str | None: ...
@@ -238,8 +238,7 @@ class _FetchMixin:
                 status=404,
                 headers={"content-type": "application/json"},
             )
-        await self._ensure_meta()
-        await self._ensure_credentials()
+        await self._ensure_entry()
 
         # Parse URL once — reused for worker WS check and socket role routing.
         upgrade_header = str(request.headers.get("Upgrade") or "").lower()
@@ -297,9 +296,9 @@ class _FetchMixin:
                 # CSWSH defense-in-depth: the browser socket authenticates via the
                 # ambient CF_Authorization cookie, and a WS upgrade is a GET that
                 # bypasses the HTTP CSRF guard. Reject a cross-site WebSocket
-                # handshake (mirrors api/http_routes/_dispatch.py::_is_cross_site).
+                # handshake (see api/_cross_site.py).
                 # Worker/raw sockets (bearer-auth, no Origin) take the branch above.
-                if _is_cross_site(request, str(request.url)):
+                if is_cross_site(request, str(request.url)):
                     return Response(
                         json.dumps({"error": "cross_site_blocked"}),
                         status=403,
@@ -308,7 +307,7 @@ class _FetchMixin:
                 browser_role = await self.browser_role_for_request(request)
                 # Enforce session visibility before upgrading browser WebSockets.
                 # Only browser sockets carry a JWT and require visibility checks.
-                visibility = str(self.meta.get("visibility") or "public")
+                visibility = str(self.meta.get("visibility") or "private")
                 if visibility != "public" and browser_role != "admin":
                     subject = await self.browser_subject_for_request(request)
                     owner = self.meta.get("owner")
@@ -322,6 +321,7 @@ class _FetchMixin:
                             headers={"content-type": "application/json"},
                         )
 
+            self._admit()
             client, server = WebSocketPair.new().object_values()
             self.ctx.acceptWebSocket(server)
             socket_id = secrets.token_urlsafe(18)
@@ -411,5 +411,7 @@ class _FetchMixin:
                     logger.warning("failed to send presence_sync from fetch(): %s", exc)
 
             return Response(None, status=101, web_socket=client)
-        result = await route_http(cast("RuntimeProtocol", self), request)
-        return cast("Response", result)
+        result = cast("Response", await route_http(cast("RuntimeProtocol", self), request))
+        if result.status < 400:
+            self._admit()
+        return result

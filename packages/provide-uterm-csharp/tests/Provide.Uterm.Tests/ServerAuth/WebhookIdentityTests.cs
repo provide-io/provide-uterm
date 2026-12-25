@@ -17,6 +17,7 @@ using Microsoft.Extensions.Logging;
 using Provide.Uterm.Server;
 using Provide.Uterm.ServerAuth;
 using Provide.Uterm.ServerConfig;
+using static Provide.Uterm.Tests.SecurityCorpus;
 
 namespace Provide.Uterm.Tests.ServerAuth;
 
@@ -309,6 +310,52 @@ public sealed class WebhookIdentityTests
             Assert.Equal("anonymous", (await provider.AuthenticateAsync(Somebody)).SubjectId);
             Assert.Contains("webhook IdP response replay detected", said[^1], StringComparison.Ordinal);
         }
+    }
+
+    /// <summary>A clock that is ahead signs an answer that stays good for twice the freshness window.</summary>
+    [Fact]
+    public async Task An_answer_signs_somebody_in_once()
+    {
+        foreach (var row in Rows("webhookanswers_golden.json", "idp_replay", 10))
+        {
+            await using var service = await Service.StartAsync();
+            var step = default(JsonElement);
+            service.Spoil = context =>
+            {
+                context.Response.Headers["X-Uterm-Signature"] = Text(step, "signature");
+                context.Response.Headers["X-Uterm-Timestamp"] = Text(step, "timestamp");
+                return Task.FromResult(false);
+            };
+            var auth = Asking(service);
+            auth.WebhookIdpSecret = CorpusSecret;
+            using var provider = new WebhookIdentityProvider(auth) { Now = () => step.GetProperty("at").GetDouble() };
+            foreach (var next in row.GetProperty("steps").EnumerateArray())
+            {
+                step = next;
+                service.Raw = Text(step, "body");
+                var who = await provider.AuthenticateAsync(Somebody);
+                Assert.Equal((Text(row, "name"), Text(step, "subject") ?? "anonymous"), (Text(row, "name"), who.SubjectId));
+            }
+        }
+    }
+
+    private static string CorpusSecret => Golden("webhookanswers_golden.json", "secret").GetString()!;
+
+    /// <summary>What an unsigned answer calls its signature proves nothing, so it does not count as a replay either.</summary>
+    [Fact]
+    public async Task A_signature_nobody_asked_for_is_not_looked_at()
+    {
+        await using var service = await Service.StartAsync();
+        service.Spoil = context =>
+        {
+            context.Response.Headers["X-Uterm-Signature"] = "the same each time";
+            return Task.FromResult(false);
+        };
+        var auth = Asking(service);
+        auth.WebhookIdpRequireSignedResponse = false;
+        using var provider = new WebhookIdentityProvider(auth);
+        Assert.Equal("alice", (await provider.AuthenticateAsync(Somebody)).SubjectId);
+        Assert.Equal("alice", (await provider.AuthenticateAsync(Somebody)).SubjectId);
     }
 
     [Fact]
