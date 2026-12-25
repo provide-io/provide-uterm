@@ -11,14 +11,14 @@ mod server_admin_kit;
 mod server_support;
 
 use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use async_trait::async_trait;
 use axum::response::Response;
 use provide_uterm::hub::{ManualClock, TermHub};
 use provide_uterm::server::{
-    MemoryRegistry, Metrics, ServerBuilder, ServerCore, SessionRegistry as _, WebhookManager as _,
-    WebhookOptions, WebhookRegistry, WebhookRequest,
+    AppState, MemoryRegistry, Metrics, ServerBuilder, ServerCore, SessionRegistry as _,
+    WebhookManager as _, WebhookOptions, WebhookRegistry, WebhookRequest,
 };
 use provide_uterm::serverauth::{
     validate_startup, verify_webhook_signature, DevIdpOptions, Egress, Resolver,
@@ -27,7 +27,7 @@ use provide_uterm::serverconfig::{Secret, UtermServerConfig};
 use provide_uterm::tunnel::{MemStore, Store as _, TokenRecord};
 use serde_json::{json, Value};
 use server_admin_kit::{clock, status, until, Names, Receiver};
-use server_support::{config, golden, object, padded_answer, Reply, TestServer};
+use server_support::{config, golden, object, padded_answer, session, Reply, TestServer};
 
 const NOW: f64 = 1_700_000_000.123_456;
 
@@ -604,28 +604,70 @@ async fn webhooks_end_with_their_session() {
     rig.server.stop().await;
 }
 
-/// Deletes the session the moment its webhook's address is looked up.
-struct Deleting(OnceLock<Arc<MemoryRegistry>>);
+/// What happens to a session `demo` the moment a webhook's address is looked
+/// up.
+#[derive(Default)]
+struct Meanwhile(OnceLock<(AppState, Arc<MemoryRegistry>)>, Mutex<Vec<Value>>);
+
+impl Meanwhile {
+    async fn happen(&self, steps: &[Value]) {
+        let (state, registry) = self.0.get().unwrap();
+        for step in steps {
+            if step == "create" {
+                registry.insert(session("demo", Some("oper1"), "public"));
+            } else {
+                state.remove_session("demo").await.unwrap();
+            }
+        }
+    }
+}
 
 #[async_trait]
-impl Resolver for Deleting {
+impl Resolver for Meanwhile {
     async fn resolve(&self, _: &str) -> std::io::Result<Vec<std::net::IpAddr>> {
-        let registry = self.0.get().unwrap();
-        registry.delete("demo").await.unwrap();
+        let steps = std::mem::take(&mut *self.1.lock().unwrap());
+        self.happen(&steps).await;
         Ok(vec!["127.0.0.1".parse().unwrap()])
     }
 }
 
+/// A webhook is its session's, and not the next one's that takes the id.
 #[tokio::test]
-async fn a_session_that_goes_meanwhile_gets_no_webhook() {
-    let names = Arc::new(Deleting(OnceLock::new()));
-    let rig = rig(config(), names.clone()).await;
-    assert!(names.0.set(rig.server.registry.clone()).is_ok());
-    let url = json!({"url": "http://hook.example/"});
-    assert_eq!(rig.register(&url).await.status, 404);
-    assert!(rig.webhooks.list("demo").is_empty());
-    assert_eq!(rig.hub.event_bus().unwrap().subscriber_count("demo"), 0);
-    rig.server.stop().await;
+async fn a_webhook_lives_as_long_as_in_the_reference() {
+    let rows = golden("reports")["webhook_lifetime"].clone();
+    let rows = rows.as_array().unwrap();
+    assert_eq!(rows.len(), 6);
+    for row in rows {
+        let mut receiver = Receiver::start(|_| status(200)).await;
+        let names = Arc::new(Meanwhile::default());
+        let rig = rig(config(), names.clone()).await;
+        let known = (
+            rig.server.server.state().clone(),
+            rig.server.registry.clone(),
+        );
+        assert!(names.0.set(known).is_ok());
+        let steps = row["meanwhile"].as_array().unwrap();
+        if row["when"] == "during" {
+            names.1.lock().unwrap().clone_from(steps);
+        }
+        let url = format!("http://hook.example:{}/", receiver.port);
+        let hook = json!({"url": url, "event_types": ["snapshot"]});
+        assert_eq!(rig.register(&hook).await.status, row["registered"], "{row}");
+        if row["when"] == "after" {
+            names.happen(steps).await;
+        }
+        let listed = rig.webhooks.list("demo").len();
+        assert_eq!(json!(listed), row["listed"], "{row}");
+        let watched = rig.hub.event_bus().unwrap().subscriber_count("demo");
+        assert_eq!(watched, listed, "{row}");
+        rig.publish(json!({"type": "snapshot", "data": {"screen": "the next user's"}}));
+        for screen in row["delivered"].as_array().unwrap() {
+            let event = receiver.next().await.json()["event"].clone();
+            assert_eq!(&event["data"]["screen"], screen);
+        }
+        assert!(receiver.is_quiet(), "{row}");
+        rig.server.stop().await;
+    }
 }
 
 /// Whether a server with this configuration takes a webhook to `url`.
