@@ -116,23 +116,20 @@ public sealed partial class UtermServer
         var changes = new List<Action<SessionDefinition>>();
         if (FirstProblem(sessionId, body, changes) is { } problem) return DetailError(422, problem);
 
-        var before = _deps.Registry.TryGetStatus(sessionId, out var was) ? was.InputMode : null;
         string? owner = null, newOwner = null;
-        var st = _deps.Registry.PatchSession(sessionId, def =>
+        SessionStatus? Change() => _deps.Registry.PatchSession(sessionId, def =>
         {
             owner = def.Owner;
             changes.ForEach(change => change(def));
             newOwner = def.Owner;
         });
+        var st = body.TryGetValue("input_mode", out var mode)
+            ? await ChangeModeAsync(sessionId, mode.GetString()!, Change, ctx.RequestAborted).ConfigureAwait(false)
+            : Change();
         // At once, for whatever fails after this does not bring the old owner back.
         if (newOwner != owner)
         {
             Audit(ctx, "session.owner_change", p!, sessionId, new() { ["from"] = owner, ["to"] = newOwner });
-        }
-
-        if (st is not null && st.InputMode != before)
-        {
-            await _deps.Hub.Router.SetInputModeAsync(sessionId, st.InputMode, ctx.RequestAborted).ConfigureAwait(false);
         }
 
         return StatusOrNotFound(sessionId, st);
@@ -193,13 +190,12 @@ public sealed partial class UtermServer
             changes.Add(def => def.Owner = given.Item1 is null ? null : owner);
         }
 
-        if (body.TryGetValue("visibility", out var seen))
+        if (body.ContainsKey("visibility"))
         {
             var visibility = PyStr(body, "visibility", "");
             if (!SessionDefinition.Visibilities.Contains(visibility))
             {
-                var shown = seen.ValueKind == JsonValueKind.String ? PyText.PyRepr(visibility) : visibility;
-                return $"Value error, invalid visibility for {sessionId}: {shown}";
+                return $"Value error, invalid visibility for {sessionId}: {PyText.PyRepr(visibility)}";
             }
 
             changes.Add(def => def.Visibility = visibility);
