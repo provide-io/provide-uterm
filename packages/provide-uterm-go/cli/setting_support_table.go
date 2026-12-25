@@ -81,7 +81,6 @@ var settingSupports = map[string]settingSupport{
 	"auth.webhook_idp_url":                     applied("the identity webhook"),
 	"auth.webhook_idp_secret":                  applied("what the identity webhook's messages are signed with"),
 	"auth.webhook_idp_timeout_s":               applied("how long the identity webhook may take"),
-	"auth.webhook_idp_on_failure":              applied("what the audit log says when the identity webhook fails, and nobody gets in"),
 	"auth.webhook_idp_require_signed_response": applied("whether the identity webhook has to sign its answer"),
 	"auth.webhook_idp_require_response_nonce":  applied("whether the identity webhook has to repeat the nonce"),
 	"auth.webhook_idp_forward_headers":         applied("which headers the identity webhook is told"),

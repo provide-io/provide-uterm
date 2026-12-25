@@ -80,7 +80,6 @@ type AuthConfig struct {
 	WebhookIDPURL                   *string  `json:"webhook_idp_url" toml:"webhook_idp_url"`
 	WebhookIDPSecret                *string  `json:"webhook_idp_secret" toml:"webhook_idp_secret"`
 	WebhookIDPTimeoutS              float64  `json:"webhook_idp_timeout_s" toml:"webhook_idp_timeout_s"`
-	WebhookIDPOnFailure             string   `json:"webhook_idp_on_failure" toml:"webhook_idp_on_failure"`
 	WebhookIDPRequireSignedResponse bool     `json:"webhook_idp_require_signed_response" toml:"webhook_idp_require_signed_response"`
 	WebhookIDPRequireResponseNonce  bool     `json:"webhook_idp_require_response_nonce" toml:"webhook_idp_require_response_nonce"`
 	WebhookIDPForwardHeaders        []string `json:"webhook_idp_forward_headers" toml:"webhook_idp_forward_headers"`
@@ -111,7 +110,6 @@ func defaultAuthConfig() AuthConfig {
 		IdentityProvider:                "local",
 		DelegateRoles:                   true,
 		WebhookIDPTimeoutS:              2.0,
-		WebhookIDPOnFailure:             "deny",
 		WebhookIDPRequireSignedResponse: true,
 		WebhookIDPForwardHeaders:        []string{},
 		WebhookIDPForwardCookies:        []string{},

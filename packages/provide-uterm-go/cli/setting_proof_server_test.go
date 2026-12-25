@@ -98,7 +98,10 @@ func reaped(given, set document, wanted func(retentionS int) bool, answers [2]an
 
 var serverProofs = map[string]func(*testing.T) proof{
 	"environment": just(proof{
-		given: over(exposed, inAuth(document{"webhook_idp_on_failure": "viewer"})), set: document{"environment": "dev"},
+		given: over(exposed, inAuth(document{
+			"identity_provider": "webhook", "webhook_idp_url": "https://idp.example.test/resolve",
+			"webhook_idp_require_signed_response": false,
+		})), set: document{"environment": "dev"},
 		ask: running, answers: [2]any{notStarted, "running"},
 	}),
 

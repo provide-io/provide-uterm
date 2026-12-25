@@ -37,7 +37,7 @@ var operatorWebhooks = map[string]func(url string, guard *EgressGuard){
 		serverauth.NewWebhookAuthorizationProvider(url, "", 2, guard.Guard).IsAdmin(serverauth.AnonymousPrincipal())
 	},
 	"identity_provider": func(url string, guard *EgressGuard) {
-		idp, _ := serverauth.NewWebhookIdentityProvider(url, serverauth.WebhookIDPOptions{Guard: guard.Guard})
+		idp := serverauth.NewWebhookIdentityProvider(url, serverauth.WebhookIDPOptions{Guard: guard.Guard})
 		_, _ = idp.Authenticate(context.Background(), &serverauth.Request{})
 	},
 	"discovery": func(url string, guard *EgressGuard) {

@@ -174,19 +174,13 @@ func usableJWT(auth *serverconfig.AuthConfig) error {
 // hardened refuses, on a bind others can reach, the settings that are there for
 // development.
 func hardened(cfg *serverconfig.UtermServerConfig) error {
-	switch production := cfg.Environment == "production"; {
+	switch {
 	case cfg.Security.Mode == "dev" && !cfg.Security.DevModeAcknowledged:
 		return refuse("security.mode='dev' on a non-loopback bind ('%s') strips HSTS/CSP/"+
 			"X-Frame-Options, disabling clickjacking/transport/content-injection protection. "+
 			"Use security.mode='strict', or set security.dev_mode_acknowledged=true to "+
 			"intentionally serve the relaxed header set on a routable host.", normalized(cfg.Server.Host))
-	case production && cfg.Auth.WebhookIDPOnFailure == "viewer":
-		return refuse("environment='production' on a non-loopback bind refuses " +
-			"auth.webhook_idp_on_failure='viewer': this fails open to an anonymous " +
-			"viewer principal whenever the webhook IdP errors (timeout, HTTP error, " +
-			"network down). Use auth.webhook_idp_on_failure='deny', or set " +
-			"environment='dev' to intentionally accept the fail-open behaviour.")
-	case production && cfg.Auth.IdentityProvider == "webhook" && !cfg.Auth.WebhookIDPRequireSignedResponse:
+	case cfg.Environment == "production" && cfg.Auth.IdentityProvider == "webhook" && !cfg.Auth.WebhookIDPRequireSignedResponse:
 		return refuse("environment='production' on a non-loopback bind refuses " +
 			"auth.identity_provider='webhook' with auth.webhook_idp_require_signed_response=false: " +
 			"an unsigned IdP response can be forged in transit to mint any principal. Set " +
