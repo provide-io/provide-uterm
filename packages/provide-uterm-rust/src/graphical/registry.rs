@@ -152,12 +152,12 @@ impl Overlay {
         Ok(target)
     }
 
-    /// Refuses to delete a seeded target. One out of scope is reported as any
-    /// other target out of scope is, so its being seeded is not disclosed.
+    /// Refuses to delete a seeded target. One of another tenant's is reported
+    /// as one nobody has: the refusal must not say that it exists.
     pub(super) fn ensure_deletable(&self, scope: &Scope, target_id: &str) -> Result<()> {
         match self.targets.get(target_id) {
             None => Ok(()),
-            Some(target) if !scope.permits(&target.tenant_id) => Err(GraphicalError::forbidden()),
+            Some(target) if !scope.permits(&target.tenant_id) => Err(GraphicalError::not_found()),
             Some(_) => Err(immutable()),
         }
     }
