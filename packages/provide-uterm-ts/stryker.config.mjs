@@ -62,6 +62,7 @@ export default {
     "src/cloudflare/session-messages.ts",
     "src/cloudflare/session-routes.ts",
     "src/cloudflare/session-runtime.ts",
+    "src/cloudflare/tunnel-routes.ts",
     "src/cloudflare/webhook-delivery.ts",
     "src/cloudflare/webhook-routes.ts",
     "src/cloudflare/worker.ts",

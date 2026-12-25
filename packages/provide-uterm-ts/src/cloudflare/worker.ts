@@ -18,6 +18,7 @@ import { API_ROUTE_REGISTRY, type RouteDef } from "../api-routes/index.ts";
 import { dispatchApiRoute, rolesSatisfyRoute } from "./api-dispatch.ts";
 import { type CloudflareConfig, configFromEnv } from "./config.ts";
 import { FLEET_CAPABILITIES } from "./fleet.ts";
+import type { GlobalHandler } from "./global-access.ts";
 import {
   isCrossSite,
   isStateChanging,
@@ -139,8 +140,8 @@ async function apiRoute(request: Request, env: WorkerEnv, config: CloudflareConf
     return jsonResponse({ error: "forbidden" }, 403);
   }
   if (scope === "global") {
-    const handler = FLEET_CAPABILITIES[capability];
-    return handler === undefined ? notFound(path) : await handler({ request, env, config, principal, params });
+    const handler = FLEET_CAPABILITIES[capability] as GlobalHandler;
+    return await handler({ request, env, config, principal, params });
   }
   const sessionId = params.session_id as string;
   const response = await askSession(request, env, sessionId);

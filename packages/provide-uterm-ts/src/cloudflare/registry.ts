@@ -98,7 +98,7 @@ const LIST_REDACT_KEYS: ReadonlySet<string> = new Set([
 ]);
 
 /** One session's key. */
-function sessionKey(workerId: string): string {
+export function sessionKey(workerId: string): string {
   return `${SESSION_KEY_PREFIX}${workerId}`;
 }
 
