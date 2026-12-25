@@ -603,6 +603,28 @@
       "cleaned": {
         "screen": "two"
       }
+    },
+    {
+      "name": "every other line break",
+      "snapshot": {
+        "screen": "a\u000bb\fc\u001cd\u001de\u001efg h i"
+      },
+      "output": "raw",
+      "tail_lines": 4,
+      "cleaned": {
+        "screen": "f\ng\nh\ni"
+      }
+    },
+    {
+      "name": "a trailing vertical tab",
+      "snapshot": {
+        "screen": "one\ntwo\u000b"
+      },
+      "output": "raw",
+      "tail_lines": 1,
+      "cleaned": {
+        "screen": "two"
+      }
     }
   ]
 }

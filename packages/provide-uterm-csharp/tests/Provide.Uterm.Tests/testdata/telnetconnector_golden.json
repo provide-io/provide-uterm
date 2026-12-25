@@ -1101,6 +1101,59 @@
       "connected": true
     },
     {
+      "name": "line breaks that are neither CR nor LF",
+      "config": {
+        "hub_overlay": false
+      },
+      "chunks": [
+        "one\u000btwo\fthree\u001cfour\u001dfive\u001esix\n"
+      ],
+      "messages": [
+        {
+          "type": "term",
+          "data": "one\u000btwo\fthree\u001cfour\u001dfive\u001esix\n",
+          "ts": 1700000000.0
+        },
+        {
+          "type": "snapshot",
+          "screen": "one\u000btwo\fthree\u001cfour\u001dfive\u001esix\n",
+          "cursor": {
+            "x": 3,
+            "y": 5
+          },
+          "cols": 80,
+          "rows": 25,
+          "screen_hash": "dcc3a60ef425b670",
+          "cursor_at_end": true,
+          "has_trailing_space": false,
+          "prompt_detected": {
+            "prompt_id": "telnet_stream"
+          },
+          "ts": 1700000000.0
+        }
+      ],
+      "snapshot": {
+        "type": "snapshot",
+        "screen": "one\u000btwo\fthree\u001cfour\u001dfive\u001esix\n",
+        "cursor": {
+          "x": 3,
+          "y": 5
+        },
+        "cols": 80,
+        "rows": 25,
+        "screen_hash": "dcc3a60ef425b670",
+        "cursor_at_end": true,
+        "has_trailing_space": false,
+        "prompt_detected": {
+          "prompt_id": "telnet_stream"
+        },
+        "ts": 1700000000.0
+      },
+      "analysis": "[telnet session analysis — worker: sess-1]\nhost: 127.0.0.1\nport: 23\ninput_mode: open\npaused: False\nbytes_received: 28\nconnected: True",
+      "sent": [],
+      "connected": true
+    },
+    {
       "name": "more lines than the screen has, with no overlay",
       "config": {
         "hub_overlay": false

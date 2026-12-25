@@ -108,7 +108,11 @@ export function parseTail(contents: string, limit: number): SampleRow[] {
 }
 
 /**
- * Split into lines the way Python's `splitlines` does.
+ * Split into lines the way Python's `bytes.splitlines` does.
+ *
+ * The reference splits the file before decoding it, so only CR, LF and the
+ * pair end a line. `str.splitlines` ends one at U+2028 and others besides,
+ * which would cut a row whose text holds one in two and lose it.
  *
  * The difference that matters: a trailing line break ends the last line
  * rather than starting an empty one, so asking for the last row of a file

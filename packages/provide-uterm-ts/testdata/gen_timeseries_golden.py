@@ -79,6 +79,9 @@ TAILS: list[tuple[str, str, int]] = [
     ("a line that is null", '{"a":1}\nnull\n{"a":2}\n', 10),
     ("a limit of zero", '{"a":1}\n{"a":2}\n', 0),
     ("a negative limit", '{"a":1}\n{"a":2}\n', -5),
+    # The file is read as bytes, whose splitlines ends a line at CR and LF only.
+    ("line breaks only text has", '{"a":"\u2028\u2029\x85"}\n{"a":2}\n', 1),
+    ("a row holding a line break only text has", '{"a":"x\u2028y\u2029z\x85"}\n', 10),
     ("text outside ASCII", '{"a":"h\\u00e9llo"}\n', 10),
 ]
 
