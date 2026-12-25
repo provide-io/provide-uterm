@@ -15,6 +15,7 @@ from unittest.mock import patch
 import pytest
 
 from provide.uterm.pty.connector import PTYConnector
+from provide.uterm.pty.uid_map import UidMapError
 
 _skip_needs_root = pytest.mark.skipif(os.getuid() != 0, reason="requires root or CAP_SETUID")
 
@@ -412,3 +413,14 @@ async def test_flow_resume_allows_polling_again() -> None:
     finally:
         os.close(w)
         os.close(r)
+
+
+@pytest.mark.parametrize(("run_as", "message"), [(0, "privileged"), ("", "no such OS user")])
+async def test_a_falsy_run_as_is_still_a_request_to_change_user(run_as: object, message: str) -> None:
+    """``run_as=0`` names root. Read as "unset" it would run the child as the server's own user."""
+    conn = make_connector("/bin/echo", ["x"], run_as=run_as)
+    with (
+        patch("provide.uterm.pty.connector.os.fork", side_effect=AssertionError("forked")),
+        pytest.raises(UidMapError, match=message),
+    ):
+        await conn.start()

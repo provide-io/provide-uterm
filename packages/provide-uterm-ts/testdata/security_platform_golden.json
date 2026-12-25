@@ -1,0 +1,292 @@
+{
+  "passwd": {
+    "ada": {
+      "gid": 1000,
+      "uid": 1000
+    },
+    "operator": {
+      "gid": 0,
+      "uid": 11
+    },
+    "root": {
+      "gid": 0,
+      "uid": 0
+    }
+  },
+  "pty_spawn": [
+    {
+      "config": {},
+      "error": null,
+      "name": "nobody named",
+      "user": null
+    },
+    {
+      "config": {
+        "run_as": null,
+        "run_as_uid": null
+      },
+      "error": null,
+      "name": "everything null",
+      "user": null
+    },
+    {
+      "config": {
+        "run_as": "ada"
+      },
+      "error": null,
+      "name": "a run-as name",
+      "user": {
+        "gid": 1000,
+        "name": "ada",
+        "uid": 1000
+      }
+    },
+    {
+      "config": {
+        "run_as": 0
+      },
+      "error": "resolving to privileged 0:None is not allowed",
+      "name": "a run-as of integer zero",
+      "user": null
+    },
+    {
+      "config": {
+        "run_as": "0"
+      },
+      "error": "resolving to privileged 0:None is not allowed",
+      "name": "a run-as of the string zero",
+      "user": null
+    },
+    {
+      "config": {
+        "run_as": ""
+      },
+      "error": "no such OS user: ''",
+      "name": "an empty run-as",
+      "user": null
+    },
+    {
+      "config": {
+        "run_as_uid": 0
+      },
+      "error": "resolving to privileged 0:None is not allowed",
+      "name": "a run-as uid of zero",
+      "user": null
+    }
+  ],
+  "uid_map": [
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as_uid": 1000
+      },
+      "error": null,
+      "name": "a uid",
+      "user": {
+        "gid": 1000,
+        "name": "ada",
+        "uid": 1000
+      }
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as_uid": 4294967294
+      },
+      "error": null,
+      "name": "the largest id",
+      "user": {
+        "gid": 4294967294,
+        "name": "4294967294",
+        "uid": 4294967294
+      }
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as_uid": 4294967295
+      },
+      "error": "uid must be an integer from 0 to 4294967294; got 4294967295",
+      "name": "minus one as a u32",
+      "user": null
+    },
+    {
+      "allow_root": true,
+      "arguments": {
+        "run_as_uid": 4294967295
+      },
+      "error": "uid must be an integer from 0 to 4294967294; got 4294967295",
+      "name": "minus one as a u32, root allowed",
+      "user": null
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as_uid": 4294967296
+      },
+      "error": "uid must be an integer from 0 to 4294967294; got 4294967296",
+      "name": "one past u32",
+      "user": null
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as_uid": -1
+      },
+      "error": "uid must be an integer from 0 to 4294967294; got -1",
+      "name": "minus one",
+      "user": null
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as_uid": true
+      },
+      "error": "uid must be an integer from 0 to 4294967294; got True",
+      "name": "a boolean",
+      "user": null
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as_uid": "1000"
+      },
+      "error": "uid must be an integer from 0 to 4294967294; got '1000'",
+      "name": "a string",
+      "user": null
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as_gid": 4294967295,
+        "run_as_uid": 1000
+      },
+      "error": "gid must be an integer from 0 to 4294967294; got 4294967295",
+      "name": "a gid of minus one as a u32",
+      "user": null
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as_gid": -1,
+        "run_as_uid": 1000
+      },
+      "error": "gid must be an integer from 0 to 4294967294; got -1",
+      "name": "a gid of minus one",
+      "user": null
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as": "4294967295"
+      },
+      "error": "uid must be an integer from 0 to 4294967294; got 4294967295",
+      "name": "a spec with minus one as a u32",
+      "user": null
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as": "1000:4294967295"
+      },
+      "error": "gid must be an integer from 0 to 4294967294; got 4294967295",
+      "name": "a spec with a group of minus one as a u32",
+      "user": null
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as": "ada",
+        "run_as_gid": 4294967295
+      },
+      "error": "gid must be an integer from 0 to 4294967294; got 4294967295",
+      "name": "a named user with a group out of range",
+      "user": null
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as_uid": 11
+      },
+      "error": "resolving to privileged 11:0 is not allowed",
+      "name": "a uid whose primary group is root",
+      "user": null
+    },
+    {
+      "allow_root": true,
+      "arguments": {
+        "run_as_uid": 11
+      },
+      "error": null,
+      "name": "a uid whose primary group is root, root allowed",
+      "user": {
+        "gid": 0,
+        "name": "operator",
+        "uid": 11
+      }
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as_gid": 100,
+        "run_as_uid": 11
+      },
+      "error": null,
+      "name": "a uid whose primary group is root, given another",
+      "user": {
+        "gid": 100,
+        "name": "operator",
+        "uid": 11
+      }
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as": "11"
+      },
+      "error": "resolving to privileged 11:0 is not allowed",
+      "name": "a spec naming a uid whose primary group is root",
+      "user": null
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as": "operator"
+      },
+      "error": "resolving to privileged 11:0 is not allowed",
+      "name": "a name whose primary group is root",
+      "user": null
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as": 0
+      },
+      "error": "resolving to privileged 0:None is not allowed",
+      "name": "a run-as of integer zero",
+      "user": null
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as": "0"
+      },
+      "error": "resolving to privileged 0:None is not allowed",
+      "name": "a run-as of the string zero",
+      "user": null
+    },
+    {
+      "allow_root": false,
+      "arguments": {
+        "run_as": 1000
+      },
+      "error": null,
+      "name": "a run-as of an integer uid",
+      "user": {
+        "gid": 1000,
+        "name": "ada",
+        "uid": 1000
+      }
+    }
+  ]
+}

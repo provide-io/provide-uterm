@@ -9,6 +9,10 @@ from dataclasses import dataclass
 
 from provide.uterm.pty._validate import validate_username
 
+# uid_t and gid_t are u32, and the all-ones value is ``(uid_t)-1``: the set*id
+# calls read it as "leave this id alone", so it can never name an account.
+_MAX_ID = 2**32 - 2
+
 
 @dataclass
 class ResolvedUser:
@@ -21,6 +25,11 @@ class ResolvedUser:
 
 class UidMapError(ValueError):
     pass
+
+
+def _check_id(kind: str, value: int) -> None:
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= _MAX_ID:
+        raise UidMapError(f"{kind} must be an integer from 0 to {_MAX_ID}; got {value!r}")
 
 
 class UidMap:
@@ -42,7 +51,7 @@ class UidMap:
         self,
         username: str,
         *,
-        run_as: str | None = None,
+        run_as: str | int | None = None,
         run_as_uid: int | None = None,
         run_as_gid: int | None = None,
     ) -> ResolvedUser:
@@ -51,11 +60,10 @@ class UidMap:
             validate_username(username)
 
         if run_as_uid is not None:
-            self._check_privilege(run_as_uid, run_as_gid)
             return self._from_uid(run_as_uid, run_as_gid)
 
         if run_as is not None:
-            return self._resolve_spec(run_as, run_as_gid=run_as_gid)
+            return self._resolve_spec(str(run_as), run_as_gid=run_as_gid)
 
         spec = self._table.get(username) or self._table.get("*")
         if spec is not None:
@@ -78,6 +86,9 @@ class UidMap:
         )
 
     def _check_privilege(self, uid: int, gid: int | None) -> None:
+        _check_id("uid", uid)
+        if gid is not None:
+            _check_id("gid", gid)
         if self._allow_root:
             return
         if uid == 0 or (gid is not None and gid == 0):
@@ -87,23 +98,25 @@ class UidMap:
         self._check_privilege(uid, gid)
         try:
             pw = pwd.getpwuid(uid)
-            resolved_gid = gid if gid is not None else pw.pw_gid
-            return ResolvedUser(  # nosec B604  # shell= is a dataclass field
-                uid=pw.pw_uid,
-                gid=resolved_gid,
-                home=pw.pw_dir,
-                shell=pw.pw_shell,
-                name=pw.pw_name,
-            )
         except KeyError:
-            resolved_gid = gid if gid is not None else uid
             return ResolvedUser(  # nosec B604  # shell= is a dataclass field
                 uid=uid,
-                gid=resolved_gid,
+                gid=gid if gid is not None else uid,
                 home="/",
                 shell="/bin/sh",
                 name=str(uid),
             )
+        resolved_gid = gid if gid is not None else pw.pw_gid
+        # Again now the group is known: a uid that names no group takes the
+        # account's own, and that may be root's.
+        self._check_privilege(uid, resolved_gid)
+        return ResolvedUser(  # nosec B604  # shell= is a dataclass field
+            uid=pw.pw_uid,
+            gid=resolved_gid,
+            home=pw.pw_dir,
+            shell=pw.pw_shell,
+            name=pw.pw_name,
+        )
 
     def _resolve_spec(self, spec: str, *, run_as_gid: int | None) -> ResolvedUser:
         """Parse: OS-username | "uid" | "uid:gid"."""
@@ -114,9 +127,10 @@ class UidMap:
 
         try:
             uid = int(spec)
-            return self._from_uid(uid, run_as_gid)
         except ValueError:
             pass
+        else:
+            return self._from_uid(uid, run_as_gid)
 
         try:
             pw = pwd.getpwnam(spec)

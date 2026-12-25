@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+#
+# SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+# SPDX-License-Identifier: AGPL-3.0-or-later
+#
+"""Generate the differential golden corpus for whose authority a process gets.
+
+* ``uid_map``: the OS account a request resolves to, against the ``passwd``
+  table recorded beside it. Ids are u32 with ``(uid_t)-1`` excluded, and an
+  account whose own group is root's is refused unless the caller names another
+  group or root is allowed.
+* ``pty_spawn``: what the PTY connector does with the same settings. ``user``
+  is the account the child drops to, ``error`` refuses the start, and both null
+  means the child runs as the server's own user — the outcome reserved for a
+  config that names nobody, and never the reading of a falsy value.
+
+# uv-package: provide-uterm-platform
+
+Usage (from the repository root)::
+
+    uv run --package provide-uterm-platform python \\
+        packages/provide-uterm-ts/testdata/gen_security_platform_golden.py
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from pathlib import Path
+from typing import Any
+from unittest import mock
+
+from provide.uterm.pty import uid_map
+from provide.uterm.pty.connector import PTYConnector
+
+OUT = Path(__file__).with_name("security_platform_golden.json")
+
+# name -> (uid, gid)
+PASSWD: dict[str, tuple[int, int]] = {
+    "root": (0, 0),
+    "ada": (1000, 1000),
+    # An ordinary uid whose primary group is root's, as several Linux
+    # distributions ship it.
+    "operator": (11, 0),
+}
+
+# (name, resolve() arguments beyond an empty username, allow_root)
+UID_CASES: list[tuple[str, dict[str, Any], bool]] = [
+    ("a uid", {"run_as_uid": 1000}, False),
+    ("the largest id", {"run_as_uid": 4294967294}, False),
+    ("minus one as a u32", {"run_as_uid": 4294967295}, False),
+    ("minus one as a u32, root allowed", {"run_as_uid": 4294967295}, True),
+    ("one past u32", {"run_as_uid": 4294967296}, False),
+    ("minus one", {"run_as_uid": -1}, False),
+    ("a boolean", {"run_as_uid": True}, False),
+    ("a string", {"run_as_uid": "1000"}, False),
+    ("a gid of minus one as a u32", {"run_as_uid": 1000, "run_as_gid": 4294967295}, False),
+    ("a gid of minus one", {"run_as_uid": 1000, "run_as_gid": -1}, False),
+    ("a spec with minus one as a u32", {"run_as": "4294967295"}, False),
+    ("a spec with a group of minus one as a u32", {"run_as": "1000:4294967295"}, False),
+    ("a named user with a group out of range", {"run_as": "ada", "run_as_gid": 4294967295}, False),
+    ("a uid whose primary group is root", {"run_as_uid": 11}, False),
+    ("a uid whose primary group is root, root allowed", {"run_as_uid": 11}, True),
+    ("a uid whose primary group is root, given another", {"run_as_uid": 11, "run_as_gid": 100}, False),
+    ("a spec naming a uid whose primary group is root", {"run_as": "11"}, False),
+    ("a name whose primary group is root", {"run_as": "operator"}, False),
+    ("a run-as of integer zero", {"run_as": 0}, False),
+    ("a run-as of the string zero", {"run_as": "0"}, False),
+    ("a run-as of an integer uid", {"run_as": 1000}, False),
+]
+
+SPAWN_CASES: list[tuple[str, dict[str, Any]]] = [
+    ("nobody named", {}),
+    ("everything null", {"run_as": None, "run_as_uid": None}),
+    ("a run-as name", {"run_as": "ada"}),
+    ("a run-as of integer zero", {"run_as": 0}),
+    ("a run-as of the string zero", {"run_as": "0"}),
+    ("an empty run-as", {"run_as": ""}),
+    ("a run-as uid of zero", {"run_as_uid": 0}),
+]
+
+
+class _Entry:
+    def __init__(self, name: str) -> None:
+        self.pw_name = name
+        self.pw_uid, self.pw_gid = PASSWD[name]
+        self.pw_dir = f"/home/{name}"
+        self.pw_shell = "/bin/sh"
+
+
+def _getpwnam(name: str) -> _Entry:
+    return _Entry(name)
+
+
+def _getpwuid(uid: int) -> _Entry:
+    for name, (entry_uid, _gid) in PASSWD.items():
+        if entry_uid == uid:
+            return _Entry(name)
+    raise KeyError(uid)
+
+
+def _user(resolved: uid_map.ResolvedUser) -> dict[str, Any]:
+    return {"uid": resolved.uid, "gid": resolved.gid, "name": resolved.name}
+
+
+def _uid_case(name: str, arguments: dict[str, Any], allow_root: bool) -> dict[str, Any]:
+    record: dict[str, Any] = {"name": name, "arguments": arguments, "allow_root": allow_root}
+    try:
+        resolved = uid_map.UidMap(allow_root=allow_root).resolve("", **arguments)
+    except uid_map.UidMapError as exc:
+        return {**record, "error": str(exc), "user": None}
+    return {**record, "error": None, "user": _user(resolved)}
+
+
+class _ReachedForkError(Exception):
+    """The connector got as far as starting a child."""
+
+
+async def _spawn_case(name: str, config: dict[str, Any]) -> dict[str, Any]:
+    connector = PTYConnector("s", "S", {"command": "/bin/sh", **config})
+    resolved: list[uid_map.ResolvedUser] = []
+    resolve = connector._uid_map.resolve
+
+    def recording(*args: Any, **kwargs: Any) -> uid_map.ResolvedUser:
+        resolved.append(resolve(*args, **kwargs))
+        return resolved[-1]
+
+    record: dict[str, Any] = {"name": name, "config": config, "error": None, "user": None}
+    with (
+        mock.patch.object(connector._uid_map, "resolve", recording),
+        mock.patch.object(os, "fork", side_effect=_ReachedForkError),
+    ):
+        try:
+            await connector.start()
+        except uid_map.UidMapError as exc:
+            record["error"] = str(exc)
+        except _ReachedForkError:
+            record["user"] = _user(resolved[0]) if resolved else None
+    return record
+
+
+def main() -> None:
+    with (
+        mock.patch.object(uid_map.pwd, "getpwnam", _getpwnam),
+        mock.patch.object(uid_map.pwd, "getpwuid", _getpwuid),
+    ):
+        corpus = {
+            "passwd": {name: {"uid": uid, "gid": gid} for name, (uid, gid) in PASSWD.items()},
+            "uid_map": [_uid_case(*case) for case in UID_CASES],
+            "pty_spawn": [asyncio.run(_spawn_case(*case)) for case in SPAWN_CASES],
+        }
+    OUT.write_text(json.dumps(corpus, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    print(f"wrote {OUT}")
+
+
+if __name__ == "__main__":
+    main()
