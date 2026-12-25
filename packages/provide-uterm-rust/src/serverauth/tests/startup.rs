@@ -73,6 +73,26 @@ fn modes() {
     }
 }
 
+/// Without an address it would start and refuse every login.
+#[test]
+fn a_webhook_that_says_who_is_calling_has_an_address() {
+    const URL: &str = "https://idp.example.com/verify";
+    for mode in ["jwt", "dev_token", "webhook"] {
+        for (url, field) in [
+            (None, "auth.webhook_idp_url"),
+            (Some(""), "auth.webhook_idp_url"),
+            (Some(" \t"), "auth.webhook_idp_url"),
+            (Some(URL), "ok"),
+        ] {
+            let mut config = config(mode, "127.0.0.1");
+            config.auth.webhook_idp_url = url.map(str::to_owned);
+            assert_eq!(refused(config.clone()), "ok", "{mode} {url:?}");
+            config.auth.identity_provider = Idp::Webhook;
+            assert_eq!(refused(config), field, "{mode} {url:?}");
+        }
+    }
+}
+
 #[test]
 fn header_mode_needs_trusted_proxies() {
     let acknowledged: Change = |c| c.auth.header_mode_acknowledged = true;
@@ -245,6 +265,7 @@ fn relaxed_settings_stay_on_loopback() {
             |c| {
                 c.auth.identity_provider = Idp::Webhook;
                 c.auth.webhook_idp_require_signed_response = false;
+                c.auth.webhook_idp_url = Some("https://idp.example.com/verify".to_owned());
             },
             "auth.webhook_idp_require_signed_response",
         ),
