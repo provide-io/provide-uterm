@@ -123,7 +123,7 @@ async def _deliver_webhook(
     *,
     _fetch: Any = None,
 ) -> None:
-    """POST *payload* to *url*.
+    """POST *payload* to *url*, and nowhere that sends it on to.
 
     Uses *_fetch* if provided, else ``js.fetch``.
     """
@@ -149,7 +149,7 @@ async def _deliver_webhook(
 
     try:
         await asyncio.wait_for(
-            fetch_fn(url, method="POST", headers=headers, body=body),
+            fetch_fn(url, method="POST", headers=headers, body=body, redirect="manual"),
             timeout=_WEBHOOK_TIMEOUT_S,
         )
     except TimeoutError:
