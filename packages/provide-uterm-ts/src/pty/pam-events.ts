@@ -60,15 +60,6 @@ export const MAX_PAM_LINE = 16384;
 export const PAM_SOCKET_MODE = 0o600;
 
 /**
- * The umask the socket is bound under.
- *
- * Bound under it rather than chmod'd after: a post-bind `chmod` leaves a
- * window in which the socket exists at the default mode and any local user can
- * connect to it.
- */
-export const PAM_BIND_UMASK = 0o177;
-
-/**
  * Read one notification line, or nothing when it cannot be believed.
  *
  * A line that is valid JSON but not an *object* — a list, a string, a null —

@@ -10,9 +10,13 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
 )
+
+// shareSession matches a session id in a path.
+const shareSession = `(?P<session_id>[` + screen.PyWord + `\-]+)`
 
 // shareSessionPatterns are the request paths a tunnel-share cookie may
 // authenticate, each capturing the session_id. Port of _SHARE_SESSION_PATTERNS
@@ -22,10 +26,10 @@ import (
 // share-eligible in either implementation. Any non-matching path yields no
 // session id, so share resolution is skipped and the configured IdP runs.
 var shareSessionPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`^/api/sessions/(?P<session_id>[\w\-]+)(?:/.*)?$`),
-	regexp.MustCompile(`^/app/(?:session|operator|replay|inspect)/(?P<session_id>[\w\-]+)$`),
-	regexp.MustCompile(`^/ws/browser/(?P<session_id>[\w\-]+)/term$`),
-	regexp.MustCompile(`^/worker/(?P<session_id>[\w\-]+)/hijack(?:/.*)?$`),
+	regexp.MustCompile(`^/api/sessions/` + shareSession + `(?:/.*)?$`),
+	regexp.MustCompile(`^/app/(?:session|operator|replay|inspect)/` + shareSession + `$`),
+	regexp.MustCompile(`^/ws/browser/` + shareSession + `/term$`),
+	regexp.MustCompile(`^/worker/` + shareSession + `/hijack(?:/.*)?$`),
 }
 
 // shareSessionIDFor returns the session id a share-eligible path maps to, or ""

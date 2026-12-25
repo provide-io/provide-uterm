@@ -56,7 +56,7 @@ func TestBrowserInputGateForwardsForOwner(t *testing.T) {
 	// bc owns an unexpired dashboard lease (nil ExpiresAt == active).
 	st.HijackOwner = bc
 
-	ts.srv.sendBrowserInput(context.Background(), "w", bc, "ls\n")
+	ts.srv.browserInputGated(context.Background(), "w", bc, map[string]any{"data": "ls\n"})
 	if worker.count() == 0 {
 		t.Fatal("owner input should be forwarded to the worker")
 	}
@@ -68,7 +68,7 @@ func TestBrowserInputGateDropsNonOwner(t *testing.T) {
 	ts, worker, bc, _ := gateFixture(t)
 	// No hijack owner set -> the lease is inactive -> bc cannot send.
 
-	ts.srv.sendBrowserInput(context.Background(), "w", bc, "whoami\n")
+	ts.srv.browserInputGated(context.Background(), "w", bc, map[string]any{"data": "whoami\n"})
 	if worker.count() != 0 {
 		t.Fatal("non-owner input must be dropped, not forwarded")
 	}
@@ -82,7 +82,7 @@ func TestBrowserInputGateDropsExpiredLease(t *testing.T) {
 	expired := -1.0 // strictly less than the real clock's monotonic reading (>= 0)
 	st.HijackOwnerExpiresAt = &expired
 
-	ts.srv.sendBrowserInput(context.Background(), "w", bc, "rm -rf\n")
+	ts.srv.browserInputGated(context.Background(), "w", bc, map[string]any{"data": "rm -rf\n"})
 	if worker.count() != 0 {
 		t.Fatal("expired-lease input must be dropped, not forwarded")
 	}

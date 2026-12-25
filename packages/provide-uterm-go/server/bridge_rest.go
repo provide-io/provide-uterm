@@ -161,6 +161,9 @@ func (s *Server) handleHijackAcquire(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !okAcq {
+		if errKind == "already_hijacked" {
+			s.deps.Hub.Metric("hijack_conflicts_total", 1)
+		}
 		bridgeError(w, http.StatusConflict, acquireErrorMessage(errKind))
 		return
 	}

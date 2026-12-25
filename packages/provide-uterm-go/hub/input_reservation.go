@@ -8,6 +8,8 @@ package hub
 import (
 	"context"
 	"errors"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
 const (
@@ -15,6 +17,7 @@ const (
 	OwnedInputNoWorker      = "no_worker"
 	OwnedInputSendFailed    = "send_failed"
 	OwnedInputUnsupported   = "unsupported"
+	OwnedInputNotOwner      = "not_owner"
 )
 
 var errOwnedInputUnsupported = errors.New("worker transport does not support this input operation")
@@ -47,24 +50,22 @@ type ownedInputClaim struct {
 // worker, delivers msg outside the hub lock, and releases the reservation.
 func (h *TermHub) SendBrowserOwnedInput(
 	ctx context.Context, workerID string, browser BrowserConn, msg map[string]any,
-) (bool, error) {
+) (OwnedInputResult, error) {
 	opCtx, cancel := boundedOperationContext(ctx)
 	defer cancel()
-	result, err := h.sendOwnedInput(opCtx, workerID, msg, ownedInputClaim{browser: browser, source: browser})
-	return result.Sent, err
+	return h.sendOwnedInput(opCtx, workerID, msg, ownedInputClaim{browser: browser, source: browser})
 }
 
 // SendBrowserOwnedInputAtGeneration additionally requires the ownership
 // generation captured before a policy await or approval hold.
 func (h *TermHub) SendBrowserOwnedInputAtGeneration(
 	ctx context.Context, workerID string, browser BrowserConn, generation uint64, msg map[string]any,
-) (bool, error) {
+) (OwnedInputResult, error) {
 	opCtx, cancel := boundedOperationContext(ctx)
 	defer cancel()
-	result, err := h.sendOwnedInput(opCtx, workerID, msg, ownedInputClaim{
+	return h.sendOwnedInput(opCtx, workerID, msg, ownedInputClaim{
 		browser: browser, browserGeneration: &generation, source: browser,
 	})
-	return result.Sent, err
 }
 
 // SendApprovedBrowserInputAtGeneration sends the approved command and then what
@@ -111,6 +112,7 @@ func (h *TermHub) SendApprovedBrowserInputAtGeneration(
 			batch.Total++
 			if sendErr = send(map[string]any{"type": "input", "data": verdict.Command, "ts": h.clock.Wall()}); sendErr == nil {
 				batch.Delivered++
+				h.RecordBrowserInput(opCtx, workerID, verdict.Command)
 			}
 		default:
 			batch.Total++
@@ -135,6 +137,15 @@ func (h *TermHub) SendApprovedBrowserInputAtGeneration(
 		return batch, err
 	}
 	return batch, nil
+}
+
+// maxEventKeys is how much of what was typed an event has, in characters.
+const maxEventKeys = 120
+
+// RecordBrowserInput has the session's events say that a dashboard typed data.
+func (h *TermHub) RecordBrowserInput(ctx context.Context, workerID, data string) {
+	_, _ = h.AppendEventData(ctx, workerID, "input_send",
+		map[string]any{"owner": "dashboard_ws", "keys": screen.FirstChars(data, maxEventKeys)})
 }
 
 // takeHeldInput takes what a parked browser typed. When that is nothing, the
@@ -176,7 +187,7 @@ func (h *TermHub) BrowserInputFence(workerID string, browser BrowserConn) (uint6
 	h.lock.Lock()
 	defer h.lock.Unlock()
 	st := h.registry.Get(workerID)
-	if st == nil || st.WorkerWS == nil || st.HijackPending != nil {
+	if st == nil || st.HijackPending != nil {
 		return 0, false
 	}
 	if _, registered := st.Browsers[browser]; !registered || !h.CanSendInput(st, browser) {
@@ -330,7 +341,7 @@ func (claim ownedInputClaim) invalidReason() string {
 	if claim.restID != "" {
 		return OwnedInputInvalidHijack
 	}
-	return "not_owner"
+	return OwnedInputNotOwner
 }
 
 func waitInputReservation(ctx context.Context, done <-chan struct{}) error {

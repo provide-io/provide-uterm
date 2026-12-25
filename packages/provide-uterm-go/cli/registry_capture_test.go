@@ -124,9 +124,7 @@ func TestPamCaptureSessionStartsThroughRegistry(t *testing.T) {
 
 	writeCaptureFrame(t, capture, 0x01, "captured-hello\n")
 	waitFor(t, "captured output on the screen", func() bool {
-		snap, _ := reg.LastSnapshot(ctx, id)
-		screen, _ := snap["screen"].(string)
-		return strings.Contains(screen, "captured-hello")
+		return strings.Contains(screenOf(reg, id), "captured-hello")
 	})
 
 	cancel()

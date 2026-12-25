@@ -10,6 +10,19 @@ import (
 	"unicode"
 )
 
+// What \w is, for a character class of a Go pattern, where \w itself knows ASCII
+// only.
+const (
+	// PyWord is \w in Python's re: what str.isalnum accepts, and "_".
+	PyWord = `\p{L}\p{N}_`
+
+	// PydanticWord is \w in the pattern of a pydantic model or a FastAPI path
+	// parameter, which is that of Rust's regex: the alphabetic characters, marks,
+	// decimal digits, connecting punctuation and the two joiners.
+	PydanticWord = `\p{L}\p{Nl}\x{24B6}-\x{24E9}\x{1F130}-\x{1F149}\x{1F150}-\x{1F169}\x{1F170}-\x{1F189}` +
+		`\p{M}\p{Nd}\p{Pc}\x{200C}\x{200D}`
+)
+
 // isPySpace reports whether r matches Python's re \s (equivalently
 // str.isspace) for str patterns. That set is Go's unicode.IsSpace plus the
 // information separators U+001C-U+001F (bidirectional classes B/S), which

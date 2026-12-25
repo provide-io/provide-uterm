@@ -274,14 +274,42 @@ func TestBuildEnvInjectsCaptureLibrary(t *testing.T) {
 	}
 }
 
-func TestSpawnPTYEchoFailureReapsChild(t *testing.T) {
-	orig := setNoEcho
-	setNoEcho = func(int) error { return errSeam }
-	t.Cleanup(func() { setNoEcho = orig })
-	child, err := spawnPTY("/bin/sh", []string{"-c", "sleep 30"}, nil, nil, 80, 24)
-	if !errors.Is(err, errSeam) || child != nil {
-		t.Fatalf("spawnPTY = %v, %v; want the echo failure", child, err)
+func TestSpawnPTYWithoutATerminalStartsNothing(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "ran")
+	origOpen, origNoEcho := openPTY, setNoEcho
+	t.Cleanup(func() { openPTY, setNoEcho = origOpen, origNoEcho })
+	for name, fail := range map[string]func(){
+		"none": func() { openPTY = func() (*os.File, *os.File, error) { return nil, nil, errSeam } },
+		"one whose echo stays on": func() {
+			openPTY, setNoEcho = origOpen, func(int) error { return errSeam }
+		},
+	} {
+		fail()
+		child, err := spawnPTY("/usr/bin/touch", []string{marker}, nil, nil, 80, 24)
+		if !errors.Is(err, errSeam) || child != nil {
+			t.Errorf("%s: spawnPTY = %v, %v", name, child, err)
+		}
 	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Error("it ran")
+	}
+}
+
+// What a program wrote stays readable when it has ended, however late the
+// server gets to it. macOS drops it when the terminal is set up only then.
+func TestNothingIsLostOfAProgramThatEndsAtOnce(t *testing.T) {
+	orig := setNoEcho
+	t.Cleanup(func() { setNoEcho = orig })
+	setNoEcho = func(fd int) error {
+		time.Sleep(200 * time.Millisecond) // the server is busy
+		return orig(fd)
+	}
+	c := makeConn(t, "/bin/echo", []string{"hi"}, nil)
+	if err := c.Start(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Stop(t.Context()) }()
+	waitForScreen(t, c, "hi")
 }
 
 func TestSupplementaryGroups(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 	"crypto/md5" //nolint:gosec // non-crypto change-detection hash (matches Python md5)
 	"encoding/hex"
 	"fmt"
+	"os"
 	"runtime"
 )
 
@@ -33,25 +34,36 @@ func (c *PTYConnector) PollMessages() []Frame {
 // and returns a snapshot. Port of PTYConnector.handle_input.
 func (c *PTYConnector) HandleInput(ctx context.Context, data string) []Frame {
 	c.mu.Lock()
-	master := c.master
-	writable := c.connected && master != nil && !c.paused
+	paused := c.paused
 	c.mu.Unlock()
-
-	if writable {
-		// Write outside the lock: a full PTY buffer must not block Stop (which
-		// takes the lock to close master) — that would deadlock.
-		if _, err := master.Write([]byte(data)); err != nil {
-			// The PTY master flips to EIO/EPIPE the instant the child exits.
-			// Mirror readLoop: mark disconnected rather than raising out.
-			c.mu.Lock()
-			c.connected = false
-			c.mu.Unlock()
-		}
+	if !paused {
+		_, _ = c.Write([]byte(data)) // a program that has ended is no error here
 	}
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return []Frame{c.snapshotLocked()}
+}
+
+// Write sends p to the program, paused or not.
+func (c *PTYConnector) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	master := c.master
+	connected := c.connected && master != nil
+	c.mu.Unlock()
+	if !connected {
+		return 0, os.ErrClosed
+	}
+	// Write outside the lock: a full PTY buffer must not block Stop (which
+	// takes the lock to close master) — that would deadlock.
+	n, err := master.Write(p)
+	if err != nil {
+		// The PTY master flips to EIO/EPIPE the instant the child exits.
+		c.mu.Lock()
+		c.connected = false
+		c.mu.Unlock()
+	}
+	return n, err
 }
 
 // HandleControl applies hijack pause/resume/step and flow_pause/flow_resume

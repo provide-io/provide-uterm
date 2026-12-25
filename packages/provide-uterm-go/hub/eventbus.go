@@ -8,6 +8,7 @@ package hub
 import (
 	"fmt"
 	"log/slog"
+	"maps"
 	"regexp"
 	"strconv"
 	"sync"
@@ -15,12 +16,11 @@ import (
 )
 
 // Subscription is a single active event-bus watcher. Port of the Python
-// _Subscription dataclass. Queue carries delivered events; a nil map is the
-// worker-disconnected sentinel.
+// _Subscription dataclass. What was delivered waits here, up to the number and
+// the bytes that the bus allows, until it is taken.
 type Subscription struct {
 	ID         string
 	WorkerID   string
-	Queue      chan map[string]any
 	eventTypes map[string]bool // nil = accept all types
 	pattern    *regexp.Regexp  // nil = no text filter
 
@@ -29,6 +29,12 @@ type Subscription struct {
 	// producers for one worker increment this concurrently. A plain int is a
 	// data race there, which -race reports and which can lose counts.
 	dropped atomic.Int64
+
+	mu          sync.Mutex
+	queue       []queuedEvent
+	queuedBytes int
+	ended       bool          // the sentinel is in, nothing follows it
+	ready       chan struct{} // has a value while the queue has something
 
 	// The bus this subscription came from, for PendingOverride.
 	bus *EventBus
@@ -47,22 +53,25 @@ func (s *Subscription) Pending() int {
 			return n
 		}
 	}
-	return len(s.Queue)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.queue)
 }
 
 // EventBus is the real-time event fanout layer. Port of
 // provide.uterm.server.bridge.hub.event_bus.EventBus.
 //
 // Subscribers open a watch; the hub calls Enqueue (outside the hub lock) to
-// deliver events via non-blocking channel sends. On worker disconnect the hub
+// deliver events, which never waits for a subscriber. On worker disconnect the hub
 // calls CloseWorker to push a nil sentinel and release all that worker's
 // subscribers.
 //
 // Deviation: the Python bus relies on the single event loop; this port guards
-// the subscription registry with a mutex and delivers via buffered channels so
-// it is safe under -race.
+// the subscription registry and each queue with a mutex so it is safe under
+// -race.
 type EventBus struct {
 	maxQueueDepth           int
+	maxQueueBytes           int
 	maxSubscribersPerWorker int
 	maxPatternLength        int
 	maxMatchInputChars      int
@@ -89,10 +98,11 @@ type EventBus struct {
 }
 
 // EventBusOptions configures an [EventBus]. Zero values select the Python
-// defaults (queue depth 500, 100 subscribers/worker, pattern length 512, match
+// defaults (queue depth 500 and 1 MiB, 100 subscribers/worker, pattern length 512, match
 // input 8192).
 type EventBusOptions struct {
 	MaxQueueDepth           int
+	MaxQueueBytes           int // of the compact JSON of what a subscriber has not taken
 	MaxSubscribersPerWorker int
 	MaxPatternLength        int
 	MaxMatchInputChars      int
@@ -110,6 +120,7 @@ func NewEventBus(opts EventBusOptions) *EventBus {
 	}
 	return &EventBus{
 		maxQueueDepth:           pick(opts.MaxQueueDepth, 500),
+		maxQueueBytes:           pick(opts.MaxQueueBytes, 1024*1024),
 		maxSubscribersPerWorker: pick(opts.MaxSubscribersPerWorker, 100),
 		maxPatternLength:        pick(opts.MaxPatternLength, defaultMaxPatternLength),
 		maxMatchInputChars:      pick(opts.MaxMatchInputChars, defaultMaxMatchInputChars),
@@ -131,42 +142,52 @@ func (b *EventBus) Enqueue(workerID string, event map[string]any) {
 	b.mu.Lock()
 	targets := append([]*Subscription(nil), b.subs[workerID]...)
 	b.mu.Unlock()
+	// The limit is the same for everybody: what fits one fits all of them.
+	fit := sync.OnceValues(func() (map[string]any, int) {
+		item := map[string]any{"worker_id": workerID}
+		maps.Copy(item, event)
+		item, size, ok := fitEvent(item, b.maxQueueBytes)
+		if !ok {
+			return nil, 0
+		}
+		return item, size
+	})
 	for _, sub := range targets {
-		b.deliver(sub, workerID, event)
+		if !b.wants(sub, event) {
+			continue
+		}
+		item, size := fit()
+		if item == nil {
+			b.recordDrops(sub, 1)
+			continue
+		}
+		b.deliver(sub, maps.Clone(item), size)
 	}
 }
 
-// deliver filters and enqueues event to a single subscription with ring-buffer
-// (drop-oldest) overflow semantics. Port of _deliver.
-func (b *EventBus) deliver(sub *Subscription, workerID string, event map[string]any) {
+// wants reports whether event passes the filters of sub.
+func (b *EventBus) wants(sub *Subscription, event map[string]any) bool {
 	if sub.eventTypes != nil {
 		t, _ := event["type"].(string)
 		if !sub.eventTypes[t] {
-			return
+			return false
 		}
 	}
-	if sub.pattern != nil && !screenMatches(event, sub.pattern, b.maxMatchInputChars) {
-		return
-	}
-	item := map[string]any{"worker_id": workerID}
-	for k, v := range event {
-		item[k] = v
-	}
-	select {
-	case sub.Queue <- item:
-	default:
-		// Ring-buffer: drop oldest, enqueue new.
-		select {
-		case <-sub.Queue:
-		default:
-		}
-		sub.dropped.Add(1)
+	return sub.pattern == nil || screenMatches(event, sub.pattern, b.maxMatchInputChars)
+}
+
+// deliver enqueues item, of size bytes, with ring-buffer (drop-oldest) overflow
+// semantics. Port of _deliver.
+func (b *EventBus) deliver(sub *Subscription, item map[string]any, size int) {
+	b.recordDrops(sub, sub.put(queuedEvent{event: item, bytes: size}, b.maxQueueDepth, b.maxQueueBytes))
+}
+
+// recordDrops counts n events that sub did not get. Port of _record_drop.
+func (b *EventBus) recordDrops(sub *Subscription, n int) {
+	sub.dropped.Add(int64(n))
+	for range n {
 		if b.onMetric != nil {
 			b.onMetric("event_bus_subscriber_drop_total", 1)
-		}
-		select {
-		case sub.Queue <- item:
-		default:
 		}
 	}
 }
@@ -188,43 +209,15 @@ func extractScreen(event map[string]any) string {
 }
 
 // CloseWorker signals end-of-stream to all subscribers for workerID by pushing
-// a nil sentinel and removing the worker's subscription list. Port of
-// close_worker.
+// a nil sentinel and removing the worker's subscription list. The oldest event
+// makes room for the sentinel if the queue is full. Port of close_worker.
 func (b *EventBus) CloseWorker(workerID string) {
 	b.mu.Lock()
 	subs := b.subs[workerID]
 	delete(b.subs, workerID)
 	b.mu.Unlock()
 	for _, sub := range subs {
-		b.putSentinel(sub)
-	}
-}
-
-// putSentinel puts a nil sentinel into sub's queue, dropping the oldest event
-// to make room if the queue is full so the sentinel is always delivered. Port
-// of _put_sentinel.
-//
-// Deviation: the Python version drops one item then, only as a last resort,
-// clears the queue entirely (a defensive guard against a concurrent refill).
-// This port instead retries send-then-drop in a loop, which delivers the
-// sentinel with the same single drop in the (single-producer) common case and
-// avoids an unreachable clear-everything branch.
-func (b *EventBus) putSentinel(sub *Subscription) {
-	for {
-		select {
-		case sub.Queue <- nil:
-			return
-		default:
-		}
-		// Full: drop the oldest event, account for it, and retry the send.
-		select {
-		case <-sub.Queue:
-			sub.dropped.Add(1)
-			if b.onMetric != nil {
-				b.onMetric("event_bus_subscriber_drop_total", 1)
-			}
-		default:
-		}
+		b.deliver(sub, nil, 0)
 	}
 }
 
@@ -256,7 +249,7 @@ func (b *EventBus) Watch(workerID string, eventTypes []string, pattern *string) 
 	sub := &Subscription{
 		ID:         strconv.FormatUint(b.nextID.Add(1), 16),
 		WorkerID:   workerID,
-		Queue:      make(chan map[string]any, b.maxQueueDepth),
+		ready:      make(chan struct{}, 1),
 		eventTypes: typeSet,
 		pattern:    compiled,
 		bus:        b,

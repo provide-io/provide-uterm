@@ -472,7 +472,7 @@ func TestFanoutControllerClosesEveryPreparedCaptureExactlyOnce(t *testing.T) {
 			closed := map[string]int{}
 			ctrl.openCapture = func(_ *hub.EventBus, workerID string) (*Capture, error) {
 				return &Capture{
-					sub: &hub.Subscription{Queue: make(chan map[string]any)},
+					sub: &hub.Subscription{},
 					remove: func() {
 						mu.Lock()
 						closed[workerID]++

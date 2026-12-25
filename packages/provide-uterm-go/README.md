@@ -112,8 +112,7 @@ setting in it what this server does:
   checked;
 - **warned**: ignoring it is harmless, and the server logs
   `setting_without_effect` with its name: `auth.upstream_proxy_secret`,
-  `tunnel.token_transport`, `governance.external_connectors`,
-  `pam.auto_session`, `pam.auto_session_command`, the `presence`,
+  `tunnel.token_transport`, `governance.external_connectors`, the `presence`,
   `auto_transfer_idle_s` and `keystroke_queue` of a session, and the
   `description` and `is_static` of a graphical target.
 

@@ -32,7 +32,7 @@ func policyServer(t *testing.T, gate hub.OutputPolicyGate) *testServer {
 	t.Helper()
 	return newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
 		deps.Hub = hub.NewTermHub(hub.TermHubConfig{
-			Clock: deps.Clock, OutputPolicyGate: gate, Redactor: hub.RedactFrameFields,
+			Clock: deps.Clock, OutputPolicyGate: gate,
 			OnMetric: deps.Metrics.Inc, Logger: deps.Logger,
 		})
 	})
@@ -88,15 +88,22 @@ func TestSessionSnapshotCorpus(t *testing.T) {
 	for _, row := range snapshotRows(t) {
 		ts := policyServer(t, row.gate())
 		ts.reg.add("w1", "admin1", "public")
-		ts.reg.snapshot = row.Stored
+		worker := &fakeWorkerWS{}
+		if _, err := ts.hub.RegisterWorker(context.Background(), "w1", worker); err != nil {
+			t.Fatal(err)
+		}
+		row.Snapshot["event_seq"] = float64(ts.hub.CommitSnapshot("w1", worker, row.Stored)["event_seq"].(int))
 		rec := ts.do("GET", "/api/sessions/w1/snapshot", "", as("reader", row.Role))
-		if rec.Code != http.StatusOK || !reflect.DeepEqual(decode(t, rec.Body.Bytes()), row.Snapshot) {
+		answer := decode(t, rec.Body.Bytes())
+		for _, freshness := range []string{"snapshot_age_ms", "snapshot_source", "snapshot_requested"} {
+			delete(answer, freshness)
+		}
+		if rec.Code != http.StatusOK || !reflect.DeepEqual(answer, row.Snapshot) {
 			t.Errorf("%s: %d %s", row.Name, rec.Code, rec.Body.String())
 		}
 	}
 	ts := policyServer(t, roleGate{err: errors.New("webhook down")})
-	ts.reg.add("w1", "admin1", "public")
-	ts.reg.snapshot = map[string]any{"type": "snapshot", "screen": "SECRET"}
+	ts.hub.CommitSnapshot("w1", ts.setupWorker(t, "w1"), map[string]any{"type": "snapshot", "screen": "SECRET"})
 	rec := ts.do("GET", "/api/sessions/w1/snapshot", "", adminHeaders())
 	if rec.Code != http.StatusServiceUnavailable || decode(t, rec.Body.Bytes())["detail"] != outputPolicyUnavailable {
 		t.Errorf("policy down: %d %s", rec.Code, rec.Body.String())

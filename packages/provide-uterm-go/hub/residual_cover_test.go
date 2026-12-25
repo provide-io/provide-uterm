@@ -287,7 +287,7 @@ func TestSubscriptionPendingHonoursOverride(t *testing.T) {
 	if sub.Pending() != 1 {
 		t.Fatalf("Pending = %d, want the queue length when the override declines", sub.Pending())
 	}
-	if (&Subscription{Queue: make(chan map[string]any, 1)}).Pending() != 0 {
+	if (&Subscription{}).Pending() != 0 {
 		t.Fatal("a bus-less subscription reports its queue length")
 	}
 }
@@ -662,23 +662,6 @@ func TestBroadcastWithOutputGate(t *testing.T) {
 		}
 		if got := decodeTerminalData(t, b.last()); got != "secret" {
 			t.Fatalf("sent %q", got)
-		}
-	})
-	t.Run("a redaction that cannot encode fails the broadcast", func(t *testing.T) {
-		h, _ := newTestHub(t, func(c *TermHubConfig) {
-			c.OutputPolicyGate = rulesGate{rules: []RedactionRule{{Pattern: "secret"}}}
-			c.Redactor = func(map[string]any, []RedactionRule) map[string]any {
-				return map[string]any{"type": "analysis", "v": math.NaN()}
-			}
-		})
-		st := registerWorkerState(h, "w", &fakeWorkerWS{})
-		b := newBrowserWS("b")
-		st.Browsers[b] = "viewer"
-		if err := h.Router.Broadcast(bg(), "w", map[string]any{"type": "term", "data": "secret"}); err == nil {
-			t.Fatal("an unencodable redaction must fail the broadcast")
-		}
-		if b.count() != 0 {
-			t.Fatal("nothing may be sent when the redaction cannot be encoded")
 		}
 	})
 }

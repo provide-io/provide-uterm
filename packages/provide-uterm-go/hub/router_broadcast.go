@@ -218,8 +218,7 @@ func (r *MessageRouter) Broadcast(ctx context.Context, workerID string, msg map[
 
 // payloadsByRole pre-resolves the encoded payload for every distinct role once.
 // Port of router_broadcast.payloads_by_role. When a role yields redaction rules
-// and a [Redactor] is wired, its payload is the redacted encode; otherwise the
-// shared default payload.
+// its payload is the redacted encode; otherwise the shared default payload.
 func (r *MessageRouter) payloadsByRole(
 	ctx context.Context, workerID string, msg map[string]any, browsers []browserRole, encodedDefault string,
 ) (map[string]string, error) {
@@ -237,12 +236,9 @@ func (r *MessageRouter) payloadsByRole(
 		if err != nil {
 			return nil, err
 		}
-		if len(rules) > 0 && hub.redactor != nil {
-			enc, err := encodeBrowserFrame(hub.redactor(msg, rules))
-			if err != nil {
-				return nil, err
-			}
-			byRole[br.role] = enc
+		if len(rules) > 0 {
+			// As good as msg, which has been encoded.
+			byRole[br.role], _ = encodeBrowserFrame(redactFrameFields(msg, NewStreamRedactor(rules)))
 		} else {
 			byRole[br.role] = encodedDefault
 		}

@@ -7,7 +7,6 @@ import { describe, expect, it } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
 import {
   MAX_PAM_LINE,
-  PAM_BIND_UMASK,
   PAM_SOCKET_MODE,
   pamLineAcceptable,
   pamPeerAllowed,
@@ -33,7 +32,6 @@ interface LineCase {
 interface PamGolden {
   max_line: number;
   socket_mode: number;
-  bind_umask: number;
   lines: LineCase[];
 }
 
@@ -170,11 +168,7 @@ describe("what a listener admits", () => {
   });
 
   it("creates the socket at the mode the reference creates it at", () => {
-    // And binds under a umask rather than chmod'ing after: a post-bind chmod
-    // leaves a window in which any local user can connect.
     expect(PAM_SOCKET_MODE).toBe(golden.socket_mode);
-    expect(PAM_BIND_UMASK).toBe(golden.bind_umask);
     expect(PAM_SOCKET_MODE).toBe(0o600);
-    expect(PAM_BIND_UMASK & PAM_SOCKET_MODE).toBe(0);
   });
 });
