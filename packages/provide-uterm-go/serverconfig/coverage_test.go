@@ -66,7 +66,6 @@ func TestValidateAuthBranches(t *testing.T) {
 		want string
 	}{
 		{func(a *AuthConfig) { a.IdentityProvider = "bogus" }, "identity_provider"},
-		{func(a *AuthConfig) { a.WebhookIDPOnFailure = "bogus" }, "webhook_idp_on_failure"},
 		{func(a *AuthConfig) { a.RequireUpstreamProxySecret = true }, "upstream_proxy_secret is required"}, // pragma: allowlist secret
 		{func(a *AuthConfig) { a.WebhookIDPURL = sp("http://evil.com/x") }, "must use https://"},
 		{func(a *AuthConfig) { a.JWTJWKSURL = sp("http://evil.com/x") }, "must use https://"},

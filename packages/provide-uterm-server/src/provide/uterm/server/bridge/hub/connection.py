@@ -49,6 +49,7 @@ keeps serialising against the same object the rest of the hub uses.
 from __future__ import annotations
 
 import asyncio
+import itertools
 import secrets
 import time
 from collections import deque
@@ -71,6 +72,15 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 tracer = get_tracer(__name__)
+
+#: The order in which the connections of workers arrive. A route takes a number
+#: before it answers the upgrade, for the answer may take longer than the worker
+#: waits: it comes back, and its older connection is registered after the newer.
+worker_arrivals = itertools.count(1)
+
+
+class WorkerReplacedError(Exception):
+    """A newer connection of the worker stands; the older one is not to displace it."""
 
 
 class ConnectionManager:
@@ -147,14 +157,22 @@ class ConnectionManager:
 
     # -- Worker connection lifecycle ------------------------------------
 
-    async def register_worker(self, worker_id: str, ws: WebSocket, *, is_tunnel_worker: bool = False) -> bool:
+    async def register_worker(
+        self, worker_id: str, ws: WebSocket, *, is_tunnel_worker: bool = False, arrival: int | None = None
+    ) -> bool:
         """Register *ws* as the active worker for *worker_id*.
 
         Clears any stale hijack state from a previous crashed worker session.
         Returns ``True`` if a previous hijack was active (caller should broadcast
         a cleared-hijack notification), ``False`` otherwise.
+
+        *arrival* is the number that the connection took from
+        :data:`worker_arrivals`; without one it arrives now. Raises
+        :class:`WorkerReplacedError` when one that arrived later stands.
         """
         hub = self._hub
+        if arrival is None:
+            arrival = next(worker_arrivals)
         with tracer.start_as_current_span("uterm.worker.register", attributes={"worker_id": worker_id}):
             while True:
                 async with hub._lock:
@@ -164,7 +182,7 @@ class ConnectionManager:
                             from fastapi import WebSocketException
 
                             raise WebSocketException(code=1008, reason="worker capacity exceeded")
-                        state = WorkerTermState(worker_ws=ws, is_tunnel_worker=is_tunnel_worker)
+                        state = WorkerTermState(worker_ws=ws, is_tunnel_worker=is_tunnel_worker, worker_arrival=arrival)
                         state.events = deque(state.events, maxlen=hub._event_deque_maxlen)
                         state.ownership_generation = 1
                         hub.registry._workers[worker_id] = state
@@ -176,6 +194,8 @@ class ConnectionManager:
                         st = hub.registry.get(worker_id)
                         if st is not state:
                             continue
+                        if st.worker_ws is not None and arrival < st.worker_arrival:
+                            raise WorkerReplacedError(worker_id)
                         st.events = deque(st.events, maxlen=hub._event_deque_maxlen)
                         _now_mono = time.monotonic()
                         _expired = st.hijack_session is not None and st.hijack_session.lease_expires_at <= _now_mono
@@ -187,6 +207,7 @@ class ConnectionManager:
                             st.hijack_owner = None
                             st.hijack_owner_expires_at = None
                         st.worker_ws = ws
+                        st.worker_arrival = arrival
                         st.is_tunnel_worker = is_tunnel_worker
                         if changed_epoch:
                             st.ownership_generation += 1

@@ -78,7 +78,9 @@ func (c *CaptureConnector) Reconfigure(config map[string]any) (applied bool, err
 	if set.socketPath != c.socketPath || set.socketMode != c.socketMode {
 		return false, nil
 	}
-	if set.stdinSocketPath != c.stdinSocketPath {
+	// Compared with what the last config said: the path in use may be an announced
+	// one, which a config that never named a path keeps.
+	if set.stdinSocketPath != c.configStdinSocketPath {
 		// A path named here wins over any the producer announces, and one that
 		// is cleared lets it announce one again.
 		c.configStdinSocketPath = set.stdinSocketPath

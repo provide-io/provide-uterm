@@ -40,15 +40,16 @@ const WITH_HOST: [&str; 26] = [
 /// `url` with its userinfo, query and fragment masked, which is where the
 /// credentials of an endpoint are.
 ///
-/// The parts are those of Python's `urlsplit`. A URL that cannot be read is
-/// masked whole: a password with a `/` in it, for instance, ends up where the
-/// port is looked for.
+/// The parts are those of Python's `urlsplit`. Masked whole is a URL of which
+/// that cannot be said: one that cannot be read, and one with an `@` after the
+/// host. There, a user name or a password with a `/`, `?` or `#` in it ended the
+/// host early, and what looks like host, port and path is part of it.
 pub(crate) fn display_url(url: &str) -> String {
     shown(url, true).unwrap_or_else(|| MASK.to_owned())
 }
 
-/// `url` without its userinfo, query and fragment. One that cannot be read is
-/// masked whole.
+/// `url` without its userinfo, query and fragment, or masked whole as by
+/// [`display_url`].
 pub(crate) fn bare_url(url: &str) -> String {
     shown(url, false).unwrap_or_else(|| MASK.to_owned())
 }
@@ -60,13 +61,25 @@ fn shown(url: &str, marked: bool) -> Option<String> {
     let (scheme, rest) = split_scheme(&url);
     let (rest, fragment) = rest.split_once('#').unwrap_or((rest, ""));
     let (rest, query) = rest.split_once('?').unwrap_or((rest, ""));
+    let (netloc, path) = match rest.strip_prefix("//") {
+        Some(rest) => {
+            let (netloc, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+            (Some(netloc), path)
+        }
+        None => (None, rest),
+    };
+    if [path, query, fragment]
+        .iter()
+        .any(|part| part.contains('@'))
+    {
+        return None;
+    }
     let mut out = String::new();
     if !scheme.is_empty() {
         out.push_str(&scheme);
         out.push(':');
     }
-    if let Some(rest) = rest.strip_prefix("//") {
-        let (netloc, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    if let Some(netloc) = netloc {
         let (userinfo, place) = match netloc.rsplit_once('@') {
             Some((userinfo, place)) => (Some(userinfo), place),
             None => (None, netloc),
@@ -81,14 +94,13 @@ fn shown(url: &str, marked: bool) -> Option<String> {
             out.push_str("***@");
         }
         out.push_str(place);
-        out.push_str(path);
     } else {
-        let is_rooted = rest.is_empty() || rest.starts_with('/');
+        let is_rooted = path.is_empty() || path.starts_with('/');
         if is_rooted && WITH_HOST.contains(&scheme.as_str()) {
             out.push_str("//");
         }
-        out.push_str(rest);
     }
+    out.push_str(path);
     for (mark, secret) in [('?', query), ('#', fragment)] {
         if marked && !secret.is_empty() {
             out.push(mark);
@@ -158,7 +170,7 @@ mod tests {
         let corpus = std::fs::read_to_string(corpus).unwrap();
         let corpus: Value = serde_json::from_str(&corpus).unwrap();
         let cases = corpus["shown_urls"].as_array().unwrap();
-        assert_eq!(cases.len(), 12);
+        assert_eq!(cases.len(), 21);
         for case in cases {
             let shown = display_url(case["url"].as_str().unwrap());
             assert_eq!(case["shown"], shown, "{case}");
@@ -174,7 +186,7 @@ mod tests {
         let corpus = std::fs::read_to_string(corpus).unwrap();
         let corpus: Value = serde_json::from_str(&corpus).unwrap();
         let cases = corpus["shown_urls"].as_array().unwrap();
-        assert_eq!(cases.len(), 10);
+        assert_eq!(cases.len(), 15);
         for case in cases {
             let shown = bare_url(case["url"].as_str().unwrap());
             let message = format!("Failed to connect to {shown}");
@@ -191,12 +203,15 @@ mod tests {
             ("nonsense?key=s", "nonsense?***"),
             ("HTTPS://H.example", "https://H.example"),
             (" \u{1}https://h\n/x\t", "https://h/x"),
-            ("1http://u:p@h/", "1http://u:p@h/"),
+            ("1http://u:p@h/", "***"),
             ("https:/hook", "https:///hook"),
             ("https:hook", "https:hook"),
             ("https:", "https://"),
             ("https:///hook", "https:///hook"),
-            ("mailto:a@b", "mailto:a@b"),
+            ("mailto:a@b", "***"),
+            ("mailto:a", "mailto:a"),
+            ("//h/x?a@b", "***"),
+            ("//h/x#a@b", "***"),
             ("x:///y", "x:/y"),
             ("//u@h/x", "//***@h/x"),
             ("//h/x", "//h/x"),
@@ -231,11 +246,9 @@ mod tests {
             before in "(https?|wss?)://[a-z:%]{0,4}",
             after in "[a-z0-9:@/?#%\\[\\].\u{ff20}]{0,16}",
         ) {
-            // Whatever comes between them, an `@` ahead of the path makes a
-            // userinfo of what is before it.
+            // Wherever it comes, an `@` may end a userinfo.
             let shown = display_url(&format!("{before}hunter2{after}"));
-            let netloc = after.split(['/', '?', '#']).next().unwrap();
-            prop_assert!(!netloc.contains('@') || !shown.contains("hunter2"), "{shown}");
+            prop_assert!(!after.contains('@') || !shown.contains("hunter2"), "{shown}");
             let bare = bare_url(&format!("{before}{after}?hunter2"));
             prop_assert!(!bare.contains("hunter2") && !bare.contains(['?', '#']), "{bare}");
         }

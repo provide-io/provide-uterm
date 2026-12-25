@@ -37,7 +37,7 @@ var operatorWebhooks = map[string]func(url string, guard *EgressGuard){
 		serverauth.NewWebhookAuthorizationProvider(url, "", 2, guard.Guard).IsAdmin(serverauth.AnonymousPrincipal())
 	},
 	"identity_provider": func(url string, guard *EgressGuard) {
-		idp, _ := serverauth.NewWebhookIdentityProvider(url, serverauth.WebhookIDPOptions{Guard: guard.Guard})
+		idp := serverauth.NewWebhookIdentityProvider(url, serverauth.WebhookIDPOptions{Guard: guard.Guard})
 		_, _ = idp.Authenticate(context.Background(), &serverauth.Request{})
 	},
 	"discovery": func(url string, guard *EgressGuard) {
@@ -65,7 +65,9 @@ var operatorWebhooks = map[string]func(url string, guard *EgressGuard){
 	"telemetry": func(url string, guard *EgressGuard) {
 		cfg := serverconfig.DefaultServerConfig()
 		cfg.Governance.TelemetryWebhookURL = &url
-		_ = NewTelemetryWebhook(cfg, guard.Guard, nil, quietLogger()).Emit(context.Background(), hub.TelemetryEvent{})
+		telemetry := NewTelemetryWebhook(cfg, guard.Guard, nil, quietLogger())
+		_ = telemetry.Emit(context.Background(), hub.TelemetryEvent{})
+		telemetry.Drain()
 	},
 	"pam_owner": func(url string, guard *EgressGuard) {
 		pi := NewPamIntegration(ownerHookAt(url), newFakeRegistry(), guard, quietLogger())

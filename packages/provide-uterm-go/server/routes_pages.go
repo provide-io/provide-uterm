@@ -26,10 +26,7 @@ import (
 func (s *Server) registerPageRoutes(mux *routetable.Table) {
 	s.ui = newUIManifests(s.deps.FrontendDir)
 
-	app := strings.TrimRight(s.cfg.UI.AppPath, "/")
-	if app == "" {
-		app = "/app"
-	}
+	app := s.cfg.UI.PagesPrefix()
 	mux.HandleFunc("GET "+app+"/{$}", s.authenticated(s.handleDashboardPage))
 	mux.HandleFunc("GET "+app+"/connect", s.authenticated(s.handleConnectPage))
 	mux.HandleFunc("GET "+app+"/session/{session_id}", s.authenticated(s.handleSessionPage))
@@ -114,13 +111,13 @@ func (s *Server) handleDashboardPage(w http.ResponseWriter, r *http.Request) {
 	cdn := cdnFromUI(s.cfg.UI)
 	// Cookies are response headers — set them before writing the body/status.
 	s.setPageCookies(w, r, principalOf(r).Name(), "operator", isSecureRequest(r))
-	writePage(w, s.ui.operatorDashboardHTML(s.cfg.Server.Title, s.cfg.UI.AppPath, s.cfg.UI.AssetsPath, cdn))
+	writePage(w, s.ui.operatorDashboardHTML(s.cfg.Server.Title, s.cfg.UI.PagesPrefix(), s.cfg.UI.AssetsPath, cdn))
 }
 
 func (s *Server) handleConnectPage(w http.ResponseWriter, r *http.Request) {
 	cdn := cdnFromUI(s.cfg.UI)
 	s.setPageCookies(w, r, principalOf(r).Name(), "operator", isSecureRequest(r))
-	writePage(w, s.ui.connectPageHTML(s.cfg.Server.Title, s.cfg.UI.AssetsPath, s.cfg.UI.AppPath, cdn))
+	writePage(w, s.ui.connectPageHTML(s.cfg.Server.Title, s.cfg.UI.AssetsPath, s.cfg.UI.PagesPrefix(), cdn))
 }
 
 func (s *Server) handleSessionPage(w http.ResponseWriter, r *http.Request) {
@@ -130,7 +127,7 @@ func (s *Server) handleSessionPage(w http.ResponseWriter, r *http.Request) {
 	}
 	cdn := cdnFromUI(s.cfg.UI)
 	s.setPageCookies(w, r, principalOf(r).Name(), "user", isSecureRequest(r))
-	writePage(w, s.ui.sessionPageHTML(def.DisplayName, s.cfg.UI.AssetsPath, id, false, s.cfg.UI.AppPath, sharePageRole(principalOf(r)), cdn))
+	writePage(w, s.ui.sessionPageHTML(def.DisplayName, s.cfg.UI.AssetsPath, id, false, s.cfg.UI.PagesPrefix(), sharePageRole(principalOf(r)), cdn))
 }
 
 func (s *Server) handleOperatorPage(w http.ResponseWriter, r *http.Request) {
@@ -140,7 +137,7 @@ func (s *Server) handleOperatorPage(w http.ResponseWriter, r *http.Request) {
 	}
 	cdn := cdnFromUI(s.cfg.UI)
 	s.setPageCookies(w, r, principalOf(r).Name(), "operator", isSecureRequest(r))
-	writePage(w, s.ui.sessionPageHTML(def.DisplayName, s.cfg.UI.AssetsPath, id, true, s.cfg.UI.AppPath, sharePageRole(principalOf(r)), cdn))
+	writePage(w, s.ui.sessionPageHTML(def.DisplayName, s.cfg.UI.AssetsPath, id, true, s.cfg.UI.PagesPrefix(), sharePageRole(principalOf(r)), cdn))
 }
 
 func (s *Server) handleReplayPage(w http.ResponseWriter, r *http.Request) {
@@ -150,7 +147,7 @@ func (s *Server) handleReplayPage(w http.ResponseWriter, r *http.Request) {
 	}
 	cdn := cdnFromUI(s.cfg.UI)
 	s.setPageCookies(w, r, principalOf(r).Name(), "operator", isSecureRequest(r))
-	writePage(w, s.ui.replayPageHTML(def.DisplayName, s.cfg.UI.AssetsPath, id, s.cfg.UI.AppPath, sharePageRole(principalOf(r)), cdn))
+	writePage(w, s.ui.replayPageHTML(def.DisplayName, s.cfg.UI.AssetsPath, id, s.cfg.UI.PagesPrefix(), sharePageRole(principalOf(r)), cdn))
 }
 
 func (s *Server) handleInspectPage(w http.ResponseWriter, r *http.Request) {
@@ -160,5 +157,5 @@ func (s *Server) handleInspectPage(w http.ResponseWriter, r *http.Request) {
 	}
 	cdn := cdnFromUI(s.cfg.UI)
 	s.setPageCookies(w, r, principalOf(r).Name(), "operator", isSecureRequest(r))
-	writePage(w, s.ui.inspectPageHTML(def.DisplayName, s.cfg.UI.AssetsPath, id, s.cfg.UI.AppPath, sharePageRole(principalOf(r)), cdn))
+	writePage(w, s.ui.inspectPageHTML(def.DisplayName, s.cfg.UI.AssetsPath, id, s.cfg.UI.PagesPrefix(), sharePageRole(principalOf(r)), cdn))
 }

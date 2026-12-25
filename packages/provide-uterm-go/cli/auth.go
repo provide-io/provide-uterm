@@ -51,10 +51,9 @@ func buildAuthenticator(
 			secret = *cfg.Auth.WebhookIDPSecret
 		}
 		requireSigned := cfg.Auth.WebhookIDPRequireSignedResponse
-		wh, werr := serverauth.NewWebhookIdentityProvider(*cfg.Auth.WebhookIDPURL, serverauth.WebhookIDPOptions{
+		wh := serverauth.NewWebhookIdentityProvider(*cfg.Auth.WebhookIDPURL, serverauth.WebhookIDPOptions{
 			Secret:                secret,
 			TimeoutS:              cfg.Auth.WebhookIDPTimeoutS,
-			OnFailure:             cfg.Auth.WebhookIDPOnFailure,
 			RequireSignedResponse: &requireSigned,
 			ForwardHeaders:        webhookForwardHeaders(cfg),
 			ForwardCookies:        webhookForwardCookies(cfg),
@@ -64,9 +63,6 @@ func buildAuthenticator(
 				trail.Record(audit.Event{Action: action, Detail: detail})
 			},
 		})
-		if werr != nil {
-			return nil, "", werr
-		}
 		return wh, devToken, nil
 	}
 

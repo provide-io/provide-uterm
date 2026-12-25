@@ -326,4 +326,18 @@ impl WebhookManager for WebhookRegistry {
             None => false,
         }
     }
+
+    async fn forget_session(&self, session_id: &str) {
+        let gone: Vec<Entry> = {
+            let mut entries = lock(&self.entries);
+            let all = std::mem::take(&mut *entries);
+            let (gone, kept) = all
+                .into_iter()
+                .partition(|(_, entry)| entry.session_id == session_id);
+            *entries = kept;
+            let gone: IndexMap<String, Entry> = gone;
+            gone.into_values().collect()
+        };
+        futures_util::future::join_all(gone.into_iter().map(end)).await;
+    }
 }

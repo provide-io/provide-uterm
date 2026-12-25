@@ -53,8 +53,8 @@ fn guards() {
     let golden = load("provide-uterm-ts/testdata/ptyguards_golden.json");
     let checks: [(&str, usize, Check); 4] = [
         ("commands", 11, validate_command),
-        ("usernames", 12, validate_username),
-        ("services", 8, validate_service_name),
+        ("usernames", 13, validate_username),
+        ("services", 9, validate_service_name),
         ("socket_paths", 5, validate_socket_path),
     ];
     for (key, count, check) in checks {

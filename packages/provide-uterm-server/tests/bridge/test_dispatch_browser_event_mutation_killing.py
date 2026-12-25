@@ -45,6 +45,7 @@ from typing import Any
 import pytest
 
 from provide.uterm.control_channel import DataChunk, encode_control_frame
+from provide.uterm.server.bridge.fanout import _routes as fanout_routes
 from provide.uterm.server.bridge.fanout._models import FanOutResult, SessionFanOutResult
 from provide.uterm.server.bridge.frames import make_error_frame
 from provide.uterm.server.bridge.routes import browser_handlers, websockets_browser
@@ -663,6 +664,22 @@ async def test_fanout_send_reaches_the_controller_and_sends_the_exact_result_fra
     assert ctrl.send_calls == [("group-in", "data-in", principal)]
     assert ws.sent == [_expected_fanout_frame(result_obj)]
     assert hbm_recorder.calls == []
+
+
+async def test_fanout_send_is_in_the_audit_log(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With the record of the same send over HTTP: who, where to, and what without its secrets."""
+    audited: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+    monkeypatch.setattr(fanout_routes, "audit_event", lambda *args, **kwargs: audited.append((args, kwargs)))
+    principal = SimpleNamespace(subject_id="admin-1")
+    command = "mysql --password=hunter2 prod\r"
+    ctrl = _FanOutCtrl(group_id="g", subj="admin-1", data=command, group=object(), result=_fanout_result())
+    hub = _Hub()
+    hub.fan_out_controller = ctrl
+    ws = _fanout_ws(principal, _Authz(admin_of=principal, ret=True))
+    _patch_hbm(monkeypatch, (), None)
+    await _dispatch(hub, ws, SimpleNamespace(control={"type": "fanout_send", "group_id": "g", "data": command}))
+    detail = {"group_id": "g", "send_id": "send-out", "command": "mysql --[PASSWORD_REDACTED] prod\r"}
+    assert audited == [(("fanout.send",), {"principal": "admin-1", "detail": detail})]
 
 
 async def test_fanout_send_defaults_missing_group_id_and_data_to_empty_strings(

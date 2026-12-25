@@ -108,14 +108,16 @@ func TestCaptureStartLeavesALiveSocketToItsServer(t *testing.T) {
 	}
 }
 
-// A socket that does not say it is stale (this user may not even connect to
-// it) is left alone too.
+// A socket that does not say it is stale is left alone too: this one is for
+// datagrams, and refuses a connection for that alone. File modes would stop nobody
+// who runs the tests as root.
 func TestCaptureStartLeavesASocketThatWillNotSay(t *testing.T) {
 	path := shortSocketPath(t)
-	leaveStaleSocket(t, path)
-	if err := os.Chmod(path, 0); err != nil {
+	other, err := net.ListenUnixgram("unixgram", &net.UnixAddr{Name: path, Net: "unixgram"})
+	if err != nil {
 		t.Fatal(err)
 	}
+	defer func() { _ = other.Close() }()
 	s, _ := NewCaptureSocket(path)
 	if err := s.Start(); err == nil {
 		_ = s.Stop()

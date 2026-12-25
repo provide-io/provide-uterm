@@ -38,7 +38,7 @@ struct Service {
 
 impl Service {
     async fn deliver(&self, headers: HeaderMap, body: Vec<u8>) -> Result<(), WebhookError> {
-        self.http.post(&self.url, headers, body).await.map(drop)
+        self.http.tell(&self.url, headers, body).await
     }
 
     /// Delivers one event after the other, in the order they happened.

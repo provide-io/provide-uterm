@@ -437,21 +437,16 @@ func TestShellScriptsAndCSS(t *testing.T) {
 	}
 }
 
-// TestPageRoutesPathFallbacks covers the empty AppPath / AssetsPath defaults in
-// registerPageRoutes.
-func TestPageRoutesPathFallbacks(t *testing.T) {
+// The frontend's files are under /_terminal where nothing says where.
+func TestAssetsPathFallback(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "x.js"), []byte("//x"), 0o600); err != nil {
 		t.Fatalf("write: %v", err)
 	}
 	ts := newTestServer(t, func(cfg *serverconfig.UtermServerConfig, deps *Deps) {
-		cfg.UI.AppPath = ""
 		cfg.UI.AssetsPath = ""
 		deps.FrontendDir = dir
 	})
-	if rec := ts.do("GET", "/app/", "", adminHeaders()); rec.Code != http.StatusOK {
-		t.Fatalf("default app path: %d", rec.Code)
-	}
 	if rec := ts.do("GET", "/_terminal/x.js", "", adminHeaders()); rec.Code != http.StatusOK {
 		t.Fatalf("default assets path: %d", rec.Code)
 	}

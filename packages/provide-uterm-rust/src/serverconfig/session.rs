@@ -144,19 +144,19 @@ fn check_session_id(value: &str) -> Result<String, ErrorDetail> {
             "session_id is required for each [[sessions]] entry",
         ));
     }
-    if !SESSION_ID.as_ref().is_some_and(|regex| regex.is_match(id)) {
-        return Err(ErrorDetail::value(format!(
-            "session_id must match ^[\\w\\-]+$, got: {}",
-            str_repr(id)
-        )));
-    }
-    if id.len() > MAX_SESSION_ID_BYTES {
-        return Err(ErrorDetail::value(format!(
-            "session_id must be at most {MAX_SESSION_ID_BYTES} bytes (UTF-8), got: {}",
-            str_repr(id)
-        )));
-    }
-    Ok(id.to_owned())
+    session_id_fault(id).map_or_else(|| Ok(id.to_owned()), |fault| Err(ErrorDetail::value(fault)))
+}
+
+/// Why no session can have this id, blanks around it included.
+pub(crate) fn session_id_fault(id: &str) -> Option<String> {
+    let rule = if !SESSION_ID.as_ref().is_some_and(|regex| regex.is_match(id)) {
+        "match ^[\\w\\-]+$".to_owned()
+    } else if id.len() > MAX_SESSION_ID_BYTES {
+        format!("be at most {MAX_SESSION_ID_BYTES} bytes (UTF-8)")
+    } else {
+        return None;
+    };
+    Some(format!("session_id must {rule}, got: {}", str_repr(id)))
 }
 
 /// Every setting of the session, which decides what is a connector's.

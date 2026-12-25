@@ -160,18 +160,6 @@ func (r *SessionRegistryImpl) syncHubInputMode(ctx context.Context, id, mode str
 	_, _, _ = h.SetInputMode(ctx, id, mode)
 }
 
-// tellHubInputMode is syncHubInputMode without the release: the hub refuses to
-// open a session that somebody holds, and an update of its definition takes no
-// lease from anybody.
-func (r *SessionRegistryImpl) tellHubInputMode(ctx context.Context, id, mode string) {
-	r.mu.Lock()
-	h := r.hub
-	r.mu.Unlock()
-	if h != nil {
-		_, _, _ = h.SetInputMode(ctx, id, mode)
-	}
-}
-
 // WorkersAttached reports whether every auto_start session has both come up and
 // attached itself to the hub — the sense in which a server is ready to be asked
 // for a lease. A registry with no hub link reports on the connectors alone.

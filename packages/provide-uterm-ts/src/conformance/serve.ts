@@ -33,13 +33,17 @@ import { parseFlags } from "./flags.ts";
 /**
  * What this server offers, in the vocabulary scenarios require things in.
  *
- * Empty, and accurately so. The protocol's names are about the hijack
- * surfaces — `hijack.rest`, `hijack.ws` — and this server serves the read half
- * of the session API and the health probes. Claiming one of them would make a
- * scenario that requires it run against a server that cannot answer it, and
- * the cell would fail for the wrong reason.
+ * Without `fanout.rest.strict`: the fan-out routes are not mounted, and a
+ * scenario that requires them is to be reported as unsupported, not failed.
  */
-export const SERVER_CAPABILITIES: readonly string[] = [];
+export const SERVER_CAPABILITIES: readonly string[] = [
+  "hijack.rest",
+  "hijack.ws",
+  "sessions.rest",
+  "http.raw",
+  "auth.dev_token",
+  "status.observed",
+];
 
 /** The auth mode a `serve` with no `--auth` runs in. */
 export const DEFAULT_AUTH_MODE = "dev_token";

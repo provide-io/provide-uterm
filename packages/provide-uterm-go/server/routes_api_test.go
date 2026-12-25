@@ -13,37 +13,22 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
-func TestMetricsOpenAndGated(t *testing.T) {
+func TestMetrics(t *testing.T) {
 	ts := newTestServer(t, nil)
-	// Default: metrics not auth-gated → anonymous 200.
-	rec := ts.do("GET", "/api/metrics", "", nil)
+	rec := ts.do("GET", "/api/metrics", "", viewerHeaders())
 	if rec.Code != http.StatusOK {
-		t.Fatalf("open metrics: %d", rec.Code)
+		t.Fatalf("metrics: %d", rec.Code)
 	}
 	if _, ok := decode(t, rec.Body.Bytes())["metrics"]; !ok {
 		t.Fatalf("metrics body: %s", rec.Body.String())
 	}
 	// Prometheus text form contains a seeded counter line.
-	rec = ts.do("GET", "/api/metrics/prometheus", "", nil)
+	rec = ts.do("GET", "/api/metrics/prometheus", "", viewerHeaders())
 	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/plain; version=0.0.4") {
 		t.Fatalf("prom content-type: %q", ct)
 	}
 	if !strings.Contains(rec.Body.String(), "# TYPE http_requests_total counter") {
 		t.Fatalf("prom body: %s", rec.Body.String())
-	}
-
-	// Gated: anonymous 401, admin 200.
-	gated := newTestServer(t, func(cfg *serverconfig.UtermServerConfig, _ *Deps) {
-		cfg.Security.MetricsRequireAuth = true
-	})
-	if rec := gated.do("GET", "/api/metrics", "", nil); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("gated anon metrics: %d", rec.Code)
-	}
-	if rec := gated.do("GET", "/api/metrics/prometheus", "", nil); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("gated anon prom: %d", rec.Code)
-	}
-	if rec := gated.do("GET", "/api/metrics", "", adminHeaders()); rec.Code != http.StatusOK {
-		t.Fatalf("gated admin metrics: %d", rec.Code)
 	}
 }
 

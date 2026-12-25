@@ -7,11 +7,15 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"os/exec"
 	"os/signal"
 	"os/user"
+	"strings"
 	"sync"
 	"syscall"
 
@@ -134,7 +138,28 @@ func openShareSource(opts shareOptions) (tunnelclient.PTYSource, error) {
 		}
 		return p, nil
 	}
-	return tunnelclient.SpawnPTY(opts.Cmd)
+	src, err := tunnelclient.SpawnPTY(opts.Cmd)
+	if err != nil {
+		return nil, cannotStart(err)
+	}
+	return src, nil
+}
+
+// cannotStart says which program err is about, and why it did not start, as the
+// reference does.
+func cannotStart(err error) error {
+	program, reason := "the program", err.Error()
+	if unknown := (*exec.Error)(nil); errors.As(err, &unknown) {
+		program, err = unknown.Name, syscall.ENOENT
+	}
+	if refused := (*fs.PathError)(nil); errors.As(err, &refused) {
+		program = refused.Path
+	}
+	if errno := syscall.Errno(0); errors.As(err, &errno) {
+		reason = errno.Error()
+		reason = strings.ToUpper(reason[:1]) + reason[1:]
+	}
+	return fmt.Errorf("cannot start %s: %s", program, reason)
 }
 
 // bridgeShare pumps bytes both ways between the PTY source and the tunnel until

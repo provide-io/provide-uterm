@@ -67,10 +67,10 @@ var newSocket = syscall.Socket
 // does not let can ever connect.
 //
 // The mode is set between bind and listen: until it listens, a socket refuses
-// every connection, whatever its permissions. The reference binds under a
-// restrictive umask instead, which its one thread can do. Here a directory that
-// another goroutine makes at that moment could not be entered, and a child
-// started at that moment would keep the umask for life.
+// every connection, whatever its permissions. A umask would set it with the bind,
+// but is the whole process's: a directory that another goroutine makes at that
+// moment could not be entered, and a child started then would keep it for life.
+// Port of socket_utils.bind_with_mode.
 func listenWithMode(path string, mode os.FileMode) (net.Listener, error) {
 	failed := func(err error) error {
 		return &net.OpError{Op: "listen", Net: "unix", Addr: &net.UnixAddr{Name: path, Net: "unix"}, Err: err}

@@ -113,6 +113,10 @@ func (f *fakeHub) RedactTextForPrincipal(_ context.Context, _, text string, prin
 	return f.redact(text, principal)
 }
 
+func (*fakeHub) AnnounceFanoutHold(context.Context, *hub.ApprovalRequest) {}
+
+func (*fakeHub) AnnounceFanoutOutcome(context.Context, *hub.ApprovalRequest, string, string) {}
+
 func (f *fakeHub) EventBus() *hub.EventBus { return f.bus }
 
 func (f *fakeHub) sendCalls() []sendCall {

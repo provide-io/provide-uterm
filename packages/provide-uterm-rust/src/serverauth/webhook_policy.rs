@@ -6,7 +6,6 @@
 //! `provide.uterm.server.bridge.hub.ext`.
 
 use std::fmt;
-use std::sync::OnceLock;
 
 use async_trait::async_trait;
 use serde_json::{json, Map, Value};
@@ -20,7 +19,7 @@ use crate::hub::{
     DEFAULT_APPROVAL_TIMEOUT_S,
 };
 use crate::pycompat::{dumps, loads, DumpsOptions};
-use crate::redaction::{default_rules, StreamRedactor};
+use crate::redaction::redact_credentials;
 use crate::serverconfig::Secret;
 
 const HTTP_OK: u16 = 200;
@@ -142,16 +141,6 @@ pub(super) fn decision(answer: &Map<String, Value>) -> Option<PolicyDecision> {
     })
 }
 
-/// `text` without the credentials the built-in rules know, or nothing of it if
-/// they are not to be had.
-fn redacted(text: &str) -> String {
-    static REDACTOR: OnceLock<Option<StreamRedactor>> = OnceLock::new();
-    let redactor = REDACTOR.get_or_init(|| StreamRedactor::new(&default_rules()).ok());
-    redactor
-        .as_ref()
-        .map_or_else(|| "[REDACTED]".to_owned(), |redactor| redactor.redact(text))
-}
-
 #[async_trait]
 impl PolicyGate for WebhookPolicyGate {
     async fn intercept_input(
@@ -164,7 +153,7 @@ impl PolicyGate for WebhookPolicyGate {
             "client_id": context.client_id,
             "role": context.role.map(Role::as_str),
             "action": context.action,
-            "data": redacted(data),
+            "data": redact_credentials(data),
             "metadata": context.metadata,
         });
         Ok(self.decide(&question).await)
@@ -183,7 +172,7 @@ impl FanOutPolicyGate for WebhookPolicyGate {
             "worker_id": context.worker_id,
             "client_id": context.client_id,
             "role": context.role.map(Role::as_str),
-            "command": redacted(command),
+            "command": redact_credentials(command),
             "group_id": group_id,
             "metadata": context.metadata,
         });

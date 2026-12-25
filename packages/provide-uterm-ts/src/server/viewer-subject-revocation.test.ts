@@ -16,8 +16,8 @@
 import { describe, expect, it } from "vitest";
 import { NullRecordingStore } from "../recording/index.ts";
 import { encodeJwt } from "../serverauth/index.ts";
+import { stillSessions } from "../testing/sessions.ts";
 import { createServerApp } from "./app.ts";
-import { SessionHub } from "./session-hub.ts";
 import { SessionRegistry } from "./session-registry.ts";
 import { sessionDefinitionFrom } from "./session-status.ts";
 import {
@@ -162,7 +162,7 @@ describe("the subject cutoff table", () => {
   });
 });
 
-const SECRET = "uterm-test-secret-32-byte-minimum-key";
+const SECRET = "uterm-test-secret-32-byte-minimum-key"; // pragma: allowlist secret
 const AUTH = {
   jwt_public_key_pem: SECRET,
   jwt_algorithms: ["HS256"],
@@ -190,8 +190,7 @@ function buildApp(now: () => number) {
   const app = createServerApp({
     registry,
     auth: AUTH,
-    hub: new SessionHub(),
-    connectors: { setMode: async () => undefined },
+    ...stillSessions(registry),
     recordings: {
       recordingStore: new NullRecordingStore(),
       recordingDirectory: ".",

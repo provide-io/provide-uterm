@@ -1,0 +1,257 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+/**
+ * The routes that list, make, change, run and remove sessions.
+ *
+ * Port of the write half of `provide.uterm.server.routes.sessions`, with the
+ * two routes that say what sessions there are. What sessions put out is in
+ * `session-output-routes.ts`.
+ */
+
+import type { InputMode } from "../hub/index.ts";
+import { pyStr, pyStrip } from "../pycompat/index.ts";
+import { auditEvent } from "./audit-event.ts";
+import { canCreateSession, isAdmin } from "./authorization.ts";
+import { type AppServices, type RouteCall, refusal, type ServerFeature, sharedRoute } from "./feature.ts";
+import { INPUT_MODES } from "./hijack-routes.ts";
+import { finiteNumber, jsonObject } from "./request-body.ts";
+import { answered, changeableSession, INSUFFICIENT_PRIVILEGES, mayRead, readableSession } from "./session-access.ts";
+import { filterSessions, type SessionListQuery } from "./session-registry.ts";
+import type { SessionDefinition } from "./session-status.ts";
+
+/** What a mode nobody defined is refused with. It names both permitted values. */
+export const INPUT_MODE_DETAIL = "input_mode must be 'open' or 'hijack'";
+
+/** How bad what an annotation notes is. */
+const SEVERITIES = new Set(["info", "warning", "high", "critical"]);
+
+/** An integer query parameter, or nothing when it is outside its bounds. */
+function boundedInteger(raw: string | null, fallback: number, low: number, high: number): number | undefined {
+  if (raw === null) {
+    return fallback;
+  }
+  const value = Number(raw);
+  return Number.isInteger(value) && value >= low && value <= high ? value : undefined;
+}
+
+/**
+ * Read the query a session list was asked for.
+ *
+ * `undefined` means the query itself is invalid, which is a 422 — the
+ * reference reaches the same status through its framework's own validation.
+ */
+export function parseListQuery(parameters: URLSearchParams): SessionListQuery | undefined {
+  const q = parameters.get("q");
+  if (q !== null && q.length > 200) {
+    return undefined;
+  }
+  const limit = boundedInteger(parameters.get("limit"), 50, 1, 200);
+  const offset = boundedInteger(parameters.get("offset"), 0, 0, Number.MAX_SAFE_INTEGER);
+  if (limit === undefined || offset === undefined) {
+    return undefined;
+  }
+  return {
+    tag: parameters.getAll("tag"),
+    connector_type: parameters.get("connector_type") ?? undefined,
+    visibility: parameters.get("visibility") ?? undefined,
+    state: parameters.get("state") ?? undefined,
+    q: q ?? undefined,
+    sort: parameters.get("sort") ?? "created_at",
+    order: parameters.get("order") ?? "desc",
+    limit,
+    offset,
+  };
+}
+
+async function list(app: AppServices, { principal, url }: RouteCall): Promise<Response> {
+  const query = parseListQuery(url.searchParams);
+  if (query === undefined) {
+    return refusal(422, "invalid query parameters");
+  }
+  // Filtered by what this caller may read before anything is narrowed, so a
+  // paged list never spends its page on sessions it then hides.
+  const visible = app.registry.statuses().filter((status) => mayRead(app, principal, status));
+  return Response.json(filterSessions(visible, query));
+}
+
+async function get(app: AppServices, call: RouteCall): Promise<Response> {
+  const session = readableSession(app, call);
+  return session instanceof Response ? session : Response.json(app.registry.status(session.session_id));
+}
+
+async function create(app: AppServices, call: RouteCall): Promise<Response> {
+  const { principal, request } = call;
+  if (!canCreateSession(principal)) {
+    return refusal(403, INSUFFICIENT_PRIVILEGES);
+  }
+  const body = await jsonObject(request);
+  if (body instanceof Response) {
+    return body;
+  }
+  if (!isAdmin(principal)) {
+    if ((body.owner ?? principal.subject_id) !== principal.subject_id) {
+      return refusal(403, "owner must match authenticated subject");
+    }
+    body.owner = principal.subject_id;
+  }
+  return answered(async () => {
+    const status = await app.sessions.create(body);
+    auditEvent(app, call, "session.create", status.session_id);
+    return status;
+  });
+}
+
+async function update(app: AppServices, call: RouteCall): Promise<Response> {
+  const session = changeableSession(app, call, "session.control.update");
+  if (session instanceof Response) {
+    return session;
+  }
+  const body = await jsonObject(call.request);
+  if (body instanceof Response) {
+    return body;
+  }
+  const allowOwnerChange = "owner" in body;
+  if (allowOwnerChange && !isAdmin(call.principal)) {
+    return refusal(403, "admin privileges required to reassign owner");
+  }
+  const { session_id: sessionId, owner: from } = session;
+  return answered(async () => {
+    try {
+      return await app.sessions.update(sessionId, body, { allowOwnerChange });
+    } finally {
+      // Also when something after it failed: the owner is the new one.
+      const to = app.registry.definition(sessionId)?.owner;
+      if (allowOwnerChange && to !== undefined && to !== from) {
+        auditEvent(app, call, "session.owner_change", sessionId, { from, to });
+      }
+    }
+  });
+}
+
+async function remove(app: AppServices, call: RouteCall): Promise<Response> {
+  const session = changeableSession(app, call, "session.control.delete");
+  if (session instanceof Response) {
+    return session;
+  }
+  await app.sessions.remove(session.session_id);
+  auditEvent(app, call, "session.delete", session.session_id);
+  return Response.json({ ok: true });
+}
+
+/** Remove every session in a state, or stopped for so long, or both. */
+async function bulkRemove(app: AppServices, call: RouteCall): Promise<Response> {
+  if (!isAdmin(call.principal)) {
+    return refusal(403, "admin privileges required for bulk delete");
+  }
+  const body = await jsonObject(call.request);
+  if (body instanceof Response) {
+    return body;
+  }
+  const { filter = {} } = body;
+  if (typeof filter !== "object" || filter === null || Array.isArray(filter)) {
+    return refusal(422, "filter must be an object");
+  }
+  const { state: wanted = "" } = filter as Record<string, unknown>;
+  const state = pyStrip(pyStr(wanted));
+  const olderThanS = finiteNumber(filter as Record<string, unknown>, "older_than_s");
+  if (olderThanS instanceof Response) {
+    return olderThanS;
+  }
+  const now = app.clock();
+  const chosen = app.registry
+    .statuses()
+    .filter((status) => state === "" || status.lifecycle_state === state)
+    .filter(({ stopped_at }) => olderThanS === undefined || (stopped_at !== null && now - stopped_at >= olderThanS))
+    .map((status) => status.session_id);
+  for (const sessionId of chosen) {
+    await app.sessions.remove(sessionId);
+  }
+  if (chosen.length > 0) {
+    auditEvent(app, call, "session.bulk_delete", chosen.join(","), { count: chosen.length, filter });
+  }
+  return Response.json({ deleted: chosen.length });
+}
+
+async function setMode(app: AppServices, call: RouteCall): Promise<Response> {
+  const session = changeableSession(app, call, "session.control.mode");
+  if (session instanceof Response) {
+    return session;
+  }
+  const body = await jsonObject(call.request);
+  if (body instanceof Response) {
+    return body;
+  }
+  const mode = typeof body.input_mode === "string" ? pyStrip(body.input_mode) : "";
+  if (!INPUT_MODES.has(mode)) {
+    return refusal(422, INPUT_MODE_DETAIL);
+  }
+  return answered(() => app.sessions.setMode(session.session_id, mode as InputMode));
+}
+
+/** A route that does one thing to a session, takes `capability`, and answers with how the session is then. */
+function control(name: string, capability: string, act: (app: AppServices, sessionId: string) => unknown) {
+  return sharedRoute(name, async (app, call) => {
+    const session = changeableSession(app, call, capability);
+    return session instanceof Response ? session : answered(async () => act(app, session.session_id));
+  });
+}
+
+/** Note something about a session, for its recording and for whoever watches it. */
+async function annotate(app: AppServices, call: RouteCall): Promise<Response> {
+  const session: SessionDefinition | Response = changeableSession(app, call, "session.control.update");
+  if (session instanceof Response) {
+    return session;
+  }
+  const body = await jsonObject(call.request);
+  if (body instanceof Response) {
+    return body;
+  }
+  const label = pyStrip(pyStr(body.label === undefined ? "" : body.label));
+  if (label === "") {
+    return refusal(400, "label is required");
+  }
+  const severity = pyStr(body.severity === undefined ? "info" : body.severity);
+  if (!SEVERITIES.has(severity)) {
+    return refusal(400, `invalid severity: ${severity}`);
+  }
+  const description = pyStr(body.description === undefined ? "" : body.description);
+  const annotation = { label, description, severity, source: "agent", principal: call.principal.subject_id };
+  await app.sessions.record(session.session_id, "annotation", annotation);
+  const event = await app.hub.appendEvent(session.session_id, "annotation", annotation);
+  // What the hub kept, which holds no secrets.
+  auditEvent(app, call, "session.annotate", session.session_id, event.data as Record<string, unknown>);
+  return Response.json({ ts: app.clock(), seq: event.seq });
+}
+
+async function analyze(app: AppServices, call: RouteCall): Promise<Response> {
+  const session = readableSession(app, call);
+  if (session instanceof Response) {
+    return session;
+  }
+  const analysis = await app.sessions.analyze(session.session_id);
+  return Response.json({ session_id: session.session_id, analysis });
+}
+
+export const SESSIONS: ServerFeature = {
+  routes: [
+    sharedRoute("sessions.list", list),
+    sharedRoute("sessions.get", get),
+    sharedRoute("sessions.create", create),
+    sharedRoute("sessions.update", update),
+    sharedRoute("sessions.delete", remove),
+    sharedRoute("sessions.bulk_delete", bulkRemove),
+    sharedRoute("sessions.set_mode", setMode),
+    // Whoever may start a session may stop it, too.
+    control("sessions.connect", "session.control.connect", (app, id) => app.sessions.start(id)),
+    control("sessions.disconnect", "session.control.connect", (app, id) => app.sessions.stop(id)),
+    control("sessions.restart", "session.control.connect", (app, id) => app.sessions.restart(id)),
+    control("sessions.clear", "session.control.clear", (app, id) => app.sessions.clear(id)),
+    sharedRoute("sessions.annotate", annotate),
+    sharedRoute("sessions.analyze", analyze),
+  ],
+  // An ephemeral session that waits for its browser waits no longer.
+  services: [(app) => async () => app.sessions.close()],
+};

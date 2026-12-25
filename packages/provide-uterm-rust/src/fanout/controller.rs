@@ -12,8 +12,8 @@ use super::approvals::{FanOutPolicyGate, Held};
 use super::models::{FanOutGroup, FanOutResult};
 use super::store::{FanOutStore, InMemoryFanOutStore};
 use crate::hub::{
-    compile_expect_regex, new_real_clock, Event, EventBus, HubError, InMemoryApprovalStore,
-    PromptRegexError, SharedClock, TermHub,
+    compile_expect_regex, new_real_clock, BrowserConn, Event, EventBus, HubError,
+    InMemoryApprovalStore, PolicyGateError, PrincipalRef, PromptRegexError, SharedClock, TermHub,
 };
 use crate::serverauth::{Principal, ANONYMOUS};
 
@@ -66,6 +66,17 @@ pub trait FanOutHub: Send + Sync {
     fn event_bus(&self) -> Option<&EventBus>;
     /// Where held commands wait.
     fn approvals(&self) -> &InMemoryApprovalStore;
+    /// A member's output as `reader` may read it.
+    ///
+    /// # Errors
+    ///
+    /// The output policy did not say. The reader must not be shown it then.
+    async fn output_for(
+        &self,
+        worker_id: &str,
+        output: String,
+        reader: &Principal,
+    ) -> Result<String, PolicyGateError>;
     /// Records an event.
     fn append_event(&self, worker_id: &str, event_type: &str, data: Event);
 }
@@ -86,6 +97,19 @@ impl FanOutHub for TermHub {
 
     fn approvals(&self) -> &InMemoryApprovalStore {
         self.approvals()
+    }
+
+    async fn output_for(
+        &self,
+        worker_id: &str,
+        output: String,
+        reader: &Principal,
+    ) -> Result<String, PolicyGateError> {
+        let reader = PrincipalRef::Principal(reader.into());
+        let reader = BrowserConn::recipient(Some(reader));
+        let output = [output];
+        let shown = self.redact_texts_for_recipient(worker_id, &output, &reader);
+        Ok(shown.await?.concat())
     }
 
     fn append_event(&self, worker_id: &str, event_type: &str, data: Event) {

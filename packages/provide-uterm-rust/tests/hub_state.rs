@@ -354,8 +354,8 @@ fn settings_have_floors() {
     assert_eq!(c.behavioral_audit_interval_s, 1.0);
     assert_eq!((c.max_connections_per_principal, c.max_workers), (1, 1));
     assert_eq!(
-        (hub.worker_token(), hub.worker_frame_on_invalid()),
-        (Some("t"), WorkerFrameOnInvalid::Reject)
+        (hub.is_worker_token("t"), hub.worker_frame_on_invalid()),
+        (true, WorkerFrameOnInvalid::Reject)
     );
     let defaults = TermHubConfig::default();
     assert_eq!(
@@ -414,4 +414,25 @@ fn activity_and_errors() {
     );
     let secret = format!("{:?}{:?}", session("top-secret", 1.0), kit.state("w"));
     assert!(!secret.contains("top-secret"));
+}
+
+/// A blank token is none, and only the token itself is one.
+#[test]
+fn a_hub_without_a_token_admits_nobody_unasked() {
+    for (token, open, admitted) in [
+        (None, false, [false, false, false]),
+        (Some(" \t"), false, [false, false, false]),
+        (Some(" \t"), true, [true, true, true]),
+        (Some("t"), true, [false, true, false]),
+        (Some("t"), false, [false, true, false]),
+    ] {
+        let kit = kit_with(|c| {
+            c.worker_token = token.map(str::to_owned);
+            c.allow_workers_without_token = open;
+        });
+        let presented = ["", "t", " \t"];
+        assert_eq!(presented.map(|p| kit.hub.admits_worker(p)), admitted);
+        let is_token = presented.map(|p| kit.hub.is_worker_token(p));
+        assert_eq!(is_token, [false, token == Some("t"), false]);
+    }
 }

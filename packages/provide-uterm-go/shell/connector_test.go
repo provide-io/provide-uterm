@@ -368,11 +368,11 @@ func TestConnectorReplacesAnimation(t *testing.T) {
 
 func TestConnectorHandleInputAnimated(t *testing.T) {
 	// Drive the AnimatedResult branch of HandleInput via a real cast command.
-	p := writeTemp(t, makeCastText(2, [][2]any{{0.0, "castframe\r\n"}, {0.05, "more\r\n"}}))
+	_, url := serveText(t, makeCastText(2, [][2]any{{0.0, "castframe\r\n"}, {0.05, "more\r\n"}}))
 	c := newTestConnector("s1", ConnectorConfig{})
 	c.Start()
 	c.PollMessages()
-	frames := c.HandleInput(context.Background(), "cast --fps 1000 file://"+p+"\r")
+	frames := c.HandleInput(context.Background(), "cast --fps 1000 "+url+"\r")
 	// The echo frame is returned inline; animation streams via pending.
 	if !strings.Contains(framesData(frames), "\r\n") {
 		t.Fatalf("expected echo frame, got %q", framesData(frames))

@@ -7,63 +7,148 @@ package shell
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"regexp"
 	"strings"
 	"time"
 )
 
-// doHTTP issues an HTTP request and returns the status and (bounded) body.
-//
-// Security note: the reference (fetch.py / cast.py / render.py via urllib)
-// applies NO allowlist, host filtering, or SSRF protection — a single-tenant
-// convenience shell deliberately allows arbitrary requests. This port
-// preserves that: no destination is blocked. The one hardening deviation is
-// that net/http speaks only http/https, whereas urllib could also open
-// file://, ftp://, etc.; the cast/render commands still handle file:// URLs
-// explicitly (see their own scheme checks), so behaviour is preserved for the
-// schemes those commands accept.
-//
-// timeout bounds the whole request. maxRead caps the number of body bytes read
-// (<= 0 reads the full body). A user-agent header is set to match the Python
-// requests that send one.
-func doHTTP(
-	ctx context.Context,
-	client *http.Client,
-	method, url string,
-	body *string,
-	timeout time.Duration,
-	maxRead int64,
-	userAgent string,
-) (int, []byte, error) {
-	reqCtx, cancel := context.WithTimeout(ctx, timeout)
+// What the shell's commands ask of the web. Every request of `fetch`, `render`
+// and `cast` is made here. Port of shell/_http.py.
+const (
+	userAgent = "provide-uterm/1.0"
+	// fetchTimeout is the longest that `fetch` may take, redirects and all, and
+	// mediaTimeout the longest that `render` and `cast` may take to get their file.
+	fetchTimeout = 10 * time.Second
+	mediaTimeout = 30 * time.Second
+	// maxDownload is the longest picture or recording that is read, in bytes.
+	maxDownload  = 32 << 20
+	maxRedirects = 10
+)
+
+var methodRE = regexp.MustCompile("^[A-Z0-9!#$%&'*+.^_`|~-]+$")
+
+// answer is what came back: at most as much of the body as was asked for.
+type answer struct {
+	status   int
+	body     []byte
+	more     bool // the body goes on after what was read
+	location string
+}
+
+// allowed is the address that raw is, if the shell may ask it. It sees every
+// address before that is asked, that of a redirect too: the one place for a rule
+// on where the shell may go.
+func allowed(raw string) (*url.URL, error) {
+	scheme, _, _ := strings.Cut(raw, ":")
+	if scheme = strings.ToLower(scheme); scheme != "http" && scheme != "https" {
+		return nil, errors.New("unsupported URL scheme (use http:// or https://)")
+	}
+	address, err := url.Parse(raw)
+	if err != nil {
+		return nil, noAddress(err)
+	}
+	if address.Hostname() == "" {
+		return nil, errors.New("invalid URL: it names no host")
+	}
+	return address, nil
+}
+
+// noAddress is what url.Parse says of an address without the address itself: who
+// typed the line knows it.
+func noAddress(err error) error {
+	return fmt.Errorf("invalid URL: %w", errors.Unwrap(err))
+}
+
+// request asks raw, and whatever it redirects to, for at most limit bytes.
+func request(
+	ctx context.Context, web http.RoundTripper, method, raw string, body *string, limit int64, timeout time.Duration,
+) (answer, error) {
+	if !methodRE.MatchString(method) {
+		return answer{}, fmt.Errorf("invalid method: %s", method)
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
+	for range maxRedirects + 1 {
+		address, err := allowed(raw)
+		if err != nil {
+			return answer{}, err
+		}
+		got, err := send(ctx, web, method, address, body, limit)
+		if errors.Is(err, context.DeadlineExceeded) {
+			err = errors.New("timed out")
+		}
+		if err != nil {
+			return answer{}, err
+		}
+		switch got.status {
+		case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther:
+			if got.location != "" {
+				body = nil
+				if method != http.MethodHead {
+					method = http.MethodGet
+				}
+			}
+		case http.StatusTemporaryRedirect, http.StatusPermanentRedirect: // the same request again
+		default:
+			return got, nil
+		}
+		if got.location == "" {
+			return got, nil
+		}
+		next, err := address.Parse(got.location)
+		if err != nil {
+			return answer{}, noAddress(err)
+		}
+		raw = next.String()
+	}
+	return answer{}, errors.New("too many redirects")
+}
 
-	var bodyReader io.Reader
+// send makes one request, and follows nothing.
+func send(
+	ctx context.Context, web http.RoundTripper, method string, address *url.URL, body *string, limit int64,
+) (answer, error) {
+	req := (&http.Request{Method: method, URL: address, Header: http.Header{"User-Agent": {userAgent}}}).WithContext(ctx)
 	if body != nil {
-		bodyReader = strings.NewReader(*body)
+		req.Body = io.NopCloser(strings.NewReader(*body))
+		req.ContentLength = int64(len(*body))
 	}
-	req, err := http.NewRequestWithContext(reqCtx, method, url, bodyReader)
+	resp, err := web.RoundTrip(req)
 	if err != nil {
-		return 0, nil, err
-	}
-	if userAgent != "" {
-		req.Header.Set("User-Agent", userAgent)
-	}
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return 0, nil, err
+		return answer{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
-
-	var reader io.Reader = resp.Body
-	if maxRead > 0 {
-		reader = io.LimitReader(resp.Body, maxRead)
-	}
-	data, err := io.ReadAll(reader)
+	read, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
-		return 0, nil, err
+		return answer{}, err
 	}
-	return resp.StatusCode, data, nil
+	got := answer{status: resp.StatusCode, body: read, location: resp.Header.Get("Location")}
+	if got.more = int64(len(read)) > limit; got.more {
+		got.body = read[:limit]
+	}
+	return got, nil
+}
+
+// download is the whole of a picture or a recording.
+func download(ctx context.Context, web http.RoundTripper, raw string) ([]byte, error) {
+	got, err := request(ctx, web, http.MethodGet, raw, nil, maxDownload, mediaTimeout)
+	if err != nil {
+		return nil, err
+	}
+	if got.status < 200 || got.status >= 300 {
+		phrase := http.StatusText(got.status)
+		if phrase != "" {
+			phrase = ": " + phrase
+		}
+		return nil, fmt.Errorf("HTTP Error %d%s", got.status, phrase)
+	}
+	if got.more {
+		return nil, fmt.Errorf("longer than %d MiB", maxDownload>>20)
+	}
+	return got.body, nil
 }

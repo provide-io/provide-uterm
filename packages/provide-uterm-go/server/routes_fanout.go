@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/fanout"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
@@ -283,7 +284,7 @@ func (s *Server) handleFanoutSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Redacted whole: a cut could leave part of a secret that no rule knows.
-	command := screen.FirstChars(governanceRedactor.Redact(data), auditedCommandMax)
+	command := screen.FirstChars(hub.WithoutSecrets(data), auditedCommandMax)
 	s.audit(r, "fanout.send", "", map[string]any{
 		"group_id": groupID, "send_id": result.SendID, "command": command,
 	})

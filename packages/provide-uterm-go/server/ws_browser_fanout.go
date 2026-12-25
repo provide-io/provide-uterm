@@ -29,6 +29,14 @@ func (s *Server) browserFanoutSend(ctx context.Context, bc *browserConn, msg map
 		return
 	}
 	subject := p.SubjectID
+	for _, field := range []string{"group_id", "data"} {
+		if value, given := msg[field]; given {
+			if _, isText := value.(string); !isText {
+				s.writeFrame(ctx, bc, frames.MakeErrorFrame(field+" must be a string"))
+				return
+			}
+		}
+	}
 	groupID, _ := msg["group_id"].(string)
 	data, _ := msg["data"].(string)
 

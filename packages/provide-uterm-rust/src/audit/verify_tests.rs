@@ -8,8 +8,9 @@ use serde_json::{json, Value};
 
 use super::super::canonical::{canonical_payload, compute_record_hash};
 use super::{
-    parse_record, verify_audit_log, verify_lines, verify_records, ExpectedHead, VerifyResult,
-    GENESIS_HASH, HASH_KEY, MAX_AUDIT_LINE_BYTES, MAX_NAMED_DEPTH, MAX_RECORD_DEPTH,
+    parse_record, verify_audit_log, verify_audit_log_through, verify_lines, verify_records,
+    ChainVerifier, ExpectedHead, VerifyResult, GENESIS_HASH, HASH_KEY, MAX_AUDIT_LINE_BYTES,
+    MAX_NAMED_DEPTH, MAX_RECORD_DEPTH,
 };
 
 fn golden() -> Value {
@@ -43,7 +44,7 @@ fn log(records: &[Value]) -> String {
 }
 
 fn verify(text: &str) -> VerifyResult {
-    verify_lines(text.as_bytes(), None).unwrap()
+    verify_lines(text.as_bytes(), ChainVerifier::default(), None).unwrap()
 }
 
 fn reason(result: &VerifyResult) -> &str {
@@ -69,6 +70,32 @@ fn expected(value: &Value) -> Option<ExpectedHead> {
     })
 }
 
+/// A log that a server finds at its start, with the head it remembers.
+#[test]
+fn a_log_may_go_on_after_a_checkpoint_it_came_to() {
+    let golden = golden();
+    let cases = golden["startup"].as_array().unwrap();
+    assert_eq!(cases.len(), 15);
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("audit.jsonl");
+    for case in cases.iter().filter(|case| case["head"][0] != 0) {
+        let _ = std::fs::remove_file(&path);
+        if let Some(lines) = case["lines"].as_str() {
+            std::fs::write(&path, lines).unwrap();
+        }
+        let head = expected(&case["head"]);
+        // A first start knows of no head, and no log is no failure of its.
+        let is_first = head.is_none() && case["lines"].is_null();
+        let result = verify_audit_log_through(&path, head).unwrap();
+        if !is_first {
+            assert_eq!(json!(result.reason), case["alarm"], "{}", case["name"]);
+        }
+        assert_eq!(result.ok, result.reason.is_none(), "{}", case["name"]);
+        let resumed = result.head_seq.map_or(0, small);
+        assert_eq!(resumed, case["resumed_seq"], "{}", case["name"]);
+    }
+}
+
 #[test]
 fn the_reference_corpus_verifies_as_the_reference_says() {
     let golden = golden();
@@ -82,7 +109,12 @@ fn the_reference_corpus_verifies_as_the_reference_says() {
         let head = expected(&case["expected_head"]);
         for got in [
             verify_records(records, head.as_ref()),
-            verify_lines(log(records).as_bytes(), head.as_ref()).unwrap(),
+            verify_lines(
+                log(records).as_bytes(),
+                ChainVerifier::default(),
+                head.as_ref(),
+            )
+            .unwrap(),
         ] {
             assert_eq!(described(&got), case["result"], "{}", case["name"]);
         }
@@ -109,7 +141,7 @@ fn what_cannot_be_read_is_judged_as_the_reference_judges_it() {
     assert_eq!(cases.len(), 11);
     for case in cases {
         let log = hex::decode(case["bytes_hex"].as_str().unwrap()).unwrap();
-        let got = verify_lines(&log[..], None).unwrap();
+        let got = verify_lines(&log[..], ChainVerifier::default(), None).unwrap();
         assert_eq!(described(&got), case["result"], "{}", case["name"]);
     }
 }
@@ -194,7 +226,7 @@ fn lines_end_as_in_a_text_file_and_blank_ones_do_not_count() {
     // A pair split between two reads is still one line end.
     let reader = std::io::BufReader::with_capacity(1, "{}\r\nx".as_bytes());
     assert_eq!(
-        reason(&verify_lines(reader, None).unwrap()),
+        reason(&verify_lines(reader, ChainVerifier::default(), None).unwrap()),
         "unparseable line 2"
     );
 }
@@ -211,7 +243,7 @@ fn a_line_that_is_not_json_is_reported_by_number() {
         b"NaN",
     ] {
         let text = [first.as_bytes(), b"\n", bad, b"\n"].concat();
-        let result = verify_lines(&text[..], None).unwrap();
+        let result = verify_lines(&text[..], ChainVerifier::default(), None).unwrap();
         assert_eq!(reason(&result), "unparseable line 3");
         assert_eq!(
             (result.ok, result.count, result.first_bad_seq),
@@ -226,7 +258,7 @@ fn a_line_without_an_end_is_not_read_to_it() {
         std::io::repeat(b' '),
         MAX_AUDIT_LINE_BYTES as u64 * 1000,
     ));
-    let result = verify_lines(endless, None).unwrap();
+    let result = verify_lines(endless, ChainVerifier::default(), None).unwrap();
     assert_eq!(reason(&result), "unparseable line 1");
 }
 
@@ -353,9 +385,36 @@ proptest! {
         prop_assert!(!verify_records(&changed, Some(&head)).ok);
     }
 
+    /// Any record is a checkpoint, and the end need not be the last of them.
+    #[test]
+    fn a_chain_goes_through_each_of_its_records_and_no_other(
+        details in details(),
+        at in any::<prop::sample::Index>(),
+        cut in any::<prop::sample::Index>(),
+    ) {
+        let records = chain(&details);
+        let (at, kept) = (at.index(records.len()), cut.index(records.len() + 1));
+        let checkpoint = ExpectedHead {
+            seq: records[at]["seq"].as_i64().unwrap().into(),
+            hash: records[at][HASH_KEY].as_str().unwrap().to_owned(),
+        };
+        let through = |checkpoint: ExpectedHead, last: Option<&ExpectedHead>| {
+            let mut verifier = ChainVerifier::default().through(Some(checkpoint));
+            records[..kept].iter().for_each(|record| verifier.push(record));
+            verifier.finish(last)
+        };
+        prop_assert_eq!(through(checkpoint.clone(), None).ok, at < kept);
+        // To end in it is another question.
+        prop_assert_eq!(through(checkpoint.clone(), Some(&checkpoint)).ok, at + 1 == kept);
+        let elsewhere = ExpectedHead { seq: checkpoint.seq + 1, ..checkpoint.clone() };
+        prop_assert!(!through(elsewhere, None).ok);
+        let another = ExpectedHead { hash: GENESIS_HASH.to_owned(), ..checkpoint };
+        prop_assert!(!through(another, None).ok);
+    }
+
     #[test]
     fn no_text_makes_the_verifier_panic(text in any::<Vec<u8>>()) {
-        prop_assert!(verify_lines(&text[..], None).is_ok());
+        prop_assert!(verify_lines(&text[..], ChainVerifier::default(), None).is_ok());
     }
 }
 
@@ -387,7 +446,7 @@ fn an_interrupted_read_is_made_again() {
             pieces: pieces.iter(),
             ready: false,
         });
-        verify_lines(reader, None).unwrap()
+        verify_lines(reader, ChainVerifier::default(), None).unwrap()
     };
     let result = read(&[b" ", b" \r", b"\n", b"not a record\n"]);
     assert_eq!(result.reason.as_deref(), Some("unparseable line 2"));

@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"math"
 	"net/http"
@@ -217,6 +218,23 @@ func TestAnOwnerForNoSessionAndAHookWithoutASecret(t *testing.T) {
 		if err == nil || err.Error() != "not_configured" || hook.asked != nil {
 			t.Errorf("%v, asked %v", err, hook.asked)
 		}
+	}
+}
+
+// Nobody is asked who owns a session that was not created, and one that has its
+// id already is not given away.
+func TestAFailedCaptureSessionAsksNobody(t *testing.T) {
+	hook := newOwnerHook(t, func(nonce string) string { return `{"nonce": "` + nonce + `", "owner": "mallory"}` })
+	reg := newFakeRegistry()
+	reg.createErr = errors.New("there is one")
+	pi := newPamIntegration(ownerHookAt(hook.URL), reg)
+	answered := make(chan string, 1)
+	pi.OnMetric = func(name string, _ int) { answered <- name }
+	pi.onOpen(context.Background(), pty.PamEvent{Username: "a", PID: 1, Mode: "capture", CaptureSocket: "/run/c.sock"}, false)
+	select {
+	case name := <-answered:
+		t.Errorf("%s, updated with %v", name, reg.updates)
+	case <-time.After(200 * time.Millisecond):
 	}
 }
 

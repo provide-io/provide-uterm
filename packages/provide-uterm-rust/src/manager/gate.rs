@@ -15,8 +15,10 @@ use url::Url;
 use super::config::POLICY_WEBHOOK_TIMEOUT_S;
 use super::models::{object, Object};
 use super::{log, BoxFuture};
+use crate::hub::{new_real_clock, SharedClock};
 use crate::pycompat::{display_url, dumps_map, DumpsOptions};
 use crate::serverauth::{Egress, HttpClient, WebhookError};
+use crate::serverconfig::Secret;
 
 /// Decides whether an agent may be spawned.
 pub trait AgentSpawnPolicyGate: Send + Sync {
@@ -52,13 +54,16 @@ pub enum GateError {
 
 /// Asks a webhook, over a signed request, whether each spawn may proceed.
 /// Anything but a `200` whose body says `"allow": true` is a refusal, and the
-/// answer has to come from the webhook itself: no redirect is followed.
+/// answer has to come from the webhook itself: no redirect is followed, and
+/// with a secret the answer has to be signed, as those of the server's webhooks
+/// are.
 pub struct WebhookSpawnPolicyGate {
     url: String,
     host: String,
-    secret: String,
+    secret: Secret,
     timeout: Duration,
     client: HttpClient,
+    clock: SharedClock,
 }
 
 /// Neither the secret nor the URL (which may embed credentials) is printed.
@@ -66,7 +71,7 @@ impl fmt::Debug for WebhookSpawnPolicyGate {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("WebhookSpawnPolicyGate")
             .field("host", &self.host)
-            .field("signed", &!self.secret.is_empty())
+            .field("signed", &!self.secret.expose().is_empty())
             .field("timeout", &self.timeout)
             .finish_non_exhaustive()
     }
@@ -74,7 +79,7 @@ impl fmt::Debug for WebhookSpawnPolicyGate {
 
 impl WebhookSpawnPolicyGate {
     /// Builds a gate whose requests leave by `egress`. An empty `secret` sends
-    /// unsigned requests; a timeout of zero or less means the default. It
+    /// unsigned requests and takes unsigned answers; a timeout of zero or less means the default. It
     /// covers all of a request, from the name lookup on.
     ///
     /// # Errors
@@ -94,10 +99,18 @@ impl WebhookSpawnPolicyGate {
         Ok(Self {
             url: url.to_owned(),
             host: host.ok_or(GateError::Url)?.to_owned(),
-            secret: secret.to_owned(),
+            secret: Secret::from(secret),
             timeout,
             client: HttpClient::new(timeout, egress),
+            clock: new_real_clock(),
         })
+    }
+
+    /// Tells how old an answer's signature is by `clock`.
+    #[must_use]
+    pub fn with_clock(mut self, clock: SharedClock) -> Self {
+        self.clock = clock;
+        self
     }
 
     /// How long the webhook has to answer.
@@ -108,10 +121,10 @@ impl WebhookSpawnPolicyGate {
 
     async fn ask(&self, body: String) -> Result<bool, WebhookError> {
         let mut headers = HeaderMap::new();
-        if !self.secret.is_empty() {
+        let secret = self.secret.expose();
+        if !secret.is_empty() {
             let unusable = |_| WebhookError::Response("the request cannot be signed");
-            let mut mac =
-                Hmac::<Sha256>::new_from_slice(self.secret.as_bytes()).map_err(unusable)?;
+            let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).map_err(unusable)?;
             mac.update(body.as_bytes());
             let digest = hex::encode(mac.finalize().into_bytes());
             let signature = HeaderValue::from_str(&format!("sha256={digest}"))
@@ -122,6 +135,7 @@ impl WebhookSpawnPolicyGate {
         if answer.status != StatusCode::OK {
             return Err(WebhookError::Status(answer.status));
         }
+        answer.require_signature(Some(&self.secret), &self.clock)?;
         let answer: Value = serde_json::from_slice(&answer.body)
             .map_err(|_| WebhookError::Response("the answer is not JSON"))?;
         Ok(answer.get("allow") == Some(&Value::Bool(true)))

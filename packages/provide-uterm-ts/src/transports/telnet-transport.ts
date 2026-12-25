@@ -100,6 +100,8 @@ export function closeFromSocketError(error: unknown): TransportClose {
 export class TelnetTransport implements ConnectionTransport {
   readonly #connect: TelnetConnect;
   #socket: TelnetSocket | undefined;
+  /** A read that was given up on: what it brings is for the next one. */
+  #reading: Promise<Uint8Array> | undefined;
   #buffer = new TelnetBuffer();
   #pending = 0;
   #cols: number = TELNET_TRANSPORT_DEFAULTS.cols;
@@ -139,6 +141,7 @@ export class TelnetTransport implements ConnectionTransport {
     } catch (error) {
       throw new TransportConnectionError(`Failed to connect to ${host}:${port}`, { cause: error });
     }
+    this.#reading = undefined;
     this.#buffer = new TelnetBuffer();
     this.#pending = 0;
     this.#cols = options.cols ?? TELNET_TRANSPORT_DEFAULTS.cols;
@@ -279,8 +282,13 @@ export class TelnetTransport implements ConnectionTransport {
     const timeout = new Promise<typeof TIMED_OUT>((resolve) => {
       timer = setTimeout(() => resolve(TIMED_OUT), timeoutMs);
     });
+    this.#reading ??= socket.read(maxBytes);
     try {
-      return await Promise.race([socket.read(maxBytes), timeout]);
+      const chunk = await Promise.race([this.#reading, timeout]);
+      if (chunk !== TIMED_OUT) {
+        this.#reading = undefined;
+      }
+      return chunk;
     } finally {
       clearTimeout(timer);
     }

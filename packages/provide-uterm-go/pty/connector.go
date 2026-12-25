@@ -10,7 +10,7 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"sort"
+	"runtime"
 	"sync"
 	"syscall"
 	"time"
@@ -71,6 +71,7 @@ type PTYConnector struct {
 	master     *os.File
 	child      *spawnedChild
 	connected  bool
+	keyboard   *Keyboard // types into master
 	paused     bool
 	flowPaused bool
 	buffer     string
@@ -135,7 +136,7 @@ func NewPTYConnector(sessionID, displayName string, config map[string]any) (*PTY
 	if v, ok := config["input_mode"]; ok && v != nil {
 		inputMode = fmt.Sprintf("%v", v)
 		if _, ok := validModes[inputMode]; !ok {
-			return nil, fmt.Errorf("invalid input_mode %q: must be one of %v", inputMode, sortedModes())
+			return nil, fmt.Errorf("invalid input_mode %s: must be one of ['hijack', 'open']", screen.PyStrRepr(inputMode))
 		}
 	}
 
@@ -156,6 +157,15 @@ func NewPTYConnector(sessionID, displayName string, config map[string]any) (*PTY
 		return nil, err
 	}
 
+	cols, err := intOr(config, "cols", 80)
+	if err != nil {
+		return nil, fmt.Errorf("cols: %w", err)
+	}
+	rows, err := intOr(config, "rows", 24)
+	if err != nil {
+		return nil, fmt.Errorf("rows: %w", err)
+	}
+
 	c := &PTYConnector{
 		sessionID:   sessionID,
 		displayName: displayName,
@@ -167,9 +177,9 @@ func NewPTYConnector(sessionID, displayName string, config map[string]any) (*PTY
 		runAsUID:    runAsUID,
 		runAsGID:    runAsGID,
 		extraEnv:    extraEnv,
-		inject:      coerceBool(config["inject"]),
-		cols:        coerceIntOr(config["cols"], 80),
-		rows:        coerceIntOr(config["rows"], 24),
+		inject:      truthy(config["inject"]),
+		cols:        cols,
+		rows:        rows,
 		inputMode:   inputMode,
 		uidMap:      NewUidMap(nil, false),
 		decoder:     &screen.UTF8Decoder{},
@@ -241,16 +251,18 @@ func (c *PTYConnector) Start(ctx context.Context) error {
 		c.captureSocket = cs
 	}
 
-	env := c.buildEnv(pamEnv, resolved, capturePath)
-	child, err := spawnPTY(c.command, c.args, env, resolved, c.cols, c.rows)
+	environment := Environment{
+		PAM: pamEnv, User: resolved, Configured: c.extraEnv,
+		CaptureSocket: capturePath, CaptureLibrary: getCaptureLibPath(), Darwin: runtime.GOOS == "darwin",
+	}
+	child, err := spawnPTY(c.command, c.args, environment.Of(os.Environ()), resolved, c.cols, c.rows)
 	if err != nil {
 		return err
 	}
 
 	c.mu.Lock()
-	c.master = child.master
+	c.hasMaster(child.master)
 	c.child = child
-	c.connected = true
 	c.waitDone = make(chan struct{})
 	c.readDone = make(chan struct{})
 	master := child.master
@@ -277,48 +289,6 @@ func (c *PTYConnector) resolveUser() (*ResolvedUser, error) {
 		return nil, nil //nolint:nilnil // nil means "nobody was named"
 	}
 	return c.uidMap.Resolve(c.username, ResolveOpts{RunAs: c.runAs, RunAsUID: c.runAsUID, RunAsGID: c.runAsGID})
-}
-
-// buildEnv assembles the child environment. Port of the env-assembly block in
-// PTYConnector.start (os.environ + pam_env + resolved defaults + extra_env +
-// capture vars).
-func (c *PTYConnector) buildEnv(pamEnv map[string]string, resolved *ResolvedUser, capturePath string) []string {
-	env := map[string]string{}
-	for _, kv := range os.Environ() {
-		if k, v, ok := splitEnv(kv); ok {
-			env[k] = v
-		}
-	}
-	for k, v := range pamEnv {
-		env[k] = v
-	}
-	if resolved != nil {
-		setDefault(env, "HOME", resolved.Home)
-		setDefault(env, "SHELL", resolved.Shell)
-		setDefault(env, "USER", resolved.Name)
-		setDefault(env, "LOGNAME", resolved.Name)
-	}
-	for k, v := range c.extraEnv {
-		env[k] = v
-	}
-	if capturePath != "" {
-		env["UTERM_CAPTURE_SOCKET"] = capturePath
-		if lib := getCaptureLibPath(); lib != "" {
-			// Platform-C injection library (stubbed: getCaptureLibPath returns "").
-			if isDarwin() {
-				env["DYLD_INSERT_LIBRARIES"] = lib
-				env["DYLD_FORCE_FLAT_NAMESPACE"] = "1"
-			} else {
-				env["LD_PRELOAD"] = lib
-			}
-		}
-	}
-	out := make([]string, 0, len(env))
-	for k, v := range env {
-		out = append(out, k+"="+v)
-	}
-	sort.Strings(out) // deterministic ordering (cosmetic; execve order-agnostic)
-	return out
 }
 
 // readLoop continuously reads r and feeds decoded output into the buffer.

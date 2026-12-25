@@ -17,6 +17,7 @@ cap. These module-level helpers drive the ``ws_worker_term`` recv loop:
 
 from __future__ import annotations
 
+import json
 import time
 from contextlib import suppress
 from typing import TYPE_CHECKING, Any, cast
@@ -136,6 +137,15 @@ def _build_worker_frame(mtype: str, msg: dict[str, Any]) -> dict[str, Any]:
     partial state. The matching downstream I/O lives in
     ``_dispatch_worker_frame`` and runs OUTSIDE the guard.
     """
+    frame = _frame_of(mtype, msg)
+    # What no viewer can be sent is refused here, for one of them would be the
+    # first to notice: a lone surrogate, which JSON has an escape for and UTF-8
+    # nothing. ``UnicodeEncodeError`` is a ``ValueError``.
+    json.dumps(frame, ensure_ascii=False, allow_nan=False).encode()
+    return frame
+
+
+def _frame_of(mtype: str, msg: dict[str, Any]) -> dict[str, Any]:
     if mtype == "snapshot":
         return cast(
             "dict[str, Any]",

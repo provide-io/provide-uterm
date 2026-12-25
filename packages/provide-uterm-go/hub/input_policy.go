@@ -217,7 +217,7 @@ func (h *TermHub) settleRESTInput(
 		return ""
 	})
 	if held.Reason == "" {
-		_ = h.Router.Broadcast(ctx, pc.WorkerID, approvalPendingFrame(request))
+		_ = h.announceHold(ctx, request)
 	}
 	return held, nil
 }
@@ -246,15 +246,6 @@ func (h *TermHub) newApprovalRequest(workerID, command string, decision PolicyDe
 	return &ApprovalRequest{
 		ID: id, WorkerID: workerID, Command: command, Status: ApprovalPending,
 		CreatedAt: now, ExpiresAt: now + float64(decision.TimeoutS),
-	}
-}
-
-func approvalPendingFrame(request *ApprovalRequest) map[string]any {
-	return map[string]any{
-		"type":       "approval_pending",
-		"command":    request.Command,
-		"request_id": request.ID,
-		"expires_at": request.ExpiresAt,
 	}
 }
 

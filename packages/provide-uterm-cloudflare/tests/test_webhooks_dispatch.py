@@ -11,6 +11,7 @@ import sqlite3
 from types import SimpleNamespace
 
 import pytest
+from cf_reader_double import Reader
 from provide.uterm.cloudflare.api.http_routes import route_http
 from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
 from provide.uterm.cloudflare.state.store import SqliteStateStore
@@ -23,7 +24,7 @@ def _make_store() -> SqliteStateStore:
     return store
 
 
-class _FullRuntime:
+class _FullRuntime(Reader):
     worker_id = "w1"
     worker_ws = None
     hijack = HijackCoordinator()

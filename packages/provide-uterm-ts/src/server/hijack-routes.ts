@@ -81,8 +81,12 @@
 
 import { extractPromptId, type HijackSession, type InputMode } from "../hub/index.ts";
 import { type AuthorizableSession, canMutateSession, canReadSession, isAdmin, isOwner } from "./authorization.ts";
+import { typedKeys } from "./event-log.ts";
 import type { InputPolicyContext } from "./input-policy.ts";
+import { LEASE_READS } from "./lease-reads.ts";
+import { QueryReader } from "./query-params.ts";
 import { admitRestInput, INVALID_LEASE_ERROR } from "./rest-input.ts";
+import { decoded, SESSION_IN_PATH } from "./route-binding.ts";
 import type { SessionHub } from "./session-hub.ts";
 import type { SessionRegistry } from "./session-registry.ts";
 import type { ShareViewerRevocations } from "./viewer-revocation.ts";
@@ -119,7 +123,7 @@ export const WORKER_MODE_ACTIVE_HIJACK_ERROR = "Cannot switch to open while hija
  * parameters and the query validators already carry.
  *
  * Note that the *session* route's 422 is a real sentence in the reference too
- * (`app.ts`'s `INPUT_MODE_DETAIL`), because that one is hand-written rather
+ * (`session-routes.ts`'s `INPUT_MODE_DETAIL`), because that one is hand-written rather
  * than generated. Two routes onto one field, refused in two envelopes, and
  * both are the reference's.
  */
@@ -133,14 +137,8 @@ export const WORKER_MODE_INVALID_BODY_DETAIL = "invalid request body parameters"
  */
 export const UNKNOWN_CLIENT = "unknown";
 
-/** What a worker id may be, as the reference's path pattern has it. */
-const WORKER_ID = /^[\w-]+$/;
-
 /** What a hijack id may be. A UUID's alphabet, and nothing wider. */
 const HIJACK_ID = /^[0-9a-f-]{1,64}$/;
-
-/** How long a hijack snapshot waits for a fresh screen, in milliseconds. */
-export const HIJACK_SNAPSHOT_WAIT_MS = 1500;
 
 /** How long a guarded send waits for its prompt, in milliseconds. */
 const SEND_GUARD_TIMEOUT_MS = 1500;
@@ -209,7 +207,7 @@ export function parseHijackPath(path: string): HijackPath | undefined {
   if (segments.length < 5 || segments[0] !== "" || segments[1] !== "worker" || segments[3] !== "hijack") {
     return undefined;
   }
-  const workerId = segments[2] as string;
+  const workerId = decoded(segments[2] as string);
   if (segments.length === 5) {
     return { workerId, verb: segments[4] as string };
   }
@@ -222,10 +220,8 @@ export function parseHijackPath(path: string): HijackPath | undefined {
 /**
  * Read a `/worker/{id}/{verb}` path, for the verbs that are not lease routes.
  *
- * Returns nothing for anything else, including a verb this port does not
- * serve: `disconnect_worker` is a real route in the reference and is not one
- * here, and it has to fall through to the 404 an unserved path gets rather
- * than reach a handler that would answer it approximately.
+ * Returns nothing for anything else, `disconnect_worker` included, which is
+ * answered in `worker-routes.ts`.
  */
 export function parseWorkerControlPath(path: string): { workerId: string; verb: string } | undefined {
   const segments = path.split("/");
@@ -233,19 +229,20 @@ export function parseWorkerControlPath(path: string): { workerId: string; verb: 
     return undefined;
   }
   const verb = segments[3] as string;
-  return WORKER_CONTROL_VERBS.has(verb) ? { workerId: segments[2] as string, verb } : undefined;
+  return WORKER_CONTROL_VERBS.has(verb) ? { workerId: decoded(segments[2] as string), verb } : undefined;
 }
 
 /** The worker-control verbs this port serves, and the capability each needs. */
 const WORKER_CONTROL_VERBS: ReadonlyMap<string, string> = new Map([["input_mode", "session.control.mode"]]);
 
 /** Whether a verb reads the session rather than driving it. */
-const READ_VERBS: ReadonlySet<string> = new Set(["snapshot"]);
+const READ_VERBS: ReadonlySet<string> = new Set(LEASE_READS.keys());
 
 /** The verbs that name a lease, and the method each is called with. */
 const LEASED_VERBS: ReadonlyMap<string, string> = new Map([
   ["heartbeat", "POST"],
   ["snapshot", "GET"],
+  ["events", "GET"],
   ["send", "POST"],
   ["step", "POST"],
   ["release", "POST"],
@@ -365,7 +362,7 @@ async function answerControl(
   verb: string,
   options: HijackRouteOptions,
 ): Promise<Response> {
-  if (!WORKER_ID.test(workerId)) {
+  if (!SESSION_IN_PATH.test(workerId)) {
     return detail(422, "invalid route path parameters");
   }
   if (request.method.toUpperCase() !== "POST") {
@@ -419,7 +416,7 @@ async function setWorkerInputMode(request: Request, workerId: string, hub: Sessi
 
 /** The refusal a path's own grammar earns, or nothing when it is well-formed. */
 function malformed(parsed: HijackPath): Response | undefined {
-  if (!WORKER_ID.test(parsed.workerId)) {
+  if (!SESSION_IN_PATH.test(parsed.workerId)) {
     return detail(422, "invalid route path parameters");
   }
   if (parsed.hijackId !== undefined && !HIJACK_ID.test(parsed.hijackId)) {
@@ -481,7 +478,13 @@ async function answer(request: Request, parsed: HijackPath, options: HijackRoute
   if (parsed.hijackId === undefined) {
     return await acquire(request, parsed.workerId, options);
   }
-  return await throughLease(request, parsed.workerId, parsed.hijackId, parsed.verb, options);
+  const { workerId, hijackId, verb } = parsed;
+  const read = LEASE_READS.get(verb);
+  if (read !== undefined) {
+    const query = new QueryReader(new URL(request.url).searchParams);
+    return await read({ hub: options.hub, workerId, hijackId, query, reader: options });
+  }
+  return await throughLease(request, workerId, hijackId, verb, options);
 }
 
 /** Take the lease. */
@@ -560,9 +563,6 @@ async function throughLease(
   if (verb === "heartbeat") {
     return await heartbeat(request, workerId, hijackId, held.owner, hub);
   }
-  if (verb === "snapshot") {
-    return await snapshot(workerId, held, hub);
-  }
   if (verb === "send") {
     return await send(request, workerId, hijackId, held.leaseExpiresAt, options);
   }
@@ -592,27 +592,6 @@ async function heartbeat(
     ok: true,
     worker_id: workerId,
     hijack_id: hijackId,
-    lease_expires_at: hub.monoToWall(expires),
-  });
-}
-
-/** Read the screen through the lease. */
-async function snapshot(workerId: string, held: HijackSession, hub: SessionHub): Promise<Response> {
-  const { hijackId, lastServedEventSeq: afterEventSeq = 0 } = held;
-  const screen = await hub.polling.waitForSnapshot(workerId, HIJACK_SNAPSHOT_WAIT_MS, { afterEventSeq });
-  if (typeof screen?.event_seq === "number") {
-    held.lastServedEventSeq = screen.event_seq;
-  }
-  // Re-read the expiry: a concurrent heartbeat may have extended it while the
-  // poll above was waiting, and answering with the stale one would tell the
-  // holder their lease is shorter than it is.
-  const expires = await hub.lease.getFreshExpiry(workerId, hijackId, held.leaseExpiresAt);
-  return Response.json({
-    ok: true,
-    worker_id: workerId,
-    hijack_id: hijackId,
-    snapshot: screen ?? null,
-    prompt_id: extractPromptId(screen) ?? null,
     lease_expires_at: hub.monoToWall(expires),
   });
 }
@@ -678,7 +657,7 @@ async function send(
   if (refusedBy !== undefined) {
     return refusedBy === "no_worker" ? leaseError(409, NO_WORKER_ERROR) : leaseError(404, INVALID_LEASE_ERROR);
   }
-  await hub.appendEvent(workerId, "hijack_send", { hijack_id: hijackId, keys: keys.slice(0, 120) });
+  await hub.appendEvent(workerId, "hijack_send", { hijack_id: hijackId, keys: typedKeys(keys) });
   return Response.json({
     ok: true,
     worker_id: workerId,

@@ -122,3 +122,43 @@ async fn a_published_key_set_signs_nothing() {
     }
     agree(&differ);
 }
+
+/// Kinds of key the reference reads and the library here does not: no token
+/// signed with one is let in, whatever the settings allow.
+const NOT_READ: [&str; 4] = ["Ed448", "Ed448, with alg", "P-521", "secp256k1"];
+
+#[tokio::test]
+async fn a_key_counts_for_its_own_algorithm_only() {
+    let (mut section, cases, clock) = corpus("jwt_key_kinds", 48);
+    let sets = section["jwks_cases"].take();
+    let sets = sets.as_array().unwrap();
+    assert_eq!(sets.len(), 114);
+    let published = json!({"keys": section["keys"]}).to_string();
+    let url = serve(move |_, _| plain(200, &published)).await;
+    let mut differ = Vec::new();
+    let mut accepted = 0;
+    for row in cases.iter().chain(sets) {
+        let mut auth = settings(row);
+        let pem = row["pem"].as_str();
+        let kind = pem.or(row["kid"].as_str()).unwrap();
+        match pem {
+            Some(pem) => {
+                auth.jwt_public_key_pem = section["pems"][pem].as_str().map(Secret::from);
+            }
+            None => auth.jwt_jwks_url = Some(url.clone()),
+        }
+        let got = outcome(auth, &clock, row["token"].as_str().unwrap()).await;
+        let want = if NOT_READ.contains(&kind) {
+            &json!("refused")
+        } else {
+            &row["outcome"]
+        };
+        accepted += usize::from(got == "accepted");
+        if want != got {
+            let (algorithms, signed) = (&row["algorithms"], &row["signed"]);
+            differ.push(format!("{kind} {algorithms} {signed}: {got}"));
+        }
+    }
+    agree(&differ);
+    assert_eq!(accepted, 14);
+}

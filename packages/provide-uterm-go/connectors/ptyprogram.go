@@ -20,9 +20,8 @@ import (
 // the pty package's own.
 //
 // Deviation from Python: its connector shows the last 32768 characters of what
-// the program wrote as the screen, and takes no input while somebody holds the
-// hijack, not even theirs. This one has a terminal's screen, and lets the holder
-// type, as every other connector does.
+// the program wrote as the screen. This one has a terminal's screen, as every
+// other connector does.
 func newPTY(sessionID, displayName string, config map[string]any) (*transportConnector, error) {
 	program, err := uptty.NewPTYConnector(sessionID, displayName, config)
 	if err != nil {
@@ -46,8 +45,8 @@ func newPTY(sessionID, displayName string, config map[string]any) (*transportCon
 
 // programTerminal is the terminal of a program that the pty package runs.
 type programTerminal struct {
-	*io.PipeReader // what the program writes
-	io.Writer      // what it reads
+	io.ReadCloser // what the program writes
+	io.Writer     // what it reads
 }
 
 // programSpawner starts program, at the size that its config has.

@@ -7,12 +7,16 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use axum::http::HeaderValue;
 use proptest::prelude::*;
 use serde_json::{json, Value};
 
 use super::super::webhook_idp::principal_from_answer;
 use super::super::*;
-use super::{clock, loopback, names, nowhere, plain, recorder, serve, signed, KEY, NOW};
+use super::security::document;
+use super::{
+    clock, loopback, names, nowhere, plain, recorder, serve, signed, signed_at, KEY, NOW, NOW_S,
+};
 use crate::serverconfig::{IdpFailure, Secret, UtermServerConfig};
 
 fn options(url: &str) -> WebhookIdpOptions {
@@ -51,6 +55,61 @@ async fn a_signed_answer_names_the_principal() {
     assert_eq!(principal.claims["team"], json!("x"));
     // The same answer again is a replay.
     assert_eq!(ask(&idp).await, None);
+}
+
+/// Signed ahead of this clock, an answer verifies for longer than the maximum
+/// age, and so it has to be remembered for longer.
+#[tokio::test]
+async fn an_answer_is_a_replay_for_as_long_as_it_verifies() {
+    for ahead in [-300, 0, 200, 300] {
+        let url = serve(move |_, _| signed_at(NOW_S + ahead, 200, &user().to_string())).await;
+        let clock = clock();
+        let idp = WebhookIdentityProvider::new(options(&url), loopback(), clock.clone(), None);
+        assert!(ask(&idp).await.is_some(), "{ahead}");
+        for later in (20..=620).step_by(20) {
+            clock.set_wall(NOW + f64::from(later));
+            assert_eq!(ask(&idp).await, None, "{ahead} after {later}");
+        }
+    }
+}
+
+/// The reference's answers, one after another, at the times it was asked.
+#[tokio::test]
+async fn an_answer_counts_once_as_in_the_reference() {
+    let golden = document("webhookanswers_golden.json");
+    let cases = golden["idp_replay"].as_array().unwrap();
+    assert_eq!(cases.len(), 10);
+    for case in cases {
+        let step = Arc::new(Mutex::new(Value::Null));
+        let shown = Arc::clone(&step);
+        let url = serve(move |_, _| {
+            let step = shown.lock().unwrap().clone();
+            let mut response = plain(200, step["body"].as_str().unwrap());
+            for (name, key) in [
+                ("x-uterm-signature", "signature"),
+                ("x-uterm-timestamp", "timestamp"),
+            ] {
+                if let Some(value) = step[key].as_str() {
+                    let value = HeaderValue::from_bytes(value.as_bytes()).unwrap();
+                    response.headers_mut().insert(name, value);
+                }
+            }
+            response
+        })
+        .await;
+        let clock = clock();
+        let options = WebhookIdpOptions {
+            secret: golden["secret"].as_str().map(Secret::from),
+            ..WebhookIdpOptions::new(&url)
+        };
+        let idp = WebhookIdentityProvider::new(options, loopback(), clock.clone(), None);
+        for (at, next) in case["steps"].as_array().unwrap().iter().enumerate() {
+            step.lock().unwrap().clone_from(next);
+            clock.set_wall(next["at"].as_f64().unwrap());
+            let subject = ask(&idp).await.map(|principal| principal.subject_id);
+            assert_eq!(json!(subject), next["subject"], "{} {at}", case["name"]);
+        }
+    }
 }
 
 #[tokio::test]

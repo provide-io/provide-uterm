@@ -30,6 +30,10 @@
     "rust": {
       "mcp_supported": true,
       "vnc_supported": true
+    },
+    "typescript": {
+      "mcp_supported": true,
+      "vnc_supported": false
     }
   },
   "roles": {

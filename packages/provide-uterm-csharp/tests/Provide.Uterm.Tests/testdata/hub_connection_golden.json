@@ -91,6 +91,132 @@
    "worker_attached": true
   }
  ],
+ "arrivals": [
+  {
+   "name": "in the order they arrived",
+   "steps": [
+    {
+     "action": "register",
+     "connection": "a",
+     "arrival": 1
+    },
+    {
+     "action": "register",
+     "connection": "b",
+     "arrival": 2
+    }
+   ],
+   "refused": [],
+   "stands": "b"
+  },
+  {
+   "name": "the older one last",
+   "steps": [
+    {
+     "action": "register",
+     "connection": "b",
+     "arrival": 2
+    },
+    {
+     "action": "register",
+     "connection": "a",
+     "arrival": 1
+    }
+   ],
+   "refused": [
+    "a"
+   ],
+   "stands": "b"
+  },
+  {
+   "name": "the older one after the newer ended",
+   "steps": [
+    {
+     "action": "register",
+     "connection": "b",
+     "arrival": 2
+    },
+    {
+     "action": "end",
+     "connection": "b",
+     "arrival": null
+    },
+    {
+     "action": "register",
+     "connection": "a",
+     "arrival": 1
+    }
+   ],
+   "refused": [],
+   "stands": "a"
+  },
+  {
+   "name": "three, the newest first",
+   "steps": [
+    {
+     "action": "register",
+     "connection": "c",
+     "arrival": 3
+    },
+    {
+     "action": "register",
+     "connection": "a",
+     "arrival": 1
+    },
+    {
+     "action": "register",
+     "connection": "b",
+     "arrival": 2
+    }
+   ],
+   "refused": [
+    "a",
+    "b"
+   ],
+   "stands": "c"
+  },
+  {
+   "name": "three, the middle one first",
+   "steps": [
+    {
+     "action": "register",
+     "connection": "b",
+     "arrival": 2
+    },
+    {
+     "action": "register",
+     "connection": "a",
+     "arrival": 1
+    },
+    {
+     "action": "register",
+     "connection": "c",
+     "arrival": 3
+    }
+   ],
+   "refused": [
+    "a"
+   ],
+   "stands": "c"
+  },
+  {
+   "name": "one registered twice",
+   "steps": [
+    {
+     "action": "register",
+     "connection": "a",
+     "arrival": 1
+    },
+    {
+     "action": "register",
+     "connection": "a",
+     "arrival": 1
+    }
+   ],
+   "refused": [],
+   "stands": "a"
+  }
+ ],
  "worker_caps": [
   {
    "name": "first worker, room to spare",

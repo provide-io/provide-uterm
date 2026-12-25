@@ -10,23 +10,30 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 // modules the mutation perimeter does not use, which is what makes a rebuild
 // per mutant affordable, and runs the perimeter's integration suites as unit
 // tests so that a mutant links one binary (ci/mutation_slice/). `mutation_core`
-// is set with it for the part of the perimeter that needs neither hub nor server.
+// is set with it for the part of the perimeter that needs neither hub nor server,
+// and `mutation_server` for the part that needs the server.
 #[cfg(all(test, mutation_slice))]
 extern crate self as provide_uterm;
-#[cfg(all(test, mutation_slice))]
+#[cfg(all(test, mutation_slice, not(mutation_server)))]
 #[path = "../ci/mutation_slice/suites.rs"]
 mod mutation_suites;
+#[cfg(all(test, mutation_server))]
+#[path = "../ci/mutation_slice/server_suites.rs"]
+mod server_suites;
 
 #[cfg(not(mutation_slice))]
 pub mod annotation;
-#[cfg(not(mutation_slice))]
+#[cfg(any(not(mutation_slice), mutation_server))]
 pub mod ansi;
-#[cfg_attr(mutation_slice, path = "../ci/mutation_slice/audit.rs")]
+#[cfg_attr(
+    all(mutation_slice, not(mutation_server)),
+    path = "../ci/mutation_slice/audit.rs"
+)]
 pub mod audit;
 pub mod auth;
 #[cfg(not(mutation_core))]
 pub mod bridge;
-#[cfg(not(mutation_slice))]
+#[cfg(any(not(mutation_slice), mutation_server))]
 pub mod capturestate;
 #[cfg(not(mutation_slice))]
 pub mod channels;
@@ -40,7 +47,7 @@ pub mod colors;
 #[cfg_attr(mutation_slice, path = "../ci/mutation_slice/connectors.rs")]
 pub mod connectors;
 pub mod controlchannel;
-#[cfg(not(mutation_slice))]
+#[cfg(any(not(mutation_slice), mutation_server))]
 pub mod controlplane;
 pub mod ctrlmsg;
 pub mod deckmux;
@@ -53,14 +60,14 @@ pub mod embed;
 pub mod emulator;
 #[cfg(not(mutation_core))]
 pub mod fanout;
-#[cfg(not(mutation_slice))]
+#[cfg(any(not(mutation_slice), mutation_server))]
 pub mod fileio;
 #[cfg(not(mutation_slice))]
 pub mod filters;
 pub mod frames;
 #[cfg(not(mutation_slice))]
 pub mod gateway;
-#[cfg(not(mutation_slice))]
+#[cfg(any(not(mutation_slice), mutation_server))]
 pub mod graphical;
 #[cfg(not(mutation_core))]
 pub mod gui;
@@ -75,12 +82,12 @@ pub mod manager;
 #[cfg(not(mutation_slice))]
 pub mod mcp;
 pub mod policy;
-#[cfg(not(mutation_slice))]
+#[cfg(any(not(mutation_slice), mutation_core, mutation_server))]
 mod processgroup;
-#[cfg(not(mutation_slice))]
+#[cfg(any(not(mutation_slice), mutation_server))]
 pub mod pty;
 pub mod pycompat;
-#[cfg(not(mutation_slice))]
+#[cfg(any(not(mutation_slice), mutation_server))]
 pub mod recording;
 pub mod redaction;
 #[cfg(not(mutation_slice))]
@@ -90,7 +97,7 @@ pub mod replay;
 pub mod sanitizer;
 #[cfg(not(mutation_core))]
 pub mod screen;
-#[cfg(not(mutation_slice))]
+#[cfg(any(not(mutation_slice), mutation_server))]
 pub mod server;
 #[cfg(not(mutation_core))]
 pub mod serverauth;
@@ -106,13 +113,13 @@ pub mod shell;
 pub mod termsession;
 #[cfg(test)]
 mod testlog;
-#[cfg(not(mutation_slice))]
+#[cfg(any(not(mutation_slice), mutation_server))]
 pub mod transports;
-#[cfg(not(mutation_slice))]
+#[cfg(any(not(mutation_slice), mutation_server))]
 pub mod tunnel;
-#[cfg(not(mutation_slice))]
+#[cfg(any(not(mutation_slice), mutation_server))]
 pub mod tunnelclient;
-#[cfg(not(mutation_slice))]
+#[cfg(any(not(mutation_slice), mutation_server))]
 pub mod vnc;
 #[cfg(not(mutation_slice))]
 pub mod vt;

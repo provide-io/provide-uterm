@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
 // Validation bounds — port of _validate.py module constants.
@@ -41,8 +43,8 @@ func ValidateCommand(command string) error {
 	}
 	if !strings.HasPrefix(command, "/") {
 		return fmt.Errorf(
-			"command must be an absolute path (got %q); relative paths and shell lookups are not allowed",
-			command,
+			"command must be an absolute path (got %s); relative paths and shell lookups are not allowed",
+			screen.PyStrRepr(command),
 		)
 	}
 	return nil
@@ -61,8 +63,8 @@ func ValidateUsername(username string) error {
 	}
 	if !usernameRE.MatchString(username) {
 		return fmt.Errorf(
-			"username %q contains invalid character; only A-Z, a-z, 0-9, '.', '_', '-' are allowed",
-			username,
+			"username %s contains invalid character; only A-Z, a-z, 0-9, '.', '_', '-' are allowed",
+			screen.PyStrRepr(username),
 		)
 	}
 	return nil
@@ -82,8 +84,8 @@ func ValidateServiceName(service string) error {
 	}
 	if !serviceRE.MatchString(service) {
 		return fmt.Errorf(
-			"PAM service name %q contains invalid character; only A-Z, a-z, 0-9, '_', '-' are allowed",
-			service,
+			"PAM service name %s contains invalid character; only A-Z, a-z, 0-9, '_', '-' are allowed",
+			screen.PyStrRepr(service),
 		)
 	}
 	return nil
@@ -97,16 +99,16 @@ func ValidateEnv(env map[string]string) error {
 	}
 	for key, value := range env {
 		if strings.ContainsRune(key, '=') {
-			return fmt.Errorf("invalid key %q: env keys must not contain '='", key)
+			return fmt.Errorf("invalid key %s: env keys must not contain '='", screen.PyStrRepr(key))
 		}
 		if strings.ContainsRune(key, '\x00') {
-			return fmt.Errorf("env key %q contains null byte", key)
+			return fmt.Errorf("env key %s contains null byte", screen.PyStrRepr(key))
 		}
 		if strings.ContainsRune(value, '\x00') {
-			return fmt.Errorf("env value for %q contains null byte", key)
+			return fmt.Errorf("env value for %s contains null byte", screen.PyStrRepr(key))
 		}
 		if utf8.RuneCountInString(value) > maxEnvValueLen {
-			return fmt.Errorf("env value for %q too long (max %d chars)", key, maxEnvValueLen)
+			return fmt.Errorf("env value for %s too long (max %d chars)", screen.PyStrRepr(key), maxEnvValueLen)
 		}
 	}
 	return nil

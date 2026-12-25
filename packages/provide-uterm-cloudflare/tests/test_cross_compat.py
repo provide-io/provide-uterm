@@ -17,6 +17,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from cf_reader_double import Reader
 from provide.uterm.cloudflare.api.http_routes._dispatch import route_http
 from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
 from provide.uterm.cloudflare.state.store import SqliteStateStore
@@ -35,7 +36,7 @@ _DEFAULT_META = {
 }
 
 
-class _CfRuntime:
+class _CfRuntime(Reader):
     def __init__(self) -> None:
         conn = sqlite3.connect(":memory:")
         self.store = SqliteStateStore(conn.execute)

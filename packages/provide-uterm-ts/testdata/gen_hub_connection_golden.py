@@ -42,7 +42,7 @@ from unittest import mock
 
 from fastapi import WebSocketException
 
-from provide.uterm.server.bridge.hub.connection import ConnectionManager
+from provide.uterm.server.bridge.hub.connection import ConnectionManager, WorkerReplacedError
 from provide.uterm.server.bridge.hub.registry import WorkerRegistry
 from provide.uterm.server.bridge.hub.store import StateStore
 from provide.uterm.server.bridge.models import HijackSession, WorkerTermState
@@ -210,6 +210,46 @@ async def _register_record() -> list[dict[str, Any]]:
                 "session_after": None if st.hijack_session is None else st.hijack_session.lease_expires_at,
                 "owner_cleared": st.hijack_owner is None,
                 "worker_attached": st.worker_ws is ws,
+            }
+        )
+    return records
+
+
+# (name, what happens in turn: a connection that is registered with the number
+# it took when it arrived, or one that ends)
+ARRIVAL_CASES: list[tuple[str, list[tuple[str, str, int | None]]]] = [
+    ("in the order they arrived", [("register", "a", 1), ("register", "b", 2)]),
+    ("the older one last", [("register", "b", 2), ("register", "a", 1)]),
+    ("the older one after the newer ended", [("register", "b", 2), ("end", "b", None), ("register", "a", 1)]),
+    ("three, the newest first", [("register", "c", 3), ("register", "a", 1), ("register", "b", 2)]),
+    ("three, the middle one first", [("register", "b", 2), ("register", "a", 1), ("register", "c", 3)]),
+    ("one registered twice", [("register", "a", 1), ("register", "a", 1)]),
+]
+
+
+async def _arrival_record() -> list[dict[str, Any]]:
+    """Which of several connections of one worker stands, and which are refused."""
+    records = []
+    for name, steps in ARRIVAL_CASES:
+        manager = ConnectionManager(hub := _FakeHub())  # type: ignore[arg-type]
+        sockets = {connection: _WS(connection) for _, connection, _ in steps}
+        refused = []
+        for action, connection, arrival in steps:
+            ws: Any = sockets[connection]
+            if action == "end":
+                await manager.deregister_worker("w1", ws)
+                continue
+            try:
+                await manager.register_worker("w1", ws, arrival=arrival)
+            except WorkerReplacedError:
+                refused.append(connection)
+        stands = hub.registry._workers["w1"].worker_ws
+        records.append(
+            {
+                "name": name,
+                "steps": [{"action": a, "connection": c, "arrival": n} for a, c, n in steps],
+                "refused": refused,
+                "stands": next(connection for connection, ws in sockets.items() if ws is stands),
             }
         )
     return records
@@ -447,6 +487,7 @@ async def _build_payload() -> dict[str, Any]:
         "generator": "packages/provide-uterm-ts/testdata/gen_hub_connection_golden.py",
         "now": NOW,
         "registers": await _register_record(),
+        "arrivals": await _arrival_record(),
         "worker_caps": await _cap_record(),
         "principal_quotas": await _quota_record(),
         "quota_exemptions": await _exempt_record(),

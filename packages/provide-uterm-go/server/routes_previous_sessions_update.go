@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/capturestate"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
 
@@ -162,7 +163,7 @@ func PythonRepr(value any) string {
 	case json.Number:
 		return v.String()
 	case string:
-		return pythonStringRepr(v)
+		return screen.PyStrRepr(v)
 	default:
 		out, _ := json.Marshal(v)
 		return string(bytes.TrimSpace(out))
@@ -175,36 +176,4 @@ func PythonStr(value any) string {
 		return text
 	}
 	return PythonRepr(value)
-}
-
-// pythonStringRepr quotes s as Python does: single quotes, unless it holds a
-// single quote and no double quote.
-func pythonStringRepr(s string) string {
-	quote := '\''
-	if strings.ContainsRune(s, '\'') && !strings.ContainsRune(s, '"') {
-		quote = '"'
-	}
-	var b strings.Builder
-	b.WriteRune(quote)
-	for _, c := range s {
-		switch {
-		case c == quote || c == '\\':
-			b.WriteByte('\\')
-			b.WriteRune(c)
-		case c == '\n':
-			b.WriteString(`\n`)
-		case c == '\r':
-			b.WriteString(`\r`)
-		case c == '\t':
-			b.WriteString(`\t`)
-		case c < 0x20 || c == 0x7f:
-			b.WriteString(`\x`)
-			b.WriteByte("0123456789abcdef"[c>>4])
-			b.WriteByte("0123456789abcdef"[c&15])
-		default:
-			b.WriteRune(c)
-		}
-	}
-	b.WriteRune(quote)
-	return b.String()
 }

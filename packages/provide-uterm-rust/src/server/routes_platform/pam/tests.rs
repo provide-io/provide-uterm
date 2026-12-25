@@ -4,12 +4,67 @@
 //! Adoption, which needs a stand-in for root and `/proc`. The rest is tested
 //! over the socket, in `tests/server_platform_pam.rs`.
 
+use std::net::IpAddr;
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+
+use async_trait::async_trait;
 
 use super::*;
 use crate::hub::new_real_clock;
 use crate::server::{MemoryRegistry, ServerBuilder, ServerCore};
-use crate::serverconfig::UtermServerConfig;
+use crate::serverauth::{Egress, Resolver};
+use crate::serverconfig::{EgressProxy, UtermServerConfig};
+
+/// The reference's corpus of what a webhook's answer is worth.
+pub(super) fn answers() -> Value {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../provide-uterm-ts/testdata/webhookanswers_golden.json"
+    );
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// The answers of `webhook` at the limit, and whether each is taken.
+pub(super) fn asking(webhook: &str) -> Vec<(String, bool)> {
+    let corpus = answers();
+    let rows = corpus["answer_limit"].as_array().unwrap().iter();
+    let rows = rows.filter(|row| row["webhook"] == webhook).map(|row| {
+        let mut body = row["body"].as_str().unwrap().to_owned();
+        let padded = usize::try_from(row["padded_to"].as_u64().unwrap()).unwrap();
+        body.extend(std::iter::repeat_n(' ', padded.saturating_sub(body.len())));
+        (body, row["taken"] == true)
+    });
+    let rows: Vec<_> = rows.collect();
+    assert_eq!(rows.len(), 3);
+    rows
+}
+
+struct Fixed(Vec<IpAddr>);
+
+#[async_trait]
+impl Resolver for Fixed {
+    async fn resolve(&self, _: &str) -> std::io::Result<Vec<IpAddr>> {
+        Ok(self.0.clone())
+    }
+}
+
+/// The way out where every name has these addresses.
+pub(super) fn reaching(resolved: &Value, proxy: Option<&str>) -> Egress {
+    let resolved = resolved.as_array().unwrap().iter();
+    let resolved = resolved.map(|address| address.as_str().unwrap().parse().unwrap());
+    let proxy = proxy.map(|url| EgressProxy::parse(url).unwrap());
+    Egress::new(Arc::new(Fixed(resolved.collect())), proxy)
+}
+
+/// Serves on loopback and gives the URL.
+pub(super) async fn serve(router: axum::Router) -> String {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    url
+}
 
 const STARTED: StartTicks = |pid| (pid < 100).then_some(pid * 10);
 

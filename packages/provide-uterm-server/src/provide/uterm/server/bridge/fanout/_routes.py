@@ -29,7 +29,7 @@ except ImportError as _e:  # pragma: no cover
 from provide.telemetry import get_logger
 from provide.uterm.server.audit import audit_event
 from provide.uterm.server.bridge.fanout._controller import FanOutGroupRejectedError
-from provide.uterm.server.bridge.fanout._models import FanOutGroup
+from provide.uterm.server.bridge.fanout._models import FanOutGroup, FanOutResult
 from provide.uterm.server.bridge.hub.ext import without_secrets
 from provide.uterm.server.bridge.rest_helpers import PromptRegexError
 from provide.uterm.server.config_schema_session import MAX_SESSION_ID_BYTES
@@ -114,6 +114,17 @@ def _get_controller(hub: TermHub) -> FanOutController:
 
         raise HTTPException(status_code=501, detail="fan-out feature is not enabled")
     return ctrl
+
+
+def record_send(group_id: str, data: str, result: FanOutResult, *, principal: str) -> None:
+    """Put into the audit log what was sent to a group, over whichever way it came."""
+    command = without_secrets(data)[:120]
+    audit_event(
+        "fanout.send",
+        principal=principal,
+        detail={"group_id": group_id, "send_id": result.send_id, "command": command},
+    )
+    logger.info("fanout_send group_id=%s send_id=%s principal=%s", group_id, result.send_id, principal)
 
 
 def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
@@ -235,13 +246,7 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
             quiesce_ms=quiesce_ms,
             max_response_ms=max_response_ms,
         )
-        command = without_secrets(data)[:120]
-        audit_event(
-            "fanout.send",
-            principal=principal.subject_id,
-            detail={"group_id": group_id, "send_id": result.send_id, "command": command},
-        )
-        logger.info("fanout_send group_id=%s send_id=%s principal=%s", group_id, result.send_id, principal.subject_id)
+        record_send(group_id, data, result, principal=principal.subject_id)
         return {
             "group_id": result.group_id,
             "send_id": result.send_id,

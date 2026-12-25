@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/creack/pty"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/ptychild"
 	"golang.org/x/term"
 )
 
@@ -31,10 +32,7 @@ type PTYSource interface {
 }
 
 // SpawnedPty is a child process running in a freshly-allocated PTY. It is the Go
-// port of pty_capture.py's SpawnedPty, backed by github.com/creack/pty — the
-// de-facto standard Go PTY library — which handles the openpty/fork/setsid/
-// TIOCSCTTY dance portably across macOS and Linux (replacing Python's
-// pty.fork()). Read/Write target the PTY master; the OS serializes those, and
+// port of pty_capture.py's SpawnedPty, backed by the ptychild package. Read/Write target the PTY master; the OS serializes those, and
 // Close is guarded for idempotency.
 type SpawnedPty struct {
 	master *os.File
@@ -54,7 +52,7 @@ func SpawnPTY(command []string) (*SpawnedPty, error) {
 		command = []string{shell}
 	}
 	c := exec.Command(command[0], command[1:]...) //nolint:gosec // user-chosen command, by design (== Python execvp)
-	master, err := pty.Start(c)
+	master, err := ptychild.Start(c, nil)
 	if err != nil {
 		return nil, err
 	}

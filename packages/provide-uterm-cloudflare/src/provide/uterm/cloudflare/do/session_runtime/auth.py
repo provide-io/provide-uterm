@@ -178,6 +178,22 @@ class _AuthMixin:
             return "operator"
         return jwt_role
 
+    async def may_read_session(self, request: object, role: str) -> bool:
+        """Whether somebody with this role on the session may watch it.
+
+        Everybody may a public one. Otherwise it takes an admin, the owner, a
+        guest with a link to this very session, or an operator where the
+        session is open to them. One that nobody described is private and has
+        no owner.
+        """
+        visibility = str(self.meta.get("visibility") or "private")  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        if visibility == "public" or role == "admin" or (visibility == "operator" and role == "operator"):
+            return True
+        if self._share_role_for_request(request) is not None:
+            return True
+        subject = await self.browser_subject_for_request(request)
+        return subject is not None and subject == self.meta.get("owner")  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+
     async def browser_subject_for_request(self, request: object) -> str | None:
         """Return the JWT subject_id for the caller, or ``None`` in open-access modes.
 

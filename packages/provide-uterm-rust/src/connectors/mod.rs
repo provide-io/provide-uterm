@@ -10,6 +10,11 @@
 //! somebody else runs. Each drives a
 //! [`TransportSession`].
 //!
+//! [`register`] adds a type of your own. A [`TransportConnector`] around a
+//! [`ConnectionTransport`](crate::transports::ConnectionTransport) does all of
+//! [`Connector`] but the connection itself; `examples/custom_connector.rs` is
+//! a complete one.
+//!
 //! As in Go, and unlike the reference: `shell` is a real terminal rather than
 //! an in-memory chat, and the hub overlay the reference draws around a remote
 //! session's screen is not drawn, though `hub_overlay` is accepted.
@@ -48,6 +53,7 @@ use crate::session::Snapshot;
 use crate::termsession::TransportSession;
 use crate::transports::TransportError;
 
+pub use base::{Label, SessionFactory, TransportConnector};
 #[cfg(unix)]
 pub use capture::MAX_SCROLLBACK_ROWS;
 #[cfg(unix)]

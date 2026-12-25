@@ -37,6 +37,7 @@ async def test_public_session_viewer_cannot_register_webhook(monkeypatch: pytest
         meta={"visibility": "public", "owner": "owner-1"},
         browser_role_for_request=_role,
         browser_subject_for_request=_subject,
+        may_read_session=AsyncMock(return_value=True),
         request_json=AsyncMock(return_value={"url": "https://example.com/hook"}),
     )
 
