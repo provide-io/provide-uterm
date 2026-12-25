@@ -208,13 +208,13 @@ func (c *Controller) authorizedGroup(groupID, principal string) *Group {
 // Send puts data to the policy and, when that allows it, dispatches it to the
 // members principal may reach, reporting all others failed. A command the policy
 // holds comes back with an ApprovalID and is sent when [Controller.Resolve]
-// approves it. quiesceMS / maxResponseMS <= 0 fall back to the group defaults.
+// approves it. A nil quiesceMS or maxResponseMS stands for the group's own.
 // Port of send.
 func (c *Controller) Send(
 	ctx context.Context,
 	groupID, data string,
 	principal *serverauth.Principal,
-	quiesceMS, maxResponseMS int,
+	quiesceMS, maxResponseMS *int,
 ) (Result, error) {
 	d, err := c.authorize(ctx, groupID, data, principal, quiesceMS, maxResponseMS)
 	if err != nil || d == nil {
@@ -237,13 +237,13 @@ type dispatch struct {
 	refused                  []string
 	command                  string
 	principal                *serverauth.Principal
-	quiesceMS, maxResponseMS int
+	quiesceMS, maxResponseMS *int
 }
 
 // authorize checks principal against every current stored member, and returns nil
 // when they have no such group. Port of _authorized_dispatch_snapshot.
 func (c *Controller) authorize(
-	ctx context.Context, groupID, command string, principal *serverauth.Principal, quiesceMS, maxResponseMS int,
+	ctx context.Context, groupID, command string, principal *serverauth.Principal, quiesceMS, maxResponseMS *int,
 ) (*dispatch, error) {
 	if principal == nil || principal.SubjectID == "" || principal.SubjectID == "anonymous" {
 		return nil, ErrPrincipalRequired
@@ -275,12 +275,12 @@ func (c *Controller) authorize(
 
 // dispatch sends d and collects what its members answer.
 func (c *Controller) dispatch(ctx context.Context, d *dispatch) Result {
-	quiesceMS, maxResponseMS := d.quiesceMS, d.maxResponseMS
-	if quiesceMS <= 0 {
-		quiesceMS = d.group.QuiesceMS
+	quiesceMS, maxResponseMS := d.group.QuiesceMS, d.group.MaxResponseMS
+	if d.quiesceMS != nil {
+		quiesceMS = *d.quiesceMS
 	}
-	if maxResponseMS <= 0 {
-		maxResponseMS = d.group.MaxResponseMS
+	if d.maxResponseMS != nil {
+		maxResponseMS = *d.maxResponseMS
 	}
 	send := c.sendParallel
 	if d.group.Mode == "sequential" {

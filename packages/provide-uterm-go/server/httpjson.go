@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -235,6 +236,36 @@ var wholeNumberText = regexp.MustCompile(`^[+-]?[0-9]+(_[0-9]+)*$`)
 // it was not given, a fraction is truncated, and digits given as text count. The
 // error is the 422 detail for anything else. Port of routes/_helpers.whole_number.
 func wholeNumber(body map[string]any, key string) (*int, error) {
+	number, err := anyWholeNumber(body, key)
+	if number == nil || err != nil {
+		return nil, err
+	}
+	whole := int(max(-maxWholeNumber, min(maxWholeNumber, *number)))
+	return &whole, nil
+}
+
+// millisecondsField reads an optional duration body field as wholeNumber does,
+// and refuses one that no clock can wait for. Port of fanout/_routes._milliseconds.
+func millisecondsField(body map[string]any, key string) (*int, error) {
+	const past64Bits = 1 << 63
+	if number, err := anyWholeNumber(body, key); err == nil && number != nil && math.Abs(*number) >= past64Bits {
+		return nil, errors.New(key + " must be a whole number")
+	}
+	return wholeNumber(body, key)
+}
+
+// textField reads a text body field, empty when absent; the error is the 422
+// detail for anything else in it, null included. Port of fanout/_routes._text.
+func textField(body map[string]any, key string) (string, error) {
+	text, isText := body[key].(string)
+	if _, given := body[key]; given && !isText {
+		return "", errors.New(key + " must be a string")
+	}
+	return text, nil
+}
+
+// anyWholeNumber is the number that wholeNumber reads, before it is bounded.
+func anyWholeNumber(body map[string]any, key string) (*float64, error) {
 	var number float64
 	switch v := body[key].(type) {
 	case nil:
@@ -251,6 +282,25 @@ func wholeNumber(body map[string]any, key string) (*int, error) {
 	default:
 		return nil, errors.New(key + " must be a whole number")
 	}
-	whole := int(max(-maxWholeNumber, min(maxWholeNumber, number)))
-	return &whole, nil
+	return &number, nil
+}
+
+// finiteNumber reads an optional number body field, which may be spelled as text.
+// The error is the 422 detail for one that is not finite: every comparison with a
+// NaN is false, so a filter built on one lets everything through. Port of
+// routes/_helpers.finite_number.
+func finiteNumber(body map[string]any, key string) (*float64, error) {
+	raw := body[key]
+	if raw == nil {
+		return nil, nil
+	}
+	value, isNumber := raw.(float64)
+	if text, isText := raw.(string); isText {
+		parsed, err := strconv.ParseFloat(strings.TrimSpace(text), 64)
+		value, isNumber = parsed, err == nil
+	}
+	if !isNumber || math.IsNaN(value) || math.IsInf(value, 0) {
+		return nil, errors.New(key + " must be a finite number")
+	}
+	return &value, nil
 }

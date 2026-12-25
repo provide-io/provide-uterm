@@ -150,17 +150,17 @@ func (c *HijackClient) sp(sessionID string) (string, error) {
 
 // -- request core ---------------------------------------------------------
 
-// doRequest issues an HTTP request and returns the decoded body. On success it
-// returns (body, nil). On a non-2xx response or a transport failure it returns
-// (nil, *APIError) whose Body carries the decoded response, mirroring the
-// (ok, body) contract of the Python _request helper.
+// doRequest issues an HTTP request and returns the status, 0 when there was no
+// response, and the decoded body. On a non-2xx response or a transport failure the
+// body is nil and the error an *APIError whose Body carries the decoded response,
+// mirroring the (ok, body) contract of the Python _request helper.
 func (c *HijackClient) doRequest(
 	ctx context.Context,
 	method, path string,
 	body map[string]any,
 	params url.Values,
 	timeout time.Duration,
-) (any, error) {
+) (int, any, error) {
 	logger := ptel.GetLogger(ctx, "provide.uterm.client.hijack")
 
 	if timeout <= 0 {
@@ -171,21 +171,21 @@ func (c *HijackClient) doRequest(
 
 	fullURL, err := c.buildURL(path, params)
 	if err != nil {
-		return nil, c.transportError(logger, method, path, err)
+		return 0, nil, c.transportError(logger, method, path, err)
 	}
 
 	var reader io.Reader
 	if body != nil {
 		encoded, mErr := json.Marshal(body)
 		if mErr != nil {
-			return nil, c.transportError(logger, method, path, mErr)
+			return 0, nil, c.transportError(logger, method, path, mErr)
 		}
 		reader = bytes.NewReader(encoded)
 	}
 
 	req, err := http.NewRequestWithContext(reqCtx, method, fullURL, reader)
 	if err != nil {
-		return nil, c.transportError(logger, method, path, err)
+		return 0, nil, c.transportError(logger, method, path, err)
 	}
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
@@ -197,24 +197,24 @@ func (c *HijackClient) doRequest(
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, c.transportError(logger, method, path, err)
+		return 0, nil, c.transportError(logger, method, path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, c.transportError(logger, method, path, err)
+		return 0, nil, c.transportError(logger, method, path, err)
 	}
 
 	decoded := decodeBody(raw)
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
-		return decoded, nil
+		return resp.StatusCode, decoded, nil
 	}
 
 	logger.Warn("HijackClient request failed",
 		"method", method, "path", path,
 		"status", resp.StatusCode, "body", sanitize(decoded))
-	return nil, &APIError{
+	return resp.StatusCode, nil, &APIError{
 		StatusCode: resp.StatusCode,
 		Body:       decoded,
 		Message:    extractError(decoded),
@@ -255,15 +255,19 @@ func (c *HijackClient) requestObject(
 	params url.Values,
 	timeout time.Duration,
 ) (map[string]any, error) {
-	v, err := c.doRequest(ctx, method, path, body, params, timeout)
+	_, v, err := c.doRequest(ctx, method, path, body, params, timeout)
 	if err != nil {
 		return nil, err
 	}
+	return object(v), nil
+}
+
+// object is the answer of an endpoint that answers an object.
+func object(v any) map[string]any {
 	if m, ok := v.(map[string]any); ok {
-		return m, nil
+		return m
 	}
-	// Defensive: an object endpoint returned a non-object body.
-	return map[string]any{"raw": v}, nil
+	return map[string]any{"raw": v}
 }
 
 // requestAny issues a request whose successful body may be any JSON value
@@ -274,7 +278,8 @@ func (c *HijackClient) requestAny(
 	params url.Values,
 	timeout time.Duration,
 ) (any, error) {
-	return c.doRequest(ctx, method, path, nil, params, timeout)
+	_, v, err := c.doRequest(ctx, method, path, nil, params, timeout)
+	return v, err
 }
 
 // decodeBody parses raw response bytes into a JSON value, falling back to

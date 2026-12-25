@@ -52,6 +52,25 @@ func resultFromObject(m map[string]any, err error) map[string]any {
 	return okAny(false, bodyOf(err))
 }
 
+// heldKeys is what to do about keys that the server took and did not type.
+var heldKeys = map[string]string{
+	"approval_required": "Not typed: the command waits for approval. Do not send it again; " +
+		"it is typed when it is approved, and no other keys are taken until that is decided.",
+	"buffered": "Not typed yet: the server keeps the keys until the line is complete. " +
+		"Send the rest of it, ending with a carriage return.",
+}
+
+// sendResult is resultFromObject of a send, which says so when the keys were taken
+// but not typed. Port of _send_result.
+func sendResult(m map[string]any, err error) map[string]any {
+	result := resultFromObject(m, err)
+	status, _ := result["status"].(string)
+	if message, held := heldKeys[status]; held && err != nil {
+		result["message"] = message
+	}
+	return result
+}
+
 // resultFromAny folds a value-endpoint (any, error) return into the _ok result
 // dict (used by the list/array/generic-POST endpoints).
 func resultFromAny(v any, err error) map[string]any {

@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -42,13 +43,105 @@ func loginRecord(t *testing.T, dir string, pid int, change func(map[string]any))
 	return path
 }
 
-// liveLogins has every process alive since 1000+pid, and records be this user's.
+// liveLogins has every process alive since 1000+pid, and this user be root.
 func liveLogins(t *testing.T) {
 	t.Helper()
-	ticks, owner := pamProcessStartTicks, loginRecordOwner
-	t.Cleanup(func() { pamProcessStartTicks, loginRecordOwner = ticks, owner })
+	ticks, owner := pamProcessStartTicks, ownerOf
+	t.Cleanup(func() { pamProcessStartTicks, ownerOf = ticks, owner })
 	pamProcessStartTicks = func(pid int) (int64, bool) { return int64(1000 + pid), true }
-	loginRecordOwner = uint32(os.Geteuid())
+	ownerOf = func(os.FileInfo) int { return 0 }
+}
+
+// TestLoginRecordCorpus replays security_platform_golden.json: which records are
+// root's word, by the file, by the directory it is in and by the pid it names.
+func TestLoginRecordCorpus(t *testing.T) {
+	var rows []struct {
+		Name      string
+		Directory struct {
+			Mode string
+			UID  int
+		}
+		Record struct {
+			Kind, Mode     string
+			PID, Size, UID int
+		}
+		Adopted bool
+	}
+	decodeCorpus(t, "security_platform", "login_records", &rows)
+	const pid, serversUID = 4242, 1000
+	mode := func(octal string) uint32 {
+		bits, err := strconv.ParseUint(octal, 8, 32)
+		mustDo(t, err)
+		return uint32(bits)
+	}
+	liveLogins(t)
+	for _, row := range rows {
+		ownerOf = func(info os.FileInfo) int {
+			uid := row.Record.UID
+			if info.Name() == "captures" {
+				uid = row.Directory.UID
+			}
+			if uid == serversUID {
+				return os.Geteuid()
+			}
+			return uid
+		}
+		dir := filepath.Join(t.TempDir(), "captures")
+		mustDo(t, os.Mkdir(dir, 0o700))
+		path := loginRecord(t, dir, pid, func(record map[string]any) { record["pid"] = row.Record.PID })
+		if row.Record.Size > 0 {
+			raw, err := os.ReadFile(path)
+			mustDo(t, err)
+			mustDo(t, os.WriteFile(path, append(raw, strings.Repeat(" ", row.Record.Size-len(raw))...), 0o600))
+		}
+		switch row.Record.Kind {
+		case "symlink":
+			mustDo(t, os.Rename(path, dir+"/elsewhere"))
+			mustDo(t, os.Symlink(dir+"/elsewhere", path))
+		case "directory":
+			mustDo(t, os.Remove(path))
+			mustDo(t, os.Mkdir(path, 0o700))
+		case "fifo":
+			mustDo(t, os.Remove(path))
+			mustDo(t, syscall.Mkfifo(path, 0o600))
+		}
+		mustDo(t, syscall.Chmod(path, mode(row.Record.Mode)))
+		mustDo(t, syscall.Chmod(dir, mode(row.Directory.Mode)))
+		reg := newFakeRegistry()
+		adopted, _ := newPamIntegration(captureIn(dir), reg).AdoptLogins(context.Background())
+		if (adopted == 1) != row.Adopted || len(reg.created) != adopted {
+			t.Errorf("%s: adopted %d, created %v", row.Name, adopted, reg.created)
+		}
+	}
+}
+
+// Records in a directory that others control are not even looked at, and the
+// operator is told.
+func TestADirectoryThatOthersControlIsNotRead(t *testing.T) {
+	liveLogins(t)
+	for reason, spoil := range map[string]func(dir string) string{
+		"wrong_owner": func(dir string) string {
+			ownerOf = func(os.FileInfo) int { return os.Geteuid() + 1 }
+			return dir
+		},
+		"writable": func(dir string) string {
+			ownerOf = func(os.FileInfo) int { return 0 }
+			mustDo(t, os.Chmod(dir, 0o702)) //nolint:gosec // the point of the test
+			return dir
+		},
+		"read_failed": func(dir string) string { return loginRecord(t, dir, 6, nil) },
+	} {
+		dir := t.TempDir()
+		loginRecord(t, dir, 5, nil)
+		log := &recordingLogger{}
+		pi := NewPamIntegration(captureIn(spoil(dir)), newFakeRegistry(), nil, log)
+		if adopted, skipped := pi.AdoptLogins(context.Background()); adopted+skipped != 0 || !log.has("pam_capture_adopt_skipped") {
+			t.Errorf("%s: adopted %d, skipped %d, logged %v", reason, adopted, skipped, log.msgs)
+		}
+		if _, refusal := openCaptureDir(captureBase(pi.cfg)); refusal == nil || refusal.reason != reason {
+			t.Errorf("%s: %+v", reason, refusal)
+		}
+	}
 }
 
 func captureIn(dir string) serverconfig.PamConfig {
@@ -105,7 +198,7 @@ func TestARecordThatIsNoLoginIsLeftAlone(t *testing.T) {
 		{"wrong_event", false, func(dir string) string { return loginRecord(t, dir, 5, set("event", "close")) }},
 		{"wrong_event", false, func(dir string) string { return loginRecord(t, dir, 5, set("mode", "notify")) }},
 		{"socket_mismatch", false, func(dir string) string { return loginRecord(t, dir, 5, set("capture_socket", "/run/other.sock")) }},
-		{"socket_mismatch", false, func(dir string) string { return loginRecord(t, dir, 5, set("pid", 6)) }},
+		{"pid_mismatch", false, func(dir string) string { return loginRecord(t, dir, 5, set("pid", 6)) }},
 		{"no_start_ticks", true, func(dir string) string { return loginRecord(t, dir, 5, set("start_ticks", nil)) }},
 		{"login_dead", true, func(dir string) string { return loginRecord(t, dir, 5, set("start_ticks", 1006)) }},
 		{"writable", false, func(dir string) string {
@@ -116,6 +209,7 @@ func TestARecordThatIsNoLoginIsLeftAlone(t *testing.T) {
 		{"too_large", false, func(dir string) string {
 			return loginRecord(t, dir, 5, set("tty", strings.Repeat("x", maxLoginRecordBytes)))
 		}},
+		{"gone", true, func(dir string) string { return dir }},
 		{"read_failed", false, func(dir string) string {
 			path := loginRecord(t, dir, 5, nil)
 			mustDo(t, os.Chmod(path, 0))
@@ -142,23 +236,32 @@ func TestARecordThatIsNoLoginIsLeftAlone(t *testing.T) {
 		path := row.make(dir)
 		reg := newFakeRegistry()
 		pi := newPamIntegration(captureIn(dir), reg)
-		_, refusal := pi.readLoginRecord(context.Background(), dir, "5")
+		captures, refusal := openCaptureDir(dir)
+		if refusal != nil {
+			t.Fatalf("%s: %+v", row.reason, refusal)
+		}
+		_, refusal = pi.readLoginRecord(context.Background(), captures, dir, "5")
 		if refusal == nil || refusal.reason != row.reason || refusal.quiet != row.quiet {
 			t.Errorf("want %s: %+v", row.reason, refusal)
 		}
-		if adopted, skipped := pi.AdoptLogins(context.Background()); adopted != 0 || skipped != 1 || reg.created != nil {
+		mustDo(t, captures.Close())
+		if adopted, skipped := pi.AdoptLogins(context.Background()); adopted != 0 || (skipped != 1) != (row.reason == "gone") || reg.created != nil {
 			t.Errorf("%s: adopted %d, skipped %d", row.reason, adopted, skipped)
 		}
 		if _, err := os.Lstat(path); err != nil {
 			t.Errorf("%s: the record is gone: %v", row.reason, err)
 		}
 	}
-	// A member of the directory's group can write a record, but not as root.
-	loginRecordOwner++
-	dir := t.TempDir()
-	path := loginRecord(t, dir, 5, nil)
-	if _, refusal := readRootFile(path); refusal == nil || refusal.reason != "wrong_owner" {
-		t.Errorf("another user's record: %+v", refusal)
+}
+
+func TestACaptureDirThatCannotBeJudged(t *testing.T) {
+	captures, refusal := openCaptureDir(t.TempDir())
+	if refusal != nil {
+		t.Fatalf("%+v", refusal)
+	}
+	mustDo(t, captures.Close())
+	if refusal := judgeCaptureDir(captures); refusal == nil || refusal.reason != "read_failed" {
+		t.Errorf("%+v", refusal)
 	}
 }
 

@@ -172,6 +172,18 @@ func TestClientConnectFailure(t *testing.T) {
 	}
 }
 
+// Why a tunnel cannot be reached is shown to whoever asked for it.
+func TestConnectFailureRepeatsNoCredentials(t *testing.T) {
+	for _, target := range []string{
+		"ws://hunter2@127.0.0.1:1/t?key=hunter2", // pragma: allowlist secret
+		"ws://ada:hunter2/x@h.example/t",         // pragma: allowlist secret
+	} {
+		if err := NewClient(target, "").Connect(t.Context()); err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%s: %v", target, err)
+		}
+	}
+}
+
 func TestReconnectLoopCancels(t *testing.T) {
 	c := NewClient("ws://127.0.0.1:1", "")
 	ctx, cancel := context.WithCancel(context.Background())

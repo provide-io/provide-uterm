@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
@@ -41,6 +42,8 @@ func newCtrl(h Hub) *Controller {
 	})
 }
 
+// mustSend sends as the group waits, or for as long as the durations that are not
+// zero say.
 func mustSend(t *testing.T, ctrl *Controller, groupID, data, subject string, quiesceMS, maxResponseMS int) Result {
 	t.Helper()
 	return mustSendContext(t, context.Background(), ctrl, groupID, data, subject, quiesceMS, maxResponseMS)
@@ -48,7 +51,13 @@ func mustSend(t *testing.T, ctrl *Controller, groupID, data, subject string, qui
 
 func mustSendContext(t *testing.T, ctx context.Context, ctrl *Controller, groupID, data, subject string, quiesceMS, maxResponseMS int) Result {
 	t.Helper()
-	result, err := ctrl.Send(ctx, groupID, data, adminPrincipal(subject), quiesceMS, maxResponseMS)
+	given := func(ms int) *int {
+		if ms == 0 {
+			return nil
+		}
+		return &ms
+	}
+	result, err := ctrl.Send(ctx, groupID, data, adminPrincipal(subject), given(quiesceMS), given(maxResponseMS))
 	if err != nil {
 		t.Fatalf("Send: %v", err)
 	}
@@ -211,12 +220,40 @@ func TestAuthorizationReadyReportsAuthorizerWiring(t *testing.T) {
 	}
 }
 
+// A send waits for as long as it says, also when that is not at all, and
+// otherwise for as long as its group does.
+func TestSendWaitsAsAsked(t *testing.T) {
+	none, forever := 0, 1<<53
+	for _, tc := range []struct {
+		quiesceMS, maxResponseMS *int
+		waits                    time.Duration
+	}{
+		{nil, nil, 20 * time.Millisecond},
+		{&none, nil, 0},
+		{nil, &none, 0},
+		{&forever, nil, 200 * time.Millisecond},
+		{nil, &forever, 20 * time.Millisecond},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			ctrl := newCtrl(newFakeHub(hub.NewEventBus(hub.EventBusOptions{}), "w1"))
+			_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1"}, func(g *Group) {
+				g.QuiesceMS, g.MaxResponseMS = 20, 200
+			}), "admin")
+			started := time.Now()
+			_, err := ctrl.Send(t.Context(), "g1", "id\n", adminPrincipal("admin"), tc.quiesceMS, tc.maxResponseMS)
+			if waited := time.Since(started); err != nil || waited != tc.waits {
+				t.Errorf("waited %v, want %v (%v)", waited, tc.waits, err)
+			}
+		})
+	}
+}
+
 func TestSendFailsClosedWithoutMemberAuthorizer(t *testing.T) {
 	fh := newFakeHub(nil, "w1")
 	ctrl := NewController(fh, Config{Clock: hub.NewManualClock(1234.5), IDGen: func() string { return "sid" }})
 	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1"}, nil), "admin")
 
-	result, err := ctrl.Send(context.Background(), "g1", "id\n", adminPrincipal("admin"), 0, 0)
+	result, err := ctrl.Send(context.Background(), "g1", "id\n", adminPrincipal("admin"), nil, nil)
 
 	if !errors.Is(err, ErrAuthorizerUnavailable) {
 		t.Fatalf("Send error = %v, want ErrAuthorizerUnavailable", err)
@@ -237,7 +274,7 @@ func TestSendChecksOnlyStoredMembership(t *testing.T) {
 	})
 	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1"}, nil), "admin")
 
-	_, err := ctrl.Send(context.Background(), "g1", "id\n", adminPrincipal("admin"), 0, 0)
+	_, err := ctrl.Send(context.Background(), "g1", "id\n", adminPrincipal("admin"), nil, nil)
 	if err != nil {
 		t.Fatalf("Send: %v", err)
 	}
@@ -270,7 +307,7 @@ func TestSendRejectsMissingAndNonGlobalAdminPrincipals(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := ctrl.Send(context.Background(), "g1", "id\n", tc.principal, 0, 0)
+			_, err := ctrl.Send(context.Background(), "g1", "id\n", tc.principal, nil, nil)
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("Send error = %v, want %v", err, tc.want)
 			}
@@ -290,7 +327,7 @@ func TestSendRechecksRevokedStoredMember(t *testing.T) {
 	_, _ = ctrl.CreateGroup(newGroup(t, []string{"w1"}, nil), "admin")
 	authz.denied = map[string]bool{"w1": true}
 
-	result, err := ctrl.Send(context.Background(), "g1", "id\n", adminPrincipal("admin"), 0, 0)
+	result, err := ctrl.Send(context.Background(), "g1", "id\n", adminPrincipal("admin"), nil, nil)
 	if err != nil {
 		t.Fatalf("Send: %v", err)
 	}

@@ -15,7 +15,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"math"
 	"math/big"
 	"net/http"
@@ -33,6 +32,9 @@ const (
 	// jwksCooldown is the least time between two fetches that tokens naming an
 	// unknown key can cause.
 	jwksCooldown = 30 * time.Second
+	// jwksBackoff is how long a failed fetch stands. Tokens that need the set would
+	// otherwise each wait out a timeout of their own.
+	jwksBackoff = 5 * time.Second
 )
 
 type jwkKey struct {
@@ -52,15 +54,17 @@ type jwkSet struct {
 }
 
 // keySet is what a JWKS URL publishes, fetched when a token needs it. Port of
-// PyJWKClient as _resolve_jwt_key uses it.
+// server/jwks.JwksClient.
 type keySet struct {
 	url    string
 	client *egress.WebhookClient
 	now    func() time.Time
 
-	mu      sync.Mutex
+	mu      sync.Mutex     // held for no fetch
 	keys    map[string]any // by kid
 	fetched time.Time
+
+	fetching sync.Mutex // held for the whole of one
 	// err is why the last fetch failed, at failed.
 	err    error
 	failed time.Time
@@ -73,40 +77,54 @@ func newKeySet(url string, guard *egress.Guard, now func() time.Time) *keySet {
 }
 
 // key returns the key that a token names. One the set does not hold may have
-// been published since, which is worth a look now and then.
-func (s *keySet) key(ctx context.Context, kid string) (any, error) {
-	asked := s.now()
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.keys == nil || s.now().Sub(s.fetched) >= jwksLifespan {
-		if err := s.refresh(ctx, asked); err != nil {
-			return nil, err
+// been published since, which is worth a look now and then. A key that is held
+// waits for nobody's look: anyone can make up a kid, and the issuer may hang.
+func (s *keySet) key(kid string) (any, error) {
+	key, worthALook := s.held(kid)
+	if worthALook {
+		s.fetching.Lock()
+		defer s.fetching.Unlock()
+		if key, worthALook = s.held(kid); worthALook { // still, after the wait
+			if err := s.refresh(); err != nil {
+				return nil, err
+			}
+			key, _ = s.held(kid)
 		}
 	}
-	key, ok := s.keys[kid]
-	if !ok && s.now().Sub(s.fetched) >= jwksCooldown {
-		if err := s.refresh(ctx, asked); err != nil {
-			return nil, err
-		}
-		key, ok = s.keys[kid]
-	}
-	if !ok {
+	if key == nil {
 		return nil, fmt.Errorf("no JWKS key matches kid %q", kid)
 	}
 	return key, nil
 }
 
-// refresh fetches the set for a token that came at asked. Tokens that waited for
-// a fetch that failed share its failure, or they would each wait out a timeout.
-func (s *keySet) refresh(ctx context.Context, asked time.Time) error {
-	if s.err != nil && s.failed.After(asked) {
+// held returns the key kid of the set, if that is not too old and holds it, and
+// otherwise whether to fetch the set.
+func (s *keySet) held(kid string) (key any, worthALook bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	age := s.now().Sub(s.fetched)
+	if s.keys == nil || age >= jwksLifespan {
+		return nil, true
+	}
+	if key = s.keys[kid]; key != nil {
+		return key, false
+	}
+	return nil, age >= jwksCooldown
+}
+
+// refresh fetches the set, unless that failed a moment ago.
+func (s *keySet) refresh() error {
+	if s.err != nil && s.now().Sub(s.failed) < jwksBackoff {
 		return s.err
 	}
-	keys, err := s.fetch(ctx)
+	// Not the context of a request: one that is given up would fail all others.
+	keys, err := s.fetch(context.Background())
 	if s.err = err; err != nil {
 		s.failed = s.now()
 		return err
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.keys, s.fetched = keys, s.now()
 	return nil
 }
@@ -116,17 +134,12 @@ func (s *keySet) fetch(ctx context.Context) (map[string]any, error) {
 	if err != nil {
 		return nil, errors.New(egress.ErrorText(err)) // the set's URL may hold a password
 	}
-	resp, err := s.client.Do(req)
+	status, body, err := s.client.Exchange(req)
 	if err != nil {
 		return nil, errors.New(egress.ErrorText(err))
 	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("JWKS fetch failed: status %d", resp.StatusCode)
-	}
-	body, err := readResponse(resp.Body)
-	if err != nil {
-		return nil, err
+	if status != http.StatusOK {
+		return nil, fmt.Errorf("JWKS fetch failed: status %d", status)
 	}
 	var set jwkSet
 	if err := json.Unmarshal(body, &set); err != nil {
@@ -145,21 +158,6 @@ func (s *keySet) fetch(ctx context.Context) (map[string]any, error) {
 		return nil, errors.New("JWKS document contained no usable keys")
 	}
 	return out, nil
-}
-
-// maxResponseBytes bounds what a key set or an identity provider may answer.
-const maxResponseBytes = 1 << 20
-
-// readResponse reads all of body, refusing one longer than maxResponseBytes.
-func readResponse(body io.Reader) ([]byte, error) {
-	raw, err := io.ReadAll(io.LimitReader(body, maxResponseBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(raw) > maxResponseBytes {
-		return nil, fmt.Errorf("the response is longer than %d bytes", maxResponseBytes)
-	}
-	return raw, nil
 }
 
 // key returns what k verifies with. Its type is what keeps it to its own kind of

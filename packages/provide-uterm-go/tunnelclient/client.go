@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
 // ErrNotConnected is returned by send/recv methods before Connect succeeds.
@@ -64,7 +66,7 @@ func (c *Client) Connect(ctx context.Context) error {
 		_ = resp.Body.Close()
 	}
 	if err != nil {
-		return err
+		return errors.New(egress.ErrorText(err)) // the URL may hold a password
 	}
 	// Tunnel frames (terminal output, HTTP bodies) can exceed the 32 KiB
 	// default read cap; disable it as the transports client does.

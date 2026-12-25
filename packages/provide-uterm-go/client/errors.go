@@ -7,7 +7,8 @@ package client
 
 import "fmt"
 
-// APIError is returned by HijackClient methods for every non-success outcome.
+// APIError is returned by HijackClient methods for every non-success outcome,
+// and by Send for keys that were taken and not typed.
 //
 // It preserves the information the Python client folds into its
 // “(ok, body)“ return convention: the decoded response Body is always
@@ -33,8 +34,18 @@ func (e *APIError) Error() string {
 	if e.Transport {
 		return fmt.Sprintf("hijack transport error: %s", e.Message)
 	}
+	if e.IsHeld() {
+		return fmt.Sprintf("hijack keys not typed (status %d): %s", e.StatusCode, e.Message)
+	}
 	return fmt.Sprintf("hijack request failed (status %d): %s", e.StatusCode, e.Message)
 }
+
+// IsHeld reports whether the server took the keys of a Send without typing them.
+// The "status" of the Body says why: "approval_required" for a command that waits
+// until somebody approves it (with "request_id" and "expires_at"), after which it
+// is typed and must not be sent again, and "buffered" for a line that is kept
+// until a later Send ends it.
+func (e *APIError) IsHeld() bool { return e.StatusCode/100 == 2 }
 
 // IsRateLimited reports whether the server rejected the request with 429.
 func (e *APIError) IsRateLimited() bool { return e.StatusCode == 429 }

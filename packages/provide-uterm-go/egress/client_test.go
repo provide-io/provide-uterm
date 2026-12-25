@@ -14,8 +14,10 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -63,6 +65,64 @@ func TestWebhookClientRefusesMetadata(t *testing.T) {
 	_, err := none.WebhookClient(time.Second).Do(get(context.Background(), t, "http://169.254.169.254/latest"))
 	if !isBlocked(err) {
 		t.Errorf("got %v", err)
+	}
+}
+
+// An exchange is over when its time is, wherever that time went.
+func TestExchangeTimesOutAsAWhole(t *testing.T) {
+	slow := func(ctx context.Context, _ string) ([]string, error) {
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	synctest.Test(t, func(t *testing.T) {
+		started := time.Now()
+		_, _, err := NewGuard(slow, nil).WebhookClient(time.Second).Exchange(get(t.Context(), t, "http://hook.example/in"))
+		if waited := time.Since(started); err == nil || waited != time.Second {
+			t.Errorf("%v after %v", err, waited)
+		}
+	})
+}
+
+// What would unpack to more than may be read is not unpacked.
+func TestExchangeReadsNoCompressedAnswer(t *testing.T) {
+	for encoding, refused := range map[string]bool{"": false, "identity": false, "gzip": true} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if asked := r.Header.Get("Accept-Encoding"); asked != "identity" {
+				t.Errorf("asked for %q", asked)
+			}
+			if encoding != "" {
+				w.Header().Set("Content-Encoding", encoding)
+			}
+			_, _ = w.Write([]byte("{}"))
+		}))
+		status, body, err := NewGuard(nil, nil).WebhookClient(time.Minute).Exchange(get(t.Context(), t, server.URL))
+		server.Close()
+		if (err != nil) != refused || !refused && (status != http.StatusOK || string(body) != "{}") {
+			t.Errorf("%q: %d %q %v", encoding, status, body, err)
+		}
+	}
+}
+
+// An answer is all there or none: one cut short is an error, and so is the byte
+// after the last that may be.
+func TestExchangeReadsAWholeAnswerOrNone(t *testing.T) {
+	for _, tc := range []struct {
+		promised, sent int
+		read           bool
+	}{
+		{MaxAnswerBytes, MaxAnswerBytes, true},
+		{MaxAnswerBytes + 1, MaxAnswerBytes + 1, false},
+		{10, 9, false},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Length", strconv.Itoa(tc.promised))
+			_, _ = w.Write(make([]byte, tc.sent))
+		}))
+		_, body, err := NewGuard(nil, nil).WebhookClient(time.Minute).Exchange(get(t.Context(), t, server.URL))
+		server.Close()
+		if (err == nil) != tc.read || tc.read && len(body) != tc.sent {
+			t.Errorf("%d of %d bytes: read %d, %v", tc.sent, tc.promised, len(body), err)
+		}
 	}
 }
 

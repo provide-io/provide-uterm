@@ -9,13 +9,17 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
 // published serves a key set of the kids it holds, and counts the fetches.
@@ -38,41 +42,143 @@ func (p *published) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 	_, _ = fmt.Fprintf(w, `{"keys":[%s]}`, strings.Join(keys, ","))
 }
 
-// A key set is fetched once and believed for a while: a key withdrawn from it
-// stops verifying, a new one starts to, and tokens that name unknown keys
-// cannot make the server fetch without end.
-func TestAKeySetIsFetchedAnew(t *testing.T) {
-	set := &published{kids: []string{"old"}}
-	server := httptest.NewServer(set)
-	defer server.Close()
-	now := time.Unix(1_800_000_000, 0)
-	keys := newKeySet(server.URL, nil, func() time.Time { return now })
-	for _, step := range []struct {
-		name    string
-		wait    time.Duration
-		kids    []string
-		down    bool
-		kid     string
-		found   bool
-		fetches int
-	}{
-		{"the first token", 0, []string{"old"}, false, "old", true, 1},
-		{"the next", time.Second, []string{"old"}, false, "old", true, 1},
-		{"an unknown key right after a fetch", 0, []string{"new"}, false, "new", false, 1},
-		{"the same key later", jwksCooldown, []string{"new"}, false, "new", true, 2},
-		{"the withdrawn key", 0, []string{"new"}, false, "old", false, 2},
-		{"a token that names none", 0, []string{"new"}, false, "", false, 2},
-		{"an unknown key while the set is down", jwksCooldown, []string{"new"}, true, "newer", false, 3},
-		{"a known one meanwhile", 0, []string{"new"}, true, "new", true, 3},
-		{"after its time, with the set down", jwksLifespan, []string{"new"}, true, "new", false, 4},
-		{"after its time", 0, []string{"newest"}, false, "new", false, 5},
-	} {
-		now = now.Add(step.wait)
-		set.kids, set.down = step.kids, step.down
-		_, err := keys.key(context.Background(), step.kid)
-		if (err == nil) != step.found || set.fetches != step.fetches {
-			t.Errorf("%s: %v after %d fetches, want found %t after %d", step.name, err, set.fetches, step.found, step.fetches)
+// TestJWKSCacheCorpus replays timelines of what an issuer publishes and what the
+// tokens name: a withdrawn key stops verifying, a new one starts to, and neither
+// made-up keys nor a broken issuer make the server fetch without end.
+func TestJWKSCacheCorpus(t *testing.T) {
+	var timelines []struct {
+		Name  string
+		Steps []struct {
+			At        float64
+			Kid       string
+			Published []string // null while the issuer is down
+			Fetched   bool
+			Found     bool
 		}
+	}
+	securityCorpus(t, "jwks_cache", &timelines)
+	for _, line := range timelines {
+		set := &published{}
+		server := httptest.NewServer(set)
+		start := time.Unix(1_800_000_000, 0)
+		now := start
+		keys := newKeySet(server.URL, nil, func() time.Time { return now })
+		for _, step := range line.Steps {
+			now = start.Add(time.Duration(step.At * float64(time.Second)))
+			set.kids, set.down, set.fetches = step.Published, step.Published == nil, 0
+			_, err := keys.key(step.Kid)
+			if (err == nil) != step.Found || (set.fetches == 1) != step.Fetched || set.fetches > 1 {
+				t.Errorf("%s, %s at %v: %v after %d fetches", line.Name, step.Kid, step.At, err, set.fetches)
+			}
+		}
+		server.Close()
+	}
+}
+
+// TestJWKSFetchCorpus: only a 200 from the URL itself, no longer than may be, is a
+// key set, and it may be on a private network.
+func TestJWKSFetchCorpus(t *testing.T) {
+	var corpus struct {
+		URL      string
+		Resolved []string
+		Limits   struct {
+			AnswerBytes int     `json:"answer_bytes"`
+			Fetch       float64 `json:"fetch_s"`
+			Lifespan    float64 `json:"lifespan_s"`
+			Cooldown    float64 `json:"unknown_key_cooldown_s"`
+			Backoff     float64 `json:"failure_backoff_s"`
+		}
+		Cases []struct {
+			Name     string
+			Status   int
+			Headers  map[string]string
+			Body     string
+			PaddedTo int `json:"padded_to"`
+			Requests []string
+			Key      *string
+		}
+	}
+	securityCorpus(t, "jwks_fetch", &corpus)
+	limits := corpus.Limits
+	if limits.AnswerBytes != egress.MaxAnswerBytes || limits.Fetch != jwksTimeout.Seconds() ||
+		limits.Lifespan != jwksLifespan.Seconds() || limits.Cooldown != jwksCooldown.Seconds() ||
+		limits.Backoff != jwksBackoff.Seconds() {
+		t.Errorf("limits: %+v", limits)
+	}
+	for _, row := range corpus.Cases {
+		var requests []string
+		server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requests = append(requests, r.Method+" https://"+r.Host+r.URL.Path)
+			for name, value := range row.Headers {
+				w.Header().Set(name, value)
+			}
+			w.WriteHeader(row.Status)
+			_, _ = w.Write([]byte(row.Body + strings.Repeat(" ", max(0, row.PaddedTo-len(row.Body)))))
+		}))
+		guard := egress.NewGuard(func(context.Context, string) ([]string, error) { return corpus.Resolved, nil }, nil)
+		guard.TLS = server.Client().Transport.(*http.Transport).TLSClientConfig.Clone()
+		guard.TLS.ServerName = "example.com" // whom the test server's certificate is for
+		guard.Dial = func(ctx context.Context, network, address string) (net.Conn, error) {
+			if host, _, _ := net.SplitHostPort(address); !slices.Contains(corpus.Resolved, host) {
+				t.Errorf("%s: dialed %s", row.Name, address)
+			}
+			return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
+		}
+		_, err := newKeySet(corpus.URL, guard, time.Now).key("k1")
+		server.Close()
+		if (err == nil) != (row.Key != nil) || !slices.Equal(requests, row.Requests) {
+			t.Errorf("%s: %v after %v", row.Name, err, requests)
+		}
+	}
+}
+
+// An issuer that hangs, asked about a key somebody made up, holds up nobody whose
+// key is known.
+func TestAKnownKeyWaitsForNoFetch(t *testing.T) {
+	asked, answer := make(chan struct{}), make(chan struct{})
+	set := &published{kids: []string{"known"}}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if set.fetches == 1 {
+			close(asked)
+			<-answer
+		}
+		set.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	var later atomic.Bool
+	started := time.Now()
+	keys := newKeySet(server.URL, nil, func() time.Time {
+		if later.Load() {
+			return started.Add(jwksCooldown)
+		}
+		return started
+	})
+	if _, err := keys.key("known"); err != nil {
+		t.Fatal(err)
+	}
+	later.Store(true)
+	refused := make(chan error)
+	go func() {
+		_, err := keys.key("made-up")
+		refused <- err
+	}()
+	<-asked
+	known := make(chan error, 1)
+	go func() {
+		_, err := keys.key("known")
+		known <- err
+	}()
+	select {
+	case err := <-known:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("a known key waited for the fetch")
+	}
+	close(answer)
+	if err := <-refused; err == nil {
+		t.Error("a made-up key was found")
 	}
 }
 
@@ -100,19 +206,17 @@ func TestTokensShareAFailedFetch(t *testing.T) {
 		w.WriteHeader(http.StatusBadGateway)
 	}))
 	defer server.Close()
-	started := time.Now()
-	var asked atomic.Int32
 	keys := newKeySet(server.URL, nil, func() time.Time {
-		if asked.Add(1) <= tokens {
-			arrived <- struct{}{}
-			return started
+		select { // one look at the clock for each token
+		case arrived <- struct{}{}:
+		default:
 		}
-		return started.Add(time.Second)
+		return time.Now()
 	})
 	var wg sync.WaitGroup
 	for range tokens {
 		wg.Go(func() {
-			if _, err := keys.key(context.Background(), "k"); err == nil {
+			if _, err := keys.key("k"); err == nil {
 				t.Error("a key came out of nothing")
 			}
 		})

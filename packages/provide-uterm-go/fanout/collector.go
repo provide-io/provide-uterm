@@ -7,6 +7,7 @@ package fanout
 
 import (
 	"context"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -98,13 +99,19 @@ func (OutputCollector) Collect(
 	return capture.Collect(ctx, quiesceMS, maxMS)
 }
 
+// milliseconds is ms as a duration, or the longest there is.
+func milliseconds(ms int) time.Duration {
+	const longest = math.MaxInt64 / int(time.Millisecond)
+	return time.Duration(max(-longest, min(longest, ms))) * time.Millisecond
+}
+
 func collectSubscription(
 	ctx context.Context, sub *hub.Subscription, quiesceMS, maxMS int,
 ) (string, int, bool) {
 
-	quiesce := time.Duration(quiesceMS) * time.Millisecond
+	quiesce := milliseconds(quiesceMS)
 	start := time.Now()
-	deadline := start.Add(time.Duration(maxMS) * time.Millisecond)
+	deadline := start.Add(milliseconds(maxMS))
 
 	var termChunks strings.Builder
 	hadTerm := false
