@@ -27,9 +27,10 @@ depth and removes the entire class of attack at the edge.
    cross-origin (no CORS), so they cannot construct the URL. This already blocks
    the headline "CSRF → keystroke RCE" vector.
 
-2. **Cross-site request guard** (`api/http_routes/_dispatch.py::_is_cross_site`).
+2. **Cross-site request guard** (`api/_cross_site.py::is_cross_site`).
    Every state-changing method (`POST`/`PUT`/`PATCH`/`DELETE`) is rejected with
-   `403 cross_site_blocked` when it looks like a cross-site *browser* request —
+   `403 cross_site_blocked`, by the Worker before any route and by a session's
+   object again, when it looks like a cross-site *browser* request —
    primary signal `Sec-Fetch-Site: cross-site` (sent by all modern browsers),
    `Origin`-vs-host as the fallback, opaque `Origin: null` treated as cross-site.
    Non-browser clients (CLI, worker, server-to-server) send neither header and

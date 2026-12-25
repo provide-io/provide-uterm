@@ -3,15 +3,15 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 
-"""Tests for SessionRuntime._ensure_credentials() — TTL-based KV credential refresh.
+"""Tests for SessionRuntime._ensure_entry() — TTL-based KV credential refresh.
 
 Covers every branch:
 - TTL cache: skips KV when loaded recently
 - Loads all four hash fields from KV on first call
 - Revocation: hashes cleared when KV returns a present-but-nulled entry
-- Survives hibernation: loads even when _meta_loaded is True
+- Survives hibernation: loads even when what the session is was stored
 - KV entry transiently absent: KEEPS last-known hashes (no false revocation)
-- KV binding absent: sets _credentials_loaded_at, no crash
+- KV binding absent: is asked again later, no crash
 - KV read raises: exception swallowed, no crash
 """
 
@@ -86,7 +86,7 @@ def _make_fake_kv(payload: str | None) -> SimpleNamespace:
 
 
 # ---------------------------------------------------------------------------
-# 1. Loads hashes from KV when _credentials_loaded_at is None
+# 1. Loads hashes from KV on first contact
 # ---------------------------------------------------------------------------
 
 
@@ -94,16 +94,16 @@ def _make_fake_kv(payload: str | None) -> SimpleNamespace:
 async def test_loads_hashes_from_kv_on_first_call() -> None:
     """All four credential fields are populated from KV on the first call."""
     rt = _make_runtime("w1")
-    rt._credentials_loaded_at = None
+    rt._entry_due_at = 0.0
     rt.env.SESSION_REGISTRY = _make_fake_kv(_kv_payload())
 
-    await rt._ensure_credentials()
+    await rt._ensure_entry()
 
     assert rt._tunnel_worker_token_hash == "hash-worker"
     assert rt._share_token_hash == "hash-share"
     assert rt._control_token_hash == "hash-control"
     assert rt._issued_ip == "1.2.3.4"
-    assert rt._credentials_loaded_at is not None
+    assert rt._entry_due_at > 0
 
 
 # ---------------------------------------------------------------------------
@@ -134,9 +134,9 @@ async def test_revocation_takes_effect_after_ttl_expiry() -> None:
     rt.env.SESSION_REGISTRY = _make_fake_kv(revoked_payload)
 
     # Force TTL expiry by setting loaded_at to a far-past timestamp
-    rt._credentials_loaded_at = 0.0
+    rt._entry_due_at = 0.0
 
-    await rt._ensure_credentials()
+    await rt._ensure_entry()
 
     assert rt._tunnel_worker_token_hash is None
     assert rt._share_token_hash is None
@@ -145,27 +145,26 @@ async def test_revocation_takes_effect_after_ttl_expiry() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 3. Survives hibernation (_meta_loaded=True, hashes None → loads from KV)
+# 3. Survives hibernation (description stored, hashes None → loads from KV)
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
 async def test_survives_hibernation() -> None:
-    """Loads credential hashes even when _meta_loaded is True (post-hibernation)."""
+    """Loads credential hashes of a session that is described (post-hibernation)."""
     rt = _make_runtime("w3")
 
     # Simulate post-hibernation state: meta was restored from SQLite but
     # token hashes were not persisted there, so they are None.
-    rt._meta_loaded = True
     rt._tunnel_worker_token_hash = None
     rt._share_token_hash = None
     rt._control_token_hash = None
     rt._issued_ip = None
-    rt._credentials_loaded_at = None  # not loaded yet
+    rt._entry_due_at = 0.0  # not loaded yet
 
     rt.env.SESSION_REGISTRY = _make_fake_kv(_kv_payload())
 
-    await rt._ensure_credentials()
+    await rt._ensure_entry()
 
     assert rt._tunnel_worker_token_hash == "hash-worker"
     assert rt._share_token_hash == "hash-share"
@@ -182,7 +181,7 @@ async def test_survives_hibernation() -> None:
 async def test_ttl_cache_prevents_redundant_kv_reads() -> None:
     """KV get is called exactly once when two calls are made within TTL."""
     rt = _make_runtime("w4")
-    rt._credentials_loaded_at = None
+    rt._entry_due_at = 0.0
 
     get_mock = AsyncMock(return_value=_kv_payload())
 
@@ -191,8 +190,8 @@ async def test_ttl_cache_prevents_redundant_kv_reads() -> None:
 
     rt.env.SESSION_REGISTRY = _FakeKV()
 
-    await rt._ensure_credentials()
-    await rt._ensure_credentials()  # within TTL — should not hit KV again
+    await rt._ensure_entry()
+    await rt._ensure_entry()  # within TTL — should not hit KV again
 
     assert get_mock.call_count == 1
 
@@ -206,7 +205,7 @@ async def test_ttl_cache_prevents_redundant_kv_reads() -> None:
 async def test_kv_transient_miss_keeps_last_known_hashes() -> None:
     """L33: when KV returns None for the session key (a transient miss, not an
     explicit revoke), the last-known hashes are KEPT — nulling them would cause
-    up to _CREDENTIAL_TTL_S of false revocation for a live session.
+    false revocation for a live session.
 
     A real revoke writes a *present* entry with nulled hash fields (covered by
     ``test_revocation_takes_effect_after_ttl_expiry``); only that path nulls the
@@ -221,40 +220,40 @@ async def test_kv_transient_miss_keeps_last_known_hashes() -> None:
     rt._issued_ip = "9.9.9.9"
 
     # Force TTL expiry
-    rt._credentials_loaded_at = 0.0
+    rt._entry_due_at = 0.0
 
     # KV has no entry for this session (transient miss / not yet propagated)
     rt.env.SESSION_REGISTRY = _make_fake_kv(None)
 
-    await rt._ensure_credentials()
+    await rt._ensure_entry()
 
     # Hashes are unchanged — auth keeps working for this session.
     assert rt._tunnel_worker_token_hash == "stale-worker-hash"
     assert rt._share_token_hash == "stale-share-hash"
     assert rt._control_token_hash == "stale-control-hash"
     assert rt._issued_ip == "9.9.9.9"
-    # The load timestamp is still stamped so the TTL cache works.
-    assert rt._credentials_loaded_at is not None
+    # It is asked again after a while, and not at once.
+    assert rt._entry_due_at > 0
 
 
 # ---------------------------------------------------------------------------
-# 6. KV binding absent — sets _credentials_loaded_at, no crash
+# 6. KV binding absent — is asked again later, no crash
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
 async def test_kv_binding_absent_is_noop() -> None:
-    """When env has no SESSION_REGISTRY, _ensure_credentials sets timestamp and returns."""
+    """When env has no SESSION_REGISTRY, the credentials stay as they are."""
     rt = _make_runtime("w6")
-    rt._credentials_loaded_at = None
+    rt._entry_due_at = 0.0
 
     # Ensure no SESSION_REGISTRY attribute
     if hasattr(rt.env, "SESSION_REGISTRY"):
         delattr(rt.env, "SESSION_REGISTRY")
 
-    await rt._ensure_credentials()  # must not raise
+    await rt._ensure_entry()  # must not raise
 
-    assert rt._credentials_loaded_at is not None
+    assert rt._entry_due_at > 0
 
 
 # ---------------------------------------------------------------------------
@@ -266,7 +265,7 @@ async def test_kv_binding_absent_is_noop() -> None:
 async def test_kv_read_raises_is_swallowed() -> None:
     """When KV.get() raises, the exception is swallowed and no crash occurs."""
     rt = _make_runtime("w7")
-    rt._credentials_loaded_at = None
+    rt._entry_due_at = 0.0
 
     class _BrokenKV:
         async def get(self, _key: str) -> None:
@@ -274,9 +273,9 @@ async def test_kv_read_raises_is_swallowed() -> None:
 
     rt.env.SESSION_REGISTRY = _BrokenKV()
 
-    await rt._ensure_credentials()  # must not raise
+    await rt._ensure_entry()  # must not raise
 
-    # On a KV error we stamp the load time so the DO backs off for the TTL
+    # On a KV error we stamp the next time so the DO backs off for a while
     # instead of re-hitting a down KV on every auth check; the last-known
     # hashes stay in effect (same posture as a transient miss).
-    assert rt._credentials_loaded_at is not None
+    assert rt._entry_due_at > 0

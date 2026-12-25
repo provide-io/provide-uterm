@@ -17,7 +17,9 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 from provide.uterm.cloudflare.api._body import body_problem, read_json_or_default
+from provide.uterm.cloudflare.api._cross_site import changes_state, is_cross_site
 from provide.uterm.cloudflare.entry import auth as _auth_mod
+from provide.uterm.cloudflare.entry.admission import turn_away
 from provide.uterm.cloudflare.entry.auth import _require_jwt, _resolve_principal_id
 from provide.uterm.cloudflare.entry.fallback_stubs import CloudflareConfig, Response, json_response
 from provide.uterm.cloudflare.entry.share_tokens import _attach_share_token_cookie, _share_token_cookie_header
@@ -85,7 +87,7 @@ async def _handle_sessions(request: object, env: object, config: CloudflareConfi
         def _can_read(s: dict[str, object]) -> bool:
             if s.get("owner") == subject_id:
                 return True
-            vis = s.get("visibility", "public")
+            vis = s.get("visibility")
             if vis == "public":
                 return True
             return bool(vis == "operator" and is_operator)
@@ -147,6 +149,11 @@ async def _route_request(request: object, env: object, config: CloudflareConfig)
     from provide.uterm.cloudflare.entry.registry import _extract_worker_id
 
     path = urlparse(str(request.url)).path  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+
+    # Every route that changes something takes the cookie somebody signed in with.
+    url = str(request.url)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+    if changes_state(str(getattr(request, "method", "GET"))) and is_cross_site(request, url):
+        return json_response({"error": "cross_site_blocked"}, status=403)
 
     # Public routes (no auth).
     if path == "/api/health":
@@ -252,6 +259,9 @@ async def _route_request(request: object, env: object, config: CloudflareConfig)
         namespace = getattr(env, "SESSION_RUNTIME", None)
         if namespace is None:
             return json_response({"error": "SESSION_RUNTIME binding missing"}, status=500)
+        refusal = await turn_away(request, env, config, path, worker_id)
+        if refusal is not None:
+            return refusal
         return await namespace.get(namespace.idFromName(worker_id)).fetch(request)  # pragma: no cover
 
     return json_response({"error": "not_found", "path": path}, status=404)

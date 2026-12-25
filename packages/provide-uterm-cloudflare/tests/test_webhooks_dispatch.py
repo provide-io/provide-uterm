@@ -110,7 +110,7 @@ async def test_dispatch_webhook_register_route() -> None:
 async def test_dispatch_webhook_list_route_get_skips_mutate_guard() -> None:
     """Webhook GET (non-state-changing) skips the mutate guard and lists.
 
-    Covers the FALSE branch of ``if method in _STATE_CHANGING_METHODS`` in
+    Covers the FALSE branch of ``if changes_state(method)`` in
     ``_dispatch.route_http`` (129->134): a GET must fall straight through to
     ``route_webhooks`` without the ``_can_mutate_session`` check.
     """
