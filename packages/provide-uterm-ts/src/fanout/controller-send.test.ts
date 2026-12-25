@@ -466,6 +466,7 @@ describe("FanOutController parallel send", () => {
         sendWorker: async () => true,
         broadcast: async () => {},
         appendEvent: async () => {},
+        readableOutput: async (_workerId, output) => output,
         addApproval: (request) => ({ id: String(request.id), revision: 1 }),
         openOutputCapture: async () => ({
           deadlineExceeded: false,
@@ -495,6 +496,7 @@ describe("FanOutController parallel send", () => {
         sendWorker: async () => true,
         broadcast: async () => {},
         appendEvent: async () => {},
+        readableOutput: async (_workerId, output) => output,
         addApproval: (request) => ({ id: String(request.id), revision: 1 }),
         openOutputCapture: async () => ({
           deadlineExceeded: false,
