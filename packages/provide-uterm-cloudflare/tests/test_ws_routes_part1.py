@@ -10,6 +10,7 @@ from __future__ import annotations
 from contextlib import nullcontext
 from types import SimpleNamespace
 
+import pytest
 from provide.uterm.cloudflare.api.ws_routes import handle_socket_message
 from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
 from provide.uterm.cloudflare.contracts import frame_json
@@ -449,6 +450,18 @@ async def test_presence_update_relayed_to_other_browsers() -> None:
     runtime._socket_roles[runtime.ws_key(other)] = "browser"
     await handle_socket_message(runtime, sender, _raw("presence_update"), is_worker=False)
     assert len(runtime._sent) == 1
+
+
+@pytest.mark.parametrize("fields", ['"scroll_line": 1e400', '"pin": {"a": [-1e400]}'])
+async def test_presence_with_a_number_that_is_not_finite_is_not_relayed(fields: str) -> None:
+    """1e400 would go back out as a bare Infinity, which is not JSON."""
+    runtime = _Runtime()
+    runtime.meta["presence"] = True
+    sender, other = _Ws(), _Ws()
+    runtime.ctx = SimpleNamespace(getWebSockets=lambda: [sender, other])
+    raw = f'{{"type": "presence_update", {fields}}}'
+    await handle_socket_message(runtime, sender, f"\x10\x02{len(raw):08x}:{raw}", is_worker=False)
+    assert runtime._sent == []
 
 
 # ---------------------------------------------------------------------------

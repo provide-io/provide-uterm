@@ -7,6 +7,7 @@ Object's input-delivery guard so ownership cannot change across worker I/O.
 
 from __future__ import annotations
 
+import json
 import logging
 import secrets
 import time
@@ -262,9 +263,16 @@ async def _handle_presence_message(runtime: RuntimeProtocol, ws: CFWebSocket, fr
 
     The DO acts as a message router only — browser-side coordinators own state.
     Presence messages are silently dropped when the session has not been
-    configured with ``presence: true`` in its KV metadata.
+    configured with ``presence: true`` in its KV metadata, and when they carry
+    a number that is not finite.
     """
     if not runtime.meta.get("presence"):
+        return
+    try:
+        json.dumps(frame, allow_nan=False)
+    except ValueError:
+        # 1e400 decodes to infinity, and infinity goes back out as a bare
+        # ``Infinity`` that breaks every other browser's decoder.
         return
     frame_type = frame.get("type")
     sender_key = runtime.ws_key(ws)
