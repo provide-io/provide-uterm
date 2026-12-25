@@ -327,8 +327,10 @@ export class SqliteStateStore {
    * Leave a tombstone for a deleted session.
    *
    * The row stays, so a request arriving afterwards is told the session is
-   * gone rather than that it never existed. Nothing else of it remains
-   * readable.
+   * gone rather than that it never existed. What is secret goes: what its
+   * webhooks are signed with, and what a browser could come back with. Its
+   * events stay as the recording of a session that is over, which nobody is
+   * shown.
    */
   markDeleted(workerId: string): void {
     const now = this.#now();
@@ -350,6 +352,9 @@ export class SqliteStateStore {
       now,
       now,
     );
+    this.#rows("DELETE FROM webhooks WHERE session_id = ?", workerId);
+    this.#rows("DELETE FROM resume_tokens WHERE worker_id = ?", workerId);
+    this.#rows("DELETE FROM tunnel_invite_state WHERE worker_id = ?", workerId);
   }
 
   /**

@@ -303,7 +303,9 @@ describe("the end of a session", () => {
     const { app, worker, browser } = await running();
     await app.say(browser, { type: "hijack_request" });
     await app.say(worker, { type: "snapshot", screen: "secret", ts: 1 });
+    expect(app.ctx.rows("resume_tokens")).toBe(1);
     expect(await as(app, ANN, "DELETE", "")).toEqual([200, { ok: true, session_id: "s1", deleted: true }]);
+    expect(app.ctx.rows("resume_tokens")).toBe(0);
     for (const socket of [worker, browser]) {
       expect(socket.closed).toEqual([{ code: 1001, reason: "session deleted" }]);
     }

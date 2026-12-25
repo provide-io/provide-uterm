@@ -263,6 +263,27 @@ describe("a session's own state", () => {
     expect(after?.last_snapshot).toBeNull();
   });
 
+  it("keeps nothing of a deleted session that is a secret", () => {
+    // What a webhook is signed with, and what a browser could come back with.
+    // Another session's rows, which a shared table could hold, stay.
+    const { subject, db } = store();
+    for (const id of ["w1", "w2"]) {
+      subject.saveWebhook(`hook-${id}`, id, "https://hooks.example.test/", { secret: "k" });
+      subject.createResumeToken(`token-${id}`, id, "admin", 60);
+      subject.saveTunnelInviteState(id, { share: "digest" });
+      subject.appendEvent(id, "term", { type: "term", data: "kept" });
+    }
+    subject.markDeleted("w1");
+    expect(subject.loadWebhooks("w1")).toEqual([]);
+    expect(subject.getResumeToken("token-w1")).toBeUndefined();
+    expect(subject.loadTunnelInviteState("w1")).toBeUndefined();
+    for (const table of ["webhooks", "resume_tokens", "tunnel_invite_state"]) {
+      expect(rowCount(db, table)).toBe(1);
+    }
+    // The recording is retired, as the hosted server's is: kept, and shown to nobody.
+    expect(subject.countEvents("w1")).toBe(1);
+  });
+
   it("marks one it has never seen", () => {
     // A delete for a session this object never held still leaves a tombstone,
     // so the next request is answered rather than starting it up again.
