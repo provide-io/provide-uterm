@@ -56,6 +56,7 @@ def _authz(
     az = MagicMock(name="authz")
     az.is_admin = AsyncMock(return_value=admin)
     az.can_create_session = AsyncMock(return_value=can_create)
+    az.can_use_connector = AsyncMock(side_effect=lambda _p, connector_type: connector_type != "ushell")
     az.can_mutate_session = AsyncMock(return_value=can_mutate)
     az.can_drive_session = AsyncMock(return_value=can_mutate)
     az.can_read_session = AsyncMock(return_value=can_read)
@@ -166,6 +167,19 @@ class TestCreateSessionOwnership:
         await _call("sessions.create", req, payload)
 
         assert payload == {}
+
+    async def test_a_kind_for_admins_is_a_403(self) -> None:
+        reg = _registry()
+        principal = _principal("bob")
+        az = _authz(can_create=True, admin=False)
+        req = _request(registry=reg, authz_obj=az, principal=principal)
+
+        with pytest.raises(HTTPException) as exc:
+            await _call("sessions.create", req, {"connector_type": "ushell"})
+
+        assert (exc.value.status_code, exc.value.detail) == (403, "insufficient privileges")
+        az.can_use_connector.assert_awaited_once_with(principal, "ushell")
+        reg.create_session.assert_not_awaited()
 
     async def test_creation_privileges_are_checked_before_ownership(self) -> None:
         reg = _registry()

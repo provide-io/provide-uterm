@@ -171,7 +171,8 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
     async def create_session(request: Request, payload: Annotated[dict[str, Any], Body(...)]) -> dict[str, Any]:
         p = principal(request)
         az = authz(request)
-        if not await az.can_create_session(p):
+        kind = str(payload.get("connector_type"))
+        if not await az.can_create_session(p) or not await az.can_use_connector(p, kind):
             raise HTTPException(status_code=403, detail="insufficient privileges")
         mutable_payload = dict(payload)
         requested_owner = mutable_payload.get("owner")
