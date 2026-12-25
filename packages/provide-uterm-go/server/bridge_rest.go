@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/graphical"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/gui"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
@@ -398,7 +399,7 @@ func (s *Server) buildRfbSession(
 
 	client, err := vnc.DialRFB(host, port, rfbDialTimeout,
 		func(network, address string, timeout time.Duration) (net.Conn, error) {
-			return dialChecked(r.Context(), dialConsole, network, address, addresses, timeout)
+			return egress.DialFirst(r.Context(), dialConsole, network, address, addresses, timeout)
 		})
 	if err != nil {
 		// The registry entry is valid and the console is not answering, so this

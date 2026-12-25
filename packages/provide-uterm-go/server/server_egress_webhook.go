@@ -11,15 +11,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
-
-// metadataGoogleInternal is the GCE metadata *hostname*. It is refused by name
-// as well as by address: the name is the form an attacker actually supplies, and
-// on GCE it resolves to 169.254.169.254 — but a hostile resolver, an /etc/hosts
-// entry or a split-horizon zone can point it anywhere, so the name is not
-// trusted to resolve to something the address check would catch.
-const metadataGoogleInternal = "metadata.google.internal"
 
 // CheckWebhookDestination is the egress guard for a *session-registered*
 // webhook destination — a URL supplied by whoever can mutate a session, driving
@@ -28,7 +21,7 @@ const metadataGoogleInternal = "metadata.google.internal"
 // (registration) / webhooks._delivery_url_allowed (delivery), which share one
 // address classifier in the reference and share one here.
 //
-// It is deliberately NOT AssertWebhookTargetAllowed. That method guards
+// It is deliberately NOT WebhookRoute. That method guards
 // *operator-configured* outbound URLs (the PAM relay, the discovery announcer,
 // the webhook IdP) where private and loopback targets are legitimate and only
 // cloud metadata is refused. This method guards *caller-supplied* URLs, where
@@ -40,8 +33,8 @@ const metadataGoogleInternal = "metadata.google.internal"
 // allowLoopback is the §3 effective permission, computed once where the server
 // is built from config — never re-derived here.
 //
-// The returned addresses are the ones that were checked: a delivery dials those
-// and never resolves the name again, so a second DNS answer changes nothing.
+// The returned route holds the addresses that were checked: a delivery dials
+// those and never resolves the name again, so a second DNS answer changes nothing.
 //
 // The reported loopback flag says "at least one address this destination
 // resolves to is loopback". Delivery needs it for the §4 tunnel-share check,
@@ -53,10 +46,10 @@ const metadataGoogleInternal = "metadata.google.internal"
 // cleared.
 func (g *EgressGuard) CheckWebhookDestination(
 	ctx context.Context, rawURL string, allowLoopback bool,
-) (addresses []string, loopback bool, err error) {
+) (route egress.Route, loopback bool, err error) {
 	parsed, perr := url.Parse(rawURL)
 	if perr != nil {
-		return nil, false, &EgressBlockedError{Msg: "webhook url is invalid"}
+		return egress.Route{}, false, &EgressBlockedError{Msg: "webhook url is invalid"}
 	}
 	// http(s) only. A ws://, file:// or gopher:// destination is not something
 	// the deliverer can POST to, and the exotic schemes are classic SSRF
@@ -64,18 +57,21 @@ func (g *EgressGuard) CheckWebhookDestination(
 	switch strings.ToLower(parsed.Scheme) {
 	case "http", "https":
 	default:
-		return nil, false, &EgressBlockedError{Msg: "webhook url must use http or https"}
+		return egress.Route{}, false, &EgressBlockedError{Msg: "webhook url must use http or https"}
 	}
 	host := strings.Trim(strings.TrimSpace(parsed.Hostname()), "[]")
 	if host == "" {
-		return nil, false, &EgressBlockedError{Msg: "webhook url must include a host"}
+		return egress.Route{}, false, &EgressBlockedError{Msg: "webhook url must include a host"}
 	}
 	// Trailing dots make "metadata.google.internal." a distinct string that
 	// resolves identically, so normalise before any name comparison.
 	hostname := strings.ToLower(strings.TrimRight(host, "."))
 
-	if hostname == metadataGoogleInternal {
-		return nil, false, &EgressBlockedError{Msg: "webhook url host is not allowed"}
+	// Refused by name as well as by address: the name is the form an attacker
+	// supplies, and a hostile resolver, an /etc/hosts entry or a split-horizon
+	// zone can point it anywhere, so the address check might not catch it.
+	if hostname == egress.MetadataHost {
+		return egress.Route{}, false, &EgressBlockedError{Msg: "webhook url host is not allowed"}
 	}
 	// "localhost" and any "*.localhost" are loopback by definition (RFC 6761),
 	// so they are answered from the name without consulting a resolver — which
@@ -83,35 +79,35 @@ func (g *EgressGuard) CheckWebhookDestination(
 	// destination through it.
 	if hostname == "localhost" || strings.HasSuffix(hostname, ".localhost") {
 		if allowLoopback {
-			return []string{"127.0.0.1", "::1"}, true, nil
+			return egress.Route{Addresses: []string{"127.0.0.1", "::1"}}, true, nil
 		}
-		return nil, true, &EgressBlockedError{Msg: "webhook url host is not allowed"}
+		return egress.Route{}, true, &EgressBlockedError{Msg: "webhook url host is not allowed"}
 	}
 
-	addresses, err = g.addressesFor(ctx, hostname, true, "webhook url host could not be resolved")
+	addresses, err := g.Addresses(ctx, hostname, true, "webhook url host could not be resolved")
 	if err != nil {
-		return nil, false, err
+		return egress.Route{}, false, err
 	}
 	for _, addr := range addresses {
-		ip := serverauth.ParseIP(addr)
+		ip := egress.ParseIP(addr)
 		if ip == nil {
 			// A resolver that answered with something unparseable has not
 			// cleared this destination either.
-			return nil, loopback, &EgressBlockedError{Msg: "webhook url host is not allowed"}
+			return egress.Route{}, loopback, &EgressBlockedError{Msg: "webhook url host is not allowed"}
 		}
 		isLoopback, allowed := webhookAddressAllowed(ip, allowLoopback)
 		loopback = loopback || isLoopback
 		if !allowed {
-			return nil, loopback, &EgressBlockedError{Msg: "webhook url host is not allowed"}
+			return egress.Route{}, loopback, &EgressBlockedError{Msg: "webhook url host is not allowed"}
 		}
 	}
-	return addresses, loopback, nil
+	return egress.Route{Addresses: addresses}, loopback, nil
 }
 
 // webhookAddressAllowed classifies one resolved address for a webhook
 // destination. Port of webhooks._address_allowed, in its exact order, over the
 // canonical CIDR union in server_egress.go (blockedPrivateV4 /
-// blockedPrivateV6 / metadataIPs) rather than a second copy of it.
+// blockedPrivateV6 / egress.IsMetadata) rather than a second copy of it.
 //
 // Returns (isLoopback, allowed). The loopback bit is reported separately
 // because §4 needs it even when the address is allowed.
@@ -121,12 +117,10 @@ func webhookAddressAllowed(ip net.IP, allowLoopback bool) (isLoopback, allowed b
 	// classification. Unlike the Python reference, which leans on CPython's
 	// ipaddress classifiers to reject every wrapped form, this port has no such
 	// backstop and must decode explicitly.
-	if decoded := decodeEmbeddedIPv4(ip); decoded != nil {
-		ip = decoded
-	}
+	ip = egress.Unwrap(ip)
 	// §1: cloud metadata is refused unconditionally. There is deliberately no
 	// key that re-opens it.
-	if isMetadataIP(ip) {
+	if egress.IsMetadata(ip) {
 		return false, false
 	}
 	// §2: loopback is the one conditional case. Binding to 127.0.0.1 is itself

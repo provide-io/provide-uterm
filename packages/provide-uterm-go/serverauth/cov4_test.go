@@ -7,7 +7,6 @@ package serverauth
 
 import (
 	"context"
-	"net"
 	"os"
 	"path/filepath"
 	"testing"
@@ -38,25 +37,6 @@ func TestJWTNegativeSkewClamped(t *testing.T) {
 	}
 }
 
-func TestEgressDefaultResolverAndErrorString(t *testing.T) {
-	// nil resolver + DNS name → uses defaultResolver (localhost resolves locally).
-	if err := AssertWebhookTargetAllowed(context.Background(), "https://localhost/x", nil); err != nil {
-		t.Errorf("localhost via default resolver blocked: %v", err)
-	}
-	// Error() string
-	e := &EgressBlockedError{msg: "blocked"}
-	if e.Error() != "blocked" {
-		t.Errorf("Error() = %q", e.Error())
-	}
-	// mapped metadata literal is blocked natively.
-	var blocked *EgressBlockedError
-	err := AssertWebhookTargetAllowed(context.Background(), "https://[::ffff:169.254.169.254]/x", nil)
-	if err == nil || err.Error() == "" {
-		t.Errorf("mapped metadata not blocked: %v", err)
-	}
-	_ = blocked
-}
-
 func TestWebhookIDPMetadataURLBlocked(t *testing.T) {
 	// URL host resolves to a metadata IP → egress guard fails → deny → nil.
 	idp, err := NewWebhookIdentityProvider("https://169.254.169.254/resolve", WebhookIDPOptions{})
@@ -66,17 +46,6 @@ func TestWebhookIDPMetadataURLBlocked(t *testing.T) {
 	idp.now = func() float64 { return 1e6 }
 	if p, err := idp.Authenticate(context.Background(), &Request{}); err != nil || p != nil {
 		t.Errorf("metadata URL not blocked: %v %+v", err, p)
-	}
-}
-
-func TestDecodeEmbeddedIPv4CompatAndFallthrough(t *testing.T) {
-	// IPv4-compatible ::255.1.2.3 (non-excluded) → decodes.
-	if ip := decodeEmbeddedIPv4(net.ParseIP("::255.1.2.3")); ip == nil || ip.String() != "255.1.2.3" {
-		t.Errorf("compat decode = %v", ip)
-	}
-	// Non-embedded global IPv6 → nil (isZeroPrefix false path).
-	if ip := decodeEmbeddedIPv4(net.ParseIP("2001:db8::1")); ip != nil {
-		t.Errorf("global v6 decode = %v", ip)
 	}
 }
 

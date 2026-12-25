@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -108,7 +109,7 @@ func TestBuildAuthenticatorWebhookSecret(t *testing.T) {
 	cfg.Auth.WebhookIDPURL = &url
 	cfg.Auth.WebhookIDPSecret = &secret
 	cfg.Auth.WebhookIDPRequireSignedResponse = false
-	if _, _, err := buildAuthenticator(cfg, nil); err != nil {
+	if _, _, err := buildAuthenticator(cfg, nil, server.NewEgressGuard(nil, nil)); err != nil {
 		t.Fatalf("webhook w/ secret: %v", err)
 	}
 }

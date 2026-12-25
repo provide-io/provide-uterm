@@ -622,3 +622,17 @@ func TestWriteSampleWriteFailureDropsHandle(t *testing.T) {
 		t.Fatal("nothing may be written through a read-only handle")
 	}
 }
+
+// The answer that allows a spawn comes from the URL configured, not from
+// wherever that one points.
+func TestSpawnPolicyWebhookFollowsNoRedirect(t *testing.T) {
+	allowing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"allow":true}`))
+	}))
+	defer allowing.Close()
+	configured := httptest.NewServer(http.RedirectHandler(allowing.URL, http.StatusTemporaryRedirect))
+	defer configured.Close()
+	if NewWebhookAgentSpawnPolicyGate(configured.URL, "", 5).InterceptSpawn(context.Background(), "a", "c.yaml", nil) {
+		t.Error("a redirect allowed the spawn")
+	}
+}

@@ -85,7 +85,12 @@ func (g *WebhookAgentSpawnPolicyGate) InterceptSpawn(ctx context.Context, agentI
 	body := canonicalJSON(payload)
 	client := g.client
 	if client == nil {
-		client = &http.Client{Timeout: g.Timeout}
+		client = &http.Client{
+			Timeout: g.Timeout,
+			// The answer has to come from the URL configured. httpx,
+			// which the reference uses, follows no redirect either.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.URL, bytes.NewReader(body))
 	if err != nil {

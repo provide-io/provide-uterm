@@ -104,7 +104,11 @@ func NewHijackClient(baseURL string, opts ...Option) *HijackClient {
 		opt(c)
 	}
 	if c.httpClient == nil {
-		c.httpClient = &http.Client{}
+		// A redirect is an answer like any other, as httpx treats it: following
+		// one would send a hijack's keystrokes to whoever wrote the Location.
+		c.httpClient = &http.Client{
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}
 	}
 	return c
 }

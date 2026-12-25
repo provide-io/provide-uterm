@@ -72,6 +72,9 @@ type Deps struct {
 	Profiles ProfileStore
 	// Webhooks backs the session-webhook routes. nil → 503.
 	Webhooks WebhookManager
+	// Egress is the SSRF guard of the outbound connections the routes and the
+	// discovery heartbeat make. nil → one with the defaults.
+	Egress *EgressGuard
 	// Recording backs the /api/sessions/{id}/recording routes (meta, entries,
 	// download). nil → a NullStore (recording reported unavailable/empty).
 	Recording recording.Store
@@ -240,7 +243,10 @@ func New(deps Deps) (*Server, error) {
 		Clock:      deps.Clock,
 		Authorizer: fanoutAuthorizer{registry: deps.Registry, authz: deps.Authz},
 	})
-	s.egress = NewEgressGuard(nil, func() float64 { return deps.Clock.Wall() })
+	s.egress = deps.Egress
+	if s.egress == nil {
+		s.egress = NewEgressGuard(nil, deps.Clock.Wall)
+	}
 	s.handler = s.buildHandler()
 	return s, nil
 }

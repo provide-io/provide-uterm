@@ -9,7 +9,6 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -237,30 +236,4 @@ func TestMustCIDRPanics(t *testing.T) {
 		}
 	}()
 	_ = mustCIDR("not-a-cidr")
-}
-
-func TestDecodeEmbeddedIPv4Forms(t *testing.T) {
-	if decodeEmbeddedIPv4(nil) != nil {
-		t.Fatal("nil ip")
-	}
-	// 6to4 2002::/16 carries 1.2.3.4.
-	if got := decodeEmbeddedIPv4(net.ParseIP("2002:0102:0304::1")); got == nil || got.String() != "1.2.3.4" {
-		t.Fatalf("6to4: %v", got)
-	}
-	// NAT64 well-known 64:ff9b::a.b.c.d.
-	if got := decodeEmbeddedIPv4(net.ParseIP("64:ff9b::0808:0808")); got == nil || got.String() != "8.8.8.8" {
-		t.Fatalf("nat64: %v", got)
-	}
-	// IPv4-compatible ::5.6.7.8 (deprecated, non ::/::1).
-	if got := decodeEmbeddedIPv4(net.ParseIP("::0506:0708")); got == nil || got.String() != "5.6.7.8" {
-		t.Fatalf("v4-compat: %v", got)
-	}
-	// :: and ::1 fall through to nil (handled by normal v6 branches).
-	if decodeEmbeddedIPv4(net.ParseIP("::1")) != nil {
-		t.Fatal("::1 should not decode to an embedded v4")
-	}
-	// A plain global v6 with no embedding → nil.
-	if decodeEmbeddedIPv4(net.ParseIP("2606:4700::1111")) != nil {
-		t.Fatal("global v6 should not decode")
-	}
 }

@@ -13,7 +13,6 @@ import (
 	"encoding/json"
 	"errors"
 	"math/big"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -80,13 +79,6 @@ func TestSetupDevIDPWriteError(t *testing.T) {
 	auth := serverconfig.DefaultServerConfig().Auth
 	if tok, err := SetupDevIDP(&auth, DevIDPOptions{TokenPath: dir}); err == nil || tok != "" {
 		t.Fatalf("SetupDevIDP = %q, %v; want write error", tok, err)
-	}
-}
-
-func TestDecodeEmbeddedIPv4MalformedLength(t *testing.T) {
-	// A non-nil IP of neither 4 nor 16 bytes has no IPv4 or IPv6 form.
-	if got := decodeEmbeddedIPv4(net.IP{1, 2, 3}); got != nil {
-		t.Fatalf("decodeEmbeddedIPv4(3 bytes) = %v, want nil", got)
 	}
 }
 
@@ -186,14 +178,14 @@ func TestSecurityOverrideUnknownField(t *testing.T) {
 
 func TestWebhookAuthzTruncatedResponseDenies(t *testing.T) {
 	srv := truncatedBodyServer(t)
-	p := NewWebhookAuthorizationProvider(srv.URL, "", 2)
+	p := NewWebhookAuthorizationProvider(srv.URL, "", 2, nil)
 	if p.CanCreateSession(&Principal{SubjectID: "alice", Roles: NewSet(), Scopes: NewSet()}) {
 		t.Fatal("truncated authz response must deny")
 	}
 }
 
 func TestWebhookAuthzCapabilitiesNilPrincipal(t *testing.T) {
-	p := NewWebhookAuthorizationProvider("http://127.0.0.1:1", "", 2)
+	p := NewWebhookAuthorizationProvider("http://127.0.0.1:1", "", 2, nil)
 	if got := p.CapabilitiesFor(nil); len(got) != 0 {
 		t.Fatalf("CapabilitiesFor(nil) = %v, want empty", got)
 	}
@@ -208,8 +200,8 @@ func TestWebhookIDPInvalidURLFailsClosed(t *testing.T) {
 	if err != nil || p != nil {
 		t.Fatalf("Authenticate = %+v, %v; want fail-closed nil", p, err)
 	}
-	if len(audited) != 1 || !strings.Contains(audited[0]["error"].(string), "not a valid URL") {
-		t.Fatalf("audit = %v; want an egress refusal", audited)
+	if len(audited) != 1 || !strings.Contains(audited[0]["error"].(string), "invalid control character") {
+		t.Fatalf("audit = %v; want a refusal", audited)
 	}
 }
 

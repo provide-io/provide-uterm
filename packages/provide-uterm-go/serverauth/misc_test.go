@@ -6,8 +6,6 @@
 package serverauth
 
 import (
-	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -203,47 +201,3 @@ func headerMap(h []HeaderPair) map[string]string {
 }
 
 // --- egress webhook guard ---
-
-func TestAssertWebhookTargetAllowed(t *testing.T) {
-	ctx := context.Background()
-
-	// Metadata IP literal → blocked.
-	err := AssertWebhookTargetAllowed(ctx, "http://169.254.169.254/latest", nil)
-	var blocked *EgressBlockedError
-	if !errors.As(err, &blocked) {
-		t.Errorf("metadata IP not blocked: %v", err)
-	}
-
-	// Private IP literal → allowed.
-	if err := AssertWebhookTargetAllowed(ctx, "https://10.0.0.5/hook", nil); err != nil {
-		t.Errorf("private IP blocked: %v", err)
-	}
-
-	// DNS name resolving to a metadata IP → blocked.
-	metaResolver := func(context.Context, string) ([]string, error) { return []string{"169.254.169.254"}, nil }
-	if err := AssertWebhookTargetAllowed(ctx, "https://evil.example.com/x", metaResolver); !errors.As(err, &blocked) {
-		t.Errorf("DNS→metadata not blocked: %v", err)
-	}
-
-	// Resolution failure → fail closed.
-	failResolver := func(context.Context, string) ([]string, error) { return nil, errors.New("nxdomain") }
-	if err := AssertWebhookTargetAllowed(ctx, "https://nope.example.com/x", failResolver); !errors.As(err, &blocked) {
-		t.Errorf("resolution failure not fail-closed: %v", err)
-	}
-
-	// Empty resolve → fail closed.
-	emptyResolver := func(context.Context, string) ([]string, error) { return nil, nil }
-	if err := AssertWebhookTargetAllowed(ctx, "https://nope.example.com/x", emptyResolver); !errors.As(err, &blocked) {
-		t.Errorf("empty resolve not fail-closed: %v", err)
-	}
-
-	// No host → blocked.
-	if err := AssertWebhookTargetAllowed(ctx, "not a url", nil); !errors.As(err, &blocked) {
-		t.Errorf("hostless url not refused: %v", err)
-	}
-
-	// NAT64-wrapped metadata IP → blocked (embedded decode).
-	if err := AssertWebhookTargetAllowed(ctx, "https://[64:ff9b::a9fe:a9fe]/x", nil); !errors.As(err, &blocked) {
-		t.Errorf("NAT64-wrapped metadata not blocked: %v", err)
-	}
-}

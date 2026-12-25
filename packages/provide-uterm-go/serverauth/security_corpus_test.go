@@ -129,7 +129,7 @@ func webhookAllows(t *testing.T, body string) bool {
 		_, _ = w.Write([]byte(body))
 	}))
 	defer srv.Close()
-	return NewWebhookAuthorizationProvider(srv.URL, "", 2).IsAdmin(AnonymousPrincipal())
+	return NewWebhookAuthorizationProvider(srv.URL, "", 2, nil).IsAdmin(AnonymousPrincipal())
 }
 
 // TestWebhookTimestampCorpus: a signature is fresh only at an instant, so a
@@ -187,7 +187,7 @@ func TestWebhookBrowserRoleCorpus(t *testing.T) {
 			w.WriteHeader(row.Status)
 			_, _ = w.Write([]byte(row.Body))
 		}))
-		provider := NewWebhookAuthorizationProvider(srv.URL, row.Secret, 2)
+		provider := NewWebhookAuthorizationProvider(srv.URL, row.Secret, 2, nil)
 		provider.Now = func() float64 { return section.Now }
 		if got := provider.ResolveBrowserRole(AnonymousPrincipal(), nil); got != row.Role {
 			t.Errorf("%s: role %q, want %q", row.Name, got, row.Role)

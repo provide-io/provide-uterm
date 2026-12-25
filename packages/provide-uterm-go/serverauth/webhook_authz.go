@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -27,15 +28,14 @@ type WebhookAuthorizationProvider struct {
 	Secret                string
 	TimeoutS              float64
 	RequireSignedResponse bool
-	HTTPClient            *http.Client
 	Now                   func() float64
-	// Host check optional: when set, called before POST (egress).
-	AssertURLAllowed func(ctx context.Context, rawURL string) error
+	client                *egress.WebhookClient
 }
 
 // NewWebhookAuthorizationProvider builds a provider. requireSigned defaults true
-// when secret is non-empty (parity with Python).
-func NewWebhookAuthorizationProvider(url, secret string, timeoutS float64) *WebhookAuthorizationProvider {
+// when secret is non-empty (parity with Python). A nil guard is one with the
+// defaults.
+func NewWebhookAuthorizationProvider(url, secret string, timeoutS float64, guard *egress.Guard) *WebhookAuthorizationProvider {
 	if timeoutS <= 0 {
 		timeoutS = 2.0
 	}
@@ -44,8 +44,8 @@ func NewWebhookAuthorizationProvider(url, secret string, timeoutS float64) *Webh
 		Secret:                secret,
 		TimeoutS:              timeoutS,
 		RequireSignedResponse: strings.TrimSpace(secret) != "",
-		HTTPClient:            &http.Client{Timeout: time.Duration(timeoutS * float64(time.Second))},
 		Now:                   wallClock,
+		client:                guard.WebhookClient(time.Duration(timeoutS * float64(time.Second))),
 	}
 }
 
@@ -64,16 +64,30 @@ func (w *WebhookAuthorizationProvider) responseSignatureOK(body []byte, hdr http
 	if !w.RequireSignedResponse {
 		return true
 	}
-	sig := hdr.Get("X-Uterm-Signature")
-	if sig == "" {
-		sig = hdr.Get("x-uterm-signature")
-	}
-	ts := hdr.Get("X-Uterm-Timestamp")
-	if ts == "" {
-		ts = hdr.Get("x-uterm-timestamp")
-	}
 	now := w.Now()
-	return VerifyWebhookSignature(w.Secret, body, sig, ts, DefaultMaxAgeS, &now)
+	return VerifyWebhookSignature(
+		w.Secret, body, hdr.Get("X-Uterm-Signature"), hdr.Get("X-Uterm-Timestamp"), DefaultMaxAgeS, &now)
+}
+
+// ask posts body and decodes the answer into into. It reports false, which every
+// caller reads as the least privilege, unless the webhook is one the egress
+// guard allows and answers 200 under a signature that verifies.
+func (w *WebhookAuthorizationProvider) ask(body []byte, into any) bool {
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, w.URL, bytes.NewReader(body))
+	if err != nil {
+		return false
+	}
+	req.Header = w.signedHeaders(body)
+	resp, err := w.client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil || resp.StatusCode != http.StatusOK || !w.responseSignatureOK(raw, resp.Header) {
+		return false
+	}
+	return json.Unmarshal(raw, into) == nil
 }
 
 func (w *WebhookAuthorizationProvider) check(p *Principal, action string, extra map[string]any) bool {
@@ -105,43 +119,9 @@ func (w *WebhookAuthorizationProvider) check(p *Principal, action string, extra 
 	if err != nil {
 		return false
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(w.TimeoutS*float64(time.Second)))
-	defer cancel()
-	if w.AssertURLAllowed != nil {
-		if err := w.AssertURLAllowed(ctx, w.URL); err != nil {
-			return false
-		}
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.URL, bytes.NewReader(body))
-	if err != nil {
-		return false
-	}
-	req.Header = w.signedHeaders(body)
-	client := w.HTTPClient
-	if client == nil {
-		client = http.DefaultClient
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return false
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return false
-	}
-	if resp.StatusCode != http.StatusOK {
-		return false
-	}
-	if !w.responseSignatureOK(raw, resp.Header) {
-		return false
-	}
 	// A map, because encoding/json matches a struct's fields in any letter case.
 	var parsed map[string]any
-	if err := json.Unmarshal(raw, &parsed); err != nil {
-		return false
-	}
-	return parsed["allow"] == true
+	return w.ask(body, &parsed) && parsed["allow"] == true
 }
 
 // CapabilitiesFor posts action=capabilities; empty on error.
@@ -155,35 +135,10 @@ func (w *WebhookAuthorizationProvider) CapabilitiesFor(p *Principal) Set {
 	}
 	// Only string values: json.Marshal cannot fail.
 	body, _ := json.Marshal(payload)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(w.TimeoutS*float64(time.Second)))
-	defer cancel()
-	if w.AssertURLAllowed != nil {
-		if err := w.AssertURLAllowed(ctx, w.URL); err != nil {
-			return NewSet()
-		}
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.URL, bytes.NewReader(body))
-	if err != nil {
-		return NewSet()
-	}
-	req.Header = w.signedHeaders(body)
-	client := w.HTTPClient
-	if client == nil {
-		client = http.DefaultClient
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return NewSet()
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil || resp.StatusCode != http.StatusOK || !w.responseSignatureOK(raw, resp.Header) {
-		return NewSet()
-	}
 	var parsed struct {
 		Capabilities []string `json:"capabilities"`
 	}
-	if err := json.Unmarshal(raw, &parsed); err != nil {
+	if !w.ask(body, &parsed) {
 		return NewSet()
 	}
 	return NewSet(parsed.Capabilities...)
@@ -271,35 +226,10 @@ func (w *WebhookAuthorizationProvider) ResolveBrowserRole(p *Principal, session 
 	}
 	// Only string / []string values: json.Marshal cannot fail.
 	body, _ := json.Marshal(payload)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Duration(w.TimeoutS*float64(time.Second)))
-	defer cancel()
-	if w.AssertURLAllowed != nil {
-		if err := w.AssertURLAllowed(ctx, w.URL); err != nil {
-			return "viewer"
-		}
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.URL, bytes.NewReader(body))
-	if err != nil {
-		return "viewer"
-	}
-	req.Header = w.signedHeaders(body)
-	client := w.HTTPClient
-	if client == nil {
-		client = http.DefaultClient
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return "viewer"
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil || resp.StatusCode != http.StatusOK || !w.responseSignatureOK(raw, resp.Header) {
-		return "viewer"
-	}
 	var parsed struct {
 		Role string `json:"role"`
 	}
-	if err := json.Unmarshal(raw, &parsed); err != nil {
+	if !w.ask(body, &parsed) {
 		return "viewer"
 	}
 	switch strings.ToLower(strings.TrimSpace(parsed.Role)) {
@@ -313,15 +243,16 @@ func (w *WebhookAuthorizationProvider) ResolveBrowserRole(p *Principal, session 
 // Ensure interface compliance.
 var _ AuthorizationProvider = (*WebhookAuthorizationProvider)(nil)
 
-// NewAuthorizationServiceFromConfig picks local RBAC or webhook authz.
-func NewAuthorizationServiceFromConfig(cfg *serverconfig.UtermServerConfig) *AuthorizationService {
+// NewAuthorizationServiceFromConfig picks local RBAC or webhook authz, whose
+// requests leave through guard.
+func NewAuthorizationServiceFromConfig(cfg *serverconfig.UtermServerConfig, guard *egress.Guard) *AuthorizationService {
 	if cfg == nil || cfg.Governance.AuthzWebhookURL == nil || strings.TrimSpace(*cfg.Governance.AuthzWebhookURL) == "" {
 		return NewAuthorizationService()
 	}
 	g := cfg.Governance
 	hmacKey := derefStr(g.AuthzWebhookSecret)
 	timeout := g.AuthzWebhookTimeoutS
-	p := NewWebhookAuthorizationProvider(*g.AuthzWebhookURL, hmacKey, timeout)
+	p := NewWebhookAuthorizationProvider(*g.AuthzWebhookURL, hmacKey, timeout, guard)
 	return NewAuthorizationServiceWith(p)
 }
 

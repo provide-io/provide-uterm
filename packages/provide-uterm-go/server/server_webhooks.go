@@ -12,7 +12,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"log/slog"
-	"net"
 	"net/http"
 	"strconv"
 	"sync"
@@ -20,6 +19,7 @@ import (
 
 	ptel "github.com/provide-io/provide-telemetry/go"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
@@ -129,8 +129,7 @@ type WebhookRegistry struct {
 	allowLB     bool
 	liveShare   func(string) bool
 	onMetric    func(string, int)
-	dial        func(ctx context.Context, network, address string) (net.Conn, error)
-	transport   func(addresses []string) http.RoundTripper
+	client      *http.Client
 	now         func() float64
 	logger      *slog.Logger
 	retryDelays []time.Duration
@@ -152,7 +151,6 @@ func NewWebhookRegistry(opts WebhookOptions) *WebhookRegistry {
 		allowLB:     opts.AllowLoopbackDestinations,
 		liveShare:   opts.HasLiveTunnelShare,
 		onMetric:    opts.OnMetric,
-		dial:        (&net.Dialer{}).DialContext,
 		now:         opts.Now,
 		logger:      opts.Logger,
 		retryDelays: opts.RetryDelays,
@@ -161,7 +159,7 @@ func NewWebhookRegistry(opts WebhookOptions) *WebhookRegistry {
 	if m.guard == nil {
 		m.guard = NewEgressGuard(nil, nil)
 	}
-	m.transport = m.pinnedTransport
+	m.client = m.guard.Client(webhookDeliverTimeout)
 	if m.now == nil {
 		m.now = func() float64 { return float64(time.Now().UnixNano()) / 1e9 }
 	}
@@ -280,7 +278,7 @@ func (m *WebhookRegistry) deliveryLoop(e *webhookEntry, sub *hub.Subscription, d
 // load-time permission — at config load it is neither true nor false yet.
 func (m *WebhookRegistry) deliver(e *webhookEntry, event map[string]any) {
 	ctx, cancel := context.WithTimeout(context.Background(), webhookDeliverTimeout)
-	addresses, loopback, err := m.guard.CheckWebhookDestination(ctx, e.url, m.allowLB)
+	route, loopback, err := m.guard.CheckWebhookDestination(ctx, e.url, m.allowLB)
 	cancel()
 	if err != nil {
 		m.recordGuardBlock(e, err)
@@ -309,7 +307,7 @@ func (m *WebhookRegistry) deliver(e *webhookEntry, event map[string]any) {
 	m.mu.Lock()
 	e.blocked = 0
 	m.mu.Unlock()
-	m.post(e, addresses, event)
+	m.post(e, route, event)
 }
 
 // recordGuardBlock counts an egress-guard refusal and auto-unregisters the
@@ -344,7 +342,7 @@ func (m *WebhookRegistry) hasLiveTunnelShare(sessionID string) bool {
 
 // post delivers one event with the ported retry schedule. Port of _deliver's
 // send loop: attempt, then each retry delay, then give up loudly.
-func (m *WebhookRegistry) post(e *webhookEntry, addresses []string, event map[string]any) {
+func (m *WebhookRegistry) post(e *webhookEntry, route egress.Route, event map[string]any) {
 	payload := map[string]any{
 		"webhook_id": e.id,
 		"session_id": e.sessionID,
@@ -364,7 +362,7 @@ func (m *WebhookRegistry) post(e *webhookEntry, addresses []string, event map[st
 		header.Set("X-Uterm-Signature", serverauth.BuildWebhookSignature(e.secret, body, ts))
 	}
 	for attempt := 0; ; attempt++ {
-		if m.attempt(e, addresses, body, header, attempt) {
+		if m.attempt(e, route, body, header, attempt) {
 			return
 		}
 		if attempt >= len(m.retryDelays) {
@@ -376,40 +374,19 @@ func (m *WebhookRegistry) post(e *webhookEntry, addresses []string, event map[st
 	m.logger.Error("webhook_delivery_giving_up", "webhook_id", e.id, "url", e.url)
 }
 
-// pinnedTransport connects only to addresses, in order, whatever the request's
-// host name resolves to by now. The Host header, the TLS server name and the
-// certificate check stay those of the URL. No proxy from the environment is
-// used: it would resolve the name itself.
-func (m *WebhookRegistry) pinnedTransport(addresses []string) http.RoundTripper {
-	return &http.Transport{
-		DisableKeepAlives: true, // one request, then the transport is dropped
-		DialContext: func(ctx context.Context, network, hostPort string) (net.Conn, error) {
-			// A share of the time each, so an address that never answers
-			// leaves some for the next.
-			share := webhookDeliverTimeout / time.Duration(max(len(addresses), 1))
-			return dialChecked(ctx, m.dial, network, hostPort, addresses, share)
-		},
-	}
-}
-
 // attempt performs one POST to one of the checked addresses and reports whether
 // it succeeded (2xx). A redirect is an answer like any other and not a success:
 // nothing has checked where it points.
-func (m *WebhookRegistry) attempt(e *webhookEntry, addresses []string, body []byte, header http.Header, attempt int) bool {
-	ctx, cancel := context.WithTimeout(context.Background(), webhookDeliverTimeout)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, e.url, bytes.NewReader(body))
+func (m *WebhookRegistry) attempt(e *webhookEntry, route egress.Route, body []byte, header http.Header, attempt int) bool {
+	req, err := http.NewRequestWithContext(
+		egress.Via(context.Background(), route), http.MethodPost, e.url, bytes.NewReader(body))
 	if err != nil {
 		m.logger.Warn("webhook_delivery_error",
 			"webhook_id", e.id, "url", e.url, "error", err, "attempt", attempt+1)
 		return false
 	}
 	req.Header = header.Clone()
-	client := &http.Client{
-		Transport:     m.transport(addresses),
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}
-	resp, err := client.Do(req)
+	resp, err := m.client.Do(req)
 	if err != nil {
 		m.logger.Warn("webhook_delivery_error",
 			"webhook_id", e.id, "url", e.url, "error", err, "attempt", attempt+1)

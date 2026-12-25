@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
 )
 
@@ -25,17 +26,15 @@ import (
 // Writes POST {"session_id", "action", ...payload} to URL (action "start"
 // with "metadata", "append" with "events", "end"); reads GET
 // URL/{session_id}/meta and URL/{session_id}/entries. Every call is best
-// effort, as in the reference: the egress guard runs first, a refused target
-// or any failure is swallowed, writes never return an error, and a read that
-// fails comes back as an empty recording. Redirects are not followed, as the
-// reference's HTTP client does not follow them.
+// effort, as in the reference: a target the egress guard refuses or any other
+// failure is swallowed, writes never return an error, and a read that fails
+// comes back as an empty recording.
 type WebhookRecordingStore struct {
 	URL     string
 	Secret  string
 	Timeout time.Duration
 
-	guard  *EgressGuard
-	client *http.Client
+	client *egress.WebhookClient
 }
 
 var _ recording.Store = (*WebhookRecordingStore)(nil)
@@ -47,11 +46,7 @@ func NewWebhookRecordingStore(rawURL, secret string, timeout time.Duration, guar
 		URL:     rawURL,
 		Secret:  secret,
 		Timeout: timeout,
-		guard:   guard,
-		client: &http.Client{
-			Timeout:       timeout,
-			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-		},
+		client:  guard.WebhookClient(timeout),
 	}
 }
 
@@ -121,10 +116,6 @@ func (s *WebhookRecordingStore) GetEntries(sessionID string, q recording.Query) 
 // GetPath reports no local file.
 func (s *WebhookRecordingStore) GetPath(string) (string, error) { return "", nil }
 
-func (s *WebhookRecordingStore) allowed(ctx context.Context) bool {
-	return s.guard.AssertWebhookTargetAllowed(ctx, s.URL) == nil
-}
-
 func (s *WebhookRecordingStore) authorize(req *http.Request) {
 	if s.Secret != "" {
 		req.Header.Set("Authorization", "Bearer "+s.Secret)
@@ -132,11 +123,6 @@ func (s *WebhookRecordingStore) authorize(req *http.Request) {
 }
 
 func (s *WebhookRecordingStore) post(sessionID, action string, payload map[string]any) {
-	ctx, cancel := context.WithTimeout(context.Background(), s.Timeout)
-	defer cancel()
-	if !s.allowed(ctx) {
-		return
-	}
 	data := map[string]any{"session_id": sessionID, "action": action}
 	for k, v := range payload {
 		data[k] = v
@@ -145,8 +131,10 @@ func (s *WebhookRecordingStore) post(sessionID, action string, payload map[strin
 	if err != nil {
 		return
 	}
-	// The egress guard has parsed this URL already, so building cannot fail.
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, s.URL, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, s.URL, bytes.NewReader(body))
+	if err != nil {
+		return
+	}
 	req.Header.Set("Content-Type", "application/json")
 	s.authorize(req)
 	if resp, err := s.client.Do(req); err == nil {
@@ -156,17 +144,14 @@ func (s *WebhookRecordingStore) post(sessionID, action string, payload map[strin
 
 // get returns the body of a 200 answer, or nil.
 func (s *WebhookRecordingStore) get(sessionID, action string, params url.Values) []byte {
-	ctx, cancel := context.WithTimeout(context.Background(), s.Timeout)
-	defer cancel()
-	if !s.allowed(ctx) {
-		return nil
-	}
 	target := s.URL + "/" + url.PathEscape(sessionID) + "/" + action
 	if len(params) > 0 {
 		target += "?" + params.Encode()
 	}
-	// The egress guard has parsed this URL already, so building cannot fail.
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, target, nil)
+	if err != nil {
+		return nil
+	}
 	s.authorize(req)
 	resp, err := s.client.Do(req)
 	if err != nil {

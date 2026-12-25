@@ -94,15 +94,15 @@ func applyServerOverrides(cfg *serverconfig.UtermServerConfig, host string, port
 }
 
 // buildSeams holds the collaborators buildServerFromConfig would otherwise
-// resolve to a production default. It exists for one reason: the webhook egress
-// guard resolves DNS, and a test that proves "a name resolving into private
+// resolve to a production default. It exists for one reason: the egress guard
+// resolves DNS, and a test that proves "a name resolving into private
 // space is refused" must not depend on a real resolver's answer for a name
 // somebody else controls. Production callers pass nothing and get the defaults.
 // The two constructor seams exist so tests can fail steps that cannot fail
 // from a config: telemetry setup is process-global and succeeds once done, and
 // server.New only refuses the nil dependencies this function never passes.
 type buildSeams struct {
-	// webhookResolver replaces net.DefaultResolver in the webhook egress guard.
+	// webhookResolver replaces net.DefaultResolver in the egress guard.
 	webhookResolver server.EgressResolver
 	// setupTelemetry replaces ptel.SetupTelemetry when non-nil.
 	setupTelemetry func() error
@@ -113,7 +113,7 @@ type buildSeams struct {
 // buildOption mutates [buildSeams].
 type buildOption func(*buildSeams)
 
-// withWebhookResolver injects the DNS resolver the webhook egress guard uses.
+// withWebhookResolver injects the DNS resolver the egress guard uses.
 func withWebhookResolver(r server.EgressResolver) buildOption {
 	return func(s *buildSeams) { s.webhookResolver = r }
 }
@@ -161,13 +161,14 @@ func buildServerFromConfig(
 	logger := ptel.GetLogger(ctx, "provide.uterm")
 
 	apiKeys := serverauth.NewApiKeyStore()
-	auth, devToken, err := buildAuthenticator(cfg, apiKeys)
+	clock := hub.NewRealClock()
+	guard := server.NewEgressGuard(seams.webhookResolver, clock.Wall)
+	auth, devToken, err := buildAuthenticator(cfg, apiKeys, guard)
 	if err != nil {
 		return nil, err
 	}
 
 	metrics := server.NewMetrics()
-	clock := hub.NewRealClock()
 	// The bus takes the same metric sink as the hub, or its subscriber-drop
 	// counter never reaches /api/metrics.
 	bus := hub.NewEventBus(hub.EventBusOptions{OnMetric: metrics.Inc})
@@ -236,7 +237,7 @@ func buildServerFromConfig(
 	// routes can see anything at all).
 	// And one detector: the reference's factory hands every hosted session
 	// the same PatternDetector, which is stateless.
-	recordings := buildRecordingStore(cfg)
+	recordings := buildRecordingStore(cfg, guard)
 	registry.SetRecording(recordings, annotation.NewPatternDetector(nil))
 	// PAM capture sessions kept across a restart ([session_persistence]):
 	// re-created now, after the migration and before the auto_start sessions
@@ -262,18 +263,19 @@ func buildServerFromConfig(
 		return nil, err
 	}
 
-	webhooks := webhookManagerFor(cfg, bus, tunnelStore, clock, metrics, logger, seams.webhookResolver)
+	webhooks := webhookManagerFor(cfg, bus, tunnelStore, clock, metrics, logger, guard)
 
 	srv, err := newServer(server.Deps{
 		Hub:              h,
 		Auth:             auth,
-		Authz:            serverauth.NewAuthorizationServiceFromConfig(cfg),
+		Authz:            serverauth.NewAuthorizationServiceFromConfig(cfg, guard.Guard),
 		Config:           cfg,
 		Registry:         registry,
 		APIKeys:          apiKeys,
 		GraphicalTargets: graphicalTargets,
 		TunnelStore:      tunnelStore,
 		Webhooks:         webhooks,
+		Egress:           guard,
 		Metrics:          metrics,
 		Clock:            clock,
 		Version:          Version,
@@ -294,7 +296,7 @@ func buildServerFromConfig(
 	// PAM integration (opt-in): a no-op unless pam.notify_socket is set. Started
 	// on the server context so it stops on shutdown. Port of run_pam_integration.
 	if cfg.Pam.NotifySocket != nil && *cfg.Pam.NotifySocket != "" {
-		pam := server.NewPamIntegration(cfg.Pam, registry, nil, logger)
+		pam := server.NewPamIntegration(cfg.Pam, registry, guard, logger)
 		go func() {
 			if err := pam.Run(ctx); err != nil {
 				logger.Warn("pam_integration_error", "error", err)
@@ -329,13 +331,11 @@ func webhookManagerFor(
 	clock hub.Clock,
 	metrics *server.Metrics,
 	logger *slog.Logger,
-	resolver server.EgressResolver,
+	guard *server.EgressGuard,
 ) *server.WebhookRegistry {
 	allowLoopback := cfg.Webhooks.AllowLoopbackDestinations || serverconfig.IsLoopbackHost(cfg.Server.Host)
 	return server.NewWebhookRegistry(server.WebhookOptions{
-		// A guard of its own, sharing the hub's clock: the webhook DNS cache is
-		// then bounded on the same timeline the tunnel-share expiry is read on.
-		Guard:                     server.NewEgressGuard(resolver, clock.Wall),
+		Guard:                     guard,
 		EventBus:                  bus,
 		AllowLoopbackDestinations: allowLoopback,
 		OnMetric:                  metrics.Inc,
@@ -361,8 +361,8 @@ func workerBearerToken(cfg *serverconfig.UtermServerConfig) string {
 // reference's build_recording_store does: a webhook store when store_type is
 // "webhook" and there is a URL to deliver to, an in-memory store, a NullStore
 // for "null", and otherwise — including "webhook" with no URL — the local JSONL
-// store rooted at the configured directory.
-func buildRecordingStore(cfg *serverconfig.UtermServerConfig) recording.Store {
+// store rooted at the configured directory. guard rules on where the webhook is.
+func buildRecordingStore(cfg *serverconfig.UtermServerConfig, guard *server.EgressGuard) recording.Store {
 	rc := cfg.Recording
 	switch {
 	case rc.StoreType == "webhook" && rc.WebhookURL != nil && *rc.WebhookURL != "":
@@ -371,7 +371,7 @@ func buildRecordingStore(cfg *serverconfig.UtermServerConfig) recording.Store {
 			secret = *rc.WebhookSecret
 		}
 		timeout := time.Duration(rc.WebhookTimeoutS * float64(time.Second))
-		return server.NewWebhookRecordingStore(*rc.WebhookURL, secret, timeout, server.NewEgressGuard(nil, nil))
+		return server.NewWebhookRecordingStore(*rc.WebhookURL, secret, timeout, guard)
 	case rc.StoreType == "memory":
 		return recording.NewInMemoryStore()
 	case rc.StoreType == "null":

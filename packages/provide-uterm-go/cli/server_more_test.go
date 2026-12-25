@@ -23,37 +23,37 @@ func TestBuildRecordingStore(t *testing.T) {
 
 	cfg.Recording.StoreType = "local"
 	cfg.Recording.Directory = t.TempDir()
-	if _, ok := buildRecordingStore(cfg).(*recording.LocalFileStore); !ok {
-		t.Errorf("local → want *LocalFileStore, got %T", buildRecordingStore(cfg))
+	if _, ok := buildRecordingStore(cfg, server.NewEgressGuard(nil, nil)).(*recording.LocalFileStore); !ok {
+		t.Errorf("local → want *LocalFileStore, got %T", buildRecordingStore(cfg, server.NewEgressGuard(nil, nil)))
 	}
 
 	cfg.Recording.StoreType = "memory"
-	if _, ok := buildRecordingStore(cfg).(*recording.InMemoryStore); !ok {
-		t.Errorf("memory → want *InMemoryStore, got %T", buildRecordingStore(cfg))
+	if _, ok := buildRecordingStore(cfg, server.NewEgressGuard(nil, nil)).(*recording.InMemoryStore); !ok {
+		t.Errorf("memory → want *InMemoryStore, got %T", buildRecordingStore(cfg, server.NewEgressGuard(nil, nil)))
 	}
 
 	cfg.Recording.StoreType = "null"
-	if _, ok := buildRecordingStore(cfg).(recording.NullStore); !ok {
-		t.Errorf("null → want NullStore, got %T", buildRecordingStore(cfg))
+	if _, ok := buildRecordingStore(cfg, server.NewEgressGuard(nil, nil)).(recording.NullStore); !ok {
+		t.Errorf("null → want NullStore, got %T", buildRecordingStore(cfg, server.NewEgressGuard(nil, nil)))
 	}
 
 	// A webhook store with somewhere to deliver is one; without a URL the
 	// reference falls back to the local file store, never to recording
 	// nothing.
 	cfg.Recording.StoreType = "webhook"
-	if _, ok := buildRecordingStore(cfg).(*recording.LocalFileStore); !ok {
-		t.Errorf("webhook without a url → want *LocalFileStore, got %T", buildRecordingStore(cfg))
+	if _, ok := buildRecordingStore(cfg, server.NewEgressGuard(nil, nil)).(*recording.LocalFileStore); !ok {
+		t.Errorf("webhook without a url → want *LocalFileStore, got %T", buildRecordingStore(cfg, server.NewEgressGuard(nil, nil)))
 	}
 	empty := ""
 	cfg.Recording.WebhookURL = &empty
-	if _, ok := buildRecordingStore(cfg).(*recording.LocalFileStore); !ok {
-		t.Errorf("webhook with an empty url → want *LocalFileStore, got %T", buildRecordingStore(cfg))
+	if _, ok := buildRecordingStore(cfg, server.NewEgressGuard(nil, nil)).(*recording.LocalFileStore); !ok {
+		t.Errorf("webhook with an empty url → want *LocalFileStore, got %T", buildRecordingStore(cfg, server.NewEgressGuard(nil, nil)))
 	}
 	url, secret := "https://recorder.example/rec", "s3cret" //nolint:gosec // test fixture
 	cfg.Recording.WebhookURL, cfg.Recording.WebhookSecret = &url, &secret
-	ws, ok := buildRecordingStore(cfg).(*server.WebhookRecordingStore)
+	ws, ok := buildRecordingStore(cfg, server.NewEgressGuard(nil, nil)).(*server.WebhookRecordingStore)
 	if !ok {
-		t.Fatalf("webhook with a url → want *server.WebhookRecordingStore, got %T", buildRecordingStore(cfg))
+		t.Fatalf("webhook with a url → want *server.WebhookRecordingStore, got %T", buildRecordingStore(cfg, server.NewEgressGuard(nil, nil)))
 	}
 	if ws.URL != url || ws.Secret != secret || ws.Timeout != 2*time.Second {
 		t.Errorf("webhook store = %+v", ws)
@@ -61,8 +61,8 @@ func TestBuildRecordingStore(t *testing.T) {
 
 	// Any other value is the reference's last branch: the local file store.
 	cfg.Recording.StoreType = "none"
-	if _, ok := buildRecordingStore(cfg).(*recording.LocalFileStore); !ok {
-		t.Errorf("default → want *LocalFileStore, got %T", buildRecordingStore(cfg))
+	if _, ok := buildRecordingStore(cfg, server.NewEgressGuard(nil, nil)).(*recording.LocalFileStore); !ok {
+		t.Errorf("default → want *LocalFileStore, got %T", buildRecordingStore(cfg, server.NewEgressGuard(nil, nil)))
 	}
 }
 

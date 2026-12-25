@@ -16,9 +16,11 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
@@ -45,7 +47,7 @@ func (c *counters) get(name string) int {
 }
 
 // loopbackAddress is where the probes of this file listen.
-var loopbackAddress = []string{"127.0.0.1"}
+var loopbackAddress = egress.Route{Addresses: []string{"127.0.0.1"}}
 
 // fixedResolver answers every name with addrs.
 func fixedResolver(addrs ...string) EgressResolver {
@@ -59,7 +61,7 @@ func TestWebhookRegistryDefaults(t *testing.T) {
 	if m.allowLB {
 		t.Error("the zero value must refuse loopback destinations")
 	}
-	if m.guard == nil || m.dial == nil || m.transport == nil || m.now == nil || m.logger == nil {
+	if m.guard == nil || m.client == nil || m.now == nil || m.logger == nil {
 		t.Error("nil options must be filled with production defaults")
 	}
 	if len(m.retryDelays) != len(webhookRetryDelays) {
@@ -429,7 +431,7 @@ func TestWebhookAttemptLogsOneIndexedAttemptNumber(t *testing.T) {
 			RetryDelays: []time.Duration{},
 			Logger:      slog.New(slog.NewTextHandler(&buf, nil)),
 		})
-		m.transport = func([]string) http.RoundTripper { return fixedStatusRoundTripper{status: 500} }
+		m.client = &http.Client{Transport: fixedStatusRoundTripper{status: 500}}
 		e := &webhookEntry{id: "w1", sessionID: "s1", url: "https://hook.example/x"}
 		if m.attempt(e, loopbackAddress, []byte("{}"), http.Header{}, 0) {
 			t.Fatal("a 500 response must not report success")
@@ -475,7 +477,7 @@ func TestWebhookAttemptStatusCodeBoundaries(t *testing.T) {
 			RetryDelays: []time.Duration{},
 			OnMetric:    newCounters().inc,
 		})
-		m.transport = func([]string) http.RoundTripper { return fixedStatusRoundTripper{status: tc.status} }
+		m.client = &http.Client{Transport: fixedStatusRoundTripper{status: tc.status}}
 		e := &webhookEntry{id: "w1", sessionID: "s1", url: "https://hook.example/x"}
 		if got := m.attempt(e, loopbackAddress, []byte("{}"), http.Header{}, 0); got != tc.want {
 			t.Errorf("status %d: attempt() = %v, want %v", tc.status, got, tc.want)
@@ -589,10 +591,10 @@ func TestWebhookDeliveryAutoUnregistersAfterRepeatedGuardBlocks(t *testing.T) {
 		}
 		return []string{"93.184.216.34"}, nil
 	}
-	// A zero TTL keeps the guard's per-host cache from serving the pre-rebind
-	// answer back on every delivery.
-	guard := NewEgressGuard(resolver, nil)
-	guard.ttlS = 0
+	// A clock that leaps keeps the guard's per-host cache from serving the
+	// pre-rebind answer back on every delivery.
+	var now atomic.Int64
+	guard := NewEgressGuard(resolver, func() float64 { return float64(now.Add(3600)) })
 
 	m, bus, c := deliveryRegistry(t, WebhookOptions{Guard: guard})
 	view, err := m.Register("s1", "https://hook.example/x", nil, "", "")
@@ -638,9 +640,7 @@ func TestWebhookDeliveryGuardPassClearsTheBlockCount(t *testing.T) {
 		OnMetric:    c.inc,
 		RetryDelays: []time.Duration{},
 	})
-	m.transport = func([]string) http.RoundTripper {
-		return fixedStatusRoundTripper{status: http.StatusServiceUnavailable}
-	}
+	m.client = &http.Client{Transport: fixedStatusRoundTripper{status: http.StatusServiceUnavailable}}
 	m.deliver(e, map[string]any{"type": "output"})
 	m.mu.Lock()
 	blocked := e.blocked

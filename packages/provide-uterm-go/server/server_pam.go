@@ -11,6 +11,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -20,6 +21,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pty"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
@@ -45,8 +47,7 @@ import (
 type PamIntegration struct {
 	cfg      serverconfig.PamConfig
 	registry SessionRegistry
-	egress   *EgressGuard
-	client   *http.Client
+	client   *egress.WebhookClient
 	logger   loggerLike
 
 	// bridges tracks the live PamTunnelBridge per session id so onClose can stop
@@ -74,6 +75,9 @@ type loggerLike interface {
 	Warn(msg string, args ...any)
 }
 
+// pamRelayTimeout bounds one exchange with the relay.
+const pamRelayTimeout = 5 * time.Second
+
 var pamTTYSlugRe = regexp.MustCompile(`[^a-zA-Z0-9]+`)
 
 // pamLoginKey is what a login's open and close have in common: the user and
@@ -84,15 +88,14 @@ type pamLoginKey struct {
 }
 
 // NewPamIntegration builds the integration. A nil egress guard uses a default.
-func NewPamIntegration(cfg serverconfig.PamConfig, registry SessionRegistry, egress *EgressGuard, logger loggerLike) *PamIntegration {
-	if egress == nil {
-		egress = NewEgressGuard(nil, nil)
+func NewPamIntegration(cfg serverconfig.PamConfig, registry SessionRegistry, guard *EgressGuard, logger loggerLike) *PamIntegration {
+	if guard == nil {
+		guard = NewEgressGuard(nil, nil)
 	}
 	return &PamIntegration{
 		cfg:       cfg,
 		registry:  registry,
-		egress:    egress,
-		client:    &http.Client{Timeout: 5 * time.Second},
+		client:    guard.WebhookClient(pamRelayTimeout),
 		logger:    logger,
 		bridges:   map[string]*PamTunnelBridge{},
 		instances: map[pamLoginKey]pamLoginEntry{},
@@ -294,27 +297,30 @@ func (p *PamIntegration) safeCreate(ctx context.Context, payload map[string]any)
 	p.logger.Info("pam_session_created", "session_id", sessionID)
 }
 
-// forwardToRelay POSTs a PAM event to the relay /api/pam-events, egress-guarding
-// the URL first. Best-effort — never raises. Port of _forward_to_relay.
+// forwardToRelay POSTs a PAM event to the relay /api/pam-events. Best-effort —
+// never raises. Port of _forward_to_relay.
 func (p *PamIntegration) forwardToRelay(ctx context.Context, event map[string]any) {
-	relayURL := *p.cfg.RelayURL
-	url := strings.TrimRight(relayURL, "/") + "/api/pam-events"
-	// SSRF guard: refuse to POST (which carries the relay bearer token) to a
-	// metadata IP or rebound internal host. A block is logged and skipped.
-	if err := p.egress.AssertWebhookTargetAllowed(ctx, relayURL); err != nil {
-		p.logger.Warn("pam_relay_forward_blocked", "url", url, "error", err)
-		return
-	}
+	url := strings.TrimRight(*p.cfg.RelayURL, "/") + "/api/pam-events"
 	body, err := json.Marshal(event)
 	if err != nil {
 		p.logger.Warn("pam_relay_forward_failed", "url", url, "error", err)
 		return
 	}
-	// The egress guard has parsed this URL already, so building cannot fail.
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		p.logger.Warn("pam_relay_forward_failed", "url", url, "error", err)
+		return
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+*p.cfg.RelayToken)
 	resp, err := p.client.Do(req)
+	// The request carries the relay's bearer token, so a relay at a metadata
+	// address or a rebound name gets none.
+	var refused *EgressBlockedError
+	if errors.As(err, &refused) {
+		p.logger.Warn("pam_relay_forward_blocked", "url", url, "error", err)
+		return
+	}
 	if err != nil {
 		p.logger.Warn("pam_relay_forward_failed", "url", url, "error", err)
 		return

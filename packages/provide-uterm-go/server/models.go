@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -90,10 +91,8 @@ type SessionConflictError struct{ Msg string }
 func (e *SessionConflictError) Error() string { return e.Msg }
 
 // EgressBlockedError maps to HTTP 422 — a quick-connect target was blocked by
-// the private-connector-target egress guard.
-type EgressBlockedError struct{ Msg string }
-
-func (e *EgressBlockedError) Error() string { return e.Msg }
+// the SSRF guard.
+type EgressBlockedError = egress.BlockedError
 
 // ErrSessionNotFound maps to HTTP 404 — the analogue of registry KeyError.
 var ErrSessionNotFound = errors.New("session not found")
