@@ -33,6 +33,8 @@ class _Host(_SessionRuntimeIoMixin):
         self.browser_sockets: dict[str, object] = {}
         self.browser_hijack_owner: dict[str, str] = {}
         self._ushell = None
+        self._flow_watch = None
+        self.last_snapshot = None
         self.ctx = SimpleNamespace(getWebSockets=list)  # [] → fall back to browser_sockets
 
     def ws_key(self, ws: object) -> str:

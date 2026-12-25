@@ -190,6 +190,12 @@ class Edge:
         await self.runtime.webSocketMessage(socket, encode_control_frame(frame))
 
     async def worker(self) -> Socket:
+        """A worker that was told what every worker is, that it may go on printing."""
+        worker = await self.arriving_worker()
+        worker.sent = [message for message in worker.sent if '"flow_resume"' not in message]
+        return worker
+
+    async def arriving_worker(self) -> Socket:
         return await self.join(f"/ws/worker/{self.name}/term", bearer(WORKER_BEARER))
 
     async def raw(self) -> Socket:

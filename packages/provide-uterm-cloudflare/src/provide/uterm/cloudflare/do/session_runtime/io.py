@@ -56,6 +56,7 @@ else:
         from state.store import LeaseRecord
 
 from .flow_control import PAUSE as _FLOW_PAUSE
+from .flow_control import RESUME as _FLOW_RESUME
 
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.contracts import RuntimeProtocol
@@ -94,6 +95,11 @@ def _wall_to_mono(wall: float) -> float:
     return wall - (time.time() - time.monotonic())
 
 
+def _utf8_len(text: str) -> int:
+    """How many bytes *text* is on the wire, which is what a browser counts."""
+    return len(text) if text.isascii() else len(text.encode("utf-8", errors="surrogatepass"))
+
+
 def _owner_name(owner: str) -> str:
     """Who holds a lease, as others may know it.
 
@@ -117,6 +123,7 @@ class _SessionRuntimeIoMixin:
         max_buffer_bytes: int
         _queue_bytes: int
         _flow: FlowController
+        _flow_watch: asyncio.Task[None] | None
         _webhook_tasks: set[asyncio.Task[None]]
         store: Any
         ctx: Any
@@ -263,6 +270,8 @@ class _SessionRuntimeIoMixin:
                     released = True
             self._set_browser_ownership_attachment(ws, None)
             self._remove_ws(ws)
+        # It may have been the one that the worker was waiting for.
+        await self._apply_flow_control()
         return released
 
     # ------------------------------------------------------------------
@@ -497,6 +506,8 @@ class _SessionRuntimeIoMixin:
         return [ws for ws in all_ws if getattr(ws, "readyState", _OPEN) == _OPEN]
 
     async def broadcast_to_browsers(self, payload: dict[str, Any]) -> None:
+        # Who gets output again needs the screen first, to which this is added.
+        await self._apply_flow_control()
         all_ws = self._all_live_sockets()
         frame_type = str(payload.get("type") or "")
         failed: list[CFWebSocket] = []
@@ -515,7 +526,7 @@ class _SessionRuntimeIoMixin:
                     if frame_type in {"input", "term"}
                     else encode_control_frame(payload)
                 )
-                msg_len = len(encoded)
+                msg_len = _utf8_len(encoded)
                 if self._queue_bytes + msg_len > self.max_buffer_bytes:
                     logger.warning(
                         "cloudflare_runtime_buffer_full id=%s queue=%d msg=%d",
@@ -551,11 +562,28 @@ class _SessionRuntimeIoMixin:
         action = self._flow.decide(time.monotonic())
         if action is not None:
             await self._signal_worker_flow(action)
-        # Tier B: a viewer that just drained below low-water had term frames
-        # dropped while congested, so its screen is stale. Pull a fresh snapshot
-        # from the worker (broadcast to all — an idempotent repaint) to resync it.
-        if self._flow.take_recovered():
-            await self.request_snapshot()
+        if self._flow.paused and self._flow_watch is None:
+            self._flow_watch = asyncio.create_task(self._watch_paused_flow())
+            self._flow_watch.add_done_callback(lambda _done: setattr(self, "_flow_watch", None))
+        # Tier B: a viewer that had term frames dropped while congested has a
+        # stale screen. It gets what is known of the present one, which for a
+        # tunnel is all there is, and the worker is asked for a fresh one
+        # (broadcast to all — an idempotent repaint).
+        recovered = self._flow.take_recovered()
+        if not recovered:
+            return
+        if self.last_snapshot is not None:
+            for ws in self._all_live_sockets():
+                if self.ws_key(ws) in recovered:
+                    with contextlib.suppress(Exception):
+                        await self.send_ws(ws, self.last_snapshot)
+        await self.request_snapshot()
+
+    async def _watch_paused_flow(self) -> None:
+        """Look again while the producer is paused: it prints nothing then, and who fell silent says nothing."""
+        while self._flow.paused:
+            await asyncio.sleep(self._flow.ack_grace_s)
+            await self._apply_flow_control()
 
     async def request_snapshot(self) -> None:
         """Ask the producer for a fresh full-screen snapshot.
@@ -576,6 +604,10 @@ class _SessionRuntimeIoMixin:
             return await self.push_worker_control("analyze", owner="", lease_s=0)
         return await self._send_worker_frame({"type": "analyze_req", "req_id": str(uuid.uuid4()), "ts": time.time()})
 
+    async def tell_worker_flow(self) -> None:
+        """Tell a worker that arrives whether to wait: what it was told before may hold no longer."""
+        await self._signal_worker_flow(_FLOW_PAUSE if self._flow.paused else _FLOW_RESUME)
+
     async def _signal_worker_flow(self, action: str) -> None:
         """Send a Tier-A flow-control hint to the producer.
 
@@ -587,9 +619,7 @@ class _SessionRuntimeIoMixin:
         if self._ushell is not None:
             await self._ushell.handle_control(control)
             return
-        if self.worker_ws is None:
-            return
-        await self.send_ws(self.worker_ws, {"type": "control", "action": control, "ts": time.time()})
+        await self._send_worker_frame({"type": "control", "action": control, "ts": time.time()})
 
     async def note_browser_ack(self, ws_id: str, acked_bytes: int) -> None:
         """Record a browser's cumulative-bytes ACK and re-evaluate backpressure."""

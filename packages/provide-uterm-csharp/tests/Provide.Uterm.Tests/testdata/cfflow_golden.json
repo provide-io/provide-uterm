@@ -134,6 +134,24 @@
       "paused": false
     }
   ],
+  "let_go": {
+    "after_more": {
+      "is_congested": false,
+      "recovered": []
+    },
+    "on_the_boundary": {
+      "decision": "pause",
+      "is_congested": true
+    },
+    "past_it": {
+      "decision": "resume",
+      "is_congested": false
+    },
+    "recovered": [
+      "a"
+    ],
+    "speaks_again": true
+  },
   "low_water": 200,
   "monotonic_acks": {
     "after_first": 100,
@@ -143,7 +161,7 @@
   "no_ackers": {
     "all_active_congested": false,
     "decision": null,
-    "is_congested": true,
+    "is_congested": false,
     "max_inflight": 0
   },
   "pause": "pause",
@@ -158,10 +176,14 @@
   "silent_client": {
     "all_active_congested": false,
     "decision": null,
-    "inside_the_window": true,
+    "inside_the_window": false,
     "just_past_the_boundary": false,
     "max_inflight_ignores_it": 0,
-    "on_the_boundary": true,
+    "on_the_boundary": false,
     "still_congested": true
+  },
+  "wake": {
+    "in_flight": 0,
+    "then_congested": true
   }
 }
