@@ -112,6 +112,8 @@ export class SessionState {
       return;
     }
     if (typeof row.deleted_at === "number") {
+      // The Python Worker once left the rest where it was.
+      this.store.erase(workerId, row.deleted_at);
       this.lifecycle = "deleted";
       return;
     }
@@ -142,9 +144,13 @@ export class SessionState {
   /**
    * Count this runtime, and put away what the session is, once.
    *
-   * Not on being started: whoever is turned away leaves nothing behind.
+   * Not on being started: whoever is turned away leaves nothing behind, and
+   * neither does whoever deletes it.
    */
   activate(): void {
+    if (this.deleted) {
+      return;
+    }
     if (this.activationSeq === 0) {
       this.activationSeq = this.store.recordRuntimeActivation(this.workerId, this.incarnation).activation_seq;
     }
@@ -207,7 +213,7 @@ export class SessionState {
   /** End the session. What is left of it says that it was deleted. */
   markDeleted(): void {
     this.lifecycle = "deleted";
-    this.store.markDeleted(this.workerId);
+    this.store.erase(this.workerId);
     this.#snapshot = undefined;
     this.#workerGeneration = undefined;
     const lease = this.hijack.session;

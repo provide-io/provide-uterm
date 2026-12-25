@@ -375,7 +375,7 @@ describe("the end of a session", () => {
     const [left] = app.ctx.sockets as [FakeSocket];
     await app.hangUp(left);
     expect(app.kv.session("s1")).toMatchObject({ connected: true });
-    expect(app.ctx.rows("session_events")).toBe(1);
+    expect(app.ctx.rows("session_events")).toBe(0);
   });
 });
 

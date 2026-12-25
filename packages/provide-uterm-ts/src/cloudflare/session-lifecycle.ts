@@ -250,15 +250,16 @@ function onSocketGone(state: SocketCloseState): LifecycleAction[] {
       { kind: "remove_socket" },
     ];
     // Only the socket of record speaks for the worker: a stale one going
-    // says nothing and corrects nothing.
-    if (state.workerCurrent) {
-      if (!state.deleted) {
-        actions.push({
+    // says nothing and corrects nothing. Of a deleted session there is
+    // nothing to say.
+    if (state.workerCurrent && !state.deleted) {
+      actions.push(
+        {
           kind: "broadcast_worker_frame",
           frame: { type: "worker_disconnected", worker_id: state.workerId, ts: state.now },
-        });
-      }
-      actions.push({ kind: "update_kv", connected: false });
+        },
+        { kind: "update_kv", connected: false },
+      );
     }
     return actions;
   }

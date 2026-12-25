@@ -124,11 +124,22 @@ function supplied<T>(value: T | undefined | null | ""): T | undefined {
   return value === undefined || value === null || value === "" ? undefined : (value as T);
 }
 
+/** Where something of a session is, but for how many runtimes it had. */
+const ERASED_TABLES = [
+  "session_state",
+  "session_events",
+  "session_meta",
+  "resume_tokens",
+  "webhooks",
+  "tunnel_invite_state",
+] as const;
+
 /** Session state, persisted in the Durable Object's SQLite. */
 export class SqliteStateStore {
   readonly #exec: SqlExecutor;
   readonly #now: () => number;
   readonly #maxEvents: number;
+  #erased = false;
 
   constructor(exec: SqlExecutor, options: SqliteStateStoreOptions = {}) {
     this.#exec = exec;
@@ -145,6 +156,9 @@ export class SqliteStateStore {
 
   /** Run a statement and hand back its rows. */
   #rows(sql: string, ...params: unknown[]): Array<Record<string, unknown>> {
+    if (this.#erased && !sql.trimStart().startsWith("SELECT")) {
+      return [];
+    }
     return [...(this.#exec(sql, ...params) ?? [])];
   }
 
@@ -324,37 +338,24 @@ export class SqliteStateStore {
   }
 
   /**
-   * Leave a tombstone for a deleted session.
+   * Forget the session but for when it was deleted, and write nothing any more.
    *
-   * The row stays, so a request arriving afterwards is told the session is
-   * gone rather than that it never existed. What is secret goes: what its
-   * webhooks are signed with, and what a browser could come back with. Its
-   * events stay as the recording of a session that is over, which nobody is
-   * shown.
+   * The object lives on for good, and so does what stays in here. That goes for
+   * the events too, which are the recording: nobody could open it. The row
+   * stays, so that a request arriving afterwards is told the session is gone.
    */
-  markDeleted(workerId: string): void {
-    const now = this.#now();
+  erase(workerId: string, deletedAt = this.#now()): void {
+    for (const table of ERASED_TABLES) {
+      this.#rows(`DELETE FROM ${table}`);
+    }
     this.#rows(
-      `
-            INSERT INTO session_state(worker_id, deleted_at, updated_at)
-            VALUES(?, ?, ?)
-            ON CONFLICT(worker_id) DO UPDATE SET
-                hijack_id = NULL,
-                owner = NULL,
-                lease_expires_at = NULL,
-                acquired_by = NULL,
-                last_snapshot_json = NULL,
-                worker_generation = NULL,
-                deleted_at = excluded.deleted_at,
-                updated_at = excluded.updated_at
-            `,
+      "INSERT INTO session_state(worker_id, deleted_at, updated_at) VALUES(?, ?, ?)",
       workerId,
-      now,
-      now,
+      deletedAt,
+      deletedAt,
     );
-    this.#rows("DELETE FROM webhooks WHERE session_id = ?", workerId);
-    this.#rows("DELETE FROM resume_tokens WHERE worker_id = ?", workerId);
-    this.#rows("DELETE FROM tunnel_invite_state WHERE worker_id = ?", workerId);
+    // What was under way when the session was deleted must not put it back.
+    this.#erased = true;
   }
 
   /**
