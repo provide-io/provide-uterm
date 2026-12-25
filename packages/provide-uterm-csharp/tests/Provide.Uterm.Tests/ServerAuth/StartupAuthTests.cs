@@ -98,4 +98,13 @@ public sealed class StartupAuthTests
         File.WriteAllLines(path, ["[auth]", "mode = 'dev_token'", setting]);
         Assert.Equal(refusal, Assert.Throws<ArgumentException>(() => ServerFactory.CreateFromConfig(ConfigLoader.Load(path))).Message);
     }
+
+    /// <summary>A signing key of spaces is one anybody can guess, so no token is checked against it.</summary>
+    [Fact]
+    public void A_blank_signing_key_is_a_missing_one()
+    {
+        var provider = new LocalIdentityProvider(new AuthConfig { Mode = "jwt", JwtPublicKeyPem = new string(' ', 40) });
+        var refused = Assert.ThrowsAny<Exception>(() => provider.PrincipalFromJwtToken("a.b.c"));
+        Assert.Contains("must be configured", refused.Message, StringComparison.Ordinal);
+    }
 }

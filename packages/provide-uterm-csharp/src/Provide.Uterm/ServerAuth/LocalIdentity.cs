@@ -184,7 +184,7 @@ public sealed class LocalIdentityProvider : IAuthenticator
     {
         var handler = new JwtSecurityTokenHandler();
         var hasJwks = !string.IsNullOrWhiteSpace(_auth.JwtJwksUrl);
-        var hasPemOrSecret = !string.IsNullOrEmpty(_auth.JwtPublicKeyPem);
+        var hasPemOrSecret = !StartupAuth.IsBlank(_auth.JwtPublicKeyPem);
         if (!hasJwks && !hasPemOrSecret)
         {
             throw new SecurityTokenException("jwt_public_key_pem or jwt_jwks_url must be configured in jwt mode");

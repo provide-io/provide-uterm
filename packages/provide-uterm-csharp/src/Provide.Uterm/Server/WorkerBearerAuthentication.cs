@@ -5,6 +5,7 @@
 
 using System.Security.Cryptography;
 using System.Text;
+using Provide.Uterm.ServerAuth;
 
 namespace Provide.Uterm.Server;
 
@@ -15,9 +16,10 @@ internal static class WorkerBearerAuthentication
 
     internal static bool IsAuthorized(string? authorization, string? expectedToken)
     {
-        // Preserve the existing C# configuration contract: null or empty means
-        // the optional worker credential gate is disabled.
-        if (string.IsNullOrEmpty(expectedToken)) return true;
+        // A program that builds its own hub may leave the gate out, by giving no
+        // token at all. A blank one is no token anybody holds.
+        if (expectedToken is null) return true;
+        if (StartupAuth.IsBlank(expectedToken)) return false;
 
         var provided = authorization is not null
             && authorization.StartsWith(SchemePrefix, StringComparison.Ordinal)
