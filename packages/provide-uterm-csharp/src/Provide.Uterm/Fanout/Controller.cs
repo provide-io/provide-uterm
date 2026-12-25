@@ -18,9 +18,11 @@ public interface IFanoutHub
 
     /// <summary>
     /// Asks for an approval of <paramref name="command"/>, on which <paramref name="release"/>
-    /// sends it. Returns the id of the request, or null where nobody can approve.
+    /// sends it, and tells the sessions in <paramref name="members"/> about it, which
+    /// it would type in. Returns the id of the request, or null where nobody can approve.
     /// </summary>
-    string? Hold(string groupId, string command, string submitter, Func<CancellationToken, Task<ApprovalDelivery>> release) => null;
+    string? Hold(
+        string groupId, IReadOnlyList<string> members, string command, string submitter, Func<CancellationToken, Task<ApprovalDelivery>> release) => null;
 }
 
 public interface IFanoutAuthorizer
@@ -292,7 +294,7 @@ public sealed partial class Controller
         {
             throw new FanoutAuthorizationException("fanout member authorization failed", error);
         }
-        if (await AskPolicyAsync(groupId, data, principal, quiesceMs, maxResponseMs, approved, ct).ConfigureAwait(false) is { } stopped)
+        if (await AskPolicyAsync(groupId, allowed, data, principal, quiesceMs, maxResponseMs, approved, ct).ConfigureAwait(false) is { } stopped)
         {
             return stopped;
         }

@@ -70,6 +70,9 @@ public sealed partial class UtermServer
         /// <summary>How long a held fan-out waits for its approval, whatever the policy answers, as in the reference.</summary>
         private const int ApprovalTimeoutS = 300;
 
+        /// <summary>How much of a held command its event shows.</summary>
+        private const int ShownCommandChars = 500;
+
         private readonly Hub.TermHub _hub;
         public HubFanoutAdapter(Hub.TermHub hub) => _hub = hub;
 
@@ -99,7 +102,7 @@ public sealed partial class UtermServer
         }
 
         public string? Hold(
-            string groupId, string command, string submitter, Func<CancellationToken, Task<Hub.ApprovalDelivery>> release)
+            string groupId, IReadOnlyList<string> members, string command, string submitter, Func<CancellationToken, Task<Hub.ApprovalDelivery>> release)
         {
             var workerId = "group:" + groupId;
             var now = _hub.Clock.Wall();
@@ -115,6 +118,19 @@ public sealed partial class UtermServer
                 IsFanout = true,
                 Release = release,
             };
+            // A group has no events of its own; those of the sessions it would type
+            // in are what somebody who decides about them reads.
+            foreach (var member in members)
+            {
+                _hub.AppendEventData(member, "terminal.fanout.hold", new()
+                {
+                    ["group_id"] = groupId,
+                    ["command"] = Hub.CodePoints.First(command, ShownCommandChars),
+                    ["request_id"] = approval.Id,
+                    ["principal"] = submitter,
+                });
+            }
+
             _hub.Approvals.Add(approval);
             return approval.Id;
         }
