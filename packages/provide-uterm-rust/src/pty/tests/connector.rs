@@ -184,20 +184,14 @@ async fn modes() {
 }
 
 #[test]
-fn a_pause_holds_messages_back() {
+fn backpressure_holds_messages_back() {
     let connector = connector("/bin/cat", &[], json!({}));
     connector.shared().attach();
-    for (pause, resume, answers) in [
-        ("pause", "resume", 1),
-        ("pause", "step", 1),
-        ("flow_pause", "flow_resume", 0),
-    ] {
-        assert_eq!(connector.handle_control(pause).len(), answers);
-        connector.shared().feed(b"data");
-        assert!(connector.poll_messages().is_empty());
-        assert_eq!(connector.handle_control(resume).len(), answers);
-        assert_eq!(connector.poll_messages().len(), 1);
-    }
+    assert!(connector.handle_control("flow_pause").is_empty());
+    connector.shared().feed(b"data");
+    assert!(connector.poll_messages().is_empty());
+    assert!(connector.handle_control("flow_resume").is_empty());
+    assert_eq!(connector.poll_messages().len(), 1);
     assert_eq!(
         kinds(&connector.handle_control("bogus")),
         ["snapshot 80x24"]
@@ -206,35 +200,35 @@ fn a_pause_holds_messages_back() {
     assert_eq!(screen(&connector), "");
 }
 
-/// A pause is backpressure on the child, as in the reference: nothing is read
-/// until it ends. Go goes on reading and only withholds the snapshots.
+/// It holds back the child, as in the reference: nothing is read until it ends.
 #[tokio::test]
-async fn a_pause_stops_the_reading() {
-    for (pause, resume) in [("pause", "resume"), ("flow_pause", "flow_resume")] {
-        let connector = shell("read x; echo first; read x; echo second; read x");
-        connector.start().await.unwrap();
-        connector.handle_input("\n").await;
-        screen_with(&connector, "first").await;
-        connector.handle_control("flow_pause");
-        connector.handle_input("\n").await;
-        connector.handle_control(pause);
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        assert!(!screen(&connector).contains("second"), "{pause}");
-        connector.handle_control("flow_resume");
-        connector.handle_control(resume);
-        screen_with(&connector, "second").await;
-        connector.stop().await;
-    }
+async fn backpressure_stops_the_reading() {
+    let connector = shell("read x; echo first; read x; echo second; read x");
+    connector.start().await.unwrap();
+    connector.handle_input("\n").await;
+    screen_with(&connector, "first").await;
+    connector.handle_control("flow_pause");
+    connector.handle_input("\n").await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    // Whoever holds the hijack does not let go of it.
+    connector.handle_control("resume");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!screen(&connector).contains("second"));
+    connector.handle_control("flow_resume");
+    screen_with(&connector, "second").await;
+    connector.stop().await;
 }
 
+/// The hub lets only who holds the hijack type then. Sessions of logins begin
+/// in that mode.
 #[tokio::test]
-async fn input_while_paused_is_dropped() {
+async fn a_hijacked_program_is_typed_to_and_answers() {
     let connector = cat().await;
-    connector.handle_control("pause");
-    assert_eq!(connector.handle_input("lost\n").await.len(), 1);
-    connector.handle_control("resume");
-    connector.handle_input("kept\n").await;
-    assert_eq!(screen_with(&connector, "kept").await, "kept\r\n");
+    let frames = connector.handle_control("pause");
+    assert_eq!(kinds(&frames), ["snapshot 80x24"]);
+    assert_eq!(connector.handle_input("typed\n").await.len(), 1);
+    assert_eq!(screen_with(&connector, "typed").await, "typed\r\n");
+    assert_eq!(connector.poll_messages().len(), 1);
     connector.stop().await;
 }
 

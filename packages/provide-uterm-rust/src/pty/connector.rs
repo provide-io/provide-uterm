@@ -61,6 +61,8 @@ struct State {
     attached: bool,
     /// The child still has the terminal open.
     connected: bool,
+    /// Somebody holds the hijack. That stops nothing here: the hub lets only
+    /// the holder type then, who types to this program and reads its answers.
     paused: bool,
     flow_paused: bool,
     dirty: bool,
@@ -74,7 +76,7 @@ pub(super) struct Shared {
     state: Mutex<State>,
     size: TerminalSize,
     /// True while nothing may be read: the terminal's buffer then fills and
-    /// the child blocks, which is the point of a pause.
+    /// the child blocks, which is the point of backpressure.
     hold: watch::Sender<bool>,
     /// True once stopping, to interrupt a blocked write.
     closed: watch::Sender<bool>,
@@ -399,18 +401,19 @@ impl PtyConnector {
         state.attached && state.connected
     }
 
-    /// A `snapshot` if there is output since the last poll, unless paused.
+    /// A `snapshot` if there is output since the last poll, unless
+    /// backpressure holds it.
     /// Output a child left behind when it exited is still delivered.
     pub fn poll_messages(&self) -> Vec<Frame> {
         let mut state = lock(&self.shared.state);
-        if !state.attached || state.paused || state.flow_paused || !state.dirty {
+        if !state.attached || state.flow_paused || !state.dirty {
             return Vec::new();
         }
         state.dirty = false;
         vec![self.shared.snapshot(&state)]
     }
 
-    /// Types `data` into the terminal, unless paused, and returns a snapshot.
+    /// Types `data` into the terminal and returns a snapshot.
     /// Waits while the child is not reading, up to a limit after which the
     /// rest is dropped.
     pub async fn handle_input(&self, data: &str) -> Vec<Frame> {
@@ -421,8 +424,7 @@ impl PtyConnector {
             .await
             .as_ref()
             .map(|running| Arc::clone(&running.terminal));
-        let writable = self.is_connected() && !lock(&self.shared.state).paused;
-        if let Some(terminal) = terminal.filter(|_| writable) {
+        if let Some(terminal) = terminal.filter(|_| self.is_connected()) {
             let mut closed = self.shared.closed.subscribe();
             let writing = async {
                 let mut terminal = terminal.lock().await;
@@ -441,10 +443,10 @@ impl PtyConnector {
         vec![self.snapshot()]
     }
 
-    /// `pause`, `resume` and `step` are the lease holder's; they stop input as
-    /// well as output and answer with a snapshot. `flow_pause` and
-    /// `flow_resume` are backpressure: they stop only output, and say nothing,
-    /// since a snapshot would add to the congestion.
+    /// `pause`, `resume` and `step` are the lease holder's; they stop nothing
+    /// here and answer with a snapshot. `flow_pause` and `flow_resume` are
+    /// backpressure: they stop the output, and say nothing, since a snapshot
+    /// would add to the congestion.
     pub fn handle_control(&self, action: &str) -> Vec<Frame> {
         let mut state = lock(&self.shared.state);
         let frames = match action {
@@ -465,9 +467,7 @@ impl PtyConnector {
                 vec![self.shared.snapshot(&state)]
             }
         };
-        self.shared
-            .hold
-            .send_replace(state.paused || state.flow_paused);
+        self.shared.hold.send_replace(state.flow_paused);
         frames
     }
 
