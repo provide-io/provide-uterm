@@ -15,6 +15,10 @@ interface WebhookGolden {
     now: number;
     cases: { timestamp: string; signature: string; verifies: boolean }[];
   };
+  webhook_browser_role: {
+    now: number;
+    cases: { name: string; secret: string | null; body: string; headers: Record<string, string>; status: number }[];
+  };
 }
 
 const golden = loadGolden<WebhookGolden>("security_identity_golden.json");
@@ -41,5 +45,34 @@ describe("the instant a webhook signature names", () => {
     const hex = `0x${at.toString(16)}`;
     const signature = buildWebhookSignature(secret, body, hex);
     expect(verifyWebhookSignature(secret, body, signature, hex, { now: at })).toBe(false);
+  });
+});
+
+describe("the signature on an answer that names a browser's role", () => {
+  // At the library: no provider in this port asks a webhook for a role, so what
+  // is held is which answers could be believed.
+  const { now: at, cases } = golden.webhook_browser_role;
+
+  it("replays every row", () => expect(cases).toHaveLength(10));
+
+  it("is believed only when it is fresh and over these very bytes", () => {
+    const believed = cases
+      .filter(({ secret, body, headers }) =>
+        verifyWebhookSignature(
+          secret ?? undefined,
+          new TextEncoder().encode(body),
+          headers["X-Uterm-Signature"],
+          headers["X-Uterm-Timestamp"],
+          { now: at },
+        ),
+      )
+      .map(({ name }) => name);
+    expect(believed).toEqual([
+      "signed admin",
+      "signed operator",
+      "signed, an unknown role",
+      "signed, no role",
+      "signed, but not a 200",
+    ]);
   });
 });
