@@ -20,7 +20,7 @@ It is distinct from the two browser packages:
 |---|---|
 | `provide-uterm-frontend` | Browser widgets (lit + xterm.js), shipped to the SPA |
 | `provide-uterm-app` | Browser SPA shell (React) |
-| **`provide-uterm-ts`** | **Runtime port: libraries, client, and the server `uterm-ts server`** |
+| **`provide-uterm-ts`** | **Runtime port: libraries, client, the server `uterm-ts server`, and a Cloudflare Worker** |
 
 ## The server
 
@@ -125,6 +125,30 @@ or shorter than 32 characters.
 Of the example configurations in the repository, it starts from
 `scripts/uterm-server.example.toml`. The others ask for an authentication mode,
 key set or webhook in this list.
+
+## The Cloudflare Worker
+
+`wrangler.toml` describes a Worker, `src/cloudflare/entry.ts`, with a Durable
+Object for each session. It has the routes, the wire format, the bindings and
+the tables of the Python one in `packages/provide-uterm-cloudflare`, so it can
+take over a deployment of that. What it deliberately does otherwise is in
+[`docs/cloudflare-divergence-matrix.md`](../../docs/cloudflare-divergence-matrix.md#the-typescript-worker).
+A session with the `ushell` connector gets no shell.
+
+To deploy it:
+
+1. `npm run build:frontend` in the root of the repository, which writes the
+   pages that it serves.
+2. Copy `wrangler.toml` beside itself, keep the copy out of version control, and
+   fill in every `REPLACE_ME` in it. To take over a deployment, use its
+   `name` and the id of its `SESSION_REGISTRY`.
+3. `npx wrangler secret put WORKER_BEARER_TOKEN --config FILE`, and the same for
+   `WEBHOOK_SECRET_KEY`.
+4. `npx wrangler deploy --config FILE`.
+
+`make typescript-worker` in the root plays it in a workerd of this machine,
+where nothing is deployed: its own scenarios (`npm run test:workerd`), the shared
+session-lifecycle contract, and the end-to-end tests of the Python Worker.
 
 ## Compatibility contract
 

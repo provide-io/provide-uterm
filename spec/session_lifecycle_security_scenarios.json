@@ -55,6 +55,10 @@
     "cloudflare": {
       "surface": "server",
       "advertised": true
+    },
+    "cloudflare_typescript": {
+      "surface": "server",
+      "advertised": true
     }
   },
   "scenarios": [
@@ -105,6 +109,10 @@
         "cloudflare": {
           "status": "served",
           "expected": {}
+        },
+        "cloudflare_typescript": {
+          "status": "served",
+          "expected": {}
         }
       }
     },
@@ -153,6 +161,10 @@
           "expected": {}
         },
         "cloudflare": {
+          "status": "served",
+          "expected": {}
+        },
+        "cloudflare_typescript": {
           "status": "served",
           "expected": {}
         }
@@ -209,6 +221,10 @@
           "expected": {
             "error": "no_tunnel_websocket_route"
           }
+        },
+        "cloudflare_typescript": {
+          "status": "served",
+          "expected": {}
         }
       }
     },
@@ -253,6 +269,18 @@
           "expected": {}
         },
         "cloudflare": {
+          "status": "unsupported",
+          "expected": {
+            "route": "http",
+            "status_code": 501,
+            "error": "per_principal_browser_quota_unsupported",
+            "accepted_connections": 0,
+            "rejected_connections": 0,
+            "quota_recovered": false,
+            "setup_rollback_verified": false
+          }
+        },
+        "cloudflare_typescript": {
           "status": "unsupported",
           "expected": {
             "route": "http",
@@ -315,6 +343,17 @@
             "signed_request": false,
             "delivered_payloads": []
           }
+        },
+        "cloudflare_typescript": {
+          "status": "unsupported",
+          "expected": {
+            "route": "http",
+            "status_code": 501,
+            "error": "unsupported_governance",
+            "policy_decision": "unsupported",
+            "signed_request": false,
+            "delivered_payloads": []
+          }
         }
       }
     },
@@ -356,6 +395,16 @@
           "expected": {}
         },
         "cloudflare": {
+          "status": "unsupported",
+          "expected": {
+            "route": "http",
+            "status_code": 501,
+            "error": "unsupported_governance",
+            "policy_decision": "unsupported",
+            "signed_request": false
+          }
+        },
+        "cloudflare_typescript": {
           "status": "unsupported",
           "expected": {
             "route": "http",
@@ -413,6 +462,16 @@
             "policy_decision": "unsupported",
             "signed_request": false
           }
+        },
+        "cloudflare_typescript": {
+          "status": "unsupported",
+          "expected": {
+            "route": "http",
+            "status_code": 501,
+            "error": "unsupported_governance",
+            "policy_decision": "unsupported",
+            "signed_request": false
+          }
         }
       }
     },
@@ -454,6 +513,10 @@
           "expected": {}
         },
         "cloudflare": {
+          "status": "served",
+          "expected": {}
+        },
+        "cloudflare_typescript": {
           "status": "served",
           "expected": {}
         }
@@ -499,6 +562,10 @@
         "cloudflare": {
           "status": "served",
           "expected": {}
+        },
+        "cloudflare_typescript": {
+          "status": "served",
+          "expected": {}
         }
       }
     },
@@ -538,6 +605,12 @@
           "expected": {}
         },
         "cloudflare": {
+          "status": "served",
+          "expected": {
+            "error": "not_owner"
+          }
+        },
+        "cloudflare_typescript": {
           "status": "served",
           "expected": {
             "error": "not_owner"
@@ -590,6 +663,10 @@
         "cloudflare": {
           "status": "served",
           "expected": {}
+        },
+        "cloudflare_typescript": {
+          "status": "served",
+          "expected": {}
         }
       }
     },
@@ -633,6 +710,12 @@
           "expected": {}
         },
         "cloudflare": {
+          "status": "unserved",
+          "expected": {
+            "error": "no_approval_route"
+          }
+        },
+        "cloudflare_typescript": {
           "status": "unserved",
           "expected": {
             "error": "no_approval_route"

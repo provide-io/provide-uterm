@@ -202,15 +202,12 @@ match CPython byte for byte. The signed text is defined in
 | `mcp` | client `ai`/MCP (28 tools) | `mcp` | **partial** — the role ladder and the per-tool policy table, `session_create`'s argument checks (connector allowlist, port range, vetted URL schemes, and the internal-host guard applied to the host *inside* a URL as well as beside it), what a model is shown (a snapshot's three shapes, two of which strip ANSI), and the authorization chokepoint every call passes through: judged on the best of several roles, a principal resolved from the request before the server's default, a lookup that fails treated as having said nothing, and a tool with no policy refused before a principal is even resolved. Also the input guards every tool funnels caller-supplied input through — the structural ReDoS denylist with its length cap, and the `invalid_pattern`/`invalid_id` refusal contracts — and all twenty-eight tool bodies (with `pycompat`'s `pyStr`, so a screen rendered before matching reads as the reference reads it) — the ten hijack and control tools, the eleven session, fan-out and annotation tools with their clamps and their pattern re-check, and the seven that reach a graphical console — each validating before it reaches and folding whatever the client says into one answer shape. The earlier "twenty-nine" was an off-by-one in this row's own sub-count, not a TypeScript-only extra tool: `callHijackTool` and `callSessionTool` (`src/mcp/hijack-tools.ts`, `src/mcp/session-tools.ts`) dispatch exactly the reference's 28 tool names, no more and no fewer |
 | `audit` | server `audit_chain` | — | **done** — the tamper-evident chain: the canonical form a record's hash is taken over, and a verifier that catches a record altered, removed, inserted or reordered, and — given the head somebody remembers — the end cut off, which nothing inside the log can show |
 | `cli` | server CLI (`uterm`) | `cli` | **partial** — `uterm share`'s decisions: where the bearer token comes from (flag, named file, default file, nothing), what the session is called, where the WebSocket is once the server's answer is resolved against the server it came from, what is printed, and the bridge that carries bytes both ways until either side closes. and `uterm audit verify`, which is the chain above with a usage rule: a head is a pair, so naming one half of it without the other is an error rather than half a check. and `uterm watch`'s argument, which takes a link or an identifier: the tunnel is read out of the path and never out of the query, so a link whose path names nothing and whose query names a tunnel is not followed to it. and `uterm inspect`'s decisions: where the WebSocket is, a session named after the port being inspected when nobody named it, the tunnel named by whichever field the server used, and what is printed — including that interception is on, since a proxy that pauses requests looks exactly like one that has hung. `uterm tunnel` outstanding |
-| `cloudflare` | `provide-uterm-cloudflare` (53 files, ~8.3k lines) | — | **partial** — the Worker configuration with its startup refusals, the KV session registry, and the whole Durable Object state store (schema, session metadata, invite state, lease state, snapshots, event log, recording view, webhooks and resume tokens); the session runtime's flow controller, its WebSocket attachment reading, webhook secret encryption, the polling server-sent-events endpoint, the whole JWT auth path (token splitting, JWKS key choice and its caching endpoint, standard-claim validation, RS256 signature verification, role derivation, principal derivation and token extraction), the session runtime's own auth (share-cookie roles with their expiry and address binding, and the owner elevation), its socket registry, and how it frames what it sends; the Worker entry, the rest of the session runtime, transport, auth and routes outstanding |
+| `cloudflare` | `provide-uterm-cloudflare` | — | **done**, but for `do/ushell.py` — a Worker and its Durable Object that are deployed with `wrangler.toml`: every route, the worker, browser, raw and tunnel sockets with hibernation and resume, the KV registry, the sqlite store, alarms, webhooks, profiles, PAM events, recordings, invitations, the pages and the frontend. A session with the `ushell` connector gets no shell |
 
 #### Cloudflare Durable Objects
 
-Python-only: neither the Go nor the C# port has any Cloudflare surface, so
-this is a place where TypeScript lags the *reference* rather than its
-siblings. The Python package covers the Worker entry point, the Durable
-Object adapter (`do/ushell.py` with its persistence, SSE and webhook
-helpers), the CF transport, JWT auth, route definitions and UI assets.
+Python and TypeScript only: neither the Go nor the C# port has any Cloudflare
+surface.
 
 **This is additive.** The Python Worker stays exactly as it is — same
 deployment, same vendored `python_modules`, same `.ci/vendor_cf_worker.sh` and
@@ -218,14 +215,13 @@ its CI guard. The TypeScript implementation is a second, independent one at
 parity with it, not a migration path away from it. Nothing about the existing
 Worker changes.
 
-It needs no new runtime dependency: the Workers types are dev-only
-(`@cloudflare/workers-types`) and `wrangler` is already in the repo.
+It needs no new dependency: what it uses of the Workers runtime is declared in
+`src/cloudflare/workerd.ts`, and `wrangler` is already in the repo.
 
-Sized as a large unit — comparable to the hub — and worth taking as one
-subsystem rather than in pieces, because the Worker entry, the DO and the
-transport only make sense together. Parity is measured the same way as
-everywhere else in this port: a differential corpus recorded from the Python
-implementation, so the two answer identically on the same input.
+Parity is measured the same way as everywhere else in this port, by a
+differential corpus recorded from the Python implementation, and in a local
+workerd by `make typescript-worker`. Where the two differ on purpose is in
+[`cloudflare-divergence-matrix.md`](./cloudflare-divergence-matrix.md#the-typescript-worker).
 
 ### Browser
 

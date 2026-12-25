@@ -7,7 +7,7 @@
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CHANNEL_DATA, encodeControl, encodeFrame } from "../../tunnel/protocol.ts";
-import { tokenFor, WORKER_TOKEN } from "../cf-session.ts";
+import { tokenFor, WORKER_TOKEN } from "../cf-callers.ts";
 import { type Call, LocalWorkerd, type Peer } from "./local-workerd.ts";
 
 let app: LocalWorkerd;

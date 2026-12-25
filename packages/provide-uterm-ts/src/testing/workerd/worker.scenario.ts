@@ -13,7 +13,7 @@
 
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ORIGIN, tokenFor, WORKER_TOKEN } from "../cf-session.ts";
+import { ORIGIN, tokenFor, WORKER_TOKEN } from "../cf-callers.ts";
 import { LocalWorkerd, type Peer } from "./local-workerd.ts";
 
 /** How long workerd keeps an object in memory that nobody has asked for anything. */

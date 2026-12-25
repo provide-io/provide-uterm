@@ -541,6 +541,30 @@ jobs:
       - run: npm run lint:ts
       - run: npm run test:ts:coverage
 
+  # The Cloudflare Worker in TypeScript, in a real workerd on the runner. It is
+  # never deployed, and nothing here signs in to Cloudflare.
+  typescript-worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # The repository, for the Worker and the Python tests that are run on it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      # Node pinned by .nvmrc, matching every other npm job.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1  # v7.1.0
+        with:
+          node-version-file: ".nvmrc"
+      # uv and Python drive the shared contract and the end-to-end tests.
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884  # v10.3.0
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: "3.13"
+      # wrangler, which brings workerd, and the package's own dependencies.
+      - run: npm ci
+      # Every workspace package: those tests drive a worker of the hosted server.
+      - run: uv sync --frozen --all-packages --all-extras --group dev
+      # Its scenarios, the session-lifecycle contract and the end-to-end tests.
+      - run: bash ci/typescript_worker.sh
+
   manager-quality:
     runs-on: ubuntu-latest
     strategy:

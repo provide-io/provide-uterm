@@ -15,7 +15,7 @@ import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { tokenFor, WORKER_TOKEN } from "../cf-session.ts";
+import { tokenFor, WORKER_TOKEN } from "../cf-callers.ts";
 import { type Call, LocalWorkerd, type Peer } from "./local-workerd.ts";
 
 const LOOPBACK = "127.0.0.1";

@@ -22,7 +22,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "ws";
 import { ControlFrameDecoder, encodeControlFrame } from "../../control-channel/index.ts";
-import { ENV, publicKeys } from "../cf-session.ts";
+import { ENV, publicKeys } from "../cf-callers.ts";
 
 const LOOPBACK = "127.0.0.1";
 const PACKAGE_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
@@ -97,9 +97,14 @@ export class Peer {
 
   /** The next frame of a type. The ones before it are passed over. */
   async next(type: string): Promise<Frame> {
+    return (await this.upTo(type)).at(-1) as Frame;
+  }
+
+  /** The next frame of a type, after the ones before it. */
+  async upTo(type: string): Promise<Frame[]> {
     return await until(`a frame of type ${type}`, FRAME_TIMEOUT_MS, () => {
       const at = this.#frames.findIndex((frame) => frame.type === type);
-      return at < 0 ? undefined : this.#frames.splice(0, at + 1).at(-1);
+      return at < 0 ? undefined : this.#frames.splice(0, at + 1);
     });
   }
 
@@ -116,6 +121,18 @@ export class Peer {
   say(message: string | Uint8Array | Frame): void {
     const isRaw = typeof message === "string" || message instanceof Uint8Array;
     this.#socket.send(isRaw ? message : encodeControlFrame(message));
+  }
+
+  /** Send a message in as many fragments, and wait for something before the last. */
+  async sayInFragments(message: string | Uint8Array, count: number, beforeTheLast: () => Promise<void>): Promise<void> {
+    const width = Math.ceil(message.length / count);
+    for (let at = 0; at < count; at += 1) {
+      const isLast = at === count - 1;
+      if (isLast) {
+        await beforeTheLast();
+      }
+      this.#socket.send(message.slice(at * width, (at + 1) * width), { fin: isLast });
+    }
   }
 
   /** Close it, and say how the other end answered that. */
