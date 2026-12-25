@@ -16,6 +16,7 @@
 
 import { compileExpectRegex } from "../hub/index.ts";
 import { pyTake } from "../pycompat/index.ts";
+import { defaultRedactionRules, StreamRedactor } from "../redaction/index.ts";
 import type { AuthorizablePrincipal } from "../server/authorization.ts";
 import type { CollectedOutput, OutputCapture } from "./collector.ts";
 import { computeDivergence } from "./divergence.ts";
@@ -33,6 +34,9 @@ const APPROVAL_WINDOW_S = 300;
 
 /** How much of a command is kept in the audit record. */
 const AUDIT_COMMAND_CHARS = 500;
+
+/** Takes the secrets out of a command before the audit record keeps it. */
+const REDACTOR = new StreamRedactor(defaultRedactionRules());
 
 /** What a refusal by a policy that gives no reason says. */
 const BLOCKED_BY_POLICY = "Command blocked by fan-out policy";
@@ -441,13 +445,14 @@ export class FanOutController {
     const now = this.#now();
     // A held command is a security event, logged whether or not anyone ever
     // approves it. The command is truncated because the audit log is not a
-    // transcript store and a caller should not choose how much it writes.
+    // transcript store and a caller should not choose how much it writes, and
+    // redacted before that, since half a password is one no rule knows.
     // A group has no events of its own; those of the sessions it would type in
     // are what somebody who decides about them reads.
     for (const workerId of group.workerIds) {
       await this.#hub.appendEvent(workerId, "terminal.fanout.hold", {
         group_id: group.groupId,
-        command: pyTake(data, AUDIT_COMMAND_CHARS),
+        command: pyTake(REDACTOR.redact(data), AUDIT_COMMAND_CHARS),
         request_id: requestId,
         principal: principal.subject_id,
       });
