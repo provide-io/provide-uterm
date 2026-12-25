@@ -14,6 +14,7 @@ import type { CloudflareConfig } from "./config.ts";
 import { jsonResponse } from "./http.ts";
 import type { Principal } from "./jwt.ts";
 import type { SessionRegistryKV } from "./registry.ts";
+import { SHELL_PREFIX } from "./session-id.ts";
 import { type WorkerEnv, wallNow } from "./workerd.ts";
 
 /** What a handler has to go by. */
@@ -34,14 +35,21 @@ const SESSION_ID_BYTES = 6;
 /** The answer of a deployment that has no registry. */
 export const noRegistry = (): Response => jsonResponse({ error: "SESSION_REGISTRY not configured" }, 500);
 
+/** The connector that is a shell in the session's own object. */
+const SHELL = "ushell";
+
+/** Whether somebody may have a session made that connects in this way. */
+export const mayConnectBy = (connectorType: unknown, { roles }: Principal): boolean =>
+  connectorType !== SHELL || roles.includes("admin");
+
 /** Make a session for a worker to come to. It is the caller's, and private. */
 export async function createSession(
   kv: SessionRegistryKV,
   principal: Principal,
   described: { connector_type: unknown } & Record<string, unknown>,
 ): Promise<Response> {
-  const prefix = described.connector_type === "ushell" ? "ushell" : "connect";
-  const sessionId = `${prefix}-${randomBytes(SESSION_ID_BYTES).toString("hex")}`;
+  const prefix = described.connector_type === SHELL ? SHELL_PREFIX : "connect-";
+  const sessionId = `${prefix}${randomBytes(SESSION_ID_BYTES).toString("hex")}`;
   const entry = {
     display_name: sessionId,
     ...described,

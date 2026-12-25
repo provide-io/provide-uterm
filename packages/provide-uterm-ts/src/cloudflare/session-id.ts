@@ -27,6 +27,20 @@ export function namesASession(sessionId: string): boolean {
   return WHOLE_ID.test(sessionId) && Buffer.byteLength(sessionId) <= MAX_SESSION_ID_BYTES;
 }
 
+/** What the name of every session begins with that is a shell in its object. */
+export const SHELL_PREFIX = "ushell-";
+
+/**
+ * Whether the object of this name runs commands, which only an admin may have it do.
+ *
+ * They reach every session and the registry, and ask nobody. So it does not
+ * matter whose the session is, who may see it, who has a link, or whether the
+ * registry knows it.
+ */
+export function isAShell(sessionId: string): boolean {
+  return sessionId.startsWith(SHELL_PREFIX);
+}
+
 /** `urllib.parse.unquote`: what stands for no byte stays as it is, and bytes that are no text are shown as such. */
 export function unquote(text: string): string {
   return text.replace(/(?:%[\da-f]{2})+/gi, (bytes) => Buffer.from(bytes.replaceAll("%", ""), "hex").toString("utf-8"));

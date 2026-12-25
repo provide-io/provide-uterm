@@ -12,12 +12,13 @@
 
 import { validateGlobalCapabilities } from "./api-dispatch.ts";
 import { bodyProblem, readBody, readText } from "./body.ts";
-import { createSession, type GlobalHandler, noRegistry } from "./global-access.ts";
+import { createSession, type GlobalHandler, mayConnectBy, noRegistry } from "./global-access.ts";
 import { jsonResponse } from "./http.ts";
 import type { Principal } from "./jwt.ts";
 import { ingestPamEvent } from "./pam-events.ts";
 import { PROFILE_CAPABILITIES } from "./profiles.ts";
 import { listKeys, listKvSessions, readKvSession, SESSION_KEY_PREFIX, type SessionRegistryKV } from "./registry.ts";
+import { isAShell } from "./session-id.ts";
 import { deleteSession } from "./session-stub.ts";
 import { TUNNEL_CAPABILITIES } from "./tunnel-routes.ts";
 import type { WorkerEnv } from "./workerd.ts";
@@ -27,9 +28,10 @@ function maySee(session: Record<string, unknown>, { subjectId, roles }: Principa
   const { visibility } = session;
   return (
     roles.includes("admin") ||
-    session.owner === subjectId ||
-    visibility === "public" ||
-    (visibility === "operator" && roles.includes("operator"))
+    (!isAShell(String(session.session_id)) &&
+      (session.owner === subjectId ||
+        visibility === "public" ||
+        (visibility === "operator" && roles.includes("operator"))))
   );
 }
 
@@ -153,9 +155,13 @@ const connect: GlobalHandler = async ({ request, env, principal }) => {
   if (kv === undefined) {
     return noRegistry();
   }
+  const connectorType = fields.connector_type || "shell";
+  if (!mayConnectBy(connectorType, principal)) {
+    return jsonResponse({ error: "forbidden" }, 403);
+  }
   return await createSession(kv, principal, {
     ...(fields.display_name ? { display_name: fields.display_name } : {}),
-    connector_type: fields.connector_type || "shell",
+    connector_type: connectorType,
     input_mode: fields.input_mode || "open",
     tags: fields.tags ?? [],
     recording_enabled: true,

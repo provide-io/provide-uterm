@@ -20,6 +20,7 @@ import { hasInvitation } from "./invitations.ts";
 import { requirePrincipal } from "./principal.ts";
 import { readKvSession } from "./registry.ts";
 import { shareCookieName } from "./session-auth.ts";
+import { isAShell } from "./session-id.ts";
 import { tellSession } from "./session-stub.ts";
 import type { SpaRoute } from "./worker-routes.ts";
 import type { WorkerEnv } from "./workerd.ts";
@@ -114,7 +115,7 @@ async function followLink(
 ): Promise<Response> {
   const { protocol, searchParams } = new URL(request.url);
   const invite = searchParams.get("invite");
-  if (invite && request.method === "GET") {
+  if (invite && request.method === "GET" && !isAShell(sessionId)) {
     const entry = await readKvSession(env.SESSION_REGISTRY, sessionId).catch(() => null);
     if (entry === null) {
       return jsonResponse({ error: "registry_unavailable" }, 503);

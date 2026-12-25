@@ -4,7 +4,7 @@
 //
 
 import { describe, expect, it } from "vitest";
-import { namesASession, pathOf, unquote } from "./session-id.ts";
+import { isAShell, namesASession, pathOf, unquote } from "./session-id.ts";
 
 describe("what a session may be called", () => {
   it("is a word of any script, and no longer than a path has room for", () => {
@@ -14,6 +14,19 @@ describe("what a session may be called", () => {
     for (const id of ["", "a.b", "a b", "a/b", "x²", "½", "a\n", "a".repeat(201), "端".repeat(67)]) {
       expect([id, namesASession(id)]).toEqual([id, false]);
     }
+  });
+});
+
+describe("a shell in the object", () => {
+  it("is told by its name alone", () => {
+    expect(["ushell-", "ushell-1", "ushell", "ushell_1", "my-ushell-1", "Ushell-1"].map(isAShell)).toEqual([
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+    ]);
   });
 });
 

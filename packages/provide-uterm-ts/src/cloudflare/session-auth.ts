@@ -20,6 +20,7 @@ import type { CloudflareConfig, JwtConfig } from "./config.ts";
 import { readCookie } from "./http.ts";
 import { extractBearerOrCookie, JwtValidationError, type Principal, resolveRole } from "./jwt.ts";
 import type { SessionEntry } from "./session-entry.ts";
+import { isAShell } from "./session-id.ts";
 
 /** The roles a share cookie can carry. */
 const CONTROL_ROLE = "admin";
@@ -69,8 +70,8 @@ export function sessionAuthContext(
   return {
     workerId,
     jwt,
-    controlTokenHash,
-    shareTokenHash,
+    // No link opens a shell.
+    ...(isAShell(workerId) ? {} : { controlTokenHash, shareTokenHash }),
     expiresAt,
     issuedIp,
     ipBinding: tunnel_ip_binding,

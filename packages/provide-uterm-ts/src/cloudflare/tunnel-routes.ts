@@ -22,6 +22,7 @@ import { readBody } from "./body.ts";
 import { type GlobalHandler, type GlobalRequest, noRegistry } from "./global-access.ts";
 import { jsonResponse } from "./http.ts";
 import { readKvSession, type SessionRegistryKV, sessionKey } from "./registry.ts";
+import { isAShell } from "./session-id.ts";
 import { tellSession } from "./session-stub.ts";
 import { wallNow } from "./workerd.ts";
 
@@ -167,9 +168,10 @@ const changing =
     if (kv === undefined) {
       return noRegistry();
     }
+    const id = String(params.tunnel_id);
     let entry: Record<string, unknown> | undefined;
     try {
-      entry = await readKvSession(kv, String(params.tunnel_id));
+      entry = isAShell(id) ? undefined : await readKvSession(kv, id);
     } catch (error) {
       return error instanceof SyntaxError
         ? jsonResponse({ error: "corrupt entry" }, 500)

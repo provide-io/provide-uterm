@@ -381,7 +381,7 @@ describe("a session that is asked for", () => {
   it("is as it was asked for", async () => {
     const edge = new Edge();
     const body = { connector_type: "ushell", display_name: "one", input_mode: "hijack", tags: ["a"] };
-    const [, made] = (await connect(edge, body)) as [number, Record<string, unknown>];
+    const [, made] = (await connect(edge, body, "admin")) as [number, Record<string, unknown>];
     expect(made).toMatchObject(body);
     expect(made.session_id).toMatch(/^ushell-/);
     const [status] = (await connect(edge, "not JSON")) as [number];

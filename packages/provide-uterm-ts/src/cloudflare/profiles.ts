@@ -12,7 +12,7 @@
 
 import { randomBytes } from "node:crypto";
 import { type BodyFields, readBody } from "./body.ts";
-import { createSession, type GlobalHandler, type GlobalRequest, noRegistry } from "./global-access.ts";
+import { createSession, type GlobalHandler, type GlobalRequest, mayConnectBy, noRegistry } from "./global-access.ts";
 import { jsonResponse } from "./http.ts";
 import { listKeys, type SessionRegistryKV } from "./registry.ts";
 import { wallNow } from "./workerd.ts";
@@ -116,6 +116,9 @@ const createProfile: ProfilesHandler = async ({ request, principal }, kv) => {
   if (!CONNECTOR_TYPES.has(connectorType)) {
     return problem(`invalid connector_type: ${connectorType}`, 422);
   }
+  if (!mayConnectBy(connectorType, principal)) {
+    return problem("insufficient privileges", 403);
+  }
   const now = wallNow();
   const profile = {
     profile_id: `profile-${randomBytes(PROFILE_ID_BYTES).toString("hex")}`,
@@ -159,10 +162,14 @@ const deleteProfile: ProfileHandler = async ({ params }, kv) => {
  * stored.
  */
 const connectProfile: ProfileHandler = async ({ principal }, kv, profile) => {
+  const connectorType = profile.connector_type || "shell";
+  if (!mayConnectBy(connectorType, principal)) {
+    return problem("insufficient privileges", 403);
+  }
   const config = Object.entries({ host: profile.host, port: profile.port, username: profile.username });
   return await createSession(kv, principal, {
     ...(profile.name ? { display_name: profile.name } : {}),
-    connector_type: profile.connector_type || "shell",
+    connector_type: connectorType,
     connector_config: Object.fromEntries(config.filter(([, value]) => value)),
     input_mode: profile.input_mode || "open",
     tags: profile.tags ?? [],
