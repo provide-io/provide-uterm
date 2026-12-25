@@ -532,20 +532,6 @@ impl CaptureStateStore {
         self.remove_previous(&dropped);
     }
 
-    /// Prunes now and then, for as long as it is polled.
-    pub async fn prune_loop(self: Arc<Self>, every_s: f64) {
-        loop {
-            self.clock.sleep(every_s).await;
-            let store = self.clone();
-            if tokio::task::spawn_blocking(move || store.prune())
-                .await
-                .is_err()
-            {
-                return;
-            }
-        }
-    }
-
     fn remove_previous(&self, session_ids: &[String]) {
         for id in session_ids {
             let _ = fs::remove_file(self.path(RecordKind::Previous, id));

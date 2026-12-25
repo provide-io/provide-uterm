@@ -14,6 +14,8 @@ use serde_json::{json, Map, Value};
 use super::frames::{build, WorkerFrame};
 use super::gui::{button_mask, key_sym, Lenient};
 use super::{sweeps, Ending};
+#[cfg(unix)]
+use crate::capturestate::{CaptureStateStore, RestoredScreen};
 use crate::controlplane::memory::MemoryEngine;
 use crate::controlplane::{self, Engine as _, ResumeTokenRecord};
 use crate::hub::{
@@ -284,6 +286,38 @@ async fn old_rows_are_reaped() {
         found.is_some()
     });
     assert_eq!(left, [false, true]);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn ended_capture_sessions_are_kept_for_their_days() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = Arc::new(ManualClock::new(1_000_000.0));
+    let shared = Arc::<ManualClock>::clone(&clock);
+    let store = CaptureStateStore::new(dir.path().join("state"), false, 1, 10, shared);
+    let store = Arc::new(store);
+    let id = "pam-ann-capture-1-2";
+    let document = json!({
+        "session_id": id, "connector_type": "pty_capture", "tags": ["pam"],
+        "connector_config": {"socket_path": "/run/uterm-capture/s.sock"},
+    });
+    let known = ConnectorTypes::default();
+    let session = SessionDefinition::from_value(&ConfigValue::from(&document), &known);
+    store.track(session.unwrap(), "i");
+    let screen = RestoredScreen {
+        screen: "bye".to_owned(),
+        cols: 80,
+        rows: 24,
+    };
+    store.save_screen(id, screen, &[]);
+    store.end(id);
+    let kept = Arc::clone(&store);
+    let fixture = fixture(|_| {}, |_| {}, |b| b.capture_state(kept));
+    for (days, left) in [(0.5, 1), (3.0, 0)] {
+        clock.set_wall(1_000_000.0 + days * 86_400.0);
+        sweeps::previous_sessions(fixture.state.clone()).await;
+        assert_eq!(store.previous_sessions().len(), left, "{days}");
+    }
 }
 
 #[test]

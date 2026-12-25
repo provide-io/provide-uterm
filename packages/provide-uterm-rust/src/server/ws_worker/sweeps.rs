@@ -153,7 +153,7 @@ async fn recordings(state: AppState) {
     }
 }
 
-async fn previous_sessions(state: AppState) {
+pub(super) async fn previous_sessions(state: AppState) {
     let Some(store) = state.capture_state.clone() else {
         return;
     };

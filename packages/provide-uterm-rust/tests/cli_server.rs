@@ -15,8 +15,9 @@ use std::process::Stdio;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use hosted_kit::{Home, NO_SESSIONS, ONE_SHELL, WAIT};
+use hosted_kit::{until, Home, NO_SESSIONS, ONE_SHELL, WAIT};
 use provide_uterm::cli::{run, wait_ready, Console, HostedServer};
+use provide_uterm::controlplane::{bootstrap, Backend, Config, ResumeTokenRecord};
 use provide_uterm::server::SessionRegistry as _;
 use serde_json::Value;
 use tokio::io::AsyncReadExt as _;
@@ -222,4 +223,45 @@ async fn a_server_can_deliver_to_webhooks() {
         .await;
     assert_eq!(status, 200, "{body}");
     server.stop().await;
+}
+
+#[tokio::test]
+async fn expired_rows_of_the_control_plane_go() {
+    let home = Home::new();
+    let database = home.path().join("plane.sqlite").display().to_string();
+    let plane = format!(
+        "[control_plane]\nbackend = \"sqlite\"\ndatabase_url = \"{database}\"\n\
+         reap_interval_s = 1\nreap_retention_s = 0\n{NO_SESSIONS}"
+    );
+    let engine = bootstrap::new(Config {
+        backend: Backend::Sqlite,
+        database_url: database,
+        ..Config::default()
+    });
+    engine.open().expect("opened");
+    engine.migrate().expect("migrated");
+    let mut change = engine.begin().expect("begun");
+    let row = ResumeTokenRecord {
+        token_value: "old".to_owned(),
+        session_id: "s".to_owned(),
+        role: "viewer".to_owned(),
+        created_at: 1.0,
+        expires_at: 2.0,
+        was_hijack_owner: false,
+        revoked_at: None,
+    };
+    let created = change.token_store().create_resume_token(&row);
+    created.expect("created");
+    change.commit().expect("committed");
+
+    let server = home.serve(&plane).await;
+    until("the row is gone", || async {
+        let mut read = engine.begin().expect("begun");
+        let found = read.token_store().get_resume_token("old").expect("read");
+        read.rollback().expect("ended");
+        found.is_none()
+    })
+    .await;
+    server.stop().await;
+    engine.close().expect("closed");
 }

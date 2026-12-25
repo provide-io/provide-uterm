@@ -12,15 +12,14 @@ use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use tokio::net::TcpListener;
-use tokio::task::JoinSet;
 
 use super::sessions::{HostedSessions, SessionParts};
 use super::{build_authenticator, CliError};
 use crate::annotation::PatternDetector;
-use crate::capturestate::{capture_state_from_config, CaptureStateStore, PRUNE_INTERVAL_S};
+use crate::capturestate::capture_state_from_config;
 use crate::controlplane::{bootstrap, Backend, Config as PlaneConfig, Engine};
 use crate::graphical::ControlPlaneRegistry;
-use crate::hub::{new_real_clock, InMemoryResumeStore, SharedClock};
+use crate::hub::{new_real_clock, InMemoryResumeStore};
 use crate::recording::{InMemoryStore, LocalFileStore, NullStore, Store};
 use crate::server::{
     seed_graphical_targets, Server, ServerBuilder, ServerCore, SessionRegistry, WebhookOptions,
@@ -32,8 +31,6 @@ use crate::serverconfig::{
     UtermServerConfig,
 };
 use crate::tunnel::MemStore;
-
-const LOGGER: &str = "uterm.cli.server";
 
 /// How long a browser that lost its connection may take up where it was, in
 /// seconds.
@@ -69,9 +66,6 @@ pub struct HostedServer {
     server: Server,
     sessions: HostedSessions,
     engine: Arc<dyn Engine>,
-    capture_state: Option<Arc<CaptureStateStore>>,
-    reap: Reap,
-    clock: SharedClock,
 }
 
 impl std::fmt::Debug for HostedServer {
@@ -82,19 +76,8 @@ impl std::fmt::Debug for HostedServer {
     }
 }
 
-/// When the control plane drops its expired rows.
-#[derive(Clone, Copy)]
-struct Reap {
-    every_s: f64,
-    retention_s: u32,
-}
-
 fn failed(error: impl std::fmt::Display) -> CliError {
     CliError::Failed(error.to_string())
-}
-
-fn warn(message: &str) {
-    provide_telemetry::get_logger(Some(LOGGER)).warn(message);
 }
 
 /// `host` as it stands in an address or a URL.
@@ -271,12 +254,6 @@ impl HostedServer {
         }
         let profiles = FileProfileStore::new(&config.profiles.directory, Arc::clone(&clock));
         let (pam, auth_mode) = (config.pam.clone(), config.auth.mode.clone());
-        let plane = &config.control_plane;
-        #[allow(clippy::cast_precision_loss)] // seconds between two sweeps.
-        let reap = Reap {
-            every_s: plane.reap_interval_s as f64,
-            retention_s: u32::try_from(plane.reap_retention_s).unwrap_or(u32::MAX),
-        };
         let registry: Arc<dyn SessionRegistry> = Arc::new(sessions.clone());
         let starting = sessions.clone();
         let shares = Arc::<MemStore>::clone(&tunnels);
@@ -299,8 +276,8 @@ impl HostedServer {
         if let Some(keys) = api_keys {
             builder = builder.api_keys(keys);
         }
-        if let Some(store) = &capture_state {
-            builder = builder.capture_state(Arc::clone(store));
+        if let Some(store) = capture_state {
+            builder = builder.capture_state(store);
         }
         if let Some(directory) = &options.frontend_dir {
             builder = builder.frontend_dir(directory.clone());
@@ -313,9 +290,6 @@ impl HostedServer {
             server: builder.build(),
             sessions,
             engine,
-            capture_state,
-            reap,
-            clock,
         };
         Ok((server, pam))
     }
@@ -351,14 +325,7 @@ impl HostedServer {
     ///
     /// When the database does not close cleanly.
     pub async fn serve(self, stop: impl Future<Output = ()>) -> Result<(), CliError> {
-        let mut housekeeping = JoinSet::new();
-        if let Some(store) = self.capture_state {
-            housekeeping.spawn(store.prune_loop(PRUNE_INTERVAL_S));
-        }
-        let (engine, clock) = (Arc::clone(&self.engine), self.clock);
-        housekeeping.spawn(reap_loop(engine, clock, self.reap));
         self.server.serve(self.listener, stop).await;
-        housekeeping.shutdown().await;
         self.sessions.shutdown().await;
         let engine = self.engine;
         let closed = tokio::task::spawn_blocking(move || engine.close());
@@ -371,20 +338,6 @@ impl HostedServer {
 pub async fn wait_ready(sessions: &HostedSessions) {
     while !sessions.workers_attached() {
         tokio::time::sleep(READY_POLL).await;
-    }
-}
-
-/// Drops the control plane's expired rows now and then.
-async fn reap_loop(engine: Arc<dyn Engine>, clock: SharedClock, reap: Reap) {
-    loop {
-        clock.sleep(reap.every_s).await;
-        let (engine, now) = (Arc::clone(&engine), clock.wall());
-        let reaped = tokio::task::spawn_blocking(move || engine.reap(now, reap.retention_s));
-        match reaped.await {
-            Ok(Ok(_)) => {}
-            Ok(Err(error)) => warn(&format!("control_plane_reap_failed error={error}")),
-            Err(_) => return,
-        }
     }
 }
 

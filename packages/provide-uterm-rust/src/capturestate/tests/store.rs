@@ -4,7 +4,6 @@
 //! The sessions kept, and the previous ones they leave.
 
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
-use std::time::Duration;
 
 use serde_json::json;
 
@@ -299,28 +298,5 @@ fn writes_and_ends_of_a_session_from_many_threads() {
         Arc::strong_count(&fixture.store.writer(SID)),
         2,
         "the locks are forgotten"
-    );
-}
-
-#[tokio::test]
-async fn the_prune_loop() {
-    let fixture = fixture(true, 1, 10);
-    fixture.ended(SID, None, "x");
-    fixture.advance(3.0 * DAY);
-    let path = fixture.previous(SID);
-    let store = Arc::new(fixture.store);
-    let task = tokio::spawn(store.clone().prune_loop(PRUNE_INTERVAL_S));
-    let pruned = async {
-        while !store.previous_sessions().is_empty() || path.exists() {
-            tokio::task::yield_now().await;
-        }
-    };
-    tokio::time::timeout(Duration::from_secs(10), pruned)
-        .await
-        .unwrap();
-    task.abort();
-    assert_eq!(
-        fixture.clock.sleeps()[0].to_bits(),
-        PRUNE_INTERVAL_S.to_bits()
     );
 }
