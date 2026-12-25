@@ -12,9 +12,11 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/coder/websocket"
 
@@ -108,6 +110,26 @@ func TestAttachSession(t *testing.T) {
 	case f := <-b.sendQ:
 		t.Fatalf("empty raw should not queue, got %+v", f)
 	default:
+	}
+}
+
+// The hub keeps so many characters of one event and no more: what is longer goes
+// in pieces, none of which it cuts.
+func TestLongOutputGoesInPiecesThatTheHubKeeps(t *testing.T) {
+	session := &mockSession{}
+	b := newBridge(&mockWorker{session: session})
+	b.AttachSession()
+	raw := bytes.Repeat([]byte("abc\xcd"), 5000) // the last is three bytes long as text
+	session.fire(map[string]any{"screen": "s"}, raw)
+	all := ""
+	var lengths []int
+	for len(b.sendQ) > 0 {
+		f := <-b.sendQ
+		all += f.data
+		lengths = append(lengths, utf8.RuneCountInString(f.data))
+	}
+	if all != b.encodeTermBytes(raw) || !slices.Equal(lengths, []int{8192, 8192, 20000 - 2*8192}) {
+		t.Errorf("pieces of %v characters", lengths)
 	}
 }
 
