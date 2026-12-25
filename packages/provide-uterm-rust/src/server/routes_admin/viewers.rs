@@ -116,7 +116,8 @@ async fn revoke(
         Some(subject) => revoke_subject(&state, &session_id, subject)?,
         None => revoke_everyone(&state, &principal, &source, &session_id).await?,
     };
-    let closed = close_revoked(&state, &session_id).await;
+    let sockets = close_revoked(&state, &session_id).await;
+    let closed = sockets.saturating_add(state.end_revoked_streams(&session_id));
 
     let (count, at) = (closed.to_string(), float_repr(revoked_at));
     let mut detail = vec![("closed", count.as_str()), ("revoked_at", at.as_str())];
