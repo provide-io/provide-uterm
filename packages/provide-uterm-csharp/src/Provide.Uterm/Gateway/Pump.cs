@@ -110,7 +110,7 @@ public static class GatewayPump
 }
 
 /// <summary>
-/// Loopback bind policy for unauthenticated telnet. Port of Go
+/// Loopback bind policy for unauthenticated telnet and SSH. Port of Go
 /// isLoopbackBindHost / AllowUnauthenticated gate.
 /// </summary>
 public static class GatewayBindPolicy
@@ -132,7 +132,7 @@ public static class GatewayBindPolicy
     }
 
     /// <summary>
-    /// Throws when binding unauthenticated telnet to a non-loopback host without
+    /// Throws when binding an unauthenticated gateway to a non-loopback host without
     /// explicit allow.
     /// </summary>
     public static void RequireUnauthenticatedAllowed(string host, bool allowUnauthenticated)
@@ -143,7 +143,7 @@ public static class GatewayBindPolicy
         }
 
         throw new InvalidOperationException(
-            "refusing to start an unauthenticated telnet gateway on a non-loopback bind address; " +
+            "refusing to start an unauthenticated gateway on a non-loopback bind address; " +
             "set AllowUnauthenticated only when this listener is protected by another access-control layer");
     }
 }

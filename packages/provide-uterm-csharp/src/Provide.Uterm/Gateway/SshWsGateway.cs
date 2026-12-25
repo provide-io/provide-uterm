@@ -9,6 +9,8 @@ using System.Net.Sockets;
 using System.Text;
 using FxSsh;
 using FxSsh.Services;
+using Provide.Uterm.Auth;
+using Provide.Uterm.CtrlMsg;
 
 namespace Provide.Uterm.Gateway;
 
@@ -21,13 +23,42 @@ public sealed class SshWsGateway : IAsyncDisposable
 {
     private readonly string _wsUrl;
     private readonly bool _allowUnauthenticated;
+    private readonly ISshKeyResolver? _keyResolver;
+    private readonly bool _requireResolver;
+    private readonly byte[]? _upstreamProxySecret;
     private SshServer? _server;
     private readonly ConcurrentDictionary<FxSsh.Session, byte> _sessions = new();
 
-    public SshWsGateway(string wsUrl, bool allowUnauthenticated = false)
+    /// <param name="wsUrl">Upstream terminal WebSocket URL.</param>
+    /// <param name="allowUnauthenticated">
+    /// Allow a non-loopback bind without required key authentication.
+    /// </param>
+    /// <param name="keyResolver">
+    /// Asked who owns each key a client offers. The identity of the key a session
+    /// authenticated with is the first message on its WebSocket.
+    /// </param>
+    /// <param name="requireResolver">
+    /// Refuse keys the resolver does not know, and passwords. When false both are
+    /// accepted, without an identity.
+    /// </param>
+    /// <param name="upstreamProxySecret">Signs the identity frame.</param>
+    public SshWsGateway(
+        string wsUrl,
+        bool allowUnauthenticated = false,
+        ISshKeyResolver? keyResolver = null,
+        bool requireResolver = false,
+        byte[]? upstreamProxySecret = null)
     {
+        if (requireResolver && keyResolver is null)
+        {
+            throw new ArgumentException("a required key resolver must be given", nameof(keyResolver));
+        }
+
         _wsUrl = wsUrl;
         _allowUnauthenticated = allowUnauthenticated;
+        _keyResolver = keyResolver;
+        _requireResolver = requireResolver;
+        _upstreamProxySecret = upstreamProxySecret;
     }
 
     public int Port { get; private set; }
@@ -44,7 +75,7 @@ public sealed class SshWsGateway : IAsyncDisposable
 
     public void Start(string host = "127.0.0.1", int port = 0)
     {
-        GatewayBindPolicy.RequireUnauthenticatedAllowed(host, _allowUnauthenticated);
+        GatewayBindPolicy.RequireUnauthenticatedAllowed(host, _allowUnauthenticated || _requireResolver);
 
         var ip = host is "0.0.0.0" or "" ? IPAddress.Any : IPAddress.Parse(host);
         // Ephemeral: FxSsh needs a concrete bind port, so port 0 (or less)
@@ -75,26 +106,80 @@ public sealed class SshWsGateway : IAsyncDisposable
     {
         _sessions[session] = 0;
         session.Disconnected += (_, _) => _sessions.TryRemove(session, out _);
-        session.ServiceRegistered += OnServiceRegistered;
+        var auth = new SessionAuth(this);
+        session.ServiceRegistered += (_, service) => OnServiceRegistered(session, auth, service);
     }
 
-    private void OnServiceRegistered(object? sender, SshService service)
+    private void OnServiceRegistered(FxSsh.Session session, SessionAuth auth, SshService service)
     {
-        if (service is UserAuthService auth)
+        if (service is UserAuthService userAuth)
         {
-            // Loopback / explicitly allowed gateways accept any password or key
-            // (matches Go's non-RequireResolver mode). Production deployments
-            // should put this behind network policy or a key resolver follow-on.
-            auth.UserAuth += (_, e) => { e.Result = true; };
+            userAuth.UserAuth += (_, e) => e.Result = auth.Offer(e);
+            userAuth.Succeed += (_, _) => auth.Succeed();
         }
         else if (service is ConnectionService conn)
         {
-            var session = (FxSsh.Session)sender!; // FxSsh raises ServiceRegistered from the session
-            conn.CommandOpened += (_, e) => OnCommandOpened(session, e);
+            conn.CommandOpened += (_, e) => OnCommandOpened(session, auth.Identity, e);
         }
     }
 
-    private void OnCommandOpened(FxSsh.Session session, CommandRequestedArgs e)
+    /// <summary>
+    /// Decides one connection's authentication requests and keeps the identity it
+    /// authenticated as. A key is offered before its signature is checked, or
+    /// with none at all, so the identity counts only once FxSsh reports success.
+    /// </summary>
+    private sealed class SessionAuth(SshWsGateway gateway)
+    {
+        private ResolvedIdentity? _offered;
+
+        public ResolvedIdentity? Identity { get; private set; }
+
+        public void Succeed() => Identity = _offered;
+
+        public bool Offer(UserAuthArgs e)
+        {
+            _offered = null;
+            if (e.Key is null)
+            {
+                return !gateway._requireResolver; // a password
+            }
+
+            if (gateway._keyResolver is null)
+            {
+                return true;
+            }
+
+            var fingerprint = SshAuth.FingerprintFromWireKey(e.Key);
+            var resolved = gateway._keyResolver.ResolveAsync(fingerprint, e.Key, e.Username).GetAwaiter().GetResult();
+            if (resolved is null)
+            {
+                return !gateway._requireResolver;
+            }
+
+            // The resolver says who and with what claims; which key was presented
+            // is the gateway's to say, or a resolver could make audit logs lie.
+            _offered = new ResolvedIdentity
+            {
+                Subject = resolved.Subject,
+                Claims = resolved.Claims,
+                Fingerprint = fingerprint,
+            };
+            return true;
+        }
+    }
+
+    private Dictionary<string, object?>? IdentityFrame(ResolvedIdentity? identity) =>
+        identity is null
+            ? null
+            : Builders.MakeIdentity(
+                identity.Subject,
+                identity.Claims,
+                includeClaims: true,
+                identity.Fingerprint,
+                transport: "ssh",
+                _upstreamProxySecret);
+
+    private void OnCommandOpened(FxSsh.Session session, ResolvedIdentity? identity, CommandRequestedArgs e)
     {
         if (!string.Equals(e.ShellType, "shell", StringComparison.OrdinalIgnoreCase) &&
             !string.Equals(e.ShellType, "exec", StringComparison.OrdinalIgnoreCase))
@@ -118,7 +203,7 @@ public sealed class SshWsGateway : IAsyncDisposable
         {
             try
             {
-                await Drive(local, _wsUrl, null, pumpCts.Token).ConfigureAwait(false);
+                await Drive(local, _wsUrl, IdentityFrame(identity), pumpCts.Token).ConfigureAwait(false);
             }
             catch
             {
