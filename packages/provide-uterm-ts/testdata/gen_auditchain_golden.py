@@ -23,9 +23,9 @@ What the verifier has to catch, and what this records:
   a sealed record without breaking it. Both are refused. A repeated field only
   exists in the text, so ``lines`` holds logs as raw text for the file verifier.
 
-* **A line that is no record.** Bytes that are not UTF-8, a lone surrogate, or
-  nesting past ``max_record_depth`` (the record itself is 1) are a verdict, never
-  an error: ``unreadable`` holds such logs as the hex of their bytes.
+* **A line that is no record.** Bytes that are not UTF-8, a lone surrogate, a
+  number that is not finite (``NaN``, ``1e999``), or nesting past
+  ``max_record_depth`` (the record itself is 1) are a verdict, never an error: ``unreadable`` holds such logs as the hex of their bytes.
 
 * **A log checked at startup.** ``startup`` is a log (``lines``; null when there
   is no file) against the ``head`` remembered from the last run, and the reason
@@ -212,6 +212,16 @@ def _nested(depth: int) -> str:
     return json.dumps(sealed, separators=(",", ":"), ensure_ascii=False) + "\n"
 
 
+def _with_number(number: str) -> bytes:
+    """A one-record log with *number* in it, sealed as a parser that takes it would."""
+    fields = {key: item for key, item in _chain(1)[0].items() if key != "record_hash"}
+    fields["detail"] = {"n": float(number)}
+    payload = json.dumps(fields, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    sealed = {**fields, "detail": {"n": 0}, "record_hash": audit_chain.compute_record_hash(payload)}
+    line = json.dumps(sealed, separators=(",", ":"), ensure_ascii=False)
+    return line.replace('{"n":0}', f'{{"n":{number}}}').encode() + b"\n"
+
+
 def _unreadable_logs() -> list[tuple[str, bytes]]:
     first, second = (json.dumps(r, separators=(",", ":"), ensure_ascii=False).encode() for r in _chain(2))
 
@@ -229,6 +239,8 @@ def _unreadable_logs() -> list[tuple[str, bytes]]:
         ("a surrogate pair is a character", edited(rb"\ud83d\ude00")),
         ("a repeated field and a lone surrogate", edited(rb"\ud800").replace(b'"n":1', b'"n":0,"n":1')),
         ("nested as deep as allowed", _nested(audit_chain.MAX_RECORD_DEPTH).encode()),
+        ("a number that is finite", _with_number("1.5")),
+        *((f"the number {number}", _with_number(number)) for number in ("NaN", "Infinity", "-Infinity", "1e999")),
         ("nested one deeper", _nested(audit_chain.MAX_RECORD_DEPTH + 1).encode()),
     ]
 
