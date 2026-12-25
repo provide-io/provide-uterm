@@ -85,6 +85,33 @@ async fn output_outlives_the_child() {
     connector.stop().await;
 }
 
+/// macOS drops it 0.6 s after the end, unless somebody has the terminal open.
+#[tokio::test]
+async fn the_last_output_waits_for_its_reader() {
+    let connector = connector("/bin/echo", &["bye"], json!({}));
+    connector.handle_control("flow_pause");
+    connector.start().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(connector.is_connected());
+    connector.handle_control("flow_resume");
+    until(|| (!connector.is_connected()).then_some(())).await;
+    assert_eq!(screen(&connector), "bye\r\n");
+    connector.stop().await;
+}
+
+/// On macOS a program is not gone before its output is read.
+#[tokio::test]
+async fn stopping_does_not_wait_for_a_reader() {
+    for command in ["echo unread; exec cat", "echo unread"] {
+        let connector = shell(command);
+        connector.handle_control("flow_pause");
+        connector.start().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let stopping = tokio::time::timeout(Duration::from_secs(3), connector.stop());
+        stopping.await.expect("stopped");
+    }
+}
+
 #[tokio::test]
 async fn input_reaches_the_child_and_is_not_echoed() {
     let connector = cat().await;

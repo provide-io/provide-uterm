@@ -23,6 +23,8 @@ mod captureframe;
 #[cfg_attr(not(unix), allow(dead_code))]
 mod config;
 mod error;
+#[cfg(unix)]
+mod farend;
 #[cfg_attr(not(unix), allow(dead_code))]
 mod frame;
 mod pam;
@@ -58,6 +60,8 @@ pub use captureframe::{
 };
 pub use config::ConfigError;
 pub use error::PtyError;
+#[cfg(unix)]
+pub(crate) use farend::FarEnd;
 pub use frame::{Frame, InputMode, TerminalSize};
 pub use pam::{PamBackend, PamError, PamHandle, PamSession, StubPamBackend, DEFAULT_PAM_SERVICE};
 pub use pamevent::{

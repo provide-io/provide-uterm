@@ -70,6 +70,31 @@ fn spawned_output_and_close() {
     assert!(pty.writer().expect("writer").write_all(b"x").is_err());
 }
 
+/// macOS drops it 0.6 s after the end, unless somebody has the terminal open.
+#[test]
+fn the_last_output_waits_for_its_reader() {
+    let pty = SpawnedPty::spawn(&command(&["echo", "bye"])).expect("spawn");
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    let mut reader = pty.reader().expect("reader");
+    let mut seen = Vec::new();
+    // Linux ends a terminal with an error.
+    let _ = reader.read_to_end(&mut seen);
+    assert_eq!(String::from_utf8_lossy(&seen), "bye\r\n");
+    pty.close().expect("close");
+}
+
+/// On macOS a program is not gone before its output is read.
+#[test]
+fn closing_does_not_wait_for_a_reader() {
+    for script in ["echo unread; exec sleep 30", "echo unread"] {
+        let pty = SpawnedPty::spawn(&command(&["sh", "-c", script])).expect("spawn");
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || tx.send(pty.close()));
+        rx.recv_timeout(WAIT).expect("closed").expect("close");
+    }
+}
+
 #[test]
 fn spawned_write_resize_and_default_shell() {
     let cat = SpawnedPty::spawn(&command(&["cat"])).expect("spawn");

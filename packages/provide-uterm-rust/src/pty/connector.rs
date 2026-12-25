@@ -293,7 +293,7 @@ impl PtyConnector {
         let reader = read_loop(Arc::clone(&self.shared), spawned.reader);
         *running = Some(Running {
             reader: AbortOnDrop(tokio::spawn(reader)),
-            supervisor: tokio::spawn(spawn::supervise(spawned.child, stopping)),
+            supervisor: tokio::spawn(spawn::supervise(spawned.child, spawned.far_end, stopping)),
             stop,
             terminal: Arc::new(tokio::sync::Mutex::new(spawned.writer)),
             capture,

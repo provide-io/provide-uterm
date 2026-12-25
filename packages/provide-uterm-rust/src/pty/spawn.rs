@@ -20,7 +20,7 @@ use rustix::termios::{tcgetattr, tcsetattr, LocalModes, OptionalActions};
 use tokio::process::Child;
 use tokio::sync::oneshot;
 
-use super::{lock, warn, PtyError, ResolvedUser, TerminalSize, FORK};
+use super::{lock, warn, FarEnd, PtyError, ResolvedUser, TerminalSize, FORK};
 use crate::processgroup::{self, GroupSignal};
 
 /// How long a child sent SIGKILL gets to be reaped before `stop` returns. One
@@ -35,21 +35,19 @@ pub(super) struct Spawn {
     pub(super) size: TerminalSize,
 }
 
-/// The parent's end of a terminal and the child on the other.
+/// The parent's end of a terminal and the child on the other, which stays
+/// open here too.
 pub(super) struct Spawned {
     pub(super) reader: OwnedReadPty,
     pub(super) writer: OwnedWritePty,
     pub(super) child: Child,
+    pub(super) far_end: FarEnd,
 }
 
 /// Starts the child with its stdio on a new terminal of its own session. The
 /// arguments are passed as they are; no shell reads them.
 ///
 /// With a user, the child runs as that user or not at all.
-///
-/// macOS discards what a child printed if the child exits while this process
-/// still holds its end of the terminal, as it does until the exec is known to
-/// have worked. Only a command that is over in that instant is affected.
 pub(super) async fn spawn(spawn: Spawn) -> Result<Spawned, PtyError> {
     let open = |err: pty_process::Error| PtyError::io("open pty")(io_error(err));
     let (pty, pts) = {
@@ -60,6 +58,7 @@ pub(super) async fn spawn(spawn: Spawn) -> Result<Spawned, PtyError> {
         .map_err(open)?;
     // Before the child exists, so nothing it is sent can be echoed first.
     disable_echo(&pts).map_err(PtyError::io("disable echo"))?;
+    let far_end = FarEnd::of(&pts).map_err(PtyError::io("open pty"))?;
     let command = Command::new(&spawn.command)
         .args(&spawn.args)
         .env_clear()
@@ -74,6 +73,7 @@ pub(super) async fn spawn(spawn: Spawn) -> Result<Spawned, PtyError> {
         reader,
         writer,
         child,
+        far_end,
     })
 }
 
@@ -201,9 +201,9 @@ pub(super) struct Stop {
 /// Owns the child until it is reaped. On a stop request it gets a hangup, the
 /// loss of its terminal and a grace period to act on them, then SIGKILL. If
 /// the requester vanishes without asking, it is killed at once.
-pub(super) async fn supervise(mut child: Child, stop: oneshot::Receiver<Stop>) {
+pub(super) async fn supervise(mut child: Child, far_end: FarEnd, stop: oneshot::Receiver<Stop>) {
     let stop = tokio::select! {
-        _ = child.wait() => return,
+        _ = child.wait() => return far_end.let_go(),
         stop = stop => stop,
     };
     // While unreaped the child keeps its pid, so neither signal can stray.
