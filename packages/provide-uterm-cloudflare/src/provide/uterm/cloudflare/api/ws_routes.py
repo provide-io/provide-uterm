@@ -152,6 +152,13 @@ async def handle_socket_message(runtime: RuntimeProtocol, ws: CFWebSocket, raw: 
                     await runtime._send_worker_frame(cast("dict[str, object]", frame))
             if refusal is not None:
                 await runtime.send_ws(ws, {"type": "error", "message": refusal})
+        elif frame_type == "heartbeat":
+            await _keep_hijack(runtime, ws)
+        elif frame_type == "snapshot_req":
+            # During a hijack only for the one who drives: a screen in between
+            # would answer the prompt that he waits for.
+            if runtime.hijack.session is None or _drives(runtime, ws):
+                await runtime.request_snapshot()
         elif frame_type == "ping":
             await runtime.send_ws(
                 ws,
@@ -169,7 +176,24 @@ async def handle_socket_message(runtime: RuntimeProtocol, ws: CFWebSocket, raw: 
             await runtime.note_browser_ack(runtime.ws_key(ws), acked)
 
 
-# heartbeat / ping: keep-alive frames, no response required.
+def _drives(runtime: RuntimeProtocol, ws: CFWebSocket) -> bool:
+    """Whether a browser holds the hijack."""
+    active = runtime.hijack.session
+    return active is not None and runtime.browser_hijack_owner.get(runtime.ws_key(ws)) == active.hijack_id
+
+
+async def _keep_hijack(runtime: RuntimeProtocol, ws: CFWebSocket) -> None:
+    """Extend the lease of the browser that drives, which says every few seconds that it is still there."""
+    async with runtime.input_delivery_guard():
+        if not _drives(runtime, ws):
+            return
+        active = runtime.hijack.session
+        runtime.hijack.heartbeat(active.hijack_id, int(runtime.config.hijack_lease_s))
+        runtime.persist_lease(active)
+        left_s = active.lease_expires_at - time.monotonic()
+    now = time.time()
+    await runtime.send_ws(ws, {"type": "heartbeat_ack", "lease_expires_at": now + left_s, "ts": now})
+    await runtime.broadcast_hijack_state()
 
 
 def _refusal_to_drive(runtime: RuntimeProtocol, ws: CFWebSocket) -> str | None:
@@ -179,10 +203,9 @@ def _refusal_to_drive(runtime: RuntimeProtocol, ws: CFWebSocket) -> str | None:
     """
     if runtime.input_mode == "open":
         return None if runtime._socket_browser_role(ws) in {"operator", "admin"} else "viewer_cannot_send"
-    active = runtime.hijack.session
-    if active is None:
+    if runtime.hijack.session is None:
         return "not_hijacked"
-    return None if runtime.browser_hijack_owner.get(runtime.ws_key(ws)) == active.hijack_id else "not_owner"
+    return None if _drives(runtime, ws) else "not_owner"
 
 
 def _browser_owner_identity(runtime: RuntimeProtocol, ws: CFWebSocket) -> str:
@@ -396,7 +419,7 @@ async def _handle_resume(runtime: RuntimeProtocol, ws: CFWebSocket, frame: dict[
 
     # Send updated hello with resumed=True
     await runtime.send_ws(ws, hello_frame(runtime, effective_role, new_token, resumed=True))
-    await runtime.send_hijack_state(ws)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+    await runtime.send_hijack_state(ws)
     if runtime.last_snapshot is not None:
         await runtime.send_ws(ws, runtime.last_snapshot)
     logger.info(

@@ -17,6 +17,7 @@ import json
 import logging
 import secrets
 import time
+import uuid
 from typing import TYPE_CHECKING, Any, cast
 
 from provide.telemetry import get_tracer
@@ -554,10 +555,10 @@ class _SessionRuntimeIoMixin:
         # dropped while congested, so its screen is stale. Pull a fresh snapshot
         # from the worker (broadcast to all — an idempotent repaint) to resync it.
         if self._flow.take_recovered():
-            await self._request_worker_snapshot()
+            await self.request_snapshot()
 
-    async def _request_worker_snapshot(self) -> None:
-        """Ask the producer for a fresh full-screen snapshot (Tier B resync).
+    async def request_snapshot(self) -> None:
+        """Ask the producer for a fresh full-screen snapshot.
 
         For an in-DO ushell producer, handle_control returns the snapshot frames
         directly, which we broadcast (idempotent repaint). An external worker
@@ -567,9 +568,7 @@ class _SessionRuntimeIoMixin:
             for frame in await self._ushell.handle_control("snapshot_request"):
                 await self.broadcast_to_browsers(frame)
             return
-        if self.worker_ws is None:
-            return
-        await self.send_ws(self.worker_ws, {"type": "control", "action": "snapshot_request", "ts": time.time()})
+        await self._send_worker_frame({"type": "snapshot_req", "req_id": str(uuid.uuid4()), "ts": time.time()})
 
     async def _signal_worker_flow(self, action: str) -> None:
         """Send a Tier-A flow-control hint to the producer.
