@@ -57,7 +57,11 @@ fn picked(payload: &Map<String, Value>, fields: &[&str]) -> Table {
 /// The definition a create request describes. Unlike a configured session it
 /// starts only if it says so, and is seen by `visibility` unless it says
 /// otherwise. `known` are the connector types there are.
-pub(super) fn from_payload(
+///
+/// # Errors
+///
+/// [`RegistryError::Invalid`], saying which field is wrong.
+pub fn create_definition(
     payload: &Map<String, Value>,
     visibility: Visibility,
     known: &[String],
@@ -85,7 +89,11 @@ pub(super) fn from_payload(
 
 /// What `changes` make of `current`; `None` if they change nothing that may be
 /// changed.
-pub(super) fn updated(
+///
+/// # Errors
+///
+/// [`RegistryError::Invalid`], saying which field is wrong.
+pub fn update_definition(
     current: &SessionDefinition,
     changes: &Map<String, Value>,
 ) -> RegistryResult<Option<SessionDefinition>> {
@@ -149,7 +157,7 @@ mod tests {
     }
 
     fn create(value: Value) -> RegistryResult<SessionDefinition> {
-        from_payload(&payload(value), Visibility::Public, &known())
+        create_definition(&payload(value), Visibility::Public, &known())
     }
 
     #[test]
@@ -161,7 +169,7 @@ mod tests {
         );
         assert!(!made.auto_start, "only a configured session starts itself");
         assert_eq!(made.visibility, Visibility::Public);
-        let private = from_payload(
+        let private = create_definition(
             &payload(json!({"session_id": "a"})),
             Visibility::Private,
             &known(),
@@ -216,16 +224,18 @@ mod tests {
     fn an_update_changes_only_what_may_change() {
         let made = create(json!({"session_id": "a", "tags": ["x"]})).expect("valid");
         let ignored = payload(json!({"session_id": "b", "connector_type": "ssh", "ephemeral": 1}));
-        assert_eq!(updated(&made, &ignored), Ok(None));
+        assert_eq!(update_definition(&made, &ignored), Ok(None));
         let changes = payload(json!({"display_name": "B", "session_id": "b", "tags": []}));
-        let after = updated(&made, &changes).expect("valid").expect("a change");
+        let after = update_definition(&made, &changes)
+            .expect("valid")
+            .expect("a change");
         assert_eq!(
             (after.session_id.as_str(), after.display_name.as_str()),
             ("a", "B")
         );
         assert!(after.tags.is_empty());
         assert_eq!(after.created_at, made.created_at);
-        assert!(updated(&made, &payload(json!({"input_mode": "x"}))).is_err());
+        assert!(update_definition(&made, &payload(json!({"input_mode": "x"}))).is_err());
     }
 
     #[test]

@@ -106,6 +106,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "cli_session_definition"
+path = "fuzz_targets/cli_session_definition.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "client_frames"
 path = "fuzz_targets/client_frames.rs"
 test = false

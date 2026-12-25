@@ -164,14 +164,12 @@ async fn stop_signals(shutdown: &CancellationToken) -> std::io::Result<()> {
     tokio::signal::ctrl_c().await
 }
 
-/// [`run`] as a whole process: on a runtime of its own, stopped by an interrupt
-/// or a termination signal. A second signal does not wait for the command.
-#[must_use]
-pub fn execute<I, T>(args: I, console: &Console) -> i32
-where
-    I: IntoIterator<Item = T>,
-    T: Into<OsString> + Clone,
-{
+/// Runs `command` on a runtime of its own. An interrupt or a termination signal
+/// cancels the token it is given; a second one does not wait for it.
+pub(crate) fn run_process(
+    console: &Console,
+    command: impl AsyncFnOnce(&CancellationToken) -> i32,
+) -> i32 {
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
@@ -191,11 +189,22 @@ where
             }
         };
         tokio::select! {
-            code = run(args, console, &shutdown) => code,
+            code = command(&shutdown) => code,
             () = signals => EXIT_INTERRUPTED,
         }
     });
     // A read of the terminal cannot be cancelled and must not hold the exit.
     runtime.shutdown_background();
     code
+}
+
+/// [`run`] as a whole process, stopped by an interrupt or a termination signal.
+/// A second signal does not wait for the command.
+#[must_use]
+pub fn execute<I, T>(args: I, console: &Console) -> i32
+where
+    I: IntoIterator<Item = T>,
+    T: Into<OsString> + Clone,
+{
+    run_process(console, async |shutdown| run(args, console, shutdown).await)
 }

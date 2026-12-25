@@ -33,6 +33,8 @@ use indexmap::IndexMap;
 use serde_json::{Map, Value};
 use tokio::sync::watch as signal;
 
+pub use self::definition::{create_definition, update_definition};
+
 use self::definition::ConnectorRules;
 use self::entry::{bridge_mode, Entry};
 use self::keeper::CaptureKeeper;
@@ -485,7 +487,7 @@ impl Inner {
         check_target: bool,
     ) -> RegistryResult<SessionStatus> {
         let known = connectors::registered_types();
-        let definition = definition::from_payload(&payload, self.visibility, &known)?;
+        let definition = create_definition(&payload, self.visibility, &known)?;
         if check_target {
             self.check_egress(&definition).await?;
         }
@@ -545,7 +547,7 @@ impl Inner {
     ) -> RegistryResult<SessionStatus> {
         let _edit = entry.edit.lock().await;
         let before = entry.definition();
-        let Some(after) = definition::updated(&before, changes)? else {
+        let Some(after) = update_definition(&before, changes)? else {
             return Ok(self.status(entry));
         };
         self.check_egress(&after).await?;
@@ -609,7 +611,7 @@ impl Inner {
         {
             let _edit = entry.edit.lock().await;
             let before = entry.definition();
-            let Some(after) = definition::updated(&before, &mode)? else {
+            let Some(after) = update_definition(&before, &mode)? else {
                 return Ok(self.status(entry));
             };
             // Also when nothing changes: `open` always ends a hijack.
