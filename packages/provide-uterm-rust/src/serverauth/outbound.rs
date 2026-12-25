@@ -58,6 +58,7 @@ pub(super) fn timeout_from(seconds: f64) -> Duration {
 
 /// The headers and body of an answer.
 pub(crate) struct Reply {
+    pub(crate) status: u16,
     pub(crate) headers: HeaderMap,
     pub(crate) body: Vec<u8>,
 }
@@ -132,7 +133,11 @@ async fn send(request: RequestBuilder) -> Result<Reply, WebhookError> {
         body.extend_from_slice(&chunk);
     }
     let headers = std::mem::take(response.headers_mut());
-    Ok(Reply { headers, body })
+    Ok(Reply {
+        status: response.status().as_u16(),
+        headers,
+        body,
+    })
 }
 
 /// An HTTP error with its causes and without its URL.

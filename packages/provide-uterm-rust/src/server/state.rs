@@ -28,8 +28,8 @@ use crate::deckmux::DeckMuxPresence;
 use crate::fanout::{FanOutController, FanOutControllerConfig, FanOutPolicyGate};
 use crate::hub::{PrincipalRef, SharedClock, TermHub};
 use crate::serverauth::{
-    identity_provider_from_config, ApiKeyStore, AuthorizationService, Capability, IdentityProvider,
-    Principal,
+    identity_provider_from_config, policy_gate_from_config, ApiKeyStore, AuthorizationService,
+    Capability, IdentityProvider, Principal,
 };
 use crate::serverconfig::{FileProfileStore, SessionDefinition, UtermServerConfig};
 use crate::{graphical, recording, tunnel};
@@ -322,7 +322,8 @@ impl ServerBuilder {
         capture_state: Arc<CaptureStateStore>,
         /// The control plane's database.
         control_plane: Arc<dyn Engine>,
-        /// Judges fan-out commands.
+        /// Judges fan-out commands; by default the policy webhook of the
+        /// configuration, if there is one.
         fanout_gate: Arc<dyn FanOutPolicyGate>,
         /// The version to report; by default the crate's.
         version: String,
@@ -368,7 +369,10 @@ impl ServerBuilder {
                     authz: Arc::clone(&authz),
                     registry: Arc::clone(&self.registry),
                 })),
-                policy_gate: self.fanout_gate,
+                policy_gate: self.fanout_gate.or_else(|| {
+                    let gate = policy_gate_from_config(&self.config, &clock)?;
+                    Some(gate as Arc<dyn FanOutPolicyGate>)
+                }),
                 allow_unknown_members: self.config.fanout_allow_unknown_members,
                 clock: Arc::clone(&clock),
                 ..FanOutControllerConfig::default()

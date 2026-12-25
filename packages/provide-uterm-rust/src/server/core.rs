@@ -12,10 +12,13 @@ use async_trait::async_trait;
 use super::metrics::Metrics;
 use super::registry::SessionRegistry;
 use crate::hub::{
-    BrowserConn, EventBus, EventBusOptions, RateError, RoleResolveError, RoleResolver, SharedClock,
-    TermHub, TermHubConfig, WebSocketRejection, WorkerFrameOnInvalid,
+    BrowserConn, EventBus, EventBusOptions, PolicyGate, RateError, RoleResolveError, RoleResolver,
+    SharedClock, TermHub, TermHubConfig, WebSocketRejection, WorkerFrameOnInvalid,
 };
-use crate::serverauth::{authorization_service_from_config, AuthorizationService, Principal, Role};
+use crate::serverauth::{
+    authorization_service_from_config, policy_gate_from_config, AuthorizationService, Principal,
+    Role,
+};
 use crate::serverconfig::{InvalidFramePolicy, UtermServerConfig};
 
 /// The hub and its companions, built first because the session registry needs
@@ -47,7 +50,7 @@ impl std::fmt::Debug for ServerCore {
 
 impl ServerCore {
     /// Builds the hub a configuration describes. `customize` may then set what
-    /// the configuration does not decide: the resume store, the policy gates,
+    /// the configuration does not decide: the resume store, the output policy,
     /// the telemetry sink. It must leave `resolve_browser_role` alone, which is
     /// how browsers are authorized.
     ///
@@ -94,6 +97,8 @@ impl ServerCore {
                 ..EventBusOptions::default()
             }))),
             on_metric: Some(on_metric),
+            policy_gate: policy_gate_from_config(config, &clock)
+                .map(|gate| gate as Arc<dyn PolicyGate>),
             resolve_browser_role: Some(resolver),
             clock: Some(Arc::clone(&clock)),
             ..TermHubConfig::default()

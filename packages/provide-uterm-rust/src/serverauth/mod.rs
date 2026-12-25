@@ -39,6 +39,7 @@ mod trace;
 mod validate;
 mod webhook_authz;
 mod webhook_idp;
+mod webhook_policy;
 
 #[cfg(test)]
 mod tests;
@@ -56,6 +57,7 @@ pub use egress::{
     assert_webhook_target_allowed, CachingResolver, EgressError, Resolver, SystemResolver,
     EGRESS_DNS_TTL_S, EGRESS_RESOLVE_TIMEOUT_S,
 };
+pub(crate) use factory::policy_gate_from_config;
 pub use factory::{authorization_service_from_config, identity_provider_from_config};
 pub use jwt::{JwtError, JwtOptions, JwtVerifier, MAX_TOKEN_BYTES, MIN_HMAC_KEY_BYTES};
 pub use local::LocalIdentityProvider;
@@ -82,6 +84,7 @@ pub use validate::{
 };
 pub use webhook_authz::{WebhookAuthorizationProvider, WebhookAuthzOptions};
 pub use webhook_idp::{WebhookIdentityProvider, WebhookIdpOptions};
+pub use webhook_policy::WebhookPolicyGate;
 
 /// The module's logger name.
 const LOGGER: &str = "uterm.serverauth";
