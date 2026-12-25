@@ -72,7 +72,7 @@ It does **not** serve:
   the web interface;
 - PAM capture, previous sessions, or any state that outlives the process
   except the recordings;
-- behavioral, telemetry and registry webhooks.
+- telemetry and registry webhooks.
 
 Some of these exist here as tested libraries.
 
@@ -105,7 +105,6 @@ refused:
 | Setting | Because the server |
 |---|---|
 | `auth.require_upstream_proxy_secret` | checks no upstream proxy's signature, and neither does another server |
-| `governance.behavioral_audit_url` | audits nobody's behavior |
 | `governance.telemetry_webhook_url` | sends no telemetry |
 | `governance.registry_webhook_url` | announces itself to no registry |
 | `control_plane.backend` | keeps its state in memory only |

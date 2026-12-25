@@ -9,6 +9,7 @@ import { API_KEYS } from "./api-key-routes.ts";
 import { APPROVALS } from "./approval-routes.ts";
 import { APPROVALS_SWEEP } from "./approvals-sweep.ts";
 import { AUDIT_CHAIN } from "./audit-log.ts";
+import { BEHAVIORAL_AUDIT } from "./behavioral-audit.ts";
 import { SESSION_EVENTS } from "./event-routes.ts";
 import type { ServerFeature } from "./feature.ts";
 import { LEASES } from "./lease-routes.ts";
@@ -32,4 +33,5 @@ export const FEATURES: readonly ServerFeature[] = [
   APPROVALS_SWEEP,
   AUDIT_CHAIN,
   API_KEYS,
+  BEHAVIORAL_AUDIT,
 ];

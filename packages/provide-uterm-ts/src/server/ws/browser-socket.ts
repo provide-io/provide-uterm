@@ -180,6 +180,7 @@ async function browserGone(session: BrowserSession): Promise<void> {
   const { wasOwner, resumeWithoutOwner } = hub.connections.cleanupBrowserDisconnect(workerId, peer, tookOver);
   hub.heldInput.free(peer);
   hub.store.dropBuffer(peer);
+  hub.keystrokes.forget(peer);
   await hub.resume.release(peer, wasOwner || tookOver);
   if (wasOwner) {
     await letRun(hub, workerId);

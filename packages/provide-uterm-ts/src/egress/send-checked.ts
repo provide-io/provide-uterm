@@ -17,7 +17,7 @@ import { assertWebhookTargetAllowed, type Resolver } from "./egress.ts";
 import type { OutboundAnswer, OutboundRequest } from "./send.ts";
 
 /** What to send, and through what. */
-export interface CheckedRequest extends Omit<OutboundRequest, "route" | "timeoutS" | "signal"> {
+export interface CheckedRequest extends Omit<OutboundRequest, "route" | "timeoutS"> {
   /** For all of it, from the name lookup to the last byte. */
   timeoutS: number;
   /** `security.egress_proxy_url`. */
@@ -26,16 +26,16 @@ export interface CheckedRequest extends Omit<OutboundRequest, "route" | "timeout
 }
 
 /** How whoever sends reaches what the operator configured. The platform's own way unless a test says otherwise. */
-export type OutboundWay = Pick<CheckedRequest, "egressProxyUrl" | "resolve" | "dial" | "ca">;
+export type OutboundWay = Pick<CheckedRequest, "egressProxyUrl" | "resolve" | "dial" | "ca" | "signal">;
 
 /**
  * Send it, and read the answer.
  *
  * @throws When the target is not allowed, nothing accepts, the answer is too long
- *   or compressed, which nobody asked for, or `timeoutS` is over.
+ *   or compressed, which nobody asked for, `timeoutS` is over, or `signal` ends it.
  */
 export async function sendChecked(request: CheckedRequest): Promise<OutboundAnswer> {
-  const { egressProxyUrl, resolve, timeoutS, dial = dialTcp, headers, ...rest } = request;
+  const { egressProxyUrl, resolve, timeoutS, dial = dialTcp, headers, signal, ...rest } = request;
   const until = performance.now() + timeoutS * 1000;
   const over = new AbortController();
   const send = async (): Promise<OutboundAnswer> => {
@@ -58,17 +58,18 @@ export async function sendChecked(request: CheckedRequest): Promise<OutboundAnsw
     }
     return answer;
   };
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => {
-      reject(new Error("timed out"));
-      over.abort();
-    }, timeoutS * 1000);
+  const ended = new Promise<never>((_resolve, reject) => {
+    over.signal.addEventListener("abort", () => reject(over.signal.reason));
   });
+  const hangUp = () => over.abort(new Error("given up"));
+  const timer = setTimeout(() => over.abort(new Error("timed out")), timeoutS * 1000);
+  signal?.addEventListener("abort", hangUp);
   try {
-    return await Promise.race([send(), deadline]);
+    signal?.throwIfAborted();
+    return await Promise.race([send(), ended]);
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", hangUp);
   }
 }
 

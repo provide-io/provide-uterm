@@ -35,8 +35,10 @@ import {
   InMemoryApprovalStore,
   InMemoryResumeStore,
   type InputMode,
+  KeystrokeTracker,
   MessageRouter,
   type OutputRules,
+  type OwnedSendFailure,
   PollingCoordinator,
   PresenceManager,
   type ResumeSession,
@@ -229,6 +231,8 @@ export class SessionHub {
   readonly approvalFlow: ApprovalFlow;
   /** What browsers type while a command of theirs waits. */
   readonly heldInput = new HeldInput(SESSION_HUB_MAX_BUFFER_CHARS);
+  /** When each browser typed. */
+  readonly keystrokes: KeystrokeTracker;
   /** The tokens browsers come back with. */
   readonly resume: ResumeTokens;
   /** Asked, in order, before a browser's message is handled here. */
@@ -257,6 +261,7 @@ export class SessionHub {
     this.#wallNow = wallNow;
     this.#sleep = options.sleep ?? realSleep;
     this.inputPolicy = options.inputPolicy;
+    this.keystrokes = new KeystrokeTracker({ now });
     this.events = new EventLog(this.registry, wallNow);
     this.approvals = new InMemoryApprovalStore({ now: wallNow });
     this.approvalFlow = new ApprovalFlow(this);
@@ -406,6 +411,21 @@ export class SessionHub {
       peer.close(code, reason);
     }
     return leaving.length;
+  }
+
+  /** Send what `peer` typed under `generation`, if that is still how things are. */
+  async sendTyped(
+    workerId: string,
+    data: string,
+    peer: BrowserPeer,
+    generation: number,
+  ): Promise<OwnedSendFailure | undefined> {
+    const message = { type: "input", data, ts: this.wallNow() };
+    const failure = await this.lease.sendOwned(workerId, message, peer, generation);
+    if (failure === undefined) {
+      this.keystrokes.record(peer);
+    }
+    return failure;
   }
 
   /** Send one frame to every browser of a worker. */

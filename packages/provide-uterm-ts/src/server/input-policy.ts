@@ -59,7 +59,8 @@ export interface WebhookInputPolicyOptions {
   ca?: string | undefined;
 }
 
-const DENY: InputDecision = { action: "deny", timeoutS: DEFAULT_APPROVAL_TIMEOUT_S };
+/** The answer to whatever cannot be read as one. */
+export const DENY: InputDecision = { action: "deny", timeoutS: DEFAULT_APPROVAL_TIMEOUT_S };
 const ACTIONS: ReadonlySet<unknown> = new Set(["allow", "deny", "hold"]);
 
 /** Every secret the server knows the look of, masked. */
@@ -71,7 +72,7 @@ function wallNow(): number {
 }
 
 /** Read the decision out of an answer. Anything but a plain one is a refusal. */
-function decisionIn(answer: Record<string, unknown>): InputDecision {
+export function decisionIn(answer: Record<string, unknown>): InputDecision {
   if (!("action" in answer)) {
     // The other form an answer may take. Only `true` is a yes.
     return answer.allow === true ? { ...DENY, action: "allow" } : DENY;

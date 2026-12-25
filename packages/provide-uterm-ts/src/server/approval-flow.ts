@@ -167,8 +167,7 @@ export class ApprovalFlow {
     generation: number,
   ): Promise<ApprovalOutcome> {
     const hub = this.#hub;
-    const message = { type: "input", data: command, ts: hub.wallNow() };
-    const refused = await hub.lease.sendOwned(workerId, message, peer, generation);
+    const refused = await hub.sendTyped(workerId, command, peer, generation);
     if (refused !== undefined) {
       hub.heldInput.free(peer);
       return { delivered: false, detail: refused };

@@ -6,7 +6,7 @@
 /** One request to a URL the operator configured: the way there, the time it has, and what counts as an answer. */
 
 import { Duplex } from "node:stream";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { OutboundWire } from "../testing/outbound-wire.ts";
 import { type CheckedRequest, clearEgressCache, sendChecked } from "./index.ts";
 
@@ -64,6 +64,18 @@ describe("a request to what the operator configured", () => {
     expect((await send({ statusOnly: true })).status).toBe(200);
     wire.answer = () => ({ headers: { "Content-Encoding": "identity" }, body: "small" });
     expect((await send()).body.toString()).toBe("small");
+  });
+
+  it("gives up as soon as it is told to", async () => {
+    const ending = new AbortController();
+    const removed = vi.spyOn(ending.signal, "removeEventListener");
+    const asked = send({ timeoutS: 5, resolve: () => new Promise(() => {}), signal: ending.signal });
+    ending.abort();
+    await expect(asked).rejects.toThrow("given up");
+    expect(removed).toHaveBeenCalledTimes(1);
+    const resolve = vi.fn(async () => ["10.0.0.1"]);
+    await expect(send({ resolve, signal: ending.signal })).rejects.toThrow("aborted");
+    expect(resolve).not.toHaveBeenCalled();
   });
 
   it("has so long for the lookup", async () => {

@@ -112,8 +112,7 @@ async function deliver(
   data: string,
   generation: number,
 ): Promise<InputOutcome> {
-  const message = { type: "input", data, ts: hub.wallNow() };
-  const failure = await hub.lease.sendOwned(workerId, message, peer, generation);
+  const failure = await hub.sendTyped(workerId, data, peer, generation);
   if (failure === "invalid_owner") {
     return "invalid_owner";
   }

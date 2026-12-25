@@ -29,7 +29,7 @@ describe("a background service", () => {
     await vi.advanceTimersByTimeAsync(9999);
     expect(run).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(20_001);
-    expect(run).toHaveBeenCalledExactlyOnceWith(app);
+    expect(run).toHaveBeenCalledExactlyOnceWith(app, expect.any(AbortSignal));
     finish[0]?.();
     await vi.advanceTimersByTimeAsync(10_000);
     expect(run).toHaveBeenCalledTimes(2);
