@@ -10,7 +10,7 @@ use serde_json::json;
 
 use super::pam::FakePam;
 use super::*;
-use crate::processgroup::tests::{nobody_is_left, FORKING};
+use crate::processgroup::tests::{forking, nobody_is_left};
 use crate::pty::connector::read_loop;
 use crate::pty::spawn::disable_echo;
 
@@ -345,7 +345,7 @@ async fn dropping_a_connector_kills_and_reaps_the_child() {
 #[tokio::test]
 async fn whoever_is_forked_during_the_kill_is_killed_too() {
     for round in 0..6 {
-        let connector = shell(&format!("echo $$; {FORKING}"));
+        let connector = shell(&format!("echo $$; {}", forking()));
         connector.start().await.unwrap();
         let screen = screen_with(&connector, "up").await;
         let group = screen.lines().next().unwrap().trim().parse().unwrap();

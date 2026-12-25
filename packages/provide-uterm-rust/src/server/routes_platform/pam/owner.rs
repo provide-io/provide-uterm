@@ -244,6 +244,33 @@ mod tests {
     }
 
     #[test]
+    fn keys_and_answers_are_read_as_in_the_reference() {
+        let corpus = super::super::tests::answers();
+        let rows = corpus["ssh_keys"].as_array().unwrap();
+        assert_eq!(rows.len(), 6);
+        for row in rows {
+            let found = fingerprints(&[row["line"].as_str().unwrap().to_owned()]);
+            let found = found.first().map(|key| &key["fingerprint"]);
+            assert_eq!(found.unwrap_or(&Value::Null), &row["fingerprint"], "{row}");
+        }
+        let rows = corpus["owner_hook"].as_array().unwrap();
+        assert_eq!(rows.len(), 21);
+        for row in rows {
+            let mut answer = row["answer"].clone();
+            answer["nonce"] = json!("n");
+            let changes = read_answer(answer.to_string().as_bytes(), "n");
+            assert_eq!(changes.is_err(), row["refused"] == true, "{row}");
+            for (name, value) in changes.iter().flatten() {
+                assert_eq!(value, &row[name], "{row}");
+            }
+            let told = |name: &str| changes.as_ref().is_ok_and(|told| told.contains_key(name));
+            for name in ["owner", "visibility"] {
+                assert_eq!(told(name), row[name].is_string(), "{row}");
+            }
+        }
+    }
+
+    #[test]
     fn answers_are_judged() {
         let read = |answer: Value| read_answer(answer.to_string().as_bytes(), "n");
         let changes = read(json!({"nonce": "n", "owner": "ada@x", "visibility": "private"}));

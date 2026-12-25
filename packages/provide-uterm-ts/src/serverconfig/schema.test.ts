@@ -128,7 +128,6 @@ describe("what a section accepts", () => {
     for (const [section, field, value] of [
       ["SecurityConfig", "mode", "relaxed"],
       ["AuthConfig", "identity_provider", "ldap"],
-      ["AuthConfig", "webhook_idp_on_failure", "allow"],
       ["ControlPlaneConfig", "backend", "postgres"],
       ["PamConfig", "mode", "record"],
     ] as const) {

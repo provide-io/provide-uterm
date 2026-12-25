@@ -229,13 +229,20 @@ var webhookProofs = map[string]func(*testing.T) proof{
 		}
 	},
 	"governance.telemetry_webhook_timeout_s": func(t *testing.T) proof {
+		e := newEndpoint(t, slowly(yes))
 		return proof{
-			given: inGovernance(document{"telemetry_webhook_url": newEndpoint(t, slowly(yes)).URL}),
+			given: inGovernance(document{"telemetry_webhook_url": e.URL}),
 			set:   inGovernance(document{"telemetry_webhook_timeout_s": 0.05}),
-			ask: func(s *provenServer) any { // it is waited for
-				begun := time.Now()
-				joined := judged(0)(s)
-				return joined == false && time.Since(begun) < 250*time.Millisecond
+			ask: func(s *provenServer) any { // the second event waits until the first is given up
+				calls := func() int {
+					e.mu.Lock()
+					defer e.mu.Unlock()
+					return len(e.seen)
+				}
+				before := calls()
+				judged(0)(s)
+				judged(0)(s)
+				return holds(200*time.Millisecond, func() bool { return calls() == before+2 })
 			},
 			answers: [2]any{false, true},
 		}

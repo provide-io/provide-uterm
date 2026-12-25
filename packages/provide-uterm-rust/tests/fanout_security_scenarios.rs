@@ -72,6 +72,15 @@ impl FanOutHub for Stage {
         self.hub.approvals()
     }
 
+    async fn output_for(
+        &self,
+        worker_id: &str,
+        output: String,
+        reader: &Principal,
+    ) -> Result<String, PolicyGateError> {
+        self.hub.output_for(worker_id, output, reader).await
+    }
+
     fn append_event(&self, worker_id: &str, event_type: &str, data: Event) {
         self.hub.append_event(worker_id, event_type, data);
     }

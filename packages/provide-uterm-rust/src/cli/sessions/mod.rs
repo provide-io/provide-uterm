@@ -46,7 +46,7 @@ use crate::hub::{SharedClock, TermHub, WorkerEmptyFn};
 use crate::recording::{self, Store};
 use crate::server::{
     RegistryError, RegistryResult, SessionAnnotation, SessionListItem, SessionRegistry,
-    SessionStatus, WatchParams,
+    SessionStatus, WatchParams, WebhookManager,
 };
 use crate::serverauth::{assert_session_egress_allowed, CachingResolver, Resolver, SystemResolver};
 use crate::serverconfig::{
@@ -97,6 +97,8 @@ pub struct SessionParts {
     pub capture_state: Option<Arc<CaptureStateStore>>,
     /// The shares of the sessions, which end with them.
     pub tunnels: Option<Arc<dyn tunnel::Store>>,
+    /// The webhooks of the sessions, which end with them.
+    pub webhooks: Option<Arc<dyn WebhookManager>>,
 }
 
 impl std::fmt::Debug for SessionParts {

@@ -11,7 +11,6 @@ use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::Response;
 use serde_json::{json, Value};
-use subtle::ConstantTimeEq as _;
 
 use super::frames::{build, WorkerFrame};
 use super::keepalive::{finish, housekeeping, Activity, Ending};
@@ -30,24 +29,16 @@ use crate::server::{
 };
 use crate::serverauth::{extract_bearer_token, AuthRequest};
 
-/// Whether the handshake carries the workers' shared token, if there is one.
-/// An authenticated user is not a worker.
-fn is_worker(hub: &TermHub, headers: &HeaderMap) -> bool {
-    let Some(expected) = hub.worker_token() else {
-        return true;
-    };
-    let request = AuthRequest::from_headers(headers, None);
-    let token = extract_bearer_token(&request).unwrap_or_default();
-    !expected.is_empty() && bool::from(token.as_bytes().ct_eq(expected.as_bytes()))
-}
-
 pub(super) async fn term(
     State(state): State<AppState>,
     WorkerId(worker_id): WorkerId,
     headers: HeaderMap,
     upgrade: WsUpgrade,
 ) -> Response {
-    let allowed = is_worker(&state.hub, &headers);
+    // An authenticated user is not a worker.
+    let request = AuthRequest::from_headers(&headers, None);
+    let token = extract_bearer_token(&request).unwrap_or_default();
+    let allowed = state.hub.admits_worker(token);
     upgrade.accept(move |sender, reader| async move {
         if allowed {
             serve(&state, worker_id, sender, reader).await;
@@ -76,11 +67,11 @@ fn message(frame: &dyn Frame) -> Event {
 
 /// A registered worker. Dropped without [`Registered::leave`], which only a
 /// panic can cause, it leaves on a task of its own.
-struct Registered {
-    hub: TermHub,
-    worker_id: String,
-    conn: WorkerConn,
-    left: bool,
+pub(super) struct Registered {
+    pub(super) hub: TermHub,
+    pub(super) worker_id: String,
+    pub(super) conn: WorkerConn,
+    pub(super) left: bool,
 }
 
 impl Registered {

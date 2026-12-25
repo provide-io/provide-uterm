@@ -20,6 +20,24 @@ _KV_PREFIX = "session:"
 KV_REFRESH_S = 60  # alarm reschedule interval for KV heartbeat (exported)
 
 
+def is_described(entry: dict[str, Any]) -> bool:
+    """Whether somebody said what a session is, and who may see it.
+
+    Whoever creates a session does. A worker that merely connects does not.
+    """
+    return bool(entry.get("visibility"))
+
+
+async def kv_text(kv: Any, key: str) -> str | None:
+    """What is stored under *key*, or ``None``.
+
+    At the edge a key that is not there gives JavaScript's ``null``, which is an
+    object of its own in Python and not ``None``. It is only falsy.
+    """
+    raw = await kv.get(key)
+    return str(raw) if raw else None
+
+
 async def update_kv_session(
     env: Any,
     worker_id: str,
@@ -33,6 +51,10 @@ async def update_kv_session(
     remove_offline: bool = True,
 ) -> None:
     """Write (or delete) this DO's session entry in the KV registry.
+
+    What the session is goes along only if *meta* is a description. A runtime
+    that did not learn what the session is must not write its assumption over
+    the entry of whoever created it.
 
     Safe to call from a DO — does nothing if the KV binding is absent (e.g.
     in unit tests or when the registry feature is not configured).
@@ -48,30 +70,36 @@ async def update_kv_session(
             logger.debug("kv delete %s failed: %s", key, exc)
         return
     existing = await _read_entry(kv, key)
+    if existing is None:
+        return
     if connected is None:
         connected = bool(existing.get("connected", False))
     m = meta or {}
     status: dict[str, Any] = {
         "session_id": worker_id,
-        "display_name": m.get("display_name") or worker_id,
-        "created_at": m.get("created_at") or 0.0,
-        "connector_type": m.get("connector_type") or "unknown",
         "lifecycle_state": "running" if connected else "stopped",
         "input_mode": input_mode,
         "connected": connected,
         "auto_start": False,
-        "tags": m.get("tags") or [],
         "recording_enabled": recording_enabled,
         "recording_available": recording_available,
-        "owner": m.get("owner"),
-        "visibility": m.get("visibility") or "public",
         "last_error": None,
         "hijacked": hijacked,
     }
+    description: dict[str, Any] = {
+        "display_name": m.get("display_name") or worker_id,
+        "created_at": m.get("created_at") or 0.0,
+        "connector_type": m.get("connector_type") or "unknown",
+        "tags": m.get("tags") or [],
+    }
+    if is_described(m):
+        status |= {**description, "owner": m.get("owner"), "visibility": m["visibility"]}
+    else:
+        status = {**description, **existing, **status}
     # Read-modify-write: merge the status fields OVER the existing entry instead
     # of blind-overwriting it. The tunnel API stores credential hashes, the
     # ``revoked`` flag, expiry, and one-time invites in this same ``session:{id}``
-    # key, and the DO's ``_ensure_credentials`` re-reads it on a 60s TTL — so a
+    # key, and the DO's ``_ensure_entry`` re-reads it on a 60s TTL — so a
     # blind ``put`` here nulled tunnel/share/control auth ~60s after every worker
     # (re)connect. Merging preserves those fields (create/revoke/rotate remain
     # authoritative); a revoked entry keeps its null hashes + ``revoked`` flag.
@@ -85,23 +113,23 @@ async def update_kv_session(
         logger.debug("kv put %s failed: %s", key, exc)
 
 
-async def _read_entry(kv: Any, key: str) -> dict[str, Any]:
-    """Return the existing KV entry as a dict, or ``{}`` if absent/unreadable.
+async def _read_entry(kv: Any, key: str) -> dict[str, Any] | None:
+    """Return the existing KV entry, ``{}`` if there is none, or ``None``.
 
     Used by :func:`update_kv_session` to merge status over the prior entry
-    without losing tunnel credential/lifecycle fields. Any failure (KV error,
-    missing key, corrupt or non-object JSON) degrades to ``{}`` so the status
-    write still proceeds.
+    without losing tunnel credential/lifecycle fields. While the registry fails
+    (``None``) nothing may be written, for those fields would be gone; the next
+    alarm writes the status. A document that is corrupt has none to lose.
     """
     try:
-        raw = await kv.get(key)
+        raw = await kv_text(kv, key)
     except Exception as exc:
-        logger.debug("kv get %s failed during merge: %s", key, exc)
-        return {}
+        logger.warning("kv get %s failed, its status is not written: %s", key, exc)
+        return None
     if raw is None:
         return {}
     try:
-        data = json.loads(str(raw))
+        data = json.loads(raw)
     except (json.JSONDecodeError, TypeError):
         return {}
     return data if isinstance(data, dict) else {}
@@ -114,11 +142,30 @@ async def get_kv_session(env: Any, worker_id: str) -> dict[str, Any] | None:
         return None
     key = f"{_KV_PREFIX}{worker_id}"
     try:
-        raw = await kv.get(key)
-        return json.loads(raw) if raw else None
+        raw = await kv_text(kv, key)
+        return json.loads(raw) if raw is not None else None
     except Exception as exc:
         logger.debug("kv get %s failed: %s", key, exc)
         return None
+
+
+async def entry_has_digest_of(env: object, session_id: str, secret: str, digests: tuple[str, ...]) -> bool:
+    """Whether a session's entry has the digest of *secret*, or cannot be read.
+
+    An entry that is there and does not have it says no. A registry that fails
+    says nothing, and the session's object goes by what it knew last.
+    """
+    from provide.uterm.tunnel.token_hash import verify_token
+
+    kv = getattr(env, "SESSION_REGISTRY", None)
+    if kv is None:
+        return False
+    try:
+        raw = await kv_text(kv, f"session:{session_id}")
+        entry: Any = json.loads(raw) if raw is not None else {}
+    except Exception:
+        return True
+    return isinstance(entry, dict) and any(verify_token(secret, str(entry.get(name) or "")) for name in digests)
 
 
 async def delete_kv_session(env: Any, worker_id: str) -> None:
@@ -156,8 +203,11 @@ _LIST_REDACT_KEYS = frozenset(
 
 
 def _public_session_row(entry: dict[str, Any]) -> dict[str, Any]:
-    """Project a KV session document to a public list/get DTO."""
-    return {k: v for k, v in entry.items() if k not in _LIST_REDACT_KEYS}
+    """Project a KV session document to a public list/get DTO.
+
+    A session that nobody described is an admin's only.
+    """
+    return {"owner": None, "visibility": "private"} | {k: v for k, v in entry.items() if k not in _LIST_REDACT_KEYS}
 
 
 async def list_kv_sessions(env: Any) -> list[dict[str, Any]]:
@@ -183,8 +233,8 @@ async def list_kv_sessions(env: Any) -> list[dict[str, Any]]:
         if not key_name:
             continue
         try:
-            raw = await kv.get(key_name)
-            if raw:
+            raw = await kv_text(kv, key_name)
+            if raw is not None:
                 entry = json.loads(raw)
                 if isinstance(entry, dict):
                     sessions.append(_public_session_row(entry))

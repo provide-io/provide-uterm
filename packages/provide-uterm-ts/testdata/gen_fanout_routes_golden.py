@@ -37,6 +37,7 @@ from dataclasses import asdict
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
@@ -44,6 +45,7 @@ from fastapi.responses import JSONResponse
 from provide.uterm.server.bridge.fanout import _routes as routes_module
 from provide.uterm.server.bridge.fanout._controller import FanOutGroupRejectedError
 from provide.uterm.server.bridge.fanout._models import FanOutGroup
+from provide.uterm.server.bridge.routes.websockets_browser import dispatch_browser_event
 
 OUT = Path(__file__).with_name("fanout_routes_golden.json")
 
@@ -187,6 +189,16 @@ async def _call(handler: Any, request: FakeRequest, **kwargs: Any) -> dict[str, 
         raw = result.body.decode() if result.body else ""
         return {"status": result.status_code, "body": json.loads(raw) if raw else None}
     return {"status": 200, "body": result}
+
+
+async def _send_over_socket(hub: Any, group_id: str, data: str) -> None:
+    """Send to a group as a browser does, by a `fanout_send` frame."""
+    state = SimpleNamespace(uterm_principal=SimpleNamespace(subject_id=PRINCIPAL))
+    app = SimpleNamespace(state=SimpleNamespace(uterm_authz=SimpleNamespace(is_admin=AsyncMock(return_value=True))))
+    browser = SimpleNamespace(state=state, app=app, send_text=AsyncMock())
+    frame = SimpleNamespace(control={"type": "fanout_send", "group_id": group_id, "data": data})
+    plenty = SimpleNamespace(allow=lambda: True)
+    await dispatch_browser_event(hub, browser, "w1", "admin", True, False, frame, plenty, plenty)  # type: ignore[arg-type]
 
 
 async def _record() -> dict[str, Any]:
@@ -346,6 +358,11 @@ async def _record() -> dict[str, Any]:
         for data in AUDITED_COMMANDS:
             await _call(send, FakeRequest(PRINCIPAL, {"data": data}), group_id="g-long")
             corpus["audit_commands"].append({"data": data, "command": audited[-1]["detail"]["command"]})
+
+        # A send over a browser's socket leaves the same record as one over HTTP.
+        audited.clear()
+        await _send_over_socket(hub, "g-long", AUDITED_COMMANDS[1])
+        corpus["audit_over_socket"] = {"data": AUDITED_COMMANDS[1], "records": list(audited)}
         corpus["_group_id"] = group_id
     finally:
         routes_module.audit_event = real_audit

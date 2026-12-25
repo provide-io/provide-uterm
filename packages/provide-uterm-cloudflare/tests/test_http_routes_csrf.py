@@ -3,11 +3,11 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 
-"""CSRF cross-site guard tests for api/http_routes (_is_cross_site + route_http).
+"""CSRF cross-site guard tests for api/http_routes (is_cross_site + route_http).
 
 The guard runs in route_http before any route handler, so these tests target
 ``/api/health`` (handled before routing, never touching the runtime) with a
-placeholder runtime — every _is_cross_site branch and the state-changing gate
+placeholder runtime — every is_cross_site branch and the state-changing gate
 are exercised without needing a full session runtime.
 """
 

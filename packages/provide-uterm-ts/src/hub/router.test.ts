@@ -296,6 +296,38 @@ describe("MessageRouter.broadcast", () => {
   });
 });
 
+describe("MessageRouter.sendEach", () => {
+  it("gives each browser its own frame, or none", async () => {
+    const [admin, operator, viewer] = [new FakeBrowser("a"), new FakeBrowser("o"), new FakeBrowser("v")];
+    const { router } = build([
+      [admin, "admin"],
+      [operator, "operator"],
+      [viewer, "viewer"],
+    ]);
+    await router.sendEach("w1", (ws, role) => (role === "viewer" ? undefined : `${role} ${(ws as FakeBrowser).id}`));
+    expect([admin.sent, operator.sent, viewer.sent]).toEqual([["admin a"], ["operator o"], []]);
+  });
+
+  it("asks about nobody where there is no worker", async () => {
+    const { router } = build();
+    await router.sendEach("gone", () => {
+      throw new Error("asked");
+    });
+  });
+
+  it.each([true, false])("takes out whoever cannot be reached: that changes the hijack is %s", async (changed) => {
+    const [dead, live] = [new FakeBrowser("d", "throw"), new FakeBrowser("l")];
+    const { hub, router } = build([
+      [dead, "admin"],
+      [live, "admin"],
+    ]);
+    hub.deadRemovalChanged = changed;
+    await router.sendEach("w1", () => "x");
+    expect(hub.removedDead).toEqual([new Set([dead])]);
+    expect(live.sent).toHaveLength(changed ? 2 : 1);
+  });
+});
+
 describe("MessageRouter.broadcastHijackState", () => {
   it("tells the holder it is theirs and everyone else it is not", async () => {
     const owner = new FakeBrowser("owner");

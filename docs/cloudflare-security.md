@@ -27,9 +27,10 @@ depth and removes the entire class of attack at the edge.
    cross-origin (no CORS), so they cannot construct the URL. This already blocks
    the headline "CSRF → keystroke RCE" vector.
 
-2. **Cross-site request guard** (`api/http_routes/_dispatch.py::_is_cross_site`).
+2. **Cross-site request guard** (`api/_cross_site.py::is_cross_site`).
    Every state-changing method (`POST`/`PUT`/`PATCH`/`DELETE`) is rejected with
-   `403 cross_site_blocked` when it looks like a cross-site *browser* request —
+   `403 cross_site_blocked`, by the Worker before any route and by a session's
+   object again, when it looks like a cross-site *browser* request —
    primary signal `Sec-Fetch-Site: cross-site` (sent by all modern browsers),
    `Origin`-vs-host as the fallback, opaque `Origin: null` treated as cross-site.
    Non-browser clients (CLI, worker, server-to-server) send neither header and
@@ -47,3 +48,36 @@ depth and removes the entire class of attack at the edge.
 These are layered: (1) protects the RCE path structurally, (2) is the general
 guard for all mutating routes, and (3) is belt-and-suspenders that also forces a
 preflight. None requires CORS handlers or anti-CSRF tokens to be added.
+
+## Operator action — sessions stored as public by mistake
+
+Until the fix "keep a session private until somebody said what it is", one miss
+or failure of the session registry was stored for good as "public, no owner".
+Such a session is open to everybody who is signed in. The Worker cannot tell
+one from a session that somebody made public on purpose, so it changes none of
+them; an admin has to look.
+
+**Find them.** They were stored without anybody's description, so they have no
+owner and the connector type `unknown`. As an admin, list the sessions and pick
+those (`UTERM_URL` is the deployment, `UTERM_JWT` an admin's token):
+
+```bash
+curl -s -H "Authorization: Bearer $UTERM_JWT" "$UTERM_URL/api/sessions" |
+  jq -r '.[] | select(.visibility == "public" and .owner == null and .connector_type == "unknown") | .session_id'
+```
+
+The list comes from the registry, and has only sessions that are known there. A
+session that is not connected at the moment can be missing from it and still be
+stored in its object, so ask each session you know of by its id as well:
+`GET /api/sessions/{id}` answers from the object.
+
+**Close them.** Make each one private that nobody made public on purpose. That
+leaves it to admins, as it has no owner:
+
+```bash
+curl -s -X PATCH -H "Authorization: Bearer $UTERM_JWT" -H "Content-Type: application/json" \
+  -d '{"visibility": "private"}' "$UTERM_URL/api/sessions/{id}"
+```
+
+A browser that is watching already keeps watching. Only
+`DELETE /api/sessions/{id}`, which ends the session for good, closes its socket.

@@ -91,6 +91,15 @@ def _wall_to_mono(wall: float) -> float:
     return wall - (time.time() - time.monotonic())
 
 
+def _owner_name(owner: str) -> str:
+    """Who holds a lease, as others may know it.
+
+    A browser holds one in the name of its resume token, and whoever has that
+    takes the browser's place.
+    """
+    return "browser" if owner.startswith("browser:") else owner
+
+
 class _SessionRuntimeIoMixin:
     """Mixin providing request helpers, broadcast, worker I/O, and alarm for SessionRuntime.
 
@@ -109,7 +118,7 @@ class _SessionRuntimeIoMixin:
         store: Any
         ctx: Any
         meta: Any
-        _meta_loaded: bool
+        _meta_stored: bool
         _deleted_at: float | None
         lifecycle_state: str
         hijack: Any
@@ -169,7 +178,7 @@ class _SessionRuntimeIoMixin:
                             {
                                 "type": "control",
                                 "action": "pause",
-                                "owner": active.owner,
+                                "owner": _owner_name(active.owner),
                                 "lease_s": remaining_s,
                                 "ts": time.time(),
                             },
@@ -260,8 +269,7 @@ class _SessionRuntimeIoMixin:
         saved_meta = self.store.load_session_meta(self.worker_id)
         if saved_meta is not None:
             self.meta = saved_meta
-            self._meta_loaded = True
-        self._record_runtime_activation()
+            self._meta_stored = True
         row = self.store.load_session(self.worker_id)
         if row is None:
             return
@@ -406,7 +414,13 @@ class _SessionRuntimeIoMixin:
             else:
                 return True
         return await self._send_worker_frame(
-            {"type": "control", "action": action, "owner": owner, "lease_s": lease_s, "ts": time.time()},
+            {
+                "type": "control",
+                "action": action,
+                "owner": _owner_name(owner),
+                "lease_s": lease_s,
+                "ts": time.time(),
+            },
         )
 
     async def push_worker_input(self, data: str) -> bool:
@@ -601,7 +615,7 @@ class _SessionRuntimeIoMixin:
             # test_alarm_reschedules_when_lease_still_valid drive it false). Same
             # quirk already pragma'd in the server's router_broadcast.py.
             if session is not None and session.lease_expires_at <= mono_now:  # pragma: no branch
-                logger.info("alarm: auto-releasing expired lease owner=%s", session.owner)
+                logger.info("alarm: auto-releasing expired lease owner=%s", _owner_name(session.owner))
                 self.hijack.release(session.hijack_id)
                 self.clear_lease()
                 with contextlib.suppress(Exception):

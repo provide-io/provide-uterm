@@ -16,23 +16,6 @@ import (
 func ptrStr(s string) *string { return &s }
 func ptrInt(i int) *int       { return &i }
 
-func TestPyStrRepr(t *testing.T) {
-	cases := map[string]string{
-		"":          "''",
-		"../etc":    "'../etc'",
-		"a/b":       "'a/b'",
-		"a'b":       `"a'b"`, // contains ' but no " -> double-quoted
-		"a'\"b":     `'a\'"b'`,
-		"tab\there": `'tab\there'`,
-		"nl\n":      `'nl\n'`,
-	}
-	for in, want := range cases {
-		if got := pyStrRepr(in); got != want {
-			t.Errorf("pyStrRepr(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 func TestCheckSafeIDMessages(t *testing.T) {
 	if err := checkSafeID("good.id-1", "worker_id"); err != nil {
 		t.Fatalf("valid id rejected: %v", err)

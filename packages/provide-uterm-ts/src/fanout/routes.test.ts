@@ -541,6 +541,9 @@ describe("the audit trail", () => {
       registry: { getDefinition: async () => undefined },
       authz: { isAdmin: async () => true, canReadSession: async () => true },
     });
-    expect((await routes.createGroup(request(PRINCIPAL, {}))).status).toBe(200);
+    const { status, body } = await routes.createGroup(request(PRINCIPAL, {}));
+    expect(status).toBe(200);
+    // An id nobody can guess, as `uuid4().hex` is: its version and variant say so.
+    expect((body as { group_id: string }).group_id).toMatch(/^[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}$/);
   });
 });

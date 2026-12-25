@@ -224,7 +224,10 @@ func (d *DeckMuxPresence) handlePresenceUpdate(workerID string, store *PresenceS
 }
 
 func (d *DeckMuxPresence) handleQueuedInput(workerID string, store *PresenceStore, userID string, msg map[string]any) error {
-	rawKeys, _ := msg["keys"].(string)
+	rawKeys, isText := msg["keys"].(string)
+	if _, given := msg["keys"]; given && !isText {
+		return nil
+	}
 	tm := d.GetTransferManager(workerID, nil)
 	display := tm.QueueKeystroke(userID, rawKeys)
 	// queued_keys is a known, non-validated field, so this update cannot error;

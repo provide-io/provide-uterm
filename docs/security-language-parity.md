@@ -1,6 +1,6 @@
 # Security surface parity — Python / Go / C# / Rust / Cloudflare / TypeScript
 
-Last updated: 2026-12-24.
+Last updated: 2026-12-25.
 
 This matrix is the **authoritative product-scope statement** for security
 controls that are not automatically identical across languages. Wire
@@ -11,8 +11,9 @@ human-relay, and fan-out authorization/governance**.
 **Label vocabulary** — `served`, `unserved`, `unsupported`, `partial`, `N/A`
 and the `Y`/`N` qualifiers are defined once in
 [`docs/parity-labels.md`](./parity-labels.md). The served server backends are
-Python (FastAPI), Go, C#, Rust, and Cloudflare; TypeScript is a `partial` port and
-is `unserved` for every server surface below.
+Python (FastAPI), Go, C#, Rust, and Cloudflare; the TypeScript server is
+`partial`: it serves sessions and their terminals, and is named below where it
+serves a control.
 
 | Surface | Python FastAPI | Cloudflare Worker | Go | C# | Rust | Notes |
 |---|:---:|:---:|:---:|:---:|:---:|---|
@@ -27,8 +28,10 @@ is `unserved` for every server surface below.
 | GUI inject principal-bound (`acquired_by`) | Y | N/A | Y | Y | Y | Cross-language |
 | Hijack `pending` blocks WS acquire | Y | N/A (REST hijack) | Y | Y | Y | Cross-language |
 
-TypeScript has no column in this table: its `partial` Node server binds no
-WebSocket and serves few of these controls. A setting for a protection it does
+TypeScript has no column in this table, because its server has few of these
+surfaces: it authenticates with `dev_token` and `jwt` (HS256), applies the local
+role rules on every route and WebSocket, and lets a pending hijack block the
+next one. A setting for a protection it does
 not implement stops it at startup, rather than being ignored; the
 [package README](../packages/provide-uterm-ts/README.md#settings) lists them.
 
@@ -68,10 +71,11 @@ approved command is judged once more when it is released, and refused if the
 policy denies it by then. Keys sent with REST `hijack send` are judged like a
 browser's.
 
-The TypeScript Node server asks that webhook too, for the one way to type that it
-serves: REST `hijack send`. A denied command is a 403 and a held one a 202, and
+The TypeScript server asks that webhook too, for keys from a browser and from
+REST `hijack send`. A denied command is a 403 there and a held one a 202, and
 the answer must be signed when a secret is set
-(`packages/provide-uterm-ts/src/server/rest-input.test.ts`). It serves the routes
+(`packages/provide-uterm-ts/src/server/rest-input.test.ts`,
+`packages/provide-uterm-ts/src/server/session-lifecycle-scenarios.test.ts`). It serves the routes
 that list and decide held commands
 (`packages/provide-uterm-ts/src/server/approval-routes.test.ts`); as in Python,
 nobody approves a command of their own.
@@ -115,22 +119,22 @@ is not a synthetic skipped result. Label definitions:
 
 | Scenario | Python | Go | C# | Rust | Cloudflare | TypeScript |
 |---|:---:|:---:|:---:|:---:|:---:|:---:|
-| Fragmented browser WebSocket message | served | served | served | served | served | unserved |
-| Fragmented worker WebSocket message | served | served | served | served | served | unserved |
+| Fragmented browser WebSocket message | served | served | served | served | served | served |
+| Fragmented worker WebSocket message | served | served | served | served | served | served |
 | Fragmented tunnel WebSocket message | served | served | served | served | unserved | unserved |
-| Browser quota rejection, rollback, recovery | served | served | served | served | unsupported (501) | unserved |
-| Signed governance allow | served | served | served | served | unsupported (501) | unserved |
-| Signed governance deny | served | served | served | served | unsupported (501) | unserved |
-| Signed governance unavailable, fail closed | served | served | served | served | unsupported (501) | unserved |
-| Resume current owner and reject replay | served | served | served | served | served | unserved |
-| Reject stale owner after competing acquisition | served | served | served | served | served | unserved |
-| Reject non-owner browser step | served | served | served | served | served | unserved |
+| Browser quota rejection, rollback, recovery | served | served | served | served | unsupported (501) | served |
+| Signed governance allow | served | served | served | served | unsupported (501) | served |
+| Signed governance deny | served | served | served | served | unsupported (501) | served |
+| Signed governance unavailable, fail closed | served | served | served | served | unsupported (501) | served |
+| Resume current owner and reject replay | served | served | served | served | served | served |
+| Reject stale owner after competing acquisition | served | served | served | served | served | served |
+| Reject non-owner browser step | served | served | served | served | served | served |
 | Refuse an approval whose time is up | served | served | served | served | unserved | served |
 
 The source of truth is `spec/session_lifecycle_security_scenarios.json`, executed
 by `scripts/run_session_lifecycle_security_scenarios.py`. Served cells must emit
-normalized observations from native handlers. The `partial` TypeScript Node
-server binds no WebSocket, so every cell about one is `unserved`; its adapter,
+normalized observations from native handlers. The TypeScript server has no
+tunnel route, so that cell is `unserved`; its adapter,
 `src/server/session-lifecycle-scenarios.test.ts`, also checks that no route of
 an `unserved` cell answers. Cloudflare does not silently simulate per-principal quotas or
 signed governance.

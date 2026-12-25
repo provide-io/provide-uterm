@@ -168,6 +168,148 @@
       "agent_id": null
     }
   ],
+  "starts": [
+    {
+      "name": "this machine",
+      "host": "127.0.0.1",
+      "token": null,
+      "allow_unauthenticated": null,
+      "start": "open"
+    },
+    {
+      "name": "this machine by name",
+      "host": "localhost",
+      "token": null,
+      "allow_unauthenticated": null,
+      "start": "open"
+    },
+    {
+      "name": "this machine by name in capitals",
+      "host": " LOCALHOST ",
+      "token": null,
+      "allow_unauthenticated": null,
+      "start": "open"
+    },
+    {
+      "name": "this machine over IPv6",
+      "host": "::1",
+      "token": null,
+      "allow_unauthenticated": null,
+      "start": "open"
+    },
+    {
+      "name": "another address of this machine",
+      "host": "127.0.0.2",
+      "token": null,
+      "allow_unauthenticated": null,
+      "start": "refused"
+    },
+    {
+      "name": "every address",
+      "host": "0.0.0.0",
+      "token": null,
+      "allow_unauthenticated": null,
+      "start": "refused"
+    },
+    {
+      "name": "every address over IPv6",
+      "host": "::",
+      "token": null,
+      "allow_unauthenticated": null,
+      "start": "refused"
+    },
+    {
+      "name": "no address",
+      "host": "",
+      "token": null,
+      "allow_unauthenticated": null,
+      "start": "refused"
+    },
+    {
+      "name": "an address of the network",
+      "host": "192.0.2.1",
+      "token": null,
+      "allow_unauthenticated": null,
+      "start": "refused"
+    },
+    {
+      "name": "a name of the network",
+      "host": "manager.example",
+      "token": null,
+      "allow_unauthenticated": null,
+      "start": "refused"
+    },
+    {
+      "name": "a name that begins like this machine",
+      "host": "localhost.example",
+      "token": null,
+      "allow_unauthenticated": null,
+      "start": "refused"
+    },
+    {
+      "name": "every address, with a token",
+      "host": "0.0.0.0",
+      "token": "operator-token",
+      "allow_unauthenticated": null,
+      "start": "authenticated"
+    },
+    {
+      "name": "every address, with a token of spaces",
+      "host": "0.0.0.0",
+      "token": "  ",
+      "allow_unauthenticated": null,
+      "start": "refused"
+    },
+    {
+      "name": "this machine, with a token",
+      "host": "127.0.0.1",
+      "token": "operator-token",
+      "allow_unauthenticated": null,
+      "start": "authenticated"
+    },
+    {
+      "name": "every address, opted out",
+      "host": "0.0.0.0",
+      "token": null,
+      "allow_unauthenticated": "1",
+      "start": "open"
+    },
+    {
+      "name": "every address, opted out in words",
+      "host": "0.0.0.0",
+      "token": null,
+      "allow_unauthenticated": " YES ",
+      "start": "open"
+    },
+    {
+      "name": "every address, opted out with true",
+      "host": "0.0.0.0",
+      "token": null,
+      "allow_unauthenticated": "true",
+      "start": "open"
+    },
+    {
+      "name": "every address, not opted out",
+      "host": "0.0.0.0",
+      "token": null,
+      "allow_unauthenticated": "0",
+      "start": "refused"
+    },
+    {
+      "name": "every address, opted out with a word that is none",
+      "host": "0.0.0.0",
+      "token": null,
+      "allow_unauthenticated": "on",
+      "start": "refused"
+    },
+    {
+      "name": "every address, a token and opted out",
+      "host": "0.0.0.0",
+      "token": "operator-token",
+      "allow_unauthenticated": "1",
+      "start": "authenticated"
+    }
+  ],
   "authorized": [
     {
       "enforce_per_agent": false,

@@ -327,3 +327,13 @@ func TestLoadResolvesRelativeRecordingPath(t *testing.T) {
 		t.Errorf("recording dir = %q, want %q", c.Recording.Directory, want)
 	}
 }
+
+// A page's path begins with app_path, and with nothing where that is the root.
+func TestPagesPrefix(t *testing.T) {
+	for appPath, want := range map[string]string{"/": "", "/app": "/app", "tools/a.b/": "/tools/a.b", "//": "", "": "/app"} {
+		cfg, err := ConfigFromMapping(map[string]any{"ui": map[string]any{"app_path": appPath}})
+		if err != nil || cfg.UI.PagesPrefix() != want {
+			t.Errorf("app_path %q: %q, %v; want %q", appPath, cfg.UI.PagesPrefix(), err, want)
+		}
+	}
+}

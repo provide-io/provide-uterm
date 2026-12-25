@@ -312,7 +312,7 @@ func (s *Server) handleShareConsumer(w http.ResponseWriter, r *http.Request) {
 	if invite != nil && invite.Role == tunnel.RoleOperator {
 		page = "operator"
 	}
-	target := s.cfg.UI.AppPath + "/" + page + "/" + sessionID
+	target := s.cfg.UI.PagesPrefix() + "/" + page + "/" + sessionID
 	if invite != nil {
 		// The Secure flag comes from static config, never from a spoofable
 		// forwarded-proto header, so an untrusted peer cannot flip it.

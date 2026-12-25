@@ -8,12 +8,17 @@ package server
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
@@ -41,12 +46,14 @@ func TestTelemetryWebhookIsToldWhatHappened(t *testing.T) {
 	who := "alice"
 	ended, end := context.WithCancel(context.Background())
 	end()
-	if err := telemetryWebhookAt(endpoint.URL, quietLogger()).Emit(ended, hub.TelemetryEvent{
+	webhook := telemetryWebhookAt(endpoint.URL, quietLogger())
+	if err := webhook.Emit(ended, hub.TelemetryEvent{
 		EventType: "hijack.acquired", WorkerID: "w1", Principal: &who,
 		Metadata: map[string]any{"lease_s": 30}, Timestamp: 1700000000.5,
 	}); err != nil {
 		t.Fatal(err)
 	}
+	webhook.Drain()
 	asked := endpoint.signedRequests()
 	if len(asked) != 1 {
 		t.Fatalf("told %q", asked)
@@ -68,15 +75,125 @@ func TestTelemetryThatCannotBeSent(t *testing.T) {
 	var log bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	url := strings.Replace(gone.URL, "http://", "http://fleet:hunter2@", 1) + "/?key=hunter2" // pragma: allowlist secret
-	webhook := telemetryWebhookAt(url, logger)
 	for _, metadata := range []map[string]any{nil, {"k": func() {}}} {
+		webhook := telemetryWebhookAt(url, logger)
 		if err := webhook.Emit(context.Background(), hub.TelemetryEvent{Metadata: metadata}); err != nil {
 			t.Error(err)
 		}
+		webhook.Drain()
 	}
 	if said := log.String(); strings.Count(said, "telemetry_sink_error") != 2 || strings.Contains(said, "hunter2") {
 		t.Errorf("logged %s", said)
 	}
+}
+
+// slowEndpoint answers a request each time it is told to, and keeps the workers
+// it was told about.
+type slowEndpoint struct {
+	*httptest.Server
+	answer  chan struct{}
+	mu      sync.Mutex
+	workers []string
+}
+
+func newSlowEndpoint(t *testing.T) *slowEndpoint {
+	t.Helper()
+	e := &slowEndpoint{answer: make(chan struct{})}
+	e.Server = httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		var event struct {
+			WorkerID string `json:"worker_id"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&event)
+		e.mu.Lock()
+		e.workers = append(e.workers, event.WorkerID)
+		e.mu.Unlock()
+		select {
+		case <-e.answer:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(e.Close)
+	return e
+}
+
+func (e *slowEndpoint) told() []string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return slices.Clone(e.workers)
+}
+
+// Whatever the endpoint does, nobody waits for it, and it is told of one event
+// after the other. Past the most that may wait, events are lost, which is said
+// once each time.
+func TestTelemetryHoldsNobodyUp(t *testing.T) {
+	endpoint := newSlowEndpoint(t)
+	var log bytes.Buffer
+	webhook := telemetryWebhookAt(endpoint.URL, slog.New(slog.NewTextHandler(&log, nil)))
+	next := 0
+	emit := func(times int) {
+		for range times {
+			_ = webhook.Emit(context.Background(), hub.TelemetryEvent{WorkerID: strconv.Itoa(next)})
+			next++
+		}
+	}
+	tells := func(count int) {
+		t.Helper()
+		for deadline := time.Now().Add(5 * time.Second); len(endpoint.told()) < count; time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("told of %d events, want %d", len(endpoint.told()), count)
+			}
+		}
+	}
+	emit(1)
+	tells(1) // the first is on its way, and does not wait any more
+	emit(maxQueuedEvents)
+	if said := log.String(); said != "" {
+		t.Errorf("logged %s", said)
+	}
+	emit(3)
+	if said := strings.Count(log.String(), "telemetry_events_dropped"); said != 1 {
+		t.Errorf("said %d times that events were lost", said)
+	}
+	endpoint.answer <- struct{}{}
+	tells(2)
+	emit(3) // one fits again
+	if said := strings.Count(log.String(), "telemetry_events_dropped"); said != 2 {
+		t.Errorf("said %d times that events were lost", said)
+	}
+	close(endpoint.answer)
+	tells(maxQueuedEvents + 2)
+	emit(1) // after an empty queue as before it
+	webhook.Drain()
+	want := []string{}
+	for i := range maxQueuedEvents + 1 {
+		want = append(want, strconv.Itoa(i))
+	}
+	want = append(want, strconv.Itoa(maxQueuedEvents+4), strconv.Itoa(next-1))
+	if told := endpoint.told(); !slices.Equal(told, want) {
+		t.Errorf("told of %d events, the last ones %v", len(told), told[max(0, len(told)-3):])
+	}
+}
+
+// Shutting down waits for the endpoint no longer than its timeout.
+func TestTelemetryIsDrainedForAWhile(t *testing.T) {
+	endpoint := newSlowEndpoint(t)
+	var log bytes.Buffer
+	webhook := telemetryWebhookAt(endpoint.URL, slog.New(slog.NewTextHandler(&log, nil)))
+	webhook.Drain() // of nothing
+	webhook = telemetryWebhookAt(endpoint.URL, webhook.logger)
+	webhook.webhook.TimeoutS = 0.05 // of the drain alone: the request has the two seconds
+	for range 3 {
+		_ = webhook.Emit(context.Background(), hub.TelemetryEvent{})
+	}
+	begun := time.Now()
+	webhook.Drain()
+	if took := time.Since(begun); took < 50*time.Millisecond || took > time.Second {
+		t.Errorf("it took %v", took)
+	}
+	if said := log.String(); strings.Count(said, "telemetry_webhook_drain_timed_out") != 1 || len(endpoint.told()) > 1 {
+		t.Errorf("told of %d, logged %s", len(endpoint.told()), said)
+	}
+	(*TelemetryWebhook)(nil).Drain()
 }
 
 // eventSink keeps the events that the hub emits.

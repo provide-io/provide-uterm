@@ -63,7 +63,6 @@ export const SERVER_CONFIG_DEFAULTS: ServerConfigDocument = deepFreeze({
     upstream_proxy_secret: null,
     webhook_idp_forward_cookies: [],
     webhook_idp_forward_headers: [],
-    webhook_idp_on_failure: "deny",
     webhook_idp_require_response_nonce: false,
     webhook_idp_require_signed_response: true,
     webhook_idp_secret: null,

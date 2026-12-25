@@ -125,7 +125,7 @@ pub struct ManagerConfig {
 
     /// Webhook that decides whether a spawn may proceed; empty disables it.
     pub spawn_policy_webhook_url: String,
-    /// Key the webhook request is signed with.
+    /// Key the webhook request and its answer are signed with.
     pub spawn_policy_webhook_secret: String,
     /// Seconds the webhook has to answer; `0` means the default.
     pub spawn_policy_webhook_timeout_s: f64,

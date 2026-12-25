@@ -11,6 +11,7 @@ import json
 from contextlib import nullcontext
 from types import SimpleNamespace
 
+from cf_reader_double import Reader
 from provide.uterm.cloudflare.api.http_routes import route_http
 from provide.uterm.cloudflare.api.http_routes._shared import (
     _wait_for_analysis,
@@ -30,7 +31,7 @@ class _Req:
         return self
 
 
-class _Runtime:
+class _Runtime(Reader):
     def __init__(
         self,
         *,
@@ -62,6 +63,9 @@ class _Runtime:
 
     def input_delivery_guard(self):
         return nullcontext()
+
+    async def resolve_principal(self, _request: object) -> tuple[None, None]:
+        return None, None
 
     async def browser_role_for_request(self, request: object) -> str:
         return self._role

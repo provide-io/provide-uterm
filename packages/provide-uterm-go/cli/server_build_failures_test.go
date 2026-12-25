@@ -24,15 +24,11 @@ func buildFailureConfig() *serverconfig.UtermServerConfig {
 }
 
 // TestBuildServerRejectsUnbuildableAuthenticator drives the authenticator
-// construction failure: a webhook IdP configured with an on_failure mode the
-// provider refuses. The build must surface that rather than starting a server
+// construction failure: a webhook IdP without a URL. The build must surface that rather than starting a server
 // with no working identity provider.
 func TestBuildServerRejectsUnbuildableAuthenticator(t *testing.T) {
 	cfg := buildFailureConfig()
-	url := "https://idp.invalid/verify"
 	cfg.Auth.IdentityProvider = "webhook"
-	cfg.Auth.WebhookIDPURL = &url
-	cfg.Auth.WebhookIDPOnFailure = "sometimes"
 
 	bundle, err := buildServerFromConfig(context.Background(), cfg, "")
 	if err == nil {
@@ -41,7 +37,7 @@ func TestBuildServerRejectsUnbuildableAuthenticator(t *testing.T) {
 	if bundle != nil {
 		t.Fatal("no bundle may be returned for a failed build")
 	}
-	if !strings.Contains(err.Error(), "on_failure") {
+	if !strings.Contains(err.Error(), "auth.webhook_idp_url") {
 		t.Fatalf("error = %v", err)
 	}
 }

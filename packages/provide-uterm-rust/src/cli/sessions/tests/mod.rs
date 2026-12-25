@@ -22,7 +22,7 @@ use super::*;
 use crate::connectors::OutputEvent;
 use crate::hub::{Clock as _, ManualClock, TermHubConfig};
 use crate::recording::InMemoryStore;
-use crate::server::{ServerCore, SessionLifecycle};
+use crate::server::{ServerCore, SessionLifecycle, WebhookOptions, WebhookRegistry};
 use crate::session::Snapshot;
 use crate::termsession::TransportSession;
 
@@ -197,6 +197,7 @@ struct Rig {
     hub: TermHub,
     store: Arc<InMemoryStore>,
     clock: Arc<ManualClock>,
+    webhooks: Arc<WebhookRegistry>,
 }
 
 /// What a test sets up differently.
@@ -220,6 +221,11 @@ fn rig_with(config: &UtermServerConfig, setup: Setup) -> Rig {
     )
     .expect("a hub");
     let store = Arc::new(InMemoryStore::new());
+    let webhooks = WebhookOptions {
+        allow_loopback: true,
+        ..WebhookOptions::default()
+    };
+    let webhooks = Arc::new(WebhookRegistry::new(core.hub.clone(), webhooks));
     let parts = SessionParts {
         hub: core.hub.clone(),
         clock: setup
@@ -229,6 +235,7 @@ fn rig_with(config: &UtermServerConfig, setup: Setup) -> Rig {
         detector: None,
         capture_state: setup.capture_state,
         tunnels: setup.tunnels,
+        webhooks: Some(Arc::<WebhookRegistry>::clone(&webhooks)),
     };
     let build = setup.build.unwrap_or_else(|| {
         Arc::new(|definition, settings| {
@@ -244,6 +251,7 @@ fn rig_with(config: &UtermServerConfig, setup: Setup) -> Rig {
         hub: core.hub,
         store,
         clock,
+        webhooks,
     }
 }
 

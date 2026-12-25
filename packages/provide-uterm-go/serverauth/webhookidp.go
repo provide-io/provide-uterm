@@ -28,8 +28,7 @@ import (
 type WebhookIDPOptions struct {
 	Secret                string
 	TimeoutS              float64
-	OnFailure             string // "deny" (default) | "viewer"
-	RequireSignedResponse *bool  // nil = default true
+	RequireSignedResponse *bool // nil = default true
 	ForwardHeaders        Set
 	ForwardCookies        Set
 	RequireResponseNonce  bool
@@ -46,7 +45,6 @@ type WebhookIdentityProvider struct {
 	URL                   string
 	Secret                string
 	TimeoutS              float64
-	OnFailure             string
 	RequireSignedResponse bool
 	ForwardHeaders        Set
 	ForwardCookies        Set
@@ -60,16 +58,8 @@ type WebhookIdentityProvider struct {
 	logger    *slog.Logger
 }
 
-// NewWebhookIdentityProvider ports the __init__, including the on_failure
-// validation (must be "deny" or "viewer").
-func NewWebhookIdentityProvider(url string, opts WebhookIDPOptions) (*WebhookIdentityProvider, error) {
-	onFailure := opts.OnFailure
-	if onFailure == "" {
-		onFailure = "deny"
-	}
-	if onFailure != "deny" && onFailure != "viewer" {
-		return nil, fmt.Errorf("on_failure must be 'deny' or 'viewer'; got %q", onFailure)
-	}
+// NewWebhookIdentityProvider ports the __init__.
+func NewWebhookIdentityProvider(url string, opts WebhookIDPOptions) *WebhookIdentityProvider {
 	requireSigned := true
 	if opts.RequireSignedResponse != nil {
 		requireSigned = *opts.RequireSignedResponse
@@ -90,7 +80,6 @@ func NewWebhookIdentityProvider(url string, opts WebhookIDPOptions) (*WebhookIde
 		URL:                   url,
 		Secret:                opts.Secret,
 		TimeoutS:              timeout,
-		OnFailure:             onFailure,
 		RequireSignedResponse: requireSigned,
 		ForwardHeaders:        forwardHeaders,
 		ForwardCookies:        forwardCookies,
@@ -103,7 +92,7 @@ func NewWebhookIdentityProvider(url string, opts WebhookIDPOptions) (*WebhookIde
 		nonceGen:  func() string { return tokenURLSafe(16) },
 		auditHook: opts.AuditHook,
 		logger:    ptel.GetLogger(context.Background(), "provide.uterm.server.auth_webhook"),
-	}, nil
+	}
 }
 
 type webhookRequestPayload struct {
@@ -115,20 +104,16 @@ type webhookRequestPayload struct {
 
 // Authenticate ports resolve_principal: delegate identity resolution to the
 // external webhook, verifying the response signature, replay window, and nonce
-// binding; fail closed (deny → nil) unless on_failure="viewer".
+// binding. Whoever it does not vouch for is nobody, also when it fails.
 func (w *WebhookIdentityProvider) Authenticate(ctx context.Context, req *Request) (*Principal, error) {
 	principal, err := w.resolve(ctx, req)
 	if err == nil {
 		return principal, nil
 	}
 	shown, said := egress.DisplayURL(w.URL), egress.ErrorText(err)
-	w.logger.Warn("webhook_auth_failed", "url", shown, "error", said, "on_failure", w.OnFailure)
+	w.logger.Warn("webhook_auth_failed", "url", shown, "error", said)
 	if w.auditHook != nil {
-		w.auditHook("auth.webhook_idp_failure",
-			map[string]any{"url": shown, "on_failure": w.OnFailure, "error": said})
-	}
-	if w.OnFailure == "viewer" {
-		return &Principal{SubjectID: "anonymous", Roles: NewSet("viewer"), Scopes: NewSet(), Claims: map[string]any{}}, nil
+		w.auditHook("auth.webhook_idp_failure", map[string]any{"url": shown, "error": said})
 	}
 	return nil, nil
 }

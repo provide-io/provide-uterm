@@ -11,7 +11,7 @@ use super::super::{build, PtyTransport};
 use super::*;
 use crate::processgroup::{
     self,
-    tests::{nobody_is_left, FORKING},
+    tests::{forking, nobody_is_left},
 };
 use crate::transports::CloseInitiator;
 
@@ -184,7 +184,7 @@ async fn a_dropped_transport_takes_its_children_along() {
 #[tokio::test]
 async fn whoever_is_forked_during_the_kill_is_killed_too() {
     for round in 0..6 {
-        let transport = running(&["/bin/sh", "-c", FORKING]).await;
+        let transport = running(&["/bin/sh", "-c", &forking()]).await;
         read_until(&transport, "up", 64).await;
         let group = pid(&transport);
         if round % 2 == 0 {

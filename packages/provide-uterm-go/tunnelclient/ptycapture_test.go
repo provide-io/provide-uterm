@@ -182,3 +182,17 @@ func TestTtyProxyRawModeOnRealPty(t *testing.T) {
 		t.Fatal("proxy should be inactive after Close")
 	}
 }
+
+// macOS gives a program that ends 0.6 s for its output to be read, then may drop
+// it, unless somebody else has the terminal open as well.
+func TestNothingIsLostWhileTheClientIsBusy(t *testing.T) {
+	sp, err := SpawnPTY([]string{"echo", "hi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = sp.Close() }()
+	time.Sleep(time.Second)
+	if got, _ := io.ReadAll(sp); string(got) != "hi\r\n" {
+		t.Errorf("read %q", got)
+	}
+}

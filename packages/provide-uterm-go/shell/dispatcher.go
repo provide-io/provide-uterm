@@ -7,23 +7,27 @@ package shell
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"sort"
 	"strings"
 
+	ptel "github.com/provide-io/provide-telemetry/go"
+
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/render"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
 // CommandDispatcher parses and dispatches ushell command lines. Port of
 // commands/dispatcher.py:CommandDispatcher.
 type CommandDispatcher struct {
 	ctx         *Context
-	client      *http.Client
+	web         http.RoundTripper
 	renderImage imageRenderer
 }
 
 // NewCommandDispatcher builds a dispatcher over ctx (nil is treated as an empty
-// context). It uses http.DefaultClient for fetch/cast/render and the render
+// context). It uses http.DefaultTransport for fetch/cast/render and the render
 // package's image decoder; both are overridable in tests within the package.
 func NewCommandDispatcher(ctx *Context) *CommandDispatcher {
 	if ctx == nil {
@@ -31,14 +35,14 @@ func NewCommandDispatcher(ctx *Context) *CommandDispatcher {
 	}
 	return &CommandDispatcher{
 		ctx:         ctx,
-		client:      http.DefaultClient,
+		web:         http.DefaultTransport,
 		renderImage: render.ImageToANSIFrames,
 	}
 }
 
 // Dispatch processes a completed line and returns the command Result. Port of
 // CommandDispatcher.dispatch.
-func (d *CommandDispatcher) Dispatch(ctx context.Context, line string) Result {
+func (d *CommandDispatcher) Dispatch(ctx context.Context, line string) (result Result) {
 	line = pyStrip(line)
 	// Ctrl+C — already echoed; just re-show the prompt.
 	if line == "" || line == "\x03" {
@@ -52,6 +56,16 @@ func (d *CommandDispatcher) Dispatch(ctx context.Context, line string) Result {
 		arg = pyStrip(parts[1])
 	}
 
+	// A fault in a command must not reach the session, which it would end, and the
+	// server with it.
+	defer func() {
+		if fault := recover(); fault != nil {
+			ptel.GetLogger(ctx, "provide.uterm.shell").Warn(
+				"ushell_command_failed", "command", cmd, "error", fmt.Sprintf("%T", fault))
+			result = textResult(ErrorMsg(fmt.Sprintf("%s failed: %v", cmd, fault)) + Prompt)
+		}
+	}()
+
 	switch cmd {
 	case "exit", "quit", "\x04":
 		return textResult(InfoMsg("Goodbye.\r\n") + Prompt)
@@ -60,7 +74,7 @@ func (d *CommandDispatcher) Dispatch(ctx context.Context, line string) Result {
 		if arg != "" {
 			detail, found := commandHelp[strings.ToLower(arg)]
 			if !found {
-				return textResult(ErrorMsg("no help for '"+arg+"'") + Prompt)
+				return textResult(ErrorMsg("no help for "+screen.PyStrRepr(arg)) + Prompt)
 			}
 			return textResult(detail + Prompt)
 		}
@@ -86,7 +100,7 @@ func (d *CommandDispatcher) Dispatch(ctx context.Context, line string) Result {
 		return cmdKV(ctx, d.ctx, arg)
 
 	case "fetch":
-		return cmdFetch(ctx, d.client, arg)
+		return cmdFetch(ctx, d.web, arg)
 
 	case "storage":
 		return cmdStorage(ctx, d.ctx, arg)
@@ -95,13 +109,13 @@ func (d *CommandDispatcher) Dispatch(ctx context.Context, line string) Result {
 		return d.cmdEnv()
 
 	case "render":
-		return cmdRender(ctx, d.client, d.renderImage, arg)
+		return cmdRender(ctx, d.web, d.renderImage, arg)
 
 	case "cast":
-		return cmdCast(ctx, d.client, arg)
+		return cmdCast(ctx, d.web, arg)
 	}
 
-	return textResult(ErrorMsg("unknown command: '"+cmd+"' — type "+Bold+"help"+Reset) + Prompt)
+	return textResult(ErrorMsg("unknown command: "+screen.PyStrRepr(cmd)+" — type "+Bold+"help"+Reset) + Prompt)
 }
 
 // cmdEnv shows available context keys (or env attributes). Port of

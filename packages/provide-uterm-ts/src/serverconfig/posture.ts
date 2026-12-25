@@ -86,11 +86,6 @@ export function computeSecurityPosture(config: PostureConfig): SecurityPosture {
     }
   }
 
-  if (text(config.auth.webhook_idp_on_failure, "deny") === "viewer") {
-    devOptOuts.push("auth.webhook_idp_on_failure=viewer");
-    warnings.push("anonymous-viewer IDP fallback is enabled (webhook_idp_on_failure=viewer)");
-  }
-
   const identityProvider = text(config.auth.identity_provider, "local");
   const requireSignedResponse = config.auth.webhook_idp_require_signed_response !== false;
   if (identityProvider === "webhook" && !requireSignedResponse) {

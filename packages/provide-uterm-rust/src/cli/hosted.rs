@@ -234,6 +234,9 @@ impl HostedServer {
             .map_err(failed)?
             .map(Arc::new);
         let tunnels = Arc::new(MemStore::new());
+        let shares = Arc::<MemStore>::clone(&tunnels);
+        let webhooks = WebhookOptions::for_server(&config, &core, shares);
+        let webhooks = Arc::new(WebhookRegistry::new(core.hub.clone(), webhooks));
         let sessions = HostedSessions::new(
             &config,
             SessionParts {
@@ -243,6 +246,7 @@ impl HostedServer {
                 detector: Some(PatternDetector::default()),
                 capture_state: capture_state.clone(),
                 tunnels: Some(Arc::<MemStore>::clone(&tunnels)),
+                webhooks: Some(Arc::<WebhookRegistry>::clone(&webhooks)),
             },
         )
         .map_err(failed)?;
@@ -262,11 +266,8 @@ impl HostedServer {
         let (pam, auth_mode) = (config.pam.clone(), config.auth.mode.clone());
         let registry: Arc<dyn SessionRegistry> = Arc::new(sessions.clone());
         let starting = sessions.clone();
-        let shares = Arc::<MemStore>::clone(&tunnels);
-        let options_for_webhooks = WebhookOptions::for_server(&config, &core, shares);
-        let webhooks = WebhookRegistry::new(core.hub.clone(), options_for_webhooks);
         let mut builder = ServerBuilder::new(config, core, registry)
-            .webhooks(Arc::new(webhooks))
+            .webhooks(webhooks)
             .declared_auth_mode(declared_mode)
             .identity(identity)
             .tunnels(tunnels)

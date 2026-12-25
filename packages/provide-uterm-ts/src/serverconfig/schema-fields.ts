@@ -55,7 +55,6 @@ export const SECTION_FIELD_SPECS = {
     webhook_idp_url: "str?",
     webhook_idp_secret: "str?", // pragma: allowlist secret
     webhook_idp_timeout_s: "float",
-    webhook_idp_on_failure: ["deny", "viewer"],
     webhook_idp_require_signed_response: "bool",
     webhook_idp_require_response_nonce: "bool",
     webhook_idp_forward_headers: "str[]",

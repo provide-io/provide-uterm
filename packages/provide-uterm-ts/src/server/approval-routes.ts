@@ -13,6 +13,7 @@
 
 import type { ServerPrincipal } from "../serverauth/index.ts";
 import { isAdmin } from "./authorization.ts";
+import { type FeatureRoute, refusal, type ServerFeature } from "./feature.ts";
 import type { SessionHub } from "./session-hub.ts";
 
 /** What waits for a decision. */
@@ -26,11 +27,8 @@ export interface ApprovalRouteDeps {
   hub: SessionHub;
   principal: ServerPrincipal;
   authenticated: boolean;
-}
-
-/** One refusal, in the shape the reference's framework emits. */
-function refusal(status: number, detail: string, headers: Record<string, string> = {}): Response {
-  return Response.json({ detail }, { status, headers });
+  /** Why a command is rejected, for whoever typed it to read. */
+  reason?: string | undefined;
 }
 
 /** The name a policy gave a command, which may hold what a path has to escape. */
@@ -46,7 +44,7 @@ function decoded(segment: string): string {
 export async function handleApprovalRequest(
   method: string,
   path: string,
-  { hub, principal, authenticated }: ApprovalRouteDeps,
+  { hub, principal, authenticated, reason }: ApprovalRouteDeps,
 ): Promise<Response | undefined> {
   const decision = DECISION_PATH.exec(path);
   if (decision === null && path !== LIST_PATH) {
@@ -63,8 +61,8 @@ export async function handleApprovalRequest(
     return refusal(403, "Admin role required");
   }
   if (decision === null) {
-    // Nothing sweeps the store in the background, and what ran out of time
-    // no longer waits for anybody.
+    // The sweep comes only now and then, and what ran out of time no longer
+    // waits for anybody.
     await hub.approvals.cleanupExpired();
     return Response.json(
       hub.approvals.pending().map((held) => ({
@@ -90,12 +88,39 @@ export async function handleApprovalRequest(
   if (held.submitterId === principal.subject_id) {
     return refusal(403, `Cannot ${decision[2]} your own command`);
   }
-  const { delivered, detail } = await hub.resolveApproval(held.workerId, requestId, approves);
+  const { delivered, detail } = await hub.approvalFlow.resolve(held.workerId, requestId, approves, reason);
   if (detail === "approval_not_pending") {
     return refusal(400, "Approval request is not pending");
   }
   if (!delivered) {
     return refusal(409, `Approval delivery refused: ${detail}`);
   }
-  return Response.json({ status: approves ? "approved" : "rejected" });
+  // The command was typed, and what went wrong after that is worth knowing.
+  return Response.json({ status: approves ? "approved" : "rejected", ...(detail == null ? {} : { detail }) });
 }
+
+/** A route of these, answered to whoever the server knows. */
+function route(method: FeatureRoute["method"], template: string): FeatureRoute {
+  return {
+    method,
+    template,
+    async handle({ hub }, { url, principal }) {
+      const reason = url.searchParams.get("reason") ?? undefined;
+      // Present, because the path is one of these.
+      return (await handleApprovalRequest(method, url.pathname, {
+        hub,
+        principal,
+        authenticated: true,
+        reason,
+      })) as Response;
+    },
+  };
+}
+
+export const APPROVALS: ServerFeature = {
+  routes: [
+    route("GET", "/api/approvals"),
+    route("POST", "/api/approvals/{request_id}/approve"),
+    route("POST", "/api/approvals/{request_id}/reject"),
+  ],
+};

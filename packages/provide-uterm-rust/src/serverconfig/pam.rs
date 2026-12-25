@@ -8,7 +8,7 @@ use super::field::{Field, Read, Secret};
 use super::session::ConnectorTypes;
 use super::url::require_secure_url;
 use super::value::ConfigValue;
-use crate::pycompat::float_repr;
+use crate::pycompat::{float_repr, strip};
 
 literal! {
     /// What the PAM module does with a login.
@@ -116,9 +116,16 @@ fn rules(pam: &mut PamConfig) -> Result<(), ErrorDetail> {
         "pam.capture_owner_hook_url",
     )?;
     if pam.capture_owner == CaptureOwner::Hook {
-        let missing = if pam.capture_owner_hook_url.is_none() {
+        let is_given = |url: &String| !url.is_empty();
+        // Blanks are no secret: anybody can guess them.
+        let is_secret = |secret: &Secret| !strip(secret.expose()).is_empty();
+        let missing = if !pam.capture_owner_hook_url.as_ref().is_some_and(is_given) {
             Some("url")
-        } else if pam.capture_owner_hook_secret.is_none() {
+        } else if !pam
+            .capture_owner_hook_secret
+            .as_ref()
+            .is_some_and(is_secret)
+        {
             Some("secret")
         } else {
             None

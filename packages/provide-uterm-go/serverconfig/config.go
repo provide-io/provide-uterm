@@ -14,7 +14,11 @@
 // deep-merge over DefaultServerConfig(), then per-model validators run.
 package serverconfig
 
-import "github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+import (
+	"strings"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
+)
 
 // CDN URLs for xterm.js and fonts loaded into the operator dashboard HTML.
 // These mirror config_schema.py's module constants byte-for-byte.
@@ -76,7 +80,6 @@ type AuthConfig struct {
 	WebhookIDPURL                   *string  `json:"webhook_idp_url" toml:"webhook_idp_url"`
 	WebhookIDPSecret                *string  `json:"webhook_idp_secret" toml:"webhook_idp_secret"`
 	WebhookIDPTimeoutS              float64  `json:"webhook_idp_timeout_s" toml:"webhook_idp_timeout_s"`
-	WebhookIDPOnFailure             string   `json:"webhook_idp_on_failure" toml:"webhook_idp_on_failure"`
 	WebhookIDPRequireSignedResponse bool     `json:"webhook_idp_require_signed_response" toml:"webhook_idp_require_signed_response"`
 	WebhookIDPRequireResponseNonce  bool     `json:"webhook_idp_require_response_nonce" toml:"webhook_idp_require_response_nonce"`
 	WebhookIDPForwardHeaders        []string `json:"webhook_idp_forward_headers" toml:"webhook_idp_forward_headers"`
@@ -107,7 +110,6 @@ func defaultAuthConfig() AuthConfig {
 		IdentityProvider:                "local",
 		DelegateRoles:                   true,
 		WebhookIDPTimeoutS:              2.0,
-		WebhookIDPOnFailure:             "deny",
 		WebhookIDPRequireSignedResponse: true,
 		WebhookIDPForwardHeaders:        []string{},
 		WebhookIDPForwardCookies:        []string{},
@@ -130,6 +132,10 @@ type UiConfig struct {
 	XtermCDNIntegrity    string `json:"xterm_cdn_integrity" toml:"xterm_cdn_integrity"`
 	FitAddonCDNIntegrity string `json:"fitaddon_cdn_integrity" toml:"fitaddon_cdn_integrity"`
 }
+
+// PagesPrefix is what the path of a page begins with: AppPath, but nothing where
+// that is the root. A link that began "//" would name another host.
+func (u *UiConfig) PagesPrefix() string { return strings.TrimSuffix(u.AppPath, "/") }
 
 func defaultUiConfig() UiConfig {
 	return UiConfig{

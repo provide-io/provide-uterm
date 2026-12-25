@@ -45,6 +45,7 @@ from provide.uterm.server.bridge.frames import (
     make_worker_disconnected_frame,
 )
 from provide.uterm.server.bridge.hub.approval_announcements import show_pending_approvals
+from provide.uterm.server.bridge.hub.connection import WorkerReplacedError, worker_arrivals
 from provide.uterm.server.bridge.models import VALID_ROLES
 from provide.uterm.server.bridge.ratelimit import TokenBucket
 from provide.uterm.server.bridge.routes.browser_handlers import handle_browser_message
@@ -95,6 +96,7 @@ async def _ws_worker_term(hub: TermHub, websocket: WebSocket, worker_id: str) ->
         await websocket.accept()
         await websocket.close(code=1008, reason="authentication required")
         return
+    arrival = next(worker_arrivals)
     await websocket.accept()
     # Register worker, atomically clearing any stale hijack state from a
     # crashed previous connection.  A crashed worker may reconnect before its
@@ -102,7 +104,13 @@ async def _ws_worker_term(hub: TermHub, websocket: WebSocket, worker_id: str) ->
     # in deregister_worker skips cleanup when a new connection has already
     # overwritten worker_ws, so stale REST clients cannot send keystrokes under
     # a dead session.
-    prev_was_hijacked = await hub.register_worker(worker_id, websocket)
+    try:
+        prev_was_hijacked = await hub.register_worker(worker_id, websocket, arrival=arrival)
+    except WorkerReplacedError:
+        logger.info("worker_replaced_before_registration worker_id=%s", worker_id)
+        with suppress(Exception):
+            await websocket.close()
+        return
     await hub.touch_activity(worker_id)
     with get_tracer(__name__).start_as_current_span("uterm.ws.worker.connect") as _w_span:
         _set_ws_span_attrs(_w_span, worker_id=worker_id, operation="ws.worker.connect")
@@ -159,17 +167,18 @@ async def _ws_worker_term(hub: TermHub, websocket: WebSocket, worker_id: str) ->
                     continue
                 msg = event.control
                 mtype = msg.get("type")
-                if mtype not in {"worker_hello", "snapshot", "analysis", "status"}:
+                # Not ``in {...}``: a type may be a list, which has no hash.
+                if mtype not in ("worker_hello", "snapshot", "analysis", "status"):
                     logger.debug("ws_worker_ignored worker_id=%s type=%r", worker_id, mtype)
                     continue
                 if mtype == "worker_hello":
                     # ``worker_hello`` carries no validated frame builder —
                     # it negotiates protocol + applies the input mode, doing
-                    # its own I/O. It can ``break`` (protocol mismatch) or
-                    # ``continue``; handle it entirely here, OUTSIDE the
+                    # its own I/O. It can end the connection (protocol mismatch)
+                    # or not; handle it entirely here, OUTSIDE the
                     # builder guard below.
                     if await _handle_worker_hello(hub, websocket, worker_id, msg):
-                        break
+                        return
                     continue
 
                 # Finding #5d (narrowed): validate the control-frame BUILDER
@@ -216,7 +225,7 @@ async def _ws_worker_term(hub: TermHub, websocket: WebSocket, worker_id: str) ->
                                 encode_control_frame({"type": "error", "reason": "invalid_frame"})
                             )
                             await websocket.close(code=1003, reason="invalid_frame")
-                        break
+                        return
                     logger.debug("ws_worker_frame_invalid_drop worker_id=%s error=%s", worker_id, exc)
                     continue
 

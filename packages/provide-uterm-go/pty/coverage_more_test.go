@@ -376,10 +376,12 @@ func TestHandleInputWriteErrorMarksDisconnected(t *testing.T) {
 	}
 	defer func() { _ = r.Close() }()
 	_ = w.Close() // writing to a closed file errors deterministically
-	c.master = w
-	c.connected = true
+	c.hasMaster(w)
 	if !anyType(c.HandleInput(context.Background(), "data"), "snapshot") {
 		t.Fatal("handle_input should still return a snapshot on write error")
+	}
+	for deadline := time.Now().Add(5 * time.Second); c.IsConnected() && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
 	}
 	if c.IsConnected() {
 		t.Fatal("a write error should mark the connector disconnected")

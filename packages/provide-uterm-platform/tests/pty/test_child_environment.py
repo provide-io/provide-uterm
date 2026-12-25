@@ -16,7 +16,8 @@ import pytest
 
 from provide.uterm.pty.environment import child_environment
 from provide.uterm.pty.uid_map import ResolvedUser
-from tests.pty._connector_helpers import make_connector
+
+from ._connector_helpers import make_connector
 
 _SECRETS = {
     "UTERM_WORKER_BEARER_TOKEN": "of-the-server",

@@ -16,7 +16,7 @@ use provide_uterm::audit::{verify_audit_log, ExpectedHead};
 use provide_uterm::controlplane::memory::MemoryEngine;
 use provide_uterm::controlplane::{Config, Engine};
 use serde_json::{json, Value};
-use server_support::{config, token, within, TestServer};
+use server_support::{config, golden, token, within, TestServer};
 use tempfile::TempDir;
 
 struct Audited {
@@ -151,12 +151,12 @@ async fn the_head_is_remembered_while_the_server_runs() {
     let server = audited.start().await;
     act(&server).await;
     within(async {
-        while audited.head().is_none() {
+        // It may be remembered in between as well.
+        while audited.head().is_none_or(|head| head.seq != 9) {
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
     })
     .await;
-    assert_eq!(audited.head().unwrap().seq, 9);
     server.stop().await;
 }
 
@@ -228,4 +228,54 @@ async fn the_reference_verifies_the_chain() {
     assert_eq!(verdict["ok"], true, "{verdict}");
     assert_eq!(verdict["count"], ACTIONS.len());
     assert_eq!(verdict["head_hash"], head.hash.as_str());
+}
+
+/// Credentials are looked for before a command is cut: a cut could leave part
+/// of one that no rule knows.
+#[tokio::test]
+async fn a_command_is_audited_without_its_credentials() {
+    let audited = Audited::new();
+    let server = audited.start().await;
+    let admin = &server.tokens.admin;
+    server.add_session("w1", None, "public");
+    let group = json!({"worker_ids": ["w1"], "quiesce_ms": 1, "max_response_ms": 1});
+    let made = server.send("POST", "/api/fanout/groups", admin, Some(&group));
+    let id = made.await.json()["group_id"].as_str().unwrap().to_owned();
+    let path = format!("/api/fanout/groups/{id}/send");
+    let rows = golden("fanout_routes")["audit_commands"].clone();
+    for row in rows.as_array().unwrap() {
+        let body = json!({"data": row["data"]});
+        let reply = server.send("POST", &path, admin, Some(&body)).await;
+        assert_eq!(reply.status, 200, "{}", reply.body);
+        let record = audited.records().pop().unwrap();
+        assert_eq!(record["action"], "fanout.send");
+        assert_eq!(record["detail"]["command"], row["command"]);
+    }
+    server.stop().await;
+}
+
+/// Who gives a session to whom is written down, whatever else the request says.
+#[tokio::test]
+async fn a_new_owner_is_audited_as_in_the_reference() {
+    let rows = golden("reports")["owner_changes"].clone();
+    let rows = rows.as_array().unwrap();
+    assert_eq!(rows.len(), 7);
+    let audited = Audited::new();
+    let server = audited.start().await;
+    let root = token("root", "admin", json!({}));
+    for row in rows {
+        server.add_session("s1", Some("ada"), "public");
+        let before = audited.records().len();
+        let reply = server.send("PATCH", "/api/sessions/s1", &root, Some(&row["body"]));
+        let reply = reply.await;
+        assert_eq!(reply.status, row["status"], "{row}: {}", reply.body);
+        let records = audited.records().split_off(before).into_iter();
+        let names = ["action", "detail", "principal", "session_id"];
+        let records = records.map(|record| {
+            let fields = names.map(|name| (name.to_owned(), record[name].clone()));
+            Value::Object(fields.into_iter().collect())
+        });
+        assert_eq!(records.collect::<Value>(), row["records"], "{row}");
+    }
+    server.stop().await;
 }

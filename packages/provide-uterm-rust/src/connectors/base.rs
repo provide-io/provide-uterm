@@ -18,14 +18,17 @@ use crate::session::Snapshot;
 use crate::termsession::{TransportSession, WatchEvent};
 
 /// Makes a session that is not yet connected, one for each start.
-pub(super) type BuildFn = Box<dyn Fn() -> Result<Arc<TransportSession>, InvalidSize> + Send + Sync>;
+pub type SessionFactory = Box<dyn Fn() -> Result<Arc<TransportSession>, InvalidSize> + Send + Sync>;
 
 /// How a connector describes itself in its analysis.
-pub(super) struct Label {
-    pub(super) session_id: String,
-    pub(super) kind: &'static str,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Label {
+    /// The session it serves.
+    pub session_id: String,
+    /// The connector type.
+    pub kind: &'static str,
     /// Lines such as `("host", "127.0.0.1")`. Never a credential.
-    pub(super) upstream: Vec<(&'static str, String)>,
+    pub upstream: Vec<(&'static str, String)>,
 }
 
 #[derive(Default)]
@@ -33,6 +36,16 @@ struct State {
     session: Option<Arc<TransportSession>>,
     input_mode: InputMode,
     paused: bool,
+}
+
+/// Without the session, whose screen may hold a secret.
+impl std::fmt::Debug for TransportConnector {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TransportConnector")
+            .field("label", &self.label)
+            .field("connected", &self.is_connected())
+            .finish_non_exhaustive()
+    }
 }
 
 /// Fed by the session's reader. Apart from [`State`], which holds the session,
@@ -60,9 +73,13 @@ impl Output {
 
 /// A connector over a transport. The types differ in the sessions they build
 /// and in how they are labelled.
-pub(super) struct TransportConnector {
+///
+/// A connector of your own is a
+/// [`ConnectionTransport`](crate::transports::ConnectionTransport) and one of
+/// these around it: see `examples/custom_connector.rs`.
+pub struct TransportConnector {
     label: Label,
-    build: BuildFn,
+    build: SessionFactory,
     /// Held across a whole start or stop.
     lifecycle: tokio::sync::Mutex<()>,
     state: Mutex<State>,
@@ -86,7 +103,9 @@ fn py_bool(value: bool) -> &'static str {
 }
 
 impl TransportConnector {
-    pub(super) fn new(label: Label, input_mode: InputMode, build: BuildFn) -> Self {
+    /// A stopped connector. Every start opens a new session from `build`.
+    #[must_use]
+    pub fn new(label: Label, input_mode: InputMode, build: SessionFactory) -> Self {
         Self {
             label,
             build,
@@ -109,7 +128,7 @@ impl TransportConnector {
     }
 
     #[cfg(test)]
-    pub(super) fn with_build(self, build: BuildFn) -> Self {
+    pub(super) fn with_build(self, build: SessionFactory) -> Self {
         Self { build, ..self }
     }
 

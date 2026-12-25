@@ -8,6 +8,7 @@ from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+from cf_reader_double import Reader
 from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.api.http_routes import route_http
 from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
@@ -46,7 +47,7 @@ def _html_text(resp: object) -> str:
     return str(body)
 
 
-class _CfRuntime:
+class _CfRuntime(Reader):
     def __init__(self) -> None:
         conn = sqlite3.connect(":memory:")
         self.store = SqliteStateStore(conn.execute)

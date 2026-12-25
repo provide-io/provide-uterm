@@ -18,6 +18,12 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
+// The values of two fields, as a refusal names them.
+const (
+	inputModes   = "'open' or 'hijack'"
+	visibilities = "'public', 'operator', or 'private'"
+)
+
 // unusableSessionField says which field of a session body has a type no session
 // can hold, nil if none. Port of unusable_session_field.
 func unusableSessionField(payload map[string]any) error {
@@ -29,6 +35,13 @@ func unusableSessionField(payload map[string]any) error {
 	if tags, given := payload["tags"]; given {
 		if _, isList := server.StringList(tags); !isList {
 			return &server.SessionValidationError{Msg: "tags must be a list of strings"}
+		}
+	}
+	for _, field := range []struct{ name, values string }{{"input_mode", inputModes}, {"visibility", visibilities}} {
+		if value, given := payload[field.name]; given {
+			if _, isText := value.(string); !isText {
+				return refused("%s must be %s", field.name, field.values)
+			}
 		}
 	}
 	return nil
@@ -102,10 +115,10 @@ func definitionFromPayload(payload map[string]any, defaultVisibility string) (se
 		return def, err
 	}
 	if !knownInputMode(def.InputMode) {
-		return def, refused("input_mode must be 'open' or 'hijack', got: %s", server.PythonRepr(def.InputMode))
+		return def, refused("input_mode must be %s, got: %s", inputModes, server.PythonRepr(def.InputMode))
 	}
 	if !knownVisibility(def.Visibility) {
-		return def, refused("visibility must be 'public', 'operator', or 'private', got: %s", server.PythonRepr(def.Visibility))
+		return def, refused("visibility must be %s, got: %s", visibilities, server.PythonRepr(def.Visibility))
 	}
 	def.SessionID, def.DisplayName = id, cmp.Or(textOr(payload, "display_name", id), id)
 	def.ConnectorConfig, _ = payload["connector_config"].(map[string]any)

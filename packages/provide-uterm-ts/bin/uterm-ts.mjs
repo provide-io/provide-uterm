@@ -1,0 +1,19 @@
+#!/usr/bin/env node
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+// The command line of the TypeScript port. Node strips the types, so this runs
+// from source with no build step:
+//
+//   node bin/uterm-ts.mjs server --config server.toml
+
+import { runUterm } from "../src/cli/main.ts";
+import { shutdownSignal } from "../src/cli/shutdown.ts";
+
+process.exitCode = await runUterm(process.argv.slice(2), {
+  env: process.env,
+  say: (line) => process.stderr.write(`${line}\n`),
+  until: shutdownSignal,
+});

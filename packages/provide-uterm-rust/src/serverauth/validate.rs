@@ -143,6 +143,13 @@ pub fn validate_auth_config(
     if mode == "jwt" {
         validate_jwt(&config.auth)?;
     }
+    let webhook = config.auth.webhook_idp_url.as_deref().unwrap_or_default();
+    if config.auth.identity_provider == IdentityProvider::Webhook && strip(webhook).is_empty() {
+        return refuse(
+            "auth.webhook_idp_url",
+            "auth.webhook_idp_url is required when auth.identity_provider='webhook'",
+        );
+    }
     // As in the reference the server starts all the same: API keys go on working.
     if let Some(reason) = why_no_token_works(&mode, &config.auth) {
         warn(&format!("every token will be refused: {reason}"));

@@ -8,7 +8,6 @@ package pty
 import (
 	"context"
 	"net"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -18,18 +17,6 @@ import (
 )
 
 func TestConfigHelpers(t *testing.T) {
-	m := map[string]string{"A": "1"}
-	setDefault(m, "A", "2")
-	setDefault(m, "B", "3")
-	if m["A"] != "1" || m["B"] != "3" {
-		t.Fatalf("setDefault: %+v", m)
-	}
-	if _, _, ok := splitEnv("noequals"); ok {
-		t.Fatal("splitEnv should fail without '='")
-	}
-	if k, v, ok := splitEnv("K=V=x"); !ok || k != "K" || v != "V=x" {
-		t.Fatalf("splitEnv: %q %q %v", k, v, ok)
-	}
 	if got := coerceStringList([]string{"a", "b"}); len(got) != 2 || got[0] != "a" {
 		t.Fatalf("coerceStringList []string: %+v", got)
 	}
@@ -38,12 +25,6 @@ func TestConfigHelpers(t *testing.T) {
 	}
 	if got := coerceStringList(nil); got != nil {
 		t.Fatalf("coerceStringList nil: %+v", got)
-	}
-	if got := coerceIntOr(int64(7), 0); got != 7 {
-		t.Fatalf("coerceIntOr int64: %d", got)
-	}
-	if got := coerceIntOr("x", 9); got != 9 {
-		t.Fatalf("coerceIntOr default: %d", got)
 	}
 	if _, err := coerceEnv([]int{1}); err == nil {
 		t.Fatal("coerceEnv non-map should error")
@@ -64,39 +45,12 @@ func TestConfigHelpers(t *testing.T) {
 	if p, err := coerceIntPtr(map[string]any{"n": int64(5)}, "n"); err != nil || p == nil || *p != 5 {
 		t.Fatalf("coerceIntPtr int64: %v %v", p, err)
 	}
-	_ = isDarwin() // exercised on both OSes
 }
 
 func TestCapturePathAccessor(t *testing.T) {
 	s, _ := NewCaptureSocket("/tmp/x.sock")
 	if s.Path() != "/tmp/x.sock" {
 		t.Fatalf("Path() = %q", s.Path())
-	}
-}
-
-func TestBuildEnv(t *testing.T) {
-	// Unset the login vars so the resolved-default (setdefault) branch actually
-	// sets them — otherwise the inherited process env would already hold them.
-	for _, k := range []string{"HOME", "SHELL", "USER", "LOGNAME"} {
-		if old, ok := os.LookupEnv(k); ok {
-			_ = os.Unsetenv(k)
-			t.Cleanup(func() { _ = os.Setenv(k, old) })
-		}
-	}
-	c := makeConn(t, "/bin/sh", nil, map[string]any{"env": map[string]any{"EXTRA": "e"}})
-	resolved := &ResolvedUser{UID: 1000, GID: 1000, Home: "/home/x", Shell: "/bin/zsh", Name: "x"}
-	env := c.buildEnv(map[string]string{"PAMVAR": "p"}, resolved, "/run/cap.sock")
-	got := map[string]string{}
-	for _, kv := range env {
-		if k, v, ok := splitEnv(kv); ok {
-			got[k] = v
-		}
-	}
-	if got["HOME"] != "/home/x" || got["SHELL"] != "/bin/zsh" || got["USER"] != "x" || got["LOGNAME"] != "x" {
-		t.Fatalf("resolved defaults missing: %+v", got)
-	}
-	if got["PAMVAR"] != "p" || got["EXTRA"] != "e" || got["UTERM_CAPTURE_SOCKET"] != "/run/cap.sock" {
-		t.Fatalf("env vars missing: %+v", got)
 	}
 }
 

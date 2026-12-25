@@ -11,14 +11,14 @@ mod server_admin_kit;
 mod server_support;
 
 use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use async_trait::async_trait;
 use axum::response::Response;
 use provide_uterm::hub::{ManualClock, TermHub};
 use provide_uterm::server::{
-    MemoryRegistry, Metrics, ServerBuilder, ServerCore, WebhookManager as _, WebhookOptions,
-    WebhookRegistry, WebhookRequest,
+    AppState, MemoryRegistry, Metrics, ServerBuilder, ServerCore, SessionRegistry as _,
+    WebhookManager as _, WebhookOptions, WebhookRegistry, WebhookRequest,
 };
 use provide_uterm::serverauth::{
     validate_startup, verify_webhook_signature, DevIdpOptions, Egress, Resolver,
@@ -27,7 +27,7 @@ use provide_uterm::serverconfig::{Secret, UtermServerConfig};
 use provide_uterm::tunnel::{MemStore, Store as _, TokenRecord};
 use serde_json::{json, Value};
 use server_admin_kit::{clock, status, until, Names, Receiver};
-use server_support::{config, golden, object, Reply, TestServer};
+use server_support::{config, golden, object, padded_answer, session, Reply, TestServer};
 
 const NOW: f64 = 1_700_000_000.123_456;
 
@@ -403,6 +403,31 @@ async fn a_retry_ends_with_the_first_success() {
     rig.server.stop().await;
 }
 
+/// What the receiver says is not read, however long it is: the event is not
+/// sent again.
+#[tokio::test]
+async fn an_answers_status_is_all_that_counts() {
+    let corpus = golden("webhookanswers")["answer_limit"].clone();
+    let rows = corpus.as_array().unwrap().iter();
+    let rows: Vec<_> = rows
+        .filter(|row| row["webhook"] == "session_webhook")
+        .collect();
+    assert_eq!(rows.len(), 3);
+    for row in rows {
+        assert_eq!(row["taken"], true);
+        let text = padded_answer(row);
+        let answer = move |_: &server_admin_kit::Received| Response::new(text.clone().into());
+        let mut receiver = Receiver::start(answer).await;
+        let rig = rig(config(), Names::of(&[])).await;
+        rig.hook(json!({"url": receiver.url("/")})).await;
+        for kind in ["one", "two"] {
+            rig.publish(json!({"type": kind}));
+            assert_eq!(receiver.next().await.json()["event"]["type"], kind);
+        }
+        rig.server.stop().await;
+    }
+}
+
 /// The Go client follows them, which leads past the guard.
 #[tokio::test]
 async fn a_redirect_is_not_followed() {
@@ -545,6 +570,104 @@ async fn deliveries_end_with_the_webhook_and_with_the_server() {
     bus.enqueue("demo", &object(json!({"type": "x"})));
     assert_eq!(bus.subscriber_count("demo"), 0);
     assert!(receiver.is_quiet());
+}
+
+/// Whoever has the id next is somebody else, whose output is none of the last
+/// owner's business.
+#[tokio::test]
+async fn webhooks_end_with_their_session() {
+    let mut receiver = Receiver::start(|_| status(200)).await;
+    let rig = rig(config(), Names::of(&[])).await;
+    let (admin, oper) = (&rig.server.tokens.admin, &rig.server.tokens.operator);
+    let url = json!({"url": receiver.url("/")});
+    let path = "/api/sessions/other/webhooks";
+    let kept = rig.server.send("POST", path, oper, Some(&url)).await;
+    assert_eq!(kept.status, 200, "{}", kept.body);
+    rig.server.registry.start("other").await.unwrap();
+    let stopped = json!({"filter": {"state": "stopped"}});
+    for (deletion, body) in [
+        ("/api/sessions/demo", None),
+        ("/api/sessions", Some(&stopped)),
+    ] {
+        rig.hook(url.clone()).await;
+        let reply = rig.server.send("DELETE", deletion, admin, body).await;
+        assert_eq!(reply.status, 200, "{deletion}: {}", reply.body);
+        let bus = rig.hub.event_bus().unwrap();
+        assert_eq!(bus.subscriber_count("demo"), 0, "{deletion}");
+        rig.server.add_session("demo", Some("oper1"), "public");
+        rig.publish(json!({"type": "term", "data": {"data": "of another"}}));
+        let list = rig.server.get("/api/sessions/demo/webhooks", oper).await;
+        assert_eq!(list.json(), json!({"webhooks": []}), "{deletion}");
+    }
+    assert_eq!(rig.webhooks.list("other").len(), 1);
+    assert!(receiver.is_quiet());
+    rig.server.stop().await;
+}
+
+/// What happens to a session `demo` the moment a webhook's address is looked
+/// up.
+#[derive(Default)]
+struct Meanwhile(OnceLock<(AppState, Arc<MemoryRegistry>)>, Mutex<Vec<Value>>);
+
+impl Meanwhile {
+    async fn happen(&self, steps: &[Value]) {
+        let (state, registry) = self.0.get().unwrap();
+        for step in steps {
+            if step == "create" {
+                registry.insert(session("demo", Some("oper1"), "public"));
+            } else {
+                state.remove_session("demo").await.unwrap();
+            }
+        }
+    }
+}
+
+#[async_trait]
+impl Resolver for Meanwhile {
+    async fn resolve(&self, _: &str) -> std::io::Result<Vec<std::net::IpAddr>> {
+        let steps = std::mem::take(&mut *self.1.lock().unwrap());
+        self.happen(&steps).await;
+        Ok(vec!["127.0.0.1".parse().unwrap()])
+    }
+}
+
+/// A webhook is its session's, and not the next one's that takes the id.
+#[tokio::test]
+async fn a_webhook_lives_as_long_as_in_the_reference() {
+    let rows = golden("reports")["webhook_lifetime"].clone();
+    let rows = rows.as_array().unwrap();
+    assert_eq!(rows.len(), 6);
+    for row in rows {
+        let mut receiver = Receiver::start(|_| status(200)).await;
+        let names = Arc::new(Meanwhile::default());
+        let rig = rig(config(), names.clone()).await;
+        let known = (
+            rig.server.server.state().clone(),
+            rig.server.registry.clone(),
+        );
+        assert!(names.0.set(known).is_ok());
+        let steps = row["meanwhile"].as_array().unwrap();
+        if row["when"] == "during" {
+            names.1.lock().unwrap().clone_from(steps);
+        }
+        let url = format!("http://hook.example:{}/", receiver.port);
+        let hook = json!({"url": url, "event_types": ["snapshot"]});
+        assert_eq!(rig.register(&hook).await.status, row["registered"], "{row}");
+        if row["when"] == "after" {
+            names.happen(steps).await;
+        }
+        let listed = rig.webhooks.list("demo").len();
+        assert_eq!(json!(listed), row["listed"], "{row}");
+        let watched = rig.hub.event_bus().unwrap().subscriber_count("demo");
+        assert_eq!(watched, listed, "{row}");
+        rig.publish(json!({"type": "snapshot", "data": {"screen": "the next user's"}}));
+        for screen in row["delivered"].as_array().unwrap() {
+            let event = receiver.next().await.json()["event"].clone();
+            assert_eq!(&event["data"]["screen"], screen);
+        }
+        assert!(receiver.is_quiet(), "{row}");
+        rig.server.stop().await;
+    }
 }
 
 /// Whether a server with this configuration takes a webhook to `url`.

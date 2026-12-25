@@ -17,7 +17,6 @@ mod uidmap;
 mod validate;
 
 use std::future::Future;
-use std::os::unix::net::UnixListener;
 use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value};
@@ -64,8 +63,13 @@ async fn send(path: &str, bytes: &[u8]) {
 }
 
 /// Leaves a socket nobody listens on, as a killed server does.
+///
+/// Nobody ever did: macOS lets a process that another test starts just then
+/// inherit the socket, and it would go on listening.
 fn leave_stale_socket(path: &str) {
-    drop(UnixListener::bind(path).unwrap());
+    use rustix::net::{bind, socket, AddressFamily, SocketAddrUnix, SocketType};
+    let bound = socket(AddressFamily::UNIX, SocketType::STREAM, None).unwrap();
+    bind(&bound, &SocketAddrUnix::new(path).unwrap()).unwrap();
     assert!(std::fs::symlink_metadata(path).is_ok());
 }
 

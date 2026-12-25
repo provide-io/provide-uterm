@@ -37,6 +37,7 @@ describe("filling a configured entry out", () => {
       created_at: CREATED,
       owner: null,
       visibility: "public",
+      ephemeral: false,
     });
   });
 

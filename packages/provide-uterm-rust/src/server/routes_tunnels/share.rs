@@ -11,7 +11,6 @@ use axum::http::header::{LOCATION, SET_COOKIE};
 use axum::http::request::Parts;
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse as _, Response};
-use subtle::ConstantTimeEq as _;
 
 use super::super::auth::Peer;
 use super::super::error::ApiError;
@@ -143,21 +142,18 @@ pub(in crate::server) fn resolve_share_principal(
     Some((principal, ShareLink { role, token }))
 }
 
-/// Whether the request carries a token that may serve the tunnel `id`: the
-/// server's worker token or the tunnel's own.
+/// Whether the request may serve the tunnel `id`: with the hub's worker token
+/// or the tunnel's own, or as any worker of a hub without a token where the
+/// tunnel has none either.
 pub(super) fn serves_tunnel(state: &AppState, id: &str, request: &AuthRequest) -> bool {
-    let Some(presented) = extract_bearer_token(request) else {
-        return false;
-    };
-    let shared = state.config.auth.worker_bearer_token.as_ref();
-    let shared = shared.map(crate::serverconfig::Secret::expose);
-    if shared.is_some_and(|token| {
-        !token.is_empty() && bool::from(presented.as_bytes().ct_eq(token.as_bytes()))
-    }) {
-        return true;
+    let presented = extract_bearer_token(request).unwrap_or_default();
+    // One that has expired still is a tunnel with a token.
+    if state.tunnels.get_token(id).is_none() {
+        return state.hub.admits_worker(presented);
     }
-    live_record(state, id, request)
-        .is_some_and(|record| verify_token(presented, &record.worker_token_hash))
+    state.hub.is_worker_token(presented)
+        || live_record(state, id, request)
+            .is_some_and(|record| verify_token(presented, &record.worker_token_hash))
 }
 
 /// Who a tunnel's worker token makes the caller, on `/tunnel/{worker_id}`.
