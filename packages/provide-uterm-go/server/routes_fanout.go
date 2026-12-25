@@ -6,6 +6,7 @@
 package server
 
 import (
+	"cmp"
 	"errors"
 	"net/http"
 
@@ -43,6 +44,55 @@ func (s *Server) fanoutAdmin(next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+// groupFromBody is the group that body asks for, or which of its fields is of the
+// wrong type. null stands for the default of a number and of the error pattern.
+func groupFromBody(body map[string]any) (*fanout.Group, error) {
+	members, given := body["worker_ids"]
+	workerIDs, isList := StringList(members)
+	if given && !isList {
+		return nil, errors.New("worker_ids must be a list of strings")
+	}
+	name, err := textField(body, "name")
+	if err != nil {
+		return nil, err
+	}
+	mode, given := body["mode"]
+	if given && mode != "parallel" && mode != "sequential" {
+		return nil, errors.New("mode must be parallel or sequential")
+	}
+	stop, isBool := body["stop_on_first_error"].(bool)
+	if _, given := body["stop_on_first_error"]; given && !isBool {
+		return nil, errors.New("stop_on_first_error must be true or false")
+	}
+	pattern, isText := body["error_pattern"].(string)
+	if body["error_pattern"] != nil && !isText {
+		return nil, errors.New("error_pattern must be a string")
+	}
+	quiesceMS, badQuiesce := millisecondsField(body, "quiesce_ms")
+	maxResponseMS, badMax := millisecondsField(body, "max_response_ms")
+	threshold, badThreshold := finiteNumber(body, "divergence_threshold")
+	if err := cmp.Or(badQuiesce, badMax, badThreshold); err != nil {
+		return nil, err
+	}
+	group := &fanout.Group{
+		Name: name, WorkerIDs: append([]string{}, workerIDs...), Mode: "parallel", StopOnFirstError: stop,
+		ErrorPattern: pattern, QuiesceMS: 500, MaxResponseMS: 10_000, DivergenceThreshold: 0.8,
+	}
+	if given {
+		group.Mode = mode.(string)
+	}
+	if quiesceMS != nil {
+		group.QuiesceMS = *quiesceMS
+	}
+	if maxResponseMS != nil {
+		group.MaxResponseMS = *maxResponseMS
+	}
+	if threshold != nil {
+		group.DivergenceThreshold = *threshold
+	}
+	return group, nil
+}
+
 // handleFanoutCreate creates a fan-out group. Port of the POST /groups handler:
 // it rejects (403) any known session the principal cannot read, then persists
 // the group (400 on size/pattern validation failure).
@@ -51,12 +101,9 @@ func (s *Server) handleFanoutCreate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	workerIDs := []string{}
-	if members, given := body["worker_ids"]; given {
-		workerIDs, ok = StringList(members)
-	}
-	if !ok {
-		detailError(w, http.StatusUnprocessableEntity, "worker_ids must be a list of strings")
+	group, err := groupFromBody(body)
+	if err != nil {
+		detailError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
 	// Fail closed before any member work: a controller whose authorization
@@ -67,11 +114,10 @@ func (s *Server) handleFanoutCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := principalOf(r)
-	name := stringField(body, "name")
 
 	// Strict by default: unknown members require an explicit dormant-member
 	// opt-in, while known members always require current session access.
-	for _, wid := range workerIDs {
+	for _, wid := range group.WorkerIDs {
 		def, ok := s.deps.Registry.GetDefinition(r.Context(), wid)
 		if !ok {
 			if !s.cfg.FanoutAllowUnknownMembers {
@@ -86,33 +132,17 @@ func (s *Server) handleFanoutCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	threshold := 0.8
-	if v, ok := floatField(body, "divergence_threshold"); ok {
-		threshold = v
-	}
-	group := &fanout.Group{
-		GroupID:             randHex(32),
-		Name:                name,
-		WorkerIDs:           workerIDs,
-		CreatedBy:           p.SubjectID,
-		CreatedAt:           s.clock.Wall(),
-		Mode:                strDefault(stringField(body, "mode"), "parallel"),
-		StopOnFirstError:    boolField(body, "stop_on_first_error", false),
-		ErrorPattern:        stringField(body, "error_pattern"),
-		QuiesceMS:           intField(body, "quiesce_ms", 500),
-		MaxResponseMS:       intField(body, "max_response_ms", 10000),
-		DivergenceThreshold: threshold,
-	}
+	group.GroupID, group.CreatedBy, group.CreatedAt = randHex(32), p.SubjectID, s.clock.Wall()
 	groupID, err := s.fanout.CreateGroup(group, p.SubjectID)
 	if err != nil {
 		s.writeCreateGroupError(w, err)
 		return
 	}
-	s.audit(r, "fanout.create_group", "", map[string]any{"group_id": groupID, "name": name})
+	s.audit(r, "fanout.create_group", "", map[string]any{"group_id": groupID, "name": group.Name})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"group_id":      groupID,
-		"name":          name,
-		"session_count": len(workerIDs),
+		"name":          group.Name,
+		"session_count": len(group.WorkerIDs),
 	})
 }
 
@@ -189,15 +219,15 @@ func (s *Server) handleFanoutSend(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	data, isText := body["data"].(string)
-	if _, given := body["data"]; given && !isText {
-		detailError(w, http.StatusUnprocessableEntity, "data must be a string")
+	data, badData := textField(body, "data")
+	quiesceMS, badQuiesce := millisecondsField(body, "quiesce_ms")
+	maxResponseMS, badMax := millisecondsField(body, "max_response_ms")
+	if err := cmp.Or(badData, badQuiesce, badMax); err != nil {
+		detailError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	// Absent quiesce/max (0) fall back to the group defaults inside Send. The
-	// controller resolves and authorizes the stored membership itself.
-	result, err := s.fanout.Send(r.Context(), groupID, data, p,
-		intField(body, "quiesce_ms", 0), intField(body, "max_response_ms", 0))
+	// The controller resolves and authorizes the stored membership itself.
+	result, err := s.fanout.Send(r.Context(), groupID, data, p, quiesceMS, maxResponseMS)
 	if err != nil {
 		if errors.Is(err, fanout.ErrAdminRequired) || errors.Is(err, fanout.ErrPrincipalRequired) {
 			bridgeError(w, http.StatusForbidden, "admin role required")
@@ -230,7 +260,11 @@ func (s *Server) handleFanoutGrant(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	grantee := stringField(body, "grantee")
+	grantee, err := textField(body, "grantee")
+	if err != nil {
+		detailError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
 	s.fanout.GrantAccess(groupID, grantee, p.SubjectID)
 	s.audit(r, "fanout.grant_access", "", map[string]any{"group_id": groupID, "grantee": grantee})
 	w.WriteHeader(http.StatusNoContent)

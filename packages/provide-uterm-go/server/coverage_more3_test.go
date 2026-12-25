@@ -40,7 +40,7 @@ func TestGetSessionStatusMissing(t *testing.T) {
 	}
 }
 
-// TestBulkDeleteFilterMisses covers the no-filter (nil floatField), state
+// TestBulkDeleteFilterMisses covers the no-filter, state
 // mismatch, and older_than-skip branches of bulk delete.
 func TestBulkDeleteFilterMisses(t *testing.T) {
 	ts := newTestServer(t, nil)
@@ -53,7 +53,7 @@ func TestBulkDeleteFilterMisses(t *testing.T) {
 	ts.reg.statuses["recent"].LifecycleState = "stopped"
 	ts.reg.statuses["recent"].StoppedAt = &recent
 
-	// No filter key → floatField(nil) nil-map branch; nothing matches → 0.
+	// No filter key: every session goes.
 	rec := ts.do("DELETE", "/api/sessions", `{}`, adminHeaders())
 	if rec.Code != http.StatusOK || decode(t, rec.Body.Bytes())["deleted"] != float64(2) {
 		t.Fatalf("no-filter bulk delete: %d %s", rec.Code, rec.Body.String())
@@ -67,17 +67,6 @@ func TestBulkDeleteFilterMisses(t *testing.T) {
 	rec = ts.do("DELETE", "/api/sessions", `{"filter":{"state":"stopped","older_than_s":100000}}`, adminHeaders())
 	if rec.Code != http.StatusOK || decode(t, rec.Body.Bytes())["deleted"] != float64(0) {
 		t.Fatalf("filtered bulk delete: %d %s", rec.Code, rec.Body.String())
-	}
-}
-
-// TestFloatFieldIntForm covers the int case of floatField (only reachable with a
-// Go-native int value, not JSON).
-func TestFloatFieldIntForm(t *testing.T) {
-	if v, ok := floatField(map[string]any{"n": 7}, "n"); !ok || v != 7 {
-		t.Fatalf("floatField int: %v %v", v, ok)
-	}
-	if _, ok := floatField(nil, "n"); ok {
-		t.Fatal("floatField nil map should be !ok")
 	}
 }
 

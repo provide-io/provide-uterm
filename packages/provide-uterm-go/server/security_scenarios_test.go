@@ -67,7 +67,7 @@ type semanticInput struct {
 	OmitAuthorizers  bool     `json:"omit_authorizers"`
 	MutationMember   string   `json:"mutation_member"`
 	ConcurrentGrants []string `json:"concurrent_grants"`
-	MaxResponseMS    int      `json:"max_response_ms"`
+	MaxResponseMS    *int     `json:"max_response_ms"`
 }
 
 type semanticClaim struct {
@@ -126,9 +126,9 @@ func newSemanticHub(input semanticInput) *semanticHub {
 	for _, workerID := range input.Workers.AcceptedMembers {
 		accepted[workerID] = true
 	}
-	budgetMS := input.MaxResponseMS
-	if budgetMS <= 0 {
-		budgetMS = defaultMaxResponseMS
+	budgetMS := defaultMaxResponseMS
+	if input.MaxResponseMS != nil {
+		budgetMS = *input.MaxResponseMS
 	}
 	bus := hub.NewEventBus(hub.EventBusOptions{})
 	if input.Workers.Continuous {
@@ -552,7 +552,7 @@ func executeSemanticScenario(t *testing.T, s semanticScenario) semanticObservati
 	}
 	controller, semanticHub := buildSemanticController(t, s.Input)
 	result, err := controller.Send(
-		context.Background(), s.Input.Group.ID, s.Input.Command, semanticPrincipal(s.Input.Actor), 0, s.Input.MaxResponseMS,
+		context.Background(), s.Input.Group.ID, s.Input.Command, semanticPrincipal(s.Input.Actor), nil, s.Input.MaxResponseMS,
 	)
 	if err != nil {
 		observation := emptySemanticObservation(s, 403, semanticError("authorization_unavailable"))

@@ -8,10 +8,8 @@ package server
 import (
 	"errors"
 	"fmt"
-	"math"
 	"net/http"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/audit"
@@ -311,8 +309,9 @@ func (s *Server) handleBulkDeleteSessions(w http.ResponseWriter, r *http.Request
 		// Not text: no session is in the state it spells.
 		stateFilter = SessionLifecycleState(strings.TrimSpace(fmt.Sprint(state)))
 	}
-	olderThan, hasOlder, ok := finiteNumber(w, filter, "older_than_s")
-	if !ok {
+	olderThan, err := finiteNumber(filter, "older_than_s")
+	if err != nil {
+		detailError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
 	now := s.clock.Wall()
@@ -327,8 +326,8 @@ func (s *Server) handleBulkDeleteSessions(w http.ResponseWriter, r *http.Request
 		if stateFilter != "" && it.Status.LifecycleState != stateFilter {
 			continue
 		}
-		if hasOlder {
-			if it.Status.StoppedAt == nil || now-*it.Status.StoppedAt < olderThan {
+		if olderThan != nil {
+			if it.Status.StoppedAt == nil || now-*it.Status.StoppedAt < *olderThan {
 				continue
 			}
 		}
@@ -339,41 +338,6 @@ func (s *Server) handleBulkDeleteSessions(w http.ResponseWriter, r *http.Request
 		s.audit(r, "session.bulk_delete", strings.Join(deleted, ","), map[string]any{"count": len(deleted), "filter": filter})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": len(deleted)})
-}
-
-// finiteNumber reads an optional number body field, which may be spelled as text.
-// One that is not finite is a 422 and ok=false: every comparison with a NaN is
-// false, so a filter built on one lets everything through. Port of
-// routes/_helpers.finite_number.
-func finiteNumber(w http.ResponseWriter, m map[string]any, k string) (value float64, given, ok bool) {
-	raw := m[k]
-	if raw == nil {
-		return 0, false, true
-	}
-	value, isNumber := raw.(float64)
-	if text, isText := raw.(string); isText {
-		parsed, err := strconv.ParseFloat(strings.TrimSpace(text), 64)
-		value, isNumber = parsed, err == nil
-	}
-	if !isNumber || math.IsNaN(value) || math.IsInf(value, 0) {
-		detailError(w, http.StatusUnprocessableEntity, k+" must be a finite number")
-		return 0, false, false
-	}
-	return value, true, true
-}
-
-func floatField(m map[string]any, k string) (float64, bool) {
-	if m == nil {
-		return 0, false
-	}
-	switch v := m[k].(type) {
-	case float64:
-		return v, true
-	case int:
-		return float64(v), true
-	default:
-		return 0, false
-	}
 }
 
 // audit records what the caller of r did, to sessionID if it was to a session.

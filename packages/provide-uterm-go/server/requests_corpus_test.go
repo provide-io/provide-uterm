@@ -16,6 +16,7 @@ import (
 	"testing"
 	"testing/iotest"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/fanout"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -220,6 +221,28 @@ func TestFanoutMalformedBodyCorpus(t *testing.T) {
 			if rec.Code != want.Status || !reflect.DeepEqual(decode(t, rec.Body.Bytes()), want.Body) {
 				t.Errorf("%s of %q: %d %s", route, body, rec.Code, rec.Body.String())
 			}
+		}
+	}
+}
+
+// What a fan-out group is given is what it holds; null, and nothing, is the default.
+func TestFanoutGroupKeepsItsFields(t *testing.T) {
+	for body, want := range map[string]fanout.Group{
+		`{"worker_ids": ["s1"], "name": "x", "mode": "sequential", "stop_on_first_error": true, "error_pattern": "E",
+			"quiesce_ms": "1", "max_response_ms": 2.9, "divergence_threshold": " 0.5 "}`: {
+			Name: "x", WorkerIDs: []string{"s1"}, Mode: "sequential", StopOnFirstError: true, ErrorPattern: "E",
+			QuiesceMS: 1, MaxResponseMS: 2, DivergenceThreshold: 0.5,
+		},
+		`{"error_pattern": null, "quiesce_ms": null, "max_response_ms": null, "divergence_threshold": null}`: {
+			WorkerIDs: []string{}, Mode: "parallel", QuiesceMS: 500, MaxResponseMS: 10_000, DivergenceThreshold: 0.8,
+		},
+		`{"quiesce_ms": 0, "max_response_ms": -1, "divergence_threshold": 0}`: {
+			WorkerIDs: []string{}, Mode: "parallel", MaxResponseMS: -1,
+		},
+	} {
+		fields, ok := decodeJSONText(body)
+		if got, err := groupFromBody(fields); !ok || err != nil || !reflect.DeepEqual(*got, want) {
+			t.Errorf("%s: %+v, %v", body, got, err)
 		}
 	}
 }

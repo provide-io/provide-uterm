@@ -37,7 +37,7 @@ func (s *Server) browserFanoutSend(ctx context.Context, bc *browserConn, msg map
 	if group == nil {
 		return
 	}
-	result, err := s.fanout.Send(ctx, groupID, data, p, 0, 0)
+	result, err := s.fanout.Send(ctx, groupID, data, p, nil, nil)
 	if err != nil {
 		s.writeFrame(ctx, bc, frames.MakeErrorFrame(err.Error()))
 		return
