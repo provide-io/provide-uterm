@@ -7,6 +7,7 @@ package server
 
 import (
 	"errors"
+	"maps"
 	"net/http"
 	"strings"
 
@@ -140,21 +141,53 @@ func (s *Server) handleAnalyzeSession(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"session_id": id, "analysis": analysis})
 }
 
+// maxSnapshotWaitMS is how long a reader may wait for a new screen.
+const maxSnapshotWaitMS = 10_000
+
+// handleSessionSnapshot answers with the last screen that the hub was sent. With
+// wait_ms the worker is asked for a new one first; one that does not come in
+// time leaves the reader with the last. Port of registry.last_snapshot.
 func (s *Server) handleSessionSnapshot(w http.ResponseWriter, r *http.Request) {
+	waitMS, ok := boundedQueryInt(w, r, "wait_ms", 0, 0, maxSnapshotWaitMS)
+	if !ok {
+		return
+	}
 	id, ok := s.readableSession(w, r)
 	if !ok {
 		return
 	}
-	snap, err := s.deps.Registry.LastSnapshot(r.Context(), id)
-	if err != nil {
-		detailError(w, http.StatusNotFound, "unknown session: "+id)
+	var fresh map[string]any
+	if waitMS > 0 {
+		fresh, _ = s.deps.Hub.WaitForSnapshot(r.Context(), id, nil, waitMS)
+	}
+	last, _ := s.deps.Hub.GetLastSnapshot(r.Context(), id, nil) // fails for a recipient only
+	snapshot, ok := s.redactedSnapshot(w, r, id, last)
+	if !ok {
 		return
 	}
-	if snap, ok = s.redactedSnapshot(w, r, id, snap); !ok {
-		return
+	// Without a screen it is null, as the reference's None.
+	writeJSON(w, http.StatusOK, s.withFreshness(snapshot, waitMS > 0, fresh != nil))
+}
+
+// withFreshness is snapshot with how old it is and where it came from: a screen
+// that does not change may be an idle terminal's, or that of a worker that is
+// long gone. Its age is null without a usable time. Port of
+// _stamp_snapshot_freshness.
+func (s *Server) withFreshness(snapshot map[string]any, requested, fresh bool) map[string]any {
+	if snapshot == nil {
+		return nil
 	}
-	// snap may be nil → serializes as JSON null, matching `dict | None`.
-	writeJSON(w, http.StatusOK, snap)
+	out := maps.Clone(snapshot)
+	out["snapshot_age_ms"] = nil
+	if ts, _ := snapshot["ts"].(float64); ts > 0 {
+		out["snapshot_age_ms"] = max(0, int((s.clock.Wall()-ts)*1000)) // clocks may differ
+	}
+	out["snapshot_source"] = "cache"
+	if fresh {
+		out["snapshot_source"] = "fresh"
+	}
+	out["snapshot_requested"] = requested
+	return out
 }
 
 func (s *Server) handleAnnotateSession(w http.ResponseWriter, r *http.Request) {

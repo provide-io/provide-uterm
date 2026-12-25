@@ -7,7 +7,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"maps"
 	"reflect"
 	"time"
@@ -272,7 +271,8 @@ func setModeLocked(e *sessionEntry, mode string) {
 	}
 }
 
-// ClearSession clears the emulated screen when a live connector exists.
+// ClearSession clears the emulated screen when a live connector exists, and has
+// the hub sent the empty one.
 func (r *SessionRegistryImpl) ClearSession(_ context.Context, id string) (*server.SessionStatus, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -282,6 +282,9 @@ func (r *SessionRegistryImpl) ClearSession(_ context.Context, id string) (*serve
 	}
 	if e.conn != nil {
 		_ = e.conn.Clear()
+		if e.bridge != nil {
+			e.bridge.Repaint()
+		}
 	}
 	return r.snapshotStatus(e), nil
 }
@@ -304,26 +307,6 @@ func (r *SessionRegistryImpl) AnalyzeSession(_ context.Context, id string) (map[
 	if e.conn != nil {
 		out["analysis"] = e.conn.Analysis()
 	}
-	return out, nil
-}
-
-// LastSnapshot returns the latest emulator snapshot, or nil when no live
-// connector exists.
-func (r *SessionRegistryImpl) LastSnapshot(_ context.Context, id string) (map[string]any, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	e, ok := r.entries[id]
-	if !ok || e.conn == nil {
-		return nil, nil
-	}
-	snap := e.conn.Snapshot()
-	raw, err := json.Marshal(snap)
-	if err != nil {
-		return nil, err
-	}
-	// raw is a marshaled struct, so always a JSON object: this cannot fail.
-	var out map[string]any
-	_ = json.Unmarshal(raw, &out)
 	return out, nil
 }
 

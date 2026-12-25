@@ -70,3 +70,11 @@ func TestScreensArePushedAsOftenAsTheReferenceDoes(t *testing.T) {
 		t.Fatalf("pushDelay = %v", b.pushDelay)
 	}
 }
+
+func TestRepaintSendsTheScreenAtOnce(t *testing.T) {
+	b, _ := pushingBridge(time.Hour)
+	b.Repaint()
+	if n := screens(b); n != 1 {
+		t.Fatalf("%d screens, want 1", n)
+	}
+}

@@ -94,13 +94,6 @@ func TestSessionIDValidDirect(t *testing.T) {
 	}
 }
 
-func TestLastSnapshotMissing(t *testing.T) {
-	r := NewSessionRegistry(serverconfig.DefaultServerConfig())
-	if snap, err := r.LastSnapshot(context.Background(), "missing"); err != nil || snap != nil {
-		t.Fatalf("missing snapshot: %v %v", snap, err)
-	}
-}
-
 func TestBuildAuthenticatorWebhookSecret(t *testing.T) {
 	cfg := jwtConfig()
 	cfg.Auth.IdentityProvider = "webhook"
