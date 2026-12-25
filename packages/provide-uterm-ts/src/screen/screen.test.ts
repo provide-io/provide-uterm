@@ -3,7 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { PY_SPACE } from "../pycompat/index.ts";
 import { loadGolden } from "../testing/golden.ts";
 import {
   CP437_TABLE,
@@ -214,13 +215,36 @@ describe("the default menu scan", () => {
     walk("<A>", 6);
   });
 
-  it("stays linear in a run of whitespace", () => {
-    // Backtracking takes about n^3/6 steps here, which at this size is hours.
-    const screen = `<A>${" ".repeat(50_000)}x\ny`;
-    const started = performance.now();
-    expect(extractMenuOptions(screen)).toStrictEqual([]);
-    expect(extractMenuOptions("<A> ".repeat(50_000))).toStrictEqual([]);
-    expect(performance.now() - started).toBeLessThan(5_000);
+  /** The same hostile shapes the reference is held to, at about `size` characters. */
+  const HOSTILE: Array<[string, (size: number) => string, (size: number) => string[][]]> = [
+    ["a run, then a line", (size) => `<A>${" ".repeat(size)}x\ny`, () => []],
+    ["a run and nothing else", (size) => `<A>${" ".repeat(size)}`, () => []],
+    ["a run inside a description", (size) => `<A> x${" ".repeat(size)}y\nz`, () => []],
+    ["a run before a newline", (size) => `<A> x${" ".repeat(size)}\ny`, () => []],
+    ["a run after a newline", (size) => `<A> x\n${" ".repeat(size)}y`, () => []],
+    ["keys alone", (size) => "<A>".repeat(size / 5), () => []],
+    ["keys and blanks", (size) => "<A> ".repeat(size / 5), () => []],
+    ["options", (size) => "<A> x\n".repeat(size / 5), (size) => Array(size / 5).fill(["A", "x"])],
+  ];
+
+  it.each(HOSTILE)("examines each character a bounded number of times: %s", (_name, build, want) => {
+    // Counted rather than timed: a loaded machine is slow, not quadratic. The
+    // walk back over a run reads tables and is no longer than the walk in.
+    const examined = vi.spyOn(PY_SPACE, "test");
+    const sizes = [500, 1_000, 2_000].map((size) => {
+      examined.mockClear();
+      const screen = build(size);
+      expect(extractMenuOptions(screen)).toStrictEqual(want(size));
+      return examined.mock.calls.length / screen.length;
+    });
+    examined.mockRestore();
+    expect(Math.min(...sizes)).toBeGreaterThanOrEqual(1);
+    expect(Math.max(...sizes)).toBeLessThan(4);
+  });
+
+  it.each(HOSTILE)("finishes on 50,000 characters: %s", (_name, build, want) => {
+    // Backtracking would take hours here, so finishing at all is the point.
+    expect(extractMenuOptions(build(50_000))).toStrictEqual(want(50_000));
   });
 });
 
