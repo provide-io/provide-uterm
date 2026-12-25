@@ -59,5 +59,5 @@ export async function ask(
 ): Promise<Answer> {
   const sent = body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) };
   const response = await app.handle(new Request(`http://127.0.0.1${path}`, { method, headers, ...sent }));
-  return { status: response.status, body: await response.json() };
+  return { status: response.status, body: response.status === 204 ? null : await response.json() };
 }
