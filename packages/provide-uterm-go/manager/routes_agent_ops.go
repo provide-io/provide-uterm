@@ -229,7 +229,6 @@ func (s *Server) handleDeleteAgent(w http.ResponseWriter, r *http.Request) {
 		delete(s.M.Agents, agentID)
 		desired := s.M.DesiredAgents
 		s.M.mu.Unlock()
-		s.M.PM.releaseAgentAccount(agentID)
 		s.M.BroadcastStatus()
 		writeJSON(w, http.StatusOK, buildActionResponse(agentID, "remove", "manager", true, false,
 			map[string]any{"removed": agentID, "desired_agents": desired}, "removed"))

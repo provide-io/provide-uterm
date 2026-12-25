@@ -176,8 +176,7 @@ func (t *SSHTransport) Connect(ctx context.Context, host string, port int, opts 
 	}
 
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
-	dialer := net.Dialer{Timeout: opts.Timeout}
-	netConn, err := dialer.DialContext(ctx, "tcp", addr)
+	netConn, err := dialer(ctx, opts.Timeout).DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return fmt.Errorf("failed to connect to %s: %w", addr, err)
 	}

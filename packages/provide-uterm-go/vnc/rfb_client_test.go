@@ -273,7 +273,8 @@ func TestReadLoopStopsOnMalformedUpdates(t *testing.T) {
 		name   string
 		suffix []byte
 	}{
-		{"a message it cannot skip blindly", []byte{2}},
+		{"a message that is not in the protocol", []byte{99}},
+		{"cut text over the limit", cutTextBytes(maxRFBCutText+1, nil)},
 		{"an absurd rectangle count", func() []byte {
 			head := make([]byte, 4)
 			binary.BigEndian.PutUint16(head[2:4], 9999)

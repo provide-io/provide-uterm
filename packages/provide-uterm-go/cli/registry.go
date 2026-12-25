@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"sync"
 	"time"
 
@@ -24,6 +25,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
 )
 
 // sessionEntry is one managed session: its immutable definition plus the mutable
@@ -90,14 +92,13 @@ type SessionRegistryImpl struct {
 	connect connectFn
 	// egress is the SSRF / connector-target guard; blockPrivate carries
 	// security.block_private_connector_targets. Together they enforce the egress
-	// policy at the CreateSession chokepoint (port of assert_session_egress_allowed).
+	// policy at the CreateSession chokepoint (port of assert_session_egress_allowed)
+	// and again on each address a connector dials.
 	egress       *server.EgressGuard
 	blockPrivate bool
 	// captureSocketMode is pam.capture_socket_mode: the permissions every
 	// capture session's socket is bound with, however the session was made.
 	captureSocketMode int
-	// eventBus is the hub EventBus for long-poll events/watch (optional).
-	eventBus *hub.EventBus
 	// hub, managerURL and workerToken are the hub link a started session
 	// attaches itself to; bridgeCtx bounds the worker bridges' lifetime. All
 	// four are wired once by SetHubLink (registry_worker.go) and are nil/empty
@@ -128,6 +129,9 @@ func NewSessionRegistry(cfg *serverconfig.UtermServerConfig) *SessionRegistryImp
 		captureSocketMode: cmp.Or(cfg.Pam.CaptureSocketMode, uptty.OwnerOnlySocketMode),
 	}
 	r.connect = func(ctx context.Context, def serverconfig.SessionDefinition) (connectors.Connector, error) {
+		ctx = transports.WithPeerCheck(ctx, func(ip string) error {
+			return server.AssertIPAllowed(ip, r.blocksPrivate(def.ConnectorConfig))
+		})
 		return connectPrepared(ctx, withCaptureSocketMode(def, r.captureSocketMode), r.prepareCapture)
 	}
 	for _, def := range cfg.Sessions {
@@ -136,19 +140,12 @@ func NewSessionRegistry(cfg *serverconfig.UtermServerConfig) *SessionRegistryImp
 	return r
 }
 
-// SetEventBus wires the hub EventBus so WatchSessionEvents can long-poll.
-// Safe to call once after NewSessionRegistry (server boot).
-func (r *SessionRegistryImpl) SetEventBus(bus *hub.EventBus) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.eventBus = bus
-}
-
-// EventBus returns the wired EventBus, or nil.
-func (r *SessionRegistryImpl) EventBus() *hub.EventBus {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.eventBus
+// blocksPrivate reports whether a session with this connector_config is kept off
+// internal hosts: when the server says so, or the session does. A session can
+// only make it stricter.
+func (r *SessionRegistryImpl) blocksPrivate(config map[string]any) bool {
+	asked := config["block_private_connector_targets"]
+	return r.blockPrivate || (asked != nil && !reflect.ValueOf(asked).IsZero())
 }
 
 // seed inserts a definition as a fresh entry (stopped, per-def input mode).
@@ -270,7 +267,7 @@ func (r *SessionRegistryImpl) createSession(
 		return nil, err
 	}
 	if validateEgress {
-		if err := r.egress.AssertSessionEgressAllowed(ctx, def.ConnectorType, def.ConnectorConfig, r.blockPrivate); err != nil {
+		if err := r.egress.AssertSessionEgressAllowed(ctx, def.ConnectorType, def.ConnectorConfig, r.blocksPrivate(def.ConnectorConfig)); err != nil {
 			return nil, err
 		}
 	}
@@ -386,25 +383,28 @@ func retireIn(store recording.Store, id string) error {
 	return recording.Retire(store, id)
 }
 
-// tagList reads a decoded JSON value as a session's tags, refusing what the
-// reference's SessionDefinition refuses, in its words.
-func tagList(value any) ([]string, error) {
-	items, ok := value.([]any)
-	if !ok {
-		return nil, &server.SessionValidationError{Msg: "Input should be a valid list"}
-	}
-	tags := make([]string, len(items))
-	for i, item := range items {
-		if tags[i], ok = item.(string); !ok {
-			return nil, &server.SessionValidationError{Msg: "Input should be a valid string"}
+// unusableSessionField says which field of a session body has a type no session
+// can hold, nil if none. Port of unusable_session_field.
+func unusableSessionField(payload map[string]any) error {
+	if config, given := payload["connector_config"]; given {
+		if _, isObject := config.(map[string]any); !isObject {
+			return &server.SessionValidationError{Msg: "connector_config must be an object"}
 		}
 	}
-	return tags, nil
+	if tags, given := payload["tags"]; given {
+		if _, isList := server.StringList(tags); !isList {
+			return &server.SessionValidationError{Msg: "tags must be a list of strings"}
+		}
+	}
+	return nil
 }
 
 // UpdateSession applies a partial update (display_name, input_mode, visibility,
 // tags). Unknown id → 404.
 func (r *SessionRegistryImpl) UpdateSession(_ context.Context, id string, payload map[string]any) (*server.SessionStatus, error) {
+	if err := unusableSessionField(payload); err != nil {
+		return nil, err
+	}
 	var flush func()
 	// Deferred first, so it runs once r.mu is released: no disk under the lock.
 	defer func() {
@@ -417,14 +417,6 @@ func (r *SessionRegistryImpl) UpdateSession(_ context.Context, id string, payloa
 	e, ok := r.entries[id]
 	if !ok {
 		return nil, server.ErrSessionNotFound
-	}
-	// Read before anything is changed, so a refused update changes nothing.
-	tags := e.def.Tags
-	if v, ok := payload["tags"]; ok {
-		var err error
-		if tags, err = tagList(v); err != nil {
-			return nil, err
-		}
 	}
 	if v, ok := payload["display_name"].(string); ok {
 		e.def.DisplayName = v
@@ -439,7 +431,9 @@ func (r *SessionRegistryImpl) UpdateSession(_ context.Context, id string, payloa
 	if v, ok := payload["visibility"].(string); ok {
 		e.def.Visibility = v
 	}
-	e.def.Tags = tags
+	if tags, given := server.StringList(payload["tags"]); given {
+		e.def.Tags = tags
+	}
 	flush = r.setDefinitionLocked(e)
 	return r.snapshotStatus(e), nil
 }
@@ -553,6 +547,9 @@ func definitionFromPayload(payload map[string]any) (serverconfig.SessionDefiniti
 			Msg: fmt.Sprintf("session_id must be at most %d bytes (UTF-8)", serverconfig.MaxSessionIDBytes),
 		}
 	}
+	if err := unusableSessionField(payload); err != nil {
+		return serverconfig.SessionDefinition{}, err
+	}
 	connType, _ := payload["connector_type"].(string)
 	if connType == "" {
 		connType = "shell"
@@ -573,6 +570,10 @@ func definitionFromPayload(payload map[string]any) (serverconfig.SessionDefiniti
 	if cc == nil {
 		cc = map[string]any{}
 	}
+	tags, given := server.StringList(payload["tags"])
+	if !given {
+		tags = []string{}
+	}
 	def := serverconfig.SessionDefinition{
 		SessionID:       id,
 		DisplayName:     display,
@@ -580,7 +581,7 @@ func definitionFromPayload(payload map[string]any) (serverconfig.SessionDefiniti
 		ConnectorConfig: cc,
 		InputMode:       inputMode,
 		Visibility:      visibility,
-		Tags:            []string{},
+		Tags:            tags,
 		CreatedAt:       time.Now().UTC(),
 		// The model's defaults, which a kept capture session's file carries
 		// and its reader requires.
@@ -589,6 +590,9 @@ func definitionFromPayload(payload map[string]any) (serverconfig.SessionDefiniti
 	}
 	// Per-session override of recording.enabled_by_default; absent means
 	// "use the default", as the reference's recording_enabled: bool | None.
+	if owner, ok := payload["owner"].(string); ok {
+		def.Owner = &owner
+	}
 	if v, ok := payload["recording_enabled"].(bool); ok {
 		def.RecordingEnabled = &v
 	}

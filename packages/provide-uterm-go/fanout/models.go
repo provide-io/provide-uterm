@@ -34,7 +34,7 @@ type SessionResult struct {
 }
 
 // Result is the aggregated outcome of a fan-out command sent to a group. Port
-// of FanOutResult (the fields the REST + browser-WS responses serialize).
+// of FanOutResult.
 type Result struct {
 	GroupID           string
 	SendID            string
@@ -43,6 +43,35 @@ type Result struct {
 	Results           []SessionResult
 	DivergentSessions []string
 	FailedSessions    []string
+	// Error says why the command was refused, "" when it was not.
+	Error string
+	// ApprovalID is the approval request the command waits for, "" when it does
+	// not.
+	ApprovalID string
+}
+
+// Map renders the result as the wire shape of the REST /send response and of the
+// browser-WS fanout_result frame.
+func (r Result) Map() map[string]any {
+	out := map[string]any{
+		"group_id":           r.GroupID,
+		"send_id":            r.SendID,
+		"command":            r.Command,
+		"sent_at":            r.SentAt,
+		"results":            r.ResultMaps(),
+		"divergent_sessions": r.DivergentSessions,
+		"failed_sessions":    r.FailedSessions,
+		"error":              nil,
+		"approval_required":  r.ApprovalID != "",
+		"approval_id":        nil,
+	}
+	if r.Error != "" {
+		out["error"] = r.Error
+	}
+	if r.ApprovalID != "" {
+		out["approval_id"] = r.ApprovalID
+	}
+	return out
 }
 
 // toMap renders a SessionResult as the asdict() wire shape used by both the

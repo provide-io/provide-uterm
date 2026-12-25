@@ -189,7 +189,7 @@ func TestEgressGuardDefaultsResolveAndTime(t *testing.T) {
 	ts := newTestServer(t, nil)
 	// A DNS-name webhook target goes through the TTL cache, which reads the
 	// server-clock-backed now().
-	if err := ts.srv.egress.AssertWebhookTargetAllowed(context.Background(), "http://localhost:9/hook"); err != nil {
+	if _, err := ts.srv.egress.WebhookRoute(context.Background(), "http://localhost:9/hook"); err != nil {
 		t.Fatalf("server guard refused localhost webhook: %v", err)
 	}
 }
@@ -313,7 +313,7 @@ func TestPamRelayCallsFailBeforeSending(t *testing.T) {
 	bad := NewPamIntegration(serverconfig.PamConfig{Mode: "notify", RelayURL: strptr("http://127.0.0.1:1/\x7f"), RelayToken: strptr("t")},
 		newFakeRegistry(), nil, log2)
 	bad.forwardToRelay(context.Background(), map[string]any{"event": "open"})
-	if !log2.has("pam_relay_forward_blocked") {
+	if !log2.has("pam_relay_forward_failed") {
 		t.Fatal("malformed relay URL not logged on forward")
 	}
 	if tok, ep, err := bad.createRelayTunnel(context.Background(), "s1", "S1"); err == nil || tok != "" || ep != "" {

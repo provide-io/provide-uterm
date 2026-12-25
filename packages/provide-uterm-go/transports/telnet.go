@@ -91,8 +91,7 @@ func (t *TelnetTransport) Connect(ctx context.Context, host string, port int, op
 	t.mu.Unlock()
 
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
-	dialer := net.Dialer{Timeout: opts.Timeout}
-	conn, err := dialer.DialContext(ctx, "tcp", addr)
+	conn, err := dialer(ctx, opts.Timeout).DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return fmt.Errorf("failed to connect to %s: %w", addr, err)
 	}

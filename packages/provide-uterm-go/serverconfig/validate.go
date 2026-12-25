@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 )
 
@@ -421,6 +422,11 @@ func validateSecurity(s *SecurityConfig) error {
 	if !inSet(s.DefaultSessionVisibility, "public", "operator", "private") {
 		return literalError("security.default_session_visibility", "public", "operator", "private")
 	}
+	if s.EgressProxyURL != nil {
+		if _, err := egress.ParseProxyURL(*s.EgressProxyURL); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -447,11 +453,8 @@ func validatePam(p *PamConfig) error {
 	if !inSet(p.CaptureOwner, "pam_user", "hook", "none") {
 		return literalError("pam.capture_owner", "pam_user", "hook", "none")
 	}
-	if p.CaptureOwnerHookTimeoutS == 0 {
-		p.CaptureOwnerHookTimeoutS = 1.0
-	}
-	if p.CaptureOwnerHookTimeoutS < 0.1 || p.CaptureOwnerHookTimeoutS > 5.0 {
-		return fmt.Errorf("pam.capture_owner_hook_timeout_s must be between 0.1 and 5.0, got: %v", p.CaptureOwnerHookTimeoutS)
+	if s := p.CaptureOwnerHookTimeoutS; s < 0.1 || s > 5.0 {
+		return fmt.Errorf("pam.capture_owner_hook_timeout_s must be between 0.1 and 5.0, got: %s", pyFloat(s))
 	}
 	if p.CaptureOwner == "hook" {
 		if p.CaptureOwnerHookURL == nil {

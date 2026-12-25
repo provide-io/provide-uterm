@@ -39,7 +39,9 @@ import (
 type WebhookManager interface {
 	ValidateURL(url string) error
 	ValidatePattern(pattern string) error
-	Register(sessionID, url string, eventTypes []string, pattern, secret string) (map[string]any, error)
+	// Register adds a webhook. view is how whoever registers it may see the
+	// session's events, pattern included; nil when no output policy applies.
+	Register(sessionID, url string, eventTypes []string, pattern, secret string, view *hub.EventView) (map[string]any, error)
 	ListWebhooks(sessionID string) []map[string]any
 	GetWebhook(webhookID string) (map[string]any, bool)
 	Unregister(webhookID string) bool
@@ -72,6 +74,10 @@ type Deps struct {
 	Profiles ProfileStore
 	// Webhooks backs the session-webhook routes. nil → 503.
 	Webhooks WebhookManager
+	// Egress is the SSRF guard of the outbound connections the routes and the
+	// discovery heartbeat make, and holds the egress proxy. nil → one with the
+	// defaults, which has no proxy.
+	Egress *EgressGuard
 	// Recording backs the /api/sessions/{id}/recording routes (meta, entries,
 	// download). nil → a NullStore (recording reported unavailable/empty).
 	Recording recording.Store
@@ -236,11 +242,21 @@ func New(deps Deps) (*Server, error) {
 		startTime: deps.Clock.Wall(),
 	}
 	s.computeAllowedOrigins()
+	policy, _ := deps.Hub.PolicyGate().(fanout.PolicyGate)
+	if policy == nil && configured(deps.Config.Governance.PolicyWebhookURL) {
+		return nil, errors.New("governance.policy_webhook_url is set, but the hub does not ask it: " +
+			"give hub.TermHubConfig a server.NewPolicyWebhook")
+	}
 	s.fanout = fanout.NewController(deps.Hub, fanout.Config{
 		Clock:      deps.Clock,
 		Authorizer: fanoutAuthorizer{registry: deps.Registry, authz: deps.Authz},
+		Policy:     policy,
+		Approvals:  deps.Hub.Approvals,
 	})
-	s.egress = NewEgressGuard(nil, func() float64 { return deps.Clock.Wall() })
+	s.egress = deps.Egress
+	if s.egress == nil {
+		s.egress = NewEgressGuard(nil, deps.Clock.Wall)
+	}
 	s.handler = s.buildHandler()
 	return s, nil
 }

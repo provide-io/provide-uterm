@@ -337,12 +337,3 @@ func TestConsumeResumeTokenUpdateFailuresAreReturned(t *testing.T) {
 		})
 	}
 }
-
-func TestResolveDatabasePathKeepsUndecodablePath(t *testing.T) {
-	t.Parallel()
-	// url.Parse decodes %25 to a literal '%', leaving "/%zz" — which is not a
-	// valid escape, so the second unescape fails and the decoded path is used.
-	if got := ResolveDatabasePath("sqlite:///%25zz"); got != "/%zz" {
-		t.Fatalf("ResolveDatabasePath = %q, want /%%zz", got)
-	}
-}

@@ -159,16 +159,9 @@ public sealed partial class UtermServer
 
     private async Task<IResult> HandleGuiScreenshot(HttpContext ctx, string workerId, string hijackId)
     {
-        if (!ValidateIds(workerId, hijackId, out var err)) return err!;
-        var (p, authError) = await RequireHubAuthz(ctx, workerId, "session.read").ConfigureAwait(false);
-        if (authError is not null) return authError;
-
-        var hs = _deps.Hub.GetRestSession(workerId, hijackId);
-        if (hs is null) return BridgeError(404, "Invalid or expired hijack session.");
-
-        var gui = _deps.Hub.Registry.Get(workerId)?.GraphicalSession;
-        if (gui is null) return BridgeError(404, "No graphical session attached.");
-
+        var (leased, early) = await RequireLeasedConsoleAsync(ctx, workerId, hijackId, "session.read").ConfigureAwait(false);
+        if (early is not null) return early;
+        var (hs, gui) = leased;
         var img = gui.Screenshot();
         var png = Png.EncodeRgba(img.Width, img.Height, img.Pixels);
         var leaseExpires = _clock.Wall() + (hs.LeaseExpiresAt - _clock.Monotonic());
@@ -263,28 +256,35 @@ public sealed partial class UtermServer
     private async Task<(IGraphicalSession? Session, IResult? Error)> RequireGraphicalSessionAsync(
         HttpContext ctx, string workerId, string hijackId)
     {
-        if (!ValidateIds(workerId, hijackId, out var err)) return (null, err);
-        var (p, authError) = await RequireHubAuthz(ctx, workerId, "session.control.hijack").ConfigureAwait(false);
-        if (authError is not null) return (null, authError);
+        var (leased, error) = await RequireLeasedConsoleAsync(ctx, workerId, hijackId, "session.control.hijack").ConfigureAwait(false);
+        return (leased.Console, error);
+    }
+
+    /// <summary>
+    /// The lease and the console it covers. Reading the console and driving it are
+    /// both bound to the principal that holds the lease, not to whoever knows its id.
+    /// </summary>
+    private async Task<((HijackSession Lease, IGraphicalSession Console) Leased, IResult? Error)> RequireLeasedConsoleAsync(
+        HttpContext ctx, string workerId, string hijackId, string capability)
+    {
+        if (!ValidateIds(workerId, hijackId, out var err)) return (default, err);
+        var (p, authError) = await RequireHubAuthz(ctx, workerId, capability).ConfigureAwait(false);
+        if (authError is not null) return (default, authError);
 
         var hs = _deps.Hub.GetRestSession(workerId, hijackId);
         if (hs is null)
         {
-            return (null, BridgeError(404, "Invalid or expired hijack session."));
+            return (default, BridgeError(404, "Invalid or expired hijack session."));
         }
 
-        // Principal-bound inject: must match AcquiredBy, not just hijack_id.
         if (hs.AcquiredBy is not null && hs.AcquiredBy != p.SubjectId)
         {
-            return (null, BridgeError(403, "hijack lease not owned by caller"));
+            return (default, BridgeError(403, "hijack lease not owned by caller"));
         }
 
         var gui = _deps.Hub.Registry.Get(workerId)?.GraphicalSession;
-        if (gui is null)
-        {
-            return (null, BridgeError(404, "No graphical session attached."));
-        }
-
-        return (gui, null);
+        return gui is null
+            ? (default, BridgeError(404, "No graphical session attached."))
+            : ((hs, gui), null);
     }
 }

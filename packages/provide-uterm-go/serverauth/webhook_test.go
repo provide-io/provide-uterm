@@ -6,13 +6,19 @@
 package serverauth
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
 func readAll(r io.Reader) ([]byte, error) { return io.ReadAll(r) }
@@ -323,3 +329,36 @@ func TestWebhookIDPForwardFilters(t *testing.T) {
 }
 
 func requestHeader(v string) string { return v }
+
+// credentialURLs are URLs with a password in them that no request to succeeds:
+// nothing listens at the first, and the second is refused by the HTTP client in
+// words that quote it, for what follows the colon is read as a port.
+var credentialURLs = []string{
+	"http://user:hunter2@127.0.0.1:1/hook?key=hunter2#hunter2", // pragma: allowlist secret
+	"http://127.0.0.1:hunter2/hook",
+}
+
+func TestAnIDPThatFailsIsNamedWithoutItsCredentials(t *testing.T) {
+	for _, target := range credentialURLs {
+		var logs bytes.Buffer
+		var audited map[string]any
+		idp := newIDP(t, target, WebhookIDPOptions{OnFailure: "deny", AuditHook: func(_ string, detail map[string]any) {
+			audited = detail
+		}}, 1e6)
+		idp.logger = slog.New(slog.NewTextHandler(&logs, nil))
+		if principal, err := idp.Authenticate(context.Background(), &Request{}); principal != nil || err != nil {
+			t.Fatal(principal, err)
+		}
+		if said := fmt.Sprint(audited, logs.String()); strings.Contains(said, "hunter2") || audited["url"] != egress.DisplayURL(target) {
+			t.Errorf("%s: %s", target, said)
+		}
+	}
+}
+
+func TestAKeySetThatFailsIsNamedWithoutItsCredentials(t *testing.T) {
+	for _, target := range credentialURLs {
+		if _, err := fetchJWKS(target); err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%s: %v", target, err)
+		}
+	}
+}

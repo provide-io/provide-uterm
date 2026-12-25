@@ -7,6 +7,7 @@ using System.Globalization;
 using System.Numerics;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http;
 
 namespace Provide.Uterm.Server;
@@ -22,14 +23,35 @@ public sealed partial class UtermServer
     {
         try
         {
-            return await JsonSerializer.DeserializeAsync<Dictionary<string, JsonElement>>(ctx.Request.Body)
-                .ConfigureAwait(false);
+            using var reader = new StreamReader(ctx.Request.Body, StrictUtf8);
+            var text = await reader.ReadToEndAsync().ConfigureAwait(false);
+            try
+            {
+                return JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(text);
+            }
+            catch (JsonException)
+            {
+                return JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(WithNonFiniteNumbers(text));
+            }
         }
         catch
         {
             return null;
         }
     }
+
+    private static readonly UTF8Encoding StrictUtf8 = new(false, throwOnInvalidBytes: true);
+
+    /// <summary>
+    /// The reference's parser reads <c>NaN</c> and <c>Infinity</c>, which are not
+    /// JSON. Written as a number past the largest double, they reach the check of
+    /// the field that holds them, and no such check takes one.
+    /// </summary>
+    private static string WithNonFiniteNumbers(string text) =>
+        NonFiniteNumber().Replace(text, match => match.Value[0] == '"' ? match.Value : "1e999");
+
+    [GeneratedRegex(@"""(?>(?:[^""\\]|\\.)*)""?|NaN|-?Infinity", RegexOptions.Singleline)]
+    private static partial Regex NonFiniteNumber();
 
     private static string Str(Dictionary<string, JsonElement> body, string key, string dflt = "")
     {
@@ -71,6 +93,55 @@ public sealed partial class UtermServer
             ? ((int)Math.Clamp(n, int.MinValue, int.MaxValue), null)
             : (null, DetailError(422, key + " must be a whole number"));
     }
+
+    /// <summary>
+    /// Read an optional number field as the reference's <c>float()</c> does, which
+    /// takes text too. Null when absent or <c>null</c>; one that is not finite is
+    /// the returned refusal.
+    /// </summary>
+    private static (double? Value, IResult? Refusal) FiniteNumber(Dictionary<string, JsonElement> body, string key)
+    {
+        if (!body.TryGetValue(key, out var el) || el.ValueKind == JsonValueKind.Null)
+        {
+            return (null, null);
+        }
+
+        double? number = el.ValueKind switch
+        {
+            JsonValueKind.Number => el.GetDouble(),
+            JsonValueKind.String when double.TryParse(
+                FloatText(el.GetString()!), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) => parsed,
+            _ => null,
+        };
+        return number is { } n && double.IsFinite(n) ? (n, null) : (null, DetailError(422, key + " must be a finite number"));
+    }
+
+    /// <summary>Text as <c>float()</c> reads it: digits of any script, single underscores between them.</summary>
+    private static string FloatText(string text) => string.Concat(
+        UnderscoreInNumber().Replace(text.Trim(), "").EnumerateRunes().Select(rune =>
+            Rune.GetUnicodeCategory(rune) == UnicodeCategory.DecimalDigitNumber
+                ? Rune.GetNumericValue(rune).ToString(CultureInfo.InvariantCulture)
+                : rune.ToString()));
+
+    [GeneratedRegex(@"(?<=\d)_(?=\d)")]
+    private static partial Regex UnderscoreInNumber();
+
+    /// <summary>Which field of a session body has a type no session can hold, or null.</summary>
+    private static IResult? SessionFieldRefusal(Dictionary<string, JsonElement> body)
+    {
+        if (body.TryGetValue("connector_config", out var config) && config.ValueKind != JsonValueKind.Object)
+        {
+            return DetailError(422, "connector_config must be an object");
+        }
+
+        return StringListRefusal(body, "tags");
+    }
+
+    private static IResult? StringListRefusal(Dictionary<string, JsonElement> body, string key) =>
+        !body.TryGetValue(key, out var el)
+        || (el.ValueKind == JsonValueKind.Array && el.EnumerateArray().All(item => item.ValueKind == JsonValueKind.String))
+            ? null
+            : DetailError(422, key + " must be a list of strings");
 
     /// <summary>As many digits as the reference's <c>int()</c> reads.</summary>
     private const int MaxNumberText = 4300;

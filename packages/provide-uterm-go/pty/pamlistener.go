@@ -158,11 +158,14 @@ func (l *PamNotifyListener) removeConn(conn net.Conn) {
 	_ = conn.Close()
 }
 
+// peerUID is peerEUID, swappable in tests: not every platform can say.
+var peerUID = peerEUID
+
 // handleConn authenticates the peer (SO_PEERCRED) then reads newline-delimited
 // events. Port of PamNotifyListener._handle_connection.
 func (l *PamNotifyListener) handleConn(ctx context.Context, conn net.Conn) {
 	log := ptel.GetLogger(ctx, "provide.uterm.pty")
-	euid, ok := peerEUID(conn)
+	euid, ok := peerUID(conn)
 	if !ok {
 		log.Warn("pam_notify peer auth unavailable on this platform; relying on socket permissions")
 	} else {

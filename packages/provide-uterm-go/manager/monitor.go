@@ -185,7 +185,6 @@ func (pm *AgentProcessManager) handleExitedProcesses() {
 		setAgentExitState(agent, e.code)
 		delete(pm.manager.Processes, e.id)
 		pm.manager.mu.Unlock()
-		pm.releaseAgentAccount(e.id)
 		pm.manager.BroadcastStatus()
 	}
 }
@@ -221,9 +220,6 @@ func (pm *AgentProcessManager) handleHeartbeatTimeouts() {
 	pm.manager.mu.Unlock()
 	for _, s := range stops {
 		pm.stopProcessTree(s.id, s.proc, stopTimeout)
-	}
-	for _, id := range timedOut {
-		pm.releaseAgentAccount(id)
 	}
 	if len(timedOut) > 0 {
 		pm.manager.BroadcastStatus()
@@ -323,7 +319,6 @@ func (pm *AgentProcessManager) handleBustRespawn() {
 	}
 	pm.manager.mu.Unlock()
 	for _, s := range stops {
-		pm.releaseAgentAccount(s.id)
 		pm.stopProcessTree(s.id, s.proc, stopTimeout)
 	}
 	pm.manager.BroadcastStatus()
@@ -467,9 +462,6 @@ func (pm *AgentProcessManager) handleDesiredState() {
 	}
 	deficit := desired - len(active)
 	pm.manager.mu.Unlock()
-	for _, d := range dead {
-		pm.releaseAgentAccount(d.AgentID)
-	}
 
 	if deficit > 0 {
 		pm.spawnToDesired(deficit, active, dead)
@@ -525,7 +517,6 @@ func (pm *AgentProcessManager) killExcess(excess int, active []*AgentStatus) {
 	for _, agent := range sorted[:excess] {
 		pm.logger.Info("desired_state_killing", "agent_id", agent.AgentID, "excess", excess, "desired", desired)
 		pm.KillAgent(agent.AgentID)
-		pm.releaseAgentAccount(agent.AgentID)
 		pm.manager.mu.Lock()
 		delete(pm.manager.Agents, agent.AgentID)
 		delete(pm.manager.Processes, agent.AgentID)

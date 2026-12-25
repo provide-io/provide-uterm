@@ -9,7 +9,6 @@ import (
 	"context"
 	"fmt"
 	"net"
-	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -60,45 +59,28 @@ func expectedStdinSocketPath(captureSocket string) string {
 	return captureSocket + ".stdin.sock"
 }
 
-// isDescendantOf reports whether pid is ancestor or a descendant of it, walking
-// /proc/<pid>/stat parent links (field 4 is ppid), at most 64 steps. Returns
-// false when /proc is unavailable (e.g. macOS). Port of
-// capture_connector._is_descendant_of. A variable so a test can stub it.
+// maxAncestors bounds how far up from a process its ancestors are looked for.
+const maxAncestors = 64
+
+// isDescendantOf reports whether pid is ancestor or a descendant of it, by the
+// parent (field 4) that /proc gives each process; never on a host without /proc.
+// Port of capture_connector._is_descendant_of. A variable so a test can stub it.
 var isDescendantOf = func(pid, ancestor int) bool {
-	if pid == ancestor {
-		return true
-	}
-	current := pid
-	for i := 0; i < 64; i++ {
-		data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", current))
-		if err != nil {
-			return false
-		}
-		// Field 2 (comm) is in parens and may contain spaces, so split on the
-		// last ')' and parse the rest. rest[0] is state (field 3), rest[1] is
-		// ppid (field 4).
-		s := string(data)
-		idx := strings.LastIndex(s, ")")
-		if idx < 0 {
-			return false
-		}
-		rest := strings.Fields(s[idx+1:])
-		if len(rest) < 2 {
-			return false
-		}
-		ppid, err := strconv.Atoi(rest[1])
-		if err != nil {
-			return false
-		}
-		if ppid == ancestor {
+	for range maxAncestors {
+		if pid == ancestor {
 			return true
 		}
-		if ppid <= 1 {
+		fields, ok := ProcStat(pid)
+		if !ok || len(fields) < 2 {
 			return false
 		}
-		current = ppid
+		parent, err := strconv.Atoi(fields[1])
+		if err != nil {
+			return false
+		}
+		pid = parent
 	}
-	return false
+	return pid == ancestor
 }
 
 // CaptureConnector observes an LD_PRELOAD/DYLD-captured shell over a Unix socket

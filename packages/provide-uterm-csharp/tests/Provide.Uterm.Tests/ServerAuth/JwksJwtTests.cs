@@ -20,6 +20,7 @@ namespace Provide.Uterm.Tests.ServerAuth;
 /// Production JWT path: JWKS + RS256 (CF Access), RSA public PEM, and DevIdp HS256.
 /// Mirrors Go serverauth/keys_test.go patterns.
 /// </summary>
+[Collection("jwks")] // which share the process-wide cache and client
 public class JwksJwtTests : IDisposable
 {
     public JwksJwtTests()

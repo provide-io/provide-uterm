@@ -144,7 +144,11 @@ func decodeJSONBody(r *http.Request) (map[string]any, bool) {
 	if r.Body == nil {
 		return map[string]any{}, true
 	}
-	dec := json.NewDecoder(r.Body)
+	raw, err := io.ReadAll(r.Body)
+	if err != nil {
+		return nil, false
+	}
+	dec := json.NewDecoder(bytes.NewReader(spellNonFinite(raw)))
 	dec.UseNumber()
 	var m map[string]any
 	if err := dec.Decode(&m); err != nil {
@@ -160,6 +164,44 @@ func decodeJSONBody(r *http.Request) (map[string]any, bool) {
 		m = map[string]any{}
 	}
 	return plainNumbers(m).(map[string]any), true
+}
+
+// nonFinite finds the numbers Python's json reads and JSON does not have. A
+// string is matched whole, so that what is in one is left alone.
+var nonFinite = regexp.MustCompile(`"(?:[^"\\]|\\.)*"|NaN|-?Infinity`)
+
+// spellNonFinite writes each NaN and Infinity in a body as a number past the
+// largest double, so that the body is read and the field that holds one is
+// refused by name, rather than the body as a whole.
+func spellNonFinite(raw []byte) []byte {
+	if !bytes.Contains(raw, []byte("NaN")) && !bytes.Contains(raw, []byte("Infinity")) {
+		return raw
+	}
+	return nonFinite.ReplaceAllFunc(raw, func(token []byte) []byte {
+		if token[0] == '"' {
+			return token
+		}
+		return []byte("1e999")
+	})
+}
+
+// StringList reads a value that must be a list of strings, decoded from JSON or
+// built here, each kept as it was written; ok=false when it is anything else.
+func StringList(value any) (list []string, ok bool) {
+	if list, ok = value.([]string); ok {
+		return list, true
+	}
+	items, ok := value.([]any)
+	if !ok {
+		return nil, false
+	}
+	list = make([]string, len(items))
+	for i, item := range items {
+		if list[i], ok = item.(string); !ok {
+			return nil, false
+		}
+	}
+	return list, true
 }
 
 // plainNumbers replaces each number in a decoded body, in place, with its

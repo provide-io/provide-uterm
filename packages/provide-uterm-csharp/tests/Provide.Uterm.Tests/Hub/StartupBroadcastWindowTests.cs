@@ -38,12 +38,12 @@ public sealed class StartupBroadcastWindowTests
         ["_channel"] = "http",
     };
 
-    private static (TermHub Hub, CaptureSocket Browser) Pending()
+    private static (TermHub Hub, CaptureSocket Browser) Pending(IOutputPolicyGate? policy = null, string role = "viewer")
     {
-        var hub = new TermHub(new TermHubConfig());
+        var hub = new TermHub(new TermHubConfig { OutputPolicyGate = policy });
         hub.Conn.RegisterWorker(WorkerId, new CaptureSocket());
         var browser = new CaptureSocket();
-        hub.Conn.RegisterBrowser(WorkerId, browser, "viewer", deferBroadcast: true);
+        hub.Conn.RegisterBrowser(WorkerId, browser, role, deferBroadcast: true);
         return (hub, browser);
     }
 
@@ -53,31 +53,105 @@ public sealed class StartupBroadcastWindowTests
             .ToList();
 
     /// <summary>
-    /// The rows of security_output_golden.json that a hub without an output policy
-    /// can replay. This port has no policy to redact with, on a live broadcast or on
-    /// a buffered one, so what is recorded under one has no counterpart here.
+    /// security_output_golden.json: a held screen goes through the output policy for
+    /// the role of the browser it is released to, as a live one does.
     /// </summary>
     [Fact]
-    public async Task WithoutAPolicyTheWindowReleasesWhatTheReferenceReleases()
+    public async Task TheWindowReleasesWhatTheReferenceReleases()
     {
         var rows = JsonDocument.Parse(File.ReadAllText(TestData.PathTo("security_output_golden.json")))
             .RootElement.GetProperty("startup_window").EnumerateArray().ToList();
         Assert.Equal(6, rows.Count);
-        var row = Assert.Single(rows, r => r.GetProperty("policy").ValueKind == JsonValueKind.Null);
-
-        var (hub, browser) = Pending();
-        foreach (var frame in row.GetProperty("broadcast").EnumerateArray())
+        foreach (var row in rows)
         {
-            await hub.Conn.BroadcastToBrowsersAsync(WorkerId, ControlChannelCodec.JsonElementToDictionary(frame));
-        }
+            var (hub, browser) = Pending(
+                RoleOutputPolicy.Of(row.GetProperty("policy")), row.GetProperty("role").GetString()!);
+            foreach (var frame in row.GetProperty("broadcast").EnumerateArray())
+            {
+                await hub.Conn.BroadcastToBrowsersAsync(WorkerId, ControlChannelCodec.JsonElementToDictionary(frame));
+            }
 
+            Assert.Empty(browser.Messages);
+            await hub.Conn.ActivateBrowserBroadcastsAsync(WorkerId, browser);
+
+            // By value: a whole number leaves this port as 1 where Python writes 1.0.
+            var sent = JsonSerializer.SerializeToElement(Frames(browser));
+            Assert.True(JsonElement.DeepEquals(row.GetProperty("released"), sent), sent.GetRawText());
+        }
+    }
+
+    private static List<Dictionary<string, object?>> Frames(CaptureSocket browser)
+    {
+        var decoder = new ControlFrameDecoder();
+        return browser.Messages.SelectMany(m => decoder.Feed(m)).Select(c => ((ControlChunk)c).Control).ToList();
+    }
+
+    /// <summary>A policy that fails must not let the screen out as it is; the connection ends with it.</summary>
+    [Fact]
+    public async Task AHeldScreenIsNotReleasedWhenThePolicyFails()
+    {
+        var policy = RoleOutputPolicy.Hiding("viewer");
+        var (hub, browser) = Pending(policy);
+        await hub.Conn.BroadcastToBrowsersAsync(WorkerId, Screen("SECRET-1"));
+        policy.Fails = new InvalidOperationException("no answer");
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => hub.Conn.ActivateBrowserBroadcastsAsync(WorkerId, browser));
+
+        Assert.Empty(browser.Messages);
+    }
+
+    private static Dictionary<string, object?> Screen(string text) => new() { ["type"] = "snapshot", ["screen"] = text };
+
+    /// <summary>Each role gets its own copy of what the terminal shows, and the policy is asked once for each.</summary>
+    [Theory]
+    [InlineData("term", "data")]
+    [InlineData("snapshot", "screen")]
+    [InlineData("analysis", "formatted")]
+    public async Task ALiveFrameIsRedactedForEachRole(string type, string field)
+    {
+        var policy = RoleOutputPolicy.Hiding("viewer");
+        var hub = new TermHub(new TermHubConfig { OutputPolicyGate = policy });
+        hub.Conn.RegisterWorker(WorkerId, new CaptureSocket());
+        var viewers = new[] { new CaptureSocket(), new CaptureSocket() };
+        var admin = new CaptureSocket();
+        foreach (var viewer in viewers) hub.Conn.RegisterBrowser(WorkerId, viewer, "viewer");
+        hub.Conn.RegisterBrowser(WorkerId, admin, "admin");
+        var frame = new Dictionary<string, object?> { ["type"] = type, [field] = "code SECRET-1" };
+
+        await hub.Conn.BroadcastToBrowsersAsync(WorkerId, frame);
+
+        Assert.All(viewers, viewer => Assert.Equal("code [hidden]", Assert.Single(Frames(viewer))[field]));
+        Assert.Equal("code SECRET-1", Assert.Single(Frames(admin))[field]);
+        Assert.Equal("code SECRET-1", frame[field]);
+        Assert.Equal([("viewer", "output"), ("admin", "output")], policy.Asked.Select(a => (a.Role, a.Action)));
+    }
+
+    [Fact]
+    public async Task ThePolicyIsNotAskedAboutFramesThatShowNoTerminal()
+    {
+        var policy = RoleOutputPolicy.Hiding("viewer");
+        var (hub, browser) = Pending(policy);
         await hub.Conn.ActivateBrowserBroadcastsAsync(WorkerId, browser);
 
-        var decoder = new ControlFrameDecoder();
-        var sent = JsonSerializer.SerializeToElement(
-            browser.Messages.SelectMany(m => decoder.Feed(m)).Select(c => ((ControlChunk)c).Control));
-        // By value: a whole number leaves this port as 1 where Python writes 1.0.
-        Assert.True(JsonElement.DeepEquals(row.GetProperty("released"), sent), sent.GetRawText());
+        await hub.Conn.BroadcastToBrowsersAsync(WorkerId, HttpReq("r1", "/SECRET-1"));
+
+        Assert.Equal("/SECRET-1", Assert.Single(Frames(browser))["url"]);
+        Assert.Empty(policy.Asked);
+    }
+
+    [Fact]
+    public async Task ALiveFrameIsSentToNobodyWhenThePolicyFails()
+    {
+        var policy = RoleOutputPolicy.Hiding("viewer");
+        policy.Fails = new InvalidOperationException("no answer");
+        var (hub, browser) = Pending(policy);
+        await hub.Conn.ActivateBrowserBroadcastsAsync(WorkerId, browser);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => hub.Conn.BroadcastToBrowsersAsync(WorkerId, Screen("SECRET-1")));
+
+        Assert.Empty(browser.Messages);
     }
 
     [Fact]

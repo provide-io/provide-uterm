@@ -146,3 +146,19 @@ func TestApplyCfAccessTeamDomainOnlySchemeAndPath(t *testing.T) {
 		t.Fatalf("auth mutated: jwks=%v issuer=%q", a.JWTJWKSURL, a.JWTIssuer)
 	}
 }
+
+func TestAnInvalidProfileIsToldApartFromAFailingStore(t *testing.T) {
+	_, err := NewFileProfileStore(t.TempDir()).CreateProfile(ConnectionProfile{ConnectorType: "serial"})
+	var invalid *InvalidProfileError
+	if !errors.As(err, &invalid) || err.Error() != "Input should be 'ssh', 'telnet', 'websocket', 'ushell' or 'shell'" {
+		t.Errorf("invalid: %v", err)
+	}
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = NewFileProfileStore(file).CreateProfile(ConnectionProfile{ConnectorType: "ssh"})
+	if err == nil || errors.As(err, &invalid) {
+		t.Errorf("a store that cannot write: %v", err)
+	}
+}

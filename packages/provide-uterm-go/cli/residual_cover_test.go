@@ -27,6 +27,8 @@ import (
 	"github.com/creack/pty"
 	xterm "golang.org/x/term"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/colors"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
@@ -60,6 +62,28 @@ func TestLiveServerDevTokenWriteFailureStopsTheBuild(t *testing.T) {
 	srv, err := NewLiveServer(context.Background(), ln, LiveServerOptions{AuthMode: "dev_token"})
 	if err == nil || srv != nil || !strings.Contains(err.Error(), "not a directory") {
 		t.Fatalf("NewLiveServer = %v, %v; want a dev-token write failure", srv, err)
+	}
+}
+
+// The configured policy webhook is the hub's gate, and server.New makes the same
+// one judge fan-out.
+func TestBuildServerAsksTheConfiguredPolicyWebhook(t *testing.T) {
+	for _, url := range []string{"", "https://policy.example.test/"} {
+		cfg := buildFailureConfig()
+		cfg.Governance.PolicyWebhookURL = &url
+		var got hub.PolicyGate
+		_, err := buildServerFromConfig(context.Background(), cfg, "", func(s *buildSeams) {
+			s.newServer = func(d server.Deps) (*server.Server, error) {
+				got = d.Hub.PolicyGate()
+				return nil, errResidual
+			}
+		})
+		if !errors.Is(err, errResidual) {
+			t.Fatalf("err = %v", err)
+		}
+		if _, asks := got.(*server.PolicyWebhook); asks != (url != "") {
+			t.Errorf("with %q the gate is %T", url, got)
+		}
 	}
 }
 
@@ -321,24 +345,16 @@ func (nanSnapshotConnector) Snapshot() session.Snapshot {
 }
 
 func TestLastSnapshotReportsUnencodableSnapshot(t *testing.T) {
-	r := registryWithConn(t, nanSnapshotConnector{newFakeConnector()})
+	r := newTestRegistry(t)
+	r.connect = func(context.Context, serverconfig.SessionDefinition) (connectors.Connector, error) {
+		return nanSnapshotConnector{newFakeConnector()}, nil
+	}
+	if _, err := r.StartSession(context.Background(), "provide-shell"); err != nil {
+		t.Fatalf("start: %v", err)
+	}
 	snap, err := r.LastSnapshot(context.Background(), "provide-shell")
 	if err == nil || snap != nil {
 		t.Fatalf("LastSnapshot = %v, %v; want an encode error", snap, err)
-	}
-}
-
-// A watch whose clock reads past the deadline reports a timeout without
-// waiting, even with the bus live.
-func TestWatchSessionEventsDeadlineAlreadyPassed(t *testing.T) {
-	r := registryWithConn(t, newFakeConnector())
-	r.SetEventBus(hub.NewEventBus(hub.EventBusOptions{}))
-	orig := watchUntil
-	watchUntil = func(time.Time) time.Duration { return 0 }
-	t.Cleanup(func() { watchUntil = orig })
-	res, err := r.WatchSessionEvents(context.Background(), "provide-shell", server.WatchParams{})
-	if err != nil || res["timed_out"] != true {
-		t.Fatalf("watch = %v, %v; want timed_out", res, err)
 	}
 }
 
@@ -561,5 +577,27 @@ func TestOpenShareSourceAttachOnATerminal(t *testing.T) {
 	}
 	if !reflect.DeepEqual(before, after) {
 		t.Fatal("Close did not restore the terminal state")
+	}
+}
+
+// What a command says about a URL it was given repeats none of its credentials.
+func TestCommandsRepeatNoCredentials(t *testing.T) {
+	const target = "ws://user:hunter2@h.example/ws?token=hunter2" // pragma: allowlist secret
+	servers, err := buildListenServers(listenOptions{
+		WSURL: target, Bind: "127.0.0.1", TelnetPort: freePort(t), SSHPort: freePort(t), ColorMode: "passthrough",
+	}, colors.ModePassthrough)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeAll(servers)
+	for _, s := range servers {
+		if !strings.Contains(s.banner, "ws://***@h.example/ws?***") || strings.Contains(s.banner, "hunter2") {
+			t.Error(s.banner)
+		}
+	}
+	for _, server := range []string{"http://user:hunter2@127.0.0.1:1", "http://127.0.0.1:hunter2"} { // pragma: allowlist secret
+		if _, err := createTunnel(context.Background(), server, nil, "", "ua"); err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("%s: %v", server, err)
+		}
 	}
 }

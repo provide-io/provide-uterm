@@ -245,10 +245,12 @@ func (c *RFBClient) readLoop() {
 		if _, err := io.ReadFull(c.conn, header); err != nil {
 			return
 		}
-		if header[0] != 0 {
-			// Bell and ServerCutText carry no length we can skip blindly, so
-			// stopping beats guessing and desynchronising the stream.
-			return
+		if header[0] != ServerFramebufferUpdate {
+			// Stopping beats guessing where a message we cannot read ends.
+			if skipServerMessage(c.conn, header[0]) != nil {
+				return
+			}
+			continue
 		}
 		rest := make([]byte, 3)
 		if _, err := io.ReadFull(c.conn, rest); err != nil {

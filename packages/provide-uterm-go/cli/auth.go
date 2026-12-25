@@ -8,6 +8,7 @@ package cli
 import (
 	"strings"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
@@ -22,16 +23,25 @@ import (
 //   - identity_provider "webhook" with a webhook_idp_url: the delegated webhook
 //     identity provider.
 //   - otherwise: the local RBAC provider (covers api_key / header / jwt modes).
+//
+// guard rules on where the webhook is.
 func buildAuthenticator(
 	cfg *serverconfig.UtermServerConfig,
 	apiKeys *serverauth.ApiKeyStore,
+	guard *server.EgressGuard,
 ) (auth serverauth.Authenticator, devToken string, err error) {
 	if strings.EqualFold(strings.TrimSpace(cfg.Auth.Mode), "dev_token") {
+		if err = serverauth.ValidateDevTokenBind(cfg); err != nil {
+			return nil, "", err
+		}
 		devToken, err = serverauth.SetupDevIDP(&cfg.Auth, serverauth.DevIDPOptions{})
 		if err != nil {
 			return nil, "", err
 		}
 		// SetupDevIDP mutated Auth.Mode → "jwt"; fall through to the local provider.
+	}
+	if err := serverauth.ValidateStartup(cfg); err != nil {
+		return nil, "", err
 	}
 
 	if cfg.Auth.IdentityProvider == "webhook" && cfg.Auth.WebhookIDPURL != nil && *cfg.Auth.WebhookIDPURL != "" {
@@ -48,6 +58,7 @@ func buildAuthenticator(
 			ForwardHeaders:        webhookForwardHeaders(cfg),
 			ForwardCookies:        webhookForwardCookies(cfg),
 			RequireResponseNonce:  cfg.Auth.WebhookIDPRequireResponseNonce,
+			Guard:                 guard.Guard,
 		})
 		if werr != nil {
 			return nil, "", werr

@@ -342,36 +342,41 @@ func (c *LitevirtAIClient) runHandshakeAndLoop() error {
 			_ = c.stream.Send(&pb.VNCData{Data: reqMsg})
 			c.streamMu.Unlock()
 
-		case 1: // ServerSetColourMapEntries
-			var header [5]byte // padding + first + number
-			if _, err := io.ReadFull(r, header[:]); err != nil {
-				return err
-			}
-			num := binary.BigEndian.Uint16(header[3:5])
-			if _, err := io.CopyN(io.Discard, r, int64(num)*6); err != nil {
-				return err
-			}
-
-		case 2: // ServerBell
-			// skip
-
-		case 3: // ServerServerCutText
-			var header [7]byte // padding(3) + length(4)
-			if _, err := io.ReadFull(r, header[:]); err != nil {
-				return err
-			}
-			length := binary.BigEndian.Uint32(header[3:7])
-			if length > maxRFBCutText {
-				return fmt.Errorf("ServerCutText too large: %d", length)
-			}
-			if _, err := io.CopyN(io.Discard, r, int64(length)); err != nil {
-				return err
-			}
-
 		default:
-			return fmt.Errorf("unsupported server message type: %d", msgType[0])
+			if err := skipServerMessage(r, msgType[0]); err != nil {
+				return err
+			}
 		}
 	}
+}
+
+// skipServerMessage reads past the rest of a server message that draws nothing,
+// whose type byte was read already. One that is not in the protocol has no
+// length to go by, so it is an error.
+func skipServerMessage(r io.Reader, msgType byte) error {
+	switch msgType {
+	case 1: // SetColourMapEntries: padding, first colour and count, then the colours
+		var header [5]byte
+		if _, err := io.ReadFull(r, header[:]); err != nil {
+			return err
+		}
+		_, err := io.CopyN(io.Discard, r, int64(binary.BigEndian.Uint16(header[3:5]))*6)
+		return err
+	case 2: // Bell
+		return nil
+	case 3: // ServerCutText: padding and length, then the text
+		var header [7]byte
+		if _, err := io.ReadFull(r, header[:]); err != nil {
+			return err
+		}
+		length := binary.BigEndian.Uint32(header[3:7])
+		if length > maxRFBCutText {
+			return fmt.Errorf("ServerCutText too large: %d", length)
+		}
+		_, err := io.CopyN(io.Discard, r, int64(length))
+		return err
+	}
+	return fmt.Errorf("unsupported server message type: %d", msgType)
 }
 
 func (c *LitevirtAIClient) Close() error {

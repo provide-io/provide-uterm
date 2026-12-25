@@ -61,22 +61,26 @@ public sealed class FramebufferTracker
     }
 
     /// <summary>
-    /// Copy what is on screen at one place to another. The two may overlap; what
-    /// lies outside the framebuffer is neither read nor written.
+    /// Copy what is on screen at one place to another. The two may overlap; a
+    /// rectangle that leaves the screen on either side is refused and draws nothing.
     /// </summary>
-    public void CopyRect(int srcX, int srcY, int x, int y, int w, int h)
+    /// <exception cref="InvalidOperationException">The source or the destination leaves the screen.</exception>
+    public void CopyRect(ushort srcX, ushort srcY, ushort x, ushort y, ushort w, ushort h)
     {
         lock (_lock)
         {
-            var cols = Math.Min(w, _img.Width - Math.Max(srcX, x));
-            var rows = Math.Min(h, _img.Height - Math.Max(srcY, y));
-            for (var i = 0; cols > 0 && i < rows; i++)
+            if (Math.Max(srcX, x) + w > _img.Width || Math.Max(srcY, y) + h > _img.Height)
+            {
+                throw new InvalidOperationException($"RFB copy out of bounds: {srcX},{srcY} to {x},{y} {w}x{h}");
+            }
+
+            for (var i = 0; i < h; i++)
             {
                 // Downwards from the last row, so no row is overwritten before it is read.
-                var row = y > srcY ? rows - 1 - i : i;
+                var row = y > srcY ? h - 1 - i : i;
                 var src = (((srcY + row) * _img.Width) + srcX) * 4;
                 var dst = (((y + row) * _img.Width) + x) * 4;
-                _img.Pixels.AsSpan(src, cols * 4).CopyTo(_img.Pixels.AsSpan(dst));
+                _img.Pixels.AsSpan(src, w * 4).CopyTo(_img.Pixels.AsSpan(dst));
             }
         }
     }

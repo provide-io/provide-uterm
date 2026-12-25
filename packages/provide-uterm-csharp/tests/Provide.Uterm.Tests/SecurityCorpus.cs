@@ -1,0 +1,46 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+using System.Text;
+using System.Text.Json;
+using Provide.Uterm.Tests.Coverage100;
+
+namespace Provide.Uterm.Tests;
+
+/// <summary>Reads the security corpora and sends the requests they record.</summary>
+internal static class SecurityCorpus
+{
+    internal static JsonElement Golden(string file, string section) =>
+        JsonDocument.Parse(File.ReadAllText(TestData.PathTo(file))).RootElement.GetProperty(section);
+
+    internal static List<JsonElement> Rows(string file, string section, int count)
+    {
+        var rows = Golden(file, section).EnumerateArray().ToList();
+        Assert.Equal(count, rows.Count);
+        return rows;
+    }
+
+    internal static string? Text(JsonElement row, string key) => row.GetProperty(key).GetString();
+
+    /// <summary>As the recorder sends it: the body's exact bytes, and no length declared.</summary>
+    private static HttpRequestMessage Request(string method, string path, string? body) => new(new HttpMethod(method), path)
+    {
+        Content = body is null ? null : new StreamContent(new MemoryStream(Encoding.UTF8.GetBytes(body))),
+        Headers = { TransferEncodingChunked = body is null ? null : true },
+    };
+
+    internal static async Task<(int Status, JsonElement Body)> SendAsync(
+        HttpClient http, string method, string path, string? body = null)
+    {
+        using var response = await http.SendAsync(Request(method, path, body), HttpCompletionOption.ResponseHeadersRead);
+        // A stream that is accepted never ends by itself.
+        return response.Content.Headers.ContentType?.MediaType == "text/event-stream"
+            ? ((int)response.StatusCode, default)
+            : ((int)response.StatusCode, await C100Server.ReadJsonAsync(response));
+    }
+
+    internal static string? Detail(JsonElement body) =>
+        body.ValueKind == JsonValueKind.Object && body.TryGetProperty("detail", out var detail) ? detail.GetString() : null;
+}

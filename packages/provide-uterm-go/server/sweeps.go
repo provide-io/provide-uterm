@@ -8,6 +8,8 @@ package server
 import (
 	"context"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
 // Sweep intervals, matching factory_sweeps.py.
@@ -56,7 +58,7 @@ func (s *Server) startNodeRegistryHeartbeat(ctx context.Context) {
 	}
 	s.launchSweep(ctx, interval, func(ctx context.Context) {
 		if err := provider.Announce(ctx, s.nodeStatus(ctx)); err != nil {
-			s.logger.Warn("node_registry_heartbeat_failed", "error", err)
+			s.logger.Warn("node_registry_heartbeat_failed", "error", egress.ErrorText(err))
 		}
 	})
 }

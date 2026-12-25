@@ -33,6 +33,30 @@ func newWorkerTokenServer(t *testing.T, token string) *Server {
 	return srv
 }
 
+// A worker may put anything on a session's screen, so a hub without a worker
+// token does not take one from a stranger.
+func TestWorkerWSWithoutATokenNeedsAPrincipal(t *testing.T) {
+	base, stop := wsServer(t, newTestServer(t, nil))
+	defer stop()
+	conn, resp, err := websocket.Dial(t.Context(), base+"/ws/worker/wx/term", nil)
+	if err == nil {
+		_ = conn.CloseNow()
+	}
+	if err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("a stranger was let in: %v, %v", resp, err)
+	}
+	conn, _, err = websocket.Dial(t.Context(), base+"/ws/worker/wx/term", signedIn())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.CloseNow()
+}
+
+// signedIn dials as somebody the harness's authenticator knows.
+func signedIn() *websocket.DialOptions {
+	return &websocket.DialOptions{HTTPHeader: http.Header{"X-Subject": {"admin1"}, "X-Role": {"admin"}}}
+}
+
 func TestWorkerWSTokenAuth(t *testing.T) {
 	srv := newWorkerTokenServer(t, "sekret")
 	httpSrv := httptest.NewServer(srv.Handler())
@@ -82,7 +106,7 @@ func TestWorkerWSProtocolMismatch(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	conn, _, err := websocket.Dial(ctx, wsBase+"/ws/worker/wm/term", nil)
+	conn, _, err := websocket.Dial(ctx, wsBase+"/ws/worker/wm/term", signedIn())
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}
@@ -119,7 +143,7 @@ func TestWorkerWSBadStream(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	conn, _, err := websocket.Dial(ctx, wsBase+"/ws/worker/wb/term", nil)
+	conn, _, err := websocket.Dial(ctx, wsBase+"/ws/worker/wb/term", signedIn())
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}

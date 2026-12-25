@@ -37,23 +37,13 @@ func (s *Server) browserFanoutSend(ctx context.Context, bc *browserConn, msg map
 	if group == nil {
 		return
 	}
-	if s.fanoutGovernanceUnsupported() {
-		s.writeFrame(ctx, bc, frames.MakeErrorFrame(unsupportedFanoutGovernance))
-		return
-	}
 	result, err := s.fanout.Send(ctx, groupID, data, p, 0, 0)
 	if err != nil {
 		s.writeFrame(ctx, bc, frames.MakeErrorFrame(err.Error()))
 		return
 	}
-	frame := map[string]any{
-		"type":               "fanout_result",
-		"group_id":           result.GroupID,
-		"send_id":            result.SendID,
-		"results":            result.ResultMaps(),
-		"divergent_sessions": result.DivergentSessions,
-		"failed_sessions":    result.FailedSessions,
-	}
+	frame := result.Map()
+	frame["type"] = "fanout_result"
 	// Strings, ints, bools and string slices only: the encode cannot fail.
 	payload, _ := encodeControlMap(frame)
 	_ = bc.SendText(ctx, payload)

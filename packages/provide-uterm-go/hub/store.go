@@ -151,6 +151,13 @@ func (s *StateStore) BufferAndGetCommand(ws BrowserConn, data string) (string, b
 	return "", false
 }
 
+// HasPartialLine reports whether ws typed a line that is not complete yet.
+func (s *StateStore) HasPartialLine(ws BrowserConn) bool {
+	s.inputBuffersMu.Lock()
+	defer s.inputBuffersMu.Unlock()
+	return s.inputBuffers[ws] != ""
+}
+
 // containsAny reports whether s contains any byte in chars.
 func containsAny(s, chars string) bool {
 	for i := 0; i < len(s); i++ {

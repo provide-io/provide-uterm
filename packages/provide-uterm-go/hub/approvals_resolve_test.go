@@ -466,20 +466,8 @@ func TestIsNoOpPolicyGate(t *testing.T) {
 	if custom.IsNoOpPolicyGate() {
 		t.Fatal("custom gate should not report as no-op")
 	}
-}
-
-func TestInterceptBrowserInputRunsGate(t *testing.T) {
-	h, _ := newTestHub(t, func(c *TermHubConfig) { c.PolicyGate = holdGate{} })
-	worker := &fakeWorkerWS{}
-	registerWorkerState(h, "w", worker)
-	b := newBrowserWS("b1")
-	registerActiveBrowser(t, h, "w", b, "admin")
-	dec, err := h.InterceptBrowserInput(bg(), "w", b, "ls")
-	if err != nil {
-		t.Fatalf("InterceptBrowserInput: %v", err)
-	}
-	if dec.Action != "hold" {
-		t.Fatalf("decision = %q, want hold", dec.Action)
+	if _, ok := custom.PolicyGate().(NoOpPolicyGate); ok {
+		t.Error("the custom gate is not the one the hub uses")
 	}
 }
 

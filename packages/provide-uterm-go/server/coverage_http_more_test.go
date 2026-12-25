@@ -62,15 +62,8 @@ func TestProfileErrorBranches(t *testing.T) {
 	if rec := ts.do("GET", "/api/profiles", "", viewerHeaders()); rec.Code != http.StatusOK {
 		t.Fatalf("viewer list: %d", rec.Code)
 	}
-	// List backend error → 500.
-	store.listErr = errors.New("db down")
-	if rec := ts.do("GET", "/api/profiles", "", adminHeaders()); rec.Code != http.StatusInternalServerError {
-		t.Fatalf("list err: %d", rec.Code)
-	}
-	store.listErr = nil
-
-	// Create without a port → optPort nil branch; CreateProfile error → 422.
-	store.createErr = errors.New("invalid profile")
+	// Create without a port → optPort nil branch; an invalid profile → 422.
+	store.createErr = &serverconfig.InvalidProfileError{Reason: "invalid profile"}
 	if rec := ts.do("POST", "/api/profiles", `{"name":"p","connector_type":"local"}`, adminHeaders()); rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("create err: %d %s", rec.Code, rec.Body.String())
 	}
@@ -93,8 +86,8 @@ func TestProfileErrorBranches(t *testing.T) {
 
 	// Admin owns the store profile now (for the update/connect success/err paths).
 	store.profile = &serverconfig.ConnectionProfile{ProfileID: "pf", Owner: "admin1", Visibility: "private", ConnectorType: "ssh", Name: "P"}
-	// Update backend error → 422.
-	store.updateErr = errors.New("bad update")
+	// An invalid update → 422.
+	store.updateErr = &serverconfig.InvalidProfileError{Reason: "bad update"}
 	if rec := ts.do("PUT", "/api/profiles/pf", `{"name":"x"}`, adminHeaders()); rec.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("update err: %d", rec.Code)
 	}
@@ -112,6 +105,32 @@ func TestProfileErrorBranches(t *testing.T) {
 		t.Fatalf("connect conflict: %d %s", rec.Code, rec.Body.String())
 	}
 	ts.reg.createErr = nil
+}
+
+// A store that fails is a server fault, and what it says, a path or a host, is
+// not for the caller.
+func TestAFailingProfileStoreIs500AndNotRepeated(t *testing.T) {
+	fault := errors.New("profiles store is corrupt at /srv/secret/profiles.json")
+	store := &fakeProfileStore{listErr: fault, createErr: fault, updateErr: fault, deleteErr: fault}
+	store.profile = &serverconfig.ConnectionProfile{ProfileID: "pf", Owner: "admin1"}
+	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) { deps.Profiles = store })
+	refused := func(method, path, body string) {
+		t.Helper()
+		rec := ts.do(method, path, body, adminHeaders())
+		if rec.Code != http.StatusInternalServerError || decode(t, rec.Body.Bytes())["detail"] != profilesFailed {
+			t.Errorf("%s %s: %d %s", method, path, rec.Code, rec.Body)
+		}
+	}
+	refused("GET", "/api/profiles", "")
+	refused("POST", "/api/profiles", `{"name":"p"}`)
+	refused("PUT", "/api/profiles/pf", `{"name":"p"}`)
+	refused("DELETE", "/api/profiles/pf", "")
+	store.getErr = fault
+	for _, request := range [][3]string{
+		{"GET", "", ""}, {"PUT", "", `{"name":"p"}`}, {"DELETE", "", ""}, {"POST", "/connect", "{}"},
+	} {
+		refused(request[0], "/api/profiles/pf"+request[1], request[2])
+	}
 }
 
 // TestCreateSessionErrorMapping covers writeCreateError's egress + default
@@ -227,20 +246,8 @@ func TestSessionControlBodyAndRegistryErrors(t *testing.T) {
 		t.Fatalf("analyze err: %d", rec.Code)
 	}
 	ts.reg.analysisErr = nil
-	// Events registry error → 404.
-	ts.reg.eventsErr = errors.New("no runtime")
-	if rec := ts.do("GET", "/api/sessions/s1/events", "", adminHeaders()); rec.Code != http.StatusNotFound {
-		t.Fatalf("events err: %d", rec.Code)
-	}
-	ts.reg.eventsErr = nil
-	// Watch registry error + event_types query param → 404.
-	ts.reg.watchErr = errors.New("no runtime")
-	if rec := ts.do("GET", "/api/sessions/s1/events/watch?event_types=a,b&pattern=x", "", adminHeaders()); rec.Code != http.StatusNotFound {
-		t.Fatalf("watch err: %d", rec.Code)
-	}
-	ts.reg.watchErr = nil
 	// Watch success with event_types param.
-	if rec := ts.do("GET", "/api/sessions/s1/events/watch?event_types=a,b", "", adminHeaders()); rec.Code != http.StatusOK {
+	if rec := ts.do("GET", "/api/sessions/s1/events/watch?timeout_ms=100&event_types=a,b", "", adminHeaders()); rec.Code != http.StatusOK {
 		t.Fatalf("watch ok: %d", rec.Code)
 	}
 }

@@ -8,6 +8,7 @@ package graphical_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"os"
 	"reflect"
 	"testing"
@@ -210,6 +211,55 @@ func TestScenarioCorpus(t *testing.T) {
 				if got, want := wireForm(t, value), wireForm(t, step.Value); !reflect.DeepEqual(got, want) {
 					t.Errorf("%s, %s, step %d (%s):\n got %v\nwant %v", name, row.Name, i, step.Op, got, want)
 				}
+			}
+		}
+	}
+}
+
+// TestStaticTargetsCorpus: a target another tenant was seeded with is no
+// different from one that does not exist, whatever is tried on it.
+func TestStaticTargetsCorpus(t *testing.T) {
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/security_identity_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		Rows []struct {
+			Call, Tenant string
+			TargetID     string `json:"target_id"`
+			Error        struct {
+				Code    int
+				Message string
+			}
+		} `json:"graphical_static_targets"`
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil {
+		t.Fatal(err)
+	}
+	if len(corpus.Rows) != 6 {
+		t.Fatalf("%d rows", len(corpus.Rows))
+	}
+	for _, row := range corpus.Rows {
+		for name, registry := range map[string]corpusRegistry{
+			"in memory":     graphical.NewInMemoryRegistry(),
+			"control plane": newRegistry(t, "memory"),
+		} {
+			for _, tenant := range []string{"acme", "globex"} {
+				if err := registry.AddStatic(def(tenant+"-seed", tenant)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			scope, _ := graphical.ScopeForTenant(row.Tenant)
+			var err error
+			if row.Call == "update" {
+				_, err = registry.Update(scope, def(row.TargetID, row.Tenant))
+			} else {
+				err = registry.Delete(scope, row.TargetID)
+			}
+			var refused *graphical.Error
+			// The reference's codes count from one.
+			if !errors.As(err, &refused) || int(refused.Code)+1 != row.Error.Code || refused.Message != row.Error.Message {
+				t.Errorf("%s, %s %s: %v, want %v", name, row.Call, row.TargetID, err, row.Error)
 			}
 		}
 	}

@@ -43,11 +43,13 @@ const (
 // owner-only in its own private directory. Port of CAPTURE_SOCKET_MODE_FEATURE.
 const captureSocketModeFeature = "capture.socket_mode"
 
-// captureOwnerPamUserFeature / captureOwnerHookFeature / captureInputFeature:
-// the capture-owner selection (pam.capture_owner) and the 0x06 input channel.
+// captureOwnerPamUserFeature says that a capture session belongs to who logged
+// in (pam.capture_owner = "pam_user"), and captureInputFeature that a producer
+// may announce its keystroke socket (channel 0x06). A client goes by these: the
+// hook that names an owner and the adoption of logins found at startup are not
+// in this server, so neither is announced.
 const (
 	captureOwnerPamUserFeature = "sessions.capture.owner.pam_user"
-	captureOwnerHookFeature    = "sessions.capture.owner.hook"
 	captureInputFeature        = "capture.input"
 )
 
@@ -64,20 +66,10 @@ func (s *Server) features() []string {
 		out = append(out, captureSocketModeFeature)
 	}
 	if s.cfg.Pam.Mode == "capture" {
-		switch s.cfg.Pam.CaptureOwner {
-		case "", "pam_user":
+		if s.cfg.Pam.CaptureOwner == "pam_user" {
 			out = append(out, captureOwnerPamUserFeature)
-		case "hook":
-			out = append(out, captureOwnerHookFeature)
 		}
-		// The 0x06 input channel: a producer that can deliver keystrokes (a
-		// supervisor) announces its keystroke-socket path. A client that reads
-		// this feature knows the session's input path may arrive via 0x06.
 		out = append(out, captureInputFeature)
-		// Login adoption: at startup, uterm scans login records pam_uterm left
-		// and adopts logins it never heard of (a login that opened while uterm
-		// was down). A client that reads this feature skips its own restore loop.
-		out = append(out, "sessions.capture.adopt")
 	}
 	return out
 }
