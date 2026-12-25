@@ -21,6 +21,10 @@ exclude = ["tests/", "ci/", "fuzz/", "target/", ".cargo/"]
 name = "provide_uterm"
 path = "src/lib.rs"
 
+# md-5's library is named md5, which cargo-machete does not connect to it.
+[package.metadata.cargo-machete]
+ignored = ["md-5"]
+
 [dependencies]
 async-trait = "0.1"
 base64 = "0.22"
@@ -30,6 +34,8 @@ getrandom = { version = "0.2", features = ["std"] }
 hex = "0.4"
 jiff = "0.2"
 hmac = "0.12"
+# MD5 is the snapshot change-detection hash on the wire, not a security boundary.
+md-5 = "0.10"
 provide-telemetry = "0.11"
 regex = "1"
 serde = { version = "1", features = ["derive"] }
@@ -40,12 +46,20 @@ serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order
 sha2 = "0.10"
 subtle = "2"
 thiserror = "2"
-tokio = { version = "1", features = ["fs", "io-util", "time"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "process", "rt", "sync", "time"] }
 uuid = { version = "1", features = ["v4"] }
+zeroize = "1"
 
-# O_NOFOLLOW for the recording sink (fileio).
+# libc: O_NOFOLLOW for the recording sink (fileio). The rest serve pty: nix for
+# the user database, pty-process for the controlling-terminal hook (its
+# `pre_exec` is unsafe, which this crate forbids), rustix for signals,
+# termios and the per-thread privilege drop, tempfile for the capture directory.
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+nix = { version = "0.31", default-features = false, features = ["user"] }
+pty-process = { version = "0.5", features = ["async"] }
+rustix = { version = "1", features = ["process", "termios", "thread"] }
+tempfile = "3"
 
 [dev-dependencies]
 flate2 = "1"
