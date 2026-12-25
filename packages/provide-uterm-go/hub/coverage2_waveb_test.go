@@ -141,17 +141,6 @@ func TestHijackStateMsgForRestLease(t *testing.T) {
 	mustEqual(t, *frame.LeaseExpiresAt, 5100.0, "rest lease mono->wall")
 }
 
-func TestRedactSnapshotNoRedactorWithRules(t *testing.T) {
-	h, _ := newTestHub(t, func(c *TermHubConfig) {
-		c.OutputPolicyGate = staticOutputGate{rules: []RedactionRule{{Pattern: "x"}}}
-		// No Redactor wired.
-	})
-	snap := map[string]any{"screen": "raw"}
-	out, err := h.Router.RedactSnapshotForRecipient(bg(), "w1", snap, newBrowserWS("r"))
-	mustEqual(t, err, nil, "no err")
-	mustEqual(t, out["screen"], "raw", "rules but no redactor -> unchanged (documented deviation)")
-}
-
 func TestGetRecentEventsFewerThanLimit(t *testing.T) {
 	h, _ := newTestHub(t, nil)
 	h.registry.Put("w1", NewWorkerTermState())

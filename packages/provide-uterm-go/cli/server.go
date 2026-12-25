@@ -229,11 +229,6 @@ func buildServerFromConfig(
 		// Match Python create_server_app: mint resume tokens on browser connect.
 		ResumeStore: hub.NewInMemoryResumeStore(clock, nil),
 		ResumeTTLS:  300,
-		// Wire the real StreamRedactor as the output-redaction seam. It stays
-		// dormant until an OutputPolicyGate yields rules (none by default, matching
-		// the Python NoOp-gate default), so live output is unchanged unless a gate
-		// is configured; when one is, snapshots + broadcasts redact per recipient.
-		Redactor: hub.RedactFrameFields,
 	})
 
 	engine, err := bootstrap.New(controlPlaneConfig(cfg))

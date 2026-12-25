@@ -230,7 +230,6 @@ func TestBroadcastHijackStateUnknownWorker(t *testing.T) {
 func TestBroadcastGateError(t *testing.T) {
 	h, _ := newTestHub(t, func(c *TermHubConfig) {
 		c.OutputPolicyGate = staticOutputGate{err: errors.New("gate boom")}
-		c.Redactor = upperRedactor
 	})
 	a := newBrowserWS("a")
 	st := NewWorkerTermState()
@@ -246,7 +245,6 @@ func TestPayloadsByRoleReuse(t *testing.T) {
 	// Two viewers share one role -> payloadsByRole computes once (continue path).
 	h, _ := newTestHub(t, func(c *TermHubConfig) {
 		c.OutputPolicyGate = staticOutputGate{rules: []RedactionRule{{Pattern: "x"}}}
-		c.Redactor = upperRedactor
 	})
 	a := newBrowserWS("a")
 	b := newBrowserWS("b")
@@ -254,7 +252,7 @@ func TestPayloadsByRoleReuse(t *testing.T) {
 	st.Browsers[a] = "viewer"
 	st.Browsers[b] = "viewer"
 	h.registry.Put("w1", st)
-	mustEqual(t, h.Broadcast(bg(), "w1", map[string]any{"type": "snapshot", "screen": "s"}), nil, "err")
+	mustEqual(t, h.Broadcast(bg(), "w1", map[string]any{"type": "snapshot", "screen": "x"}), nil, "err")
 	mustEqual(t, decodeOneControl(t, a.last())["screen"], "[REDACTED]", "a redacted")
 	mustEqual(t, decodeOneControl(t, b.last())["screen"], "[REDACTED]", "b redacted")
 }

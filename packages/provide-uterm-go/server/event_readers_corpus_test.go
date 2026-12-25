@@ -174,7 +174,7 @@ func eventServer(t *testing.T, gate hub.OutputPolicyGate) *testServer {
 	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
 		bus := hub.NewEventBus(hub.EventBusOptions{})
 		deps.Hub = hub.NewTermHub(hub.TermHubConfig{
-			Clock: deps.Clock, OutputPolicyGate: gate, Redactor: hub.RedactFrameFields, EventBus: bus,
+			Clock: deps.Clock, OutputPolicyGate: gate, EventBus: bus,
 		})
 		webhooks := NewWebhookRegistry(WebhookOptions{
 			EventBus: bus, AllowLoopbackDestinations: true, RetryDelays: []time.Duration{}, Logger: quietLogger(),

@@ -32,7 +32,7 @@ func policyServer(t *testing.T, gate hub.OutputPolicyGate) *testServer {
 	t.Helper()
 	return newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
 		deps.Hub = hub.NewTermHub(hub.TermHubConfig{
-			Clock: deps.Clock, OutputPolicyGate: gate, Redactor: hub.RedactFrameFields,
+			Clock: deps.Clock, OutputPolicyGate: gate,
 			OnMetric: deps.Metrics.Inc, Logger: deps.Logger,
 		})
 	})

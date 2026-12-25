@@ -321,7 +321,7 @@ func (r *MessageRouter) GetLastSnapshot(
 
 // RedactSnapshotForRecipient returns a recipient-role-redacted COPY of
 // snapshot. Port of redact_snapshot_for_recipient. Returns snapshot unchanged
-// when the gate is inactive, yields no rules, or no [Redactor] is wired.
+// when the gate is inactive or yields no rules.
 func (r *MessageRouter) RedactSnapshotForRecipient(
 	ctx context.Context, workerID string, snapshot map[string]any, recipient BrowserConn,
 ) (map[string]any, error) {
@@ -337,7 +337,7 @@ func (r *MessageRouter) RedactSnapshotForRecipient(
 	if err != nil {
 		return nil, err
 	}
-	if len(rules) == 0 || hub.redactor == nil {
+	if len(rules) == 0 {
 		return snapshot, nil
 	}
 	toRedact := map[string]any{}
@@ -345,14 +345,14 @@ func (r *MessageRouter) RedactSnapshotForRecipient(
 		toRedact[k] = v
 	}
 	toRedact["type"] = "snapshot"
-	return hub.redactor(toRedact, rules), nil
+	return redactFrameFields(toRedact, NewStreamRedactor(rules)), nil
 }
 
 // RedactTextsForRecipient returns texts as the output-redaction policy lets
 // recipient read them: the policy the live screen is redacted by, applied to
 // text that is not a frame (an ended session's screen and scrollback). The
 // rules are asked for once for all of it. Unchanged when the gate is
-// inactive, yields no rules, or no [Redactor] is wired. Port of
+// inactive or yields no rules. Port of
 // redact_texts_for_recipient.
 func (r *MessageRouter) RedactTextsForRecipient(
 	ctx context.Context, workerID string, texts []string, recipient BrowserConn,
@@ -369,12 +369,13 @@ func (r *MessageRouter) RedactTextsForRecipient(
 	if err != nil {
 		return nil, err
 	}
-	if len(rules) == 0 || hub.redactor == nil {
+	if len(rules) == 0 {
 		return texts, nil
 	}
+	redactor := NewStreamRedactor(rules)
 	out := make([]string, len(texts))
 	for i, text := range texts {
-		out[i] = str(hub.redactor(map[string]any{"type": "term", "data": text}, rules)["data"])
+		out[i] = redactor.Redact(text)
 	}
 	return out, nil
 }
