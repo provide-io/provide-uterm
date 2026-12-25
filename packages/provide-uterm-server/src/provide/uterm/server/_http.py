@@ -68,7 +68,8 @@ class _ProxyDialler(httpcore2.AsyncNetworkBackend):
         refused: Exception = httpcore2.ConnectError("no address to dial")
         for address in self.addresses:
             try:
-                return await self._inner.connect_tcp(address, *args, **kwargs)
+                stream: httpcore2.AsyncNetworkStream = await self._inner.connect_tcp(address, *args, **kwargs)
+                return stream
             except (httpcore2.ConnectError, httpcore2.ConnectTimeout) as exc:
                 refused = exc
         raise refused
