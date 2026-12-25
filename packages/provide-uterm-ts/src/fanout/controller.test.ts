@@ -51,6 +51,10 @@ class FakeHub implements FanOutControllerHub {
     this.events.push({ workerId, eventType, data });
   }
 
+  async readableOutput(_workerId: string, output: string): Promise<string> {
+    return output;
+  }
+
   addApproval(request: Record<string, unknown>): ApprovalIdentity | undefined {
     const id = String(request.id);
     if (this.approvals.some((approval) => approval.id === id)) {
