@@ -44,10 +44,17 @@ const WITH_HOST: [&str; 26] = [
 /// masked whole: a password with a `/` in it, for instance, ends up where the
 /// port is looked for.
 pub(crate) fn display_url(url: &str) -> String {
-    shown(url).unwrap_or_else(|| MASK.to_owned())
+    shown(url, true).unwrap_or_else(|| MASK.to_owned())
 }
 
-fn shown(url: &str) -> Option<String> {
+/// `url` without its userinfo, query and fragment. One that cannot be read is
+/// masked whole.
+pub(crate) fn bare_url(url: &str) -> String {
+    shown(url, false).unwrap_or_else(|| MASK.to_owned())
+}
+
+/// `url` with the mask in place of its secrets, or nothing if not `marked`.
+fn shown(url: &str, marked: bool) -> Option<String> {
     let url = url.trim_start_matches(|c| c <= ' ');
     let url: String = url.chars().filter(|c| !"\t\r\n".contains(*c)).collect();
     let (scheme, rest) = split_scheme(&url);
@@ -70,7 +77,7 @@ fn shown(url: &str) -> Option<String> {
         if is_named || WITH_HOST.contains(&scheme.as_str()) {
             out.push_str("//");
         }
-        if userinfo.is_some() {
+        if marked && userinfo.is_some() {
             out.push_str("***@");
         }
         out.push_str(place);
@@ -83,7 +90,7 @@ fn shown(url: &str) -> Option<String> {
         out.push_str(rest);
     }
     for (mark, secret) in [('?', query), ('#', fragment)] {
-        if !secret.is_empty() {
+        if marked && !secret.is_empty() {
             out.push(mark);
             out.push_str(MASK);
         }
@@ -140,7 +147,7 @@ mod tests {
     use proptest::prelude::*;
     use serde_json::Value;
 
-    use super::display_url;
+    use super::{bare_url, display_url};
 
     #[test]
     fn urls_are_shown_as_the_reference_shows_them() {
@@ -155,6 +162,23 @@ mod tests {
         for case in cases {
             let shown = display_url(case["url"].as_str().unwrap());
             assert_eq!(case["shown"], shown, "{case}");
+        }
+    }
+
+    #[test]
+    fn a_failed_connection_names_the_place_only() {
+        let corpus = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../provide-uterm-ts/testdata/ws_transport_golden.json"
+        );
+        let corpus = std::fs::read_to_string(corpus).unwrap();
+        let corpus: Value = serde_json::from_str(&corpus).unwrap();
+        let cases = corpus["shown_urls"].as_array().unwrap();
+        assert_eq!(cases.len(), 10);
+        for case in cases {
+            let shown = bare_url(case["url"].as_str().unwrap());
+            let message = format!("Failed to connect to {shown}");
+            assert_eq!(case["message"], message, "{case}");
         }
     }
 
@@ -212,6 +236,8 @@ mod tests {
             let shown = display_url(&format!("{before}hunter2{after}"));
             let netloc = after.split(['/', '?', '#']).next().unwrap();
             prop_assert!(!netloc.contains('@') || !shown.contains("hunter2"), "{shown}");
+            let bare = bare_url(&format!("{before}{after}?hunter2"));
+            prop_assert!(!bare.contains("hunter2") && !bare.contains(['?', '#']), "{bare}");
         }
     }
 }
