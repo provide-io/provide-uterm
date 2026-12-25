@@ -29,7 +29,7 @@ DEFAULT_EXCLUDE_PARTS = {
     ".worktrees",
 }
 
-DEFAULT_SUFFIXES = (".py", ".cs", ".go", ".ts")
+DEFAULT_SUFFIXES = (".py", ".cs", ".go", ".ts", ".rs")
 
 
 def _iter_source_files(roots: list[Path], suffixes: tuple[str, ...]) -> list[Path]:
@@ -96,6 +96,9 @@ def main() -> int:
             "packages/provide-uterm-csharp/tests",
             "packages/provide-uterm-csharp/cmd",
             "packages/provide-uterm-go",
+            "packages/provide-uterm-rust/src",
+            "packages/provide-uterm-rust/tests",
+            "packages/provide-uterm-rust/fuzz/fuzz_targets",
             "packages/provide-uterm-ts/src",
         ],
         help="Directories to scan.",
