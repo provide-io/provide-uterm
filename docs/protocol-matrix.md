@@ -351,8 +351,8 @@ so read and type into the terminal.
   at the last geometry, not the configured size.
 - An admin `PATCH` that carries the size the config already named (a stored
   definition replaced for another reason) leaves a geometry-set size alone in
-  Python; one naming a new size applies. The Go capture connector has no live
-  reconfigure. The stored definition keeps the configured size either way.
+  Python and Go; one naming a new size applies. The stored definition keeps the
+  configured size either way.
 - Geometry is state, but it shares the capture queue (4096 frames, oldest
   dropped first): under backpressure a geometry frame can be lost, so a
   producer resends it on its next resize, or periodically.
