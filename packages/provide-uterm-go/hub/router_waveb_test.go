@@ -377,6 +377,8 @@ func TestReclaimWsHijack(t *testing.T) {
 	st.InputMode = InputModeOpen
 	reclaimed, competing = h.ReclaimWsHijack(bg(), "w1", ws)
 	mustTrue(t, !reclaimed && !competing, "open mode blocks reclaim")
+	acquired, reason := h.AcquireWsHijackAndPause(bg(), "w1", ws)
+	mustTrue(t, !acquired && reason == "open_mode", "open mode has no hijack")
 }
 
 func TestGetLastSnapshotNoGate(t *testing.T) {

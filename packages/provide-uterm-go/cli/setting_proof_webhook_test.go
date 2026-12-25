@@ -344,15 +344,19 @@ var webhookProofs = map[string]func(*testing.T) proof{
 		return pamProof(t, byCapture, inPam(document{"capture_socket_mode": 0o660}),
 			[2]any{"-rw-------", "-rw-rw----"}, func(s *provenServer, dir string) any {
 				login(s, filepath.Join(dir, "n.sock"), withSocketIn(dir, capturing))
-				mode := ""
-				s.eventually(func() bool {
-					info, err := os.Stat(filepath.Join(dir, "c.sock"))
+				socket := filepath.Join(dir, "c.sock")
+				s.eventually(func() bool { // it has its mode once it listens
+					conn, err := net.Dial("unix", socket)
 					if err == nil {
-						mode = info.Mode().Perm().String()
+						_ = conn.Close()
 					}
 					return err == nil
 				})
-				return mode
+				info, err := os.Stat(socket)
+				if err != nil {
+					s.Fatal(err)
+				}
+				return info.Mode().Perm().String()
 			})
 	},
 	"pam.require_peer_uids": func(t *testing.T) proof {
