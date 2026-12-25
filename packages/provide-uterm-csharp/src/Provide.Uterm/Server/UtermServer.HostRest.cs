@@ -149,6 +149,12 @@ public sealed partial class UtermServer
         if (!CanMutateProfile(_deps.Authz, p, existing)) return DetailError(403, "insufficient privileges");
         var body = await ReadJson(ctx).ConfigureAwait(false);
         var (port, badPort) = WholeNumber(body, "port");
+        if (body.TryGetValue("port", out var given) && given.ValueKind == JsonValueKind.Number && given.GetDouble() % 1 != 0)
+        {
+            // A new profile's port loses its fraction; the reference's model takes none.
+            badPort = DetailError(422, "port must be a whole number");
+        }
+
         if ((badPort
             ?? ChoiceRefusal(Str(body, "input_mode", existing.InputMode), "open", "hijack")
             ?? ChoiceRefusal(Str(body, "visibility", existing.Visibility), "private", "shared")) is { } refusal)
@@ -473,13 +479,10 @@ public sealed partial class UtermServer
         }
 
         var body = await ReadJson(ctx).ConfigureAwait(false);
+        if (SessionFieldRefusal(body) is { } badField) return badField;
         string? display = body.ContainsKey("display_name") ? Str(body, "display_name") : null;
         string? vis = body.ContainsKey("visibility") ? Str(body, "visibility") : null;
-        List<string>? tags = null;
-        if (body.TryGetValue("tags", out var tagsEl) && tagsEl.ValueKind == JsonValueKind.Array)
-        {
-            tags = StringList(tagsEl);
-        }
+        var tags = body.TryGetValue("tags", out var tagsEl) ? StringList(tagsEl) : null;
 
         var st = _deps.Registry.PatchSession(sessionId, display, vis, tags);
         return st is null
@@ -500,7 +503,7 @@ public sealed partial class UtermServer
         }
 
         var state = NullIfEmpty(Str(filter, "state").Trim());
-        var (olderThanS, badAge) = WholeNumber(filter, "older_than_s");
+        var (olderThanS, badAge) = FiniteNumber(filter, "older_than_s");
         if (badAge is not null) return badAge;
         var now = _clock.Wall();
         // One by one through DeleteSessionAsync, so each deleted session's

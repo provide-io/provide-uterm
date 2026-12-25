@@ -123,15 +123,23 @@ public sealed class ServerIntegrationSecurityGoldenTests
     [Fact]
     public async Task A_request_no_handler_can_use_is_refused_and_changes_nothing()
     {
-        foreach (var row in Rows("security_requests_golden.json", "unusable", 27))
+        foreach (var row in Rows("security_requests_golden.json", "unusable", 58))
         {
             var name = Text(row, "name");
+            var clock = new ManualClock();
             await using var s = await C100Server.StartAsync(new C100Server.Options
             {
                 Configure = cfg => cfg.Sessions = [new SessionDefinition { SessionId = "s1", Visibility = "public" }],
+                Deps = (cfg, hub) => C100Server.Default(cfg, hub, clock: clock),
             });
             using var http = s.Http(s.AdminToken);
-            var (status, body) = await SendAsync(http, Text(row, "method")!, Text(row, "path")!, Text(row, "body"));
+
+            // The recorder's session stopped long ago, and is in a group.
+            await SendAsync(http, "POST", "/api/sessions/s1/disconnect");
+            clock.SetWall(DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 3600);
+            var (_, group) = await SendAsync(http, "POST", "/api/fanout/groups", """{"worker_ids": ["s1"]}""");
+            var path = Text(row, "path")!.Replace("{group}", group.GetProperty("group_id").GetString());
+            var (status, body) = await SendAsync(http, Text(row, "method")!, path, Text(row, "body"));
             Assert.Equal((name, row.GetProperty("status").GetInt32(), Text(row, "detail")), (name, status, Detail(body)));
             Assert.Equal(
                 (name, string.Join(',', row.GetProperty("sessions").EnumerateArray())),
@@ -188,12 +196,41 @@ public sealed class ServerIntegrationSecurityGoldenTests
 
         Assert.Equal((422, 0), await DeleteAsync(null));
         Assert.Equal((422, 0), await DeleteAsync("""{"filter": {"older_than_s": "soon"}}"""));
-        Assert.Equal((200, 0), await DeleteAsync("""{"filter": {"older_than_s": 3600}}"""));
+        Assert.Equal((422, 0), await DeleteAsync("""{"filter": {"older_than_s": "1__0"}}"""));
+        Assert.Equal((422, 0), await DeleteAsync("""{"filter": {"older_than_s": -Infinity, "state": "NaN \" NaN"}}"""));
+        Assert.Equal((200, 0), await DeleteAsync("""{"filter": {"older_than_s": 3600.5}}"""));
+        Assert.Equal((200, 0), await DeleteAsync("""{"filter": {"older_than_s": " 3_6\u0660\u0660.5e0 "}}"""));
         Assert.Equal((200, 1), await DeleteAsync("""{"filter": {"older_than_s": 0, "state": "stopped", "state": "stopped"}}"""));
         Assert.False(s.Deps.Registry.TryGetDefinition("stopped", out _));
         Assert.True(s.Deps.Registry.TryGetDefinition("running", out _));
         Assert.Equal((200, s.Deps.Registry.ListWithDefinitions().Count), await DeleteAsync("{}"));
         Assert.Empty(s.Deps.Registry.ListWithDefinitions());
+    }
+
+    [Fact]
+    public async Task A_profile_port_changes_to_a_whole_number_only()
+    {
+        await using var s = await C100Server.StartAsync();
+        using var http = s.Http(s.AdminToken);
+
+        // int() cuts a fraction off a new profile's port; the model refuses one in a change.
+        var (_, profile) = await SendAsync(http, "POST", "/api/profiles", """{"host": "h", "port": 22.5}""");
+        Assert.Equal(22, profile.GetProperty("port").GetInt32());
+        var url = "/api/profiles/" + profile.GetProperty("profile_id").GetString();
+        var (status, refusal) = await SendAsync(http, "PUT", url, """{"port": 23.5}""");
+        Assert.Equal((422, "port must be a whole number"), (status, Detail(refusal)));
+        var (_, changed) = await SendAsync(http, "PUT", url, """{"port": 24.0}""");
+        Assert.Equal(24, changed.GetProperty("port").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_new_session_keeps_its_tags()
+    {
+        await using var s = await C100Server.StartAsync();
+        using var http = s.Http(s.AdminToken);
+        await SendAsync(http, "POST", "/api/sessions", """{"session_id": "tagged", "tags": ["ops"]}""");
+        Assert.True(s.Deps.Registry.TryGetDefinition("tagged", out var def));
+        Assert.Equal(["ops"], def.Tags);
     }
 
     [Theory]

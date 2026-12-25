@@ -148,6 +148,7 @@ public sealed partial class UtermServer
         var (p, authError) = await RequireFanoutAdmin(ctx).ConfigureAwait(false);
         if (authError is not null) return authError;
         if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body) return NotAnObject();
+        if (StringListRefusal(body, "worker_ids") is { } badMembers) return badMembers;
         var workerIds = body.TryGetValue("worker_ids", out var w) ? StringList(w) : new List<string>();
         var name = Str(body, "name");
         var fanout = EnsureFanout();
@@ -282,6 +283,11 @@ public sealed partial class UtermServer
         }
 
         if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body) return NotAnObject();
+        if (body.TryGetValue("data", out var given) && given.ValueKind != JsonValueKind.String)
+        {
+            return DetailError(422, "data must be a string");
+        }
+
         var data = Str(body, "data");
         var result = await fanout.SendAsync(
             groupId,
