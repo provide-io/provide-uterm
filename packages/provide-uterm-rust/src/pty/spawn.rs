@@ -11,7 +11,6 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io;
 use std::os::fd::AsFd;
-use std::sync::Arc;
 use std::time::Duration;
 
 use pty_process::{Command, OwnedReadPty, OwnedWritePty, Pts, Size};
@@ -194,7 +193,7 @@ fn supplementary_groups(user: &ResolvedUser) -> Vec<rustix::process::Gid> {
 
 /// How to end a child: the terminal to hang up, and how long it then has.
 pub(super) struct Stop {
-    pub(super) terminal: Arc<tokio::sync::Mutex<OwnedWritePty>>,
+    pub(super) terminal: Option<OwnedWritePty>,
     pub(super) grace: Duration,
 }
 

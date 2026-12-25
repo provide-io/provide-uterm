@@ -166,7 +166,7 @@ async fn inputs() {
         if case["paused"] == true {
             connector.handle_control("pause");
         }
-        let frames = connector.handle_input(case["data"].as_str().unwrap()).await;
+        let frames = connector.handle_input(case["data"].as_str().unwrap());
         assert_eq!(kinds(&frames), ["snapshot 80x24"], "{name}");
         assert_eq!(connector.is_connected(), case["connected"], "{name}");
         connector.handle_control("resume");

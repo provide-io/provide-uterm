@@ -27,6 +27,8 @@ mod error;
 mod farend;
 #[cfg_attr(not(unix), allow(dead_code))]
 mod frame;
+#[cfg(unix)]
+mod input;
 mod pam;
 mod pamevent;
 mod uidmap;
