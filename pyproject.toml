@@ -1004,6 +1004,8 @@ pytest_add_cli_args_test_selection = [
     "packages/provide-uterm-server/tests/server/test_reads_that_cannot_be_answered.py",
     "packages/provide-uterm-server/tests/server/test_annotate_before_a_look.py",
     "packages/provide-uterm-server/tests/server/test_session_id_grammar.py",
+    # What a tunnel's link is good for, on every route of a session.
+    "packages/provide-uterm-server/tests/server/test_what_a_control_link_is_good_for.py",
     "packages/provide-uterm-server/tests/bridge/test_ws_browser_term_early_mutation_killing.py",
     "packages/provide-uterm-server/tests/bridge/test_ws_browser_term_loop_mutation_killing.py",
     "packages/provide-uterm-server/tests/bridge/hub/test_core_delegates_kill.py",

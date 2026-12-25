@@ -71,8 +71,8 @@ _ADMIN_SESSION_SCOPE = re.compile(r"[A-Za-z0-9_-]{1,128}\Z")
 def _admin_session_scope_from_claims(claims: dict[str, Any]) -> str | None:
     """Confine a JWT's ``admin`` role to a single session, when it asks to be.
 
-    Mirrors the tunnel share-operator principal: an issuer that wants to grant
-    admin over one session emits this claim, and ``LocalAuthorizationProvider``
+    An issuer that wants to grant admin over one session, managing it included,
+    emits this claim, and ``LocalAuthorizationProvider``
     then treats the principal as admin for that session only, never globally.
     A token without the claim is unscoped. One whose claim cannot be read is
     refused: the issuer meant to confine it, so "unscoped" would be the widest

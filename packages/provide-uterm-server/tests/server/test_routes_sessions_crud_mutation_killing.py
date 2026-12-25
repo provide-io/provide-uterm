@@ -57,6 +57,7 @@ def _authz(
     az.is_admin = AsyncMock(return_value=admin)
     az.can_create_session = AsyncMock(return_value=can_create)
     az.can_mutate_session = AsyncMock(return_value=can_mutate)
+    az.can_drive_session = AsyncMock(return_value=can_mutate)
     az.can_read_session = AsyncMock(return_value=can_read)
     return az
 
@@ -576,7 +577,7 @@ class TestSetMode:
 
         await _call("sessions.set_mode", req, _SID, {"input_mode": "open"})
 
-        assert az.can_mutate_session.await_args.args[2] == "session.control.mode"
+        assert az.can_drive_session.await_args.args[2] == "session.control.mode"
 
     async def test_a_vanished_session_is_a_404(self) -> None:
         reg = _registry(set_mode=AsyncMock(side_effect=KeyError(_SID)))

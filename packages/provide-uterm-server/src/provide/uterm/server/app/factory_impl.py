@@ -51,6 +51,7 @@ from provide.uterm.server.app.factory_tunnel_auth import (
     resolve_tunnel_share_principal,
     resolve_tunnel_ws_worker_principal,
     share_session_patterns,
+    with_link,
 )
 from provide.uterm.server.app.hub_authz import build_require_hub_route_authz
 from provide.uterm.server.app.middleware import (
@@ -255,9 +256,9 @@ def create_server_app(
             )
             return
 
-        share_principal = resolve_tunnel_share_principal(connection, config=config, patterns=share_patterns)
-        if share_principal is not None:
-            connection.state.uterm_principal = share_principal
+        link = resolve_tunnel_share_principal(connection, config=config, patterns=share_patterns)
+        if link is not None:
+            connection.state.uterm_principal = with_link(await _resolve_configured_principal(connection), link)
             return
 
         # In JWT mode, tunnel workers authenticate with tunnel tokens before

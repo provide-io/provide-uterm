@@ -113,7 +113,7 @@ def build_require_hub_route_authz(
                 await _emit_denied(403, "read_denied")
                 raise HTTPException(status_code=403, detail="insufficient privileges")
         else:
-            if not await authz_service.can_mutate_session(principal, session, cap_required):
+            if not await authz_service.can_drive_session(principal, session, cap_required):
                 await _emit_denied(403, "mutate_denied")
                 raise HTTPException(status_code=403, detail="insufficient privileges")
 

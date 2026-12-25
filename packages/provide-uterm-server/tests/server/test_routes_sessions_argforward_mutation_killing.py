@@ -50,6 +50,7 @@ def _authz(*, admin: bool = True) -> MagicMock:
     az.is_admin = AsyncMock(return_value=admin)
     az.can_create_session = AsyncMock(return_value=True)
     az.can_mutate_session = AsyncMock(return_value=True)
+    az.can_drive_session = AsyncMock(return_value=True)
     az.can_read_session = AsyncMock(return_value=True)
     az.can_read_recording = AsyncMock(return_value=True)
     return az

@@ -33,6 +33,13 @@
   gives no answer, so nothing may be shown; in ``watched by all`` as many watch
   the session as may, and a webhook, which reads the same way, is not registered.
   ``{lease}`` in a path is the REST lease of an operator.
+* ``tunnel_links``: what the holder of a tunnel's link may do to a private session
+  of ``alice``'s, ``s1``, when he signed in as ``who`` or, where that is empty, did
+  not. ``statuses`` has the status of each of ``requests`` in turn, each asked of a
+  server that nobody asked anything before; ``{lease}`` is the REST lease of an
+  admin, ``s2`` a session like ``s1`` that has no tunnel. ``role`` is the one that a
+  browser's socket gets in its ``hello``. Without a ``link`` the caller has his
+  sign-in alone: for whatever is not the terminal's the answers are the same.
 * ``cloudflare_tunnel``: the Cloudflare worker's own ``POST /api/tunnels`` for
   each raw body. ``tags`` is what the created tunnel holds, or null when it was
   refused.
@@ -52,10 +59,15 @@ import json
 import os
 import tempfile
 import time
-from contextlib import AsyncExitStack
+from contextlib import AsyncExitStack, contextmanager, suppress
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest import mock
+
+from starlette.websockets import WebSocketDisconnect
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 OUT = Path(__file__).with_name("security_requests_golden.json")
 
@@ -593,6 +605,84 @@ def _unanswerable_case(home: str, state: str, method: str, path: str, body: str 
     }
 
 
+# Who asks: the owner, whose role is that of an operator, an admin and strangers.
+LINK_CALLERS: list[dict[str, str]] = [
+    {},
+    {"x-uterm-principal": "bob", "x-uterm-role": "viewer"},
+    {"x-uterm-principal": "bob", "x-uterm-role": "operator"},
+    {"x-uterm-principal": "alice", "x-uterm-role": "operator"},
+    {"x-uterm-principal": "carol", "x-uterm-role": "admin"},
+]
+LINK_REQUESTS: list[tuple[str, str, Any]] = [
+    *(("GET", f"/api/sessions/s1{path}", None) for path in ("", "/snapshot", "/events", "/recording")),
+    ("GET", "/api/sessions/s2", None),
+    ("POST", "/api/sessions/s1/mode", {"input_mode": "open"}),
+    ("POST", "/worker/s1/hijack/acquire", {"owner": "me"}),
+    ("POST", "/worker/s1/hijack/{lease}/release", {}),
+    ("PATCH", "/api/sessions/s1", {"visibility": "public"}),
+    ("PATCH", "/api/sessions/s1", {"owner": "bob"}),
+    ("DELETE", "/api/sessions/s1", None),
+    *(("POST", f"/api/sessions/s1/{what}", {}) for what in ("connect", "disconnect", "restart", "clear", "analyze")),
+    ("POST", "/api/sessions/s1/annotate", {"label": "x"}),
+    ("GET", "/api/sessions/s1/webhooks", None),
+    ("POST", "/api/sessions/s1/webhooks", {"url": "https://8.8.8.8/hook"}),
+    ("DELETE", "/api/sessions/s1/webhooks/w1", None),
+    ("POST", "/api/sessions/s1/viewers/revoke", None),
+    ("POST", "/api/tunnels/s1/tokens/rotate", {}),
+    ("DELETE", "/api/tunnels/s1/tokens", None),
+]
+
+
+@contextmanager
+def _tunnelled(home: str) -> Iterator[Any]:
+    """A server with a session that is shared by a tunnel, and with a worker."""
+    from starlette.testclient import TestClient
+
+    from provide.uterm.server import create_server_app
+    from provide.uterm.server.models import SessionDefinition
+    from provide.uterm.tunnel.token_hash import hash_token
+
+    config = _config(home)
+    session = {"connector_type": "shell", "auto_start": False, "owner": "alice", "visibility": "private"}
+    config.sessions = [SessionDefinition(session_id=one, **session) for one in ("s1", "s2")]
+    app = create_server_app(config, api_only=True)
+    app.state.uterm_tunnel_tokens["s1"] = {f"{link}_token_hash": hash_token(link) for link in ("share", "control")}
+    with TestClient(app, raise_server_exceptions=False) as client:
+        assert client.portal is not None
+        client.portal.call(app.state.uterm_hub.register_worker, "s1", mock.AsyncMock())
+        yield client
+
+
+def _link_case(home: str, link: str | None, who: dict[str, str]) -> dict[str, Any]:
+    from provide.uterm.client import connect_test_ws
+
+    headers = {**who, **({"cookie": f"uterm_tunnel_s1={link}"} if link else {})}
+    statuses = []
+    for method, path, body in LINK_REQUESTS:
+        with _tunnelled(home) as client:
+            lease = None
+            if "{lease}" in path:
+                lease = client.post("/worker/s1/hijack/acquire", json={}, headers=ADMIN).json()["hijack_id"]
+            asked = path.format(lease=lease)
+            statuses.append(client.request(method, asked, json=body, headers=headers).status_code)
+    role = None
+    with (
+        _tunnelled(home) as client,
+        suppress(WebSocketDisconnect),
+        connect_test_ws(client, "/ws/browser/s1/term", headers=headers) as socket,
+    ):
+        role = socket.receive_json()["role"]
+    return {"link": link, "who": who, "role": role, "statuses": statuses}
+
+
+def _link_cases(home: str) -> dict[str, Any]:
+    links = ("share", "control", None)
+    return {
+        "requests": [{"method": method, "path": path, "body": body} for method, path, body in LINK_REQUESTS],
+        "cases": [_link_case(home, link, who) for link in links for who in LINK_CALLERS],
+    }
+
+
 def _config(home: str) -> Any:
     from provide.uterm.server import default_server_config
 
@@ -623,6 +713,7 @@ def _corpus(home: str) -> dict[str, Any]:
             "hijack_send_policy": [asyncio.run(_hijack_send_case(*case)) for case in HIJACK_SENDS],
             "cloudflare_tunnel": [asyncio.run(_cloudflare_tunnel_case(*case)) for case in CLOUDFLARE_TUNNELS],
             "unanswerable": [_unanswerable_case(home, *case) for case in UNANSWERABLE],
+            "tunnel_links": _link_cases(home),
             "unusable": [_unusable_case(client, group, *case) for case in UNUSABLE],
             "tunnel_ttl": [_tunnel_case(client, *case) for case in TUNNEL_TTLS],
             "quick_connect": [_connect_case(client, *case) for case in QUICK_CONNECTS],

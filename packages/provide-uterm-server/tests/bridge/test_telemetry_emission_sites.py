@@ -268,7 +268,7 @@ class TestAuthDeniedMutateDenied:
         registry.get_definition = AsyncMock(return_value=session_obj)
 
         authz = MagicMock()
-        authz.can_mutate_session = AsyncMock(return_value=False)
+        authz.can_drive_session = AsyncMock(return_value=False)
 
         dep = build_require_hub_route_authz(registry_getter=lambda: registry)
         # acquire path → session.control.hijack capability (mutate branch)

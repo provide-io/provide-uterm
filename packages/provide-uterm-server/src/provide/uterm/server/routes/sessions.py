@@ -328,7 +328,7 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         p = principal(request)
         az = authz(request)
         definition = await session_definition(request, session_id)
-        if not await az.can_mutate_session(p, definition, "session.control.mode"):
+        if not await az.can_drive_session(p, definition, "session.control.mode"):
             raise HTTPException(status_code=403, detail="insufficient privileges")
         mode = str(payload.get("input_mode", "")).strip()
         if mode not in {"open", "hijack"}:
@@ -398,7 +398,7 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         p = principal(request)
         az = authz(request)
         definition = await session_definition(request, session_id)
-        if not await az.can_read_session(p, definition):
+        if not await az.can_read_session(p, definition, by_link=False):
             raise HTTPException(status_code=403, detail="insufficient privileges")
         try:
             analysis = await registry(request).analyze_session(session_id)
