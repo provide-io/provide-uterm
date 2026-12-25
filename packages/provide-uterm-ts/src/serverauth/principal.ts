@@ -17,6 +17,7 @@
  * free, whether a guessed token was well-formed.
  */
 
+import { pyStrip } from "../pycompat/index.ts";
 import { canonicalTenantId } from "./api-keys.ts";
 import { decodeJwt, type JwtClaims, JwtError } from "./jwt.ts";
 import { filterKnownRoles, KNOWN_ROLES } from "./roles.ts";
@@ -83,6 +84,8 @@ export interface ServerPrincipal {
   roles: ReadonlySet<string>;
   scopes: ReadonlySet<string>;
   claims: JwtClaims;
+  /** The one session this principal's admin role covers, or null for all of them. */
+  admin_session_scope: string | null;
 }
 
 /**
@@ -128,7 +131,14 @@ export function extractBearerToken(headers: { get(name: string): string | null }
 
 /** The principal a request that proved nothing gets. */
 export function anonymousPrincipal(): ServerPrincipal {
-  return { subject_id: ANONYMOUS_SUBJECT, tenant_id: null, roles: new Set(["viewer"]), scopes: new Set(), claims: {} };
+  return {
+    subject_id: ANONYMOUS_SUBJECT,
+    tenant_id: null,
+    roles: new Set(["viewer"]),
+    scopes: new Set(),
+    claims: {},
+    admin_session_scope: null,
+  };
 }
 
 /** The roles a claim set is allowed to hold, after the allow-list. */
@@ -174,6 +184,31 @@ export function scopesFromClaims(claims: JwtClaims, settings: AuthSettings): Rea
     return new Set(raw.map((part) => String(part).trim()).filter((part) => part !== ""));
   }
   return new Set();
+}
+
+/** The claim an issuer confines an admin to one session with. */
+const ADMIN_SESSION_SCOPE_CLAIM = "admin_session_scope";
+const ADMIN_SESSION_SCOPE = /^[A-Za-z0-9_-]{1,128}$/;
+
+/**
+ * The one session a token's admin role is confined to, or null for a token
+ * that does not ask to be confined.
+ *
+ * A claim that cannot be read refuses the token. Its issuer meant to confine
+ * it, so "unscoped" would be the widest reading of the narrowest request.
+ *
+ * @throws {JwtError} When the claim is there, null included, and names no session.
+ */
+function adminSessionScope(claims: JwtClaims): string | null {
+  if (!Object.hasOwn(claims, ADMIN_SESSION_SCOPE_CLAIM)) {
+    return null;
+  }
+  const raw = claims[ADMIN_SESSION_SCOPE_CLAIM];
+  const scope = typeof raw === "string" ? pyStrip(raw) : "";
+  if (!ADMIN_SESSION_SCOPE.test(scope)) {
+    throw new JwtError("ValueError", `invalid ${ADMIN_SESSION_SCOPE_CLAIM} claim`);
+  }
+  return scope;
 }
 
 /**
@@ -224,6 +259,7 @@ export function principalFromJwtToken(
     roles: rolesFromClaims(claims, settings),
     scopes: scopesFromClaims(claims, settings),
     claims,
+    admin_session_scope: adminSessionScope(claims),
   };
 }
 
