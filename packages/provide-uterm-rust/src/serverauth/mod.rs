@@ -55,12 +55,14 @@ pub use devidp::{
     dev_token_path, read_dev_token, setup_dev_idp, DevIdpError, DevIdpOptions, DEV_TOKEN_PATH_ENV,
     DEV_TOKEN_TTL_S,
 };
+pub(crate) use egress::{
+    addresses_in_host, connector_addresses, is_metadata_address, names_a_host,
+};
 pub use egress::{
     assert_connector_target_allowed, assert_ip_allowed, assert_session_egress_allowed,
     CachingResolver, EgressError, Resolver, SystemResolver, EGRESS_DNS_TTL_S,
     EGRESS_RESOLVE_TIMEOUT_S,
 };
-pub(crate) use egress::{connector_addresses, names_a_host};
 pub use factory::{authorization_service_from_config, identity_provider_from_config};
 pub(crate) use factory::{
     behavioral_gate_from_config, operator_egress, policy_gate_from_config,

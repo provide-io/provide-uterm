@@ -95,10 +95,11 @@ impl Courier {
     /// A destination on loopback was allowed because only local callers reach
     /// this server. A live share makes that untrue for the session, so nothing
     /// is sent there until it ends. That is no fault of the destination, and
-    /// does not count against it.
+    /// does not count against it. What goes through a proxy never arrives here.
     fn held_back(&self, address: &Address, destination: &Route) -> bool {
         let shared = self.share_live.as_ref();
-        let is_here = destination.addresses.iter().copied().any(is_loopback);
+        let way = &destination.way;
+        let is_here = way.proxy.is_none() && way.addresses.iter().copied().any(is_loopback);
         let held = is_here && shared.is_some_and(|live| live(&address.session_id));
         if held {
             self.metric("webhook_delivery_blocked_tunnel_total");
@@ -114,7 +115,7 @@ impl Courier {
         let id = &address.webhook_id;
         // Checked again for every event: a name can resolve to something else
         // than when it was registered.
-        let destination = match self.guard.check(&address.url, ATTEMPT_TIMEOUT).await {
+        let destination = match self.guard.route(&address.url, ATTEMPT_TIMEOUT).await {
             Ok(destination) => destination,
             Err(refused) => {
                 self.metric("webhook_delivery_blocked_total");

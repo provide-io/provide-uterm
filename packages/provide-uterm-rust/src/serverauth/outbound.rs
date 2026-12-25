@@ -11,12 +11,12 @@ use std::time::Duration;
 use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
 use axum::http::{HeaderMap, HeaderValue};
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
-use reqwest::{redirect, Client, RequestBuilder, Response};
+use reqwest::{redirect, Client, Proxy, RequestBuilder, Response};
 use url::Url;
 use zeroize::Zeroizing;
 
 use super::egress::EgressError;
-use super::route::{Egress, Route};
+use super::route::{Egress, Route, Way};
 use super::signing::{build_webhook_signature, verify_webhook_signature};
 use super::trace::Trace;
 use crate::hub::SharedClock;
@@ -108,9 +108,8 @@ impl Resolve for Pinned {
     }
 }
 
-/// A client that follows no redirect. Given a route it connects to the
-/// addresses on it and nowhere else, and asks no proxy that the environment
-/// names.
+/// A client that follows no redirect. Given a way it connects to the addresses
+/// of it and nowhere else, and asks no proxy that the environment names.
 ///
 /// This is the one place where the client of a webhook is made. `clippy.toml`
 /// refuses others, so that a new webhook cannot forget any of this.
@@ -118,7 +117,7 @@ impl Resolve for Pinned {
     clippy::disallowed_methods,
     reason = "the one place that makes the clients of webhooks"
 )]
-fn client(timeout: Duration, route: Option<&Route>) -> Result<Client, WebhookError> {
+fn client(timeout: Duration, way: Option<&Way>) -> Result<Client, WebhookError> {
     // The crate's one TLS configuration: the platform verifier over the
     // aws-lc-rs provider.
     let tls = crate::client::wsconn::tls_config()
@@ -127,10 +126,19 @@ fn client(timeout: Duration, route: Option<&Route>) -> Result<Client, WebhookErr
         .tls_backend_preconfigured((*tls).clone())
         .redirect(redirect::Policy::none())
         .timeout(timeout);
-    if let Some(route) = route {
+    if let Some(way) = way {
         builder = builder
             .no_proxy()
-            .dns_resolver(Arc::new(Pinned(route.addresses.clone())));
+            .dns_resolver(Arc::new(Pinned(way.addresses.clone())));
+        if let Some(proxy) = &way.proxy {
+            if way.addresses.is_empty() {
+                return Err(WebhookError::Http("the egress proxy has no address".into()));
+            }
+            // Its error would quote the URL.
+            let proxy = Proxy::all(proxy.expose_url())
+                .map_err(|_| WebhookError::Http("the egress proxy is unusable".into()))?;
+            builder = builder.proxy(proxy);
+        }
     }
     builder.build().map_err(|error| describe(&error))
 }
@@ -148,7 +156,7 @@ pub(crate) async fn post_along(
     headers: HeaderMap,
     body: Vec<u8>,
 ) -> Result<u16, WebhookError> {
-    let request = client(timeout, Some(route))?.post(route.url.clone());
+    let request = client(timeout, Some(&route.way))?.post(route.url.clone());
     let response = json(request, headers, body).send().await;
     Ok(response
         .map_err(|error| describe(&error))?
@@ -165,7 +173,7 @@ pub(crate) struct HttpClient {
     /// `None` for what no guard rules on.
     egress: Option<Egress>,
     /// The last client, which has open connections, and the way it goes.
-    kept: Mutex<Option<(Option<Route>, Client)>>,
+    kept: Mutex<Option<(Option<Way>, Client)>>,
 }
 
 impl HttpClient {
@@ -194,23 +202,22 @@ impl HttpClient {
         self
     }
 
-    /// A client for this route, and the URL to give it. The connections of the
-    /// one before are used again unless the route is another.
+    /// A client for this URL, and the URL to give it. The connections of the
+    /// one before are used again unless the way is another.
     async fn along(&self, url: &str) -> Result<(Client, Url), WebhookError> {
-        let route = match &self.egress {
-            Some(egress) => Some(egress.operator_route(url).await?),
-            None => None,
-        };
-        let url = match &route {
-            Some(route) => route.url.clone(),
-            None => Url::parse(url).map_err(|_| WebhookError::Http("bad URL".to_owned()))?,
+        let (url, way) = if let Some(egress) = &self.egress {
+            let Route { url, way } = egress.operator_route(url).await?;
+            (url, Some(way))
+        } else {
+            let url = Url::parse(url).map_err(|_| WebhookError::Http("bad URL".to_owned()));
+            (url?, None)
         };
         let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some((_, client)) = kept.as_ref().filter(|(way, _)| *way == route) {
+        if let Some((_, client)) = kept.as_ref().filter(|(kept, _)| *kept == way) {
             return Ok((client.clone(), url));
         }
-        let client = client(self.timeout, route.as_ref())?;
-        *kept = Some((route, client.clone()));
+        let client = client(self.timeout, way.as_ref())?;
+        *kept = Some((way, client.clone()));
         Ok((client, url))
     }
 

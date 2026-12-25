@@ -25,6 +25,7 @@
 mod macros;
 
 mod auth;
+mod egress_proxy;
 mod error;
 mod field;
 mod load;
@@ -39,6 +40,7 @@ mod url;
 mod value;
 
 pub use auth::{AuthConfig, IdentityProvider, IdpFailure};
+pub use egress_proxy::EgressProxy;
 pub use error::{ConfigError, ErrorDetail, ErrorKind, Loc};
 pub use field::Secret;
 pub use load::{

@@ -26,7 +26,7 @@ use crate::hub::{
 use crate::serverconfig::Secret;
 
 /// Every kind of operator webhook in this module.
-const KINDS: [&str; 6] = [
+pub(super) const KINDS: [&str; 6] = [
     "authorization",
     "behavioral_audit",
     "fanout_policy",
@@ -36,7 +36,7 @@ const KINDS: [&str; 6] = [
 ];
 
 /// Has the webhook of `kind` at `url` asked its question, once.
-async fn ask(kind: &str, url: &str, egress: Egress) {
+pub(super) async fn ask(kind: &str, url: &str, egress: Egress) {
     let secret = Some(Secret::from(KEY));
     let context = PolicyContext::default();
     let policy = {
@@ -138,7 +138,7 @@ async fn operator_webhooks_go_to_the_addresses_that_were_checked() {
         let egress = Egress::direct(Recorded::new(resolved.clone()));
         let route = egress.operator_route(row["url"].as_str().unwrap()).await;
         let mut dials = Vec::new();
-        for address in route.iter().flat_map(|route| &route.addresses) {
+        for address in route.iter().flat_map(|route| &route.way.addresses) {
             let url = &route.as_ref().unwrap().url;
             let host = url.host_str().unwrap();
             let shown = url.port().map(|port| format!("{host}:{port}"));
@@ -218,8 +218,11 @@ async fn no_proxy_from_the_environment_is_asked() {
             })
             .await;
             if kind == "a session's own" {
-                let (limit, url) = (Duration::from_secs(5), url.parse().unwrap());
-                let route = loopback().route(url, limit, |_| true).await.unwrap();
+                let (limit, url) = (Duration::from_secs(5), url.parse::<url::Url>().unwrap());
+                let route = loopback()
+                    .route(url.as_str(), url.clone(), limit, |_| true)
+                    .await
+                    .unwrap();
                 let sent = post_along(&route, limit, HeaderMap::new(), Vec::new());
                 assert_eq!(sent.await.unwrap(), 200);
             } else {

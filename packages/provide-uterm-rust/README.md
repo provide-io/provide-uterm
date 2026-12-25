@@ -311,6 +311,9 @@ Known differences:
 - `tunnel.token_transport`, `governance.external_connectors` and a session's
   `presence`, `auto_transfer_idle_s` and `keystroke_queue` are accepted and have
   no effect; the server says so when it starts.
+- An `https` webhook whose URL has an IPv6 address for a host cannot be reached
+  through `security.egress_proxy_url`: the HTTP client fails after the
+  `CONNECT`. Nothing is sent.
 - The Python sandbox behind the `py` command of `ushell` is not ported.
 - Smaller ones are listed in the documentation of the module concerned.
 

@@ -228,7 +228,7 @@ impl HostedServer {
             hub.on_worker_empty = Some(HostedSessions::removal_hook(&removal));
         })
         .map_err(failed)?;
-        let egress = operator_egress(&clock);
+        let egress = operator_egress(&config.security, &clock);
         let recording = recording_store(&config.recording, egress, &core.metrics)?;
         let capture_state = capture_state_from_config(&config.session_persistence, clock.clone())
             .map_err(failed)?
@@ -425,7 +425,10 @@ mod tests {
             directory: dir.path().to_owned(),
             ..RecordingConfig::default()
         };
-        let egress = operator_egress(&crate::hub::new_real_clock());
+        let egress = operator_egress(
+            &crate::serverconfig::SecurityConfig::default(),
+            &crate::hub::new_real_clock(),
+        );
         let mut exists = |store_type, url: Option<&str>| {
             config.store_type = store_type;
             config.webhook_url = url.map(str::to_owned);

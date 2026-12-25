@@ -250,8 +250,58 @@ fn check_address(ip: IpAddr, block_private: bool, subject: &str) -> Result<(), E
     Ok(())
 }
 
+/// The one name that means cloud metadata without being resolved.
+pub(super) const METADATA_HOST: &str = "metadata.google.internal";
+
+/// Whether a name is loopback by definition (RFC 6761), whatever a resolver
+/// says about it.
+pub(super) fn is_localhost(name: &str) -> bool {
+    name == "localhost" || name.ends_with(".localhost")
+}
+
+/// `localhost`, in the order it is dialled.
+pub(super) const LOCALHOST: [IpAddr; 2] = [
+    IpAddr::V4(Ipv4Addr::LOCALHOST),
+    IpAddr::V6(Ipv6Addr::LOCALHOST),
+];
+
+/// The addresses that a host, as written in a URL, means without asking DNS.
+/// None for any other name, which somebody else is going to resolve.
+///
+/// `None` for the metadata service's name, and for a host that others could
+/// read as an address that is not seen here: the numeric spellings of IPv4
+/// (`127.1`, `0x7f.1`), and digits and dots that are not ASCII or are
+/// percent-encoded.
+pub(crate) fn addresses_in_host(host: &str) -> Option<Vec<IpAddr>> {
+    let name = host.strip_suffix('.').unwrap_or(host).to_ascii_lowercase();
+    if is_localhost(&name) {
+        return Some(LOCALHOST.to_vec());
+    }
+    if let Ok(address) = name.parse() {
+        return Some(vec![address]);
+    }
+    let is_label = |label: &str| {
+        let is_usual = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+        !label.is_empty() && label.chars().all(is_usual)
+    };
+    let last = name.rsplit('.').next().unwrap_or_default();
+    let is_number = match last.strip_prefix("0x") {
+        Some(digits) => digits.chars().all(|c| c.is_ascii_hexdigit()),
+        None => last.chars().all(|c| c.is_ascii_digit()),
+    };
+    let is_name = name != METADATA_HOST && name.split('.').all(is_label) && !is_number;
+    is_name.then(Vec::new)
+}
+
+/// Whether a connection to the address stays on this machine. One to the
+/// unspecified address does.
+pub(super) fn is_this_machine(ip: IpAddr) -> bool {
+    let ip = effective(ip);
+    ip.is_loopback() || ip.is_unspecified()
+}
+
 /// Whether an address, in whatever wrapper, is a metadata service.
-pub(super) fn is_metadata_address(ip: IpAddr) -> bool {
+pub(crate) fn is_metadata_address(ip: IpAddr) -> bool {
     METADATA_IPS.contains(&effective(ip))
 }
 

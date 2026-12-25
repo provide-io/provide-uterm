@@ -96,8 +96,11 @@ impl WebhookOptions {
                 || is_loopback_host(&config.server.host),
             share_live: Some(Arc::new(share_live)),
             on_metric: Some(core.metrics.hook()),
+            egress: Egress::new(
+                Arc::new(SystemResolver),
+                config.security.egress_proxy_url.clone(),
+            ),
             clock: Arc::clone(&core.clock),
-            ..Self::default()
         }
     }
 }
@@ -215,9 +218,7 @@ impl WebhookManager for WebhookRegistry {
     async fn validate_url(&self, url: &str) -> Result<(), WebhookRejected> {
         let guard = &self.courier.guard;
         let checked = guard.check(url, REGISTER_RESOLVE_TIMEOUT).await;
-        checked
-            .map(drop)
-            .map_err(|refused| WebhookRejected(refused.to_string()))
+        checked.map_err(|refused| WebhookRejected(refused.to_string()))
     }
 
     fn validate_pattern(&self, pattern: &str) -> Result<(), WebhookRejected> {

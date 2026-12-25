@@ -33,6 +33,16 @@ pub(super) enum Refused {
     Unresolved,
 }
 
+impl From<NoRoute> for Refused {
+    fn from(error: NoRoute) -> Self {
+        match error {
+            NoRoute::NoHost => Self::NoHost,
+            NoRoute::Blocked => Self::Host,
+            NoRoute::Unresolved => Self::Unresolved,
+        }
+    }
+}
+
 /// Decides about destinations.
 pub(super) struct WebhookGuard {
     pub(super) egress: Egress,
@@ -41,22 +51,27 @@ pub(super) struct WebhookGuard {
 }
 
 impl WebhookGuard {
-    /// Resolves and checks `url`. Every address must be allowed, and be found
-    /// within `limit`.
-    pub(super) async fn check(&self, url: &str, limit: Duration) -> Result<Route, Refused> {
-        let is_allowed = |address: IpAddr| {
-            if is_loopback(address) {
-                self.allow_loopback
-            } else {
-                assert_ip_allowed(&address.to_string(), true).is_ok()
-            }
-        };
-        let found = self.egress.route(parse(url)?, limit, is_allowed).await;
-        found.map_err(|error| match error {
-            NoRoute::NoHost => Refused::NoHost,
-            NoRoute::Blocked => Refused::Host,
-            NoRoute::Unresolved => Refused::Unresolved,
-        })
+    fn is_allowed(&self, address: IpAddr) -> bool {
+        if is_loopback(address) {
+            self.allow_loopback
+        } else {
+            assert_ip_allowed(&address.to_string(), true).is_ok()
+        }
+    }
+
+    /// Checks `url`. Every address must be allowed, and be found within `limit`.
+    pub(super) async fn check(&self, url: &str, limit: Duration) -> Result<(), Refused> {
+        let is_allowed = |address| self.is_allowed(address);
+        let parsed = parse(url)?;
+        let checked = self.egress.check(url, &parsed, limit, is_allowed).await;
+        Ok(checked.map(drop)?)
+    }
+
+    /// The same, returning the way there.
+    pub(super) async fn route(&self, url: &str, limit: Duration) -> Result<Route, Refused> {
+        let is_allowed = |address| self.is_allowed(address);
+        let parsed = parse(url)?;
+        Ok(self.egress.route(url, parsed, limit, is_allowed).await?)
     }
 }
 

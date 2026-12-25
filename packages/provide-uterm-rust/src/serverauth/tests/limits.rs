@@ -181,7 +181,7 @@ fn debug_output_holds_no_credentials() {
             format!("{:?}", jwks::JwksClient::new(url, clock())),
         ),
         ("WebhookPolicyGate", format!("{gate:?}")),
-        ("Egress { .. }", format!("{:?}", loopback())),
+        ("Egress { proxy: None", format!("{:?}", loopback())),
         (
             "CachingResolver",
             format!(

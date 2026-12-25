@@ -18,13 +18,14 @@ use super::webhook_policy::WebhookPolicyGate;
 use super::webhook_telemetry::WebhookTelemetrySink;
 use crate::hub::SharedClock;
 use crate::pycompat::strip;
-use crate::serverconfig::{self, UtermServerConfig};
+use crate::serverconfig::{self, SecurityConfig, UtermServerConfig};
 
 /// The way to the webhooks the operator configured. They are asked at every
 /// step, so what the system's resolver finds is remembered for a while.
-pub(crate) fn operator_egress(clock: &SharedClock) -> Egress {
+pub(crate) fn operator_egress(config: &SecurityConfig, clock: &SharedClock) -> Egress {
     let system = Arc::new(SystemResolver);
-    Egress::direct(Arc::new(CachingResolver::new(system, Arc::clone(clock))))
+    let resolver = Arc::new(CachingResolver::new(system, Arc::clone(clock)));
+    Egress::new(resolver, config.egress_proxy_url.clone())
 }
 
 /// The identity provider of a configuration that
@@ -75,7 +76,7 @@ pub fn identity_provider_from_config(
             .cloned()
             .collect(),
     };
-    let egress = operator_egress(&clock);
+    let egress = operator_egress(&config.security, &clock);
     Arc::new(WebhookIdentityProvider::new(options, egress, clock, audit))
 }
 
@@ -94,7 +95,7 @@ pub(crate) fn policy_gate_from_config(
         url,
         governance.policy_webhook_secret.clone(),
         governance.policy_webhook_timeout_s,
-        operator_egress(clock),
+        operator_egress(&config.security, clock),
         Arc::clone(clock),
     )))
 }
@@ -112,7 +113,7 @@ pub(crate) fn behavioral_gate_from_config(
         url,
         governance.behavioral_audit_secret.clone(),
         governance.behavioral_fail_open,
-        operator_egress(clock),
+        operator_egress(&config.security, clock),
         Arc::clone(clock),
     )))
 }
@@ -129,7 +130,7 @@ pub(crate) fn telemetry_sink_from_config(
         url,
         governance.telemetry_webhook_secret.clone(),
         governance.telemetry_webhook_timeout_s,
-        operator_egress(clock),
+        operator_egress(&config.security, clock),
         Arc::clone(clock),
     )))
 }
@@ -151,7 +152,7 @@ pub fn authorization_service_from_config(
         timeout_s: governance.authz_webhook_timeout_s,
         ..WebhookAuthzOptions::new(url)
     };
-    let egress = operator_egress(&clock);
+    let egress = operator_egress(&config.security, &clock);
     AuthorizationService::new(Arc::new(WebhookAuthorizationProvider::new(
         options, egress, clock,
     )))

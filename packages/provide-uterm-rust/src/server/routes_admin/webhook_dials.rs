@@ -19,6 +19,7 @@ use super::webhook_guard::WebhookGuard;
 use super::{WebhookOptions, WebhookRegistry};
 use crate::server::{ServerCore, WebhookManager as _};
 use crate::serverauth::tests::asked_of;
+use crate::serverauth::tests::proxy::replay;
 use crate::serverauth::{post_along, Egress, Resolver, Route};
 use crate::serverconfig::UtermServerConfig;
 
@@ -59,7 +60,7 @@ async fn deliver(route: &Route, unreachable: &[IpAddr], tls: bool) -> (String, u
     here.url
         .set_scheme(if tls { "https" } else { "http" })
         .unwrap();
-    for address in &mut here.addresses {
+    for address in &mut here.way.addresses {
         *address = if unreachable.contains(address) {
             Ipv6Addr::LOCALHOST.into()
         } else {
@@ -128,7 +129,7 @@ async fn deliveries_go_to_the_addresses_that_were_checked() {
             allow_loopback: false,
         };
         let checked = guard
-            .check(case["url"].as_str().unwrap(), Duration::from_secs(5))
+            .route(case["url"].as_str().unwrap(), Duration::from_secs(5))
             .await;
         let expected = case["dials"].as_array().unwrap();
         assert_eq!(checked.is_err(), expected.is_empty(), "{name}");
@@ -142,7 +143,7 @@ async fn deliveries_go_to_the_addresses_that_were_checked() {
             .map_or(host.to_owned(), |port| format!("{host}:{port}"));
         let secure = url.scheme() == "https";
         let mut dials = Vec::new();
-        for address in &destination.addresses {
+        for address in &destination.way.addresses {
             dials.push(json!({
                 "address": address.to_string(),
                 "host_header": shown,
@@ -162,4 +163,20 @@ async fn deliveries_go_to_the_addresses_that_were_checked() {
             assert_eq!(asked, host, "{name}");
         }
     }
+}
+
+#[tokio::test]
+async fn a_delivery_takes_the_recorded_way() {
+    replay("session", 108, async |target, egress, allow_loopback| {
+        let guard = WebhookGuard {
+            egress,
+            allow_loopback,
+        };
+        let limit = Duration::from_secs(5);
+        let checked = guard.check(target, limit).await;
+        let route = guard.route(target, limit).await;
+        assert_eq!(checked, route.as_ref().map(drop).map_err(|error| *error));
+        route.ok()
+    })
+    .await;
 }

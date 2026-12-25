@@ -14,7 +14,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Router;
 use serde_json::{json, Map, Value};
 use tokio::io::AsyncReadExt as _;
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 
 use super::devidp::sign_hs256;
 use super::egress::Resolver;
@@ -33,6 +33,7 @@ mod identity;
 mod jwt_keys;
 mod jwt_props;
 mod limits;
+pub(crate) mod proxy;
 mod revocation;
 mod route;
 mod security;
@@ -179,7 +180,11 @@ pub(super) fn profile_of(id: &str, owner: &str) -> ConnectionProfile {
 /// The name a TLS client asks for, or the `Host` of a plain request, whichever
 /// the first bytes to arrive hold.
 pub(crate) async fn asked_of(listener: &TcpListener, tls: bool) -> String {
-    let (mut stream, _) = listener.accept().await.unwrap();
+    let (stream, _) = listener.accept().await.unwrap();
+    asked_on(stream, tls).await
+}
+
+pub(crate) async fn asked_on(mut stream: TcpStream, tls: bool) -> String {
     let mut acceptor = rustls::server::Acceptor::default();
     let mut heard = Vec::new();
     loop {
@@ -190,7 +195,9 @@ pub(crate) async fn asked_of(listener: &TcpListener, tls: bool) -> String {
         if tls {
             acceptor.read_tls(&mut &chunk[..count]).unwrap();
             if let Ok(Some(hello)) = acceptor.accept() {
-                return hello.client_hello().server_name().unwrap().to_owned();
+                // There is none when an address was asked for.
+                let hello = hello.client_hello();
+                return hello.server_name().unwrap_or_default().to_owned();
             }
         } else if heard.ends_with(b"}") {
             let head = String::from_utf8(heard).unwrap();

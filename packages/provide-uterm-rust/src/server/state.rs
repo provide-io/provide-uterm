@@ -396,6 +396,9 @@ impl ServerBuilder {
         let declared = self.declared_auth_mode;
         let state = AppState(Arc::new(ServerState {
             declared_auth_mode: declared.unwrap_or_else(|| self.config.auth.mode.clone()),
+            egress: self
+                .egress
+                .unwrap_or_else(|| operator_egress(&self.config.security, &clock)),
             config: self.config,
             hub,
             identity,
@@ -419,7 +422,6 @@ impl ServerBuilder {
             fanout,
             deckmux,
             metrics,
-            egress: self.egress.unwrap_or_else(|| operator_egress(&clock)),
             clock,
             version: self.version.unwrap_or_else(|| crate::VERSION.to_owned()),
             frontend_dir: self.frontend_dir,
