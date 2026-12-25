@@ -404,6 +404,7 @@ public sealed partial class UtermServer
         var p = await Authenticate(ctx).ConfigureAwait(false);
         if (!_deps.Authz.IsAdmin(p))
         {
+            TellDenied(p, workerId, 403, "admin_required");
             return DetailError(403, "admin role required");
         }
 
@@ -441,6 +442,7 @@ public sealed partial class UtermServer
             // arm this port used to have auto-registered the worker for any
             // admin, which turned "does not exist" into "exists, nobody home"
             // (409) and let a typo'd worker id mint a session.
+            TellDenied(p, workerId, 404, "unknown_session");
             error = DetailError(404, "unknown session: " + workerId);
             return false;
         }
@@ -449,7 +451,7 @@ public sealed partial class UtermServer
         {
             if (!_deps.Authz.CanReadSession(p, def))
             {
-                _deps.Hub.EmitTelemetry("auth.denied", workerId, principal: p.SubjectId, metadata: new Dictionary<string, object?> { ["status"] = 403, ["reason"] = "insufficient_privileges" });
+                TellDenied(p, workerId, 403, "read_denied");
                 error = DetailError(403, "insufficient privileges");
                 return false;
             }
@@ -457,7 +459,7 @@ public sealed partial class UtermServer
         else if (!_deps.Authz.CanMutateSession(p, def, capability))
         {
             // For hijack on public sessions owned by admin, also allow operators that own the session.
-            _deps.Hub.EmitTelemetry("auth.denied", workerId, principal: p.SubjectId, metadata: new Dictionary<string, object?> { ["status"] = 403, ["reason"] = "insufficient_privileges" });
+            TellDenied(p, workerId, 403, "mutate_denied");
             error = DetailError(403, "insufficient privileges");
             return false;
         }
