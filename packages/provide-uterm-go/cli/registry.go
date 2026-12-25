@@ -39,6 +39,9 @@ type sessionEntry struct {
 	lifecycle server.SessionLifecycleState
 	inputMode string
 	conn      connectors.Connector // nil when no live connector
+	// dialing is closed when the dial that conn is to come from ends, nil while
+	// there is none.
+	dialing chan struct{}
 	// restartOwed is that conn runs with another connector_config than def's.
 	restartOwed bool
 	// bridge is the worker-side link that attaches this session to the hub

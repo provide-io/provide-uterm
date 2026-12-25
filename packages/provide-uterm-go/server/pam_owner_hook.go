@@ -80,7 +80,7 @@ func nonZero[T comparable](value T) *T {
 
 // captureOwnerHook is the hook that cfg names, nil when it names none.
 func captureOwnerHook(cfg serverconfig.PamConfig, guard *EgressGuard) *serverauth.SignedWebhook {
-	url, secret := cfg.CaptureOwnerHookURL, cfg.CaptureOwnerHookSecret // pragma: allowlist secret
+	url, secret := cfg.CaptureOwnerHookURL, cfg.CaptureOwnerHookSecret              // pragma: allowlist secret
 	if cfg.CaptureOwner != "hook" || url == nil || secret == nil || *secret == "" { // pragma: allowlist secret
 		return nil
 	}
