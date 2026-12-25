@@ -8,6 +8,8 @@ package hub
 import (
 	"context"
 	"errors"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/frames"
 )
 
 const (
@@ -67,76 +69,105 @@ func (h *TermHub) SendBrowserOwnedInputAtGeneration(
 	return result.Sent, err
 }
 
-// SendBrowserOwnedInputBatchAtGeneration reserves ownership once for an
-// approved command and its buffered replay, so lifecycle transitions cannot
-// interleave between those sends.
-func (h *TermHub) SendBrowserOwnedInputBatchAtGeneration(
-	ctx context.Context, workerID string, browser BrowserConn, generation uint64, msgs []map[string]any,
-) (OwnedInputBatchResult, error) {
-	opCtx, cancel := boundedOperationContext(ctx)
-	defer cancel()
-	batch := OwnedInputBatchResult{Total: len(msgs)}
-	claim := ownedInputClaim{browser: browser, browserGeneration: &generation, source: browser}
-	reservation, result, err := h.reserveOwnedInput(opCtx, workerID, claim)
-	if err != nil || reservation == nil {
-		batch.Reason = result.Reason
-		return batch, err
-	}
-	return h.deliverBrowserOwnedInputBatch(opCtx, workerID, claim, reservation, msgs, batch)
-}
-
-// SendApprovedBrowserInputAtGeneration reserves the worker before unparking
-// the browser and taking its replay buffer. Fresh input therefore either joins
-// the replay buffer or waits behind the same reservation; it cannot overtake
-// the approved command/replay batch.
+// SendApprovedBrowserInputAtGeneration sends the approved command and then what
+// the browser typed while it waited. Only the command was approved: the rest goes
+// through the policy like any input, and may be held in its turn.
+//
+// One reservation covers it all, and the browser stays parked until its buffer is
+// empty. Fresh input therefore either joins the buffer or waits behind the same
+// reservation; it cannot overtake the command or the replay.
 func (h *TermHub) SendApprovedBrowserInputAtGeneration(
 	ctx context.Context, workerID string, browser BrowserConn, generation uint64, command map[string]any,
 ) (OwnedInputBatchResult, error) {
 	opCtx, cancel := boundedOperationContext(ctx)
 	defer cancel()
+	batch := OwnedInputBatchResult{Total: 1}
 	claim := ownedInputClaim{browser: browser, browserGeneration: &generation, source: browser}
 	reservation, result, err := h.reserveOwnedInput(opCtx, workerID, claim)
 	if err != nil || reservation == nil {
-		h.releaseParkedBrowser(&ApprovalRequest{OriginBrowser: browser}, false)
-		return OwnedInputBatchResult{Total: 1, Reason: result.Reason}, err
+		h.releaseParkedBrowser(browser)
+		batch.Reason = result.Reason
+		return batch, err
 	}
-	h.lock.Lock()
-	delete(h.pausedBrowsers, browser)
-	replay := h.holdBuffers[browser]
-	delete(h.holdBuffers, browser)
-	h.lock.Unlock()
-	msgs := []map[string]any{command}
-	if replay != "" {
-		msgs = append(msgs, map[string]any{"type": "input", "data": replay, "ts": h.clock.Wall()})
+	send := func(msg map[string]any) error {
+		h.Router.RecordKeystroke(browser)
+		return h.Router.deliverWorker(opCtx, reservation.Worker, reservation.IsTunnel, msg)
 	}
-	return h.deliverBrowserOwnedInputBatch(opCtx, workerID, claim, reservation, msgs,
-		OwnedInputBatchResult{Total: len(msgs)})
-}
-
-func (h *TermHub) deliverBrowserOwnedInputBatch(
-	ctx context.Context,
-	workerID string,
-	claim ownedInputClaim,
-	reservation *InputSendReservation,
-	msgs []map[string]any,
-	batch OwnedInputBatchResult,
-) (OwnedInputBatchResult, error) {
-	var sendErr error
-	for _, msg := range msgs {
-		if claim.source != nil && str(msg["type"]) == "input" {
-			h.Router.RecordKeystroke(claim.source)
-		}
-		if sendErr = h.Router.deliverWorker(ctx, reservation.Worker, reservation.IsTunnel, msg); sendErr != nil {
-			break
-		}
+	var held *PolicyDecision
+	var typed string
+	sendErr := send(command)
+	if sendErr == nil {
 		batch.Delivered++
 	}
-	finished, err := h.finishOwnedInput(ctx, workerID, claim, reservation, sendErr)
-	if batch.Delivered == batch.Total && finished.Sent {
-		return batch, nil
+	for sendErr == nil && held == nil {
+		if typed = h.takeHeldInput(browser); typed == "" {
+			break
+		}
+		batch.Total++
+		switch decision := h.judgeReplay(opCtx, workerID, browser, typed); decision.Action {
+		case "allow":
+			if sendErr = send(map[string]any{"type": "input", "data": typed, "ts": h.clock.Wall()}); sendErr == nil {
+				batch.Delivered++
+			}
+		case "hold":
+			held = &decision
+		default:
+			batch.Reason = "replay_blocked"
+		}
 	}
-	batch.Reason = finished.Reason
-	return batch, err
+	finished, err := h.finishOwnedInput(opCtx, workerID, claim, reservation, sendErr)
+	switch {
+	case held != nil:
+		// Parked again only now: telling the browsers may prune a dead one, which
+		// waits for the reservation.
+		batch.Reason = "replay_pending"
+		if id, perr := h.ParkBrowserForApproval(opCtx, workerID, browser, typed, *held, generation); id == "" {
+			h.logger.Debug("park_for_approval_failed", "worker_id", workerID, "error", perr)
+			h.releaseParkedBrowser(browser)
+		}
+	case sendErr != nil:
+		h.releaseParkedBrowser(browser)
+	}
+	if !finished.Sent {
+		batch.Reason = finished.Reason
+		return batch, err
+	}
+	return batch, nil
+}
+
+// takeHeldInput takes what a parked browser typed. When that is nothing, the
+// browser is released in the same step, so no input can be held for nobody.
+func (h *TermHub) takeHeldInput(browser BrowserConn) string {
+	h.lock.Lock()
+	defer h.lock.Unlock()
+	typed := h.holdBuffers[browser]
+	delete(h.holdBuffers, browser)
+	if typed == "" {
+		delete(h.pausedBrowsers, browser)
+	}
+	return typed
+}
+
+// judgeReplay asks the policy about input that was held, telling the browser
+// when it is refused. A policy that fails refuses.
+func (h *TermHub) judgeReplay(ctx context.Context, workerID string, browser BrowserConn, typed string) PolicyDecision {
+	decision := PolicyDecision{Action: "deny"}
+	refusal := "Command blocked by policy: " + typed
+	if len(typed) > h.maxInputChars {
+		refusal = "Input too long."
+	} else {
+		var err error
+		if decision, err = h.InterceptBrowserInput(ctx, workerID, browser, typed); err != nil {
+			h.logger.Debug("intercept_input_failed", "worker_id", workerID, "error", err)
+			return PolicyDecision{Action: "deny"}
+		}
+	}
+	if decision.Action != "allow" && decision.Action != "hold" {
+		frame, _ := frameToMap(frames.MakeErrorFrame(refusal)) // two strings always encode
+		payload, _ := encodeBrowserFrame(frame)
+		_ = sendToBrowser(ctx, browser, payload)
+	}
+	return decision
 }
 
 // BrowserInputFence captures a browser's current authorization generation.

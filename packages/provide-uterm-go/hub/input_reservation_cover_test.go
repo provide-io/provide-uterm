@@ -151,58 +151,6 @@ func TestSendBrowserOwnedInputPropagatesCancelledSendFailure(t *testing.T) {
 	mustTrue(t, err != nil, "cancelled send must propagate its error")
 }
 
-func TestSendBrowserOwnedInputBatchAtGenerationDeliversAll(t *testing.T) {
-	h, _ := newTestHub(t, nil)
-	worker := &fakeWorkerWS{}
-	registerWorkerState(h, "w", worker)
-	b := newBrowserWS("b1")
-	registerActiveBrowser(t, h, "w", b, "admin")
-	generation, ok := h.BrowserInputFence("w", b)
-	mustTrue(t, ok, "browser fence unavailable")
-
-	batch, err := h.SendBrowserOwnedInputBatchAtGeneration(bg(), "w", b, generation,
-		[]map[string]any{inputMsg("a\n"), inputMsg("b\n")})
-	mustTrue(t, err == nil, "unexpected error")
-	mustEqual(t, batch.Delivered, 2, "delivered")
-	mustEqual(t, batch.Total, 2, "total")
-	mustEqual(t, batch.Reason, "", "reason")
-	mustEqual(t, len(worker.payloads()), 2, "worker frame count")
-}
-
-func TestSendBrowserOwnedInputBatchAtGenerationRejectsStaleFence(t *testing.T) {
-	h, _ := newTestHub(t, nil)
-	registerWorkerState(h, "w", &fakeWorkerWS{})
-	b := newBrowserWS("b1")
-	registerActiveBrowser(t, h, "w", b, "admin")
-	generation, ok := h.BrowserInputFence("w", b)
-	mustTrue(t, ok, "browser fence unavailable")
-
-	batch, err := h.SendBrowserOwnedInputBatchAtGeneration(bg(), "w", b, generation+1,
-		[]map[string]any{inputMsg("a\n")})
-	mustTrue(t, err == nil, "unexpected error")
-	mustEqual(t, batch.Delivered, 0, "delivered")
-	mustEqual(t, batch.Reason, "not_owner", "reason")
-}
-
-func TestSendBrowserOwnedInputBatchAtGenerationStopsAtFirstFailure(t *testing.T) {
-	h, _ := newTestHub(t, nil)
-	worker := &fakeWorkerWS{}
-	registerWorkerState(h, "w", worker)
-	b := newBrowserWS("b1")
-	registerActiveBrowser(t, h, "w", b, "admin")
-	generation, ok := h.BrowserInputFence("w", b)
-	mustTrue(t, ok, "browser fence unavailable")
-	worker.mu.Lock()
-	worker.failSend = errors.New("socket closed")
-	worker.mu.Unlock()
-
-	batch, err := h.SendBrowserOwnedInputBatchAtGeneration(bg(), "w", b, generation,
-		[]map[string]any{inputMsg("a\n"), inputMsg("b\n")})
-	mustTrue(t, err == nil, "a dead socket is not an error to the caller")
-	mustEqual(t, batch.Delivered, 0, "delivered")
-	mustEqual(t, batch.Reason, OwnedInputSendFailed, "reason")
-}
-
 func TestBrowserInputFenceRefusesPendingHijack(t *testing.T) {
 	h, _ := newTestHub(t, nil)
 	registerWorkerState(h, "w", &fakeWorkerWS{})

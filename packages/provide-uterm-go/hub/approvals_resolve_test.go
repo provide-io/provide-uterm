@@ -431,7 +431,7 @@ func TestTryHoldBrowserInputAtomicallyDistinguishesUnparked(t *testing.T) {
 	if held, tooLong := h.TryHoldBrowserInput(b, "buffered"); !held || tooLong {
 		t.Fatalf("parked hold = held:%t tooLong:%t", held, tooLong)
 	}
-	if got := h.releaseParkedBrowser(&ApprovalRequest{OriginBrowser: b}, true); got != "buffered" {
+	if got := h.takeHeldInput(b); got != "buffered" {
 		t.Fatalf("atomic hold buffer = %q", got)
 	}
 }
