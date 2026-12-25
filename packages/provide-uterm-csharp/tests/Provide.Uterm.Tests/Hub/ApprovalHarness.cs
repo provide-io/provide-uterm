@@ -77,6 +77,15 @@ internal class RecordingWorker : IWorkerWs
         }
     }
 
+    /// <summary>How often it was asked for its screen.</summary>
+    public int Requests
+    {
+        get
+        {
+            lock (_sent) return _sent.Count(p => p.Contains("\"snapshot_req\"", StringComparison.Ordinal));
+        }
+    }
+
     public virtual Task SendTextAsync(string payload, CancellationToken cancellationToken = default)
     {
         Record(payload);

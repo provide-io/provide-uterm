@@ -139,33 +139,74 @@ public sealed partial class UtermServer
         }, JsonOpts);
     }
 
+    /// <summary>How much of what was typed the event of it tells.</summary>
+    private const int MaxLoggedKeys = 120;
+
+    /// <summary>The body of a hijack send: what to type, and what the screen must show first.</summary>
+    private sealed record HijackSendRequest(
+        string Keys, string? ExpectPromptId, string? ExpectRegex, int TimeoutMs, int PollIntervalMs)
+    {
+        private const int MaxPromptIdLength = 200;
+
+        /// <summary>The request, or the refusal of a body that is none.</summary>
+        internal static (HijackSendRequest? Request, IResult? Refusal) Read(Dictionary<string, JsonElement>? body)
+        {
+            if (body is null) return (null, NotAnObject());
+            if (!body.TryGetValue("keys", out var keys) || keys.ValueKind != JsonValueKind.String)
+            {
+                return (null, DetailError(422, "keys must be a string"));
+            }
+
+            var (promptId, badPrompt) = OptionalText(body, "expect_prompt_id", MaxPromptIdLength);
+            var (regex, badRegex) = OptionalText(body, "expect_regex", Hub.PollingCoordinator.MaxExpectRegexLength);
+            var (timeoutMs, badTimeout) = WholeNumberWithin(body, "timeout_ms", 2_000, 100, 30_000);
+            var (pollMs, badPoll) = WholeNumberWithin(body, "poll_interval_ms", 120, 50, 5_000);
+            return (badPrompt ?? badRegex ?? badTimeout ?? badPoll) is { } refusal
+                ? (null, refusal)
+                : (new HijackSendRequest(keys.GetString()!, promptId, regex, timeoutMs, pollMs), null);
+        }
+    }
+
     private async Task<IResult> HandleHijackSend(HttpContext ctx, string workerId, string hijackId)
     {
         if (!ValidateIds(workerId, hijackId, out var err)) return err!;
         var (p, authError) = await RequireHubAuthz(ctx, workerId, "session.control.hijack").ConfigureAwait(false);
         if (authError is not null) return authError;
 
+        var (request, unusable) = HijackSendRequest.Read(await ReadJsonObject(ctx).ConfigureAwait(false));
+        if (request is null) return unusable!;
         if (!AllowRestWrite(ctx, workerId, "rest_send", "rest_send_rate_limited_total", out var limited))
         {
             return limited!;
         }
 
-        if (_deps.Hub.GetRestSession(workerId, hijackId) is null)
+        if (_deps.Hub.GetRestSession(workerId, hijackId) is not { LeaseExpiresAt: var leaseExpiresAt })
         {
             return BridgeError(404, "Invalid or expired hijack session.");
         }
 
-        var body = await ReadJson(ctx).ConfigureAwait(false);
-        var given = Str(body, "keys");
+        var given = request.Keys;
         if (given.Length == 0) return BridgeError(400, "keys must not be empty.");
         if (given.Length > _deps.Hub.MaxInputChars)
         {
             return BridgeError(400, $"keys too long: {given.Length} > {_deps.Hub.MaxInputChars}");
         }
 
+        var (reason, snapshot) = await _deps.Hub.Polling.WaitForGuardAsync(
+            workerId, request.ExpectPromptId, request.ExpectRegex, request.TimeoutMs, request.PollIntervalMs, ctx.RequestAborted)
+            .ConfigureAwait(false);
+        var promptId = snapshot is null ? null : Hub.MessageRouter.PromptId(snapshot);
+        if (reason is not null)
+        {
+            return Results.Json(new { error = reason, current_prompt_id = promptId }, statusCode: 409);
+        }
+
         var (keys, answer) = await AdmitRestInputAsync(p, workerId, hijackId, given, ctx.RequestAborted).ConfigureAwait(false);
         if (answer is not null) return answer;
-        var (ok, reason) = await _deps.Hub.Conn.SendRestInputAsync(workerId, hijackId, keys, ctx.RequestAborted)
+
+        // The lease is looked at again here and holds until the keys are delivered: it
+        // may have ended while the prompt was waited for.
+        (var ok, reason) = await _deps.Hub.Conn.SendRestInputAsync(workerId, hijackId, keys, ctx.RequestAborted)
             .ConfigureAwait(false);
         if (!ok)
         {
@@ -177,9 +218,22 @@ public sealed partial class UtermServer
         _deps.Hub.AppendEventData(workerId, "hijack_send", new Dictionary<string, object?>
         {
             ["hijack_id"] = hijackId,
-            ["n"] = keys.Length,
+            ["keys"] = keys.Length > MaxLoggedKeys ? keys[..MaxLoggedKeys] : keys,
+            ["expect_prompt_id"] = request.ExpectPromptId,
+            ["expect_regex"] = request.ExpectRegex,
         });
-        return Results.Json(new { ok = true, worker_id = workerId, hijack_id = hijackId, sent = keys }, JsonOpts);
+
+        // A heartbeat may have extended the lease meanwhile.
+        leaseExpiresAt = _deps.Hub.GetRestSession(workerId, hijackId)?.LeaseExpiresAt ?? leaseExpiresAt;
+        return Results.Json(new Dictionary<string, object?>
+        {
+            ["ok"] = true,
+            ["worker_id"] = workerId,
+            ["hijack_id"] = hijackId,
+            ["sent"] = keys,
+            ["matched_prompt_id"] = promptId,
+            ["lease_expires_at"] = _clock.Wall() + (leaseExpiresAt - _clock.Monotonic()),
+        }, JsonOpts);
     }
 
     private async Task<IResult> HandleHijackStep(HttpContext ctx, string workerId, string hijackId)

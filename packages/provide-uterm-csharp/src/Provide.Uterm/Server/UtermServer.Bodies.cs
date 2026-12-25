@@ -106,6 +106,33 @@ public sealed partial class UtermServer
             ? null
             : DetailError(422, key + " must be a string");
 
+    /// <summary>Read an optional text field of at most <paramref name="max"/> characters. Null when absent or <c>null</c>.</summary>
+    private static (string? Value, IResult? Refusal) OptionalText(Dictionary<string, JsonElement> body, string key, int max)
+    {
+        if (!body.TryGetValue(key, out var el) || el.ValueKind == JsonValueKind.Null) return (null, null);
+        if (el.ValueKind != JsonValueKind.String) return (null, DetailError(422, key + " must be a string"));
+        var text = el.GetString()!;
+        return text.EnumerateRunes().Count() > max
+            ? (null, DetailError(422, $"{key} should have at most {max} characters"))
+            : (text, null);
+    }
+
+    /// <summary>Read a whole number of a request model: a fraction is no whole number there, and neither is <c>null</c>.</summary>
+    private static (int Value, IResult? Refusal) WholeNumberWithin(
+        Dictionary<string, JsonElement> body, string key, int dflt, int min, int max)
+    {
+        if (!body.TryGetValue(key, out var el)) return (dflt, null);
+        double? number = el.ValueKind switch
+        {
+            JsonValueKind.Number => el.GetDouble(),
+            JsonValueKind.String when WholeNumberText(el.GetString()!) is { } written => (double)written,
+            _ => null,
+        };
+        return number is { } n && Math.Floor(n) == n && n >= min && n <= max
+            ? ((int)n, null)
+            : (0, DetailError(422, $"{key} must be a whole number from {min} to {max}"));
+    }
+
     /// <summary>
     /// Read an optional number field as the reference's <c>float()</c> does, which
     /// takes text too. Null when absent or <c>null</c>; one that is not finite is

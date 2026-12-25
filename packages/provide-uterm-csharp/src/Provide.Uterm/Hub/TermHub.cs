@@ -106,6 +106,8 @@ public sealed partial class TermHub : ILeaseHub
     /// </summary>
     internal EventBus OperationBus { get; } = new();
 
+    internal PollingCoordinator Polling { get; }
+
     private readonly Action<string, string>? _onLog;
     private readonly Action<string, string, string?, string?, Dictionary<string, object?>?>? _onTelemetry;
 
@@ -213,6 +215,7 @@ public sealed partial class TermHub : ILeaseHub
         Router = new MessageRouter(this, config.EventDequeMaxlen <= 0 ? 2000 : config.EventDequeMaxlen);
         Conn = new ConnectionManager(this);
         Presence = new PresenceManager(this);
+        Polling = new PollingCoordinator(this);
     }
 
     // -- ILeaseHub ------------------------------------------------------------
