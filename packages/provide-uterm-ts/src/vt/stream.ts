@@ -22,7 +22,7 @@ import type { Screen } from "./screen.ts";
  * Parser states. A union of literals rather than an enum, because an enum is
  * not erasable syntax and this package compiles under `erasableSyntaxOnly`.
  */
-type State = "ground" | "escape" | "charset" | "csi" | "osc-code" | "osc" | "osc-escape";
+type State = "ground" | "escape" | "charset" | "csi" | "sharp" | "skip-one" | "osc-code" | "osc" | "osc-escape";
 
 /** Control characters handled directly in the ground state. */
 const BEL = "\x07";
@@ -34,6 +34,8 @@ const FF = "\x0c";
 const CR = "\x0d";
 const SO = "\x0e";
 const SI = "\x0f";
+const CAN = "\x18";
+const SUB = "\x1a";
 const ESC = "\x1b";
 const NUL = "\x00";
 const DEL = "\x7f";
@@ -47,6 +49,9 @@ const OSC_C1 = "\x9d";
  * ones it ignores. Anything else is drawn, a control with no handler too.
  */
 const SPECIAL: ReadonlySet<string> = new Set([BEL, BS, HT, LF, VT, FF, CR, SO, SI, ESC, NUL, DEL, CSI_C1, OSC_C1]);
+
+/** The final bytes the reference has a private (`?`) form of. */
+const PRIVATE_FINALS: ReadonlySet<string> = new Set("JKchl");
 
 /** Construction options for {@link Stream}. */
 export interface StreamOptions {
@@ -69,11 +74,9 @@ export class Stream {
   #state: State = "ground";
   /** The current control sequence's parameters, as they are completed. */
   #params: number[] = [];
-  /** The parameter being read: its value so far, or nothing if it is empty. */
-  #param: number | undefined;
-  /** Whether a marker inside the parameter ended it, so later digits are not its. */
-  #paramEnded = false;
-  /** Whether the sequence opened with the `?` of a private one. */
+  /** The parameter being read, its value so far. An empty one is zero. */
+  #param = 0;
+  /** Whether the sequence holds the `?` of a private one. */
   #private = false;
   /** The slot an `ESC (` or `ESC )` designates into, awaiting its code. */
   #charsetSlot: "(" | ")" = "(";
@@ -118,6 +121,13 @@ export class Stream {
     }
     if (this.#state === "csi") {
       this.#consumeCsi(char);
+      return;
+    }
+    if (this.#state === "sharp" || this.#state === "skip-one") {
+      if (this.#state === "sharp" && char === "8") {
+        this.#screen.alignmentDisplay();
+      }
+      this.#state = "ground";
       return;
     }
     if (this.#state !== "ground") {
@@ -200,6 +210,12 @@ export class Stream {
       this.#charsetSlot = char;
       return;
     }
+    if (char === "#" || char === "%") {
+      // Both take one more character. `ESC % G`, which selects UTF-8, has no
+      // effect in the reference, and of the first only `ESC # 8` has.
+      this.#state = char === "#" ? "sharp" : "skip-one";
+      return;
+    }
     this.#state = "ground";
     switch (char) {
       case "c":
@@ -236,57 +252,66 @@ export class Stream {
   #startCsi(): void {
     this.#state = "csi";
     this.#params = [];
-    this.#param = undefined;
-    this.#paramEnded = false;
+    this.#param = 0;
     this.#private = false;
   }
 
   /** Complete the current parameter; past the cap it is dropped. */
   #pushParam(): void {
     if (this.#params.length < MAX_CSI_PARAMS) {
-      // An empty parameter is zero, which is what makes `ESC [ m` a reset and
-      // `ESC [ H` a home.
-      this.#params.push(this.#param ?? 0);
+      this.#params.push(this.#param);
     }
-    this.#param = undefined;
-    this.#paramEnded = false;
+    this.#param = 0;
   }
 
   /**
    * Accumulate a CSI sequence until its final byte arrives.
    *
-   * Only digits, the `;` separator and the private-marker prefixes
-   * accumulate. Every other byte ends the sequence — including the
-   * intermediates a stricter VT parser would collect, because the reference
-   * dispatches on them and then treats the *next* byte as ordinary text.
-   * `ESC [ 1 ! b` therefore prints a `b`.
+   * What the reference does not recognise inside a sequence is a final byte
+   * with no handler, and the character after it is ordinary text, so
+   * `ESC [ 1 ! b` prints a `b`.
    */
   #consumeCsi(char: string): void {
     if (char >= "0" && char <= "9") {
-      if (!this.#paramEnded) {
-        // Clamped as it is read, so a parameter of any length is one number.
-        this.#param = Math.min((this.#param ?? 0) * 10 + Number(char), MAX_CSI_PARAM);
-      }
+      // Clamped as it is read, so a parameter of any length is one number.
+      this.#param = Math.min(this.#param * 10 + Number(char), MAX_CSI_PARAM);
       return;
     }
-    if (char === ";") {
-      this.#pushParam();
-      return;
+    switch (char) {
+      case ";":
+        this.#pushParam();
+        return;
+      case "?":
+        this.#private = true;
+        return;
+      case " ":
+      case ">":
+        // Skipped: `ESC [ 1 SP q` is `q` with a 1.
+        return;
+      case BEL:
+      case BS:
+      case HT:
+      case LF:
+      case VT:
+      case FF:
+      case CR:
+        // Acted on at once, and the sequence goes on.
+        this.#consumeGround(char);
+        return;
+      case CAN:
+      case SUB:
+        // The sequence is abandoned, and what follows is text.
+        this.#state = "ground";
+        this.#screen.draw(char);
+        return;
+      case "$":
+        // The reference skips the character after it and gives up.
+        this.#state = "skip-one";
+        return;
+      default:
+        this.#state = "ground";
+        this.#dispatchCsi(char);
     }
-    if (char === "?" && !this.#private && this.#params.length === 0 && this.#param === undefined) {
-      // The first byte of the sequence.
-      this.#private = true;
-      return;
-    }
-    if (char === "?" || char === ">" || char === "<" || char === "=") {
-      // A marker anywhere else ends the parameter it is in, and one that opens
-      // with a marker has no value at all.
-      this.#param ??= Number.NaN;
-      this.#paramEnded = true;
-      return;
-    }
-    this.#state = "ground";
-    this.#dispatchCsi(char);
   }
 
   /**
@@ -315,10 +340,11 @@ export class Stream {
   /** Complete the parameters and apply the sequence. */
   #dispatchCsi(final: string): void {
     const isPrivate = this.#private;
-    // No parameters at all is not the same as one empty parameter.
-    if (this.#params.length > 0 || this.#param !== undefined) {
-      this.#pushParam();
+    if (isPrivate && !PRIVATE_FINALS.has(final)) {
+      // `ESC [ ? 4 m` asks a question; it does not underline.
+      return;
     }
+    this.#pushParam();
     const params = this.#params;
     const first = params[0] ?? 0;
     const screen = this.#screen;
@@ -349,7 +375,8 @@ export class Stream {
         screen.cursorPosition(params[0], params[1]);
         return;
       case "G":
-      case "`":
+      case "'":
+        // HPA is ESC [ n ' in the reference, and its ESC [ n ` has no handler.
         screen.cursorToColumn(first);
         return;
       case "d":

@@ -59,13 +59,6 @@ describe("state that terminal output can grow", () => {
     expect(screen.peek(1, 79)?.data).toBe("y");
   });
 
-  it("still gives no value to a parameter that opens with a marker", () => {
-    // xterm reads ESC [ > 4 ; 2 m as modifyOtherKeys, not as an underline.
-    const { screen } = drive(80, 24, "\x1b[>4;2mx\x1b[4>9my");
-    expect(screen.peek(0, 0)).toMatchObject({ data: "x", underscore: false });
-    expect(screen.peek(0, 1)).toMatchObject({ data: "y", underscore: true });
-  });
-
   it("caps the marks piled on one cell", () => {
     const mark = "\u0315"; // two bytes, and it never composes
     const { screen, stream } = drive(3, 2, `a${mark.repeat(MAX_COMBINING_BYTES)}`);
