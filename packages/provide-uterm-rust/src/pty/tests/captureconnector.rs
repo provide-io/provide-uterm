@@ -370,3 +370,69 @@ async fn a_keystroke_peer_that_does_not_read_is_given_up_on() {
     soon(connector.handle_input(&"x".repeat(4 << 20))).await;
     assert!(!connector.has_writer().await);
 }
+
+/// An announced keystroke socket survives a change of anything else.
+#[test]
+fn stdin_paths_golden() {
+    let golden: Value = serde_json::from_str(include_str!(
+        "../../../../provide-uterm-ts/testdata/ptycapture_golden.json"
+    ))
+    .unwrap();
+    let rows = golden["stdin_path"].as_array().unwrap();
+    assert_eq!(rows.len(), 5);
+    for steps in rows {
+        let connector = attached();
+        for step in steps.as_array().unwrap() {
+            if let Some(path) = step["announce"].as_str() {
+                push(&connector, CHANNEL_INPUT, path.as_bytes(), Some(1234));
+                connector.poll_messages();
+            } else {
+                let mut config = object(json!({"socket_path": PAM_SOCKET}));
+                config.extend(object(step["config"].clone()));
+                assert!(connector.reconfigure(config).unwrap());
+            }
+            assert_eq!(
+                json!(connector.stdin_path()),
+                step["path"],
+                "{step} of {steps}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_new_size_is_shown_and_another_socket_waits_for_a_restart() {
+    let connector = attached();
+    let change = |more: Value| {
+        let mut config = object(json!({"socket_path": PAM_SOCKET}));
+        config.extend(object(more));
+        connector.reconfigure(config)
+    };
+    let sides = || (connector.size().cols(), connector.size().rows());
+    assert!(change(json!({"cols": 132})).unwrap());
+    assert_eq!(sides(), (132, 24));
+    assert_eq!(kinds(&connector.poll_messages()), ["snapshot 132x24"]);
+    assert!(connector.poll_messages().is_empty());
+    // What the program says of its terminal is not undone by the same size.
+    push(&connector, CHANNEL_GEOMETRY, &geometry(100, 40), None);
+    assert_eq!(kinds(&connector.poll_messages()), ["snapshot 100x40"]);
+    assert!(change(json!({"cols": 132, "rows": 24})).unwrap());
+    assert_eq!(sides(), (100, 40));
+    assert!(change(json!({"rows": 50})).unwrap());
+    assert_eq!(sides(), (100, 50));
+
+    for later in [
+        json!({"socket_path": "/run/other.sock", "cols": 90}),
+        json!({"socket_mode": 0o660, "cols": 90}),
+    ] {
+        assert!(!change(later).unwrap());
+    }
+    for refused in [
+        json!({"cols": "wide", "rows": 60}),
+        json!({"rows": 60, "connect_timeout_s": "soon"}),
+        json!({"rows": 60, "bogus": 1}),
+    ] {
+        assert!(change(refused).is_err());
+    }
+    assert_eq!(sides(), (100, 50));
+}

@@ -211,7 +211,7 @@ impl PtyConnector {
                     decoder: Utf8Decoder::default(),
                     input_mode,
                 }),
-                size: size(&config)?,
+                size: size(&config, TerminalSize::DEFAULT)?,
                 hold: watch::Sender::new(false),
                 closed: watch::Sender::new(false),
             }),
