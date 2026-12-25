@@ -82,8 +82,7 @@ class _FetchMixin:
         _tunnel_invite_lock: Any
 
         # Methods from other mixins
-        async def _ensure_meta(self) -> None: ...
-        async def _ensure_credentials(self) -> None: ...
+        async def _ensure_entry(self) -> None: ...
         async def resolve_principal(self, request: Any) -> tuple[Any, Response | None]: ...
         async def browser_role_for_request(self, request: Any) -> str: ...
         async def browser_subject_for_request(self, request: Any) -> str | None: ...
@@ -238,8 +237,7 @@ class _FetchMixin:
                 status=404,
                 headers={"content-type": "application/json"},
             )
-        await self._ensure_meta()
-        await self._ensure_credentials()
+        await self._ensure_entry()
 
         # Parse URL once — reused for worker WS check and socket role routing.
         upgrade_header = str(request.headers.get("Upgrade") or "").lower()
@@ -308,7 +306,7 @@ class _FetchMixin:
                 browser_role = await self.browser_role_for_request(request)
                 # Enforce session visibility before upgrading browser WebSockets.
                 # Only browser sockets carry a JWT and require visibility checks.
-                visibility = str(self.meta.get("visibility") or "public")
+                visibility = str(self.meta.get("visibility") or "private")
                 if visibility != "public" and browser_role != "admin":
                     subject = await self.browser_subject_for_request(request)
                     owner = self.meta.get("owner")

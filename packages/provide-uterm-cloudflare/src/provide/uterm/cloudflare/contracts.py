@@ -254,6 +254,7 @@ class RuntimeProtocol(Protocol):
     _runtime_activation_seq: int
     _ushell: Any  # UshellConnector | None
     _ushell_started: bool
+    _registry_unreadable: bool
     env: Any  # the Worker's bindings, supplied by the Durable Object runtime
 
     async def browser_role_for_request(self, request: object) -> str: ...

@@ -187,7 +187,7 @@
         "display_name": "w1",
         "owner": null,
         "tags": [],
-        "visibility": "public"
+        "visibility": "private"
       },
       "meta": {},
       "name": "nothing supplied",
@@ -200,7 +200,7 @@
         "display_name": "w1",
         "owner": null,
         "tags": [],
-        "visibility": "public"
+        "visibility": "private"
       },
       "meta": {
         "connector_type": "",
@@ -218,7 +218,7 @@
         "display_name": "x",
         "owner": null,
         "tags": [],
-        "visibility": "public"
+        "visibility": "private"
       },
       "meta": {
         "display_name": "x",
@@ -234,7 +234,7 @@
         "display_name": "w1",
         "owner": null,
         "tags": [],
-        "visibility": "public"
+        "visibility": "private"
       },
       "meta": {
         "created_at": 0
@@ -249,7 +249,7 @@
         "display_name": "héllo → ✓",
         "owner": null,
         "tags": [],
-        "visibility": "public"
+        "visibility": "private"
       },
       "meta": {
         "display_name": "héllo → ✓"
@@ -265,7 +265,7 @@
       "display_name": "second",
       "owner": null,
       "tags": [],
-      "visibility": "public"
+      "visibility": "private"
     },
     "missing": null,
     "rows": 2

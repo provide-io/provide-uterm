@@ -114,7 +114,9 @@ async def test_get_kv_session_returns_none_for_missing_key() -> None:
 async def test_get_kv_session_returns_session_data() -> None:
     kv = _make_kv()
     env = SimpleNamespace(SESSION_REGISTRY=kv)
-    await update_kv_session(env, "w1", connected=True, meta={"owner": "alice", "display_name": "Test"})
+    await update_kv_session(
+        env, "w1", connected=True, meta={"owner": "alice", "display_name": "Test", "visibility": "private"}
+    )
     result = await get_kv_session(env, "w1")
     assert result is not None
     assert result["session_id"] == "w1"
@@ -142,7 +144,7 @@ def _seed_tunnel_entry(kv: SimpleNamespace, tunnel_id: str, **overrides: object)
 @pytest.mark.asyncio
 async def test_update_kv_session_preserves_tunnel_credentials() -> None:
     # A status heartbeat (worker connect) must NOT wipe the credential / lifecycle
-    # fields the tunnel API wrote: _ensure_credentials reads this same key, so a
+    # fields the tunnel API wrote: _ensure_entry reads this same key, so a
     # blind overwrite would null tunnel auth ~60s after every connect.
     kv = _make_kv()
     env = SimpleNamespace(SESSION_REGISTRY=kv)
@@ -208,7 +210,7 @@ async def test_update_kv_session_ignores_nondict_existing() -> None:
 
 
 @pytest.mark.asyncio
-async def test_update_kv_session_survives_get_error() -> None:
+async def test_update_kv_session_writes_nothing_while_the_entry_is_unreadable() -> None:
     kv = _make_kv()
 
     async def boom(_key: str) -> str | None:
@@ -216,7 +218,6 @@ async def test_update_kv_session_survives_get_error() -> None:
 
     kv.get = boom
     env = SimpleNamespace(SESSION_REGISTRY=kv)
-    # The merge read failing must not stop the status write.
+    # The entry may hold the digests of a tunnel's tokens, which would be gone.
     await update_kv_session(env, "tunnel-5", connected=True)
-    data = json.loads(kv._store["session:tunnel-5"])
-    assert data["session_id"] == "tunnel-5"
+    assert "session:tunnel-5" not in kv._store

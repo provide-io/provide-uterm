@@ -85,7 +85,7 @@ async def _handle_sessions(request: object, env: object, config: CloudflareConfi
         def _can_read(s: dict[str, object]) -> bool:
             if s.get("owner") == subject_id:
                 return True
-            vis = s.get("visibility", "public")
+            vis = s.get("visibility")
             if vis == "public":
                 return True
             return bool(vis == "operator" and is_operator)

@@ -60,9 +60,9 @@ async def _check_session_visibility(runtime: RuntimeProtocol, request: object) -
     * ``operator`` — requires operator or admin role (or session ownership).
     * ``private``  — requires session ownership or admin role.
 
-    Any other/missing visibility value is treated as ``public`` (safe default).
+    A session that nobody described is private and has no owner.
     """
-    visibility = str(runtime.meta.get("visibility") or "public")
+    visibility = str(runtime.meta.get("visibility") or "private")
     if visibility == "public":
         return None
     role = await runtime.browser_role_for_request(request)
