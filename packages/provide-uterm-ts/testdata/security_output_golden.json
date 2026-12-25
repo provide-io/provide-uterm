@@ -126,6 +126,28 @@
       }
     }
   ],
+  "page_bootstrap": [
+    {
+      "element": "<script type='application/json' id='app-bootstrap'>{\"title\": \"plain\"}</script>",
+      "title": "plain"
+    },
+    {
+      "element": "<script type='application/json' id='app-bootstrap'>{\"title\": \"\\u003c/script>\\u003cscript>x()\\u003c/script>\"}</script>",
+      "title": "</script><script>x()</script>"
+    },
+    {
+      "element": "<script type='application/json' id='app-bootstrap'>{\"title\": \"\\u003c!--\\u003cscript>\"}</script>",
+      "title": "<!--<script>"
+    },
+    {
+      "element": "<script type='application/json' id='app-bootstrap'>{\"title\": \"a \\u003c b & c > d\"}</script>",
+      "title": "a < b & c > d"
+    },
+    {
+      "element": "<script type='application/json' id='app-bootstrap'>{\"title\": \"\\u00e9 \\u2028 '\\\"\\\\\"}</script>",
+      "title": "\u00e9 \u2028 '\"\\"
+    }
+  ],
   "startup_window": [
     {
       "broadcast": [

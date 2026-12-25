@@ -14,6 +14,8 @@
   answers with. Holding the lease does not exempt its holder: ``stored`` goes
   through the output policy for ``role``, and ``prompt_id`` is read from what
   is left (``snapshot`` and ``prompt_id`` are the answer's own fields).
+* ``page_bootstrap``: the script element a page carries its data in, for a
+  session called ``title``. No ``<`` survives in ``element`` between its tags.
 
 # uv-package: provide-uterm-server
 
@@ -39,6 +41,7 @@ from provide.uterm.server.bridge.hub import TermHub
 from provide.uterm.server.bridge.hub.ext import RedactionRule
 from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.bridge.routes.rest import _hijack_snapshot
+from provide.uterm.server.ui import _bootstrap_tag
 
 OUT = Path(__file__).with_name("security_output_golden.json")
 
@@ -81,6 +84,9 @@ HIJACK_CASES: list[tuple[str, str, dict[str, list[dict[str, str]]] | None, dict[
         {**SCREEN, "prompt_detected": {"prompt_id": "SECRET-1"}},
     ),
 ]
+
+
+TITLES = ["plain", "</script><script>x()</script>", "<!--<script>", "a < b & c > d", "\u00e9 \u2028 '\"\\"]
 
 
 class _Policy:
@@ -132,6 +138,7 @@ def main() -> None:
     corpus = {
         "startup_window": [asyncio.run(_startup_case(*case)) for case in STARTUP_CASES],
         "hijack_snapshot": [asyncio.run(_hijack_case(*case)) for case in HIJACK_CASES],
+        "page_bootstrap": [{"title": title, "element": _bootstrap_tag({"title": title})} for title in TITLES],
     }
     OUT.write_text(json.dumps(corpus, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     print(f"wrote {OUT}")
