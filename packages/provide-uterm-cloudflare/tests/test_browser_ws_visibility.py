@@ -13,11 +13,9 @@ import time
 from types import ModuleType, SimpleNamespace
 from unittest.mock import MagicMock
 
-import jwt
 import pytest
+from cf_tokens import JWKS_URL, signed
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
-
-_JWT_KEY = "test-secret-key-32-bytes-minimum!"
 
 
 class _Req:
@@ -41,8 +39,7 @@ def _make_runtime_with_token(token: str | None = None, mode: str = "dev") -> Ses
     # override the in-memory mode for tests exercising the legacy open-access branches.
     env_kwargs: dict = {
         "AUTH_MODE": "jwt",
-        "JWT_ALGORITHMS": "HS256",
-        "JWT_PUBLIC_KEY_PEM": _JWT_KEY,
+        "JWT_JWKS_URL": JWKS_URL,
         "WORKER_BEARER_TOKEN": token if token is not None else "test-worker-token-padded-to-32xyz",
     }
     rt = SessionRuntime(ctx, SimpleNamespace(**env_kwargs))
@@ -52,29 +49,17 @@ def _make_runtime_with_token(token: str | None = None, mode: str = "dev") -> Ses
 
 def _viewer_jwt(sub: str = "viewer-user") -> str:
     now = int(time.time())
-    return jwt.encode(
-        {"sub": sub, "roles": ["viewer"], "iat": now, "nbf": now, "exp": now + 600},
-        _JWT_KEY,
-        algorithm="HS256",
-    )
+    return signed({"sub": sub, "roles": ["viewer"], "iat": now, "nbf": now, "exp": now + 600})
 
 
 def _operator_jwt(sub: str = "op-user") -> str:
     now = int(time.time())
-    return jwt.encode(
-        {"sub": sub, "roles": ["operator"], "iat": now, "nbf": now, "exp": now + 600},
-        _JWT_KEY,
-        algorithm="HS256",
-    )
+    return signed({"sub": sub, "roles": ["operator"], "iat": now, "nbf": now, "exp": now + 600})
 
 
 def _admin_jwt(sub: str = "admin-user") -> str:
     now = int(time.time())
-    return jwt.encode(
-        {"sub": sub, "roles": ["admin"], "iat": now, "nbf": now, "exp": now + 600},
-        _JWT_KEY,
-        algorithm="HS256",
-    )
+    return signed({"sub": sub, "roles": ["admin"], "iat": now, "nbf": now, "exp": now + 600})
 
 
 def _fake_js_module() -> ModuleType:

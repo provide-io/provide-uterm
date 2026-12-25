@@ -117,6 +117,11 @@ async def dispatch_browser_event(
         if _fo_ctrl is not None:
             _fo_group_id = msg_b.get("group_id", "")
             _fo_data = msg_b.get("data", "")
+            for _fo_key, _fo_value in (("group_id", _fo_group_id), ("data", _fo_data)):
+                if not isinstance(_fo_value, str):
+                    refusal = make_error_frame(f"{_fo_key} must be a string")
+                    await websocket.send_text(encode_control_frame(refusal))
+                    return role, can_hijack, owned_hijack
             _fo_subj = _fo_principal.subject_id
             # Verify caller has access to the group
             _fo_group = await _fo_ctrl.get_group(_fo_group_id, principal=_fo_subj)

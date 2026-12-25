@@ -7,7 +7,6 @@
 
 from __future__ import annotations
 
-import json
 import sqlite3
 import time
 from types import SimpleNamespace
@@ -15,6 +14,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import jwt
 import pytest
+from cf_tokens import JWKS_URL, signed
 from provide.uterm.cloudflare.auth.jwt import JwtValidationError, decode_jwt
 from provide.uterm.cloudflare.config import JwtConfig
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
@@ -31,9 +31,6 @@ def _decode_control_frames(messages: list[str]) -> list[dict]:
         events.extend(decoder.finish())
         result.extend(e.control for e in events if isinstance(e, ControlChunk))
     return result
-
-
-_KEY = "test-secret-key-32-bytes-minimum!"
 
 
 # ---------------------------------------------------------------------------
@@ -56,8 +53,7 @@ def _make_ctx(worker_id: str = "test-worker"):
 def _make_env(mode: str = "jwt", **extra) -> SimpleNamespace:
     # from_env only accepts jwt mode now; always emit a valid jwt config.
     env = SimpleNamespace(AUTH_MODE="jwt", **extra)
-    env.JWT_ALGORITHMS = "HS256"
-    env.JWT_PUBLIC_KEY_PEM = _KEY
+    env.JWT_JWKS_URL = JWKS_URL
     if not hasattr(env, "WORKER_BEARER_TOKEN"):
         env.WORKER_BEARER_TOKEN = "test-worker-token-padded-to-32xyz"
     return env
@@ -77,7 +73,7 @@ def _make_token(sub: str = "user", roles: list[str] | None = None) -> str:
     payload: dict = {"sub": sub, "iat": now, "exp": now + 600}
     if roles:
         payload["roles"] = roles
-    return jwt.encode(payload, _KEY, algorithm="HS256")
+    return signed(payload)
 
 
 class _MockWs:
@@ -95,29 +91,6 @@ class _MockWs:
 class _AsyncWs(_MockWs):
     async def send(self, data: str) -> None:  # type: ignore[override]
         self.sent.append(data)
-
-
-# ---------------------------------------------------------------------------
-# auth/jwt.py — _fetch_jwks urllib fallback (lines 37-42)
-# ---------------------------------------------------------------------------
-
-
-async def test_fetch_jwks_urllib_fallback() -> None:
-    """_fetch_jwks falls back to urllib when js.fetch is unavailable."""
-    from provide.uterm.cloudflare.auth.jwt import _fetch_jwks
-
-    fake_keys: dict = {"keys": []}
-    encoded = json.dumps(fake_keys).encode()
-
-    mock_resp = MagicMock()
-    mock_resp.read.return_value = encoded
-    mock_resp.__enter__ = lambda s: s
-    mock_resp.__exit__ = MagicMock(return_value=False)
-
-    with patch("urllib.request.urlopen", return_value=mock_resp):
-        result = await _fetch_jwks("https://example.com/.well-known/jwks.json")
-
-    assert result == fake_keys
 
 
 # ---------------------------------------------------------------------------

@@ -67,9 +67,11 @@ supported value — the worker is always internet-facing, so any other mode
 | `jwt` | Validates CF Access JWT; role from claim or `JWT_DEFAULT_ROLE`. CF Access service-token JWTs (with a `common_name` claim and no human `email` claim) are accepted, but are only granted the admin role when `JWT_SERVICE_TOKEN_ADMIN=1` is set (defaults off); otherwise they get their roles from the normal claim/scope/default-role path. |
 
 `WORKER_BEARER_TOKEN` is also required and must clear a 32-character /
-non-placeholder entropy floor. So must `JWT_PUBLIC_KEY_PEM` when
-`JWT_ALGORITHMS` names an HMAC (`HS256`, `HS384`, `HS512`), since it is then the
-secret tokens are signed with.
+non-placeholder entropy floor.
+
+The worker verifies `RS256` only, with the keys it fetches from `JWT_JWKS_URL`.
+Any other `JWT_ALGORITHMS`, and a `JWT_PUBLIC_KEY_PEM` without that URL, also
+raise a `ValueError` at config load.
 
 ## Current gaps
 

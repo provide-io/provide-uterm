@@ -22,11 +22,10 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
 
 from provide.uterm.tunnel.token_hash import hash_token
-
-_KEY = "test-secret-key-32-bytes-minimum!"
 
 
 def _make_runtime(worker_id: str = "tunnel-ttl") -> SessionRuntime:
@@ -38,8 +37,7 @@ def _make_runtime(worker_id: str = "tunnel-ttl") -> SessionRuntime:
     )
     env = SimpleNamespace(
         AUTH_MODE="jwt",
-        JWT_ALGORITHMS="HS256",
-        JWT_PUBLIC_KEY_PEM=_KEY,
+        JWT_JWKS_URL=JWKS_URL,
         WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
     )
     return SessionRuntime(ctx, env)

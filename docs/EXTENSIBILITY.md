@@ -4,7 +4,7 @@ This document describes the hooks available in the `provide-uterm` Node (Hub) an
 
 ## 1. Node Discovery (Heartbeat)
 
-If `governance.registry_webhook_url` is configured, the Node will periodically send a POST request with its current status.
+If `governance.registry_webhook_url` is configured, the Node will periodically send a POST request with its current status. `governance.registry_webhook_secret`, if set, is sent along as a bearer token (`Authorization: Bearer …`); the request is not signed with it.
 
 **Payload:**
 ```json

@@ -9,7 +9,7 @@ mutation gate on ``manager/process_impl.py``. A mutant that defeats one of
 ``spawn_agent``'s early guards (``max_agents`` / ``Path.exists`` / policy gate)
 falls through to the real ``asyncio.to_thread(self._spawn_process, ...)`` ->
 ``subprocess.Popen``; likewise a ``_stop_process_tree`` mutant can reach the real
-``os.killpg``/``os.getpgid``. In a mutmut-forked worker that real child leaks into
+``os.killpg``. In a mutmut-forked worker that real child leaks into
 mutmut's ``os.wait()`` reaper (KeyError -> whole-run crash) and a mutated PID could
 signal an unrelated process group. The per-test mocks in the individual suites do
 NOT cover guard-defeat mutants, so we blanket-mock the OS spawn/kill primitives for
@@ -27,6 +27,20 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from provide.uterm.manager import process_impl_spawn
+
+
+@pytest.fixture
+def real_groups() -> None:
+    """Ask for this where the process stopped is a real one."""
+
+
+@pytest.fixture(autouse=True)
+def _groups_of_made_up_processes_are_empty(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> None:
+    # A mocked process has a pid that may well be that of a real group here.
+    if "real_groups" not in request.fixturenames:
+        monkeypatch.setattr(process_impl_spawn, "_somebody_lives", lambda _leader: False)
+
 
 @pytest.fixture(autouse=True)
 def _mutation_blanket_process_mock(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -42,7 +56,6 @@ def _mutation_blanket_process_mock(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(subprocess, "Popen", _fake_popen)
     monkeypatch.setattr(os, "killpg", MagicMock(), raising=False)
-    monkeypatch.setattr(os, "getpgid", MagicMock(return_value=4242), raising=False)
     fake_async_proc = MagicMock()
     fake_async_proc.wait = AsyncMock(return_value=0)
     monkeypatch.setattr(

@@ -23,9 +23,9 @@ What the verifier has to catch, and what this records:
   a sealed record without breaking it. Both are refused. A repeated field only
   exists in the text, so ``lines`` holds logs as raw text for the file verifier.
 
-* **A line that is no record.** Bytes that are not UTF-8, a lone surrogate, or
-  nesting past ``max_record_depth`` (the record itself is 1) are a verdict, never
-  an error: ``unreadable`` holds such logs as the hex of their bytes.
+* **A line that is no record.** Bytes that are not UTF-8, a lone surrogate, a
+  number that is not finite (``NaN``, ``1e999``), or nesting past
+  ``max_record_depth`` (the record itself is 1) are a verdict, never an error: ``unreadable`` holds such logs as the hex of their bytes.
 
 * **A log checked at startup.** ``startup`` is a log (``lines``; null when there
   is no file) against the ``head`` remembered from the last run, and the reason
@@ -34,6 +34,11 @@ What the verifier has to catch, and what this records:
   its record is written, so after a crash the log goes on past it: that is no
   alarm, and is ``ahead``, the number of records it does not vouch for. The log
   has to go through the head, whole and unaltered, in any case.
+
+* **A cut inside a character.** ``torn_bytes`` is ``torn`` with the log as the
+  hex of its bytes: a write that stopped half way leaves half a character at the
+  very end and nowhere else, so a last line with any other byte that is no UTF-8
+  is no torn record. It stays, and the alarm is raised.
 
 * **What is written verifies.** ``written`` is one event on an empty log, its
   strings and its ``detail`` as JSON text, and the ``line`` it becomes, in any order of its fields. A lone
@@ -212,6 +217,16 @@ def _nested(depth: int) -> str:
     return json.dumps(sealed, separators=(",", ":"), ensure_ascii=False) + "\n"
 
 
+def _with_number(number: str) -> bytes:
+    """A one-record log with *number* in it, sealed as a parser that takes it would."""
+    fields = {key: item for key, item in _chain(1)[0].items() if key != "record_hash"}
+    fields["detail"] = {"n": float(number)}
+    payload = json.dumps(fields, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    sealed = {**fields, "detail": {"n": 0}, "record_hash": audit_chain.compute_record_hash(payload)}
+    line = json.dumps(sealed, separators=(",", ":"), ensure_ascii=False)
+    return line.replace('{"n":0}', f'{{"n":{number}}}').encode() + b"\n"
+
+
 def _unreadable_logs() -> list[tuple[str, bytes]]:
     first, second = (json.dumps(r, separators=(",", ":"), ensure_ascii=False).encode() for r in _chain(2))
 
@@ -229,6 +244,8 @@ def _unreadable_logs() -> list[tuple[str, bytes]]:
         ("a surrogate pair is a character", edited(rb"\ud83d\ude00")),
         ("a repeated field and a lone surrogate", edited(rb"\ud800").replace(b'"n":1', b'"n":0,"n":1')),
         ("nested as deep as allowed", _nested(audit_chain.MAX_RECORD_DEPTH).encode()),
+        ("a number that is finite", _with_number("1.5")),
+        *((f"the number {number}", _with_number(number)) for number in ("NaN", "Infinity", "-Infinity", "1e999")),
         ("nested one deeper", _nested(audit_chain.MAX_RECORD_DEPTH + 1).encode()),
     ]
 
@@ -304,6 +321,22 @@ def _torn_logs() -> list[tuple[str, str, tuple[int, str] | None]]:
     ]
 
 
+def _torn_bytes() -> list[tuple[str, bytes, tuple[int, str] | None]]:
+    lines = [(json.dumps(r, separators=(",", ":"), ensure_ascii=False) + "\n").encode() for r in _chain(3)]
+    head = (2, _chain(2)[1]["record_hash"])
+    before, last = b"".join(lines[:2]), lines[2]
+    inside = last.index("☃".encode())
+    return [
+        ("a cut behind the first byte of a character", before + last[: inside + 1], head),
+        ("a cut before the last byte of a character", before + last[: inside + 2], head),
+        ("half a character and more behind it", before + last[: inside + 1] + last[inside + 3 : -9], head),
+        ("a byte that begins no character, at the end", before + last[:inside] + b"\xff", head),
+        ("a byte that goes on with no character, at the end", before + last[:inside] + b"\x83", head),
+        ("half a surrogate, at the end", before + last[:inside] + b"\xed\xa0", head),
+        ("a whole record with a byte that is no text", before + last[:inside] + b"\xff" + last[inside + 3 : -1], head),
+    ]
+
+
 async def _startup_case(
     name: str, log: int | list[dict[str, Any]] | None, head: tuple[int, str] | None
 ) -> dict[str, Any]:
@@ -313,7 +346,14 @@ async def _startup_case(
     return {name: value for name, value in {"name": name, **row}.items() if name not in {"cut", "log"}}
 
 
-async def _start(text: str | None, head: tuple[int, str] | None) -> dict[str, Any]:
+async def _start_bytes(data: bytes, head: tuple[int, str] | None) -> dict[str, Any]:
+    row = await _start(data.decode("latin-1"), head, encoding="latin-1")
+    return {"lines_hex": data.hex(), "log_hex": row.pop("log").encode("latin-1").hex()} | {
+        name: value for name, value in row.items() if name not in {"lines", "ahead"}
+    }
+
+
+async def _start(text: str | None, head: tuple[int, str] | None, encoding: str = "utf-8") -> dict[str, Any]:
     events: dict[str, dict[str, Any]] = {}
 
     def record(action: str, *, detail: dict[str, Any]) -> None:
@@ -322,7 +362,7 @@ async def _start(text: str | None, head: tuple[int, str] | None) -> dict[str, An
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "audit.log"
         if text is not None:
-            path.write_text(text, encoding="utf-8")
+            path.write_text(text, encoding=encoding)
         config: Any = SimpleNamespace(audit=SimpleNamespace(chain_file=path))
         engine: Any = mock.Mock(get_audit_head=mock.AsyncMock(return_value=head), set_audit_head=mock.AsyncMock())
         try:
@@ -330,7 +370,7 @@ async def _start(text: str | None, head: tuple[int, str] | None) -> dict[str, An
                 resumed = await resume_audit_chain(config, engine, audit_event=record)
         finally:
             configure_audit_chain(None)
-        log = path.read_text(encoding="utf-8") if text is not None else None
+        log = path.read_text(encoding=encoding) if text is not None else None
     ahead = [c.args for c in logger.warning.call_args_list if c.args[0].startswith("audit_chain_ahead_of_checkpoint")]
     return {
         "lines": text,
@@ -441,6 +481,7 @@ def main() -> None:
             )
         ],
         "torn": [{"name": name, **asyncio.run(_start(text, head))} for name, text, head in _torn_logs()],
+        "torn_bytes": [{"name": name, **asyncio.run(_start_bytes(data, head))} for name, data, head in _torn_bytes()],
         "written": [_written_case(*case) for case in WRITTEN],
         "max_record_depth": audit_chain.MAX_RECORD_DEPTH,
         "unreadable": [

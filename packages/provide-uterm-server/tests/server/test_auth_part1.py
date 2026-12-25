@@ -375,6 +375,15 @@ class TestResolvePrincipal:
         assert p.subject_id == "charlie"
         assert "viewer" in p.roles
 
+    @pytest.mark.parametrize("mode", ["api_key", "webhook"])
+    def test_a_mode_without_tokens_lets_nobody_in_without_an_api_key(self, mode: str) -> None:
+        from provide.uterm.server.auth import _resolve_principal
+        from provide.uterm.server.models import AuthConfig
+
+        auth = AuthConfig(mode=mode, worker_bearer_token=_make_token())
+        headers = {"authorization": f"Bearer {_make_token()}", "x-uterm-principal": "eve", "x-uterm-role": "admin"}
+        assert _resolve_principal(headers, {}, auth, None).subject_id == "anonymous"
+
     def test_unknown_mode_raises_value_error(self) -> None:
         from provide.uterm.server.auth import _resolve_principal
         from provide.uterm.server.models import AuthConfig

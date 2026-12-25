@@ -202,6 +202,8 @@ class LocalIdentityProvider(IdentityProvider):
                     )
                     return self._anonymous_principal()
             return self._principal_from_header_auth(headers, cookies)
+        if mode in {"api_key", "webhook"}:
+            return self._anonymous_principal()  # an API key would have been found above
         if mode != "jwt":
             raise ValueError(f"unknown auth mode: {mode!r}")
 

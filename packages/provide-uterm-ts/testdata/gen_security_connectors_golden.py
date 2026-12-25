@@ -366,6 +366,12 @@ OPERATOR_WEBHOOKS: list[tuple[str, str, list[str], list[str]]] = [
 ]
 
 
+async def _telemetry(url: str) -> None:
+    sink = ext.WebhookTelemetrySink(url)
+    await sink.emit(ext.TelemetryEvent(event_type="t", worker_id="w1", timestamp=0.0))
+    await sink.drain()
+
+
 async def _pam_owner(url: str) -> None:
     config: Any = mock.Mock(
         capture_owner_hook_url=url, capture_owner_hook_secret="s" * 32, capture_owner_hook_timeout_s=2.0
@@ -400,9 +406,7 @@ OPERATOR_CALLS: dict[str, Any] = {
     "pam_owner": _pam_owner,
     "recording": lambda url: WebhookRecordingStore(url).end_session("s1"),
     "spawn_policy": lambda url: WebhookAgentSpawnPolicyGate(url).intercept_spawn("a1", "agent.yaml", {}),
-    "telemetry": lambda url: ext.WebhookTelemetrySink(url).emit(
-        ext.TelemetryEvent(event_type="t", worker_id="w1", timestamp=0.0)
-    ),
+    "telemetry": _telemetry,
 }
 
 

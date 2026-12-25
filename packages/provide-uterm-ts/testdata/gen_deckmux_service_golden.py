@@ -318,11 +318,19 @@ async def _scenario_queue() -> dict[str, Any]:
     queued_nothing = _wire(hub)
     await service.handle_message("w1", _Socket(), {"type": "queued_input", "keys": "rm"})
     queued_stranger = _wire(hub)
+    # What is no text is no keystroke: it is dropped, and nothing said of it.
+    queued_no_text = []
+    for keys in (None, 5, 1.5, True, [], ["ls"], {}, {"a": "ls"}):
+        await service.handle_message("w1", ws, {"type": "queued_input", "keys": keys})
+        queued_no_text.append({"keys": keys, "broadcast": _wire(hub)})
+    await service.handle_message("w1", ws, {"type": "queued_input", "keys": "!"})
 
     return {
         "broadcast_on_queue": queued,
         "broadcast_on_arrow": queued_arrow,
         "broadcast_on_no_keys": queued_nothing,
+        "broadcast_on_no_text": queued_no_text,
+        "broadcast_after_no_text": _wire(hub),
         "broadcast_from_a_stranger": queued_stranger,
     }
 

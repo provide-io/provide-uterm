@@ -23,7 +23,8 @@ async def _start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scan: AsyncMoc
     logger = MagicMock()
     monkeypatch.setattr(factory_impl, "logger", logger)
     monkeypatch.setattr(capture_adopt, "scan_login_records", scan)
-    monkeypatch.setattr(pam_integration, "run_pam_integration", AsyncMock())
+    listener = AsyncMock()
+    monkeypatch.setattr(pam_integration, "run_pam_integration", listener)
     config = default_server_config()
     config.recording.directory = tmp_path
     config.pam.mode = mode  # type: ignore[assignment]
@@ -32,7 +33,16 @@ async def _start(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, scan: AsyncMoc
     async with app.router.lifespan_context(app):
         assert app.state.uterm_ready
         if scan.await_count:
-            scan.assert_awaited_once_with(config.pam, app.state.uterm_registry, egress_proxy_url=PROXY)
+            # What the scan finds, the listener has to know of: it hears the close.
+            listener.assert_called_once()
+            given = listener.call_args.kwargs
+            assert isinstance(given["logins"], pam_integration.OpenLogins)
+            scan.assert_awaited_once_with(config.pam, app.state.uterm_registry, egress_proxy_url=PROXY, **given)
+            assert scan.await_args is not None
+            assert scan.await_args.kwargs["logins"] is given["logins"]
+            before = app.state.uterm_metrics["pam_capture_owner_hook_failed_total"]
+            given["on_metric"]("pam_capture_owner_hook_failed_total", 1)
+            assert app.state.uterm_metrics["pam_capture_owner_hook_failed_total"] == before + 1
     return logger
 
 

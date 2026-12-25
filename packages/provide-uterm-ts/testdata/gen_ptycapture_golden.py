@@ -18,6 +18,12 @@ is worth porting carefully rather than re-deriving:
   the reader cannot grow memory without bound, and what a viewer wants when
   something has to go is the most recent screen rather than the stalest.
 
+* **An announced keystroke socket survives a change of anything else.** ``stdin_path``
+  is a capture connector on ``/run/uterm-cap-1234.sock``, and what it does its
+  typing to after each step: ``announce`` is an input frame of the producer (an
+  empty one withdraws), ``config`` is a whole new connector config. A path the
+  config names wins, until a config no longer names it.
+
 # uv-package: provide-uterm-platform
 
 Usage (from the repository root)::
@@ -33,8 +39,10 @@ import json
 import struct
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from provide.uterm.pty import capture
+from provide.uterm.pty.capture_connector import CaptureConnector
 
 OUT = Path(__file__).resolve().parent / "ptycapture_golden.json"
 
@@ -146,6 +154,44 @@ async def _backpressure() -> dict[str, Any]:
     }
 
 
+STDIN = "/run/uterm-cap-1234.stdin.sock"
+ADMIN = "/run/admin.sock"
+
+# (kind, value) of each step.
+STDIN_STEPS: list[list[tuple[str, Any]]] = [
+    [("announce", STDIN), ("config", {"cols": 132}), ("config", {"rows": 50}), ("announce", "")],
+    [("config", {"cols": 132}), ("announce", STDIN), ("config", {})],
+    [
+        ("announce", STDIN),
+        ("config", {"stdin_socket_path": ADMIN}),
+        ("announce", STDIN),
+        ("config", {"stdin_socket_path": ADMIN, "cols": 132}),
+        ("announce", ""),
+        ("config", {"cols": 132}),
+        ("announce", STDIN),
+    ],
+    [("announce", STDIN), ("config", {"stdin_socket_path": STDIN}), ("announce", ""), ("config", {})],
+    [("announce", STDIN), ("config", {"stdin_socket_path": ""}), ("config", {"stdin_socket_path": None})],
+]
+
+
+async def _stdin_case(steps: list[tuple[str, Any]]) -> list[dict[str, Any]]:
+    base = {"socket_path": "/run/uterm-cap-1234.sock"}
+    connector = CaptureConnector("pam-alice-capture-1234-98765", "s", dict(base))
+    connector._connected = True
+    connector._capture = mock.Mock()
+    rows = []
+    for kind, value in steps:
+        if kind == "announce":
+            announced = capture.CaptureFrame(capture.CHANNEL_INPUT, value.encode(), peer_pid=1234)
+            connector._capture.read_nowait.side_effect = [announced, None]
+            await connector.poll_messages()
+        else:
+            assert connector.reconfigure({**base, **value})
+        rows.append({kind: value, "path": connector._stdin_socket_path})
+    return rows
+
+
 async def main_async() -> None:
     corpus = {
         "channels": {
@@ -159,13 +205,13 @@ async def main_async() -> None:
         "max_frame_bytes": capture._MAX_FRAME_BYTES,
         "queue_maxsize": capture._QUEUE_MAXSIZE,
         "socket_mode": capture.OWNER_ONLY_SOCKET_MODE,
-        "bind_umask": capture._bind_umask(capture.OWNER_ONLY_SOCKET_MODE),
         "socket_modes": list(capture._SOCKET_MODES),
         "header_size": capture._HEADER.size,
         "streams": [
             {"name": name, "stream": stream.decode("latin-1"), **await _drive(stream)} for name, stream in STREAMS
         ],
         "backpressure": await _backpressure(),
+        "stdin_path": [await _stdin_case(steps) for steps in STDIN_STEPS],
     }
     OUT.write_text(json.dumps(corpus, indent=2, ensure_ascii=False) + "\n")
     print(f"wrote {OUT} ({len(corpus['streams'])} streams)")

@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from cf_tokens import JWKS_URL
 
 # ---------------------------------------------------------------------------
 # Helpers shared across sections
@@ -41,8 +42,7 @@ def _make_env(mode: str = "jwt") -> SimpleNamespace:
     # from_env only accepts jwt mode now; always emit a valid jwt config.
     return SimpleNamespace(
         AUTH_MODE="jwt",
-        JWT_ALGORITHMS="HS256",
-        JWT_PUBLIC_KEY_PEM="test-secret-key-32-bytes-minimum!",
+        JWT_JWKS_URL=JWKS_URL,
         WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
     )
 
@@ -186,13 +186,7 @@ async def test_fetch_jwks_stale_cache_triggers_refetch() -> None:
     # Plant a stale cache entry (timestamp well past TTL)
     jwt_module._JWKS_CACHE[url] = (time.monotonic() - _JWKS_CACHE_TTL_S - 10, stale_data)
 
-    encoded = json.dumps(fresh_data).encode()
-    mock_resp = MagicMock()
-    mock_resp.read.return_value = encoded
-    mock_resp.__enter__ = lambda s: s
-    mock_resp.__exit__ = MagicMock(return_value=False)
-
-    with patch("urllib.request.urlopen", return_value=mock_resp):
+    with patch.object(jwt_module, "_request_jwks", AsyncMock(return_value=fresh_data)):
         result = await _fetch_jwks(url)
 
     # Fresh data returned after re-fetch

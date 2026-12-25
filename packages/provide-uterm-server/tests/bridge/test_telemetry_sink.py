@@ -27,12 +27,15 @@ Coverage targets:
 
 from __future__ import annotations
 
+import asyncio
+import json
 import time
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import httpx2
 import pytest
 
+from provide.uterm.server.bridge.hub import ext
 from provide.uterm.server.bridge.hub.ext import (
     NoOpTelemetrySink,
     TelemetryEvent,
@@ -112,6 +115,7 @@ async def test_webhook_telemetry_sink_posts_on_emit(http_mock_router) -> None:
     sink = WebhookTelemetrySink(url="https://telemetry.example/ingest")
     evt = TelemetryEvent(event_type="session.registered", worker_id="w1", timestamp=time.time())
     await sink.emit(evt)
+    await sink.drain()
     assert route.called
 
 
@@ -120,6 +124,7 @@ async def test_webhook_telemetry_sink_posts_with_secret(http_mock_router) -> Non
     sink = WebhookTelemetrySink(url="https://telemetry.example/ingest", secret="s3cr3t")
     evt = TelemetryEvent(event_type="hijack.acquired", worker_id="w1", timestamp=time.time())
     await sink.emit(evt)
+    await sink.drain()
     assert route.called
     req = route.calls[0].request
     assert req.headers.get("X-Uterm-Signature")
@@ -131,6 +136,7 @@ async def test_webhook_telemetry_sink_non_200_does_not_raise(http_mock_router) -
     evt = TelemetryEvent(event_type="x", worker_id="w", timestamp=0.0)
     # Must not raise even on server error
     await sink.emit(evt)
+    await sink.drain()
 
 
 # ---------------------------------------------------------------------------
@@ -144,6 +150,7 @@ async def test_webhook_telemetry_sink_fail_open_on_transport_error() -> None:
     evt = TelemetryEvent(event_type="x", worker_id="w", timeout=0.0, timestamp=0.0)
     # Must not raise
     await sink.emit(evt)
+    await sink.drain()
 
 
 async def test_webhook_telemetry_sink_fail_open_on_egress_exception() -> None:
@@ -156,6 +163,71 @@ async def test_webhook_telemetry_sink_fail_open_on_egress_exception() -> None:
     ):
         # Must not raise
         await sink.emit(evt)
+        await sink.drain()
+    await sink.drain()
+
+
+# ---------------------------------------------------------------------------
+# WebhookTelemetrySink — nobody waits for the endpoint
+# ---------------------------------------------------------------------------
+
+
+class _SlowEndpoint:
+    """Takes an event only when told to."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, timeout_s: float = 2.0) -> None:
+        self.sink = WebhookTelemetrySink(url="https://telemetry.example/ingest", timeout_s=timeout_s)
+        self.ready = asyncio.Event()
+        self.got: list[str] = []
+        self.logger = MagicMock()
+        monkeypatch.setattr(ext, "_sink_logger", self.logger)
+        monkeypatch.setattr(self.sink, "_send", self._send)
+
+    async def _send(self, body: bytes, _headers: dict[str, str]) -> None:
+        await self.ready.wait()
+        self.got.append(json.loads(body)["event_type"])
+
+    async def emit(self, *names: str) -> None:
+        for name in names:
+            await self.sink.emit(TelemetryEvent(event_type=name, worker_id="w", timestamp=0.0))
+
+
+async def test_a_slow_endpoint_holds_nobody_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    endpoint = _SlowEndpoint(monkeypatch)
+    async with asyncio.timeout(1):
+        await endpoint.emit("a", "b", "c")
+    assert endpoint.got == []
+    endpoint.ready.set()
+    await endpoint.sink.drain()
+    assert endpoint.got == ["a", "b", "c"]
+    # The next event starts the delivery again.
+    await endpoint.emit("d")
+    await endpoint.sink.aclose()
+    assert endpoint.got == ["a", "b", "c", "d"]
+    assert endpoint.logger.mock_calls == []
+
+
+async def test_what_an_endpoint_does_not_take_is_lost(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ext, "_MAX_QUEUED_EVENTS", 2)
+    endpoint = _SlowEndpoint(monkeypatch)
+    behind = call.warning("telemetry_events_dropped reason=webhook_is_behind")
+    await endpoint.emit("a", "b", "c", "d")
+    assert endpoint.logger.mock_calls == [behind]
+    endpoint.ready.set()
+    await endpoint.sink.drain()
+    assert endpoint.got == ["a", "b"]
+    await endpoint.emit("e", "f", "g")
+    assert endpoint.logger.mock_calls == [behind, behind]
+    await endpoint.sink.drain()
+    assert endpoint.got == ["a", "b", "e", "f"]
+
+
+async def test_shutdown_waits_for_the_endpoint_only_so_long(monkeypatch: pytest.MonkeyPatch) -> None:
+    endpoint = _SlowEndpoint(monkeypatch, timeout_s=0.01)
+    await endpoint.emit("a")
+    await endpoint.sink.aclose()
+    assert endpoint.got == []
+    assert endpoint.logger.mock_calls == [call.warning("telemetry_webhook_drain_timed_out")]
 
 
 # ---------------------------------------------------------------------------

@@ -282,7 +282,7 @@ and pinned as row 11 of
 
 What a `pty_capture` session reads from its Unix socket: traffic captured from
 a program by `libuterm_capture` (the LD_PRELOAD/DYLD shim), plus what the pty's
-owner adds. Owner-only socket (`0600`, bound under umask `0177`) unless
+owner adds. Owner-only socket (`0600`) unless
 `[pam] capture_socket_mode` says otherwise (below).
 
 ### Capture socket mode
@@ -308,8 +308,8 @@ so read and type into the terminal.
   `pam.capture_socket_mode must be an integer: 0o600 or 0o660`. Python prefixes
   its config errors `Value error, `, as for every field. JavaScript has one
   number type, so TypeScript reads `432.0` as 432 and accepts it.
-- The socket is bound under the umask that leaves exactly the mode (`0177`
-  for `0600`, `0117` for `0660`) and chmod'd to it after, as before.
+- The mode is set between the bind and the listen: until it listens, a socket
+  refuses every connection. No umask is changed, which is the whole process's.
 - The mode is the server's, never the session's: the runtime adds it to the
   config a capture connector is given (`socket_mode`), over anything the
   stored `connector_config` says, and it is never stored, so a kept session's

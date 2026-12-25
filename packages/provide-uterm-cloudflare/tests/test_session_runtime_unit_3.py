@@ -13,6 +13,7 @@ import time
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.bridge.hijack import HijackSession
 from provide.uterm.cloudflare.do import _webhooks as _wh_mod
 from provide.uterm.cloudflare.do._webhooks import _deliver_webhook
@@ -20,8 +21,6 @@ from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
 from provide.uterm.cloudflare.state.store import LeaseRecord
 
 from provide.uterm.control_channel import ControlChunk, ControlFrameDecoder, DataChunk
-
-_KEY = "test-secret-key-32-bytes-minimum!"
 
 
 def _make_ctx(worker_id: str = "test-worker"):
@@ -39,8 +38,7 @@ def _make_ctx(worker_id: str = "test-worker"):
 def _make_env(mode: str = "jwt", **extra) -> SimpleNamespace:
     # from_env only accepts jwt mode now; always emit a valid jwt config.
     env = SimpleNamespace(AUTH_MODE="jwt", **extra)
-    env.JWT_ALGORITHMS = "HS256"
-    env.JWT_PUBLIC_KEY_PEM = _KEY
+    env.JWT_JWKS_URL = JWKS_URL
     if not hasattr(env, "WORKER_BEARER_TOKEN"):
         env.WORKER_BEARER_TOKEN = "test-worker-token-padded-to-32xyz"
     return env

@@ -3,9 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-_HMAC_ALGS = frozenset({"HS256", "HS384", "HS512"})
+# The only algorithm the worker's Web Crypto path verifies.
+_JWT_ALGORITHM = "RS256"
 
-# Minimum length for the worker bearer token and an HMAC secret. 32 chars ≈ ≥128 bits of entropy
+# Minimum length for the worker bearer token. 32 chars ≈ ≥128 bits of entropy
 # across the common encodings (raw bytes / hex / base64). CF is a separate
 # package and must not import from provide-uterm-server, so this mirrors the
 # FastAPI backend's _MIN_BEARER_TOKEN_CHARS locally.
@@ -44,58 +45,41 @@ _PLACEHOLDER_SECRET_MARKERS = (
 )
 
 
-def _reject_weak_secret(name: str, value: str, purpose: str) -> None:
-    """Fail closed on a placeholder or low-entropy *value* of the setting *name*.
+def _reject_weak_worker_token(value: str) -> None:
+    """Fail closed on a placeholder or low-entropy worker bearer token.
 
-    Applied UNCONDITIONALLY to the worker bearer token and to a secret that JWTs
-    are signed with: a CF Worker is always internet-facing (no loopback concept),
-    so both must always clear the entropy/placeholder floor — stronger than the
-    FastAPI backend's production-like gate, which is correct for the more-exposed
-    edge.
+    Applied UNCONDITIONALLY: a CF Worker is always internet-facing (no loopback
+    concept), so the token must always clear the entropy/placeholder floor —
+    stronger than the FastAPI backend's production-like gate, which is correct
+    for the more-exposed edge.
     """
-    text = str(value).strip()
+    text = value.strip()
     lowered = text.lower()
     if lowered in _PLACEHOLDER_SECRET_VALUES or any(m in lowered for m in _PLACEHOLDER_SECRET_MARKERS):
         raise ValueError(
-            f"{name} uses a known placeholder value. Set a high-entropy runtime "
+            "WORKER_BEARER_TOKEN uses a known placeholder value. Set a high-entropy runtime "
             "token (e.g. `python -c 'import secrets; print(secrets.token_urlsafe(32))'`)."
         )
     if len(text) < _MIN_SECRET_CHARS:
         raise ValueError(
-            f"{name} must be at least {_MIN_SECRET_CHARS} characters of "
-            f"high-entropy material. CF Workers are always internet-facing, so the {purpose}"
+            f"WORKER_BEARER_TOKEN must be at least {_MIN_SECRET_CHARS} characters of "
+            "high-entropy material. CF Workers are always internet-facing, so the "
+            "worker bearer token is an edge auth boundary — use a long random token."
         )
 
 
-def _looks_like_asymmetric_key(pem: str | None) -> bool:
-    """Return True if *pem* is or holds a public key or certificate, headers or not."""
-    # Imported here: deployment validates this module before the vendored
-    # packages can be imported.
-    from provide.uterm.server.public_key_text import is_public_key_text
+def _reject_unverifiable_jwt_settings(jwt: JwtConfig) -> None:
+    """Refuse settings with which the worker would answer every token with a 401.
 
-    return is_public_key_text(pem or "")
-
-
-def _reject_jwt_algorithm_confusion(
-    algorithms: tuple[str, ...], public_key_pem: str | None, jwks_url: str | None
-) -> None:
-    """Fail closed on JWT algorithm-confusion configurations.
-
-    If an HMAC algorithm (HS*) is configured together with an asymmetric
-    algorithm (RS*/ES*/PS*), a JWKS URL, or a PEM that is an asymmetric public
-    key, an attacker can forge an HS* token using the public key bytes as the
-    HMAC secret. Reject such configs loudly at startup.
+    It verifies RS256 alone, and with the keys of a JWKS URL alone.
     """
-    has_hmac = any(a in _HMAC_ALGS for a in algorithms)
-    if not has_hmac:
-        return
-    has_asym_alg = any(a not in _HMAC_ALGS for a in algorithms)
-    has_asym_key = bool(jwks_url) or _looks_like_asymmetric_key(public_key_pem)
-    if has_asym_alg or has_asym_key:
+    if any(algorithm != _JWT_ALGORITHM for algorithm in jwt.algorithms):
         raise ValueError(
-            "JWT_ALGORITHMS must not combine HMAC (HS*) with asymmetric algorithms "
-            "or an asymmetric public key / JWKS URL (algorithm-confusion risk)"
+            f"JWT_ALGORITHMS must be {_JWT_ALGORITHM}, the only algorithm the worker verifies "
+            f"(got: {','.join(jwt.algorithms)})"
         )
+    if jwt.public_key_pem and not jwt.jwks_url:
+        raise ValueError("JWT_PUBLIC_KEY_PEM is not enough: the worker reads its keys from JWT_JWKS_URL alone")
 
 
 @dataclass(slots=True)
@@ -250,7 +234,7 @@ class CloudflareConfig:
             issuer=_get("JWT_ISSUER") or None,
             audience=_get("JWT_AUDIENCE") or None,
             algorithms=algorithms or ("RS256",),
-            # Whitespace is no key: as an HMAC secret, anybody could guess it.
+            # Whitespace is no key.
             public_key_pem=_get("JWT_PUBLIC_KEY_PEM") if _get("JWT_PUBLIC_KEY_PEM").strip() else None,
             jwks_url=_get("JWT_JWKS_URL") or None,
             clock_skew_seconds=max(0, int(_get("JWT_CLOCK_SKEW_SECONDS", "30"))),
@@ -260,14 +244,7 @@ class CloudflareConfig:
             jwt_role_map=jwt_role_map,
             jwt_service_token_admin=_get_bool("JWT_SERVICE_TOKEN_ADMIN", default=False),
         )
-        _reject_jwt_algorithm_confusion(jwt.algorithms, jwt.public_key_pem, jwt.jwks_url)
-        # Whoever guesses the secret of an HMAC signs tokens for anybody.
-        if jwt.public_key_pem and any(a in _HMAC_ALGS for a in jwt.algorithms):
-            _reject_weak_secret(
-                "JWT_PUBLIC_KEY_PEM",
-                jwt.public_key_pem,
-                "secret tokens are signed with is an edge auth boundary — use a long random secret.",
-            )
+        _reject_unverifiable_jwt_settings(jwt)
         worker_bearer_token = _get("WORKER_BEARER_TOKEN") or None
         if mode == "jwt" and not worker_bearer_token:
             raise ValueError("WORKER_BEARER_TOKEN is required when AUTH_MODE='jwt'")
@@ -276,11 +253,7 @@ class CloudflareConfig:
         # The presence check above already guarantees a token in jwt mode (the
         # only mode reachable here), so the falsy branch is unreachable.
         if worker_bearer_token:  # pragma: no branch
-            _reject_weak_secret(
-                "WORKER_BEARER_TOKEN",
-                worker_bearer_token,
-                "worker bearer token is an edge auth boundary — use a long random token.",
-            )
+            _reject_weak_worker_token(worker_bearer_token)
         security_mode = _get("SECURITY_MODE", "strict").strip().lower() or "strict"
         if security_mode not in {"strict", "dev"}:
             security_mode = "strict"

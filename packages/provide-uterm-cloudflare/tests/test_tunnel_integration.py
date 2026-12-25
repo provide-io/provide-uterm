@@ -18,6 +18,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.api._tunnel_api import (
     handle_share_route,
     handle_tunnels,
@@ -286,8 +287,7 @@ def _make_env(mode: str = "jwt", **extra: Any) -> SimpleNamespace:
     # from_env only accepts jwt mode now; always emit a valid jwt config.
     base: dict[str, Any] = {
         "AUTH_MODE": "jwt",
-        "JWT_ALGORITHMS": "HS256",
-        "JWT_PUBLIC_KEY_PEM": "test-secret-key-32-bytes-minimum!",
+        "JWT_JWKS_URL": JWKS_URL,
         "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
     }
     base.update(extra)

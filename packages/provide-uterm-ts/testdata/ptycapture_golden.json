@@ -10,7 +10,6 @@
   "max_frame_bytes": 16777216,
   "queue_maxsize": 4096,
   "socket_mode": 384,
-  "bind_umask": 127,
   "socket_modes": [
     384,
     432
@@ -225,5 +224,120 @@
     "kept": 4096,
     "first_kept": "3",
     "last_kept": "4098"
-  }
+  },
+  "stdin_path": [
+    [
+      {
+        "announce": "/run/uterm-cap-1234.stdin.sock",
+        "path": "/run/uterm-cap-1234.stdin.sock"
+      },
+      {
+        "config": {
+          "cols": 132
+        },
+        "path": "/run/uterm-cap-1234.stdin.sock"
+      },
+      {
+        "config": {
+          "rows": 50
+        },
+        "path": "/run/uterm-cap-1234.stdin.sock"
+      },
+      {
+        "announce": "",
+        "path": null
+      }
+    ],
+    [
+      {
+        "config": {
+          "cols": 132
+        },
+        "path": null
+      },
+      {
+        "announce": "/run/uterm-cap-1234.stdin.sock",
+        "path": "/run/uterm-cap-1234.stdin.sock"
+      },
+      {
+        "config": {},
+        "path": "/run/uterm-cap-1234.stdin.sock"
+      }
+    ],
+    [
+      {
+        "announce": "/run/uterm-cap-1234.stdin.sock",
+        "path": "/run/uterm-cap-1234.stdin.sock"
+      },
+      {
+        "config": {
+          "stdin_socket_path": "/run/admin.sock"
+        },
+        "path": "/run/admin.sock"
+      },
+      {
+        "announce": "/run/uterm-cap-1234.stdin.sock",
+        "path": "/run/admin.sock"
+      },
+      {
+        "config": {
+          "stdin_socket_path": "/run/admin.sock",
+          "cols": 132
+        },
+        "path": "/run/admin.sock"
+      },
+      {
+        "announce": "",
+        "path": "/run/admin.sock"
+      },
+      {
+        "config": {
+          "cols": 132
+        },
+        "path": null
+      },
+      {
+        "announce": "/run/uterm-cap-1234.stdin.sock",
+        "path": "/run/uterm-cap-1234.stdin.sock"
+      }
+    ],
+    [
+      {
+        "announce": "/run/uterm-cap-1234.stdin.sock",
+        "path": "/run/uterm-cap-1234.stdin.sock"
+      },
+      {
+        "config": {
+          "stdin_socket_path": "/run/uterm-cap-1234.stdin.sock"
+        },
+        "path": "/run/uterm-cap-1234.stdin.sock"
+      },
+      {
+        "announce": "",
+        "path": "/run/uterm-cap-1234.stdin.sock"
+      },
+      {
+        "config": {},
+        "path": null
+      }
+    ],
+    [
+      {
+        "announce": "/run/uterm-cap-1234.stdin.sock",
+        "path": "/run/uterm-cap-1234.stdin.sock"
+      },
+      {
+        "config": {
+          "stdin_socket_path": ""
+        },
+        "path": "/run/uterm-cap-1234.stdin.sock"
+      },
+      {
+        "config": {
+          "stdin_socket_path": null
+        },
+        "path": "/run/uterm-cap-1234.stdin.sock"
+      }
+    ]
+  ]
 }

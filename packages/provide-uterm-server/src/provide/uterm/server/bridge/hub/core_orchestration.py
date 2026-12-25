@@ -22,8 +22,9 @@ from typing import TYPE_CHECKING, Any
 
 from provide.telemetry import get_logger
 from provide.uterm.control_channel import encode_terminal_data
+from provide.uterm.server.bridge.hub.approval_announcements import announce_fanout_outcome
 from provide.uterm.server.bridge.hub.core_helpers import _encode_browser_frame
-from provide.uterm.server.bridge.hub.ext import TelemetryEvent
+from provide.uterm.server.bridge.hub.ext import TelemetryEvent, without_secrets
 
 if TYPE_CHECKING:
     from fastapi import APIRouter, WebSocket
@@ -92,6 +93,37 @@ async def emit_telemetry(
         pass
 
 
+def _outcome(decision: PolicyDecision, delivered: bool) -> str:
+    """What the ``approval_resolved`` of a decided command calls it."""
+    if decision.action != "allow":
+        return "rejected"
+    return "approved" if delivered else "refused"
+
+
+async def _resolve_fanout(hub: TermHub, req: Any, decision: PolicyDecision) -> tuple[bool, str | None, list[str]]:
+    """Release a held fan-out, or forget it; also returns the sessions that failed."""
+    fo_ctrl = getattr(hub, "fan_out_controller", None)
+    if decision.action != "allow":
+        logger.info("fanout_approval_rejected request_id=%s group_id=%s", req.id, req.group_id)
+        if fo_ctrl:
+            await asyncio.to_thread(fo_ctrl._on_approval_expired, req)
+        return True, None, []
+    if fo_ctrl is None:
+        return False, "fanout_controller_unavailable", []
+    result = await fo_ctrl.release_approved_command(req.id, expected_revision=req.revision)
+    if result is None:
+        return False, "fanout_approval_not_pending", []
+    if result.error:
+        return False, f"fanout_error:{result.error}", []
+    if result.failed_sessions:
+        if any(item.ok for item in result.results):
+            return True, "fanout_partial_failure", result.failed_sessions
+        return False, "fanout_delivery_failed", result.failed_sessions
+    if not any(item.ok for item in result.results):
+        return False, "fanout_no_targets", []
+    return True, None, []
+
+
 async def resolve_approval(
     hub: TermHub,
     worker_id: str,
@@ -112,32 +144,11 @@ async def resolve_approval(
     # caller-supplied command that differs from the request that was approved.
     command = req.command
     if getattr(req, "is_fanout", False):
-        if decision.action == "allow":
-            fo_ctrl = getattr(hub, "fan_out_controller", None)
-            if fo_ctrl is None:
-                return False, "fanout_controller_unavailable"
-            result = await fo_ctrl.release_approved_command(request_id, expected_revision=req.revision)
-            if result is None:
-                return False, "fanout_approval_not_pending"
-            if result.error:
-                return False, f"fanout_error:{result.error}"
-            if result.failed_sessions:
-                failed = ",".join(result.failed_sessions)
-                if any(item.ok for item in result.results):
-                    return True, f"fanout_partial_failure:{failed}"
-                return False, f"fanout_delivery_failed:{failed}"
-            if not any(item.ok for item in result.results):
-                return False, "fanout_no_targets"
-        elif decision.action == "deny":
-            logger.info(
-                "fanout_approval_rejected request_id=%s group_id=%s",
-                request_id,
-                getattr(req, "group_id", "unknown"),
-            )
-            fo_ctrl = getattr(hub, "fan_out_controller", None)
-            if fo_ctrl:
-                await asyncio.to_thread(fo_ctrl._on_approval_expired, req)
-        return True, None
+        delivered, detail, failed = await _resolve_fanout(hub, req, decision)
+        # The other sessions of the group are not the business of whoever reads
+        # the events of one; the admin who decided is told which of them failed.
+        await announce_fanout_outcome(hub, req, _outcome(decision, delivered), detail)
+        return delivered, f"{detail}:{','.join(failed)}" if failed else detail
 
     st = await hub._get(worker_id)
 
@@ -206,10 +217,10 @@ async def resolve_approval(
                 replay_pending = refusal_reason == "replay_pending"
     elif decision.action == "deny":
         await _release_rest_input(hub, req)
-        msg = f"\\r\\x1b[31m[REJECTED] Command '{command.strip()}' blocked by Admin.\\x1b[0m"
+        msg = f"\r\x1b[31m[REJECTED] Command '{without_secrets(command.strip())}' blocked by Admin.\x1b[0m"
         if decision.reason:
-            msg += f" \\x1b[33mReason: {decision.reason}\\x1b[0m"
-        msg += "\\r"
+            msg += f" \x1b[33mReason: {decision.reason}\x1b[0m"
+        msg += "\r"
         for ws in list(st.browsers.keys()):
             try:
                 await ws.send_text(encode_terminal_data(msg))
@@ -217,6 +228,7 @@ async def resolve_approval(
                 logger.debug("approval_deny_send_failed worker_id=%s: %s", worker_id, exc)
                 dead.add(ws)
 
+    outcome = _outcome(decision, delivered)
     for ws in list(st.browsers.keys()):
         is_origin = ws is req.origin_browser or (req.origin_browser is None and req.rest_hijack_id is None)
         if ws in hub._paused_browsers and is_origin:
@@ -230,13 +242,7 @@ async def resolve_approval(
                 _encode_browser_frame(
                     {
                         "type": "approval_resolved",
-                        "outcome": (
-                            "approved"
-                            if decision.action == "allow" and delivered
-                            else "refused"
-                            if decision.action == "allow"
-                            else "rejected"
-                        ),
+                        "outcome": outcome,
                         "request_id": request_id,
                         "detail": refusal_reason,
                     }
@@ -253,13 +259,7 @@ async def resolve_approval(
         "approval_resolved",
         {
             "request_id": request_id,
-            "outcome": (
-                "approved"
-                if decision.action == "allow" and delivered
-                else "refused"
-                if decision.action == "allow"
-                else "rejected"
-            ),
+            "outcome": outcome,
             "detail": refusal_reason,
         },
     )
@@ -279,6 +279,10 @@ async def handle_expired_approval(hub: TermHub, request: Any) -> None:
     """Settle browser state and publish the terminal outcome for one timeout."""
     current = hub.approval_store.get(request.id)
     if current is None or current.revision != request.revision or current.status.value != "timeout":
+        return
+
+    if request.is_fanout:
+        await announce_fanout_outcome(hub, request, "timeout", "expired")
         return
 
     origin_browser = getattr(request, "origin_browser", None)

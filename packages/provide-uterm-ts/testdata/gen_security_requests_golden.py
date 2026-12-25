@@ -24,6 +24,10 @@
   random and clock-dependent fields); ``approve`` and ``reject`` decide the
   request that is pending; ``retake`` replaces the lease with another. ``typed``
   is everything the worker got after the step.
+* ``mode_changes``: the session's mode ``before``, whether a REST lease holds it
+  (``hijacked``), and the request. ``session`` is the mode in the answer, ``hub``
+  the one the worker's state has afterwards, and ``still_hijacked`` whether the
+  lease lives on. Opening a session releases it, whichever route opens it.
 * ``cloudflare_tunnel``: the Cloudflare worker's own ``POST /api/tunnels`` for
   each raw body. ``tags`` is what the created tunnel holds, or null when it was
   refused.
@@ -238,6 +242,41 @@ UNUSABLE: list[tuple[str, str, str, str | None]] = [
         "/api/sessions/s1",
         '{"connector_config": [["host", "x"]]}',
     ),
+    ("a session whose input mode is a list", "POST", "/api/sessions", '{"session_id": "s2", "input_mode": ["open"]}'),
+    ("input mode changed to a list", "PATCH", "/api/sessions/s1", '{"input_mode": ["open"]}'),
+    ("a session whose input mode is an object", "POST", "/api/sessions", '{"session_id": "s2", "input_mode": {}}'),
+    ("input mode changed to an object", "PATCH", "/api/sessions/s1", '{"input_mode": {}}'),
+    ("a session whose input mode is null", "POST", "/api/sessions", '{"session_id": "s2", "input_mode": null}'),
+    ("input mode changed to null", "PATCH", "/api/sessions/s1", '{"input_mode": null}'),
+    ("a session whose input mode is a number", "POST", "/api/sessions", '{"session_id": "s2", "input_mode": 1}'),
+    ("input mode changed to a number", "PATCH", "/api/sessions/s1", '{"input_mode": 1}'),
+    (
+        "a session whose input mode is a word it does not have",
+        "POST",
+        "/api/sessions",
+        '{"session_id": "s2", "input_mode": "none"}',
+    ),
+    ("input mode changed to a word it does not have", "PATCH", "/api/sessions/s1", '{"input_mode": "none"}'),
+    (
+        "a session whose visibility is a list",
+        "POST",
+        "/api/sessions",
+        '{"session_id": "s2", "visibility": ["private"]}',
+    ),
+    ("visibility changed to a list", "PATCH", "/api/sessions/s1", '{"visibility": ["private"]}'),
+    ("a session whose visibility is an object", "POST", "/api/sessions", '{"session_id": "s2", "visibility": {}}'),
+    ("visibility changed to an object", "PATCH", "/api/sessions/s1", '{"visibility": {}}'),
+    ("a session whose visibility is null", "POST", "/api/sessions", '{"session_id": "s2", "visibility": null}'),
+    ("visibility changed to null", "PATCH", "/api/sessions/s1", '{"visibility": null}'),
+    ("a session whose visibility is a number", "POST", "/api/sessions", '{"session_id": "s2", "visibility": 1}'),
+    ("visibility changed to a number", "PATCH", "/api/sessions/s1", '{"visibility": 1}'),
+    (
+        "a session whose visibility is a word it does not have",
+        "POST",
+        "/api/sessions",
+        '{"session_id": "s2", "visibility": "none"}',
+    ),
+    ("visibility changed to a word it does not have", "PATCH", "/api/sessions/s1", '{"visibility": "none"}'),
     ("a connector config that is text", "POST", "/api/sessions", '{"session_id": "s2", "connector_config": "x"}'),
     ("a connector config changed to text", "PATCH", "/api/sessions/s1", '{"connector_config": "x"}'),
     ("tags that are null", "POST", "/api/sessions", '{"session_id": "s2", "tags": null}'),
@@ -453,6 +492,41 @@ def _shown_url_case(url: str) -> dict[str, str]:
     return {"url": url, "shown": display_url(url)}
 
 
+def _mode_case(client: Any, method: str, path: str, before: Any, mode: str, *, hijacked: bool) -> dict[str, Any]:
+    from provide.uterm.server.bridge.models import HijackSession
+
+    hub = client.app.state.uterm_hub
+    client.portal.call(hub.register_worker, "s1", mock.AsyncMock())
+    client.app.state.uterm_registry._sessions["s1"].input_mode = before
+    state = hub.registry.get("s1")
+    state.input_mode = before
+    state.hijack_session = HijackSession("h1", "alice", time.monotonic() + 60) if hijacked else None
+    body = {"input_mode": mode}
+    response = client.request(method, path, json=body, headers=ADMIN)
+    assert response.status_code == 200
+    return {
+        "method": method,
+        "path": path,
+        "body": body,
+        "before": before,
+        "hijacked": hijacked,
+        "session": response.json()["input_mode"],
+        "hub": state.input_mode,
+        "still_hijacked": state.hijack_session is not None,
+    }
+
+
+def _mode_cases(client: Any) -> list[dict[str, Any]]:
+    with client:
+        assert client.post("/api/sessions", json={"session_id": "s1"}, headers=ADMIN).status_code == 200
+        return [
+            _mode_case(client, method, path, before, mode, hijacked=hijacked)
+            for method, path in (("PATCH", "/api/sessions/s1"), ("POST", "/api/sessions/s1/mode"))
+            for before, mode in (("hijack", "open"), ("open", "hijack"), ("hijack", "hijack"))
+            for hijacked in (True, False)
+        ]
+
+
 def _corpus(home: str) -> dict[str, Any]:
     from starlette.testclient import TestClient
 
@@ -480,6 +554,7 @@ def _corpus(home: str) -> dict[str, Any]:
             "tunnel_ttl": [_tunnel_case(client, *case) for case in TUNNEL_TTLS],
             "quick_connect": [_connect_case(client, *case) for case in QUICK_CONNECTS],
             "shown_urls": [_shown_url_case(url) for url in SHOWN_URLS],
+            "mode_changes": _mode_cases(client),
         }
 
 

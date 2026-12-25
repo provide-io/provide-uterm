@@ -18,15 +18,11 @@ from provide.uterm.manager import process_impl
 from provide.uterm.manager.process import AgentProcessManager
 
 
-def test_signal_posix_process_group_uses_resolved_pgid_and_signal() -> None:
-    with (
-        patch.object(process_impl.os, "getpgid", return_value=4321) as getpgid,
-        patch.object(process_impl.os, "killpg") as killpg,
-    ):
+def test_signal_posix_process_group_signals_the_group_the_process_leads() -> None:
+    with patch.object(process_impl.os, "killpg") as killpg:
         AgentProcessManager._signal_posix_process_group(1234, signal.SIGTERM)
 
-    getpgid.assert_called_once_with(1234)
-    killpg.assert_called_once_with(4321, signal.SIGTERM)
+    killpg.assert_called_once_with(1234, signal.SIGTERM)
 
 
 def test_try_set_subreaper_calls_prctl_with_exact_arguments(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -237,6 +237,8 @@ class DeckMuxPresence:
 
         elif msg_type == MSG_QUEUED_INPUT:
             raw_keys = msg.get("keys", "")
+            if not isinstance(raw_keys, str):
+                return
             tm = self.get_transfer_manager(worker_id)
             display = tm.queue_keystroke(user_id, raw_keys)
             # Update user's queued_keys for broadcast

@@ -98,14 +98,14 @@ def scan(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Scan:
 
 async def test_a_good_record_is_adopted(scan: _Scan) -> None:
     metric = MagicMock()
-    instances: dict[tuple[str, int], str] = {}
+    logins = pam_integration.OpenLogins()
     cfg = PamConfig(mode="capture", capture_socket_dir=str(scan.directory))
-    done = await capture_adopt.scan_login_records(cfg, scan.registry, instances, on_metric=metric)
+    done = await capture_adopt.scan_login_records(cfg, scan.registry, logins, on_metric=metric)
 
     assert done == (1, 0)
     scan.registry.get_definition.assert_awaited_once_with(SESSION_ID)
     scan.opened.assert_awaited_once_with(
-        ANY, cfg, scan.registry, instances=instances, on_metric=metric, adopted=True, egress_proxy_url=None
+        ANY, cfg, scan.registry, logins.bridges, logins, on_metric=metric, adopted=True, egress_proxy_url=None
     )
     assert scan.opened.await_args is not None
     assert scan.opened.await_args.args[0].username == "alice"
@@ -113,6 +113,15 @@ async def test_a_good_record_is_adopted(scan: _Scan) -> None:
         call.info("pam_capture_adopted session_id=%s pid=%d", SESSION_ID, PID),
         call.info("pam_capture_adopt_scan_complete adopted=%d skipped=%d dir=%s", 1, 0, str(scan.directory)),
     ]
+
+
+async def test_a_restored_login_is_remembered_for_its_close(scan: _Scan) -> None:
+    scan.registry.get_definition.return_value = object()
+    logins = pam_integration.OpenLogins()
+    cfg = PamConfig(mode="capture", capture_socket_dir=str(scan.directory))
+    assert await capture_adopt.scan_login_records(cfg, scan.registry, logins) == (0, 1)
+    scan.opened.assert_not_awaited()
+    assert logins == {("alice", PID): SESSION_ID}
 
 
 async def test_a_directory_without_records_is_not_reported(scan: _Scan) -> None:

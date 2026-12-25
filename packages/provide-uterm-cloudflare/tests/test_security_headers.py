@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.cf_types import Response
 from provide.uterm.cloudflare.config import CloudflareConfig
 from provide.uterm.cloudflare.entry import Default
@@ -22,8 +23,7 @@ from provide.uterm.cloudflare.entry.security import (
 
 _VALID_JWT_ENV: dict[str, object] = {
     "AUTH_MODE": "jwt",
-    "JWT_ALGORITHMS": "HS256",
-    "JWT_PUBLIC_KEY_PEM": "test-secret-key-32-bytes-minimum!",
+    "JWT_JWKS_URL": JWKS_URL,
     "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
 }
 

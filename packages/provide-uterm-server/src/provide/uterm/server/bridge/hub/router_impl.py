@@ -115,8 +115,9 @@ class MessageRouter:
     # Content event types whose payloads carry terminal output and must be
     # redacted at write time before landing in the ring buffer. ``annotation``
     # is free text an operator (or a detector quoting the screen) wrote, so it
-    # carries the same secrets. Other event types (hijack_*, input_send,
-    # worker_status, ...) carry control metadata and pass through unredacted.
+    # carries the same secrets. What was typed (hijack_send, input_send,
+    # terminal.fanout.hold) is redacted by who appends it, before the cut;
+    # the other event types carry control metadata and no text.
     _REDACTED_EVENT_TYPES = CONTENT_EVENT_TYPES
 
     __slots__ = ("_event_redactor", "_hub", "_keystroke_timestamps")

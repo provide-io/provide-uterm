@@ -10,9 +10,11 @@ import hashlib
 import hmac
 import json
 import sqlite3
+import sys
 import time
 from types import SimpleNamespace
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 from provide.uterm.cloudflare.do._webhooks import (
@@ -81,7 +83,7 @@ def test_store_save_webhook_upsert() -> None:
 async def test_deliver_webhook_posts_payload() -> None:
     calls: list[tuple[str, dict, dict]] = []
 
-    async def mock_fetch(url: str, *, method: str, headers: dict, body: str) -> None:
+    async def mock_fetch(url: str, *, method: str, headers: dict, body: str, redirect: str) -> None:
         calls.append((url, json.loads(body), headers))
 
     payload = {"event": {"type": "snapshot"}, "session_id": "s1", "webhook_id": "wh1", "timestamp": time.time()}
@@ -93,11 +95,33 @@ async def test_deliver_webhook_posts_payload() -> None:
     assert "content-type" in calls[0][2]
 
 
+async def test_deliver_webhook_hands_fetch_headers_that_it_can_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A dict among the arguments of ``js.fetch`` ends the interpreter."""
+    fetch = AsyncMock()
+    monkeypatch.setitem(sys.modules, "js", SimpleNamespace(fetch=fetch))
+    monkeypatch.setitem(sys.modules, "pyodide", SimpleNamespace())
+    monkeypatch.setitem(sys.modules, "pyodide.ffi", SimpleNamespace(to_js=lambda value: ("js", value)))
+    await _deliver_webhook("https://example.com/hook", {}, None)
+    assert fetch.await_args.args == ("https://example.com/hook",)
+    assert fetch.await_args.kwargs == {
+        "method": "POST",
+        "headers": ("js", [("content-type", "application/json")]),
+        "body": "{}",
+        "redirect": "manual",
+    }
+
+
+async def test_deliver_webhook_goes_nowhere_but_where_it_was_registered_for() -> None:
+    fetch = AsyncMock()
+    await _deliver_webhook("https://example.com/hook", {}, "k" * 32, _fetch=fetch)
+    assert fetch.await_args.kwargs["redirect"] == "manual"
+
+
 @pytest.mark.asyncio
 async def test_deliver_webhook_hmac_signature() -> None:
     calls: list[tuple[str, dict, dict]] = []
 
-    async def mock_fetch(url: str, *, method: str, headers: dict, body: str) -> None:
+    async def mock_fetch(url: str, *, method: str, headers: dict, body: str, redirect: str) -> None:
         calls.append((url, json.loads(body), headers))
 
     secret = "uterm-test-secret-32-byte-minimum-key"
@@ -116,7 +140,7 @@ async def test_deliver_webhook_hmac_signature() -> None:
 async def test_deliver_webhook_no_signature_when_no_secret() -> None:
     calls: list[tuple[str, dict, dict]] = []
 
-    async def mock_fetch(url: str, *, method: str, headers: dict, body: str) -> None:
+    async def mock_fetch(url: str, *, method: str, headers: dict, body: str, redirect: str) -> None:
         calls.append((url, json.loads(body), headers))
 
     await _deliver_webhook("https://example.com/hook", {}, None, _fetch=mock_fetch)
@@ -126,7 +150,7 @@ async def test_deliver_webhook_no_signature_when_no_secret() -> None:
 
 @pytest.mark.asyncio
 async def test_deliver_webhook_fetch_error_logged_not_raised() -> None:
-    async def bad_fetch(url: str, *, method: str, headers: dict, body: str) -> None:
+    async def bad_fetch(url: str, *, method: str, headers: dict, body: str, redirect: str) -> None:
         raise RuntimeError("network error")
 
     # Should not raise — errors are logged and swallowed
@@ -140,7 +164,7 @@ async def test_deliver_webhook_uses_module_level_fetch_when_no_fetch_arg(monkeyp
 
     calls: list[str] = []
 
-    async def mock_fetch(url: str, *, method: str, headers: dict, body: str) -> None:
+    async def mock_fetch(url: str, *, method: str, headers: dict, body: str, redirect: str) -> None:
         calls.append(url)
 
     monkeypatch.setattr(wh_mod, "_outbound_fetch", mock_fetch)
@@ -183,7 +207,7 @@ async def test_fire_webhooks_delivers_matching_event() -> None:
     runtime = _Runtime(store, worker_id="w1")
     calls: list[dict] = []
 
-    async def mock_fetch(url: str, *, method: str, headers: dict, body: str) -> None:
+    async def mock_fetch(url: str, *, method: str, headers: dict, body: str, redirect: str) -> None:
         calls.append(json.loads(body))
 
     await fire_webhooks(runtime, {"type": "snapshot", "seq": 1, "data": {}}, _fetch=mock_fetch)

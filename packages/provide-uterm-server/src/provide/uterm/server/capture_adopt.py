@@ -58,6 +58,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from provide.uterm.server.models import PamConfig
+    from provide.uterm.server.pam_integration import OpenLogins
     from provide.uterm.server.registry import SessionRegistry
 
 logger = logging.getLogger(__name__)
@@ -176,7 +177,7 @@ def _reason(exc: OSError | _RefusedError) -> str:
 async def scan_login_records(
     pam_cfg: PamConfig,
     registry: SessionRegistry,
-    instances: dict[tuple[str, int], str] | None = None,
+    logins: OpenLogins | None = None,
     *,
     on_metric: Callable[[str, int], None] | None = None,
     egress_proxy_url: str | None = None,
@@ -209,7 +210,16 @@ async def scan_login_records(
     # meaningful when PAM capture mode is configured, which implies the layer
     # is installed.
     from provide.uterm.pty.pam_listener import _parse_event
-    from provide.uterm.server.pam_integration import _on_open, _process_start_ticks
+    from provide.uterm.server.pam_integration import (
+        OpenLogins,
+        _login_key,
+        _on_open,
+        _process_start_ticks,
+        _remember_login,
+        _session_id,
+    )
+
+    logins = OpenLogins() if logins is None else logins
 
     for entry, pid, data in records:
         ev = _parse_event(data)
@@ -292,11 +302,11 @@ async def scan_login_records(
         # ── Step 4: id not already in the registry ─────────────────────────
         # A session persist_capture restored is left as restored. Build the id
         # the same way _on_open does (it reads /proc, which we just verified).
-        from provide.uterm.server.pam_integration import _session_id
-
         session_id = _session_id(ev)
         existing = await registry.get_definition(session_id)
         if existing is not None:
+            # Restored from its file; its close is still to come.
+            _remember_login(logins, _login_key(ev), session_id)
             logger.debug(
                 "pam_capture_adopt_skipped path=%s reason=already_in_registry session_id=%s",
                 entry,
@@ -311,7 +321,8 @@ async def scan_login_records(
                 ev,
                 pam_cfg,
                 registry,
-                instances=instances,
+                logins.bridges,
+                logins,
                 on_metric=on_metric,
                 adopted=True,
                 egress_proxy_url=egress_proxy_url,

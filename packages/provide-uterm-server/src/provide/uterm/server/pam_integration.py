@@ -227,10 +227,15 @@ _monotonic = time.monotonic
 
 
 class OpenLogins(dict[tuple[str, int], str]):
-    """The id each open login was given, plus when an entry was first seen gone."""
+    """The id each open login was given, plus when an entry was first seen gone.
+
+    The startup scan and the listener share one, for the listener hears the
+    close of what the scan adopted. ``bridges`` has the relay tunnel by id.
+    """
 
     def __init__(self) -> None:
         super().__init__()
+        self.bridges: dict[str, object] = {}
         self.gone_since: dict[tuple[str, int], float] = {}
 
 
@@ -276,9 +281,12 @@ async def run_pam_integration(
     config: ServerConfig,
     registry: SessionRegistry,
     on_metric: Callable[[str, int], None] | None = None,
+    logins: OpenLogins | None = None,
 ) -> None:
     """
     Long-running coroutine: start PamNotifyListener and dispatch events.
+
+    *logins* has those that are open already.
 
     Wrap in ``asyncio.create_task()``.  Cancelled cleanly on server shutdown.
     """
@@ -292,9 +300,9 @@ async def run_pam_integration(
         logger.warning("pam_integration: provide-uterm-platform not installed — PAM listener disabled")
         return
 
-    _bridges: dict[str, object] = {}
     # The id each open login was given, for its close to find (see _on_open).
-    _instances = OpenLogins()
+    _instances = OpenLogins() if logins is None else logins
+    _bridges = _instances.bridges
 
     async def handle(event: PamEvent) -> None:
         ev = event
@@ -538,10 +546,10 @@ async def _create_capture_session(
     }
     if owner is not None:
         payload["owner"] = owner
-    await _safe_create(registry, payload)
+    created = await _safe_create(registry, payload)
 
     # ── hook (capture_owner = "hook") ────────────────────────────────────────
-    if pam_cfg.capture_owner == "hook":
+    if created and pam_cfg.capture_owner == "hook":
         task = asyncio.create_task(
             _resolve_owner_via_hook(
                 ev,
@@ -699,13 +707,15 @@ def capture_socket_allowed(capture_socket: str, pam_cfg: PamConfig) -> bool:
 # ── helpers ───────────────────────────────────────────────────────────────────
 
 
-async def _safe_create(registry: SessionRegistry, payload: dict[str, object]) -> None:
+async def _safe_create(registry: SessionRegistry, payload: dict[str, object]) -> bool:
     session_id = str(payload.get("session_id", ""))
     try:
         await registry.create_session(payload)
-        logger.info("pam_session_created session_id=%s", session_id)
     except Exception as exc:
         logger.warning("pam_session_create_failed session_id=%s error=%s", session_id, exc)
+        return False
+    logger.info("pam_session_created session_id=%s", session_id)
+    return True
 
 
 def _get_runtime(registry: SessionRegistry, session_id: str) -> object | None:

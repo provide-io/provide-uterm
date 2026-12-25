@@ -17,7 +17,7 @@ from provide.uterm.server.bridge.fanout._collector import OutputCollector
 from provide.uterm.server.bridge.fanout._divergence import compute_divergence
 from provide.uterm.server.bridge.fanout._models import FanOutResult, SessionFanOutResult
 from provide.uterm.server.bridge.fanout._store import InMemoryFanOutStore
-from provide.uterm.server.bridge.hub.ext import FanOutPolicyGate, PolicyContext, PolicyDecision
+from provide.uterm.server.bridge.hub.ext import FanOutPolicyGate, PolicyContext, PolicyDecision, without_secrets
 from provide.uterm.server.bridge.rest_helpers import compile_expect_regex
 
 if TYPE_CHECKING:
@@ -293,6 +293,7 @@ class FanOutController:
         group = dispatch_group
 
         # 1. Check Policy for Fan-Out
+        from provide.uterm.server.bridge.hub.approval_announcements import announce_fanout_hold
         from provide.uterm.server.bridge.hub.approvals import ApprovalRequest, ApprovalStatus
 
         decision = await self._ask_policy(group_id, data, principal)
@@ -311,6 +312,7 @@ class FanOutController:
                 expires_at=time.time() + 300,  # 5 min default
                 group_id=group_id,
                 is_fanout=True,
+                worker_ids=tuple(group.worker_ids),
             )
             # A group has no events of its own; those of the sessions it would
             # type in are what somebody who decides about them reads.
@@ -320,7 +322,7 @@ class FanOutController:
                     "terminal.fanout.hold",
                     {
                         "group_id": group_id,
-                        "command": data[:500],
+                        "command": without_secrets(data)[:500],
                         "request_id": request_id,
                         "principal": principal.subject_id,
                     },
@@ -344,6 +346,7 @@ class FanOutController:
                 "max_response_ms": max_response_ms,
                 "principal": principal,
             }
+            await announce_fanout_hold(self._hub, stored_approval)
 
             return FanOutResult(
                 group_id=group_id,

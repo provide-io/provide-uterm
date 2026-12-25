@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import provide.uterm.cloudflare.cf_types  # noqa: F401  — loads fallback classes
+from cf_tokens import JWKS_URL
 
 
 def _env(kv: object | None = None) -> SimpleNamespace:
@@ -160,8 +161,7 @@ async def test_route_http_dispatches_pam_events() -> None:
 
     env = SimpleNamespace(
         AUTH_MODE="jwt",
-        JWT_ALGORITHMS="HS256",
-        JWT_PUBLIC_KEY_PEM="test-secret-key-32-bytes-minimum!",
+        JWT_JWKS_URL=JWKS_URL,
         WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
         SESSION_REGISTRY=None,
     )

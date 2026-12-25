@@ -140,6 +140,7 @@ class TestAWebhookThatFails:
         monkeypatch.setattr("provide.uterm.server.bridge.hub.ext._sink_logger", logging.getLogger("sink"))
         sink = WebhookTelemetrySink(url, "s" * 32)
         await sink.emit(TelemetryEvent(event_type="t", worker_id="w", timestamp=1.0))
+        await sink.drain()
         assert ("telemetry_sink_error url=***: InvalidURL" in caplog.text) == (error == "InvalidURL")
         assert PASSWORD not in caplog.text
 

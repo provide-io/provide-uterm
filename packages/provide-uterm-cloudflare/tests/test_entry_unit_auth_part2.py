@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
-import jwt
+from cf_tokens import JWKS_URL, signed
 from provide.uterm.cloudflare.config import CloudflareConfig
 from provide.uterm.cloudflare.entry import Default
 from provide.uterm.cloudflare.entry.auth import _resolve_principal_id
@@ -18,8 +18,7 @@ from provide.uterm.cloudflare.entry.auth import _resolve_principal_id
 def _make_default(env_attrs: dict | None = None) -> Default:
     attrs: dict = {
         "AUTH_MODE": "jwt",
-        "JWT_ALGORITHMS": "HS256",
-        "JWT_PUBLIC_KEY_PEM": "test-secret-key-32-bytes-minimum!",
+        "JWT_JWKS_URL": JWKS_URL,
         "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
     }
     force_dev = not (env_attrs and env_attrs.get("AUTH_MODE") == "jwt")
@@ -50,12 +49,11 @@ class _FakeKV:
         return [{"name": k} for k in self._data if k.startswith(prefix)]
 
 
-def _jwt_config(public_key: str = "test-secret-key-32-bytes-minimum!") -> CloudflareConfig:
+def _jwt_config() -> CloudflareConfig:
     return CloudflareConfig.from_env(
         SimpleNamespace(
             AUTH_MODE="jwt",
-            JWT_ALGORITHMS="HS256",
-            JWT_PUBLIC_KEY_PEM=public_key,
+            JWT_JWKS_URL=JWKS_URL,
             WORKER_BEARER_TOKEN="test-worker-token-padded-to-32xyz",
         )
     )
@@ -95,8 +93,7 @@ async def test_default_fetch_profiles_jwt_mode_no_token() -> None:
     entry = _make_default(
         {
             "AUTH_MODE": "jwt",
-            "JWT_ALGORITHMS": "HS256",
-            "JWT_PUBLIC_KEY_PEM": "test-secret-key-32-bytes-minimum!",
+            "JWT_JWKS_URL": JWKS_URL,
             "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
             "SESSION_REGISTRY": kv,
         }
@@ -129,13 +126,12 @@ async def test_resolve_principal_id_invalid_token() -> None:
 
 async def test_resolve_principal_id_valid_token() -> None:
     """_resolve_principal_id with valid JWT returns subject."""
-    secret = "a-sufficiently-long-secret-key-for-hs256"  # pragma: allowlist secret
-    token = jwt.encode({"sub": "alice", "exp": 9999999999}, secret, algorithm="HS256")
+    token = signed({"sub": "alice", "exp": 9999999999})
     req = SimpleNamespace(
         headers=SimpleNamespace(get=lambda k, d=None: f"Bearer {token}" if k.lower() == "authorization" else d)
     )
 
-    result = await _resolve_principal_id(req, _jwt_config(secret))
+    result = await _resolve_principal_id(req, _jwt_config())
 
     assert result == "alice"
 

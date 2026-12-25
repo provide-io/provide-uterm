@@ -17,8 +17,8 @@ Mutation-enforced at killed==100 alongside ``process_impl.py`` (see
 the class in ``process_impl.py`` — the staticmethods are mutmut-skipped via the
 decorator and the sleep users rely on the conftest patching
 ``process_impl.asyncio.sleep`` by module path; both would regress if moved here.
-The manager-dir conftest blanket-mocks ``subprocess.Popen`` / ``os.killpg`` /
-``os.getpgid`` on the stdlib modules (shared with this module's namespace), so
+The manager-dir conftest blanket-mocks ``subprocess.Popen`` / ``os.killpg``
+on the stdlib modules (shared with this module's namespace), so
 the moved ``_spawn_process`` / ``_stop_process_tree`` still get those mocks
 without a conftest change.
 """
@@ -45,6 +45,12 @@ if TYPE_CHECKING:
     from provide.uterm.manager.process_impl import AgentProcessManager, _PopenPlatformKwargs
 
 logger = get_logger(__name__)
+
+# How long the others of a group may take to end when its leader has.
+_STRAGGLER_GRACE_S = 0.5
+# How long a group that was sent SIGKILL is watched until nobody is left.
+_KILLED_GRACE_S = 10.0
+_GROUP_POLL_S = 0.02
 
 # An agent id names a log file and is an argument to the worker, so it is a plain
 # word: nothing that is a path, and no leading dash for the worker to read as an
@@ -236,19 +242,61 @@ async def _stop_process_tree(
         with contextlib.suppress(OSError, RuntimeError):
             await self._taskkill_process_tree(process.pid)
     else:
-        with contextlib.suppress(OSError, ProcessLookupError):
+        with contextlib.suppress(OSError):
             self._signal_posix_process_group(process.pid, signal.SIGTERM)
 
     try:
         await self._wait_for_process_exit(process, timeout_s)
-        logger.info("agent_terminated", agent_id=agent_id)
-        return
     except TimeoutError:
-        pass
-
-    if os.name != "nt":
-        with contextlib.suppress(OSError, ProcessLookupError):
+        if os.name != "nt":
+            with contextlib.suppress(OSError):
+                self._signal_posix_process_group(process.pid, signal.SIGKILL)
+        with contextlib.suppress(OSError, RuntimeError):
+            await self._wait_for_process_exit(process, 1.0)
+        logger.warning("agent_force_killed", agent_id=agent_id)
+    else:
+        logger.info("agent_terminated", agent_id=agent_id)
+        await _group_ends(process.pid, _STRAGGLER_GRACE_S)
+    # A signal reaches the processes a group has at one moment. The child of one
+    # that is forking just then is not among them, and lives on when its parent
+    # dies. While it does, the group's number is not given away.
+    deadline = time.monotonic() + _KILLED_GRACE_S
+    while _somebody_lives(process.pid) and time.monotonic() < deadline:
+        with contextlib.suppress(OSError):
             self._signal_posix_process_group(process.pid, signal.SIGKILL)
-    with contextlib.suppress(TimeoutError, OSError, RuntimeError):
-        await self._wait_for_process_exit(process, 1.0)
-    logger.warning("agent_force_killed", agent_id=agent_id)
+        await _group_ends(process.pid, _GROUP_POLL_S)
+
+
+async def _group_ends(leader: int, timeout_s: float) -> None:
+    """Wait until nobody lives in a group any more, or for *timeout_s*."""
+    deadline = time.monotonic() + timeout_s
+    while _somebody_lives(leader) and time.monotonic() < deadline:
+        await asyncio.sleep(_GROUP_POLL_S)
+
+
+def _somebody_lives(leader: int) -> bool:
+    """Whether a process group has a living member. Windows has no groups.
+
+    Linux finds a group for as long as one of its dead is not reaped. For an
+    orphan that is up to the first process, which in a container is often no
+    ``init`` and never does it.
+    """
+    if os.name == "nt":
+        return False
+    try:
+        os.killpg(leader, 0)
+    except OSError:  # nobody, or on macOS only dead ones
+        return False
+    if sys.platform != "linux":
+        return True
+    return any(_lives_in(process, leader) for process in Path("/proc").glob("[0-9]*/stat"))
+
+
+def _lives_in(stat: Path, group: int) -> bool:
+    """Whether a ``/proc/<pid>/stat``, ``pid (name) state ppid pgrp ...``, is of a living member."""
+    try:
+        # A process may give itself any name, ")" included.
+        state, _parent, its_group = stat.read_text("latin-1").rpartition(")")[2].split()[:3]
+    except (OSError, ValueError):
+        return False  # it ended meanwhile
+    return its_group == str(group) and state not in "ZXx"

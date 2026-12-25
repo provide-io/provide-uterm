@@ -389,8 +389,6 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
             self.definition.connector_type,
             self._effective_connector_config(self.definition.connector_config),
         )
-        # Built from the stored definition, so nothing it holds is owed.
-        self._config_pending_restart = False
         await connector.start()
         if self._screen_keeper is not None:
             self._screen_keeper.attach(connector)
@@ -450,6 +448,8 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
 
         connector = self._connector
         self._connector = None
+        # The next one is built from the stored definition.
+        self._config_pending_restart = False
         if connector is not None:
             with contextlib.suppress(Exception):
                 await connector.stop()

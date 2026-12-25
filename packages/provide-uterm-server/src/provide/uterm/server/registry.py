@@ -510,10 +510,19 @@ class SessionRegistry:
                 if field != "input_mode":
                     setattr(session, field, getattr(validated, field))
         if "input_mode" in updates:
-            await runtime.set_mode(validated.input_mode)
-            await self._hub.set_input_mode(session_id, validated.input_mode)
+            await self._change_mode(runtime, session_id, validated.input_mode)
         await self._save_definition(session)
         return runtime.status()
+
+    async def _change_mode(self, runtime: HostedSessionRuntime, session_id: str, mode: InputMode) -> None:
+        # The hub keeps a hijacked session's mode, so the hijack goes first.
+        if mode == "open":
+            await self._force_release_hijack(session_id)
+        # runtime.set_mode() commits session.input_mode only after the
+        # connector-side change succeeds, avoiding state drift on failure.
+        await runtime.set_mode(mode)
+        # The hub hears it here: over the worker's socket it would come later.
+        await self._hub.set_input_mode(session_id, mode)
 
     async def delete_session(self, session_id: str) -> None:
         async with self._lock:
@@ -546,20 +555,11 @@ class SessionRegistry:
         async with self._lock:
             session = self._require_session(session_id)
             try:
-                SessionDefinition.model_validate({**session.model_dump(mode="python"), "input_mode": mode})
+                validated = SessionDefinition.model_validate({**session.model_dump(mode="python"), "input_mode": mode})
             except ValidationError as exc:
                 raise SessionValidationError(validation_error_message(exc)) from exc
             runtime = self._runtime_for(session)
-        if mode == "open":
-            await self._force_release_hijack(session_id)
-        # runtime.set_mode() commits session.input_mode only after the
-        # connector-side change succeeds, avoiding state drift on failure.
-        await runtime.set_mode(mode)
-        # Synchronously update the hub's input_mode so REST acquire checks
-        # see the new mode immediately (connector WS pipeline is async).
-        # SessionDefinition.model_validate above already enforced the
-        # ``Literal['hijack', 'open']`` shape — cast tells mypy that.
-        await self._hub.set_input_mode(session_id, mode)  # type: ignore[arg-type]  # ty:ignore[invalid-argument-type]
+        await self._change_mode(runtime, session_id, validated.input_mode)
         await self._save_definition(session)
         return runtime.status()
 

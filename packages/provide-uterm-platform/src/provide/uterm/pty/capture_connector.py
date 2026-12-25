@@ -375,7 +375,9 @@ class CaptureConnector:
         if str(config["socket_path"]) != self._socket_path or socket_mode != self._socket_mode:
             return False
         stdin_socket_path = str(config["stdin_socket_path"]) if config.get("stdin_socket_path") else None
-        if stdin_socket_path != self._stdin_socket_path:
+        # Compared with what the last config said, not with the path in use: that
+        # may be an announced one, which a config that never named a path keeps.
+        if stdin_socket_path != self._config_stdin_socket_path:
             self._stdin_socket_path = stdin_socket_path
             # An admin PATCH that names a path wins over any 0x06 announcement
             # (and one that clears it lets 0x06 set one again).

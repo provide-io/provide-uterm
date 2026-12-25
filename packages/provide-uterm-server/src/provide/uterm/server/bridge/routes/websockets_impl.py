@@ -44,6 +44,7 @@ from provide.uterm.server.bridge.frames import (
     make_worker_connected_frame,
     make_worker_disconnected_frame,
 )
+from provide.uterm.server.bridge.hub.approval_announcements import show_pending_approvals
 from provide.uterm.server.bridge.models import VALID_ROLES
 from provide.uterm.server.bridge.ratelimit import TokenBucket
 from provide.uterm.server.bridge.routes.browser_handlers import handle_browser_message
@@ -368,6 +369,7 @@ async def _ws_browser_term(hub: TermHub, websocket: WebSocket, worker_id: str) -
         else:
             await hub.request_snapshot(worker_id)
         await hub.activate_browser_broadcasts(worker_id, websocket)
+        await show_pending_approvals(hub, worker_id, websocket, role)
 
         cleanup_task = asyncio.create_task(_periodic_hijack_cleanup(hub, worker_id, _BROWSER_HIJACK_CLEANUP_INTERVAL_S))
         decoder = ControlFrameDecoder(max_control_payload_bytes=hub.max_ws_message_bytes)

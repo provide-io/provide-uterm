@@ -100,6 +100,7 @@ def _canonical_payload(
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,
+        allow_nan=False,
         default=str,
     ).encode("utf-8")
 
@@ -439,8 +440,9 @@ def _parse_line(line: str) -> dict[str, Any]:
     record: dict[str, Any] = json.loads(line, object_pairs_hook=_object_without_duplicates)
     if _nests_too_deep(record):
         raise ValueError("nested too deep")
-    # An escaped one ("\ud800") has no UTF-8 form to hash either.
-    json.dumps(record, ensure_ascii=False).encode("utf-8")
+    # An escaped one ("\ud800") has no UTF-8 form to hash either, and JSON has
+    # no NaN and no number as large as 1e999, which Python reads all the same.
+    json.dumps(record, ensure_ascii=False, allow_nan=False).encode("utf-8")
     return record
 
 
@@ -479,8 +481,8 @@ def verify_audit_log(
     """Verify an on-disk JSONL audit log.
 
     Reads the file line by line, skipping blank lines; a non-blank line that is
-    not UTF-8, not JSON, holds a lone surrogate or nests deeper than
-    ``MAX_RECORD_DEPTH`` is reported as ``unparseable line N`` (1-based), and an
+    not UTF-8, not JSON, holds a lone surrogate or a number that is not finite,
+    or nests deeper than ``MAX_RECORD_DEPTH`` is reported as ``unparseable line N`` (1-based), and an
     object naming a field twice, at any depth, as ``duplicate field on line N``.
     A missing file is reported rather than raised.
     """
@@ -537,19 +539,26 @@ def cut_torn_record(path: str | os.PathLike[str], *, checkpoint: tuple[int, str]
         result = _verify_bytes(data[:end], checkpoint=checkpoint)
         begin = b'{"seq":%d,"ts":' % ((result.head_seq or 0) + 1)
         common = min(len(begin), len(torn))
-        if not (torn and result.ok and torn[:common] == begin[:common]) or _is_json(torn):
+        if not (torn and result.ok and torn[:common] == begin[:common]) or not _may_go_on(torn):
             return None
         fh.truncate(end)
         os.fsync(fh.fileno())
     return torn
 
 
-def _is_json(data: bytes) -> bool:
-    """Whether *data* is whole, if not right; a part of an object never is."""
+def _may_go_on(data: bytes) -> bool:
+    """Whether *data* may be a part of an object that was written to here.
+
+    That is no whole JSON, and only its last character may be cut.
+    """
     try:
-        json.loads(data)
+        text = data.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        return exc.reason == "unexpected end of data"
+    try:
+        json.loads(text)
     except ValueError:
-        return False
+        return True
     except RecursionError:
         pass  # No record of ours nests that deep, so this is no part of one.
-    return True
+    return False

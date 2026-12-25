@@ -70,6 +70,7 @@ except ImportError as _e:  # pragma: no cover
 
 
 from provide.telemetry import get_logger
+from provide.uterm.server.bridge.hub.ext import without_secrets
 from provide.uterm.server.bridge.models import (
     HijackAcquireRequest,
     HijackHeartbeatRequest,
@@ -424,7 +425,7 @@ async def _hijack_send(
         "hijack_send",
         {
             "hijack_id": hijack_id,
-            "keys": keys[:120],
+            "keys": without_secrets(keys)[:120],
             "expect_prompt_id": request.expect_prompt_id,
             "expect_regex": request.expect_regex,
         },

@@ -175,6 +175,188 @@
       "scope": null
     }
   ],
+  "approvals_shown": {
+    "held": [
+      {
+        "id": "own",
+        "status": "pending",
+        "worker_id": "w1",
+        "worker_ids": []
+      },
+      {
+        "id": "elsewhere",
+        "status": "pending",
+        "worker_id": "w2",
+        "worker_ids": []
+      },
+      {
+        "id": "group",
+        "status": "pending",
+        "worker_id": "group:g1",
+        "worker_ids": [
+          "w1",
+          "w2"
+        ]
+      },
+      {
+        "id": "group-elsewhere",
+        "status": "pending",
+        "worker_id": "group:g2",
+        "worker_ids": [
+          "w2",
+          "w3"
+        ]
+      },
+      {
+        "id": "rejected",
+        "status": "rejected",
+        "worker_id": "w1",
+        "worker_ids": []
+      },
+      {
+        "id": "expired",
+        "status": "timeout",
+        "worker_id": "group:g1",
+        "worker_ids": [
+          "w1",
+          "w2"
+        ]
+      }
+    ],
+    "later": [
+      {
+        "shown": [
+          {
+            "command": "echo own\n",
+            "request_id": "own",
+            "type": "approval_pending"
+          },
+          {
+            "command": "echo group\n",
+            "request_id": "group",
+            "type": "approval_pending"
+          }
+        ],
+        "who": "admin"
+      },
+      {
+        "shown": [],
+        "who": "session_admin"
+      },
+      {
+        "shown": [],
+        "who": "operator"
+      },
+      {
+        "shown": [],
+        "who": "viewer"
+      }
+    ],
+    "typed": {
+      "cases": [
+        {
+          "shown": [
+            "login --password=hunter2 now\n"
+          ],
+          "terminal": "\r\u001b[31m[REJECTED] Command 'login --[PASSWORD_REDACTED] now' blocked by Admin.\u001b[0m \u001b[33mReason: not now\u001b[0m\r",
+          "who": "admin"
+        },
+        {
+          "shown": [
+            "login --[PASSWORD_REDACTED] now\n"
+          ],
+          "terminal": "\r\u001b[31m[REJECTED] Command 'login --[PASSWORD_REDACTED] now' blocked by Admin.\u001b[0m \u001b[33mReason: not now\u001b[0m\r",
+          "who": "session_admin"
+        },
+        {
+          "shown": [
+            "login --[PASSWORD_REDACTED] now\n"
+          ],
+          "terminal": "\r\u001b[31m[REJECTED] Command 'login --[PASSWORD_REDACTED] now' blocked by Admin.\u001b[0m \u001b[33mReason: not now\u001b[0m\r",
+          "who": "operator"
+        },
+        {
+          "shown": [
+            "login --[PASSWORD_REDACTED] now\n"
+          ],
+          "terminal": "\r\u001b[31m[REJECTED] Command 'login --[PASSWORD_REDACTED] now' blocked by Admin.\u001b[0m \u001b[33mReason: not now\u001b[0m\r",
+          "who": "viewer"
+        }
+      ],
+      "command": "login --password=hunter2 now\n",
+      "reason": "not now"
+    }
+  },
+  "auth_modes": [
+    {
+      "headers": {},
+      "mode": "api_key",
+      "status": 401
+    },
+    {
+      "headers": {
+        "Authorization": "Bearer nobody.knows.it"
+      },
+      "mode": "api_key",
+      "status": 401
+    },
+    {
+      "headers": {
+        "X-Uterm-Principal": "ada",
+        "X-Uterm-Role": "admin"
+      },
+      "mode": "api_key",
+      "status": 401
+    },
+    {
+      "headers": {
+        "X-Api-Key": "nobody-knows-it"
+      },
+      "mode": "api_key",
+      "status": 401
+    },
+    {
+      "headers": {
+        "X-Api-Key": "{key}"
+      },
+      "mode": "api_key",
+      "status": 200
+    },
+    {
+      "headers": {},
+      "mode": "webhook",
+      "status": 401
+    },
+    {
+      "headers": {
+        "Authorization": "Bearer nobody.knows.it"
+      },
+      "mode": "webhook",
+      "status": 401
+    },
+    {
+      "headers": {
+        "X-Uterm-Principal": "ada",
+        "X-Uterm-Role": "admin"
+      },
+      "mode": "webhook",
+      "status": 401
+    },
+    {
+      "headers": {
+        "X-Api-Key": "nobody-knows-it"
+      },
+      "mode": "webhook",
+      "status": 401
+    },
+    {
+      "headers": {
+        "X-Api-Key": "{key}"
+      },
+      "mode": "webhook",
+      "status": 200
+    }
+  ],
   "auth_startup": [
     {
       "auth": {
@@ -1234,7 +1416,7 @@
         "mode": "",
         "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
       },
-      "error": null,
+      "error": "auth.mode must be one of 'dev_token', 'jwt', 'header', 'api_key', 'webhook'; got: ''",
       "host": "127.0.0.1"
     },
     {
@@ -1243,14 +1425,14 @@
         "mode": "",
         "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
       },
-      "error": null,
+      "error": "auth.mode must be one of 'dev_token', 'jwt', 'header', 'api_key', 'webhook'; got: ''",
       "host": "127.0.0.1"
     },
     {
       "auth": {
         "mode": ""
       },
-      "error": "auth.worker_bearer_token is required when auth.mode=''",
+      "error": "auth.mode must be one of 'dev_token', 'jwt', 'header', 'api_key', 'webhook'; got: ''",
       "host": "127.0.0.1"
     },
     {
@@ -1258,7 +1440,7 @@
         "mode": "unheard-of",
         "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
       },
-      "error": null,
+      "error": "auth.mode must be one of 'dev_token', 'jwt', 'header', 'api_key', 'webhook'; got: 'unheard-of'",
       "host": "127.0.0.1"
     },
     {
@@ -1267,14 +1449,14 @@
         "mode": "unheard-of",
         "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
       },
-      "error": null,
+      "error": "auth.mode must be one of 'dev_token', 'jwt', 'header', 'api_key', 'webhook'; got: 'unheard-of'",
       "host": "127.0.0.1"
     },
     {
       "auth": {
         "mode": "unheard-of"
       },
-      "error": "auth.worker_bearer_token is required when auth.mode='unheard-of'",
+      "error": "auth.mode must be one of 'dev_token', 'jwt', 'header', 'api_key', 'webhook'; got: 'unheard-of'",
       "host": "127.0.0.1"
     },
     {
@@ -2914,7 +3096,7 @@
         "mode": "",
         "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
       },
-      "error": null,
+      "error": "auth.mode must be one of 'dev_token', 'jwt', 'header', 'api_key', 'webhook'; got: ''",
       "host": "0.0.0.0"
     },
     {
@@ -2923,14 +3105,14 @@
         "mode": "",
         "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
       },
-      "error": null,
+      "error": "auth.mode must be one of 'dev_token', 'jwt', 'header', 'api_key', 'webhook'; got: ''",
       "host": "0.0.0.0"
     },
     {
       "auth": {
         "mode": ""
       },
-      "error": "auth.worker_bearer_token is required when auth.mode=''",
+      "error": "auth.mode must be one of 'dev_token', 'jwt', 'header', 'api_key', 'webhook'; got: ''",
       "host": "0.0.0.0"
     },
     {
@@ -2938,7 +3120,7 @@
         "mode": "unheard-of",
         "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
       },
-      "error": null,
+      "error": "auth.mode must be one of 'dev_token', 'jwt', 'header', 'api_key', 'webhook'; got: 'unheard-of'",
       "host": "0.0.0.0"
     },
     {
@@ -2947,14 +3129,14 @@
         "mode": "unheard-of",
         "worker_bearer_token": "corpus-worker-bearer-value-of-forty-two-ch"
       },
-      "error": null,
+      "error": "auth.mode must be one of 'dev_token', 'jwt', 'header', 'api_key', 'webhook'; got: 'unheard-of'",
       "host": "0.0.0.0"
     },
     {
       "auth": {
         "mode": "unheard-of"
       },
-      "error": "auth.worker_bearer_token is required when auth.mode='unheard-of'",
+      "error": "auth.mode must be one of 'dev_token', 'jwt', 'header', 'api_key', 'webhook'; got: 'unheard-of'",
       "host": "0.0.0.0"
     },
     {
@@ -4591,37 +4773,407 @@
       "host": "127.0.0.1"
     }
   ],
-  "fanout_hold": {
-    "command": "echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n",
-    "events": {
-      "secret": [],
-      "w1": [
-        {
-          "data": {
-            "command": "echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-            "group_id": "g1",
-            "principal": "alice"
-          },
-          "type": "terminal.fanout.hold"
-        }
-      ],
-      "w2": [
-        {
-          "data": {
-            "command": "echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-            "group_id": "g1",
-            "principal": "alice"
-          },
-          "type": "terminal.fanout.hold"
-        }
+  "fanout_hold": [
+    {
+      "command": "echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n",
+      "events": {
+        "secret": [],
+        "w1": [
+          {
+            "data": {
+              "command": "echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "group_id": "g1",
+              "principal": "alice"
+            },
+            "type": "terminal.fanout.hold"
+          }
+        ],
+        "w2": [
+          {
+            "data": {
+              "command": "echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+              "group_id": "g1",
+              "principal": "alice"
+            },
+            "type": "terminal.fanout.hold"
+          }
+        ]
+      },
+      "group_id": "g1",
+      "principal": "alice",
+      "unreadable": [
+        "secret"
       ]
     },
-    "group_id": "g1",
-    "principal": "alice",
-    "unreadable": [
-      "secret"
-    ]
-  },
+    {
+      "command": "echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx password=hunter2hunter2hunter2hunter2hunter2hunter2 --now\n",
+      "events": {
+        "secret": [],
+        "w1": [
+          {
+            "data": {
+              "command": "echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx [PASSWORD_REDACTED]",
+              "group_id": "g1",
+              "principal": "alice"
+            },
+            "type": "terminal.fanout.hold"
+          }
+        ],
+        "w2": [
+          {
+            "data": {
+              "command": "echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx [PASSWORD_REDACTED]",
+              "group_id": "g1",
+              "principal": "alice"
+            },
+            "type": "terminal.fanout.hold"
+          }
+        ]
+      },
+      "group_id": "g1",
+      "principal": "alice",
+      "unreadable": [
+        "secret"
+      ]
+    },
+    {
+      "command": "id\n",
+      "events": {
+        "secret": [],
+        "w1": [
+          {
+            "data": {
+              "command": "id\n",
+              "group_id": "g1",
+              "principal": "alice"
+            },
+            "type": "terminal.fanout.hold"
+          }
+        ],
+        "w2": [
+          {
+            "data": {
+              "command": "id\n",
+              "group_id": "g1",
+              "principal": "alice"
+            },
+            "type": "terminal.fanout.hold"
+          }
+        ]
+      },
+      "group_id": "g1",
+      "principal": "alice",
+      "unreadable": [
+        "secret"
+      ]
+    }
+  ],
+  "fanout_outcomes": [
+    {
+      "approvals": {
+        "secret": {
+          "admin": [],
+          "events": [],
+          "operator": [],
+          "session_admin": [],
+          "viewer": []
+        },
+        "w1": {
+          "admin": [
+            {
+              "command": "ls\n",
+              "request_id": "<id>",
+              "type": "approval_pending"
+            },
+            {
+              "detail": "fanout_partial_failure",
+              "outcome": "approved",
+              "request_id": "<id>",
+              "type": "approval_resolved"
+            }
+          ],
+          "events": [
+            {
+              "data": {
+                "detail": "fanout_partial_failure",
+                "outcome": "approved",
+                "request_id": "<id>"
+              },
+              "type": "approval_resolved"
+            }
+          ],
+          "operator": [],
+          "session_admin": [],
+          "viewer": []
+        },
+        "w2": {
+          "admin": [
+            {
+              "command": "ls\n",
+              "request_id": "<id>",
+              "type": "approval_pending"
+            },
+            {
+              "detail": "fanout_partial_failure",
+              "outcome": "approved",
+              "request_id": "<id>",
+              "type": "approval_resolved"
+            }
+          ],
+          "events": [
+            {
+              "data": {
+                "detail": "fanout_partial_failure",
+                "outcome": "approved",
+                "request_id": "<id>"
+              },
+              "type": "approval_resolved"
+            }
+          ],
+          "operator": [],
+          "session_admin": [],
+          "viewer": []
+        }
+      },
+      "command": "ls\n",
+      "decision": "approve",
+      "now": {
+        "action": "allow",
+        "reason": null
+      },
+      "unreadable": [
+        "secret"
+      ]
+    },
+    {
+      "approvals": {
+        "secret": {
+          "admin": [],
+          "events": [],
+          "operator": [],
+          "session_admin": [],
+          "viewer": []
+        },
+        "w1": {
+          "admin": [
+            {
+              "command": "ls\n",
+              "request_id": "<id>",
+              "type": "approval_pending"
+            },
+            {
+              "detail": "fanout_error:frozen",
+              "outcome": "refused",
+              "request_id": "<id>",
+              "type": "approval_resolved"
+            }
+          ],
+          "events": [
+            {
+              "data": {
+                "detail": "fanout_error:frozen",
+                "outcome": "refused",
+                "request_id": "<id>"
+              },
+              "type": "approval_resolved"
+            }
+          ],
+          "operator": [],
+          "session_admin": [],
+          "viewer": []
+        },
+        "w2": {
+          "admin": [
+            {
+              "command": "ls\n",
+              "request_id": "<id>",
+              "type": "approval_pending"
+            },
+            {
+              "detail": "fanout_error:frozen",
+              "outcome": "refused",
+              "request_id": "<id>",
+              "type": "approval_resolved"
+            }
+          ],
+          "events": [
+            {
+              "data": {
+                "detail": "fanout_error:frozen",
+                "outcome": "refused",
+                "request_id": "<id>"
+              },
+              "type": "approval_resolved"
+            }
+          ],
+          "operator": [],
+          "session_admin": [],
+          "viewer": []
+        }
+      },
+      "command": "ls\n",
+      "decision": "approve",
+      "now": {
+        "action": "deny",
+        "reason": "frozen"
+      },
+      "unreadable": [
+        "secret"
+      ]
+    },
+    {
+      "approvals": {
+        "secret": {
+          "admin": [],
+          "events": [],
+          "operator": [],
+          "session_admin": [],
+          "viewer": []
+        },
+        "w1": {
+          "admin": [
+            {
+              "command": "ls\n",
+              "request_id": "<id>",
+              "type": "approval_pending"
+            },
+            {
+              "detail": null,
+              "outcome": "rejected",
+              "request_id": "<id>",
+              "type": "approval_resolved"
+            }
+          ],
+          "events": [
+            {
+              "data": {
+                "detail": null,
+                "outcome": "rejected",
+                "request_id": "<id>"
+              },
+              "type": "approval_resolved"
+            }
+          ],
+          "operator": [],
+          "session_admin": [],
+          "viewer": []
+        },
+        "w2": {
+          "admin": [
+            {
+              "command": "ls\n",
+              "request_id": "<id>",
+              "type": "approval_pending"
+            },
+            {
+              "detail": null,
+              "outcome": "rejected",
+              "request_id": "<id>",
+              "type": "approval_resolved"
+            }
+          ],
+          "events": [
+            {
+              "data": {
+                "detail": null,
+                "outcome": "rejected",
+                "request_id": "<id>"
+              },
+              "type": "approval_resolved"
+            }
+          ],
+          "operator": [],
+          "session_admin": [],
+          "viewer": []
+        }
+      },
+      "command": "ls\n",
+      "decision": "reject",
+      "now": {
+        "action": "hold",
+        "reason": null
+      },
+      "unreadable": [
+        "secret"
+      ]
+    },
+    {
+      "approvals": {
+        "secret": {
+          "admin": [],
+          "events": [],
+          "operator": [],
+          "session_admin": [],
+          "viewer": []
+        },
+        "w1": {
+          "admin": [
+            {
+              "command": "ls\n",
+              "request_id": "<id>",
+              "type": "approval_pending"
+            },
+            {
+              "detail": "expired",
+              "outcome": "timeout",
+              "request_id": "<id>",
+              "type": "approval_resolved"
+            }
+          ],
+          "events": [
+            {
+              "data": {
+                "detail": "expired",
+                "outcome": "timeout",
+                "request_id": "<id>"
+              },
+              "type": "approval_resolved"
+            }
+          ],
+          "operator": [],
+          "session_admin": [],
+          "viewer": []
+        },
+        "w2": {
+          "admin": [
+            {
+              "command": "ls\n",
+              "request_id": "<id>",
+              "type": "approval_pending"
+            },
+            {
+              "detail": "expired",
+              "outcome": "timeout",
+              "request_id": "<id>",
+              "type": "approval_resolved"
+            }
+          ],
+          "events": [
+            {
+              "data": {
+                "detail": "expired",
+                "outcome": "timeout",
+                "request_id": "<id>"
+              },
+              "type": "approval_resolved"
+            }
+          ],
+          "operator": [],
+          "session_admin": [],
+          "viewer": []
+        }
+      },
+      "command": "ls\n",
+      "decision": "expire",
+      "now": {
+        "action": "hold",
+        "reason": null
+      },
+      "unreadable": [
+        "secret"
+      ]
+    }
+  ],
   "fanout_release": [
     {
       "command": "ls\n",
@@ -13687,6 +14239,283 @@
       "secp256k1": "-----BEGIN PUBLIC KEY-----\nMFYwEAYHKoZIzj0CAQYFK4EEAAoDQgAELkDxbjrmLzLpf3asXFdumpP8yQci3jT4\nwKa32DQsaEtT3phra0rkJ16SLDw6rX4tdweg3/AuHXRsbOwYZ7C+Vw==\n-----END PUBLIC KEY-----\n"
     }
   },
+  "share_paths": [
+    {
+      "app_path": "/app",
+      "path": "/app/session/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/app",
+      "path": "/app/operator/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/app",
+      "path": "/app/replay/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/app",
+      "path": "/app/inspect/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/app",
+      "path": "/app/connect/s1",
+      "session": null
+    },
+    {
+      "app_path": "/app",
+      "path": "/tools/a-b/session/s1",
+      "session": null
+    },
+    {
+      "app_path": "/app",
+      "path": "/x/app/session/s1",
+      "session": null
+    },
+    {
+      "app_path": "/app",
+      "path": "/app/session/s1/x",
+      "session": null
+    },
+    {
+      "app_path": "/app",
+      "path": "/app/session",
+      "session": null
+    },
+    {
+      "app_path": "/app",
+      "path": "/api/sessions/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/app",
+      "path": "/api/sessions/s1/events",
+      "session": "s1"
+    },
+    {
+      "app_path": "/app",
+      "path": "/ws/browser/s1/term",
+      "session": "s1"
+    },
+    {
+      "app_path": "/app",
+      "path": "/worker/s1/hijack/acquire",
+      "session": "s1"
+    },
+    {
+      "app_path": "/console",
+      "path": "/console/session/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/console",
+      "path": "/console/operator/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/console",
+      "path": "/console/replay/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/console",
+      "path": "/console/inspect/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/console",
+      "path": "/console/connect/s1",
+      "session": null
+    },
+    {
+      "app_path": "/console",
+      "path": "/app/session/s1",
+      "session": null
+    },
+    {
+      "app_path": "/console",
+      "path": "/tools/a-b/session/s1",
+      "session": null
+    },
+    {
+      "app_path": "/console",
+      "path": "/x/console/session/s1",
+      "session": null
+    },
+    {
+      "app_path": "/console",
+      "path": "/console/session/s1/x",
+      "session": null
+    },
+    {
+      "app_path": "/console",
+      "path": "/console/session",
+      "session": null
+    },
+    {
+      "app_path": "/console",
+      "path": "/api/sessions/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/console",
+      "path": "/api/sessions/s1/events",
+      "session": "s1"
+    },
+    {
+      "app_path": "/console",
+      "path": "/ws/browser/s1/term",
+      "session": "s1"
+    },
+    {
+      "app_path": "/console",
+      "path": "/worker/s1/hijack/acquire",
+      "session": "s1"
+    },
+    {
+      "app_path": "tools/a.b/",
+      "path": "/tools/a.b/session/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "tools/a.b/",
+      "path": "/tools/a.b/operator/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "tools/a.b/",
+      "path": "/tools/a.b/replay/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "tools/a.b/",
+      "path": "/tools/a.b/inspect/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "tools/a.b/",
+      "path": "/tools/a.b/connect/s1",
+      "session": null
+    },
+    {
+      "app_path": "tools/a.b/",
+      "path": "/app/session/s1",
+      "session": null
+    },
+    {
+      "app_path": "tools/a.b/",
+      "path": "/tools/a-b/session/s1",
+      "session": null
+    },
+    {
+      "app_path": "tools/a.b/",
+      "path": "/x/tools/a.b/session/s1",
+      "session": null
+    },
+    {
+      "app_path": "tools/a.b/",
+      "path": "/tools/a.b/session/s1/x",
+      "session": null
+    },
+    {
+      "app_path": "tools/a.b/",
+      "path": "/tools/a.b/session",
+      "session": null
+    },
+    {
+      "app_path": "tools/a.b/",
+      "path": "/api/sessions/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "tools/a.b/",
+      "path": "/api/sessions/s1/events",
+      "session": "s1"
+    },
+    {
+      "app_path": "tools/a.b/",
+      "path": "/ws/browser/s1/term",
+      "session": "s1"
+    },
+    {
+      "app_path": "tools/a.b/",
+      "path": "/worker/s1/hijack/acquire",
+      "session": "s1"
+    },
+    {
+      "app_path": "/",
+      "path": "/session/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/",
+      "path": "/operator/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/",
+      "path": "/replay/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/",
+      "path": "/inspect/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/",
+      "path": "/connect/s1",
+      "session": null
+    },
+    {
+      "app_path": "/",
+      "path": "/app/session/s1",
+      "session": null
+    },
+    {
+      "app_path": "/",
+      "path": "/tools/a-b/session/s1",
+      "session": null
+    },
+    {
+      "app_path": "/",
+      "path": "/x/session/s1",
+      "session": null
+    },
+    {
+      "app_path": "/",
+      "path": "/session/s1/x",
+      "session": null
+    },
+    {
+      "app_path": "/",
+      "path": "/session",
+      "session": null
+    },
+    {
+      "app_path": "/",
+      "path": "/api/sessions/s1",
+      "session": "s1"
+    },
+    {
+      "app_path": "/",
+      "path": "/api/sessions/s1/events",
+      "session": "s1"
+    },
+    {
+      "app_path": "/",
+      "path": "/ws/browser/s1/term",
+      "session": "s1"
+    },
+    {
+      "app_path": "/",
+      "path": "/worker/s1/hijack/acquire",
+      "session": "s1"
+    }
+  ],
   "ssh_gateway": [
     {
       "accepted_key": "alice",
@@ -13805,6 +14634,28 @@
         "password"
       ],
       "resolver": false
+    }
+  ],
+  "typed_events": [
+    {
+      "hijack_send": "ls\r",
+      "input_send": "ls\r",
+      "keys": "ls\r"
+    },
+    {
+      "hijack_send": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx [PASSWORD_REDACTED] prod",
+      "input_send": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx [PASSWORD_REDACTED] prod",
+      "keys": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx password=hunter2hunter2hunter2hunter2hunter2hunter2 prod\r"
+    },
+    {
+      "hijack_send": "mysql -u root --[PASSWORD_REDACTED]\r",
+      "input_send": "mysql -u root --[PASSWORD_REDACTED]\r",
+      "keys": "mysql -u root --password=hunter2\r"
+    },
+    {
+      "hijack_send": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+      "input_send": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy",
+      "keys": "yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy\r"
     }
   ],
   "webhook_allow": [

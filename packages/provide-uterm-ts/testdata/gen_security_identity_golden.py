@@ -59,6 +59,11 @@ differently admits somebody the reference refuses.
   Loopback is three names, whatever their case and the space around them, and
   everything else is routable, unreadable hosts included. A secret that is blank
   is missing. No error holds a secret.
+* ``auth_modes``: the HTTP ``status`` a whole server in this ``mode`` answers
+  ``GET /api/sessions`` with, for the ``headers`` sent. ``{key}`` is a good API key.
+* ``share_paths``: the ``session`` whose share cookie is good for ``path``, on a
+  server whose pages are under ``ui.app_path``, here as it was written; null: no
+  cookie is, and the caller has to say who it is as anywhere else.
 * ``worker_admission``: whether a peer that sends ``presented`` as its bearer token
   (null: no header) may register as worker ``w1`` on the worker socket
   (``worker``) and as its tunnel agent (``tunnel``), where the tunnel may have a
@@ -71,6 +76,22 @@ differently admits somebody the reference refuses.
   ``command`` and the policy held it. The group itself has none. A session in
   ``unreadable`` is one the sender may not read, which the command would not
   reach either. ``data`` has the answer's approval id also, as ``request_id``.
+  A command is written there without its secrets, and cut after that.
+* ``fanout_outcomes``: the same group, with an admin and a viewer connected to each
+  session, after the held command was decided: ``decision`` is ``approve`` (with
+  ``now`` from the policy, as below), ``reject`` or ``expire``. ``approvals`` has
+  what each of them was sent about it, and the ``approval_resolved`` events. The
+  ``request_id`` is ``<id>``, and ``expires_at`` left out.
+* ``approvals_shown``: who is shown a held command. ``later`` has which of the
+  approvals in ``held`` a browser that connects to ``w1`` is sent at once as
+  ``approval_pending``, and ``typed`` what each browser in a session is sent when
+  the input policy holds ``command`` there, and what its terminal is sent when
+  that is rejected. ``who`` is ``admin`` of the server, admin of that session
+  alone by a share (``session_admin``), ``operator`` or ``viewer``. Only the first
+  may decide, and reads it whole.
+* ``typed_events``: the ``keys`` of the ``input_send`` and ``hijack_send`` events after
+  a browser and a REST lease typed ``keys``: without their secrets, and cut to 120
+  characters after that.
 * ``fanout_release``: a fan-out the policy held, approved once the policy says
   ``now``. It is asked again; only a deny keeps the command from the members,
   since holding is what the approval answers. ``typed`` is what they received.
@@ -112,6 +133,7 @@ from typing import TYPE_CHECKING, Any, cast
 from unittest import mock
 
 import httpx2
+from _security_identity_approvals import event_cases, outcome_cases, shown_cases
 from _security_identity_auth import jwks_cache_cases, jwks_cases, jwks_fetch_cases, jwt_cases, startup_cases
 from _security_identity_keys import key_kind_cases
 from fastapi import FastAPI, Request, WebSocketException
@@ -123,6 +145,7 @@ from starlette.testclient import WebSocketDenialResponse
 from provide.uterm.auth import ResolvedIdentity
 from provide.uterm.control_channel import ControlFrameDecoder
 from provide.uterm.server import egress
+from provide.uterm.server.app.factory_tunnel_auth import share_session_id_for, share_session_patterns
 from provide.uterm.server.auth import LocalIdentityProvider, _admin_session_scope_from_claims
 from provide.uterm.server.authorization import WebhookAuthorizationProvider
 from provide.uterm.server.bridge.fanout._controller import FanOutController
@@ -141,6 +164,7 @@ from provide.uterm.server.bridge.hub.ext import (
 from provide.uterm.server.bridge.hub.redaction_defaults import default_rules
 from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.bridge.routes.rest import _hijack_acquire, _hijack_release
+from provide.uterm.server.config_schema import UiConfig, mount_prefix
 from provide.uterm.server.graphical_targets import (
     GraphicalTargetDefinition,
     GraphicalTargetError,
@@ -566,7 +590,58 @@ def _worker_token_refusals() -> list[dict[str, Any]]:
     return cases
 
 
-async def _hold_case() -> dict[str, Any]:
+def _auth_mode_cases() -> list[dict[str, Any]]:
+    from provide.uterm.server import create_server_app, default_server_config
+
+    rows = []
+    for mode in ("api_key", "webhook"):
+        config = default_server_config()
+        config.auth.mode = cast("Any", mode)
+        config.auth.api_keys_enabled = True
+        config.auth.worker_bearer_token = "k" * 40
+        app = create_server_app(config, api_only=True)
+        client = TestClient(app, raise_server_exceptions=False)
+        key = app.state.uterm_api_key_store.create_for_tenant("t1", "corpus", scopes=frozenset({"admin"}))[0]
+        for headers in (
+            {},
+            {"Authorization": "Bearer nobody.knows.it"},
+            {"X-Uterm-Principal": "ada", "X-Uterm-Role": "admin"},
+            {"X-Api-Key": "nobody-knows-it"},
+            {"X-Api-Key": "{key}"},
+        ):
+            sent = {name: value.replace("{key}", key) for name, value in headers.items()}
+            status = client.get("/api/sessions", headers=sent).status_code
+            rows.append({"mode": mode, "headers": headers, "status": status})
+    return rows
+
+
+def _share_path_cases() -> list[dict[str, Any]]:
+    rows = []
+    for app_path in ("/app", "/console", "tools/a.b/", "/"):
+        ui = UiConfig(app_path=app_path)
+        patterns = share_session_patterns(ui)
+        at = mount_prefix(ui.app_path)
+        pages = [f"{at}/{page}/s1" for page in ("session", "operator", "replay", "inspect", "connect")]
+        others = [
+            "/app/session/s1",
+            "/tools/a-b/session/s1",
+            f"/x{at}/session/s1",
+            f"{at}/session/s1/x",
+            f"{at}/session",
+        ]
+        rest = ["/api/sessions/s1", "/api/sessions/s1/events", "/ws/browser/s1/term", "/worker/s1/hijack/acquire"]
+        rows += [
+            {"app_path": app_path, "path": path, "session": share_session_id_for(path, patterns)}
+            for path in dict.fromkeys(pages + others + rest)
+        ]
+    return rows
+
+
+# The cut at 500 characters goes through the secret of the second.
+HELD_COMMANDS = ["echo " + "x" * 600 + "\n", "echo " + "x" * 475 + " password=" + "hunter2" * 6 + " --now\n", "id\n"]
+
+
+async def _hold_case(command: str) -> dict[str, Any]:
     gate = mock.Mock(intercept_fanout=mock.AsyncMock(return_value=PolicyDecision(action="hold")))
     hub = TermHub()
     members = ["w1", "w2", "secret"]
@@ -582,7 +657,6 @@ async def _hold_case() -> dict[str, Any]:
     alice = Principal(subject_id="alice", roles=frozenset({"admin"}))
     group = FanOutGroup(group_id="g1", name="g", worker_ids=members, created_by="alice", created_at=0.0)
     await controller.create_group(group, principal=alice)
-    command = "echo " + "x" * 600 + "\n"
     held = await controller.send("g1", command, principal=alice)
     events: dict[str, list[dict[str, Any]]] = {}
     for worker_id in members:
@@ -701,8 +775,13 @@ def main() -> None:
         "adhoc_worker": _isolated(_adhoc_cases),
         "auth_startup": startup_cases(),
         "worker_admission": _admission_cases(),
+        "auth_modes": _isolated(_auth_mode_cases),
+        "share_paths": _share_path_cases(),
         "worker_token_refusals": _isolated(_worker_token_refusals),
-        "fanout_hold": asyncio.run(_hold_case()),
+        "fanout_hold": [asyncio.run(_hold_case(command)) for command in HELD_COMMANDS],
+        "fanout_outcomes": outcome_cases(),
+        "approvals_shown": shown_cases(),
+        "typed_events": event_cases(),
         "fanout_release": [asyncio.run(_release_case(*case)) for case in RELEASES],
         "graphical_static_targets": [
             _graphical_case(call, target_id)

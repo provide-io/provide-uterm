@@ -29,24 +29,19 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-import os
-import socket
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal
 
-from provide.uterm.pty.socket_utils import validate_socket_path
+from provide.uterm.pty.socket_utils import bind_with_mode, validate_socket_path
 
 logger = logging.getLogger(__name__)
 
 _MAX_LINE = 16384  # bytes — must hold SSH_AUTH_INFO_0 key lines (up to 4 keys,
 # each ~8KB base64 for RSA-4096) in the capture open event.
 _NOTIFY_SOCKET_MODE = 0o600
-# umask that yields 0o600 at file creation (0o777 & ~0o177 == 0o600). Set around
-# the bind so the socket is owner-only the instant it appears — see start().
-_NOTIFY_BIND_UMASK = 0o177
 
 
 @dataclass
@@ -112,38 +107,18 @@ class PamNotifyListener:
         if self._server is not None:
             raise RuntimeError("PamNotifyListener already started")
         self._handler = handler
-        # Restrict the notify socket to the owner so other local users cannot
-        # forge login events that drive root-side session creation. Bind the
-        # socket SYNCHRONOUSLY under a restrictive umask so it is created 0o600
-        # atomically: a post-bind chmod would leave a window where the socket
-        # exists with default-umask perms (e.g. srwxr-xr-x) that any local user
-        # could connect to.
-        #
-        # os.umask is process-global and not async-safe, so the umask must NOT
-        # be held across an ``await``: otherwise any other coroutine creating a
-        # file during that await would inherit the restrictive 0o177 umask.
-        # We therefore bind the raw socket ourselves (no await between umask
-        # set and restore) and hand the pre-bound socket to asyncio, which only
-        # performs the (umask-irrelevant) listen()/accept() loop.
-        #
         # asyncio.start_unix_server(path=...) used to clear a stale socket file
         # before binding; replicate that — but only when the leftover path is
         # actually a socket, so we never clobber an unrelated file.
         self._unlink_stale_socket()
-        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        # Owner-only, so that other local users cannot forge login events that
+        # drive root-side session creation.
+        sock = bind_with_mode(self._path, _NOTIFY_SOCKET_MODE)
         try:
-            prev_umask = os.umask(_NOTIFY_BIND_UMASK)
-            try:
-                sock.bind(self._path)
-            finally:
-                os.umask(prev_umask)
             self._server = await asyncio.start_unix_server(self._handle_connection, sock=sock)
         except BaseException:
             sock.close()
             raise
-        # Belt-and-suspenders: enforce 0o600 even if the platform ignored the
-        # umask for AF_UNIX sockets. With the umask in place this is a no-op.
-        os.chmod(self._path, _NOTIFY_SOCKET_MODE)  # noqa: PTH101 — chmod the just-bound socket fd path
         logger.info("pam_notify_listener started socket=%s", self._path)
 
     def _unlink_stale_socket(self) -> None:

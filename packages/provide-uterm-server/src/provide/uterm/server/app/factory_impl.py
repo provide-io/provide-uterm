@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import re
 import time
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, cast
@@ -51,6 +50,7 @@ from provide.uterm.server.app.factory_sweeps import (
 from provide.uterm.server.app.factory_tunnel_auth import (
     resolve_tunnel_share_principal,
     resolve_tunnel_ws_worker_principal,
+    share_session_patterns,
 )
 from provide.uterm.server.app.hub_authz import build_require_hub_route_authz
 from provide.uterm.server.app.middleware import (
@@ -71,7 +71,7 @@ from provide.uterm.server.bridge.hub import ControlPlaneResumeStore, EventBus, R
 from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.capture_state import build_capture_state, restore_capture_sessions
 from provide.uterm.server.graphical_routes import seed_graphical_targets
-from provide.uterm.server.pam_integration import capture_socket_allowed
+from provide.uterm.server.pam_integration import OpenLogins, capture_socket_allowed
 from provide.uterm.server.policy import SessionPolicyResolver
 from provide.uterm.server.profiles import FileProfileStore
 from provide.uterm.server.registry import SessionRegistry
@@ -111,16 +111,6 @@ logger = get_logger(__name__)
 # Delay between FastAPI startup completing and the auto-start session loop
 # beginning.  Gives the event loop time to finish route/middleware init.
 _AUTO_START_DELAY_S = 0.15
-
-_SHARE_SESSION_PATTERNS = (
-    re.compile(r"^/api/sessions/(?P<session_id>[\w\-]+)(?:/.*)?$"),
-    # ``inspect`` is included so HTTP-tunnel share cookies reach the inspector
-    # page that the CLI documents.  Without it, /app/inspect/{id} falls through
-    # to normal JWT auth and returns 401 even after a valid invite bootstrap.
-    re.compile(r"^/app/(?:session|operator|replay|inspect)/(?P<session_id>[\w\-]+)$"),
-    re.compile(r"^/ws/browser/(?P<session_id>[\w\-]+)/term$"),
-    re.compile(r"^/worker/(?P<session_id>[\w\-]+)/hijack(?:/.*)?$"),
-)
 
 
 async def _aclose_webhook_gates(*gates: _GateClient | None) -> None:
@@ -237,6 +227,8 @@ def create_server_app(
     def _inc_metric(name: str, value: int = 1) -> None:
         metrics[name] = metrics.get(name, 0) + value
 
+    share_patterns = share_session_patterns(config.ui)
+
     async def _require_authenticated(connection: HTTPConnection) -> None:
         async def _resolve_configured_principal(connection: HTTPConnection) -> Principal:
             # Keep the existing local-auth resolver path (including API-key
@@ -263,7 +255,7 @@ def create_server_app(
             )
             return
 
-        share_principal = resolve_tunnel_share_principal(connection, config=config, patterns=_SHARE_SESSION_PATTERNS)
+        share_principal = resolve_tunnel_share_principal(connection, config=config, patterns=share_patterns)
         if share_principal is not None:
             connection.state.uterm_principal = share_principal
             return
@@ -528,12 +520,17 @@ def create_server_app(
         # was down left a login record (pam_uterm writes it before notifying).
         # Runs after restore_capture_sessions (so the two never make the same
         # session) and before auto-start. Only in capture mode.
+        pam_logins = OpenLogins()
         if config.pam.mode == "capture":
             try:
                 from provide.uterm.server.capture_adopt import scan_login_records
 
                 adopted, skipped = await scan_login_records(
-                    config.pam, registry, egress_proxy_url=config.security.egress_proxy_url
+                    config.pam,
+                    registry,
+                    logins=pam_logins,
+                    on_metric=_inc_metric,
+                    egress_proxy_url=config.security.egress_proxy_url,
                 )
                 if adopted or skipped:
                     logger.info("capture_sessions_adopted adopted=%s skipped=%s", adopted, skipped)
@@ -576,7 +573,9 @@ def create_server_app(
         with contextlib.suppress(ImportError):
             from provide.uterm.server.pam_integration import run_pam_integration
 
-            pam_task = asyncio.create_task(run_pam_integration(config, registry, on_metric=_inc_metric))
+            pam_task = asyncio.create_task(
+                run_pam_integration(config, registry, on_metric=_inc_metric, logins=pam_logins)
+            )
         # All startup work complete — mark the app as ready so /readyz and
         # /api/health return 200.  If migrate() raised above (before we reach
         # here), uterm_ready stays False for the lifetime of the process.
