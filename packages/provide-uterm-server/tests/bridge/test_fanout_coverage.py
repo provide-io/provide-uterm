@@ -19,6 +19,7 @@ import asyncio
 import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -385,6 +386,31 @@ class TestDeleteGroupNotFound:
             resp = client.delete("/api/fanout/groups/does-not-exist")
             assert resp.status_code == 404
             assert "not found" in resp.json()["error"].lower()
+
+
+class TestSendAudit:
+    """The audit log says what was sent, without the credentials in it."""
+
+    @pytest.mark.parametrize(
+        ("command", "logged"),
+        [
+            ("uptime\r", "uptime\r"),
+            ("mysql --password=hunter2 prod\r", "mysql --[PASSWORD_REDACTED] prod\r"),
+            # Hidden before it is cut, or the cut would leave a secret nobody recognizes.
+            ("x" * 100 + " token=abcdefghijklmnopqrstuvwxyz", "x" * 100 + " [TOKEN_REDACTED]"),
+            ("x" * 300, "x" * 120),
+        ],
+    )
+    def test_a_command_is_logged_without_its_secrets(self, command: str, logged: str) -> None:
+        with (
+            TestClient(_make_rest_app()) as client,
+            patch("provide.uterm.server.bridge.fanout._routes.audit_event") as audit,
+        ):
+            group_id = client.post("/api/fanout/groups", json={"name": "g", "worker_ids": []}).json()["group_id"]
+            answer = client.post(f"/api/fanout/groups/{group_id}/send", json={"data": command}).json()
+        assert answer["command"] == command
+        assert audit.call_args.args == ("fanout.send",)
+        assert audit.call_args.kwargs["detail"]["command"] == logged
 
 
 class TestGrantsGroupNotFound:

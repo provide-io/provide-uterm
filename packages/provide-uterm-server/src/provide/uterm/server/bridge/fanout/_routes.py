@@ -29,6 +29,7 @@ from provide.telemetry import get_logger
 from provide.uterm.server.audit import audit_event
 from provide.uterm.server.bridge.fanout._controller import FanOutGroupRejectedError
 from provide.uterm.server.bridge.fanout._models import FanOutGroup
+from provide.uterm.server.bridge.hub.ext import _governance_redactor
 from provide.uterm.server.bridge.rest_helpers import PromptRegexError
 from provide.uterm.server.routes._helpers import finite_number, whole_number
 
@@ -208,10 +209,12 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
             quiesce_ms=quiesce_ms,
             max_response_ms=max_response_ms,
         )
+        # Redacted whole: a cut could leave part of a secret that no rule knows.
+        command = _governance_redactor().redact(data)[:120]
         audit_event(
             "fanout.send",
             principal=principal.subject_id,
-            detail={"group_id": group_id, "send_id": result.send_id, "command": data[:120]},
+            detail={"group_id": group_id, "send_id": result.send_id, "command": command},
         )
         logger.info("fanout_send group_id=%s send_id=%s principal=%s", group_id, result.send_id, principal.subject_id)
         return {
