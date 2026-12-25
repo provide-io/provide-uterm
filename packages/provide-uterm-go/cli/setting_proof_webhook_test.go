@@ -88,9 +88,8 @@ func login(s *provenServer, socket string, event document) []document {
 	}
 	defer func() { _ = conn.Close() }()
 	line, _ := json.Marshal(over(document{"event": "open", "username": "bob", "tty": "/dev/pts/9", "pid": os.Getpid()}, event))
-	if _, err := conn.Write(append(line, '\n')); err != nil {
-		s.Fatal(err)
-	}
+	// Who may not tell the server of logins can find the connection closed by now.
+	_, _ = conn.Write(append(line, '\n'))
 	var made []document
 	s.soon(func() bool {
 		made = nil
