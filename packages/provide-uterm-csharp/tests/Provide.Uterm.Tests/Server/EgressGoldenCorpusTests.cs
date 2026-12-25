@@ -184,6 +184,8 @@ public sealed class EgressGoldenCorpusTests
         {
             "policy.example.org" => Task.FromResult<IPAddress[]>([IPAddress.Parse("93.184.216.34")]),
             "metadata.example" => Task.FromResult<IPAddress[]>([IPAddress.Parse("169.254.169.254")]),
+            "mixed.example" => Task.FromResult<IPAddress[]>(
+                [IPAddress.Parse("93.184.216.34"), IPAddress.Parse("169.254.169.254")]),
             "empty.example" => Task.FromResult<IPAddress[]>([]),
             _ => throw new System.Net.Sockets.SocketException(),
         };
@@ -195,6 +197,10 @@ public sealed class EgressGoldenCorpusTests
                 var error = await Record.ExceptionAsync(() => EgressGuard.AssertWebhookTargetAllowedAsync(url));
                 Assert.Equal((url, row.GetProperty("blocked").GetString()), (url, error?.Message));
             }
+
+            // One safe answer does not excuse the other.
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => EgressGuard.AssertWebhookTargetAllowedAsync("https://mixed.example/"));
         }
         finally
         {
