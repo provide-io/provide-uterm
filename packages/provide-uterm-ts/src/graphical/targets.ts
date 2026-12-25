@@ -231,11 +231,9 @@ export function validateTarget(target: GraphicalTarget): void {
   target.protocol = protocol;
 
   if (protocol === PROTOCOL_RFB) {
-    const [host, port] = parseRfbEndpoint(target.endpoint);
-    target.endpoint = `${host}:${port}`;
+    target.endpoint = joinEndpoint(...parseRfbEndpoint(target.endpoint));
   } else if (protocol === PROTOCOL_LITEVIRT) {
-    const [host, port] = parseLitevirtEndpoint(target.endpoint);
-    target.endpoint = `${host}:${port}`;
+    target.endpoint = joinEndpoint(...parseLitevirtEndpoint(target.endpoint));
   }
 
   if (target.width < 1 || target.width > MAX_DIMENSION) {
@@ -256,6 +254,11 @@ export function validateTarget(target: GraphicalTarget): void {
       throw new GraphicalTargetError(GRAPHICAL_TARGET_ERROR_CODES.INVALID, "invalid secret reference syntax");
     }
   }
+}
+
+/** `host:port` as the parsers below read it, an IPv6 host in brackets. */
+function joinEndpoint(host: string, port: number): string {
+  return host.includes(":") ? `[${host}]:${port}` : `${host}:${port}`;
 }
 
 /**
@@ -535,7 +538,12 @@ export class InMemoryGraphicalTargetRegistry {
       throw new GraphicalTargetError(GRAPHICAL_TARGET_ERROR_CODES.FORBIDDEN, "graphical target tenant scope denied");
     }
     validateTarget(clone);
-    if (this.#static.has(clone.targetId)) {
+    const seeded = this.#static.get(clone.targetId);
+    if (seeded !== undefined) {
+      if (!scopePermits(scope, seeded.tenantId)) {
+        // Not "immutable": that would tell one tenant what another has.
+        throw new GraphicalTargetError(GRAPHICAL_TARGET_ERROR_CODES.NOT_FOUND, "graphical target not found");
+      }
       throw new GraphicalTargetError(GRAPHICAL_TARGET_ERROR_CODES.IMMUTABLE, "static graphical target is immutable");
     }
     const current = this.#runtime.get(clone.targetId);
