@@ -14,6 +14,7 @@ use provide_uterm::serverauth::verify_webhook_signature;
 use provide_uterm::serverconfig::Secret;
 use serde_json::{json, Value};
 use server_admin_kit::{signed_by, status, Received, Receiver};
+use server_support::{golden, token};
 use server_ws_kit::{browser, hub, worker, Setup};
 
 const SECRET: &str = "sesame"; // pragma: allowlist secret
@@ -56,6 +57,69 @@ async fn a_browser_that_types_like_a_machine_is_disconnected() {
     );
     let thresholds = json!({"max_cps": 20.0, "min_jitter": null});
     assert_eq!(asked["thresholds"], thresholds);
+    server.stop().await;
+}
+
+/// A reason that is too long for a close frame is cut between two characters:
+/// a frame that is too long is not sent, and the browser stays.
+#[tokio::test]
+async fn a_denied_browser_is_told_why_as_in_the_reference() {
+    let corpus = golden("router_behavioral");
+    let rows = corpus["denials"].as_array().unwrap();
+    assert_eq!(rows.len(), 9);
+    for row in rows {
+        let answer = json!({"action": "deny", "reason": row["reason"]}).to_string();
+        let service = Receiver::start(move |_| signed_by(SECRET, 200, answer.clone())).await;
+        let url = service.url("/audit");
+        let setup = Setup::new().config(|config| {
+            config.governance.behavioral_audit_url = Some(url);
+            config.governance.behavioral_audit_secret = Some(Secret::from(SECRET));
+        });
+        let server = setup.start().await;
+        let (mut browser, _) = browser(&server, "s", &server.tokens.admin).await;
+        hub(&server).audit_all_browsers().await;
+        let (code, reason) = browser.end().await.unwrap();
+        assert_eq!(json!({"code": code, "reason": reason}), row["close"]);
+        server.stop().await;
+    }
+}
+
+/// The caller is named by the subject alone: what else its token says stays
+/// here.
+#[tokio::test]
+async fn who_is_refused_is_reported_as_in_the_reference() {
+    let corpus = golden("reports")["denied_telemetry"].clone();
+    let mut service = Receiver::start(|_| status(204)).await;
+    let url = service.url("/ingest");
+    let setup = Setup::new().config(|config| {
+        config.governance.telemetry_webhook_url = Some(url);
+    });
+    let server = setup.start().await;
+    server.add_session("private", Some("carol"), "private");
+    let caller = &corpus["principal"];
+    let mut claims = caller["claims"].clone();
+    claims["scope"] = json!("session.read");
+    claims["tenant_id"] = caller["tenant_id"].clone();
+    let caller = token(caller["subject_id"].as_str().unwrap(), "viewer", claims);
+    let cases = corpus["cases"].as_array().unwrap();
+    assert_eq!(cases.len(), 5);
+    for case in cases {
+        // The reference asks the check alone, which takes any hijack id.
+        let path = case["path"].as_str().unwrap();
+        let path = &path.replace("/h1/", &format!("/{}/", "1".repeat(32)));
+        let is_read = path.ends_with("snapshot");
+        let (method, body) = if is_read {
+            ("GET", None)
+        } else {
+            ("POST", Some(json!({})))
+        };
+        let reply = server.send(method, path, &caller, body.as_ref()).await;
+        assert_eq!(json!(reply.status), case["status"], "{path}");
+        let mut event = service.next().await.json();
+        let at = event.as_object_mut().unwrap().remove("timestamp");
+        assert!(at.is_some_and(|at| at.is_f64()));
+        assert_eq!(event, case["event"], "{path}");
+    }
     server.stop().await;
 }
 
