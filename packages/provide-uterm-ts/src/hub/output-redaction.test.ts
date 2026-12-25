@@ -16,9 +16,11 @@ import {
   type BrowserRole,
   type ConnectionHubCallbacks,
   ConnectionManager,
+  extractPromptId,
   MessageRouter,
   type OutputRules,
   type RouterHubCallbacks,
+  redactForRecipient,
   redactFrameFields,
   WorkerRegistry,
   type WorkerTermState,
@@ -35,7 +37,19 @@ interface StartupRow {
   released: Frame[];
 }
 
-const { startup_window: rows } = loadGolden<{ startup_window: StartupRow[] }>("security_output_golden.json");
+interface HijackRow {
+  name: string;
+  role: BrowserRole;
+  policy: Record<string, RedactionRule[]> | null;
+  stored: Frame;
+  snapshot: Frame;
+  prompt_id: string;
+}
+
+const { startup_window: rows, hijack_snapshot: hijackRows } = loadGolden<{
+  startup_window: StartupRow[];
+  hijack_snapshot: HijackRow[];
+}>("security_output_golden.json");
 
 const WORKER = "w1";
 const RULES: RedactionRule[] = [{ pattern: "SECRET-[0-9]+", replacement: "[hidden]" }];
@@ -187,6 +201,24 @@ describe("the screen a joining browser is handed", () => {
     }
     expect([...state.browsers.keys()]).toEqual([first]);
     expect(hub.startupPendingBrowsers.size).toBe(0);
+  });
+});
+
+describe("the screen a lease holder reads", () => {
+  it("replays every row", () => expect(hijackRows).toHaveLength(4));
+
+  // At the library: this port's server is given no output policy to apply.
+  it.each(hijackRows)("$name", async ({ role, policy, stored, snapshot, prompt_id }) => {
+    const outputRules: OutputRules | undefined =
+      policy === null ? undefined : async (to) => policy[to.role ?? ""] ?? [];
+    const held = { ...stored, event_seq: 1 };
+    const before = structuredClone(held);
+
+    const served = await redactForRecipient(outputRules, held, { workerId: WORKER, ws: new FakeBrowser(), role });
+
+    expect(served).toEqual(snapshot);
+    expect(extractPromptId(served)).toBe(prompt_id);
+    expect(held).toEqual(before);
   });
 });
 
