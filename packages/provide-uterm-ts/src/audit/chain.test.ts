@@ -31,6 +31,7 @@ interface ChainGolden {
       reason: string | null;
     };
   }>;
+  lines: Array<{ name: string; text: string; result: ChainGolden["verified"][number]["result"] }>;
 }
 
 const golden = loadGolden<ChainGolden>("auditchain_golden.json");
@@ -273,6 +274,12 @@ describe("verifying a chain", () => {
 describe("verifying a log as it was written", () => {
   /** The corpus's chain, one JSON record per line. */
   const written = `${golden.chain.map((record) => JSON.stringify(record)).join("\n")}\n`;
+
+  it("replays every row", () => expect(golden.lines).toHaveLength(14));
+
+  it.each(golden.lines)("$name", ({ text, result }) => {
+    expect(recorded(verifyAuditLog(text))).toEqual(result);
+  });
 
   it("reads a log written one record per line", () => {
     expect(verifyAuditLog(written).ok).toBe(true);
