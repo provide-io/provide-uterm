@@ -38,8 +38,10 @@ mod signing;
 mod trace;
 mod validate;
 mod webhook_authz;
+mod webhook_behavior;
 mod webhook_idp;
 mod webhook_policy;
+mod webhook_telemetry;
 
 #[cfg(test)]
 mod tests;
@@ -57,8 +59,10 @@ pub use egress::{
     assert_webhook_target_allowed, CachingResolver, EgressError, Resolver, SystemResolver,
     EGRESS_DNS_TTL_S, EGRESS_RESOLVE_TIMEOUT_S,
 };
-pub(crate) use factory::policy_gate_from_config;
 pub use factory::{authorization_service_from_config, identity_provider_from_config};
+pub(crate) use factory::{
+    behavioral_gate_from_config, policy_gate_from_config, telemetry_sink_from_config,
+};
 pub use jwt::{JwtError, JwtOptions, JwtVerifier, MAX_TOKEN_BYTES, MIN_HMAC_KEY_BYTES};
 pub use local::LocalIdentityProvider;
 pub use outbound::WebhookError;
@@ -83,14 +87,20 @@ pub use validate::{
     StartupError, MIN_SECRET_CHARS,
 };
 pub use webhook_authz::{WebhookAuthorizationProvider, WebhookAuthzOptions};
+pub use webhook_behavior::WebhookBehavioralAuditGate;
 pub use webhook_idp::{WebhookIdentityProvider, WebhookIdpOptions};
 pub use webhook_policy::WebhookPolicyGate;
+pub use webhook_telemetry::WebhookTelemetrySink;
 
 /// The module's logger name.
 const LOGGER: &str = "uterm.serverauth";
 
 fn warn(message: &str) {
     provide_telemetry::get_logger(Some(LOGGER)).warn(message);
+}
+
+fn debug(message: &str) {
+    provide_telemetry::get_logger(Some(LOGGER)).debug(message);
 }
 
 fn info(message: &str) {

@@ -11,8 +11,10 @@ use super::egress::{CachingResolver, Resolver, SystemResolver};
 use super::local::LocalIdentityProvider;
 use super::principal::{AuditHook, IdentityProvider};
 use super::webhook_authz::{WebhookAuthorizationProvider, WebhookAuthzOptions};
+use super::webhook_behavior::WebhookBehavioralAuditGate;
 use super::webhook_idp::{WebhookIdentityProvider, WebhookIdpOptions};
 use super::webhook_policy::WebhookPolicyGate;
+use super::webhook_telemetry::WebhookTelemetrySink;
 use crate::hub::SharedClock;
 use crate::pycompat::strip;
 use crate::serverconfig::{self, UtermServerConfig};
@@ -93,6 +95,41 @@ pub(crate) fn policy_gate_from_config(
         url,
         governance.policy_webhook_secret.clone(),
         governance.policy_webhook_timeout_s,
+        system_resolver(clock),
+        Arc::clone(clock),
+    )))
+}
+
+/// The audit of how browsers type, if the configuration names a service for it.
+pub(crate) fn behavioral_gate_from_config(
+    config: &UtermServerConfig,
+    clock: &SharedClock,
+) -> Option<Arc<WebhookBehavioralAuditGate>> {
+    let governance = &config.governance;
+    let url = governance.behavioral_audit_url.as_ref();
+    // As for the policy, a blank address never answers.
+    let url = url.filter(|url| !url.is_empty())?;
+    Some(Arc::new(WebhookBehavioralAuditGate::new(
+        url,
+        governance.behavioral_audit_secret.clone(),
+        governance.behavioral_fail_open,
+        system_resolver(clock),
+        Arc::clone(clock),
+    )))
+}
+
+/// Where lifecycle events go, if the configuration names a service for them.
+pub(crate) fn telemetry_sink_from_config(
+    config: &UtermServerConfig,
+    clock: &SharedClock,
+) -> Option<Arc<WebhookTelemetrySink>> {
+    let governance = &config.governance;
+    let url = governance.telemetry_webhook_url.as_ref();
+    let url = url.filter(|url| !url.is_empty())?;
+    Some(Arc::new(WebhookTelemetrySink::new(
+        url,
+        governance.telemetry_webhook_secret.clone(),
+        governance.telemetry_webhook_timeout_s,
         system_resolver(clock),
         Arc::clone(clock),
     )))

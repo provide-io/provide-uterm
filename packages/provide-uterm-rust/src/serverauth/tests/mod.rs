@@ -33,6 +33,7 @@ mod security;
 mod signing;
 mod startup;
 mod webhook_authz;
+mod webhook_governance;
 mod webhook_idp;
 
 pub(super) const NOW: f64 = 1_700_000_000.0;

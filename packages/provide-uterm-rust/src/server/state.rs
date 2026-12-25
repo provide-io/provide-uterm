@@ -29,7 +29,7 @@ use crate::fanout::{FanOutController, FanOutControllerConfig, FanOutPolicyGate};
 use crate::hub::{PrincipalRef, SharedClock, TermHub};
 use crate::serverauth::{
     identity_provider_from_config, policy_gate_from_config, ApiKeyStore, AuthorizationService,
-    Capability, IdentityProvider, Principal,
+    Capability, IdentityProvider, Principal, WebhookTelemetrySink,
 };
 use crate::serverconfig::{FileProfileStore, SessionDefinition, UtermServerConfig};
 use crate::{graphical, recording, tunnel};
@@ -112,6 +112,7 @@ pub struct ServerState {
     /// `UTERM_TEST_MODE=1`: WebSocket connections need no credentials. For tests only.
     pub test_mode: bool,
     pub(super) roles: Arc<BrowserRoles>,
+    pub(super) telemetry: Option<Arc<WebhookTelemetrySink>>,
     pub(super) on_started: Option<StartedHook>,
     ready: AtomicBool,
     started_at: OnceLock<f64>,
@@ -352,6 +353,7 @@ impl ServerBuilder {
             authz,
             clock,
             roles,
+            telemetry,
         } = self.core;
         roles.bind(Arc::clone(&self.registry));
         let api_keys = self.api_keys.or_else(|| {
@@ -416,6 +418,7 @@ impl ServerBuilder {
             frontend_dir: self.frontend_dir,
             test_mode: self.test_mode.unwrap_or_else(testmode::enabled),
             roles,
+            telemetry,
             on_started: self.on_started,
             ready: AtomicBool::new(false),
             started_at: OnceLock::new(),

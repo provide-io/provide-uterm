@@ -25,6 +25,51 @@ use crate::serverconfig::Secret;
 
 const HTTP_OK: u16 = 200;
 
+pub(super) const NO_DECISION: WebhookError =
+    WebhookError::Response("the answer is no policy decision");
+
+/// A service that is asked signed questions and answers with a JSON object.
+pub(super) struct Oracle {
+    url: String,
+    secret: Option<Secret>,
+    http: HttpClient,
+    resolver: Arc<dyn Resolver>,
+    clock: SharedClock,
+}
+
+impl Oracle {
+    pub(super) fn new(
+        url: String,
+        secret: Option<Secret>,
+        timeout_s: f64,
+        resolver: Arc<dyn Resolver>,
+        clock: SharedClock,
+    ) -> Self {
+        Self {
+            url,
+            secret,
+            http: HttpClient::new(timeout_from(timeout_s), Some(Arc::clone(&resolver))),
+            resolver,
+            clock,
+        }
+    }
+
+    pub(super) async fn ask(&self, question: &Value) -> Result<Map<String, Value>, WebhookError> {
+        let body = dumps(question, &DumpsOptions::COMPACT).into_bytes();
+        let headers = signed_headers(self.secret.as_ref(), &body, &self.clock)?;
+        assert_webhook_target_allowed(&self.url, self.resolver.as_ref()).await?;
+        let reply = self.http.post(&self.url, headers, body).await?;
+        if reply.status != HTTP_OK {
+            return Err(WebhookError::Status(reply.status));
+        }
+        std::str::from_utf8(&reply.body)
+            .ok()
+            .and_then(|text| loads(text).ok())
+            .and_then(object)
+            .ok_or(NO_DECISION)
+    }
+}
+
 /// Asks a webhook about input and about fan-out commands.
 ///
 /// Whatever is not a clear yes is a no: a blocked address, a timeout, a status
@@ -35,13 +80,7 @@ const HTTP_OK: u16 = 200;
 /// here both questions, which go to one address, may be answered alike.
 ///
 /// Credentials are removed from the text before it is sent.
-pub struct WebhookPolicyGate {
-    url: String,
-    secret: Option<Secret>,
-    http: HttpClient,
-    resolver: Arc<dyn Resolver>,
-    clock: SharedClock,
-}
+pub struct WebhookPolicyGate(Oracle);
 
 impl fmt::Debug for WebhookPolicyGate {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -60,34 +99,13 @@ impl WebhookPolicyGate {
         resolver: Arc<dyn Resolver>,
         clock: SharedClock,
     ) -> Self {
-        Self {
-            url: url.into(),
-            secret,
-            http: HttpClient::new(timeout_from(timeout_s), Some(Arc::clone(&resolver))),
-            resolver,
-            clock,
-        }
-    }
-
-    async fn ask(&self, question: &Value) -> Result<PolicyDecision, WebhookError> {
-        let body = dumps(question, &DumpsOptions::COMPACT).into_bytes();
-        let headers = signed_headers(self.secret.as_ref(), &body, &self.clock)?;
-        assert_webhook_target_allowed(&self.url, self.resolver.as_ref()).await?;
-        let reply = self.http.post(&self.url, headers, body).await?;
-        if reply.status != HTTP_OK {
-            return Err(WebhookError::Status(reply.status));
-        }
-        std::str::from_utf8(&reply.body)
-            .ok()
-            .and_then(|text| loads(text).ok())
-            .and_then(object)
-            .as_ref()
-            .and_then(decision)
-            .ok_or(WebhookError::Response("the answer is no policy decision"))
+        Self(Oracle::new(url.into(), secret, timeout_s, resolver, clock))
     }
 
     async fn decide(&self, question: &Value) -> PolicyDecision {
-        self.ask(question).await.unwrap_or_else(|error| {
+        let answer = self.0.ask(question).await;
+        let decided = answer.and_then(|answer| decision(&answer).ok_or(NO_DECISION));
+        decided.unwrap_or_else(|error| {
             super::warn(&format!("policy_webhook_failed error={error}"));
             PolicyDecision::new(PolicyAction::Deny)
         })
@@ -95,7 +113,7 @@ impl WebhookPolicyGate {
 }
 
 /// Reads an answer. `None` when any part of it is not as described.
-fn decision(answer: &Map<String, Value>) -> Option<PolicyDecision> {
+pub(super) fn decision(answer: &Map<String, Value>) -> Option<PolicyDecision> {
     let Some(action) = answer.get("action") else {
         let is_allowed = answer.get("allow") == Some(&Value::Bool(true));
         return Some(PolicyDecision::new(if is_allowed {

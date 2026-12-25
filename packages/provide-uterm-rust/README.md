@@ -305,10 +305,6 @@ job has a leg for its server.
 
 Known differences:
 
-- `governance.behavioral_audit_url` and `governance.telemetry_webhook_url` are
-  accepted and checked but **not acted on**. Do not rely on the former as a
-  control. An application that builds its own server can supply both through
-  `ServerCore::new`.
 - The policy webhook also judges keys sent with REST `hijack send`, and judges
   an approved fan-out command again when it is released.
 - The Python sandbox behind the `py` command of `ushell` is not ported.

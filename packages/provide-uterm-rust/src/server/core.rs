@@ -12,12 +12,13 @@ use async_trait::async_trait;
 use super::metrics::Metrics;
 use super::registry::SessionRegistry;
 use crate::hub::{
-    BrowserConn, EventBus, EventBusOptions, PolicyGate, RateError, RoleResolveError, RoleResolver,
-    SharedClock, TermHub, TermHubConfig, WebSocketRejection, WorkerFrameOnInvalid,
+    BehavioralAuditGate, BehavioralThresholds, BrowserConn, EventBus, EventBusOptions, PolicyGate,
+    RateError, RoleResolveError, RoleResolver, SharedClock, TelemetrySink, TermHub, TermHubConfig,
+    WebSocketRejection, WorkerFrameOnInvalid,
 };
 use crate::serverauth::{
-    authorization_service_from_config, policy_gate_from_config, AuthorizationService, Principal,
-    Role,
+    authorization_service_from_config, behavioral_gate_from_config, policy_gate_from_config,
+    telemetry_sink_from_config, AuthorizationService, Principal, Role, WebhookTelemetrySink,
 };
 use crate::serverconfig::{InvalidFramePolicy, UtermServerConfig};
 
@@ -40,6 +41,7 @@ pub struct ServerCore {
     /// The time source of everything.
     pub clock: SharedClock,
     pub(super) roles: Arc<BrowserRoles>,
+    pub(super) telemetry: Option<Arc<WebhookTelemetrySink>>,
 }
 
 impl std::fmt::Debug for ServerCore {
@@ -50,8 +52,8 @@ impl std::fmt::Debug for ServerCore {
 
 impl ServerCore {
     /// Builds the hub a configuration describes. `customize` may then set what
-    /// the configuration does not decide: the resume store, the output policy,
-    /// the telemetry sink. It must leave `resolve_browser_role` alone, which is
+    /// the configuration does not decide, such as the resume store and the output
+    /// policy, or put something else in the place of what it does. It must leave `resolve_browser_role` alone, which is
     /// how browsers are authorized.
     ///
     /// # Errors
@@ -73,6 +75,7 @@ impl ServerCore {
             registry: OnceLock::new(),
             admitted: Mutex::default(),
         });
+        let telemetry = telemetry_sink_from_config(config, &clock);
         let on_metric = metrics.hook();
         let resolver: Arc<dyn RoleResolver> = Arc::<BrowserRoles>::clone(&roles);
         let mut hub = TermHubConfig {
@@ -99,6 +102,14 @@ impl ServerCore {
             on_metric: Some(on_metric),
             policy_gate: policy_gate_from_config(config, &clock)
                 .map(|gate| gate as Arc<dyn PolicyGate>),
+            behavioral_audit_gate: behavioral_gate_from_config(config, &clock)
+                .map(|gate| gate as Arc<dyn BehavioralAuditGate>),
+            behavioral_thresholds: BehavioralThresholds {
+                max_cps: config.governance.behavioral_max_cps,
+                min_jitter: config.governance.behavioral_min_jitter,
+            },
+            behavioral_audit_interval_s: config.governance.behavioral_audit_interval_s,
+            telemetry_sink: telemetry.clone().map(|sink| sink as Arc<dyn TelemetrySink>),
             resolve_browser_role: Some(resolver),
             clock: Some(Arc::clone(&clock)),
             ..TermHubConfig::default()
@@ -110,6 +121,7 @@ impl ServerCore {
             authz,
             clock,
             roles,
+            telemetry,
         })
     }
 }
