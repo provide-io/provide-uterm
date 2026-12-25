@@ -54,7 +54,7 @@ docker compose -f docker/docker-compose.yml up --build server
 mkdir -p /tmp/uterm-etc
 cp docker/etc-uterm/server.toml /tmp/uterm-etc/   # JWT smoke config
 # or: cp path/to/my.toml /tmp/uterm-etc/server.toml
-docker run --rm -p 27780:27780 \
+docker run --rm --init -p 27780:27780 \
   -v /tmp/uterm-etc:/etc/uterm:ro \
   provide-uterm-server:local
 # curl http://127.0.0.1:27780/healthz  →  {"status":"ok"}
@@ -62,6 +62,9 @@ docker run --rm -p 27780:27780 \
 
 Notes:
 
+- Run the servers with an init (`--init`, or `init: true` as in the compose
+  file). The server is the container's first process and does not reap the
+  orphans of the sessions it hosts, which would stay as zombies.
 - Default **baked** image config (`docker/server.toml`) is **fail-closed** JWT
   placeholders — the process may exit until you mount a real/smoke config.
 - Smoke config lives at `docker/etc-uterm/server.toml` (JWT + worker bearer for

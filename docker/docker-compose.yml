@@ -28,6 +28,8 @@ services:
       context: ..
       dockerfile: docker/Dockerfile.server
     image: provide-uterm-server-python:local
+    # Reaps what the sessions' processes leave behind.
+    init: true
     ports:
       - "27780:27780"
     volumes:
@@ -38,6 +40,8 @@ services:
       context: ..
       dockerfile: docker/Dockerfile.go
     image: provide-uterm-server-go:local
+    # Reaps what the sessions' processes leave behind.
+    init: true
     ports:
       - "27781:27780"
     volumes:
@@ -48,6 +52,8 @@ services:
       context: ..
       dockerfile: docker/Dockerfile.csharp
     image: provide-uterm-server-csharp:local
+    # Reaps what the sessions' processes leave behind.
+    init: true
     ports:
       - "27782:27780"
     volumes:
@@ -58,6 +64,8 @@ services:
       context: ..
       dockerfile: docker/Dockerfile.rust
     image: provide-uterm-server-rust:local
+    # Reaps what the sessions' processes leave behind.
+    init: true
     ports:
       - "27783:27780"
     volumes:
