@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -68,20 +67,13 @@ def _reject_weak_bearer_token(value: str) -> None:
         )
 
 
-# As ``provide.uterm.server.auth.is_public_key_text``, which this module cannot
-# import: deployment validates it before the vendored packages are there.
-_PUBLIC_KEY_TEXT = re.compile(
-    r"----[- ]BEGIN |\A\s*(?:ssh-(?:rsa|dss|ed25519)|ecdsa-sha2-nistp\d+|sk-(?:ssh|ecdsa)-\S+)\s"
-)
-
-
 def _looks_like_asymmetric_key(pem: str | None) -> bool:
-    """Return True if *pem* carries a PEM header or is an OpenSSH public key.
+    """Return True if *pem* is or holds a public key or certificate, headers or not."""
+    # Imported here: deployment validates this module before the vendored
+    # packages can be imported.
+    from provide.uterm.server.public_key_text import is_public_key_text
 
-    A raw HMAC shared secret has neither, so it is not treated as an
-    asymmetric key.
-    """
-    return _PUBLIC_KEY_TEXT.search(pem or "") is not None
+    return is_public_key_text(pem or "")
 
 
 def _reject_jwt_algorithm_confusion(
@@ -258,7 +250,8 @@ class CloudflareConfig:
             issuer=_get("JWT_ISSUER") or None,
             audience=_get("JWT_AUDIENCE") or None,
             algorithms=algorithms or ("RS256",),
-            public_key_pem=_get("JWT_PUBLIC_KEY_PEM") or None,
+            # Whitespace is no key: as an HMAC secret, anybody could guess it.
+            public_key_pem=_get("JWT_PUBLIC_KEY_PEM") if _get("JWT_PUBLIC_KEY_PEM").strip() else None,
             jwks_url=_get("JWT_JWKS_URL") or None,
             clock_skew_seconds=max(0, int(_get("JWT_CLOCK_SKEW_SECONDS", "30"))),
             jwt_roles_claim=_get("JWT_ROLES_CLAIM", "roles") or "roles",

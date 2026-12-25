@@ -463,9 +463,8 @@ class TestValidateAuthConfigMutationKilling:
                 worker_bearer_token="token",
             )
         )
-        # Whitespace is not stripped in models, so this is technically "present"
-        # but let's document the behavior
-        _validate_auth_config(config)  # This will pass (whitespace key is truthy)
+        with pytest.raises(ValueError, match="configure auth"):
+            _validate_auth_config(config)
 
     def test_validate_auth_config_jwt_check_continues_after_header(self) -> None:
         """JWT mode check must continue after header check (not early return)."""

@@ -382,7 +382,35 @@ def test_jwt_config_rejects_hs_combined_with_asymmetric_alg() -> None:
         )
 
 
-@pytest.mark.parametrize("key", ["ssh-rsa AAAA", "\n ssh-ed25519 AAAA", "ecdsa-sha2-nistp256 AAAA", "a\n-----BEGIN X"])
+# The base64 of a P-256 public key, as a PEM has it between its header lines.
+_BARE_KEY = (
+    "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaxfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5"  # pragma: allowlist secret
+    "RdiYwpZP40Li/hp/m47n60p8D54WK84zV2sxXs7LtkBoN79R9Q=="  # pragma: allowlist secret
+)
+
+
+@pytest.mark.parametrize("blank", [" ", "\t\n", " " * 40])
+def test_blank_secrets_are_none(blank: str) -> None:
+    from provide.uterm.cloudflare.config import CloudflareConfig
+
+    token = "test-worker-token-padded-to-32xyz"
+    env = {"JWT_ALGORITHMS": "HS256", "JWT_PUBLIC_KEY_PEM": blank, "WORKER_BEARER_TOKEN": token}
+    assert CloudflareConfig.from_env(env).jwt.public_key_pem is None
+    with pytest.raises(ValueError, match="WORKER_BEARER_TOKEN must be at least"):
+        CloudflareConfig.from_env({**env, "WORKER_BEARER_TOKEN": blank})
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "ssh-rsa AAAA",
+        "\n ssh-ed25519 AAAA",
+        "ecdsa-sha2-nistp256 AAAA",
+        "a\n-----BEGIN X",
+        _BARE_KEY,
+        _BARE_KEY.rstrip("="),
+    ],
+)
 def test_jwt_config_rejects_hs_with_any_public_key_text(key: str) -> None:
     from provide.uterm.cloudflare.config import CloudflareConfig
 
