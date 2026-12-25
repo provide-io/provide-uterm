@@ -267,3 +267,33 @@ def spawn_backend_server() -> Generator[BackendServer, None, None]:
             stop_process(proc)
         # Teardown is best effort; leftovers must not mask the test result.
         shutil.rmtree(run_dir, ignore_errors=True)
+
+
+@contextmanager
+def spawn_rust_proxy(telnet_port: int) -> Generator[str, None, None]:
+    """Yield the address of the page ``uterm proxy`` serves for a telnet host on loopback."""
+    run_dir = Path(tempfile.mkdtemp(prefix="uterm-proxy-"))
+    out_path = run_dir / "stdout"
+    err_path = run_dir / "stderr"
+    proc: subprocess.Popen[bytes] | None = None
+    try:
+        command = [str(RUST_SERVER), "proxy", "127.0.0.1", str(telnet_port), "--bind", "127.0.0.1", "--port", "0"]
+        with out_path.open("wb") as out_fh, err_path.open("wb") as err_fh:
+            proc = subprocess.Popen(
+                [*command, "--frontend-dir", str(FRONTEND_DIR)],
+                cwd=str(REPO_ROOT),
+                env=rust_binary_env(run_dir),
+                stdout=out_fh,
+                stderr=err_fh,
+            )
+        deadline = time.monotonic() + 15.0
+        # It listens before it says so.
+        while (url := announced_url(out_path, "  terminal   ")) is None:
+            if proc.poll() is not None or time.monotonic() > deadline:
+                raise RuntimeError(f"uterm proxy did not start: {err_path.read_bytes()[:2000]!r}")
+            time.sleep(0.05)
+        yield url
+    finally:
+        if proc is not None:
+            stop_process(proc)
+        shutil.rmtree(run_dir, ignore_errors=True)
