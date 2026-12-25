@@ -77,14 +77,15 @@ func TestWorkerFramesCorpus(t *testing.T) {
 				defer stop()
 				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 				defer cancel()
+				viewer := dialBrowser(t, ctx, base+"/ws/browser/w1/term", "ann", "operator")
+				defer func() { _ = viewer.conn.CloseNow() }()
+				viewer.joined(t, ctx)
 				worker, _, err := websocket.Dial(ctx, base+way.path, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
 				defer func() { _ = worker.CloseNow() }()
-				viewer := dialBrowser(t, ctx, base+"/ws/browser/w1/term", "ann", "operator")
-				defer func() { _ = viewer.conn.CloseNow() }()
-				viewer.waitFrame(t, "presence_sync", 5*time.Second)
+				viewer.waitFrame(t, "worker_connected", 5*time.Second)
 				for _, message := range [][]byte{way.frame(row.Payload), way.data(stillHere)} {
 					_ = worker.Write(ctx, way.kind, message) // the second may find the connection closed
 				}
