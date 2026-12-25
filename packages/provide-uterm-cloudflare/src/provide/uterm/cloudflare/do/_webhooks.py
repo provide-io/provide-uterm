@@ -30,7 +30,7 @@ import uuid
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
-from provide.uterm.cloudflare.api._patterns import compile_filter
+from provide.uterm.server._patterns import MAX_SEARCHED_CHARS, compile_bounded
 
 try:
     from provide.uterm.cloudflare.do._webhook_crypto import decrypt_secret, encrypt_secret
@@ -173,7 +173,7 @@ async def fire_webhooks(
         pat = wh.get("pattern")
         if pat and event_type == "snapshot":
             try:
-                if compile_filter(pat, _MAX_PATTERN_CHARS).search(screen) is None:
+                if compile_bounded(pat, _MAX_PATTERN_CHARS).search(screen[:MAX_SEARCHED_CHARS]) is None:
                     continue
             except ValueError as exc:
                 logger.warning("webhook_pattern_not_used webhook=%s reason=%s", wh["webhook_id"], exc)
@@ -237,7 +237,7 @@ async def route_webhooks(
             try:
                 if not isinstance(pattern, str):
                     raise ValueError("not a string")
-                compile_filter(pattern, _MAX_PATTERN_CHARS)
+                compile_bounded(pattern, _MAX_PATTERN_CHARS)
             except ValueError as exc:
                 return json_response({"error": f"invalid pattern: {exc}"}, status=422)
         secret_raw = payload.get("secret") or None

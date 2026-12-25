@@ -13,9 +13,10 @@ from urllib.parse import parse_qs, urlparse
 
 from provide.uterm.api_routes import API_ROUTES, RouteDef, RouteRegistry, RouteScope
 from provide.uterm.cloudflare.api._numbers import int_or
-from provide.uterm.cloudflare.api._patterns import compile_filter
 from provide.uterm.cloudflare.api._redaction_rules import redact
 from provide.uterm.cloudflare.state.registry import is_described
+
+from provide.uterm.server._patterns import MAX_SEARCHED_CHARS, compile_bounded
 
 from ._recording import route_recording
 from ._shared import (
@@ -47,8 +48,6 @@ if TYPE_CHECKING:
 
 # The longest pattern of a watch.
 _MAX_WATCH_PATTERN_CHARS = 200
-# How much of a screen it is looked for in.
-_MAX_WATCHED_CHARS = 8192
 
 SessionHandler = Callable[..., Awaitable[object]]
 SESSION_ROUTE_REGISTRY = RouteRegistry(tuple(route for route in API_ROUTES if route.scope is RouteScope.SESSION))
@@ -116,10 +115,10 @@ async def _events_watch(
     pattern = qs.get("pattern", [None])[0]
     if pattern:
         try:
-            regex = compile_filter(pattern, _MAX_WATCH_PATTERN_CHARS)
+            regex = compile_bounded(pattern, _MAX_WATCH_PATTERN_CHARS)
         except ValueError as exc:
             return json_response({"error": f"invalid pattern: {exc}"}, status=422)
-        events = (event for event in events if regex.search(str(event["data"].get("screen", ""))[:_MAX_WATCHED_CHARS]))
+        events = (event for event in events if regex.search(str(event["data"].get("screen", ""))[:MAX_SEARCHED_CHARS]))
     newest = list(islice(events, max_events))
     return json_response({"events": newest[::-1], "dropped_count": 0, "timed_out": False})
 
