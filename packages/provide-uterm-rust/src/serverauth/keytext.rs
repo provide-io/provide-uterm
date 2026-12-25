@@ -77,16 +77,21 @@ fn from_base64(text: &str) -> Option<Vec<u8>> {
 
 /// The DER elements `data` consists of, as tag and content; none unless they
 /// fill it.
-fn elements(mut data: &[u8]) -> Vec<(u8, &[u8])> {
+fn elements(data: &[u8]) -> Vec<(u8, &[u8])> {
     let mut found = Vec::new();
-    while !data.is_empty() {
-        let Some((tag, content, rest)) = element(data) else {
-            return Vec::new();
+    let mut left = data;
+    // There are fewer elements than bytes, as each has two at least.
+    for _ in data {
+        if left.is_empty() {
+            return found;
+        }
+        let Some((tag, content, rest)) = element(left) else {
+            break;
         };
         found.push((tag, content));
-        data = rest;
+        left = rest;
     }
-    found
+    Vec::new()
 }
 
 /// The first element of `data`, and what follows it.

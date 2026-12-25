@@ -129,11 +129,7 @@ pub fn validate_auth_config(
                  'dev_token' for local development or 'jwt' for production.",
             );
         }
-        "jwt" => {}
-        _ => warn(&format!(
-            "auth_mode={}: only a valid API key authenticates a request",
-            str_repr(&mode)
-        )),
+        _ => {}
     }
     if is_blank(config.auth.worker_bearer_token.as_ref()) {
         return refuse(
@@ -145,7 +141,11 @@ pub fn validate_auth_config(
         validate_secrets(config, &mode)?;
     }
     if mode == "jwt" {
-        validate_jwt(config)?;
+        validate_jwt(&config.auth)?;
+    }
+    // As in the reference the server starts all the same: API keys go on working.
+    if let Some(reason) = why_no_token_works(&mode, &config.auth) {
+        warn(&format!("every token will be refused: {reason}"));
     }
     Ok(())
 }
@@ -277,9 +277,8 @@ fn validate_secrets(config: &UtermServerConfig, mode: &str) -> Result<(), Startu
     Ok(())
 }
 
-fn validate_jwt(config: &UtermServerConfig) -> Result<(), StartupError> {
+fn validate_jwt(auth: &AuthConfig) -> Result<(), StartupError> {
     const ALGORITHMS: &str = "auth.jwt_algorithms";
-    let auth = &config.auth;
     if auth.jwt_algorithms.is_empty() {
         return refuse(
             ALGORITHMS,
@@ -291,10 +290,7 @@ fn validate_jwt(config: &UtermServerConfig) -> Result<(), StartupError> {
         return refuse(ALGORITHMS, "'none' is not permitted in auth.jwt_algorithms");
     }
     let key = text(auth.jwt_public_key_pem.as_ref());
-    let has_jwks = auth
-        .jwt_jwks_url
-        .as_ref()
-        .is_some_and(|url| !url.is_empty());
+    let has_jwks = has_jwks(auth);
     if is_blank(auth.jwt_public_key_pem.as_ref()) && !has_jwks {
         return refuse(
             "auth.jwt_public_key_pem",
@@ -303,9 +299,8 @@ fn validate_jwt(config: &UtermServerConfig) -> Result<(), StartupError> {
     }
     // Accepting a shared secret and a public key at once lets anyone sign with
     // the public key as if it were the secret.
-    let is_hmac = |name: &String| HMAC_ALGORITHMS.contains(&strip(name).to_uppercase().as_str());
-    let hmac = auth.jwt_algorithms.iter().any(is_hmac);
-    let asymmetric = !auth.jwt_algorithms.iter().all(is_hmac);
+    let hmac = auth.jwt_algorithms.iter().any(|name| is_hmac(name));
+    let asymmetric = !auth.jwt_algorithms.iter().all(|name| is_hmac(name));
     if hmac && (asymmetric || is_public_key_text(key) || has_jwks) {
         return refuse(
             ALGORITHMS,
@@ -315,28 +310,38 @@ fn validate_jwt(config: &UtermServerConfig) -> Result<(), StartupError> {
              asymmetric algorithms.",
         );
     }
-    // As in the reference the server starts all the same: API keys go on working.
-    if let Some(reason) = why_no_token_works(auth, key, hmac, has_jwks) {
-        warn(&format!("every token will be refused: {reason}"));
-    }
     Ok(())
 }
 
-/// What will have tokens refused, whoever signed them.
-pub(super) fn why_no_token_works(
-    auth: &AuthConfig,
-    key: &str,
-    hmac: bool,
-    has_jwks: bool,
-) -> Option<String> {
+fn is_hmac(name: &str) -> bool {
+    HMAC_ALGORITHMS.contains(&strip(name).to_uppercase().as_str())
+}
+
+fn has_jwks(auth: &AuthConfig) -> bool {
+    auth.jwt_jwks_url
+        .as_ref()
+        .is_some_and(|url| !url.is_empty())
+}
+
+/// What will have tokens refused, whoever signed them. In `header` mode that is
+/// as it should be.
+pub(super) fn why_no_token_works(mode: &str, auth: &AuthConfig) -> Option<String> {
+    if mode == "header" {
+        return None;
+    }
+    if mode != "jwt" {
+        let mode = str_repr(mode);
+        return Some(format!("auth.mode={mode} takes API keys only"));
+    }
     let mut names = auth.jwt_algorithms.iter();
     if !names.any(|name| jsonwebtoken::Algorithm::from_str(name).is_ok()) {
         return Some("auth.jwt_algorithms names no supported algorithm".to_owned());
     }
-    if has_jwks {
+    if has_jwks(auth) {
         return None;
     }
-    match JwtVerifier::from_key_text(key) {
+    let hmac = auth.jwt_algorithms.iter().any(|name| is_hmac(name));
+    match JwtVerifier::from_key_text(text(auth.jwt_public_key_pem.as_ref())) {
         Ok(key) if key.is_shared_secret() == hmac => None,
         Ok(_) => Some(
             "auth.jwt_public_key_pem is no public key for the algorithms in auth.jwt_algorithms"

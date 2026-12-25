@@ -323,23 +323,40 @@ fn refusals_say_what_is_wrong() {
 #[test]
 fn a_key_that_checks_nothing_is_reported() {
     const PEM: &str = "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAGb9ECWmEzf6FQbrBZ9w7lshQhqowtrbLDFw4rXAxZuE=\n-----END PUBLIC KEY-----";
-    for (algorithm, key, jwks, reason) in [
-        ("HS256", "short", false, None),
-        ("EdDSA", PEM, false, None),
-        ("RS256", KEY, true, None),
-        ("hs256", KEY, false, Some("names no supported algorithm")),
-        ("RS256", KEY, false, Some("is no public key")),
-        ("RS256", "-----BEGIN X", false, Some("Could not parse")),
+    let jwks = Some("https://idp.example/keys");
+    for (mode, algorithm, key, jwks, reason) in [
+        ("jwt", "HS256", "short", None, None),
+        ("jwt", "EdDSA", PEM, None, None),
+        ("jwt", "RS256", KEY, jwks, None),
+        ("header", "hs256", KEY, None, None),
+        ("api_key", "HS256", KEY, None, Some("'api_key' takes API")),
+        (
+            "jwt",
+            "hs256",
+            KEY,
+            None,
+            Some("names no supported algorithm"),
+        ),
+        ("jwt", "RS256", KEY, None, Some("is no public key")),
+        ("jwt", "RS256", KEY, Some(""), Some("is no public key")),
+        (
+            "jwt",
+            "RS256",
+            "-----BEGIN X",
+            None,
+            Some("Could not parse"),
+        ),
     ] {
         let mut config = config("jwt", "127.0.0.1");
         config.auth.jwt_algorithms = vec![algorithm.to_owned()];
-        let hmac = algorithm.eq_ignore_ascii_case("hs256");
-        let said = validate::why_no_token_works(&config.auth, key, hmac, jwks);
+        config.auth.jwt_public_key_pem = Some(Secret::from(key));
+        config.auth.jwt_jwks_url = jwks.map(str::to_owned);
+        let said = validate::why_no_token_works(mode, &config.auth);
         let fits = match (&said, reason) {
             (Some(said), Some(reason)) => said.contains(reason),
             (said, reason) => said.is_none() && reason.is_none(),
         };
-        assert!(fits, "{algorithm} {key}: {said:?}");
+        assert!(fits, "{mode} {algorithm} {key}: {said:?}");
     }
 }
 
