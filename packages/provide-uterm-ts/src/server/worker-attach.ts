@@ -36,18 +36,11 @@
 import { WorkerLink, type WorkerLinkTarget } from "../bridge/index.ts";
 import type { SessionConnector, WorkerMessage } from "../connectors/index.ts";
 import { ControlFrameDecoder } from "../control-channel/index.ts";
-import { makeSnapshotFrame } from "../frames/index.ts";
-import { type InputMode, safeFloat, type WorkerSocket } from "../hub/index.ts";
-import { safeInt } from "../pycompat/index.ts";
+import type { InputMode, WorkerSocket } from "../hub/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import type { SessionHub } from "./session-hub.ts";
 import type { SessionRecording } from "./session-recording.ts";
-
-/** Columns assumed when a connector's snapshot says nothing usable. */
-const DEFAULT_COLS = 80;
-
-/** Rows assumed when a connector's snapshot says nothing usable. */
-const DEFAULT_ROWS = 25;
+import { acceptWorkerFrame, acceptWorkerOutput } from "./worker-inbound.ts";
 
 /**
  * How long to wait after a poll that found nothing, in milliseconds.
@@ -157,56 +150,6 @@ export interface AttachOptions {
 }
 
 /**
- * Build the wire frame for a worker's snapshot message.
- *
- * The reference builds it in `websockets_worker._build_worker_frame` on the
- * way *in*, not in the connector on the way out — which is why `raw_tail` is
- * on every stored snapshot even though no connector sets it, and why a
- * connector that sent nonsense for `cols` gets a usable number rather than
- * poisoning every client that renders the screen.
- */
-/**
- * Coerce to an integer but preserve absence as `null`.
- *
- * Ports `_opt_int` from websockets_worker.py, and deliberately NOT `safeInt`,
- * which substitutes a default: a worker predating the ingest counters has to
- * stay distinguishable from one reporting a genuine zero. Collapsing the two
- * would make "nothing was ever read" and "this build cannot tell you" the same
- * value — the exact ambiguity these counters exist to remove.
- *
- * Non-integers are rejected rather than rounded, matching the reference's
- * `isinstance(value, int)`. Booleans fall out for free here: `typeof true` is
- * `"boolean"`, where Python needed an explicit `not isinstance(value, bool)`
- * because bool subclasses int.
- */
-function optionalInt(value: unknown): number | null {
-  return typeof value === "number" && Number.isInteger(value) ? value : null;
-}
-
-export function workerSnapshotFrame(message: WorkerMessage, now: number): Record<string, unknown> {
-  return makeSnapshotFrame({
-    screen: String(message.screen ?? ""),
-    cursor: (message.cursor ?? { x: 0, y: 0 }) as Record<string, number>,
-    cols: safeInt(message.cols, DEFAULT_COLS, { minVal: 1 }),
-    rows: safeInt(message.rows, DEFAULT_ROWS, { minVal: 1 }),
-    screenHash: String(message.screen_hash ?? ""),
-    cursorAtEnd: Boolean(message.cursor_at_end ?? true),
-    hasTrailingSpace: Boolean(message.has_trailing_space ?? false),
-    promptDetected: (message.prompt_detected ?? null) as Record<string, unknown> | null,
-    rawTail: (message.raw_tail ?? null) as string | null,
-    // Forwarded from the worker, never synthesised: these count what the
-    // worker's own reader loop ingested before any emulator work, so only it
-    // can know them. The reference forwards them the same way
-    // (`_opt_int(msg.get("chunks_read"))` in websockets_worker.py). A worker
-    // predating the counters omits both and they stay null, which reads as
-    // "unknown" rather than as a wrong zero.
-    chunksRead: optionalInt(message.chunks_read),
-    bytesRead: optionalInt(message.bytes_read),
-    ts: safeFloat(message.ts, now),
-  }) as unknown as Record<string, unknown>;
-}
-
-/**
  * Attach `connector` to `hub` as the worker for `sessionId`.
  *
  * @param mode The input mode the session is configured in. Sent as the
@@ -232,9 +175,7 @@ export async function attachConnector(
   /**
    * Hand everything a connector produced to the hub, then to the recording.
    *
-   * A snapshot is recorded and logged; anything else is only broadcast. The
-   * reference's `_dispatch_worker_frame`, with its ordering: stored before it
-   * is announced, so nothing can observe the event without the screen.
+   * Through the same door as a worker that connected over a socket.
    *
    * Each message is logged after it is broadcast, as the reference's
    * `_send_outbound_frame` logs a frame after its socket write. A recording
@@ -244,15 +185,14 @@ export async function attachConnector(
    */
   async function inbound(messages: readonly WorkerMessage[]): Promise<void> {
     for (const message of messages) {
-      if (String(message.type ?? "") !== "snapshot") {
-        await hub.router.broadcast(sessionId, message);
+      const source = { hub, workerId: sessionId, socket, now: now() };
+      if (message.type === "term") {
+        await acceptWorkerOutput(source, String(message.data));
       } else {
-        lastSnapshot = message;
-        const frame = workerSnapshotFrame(message, now());
-        const committed = await hub.commitSnapshotEvent(sessionId, frame, socket);
-        if (committed !== undefined) {
-          await hub.router.broadcast(sessionId, committed, socket, Number(committed.event_seq));
+        if (message.type === "snapshot") {
+          lastSnapshot = message;
         }
+        await acceptWorkerFrame(source, message);
       }
       // The worker's message, not the hub's frame.
       await record(() => recording?.logOutbound(message));

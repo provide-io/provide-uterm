@@ -41,7 +41,6 @@ import {
   ConnectionManager,
   clampLease,
   encodeWorkerFrame,
-  extractPromptId,
   HijackLeaseManager,
   type HijackSession,
   InMemoryApprovalStore,
@@ -49,7 +48,6 @@ import {
   MessageRouter,
   PollingCoordinator,
   PresenceManager,
-  redactFrameFields,
   StateStore,
   type StoredApprovalRequest,
   WorkerRegistry,
@@ -57,15 +55,12 @@ import {
   type WorkerTermState,
 } from "../hub/index.ts";
 import { RateLimiter } from "../ratelimit/index.ts";
-import { defaultRedactionRules } from "../redaction/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
+import { EventLog, type StoredEvent } from "./event-log.ts";
 import type { InputPolicyGate } from "./input-policy.ts";
 
-/** What is taken out of a screen before the event log keeps it. */
-const STORED_EVENT_RULES = defaultRedactionRules();
-
-/** Longest dashboard lease this hub hands out, in seconds. */
-export const SESSION_HUB_DASHBOARD_LEASE_S = 30;
+/** How long a dashboard holds a worker without a sign of life, in seconds — the reference's bound. */
+export const SESSION_HUB_DASHBOARD_LEASE_S = 45;
 
 /** How many distinct workers this hub will hold — the reference's bound. */
 export const SESSION_HUB_MAX_WORKERS = 10000;
@@ -191,6 +186,8 @@ export class SessionHub {
   readonly maxBufferChars = SESSION_HUB_MAX_BUFFER_CHARS;
   /** Who decides whether what is typed through a lease reaches the worker. */
   readonly inputPolicy: InputPolicyGate | undefined;
+  /** The events kept per worker, and whoever watches them. */
+  readonly events: EventLog;
   /** The commands that wait for somebody to approve them. */
   readonly approvals: InMemoryApprovalStore;
   readonly #now: () => number;
@@ -204,6 +201,7 @@ export class SessionHub {
     this.#wallNow = wallNow;
     this.#sleep = options.sleep ?? realSleep;
     this.inputPolicy = options.inputPolicy;
+    this.events = new EventLog(this.registry, wallNow);
     this.approvals = new InMemoryApprovalStore({ now: wallNow });
     this.approvals.onExpired = (request) => this.#settleApproval(request, "timeout", "expired");
 
@@ -420,42 +418,12 @@ export class SessionHub {
     await this.appendEvent(workerId, "approval_resolved", told);
   }
 
-  /**
-   * Append one event to a worker's log, and return it.
-   *
-   * A worker that has gone still gets an event *object* back, with sequence
-   * zero and nothing stored. The reference does the same: the caller is
-   * usually mid-teardown and has no better answer to give, and raising here
-   * would turn a disconnect into an error on a path that was tidying up.
-   */
-  async appendEvent(
-    workerId: string,
-    eventType: string,
-    data: Record<string, unknown> = {},
-  ): Promise<Record<string, unknown>> {
-    const state = this.registry.get(workerId);
-    if (state === undefined) {
-      return { seq: 0, ts: this.#wallNow(), type: eventType, data };
-    }
-    state.eventSeq += 1;
-    const event = { seq: state.eventSeq, ts: this.#wallNow(), type: eventType, data };
-    state.events.push(event);
-    // The oldest retained sequence, re-read rather than counted: the log drops
-    // its front when it overflows, and a counter would not know that happened.
-    state.minEventSeq = Number((state.events.at(0) as Record<string, unknown>).seq);
-    return event;
+  /** Append one event to a worker's log, redacted, and return it. */
+  async appendEvent(workerId: string, eventType: string, data: Record<string, unknown> = {}): Promise<StoredEvent> {
+    return this.events.append(workerId, eventType, data);
   }
 
-  /**
-   * Store one snapshot and its public ring event under the same sequence.
-   *
-   * All state mutation is synchronous: there is no await between allocating
-   * the sequence and publishing the paired copies. The event holds the whole
-   * snapshot and the id of its prompt, with credentials the default rules know
-   * redacted before it is stored; the stored and returned frames stay as the
-   * worker sent them. Each boundary owns its value so a caller cannot mutate
-   * current state through its input or the returned broadcast frame.
-   */
+  /** Store one snapshot and its event under one sequence. See {@link EventLog.commitSnapshot}. */
   commitSnapshotEvent(workerId: string, snapshot: Record<string, unknown>): Promise<Record<string, unknown>>;
   commitSnapshotEvent(
     workerId: string,
@@ -467,32 +435,7 @@ export class SessionHub {
     snapshot: Record<string, unknown>,
     expectedWorker?: WorkerSocket,
   ): Promise<Record<string, unknown> | undefined> {
-    const rawSnapshot = structuredClone(snapshot);
-    const state = this.registry.get(workerId);
-    if (expectedWorker !== undefined && state?.workerWs !== expectedWorker) {
-      return undefined;
-    }
-    if (state === undefined) {
-      return { ...rawSnapshot, event_seq: 0 };
-    }
-
-    state.eventSeq += 1;
-    const eventSeq = state.eventSeq;
-    const committed = { ...rawSnapshot, event_seq: eventSeq };
-    const event = {
-      seq: eventSeq,
-      ts: this.#wallNow(),
-      type: "snapshot",
-      data: {
-        ...redactFrameFields({ ...rawSnapshot, type: "snapshot" }, STORED_EVENT_RULES),
-        prompt_id: extractPromptId(rawSnapshot) ?? null,
-        event_seq: eventSeq,
-      },
-    };
-    state.lastSnapshot = structuredClone(committed);
-    state.events.push(event);
-    state.minEventSeq = Number((state.events.at(0) as Record<string, unknown>).seq);
-    return structuredClone(committed);
+    return this.events.commitSnapshot(workerId, snapshot, expectedWorker);
   }
 
   /** Store the most recent screen a worker sent. */
@@ -503,9 +446,9 @@ export class SessionHub {
     }
   }
 
-  /** The most recent screen a worker sent, or nothing when it never sent one. */
+  /** A copy of the most recent screen a worker sent, or nothing when it never sent one. */
   async getLastSnapshot(workerId: string): Promise<Record<string, unknown> | undefined> {
-    return this.registry.get(workerId)?.lastSnapshot;
+    return structuredClone(this.registry.get(workerId)?.lastSnapshot);
   }
 
   /**

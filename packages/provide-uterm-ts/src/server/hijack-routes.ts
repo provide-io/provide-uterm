@@ -81,6 +81,7 @@
 
 import { extractPromptId, type HijackSession, type InputMode } from "../hub/index.ts";
 import { type AuthorizableSession, canMutateSession, canReadSession, isAdmin, isOwner } from "./authorization.ts";
+import { typedKeys } from "./event-log.ts";
 import type { InputPolicyContext } from "./input-policy.ts";
 import { admitRestInput, INVALID_LEASE_ERROR } from "./rest-input.ts";
 import type { SessionHub } from "./session-hub.ts";
@@ -678,7 +679,7 @@ async function send(
   if (refusedBy !== undefined) {
     return refusedBy === "no_worker" ? leaseError(409, NO_WORKER_ERROR) : leaseError(404, INVALID_LEASE_ERROR);
   }
-  await hub.appendEvent(workerId, "hijack_send", { hijack_id: hijackId, keys: keys.slice(0, 120) });
+  await hub.appendEvent(workerId, "hijack_send", { hijack_id: hijackId, keys: typedKeys(keys) });
   return Response.json({
     ok: true,
     worker_id: workerId,
