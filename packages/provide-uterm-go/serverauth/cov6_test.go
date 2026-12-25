@@ -7,7 +7,6 @@ package serverauth
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
@@ -19,6 +18,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	jwt "github.com/golang-jwt/jwt/v5"
 
@@ -95,37 +95,8 @@ func jwksServer(t *testing.T, key *rsa.PublicKey) *httptest.Server {
 	return srv
 }
 
-func TestResolveJWKSKeyEvictsWhenCacheFull(t *testing.T) {
-	resetJWKSCache()
-	t.Cleanup(resetJWKSCache)
-	origMax := jwksCacheMax
-	jwksCacheMax = 1
-	t.Cleanup(func() { jwksCacheMax = origMax })
-	jwksCacheMu.Lock()
-	jwksCache["https://stale.example/jwks"] = map[string]any{"old": "key"}
-	jwksCacheMu.Unlock()
-
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
-	srv := jwksServer(t, &key.PublicKey)
-	got, err := resolveJWKSKey(srv.URL, &jwt.Token{Header: map[string]any{"kid": "k1"}})
-	if err != nil {
-		t.Fatalf("resolveJWKSKey: %v", err)
-	}
-	if pub, ok := got.(*rsa.PublicKey); !ok || pub.N.Cmp(key.N) != 0 {
-		t.Fatalf("resolved key mismatch: %T", got)
-	}
-	jwksCacheMu.Lock()
-	defer jwksCacheMu.Unlock()
-	if len(jwksCache) != 1 || jwksCache["https://stale.example/jwks"] != nil || jwksCache[srv.URL] == nil {
-		t.Fatalf("cache after eviction = %v", jwksCache)
-	}
-}
-
 func TestFetchJWKSInvalidURL(t *testing.T) {
-	if _, err := fetchJWKS("http://example.com/\x7f"); err == nil {
+	if _, err := newKeySet("http://example.com/\x7f", nil, time.Now).fetch(context.Background()); err == nil {
 		t.Fatal("expected request-construction error")
 	}
 }
@@ -134,14 +105,14 @@ func TestFetchJWKSTransportError(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	url := srv.URL
 	srv.Close() // nothing listens any more
-	if _, err := fetchJWKS(url); err == nil {
+	if _, err := newKeySet(url, nil, time.Now).fetch(context.Background()); err == nil {
 		t.Fatal("expected transport error against closed server")
 	}
 }
 
 func TestFetchJWKSTruncatedBody(t *testing.T) {
 	srv := truncatedBodyServer(t)
-	if _, err := fetchJWKS(srv.URL); err == nil || !strings.Contains(err.Error(), "EOF") {
+	if _, err := newKeySet(srv.URL, nil, time.Now).fetch(context.Background()); err == nil || !strings.Contains(err.Error(), "EOF") {
 		t.Fatalf("fetchJWKS err = %v; want unexpected EOF", err)
 	}
 }
@@ -151,7 +122,7 @@ func TestFetchJWKSBadRSAKey(t *testing.T) {
 		_, _ = w.Write([]byte(`{"keys":[{"kty":"RSA","kid":"a","n":"!!!","e":"AQAB"}]}`))
 	}))
 	t.Cleanup(srv.Close)
-	if keys, err := fetchJWKS(srv.URL); err == nil || keys != nil {
+	if keys, err := newKeySet(srv.URL, nil, time.Now).fetch(context.Background()); err == nil || keys != nil {
 		t.Fatalf("fetchJWKS = %v, %v; want decode error", keys, err)
 	}
 }

@@ -62,7 +62,7 @@ func TestSortedCopySwaps(t *testing.T) {
 func TestHeaderTrustedProxyLogsSortedList(t *testing.T) {
 	cfg := headerAuthConfig()
 	cfg.TrustedProxyIPs = []string{"z-host", "a-host"} // unsorted → exercises sortedCopy in the warn path
-	idp := NewLocalIdentityProvider(cfg, nil)
+	idp := NewLocalIdentityProvider(cfg, nil, nil)
 	p, err := idp.Authenticate(context.Background(), &Request{
 		Headers:  map[string]string{"x-uterm-principal": "x", "x-uterm-role": "admin"},
 		SourceIP: "untrusted",

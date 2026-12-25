@@ -100,7 +100,7 @@ func TestAPIKeyTenantResolutionFailsClosed(t *testing.T) {
 
 	// A legacy flat-Create key carries no tenant → rejected (fail closed).
 	rawNoTenant, _ := store.Create("legacy", NewSet("admin"), nil)
-	idp := NewLocalIdentityProvider(cfg, store)
+	idp := NewLocalIdentityProvider(cfg, store, nil)
 	if p := idp.PrincipalFromAPIKey(&Request{Headers: map[string]string{"x-api-key": rawNoTenant}}); p != nil {
 		t.Fatalf("tenant-less key resolved a principal: %+v", p)
 	}
@@ -120,7 +120,7 @@ func TestHeaderTenantResolution(t *testing.T) {
 	cfg := headerAuthConfig()
 	cfg.TenantHeader = "x-uterm-tenant"
 	cfg.TenantCookie = "uterm_tenant"
-	idp := NewLocalIdentityProvider(cfg, nil)
+	idp := NewLocalIdentityProvider(cfg, nil, nil)
 
 	// Valid tenant header.
 	p := idp.PrincipalFromHeaderAuth(&Request{Headers: map[string]string{
@@ -169,7 +169,7 @@ func makeTenantToken(t *testing.T, sub, tenant string) string {
 }
 
 func TestJWTTenantResolution(t *testing.T) {
-	idp := NewLocalIdentityProvider(tenantJWTConfig(), nil)
+	idp := NewLocalIdentityProvider(tenantJWTConfig(), nil, nil)
 
 	p, err := idp.PrincipalFromJWTToken(makeTenantToken(t, "alice", "acme"))
 	if err != nil {
@@ -201,7 +201,7 @@ func TestDevIDPTenantClaim(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SetupDevIDP: %v", err)
 	}
-	idp := NewLocalIdentityProvider(&a, nil)
+	idp := NewLocalIdentityProvider(&a, nil, nil)
 	p, err := idp.PrincipalFromJWTToken(token)
 	if err != nil {
 		t.Fatalf("validate dev token: %v", err)

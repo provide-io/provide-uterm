@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func serving(t *testing.T, body string) string {
@@ -39,7 +40,7 @@ func TestJWKSPassesOverAKeyWithAnUnusableExponent(t *testing.T) {
 		"nine bytes":       {1, 0, 0, 0, 0, 0, 0, 0, 1},
 		"a thousand bytes": []byte(strings.Repeat("\x01", 1000)),
 	} {
-		keys, err := fetchJWKS(serving(t, `{"keys":[`+key("bad", exponent)+`,`+key("good", []byte{1, 0, 1})+`]}`))
+		keys, err := newKeySet(serving(t, `{"keys":[`+key("bad", exponent)+`,`+key("good", []byte{1, 0, 1})+`]}`), nil, time.Now).fetch(context.Background())
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 			continue
@@ -48,7 +49,7 @@ func TestJWKSPassesOverAKeyWithAnUnusableExponent(t *testing.T) {
 			t.Errorf("%s: keys %v", name, keys)
 		}
 	}
-	keys, err := fetchJWKS(serving(t, `{"keys":[`+key("padded", []byte{0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1})+`]}`))
+	keys, err := newKeySet(serving(t, `{"keys":[`+key("padded", []byte{0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1})+`]}`), nil, time.Now).fetch(context.Background())
 	if err != nil || keys["padded"].(*rsa.PublicKey).E != 65537 {
 		t.Errorf("leading zeros: %v, %v", keys, err)
 	}
@@ -62,7 +63,7 @@ func TestAuthResponsesAreBounded(t *testing.T) {
 	}{{maxResponseBytes, false}, {maxResponseBytes + 1, true}} {
 		pad := func(document string) string { return document + strings.Repeat(" ", c.size-len(document)) }
 
-		_, err := fetchJWKS(serving(t, pad(`{"keys":[{"kty":"RSA","kid":"a","n":"wQID","e":"AQAB"}]}`)))
+		_, err := newKeySet(serving(t, pad(`{"keys":[{"kty":"RSA","kid":"a","n":"wQID","e":"AQAB"}]}`)), nil, time.Now).fetch(context.Background())
 		if (err != nil) != c.refused {
 			t.Errorf("a key set of %d bytes: %v", c.size, err)
 		}

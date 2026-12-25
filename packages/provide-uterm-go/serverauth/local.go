@@ -17,6 +17,7 @@ import (
 	jwt "github.com/golang-jwt/jwt/v5"
 	ptel "github.com/provide-io/provide-telemetry/go"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -35,16 +36,23 @@ type LocalIdentityProvider struct {
 	logger      *slog.Logger
 	// now is the clock tokens are dated by.
 	now func() time.Time
+	// published are the keys at auth.jwt_jwks_url, nil without one.
+	published *keySet
 }
 
 // NewLocalIdentityProvider builds a provider over auth and an optional key store.
-func NewLocalIdentityProvider(auth *serverconfig.AuthConfig, store *ApiKeyStore) *LocalIdentityProvider {
-	return &LocalIdentityProvider{
+// guard rules on where the key set is fetched from; nil is one with the defaults.
+func NewLocalIdentityProvider(auth *serverconfig.AuthConfig, store *ApiKeyStore, guard *egress.Guard) *LocalIdentityProvider {
+	p := &LocalIdentityProvider{
 		Auth:        auth,
 		APIKeyStore: store,
 		logger:      ptel.GetLogger(context.Background(), "provide.uterm.server.auth"),
 		now:         time.Now,
 	}
+	if url := value(auth.JWTJWKSURL); strings.TrimSpace(url) != "" {
+		p.published = newKeySet(url, guard, func() time.Time { return p.now() })
+	}
+	return p
 }
 
 // Authenticate ports resolve_principal_sync: API-key auth takes precedence,
@@ -259,8 +267,9 @@ func adminSessionScopeFromClaims(claims jwt.MapClaims) (*string, error) {
 // jwtKeyFunc ports _resolve_jwt_key: JWKS URL takes precedence, else the
 // configured key, which must be of the kind that the token's algorithm is for.
 func (p *LocalIdentityProvider) jwtKeyFunc(token *jwt.Token) (any, error) {
-	if p.Auth.JWTJWKSURL != nil && strings.TrimSpace(*p.Auth.JWTJWKSURL) != "" {
-		return resolveJWKSKey(*p.Auth.JWTJWKSURL, token)
+	if p.published != nil {
+		kid, _ := token.Header["kid"].(string)
+		return p.published.key(context.Background(), kid)
 	}
 	if !isBlank(p.Auth.JWTPublicKeyPEM) {
 		if strings.HasPrefix(token.Method.Alg(), "HS") {

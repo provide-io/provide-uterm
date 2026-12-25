@@ -66,7 +66,7 @@ func buildAuthenticator(
 		return wh, devToken, nil
 	}
 
-	return serverauth.NewLocalIdentityProvider(&cfg.Auth, apiKeys), devToken, nil
+	return serverauth.NewLocalIdentityProvider(&cfg.Auth, apiKeys, guard.Guard), devToken, nil
 }
 
 // webhookForwardHeaders mirrors build_identity_provider's forward-header set:

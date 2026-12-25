@@ -18,7 +18,7 @@ import (
 )
 
 func TestJWTEmptySubjectRejected(t *testing.T) {
-	idp := NewLocalIdentityProvider(jwtAuthConfig(), nil)
+	idp := NewLocalIdentityProvider(jwtAuthConfig(), nil, nil)
 	now := time.Now().Unix()
 	tok, _ := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
 		"sub": "", "iss": "provide-uterm", "aud": "provide-uterm-server", "exp": now + 600,
@@ -31,7 +31,7 @@ func TestJWTEmptySubjectRejected(t *testing.T) {
 func TestJWTNegativeSkewClamped(t *testing.T) {
 	cfg := jwtAuthConfig()
 	cfg.ClockSkewSeconds = -5 // clamped to 0
-	idp := NewLocalIdentityProvider(cfg, nil)
+	idp := NewLocalIdentityProvider(cfg, nil, nil)
 	if _, err := idp.PrincipalFromJWTToken(makeToken(t, "u", []string{"admin"}, 600)); err != nil {
 		t.Errorf("negative skew broke validation: %v", err)
 	}

@@ -77,7 +77,7 @@ func TestEdDSA(t *testing.T) {
 		} {
 			auth := jwtAuthConfig()
 			auth.JWTPublicKeyPEM, auth.JWTAlgorithms = &text, row.algorithms
-			if _, err := NewLocalIdentityProvider(auth, nil).PrincipalFromJWTToken(row.token); (err == nil) != row.accepted {
+			if _, err := NewLocalIdentityProvider(auth, nil, nil).PrincipalFromJWTToken(row.token); (err == nil) != row.accepted {
 				t.Errorf("%s, %v: %v, want accepted %t", form, row.algorithms, err, row.accepted)
 			}
 		}
@@ -118,12 +118,10 @@ func TestAKeySetOfEveryKind(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"keys": keys})
 	}))
 	t.Cleanup(server.Close)
-	resetJWKSCache()
-	t.Cleanup(resetJWKSCache)
 	auth := jwtAuthConfig()
 	auth.JWTJWKSURL, auth.JWTAlgorithms = &server.URL, []string{"EdDSA", "ES256", "ES384", "ES512", "RS256"}
 	for name, token := range tokens {
-		_, err := NewLocalIdentityProvider(auth, nil).PrincipalFromJWTToken(token)
+		_, err := NewLocalIdentityProvider(auth, nil, nil).PrincipalFromJWTToken(token)
 		if wanted := len(name) <= 5; (err == nil) != wanted {
 			t.Errorf("%s: %v, want accepted %t", name, err, wanted)
 		}

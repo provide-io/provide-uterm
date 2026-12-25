@@ -20,7 +20,6 @@ import (
 )
 
 func TestJWKSWrongKidRejected(t *testing.T) {
-	resetJWKSCache()
 	key, _ := rsa.GenerateKey(rand.Reader, 2048)
 	n := base64.RawURLEncoding.EncodeToString(key.N.Bytes())
 	e := base64.RawURLEncoding.EncodeToString(big.NewInt(int64(key.E)).Bytes())
@@ -36,14 +35,13 @@ func TestJWKSWrongKidRejected(t *testing.T) {
 	idp := NewLocalIdentityProvider(&serverconfig.AuthConfig{
 		Mode: "jwt", JWTJWKSURL: &url, JWTAlgorithms: []string{"RS256"},
 		JWTIssuer: "provide-uterm", JWTAudience: "provide-uterm-server", ClockSkewSeconds: 15,
-	}, nil)
+	}, nil, nil)
 	if _, err := idp.PrincipalFromJWTToken(signRS256(t, key, "unknown-kid")); err == nil {
 		t.Error("unknown kid accepted against multi-key JWKS")
 	}
 }
 
 func TestJWKSMalformedJSON(t *testing.T) {
-	resetJWKSCache()
 	key, _ := rsa.GenerateKey(rand.Reader, 2048)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte("{not json"))
@@ -53,7 +51,7 @@ func TestJWKSMalformedJSON(t *testing.T) {
 	idp := NewLocalIdentityProvider(&serverconfig.AuthConfig{
 		Mode: "jwt", JWTJWKSURL: &url, JWTAlgorithms: []string{"RS256"},
 		JWTIssuer: "provide-uterm", JWTAudience: "provide-uterm-server", ClockSkewSeconds: 15,
-	}, nil)
+	}, nil, nil)
 	if _, err := idp.PrincipalFromJWTToken(signRS256(t, key, "k")); err == nil {
 		t.Error("malformed JWKS accepted")
 	}

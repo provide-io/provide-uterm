@@ -111,7 +111,7 @@ func TestAPublicKeyIsNoHMACSecret(t *testing.T) {
 			auth := jwtAuthConfig()
 			auth.JWTPublicKeyPEM, auth.JWTAlgorithms = &text, algorithms
 			for _, method := range methods {
-				if p, err := NewLocalIdentityProvider(auth, nil).PrincipalFromJWTToken(forge(t, method, text)); err == nil {
+				if p, err := NewLocalIdentityProvider(auth, nil, nil).PrincipalFromJWTToken(forge(t, method, text)); err == nil {
 					t.Errorf("%s, %s, %s: a forged token made %s %v", name, listed, method.Alg(), p.SubjectID, p.Roles.Sorted())
 				}
 			}
@@ -127,7 +127,7 @@ func TestGenuineKeysStillVerify(t *testing.T) {
 		for _, method := range []jwt.SigningMethod{jwt.SigningMethodHS256, jwt.SigningMethodHS384, jwt.SigningMethodHS512} {
 			auth := jwtAuthConfig()
 			auth.JWTPublicKeyPEM, auth.JWTAlgorithms = &secret, []string{"HS256", "HS384", "HS512"}
-			if _, err := NewLocalIdentityProvider(auth, nil).PrincipalFromJWTToken(forge(t, method, secret)); err != nil {
+			if _, err := NewLocalIdentityProvider(auth, nil, nil).PrincipalFromJWTToken(forge(t, method, secret)); err != nil {
 				t.Errorf("%s with %q: %v", method.Alg(), secret, err)
 			}
 		}
@@ -135,7 +135,7 @@ func TestGenuineKeysStillVerify(t *testing.T) {
 	for _, algorithms := range [][]string{{"RS256"}, {"RS256", "HS256"}} {
 		auth := jwtAuthConfig()
 		auth.JWTPublicKeyPEM, auth.JWTAlgorithms = &public, algorithms
-		if _, err := NewLocalIdentityProvider(auth, nil).PrincipalFromJWTToken(signRS256(t, key, "")); err != nil {
+		if _, err := NewLocalIdentityProvider(auth, nil, nil).PrincipalFromJWTToken(signRS256(t, key, "")); err != nil {
 			t.Errorf("RS256, %v: %v", algorithms, err)
 		}
 	}
@@ -193,7 +193,7 @@ func (c keyCase) auth() *serverconfig.AuthConfig {
 
 func (c keyCase) replay(t *testing.T, auth *serverconfig.AuthConfig, now int64) {
 	t.Helper()
-	provider := NewLocalIdentityProvider(auth, nil)
+	provider := NewLocalIdentityProvider(auth, nil, nil)
 	provider.now = func() time.Time { return time.Unix(now, 0) }
 	_, err := provider.PrincipalFromJWTToken(c.Token)
 	if (err == nil) != (c.Outcome == "accepted") {
@@ -245,8 +245,6 @@ func TestJWKSKeyConfusionCorpus(t *testing.T) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"keys": corpus.Keys})
 	}))
 	t.Cleanup(server.Close)
-	resetJWKSCache()
-	t.Cleanup(resetJWKSCache)
 	for _, row := range corpus.Cases {
 		auth := row.auth()
 		auth.JWTJWKSURL = &server.URL
@@ -283,10 +281,10 @@ func TestABlankSecretVerifiesNothing(t *testing.T) {
 	for _, blank := range []string{"", " ", "\t\n", strings.Repeat(" ", 40)} {
 		auth := jwtAuthConfig()
 		auth.JWTPublicKeyPEM = &blank
-		if _, err := NewLocalIdentityProvider(auth, nil).PrincipalFromJWTToken(forge(t, jwt.SigningMethodHS256, blank+" ")); err == nil {
+		if _, err := NewLocalIdentityProvider(auth, nil, nil).PrincipalFromJWTToken(forge(t, jwt.SigningMethodHS256, blank+" ")); err == nil {
 			t.Errorf("%q signs", blank)
 		}
-		if _, err := NewLocalIdentityProvider(auth, nil).PrincipalFromJWTToken(forge(t, jwt.SigningMethodHS256, blank)); err == nil {
+		if _, err := NewLocalIdentityProvider(auth, nil, nil).PrincipalFromJWTToken(forge(t, jwt.SigningMethodHS256, blank)); err == nil {
 			t.Errorf("%q signs", blank)
 		}
 	}
@@ -303,7 +301,7 @@ func TestAnUnknownModeTakesOnlyAnAPIKey(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		idp := NewLocalIdentityProvider(auth, keys)
+		idp := NewLocalIdentityProvider(auth, keys, nil)
 		token := map[string]string{"Authorization": "Bearer " + forge(t, jwt.SigningMethodHS256, testKey)}
 		if p, err := idp.Authenticate(context.Background(), &Request{Headers: token}); err == nil {
 			t.Errorf("mode %q: a token made %s %v", mode, p.SubjectID, p.Roles.Sorted())
