@@ -45,6 +45,7 @@ public sealed class WorkerFrameSocketTests
             using var viewer = await s.BrowserAsync(s.AdminToken, id);
             var state = "";
             while (state != "hijack_state") state = (string)(await FramesAsync(viewer))[^1]["type"]!;
+            await s.Hub.BrowsersStartedAsync();
 
             if (section == "worker")
             {
