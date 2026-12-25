@@ -29,6 +29,10 @@ directory.** A config is read from wherever it lives and a server is started
 from wherever the operator happens to be; resolving against the process would
 put recordings somewhere neither of them chose.
 
+**A value of the wrong type is refused, unless it spells the right one.**
+``field_values`` gives one ``field`` of a ``section`` (of a single ``[[sessions]]``
+table, for ``sessions``) a ``value`` and says what it ``becomes``.
+
 Usage (from the repository root)::
 
     uv run --package provide-uterm-server python \\
@@ -37,16 +41,16 @@ Usage (from the repository root)::
 
 from __future__ import annotations
 
-import datetime
+import datetime as dt
 import json
 from pathlib import Path
 from typing import Any
 
 from provide.uterm.server.config import _deep_merge, config_from_mapping
 
-_DATETIME = datetime.datetime(1979, 5, 27, 7, 32, tzinfo=datetime.UTC)
-_DATE = datetime.date(1979, 5, 27)
-_TIME = datetime.time(7, 32)
+_DATETIME = dt.datetime(1979, 5, 27, 7, 32, tzinfo=dt.UTC)
+_DATE = dt.date(1979, 5, 27)
+_TIME = dt.time(7, 32)
 
 OUT = Path(__file__).with_name("configloader_golden.json")
 
@@ -118,6 +122,74 @@ MAPPING_CASES: list[tuple[str, dict[str, Any]]] = [
     ("sessions as a string", {"sessions": "nope"}),
 ]
 
+# (section, field): what it is given. A section named ``sessions`` is a list of
+# one table. Text that spells the right type is as good as the type; anything
+# else is refused, and nothing is guessed at.
+_BOOLEANS: list[Any] = [
+    True,
+    1,
+    0,
+    1.0,
+    2,
+    -1,
+    0.5,
+    "true",
+    "True",
+    "yes",
+    "on",
+    "off",
+    "n",
+    "1",
+    "2",
+    " true",
+    "",
+    [],
+    {},
+]
+_INTEGERS: list[Any] = [5, 5.0, 5.5, "5", " 5 ", "+5", "5.0", "5.5", "5_0", "0x5", "five", "", True, [5], {}]
+_NUMBERS: list[Any] = [5, 5.5, "5", " 5.5 ", "5e0", "five", "", True, [5.5], {}, "nan", "inf"]
+_TEXTS: list[Any] = ["x", "", 7, 7.5, True, ["x"], {"x": "y"}]
+_TEXT_LISTS: list[Any] = [["x"], [], "x", ["x", 7], [True], {"x": "y"}, 7]
+FIELD_VALUES: list[tuple[str, str, list[Any]]] = [
+    ("server", "port", _INTEGERS),
+    ("server", "max_sessions", _INTEGERS),
+    ("server", "host", _TEXTS),
+    ("server", "allowed_origins", _TEXT_LISTS),
+    ("auth", "api_keys_enabled", _BOOLEANS),
+    ("auth", "jwt_issuer", _TEXTS),
+    ("auth", "clock_skew_seconds", _INTEGERS),
+    ("security", "block_private_connector_targets", _BOOLEANS),
+    ("recording", "enabled_by_default", _BOOLEANS),
+    ("recording", "max_bytes", _INTEGERS),
+    ("recording", "screen_interval_s", _NUMBERS),
+    ("recording", "directory", _TEXTS),
+    ("tunnel", "ip_binding", _BOOLEANS),
+    ("pam", "capture_owner_hook_timeout_s", _NUMBERS),
+    ("sessions", "session_id", [*_TEXTS, "a b", "s1\n", "../x"]),
+    ("sessions", "display_name", _TEXTS),
+    ("sessions", "connector_type", [*_TEXTS, "shell"]),
+    ("sessions", "connector_config", [{}, {"a": [1]}, "x", ["x"], 7]),
+    ("sessions", "input_mode", ["open", "hijack", "OPEN", "", 7, ["open"]]),
+    ("sessions", "visibility", ["public", "operator", "private", "Public", "", 7, ["public"]]),
+    ("sessions", "auto_start", _BOOLEANS),
+    ("sessions", "ephemeral", _BOOLEANS),
+    ("sessions", "recording_enabled", _BOOLEANS),
+    ("sessions", "tags", _TEXT_LISTS),
+    ("sessions", "owner", _TEXTS),
+]
+
+
+def _field_outcome(section: str, field: str, value: Any) -> dict[str, Any]:
+    table = {"session_id": "s1", field: value} if section == "sessions" else {field: value}
+    row = {"section": section, "field": field, "value": value}
+    try:
+        config = config_from_mapping({section: [table] if section == "sessions" else table})
+    except ValueError:
+        return {**row, "accepted": False, "becomes": None}
+    loaded: Any = getattr(config, section)
+    kept = (loaded[0] if section == "sessions" else loaded).model_dump(mode="json")
+    return {**row, "accepted": True, "becomes": kept[field]}
+
 
 def _mapping_outcome(document: dict[str, Any]) -> dict[str, Any]:
     """What a document becomes, or why it is refused.
@@ -162,6 +234,9 @@ def _build() -> dict[str, Any]:
         ],
         "mappings": [
             {"name": name, "document": document, **_mapping_outcome(document)} for name, document in MAPPING_CASES
+        ],
+        "field_values": [
+            _field_outcome(section, field, value) for section, field, values in FIELD_VALUES for value in values
         ],
         # The merge does not touch what it was given.
         "merge_is_pure": _merge_purity(),

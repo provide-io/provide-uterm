@@ -12,6 +12,9 @@ from unittest.mock import AsyncMock
 from provide.uterm.server.bridge.fanout._controller import FanOutController
 from provide.uterm.server.bridge.fanout._models import FanOutGroup
 from provide.uterm.server.bridge.hub import EventBus, TermHub
+from provide.uterm.server.bridge.identity import Principal
+
+_ADMIN = Principal(subject_id="admin", roles=frozenset({"admin"}))
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -57,7 +60,7 @@ async def test_partial_failure_disconnected_workers() -> None:
         return accepted
 
     hub.send_worker = _send_with_immediate_output  # type: ignore[assignment]
-    result = await ctrl._send_parallel(group, "cmd\n", 300, 5_000, principal="admin")
+    result = await ctrl._send_parallel(group, "cmd\n", 300, 5_000, principal=_ADMIN)
 
     assert len(result.results) == 3
 

@@ -35,6 +35,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from provide.uterm.server.bridge.hub import TermHub
+from provide.uterm.server.bridge.identity import Principal
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -139,12 +140,14 @@ def _make_mock_connection(
     *,
     hub: Any = None,
     authz: Any = None,
-    principal: Any = "test-principal",
+    principal: Any = None,
 ) -> MagicMock:
     """Build a minimal HTTPConnection mock for _require_hub_route_authz tests."""
     conn = MagicMock()
     conn.scope = {"path": path}
-    conn.state.uterm_principal = principal
+    conn.state.uterm_principal = principal or Principal(
+        subject_id="test-principal", roles=frozenset({"viewer"}), claims={"email": "somebody@example.org"}
+    )
     conn.app.state.uterm_hub = hub
     conn.app.state.uterm_authz = authz
     return conn
@@ -178,7 +181,8 @@ class TestAuthDeniedAdminRequired:
         assert evt.metadata["reason"] == "admin_required"
         assert evt.metadata["status"] == 403
         assert evt.worker_id == "sess-a"
-        assert "test-principal" in evt.principal
+        # Who it was, and none of what else their token says about them.
+        assert evt.principal == "test-principal"
 
 
 class TestAuthDeniedUnknownSession:

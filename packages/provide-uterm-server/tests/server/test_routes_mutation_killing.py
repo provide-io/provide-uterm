@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import APIRouter, HTTPException
@@ -1087,6 +1087,7 @@ class TestWebhookRoutes:
             secret="sek",  # pragma: allowlist secret
             event_bus="bus-sentinel",
             view="view-sentinel",
+            still_wanted=ANY,
         )
         req.app.state.uterm_hub.router.event_view.assert_awaited_once_with("s1", req, r"\$ ")
 
@@ -1112,6 +1113,7 @@ class TestWebhookRoutes:
             secret=None,
             event_bus="bus-sentinel",
             view="view-sentinel",
+            still_wanted=ANY,
         )
 
     async def test_register_unknown_session_404(self) -> None:

@@ -88,6 +88,49 @@ async def test_replayed_response_within_window_rejected(monkeypatch) -> None:
     assert replayed is None
 
 
+@pytest.mark.parametrize(
+    "spell",
+    [
+        lambda signature: signature.removeprefix("sha256="),
+        lambda signature: signature.replace("sha256", "SHA256"),
+        lambda signature: signature.replace("sha256", "sHa256"),
+        lambda signature: signature.replace("=", "= "),
+        lambda signature: f" {signature}",
+        lambda signature: f"{signature}\t",
+    ],
+    ids=["no prefix", "upper case", "mixed case", "blank inside", "blank before", "tab after"],
+)
+@http_mock.mock
+async def test_a_replay_is_caught_however_its_signature_is_spelt(monkeypatch, spell) -> None:
+    """The header is not signed itself, so whoever replays an answer may write it differently."""
+    import provide.uterm.server.auth as auth_mod
+
+    frozen = 1_000_000.0
+    monkeypatch.setattr(auth_mod.time, "time", lambda: frozen)
+    idp = WebhookIdentityProvider(url=_URL, secret=_SECRET)
+    answer = _signed_response(now=frozen)
+    route = http_mock.post(_URL).mock(return_value=answer)
+    assert await idp.resolve_principal(_Conn()) is not None
+
+    headers = {**answer.headers, "x-uterm-signature": spell(answer.headers["x-uterm-signature"])}
+    route.mock(return_value=httpx2.Response(200, content=answer.content, headers=headers))
+    assert await idp.resolve_principal(_Conn()) is None
+
+
+@http_mock.mock
+async def test_an_answer_is_remembered_for_as_long_as_its_signature_is_good(monkeypatch) -> None:
+    """An answer dated ahead of this clock verifies for longer than one from now does."""
+    import provide.uterm.server.auth as auth_mod
+
+    clock = {"now": 1_000_000.0}
+    monkeypatch.setattr(auth_mod.time, "time", lambda: clock["now"])
+    idp = WebhookIdentityProvider(url=_URL, secret=_SECRET)
+    http_mock.post(_URL).mock(return_value=_signed_response(now=clock["now"] + 300))
+    assert await idp.resolve_principal(_Conn()) is not None
+    clock["now"] += 600
+    assert await idp.resolve_principal(_Conn()) is None
+
+
 @pytest.mark.asyncio
 @http_mock.mock
 async def test_distinct_fresh_signatures_not_blocked(monkeypatch) -> None:

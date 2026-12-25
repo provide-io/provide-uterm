@@ -531,6 +531,51 @@
     },
     {
       "enforce_per_agent": false,
+      "has_secret": false,
+      "token": "a token that is not ASCII",
+      "target": "its own status route",
+      "method": "POST",
+      "path": "/agent/agent-1/status",
+      "authorized": false
+    },
+    {
+      "enforce_per_agent": false,
+      "has_secret": false,
+      "token": "a token that is not ASCII",
+      "target": "another agent's status route",
+      "method": "POST",
+      "path": "/agent/agent-2/status",
+      "authorized": false
+    },
+    {
+      "enforce_per_agent": false,
+      "has_secret": false,
+      "token": "a token that is not ASCII",
+      "target": "its own register route",
+      "method": "POST",
+      "path": "/agent/agent-1/register",
+      "authorized": false
+    },
+    {
+      "enforce_per_agent": false,
+      "has_secret": false,
+      "token": "a token that is not ASCII",
+      "target": "the spawn route",
+      "method": "POST",
+      "path": "/spawn",
+      "authorized": false
+    },
+    {
+      "enforce_per_agent": false,
+      "has_secret": false,
+      "token": "a token that is not ASCII",
+      "target": "a read",
+      "method": "GET",
+      "path": "/agents",
+      "authorized": false
+    },
+    {
+      "enforce_per_agent": false,
       "has_secret": true,
       "token": "the operator token",
       "target": "its own status route",
@@ -890,6 +935,51 @@
       "authorized": false
     },
     {
+      "enforce_per_agent": false,
+      "has_secret": true,
+      "token": "a token that is not ASCII",
+      "target": "its own status route",
+      "method": "POST",
+      "path": "/agent/agent-1/status",
+      "authorized": false
+    },
+    {
+      "enforce_per_agent": false,
+      "has_secret": true,
+      "token": "a token that is not ASCII",
+      "target": "another agent's status route",
+      "method": "POST",
+      "path": "/agent/agent-2/status",
+      "authorized": false
+    },
+    {
+      "enforce_per_agent": false,
+      "has_secret": true,
+      "token": "a token that is not ASCII",
+      "target": "its own register route",
+      "method": "POST",
+      "path": "/agent/agent-1/register",
+      "authorized": false
+    },
+    {
+      "enforce_per_agent": false,
+      "has_secret": true,
+      "token": "a token that is not ASCII",
+      "target": "the spawn route",
+      "method": "POST",
+      "path": "/spawn",
+      "authorized": false
+    },
+    {
+      "enforce_per_agent": false,
+      "has_secret": true,
+      "token": "a token that is not ASCII",
+      "target": "a read",
+      "method": "GET",
+      "path": "/agents",
+      "authorized": false
+    },
+    {
       "enforce_per_agent": true,
       "has_secret": false,
       "token": "the operator token",
@@ -1251,6 +1341,51 @@
     },
     {
       "enforce_per_agent": true,
+      "has_secret": false,
+      "token": "a token that is not ASCII",
+      "target": "its own status route",
+      "method": "POST",
+      "path": "/agent/agent-1/status",
+      "authorized": false
+    },
+    {
+      "enforce_per_agent": true,
+      "has_secret": false,
+      "token": "a token that is not ASCII",
+      "target": "another agent's status route",
+      "method": "POST",
+      "path": "/agent/agent-2/status",
+      "authorized": false
+    },
+    {
+      "enforce_per_agent": true,
+      "has_secret": false,
+      "token": "a token that is not ASCII",
+      "target": "its own register route",
+      "method": "POST",
+      "path": "/agent/agent-1/register",
+      "authorized": false
+    },
+    {
+      "enforce_per_agent": true,
+      "has_secret": false,
+      "token": "a token that is not ASCII",
+      "target": "the spawn route",
+      "method": "POST",
+      "path": "/spawn",
+      "authorized": false
+    },
+    {
+      "enforce_per_agent": true,
+      "has_secret": false,
+      "token": "a token that is not ASCII",
+      "target": "a read",
+      "method": "GET",
+      "path": "/agents",
+      "authorized": false
+    },
+    {
+      "enforce_per_agent": true,
       "has_secret": true,
       "token": "the operator token",
       "target": "its own status route",
@@ -1604,6 +1739,51 @@
       "enforce_per_agent": true,
       "has_secret": true,
       "token": "the operator token in capitals",
+      "target": "a read",
+      "method": "GET",
+      "path": "/agents",
+      "authorized": false
+    },
+    {
+      "enforce_per_agent": true,
+      "has_secret": true,
+      "token": "a token that is not ASCII",
+      "target": "its own status route",
+      "method": "POST",
+      "path": "/agent/agent-1/status",
+      "authorized": false
+    },
+    {
+      "enforce_per_agent": true,
+      "has_secret": true,
+      "token": "a token that is not ASCII",
+      "target": "another agent's status route",
+      "method": "POST",
+      "path": "/agent/agent-2/status",
+      "authorized": false
+    },
+    {
+      "enforce_per_agent": true,
+      "has_secret": true,
+      "token": "a token that is not ASCII",
+      "target": "its own register route",
+      "method": "POST",
+      "path": "/agent/agent-1/register",
+      "authorized": false
+    },
+    {
+      "enforce_per_agent": true,
+      "has_secret": true,
+      "token": "a token that is not ASCII",
+      "target": "the spawn route",
+      "method": "POST",
+      "path": "/spawn",
+      "authorized": false
+    },
+    {
+      "enforce_per_agent": true,
+      "has_secret": true,
+      "token": "a token that is not ASCII",
       "target": "a read",
       "method": "GET",
       "path": "/agents",

@@ -344,6 +344,31 @@
     },
     {
       "message": "Failed to connect to ***",
+      "name": "a slash after digits in the password",
+      "url": "wss://user:12/hunter2@h.example/ws"
+    },
+    {
+      "message": "Failed to connect to ***",
+      "name": "a question mark after digits in the password",
+      "url": "wss://user:12?hunter2@h.example/ws"
+    },
+    {
+      "message": "Failed to connect to ***",
+      "name": "a hash after digits in the password",
+      "url": "wss://user:12#hunter2@h.example/ws"
+    },
+    {
+      "message": "Failed to connect to ***",
+      "name": "a slash in the user name",
+      "url": "wss://hunter2/x:y@h.example/ws"
+    },
+    {
+      "message": "Failed to connect to ***",
+      "name": "an at sign before a slash in the password",
+      "url": "wss://user:x@hunter2/y@h.example/ws"
+    },
+    {
+      "message": "Failed to connect to ***",
       "name": "an open bracket",
       "url": "wss://user:hunter2@[::1/ws"
     }

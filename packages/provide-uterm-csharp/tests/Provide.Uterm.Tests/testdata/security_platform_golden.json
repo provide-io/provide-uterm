@@ -571,6 +571,54 @@
       "status": 200
     }
   ],
+  "spawn_policy_signed": {
+    "cases": [
+      {
+        "allowed": true,
+        "body": "{\"allow\": true}",
+        "headers": {
+          "X-Uterm-Signature": "sha256=7f5ec825714c1634abe5430817c4d94206d1fdc8258898582a23b08c5d5f26ff",
+          "X-Uterm-Timestamp": "1700000000.0"
+        },
+        "name": "signed"
+      },
+      {
+        "allowed": false,
+        "body": "{\"allow\": true}",
+        "headers": {},
+        "name": "unsigned"
+      },
+      {
+        "allowed": false,
+        "body": "{\"allow\": true}",
+        "headers": {
+          "X-Uterm-Signature": "sha256=cb374432c89cf496fb87c455702f24c8e8296ea250d82d376fb21a9414becc13",
+          "X-Uterm-Timestamp": "1700000000.0"
+        },
+        "name": "signed under another secret"
+      },
+      {
+        "allowed": false,
+        "body": "{\"allow\": true}",
+        "headers": {
+          "X-Uterm-Signature": "sha256=8a5bd10ddf0699087ddb0fae13d63cf5d43442cb5f89eb11e0b648d56ec92088",
+          "X-Uterm-Timestamp": "1700000000.0"
+        },
+        "name": "a signature over another body"
+      },
+      {
+        "allowed": false,
+        "body": "{\"allow\": true}",
+        "headers": {
+          "X-Uterm-Signature": "sha256=5abc5f6254a788f8612e6fe9c88d67bb6f90f725ab2e7382b3c02de738f2cc5c",
+          "X-Uterm-Timestamp": "1699999699.0"
+        },
+        "name": "signed too long ago"
+      }
+    ],
+    "now": 1700000000.0,
+    "secret": "spawn-policy-secret-of-the-corpus"
+  },
   "uid_map": [
     {
       "allow_root": false,

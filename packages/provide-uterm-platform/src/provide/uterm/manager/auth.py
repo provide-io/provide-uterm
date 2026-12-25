@@ -15,6 +15,7 @@ from urllib.parse import parse_qs
 
 from fastapi.responses import JSONResponse
 from provide.telemetry import get_logger
+from provide.uterm.same_secret import same_secret
 
 logger = get_logger(__name__)
 
@@ -140,7 +141,7 @@ class TokenAuthMiddleware:
         ``worker_token`` is additionally accepted unless per-agent enforcement
         is enabled. Operator routes never accept the worker tokens.
         """
-        if hmac.compare_digest(provided, self._token):
+        if same_secret(provided, self._token):
             return True
         agent_id = _extract_self_report_agent_id(path, method)
         if agent_id is None:
@@ -148,11 +149,11 @@ class TokenAuthMiddleware:
         # Per-agent derived token, bound to the agent_id in the path.
         if self._worker_secret is not None:
             expected = derive_agent_token(self._worker_secret, agent_id)
-            if hmac.compare_digest(provided, expected):
+            if same_secret(provided, expected):
                 return True
         # Backward-compat: accept the raw fleet token unless enforcement is on.
         if not self._enforce_per_agent and self._worker_token is not None:
-            return hmac.compare_digest(provided, self._worker_token)
+            return same_secret(provided, self._worker_token)
         return False
 
     def _extract_request_token(self, scope: Any) -> tuple[str, bool]:

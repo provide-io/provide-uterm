@@ -6,11 +6,14 @@
 
 from __future__ import annotations
 
+import json
 import time
 from typing import Any
 
 import jwt
 import pytest
+
+from provide.uterm.server import _http
 
 _TEST_KEY = "uterm-test-secret-32-byte-minimum-key"
 
@@ -178,19 +181,7 @@ class TestWebhookAuthzIsAdmin:
         # must be the source of truth instead.
         principal = Principal(subject_id="bob", roles=frozenset({"admin"}))
 
-        class _Resp:
-            status_code = 200
-
-            def json(self):
-                return {"allow": False}
-
-        # The provider now builds ONE httpx2.AsyncClient in __init__ and reuses
-        # it via ``self._client.post(...)`` — patch the constructor so that
-        # shared client is the mock, then drive it through the service.
-        with patch("httpx2.AsyncClient") as mock_client_cls:
-            instance = AsyncMock()
-            instance.post = AsyncMock(return_value=_Resp())
-            mock_client_cls.return_value = instance
+        with patch.object(_http, "send_checked", AsyncMock(return_value=_http.Answer(200, b'{"allow": false}'))) as ask:
             provider = WebhookAuthorizationProvider("https://example.com/authz")
             service = AuthorizationService(provider)
             import json as _json
@@ -198,9 +189,9 @@ class TestWebhookAuthzIsAdmin:
             allowed = await service.is_admin(principal)
             # Webhook said no → not admin, even though roles claim admin.
             assert allowed is False
-            assert instance.post.await_count == 1
+            assert ask.await_count == 1
             # Now sends pre-serialized bytes via ``content=`` (not ``json=``).
-            sent_payload = _json.loads(instance.post.await_args.kwargs["content"])
+            sent_payload = _json.loads(ask.await_args.kwargs["content"])
             assert sent_payload["action"] == "admin"
 
 
@@ -222,19 +213,8 @@ class TestWebhookAuthzResolveBrowserRoleFiltered:
         principal = Principal(subject_id="bob", roles=frozenset({"viewer"}))
         session = SessionDefinition(session_id="s1", display_name="s1", connector_type="shell")
 
-        class _Resp:
-            status_code = 200
-
-            def json(self):
-                return {"role": returned_role}
-
-        # The provider reuses one httpx2.AsyncClient created in __init__; build
-        # it under the patch so ``self._client`` is the mock whose ``.post``
-        # returns the stubbed response.
-        with patch("httpx2.AsyncClient") as mock_client_cls:
-            instance = AsyncMock()
-            instance.post = AsyncMock(return_value=_Resp())
-            mock_client_cls.return_value = instance
+        answer = _http.Answer(200, json.dumps({"role": returned_role}).encode())
+        with patch.object(_http, "send_checked", AsyncMock(return_value=answer)):
             provider = WebhookAuthorizationProvider("https://example.com/authz")
             return await provider.resolve_browser_role(principal, session)
 

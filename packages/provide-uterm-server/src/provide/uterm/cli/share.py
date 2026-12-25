@@ -249,6 +249,8 @@ async def _run_share(  # pragma: no cover — integration; tested via E2E
     """
     try:
         import websockets
+
+        from provide.uterm.transports.ws_dial import unquoted
     except ImportError:
         print(
             "error: missing dependency — websockets\ninstall the cli extra: pip install 'provide-uterm[cli]'",
@@ -260,7 +262,7 @@ async def _run_share(  # pragma: no cover — integration; tested via E2E
     if worker_token:
         headers["Authorization"] = f"Bearer {worker_token}"
 
-    async with websockets.connect(ws_endpoint, additional_headers=headers) as ws:
+    async with unquoted(ws_endpoint), websockets.connect(ws_endpoint, additional_headers=headers) as ws:
 
         async def ws_send(data: bytes) -> None:
             await ws.send(data)

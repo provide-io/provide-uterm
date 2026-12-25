@@ -163,6 +163,7 @@ async def _run_inspect(
         import websockets
 
         from provide.uterm.server import _http
+        from provide.uterm.transports.ws_dial import unquoted
     except ImportError as exc:  # pragma: no cover — can't test without uninstalling deps
         print(
             f"error: missing dependency — {exc}\ninstall the cli extra: pip install 'provide-uterm[cli]'",
@@ -174,7 +175,8 @@ async def _run_inspect(
     if worker_token:
         headers["Authorization"] = f"Bearer {worker_token}"
 
-    ws = await websockets.connect(ws_endpoint, additional_headers=headers)
+    async with unquoted(ws_endpoint):
+        ws = await websockets.connect(ws_endpoint, additional_headers=headers)
     await ws.send(
         encode_control(
             {

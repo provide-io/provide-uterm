@@ -551,6 +551,8 @@ async def _pipe_ws(
     """
     import websockets
 
+    from provide.uterm.transports.ws_dial import unquoted
+
     negotiator: IacNegotiator | None = None
     if telnet and iac_negotiate:
         negotiator = IacNegotiator()
@@ -598,7 +600,7 @@ async def _pipe_ws(
     if ws_ssl is not None:
         connect_kwargs["ssl"] = ws_ssl
 
-    async with websockets.connect(ws_url, **connect_kwargs) as ws:  # type: ignore[arg-type]  # ty:ignore[invalid-argument-type]
+    async with unquoted(ws_url), websockets.connect(ws_url, **connect_kwargs) as ws:  # type: ignore[arg-type]  # ty:ignore[invalid-argument-type]
         gateway_ws = cast("_GatewayWebSocket", ws)
         token_data = token_holder[0]
         if token_data:

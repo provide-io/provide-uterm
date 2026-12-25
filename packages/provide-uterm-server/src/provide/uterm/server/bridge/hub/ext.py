@@ -21,19 +21,6 @@ from provide.uterm.server.webhook_signing import build_webhook_signature, respon
 _sink_logger = get_logger(__name__)
 
 
-async def _assert_webhook_target_allowed(url: str, *, egress_proxy_url: str | None = None) -> EgressRoute:
-    """Lazy wrapper around the egress SSRF guard.
-
-    Imported lazily to break the ``egress -> webhooks -> bridge.hub -> egress``
-    import cycle: ``egress`` must be importable cold (e.g. via
-    ``pam_integration``) without this module holding a module-level back-
-    reference while ``egress`` is still initialising.
-    """
-    from provide.uterm.server.egress import assert_webhook_target_allowed
-
-    return await assert_webhook_target_allowed(url, egress_proxy_url=egress_proxy_url)
-
-
 @dataclass(frozen=True)
 class PolicyContext:
     """Context for policy decisions in TermHub."""
@@ -88,14 +75,20 @@ class _GovernanceWebhook:
         """Release the pooled client's connection pool (lifecycle cleanup)."""
         await self._client.aclose()
 
-    async def _post(self, payload: dict[str, Any]) -> _http.Response:
+    async def _post(self, payload: dict[str, Any]) -> _http.Answer:
         """POST *payload*, signed. Raises when the target is refused or unreachable."""
         body = _encode_webhook_payload(payload)
-        headers = _build_webhook_headers(self.secret, body)
-        route = await _assert_webhook_target_allowed(self.url, egress_proxy_url=self._egress_proxy_url)
-        return await self._client.post(self.url, content=body, headers=headers, extensions=_http.via(route))
+        return await _http.send_checked(
+            "POST",
+            self.url,
+            timeout=self.timeout,
+            egress_proxy_url=self._egress_proxy_url,
+            client=self._client,
+            content=body,
+            headers=_build_webhook_headers(self.secret, body),
+        )
 
-    def _answered(self, resp: _http.Response) -> bool:
+    def _answered(self, resp: _http.Answer) -> bool:
         """Whether *resp* is an answer to act on: a 200 the webhook signed."""
         return resp.status_code == 200 and response_signature_ok(self.secret, resp)
 

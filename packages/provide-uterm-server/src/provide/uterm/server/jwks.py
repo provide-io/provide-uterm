@@ -60,9 +60,10 @@ class JwksClient(jwt.PyJWKClient):
             jwk_set = jwt.PyJWKSet.from_dict(self._as_jwk_set_payload(json.loads(self._download())))
         except Exception as exc:
             self._failed_at = time.monotonic()
-            reason = "timed out" if isinstance(exc, TimeoutError) else _http.error_text(exc)
             # Not chained: an error of the HTTP library may quote the whole URL.
-            raise jwt.PyJWKClientConnectionError(f"the signing keys could not be fetched: {reason}") from None
+            raise jwt.PyJWKClientConnectionError(
+                f"the signing keys could not be fetched: {_http.error_text(exc)}"
+            ) from None
         self._failed_at = None
         self._last_successful_fetch = time.monotonic()
         return jwk_set

@@ -166,6 +166,9 @@ class TestFingerprintSshKeys:
         keys = fingerprint_ssh_keys([line])
         assert keys == []
 
+    def test_a_line_ending_in_a_newline_is_dropped(self) -> None:
+        assert fingerprint_ssh_keys([_ed25519_line() + "\n"]) == []
+
     def test_a_valid_key_among_garbage_is_returned(self) -> None:
         keys = fingerprint_ssh_keys(["garbage", _ed25519_line(), "more garbage"])
         assert len(keys) == 1
@@ -198,6 +201,10 @@ class TestValidateOwner:
     def test_an_owner_over_128_chars_is_refused(self) -> None:
         with pytest.raises(HookError, match="owner_pattern"):
             validate_owner("a" * 129)
+
+    def test_an_owner_ending_in_a_newline_is_refused(self) -> None:
+        with pytest.raises(HookError, match="owner_pattern"):
+            validate_owner("alice\n")
 
     def test_an_owner_with_spaces_is_refused(self) -> None:
         with pytest.raises(HookError, match="owner_pattern"):

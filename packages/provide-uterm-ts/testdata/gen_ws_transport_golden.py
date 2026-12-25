@@ -67,6 +67,11 @@ SHOWN_URL_CASES: list[tuple[str, str]] = [
     ("all of them on an ipv6 address", "ws://user:hunter2@[::1]:8080/ws?token=hunter2#hunter2"),
     ("a slash in the password", "wss://user:hunter2/x@h.example/ws"),
     ("a question mark in the password", "wss://user:hunter2?x@h.example/ws"),
+    ("a slash after digits in the password", "wss://user:12/hunter2@h.example/ws"),
+    ("a question mark after digits in the password", "wss://user:12?hunter2@h.example/ws"),
+    ("a hash after digits in the password", "wss://user:12#hunter2@h.example/ws"),
+    ("a slash in the user name", "wss://hunter2/x:y@h.example/ws"),
+    ("an at sign before a slash in the password", "wss://user:x@hunter2/y@h.example/ws"),
     ("an open bracket", "wss://user:hunter2@[::1/ws"),
 ]
 

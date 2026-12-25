@@ -26,9 +26,10 @@ logger = logging.getLogger(__name__)
 class PamTunnelBridge:
     """Bridges a local PTY or capture connector to a CF DO WebSocket tunnel."""
 
-    def __init__(self, ws_url: str, worker_token: str, connector: Any) -> None:
+    def __init__(self, ws_url: str, worker_token: str, connector: Any, *, egress_proxy_url: str | None = None) -> None:
         self._ws_url = ws_url
         self._worker_token = worker_token
+        self._egress_proxy_url = egress_proxy_url
         self._connector = connector
         self._tunnel: Any = None
         self._tasks: list[asyncio.Task[None]] = []
@@ -37,7 +38,7 @@ class PamTunnelBridge:
     async def start(self) -> None:
         from provide.uterm.tunnel.client import TunnelClient
 
-        self._tunnel = TunnelClient(self._ws_url, token=self._worker_token)
+        self._tunnel = TunnelClient(self._ws_url, token=self._worker_token, egress_proxy_url=self._egress_proxy_url)
         await self._tunnel.connect()
         await self._tunnel.open_terminal(cols=80, rows=24)
 
