@@ -138,7 +138,8 @@ public sealed class McpToolsTarget
                 },
                 new {
                     name = "hijack_send",
-                    description = "Send input to a hijacked worker, optionally guarded by prompt/regex.",
+                    description = "Send input to a hijacked worker, optionally guarded by prompt/regex. success means the keys were typed. "
+                        + "Keys that are held for approval or kept until the line is complete are not, and status and message say so.",
                     inputSchema = new {
                         type = "object",
                         properties = new {
@@ -189,6 +190,11 @@ public sealed class McpToolsTarget
         {
             result = await RunToolAsync(name, new ToolArguments(arguments), ct).ConfigureAwait(false);
         }
+        catch (InputNotTypedException ex) when (NotTyped.TryGetValue(ex.Status, out var message))
+        {
+            result = Result(false, (Dictionary<string, object?>)ex.Body!);
+            result["message"] = message;
+        }
         catch (ApiException ex)
         {
             result = Result(false, ex.Body as Dictionary<string, object?> ?? new() { ["raw"] = ex.Body ?? "" });
@@ -201,6 +207,14 @@ public sealed class McpToolsTarget
         var content = new[] { new { type = "text", text = JsonSerializer.Serialize(result) } };
         return result["success"] is true ? new { content } : new { content, isError = true };
     }
+
+    private static readonly Dictionary<string, string> NotTyped = new()
+    {
+        ["approval_required"] = "Not typed: the command waits for approval. Do not send it again; "
+            + "it is typed when it is approved, and no other keys are taken until that is decided.",
+        ["buffered"] = "Not typed yet: the server keeps the keys until the line is complete. "
+            + "Send the rest of it, ending with a carriage return.",
+    };
 
     private async Task<Dictionary<string, object?>> RunToolAsync(string name, ToolArguments args, CancellationToken ct)
     {

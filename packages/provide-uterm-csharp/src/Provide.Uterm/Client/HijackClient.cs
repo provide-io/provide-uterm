@@ -11,7 +11,7 @@ using System.Text.RegularExpressions;
 namespace Provide.Uterm.Client;
 
 /// <summary>API error from a non-2xx hijack/session response.</summary>
-public sealed class ApiException : Exception
+public class ApiException : Exception
 {
     public int StatusCode { get; }
     public object? Body { get; }
@@ -22,6 +22,18 @@ public sealed class ApiException : Exception
         StatusCode = statusCode;
         Body = body;
     }
+}
+
+/// <summary>
+/// The server took keys and did not type them. <see cref="Status"/> says what became of them:
+/// <c>approval_required</c> for a command held until somebody approves it, whose
+/// <c>request_id</c> and <c>expires_at</c> are in the body, and <c>buffered</c> for a line
+/// that is kept until a later send ends it.
+/// </summary>
+public sealed class InputNotTypedException(int statusCode, string status, object? body)
+    : ApiException(statusCode, $"the keys were not typed: {status}", body)
+{
+    public string Status { get; } = status;
 }
 
 /// <summary>
@@ -132,7 +144,9 @@ public sealed class HijackClient : IDisposable
     public Task<Dictionary<string, object?>> Heartbeat(string workerId, string hijackId, CancellationToken ct) =>
         HeartbeatAsync(workerId, hijackId, DefaultLeaseS, ct);
 
-    public Task<Dictionary<string, object?>> SendAsync(
+    /// <summary>Type keys into a hijacked worker. It returns only once they are typed.</summary>
+    /// <exception cref="InputNotTypedException">An input policy of the server held or kept them.</exception>
+    public async Task<Dictionary<string, object?>> SendAsync(
         string workerId, string hijackId, string keys, string? expectPromptId = null, string? expectRegex = null, int timeoutMs = 2000, int pollIntervalMs = 120, CancellationToken ct = default)
     {
         var body = new Dictionary<string, object?>
@@ -143,9 +157,13 @@ public sealed class HijackClient : IDisposable
         };
         if (expectPromptId != null) body["expect_prompt_id"] = expectPromptId;
         if (expectRegex != null) body["expect_regex"] = expectRegex;
-        return RequestObjectAsync(HttpMethod.Post, Hp(workerId, hijackId) + "/send", body, ct);
+        var answer = await RequestObjectAsync(HttpMethod.Post, Hp(workerId, hijackId) + "/send", body, ct).ConfigureAwait(false);
+        return answer.GetValueOrDefault("ok") is false
+            ? throw new InputNotTypedException((int)System.Net.HttpStatusCode.Accepted, answer.GetValueOrDefault("status") as string ?? "", answer)
+            : answer;
     }
 
+    /// <inheritdoc cref="SendAsync"/>
     public Task<Dictionary<string, object?>> Send(string workerId, string hijackId, string keys, string? expectPromptId = null, string? expectRegex = null, int timeoutMs = 2000, int pollIntervalMs = 120, CancellationToken ct = default) =>
         SendAsync(workerId, hijackId, keys, expectPromptId, expectRegex, timeoutMs, pollIntervalMs, ct);
 
