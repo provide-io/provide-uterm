@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Net;
 using System.Text;
 using System.Text.Json;
 using Microsoft.IdentityModel.JsonWebTokens;
@@ -108,6 +109,44 @@ public sealed class SecurityIdentityGoldenTests
                 Assert.Equal((name, "admin"), (name, authz.ResolveBrowserRole(principal, own)));
                 Assert.Equal((name, false), (name, authz.CanReadSession(principal, other)));
             }
+        }
+    }
+
+    private sealed class Answer(string body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(body) });
+    }
+
+    [Fact]
+    public void Only_the_json_literal_true_allows_a_webhook_decision()
+    {
+        foreach (var row in Rows("webhook_allow", 12))
+        {
+            using var http = new HttpClient(new Answer(row.GetProperty("body").GetString()!));
+            using var provider = new WebhookAuthorizationProvider("http://policy.invalid/", "", 2, http);
+            Assert.Equal(
+                (Name(row), row.GetProperty("allowed").GetBoolean()),
+                (Name(row), provider.IsAdmin(new Principal { SubjectId = "alice", Roles = StringSet.Of("viewer") })));
+        }
+    }
+
+    [Fact]
+    public void A_signature_is_fresh_only_at_a_finite_instant()
+    {
+        var section = Golden.GetProperty("webhook_timestamps");
+        var cases = section.GetProperty("cases").EnumerateArray().ToList();
+        Assert.Equal(14, cases.Count);
+        foreach (var row in cases)
+        {
+            var timestamp = row.GetProperty("timestamp").GetString()!;
+            var verifies = WebhookSigning.VerifyWebhookSignature(
+                section.GetProperty("secret").GetString()!,
+                Encoding.UTF8.GetBytes(section.GetProperty("body").GetString()!),
+                row.GetProperty("signature").GetString(),
+                timestamp,
+                now: section.GetProperty("now").GetDouble());
+            Assert.Equal((timestamp, row.GetProperty("verifies").GetBoolean()), (timestamp, verifies));
         }
     }
 }

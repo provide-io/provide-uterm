@@ -57,7 +57,10 @@ public static class WebhookSigning
             return false;
         }
 
-        if (!double.TryParse(timestampHeader, NumberStyles.Float, CultureInfo.InvariantCulture, out var tsVal))
+        if (!double.TryParse(timestampHeader, NumberStyles.Float, CultureInfo.InvariantCulture, out var tsVal)
+            // NaN compares false with everything, so it would pass the window
+            // below at any age and make a captured request replayable forever.
+            || !double.IsFinite(tsVal))
         {
             return false;
         }
