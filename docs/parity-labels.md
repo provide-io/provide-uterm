@@ -10,7 +10,7 @@ repository links here instead of re-explaining them, so a cell means the same
 thing in `docs/protocol-matrix.md`, `docs/security-language-parity.md`, the
 roadmaps, and the per-package READMEs.
 
-Last updated: 2026-08-15.
+Last updated: 2026-12-24.
 
 ## Vocabulary
 
@@ -72,7 +72,7 @@ Two rules that follow from the ladder:
 
 ## Backend status
 
-Served server backends are **Python (FastAPI), Go, C#, and Cloudflare**.
+Served server backends are **Python (FastAPI), Go, C#, Rust, and Cloudflare**.
 TypeScript is a **partial** port and is `unserved` for every server surface its
 Node server does not mount — the integrated set is enumerated in
 `docs/typescript-port-roadmap.md`. It must not be described as a full or served
@@ -83,6 +83,7 @@ backend anywhere in this repository.
 | Python (FastAPI) | `served` — the reference | `live-matrix` and `multi-backend-playwright` CI jobs (`python`); the default pytest testpaths |
 | Go | `served` | `live-matrix` and `multi-backend-playwright` (`go`); `go-quality`; `ci/docker_language_smoke.sh` |
 | C# | `served` | `live-matrix` and `multi-backend-playwright` (`csharp`); `csharp-quality`; `ci/docker_language_smoke.sh` |
+| Rust (`packages/provide-uterm-rust`) | `served` | `live-matrix` (`rust`); `rust-quality`, whose `tests/livedriver_scenarios.rs` runs the committed live scenarios. Not in `multi-backend-playwright`, `ci/docker_language_smoke.sh`, or the fan-out and session-lifecycle scenario runners, so per-control cells cite the crate's own tests |
 | Cloudflare (Worker + Durable Object) | `served` | `packages/provide-uterm-cloudflare/tests` in the default pytest testpaths; `.ci/check_cf_vendor_tree.sh`; the `cf` service in `docker/docker-compose.yml` |
 | TypeScript (`packages/provide-uterm-ts`) | `partial` — libraries complete and differentially tested; the Node server mounts four session capabilities, the operational probes, and the REST hijack lease actions, and nothing else | `npm-quality` and `ts-mutation-gate`; deliberately **absent** from the `live-matrix` and `multi-backend-playwright` backend matrices in `.github/workflows/ci.yml` |
 

@@ -81,7 +81,7 @@ mount_terminal_ui(app)  # serves at /terminal
 ```
 
 > FastAPI `mount_terminal_ui` / `WsTerminalProxy` is a **Python embedding helper**.
-> Go and C# ship the same wire path via `uterm proxy` (permanent de-scope of the
+> Go, C# and Rust ship the same wire path via `uterm proxy` (permanent de-scope of the
 > FastAPI mount in those ports — not the multi-backend hub).
 
 ### Run the reference server
@@ -297,7 +297,7 @@ pip install 'provide-uterm-client[all]'    # client + MCP tools
 
 ## Deployment
 
-**Served server backends** — Python (FastAPI), Go, C#, and Cloudflare
+**Served server backends** — Python (FastAPI), Go, C#, Rust, and Cloudflare
 Workers/Durable Objects. The TypeScript package `provide-uterm-ts` is a
 **partial** runtime port: its libraries are complete and differentially tested,
 but its Node server mounts only part of the shared HTTP contract, so it is not

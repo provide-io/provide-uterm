@@ -1,6 +1,6 @@
-# Security surface parity — Python / Go / C# / Cloudflare / TypeScript
+# Security surface parity — Python / Go / C# / Rust / Cloudflare / TypeScript
 
-Last updated: 2026-07-31.
+Last updated: 2026-12-24.
 
 This matrix is the **authoritative product-scope statement** for security
 controls that are not automatically identical across languages. Wire
@@ -11,21 +11,21 @@ human-relay, and fan-out authorization/governance**.
 **Label vocabulary** — `served`, `unserved`, `unsupported`, `partial`, `N/A`
 and the `Y`/`N` qualifiers are defined once in
 [`docs/parity-labels.md`](./parity-labels.md). The served server backends are
-Python (FastAPI), Go, C#, and Cloudflare; TypeScript is a `partial` port and
+Python (FastAPI), Go, C#, Rust, and Cloudflare; TypeScript is a `partial` port and
 is `unserved` for every server surface below.
 
-| Surface | Python FastAPI | Cloudflare Worker | Go | C# | Notes |
-|---|:---:|:---:|:---:|:---:|---|
-| App JWT / dev_token / API key | Y | JWT only | Y | Y | Shared model |
-| **CF Access email header as identity** | N (not used on FastAPI) | **Y, JWT-only** (unsigned email header **rejected**) | **N by design** | **N by design** | Never trust spoofable Access email headers |
-| **CF Access verified JWT sources** | N/A (app JWT) | Y (Worker Access JWT) | **Y** (`CF-Access-JWT-Assertion` + `CF_Authorization` cookie + Bearer + app cookie) | **Y** (same order) | `cf_access_team_domain` auto-fills JWKS/issuer when empty; `jwt_default_role` for Access JWTs without roles claim |
-| Local RBAC authz | Y | Y | Y | Y | viewer/operator/admin |
-| **Authz decision webhook** (signed response when secret set) | Y | N/A (DO policy different) | **Y** (`WebhookAuthorizationProvider`) | **Y** (`WebhookAuthorizationProvider`) | Wired via `governance.authz_webhook_url` |
-| IdP webhook + signed response | Y | N/A | Y | Y (IdP URL config) | Distinct from authz webhook |
-| SPA CDN xterm **SRI** | Y (UI config) | Y (Worker SPA shell) | Y (`UI.XtermCDNIntegrity`) | **Y** (fallback shell when `Ui.XtermCdnIntegrity` set) | Self-hosted `index.html` is same-origin; SRI applies to CDN tags only |
-| Human VNC relay (WS + RFB input filter) | **Y** (filter + WS route) | N | **Y** (`ServeHumanRelay` + mounted `/gui/vnc`) | **Y** (`HumanRelay` + `/gui/vnc`, RFB TCP) | Path: `WS /worker/{id}/hijack/{hid}/gui/vnc`; inject fail-closed |
-| GUI inject principal-bound (`acquired_by`) | Y | N/A | Y | Y | Cross-language |
-| Hijack `pending` blocks WS acquire | Y | N/A (REST hijack) | Y | Y | Cross-language |
+| Surface | Python FastAPI | Cloudflare Worker | Go | C# | Rust | Notes |
+|---|:---:|:---:|:---:|:---:|:---:|---|
+| App JWT / dev_token / API key | Y | JWT only | Y | Y | Y | Shared model |
+| **CF Access email header as identity** | N (not used on FastAPI) | **Y, JWT-only** (unsigned email header **rejected**) | **N by design** | **N by design** | **N by design** | Never trust spoofable Access email headers |
+| **CF Access verified JWT sources** | N/A (app JWT) | Y (Worker Access JWT) | **Y** (`CF-Access-JWT-Assertion` + `CF_Authorization` cookie + Bearer + app cookie) | **Y** (same order) | **Y** (same order as Go) | `cf_access_team_domain` auto-fills JWKS/issuer when empty; `jwt_default_role` for Access JWTs without roles claim |
+| Local RBAC authz | Y | Y | Y | Y | Y | viewer/operator/admin |
+| **Authz decision webhook** (signed response when secret set) | Y | N/A (DO policy different) | **Y** (`WebhookAuthorizationProvider`) | **Y** (`WebhookAuthorizationProvider`) | **Y** (`WebhookAuthorizationProvider`) | Wired via `governance.authz_webhook_url` |
+| IdP webhook + signed response | Y | N/A | Y | Y (IdP URL config) | Y | Distinct from authz webhook |
+| SPA CDN xterm **SRI** | Y (UI config) | Y (Worker SPA shell) | Y (`UI.XtermCDNIntegrity`) | **Y** (fallback shell when `Ui.XtermCdnIntegrity` set) | Y (`ui.xterm_cdn_integrity`) | Self-hosted `index.html` is same-origin; SRI applies to CDN tags only |
+| Human VNC relay (WS + RFB input filter) | **Y** (filter + WS route) | N | **Y** (`ServeHumanRelay` + mounted `/gui/vnc`) | **Y** (`HumanRelay` + `/gui/vnc`, RFB TCP) | **Y** (`/gui/vnc`, litevirt or RFB TCP) | Path: `WS /worker/{id}/hijack/{hid}/gui/vnc`; inject fail-closed |
+| GUI inject principal-bound (`acquired_by`) | Y | N/A | Y | Y | Y | Cross-language |
+| Hijack `pending` blocks WS acquire | Y | N/A (REST hijack) | Y | Y | Y | Cross-language |
 
 TypeScript has no column in this table: its `partial` Node server serves none
 of these controls, so every cell would read `unserved`.
@@ -44,24 +44,31 @@ never substitutes for current authorization to each target session.
 Label definitions: [`docs/parity-labels.md`](./parity-labels.md). Every `Y` in
 the TypeScript column describes the module, which no running server mounts.
 
-| Control | Python FastAPI | Go | C# | TypeScript module |
-|---|:---:|:---:|:---:|:---:|
-| REST routes served by a running server | Y | Y | Y | N — unserved |
-| Global admin required for create/list/delete/send/grant | Y | Y | Y | Y — unserved |
-| Browser-WS fan-out send served | Y | Y | N — not implemented (REST only) | N — not implemented (REST module only) |
-| Unknown members rejected by default | Y | Y | Y | Y — unserved |
-| Dormant-member opt-in | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | component option `allowUnknownMembers` — unserved |
-| Current session authz checked on every send | Y | Y | Y | Y — unserved |
-| Current session authz checked on approval release | Y | N/A | N/A | Y — unserved |
-| Group grantee without session access receives input | N | N | N | N |
-| Configured policy may be silently bypassed | N | N | N | N |
-| Policy deny / hold / release surface | served | unsupported (501, no input) | unsupported (501, no input) | unserved |
-| Policy transport/error failure | fail closed | unsupported (501, no input) | unsupported (501, no input) | unserved — fails closed in module |
+| Control | Python FastAPI | Go | C# | Rust | TypeScript module |
+|---|:---:|:---:|:---:|:---:|:---:|
+| REST routes served by a running server | Y | Y | Y | Y | N — unserved |
+| Global admin required for create/list/delete/send/grant | Y | Y | Y | Y | Y — unserved |
+| Browser-WS fan-out send served | Y | Y | N — not implemented (REST only) | Y | N — not implemented (REST module only) |
+| Unknown members rejected by default | Y | Y | Y | Y | Y — unserved |
+| Dormant-member opt-in | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | component option `allowUnknownMembers` — unserved |
+| Current session authz checked on every send | Y | Y | Y | Y | Y — unserved |
+| Current session authz checked on approval release | Y | N/A | N/A | Y — unserved | Y — unserved |
+| Group grantee without session access receives input | N | N | N | N | N |
+| Configured policy may be silently bypassed | N | N | N | **Y — `governance.policy_webhook_url` is ignored** | N |
+| Policy deny / hold / release surface | served | unsupported (501, no input) | unsupported (501, no input) | not implemented in the server; module unserved | unserved |
+| Policy transport/error failure | fail closed | unsupported (501, no input) | unsupported (501, no input) | not implemented in the server; module fails closed, unserved | unserved — fails closed in module |
+
+**Rust ignores a configured fan-out policy.** `governance.policy_webhook_url` is
+parsed and validated (`src/serverconfig/sections.rs`) and read nowhere else, so
+an operator who sets it gets neither Python's webhook decision nor the `501`
+refusal of Go and C#: the send goes through. The gate exists in the controller
+as a library (`src/fanout/approvals.rs`, `tests/fanout_approvals.rs`), and
+`uterm server` supplies none.
 
 The browser-WS row reads "not implemented" rather than `unserved` because
 nothing exists to mount. Python dispatches a `fanout_send` control message on
 the browser socket (`bridge/routes/websockets_browser.py`) and Go has
-`server/ws_browser_fanout.go`; C# mounts the five fan-out REST routes
+`server/ws_browser_fanout.go`, as has Rust (`src/server/ws_browser/`); C# mounts the five fan-out REST routes
 (`Server/UtermServer.Fanout.cs`) but its browser-socket dispatcher
 (`Server/UtermServer.BridgeWs.cs`) has no `fanout_send` case and the string
 appears nowhere in the C# tree. TypeScript's fan-out code is the REST
@@ -78,7 +85,7 @@ reported as failed and no input or `fanout_input` observer event is emitted.
 Before launching a client, the live matrix intersects each scenario's
 requirements with the selected client's registered static capabilities and the
 running server's announced capabilities. It validates the capabilities in the
-client result again after the run. Python, Go, and C# servers announce
+client result again after the run. Python, Go, C#, and Rust servers announce
 `fanout.rest.strict`; the TypeScript client participates through raw HTTP, but
 its server announces no fan-out capability. A manually selected TypeScript
 fan-out server cell is therefore reported as `unsupported` and the client is
@@ -97,18 +104,18 @@ observe the documented refusal through a public authenticated HTTP route; it
 is not a synthetic skipped result. Label definitions:
 [`docs/parity-labels.md`](./parity-labels.md).
 
-| Scenario | Python | Go | C# | Cloudflare | TypeScript |
-|---|:---:|:---:|:---:|:---:|:---:|
-| Fragmented browser WebSocket message | served | served | served | served | unserved |
-| Fragmented worker WebSocket message | served | served | served | served | unserved |
-| Fragmented tunnel WebSocket message | served | served | served | unserved | unserved |
-| Browser quota rejection, rollback, recovery | served | served | served | unsupported (501) | unserved |
-| Signed governance allow | served | unsupported (501) | unsupported (501) | unsupported (501) | unserved |
-| Signed governance deny | served | unsupported (501) | unsupported (501) | unsupported (501) | unserved |
-| Signed governance unavailable, fail closed | served | unsupported (501) | unsupported (501) | unsupported (501) | unserved |
-| Resume current owner and reject replay | served | served | served | served | unserved |
-| Reject stale owner after competing acquisition | served | served | served | served | unserved |
-| Reject non-owner browser step | served | served | served | served | unserved |
+| Scenario | Python | Go | C# | Rust | Cloudflare | TypeScript |
+|---|:---:|:---:|:---:|:---:|:---:|:---:|
+| Fragmented browser WebSocket message | served | served | served | no test | served | unserved |
+| Fragmented worker WebSocket message | served | served | served | no test | served | unserved |
+| Fragmented tunnel WebSocket message | served | served | served | no test | unserved | unserved |
+| Browser quota rejection, rollback, recovery | served | served | served | served (hub golden) | unsupported (501) | unserved |
+| Signed governance allow | served | unsupported (501) | unsupported (501) | not implemented — setting ignored | unsupported (501) | unserved |
+| Signed governance deny | served | unsupported (501) | unsupported (501) | not implemented — setting ignored | unsupported (501) | unserved |
+| Signed governance unavailable, fail closed | served | unsupported (501) | unsupported (501) | not implemented — setting ignored | unsupported (501) | unserved |
+| Resume current owner and reject replay | served | served | served | served | served | unserved |
+| Reject stale owner after competing acquisition | served | served | served | served | served | unserved |
+| Reject non-owner browser step | served | served | served | served | served | unserved |
 
 The source of truth is `spec/session_lifecycle_security_scenarios.json`, executed
 by `scripts/run_session_lifecycle_security_scenarios.py`. Served cells must emit
@@ -116,6 +123,12 @@ normalized observations from native handlers. The `partial` TypeScript Node
 server advertises none of these surfaces, so every TypeScript cell is
 `unserved`. Cloudflare does not silently simulate per-principal quotas or
 signed governance.
+
+Rust has no adapter in that runner, and `spec/` lists no `rust` backend. Its
+cells rest on the crate's own tests against a running server
+(`tests/server_ws_browser.rs`, `tests/server_ws_resume.rs`) and, for the quota,
+on the hub golden (`tests/hub_connection.rs`). No Rust test sends a fragmented
+message, so those cells say so rather than `served`.
 
 Cloudflare's tunnel cell is about the multiplexed *transport*, not about the
 endpoint. The Worker does mount a tunnel agent WebSocket: `entry/registry.py`
@@ -135,15 +148,15 @@ pinned divergence.
 
 ## Intentional de-scopes (not bugs)
 
-1. **CF Access email header on Go/C#** — Do **not** trust `Cf-Access-Authenticated-User-Email`. That header is client-forgeable without Access in front. Correct pattern: accept only cryptographically verified JWT material (`Authorization: Bearer`, `CF-Access-JWT-Assertion`, or `CF_Authorization` cookie). Regression: spoofed Access email must not change `subject_id`.
+1. **CF Access email header on Go/C#/Rust** — Do **not** trust `Cf-Access-Authenticated-User-Email`. That header is client-forgeable without Access in front. Correct pattern: accept only cryptographically verified JWT material (`Authorization: Bearer`, `CF-Access-JWT-Assertion`, or `CF_Authorization` cookie). Regression: spoofed Access email must not change `subject_id`.
 
 2. **Self-hosted SPA without CDN** — When the frontend is baked under `/assets` or `index.html`, Subresource Integrity for third-party CDNs is N/A. Configure CDN + integrity only when loading remote xterm.
 
-3. **Litevirt gRPC on Python/C#** — Go dials litevirt `ProxyVNC` for human relay; C# dials RFB TCP targets; Python ships the stream relay + authz-gated WS route (backend dial may 501 for litevirt until a gRPC client is added).
+3. **Litevirt gRPC on Python/C#** — Go dials litevirt `ProxyVNC` for human relay; Rust relays both litevirt and RFB targets; C# dials RFB TCP targets; Python ships the stream relay + authz-gated WS route (backend dial may 501 for litevirt until a gRPC client is added).
 
 ## How to enable optional surfaces
 
-### CF Access verified JWT (Go / C#)
+### CF Access verified JWT (Go / C# / Rust)
 
 Full worked example: `scripts/uterm-server.cf-access.example.toml`.
 
@@ -161,7 +174,7 @@ Token source order (first wins): Bearer → `CF-Access-JWT-Assertion` → `CF_Au
 
 C# validates RS256 via JWKS (`JwtJwksUrl` / team-domain auto-fill) or RSA public PEM; HS256 remains for `dev_token` only.
 
-### Authz webhook (Python / Go / C#)
+### Authz webhook (Python / Go / C# / Rust)
 
 ```toml
 [governance]
@@ -193,6 +206,7 @@ WS /worker/{worker_id}/hijack/{hijack_id}/gui/vnc?target_id=<graphical_target>
 - **Python**: `filter_rfb_client_input` / `run_human_relay_streams`; FastAPI WS route (authz + lease ownership; optional `vnc_upstream_factory`)
 - **C#**: `RfbInputFilter` + `HumanRelay`; ASP.NET WS route (RFB TCP dial)
 - **Go**: `vnc.ServeHumanRelay` (litevirt ProxyVNC) mounted on the same path
+- **Rust**: `src/server/routes_platform/vnc.rs` on the same path (litevirt `ProxyVNC` or RFB TCP dial)
 
 Null / missing inject callback drops KeyEvent, PointerEvent, and ClientCutText (fail closed). Non-input client messages always pass through after the None-security handshake. Inject requires operator/admin + owned hijack lease.
 
@@ -203,6 +217,7 @@ Security regressions for these surfaces live in:
 - Python: `test_gui_principal_bind.py`, `test_vnc_rfb_filter.py`, `test_vnc_human_relay.py`, `test_ws_gui_vnc.py`, CF auth/webhook/SPA tests, lease pending
 - Go: `serverauth` CF Access JWT + `webhook_authz_test.go`, GUI attach/ops/vnc route, lease pending, vnc filter, UI SRI
 - C#: `CfAccessJwtTests`, `JwksJwtTests`, `WebhookAuthorizationTests`, `RfbInputFilterTests`, `HumanRelayTests`, GUI inject principal-bind, shell SRI
+- Rust: `src/serverauth/tests/` (identity, webhook authz and IdP, egress), `tests/server_platform_vnc.rs`, `tests/server_hijack_gui.rs`, `tests/server_pages.rs` (SRI), `tests/server_pages_fanout.rs`, `tests/fanout_approvals.rs`
 - Fan-out: `conformance/live/scenarios/010_fanout_strict_admission.json`,
   `spec/fanout_security_scenarios.json`, and
   `scripts/run_fanout_security_scenarios.py`
