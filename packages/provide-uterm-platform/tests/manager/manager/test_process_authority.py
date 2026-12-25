@@ -66,17 +66,16 @@ async def test_a_plain_name_is_spawned(pm: AgentProcessManager, config: str, age
 
 async def test_a_reported_pid_is_never_signalled_by_kill(pm: AgentProcessManager) -> None:
     pm.manager.agents["w"] = AgentStatusBase(agent_id="w", pid=_REPORTED_PID, state="running")
-    with patch.object(os, "killpg") as killpg, patch.object(os, "getpgid") as getpgid:
+    with patch.object(os, "killpg") as killpg:
         await pm.kill_agent("w")
     killpg.assert_not_called()
-    getpgid.assert_not_called()
     assert pm.manager.agents["w"].state == "stopped"
 
 
 async def test_kill_signals_the_spawned_process_whatever_its_agent_reported(pm: AgentProcessManager) -> None:
     pm.manager.agents["w"] = AgentStatusBase(agent_id="w", pid=_REPORTED_PID, state="running")
     pm.manager.processes["w"] = MagicMock(pid=77)
-    with patch.object(os, "killpg") as killpg, patch.object(os, "getpgid", side_effect=lambda pid: pid):
+    with patch.object(os, "killpg") as killpg:
         await pm.kill_agent("w")
     killpg.assert_called_once_with(77, signal.SIGTERM)
 
@@ -91,7 +90,6 @@ async def test_a_bust_respawn_signals_only_the_spawned_process(pm: AgentProcessM
     with (
         patch.object(pm.manager, "broadcast_status", AsyncMock()),
         patch.object(os, "killpg") as killpg,
-        patch.object(os, "getpgid", side_effect=lambda pid: pid),
     ):
         await _handle_bust_respawn(pm)
     assert [call.args for call in killpg.call_args_list] == ([(77, signal.SIGTERM)] if spawned else [])

@@ -432,7 +432,7 @@ class TestProcessTreeHelpers:
             pm._try_set_subreaper()  # must not raise
 
     @pytest.mark.asyncio
-    async def test_kill_agent_terminates_spawned_child_process_tree(self, pm, manager, tmp_path):
+    async def test_kill_agent_terminates_spawned_child_process_tree(self, pm, manager, tmp_path, real_groups):
         parent_script = tmp_path / "parent.py"
         child_script = tmp_path / "child.py"
         child_pid_file = tmp_path / "child.pid"
