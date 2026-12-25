@@ -31,7 +31,6 @@ mod dispatch;
 mod hosts;
 mod patterns;
 mod policy;
-mod secrets;
 mod server;
 mod tools;
 mod validators;

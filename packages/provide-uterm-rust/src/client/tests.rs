@@ -7,9 +7,11 @@
 use proptest::prelude::*;
 use serde_json::{json, Value};
 
-use super::error_chain;
 use super::hijack::safe_id;
 use super::sanitize::sanitize;
+use super::{
+    error_chain, BoxFuture, HijackClient, HttpRequest, HttpResponse, HttpTransport, TransportError,
+};
 use crate::pycompat::strategies;
 
 const GOLDEN: &str = concat!(
@@ -49,6 +51,40 @@ fn sanitizing_matches_the_reference() {
             case["name"]
         );
     }
+}
+
+/// Refuses every request, naming the credential it came with.
+struct Echo;
+
+impl HttpTransport for Echo {
+    fn execute(&self, request: HttpRequest) -> BoxFuture<'_, Result<HttpResponse, TransportError>> {
+        let given = request.headers["authorization"].to_str().unwrap();
+        // Past the length a string is cut at, so a piece would be left of a
+        // token that is cut first.
+        let detail = format!("{}{given} refused", "x".repeat(490));
+        let body = json!({"detail": detail, "input": [given]}).to_string();
+        let status = 401;
+        let body = body.into_bytes();
+        Box::pin(std::future::ready(Ok(HttpResponse { status, body })))
+    }
+}
+
+/// The log line shows the body the error does.
+#[tokio::test]
+async fn a_refusal_does_not_repeat_the_credential() {
+    let client = HijackClient::builder("http://server.test")
+        .bearer_token("tok-123456")
+        .transport(Echo)
+        .build()
+        .unwrap();
+    let error = client.health().await.unwrap_err();
+    let refusal = error.api().unwrap();
+    assert_eq!(refusal.body["input"], json!(["***"]));
+    let shown = format!("{error} {error:?} {}", refusal.body);
+    assert!(
+        shown.contains("refused") && !shown.contains("tok-"),
+        "{shown}"
+    );
 }
 
 #[test]
