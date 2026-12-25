@@ -9,6 +9,7 @@ import { TokenBucket } from "../ratelimit/index.ts";
 import { loadGolden } from "../testing/golden.ts";
 import {
   type ConfigError,
+  coerceInt,
   coerceSection,
   SECTION_FIELD_SPECS,
   SERVER_CONFIG_DEFAULTS,
@@ -225,8 +226,48 @@ describe("what a section accepts", () => {
     expect(coerceSection("AuthConfig", { api_keys_enabled: 0 }).api_keys_enabled).toBe(false);
   });
 
-  it("trims a boolean word before matching it", () => {
-    expect(coerceSection("AuthConfig", { api_keys_enabled: " true " }).api_keys_enabled).toBe(true);
+  it.each([" true", "true ", "\toff"])("refuses the boolean word %j, blanks and all", (word) => {
+    expect(validateSection("RecordingConfig", { enabled_by_default: word }).map((error) => error.type)).toStrictEqual([
+      "bool_parsing",
+    ]);
+  });
+
+  // Each as the reference's model reads it.
+  it.each([
+    ["5.0", 5],
+    ["+5.00", 5],
+    ["-1_000", -1000],
+    ["1_000_000", 1_000_000],
+    [" 5_0.0 ", 50],
+    ["5.", undefined],
+    ["5.01", undefined],
+    [".0", undefined],
+    ["_5", undefined],
+    ["5_", undefined],
+    ["5__0", undefined],
+    ["5.0_0", undefined],
+    ["5_.0", undefined],
+    ["+-5", undefined],
+    ["5 0", undefined],
+    ["5x0", undefined],
+    ["x5", undefined],
+    ["5.0x", undefined],
+  ])("reads the whole number %j as %s", (text, value) => {
+    expect(coerceInt(text)).toStrictEqual(value === undefined ? { error: "int_parsing" } : { value });
+  });
+
+  it.each([
+    [{ session_id: "s1", connector_config: "hunter2" }, "s1"], // pragma: allowlist secret
+    [{ session_id: "s1", connector_config: null }, "s1"],
+    [{ connector_config: ["hunter2"] }, "None"], // pragma: allowlist secret
+  ])("names the session of %j, and not what stands for its settings", (entry, named) => {
+    expect(validateSection("SessionDefinition", entry)).toStrictEqual([
+      {
+        type: "value_error",
+        loc: [],
+        msg: `Value error, invalid connector_config for ${named}: it must be a table`,
+      },
+    ]);
   });
 
   it("accepts an explicit plus sign on an integer", () => {

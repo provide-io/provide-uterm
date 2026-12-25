@@ -28,12 +28,12 @@ import { JWT_AUTH } from "../testing/jwt-auth.ts";
 import {
   createServerApp,
   parseListQuery,
-  SERVED_ROUTES,
   stampSnapshotFreshness,
   UNAUTHENTICATED_DETAIL,
   unservedCapability,
 } from "./app.ts";
 import { bootstrapServer, SERVER_VERSION, ServerBootstrapError } from "./bootstrap.ts";
+import { SERVED_ROUTES } from "./server-routes.ts";
 import { SESSION_HUB_REST_ACQUIRE_RATE, SESSION_HUB_REST_SEND_RATE, SessionHub } from "./session-hub.ts";
 import { SessionRegistry } from "./session-registry.ts";
 import { sessionDefinitionFrom } from "./session-status.ts";

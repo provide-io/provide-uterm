@@ -25,6 +25,7 @@ export * from "./hijack-routes.ts";
 export * from "./input-policy.ts";
 export * from "./rest-input.ts";
 export * from "./route-binding.ts";
+export * from "./server-routes.ts";
 export * from "./session-hub.ts";
 export * from "./session-registry.ts";
 export * from "./session-runtime.ts";

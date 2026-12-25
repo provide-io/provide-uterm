@@ -220,7 +220,7 @@ describe("a failed connect to a URL with credentials in it", () => {
   }
 
   it("has every row", () => {
-    expect(golden.shown_urls).toHaveLength(10);
+    expect(golden.shown_urls).toHaveLength(15);
   });
 
   it.each(golden.shown_urls)("shows no part of $name", async ({ url, message }) => {

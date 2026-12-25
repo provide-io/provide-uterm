@@ -4,7 +4,9 @@
 //
 
 import { describe, expect, it } from "vitest";
+import { type RedactionRule, StreamRedactor } from "../redaction/index.ts";
 import type { AuthorizablePrincipal } from "../server/authorization.ts";
+import { loadGolden } from "../testing/golden.ts";
 import {
   type ApprovalIdentity,
   FanOutController,
@@ -29,6 +31,8 @@ class FakeHub implements FanOutControllerHub {
   /** Workers whose collect stopped with output still queued. */
   readonly truncated = new Set<string>();
   readonly closes = new Map<string, number>();
+  /** The rules the output policy has for a principal; it may also fail. */
+  outputRules: (workerId: string, principal: AuthorizablePrincipal) => RedactionRule[] = () => [];
   onApprovalExpired: ((approval: ApprovalIdentity) => void) | undefined;
 
   async sendWorker(workerId: string, message: Record<string, unknown>): Promise<boolean> {
@@ -46,6 +50,10 @@ class FakeHub implements FanOutControllerHub {
   }
 
   async appendEvent(): Promise<void> {}
+
+  async readableOutput(workerId: string, output: string, principal: AuthorizablePrincipal): Promise<string> {
+    return new StreamRedactor(this.outputRules(workerId, principal)).redact(output);
+  }
 
   addApproval(request: Record<string, unknown>): ApprovalIdentity {
     return { id: String(request.id), revision: 1 };
@@ -109,6 +117,77 @@ async function seed(
   await controller.createGroup(record, "alice");
   return record;
 }
+
+describe("what the sender reads of the answers", () => {
+  const { output_policy: policy } = loadGolden<{
+    output_policy: {
+      rule: RedactionRule;
+      cases: {
+        name: string;
+        role: string;
+        group: {
+          mode: "parallel" | "sequential";
+          divergence_threshold?: number;
+          stop_on_first_error?: boolean;
+          error_pattern?: string;
+        };
+        outputs: Record<string, string>;
+        divergent_sessions: string[];
+        failed_sessions: string[];
+        results: { worker_id: string; ok: boolean; output_delta: string | null; divergent: boolean }[];
+      }[];
+    };
+  }>("fanout_golden.json");
+
+  it("is recorded for seven answers", () => expect(policy.cases).toHaveLength(7));
+
+  it.each(policy.cases)("$name", async ({ role, group, outputs, results, ...expected }) => {
+    const hub = new FakeHub();
+    hub.outputRules = (_workerId, principal) => (principal.roles.has("admin") ? [] : [policy.rule]);
+    const controller = new FanOutController({ hub, ...security(), isGlobalAdmin: async () => true });
+    const { divergence_threshold: divergenceThreshold, error_pattern: errorPattern } = group;
+    await seed(controller, Object.keys(outputs), {
+      mode: group.mode,
+      stopOnFirstError: group.stop_on_first_error ?? false,
+      ...(divergenceThreshold === undefined ? {} : { divergenceThreshold }),
+      ...(errorPattern === undefined ? {} : { errorPattern }),
+    });
+    for (const [workerId, output] of Object.entries(outputs)) {
+      hub.outputs.set(workerId, output);
+    }
+    const result = await controller.send("g1", "id\r", actor("alice", [role]));
+    expect(result.divergentSessions).toStrictEqual(expected.divergent_sessions);
+    expect(result.failedSessions).toStrictEqual(expected.failed_sessions);
+    expect(
+      result.results.map((row) => ({
+        worker_id: row.workerId,
+        ok: row.ok,
+        output_delta: row.outputDelta ?? null,
+        divergent: row.divergent,
+      })),
+    ).toStrictEqual(results);
+  });
+
+  it.each(["parallel", "sequential"] as const)("is nothing where the policy cannot be asked: %s", async (mode) => {
+    const { hub, controller } = build();
+    hub.outputRules = (workerId) => {
+      if (workerId === "w1") {
+        throw new Error("policy unavailable");
+      }
+      return [];
+    };
+    hub.outputs.set("w1", "secret");
+    hub.outputs.set("w2", "ok");
+    await seed(controller, ["w1", "w2"], { mode });
+    const { results, failedSessions } = await controller.send("g1", "id\r", actor("alice"));
+    expect(results.map((row) => [row.ok, row.outputDelta])).toStrictEqual([
+      [false, undefined],
+      [true, "ok"],
+    ]);
+    expect(failedSessions).toStrictEqual(["w1"]);
+    expect([...hub.closes.values()]).toStrictEqual([1, 1]);
+  });
+});
 
 describe("FanOutController parallel send", () => {
   it("fails closed for missing dependencies, string identity, and non-admin callers", async () => {
@@ -387,6 +466,7 @@ describe("FanOutController parallel send", () => {
         sendWorker: async () => true,
         broadcast: async () => {},
         appendEvent: async () => {},
+        readableOutput: async (_workerId, output) => output,
         addApproval: (request) => ({ id: String(request.id), revision: 1 }),
         openOutputCapture: async () => ({
           deadlineExceeded: false,
@@ -416,6 +496,7 @@ describe("FanOutController parallel send", () => {
         sendWorker: async () => true,
         broadcast: async () => {},
         appendEvent: async () => {},
+        readableOutput: async (_workerId, output) => output,
         addApproval: (request) => ({ id: String(request.id), revision: 1 }),
         openOutputCapture: async () => ({
           deadlineExceeded: false,

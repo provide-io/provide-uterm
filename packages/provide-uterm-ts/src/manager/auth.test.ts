@@ -80,6 +80,7 @@ function tokenNamed(name: string): string {
     "the operator token in capitals": golden.operator_token.toUpperCase(),
     nothing: "",
     "a derived token": deriveAgentToken(golden.secret, "agent-1"),
+    "a token that is not ASCII": "r\u00e9sum\u00e9",
   };
   return tokens[name] as string;
 }

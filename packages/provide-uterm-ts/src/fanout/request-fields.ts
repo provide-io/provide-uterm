@@ -15,6 +15,7 @@
  */
 
 import { pyFloat, pyInt } from "../pycompat/index.ts";
+import { isSessionId } from "../serverconfig/index.ts";
 
 /** A request body that cannot be used. Its message is written for the caller. */
 export class UnusableBodyError extends Error {}
@@ -36,6 +37,12 @@ export interface GroupFields {
 
 /** The first duration, in milliseconds, that is past 64 bits. */
 const TOO_LONG_MS = 2 ** 63;
+/** The longest a send may wait for a member, in milliseconds. */
+const LONGEST_WAIT_MS = 600_000;
+/** The longest group name, in characters. */
+const LONGEST_NAME = 200;
+/** The longest subject a group is shared with, in characters. */
+export const LONGEST_GRANTEE = 1024;
 
 /** The fields of `body`, which has to be a JSON object. */
 export function fieldsOf(body: unknown): BodyFields {
@@ -45,11 +52,14 @@ export function fieldsOf(body: unknown): BodyFields {
   return body as BodyFields;
 }
 
-/** The text field `name`, empty when absent. */
-export function textField(fields: BodyFields, name: string): string {
+/** The text field `name`, empty when absent, and of at most `longest` characters. */
+export function textField(fields: BodyFields, name: string, longest = Number.POSITIVE_INFINITY): string {
   const { [name]: value = "" } = fields;
   if (typeof value !== "string") {
     throw new UnusableBodyError(`${name} must be a string`);
+  }
+  if ([...value].length > longest) {
+    throw new UnusableBodyError(`${name} must be a string of at most ${longest} characters`);
   }
   return value;
 }
@@ -73,12 +83,25 @@ function numberField(
   return number;
 }
 
-/** The optional duration `name`; one no clock can wait for is refused. */
+/** The optional duration `name`, at most the longest a send may wait. */
 export function millisecondsField(fields: BodyFields, name: string): number | undefined {
-  return numberField(fields, name, "whole", (value) => {
-    const duration = pyInt(value) ?? TOO_LONG_MS;
-    return Math.abs(duration) < TOO_LONG_MS ? duration : undefined;
+  const duration = numberField(fields, name, "whole", (value) => {
+    const whole = pyInt(value) ?? TOO_LONG_MS;
+    return Math.abs(whole) < TOO_LONG_MS ? whole : undefined;
   });
+  if (duration !== undefined && !(duration >= 0 && duration <= LONGEST_WAIT_MS)) {
+    throw new UnusableBodyError(`${name} must be a whole number from 0 to ${LONGEST_WAIT_MS}`);
+  }
+  return duration;
+}
+
+/** The optional number `name`, from 0 to 1. */
+function fractionField(fields: BodyFields, name: string): number | undefined {
+  const fraction = numberField(fields, name, "finite", (value) => pyFloat(String(value)));
+  if (fraction !== undefined && !(fraction >= 0 && fraction <= 1)) {
+    throw new UnusableBodyError(`${name} must be a number from 0 to 1`);
+  }
+  return fraction;
 }
 
 /** What a body asks a new group to be. */
@@ -89,7 +112,10 @@ export function groupFields(fields: BodyFields): GroupFields {
   if (!Array.isArray(workerIds) || !workerIds.every((workerId) => typeof workerId === "string")) {
     throw new UnusableBodyError("worker_ids must be a list of strings");
   }
-  const name = textField(fields, "name");
+  if (!workerIds.every(isSessionId)) {
+    throw new UnusableBodyError("worker_ids must be a list of session ids");
+  }
+  const name = textField(fields, "name", LONGEST_NAME);
   const { mode = "parallel", stop_on_first_error: stopOnFirstError = false } = fields;
   if (mode !== "parallel" && mode !== "sequential") {
     throw new UnusableBodyError("mode must be parallel or sequential");
@@ -105,6 +131,6 @@ export function groupFields(fields: BodyFields): GroupFields {
     errorPattern: (fields.error_pattern ?? undefined) === undefined ? undefined : textField(fields, "error_pattern"),
     quiesceMs: millisecondsField(fields, "quiesce_ms"),
     maxResponseMs: millisecondsField(fields, "max_response_ms"),
-    divergenceThreshold: numberField(fields, "divergence_threshold", "finite", (value) => pyFloat(String(value))),
+    divergenceThreshold: fractionField(fields, "divergence_threshold"),
   };
 }

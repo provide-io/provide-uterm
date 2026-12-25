@@ -6,6 +6,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import { SERVER_HOST } from "../defaults/index.ts";
+import { loadGolden } from "../testing/golden.ts";
 import {
   DEFAULT_MAX_PAYLOAD_BYTES,
   pathOf,
@@ -59,6 +60,26 @@ function converse(
     client.on("close", () => (failure === undefined ? resolve(received) : reject(failure)));
   });
 }
+
+describe("closing a connection with a reason", () => {
+  const { denials } = loadGolden<{
+    denials: { reason: string | null; close: { code: number; reason: string } }[];
+  }>("router_behavioral_golden.json");
+
+  it("is recorded for nine reasons", () => expect(denials).toHaveLength(9));
+
+  it.each(denials)("$reason", async ({ reason, close }) => {
+    const server = await serve(async (connection) => {
+      // The default is the behavioral gate's, which this port does not have.
+      connection.close(close.code, reason || close.reason);
+    });
+    const client = new WebSocket(`ws://${server.host}:${server.port}/`);
+    const closed = await new Promise((resolve) => {
+      client.on("close", (code: number, told: Buffer) => resolve({ code, reason: told.toString("utf8") }));
+    });
+    expect(closed).toEqual(close);
+  });
+});
 
 describe("a live WebSocket server", () => {
   it("carries a message both ways", async () => {

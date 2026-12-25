@@ -163,7 +163,7 @@ describe("a body that is not an object", () => {
     }
   }
 
-  it("is recorded this many ways", () => expect(unusable).toHaveLength(64));
+  it("is recorded this many ways", () => expect(unusable).toHaveLength(90));
 
   it.each(unusable)("$name", async ({ path, body, status, detail }) => {
     const { routes, controller } = harness({ readable: ["w1", "s1"] });
@@ -369,11 +369,23 @@ describe("sending to a group", () => {
     [{ quiesce_ms: "50", max_response_ms: " 9_00 " }, [50, 900]],
     [{ quiesce_ms: 50.9, max_response_ms: 0 }, [50, 0]],
     [{ quiesce_ms: null, max_response_ms: null }, [null, null]],
-    [{ quiesce_ms: -(2 ** 62), max_response_ms: 2 ** 62 }, [-(2 ** 62), 2 ** 62]],
+    [{ quiesce_ms: 0, max_response_ms: 600_000 }, [0, 600_000]],
   ])("reads the timings of %j as the reference does", async (timings, read) => {
     const { routes, controller } = withGroup();
     await routes.sendToGroup(request(PRINCIPAL, { data: "x", ...timings }), "g1");
     expect(controller.calls.at(-1)?.slice(4)).toStrictEqual(read);
+  });
+
+  it.each([
+    [2 ** 62, "quiesce_ms must be a whole number from 0 to 600000"],
+    [-(2 ** 62), "quiesce_ms must be a whole number from 0 to 600000"],
+    // No clock can count to it.
+    [2 ** 63, "quiesce_ms must be a whole number"],
+    [-(2 ** 63), "quiesce_ms must be a whole number"],
+  ])("refuses to wait %d ms", async (wait, detail) => {
+    const { routes } = withGroup();
+    const response = await routes.sendToGroup(request(PRINCIPAL, { data: "x", quiesce_ms: wait }), "g1");
+    expect(response).toStrictEqual({ status: 422, body: { detail } });
   });
 
   it("lets a failure that is not the caller's through", async () => {
@@ -475,6 +487,18 @@ describe("the audit trail", () => {
     ]);
     expect(audited.every((record) => record.principal === PRINCIPAL)).toBe(true);
     void controller;
+  });
+
+  it("has a row for each command to log", () => expect(golden.audit_commands).toHaveLength(6));
+
+  it.each(golden.audit_commands)("logs $data without its secrets, and not all of it", async ({ data, command }) => {
+    const { routes, controller, audited } = harness();
+    controller.groups.set(
+      "g1",
+      fanOutGroup({ groupId: "g1", name: "", workerIds: ["w1"], createdBy: PRINCIPAL, createdAt: 1 }),
+    );
+    await routes.sendToGroup(request(PRINCIPAL, { data }), "g1");
+    expect(audited.map((record) => record.detail)).toStrictEqual([{ group_id: "g1", send_id: "send-1", command }]);
   });
 
   it("records nothing for a request it refused", async () => {

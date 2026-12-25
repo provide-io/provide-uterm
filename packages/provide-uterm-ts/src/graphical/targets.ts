@@ -67,19 +67,11 @@ export class GraphicalTargetError extends Error {
   }
 }
 
-/**
- * A safe identifier, for both a target and a tenant.
- *
- * The trailing `\n?` is not decoration: the reference anchors with `$`, which
- * in Python matches before a final newline. Carried over rather than
- * tightened, so the port accepts exactly what the reference accepts — a name
- * one runtime stores and the other rejects is a target that exists on only
- * half of a deployment.
- */
-const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\n?$/;
+/** A safe identifier, for both a target and a tenant. */
+const NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 
 /** An environment variable or an absolute file, and nothing else. */
-const SECRET_REF_PATTERN = /^(?:env:[A-Za-z_][A-Za-z0-9_]*|file:\/[^\0]+)\n?$/;
+const SECRET_REF_PATTERN = /^(?:env:[A-Za-z_][A-Za-z0-9_]*|file:\/[^\0]+)$/;
 
 /** The largest console this accepts, in either direction. */
 const MAX_DIMENSION = 8192;

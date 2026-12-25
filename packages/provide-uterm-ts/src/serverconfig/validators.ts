@@ -14,7 +14,7 @@
  */
 
 import { CAPTURE_SOCKET_MODES } from "../pty/capture.ts";
-import { floatRepr } from "../pycompat/index.ts";
+import { floatRepr, pyStrip } from "../pycompat/index.ts";
 import { AUTH_DEFAULTS, AUTH_FIELDS } from "./defaults.ts";
 
 /**
@@ -246,10 +246,11 @@ export function validatePamConfig(input: Record<string, unknown>): void {
   requireSecureUrl(input.relay_url as string | null | undefined, "pam.relay_url");
   requireSecureUrl(input.capture_owner_hook_url as string | null | undefined, "pam.capture_owner_hook_url");
   if (input.capture_owner === "hook") {
-    if (input.capture_owner_hook_url == null) {
+    if (!input.capture_owner_hook_url) {
       throw new Error("pam.capture_owner_hook_url is required when pam.capture_owner is hook");
     }
-    if (input.capture_owner_hook_secret == null) {
+    // Whatever a blank secret signs, anybody can.
+    if (pyStrip((input.capture_owner_hook_secret as string | null | undefined) ?? "") === "") {
       throw new Error("pam.capture_owner_hook_secret is required when pam.capture_owner is hook");
     }
   }

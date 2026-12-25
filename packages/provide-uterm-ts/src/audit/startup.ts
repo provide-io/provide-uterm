@@ -7,10 +7,12 @@
  * Checking the audit log a server starts with.
  *
  * Port of the decision in `resume_audit_chain`
- * (`provide.uterm.server.app.factory_components`): whether to raise the alarm,
- * and which record to go on from.
+ * (`provide.uterm.server.app.factory_components`) and of `cut_torn_record` and
+ * `end_last_line` (`provide.uterm.server.audit_chain`): whether to raise the
+ * alarm, which record to go on from, and how to mend the end of the file first.
  */
 
+import { pyJsonLoads } from "../pycompat/index.ts";
 import { GENESIS_HASH, verifyAuditLog } from "./chain.ts";
 
 /** The sequence number and hash of a log's last record. */
@@ -22,6 +24,51 @@ export interface ResumedLog {
   alarm: { reason: string; first_bad_seq: number | undefined } | undefined;
   /** What the next record follows: the last one that is really there. */
   head: AuditHead;
+  /**
+   * How many records follow the remembered head in a log that is in order. More
+   * than none means the last run did not shut down cleanly; say so, because it
+   * is no proof of that: whoever can write the file can append to it too.
+   */
+  ahead: number;
+  /**
+   * The bytes at the end of the file that a crash left of a record. Cut them
+   * off, and audit that as `audit.torn_record_cut` with their `text`.
+   */
+  torn: Uint8Array | undefined;
+  /** Whether to end the last line, so that the next record does not go on with it. */
+  needsLineEnd: boolean;
+}
+
+const LINE_END = 0x0a;
+
+/** A text of JSON, or one of the words `json.loads` takes for a number. */
+const TEXT_OR_NUMBER_WORD = /"(?:[^"\\]|\\.)*"|-?Infinity|NaN/g;
+
+/** Whether `bytes` are whole JSON, if not a right record; a part of an object never is. */
+function isJson(bytes: Uint8Array): boolean {
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    pyJsonLoads(text.replace(TEXT_OR_NUMBER_WORD, (found) => (found.startsWith('"') ? found : "0")));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * What a crash left of the record it interrupted, or nothing.
+ *
+ * That is the beginning of the next record, without a line end, behind records
+ * that verify and go through the checkpoint. What is wrong with any other log is
+ * no crash of ours, and stays in the file.
+ */
+function tornRecord(contents: Uint8Array, options: { checkpoint?: AuditHead }): Uint8Array | undefined {
+  const end = contents.lastIndexOf(LINE_END) + 1;
+  const last = contents.subarray(end);
+  const before = verifyAuditLog(contents.subarray(0, end), options);
+  const begin = Buffer.from(`{"seq":${(before.head_seq ?? 0) + 1},"ts":`);
+  const isBeginning = last.length > 0 && last.subarray(0, begin.length).every((byte, at) => byte === begin[at]);
+  return before.ok && isBeginning && !isJson(last) ? last : undefined;
 }
 
 /**
@@ -33,19 +80,27 @@ export interface ResumedLog {
  * @param contents The log's bytes, or nothing where there is no file.
  * @param remembered The head the control plane kept, if it kept one.
  */
-export function resumeAuditLog(
-  contents: string | Uint8Array | undefined,
-  remembered: AuditHead | undefined,
-): ResumedLog {
+export function resumeAuditLog(contents: Uint8Array | undefined, remembered: AuditHead | undefined): ResumedLog {
   // A head without records says nothing: a run that audited nothing leaves it
   // behind, along with an empty log or none.
-  const expectedHead = remembered?.[0] === 0 ? undefined : remembered;
-  const result = verifyAuditLog(contents, expectedHead === undefined ? {} : { expectedHead });
+  const checkpoint = remembered?.[0] === 0 ? undefined : remembered;
+  // A record is on disk before its head is kept, so after a crash the log goes
+  // on past the kept head; it has to go through it, though, or records were cut
+  // off or rewritten.
+  const options = checkpoint === undefined ? {} : { checkpoint };
+  const asFound = verifyAuditLog(contents, options);
+  const torn = asFound.ok || contents === undefined ? undefined : tornRecord(contents, options);
+  const kept = contents?.subarray(0, contents.length - (torn?.length ?? 0));
+  const result = torn === undefined ? asFound : verifyAuditLog(kept, options);
   // No file and no head is a first start, and not a log that went missing.
-  const firstStart = expectedHead === undefined && contents === undefined;
+  const firstStart = checkpoint === undefined && contents === undefined;
+  const lastSeq = result.head_seq ?? 0;
   return {
     alarm:
       result.ok || firstStart ? undefined : { reason: result.reason as string, first_bad_seq: result.first_bad_seq },
-    head: [result.head_seq ?? 0, result.head_hash ?? GENESIS_HASH],
+    head: [lastSeq, result.head_hash ?? GENESIS_HASH],
+    ahead: result.ok && checkpoint !== undefined ? lastSeq - checkpoint[0] : 0,
+    torn,
+    needsLineEnd: (kept?.at(-1) ?? LINE_END) !== LINE_END,
   };
 }

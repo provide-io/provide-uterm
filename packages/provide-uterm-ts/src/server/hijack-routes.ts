@@ -561,7 +561,7 @@ async function throughLease(
     return await heartbeat(request, workerId, hijackId, held.owner, hub);
   }
   if (verb === "snapshot") {
-    return await snapshot(workerId, hijackId, held.leaseExpiresAt, hub);
+    return await snapshot(workerId, held, hub);
   }
   if (verb === "send") {
     return await send(request, workerId, hijackId, held.leaseExpiresAt, options);
@@ -597,17 +597,16 @@ async function heartbeat(
 }
 
 /** Read the screen through the lease. */
-async function snapshot(
-  workerId: string,
-  hijackId: string,
-  fallbackExpires: number,
-  hub: SessionHub,
-): Promise<Response> {
-  const screen = await hub.polling.waitForSnapshot(workerId, HIJACK_SNAPSHOT_WAIT_MS);
+async function snapshot(workerId: string, held: HijackSession, hub: SessionHub): Promise<Response> {
+  const { hijackId, lastServedEventSeq: afterEventSeq = 0 } = held;
+  const screen = await hub.polling.waitForSnapshot(workerId, HIJACK_SNAPSHOT_WAIT_MS, { afterEventSeq });
+  if (typeof screen?.event_seq === "number") {
+    held.lastServedEventSeq = screen.event_seq;
+  }
   // Re-read the expiry: a concurrent heartbeat may have extended it while the
   // poll above was waiting, and answering with the stale one would tell the
   // holder their lease is shorter than it is.
-  const expires = await hub.lease.getFreshExpiry(workerId, hijackId, fallbackExpires);
+  const expires = await hub.lease.getFreshExpiry(workerId, hijackId, held.leaseExpiresAt);
   return Response.json({
     ok: true,
     worker_id: workerId,

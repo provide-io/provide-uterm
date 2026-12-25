@@ -22,6 +22,9 @@ import { cleanEgressHost, type EgressRoute, writtenHost } from "./egress.ts";
 import { maskEgressProxyUrl } from "./proxy-url.ts";
 import { secure } from "./tls.ts";
 
+/** How much of an answer is read. One that goes on after that is none. */
+export const MAX_ANSWER_BYTES = 1_048_576;
+
 /** What to send, and how long it may take. */
 export interface OutboundPost {
   url: string;
@@ -113,7 +116,12 @@ async function exchange(
     request.end(body);
   });
   const chunks: Buffer[] = [];
+  let length = 0;
   for await (const chunk of response) {
+    length += (chunk as Buffer).length;
+    if (length > MAX_ANSWER_BYTES) {
+      throw new Error(`the answer is longer than ${MAX_ANSWER_BYTES} bytes`);
+    }
     chunks.push(chunk as Buffer);
   }
   return { status: response.statusCode as number, headers: response.headers, body: Buffer.concat(chunks) };
@@ -149,7 +157,7 @@ async function sendOver(connection: Duplex, post: OutboundPost, target: Peer, pr
  * Through the proxy when the route names one, and never around it.
  *
  * @throws When nothing accepts, the peer is not who it should be, the proxy
- *   refuses, or it takes too long.
+ *   refuses, the answer is too long, or it takes too long.
  */
 export async function postAlongRoute(post: OutboundPost): Promise<OutboundAnswer> {
   const { route, timeoutS, dial = dialTcp } = post;

@@ -20,9 +20,18 @@ interface KeyCase {
   outcome: "accepted" | "refused";
 }
 
-const golden = loadGolden<{
+/** A token under an Edwards or elliptic curve key, configured as a PEM. */
+interface KindCase {
+  pem: string;
+  algorithms: string[];
+  signed: string;
+  token: string;
+}
+
+const { jwt_key_confusion: golden, jwt_key_kinds: kinds } = loadGolden<{
   jwt_key_confusion: { now: number; keys: Record<string, string>; cases: KeyCase[] };
-}>("security_identity_golden.json").jwt_key_confusion;
+  jwt_key_kinds: { now: number; pems: Record<string, string>; cases: KindCase[]; jwks_cases: unknown[] };
+}>("security_identity_golden.json");
 
 /** What `auth.jwt_algorithms` is when a config does not say. */
 const DEFAULT_ALGORITHMS = ["HS256"];
@@ -87,6 +96,20 @@ describe("a key and the algorithms it is configured with", () => {
     expect(() => start(key, row.algorithms)).toThrow(
       row.startup === "accepted" ? /^auth\.jwt_algorithms: the TypeScript server/ : CONFUSION,
     );
+  });
+});
+
+describe("a key of a curve", () => {
+  it("has every row", () => {
+    expect([kinds.cases.length, kinds.jwks_cases.length]).toEqual([48, 114]);
+  });
+
+  // No algorithm of such a key is verified here, so it makes nobody anybody,
+  // and a server told to accept one does not start.
+  it.each(kinds.cases)("$pem, $algorithms, signed $signed", ({ pem, algorithms, token }) => {
+    const key = kinds.pems[pem] as string;
+    expect(() => principalFromJwtToken(token, settings(key, algorithms), () => kinds.now)).toThrow(JwtError);
+    expect(() => start(key, algorithms)).toThrow(/^auth\.jwt_algorithms: the TypeScript server/);
   });
 });
 

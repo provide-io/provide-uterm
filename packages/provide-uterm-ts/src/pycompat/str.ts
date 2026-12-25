@@ -229,3 +229,9 @@ export function pySplitLines(text: string): string[] {
   }
   return lines;
 }
+
+/** `text[:count]`: characters are counted, not the halves of one beyond U+FFFF. */
+export function pyTake(text: string, count: number): string {
+  // No character is longer than two units, so this is all that has to be read.
+  return [...text.slice(0, 2 * count)].slice(0, count).join("");
+}

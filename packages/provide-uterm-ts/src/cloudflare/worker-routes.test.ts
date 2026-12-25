@@ -5,15 +5,7 @@
 
 import { describe, expect, it } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
-import {
-  ASSET_PREFIX,
-  DO_ROUTE_PATTERNS,
-  extractWorkerId,
-  HEALTH_PATH,
-  publicRoute,
-  resolveSpaRoute,
-  STATIC_ASSET_PATTERN,
-} from "./index.ts";
+import { DO_ROUTE_PATTERNS, extractWorkerId, publicRoute, resolveSpaRoute, STATIC_ASSET_PATTERN } from "./index.ts";
 
 interface RoutesGolden {
   static_asset_pattern: string;
@@ -93,11 +85,11 @@ describe("what is served without asking who is calling", () => {
   it("takes anything under the asset prefix, folders included", () => {
     expect(publicRoute("/assets/vendor/xterm.css")).toEqual({ kind: "asset", name: "vendor/xterm.css" });
     // Including a bare prefix, which the loader then has to answer for.
-    expect(publicRoute(`${ASSET_PREFIX}`)).toEqual({ kind: "asset", name: "" });
+    expect(publicRoute("/assets/")).toEqual({ kind: "asset", name: "" });
   });
 
   it("answers the health path and nothing like it", () => {
-    expect(publicRoute(HEALTH_PATH)).toEqual({ kind: "health" });
+    expect(publicRoute("/api/health")).toEqual({ kind: "health" });
     expect(publicRoute("/api/health/")).toBeUndefined();
     expect(publicRoute("/api/healthz")).toBeUndefined();
   });

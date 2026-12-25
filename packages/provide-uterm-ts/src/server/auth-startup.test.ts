@@ -51,7 +51,7 @@ describe("an auth mode this server does not serve", () => {
 
 describe("the auth settings a server starts with", () => {
   it("has every row", () => {
-    expect([rows.length, served.length, unserved.length, elsewhere.length]).toEqual([411, 190, 74, 147]);
+    expect([rows.length, served.length, unserved.length, elsewhere.length]).toEqual([423, 190, 82, 151]);
   });
 
   it.each(served)("$auth on $host", (row) => {

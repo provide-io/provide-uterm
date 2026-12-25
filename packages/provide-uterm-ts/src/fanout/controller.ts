@@ -15,6 +15,7 @@
  */
 
 import { compileExpectRegex } from "../hub/index.ts";
+import { pyTake } from "../pycompat/index.ts";
 import type { AuthorizablePrincipal } from "../server/authorization.ts";
 import type { CollectedOutput, OutputCapture } from "./collector.ts";
 import { computeDivergence } from "./divergence.ts";
@@ -68,6 +69,8 @@ export interface FanOutControllerHub {
   addApproval(request: Record<string, unknown>): ApprovalIdentity | undefined;
   /** Open output capture before a worker can emit anything. */
   openOutputCapture?(workerId: string): Promise<OutputCapture | undefined>;
+  /** What a worker printed, as the output policy lets `principal` read it: all of it where there is none. */
+  readableOutput(workerId: string, output: string, principal: AuthorizablePrincipal): Promise<string>;
   /** Set by the controller so it hears about approvals that lapse. */
   onApprovalExpired?: ((approval: ApprovalIdentity) => void) | undefined;
 }
@@ -310,7 +313,7 @@ export class FanOutController {
       return this.#errorResult(groupId, data, decision.reason ?? BLOCKED_BY_POLICY);
     }
     if (decision.action === "hold") {
-      return this.#hold(group, data, actor, options);
+      return this.#hold(dispatchGroup, data, actor, options);
     }
     return this.#dispatch(group, dispatchGroup, refusedWorkerIds, data, actor, options);
   }
@@ -439,12 +442,16 @@ export class FanOutController {
     // A held command is a security event, logged whether or not anyone ever
     // approves it. The command is truncated because the audit log is not a
     // transcript store and a caller should not choose how much it writes.
-    await this.#hub.appendEvent(`group:${group.groupId}`, "terminal.fanout.hold", {
-      group_id: group.groupId,
-      command: data.slice(0, AUDIT_COMMAND_CHARS),
-      request_id: requestId,
-      principal: principal.subject_id,
-    });
+    // A group has no events of its own; those of the sessions it would type in
+    // are what somebody who decides about them reads.
+    for (const workerId of group.workerIds) {
+      await this.#hub.appendEvent(workerId, "terminal.fanout.hold", {
+        group_id: group.groupId,
+        command: pyTake(data, AUDIT_COMMAND_CHARS),
+        request_id: requestId,
+        principal: principal.subject_id,
+      });
+    }
     const approval = this.#hub.addApproval({
       id: requestId,
       worker_id: `group:${group.groupId}`,
@@ -492,8 +499,8 @@ export class FanOutController {
     // mode fans out rather than failing closed.
     const result =
       group.mode === "sequential"
-        ? await this.#sendSequential(dispatchGroup, data, principal.subject_id, timings)
-        : await this.#sendParallel(dispatchGroup, data, principal.subject_id, timings);
+        ? await this.#sendSequential(dispatchGroup, data, principal, timings)
+        : await this.#sendParallel(dispatchGroup, data, principal, timings);
     for (const workerId of refusedWorkerIds) {
       if (!result.failedSessions.includes(workerId)) {
         result.results.push(this.#failedRow(workerId));
@@ -556,11 +563,27 @@ export class FanOutController {
     return { workerId, ok: false, outputDelta: undefined, elapsedMs: 0, divergent: false };
   }
 
+  /**
+   * What a session answered, as `principal` may read it.
+   *
+   * Divergence and the error pattern are judged by this text too: judged by
+   * the output itself they would tell the sender what its copy hides.
+   */
+  async #collect(
+    capture: OutputCapture,
+    workerId: string,
+    timings: { quiesceMs: number; maxMs: number; startedAt: number },
+    principal: AuthorizablePrincipal,
+  ): Promise<CollectedOutput> {
+    const { output, elapsedMs } = await capture.collect(timings);
+    return { output: await this.#hub.readableOutput(workerId, output, principal), elapsedMs };
+  }
+
   /** Send to everything at once, then gather from whatever accepted. */
   async #sendParallel(
     group: FanOutGroup,
     data: string,
-    principal: string,
+    principal: AuthorizablePrincipal,
     timings: { quiesceMs: number; maxMs: number },
   ): Promise<FanOutResult> {
     const sendId = this.#newId();
@@ -578,7 +601,7 @@ export class FanOutController {
       }
       const readyIndexes = group.workerIds.flatMap((_, index) => (captures[index] === undefined ? [] : [index]));
       const readyIds = readyIndexes.map((index) => group.workerIds[index] as string);
-      await this.#announce({ ...group, workerIds: readyIds }, data, sendId, principal);
+      await this.#announce({ ...group, workerIds: readyIds }, data, sendId, principal.subject_id);
 
       const accepted: Array<{ ok: boolean; startedAt: number } | undefined> = new Array(group.workerIds.length);
       await Promise.all(
@@ -601,10 +624,12 @@ export class FanOutController {
             return;
           }
           try {
-            collected[index] = await (captures[index] as OutputCapture).collect({
-              ...timings,
-              startedAt: dispatch.startedAt,
-            });
+            collected[index] = await this.#collect(
+              captures[index] as OutputCapture,
+              group.workerIds[index] as string,
+              { ...timings, startedAt: dispatch.startedAt },
+              principal,
+            );
           } catch {
             collected[index] = undefined;
           }
@@ -642,7 +667,7 @@ export class FanOutController {
   async #sendSequential(
     group: FanOutGroup,
     data: string,
-    principal: string,
+    principal: AuthorizablePrincipal,
     timings: { quiesceMs: number; maxMs: number },
   ): Promise<FanOutResult> {
     const sendId = this.#newId();
@@ -670,13 +695,13 @@ export class FanOutController {
         continue;
       }
       try {
-        await this.#announce({ ...group, workerIds: [workerId] }, data, sendId, principal);
+        await this.#announce({ ...group, workerIds: [workerId] }, data, sendId, principal.subject_id);
         if (!(await this.#hub.sendWorker(workerId, frame))) {
           results.push(this.#failedRow(workerId));
           continue;
         }
         const startedAt = performance.now() / 1000;
-        const { output, elapsedMs } = await capture.collect({ ...timings, startedAt });
+        const { output, elapsedMs } = await this.#collect(capture, workerId, { ...timings, startedAt }, principal);
         // Same rule as the parallel path: still talking when the budget ran
         // out is not a complete response.
         const cutShort = capture.deadlineExceeded;

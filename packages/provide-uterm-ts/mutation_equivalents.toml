@@ -229,28 +229,6 @@ differing from the anchored form. Verified 2026-08-12.\
 
 [[equivalent]]
 file = "src/serverconfig/schema.ts"
-mutator = "MethodExpression"
-code = "return /^[+-]?\\d+$/.test(value.trim()) ? { value: Number(value.trim()) } : { error: \"int_parsing\" };"
-original = "value.trim()"
-replacement = "value"
-occurrence = 2
-reason = """\
-coerceInt's success branch: `Number(value.trim())` -> `Number(value)` (the \
-`.trim()` on the *argument to Number* is dropped; the regex test on the \
-previous line, `/^[+-]?\\d+$/.test(value.trim())`, is untouched and still \
-requires the trimmed content to be a bare signed integer with no interior \
-whitespace). ECMAScript's `ToNumber` on a string uses the same StrWhiteSpace \
-grammar to skip leading/trailing whitespace that `String.prototype.trim` \
-uses to strip it, so `Number(value)` and `Number(value.trim())` parse to the \
-identical number for any string whose only whitespace is leading/trailing \
-(verified directly: `Number(' 5 ') === Number('5') === 5`, and equivalently \
-for tabs/newlines). Since the regex already guarantees `value.trim()` has no \
-*interior* whitespace, the only difference `value` vs `value.trim()` could \
-ever carry into `Number()` is exactly the leading/trailing whitespace both \
-coercions already strip identically."""
-
-[[equivalent]]
-file = "src/serverconfig/schema.ts"
 mutator = "LogicalOperator"
 code = "if (spec.kind === \"literal\" && error === \"literal_error\") {"
 original = "spec.kind === \"literal\" && error === \"literal_error\""
@@ -376,4 +354,3 @@ before the try and left at its initial `undefined`, so control reaches the \
 same value. The catch's own return is a short-circuit for a case the next \
 check already covers.\
 """
-
