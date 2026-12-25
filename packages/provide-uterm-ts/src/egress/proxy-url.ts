@@ -21,13 +21,14 @@ const PARTS = /^(?:([^:/?#]*):)?(?:\/\/([^/?#]*))?([^?#]*)(.*)$/s;
 /** Host and port, behind any credentials. */
 const HOST_AND_PORT = /^(?:\[([^[\]]*)\]|([^:[\]]*))(?::(.*))?$/;
 
-/** Whether a proxy may be at `host`. */
-function hostIsAllowed(host: string): boolean {
+/** Why a proxy may not be at `host`, or nothing when it may. */
+function hostComplaint(host: string): string | undefined {
+  const complaint = `${FIELD} host is not allowed`;
   try {
     const addresses = addressesInHost(host).map((text) => ipAddress(text) as IpAddress);
-    return addresses.every((address) => classifyEgressAddress(address) !== "metadata");
+    return addresses.some((address) => classifyEgressAddress(address) === "metadata") ? complaint : undefined;
   } catch {
-    return false;
+    return complaint;
   }
 }
 
@@ -42,15 +43,17 @@ export function egressProxyUrlComplaint(value: string): string | undefined {
   if (CONTROL_SPACE_OR_BACKSLASH.test(value)) {
     return `${FIELD} must not contain spaces, control characters or backslashes`;
   }
-  const [, scheme = "", authority = "", path, rest] = PARTS.exec(value) as RegExpExecArray;
+  const [, scheme, authority = "", path, rest] = PARTS.exec(value) as RegExpExecArray;
   const at = authority.lastIndexOf("@");
-  const [, bracketed, name, port = ""] = HOST_AND_PORT.exec(authority.slice(at + 1)) ?? [];
-  const host = bracketed ?? name;
+  const parts = HOST_AND_PORT.exec(authority.slice(at + 1));
+  const bracketed = parts?.[1];
+  const host = bracketed ?? parts?.[2];
+  const port = parts?.[3] ?? "";
   const written = host !== undefined && (bracketed === undefined || ipAddress(bracketed)?.version === 6);
-  if (!written || !(port === "" || (/^\d+$/.test(port) && Number(port) <= 65535))) {
+  if (!written || !(port === "" || (/^\d+$/.test(port) && Number.parseInt(port, 10) <= 65535))) {
     return `${FIELD} must be http(s)://host:port with a valid port`;
   }
-  if (!["http", "https"].includes(scheme.toLowerCase())) {
+  if (!/^https?$/i.test(String(scheme))) {
     return `${FIELD} must use http or https`;
   }
   if (host === "" || authority.indexOf("@") !== at) {
@@ -62,10 +65,11 @@ export function egressProxyUrlComplaint(value: string): string | undefined {
   if ((path !== "" && path !== "/") || rest !== "") {
     return `${FIELD} must not have a path, a query or a fragment`;
   }
-  return hostIsAllowed(host) ? undefined : `${FIELD} host is not allowed`;
+  return hostComplaint(host);
 }
 
 /** A proxy URL as it may be shown: the credentials, if it has any, are `***`. */
 export function maskEgressProxyUrl(value: string): string {
-  return value.replace(/^([^:]*:\/\/).*@/s, "$1***@");
+  const at = value.lastIndexOf("@");
+  return at === -1 ? value : `${value.slice(0, value.indexOf("://"))}://***${value.slice(at)}`;
 }
