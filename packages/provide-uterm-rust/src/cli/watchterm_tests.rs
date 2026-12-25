@@ -169,7 +169,9 @@ async fn a_tunnel_is_watched_on_a_terminal_that_is_put_back_after() {
         read_until(&mut master, &mut seen, "layout=vertical");
         master.write_all(b"q").expect("type");
         read_until(&mut master, &mut seen, "\u{1b}[?1049l");
-        seen
+        // The master is handed back: on Linux a terminal whose master is
+        // closed answers attribute queries with EIO.
+        (seen, master)
     });
     let shutdown = CancellationToken::new();
     let watched = watch_on(
@@ -182,7 +184,7 @@ async fn a_tunnel_is_watched_on_a_terminal_that_is_put_back_after() {
     );
     let watched = tokio::time::timeout(WAIT, watched).await.expect("in time");
     assert!(watched.is_ok(), "{watched:?}");
-    let seen = user.await.expect("user");
+    let (seen, _master) = user.await.expect("user");
     assert!(seen.starts_with("\u{1b}[?1049h\u{1b}[?25l"));
     assert!(tcgetattr(&probe)
         .expect("attributes")
