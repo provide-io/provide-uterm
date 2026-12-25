@@ -96,7 +96,7 @@ async fn disguised_metadata_addresses() {
             "{url}"
         );
     }
-    // The reference compares the zone as well, and lets this one through.
+    // The zone names an interface, not another destination.
     let error = assert_ip_allowed("fd00:ec2::254%1", false).unwrap_err();
     assert_eq!(
         error.to_string(),

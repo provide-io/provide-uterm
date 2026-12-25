@@ -150,15 +150,23 @@ fn bare(text: &str) -> &str {
     text.trim().trim_matches(['[', ']'])
 }
 
+/// The address `text` is, if it is one. An IPv6 zone names the interface to go
+/// by, not another destination, so it is left out.
+fn literal(text: &str) -> Option<IpAddr> {
+    if let Ok(ip) = text.parse() {
+        return Some(ip);
+    }
+    let (address, _) = text.split_once('%')?;
+    address.parse().ok().map(IpAddr::V6)
+}
+
 /// Checks the address a connection reached.
 ///
 /// # Errors
 ///
 /// [`EgressBlocked`] when it is refused, or is no address.
 pub fn check_peer(address: &str, block_internal: bool) -> Result<(), EgressBlocked> {
-    let ip = bare(address)
-        .parse()
-        .map_err(|_| EgressBlocked::Malformed(address.to_owned()))?;
+    let ip = literal(bare(address)).ok_or_else(|| EgressBlocked::Malformed(address.to_owned()))?;
     match classify(ip, block_internal) {
         None => Ok(()),
         Some(kind) => Err(EgressBlocked::Peer {
@@ -192,7 +200,7 @@ where
     F: Future<Output = io::Result<Vec<IpAddr>>>,
 {
     let name = bare(host);
-    let addresses = if let Ok(ip) = name.parse() {
+    let addresses = if let Some(ip) = literal(name) {
         vec![ip]
     } else {
         match tokio::time::timeout(RESOLVE_TIMEOUT, resolve(name.to_owned())).await {
