@@ -1,0 +1,251 @@
+{
+  "idp_replay": [
+    {
+      "name": "answered again: as it was",
+      "steps": [
+        {
+          "at": 1700000000.0,
+          "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+          "signature": "sha256=8b94a4ec2ab5ceb19debc896f4c7fd71fa49d9ab96590c6a20ce220d6d247c48",
+          "subject": "alice",
+          "timestamp": "1700000000.0"
+        },
+        {
+          "at": 1700000001.0,
+          "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+          "signature": "sha256=8b94a4ec2ab5ceb19debc896f4c7fd71fa49d9ab96590c6a20ce220d6d247c48",
+          "subject": null,
+          "timestamp": "1700000000.0"
+        }
+      ]
+    },
+    {
+      "name": "answered again: without the prefix",
+      "steps": [
+        {
+          "at": 1700000000.0,
+          "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+          "signature": "sha256=8b94a4ec2ab5ceb19debc896f4c7fd71fa49d9ab96590c6a20ce220d6d247c48",
+          "subject": "alice",
+          "timestamp": "1700000000.0"
+        },
+        {
+          "at": 1700000001.0,
+          "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+          "signature": "8b94a4ec2ab5ceb19debc896f4c7fd71fa49d9ab96590c6a20ce220d6d247c48",
+          "subject": null,
+          "timestamp": "1700000000.0"
+        }
+      ]
+    },
+    {
+      "name": "answered again: the prefix in capitals",
+      "steps": [
+        {
+          "at": 1700000000.0,
+          "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+          "signature": "sha256=8b94a4ec2ab5ceb19debc896f4c7fd71fa49d9ab96590c6a20ce220d6d247c48",
+          "subject": "alice",
+          "timestamp": "1700000000.0"
+        },
+        {
+          "at": 1700000001.0,
+          "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+          "signature": "SHA256=8b94a4ec2ab5ceb19debc896f4c7fd71fa49d9ab96590c6a20ce220d6d247c48",
+          "subject": null,
+          "timestamp": "1700000000.0"
+        }
+      ]
+    },
+    {
+      "name": "answered again: the prefix in both",
+      "steps": [
+        {
+          "at": 1700000000.0,
+          "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+          "signature": "sha256=8b94a4ec2ab5ceb19debc896f4c7fd71fa49d9ab96590c6a20ce220d6d247c48",
+          "subject": "alice",
+          "timestamp": "1700000000.0"
+        },
+        {
+          "at": 1700000001.0,
+          "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+          "signature": "sHa256=8b94a4ec2ab5ceb19debc896f4c7fd71fa49d9ab96590c6a20ce220d6d247c48",
+          "subject": null,
+          "timestamp": "1700000000.0"
+        }
+      ]
+    },
+    {
+      "name": "answered again: a blank after the prefix",
+      "steps": [
+        {
+          "at": 1700000000.0,
+          "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+          "signature": "sha256=8b94a4ec2ab5ceb19debc896f4c7fd71fa49d9ab96590c6a20ce220d6d247c48",
+          "subject": "alice",
+          "timestamp": "1700000000.0"
+        },
+        {
+          "at": 1700000001.0,
+          "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+          "signature": "sha256= 8b94a4ec2ab5ceb19debc896f4c7fd71fa49d9ab96590c6a20ce220d6d247c48",
+          "subject": null,
+          "timestamp": "1700000000.0"
+        }
+      ]
+    },
+    {
+      "name": "answered again: a blank before it",
+      "steps": [
+        {
+          "at": 1700000000.0,
+          "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+          "signature": "sha256=8b94a4ec2ab5ceb19debc896f4c7fd71fa49d9ab96590c6a20ce220d6d247c48",
+          "subject": "alice",
+          "timestamp": "1700000000.0"
+        },
+        {
+          "at": 1700000001.0,
+          "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+          "signature": " sha256=8b94a4ec2ab5ceb19debc896f4c7fd71fa49d9ab96590c6a20ce220d6d247c48",
+          "subject": null,
+          "timestamp": "1700000000.0"
+        }
+      ]
+    },
+    {
+      "name": "answered again: a tab after it",
+      "steps": [
+        {
+          "at": 1700000000.0,
+          "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+          "signature": "sha256=8b94a4ec2ab5ceb19debc896f4c7fd71fa49d9ab96590c6a20ce220d6d247c48",
+          "subject": "alice",
+          "timestamp": "1700000000.0"
+        },
+        {
+          "at": 1700000001.0,
+          "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+          "signature": "sha256=8b94a4ec2ab5ceb19debc896f4c7fd71fa49d9ab96590c6a20ce220d6d247c48\t",
+          "subject": null,
+          "timestamp": "1700000000.0"
+        }
+      ]
+    },
+    {
+      "name": "every answer signed anew",
+      "steps": [
+        {
+          "at": 1700000000.0,
+          "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+          "signature": "sha256=8b94a4ec2ab5ceb19debc896f4c7fd71fa49d9ab96590c6a20ce220d6d247c48",
+          "subject": "alice",
+          "timestamp": "1700000000.0"
+        },
+        {
+          "at": 1700000001.0,
+          "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+          "signature": "sha256=5c3124705e238330c385d7dfa94af26d4e6b64dabcef97f5148dd98dec8b71ea",
+          "subject": "alice",
+          "timestamp": "1700000001.0"
+        },
+        {
+          "at": 1700000001.0,
+          "body": "{\"subject_id\":\"bob\",\"roles\":[\"viewer\"]}",
+          "signature": "f944dbebb298740b7f1cebb4c5c4e5f5a514b4f7a7a7f228d2e5fe1c14e4c1db",
+          "subject": "bob",
+          "timestamp": "1700000001.0"
+        }
+      ]
+    },
+    {
+      "name": "signed by a clock that is ahead",
+      "steps": [
+        {
+          "at": 1700000000.0,
+          "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+          "signature": "sha256=59e3d10bad5d33fe75b0cbad7373a5273eab8edf46a90f4be27b08bc6de9600f",
+          "subject": "alice",
+          "timestamp": "1700000300.0"
+        },
+        {
+          "at": 1700000301.0,
+          "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+          "signature": "sha256=59e3d10bad5d33fe75b0cbad7373a5273eab8edf46a90f4be27b08bc6de9600f",
+          "subject": null,
+          "timestamp": "1700000300.0"
+        },
+        {
+          "at": 1700000600.0,
+          "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+          "signature": "sha256=59e3d10bad5d33fe75b0cbad7373a5273eab8edf46a90f4be27b08bc6de9600f",
+          "subject": null,
+          "timestamp": "1700000300.0"
+        },
+        {
+          "at": 1700000601.0,
+          "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+          "signature": "sha256=59e3d10bad5d33fe75b0cbad7373a5273eab8edf46a90f4be27b08bc6de9600f",
+          "subject": null,
+          "timestamp": "1700000300.0"
+        }
+      ]
+    },
+    {
+      "name": "refused, and then right",
+      "steps": [
+        {
+          "at": 1700000000.0,
+          "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+          "signature": "sha256=8b94a4ec2ab5ceb19debc896f4c7fd71fa49d9ab96590c6a20ce220d6d247c48",
+          "subject": null,
+          "timestamp": null
+        },
+        {
+          "at": 1700000000.0,
+          "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+          "signature": null,
+          "subject": null,
+          "timestamp": "1700000000.0"
+        },
+        {
+          "at": 1700000000.0,
+          "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+          "signature": "sha512=8b94a4ec2ab5ceb19debc896f4c7fd71fa49d9ab96590c6a20ce220d6d247c48",
+          "subject": null,
+          "timestamp": "1700000000.0"
+        },
+        {
+          "at": 1700000000.0,
+          "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+          "signature": "sha256=\u00e98b94a4ec2ab5ceb19debc896f4c7fd71fa49d9ab96590c6a20ce220d6d247c48",
+          "subject": null,
+          "timestamp": "1700000000.0"
+        },
+        {
+          "at": 1700000000.0,
+          "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+          "signature": "sha256=a603d58c57befc87971346c2e312d60e89212b05858a6a678433e2b6a100e288",
+          "subject": null,
+          "timestamp": "1699999699.0"
+        },
+        {
+          "at": 1700000000.0,
+          "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+          "signature": "sha256=59eb39f8c8b6c250ccd71c7bb45bb1f43ad5046f1a9d30f902e61bff2cc84416",
+          "subject": null,
+          "timestamp": "1700000301.0"
+        },
+        {
+          "at": 1700000000.0,
+          "body": "{\"subject_id\":\"alice\",\"roles\":[\"operator\"]}",
+          "signature": "sha256=8b94a4ec2ab5ceb19debc896f4c7fd71fa49d9ab96590c6a20ce220d6d247c48",
+          "subject": "alice",
+          "timestamp": "1700000000.0"
+        }
+      ]
+    }
+  ],
+  "secret": "webhook-signing-secret-of-the-corpus"
+}
