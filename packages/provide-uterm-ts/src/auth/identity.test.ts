@@ -241,6 +241,26 @@ describe("AuthorizedKeysFileResolver", () => {
     expect(golden.resolver.hits.alice?.fingerprint).toBe(golden.resolver.alice_fingerprint);
   });
 
+  it.each([
+    ["\u2028", "alice"],
+    ["\r", "alice"],
+    ["\x1c", "alice"],
+    // Not a break and not space, so the line does not open with a key type.
+    ["\n\ufeff", undefined],
+  ])("reads a key after %j as the reference does", async (before, subject) => {
+    const line = `ssh-ed25519 ${golden.payloads.ed25519}`;
+    const fingerprint = fingerprintFromOpensshBlob(line);
+    const resolver = new AuthorizedKeysFileResolver(keysFile([`# note${before}${line} alice`], "breaks"));
+    const resolved = await resolver.resolve(fingerprint, { pubkeyBlob: new Uint8Array(), username: "" });
+    expect(resolved?.subject).toBe(subject);
+  });
+
+  it("keeps a comment as it was written when it names the subject", () => {
+    expect(parseAuthorizedKeysLine(`ssh-ed25519 \t${golden.payloads.ed25519}  alice  smith `).subject).toBe(
+      "alice  smith",
+    );
+  });
+
   it("resolves a second key in the same file", async () => {
     const resolver = new AuthorizedKeysFileResolver(path);
     const resolved = await resolver.resolve(golden.resolver.bob_fingerprint, {

@@ -23,12 +23,12 @@
  */
 
 import { createHash } from "node:crypto";
-import { asPyFloat, pyJsonDumps } from "../pycompat/json.ts";
+import { asPyFloat, pyJsonDumps, pyJsonLoads, pyStrip } from "../pycompat/index.ts";
 
 /** What the first record links to: a hash of nothing. */
 export const GENESIS_HASH = "0".repeat(64);
 
-/** The fields every record must carry. */
+/** The fields every record carries, and the only ones: nothing else is hashed. */
 const RECORD_KEYS = [
   "seq",
   "ts",
@@ -147,6 +147,11 @@ export function verifyRecords(
         return refuse(count, seqOf(record), "malformed record");
       }
     }
+    if (Object.keys(record).length !== RECORD_KEYS.length) {
+      // The hash is taken over the known fields alone, so another one could be
+      // written into a sealed record without breaking anything.
+      return refuse(count, seqOf(record), "malformed record");
+    }
     const seq = record.seq;
     if (!isSequence(seq)) {
       // Reported without a sequence number, because the one it carries is not
@@ -191,6 +196,37 @@ export function verifyRecords(
   return { ok: true, count, head_seq: lastSeq, head_hash: lastHash, first_bad_seq: undefined, reason: undefined };
 }
 
+/** A string — with the colon after it, where it names a field — or a brace. */
+const FIELD_OR_BRACE = /("[^"\\]*(?:\\.[^"\\]*)*")(\s*:)?|[{}]/g;
+
+/**
+ * Whether any object in `json` names a field twice.
+ *
+ * A parser keeps the last of them, so the hash vouches for that one while a
+ * reader that keeps the first is shown something nobody signed.
+ *
+ * @param json Text already known to parse.
+ */
+function repeatsField(json: string): boolean {
+  const open: Set<string>[] = [];
+  for (const [token, name, colon] of json.matchAll(FIELD_OR_BRACE)) {
+    if (token === "{") {
+      open.push(new Set());
+    } else if (token === "}") {
+      open.pop();
+    } else if (colon !== undefined) {
+      const fields = open.at(-1) as Set<string>;
+      // Decoded, since an escape spells the same name another way.
+      const field = JSON.parse(name as string) as string;
+      if (fields.has(field)) {
+        return true;
+      }
+      fields.add(field);
+    }
+  }
+  return false;
+}
+
 /** What verifying a written log found, including one that will not parse. */
 export interface VerifyLogResult extends Omit<VerifyResult, "reason"> {
   reason: VerifyReason | string | undefined;
@@ -219,25 +255,32 @@ export function verifyAuditLog(
   }
 
   const records: AuditRecord[] = [];
+  // The breaks a text file is read by, not `str.splitlines`: records are not
+  // escaped to ASCII, so a line separator inside one is part of its text.
   const lines = contents.split(/\r\n|\r|\n/);
   for (const [index, raw] of lines.entries()) {
-    const line = raw.trim();
+    const line = pyStrip(raw);
     if (line === "") {
       continue;
     }
     let parsed: unknown;
-    try {
-      parsed = JSON.parse(line);
-    } catch {
+    const refuseLine = (reason: string): VerifyLogResult => ({
+      ok: false,
+      count: records.length,
+      head_seq: undefined,
+      head_hash: undefined,
       // Numbered from one, as an operator would count them.
-      return {
-        ok: false,
-        count: records.length,
-        head_seq: undefined,
-        head_hash: undefined,
-        first_bad_seq: index + 1,
-        reason: `unparseable line ${index + 1}`,
-      };
+      first_bad_seq: index + 1,
+      reason: `${reason} line ${index + 1}`,
+    });
+    try {
+      // Keeping what the hash was taken over: `1.0`, and integers past 2**53.
+      parsed = pyJsonLoads(line);
+    } catch {
+      return refuseLine("unparseable");
+    }
+    if (repeatsField(line)) {
+      return refuseLine("duplicate field on");
     }
     records.push(parsed as AuditRecord);
   }

@@ -15,6 +15,7 @@
  */
 
 import { readFileSync, writeFileSync } from "node:fs";
+import { pySplitLines, pyStrip } from "../pycompat/index.ts";
 
 /** One record, as much of one as this reads. */
 interface LogRecord {
@@ -65,8 +66,8 @@ function dataOf(record: LogRecord): Record<string, unknown> {
  */
 export function rawBytesFromLog(text: string): Uint8Array {
   const chunks: Buffer[] = [];
-  for (const line of text.split("\n")) {
-    if (line.trim() === "") {
+  for (const line of pySplitLines(text)) {
+    if (pyStrip(line) === "") {
       continue;
     }
     const record = parseRecord(line);

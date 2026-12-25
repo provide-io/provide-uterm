@@ -334,4 +334,44 @@ describe("verifying a log as it was written", () => {
     expect(verifyAuditLog(written.replaceAll("\n", "\r\n")).ok).toBe(true);
     expect(verifyAuditLog(written.replaceAll("\n", "\r")).ok).toBe(true);
   });
+
+  it("reads a record as the reference does, whatever its text and numbers hold", () => {
+    // Written by the reference: a line separator inside a string ends no line,
+    // an integer past 2**53 keeps its last digit, and `1.0` stays a float.
+    const line =
+      '{"seq":1,"ts":1.5,"mono_ns":9007199254740993,"action":"x\u2028y","principal":"","session_id":"","source_ip":"",' +
+      `"detail":{"r":1.0,"n":1152921504606846976},"prev_hash":"${GENESIS_HASH}",` +
+      '"record_hash":"f71328a740439a1a7addb16af7f8e5db898d408dafa384bb8aac978d45edc7ab"}'; // pragma: allowlist secret
+    expect(verifyAuditLog(line).ok).toBe(true);
+    // What `str.strip` takes for space, and what it does not.
+    expect(verifyAuditLog(`\x1c${line}\n`).ok).toBe(true);
+    expect(verifyAuditLog(`\ufeff${line}\n`).reason).toBe("unparseable line 1");
+  });
+
+  it("refuses a record with a field its hash says nothing about", () => {
+    // Nothing covers it, so it could have been added by anybody.
+    const extra = written.replace('"action":', '"approved_by":"ada","action":');
+    const result = verifyAuditLog(extra);
+    expect(result).toMatchObject({ ok: false, count: 1, first_bad_seq: 1, reason: "malformed record" });
+  });
+
+  it.each([
+    ["a field", '"principal":"ada"', '"principal":"eve","principal":"ada"'],
+    ["a field spelt with an escape", '"principal":"ada"', '"princip\\u0061l":"eve","principal":"ada"'],
+    ["a field of the detail", /"detail":\{[^}]*\}/, '"detail":{"a":[{"b":1,"b":1}]}'],
+  ])("refuses a record that gives %s twice", (_name, from, to) => {
+    // Readers differ on which one counts, so the record says two things.
+    expect(written).toMatch(from);
+    const lines = written.trimEnd().split("\n");
+    lines[1] = (lines[1] as string).replace(/"principal":"[^"]*"/, '"principal":"ada"').replace(from, to);
+    const result = verifyAuditLog(lines.join("\n"));
+    expect(result).toMatchObject({ ok: false, count: 1, first_bad_seq: 2, reason: "duplicate field on line 2" });
+  });
+
+  it("takes the same name in different places, and a value that looks like one", () => {
+    const record = copyOf(golden.chain[0] as AuditRecord);
+    record.detail = { seq: ["seq", "seq"], a: { seq: '"seq":', "a:": ["a:", 1] }, b: [{ seq: 1 }, { seq: 1 }] };
+    record.record_hash = computeRecordHash(canonicalPayload(record));
+    expect(verifyAuditLog(JSON.stringify(record)).ok).toBe(true);
+  });
 });
