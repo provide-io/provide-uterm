@@ -195,13 +195,10 @@ func TestRegistryUpdate(t *testing.T) {
 		!slices.Equal(st.Tags, []string{"x", " y "}) {
 		t.Fatalf("update not applied: %+v", st)
 	}
-	for want, tags := range map[string]any{
-		"Input should be a valid list":   nil,
-		"Input should be a valid string": []any{"x", 7.0},
-	} {
+	for _, tags := range []any{nil, []any{"x", 7.0}} {
 		_, err := r.UpdateSession(ctx, "provide-shell", map[string]any{"display_name": "Half", "tags": tags})
 		var invalid *server.SessionValidationError
-		if !errors.As(err, &invalid) || invalid.Msg != want {
+		if !errors.As(err, &invalid) || invalid.Msg != "tags must be a list of strings" {
 			t.Errorf("tags %v: %v", tags, err)
 		}
 	}

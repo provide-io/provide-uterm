@@ -369,25 +369,28 @@ func retireIn(store recording.Store, id string) error {
 	return recording.Retire(store, id)
 }
 
-// tagList reads a decoded JSON value as a session's tags, refusing what the
-// reference's SessionDefinition refuses, in its words.
-func tagList(value any) ([]string, error) {
-	items, ok := value.([]any)
-	if !ok {
-		return nil, &server.SessionValidationError{Msg: "Input should be a valid list"}
-	}
-	tags := make([]string, len(items))
-	for i, item := range items {
-		if tags[i], ok = item.(string); !ok {
-			return nil, &server.SessionValidationError{Msg: "Input should be a valid string"}
+// unusableSessionField says which field of a session body has a type no session
+// can hold, nil if none. Port of unusable_session_field.
+func unusableSessionField(payload map[string]any) error {
+	if config, given := payload["connector_config"]; given {
+		if _, isObject := config.(map[string]any); !isObject {
+			return &server.SessionValidationError{Msg: "connector_config must be an object"}
 		}
 	}
-	return tags, nil
+	if tags, given := payload["tags"]; given {
+		if _, isList := server.StringList(tags); !isList {
+			return &server.SessionValidationError{Msg: "tags must be a list of strings"}
+		}
+	}
+	return nil
 }
 
 // UpdateSession applies a partial update (display_name, input_mode, visibility,
 // tags). Unknown id → 404.
 func (r *SessionRegistryImpl) UpdateSession(_ context.Context, id string, payload map[string]any) (*server.SessionStatus, error) {
+	if err := unusableSessionField(payload); err != nil {
+		return nil, err
+	}
 	var flush func()
 	// Deferred first, so it runs once r.mu is released: no disk under the lock.
 	defer func() {
@@ -400,14 +403,6 @@ func (r *SessionRegistryImpl) UpdateSession(_ context.Context, id string, payloa
 	e, ok := r.entries[id]
 	if !ok {
 		return nil, server.ErrSessionNotFound
-	}
-	// Read before anything is changed, so a refused update changes nothing.
-	tags := e.def.Tags
-	if v, ok := payload["tags"]; ok {
-		var err error
-		if tags, err = tagList(v); err != nil {
-			return nil, err
-		}
 	}
 	if v, ok := payload["display_name"].(string); ok {
 		e.def.DisplayName = v
@@ -422,7 +417,9 @@ func (r *SessionRegistryImpl) UpdateSession(_ context.Context, id string, payloa
 	if v, ok := payload["visibility"].(string); ok {
 		e.def.Visibility = v
 	}
-	e.def.Tags = tags
+	if tags, given := server.StringList(payload["tags"]); given {
+		e.def.Tags = tags
+	}
 	flush = r.setDefinitionLocked(e)
 	return r.snapshotStatus(e), nil
 }
@@ -535,6 +532,9 @@ func definitionFromPayload(payload map[string]any) (serverconfig.SessionDefiniti
 		return serverconfig.SessionDefinition{}, &server.SessionValidationError{
 			Msg: fmt.Sprintf("session_id must be at most %d bytes (UTF-8)", serverconfig.MaxSessionIDBytes),
 		}
+	}
+	if err := unusableSessionField(payload); err != nil {
+		return serverconfig.SessionDefinition{}, err
 	}
 	connType, _ := payload["connector_type"].(string)
 	if connType == "" {

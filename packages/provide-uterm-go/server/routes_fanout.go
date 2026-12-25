@@ -52,6 +52,14 @@ func (s *Server) handleFanoutCreate(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	workerIDs := []string{}
+	if members, given := body["worker_ids"]; given {
+		workerIDs, ok = StringList(members)
+	}
+	if !ok {
+		detailError(w, http.StatusUnprocessableEntity, "worker_ids must be a list of strings")
+		return
+	}
 	// Fail closed before any member work: a controller whose authorization
 	// dependency is unwired cannot judge access at all, so admitting on the
 	// checks that happen to remain wired would be a silent downgrade.
@@ -60,7 +68,6 @@ func (s *Server) handleFanoutCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := principalOf(r)
-	workerIDs := stringList(body["worker_ids"])
 	name := stringField(body, "name")
 
 	// Strict by default: unknown members require an explicit dormant-member
@@ -177,7 +184,11 @@ func (s *Server) handleFanoutSend(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	data := stringField(body, "data")
+	data, isText := body["data"].(string)
+	if _, given := body["data"]; given && !isText {
+		detailError(w, http.StatusUnprocessableEntity, "data must be a string")
+		return
+	}
 	// Absent quiesce/max (0) fall back to the group defaults inside Send. The
 	// controller resolves and authorizes the stored membership itself.
 	result, err := s.fanout.Send(r.Context(), groupID, data, p,

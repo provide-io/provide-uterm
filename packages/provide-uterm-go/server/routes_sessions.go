@@ -308,15 +308,9 @@ func (s *Server) handleBulkDeleteSessions(w http.ResponseWriter, r *http.Request
 		// Not text: no session is in the state it spells.
 		stateFilter = SessionLifecycleState(strings.TrimSpace(fmt.Sprint(state)))
 	}
-	olderThan, hasOlder := floatField(filter, "older_than_s")
-	if given := filter["older_than_s"]; given != nil && !hasOlder {
-		text, _ := given.(string)
-		var err error
-		if olderThan, err = strconv.ParseFloat(strings.TrimSpace(text), 64); err != nil || math.IsNaN(olderThan) {
-			detailError(w, http.StatusUnprocessableEntity, "older_than_s must be a number")
-			return
-		}
-		hasOlder = true
+	olderThan, hasOlder, ok := finiteNumber(w, filter, "older_than_s")
+	if !ok {
+		return
 	}
 	now := s.clock.Wall()
 	deleted := 0
@@ -342,6 +336,27 @@ func (s *Server) handleBulkDeleteSessions(w http.ResponseWriter, r *http.Request
 		s.audit(r, "session.bulk_delete", map[string]any{"deleted": deleted})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": deleted})
+}
+
+// finiteNumber reads an optional number body field, which may be spelled as text.
+// One that is not finite is a 422 and ok=false: every comparison with a NaN is
+// false, so a filter built on one lets everything through. Port of
+// routes/_helpers.finite_number.
+func finiteNumber(w http.ResponseWriter, m map[string]any, k string) (value float64, given, ok bool) {
+	raw := m[k]
+	if raw == nil {
+		return 0, false, true
+	}
+	value, isNumber := raw.(float64)
+	if text, isText := raw.(string); isText {
+		parsed, err := strconv.ParseFloat(strings.TrimSpace(text), 64)
+		value, isNumber = parsed, err == nil
+	}
+	if !isNumber || math.IsNaN(value) || math.IsInf(value, 0) {
+		detailError(w, http.StatusUnprocessableEntity, k+" must be a finite number")
+		return 0, false, false
+	}
+	return value, true, true
 }
 
 func floatField(m map[string]any, k string) (float64, bool) {

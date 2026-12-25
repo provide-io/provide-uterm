@@ -79,9 +79,22 @@ store_type = "null"
 			t.Fatal(err)
 		}
 	}
-	if rec := do("POST", "/api/sessions", `{"session_id": "s1"}`); rec.Code != http.StatusOK {
-		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	// A session that stopped long ago, and a fan-out group of it.
+	var group struct {
+		ID string `json:"group_id"`
 	}
+	seed := func() {
+		if rec := do("POST", "/api/sessions", `{"session_id": "s1"}`); rec.Code != http.StatusOK {
+			t.Fatalf("%d %s", rec.Code, rec.Body.String())
+		}
+		stopped := 1.0
+		bundle.registry.entries["s1"].stoppedAt = &stopped
+		rec := do("POST", "/api/fanout/groups", `{"worker_ids": ["s1"]}`)
+		if err := json.Unmarshal(rec.Body.Bytes(), &group); err != nil || group.ID == "" {
+			t.Fatalf("%d %s", rec.Code, rec.Body.String())
+		}
+	}
+	seed()
 	for _, row := range corpus.Rows {
 		if strings.HasPrefix(row.Path, "/api/profiles") {
 			continue // the packaged server has no profile store; replayed in package server
@@ -90,7 +103,7 @@ store_type = "null"
 		if row.Body != nil {
 			body = *row.Body
 		}
-		rec := do(row.Method, row.Path, body)
+		rec := do(row.Method, strings.Replace(row.Path, "{group}", group.ID, 1), body)
 		var answer map[string]any
 		_ = json.Unmarshal(rec.Body.Bytes(), &answer)
 		if rec.Code != row.Status || row.Detail != nil && answer["detail"] != *row.Detail {
@@ -102,7 +115,9 @@ store_type = "null"
 		}
 		if !reflect.DeepEqual(sessions, row.Sessions) {
 			t.Errorf("%s: left %v, want %v", row.Name, sessions, row.Sessions)
-			do("POST", "/api/sessions", `{"session_id": "s1"}`)
+		}
+		if len(sessions) == 0 {
+			seed()
 		}
 	}
 }
