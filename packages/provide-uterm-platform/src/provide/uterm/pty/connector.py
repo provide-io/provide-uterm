@@ -13,6 +13,7 @@ import os
 import pty
 import shutil
 import signal
+import struct
 import sys
 import tempfile
 import termios
@@ -191,6 +192,9 @@ class PTYConnector:
         master_fd, slave_fd = pty.openpty()
         fl = fcntl.fcntl(master_fd, fcntl.F_GETFL)
         fcntl.fcntl(master_fd, fcntl.F_SETFL, fl | os.O_NONBLOCK)
+
+        rows, cols = (min(max(cells, 0), 0xFFFF) for cells in (self._rows, self._cols))
+        fcntl.ioctl(slave_fd, termios.TIOCSWINSZ, struct.pack("HHHH", rows, cols, 0, 0))
 
         # Disable local echo: input written by the server is not reflected back
         # in the master's read stream (the frontend renders its own echo).

@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import fcntl
 import os
+import sys
 import termios
 from pathlib import Path
 from typing import Any
@@ -408,19 +409,33 @@ def _parent_patches() -> list[Any]:
         patch("provide.uterm.pty.connector.termios.tcsetattr"),
         patch("provide.uterm.pty.connector.os.fork", return_value=4242),
         patch("provide.uterm.pty.connector.os.close"),
+        patch("provide.uterm.pty.connector.fcntl.ioctl"),
     ]
 
 
 async def test_start_parent_branch_sets_state_and_keeps_the_slave() -> None:
     conn = _conn()
     patches = _parent_patches()
-    with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5] as close_mock:
+    with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5] as close_mock, patches[6]:
         await conn.start()
     assert conn._master_fd == 31
     assert conn._slave_fd == 32
     assert conn._child_pid == 4242
     assert conn._connected is True
     close_mock.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("cols", "rows", "size"),
+    [(132, 50, b"\x32\x00\x84\x00"), (70000, -1, b"\x00\x00\xff\xff"), (0, 65535, b"\xff\xff\x00\x00")],
+)
+async def test_start_sets_the_size_of_the_terminal(cols: int, rows: int, size: bytes) -> None:
+    conn = _conn(cols=cols, rows=rows)
+    patches = _parent_patches()
+    with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6] as ioctl:
+        await conn.start()
+    assert sys.byteorder == "little"
+    ioctl.assert_called_once_with(32, termios.TIOCSWINSZ, size + bytes(4))
 
 
 async def test_start_sets_master_nonblocking_and_clears_echo() -> None:
@@ -432,6 +447,7 @@ async def test_start_sets_master_nonblocking_and_clears_echo() -> None:
         patch("provide.uterm.pty.connector.termios.tcsetattr") as tcset_mock,
         patch("provide.uterm.pty.connector.os.fork", return_value=4242),
         patch("provide.uterm.pty.connector.os.close"),
+        patch("provide.uterm.pty.connector.fcntl.ioctl"),
     ):
         await conn.start()
     # F_SETFL is called with the existing flags (0) OR O_NONBLOCK (kills the dropped-arg mutant).
@@ -453,6 +469,7 @@ async def test_start_pam_authenticates_with_username_and_password() -> None:
         patch("provide.uterm.pty.connector.termios.tcsetattr"),
         patch("provide.uterm.pty.connector.os.fork", return_value=4242),
         patch("provide.uterm.pty.connector.os.close"),
+        patch("provide.uterm.pty.connector.fcntl.ioctl"),
         patch.object(conn._uid_map, "resolve", return_value=None),
     ):
         await conn.start()

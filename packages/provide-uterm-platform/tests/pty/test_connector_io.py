@@ -13,6 +13,8 @@ from unittest.mock import patch
 
 import pytest
 
+from provide.uterm.pty.connector import PTYConnector
+
 from ._connector_helpers import make_connector
 
 
@@ -501,3 +503,23 @@ async def test_buffer_capped_at_32768() -> None:
     await conn.poll_messages()
     await conn.stop()
     assert len(conn._buffer) <= 32768
+
+
+async def _screen_at_the_end(connector: PTYConnector) -> str:
+    screen = ""
+    for _ in range(300):
+        for message in await connector.poll_messages():
+            screen = message["screen"]
+        if not connector.is_connected():
+            return screen
+        await asyncio.sleep(0.02)
+    raise AssertionError(f"it did not end: {screen!r}")
+
+
+async def test_the_program_sees_the_size_of_its_terminal() -> None:
+    connector = make_connector("/bin/sh", ["-c", "stty size"], cols=132, rows=50)
+    await connector.start()
+    try:
+        assert await _screen_at_the_end(connector) == "50 132\r\n"
+    finally:
+        await connector.stop()
