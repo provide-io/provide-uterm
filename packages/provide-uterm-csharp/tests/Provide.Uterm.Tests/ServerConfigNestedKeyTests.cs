@@ -94,6 +94,13 @@ public sealed class ServerConfigNestedKeyTests
     }
 
     [Fact]
+    public void AdhocObserversAreOffUnlessConfigured()
+    {
+        Assert.False(LoadToml("").Auth.AllowAdhocBrowserObservers);
+        Assert.True(LoadToml("[auth]\nallow_adhoc_browser_observers = true").Auth.AllowAdhocBrowserObservers);
+    }
+
+    [Fact]
     public void TheOffendingKeyIsNamedWithItsSection()
     {
         // `hsot` alone would send an operator hunting through the file. The

@@ -6,6 +6,7 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Sockets;
+using System.Net.WebSockets;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
@@ -120,11 +121,16 @@ internal sealed class C100Server : IAsyncDisposable
     public string TokenFor(string subject, string? tenant, params string[] roles) =>
         TokenWith(subject, tenant, roles, scopes: null);
 
-    /// <summary>As <see cref="TokenFor"/>, optionally narrowed to <paramref name="scopes"/>.</summary>
-    public string TokenWith(string subject, string? tenant, string[] roles, string? scopes)
+    /// <summary>As <see cref="TokenFor"/>, optionally narrowed to <paramref name="scopes"/> or to one session.</summary>
+    public string TokenWith(string subject, string? tenant, string[] roles, string? scopes, string? adminSessionScope = null)
     {
         var auth = Config.Auth;
         var claims = new List<Claim> { new("sub", subject) };
+        if (adminSessionScope is not null)
+        {
+            claims.Add(new Claim("admin_session_scope", adminSessionScope));
+        }
+
         if (scopes is not null)
         {
             claims.Add(new Claim(auth.JwtScopesClaim, scopes));
@@ -156,6 +162,31 @@ internal sealed class C100Server : IAsyncDisposable
         }
 
         return http;
+    }
+
+    /// <summary>A browser's socket on <paramref name="worker"/>, past the upgrade.</summary>
+    public async Task<ClientWebSocket> BrowserAsync(string token, string worker = Session)
+    {
+        var ws = new ClientWebSocket();
+        ws.Options.SetRequestHeader("Authorization", "Bearer " + token);
+        await ws.ConnectAsync(new Uri($"ws{BaseUrl[4..]}/ws/browser/{worker}/term"), CancellationToken.None);
+        return ws;
+    }
+
+    /// <summary>The next message a socket gets, or null once it is closed.</summary>
+    public static async Task<string?> NextMessageAsync(WebSocket ws)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var message = new MemoryStream();
+        var buffer = new byte[4096];
+        WebSocketReceiveResult part;
+        do
+        {
+            part = await ws.ReceiveAsync(buffer, timeout.Token);
+            message.Write(buffer, 0, part.Count);
+        }
+        while (!part.EndOfMessage);
+        return part.MessageType == WebSocketMessageType.Close ? null : Encoding.UTF8.GetString(message.ToArray());
     }
 
     public static StringContent Json(object body) =>

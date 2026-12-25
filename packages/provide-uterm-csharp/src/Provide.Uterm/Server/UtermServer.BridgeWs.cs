@@ -33,7 +33,7 @@ public sealed partial class UtermServer
         var testMode = string.Equals(
             Environment.GetEnvironmentVariable("UTERM_TEST_MODE"), "1", StringComparison.Ordinal);
         Principal p;
-        string role;
+        string? role;
         if (testMode)
         {
             p = new Principal { SubjectId = "test-admin", Roles = StringSet.Of("admin") };
@@ -65,22 +65,27 @@ public sealed partial class UtermServer
                 return;
             }
 
-            role = "viewer";
-            if (!_deps.Registry.TryGetDefinition(workerId, out var def))
-            {
-                ctx.Response.StatusCode = StatusCodes.Status404NotFound;
-                return;
-            }
-            if (!_deps.Authz.CanReadSession(p, def))
+            if (_deps.Registry.TryGetDefinition(workerId, out var def) && !_deps.Authz.CanReadSession(p, def))
             {
                 ctx.Response.StatusCode = StatusCodes.Status403Forbidden;
                 return;
             }
 
-            role = _deps.Authz.ResolveBrowserRole(p, def);
+            role = ResolvePrincipalRole(p, workerId);
         }
 
         using var ws = await ctx.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
+        if (role is null)
+        {
+            // Nobody registered the worker, and the caller may not watch such a one.
+            // Closed as the reference does; the answer is the same whether or not
+            // a worker of that name is connected.
+            await WebSocketCloseHandler.CloseAndTerminateAsync(
+                    ws, WebSocketCloseStatus.PolicyViolation, "insufficient privileges")
+                .ConfigureAwait(false);
+            return;
+        }
+
         var conn = new BrowserWsConn(ws, p);
         // Match Python/Go: register, then hello from registry state + immediate hijack_state.
         Dictionary<string, object?> state;
@@ -236,6 +241,12 @@ public sealed partial class UtermServer
             // Fan out released state when the owner drops, matching Python/Go cleanup.
             await _deps.Hub.BroadcastHijackStateAsync(workerId, CancellationToken.None)
                 .ConfigureAwait(false);
+
+            // A worker nobody registered leaves no state once nobody is there.
+            if (!_deps.Registry.TryGetDefinition(workerId, out _))
+            {
+                _deps.Hub.Router.PruneIfIdle(workerId);
+            }
 
             await WebSocketCloseHandler.CloseAndTerminateAsync(
                     ws, WebSocketCloseStatus.NormalClosure, "bye")

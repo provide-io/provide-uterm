@@ -42,6 +42,13 @@ public sealed class AuthConfig
     /// </summary>
     public string? CfAccessTeamDomain { get; set; }
     public string? WorkerBearerToken { get; set; }
+
+    /// <summary>
+    /// Whether anybody but a global admin may watch a worker without a registered
+    /// session. There is no visibility to consult for one, so the default is no.
+    /// </summary>
+    public bool AllowAdhocBrowserObservers { get; set; }
+
     public bool ApiKeysEnabled { get; set; }
     public bool HeaderModeAcknowledged { get; set; }
     public List<string> TrustedProxyIps { get; set; } = new();
