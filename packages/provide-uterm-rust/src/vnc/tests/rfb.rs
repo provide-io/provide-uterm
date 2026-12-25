@@ -17,7 +17,7 @@ use super::super::rfb_client::{
 use super::super::wire::{Wire, STALL_TIMEOUT};
 use super::super::{dial_rfb, FramebufferTracker, RfbClient, RfbOptions, VncError, VncPassword};
 use super::support::{handshake, raw_update, rect, scripted, server_init, update_header, Recorder};
-use crate::gui::{GraphicalSession, RgbaImage};
+use crate::gui::{encode_image, GraphicalSession, RgbaImage};
 
 const LOOPBACK: &str = "127.0.0.1";
 const V38: &[u8; 12] = b"RFB 003.008\n";
@@ -139,7 +139,7 @@ async fn a_session_tracks_updates() {
         update_header(3),
         rect([0; 4], 0),
         rect([0, 0, 1, 1], 1),
-        vec![0, 2, 0, 2],
+        vec![0, 2, 0, 1],
         rect([0, 0, 1, 1], 0),
         vec![9, 8, 7, 0],
     ]
@@ -194,6 +194,92 @@ async fn an_empty_copyrect_is_consumed_exactly() {
         let client = play(script, Recorder::new()).await.unwrap();
         assert_eq!(pixel(&client.screenshot().unwrap(), 0, 0), [7, 8, 9, 255]);
     }
+}
+
+/// A 3x3 screen whose blue channel reads 1 to 9, in reading order.
+fn numbered() -> Vec<u8> {
+    let pixels: Vec<u8> = (1..=9).flat_map(|n| [n, 0, 0, 0]).collect();
+    [handshake(3, 3), raw_update([0, 0, 3, 3], &pixels)].concat()
+}
+
+/// An update carrying one `CopyRect`.
+fn copy_update([src_x, src_y]: [u16; 2], to: [u16; 4]) -> Vec<u8> {
+    let source = [src_x.to_be_bytes(), src_y.to_be_bytes()].concat();
+    [update_header(1), rect(to, 1), source].concat()
+}
+
+/// The blue of each pixel, a row at a time.
+fn blues(image: &RgbaImage) -> String {
+    let rows = image.pixels().chunks_exact(image.width() as usize * 4);
+    let rows: Vec<String> = rows
+        .map(|row| row.chunks_exact(4).map(|p| p[2].to_string()).collect())
+        .collect();
+    rows.join("/")
+}
+
+#[tokio::test]
+async fn a_copy_may_overlap_its_source() {
+    for (from, to, expected) in [
+        ([0, 0], [2, 2, 1, 1], "123/456/781"), // apart
+        ([0, 0], [0, 1, 3, 2], "123/123/456"), // down onto itself
+        ([0, 1], [0, 0, 3, 2], "456/789/789"), // up onto itself
+        ([0, 0], [1, 0, 2, 3], "112/445/778"), // right onto itself
+        ([1, 0], [0, 0, 2, 3], "233/566/899"), // left onto itself
+        ([0, 0], [1, 1, 2, 2], "123/412/745"), // down and right
+        ([1, 1], [0, 0, 2, 2], "563/896/789"), // up and left
+        ([1, 0], [0, 1, 2, 2], "123/236/569"), // down and left
+        ([0, 1], [1, 0, 2, 2], "145/478/789"), // up and right
+        ([0, 0], [0, 0, 3, 3], "123/456/789"), // onto itself exactly
+    ] {
+        let writer = Recorder::new();
+        let script = [numbered(), copy_update(from, to)].concat();
+        let client = play(script, writer.clone()).await.unwrap();
+        let shot = client.screenshot().unwrap();
+        assert_eq!(blues(&shot), expected, "{from:?} to {to:?}");
+        assert!(shot.pixels().chunks_exact(4).all(|p| p[3] == 255));
+        assert_eq!(writer.messages().len(), 8, "both updates are answered");
+    }
+}
+
+#[tokio::test]
+async fn a_copy_that_leaves_the_screen_ends_the_session() {
+    for (from, to) in [
+        ([2, 0], [0, 0, 2, 1]), // source partly outside, to the right
+        ([0, 2], [0, 0, 1, 2]), // and below
+        ([3, 0], [0, 0, 1, 1]), // source wholly outside
+        ([0, 3], [0, 0, 1, 1]),
+        ([65535, 65535], [0, 0, 1, 1]),
+        ([0, 0], [2, 0, 2, 1]), // destination partly outside
+        ([0, 0], [0, 2, 1, 2]),
+        ([0, 0], [3, 0, 1, 1]), // destination wholly outside
+        ([0, 0], [65535, 65535, 1, 1]),
+        ([0, 0], [0, 0, 65535, 65535]),
+    ] {
+        let writer = Recorder::new();
+        let after = raw_update([0, 0, 1, 1], &[0; 4]);
+        let script = [numbered(), copy_update(from, to), after].concat();
+        let client = play(script, writer.clone()).await.unwrap();
+        let shot = client.screenshot().unwrap();
+        assert_eq!(blues(&shot), "123/456/789", "{from:?} to {to:?}");
+        assert_eq!(writer.messages().len(), 7, "no further update requested");
+        assert!(client.inject_key(1, true).is_err());
+    }
+}
+
+/// The first pixels of a screenshot, as a PNG viewer decodes them.
+#[tokio::test]
+async fn a_screenshot_has_the_colours_the_server_sent() {
+    // Red, green and blue in the pixel format asked for: blue first, no alpha.
+    let sent = [0, 0, 255, 0, 0, 255, 0, 0, 255, 0, 0, 0];
+    let script = [handshake(4, 2), raw_update([0, 0, 3, 1], &sent)].concat();
+    let client = play(script, Recorder::new()).await.unwrap();
+    let png = encode_image(&client.screenshot().unwrap()).unwrap();
+    let decoded = image::load_from_memory(&png).unwrap().into_rgba8();
+    let shown = [0, 1, 2].map(|x| decoded.get_pixel(x, 0).0);
+    assert_eq!(
+        shown,
+        [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]]
+    );
 }
 
 #[tokio::test]

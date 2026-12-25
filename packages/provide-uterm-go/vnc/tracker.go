@@ -41,6 +41,22 @@ func (t *FramebufferTracker) ApplyRawUpdate(x, y, w, h int, pixels []byte) error
 	return nil
 }
 
+// CopyRect copies the w by h pixels on screen at (srcX, srcY) to (x, y). The two
+// may overlap; a rectangle that leaves the screen is refused and draws nothing.
+func (t *FramebufferTracker) CopyRect(srcX, srcY, x, y, w, h int) error {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	source := image.Rect(srcX, srcY, srcX+w, srcY+h)
+	target := image.Rect(x, y, x+w, y+h)
+	if !source.In(t.img.Rect) || !target.In(t.img.Rect) {
+		return fmt.Errorf("RFB copy out of bounds: %d,%d to %d,%d %dx%d", srcX, srcY, x, y, w, h)
+	}
+	// draw.Draw reads each pixel before anything overwrites it.
+	draw.Draw(t.img, target, t.img, source.Min, draw.Src)
+	return nil
+}
+
 func (t *FramebufferTracker) GetImage() *image.RGBA {
 	t.mu.RLock()
 	defer t.mu.RUnlock()

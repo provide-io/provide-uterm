@@ -30,6 +30,7 @@ import {
   type RfbStream,
   readServerInit,
 } from "./rfb.ts";
+import { encodeRgbaPng } from "./session.ts";
 
 /** A duplex that replays a script and records what was written to it. */
 class ScriptedStream implements RfbStream {
@@ -300,7 +301,7 @@ describe("the session", () => {
     raw.writeInt32BE(ENCODING_RAW, 8);
     // The raw rect only decodes if the copyrect payload was consumed exactly.
     const session = await settled(
-      Buffer.concat([head, copy, Buffer.from([0, 2, 0, 2]), raw, Buffer.from([9, 9, 9, 9])]),
+      Buffer.concat([head, copy, Buffer.from([0, 2, 0, 1]), raw, Buffer.from([9, 9, 9, 9])]),
     );
     expect(session.screenshot().pixels[0]).toBe(9);
   });
@@ -358,6 +359,100 @@ describe("the session", () => {
     stream.end();
     await session.settled;
     expect(stream.sent().includes(encodeUpdateRequest(4, 2, true))).toBe(true);
+  });
+});
+
+describe("a copied rectangle", () => {
+  /** A 3x3 screen whose blue channel reads 1 to 9, in reading order. */
+  const numbered = rawUpdate(0, 0, 3, 3, Buffer.from([1, 2, 3, 4, 5, 6, 7, 8, 9].flatMap((n) => [n, 0, 0, 0])));
+  /** Blacks out the first pixel, if anything is still reading. */
+  const after = rawUpdate(0, 0, 1, 1, Buffer.alloc(4));
+
+  /** An update carrying one CopyRect. */
+  function copyUpdate(from: number[], to: number[]): Buffer {
+    const message = Buffer.alloc(20);
+    message.writeUInt16BE(1, 2);
+    to.forEach((value, index) => {
+      message.writeUInt16BE(value, 4 + index * 2);
+    });
+    message.writeInt32BE(ENCODING_COPY_RECT, 12);
+    message.writeUInt16BE(from[0] as number, 16);
+    message.writeUInt16BE(from[1] as number, 18);
+    return message;
+  }
+
+  async function play(...script: Buffer[]): Promise<{ pixels: Uint8Array; blues: string; requests: number }> {
+    const stream = new ScriptedStream(Buffer.concat(script));
+    const session = new RfbGraphicalSession(stream, new ByteReader(stream), 3, 3);
+    stream.end();
+    await session.settled;
+    const { pixels } = session.screenshot();
+    const blue = [...pixels].filter((_, index) => index % 4 === 2).join("");
+    return { pixels, blues: blue.replace(/(...)(?=.)/g, "$1/"), requests: stream.written.length };
+  }
+
+  it.each([
+    ["apart", [0, 0], [2, 2, 1, 1], "123/456/781"],
+    ["down onto itself", [0, 0], [0, 1, 3, 2], "123/123/456"],
+    ["up onto itself", [0, 1], [0, 0, 3, 2], "456/789/789"],
+    ["right onto itself", [0, 0], [1, 0, 2, 3], "112/445/778"],
+    ["left onto itself", [1, 0], [0, 0, 2, 3], "233/566/899"],
+    ["down and right", [0, 0], [1, 1, 2, 2], "123/412/745"],
+    ["up and left", [1, 1], [0, 0, 2, 2], "563/896/789"],
+    ["down and left", [1, 0], [0, 1, 2, 2], "123/236/569"],
+    ["up and right", [0, 1], [1, 0, 2, 2], "145/478/789"],
+    ["onto itself exactly", [0, 0], [0, 0, 3, 3], "123/456/789"],
+  ])("may overlap its source: %s", async (_name, from, to, expected) => {
+    const { pixels, blues, requests } = await play(numbered, copyUpdate(from, to));
+    expect(blues).toBe(expected);
+    expect([...pixels].filter((_, index) => index % 4 === 3)).toEqual(Array(9).fill(255));
+    expect(requests).toBe(2);
+  });
+
+  it.each([
+    ["source partly outside, to the right", [2, 0], [0, 0, 2, 1]],
+    ["source partly outside, below", [0, 2], [0, 0, 1, 2]],
+    ["source wholly to the right", [3, 0], [0, 0, 1, 1]],
+    ["source wholly below", [0, 3], [0, 0, 1, 1]],
+    ["source as far as can be", [65535, 65535], [0, 0, 1, 1]],
+    ["destination partly outside, to the right", [0, 0], [2, 0, 2, 1]],
+    ["destination partly outside, below", [0, 0], [0, 2, 1, 2]],
+    ["destination wholly outside", [0, 0], [3, 0, 1, 1]],
+    ["destination as far as can be", [0, 0], [65535, 65535, 1, 1]],
+    ["destination as large as can be", [0, 0], [0, 0, 65535, 65535]],
+  ])("ends the session when it leaves the screen: %s", async (_name, from, to) => {
+    const { blues, requests } = await play(numbered, copyUpdate(from, to), after);
+    expect(blues).toBe("123/456/789");
+    expect(requests).toBe(1);
+  });
+
+  it.each([
+    [0, 0],
+    [0, 1],
+    [1, 0],
+  ])("names a source even when it is %ix%i", async (w, h) => {
+    const { blues, requests } = await play(numbered, copyUpdate([9, 9], [0, 0, w, h]), after);
+    expect(blues).toBe("023/456/789");
+    expect(requests).toBe(3);
+  });
+
+  it("draws nothing when it is cut short", async () => {
+    const { blues } = await play(numbered, copyUpdate([0, 0], [2, 2, 1, 1]).subarray(0, 19));
+    expect(blues).toBe("123/456/789");
+  });
+});
+
+describe("the colours of a screenshot", () => {
+  it("are the ones the server sent, and opaque", async () => {
+    // Red, green and blue in the pixel format asked for: blue first, no alpha.
+    const sent = Buffer.from([0, 0, 255, 0, 0, 255, 0, 0, 255, 0, 0, 0]);
+    const stream = new ScriptedStream(rawUpdate(0, 0, 3, 1, sent));
+    const session = new RfbGraphicalSession(stream, new ByteReader(stream), 3, 1);
+    stream.end();
+    await session.settled;
+    const pixels = [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255];
+    expect([...session.screenshot().pixels]).toEqual(pixels);
+    expect(encodeRgbaPng(3, 1, session.screenshot().pixels)).toEqual(encodeRgbaPng(3, 1, Uint8Array.from(pixels)));
   });
 });
 
