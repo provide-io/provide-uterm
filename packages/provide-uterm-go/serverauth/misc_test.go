@@ -22,13 +22,13 @@ import (
 
 func TestReplayCacheAgesOut(t *testing.T) {
 	c := newBoundedReplayCache(300.0, 128)
-	if c.seenOrRecord("sig-A", 1000.0, 1000.0) {
+	if c.seenOrRecord("sig-A", 1000.0) {
 		t.Errorf("first record reported replay")
 	}
-	if !c.seenOrRecord("sig-A", 1200.0, 1200.0) {
+	if !c.seenOrRecord("sig-A", 1200.0) {
 		t.Errorf("within-window repeat not reported as replay")
 	}
-	if c.seenOrRecord("sig-A", 1000.0+301.0, 1000.0+301.0) {
+	if c.seenOrRecord("sig-A", 1000.0+301.0) {
 		t.Errorf("aged-out signature still blocked")
 	}
 }
@@ -36,21 +36,17 @@ func TestReplayCacheAgesOut(t *testing.T) {
 func TestReplayCacheBounded(t *testing.T) {
 	c := newBoundedReplayCache(300.0, 8)
 	for i := 0; i < 100; i++ {
-		c.seenOrRecord("sig-"+itoa(i), 1000.0+float64(i), 1000.0+float64(i))
+		c.seenOrRecord("sig-"+itoa(i), 1000.0+float64(i))
 	}
 	if c.len() != 8 || !c.contains("sig-92") || !c.contains("sig-99") {
-		t.Errorf("knows %v, want the newest 8", c.seen)
-	}
-	// One that was signed before all that are known makes no room for itself.
-	if c.seenOrRecord("sig-older", 1000.0, 1099.0) || c.len() != 8 || c.contains("sig-older") {
 		t.Errorf("knows %v, want the newest 8", c.seen)
 	}
 }
 
 func TestReplayCachePurgesStaleOnInsert(t *testing.T) {
 	c := newBoundedReplayCache(10.0, 128)
-	c.seenOrRecord("old", 1000.0, 1000.0)
-	c.seenOrRecord("new", 1000.0+50.0, 1000.0+50.0)
+	c.seenOrRecord("old", 1000.0)
+	c.seenOrRecord("new", 1000.0+50.0)
 	if c.contains("old") || !c.contains("new") {
 		t.Errorf("stale purge wrong: old=%v new=%v", c.contains("old"), c.contains("new"))
 	}
@@ -217,7 +213,7 @@ func TestReplayCacheIsAskedByManyAtOnce(t *testing.T) {
 	for range 16 {
 		wg.Go(func() {
 			for i := range 64 {
-				if !c.seenOrRecord("sig-"+itoa(i), 1000.0, 1000.0) {
+				if !c.seenOrRecord("sig-"+itoa(i), 1000.0) {
 					first.Add(1)
 				}
 			}

@@ -96,12 +96,14 @@ func NewWebhookIdentityProvider(url string, opts WebhookIDPOptions) (*WebhookIde
 		ForwardHeaders:        forwardHeaders,
 		ForwardCookies:        forwardCookies,
 		RequireResponseNonce:  opts.RequireResponseNonce,
-		replay:                newBoundedReplayCache(DefaultMaxAgeS, replayCacheMaxEntries),
-		client:                opts.Guard.WebhookClient(time.Duration(timeout * float64(time.Second))),
-		now:                   wallClock,
-		nonceGen:              func() string { return tokenURLSafe(16) },
-		auditHook:             opts.AuditHook,
-		logger:                ptel.GetLogger(context.Background(), "provide.uterm.server.auth_webhook"),
+		// A signature is good from one maximum age before its timestamp until one
+		// after, so that long after it was first seen, too.
+		replay:    newBoundedReplayCache(2*DefaultMaxAgeS, replayCacheMaxEntries),
+		client:    opts.Guard.WebhookClient(time.Duration(timeout * float64(time.Second))),
+		now:       wallClock,
+		nonceGen:  func() string { return tokenURLSafe(16) },
+		auditHook: opts.AuditHook,
+		logger:    ptel.GetLogger(context.Background(), "provide.uterm.server.auth_webhook"),
 	}, nil
 }
 
@@ -193,18 +195,15 @@ func (w *WebhookIdentityProvider) verifyResponse(
 	respBody []byte, respHeaders http.Header, nonce string,
 ) (map[string]any, error) {
 	now := w.now()
-	signedAt := now // Nobody vouches for the timestamp of a response that need not be signed.
 	if w.RequireSignedResponse {
-		if !VerifyWebhookSignature(w.Secret, respBody,
-			respHeaders.Get("X-Uterm-Signature"), respHeaders.Get("X-Uterm-Timestamp"), DefaultMaxAgeS, &now) {
+		signature := respHeaders.Get("X-Uterm-Signature")
+		if !VerifyWebhookSignature(w.Secret, respBody, signature, respHeaders.Get("X-Uterm-Timestamp"), DefaultMaxAgeS, &now) {
 			return nil, errors.New("webhook IdP response signature verification failed")
 		}
-		signedAt, _ = strconv.ParseFloat(respHeaders.Get("X-Uterm-Timestamp"), 64) // It was one to verify.
-	}
-	// Not the header's text, which can spell one signature in many ways.
-	digest := signatureDigest(respHeaders.Get("X-Uterm-Signature"))
-	if digest != "" && w.replay.seenOrRecord(digest, signedAt, now) {
-		return nil, errors.New("webhook IdP response replay detected")
+		// By the digest, not the header's text, which can spell one in many ways.
+		if w.replay.seenOrRecord(signatureDigest(signature), now) {
+			return nil, errors.New("webhook IdP response replay detected")
+		}
 	}
 
 	var data map[string]any

@@ -7,21 +7,23 @@ package serverauth
 
 import (
 	"maps"
+	"math"
 	"sync"
 )
 
 // replayCacheMaxEntries ports auth_webhook._REPLAY_CACHE_MAX_ENTRIES.
 const replayCacheMaxEntries = 4096
 
-// boundedReplayCache knows the signatures of the responses there were, each until
-// it is too old to verify (L9 replay protection, layer 1). Port of
+// boundedReplayCache knows the digests of the responses there were in the last
+// maxAgeS (L9 replay protection, layer 1). Past maxEntries the oldest goes, and
+// could be replayed for as long as its timestamp is still good. Port of
 // auth_webhook._BoundedReplayCache.
 type boundedReplayCache struct {
 	maxAgeS    float64
 	maxEntries int
 
 	mu   sync.Mutex
-	seen map[string]float64 // signature -> when it was signed
+	seen map[string]float64 // digest -> when it was first seen
 }
 
 func newBoundedReplayCache(maxAgeS float64, maxEntries int) *boundedReplayCache {
@@ -30,30 +32,29 @@ func newBoundedReplayCache(maxAgeS float64, maxEntries int) *boundedReplayCache 
 
 func (c *boundedReplayCache) len() int { return len(c.seen) }
 
-func (c *boundedReplayCache) contains(sig string) bool {
-	_, ok := c.seen[sig]
+func (c *boundedReplayCache) contains(digest string) bool {
+	_, ok := c.seen[digest]
 	return ok
 }
 
-// seenOrRecord returns true if sig is a replay; otherwise it records it. The time
-// that counts is signedAt: a signature of a clock that is ahead verifies for longer
-// than maxAgeS after it was first seen. Port of seen_or_record.
-func (c *boundedReplayCache) seenOrRecord(sig string, signedAt, now float64) bool {
+// seenOrRecord returns true if digest is a replay; otherwise it records it. Port
+// of seen_or_record.
+func (c *boundedReplayCache) seenOrRecord(digest string, now float64) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	maps.DeleteFunc(c.seen, func(_ string, signedAt float64) bool { return now-signedAt > c.maxAgeS })
-	if c.contains(sig) {
+	maps.DeleteFunc(c.seen, func(_ string, at float64) bool { return now-at > c.maxAgeS })
+	if c.contains(digest) {
 		return true
 	}
-	c.seen[sig] = signedAt
-	if len(c.seen) > c.maxEntries {
-		oldest := sig
+	if len(c.seen) >= c.maxEntries {
+		oldest, first := "", math.Inf(1)
 		for other, at := range c.seen {
-			if at < c.seen[oldest] {
-				oldest = other
+			if at < first {
+				oldest, first = other, at
 			}
 		}
 		delete(c.seen, oldest)
 	}
+	c.seen[digest] = now
 	return false
 }
