@@ -92,6 +92,20 @@ doc = false
 bench = false
 
 [[bin]]
+name = "cli_audit_chain"
+path = "fuzz_targets/cli_audit_chain.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cli_inspect_request"
+path = "fuzz_targets/cli_inspect_request.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "client_frames"
 path = "fuzz_targets/client_frames.rs"
 test = false
