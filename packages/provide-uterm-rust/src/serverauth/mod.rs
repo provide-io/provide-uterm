@@ -27,6 +27,7 @@ mod egress;
 mod factory;
 mod jwks;
 mod jwt;
+mod keytext;
 mod local;
 mod outbound;
 mod principal;

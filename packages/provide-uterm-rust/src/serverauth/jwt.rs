@@ -19,6 +19,7 @@ use russh::keys::ssh_key::public::KeyData;
 use russh::keys::PublicKey;
 use serde_json::{Map, Value};
 
+use super::keytext::{is_jwk_text, is_public_key_text};
 use super::object;
 use crate::pycompat::{is_py_space, loads, strip};
 
@@ -312,40 +313,6 @@ impl JwtVerifier {
         checker
             .verify(token.signing_input.as_bytes(), &token.signature)
             .map_err(|_| JwtError::InvalidSignature)
-    }
-}
-
-/// Whether `text` is, or holds, a key anybody may know: a PEM or SSH2 header
-/// anywhere, or an OpenSSH public key. As an HMAC secret it would let anybody
-/// sign.
-pub(super) fn is_public_key_text(text: &str) -> bool {
-    if ["-----BEGIN ", "---- BEGIN "]
-        .iter()
-        .any(|header| text.contains(header))
-    {
-        return true;
-    }
-    let text = text.trim_start_matches(is_py_space);
-    let Some((kind, _)) = text.split_once(is_py_space) else {
-        return false;
-    };
-    let is_curve = |bits: &str| !bits.is_empty() && bits.bytes().all(|b| b.is_ascii_digit());
-    let mut hardware = ["sk-ssh-", "sk-ecdsa-"].iter();
-    ["ssh-rsa", "ssh-dss", "ssh-ed25519"].contains(&kind)
-        || kind.strip_prefix("ecdsa-sha2-nistp").is_some_and(is_curve)
-        || hardware.any(|prefix| {
-            kind.strip_prefix(prefix)
-                .is_some_and(|rest| !rest.is_empty())
-        })
-}
-
-/// Whether `text` is a JWK, a list of them or a set, which are published too.
-fn is_jwk_text(text: &str) -> bool {
-    let is_jwk = |value: &Value| value.get("kty").is_some() || value.get("keys").is_some();
-    match serde_json::from_str::<Value>(strip(text)) {
-        Ok(Value::Array(items)) => items.iter().any(is_jwk),
-        Ok(value) => is_jwk(&value),
-        Err(_) => false,
     }
 }
 

@@ -452,7 +452,7 @@ fn an_openssh_key_checks_what_its_owner_signed() {
 /// What the reference takes for public text, and what may well be a secret.
 #[test]
 fn public_text_is_told_from_secrets() {
-    let is_public = super::super::jwt::is_public_key_text;
+    let is_public = super::super::keytext::is_public_key_text;
     for text in [
         "-----BEGIN PUBLIC KEY-----",
         "x\n-----BEGIN RSA",

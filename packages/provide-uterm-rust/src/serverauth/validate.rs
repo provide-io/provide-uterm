@@ -6,7 +6,8 @@
 use std::str::FromStr as _;
 
 use super::devidp::{setup_dev_idp, DevIdpError, DevIdpOptions};
-use super::jwt::{is_public_key_text, JwtVerifier};
+use super::jwt::JwtVerifier;
+use super::keytext::is_public_key_text;
 use super::request::parse_peer_ip;
 use super::warn;
 use crate::pycompat::{str_repr, strip};

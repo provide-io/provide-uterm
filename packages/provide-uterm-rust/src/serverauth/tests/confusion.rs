@@ -69,7 +69,7 @@ fn agree(differ: &[String]) {
 
 #[tokio::test]
 async fn a_public_key_makes_nobody_an_admin() {
-    let (section, cases, clock) = corpus("jwt_key_confusion", 288);
+    let (section, cases, clock) = corpus("jwt_key_confusion", 576);
     let mut differ = Vec::new();
     for row in &cases {
         let mut auth = settings(row);
@@ -84,8 +84,14 @@ async fn a_public_key_makes_nobody_an_admin() {
         }
         // These hold no key that checks a signature. The reference starts with
         // them and then refuses everybody; here the operator is told at once.
-        let is_no_key = ["certificate", "shared secret", "ssh-rsa after whitespace"]
-            .contains(&key.as_str().unwrap());
+        let is_no_key = ![
+            "rsa",
+            "rsa after whitespace",
+            "rsa after a comment",
+            "ec",
+            "ssh-rsa",
+        ]
+        .contains(&key.as_str().unwrap());
         let is_pointless =
             is_no_key && !algorithms.to_string().contains("HS") && !algorithms.is_null();
         let want = row["startup"] == "accepted" && !is_pointless;
