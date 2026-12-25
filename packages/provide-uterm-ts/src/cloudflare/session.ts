@@ -63,6 +63,9 @@ export const BROWSER_OWNER = "browser:";
 /** `readyState` of a socket that is open. */
 const OPEN = 1;
 
+/** Tells a worker not to come back: the two would go on throwing each other out. */
+const TAKEN_OVER = 4409;
+
 /** What a browser is counted against. */
 interface BrowserLimits {
   input: TokenBucket;
@@ -364,7 +367,7 @@ export class Session {
     this.registry.register(socket, "worker");
     this.state.workerGeneration = generation;
     if (before !== undefined) {
-      tryClose(before, 1012, "worker replaced");
+      tryClose(before, TAKEN_OVER, "another connection of this worker took over");
     }
     return true;
   }

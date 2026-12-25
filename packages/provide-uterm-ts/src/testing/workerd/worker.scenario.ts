@@ -180,7 +180,7 @@ describe("a session", () => {
   it("has one worker", async () => {
     const first = await workerOf("w2");
     const second = await workerOf("w2");
-    expect(await first.gone()).toEqual({ code: 1012, reason: "worker replaced" });
+    expect(await first.gone()).toEqual({ code: 4409, reason: "another connection of this worker took over" });
     const browser = await browserOf("w2", await admin());
     second.say("still here");
     expect(await browser.next("term")).toMatchObject({ data: "still here" });

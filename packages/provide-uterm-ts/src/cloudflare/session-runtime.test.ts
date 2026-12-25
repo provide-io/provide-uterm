@@ -285,7 +285,7 @@ describe("a worker", () => {
     const browser = await app.browser();
     const first = await app.worker();
     const second = await app.worker();
-    expect(first.closed).toEqual([{ code: 1012, reason: "worker replaced" }]);
+    expect(first.closed).toEqual([{ code: 4409, reason: "another connection of this worker took over" }]);
     browser.take();
 
     await app.hangUp(first);
