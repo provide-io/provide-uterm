@@ -92,7 +92,7 @@ public static class EgressGuard
         // Decode first, classify second: an IPv6 wrapper carrying a metadata or
         // private IPv4 has to be judged on what it actually reaches, not on the
         // family of the literal it was written as.
-        var target = EgressAddressPolicy.DecodeEmbeddedIPv4(ip) ?? ip;
+        var target = EgressAddressPolicy.PolicyAddress(ip);
 
         if (EgressAddressPolicy.IsMetadata(target))
         {

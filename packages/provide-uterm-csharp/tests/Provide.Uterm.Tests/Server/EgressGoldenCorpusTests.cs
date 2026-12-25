@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Net;
 using System.Text.Json;
 using Provide.Uterm.Server;
 
@@ -138,6 +139,36 @@ public sealed class EgressGoldenCorpusTests
             mismatches.Count == 0,
             $"{mismatches.Count} address(es) classified differently from the reference:\n  "
                 + string.Join("\n  ", mismatches));
+    }
+
+    // A zone id names the interface to leave by, not another destination. The
+    // connector path looks the literal up; the webhook path is given what a
+    // resolver answered, because a URL literal cannot carry a named zone.
+    [Fact]
+    public async Task AZoneIdDoesNotHideAnAddress()
+    {
+        using var golden = JsonDocument.Parse(
+            await File.ReadAllTextAsync(TestData.PathTo("security_connectors_golden.json")));
+        var rows = golden.RootElement.GetProperty("egress_zone_ids").EnumerateArray().ToList();
+        Assert.Equal(9, rows.Count);
+        foreach (var row in rows)
+        {
+            var address = row.GetProperty("address").GetString()!;
+            var strict = row.GetProperty("strict_blocked").GetBoolean();
+            Assert.Equal(
+                (address, row.GetProperty("permissive_blocked").GetBoolean()),
+                (address, await RefusalReasonAsync(address, blockPrivate: false) is not null));
+            Assert.Equal((address, strict), (address, await RefusalReasonAsync(address, blockPrivate: true) is not null));
+
+            var webhook = new WebhookEgressPolicy(false, new Answer(IPAddress.Parse(address.Split('%')[0] + "%1")));
+            Assert.Equal((address, !strict), (address, webhook.Classify("https://hook.example/").Allowed));
+        }
+    }
+
+    private sealed class Answer(IPAddress address) : IHostResolver
+    {
+        public Task<IReadOnlyList<IPAddress>> ResolveAsync(string host, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<IPAddress>>([address]);
     }
 
     [Fact]
