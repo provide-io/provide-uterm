@@ -91,7 +91,7 @@ func realSecrets(auth *serverconfig.AuthConfig, mode string) error {
 	}
 	if mode == "jwt" {
 		key := strings.TrimSpace(value(auth.JWTPublicKeyPEM))
-		shared := !isAsymmetricKey(key) && slices.ContainsFunc(auth.JWTAlgorithms, func(name string) bool {
+		shared := !isPublicKeyText(key) && slices.ContainsFunc(auth.JWTAlgorithms, func(name string) bool {
 			return strings.HasPrefix(algorithm(name), "HS")
 		})
 		if err := realSecret("auth.jwt_public_key_pem", key, shared); err != nil {
@@ -126,7 +126,7 @@ func algorithm(name string) string { return strings.ToUpper(strings.TrimSpace(na
 // public key would verify. Port of _validate_no_jwt_algorithm_confusion.
 func usableJWT(auth *serverconfig.AuthConfig) error {
 	key, jwks := value(auth.JWTPublicKeyPEM), value(auth.JWTJWKSURL)
-	symmetric, asymmetric := false, isAsymmetricKey(key) || jwks != ""
+	symmetric, asymmetric := false, isPublicKeyText(key) || jwks != ""
 	for _, name := range auth.JWTAlgorithms {
 		if algorithm(name) == "NONE" {
 			return errors.New("'none' is not permitted in auth.jwt_algorithms")

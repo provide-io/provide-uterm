@@ -249,3 +249,27 @@ func TestJWKSKeyConfusionCorpus(t *testing.T) {
 		row.replay(t, auth, corpus.Now)
 	}
 }
+
+// What is no DER of a public key is a secret, however it is cut short.
+func TestDERThatIsNoPublicKey(t *testing.T) {
+	for name, data := range map[string][]byte{
+		"nothing":                         {},
+		"a tag without a length":          {derSequence},
+		"a length without its digits":     {derSequence, 0x82, 0x01},
+		"a length beyond the end":         {derSequence, 0x82, 0x01, 0x00, derInteger},
+		"a length no slice has":           append([]byte{derSequence, 0x88}, make([]byte, 0, 8)...),
+		"content cut short":               {derSequence, 0x03, derInteger, 0x01},
+		"three integers":                  {derSequence, 0x09, derInteger, 1, 1, derInteger, 1, 1, derInteger, 1, 1},
+		"bits after an unnamed algorithm": {derSequence, 0x07, derSequence, 0x02, derInteger, 0x00, derBitString, 0x01, 0x00},
+		"two keys": {
+			derSequence, 0x06, derInteger, 1, 1, derInteger, 1, 1, derSequence, 0x06, derInteger, 1, 1, derInteger, 1, 1,
+		},
+	} {
+		if isPublicDER(data) {
+			t.Errorf("%s is taken for a public key", name)
+		}
+	}
+	if !isPublicDER([]byte{derSequence, 0x82, 0x00, 0x06, derInteger, 1, 1, derInteger, 1, 1}) {
+		t.Error("a PKCS #1 key with a long length is not recognized")
+	}
+}
