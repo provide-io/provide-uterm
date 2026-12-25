@@ -10,8 +10,6 @@
 //!
 //! # Differences from the reference
 //!
-//! - A bad watch pattern is a 422, not a 500, and is refused before waiting.
-//! - A `filter` or profile field of the wrong type is a 422, not a 500.
 //! - A caller has at most `max_connections_per_principal` long polls and event
 //!   streams open together; one more is a 429.
 //! - A screen the output policy cannot judge is a 503 on every route.

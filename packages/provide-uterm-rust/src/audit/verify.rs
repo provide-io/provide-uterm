@@ -67,7 +67,7 @@ pub struct VerifyResult {
     pub head_seq: Option<i128>,
     /// The last record's hash, when every record was read.
     pub head_hash: Option<String>,
-    /// Where the chain breaks, or the line that is not JSON.
+    /// Where the chain breaks, or the line that holds no record.
     pub first_bad_seq: Option<i128>,
     /// Why the chain does not hold.
     pub reason: Option<String>,
@@ -250,18 +250,29 @@ fn repeats_a_key(text: &str) -> bool {
     false
 }
 
-/// Parses one line of a log; `None` if it is not JSON. A record that names a
-/// field twice comes back as `null`, which no verifier accepts.
-#[must_use]
-pub fn parse_record(line: &str) -> Option<Value> {
+/// Why a line of a log holds no record. The text is the start of the reason.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+enum BadLine {
+    #[error("unparseable line")]
+    NotJson,
+    #[error("duplicate field on line")]
+    RepeatedField,
+}
+
+fn read_line(line: &str) -> Result<Value, BadLine> {
     // Not `pycompat::loads`, which reads a lone surrogate as U+FFFD: two texts
     // would then have one hash.
-    let value: Value = serde_json::from_str(line).ok()?;
-    Some(if repeats_a_key(line) {
-        Value::Null
-    } else {
-        value
-    })
+    let value = serde_json::from_str(line).map_err(|_| BadLine::NotJson)?;
+    if repeats_a_key(line) {
+        return Err(BadLine::RepeatedField);
+    }
+    Ok(value)
+}
+
+/// Parses one line of a log; `None` if it is not JSON or names a field twice.
+#[must_use]
+pub fn parse_record(line: &str) -> Option<Value> {
+    read_line(line).ok()
 }
 
 /// Lines ending in `\n`, `\r\n` or `\r`, as Python's text mode splits them.
@@ -309,8 +320,8 @@ impl<R: BufRead> Lines<R> {
 }
 
 /// Verifies the JSON-lines log at `path`. Blank lines are skipped, and a line
-/// that is not JSON is reported before any break in the chain ahead of it, as
-/// the reference parses the whole log first.
+/// that is not JSON or names a field twice is reported before any break in the
+/// chain ahead of it, as the reference parses the whole log first.
 ///
 /// # Errors
 ///
@@ -346,14 +357,16 @@ fn verify_lines(reader: impl BufRead, expected: Option<&ExpectedHead>) -> io::Re
         };
         let record = match text.map(strip) {
             Some("") => continue,
-            Some(text) => parse_record(text),
-            None => None,
+            Some(text) => read_line(text),
+            None => Err(BadLine::NotJson),
         };
-        let Some(record) = record else {
-            let reason = format!("unparseable line {number}");
-            return Ok(VerifyResult::bad(verifier.count(), Some(number), reason));
-        };
-        verifier.push(&record);
+        match record {
+            Ok(record) => verifier.push(&record),
+            Err(bad) => {
+                let reason = format!("{bad} {number}");
+                return Ok(VerifyResult::bad(verifier.count(), Some(number), reason));
+            }
+        }
     }
     Ok(verifier.finish(expected))
 }

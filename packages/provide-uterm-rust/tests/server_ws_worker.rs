@@ -133,13 +133,9 @@ async fn malformed_frames_are_dropped() {
     for frame in malformed() {
         worker.send(frame).await;
     }
-    let infinite = r#"{"type":"status","load":1e999}"#;
-    worker
-        .raw(&format!("\u{10}\u{2}{:08x}:{infinite}", infinite.len()))
-        .await;
     worker.raw("alive").await;
     assert_eq!(watcher.next().await["data"], "alive");
-    assert_eq!(metric(&server, "ws_worker_frame_invalid_total"), 6);
+    assert_eq!(metric(&server, "ws_worker_frame_invalid_total"), 5);
     server.stop().await;
 }
 
@@ -162,13 +158,20 @@ async fn malformed_frames_may_be_refused() {
 async fn broken_framing_ends_the_connection() {
     let server = Setup::new().start().await;
     let (mut watcher, _) = browser(&server, "s", &server.tokens.viewer).await;
-    let mut worker = worker(&server, "s").await;
-    worker.raw("\u{10}\u{2}zzzzzzzz:{}").await;
-    let (code, reason) = worker.end().await.unwrap();
-    assert_eq!(code, 1003);
-    assert!(!reason.is_empty());
-    watcher.until("worker_disconnected").await;
-    eventually("the worker to go", || !hub(&server).has_worker_socket("s")).await;
+    let infinite = r#"{"type":"status","load":1e999}"#;
+    for frame in [
+        "\u{10}\u{2}zzzzzzzz:{}".to_owned(),
+        // Nobody could read it if it were passed on.
+        format!("\u{10}\u{2}{:08x}:{infinite}", infinite.len()),
+    ] {
+        let mut worker = worker(&server, "s").await;
+        worker.raw(&frame).await;
+        let (code, reason) = worker.end().await.unwrap();
+        assert_eq!(code, 1003);
+        assert!(!reason.is_empty());
+        watcher.until("worker_disconnected").await;
+        eventually("the worker to go", || !hub(&server).has_worker_socket("s")).await;
+    }
     server.stop().await;
 }
 

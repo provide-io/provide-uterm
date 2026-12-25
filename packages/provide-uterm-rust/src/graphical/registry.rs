@@ -141,20 +141,24 @@ impl Overlay {
     /// The replacement, before [`restamp`].
     pub(super) fn updating(&self, scope: &Scope, target: &Definition) -> Result<Definition> {
         let target = self.payload(scope, target)?;
-        self.ensure_runtime(scope, &target.target_id)?;
+        // A seeded target of another tenant's is one the caller cannot find.
+        if let Some(seeded) = self.targets.get(&target.target_id) {
+            return Err(if scope.permits(&seeded.tenant_id) {
+                immutable()
+            } else {
+                GraphicalError::not_found()
+            });
+        }
         Ok(target)
     }
 
-    /// Refuses to change a seeded target. One out of scope is reported as any
+    /// Refuses to delete a seeded target. One out of scope is reported as any
     /// other target out of scope is, so its being seeded is not disclosed.
-    pub(super) fn ensure_runtime(&self, scope: &Scope, target_id: &str) -> Result<()> {
+    pub(super) fn ensure_deletable(&self, scope: &Scope, target_id: &str) -> Result<()> {
         match self.targets.get(target_id) {
             None => Ok(()),
             Some(target) if !scope.permits(&target.tenant_id) => Err(GraphicalError::forbidden()),
-            Some(_) => Err(GraphicalError::new(
-                ErrorCode::Immutable,
-                "static graphical target is immutable",
-            )),
+            Some(_) => Err(immutable()),
         }
     }
 
@@ -171,6 +175,10 @@ impl Overlay {
         self.targets.insert(target.target_id.clone(), target);
         Ok(())
     }
+}
+
+fn immutable() -> GraphicalError {
+    GraphicalError::new(ErrorCode::Immutable, "static graphical target is immutable")
 }
 
 /// The stored target a change applies to, checked against the scope by the
@@ -285,7 +293,7 @@ impl Registry for InMemoryRegistry {
     fn delete(&self, scope: &Scope, target_id: &str) -> Result<()> {
         let mut targets = self.lock();
         targets.overlay.ensure_open(scope)?;
-        targets.overlay.ensure_runtime(scope, target_id)?;
+        targets.overlay.ensure_deletable(scope, target_id)?;
         owned(scope, targets.runtime.get(target_id).cloned())?;
         targets.runtime.remove(target_id);
         Ok(())

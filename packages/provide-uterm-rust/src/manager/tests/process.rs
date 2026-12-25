@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::json;
+use tokio::io::AsyncReadExt as _;
 
 use super::children::{command, is_alive, script, wait_for, FakeProcess};
 use super::*;
@@ -436,13 +437,22 @@ async fn kills_what_a_stopped_leader_leaves_behind() {
 
 #[tokio::test]
 async fn dropping_a_handle_kills_the_group() {
+    // Both sleeps hold the other end, which closes when the last of them is
+    // gone. When the system gets round to reaping them is not looked at.
+    let (held, watched) = std::os::unix::net::UnixStream::pair().unwrap();
+    watched.set_nonblocking(true).unwrap();
+    let mut watched = tokio::net::UnixStream::from_std(watched).unwrap();
     let mut command = tokio::process::Command::new("sh");
-    command.args(["-c", "sleep 30 & sleep 30"]);
+    command.args(["-c", "sleep 600 & echo up; sleep 600"]);
+    command.stdout(std::os::fd::OwnedFd::from(held));
     let process = ManagedProcess::spawn(command).unwrap();
-    let pid = process.pid();
-    assert!(is_alive(-pid));
+    let mut said = [0; 3];
+    watched.read_exact(&mut said).await.unwrap();
+    assert_eq!(&said, b"up\n");
     drop(process);
-    wait_for("the whole group to die", || !is_alive(-pid)).await;
+    // Only a group left alone is still there after this long.
+    let over = tokio::time::timeout(Duration::from_secs(300), watched.read(&mut said));
+    assert_eq!(over.await.unwrap().unwrap(), 0);
 }
 
 /// Any worker can report any pid; the manager must not act on it.

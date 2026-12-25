@@ -234,6 +234,24 @@ fn depth_limit() {
 }
 
 #[test]
+fn infinite_numbers() {
+    let refused = |payload: &str| feed_err(&frame(payload));
+    for payload in ["{\"n\":[1E400]}", "{\"n\":-1.5e+999}"] {
+        assert_eq!(refused(payload), "invalid control json");
+    }
+    // Whichever is met first, as the reference walks.
+    let deep = |inside: &str| format!("{}{inside}{}", "[".repeat(40), "]".repeat(40));
+    let first = format!("{{\"a\":{},\"n\":1e999}}", deep("1"));
+    assert_eq!(refused(&first), "invalid control json");
+    let hidden = format!("{{\"a\":{}}}", deep("1e999"));
+    assert_eq!(refused(&hidden), "control payload nests deeper than 32");
+    for finite in ["1e308", "1e-999", &"9".repeat(400)] {
+        let payload = frame(&format!("{{\"n\":{finite}}}"));
+        assert_eq!(Decoder::default().feed(&payload).unwrap().len(), 1);
+    }
+}
+
+#[test]
 fn pathological_depth_keeps_the_error_and_the_stack() {
     let n = 100_000;
     let (open, close) = ("[".repeat(n), "]".repeat(n));

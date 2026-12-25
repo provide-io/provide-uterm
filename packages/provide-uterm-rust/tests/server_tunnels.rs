@@ -167,6 +167,7 @@ async fn lifetimes_are_clamped_and_must_be_numbers() {
     let default = config().tunnel.token_ttl_s;
     for (asked, lives) in [
         (json!({}), default),
+        (json!({"ttl_s": null}), default),
         (json!({"ttl_s": 120}), 120),
         (json!({"ttl_s": "121"}), 121),
         (json!({"ttl_s": 122.9}), 122),
@@ -184,7 +185,7 @@ async fn lifetimes_are_clamped_and_must_be_numbers() {
         );
     }
     let sessions = server.registry.calls().len();
-    for asked in [json!("soon"), json!([]), json!(null), json!("1.5")] {
+    for asked in [json!("soon"), json!([]), json!(true), json!("1.5")] {
         let body = json!({"ttl_s": asked});
         let reply = server
             .send("POST", "/api/tunnels", &server.tokens.admin, Some(&body))
@@ -570,7 +571,7 @@ async fn tokens_become_the_roles_of_the_golden() {
 }
 
 #[tokio::test]
-async fn quick_connect_starts_a_private_session_and_hides_its_password() {
+async fn quick_connect_starts_a_private_session_and_keeps_its_password_from_answers() {
     let server = TestServer::start(config()).await;
     let body = json!({
         "connector_type": " ssh ", "display_name": "  ", "host": "127.0.0.1",
@@ -597,9 +598,8 @@ async fn quick_connect_starts_a_private_session_and_hides_its_password() {
     assert!(definition.ephemeral);
     assert_eq!(definition.recording_enabled, Some(true));
     let config = &definition.connector_config;
-    for key in ["password", "passphrase", "secret", "token"] {
-        assert_eq!(config.get(key), Some(&json!("***")), "{key}");
-    }
+    // It is what the connector signs in with.
+    assert_eq!(config.get("password"), Some(&body["password"]));
     assert_eq!(config.get("host"), Some(&json!("127.0.0.1")));
     assert_eq!(config.get("owner"), None);
 }

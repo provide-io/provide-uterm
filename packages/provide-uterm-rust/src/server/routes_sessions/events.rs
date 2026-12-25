@@ -48,7 +48,7 @@ pub(in crate::server) fn watch_filter(
     let pattern = pattern.filter(|pattern| !pattern.is_empty());
     if let Some(pattern) = &pattern {
         validate_watch_pattern(pattern)
-            .map_err(|error| ApiError::unprocessable(error.to_string()))?;
+            .map_err(|_| ApiError::unprocessable("pattern is not a valid regex"))?;
     }
     Ok((types.map(str::to_owned).collect(), pattern))
 }

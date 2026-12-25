@@ -16,9 +16,12 @@ use tokio::sync::mpsc;
 use url::{Host, Url};
 
 use super::outbound::{pinned_client, read_capped, OutboundError};
+use crate::hub::MetricFn;
 use crate::pycompat::{dumps, DumpsOptions};
 use crate::recording::{Event, Meta, Query, Result, Store};
-use crate::serverauth::{assert_ip_allowed, Resolver, SystemResolver, EGRESS_RESOLVE_TIMEOUT_S};
+use crate::serverauth::{
+    assert_ip_allowed, names_a_host, Resolver, SystemResolver, EGRESS_RESOLVE_TIMEOUT_S,
+};
 use crate::serverconfig::{RecordingConfig, Secret};
 
 /// Writes that may wait for the endpoint, and their bytes.
@@ -30,6 +33,9 @@ const MAX_QUEUED_READS: usize = 64;
 const MAX_REPLY_BYTES: usize = 16 * 1024 * 1024;
 /// The longest a request may take, whatever is configured.
 const MAX_TIMEOUT_S: f64 = 60.0;
+
+/// Counts the writes the endpoint did not take: refused, failed or dropped.
+const LOST_METRIC: &str = "recording_webhook_writes_lost_total";
 
 /// A write: the JSON to post.
 struct Write(String);
@@ -44,15 +50,16 @@ struct Read {
 ///
 /// Writes are posted in order by a thread of its own, so recording never waits
 /// for the endpoint; reads block the caller. All of it is best effort, as in
-/// the reference: a refused address, a failure or a full queue loses the
-/// write, and a failed read is an empty recording. The secret is a bearer
-/// token.
+/// the reference: a refused address, a failure, an answer that is not a
+/// success or a full queue loses the write, which is logged and counted, and a
+/// failed read is an empty recording. The secret is a bearer token.
 pub struct WebhookRecordingStore {
     base: String,
     timeout: Duration,
     writes: mpsc::Sender<Write>,
     reads: mpsc::Sender<Read>,
     queued_bytes: Arc<AtomicUsize>,
+    on_metric: Option<MetricFn>,
 }
 
 impl std::fmt::Debug for WebhookRecordingStore {
@@ -61,6 +68,14 @@ impl std::fmt::Debug for WebhookRecordingStore {
             .field("timeout", &self.timeout)
             .finish_non_exhaustive()
     }
+}
+
+/// Notes a write that is lost.
+fn lost(on_metric: Option<&MetricFn>, message: &str) {
+    if let Some(on_metric) = on_metric {
+        on_metric(LOST_METRIC, 1);
+    }
+    warn(message);
 }
 
 fn warn(message: &str) {
@@ -84,6 +99,9 @@ impl Endpoint {
         request: impl FnOnce(reqwest::Client) -> RequestBuilder,
     ) -> std::result::Result<reqwest::Response, OutboundError> {
         let refused = |why: &str| OutboundError(why.to_owned());
+        if !names_a_host(&self.url) {
+            return Err(refused("the URL has no host"));
+        }
         let addresses: Vec<IpAddr> = match url.host() {
             None => return Err(refused("the URL has no host")),
             Some(Host::Ipv4(ip)) => vec![ip.into()],
@@ -117,7 +135,12 @@ impl Endpoint {
             let request = client.post(url.clone()).body(body);
             request.header("content-type", "application/json")
         };
-        self.send(&url, build).await.map(drop)
+        let status = self.send(&url, build).await?.status();
+        if status.is_success() {
+            return Ok(());
+        }
+        // Not what the endpoint says about it, which may quote the recording.
+        Err(OutboundError(format!("status {}", status.as_u16())))
     }
 
     async fn get(&self, url: &Url) -> std::result::Result<Option<Value>, OutboundError> {
@@ -131,7 +154,8 @@ impl Endpoint {
 }
 
 impl WebhookRecordingStore {
-    /// A store for the endpoint at `url`. A blank secret is none.
+    /// A store for the endpoint at `url`. A blank secret is none. Writes that
+    /// are lost are reported to `on_metric`.
     ///
     /// # Errors
     ///
@@ -141,6 +165,7 @@ impl WebhookRecordingStore {
         secret: Option<Secret>,
         timeout_s: f64,
         resolver: Arc<dyn Resolver>,
+        on_metric: Option<MetricFn>,
     ) -> std::io::Result<Self> {
         let timeout =
             Duration::try_from_secs_f64(timeout_s.min(MAX_TIMEOUT_S)).unwrap_or(Duration::ZERO);
@@ -157,12 +182,13 @@ impl WebhookRecordingStore {
             .enable_all()
             .build()?;
         let queued = Arc::clone(&queued_bytes);
+        let report = on_metric.clone();
         std::thread::Builder::new()
             .name("uterm-recording-webhook".to_owned())
             .spawn(move || {
                 runtime.block_on(async {
                     let reader = tokio::spawn(serve_reads(Arc::clone(&endpoint), reading));
-                    serve_writes(&endpoint, writing, &queued).await;
+                    serve_writes(&endpoint, writing, &queued, report.as_ref()).await;
                     let _ = reader.await;
                 });
             })?;
@@ -172,6 +198,7 @@ impl WebhookRecordingStore {
             writes,
             reads,
             queued_bytes,
+            on_metric,
         })
     }
 
@@ -180,7 +207,10 @@ impl WebhookRecordingStore {
     /// # Errors
     ///
     /// As [`WebhookRecordingStore::new`].
-    pub fn from_config(config: &RecordingConfig) -> std::io::Result<Option<Self>> {
+    pub fn from_config(
+        config: &RecordingConfig,
+        on_metric: Option<MetricFn>,
+    ) -> std::io::Result<Option<Self>> {
         let Some(url) = config.webhook_url.as_deref() else {
             return Ok(None);
         };
@@ -189,6 +219,7 @@ impl WebhookRecordingStore {
             config.webhook_secret.clone(),
             config.webhook_timeout_s,
             Arc::new(SystemResolver),
+            on_metric,
         )
         .map(Some)
     }
@@ -203,7 +234,8 @@ impl WebhookRecordingStore {
         let queued = self.queued_bytes.fetch_add(size, Ordering::SeqCst);
         if queued + size > MAX_QUEUED_BYTES || self.writes.try_send(Write(body)).is_err() {
             self.queued_bytes.fetch_sub(size, Ordering::SeqCst);
-            warn(&format!("recording_webhook_write_dropped action={action}"));
+            let message = format!("recording_webhook_write_dropped action={action}");
+            lost(self.on_metric.as_ref(), &message);
         }
     }
 
@@ -224,11 +256,13 @@ async fn serve_writes(
     endpoint: &Endpoint,
     mut writes: mpsc::Receiver<Write>,
     queued_bytes: &AtomicUsize,
+    on_metric: Option<&MetricFn>,
 ) {
     while let Some(Write(body)) = writes.recv().await {
         let size = body.len();
         if let Err(error) = endpoint.post(body).await {
-            warn(&format!("recording_webhook_write_failed error={error}"));
+            let message = format!("recording_webhook_write_failed error={error}");
+            lost(on_metric, &message);
         }
         queued_bytes.fetch_sub(size, Ordering::SeqCst);
     }

@@ -12,10 +12,10 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use serde_json::{json, Map, Value};
 
-use super::frame::integer;
 use super::share::Credentials;
 use crate::pycompat::{str_value, strip, truthy};
 use crate::server::audit::{Audit, SourceIp};
+use crate::server::body::whole_number;
 use crate::server::error::{json_response, ApiError, SERVER_FAILED, SESSION_FAILED};
 use crate::server::{AppState, AuthPrincipal, BodyShape, JsonBody, PathId};
 use crate::serverauth::{assert_session_egress_allowed, SystemResolver};
@@ -34,10 +34,6 @@ const SESSION_KEYS: [&str; 9] = [
     "recording_enabled",
     "ephemeral",
 ];
-/// Connector settings that never reach the session's record.
-const SECRET_KEYS: [&str; 4] = ["password", "passphrase", "secret", "token"];
-/// What stands there instead.
-const SCRUBBED: &str = "***";
 /// The shortest life of a tunnel's tokens, in seconds.
 const MIN_TTL_S: i64 = 60;
 /// The longest, in multiples of the configured one.
@@ -97,23 +93,13 @@ pub(super) async fn quick_connect(
         .filter(|(key, _)| !SESSION_KEYS.contains(&key.as_str()))
         .map(|(key, value)| (key.clone(), value.clone()));
     let connector = ConnectorConfig(connector.collect());
-    let scrubbed: Map<String, Value> = connector
-        .iter()
-        .map(|(key, value)| {
-            let secret = SECRET_KEYS.contains(&key.as_str());
-            let value = if secret {
-                SCRUBBED.into()
-            } else {
-                value.clone()
-            };
-            (key.clone(), value)
-        })
-        .collect();
     let mut session = object(json!({
         "session_id": session_id,
         "display_name": name,
         "connector_type": connector_type,
-        "connector_config": scrubbed,
+        // Not masked: it is what the connector signs in with. No answer
+        // shows it.
+        "connector_config": connector.0,
         "input_mode": given("input_mode", "open"),
         "tags": tags,
         "auto_start": true,
@@ -257,15 +243,9 @@ fn links(base: &str, id: &str, tokens: &Tokens, invites: &InvitePair, expires_at
 }
 
 /// How long the tokens live: what was asked for, within bounds.
-fn ttl(state: &AppState, asked: Option<&Value>) -> Result<i64, ApiError> {
+fn ttl(state: &AppState, body: &Map<String, Value>) -> Result<i64, ApiError> {
     let default = state.config.tunnel.token_ttl_s;
-    let asked = match asked {
-        None => default,
-        // The reference answers a 500 here.
-        Some(asked) => {
-            integer(asked).ok_or_else(|| ApiError::unprocessable("ttl_s must be an integer"))?
-        }
-    };
+    let asked = whole_number(body, "ttl_s")?.unwrap_or(default);
     let longest = default.saturating_mul(MAX_TTL_FACTOR);
     Ok(asked.min(longest).max(MIN_TTL_S))
 }
@@ -286,7 +266,7 @@ pub(super) async fn create_tunnel(
         .get("tunnel_type")
         .map_or_else(|| "terminal".to_owned(), text);
     let name = display_name(&payload, "tunnel");
-    let ttl_s = ttl(&state, payload.get("ttl_s"))?;
+    let ttl_s = ttl(&state, &payload)?;
     let id = new_id("tunnel")?;
     let tokens = Tokens::generate()?;
     // Private and the caller's own: everybody else needs an invite.

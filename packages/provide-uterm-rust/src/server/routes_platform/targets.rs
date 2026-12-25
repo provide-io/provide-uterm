@@ -12,7 +12,7 @@ use axum::http::StatusCode;
 use axum::response::Response;
 use serde_json::{json, Value};
 
-use super::target_body::{wire, GraphicalTargetBody};
+use super::target_body::GraphicalTargetBody;
 use crate::graphical::{
     Definition, ErrorCode, GraphicalError, Registry, Scope, ERR_ALREADY_EXISTS, ERR_BACKEND,
     ERR_CONFLICT, ERR_IMMUTABLE, ERR_INVALID_PAYLOAD, ERR_NOT_FOUND, ERR_TARGET_ID_MISMATCH,
@@ -107,6 +107,11 @@ pub(super) fn scope_of(principal: &Principal) -> Option<Scope> {
     Scope::for_tenant(principal.tenant_id.as_deref()?)
 }
 
+/// A target as clients see it.
+fn wire(target: &Definition) -> Value {
+    Value::Object(target.public_copy().to_wire())
+}
+
 async fn authorize(
     state: &AppState,
     principal: &Principal,
@@ -164,7 +169,7 @@ pub(super) async fn list(
     let offset = page_argument(&query, "offset", 0, |_| true, "offset must be non-negative")?;
     let targets = registry(&state, move |registry| registry.list(&scope)).await?;
     let page = targets.iter().skip(offset).take(limit);
-    let items: Vec<Value> = page.map(|target| wire(&target.public_copy())).collect();
+    let items: Vec<Value> = page.map(wire).collect();
     let answer = json!({
         "items": items,
         "limit": limit,
@@ -188,7 +193,7 @@ pub(super) async fn read(
 ) -> Result<Response, ApiError> {
     let scope = authorize(&state, &principal, Capability::TargetRead).await?;
     let target = existing(&state, &scope, &id).await?;
-    Ok(json_response(StatusCode::OK, &wire(&target.public_copy())))
+    Ok(json_response(StatusCode::OK, &wire(&target)))
 }
 
 async fn read_target(request: Request) -> Result<GraphicalTargetBody, ApiError> {
@@ -229,7 +234,7 @@ pub(super) async fn create(
         "graphical-target".clone_into(&mut target.display_name);
     }
     let created = registry(&state, move |registry| registry.create(&scope, &target)).await?;
-    let answer = wire(&created.public_copy());
+    let answer = wire(&created);
     Ok(json_response(StatusCode::CREATED, &answer))
 }
 
@@ -260,7 +265,7 @@ pub(super) async fn update(
         target.display_name = current.display_name;
     }
     let updated = registry(&state, move |registry| registry.update(&scope, &target)).await?;
-    Ok(json_response(StatusCode::OK, &wire(&updated.public_copy())))
+    Ok(json_response(StatusCode::OK, &wire(&updated)))
 }
 
 /// `DELETE /api/graphical-targets/{target_id}`.

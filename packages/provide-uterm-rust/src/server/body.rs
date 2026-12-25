@@ -13,7 +13,7 @@ use http_body_util::{BodyExt as _, LengthLimitError, Limited};
 use serde_json::{json, Map, Value};
 
 use super::error::{ApiError, Invalid};
-use crate::pycompat::loads;
+use crate::pycompat::{loads, strip};
 
 /// Largest request body read, in bytes.
 pub const MAX_BODY_BYTES: usize = 1024 * 1024;
@@ -148,4 +148,57 @@ impl<S: Send + Sync> FromRequest<S> for JsonBody {
             }])
         })
     }
+}
+
+/// A whole number a client gives, as the reference's `int()` reads one:
+/// digits as text will do, and a fraction is dropped. `None` when the key is
+/// absent or `null`.
+///
+/// # Errors
+///
+/// A 422 for anything else, a boolean among it.
+pub(super) fn whole_number(body: &Map<String, Value>, key: &str) -> Result<Option<i64>, ApiError> {
+    let number = match body.get(key) {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::String(text)) => python_int(text),
+        Some(Value::Number(number)) => python_int(&number.to_string()).or_else(|| {
+            let number = number.as_f64().filter(|number| number.is_finite())?;
+            // `int()` drops the fraction. The cast saturates.
+            #[allow(clippy::cast_possible_truncation)]
+            let number = number as i64;
+            Some(number)
+        }),
+        Some(_) => None,
+    };
+    match number {
+        Some(number) => Ok(Some(number)),
+        None => Err(ApiError::unprocessable(format!(
+            "{key} must be a whole number"
+        ))),
+    }
+}
+
+/// `int(text)`: surrounding space, a sign, and single underscores between
+/// digits are fine. One that does not fit counts as the nearest that does.
+pub(super) fn python_int(text: &str) -> Option<i64> {
+    let text = strip(text);
+    let (negative, digits) = match text.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, text.strip_prefix('+').unwrap_or(text)),
+    };
+    let mut value: i64 = 0;
+    let mut after_digit = false;
+    for byte in digits.bytes() {
+        match byte {
+            b'0'..=b'9' => {
+                value = value
+                    .saturating_mul(10)
+                    .saturating_add(i64::from(byte - b'0'));
+                after_digit = true;
+            }
+            b'_' if after_digit => after_digit = false,
+            _ => return None,
+        }
+    }
+    after_digit.then_some(if negative { -value } else { value })
 }

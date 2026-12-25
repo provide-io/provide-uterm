@@ -50,6 +50,14 @@ fn reason(result: &VerifyResult) -> &str {
     result.reason.as_deref().unwrap_or_default()
 }
 
+fn described(result: &VerifyResult) -> Value {
+    json!({
+        "ok": result.ok, "count": result.count, "head_seq": result.head_seq.map(small),
+        "head_hash": result.head_hash, "reason": result.reason,
+        "first_bad_seq": result.first_bad_seq.map(small),
+    })
+}
+
 fn small(n: i128) -> i64 {
     i64::try_from(n).expect("small")
 }
@@ -68,7 +76,7 @@ fn the_reference_corpus_verifies_as_the_reference_says() {
     let good = golden["chain"].as_array().unwrap();
     assert!(verify_records(good, None).ok);
     let cases = golden["verified"].as_array().unwrap();
-    assert_eq!(cases.len(), 20);
+    assert_eq!(cases.len(), 21);
     for case in cases {
         let records = case["records"].as_array().unwrap();
         let head = expected(&case["expected_head"]);
@@ -76,13 +84,19 @@ fn the_reference_corpus_verifies_as_the_reference_says() {
             verify_records(records, head.as_ref()),
             verify_lines(log(records).as_bytes(), head.as_ref()).unwrap(),
         ] {
-            let got = json!({
-                "ok": got.ok, "count": got.count, "head_seq": got.head_seq.map(small),
-                "head_hash": got.head_hash, "reason": got.reason,
-                "first_bad_seq": got.first_bad_seq.map(small),
-            });
-            assert_eq!(got, case["result"], "{}", case["name"]);
+            assert_eq!(described(&got), case["result"], "{}", case["name"]);
         }
+    }
+}
+
+#[test]
+fn the_lines_of_the_corpus_verify_as_the_reference_says() {
+    let golden = golden();
+    let cases = golden["lines"].as_array().unwrap();
+    assert_eq!(cases.len(), 14);
+    for case in cases {
+        let got = verify(case["text"].as_str().unwrap());
+        assert_eq!(described(&got), case["result"], "{}", case["name"]);
     }
 }
 
@@ -154,11 +168,10 @@ fn a_line_without_an_end_is_not_read_to_it() {
 fn a_field_the_hash_does_not_cover_is_not_accepted() {
     let mut records = chain(&[json!({})]);
     let line = records[0].to_string();
-    // The reference verifies both of these.
     let twice = line.replacen('{', r#"{"principal":"mallory","#, 1);
-    assert_eq!(reason(&verify(&twice)), "malformed record");
+    assert_eq!(reason(&verify(&twice)), "duplicate field on line 1");
     let nested = line.replacen(r#""detail":{}"#, r#""detail":{"a":1,"\u0061":1}"#, 1);
-    assert_eq!(parse_record(&nested), Some(Value::Null));
+    assert_eq!(parse_record(&nested), None);
     records[0]["note"] = json!("not hashed");
     assert_eq!(reason(&verify_records(&records, None)), "malformed record");
 }
@@ -167,7 +180,7 @@ fn a_field_the_hash_does_not_cover_is_not_accepted() {
 fn the_same_key_in_two_objects_is_fine() {
     let text = r#"{"a":{"b":":","c":["b","b",{"b":"\\"}]},"b":"a"}"#;
     assert!(parse_record(text).unwrap().is_object());
-    assert_eq!(parse_record(r#"[{"k" : 1, "k" :2}]"#), Some(Value::Null));
+    assert_eq!(parse_record(r#"[{"k" : 1, "k" :2}]"#), None);
 }
 
 #[test]

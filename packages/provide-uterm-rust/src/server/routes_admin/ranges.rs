@@ -3,7 +3,7 @@
 
 //! The `Range` header as Starlette's `FileResponse` reads it.
 
-use super::python_int;
+use crate::server::body::python_int;
 
 /// Most ranges answered one by one; more get the whole file.
 const MAX_RANGES: usize = 100;

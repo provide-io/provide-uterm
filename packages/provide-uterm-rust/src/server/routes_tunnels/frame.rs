@@ -111,7 +111,7 @@ fn text(message: &Map<String, Value>, key: &str) -> Option<String> {
 }
 
 /// An integer, or text that spells one; anything else is `None`.
-pub(super) fn integer(value: &Value) -> Option<i64> {
+fn integer(value: &Value) -> Option<i64> {
     match value {
         Value::Bool(flag) => Some(i64::from(*flag)),
         Value::Number(number) => number.as_i64().or_else(|| truncated(number.as_f64()?)),

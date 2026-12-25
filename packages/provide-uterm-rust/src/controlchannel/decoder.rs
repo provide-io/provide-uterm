@@ -4,7 +4,7 @@
 //! Incremental decoder for the inline control-frame stream.
 
 use serde::de::IgnoredAny;
-use serde_json::{Map, Value};
+use serde_json::{Map, Number, Value};
 use thiserror::Error;
 
 use super::{parse_header, DLE, MAX_CONTROL_PAYLOAD_BYTES};
@@ -255,27 +255,40 @@ impl Decoder {
             });
         }
         match loads(raw).map_err(|_| ProtocolError::InvalidJson)? {
-            Value::Object(map) if map_depth(&map) > self.max_frame_depth => {
-                Err(ProtocolError::TooDeep(self.max_frame_depth))
+            Value::Object(map) => {
+                check_values(&map, self.max_frame_depth)?;
+                Ok(map)
             }
-            Value::Object(map) => Ok(map),
             _ => Err(ProtocolError::NotAnObject),
         }
     }
 }
 
-/// Container nesting of `map`, itself included; scalars add nothing.
-/// Recursion is bounded by [`PARSER_MAX_DEPTH`].
-fn map_depth(map: &Map<String, Value>) -> usize {
-    1 + map.values().map(value_depth).max().unwrap_or(0)
-}
-
-fn value_depth(value: &Value) -> usize {
-    match value {
-        Value::Object(map) => map_depth(map),
-        Value::Array(items) => 1 + items.iter().map(value_depth).max().unwrap_or(0),
-        _ => 0,
+/// Refuses a payload nested deeper than `max_depth`, itself included, or
+/// holding a number that reads as infinite, which no peer could be sent again.
+/// Walks in the reference's order, so that one with both gets the same answer.
+fn check_values(payload: &Map<String, Value>, max_depth: usize) -> Result<(), ProtocolError> {
+    // Whole numbers have no largest one.
+    let infinite = |number: &Number| {
+        number.as_f64().is_none_or(f64::is_infinite) && number.to_string().contains(['.', 'e', 'E'])
+    };
+    let mut waiting: Vec<(Vec<&Value>, usize)> = vec![(payload.values().collect(), 1)];
+    while let Some((children, depth)) = waiting.pop() {
+        if depth > max_depth {
+            return Err(ProtocolError::TooDeep(max_depth));
+        }
+        for child in children {
+            match child {
+                Value::Object(map) => waiting.push((map.values().collect(), depth + 1)),
+                Value::Array(items) => waiting.push((items.iter().collect(), depth + 1)),
+                Value::Number(number) if infinite(number) => {
+                    return Err(ProtocolError::InvalidJson)
+                }
+                _ => {}
+            }
+        }
     }
+    Ok(())
 }
 
 /// Deepest run of open brackets outside strings, without parsing.

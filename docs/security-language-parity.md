@@ -216,7 +216,7 @@ Security regressions for these surfaces live in:
 - Python: `test_gui_principal_bind.py`, `test_vnc_rfb_filter.py`, `test_vnc_human_relay.py`, `test_ws_gui_vnc.py`, CF auth/webhook/SPA tests, lease pending
 - Go: `serverauth` CF Access JWT + `webhook_authz_test.go`, GUI attach/ops/vnc route, lease pending, vnc filter, UI SRI
 - C#: `CfAccessJwtTests`, `JwksJwtTests`, `WebhookAuthorizationTests`, `RfbInputFilterTests`, `HumanRelayTests`, GUI inject principal-bind, shell SRI
-- Rust: `src/serverauth/tests/` (identity, webhook authz and IdP, egress), `tests/server_platform_vnc.rs`, `tests/server_hijack_gui.rs`, `tests/server_pages.rs` (SRI), `tests/server_pages_fanout.rs`, `tests/fanout_approvals.rs`
+- Rust: `src/serverauth/tests/` (identity, webhook authz and IdP, egress), `tests/security_identity.rs`, `tests/security_output.rs`, `tests/security_requests.rs` and `tests/ssh_credentials.rs` (the shared security corpora), `tests/server_platform_vnc.rs`, `tests/server_hijack_gui.rs`, `tests/server_pages.rs` (SRI), `tests/server_pages_fanout.rs`, `tests/fanout_approvals.rs`
 - Fan-out: `conformance/live/scenarios/010_fanout_strict_admission.json`,
   `spec/fanout_security_scenarios.json`, and
   `scripts/run_fanout_security_scenarios.py`

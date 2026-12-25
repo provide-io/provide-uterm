@@ -260,6 +260,9 @@ pub(super) fn check_webhook_address(ip: IpAddr, target: &str) -> Result<(), Egre
 
 /// The URL as it may be logged: without user, password, query and fragment.
 pub(super) fn loggable_url(url: &str) -> String {
+    if url.is_empty() {
+        return String::new();
+    }
     let Ok(parsed) = Url::parse(url) else {
         return "<invalid URL>".to_owned();
     };
@@ -279,28 +282,37 @@ pub(super) fn loggable_url(url: &str) -> String {
     }
 }
 
+/// Whether a host follows the `//` of a URL. The parser takes the path of
+/// `https:///decide` for one, and supplies slashes that are missing.
+pub(crate) fn names_a_host(url: &str) -> bool {
+    let authority = url
+        .split_once(':')
+        .and_then(|(_, rest)| rest.strip_prefix("//"));
+    authority.is_some_and(|text| !text.is_empty() && !text.starts_with(['/', '\\', '?', '#']))
+}
+
 /// Checks that no address of a webhook's host is a metadata service.
 /// Internal hosts are allowed: a policy engine is often one.
 ///
-/// A URL without a host passes, as in the reference. No client can send
-/// anything to it.
-///
 /// # Errors
 ///
-/// An address is blocked, or the name does not resolve.
+/// An address is blocked, the name does not resolve, or the URL has no host.
 pub async fn assert_webhook_target_allowed(
     url: &str,
     resolver: &dyn Resolver,
 ) -> Result<(), EgressError> {
     // Read as the HTTP client reads it, so the host checked is the one used.
-    let parsed = Url::parse(url).ok();
+    let target = loggable_url(url);
+    let parsed = Url::parse(url).ok().filter(|_| names_a_host(url));
     let addresses = match parsed.as_ref().and_then(Url::host) {
-        None => return Ok(()),
+        None => {
+            let message = format!("webhook target {} has no host", str_repr(&target));
+            return blocked(message);
+        }
         Some(Host::Ipv4(ip)) => vec![IpAddr::V4(ip)],
         Some(Host::Ipv6(ip)) => vec![IpAddr::V6(ip)],
         Some(Host::Domain(name)) => addresses_of(name, resolver).await,
     };
-    let target = loggable_url(url);
     if addresses.is_empty() {
         return blocked(format!(
             "webhook target {} could not be resolved",
@@ -340,6 +352,18 @@ pub async fn assert_connector_target_allowed(
     block_private: bool,
     resolver: &dyn Resolver,
 ) -> Result<(), EgressError> {
+    connector_addresses(host, block_private, resolver)
+        .await
+        .map(drop)
+}
+
+/// The same, returning the addresses that were checked. Connect to these: the
+/// name could resolve to others when asked again.
+pub(crate) async fn connector_addresses(
+    host: &str,
+    block_private: bool,
+    resolver: &dyn Resolver,
+) -> Result<Vec<IpAddr>, EgressError> {
     let addresses = addresses_of(strip(host).trim_matches(['[', ']']), resolver).await;
     if addresses.is_empty() {
         return blocked(format!(
@@ -348,9 +372,10 @@ pub async fn assert_connector_target_allowed(
         ));
     }
     let subject = format!("connector target {} resolves to a", str_repr(host));
-    addresses
-        .into_iter()
-        .try_for_each(|address| check_address(address, block_private, &subject))
+    for address in &addresses {
+        check_address(*address, block_private, &subject)?;
+    }
+    Ok(addresses)
 }
 
 /// Checks the target in a session's connector settings. Connectors without a

@@ -20,7 +20,7 @@ use provide_uterm::hub::{
 use provide_uterm::server::{MemoryRegistry, ServerBuilder, ServerCore};
 use provide_uterm::serverauth::{validate_startup, DevIdpOptions, Principal};
 use serde_json::{json, Value};
-use server_support::{config, token, Reply, TestServer};
+use server_support::{config, golden, token, Reply, TestServer};
 
 /// Holds every fan-out command.
 struct HoldAll;
@@ -176,6 +176,28 @@ async fn nobody_decides_about_their_own_command() {
     }
     assert!(desk.hub.is_browser_parked(&desk.ws) && desk.wire.raw().is_empty());
     desk.server.stop().await;
+}
+
+/// The reference's corpus of who decides about whose command.
+#[tokio::test]
+async fn decisions_are_those_of_the_reference() {
+    let corpus = golden("approvals");
+    let cases = corpus["decisions"].as_array().unwrap();
+    assert_eq!(cases.len(), 4);
+    for case in cases {
+        // Every command is alice's.
+        assert_eq!(case["submitter"], "alice");
+        let desk = desk().await;
+        let id = desk.hold("sudo reboot\r").await;
+        let decider = token(case["decider"].as_str().unwrap(), "admin", json!({}));
+        let verb = case["decision"].as_str().unwrap();
+        let reply = desk.decide(&id, verb, &decider).await;
+        assert_eq!(case["http_status"], reply.status, "{case}");
+        assert_eq!(case["body"], reply.json(), "{case}");
+        let after = desk.hub.approvals().get(&id).unwrap().status;
+        assert_eq!(case["status_after"], after.as_str(), "{case}");
+        desk.server.stop().await;
+    }
 }
 
 #[tokio::test]

@@ -59,6 +59,7 @@ pub use egress::{
     assert_webhook_target_allowed, CachingResolver, EgressError, Resolver, SystemResolver,
     EGRESS_DNS_TTL_S, EGRESS_RESOLVE_TIMEOUT_S,
 };
+pub(crate) use egress::{connector_addresses, names_a_host};
 pub use factory::{authorization_service_from_config, identity_provider_from_config};
 pub(crate) use factory::{
     behavioral_gate_from_config, policy_gate_from_config, telemetry_sink_from_config,

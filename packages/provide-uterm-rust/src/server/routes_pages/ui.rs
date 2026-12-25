@@ -218,6 +218,21 @@ mod tests {
     }
 
     #[test]
+    fn the_element_is_the_references() {
+        let corpus: Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../provide-uterm-ts/testdata/security_output_golden.json"
+        )))
+        .unwrap();
+        let cases = corpus["page_bootstrap"].as_array().unwrap();
+        assert_eq!(cases.len(), 5);
+        for case in cases {
+            let tag = bootstrap_tag(&json!({"title": case["title"]}));
+            assert_eq!(case["element"], tag);
+        }
+    }
+
+    #[test]
     fn a_malformed_entry_loads_nothing() {
         for manifest in [
             json!({}),

@@ -5,8 +5,7 @@
 //! `routes/approvals.py`), and the sweep that expires requests.
 //!
 //! An approval is a control of two people: whoever submitted a command does
-//! not decide about it, either way. The reference checks that only when one is
-//! approved.
+//! not decide about it, either way.
 
 use std::sync::Arc;
 use std::time::Duration;
