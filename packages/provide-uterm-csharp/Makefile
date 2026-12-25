@@ -64,15 +64,11 @@ TEST_BATCH_4 := FullyQualifiedName~Coverage|FullyQualifiedName~DeepCoverage|Full
 
 XUNIT_ARGS := -- xUnit.ParallelizeAssembly=false xUnit.ParallelizeTestCollections=false xUnit.MaxParallelThreads=1
 
-# One process per filter; retry once on host crash.
+# One process per filter. A batch that fails is not run again: a second run that
+# passes hides a flaky test, and it once hid a real fault.
 define DOTNET_TEST_BATCH
 	@echo "=== test batch: $(1) ==="
-	@$(DOTNET) test -c $(CONFIGURATION) --no-build --filter "$(2)" $(XUNIT_ARGS); \
-	ec=$$?; \
-	if [ $$ec -ne 0 ]; then \
-	  echo "batch $(1) retry (ec=$$ec)…"; \
-	  $(DOTNET) test -c $(CONFIGURATION) --filter "$(2)" $(XUNIT_ARGS); \
-	fi
+	@$(DOTNET) test -c $(CONFIGURATION) --no-build --filter "$(2)" $(XUNIT_ARGS)
 endef
 
 test:
