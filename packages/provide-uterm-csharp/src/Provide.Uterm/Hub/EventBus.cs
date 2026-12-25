@@ -26,7 +26,7 @@ public sealed class EventBus
     public EventBus(
         int maxQueueDepth = 500,
         int maxSubscribersPerWorker = 100,
-        int maxPatternLength = 512,
+        int maxPatternLength = WatchPattern.DefaultMaxLength,
         int maxMatchInputChars = 8192,
         Action<string, int>? onMetric = null)
     {
@@ -102,16 +102,7 @@ public sealed class EventBus
             }
         }
 
-        Regex? compiled = null;
-        if (!string.IsNullOrEmpty(pattern))
-        {
-            if (pattern.Length > _maxPatternLength)
-            {
-                throw new ArgumentException($"pattern longer than {_maxPatternLength}");
-            }
-
-            compiled = new Regex(pattern, RegexOptions.Compiled | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
-        }
+        var compiled = WatchPattern.Compile(pattern, _maxPatternLength);
 
         HashSet<string>? typeSet = null;
         if (eventTypes is not null)

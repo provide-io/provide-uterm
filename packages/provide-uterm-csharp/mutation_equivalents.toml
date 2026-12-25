@@ -110,53 +110,35 @@ reasoning applies to every other ConfigureAwait boolean on this allowlist \
 (Webhooks.Delivery.cs:255,315,368,426,441)."""
 
 [[stryker_equivalent]]
-file = "Server/WebhookEgress.cs"
+file = "Server/EgressGuard.cs"
 mutator = "Boolean mutation"
-code = "return new WebhookEgressDecision(false, true, ReasonLoopback);"
-original = "true"
-replacement = "false"
-reason = """\
-CheckAddresses' loopback refusal: `return new WebhookEgressDecision(false, \
-true, ReasonLoopback);` — the `Loopback` field on a *refused* decision. The \
-only reader of `.Loopback` is `WebhookManager.ClassifyDelivery`, which reads \
-it in a second `if` that only runs after an *earlier* `if (!decision.Allowed) \
-{ …; return RefusedDestination; }` has already returned — so `.Loopback` is \
-only ever consulted when `Allowed == true`. Every return that pairs \
-`Loopback == true` with `Allowed == false` (this one, and Refuse()'s Loopback \
-param below) therefore has a `.Loopback` value nothing ever reads. The only \
-other reader, `ValidateUrl`, reads `.Reason`, never `.Loopback`."""
-
-[[stryker_equivalent]]
-file = "Server/WebhookEgress.cs"
-mutator = "String mutation"
-code = "return new WebhookEgressDecision(true, loopback, \"\");"
-original = "\"\""
-replacement = "\"Stryker was here!\""
-reason = """\
-CheckAddresses' success path: `return new WebhookEgressDecision(true, \
-loopback, "");` — the empty `Reason` on an *allowed* decision. `.Reason` is \
-read in exactly one place, `WebhookManager.ValidateUrl`, and only inside \
-`if (!decision.Allowed) throw new ArgumentException(decision.Reason);` — so a \
-Reason attached to an Allowed=true decision is never read by anything in this \
-codebase. `ClassifyDelivery` does not read `.Reason` at all."""
-
-[[stryker_equivalent]]
-file = "Server/WebhookEgress.cs"
-mutator = "Boolean mutation"
-code = "private static WebhookEgressDecision Refuse(string reason) => new(false, false, reason);"
+code = ": await ResolveHostAsync(host, timeout.Token).ConfigureAwait(false);"
 original = "false"
 replacement = "true"
-occurrence = 2
+reason = "ConfigureAwait boolean — see the WebhookEgress.cs DnsHostResolver entry for the shared reasoning."
+
+[[stryker_equivalent]]
+file = "Server/WebhookEgress.cs"
+mutator = "Block removal mutation"
+code = "{"
+original = '''
+{
+                return Refuse(ReasonNotAllowed, loopback);
+            }'''
+replacement = "{}"
 reason = """\
-`Refuse(reason) => new(false, false, reason)` — same reasoning as line 241: \
-`Refuse` always pairs `Allowed = false` with this `Loopback` value, and \
-`ClassifyDelivery` never reads `.Loopback` when `Allowed == false` (see the \
-241 entry for the exact control-flow proof)."""
+CheckAddresses' metadata refusal (occurrence 1; the private-address refusal \
+further down has the same text and is killed). All three metadata addresses \
+also lie in a blocked private range — 169.254.0.0/16, 100.64.0.0/10 and \
+fc00::/7 — none is loopback, and that later refusal gives the same reason, so \
+without this block the same decision is reached a few lines later. The check \
+stays because it is what still refuses a metadata address should one ever be \
+listed from outside those ranges."""
 
 [[stryker_equivalent]]
 file = "Server/Webhooks.Delivery.cs"
 mutator = "Boolean mutation"
-code = "await PostAsync(cfg, evt, cancellationToken).ConfigureAwait(false);"
+code = "await PostAsync(cfg, addresses, evt, cancellationToken).ConfigureAwait(false);"
 original = "false"
 replacement = "true"
 reason = "ConfigureAwait boolean — see the WebhookEgress.cs:35 entry for the shared reasoning (no SynchronizationContext in this codebase's runtime or test host)."

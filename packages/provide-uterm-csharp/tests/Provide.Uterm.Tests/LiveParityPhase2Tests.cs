@@ -135,7 +135,7 @@ public class LiveParityPhase2Tests
         try
         {
             await using var rfb = new RfbClient();
-            await rfb.ConnectAsync("127.0.0.1", port);
+            await rfb.StartAsync(new TcpClient("127.0.0.1", port));
             Assert.Equal(10, rfb.Width);
             Assert.Equal(10, rfb.Height);
             var img = rfb.Screenshot();

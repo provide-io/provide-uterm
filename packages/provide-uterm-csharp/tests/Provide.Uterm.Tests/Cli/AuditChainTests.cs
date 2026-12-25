@@ -3,13 +3,89 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Text.Json;
 using Provide.Uterm.Cli;
+using Provide.Uterm.ControlChannel;
 using Provide.Uterm.CtrlMsg;
 
 namespace Provide.Uterm.Tests.Cli;
 
 public class AuditChainTests
 {
+    // A copy of the TypeScript corpus gen_auditchain_golden.py records from Python.
+    private static readonly JsonElement Golden =
+        JsonDocument.Parse(File.ReadAllText(TestData.PathTo("auditchain_golden.json"))).RootElement;
+
+    private static void AssertResult(JsonElement row, AuditChain.VerifyResult result) =>
+        Assert.Equal(
+            row.GetProperty("name").GetString() + CanonicalJson.Serialize(row.GetProperty("result"), ensureAscii: false),
+            row.GetProperty("name").GetString() + CanonicalJson.Serialize(
+                new Dictionary<string, object?>
+                {
+                    ["ok"] = result.Ok,
+                    ["count"] = result.Count,
+                    ["head_seq"] = result.HeadSeq,
+                    ["head_hash"] = result.HeadHash,
+                    ["first_bad_seq"] = result.FirstBadSeq,
+                    ["reason"] = result.Reason,
+                },
+                ensureAscii: false));
+
+    private static AuditChain.VerifyResult VerifyText(string text)
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, text);
+            return AuditChain.VerifyAuditLog(path);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void Chains_get_the_reference_verdict()
+    {
+        var rows = Golden.GetProperty("verified").EnumerateArray().ToList();
+        Assert.Equal(21, rows.Count);
+        foreach (var row in rows)
+        {
+            var records = row.GetProperty("records").EnumerateArray()
+                .Select(ControlChannelCodec.JsonElementToDictionary).ToList();
+            var expected = row.GetProperty("expected_head");
+            var head = expected.ValueKind == JsonValueKind.Null
+                ? null
+                : new AuditChain.ExpectedHead { Seq = expected[0].GetInt64(), Hash = expected[1].GetString()! };
+            AssertResult(row, AuditChain.VerifyRecords(records, head));
+        }
+    }
+
+    [Fact]
+    public void Log_texts_get_the_reference_verdict()
+    {
+        var rows = Golden.GetProperty("lines").EnumerateArray().ToList();
+        Assert.Equal(14, rows.Count);
+        foreach (var row in rows)
+        {
+            AssertResult(row, VerifyText(row.GetProperty("text").GetString()!));
+        }
+    }
+
+    // What json.loads reads but no record can be; the last is half a surrogate pair.
+    [Theory]
+    [InlineData("[]", "malformed record", null)]
+    [InlineData("5", "malformed record", null)]
+    [InlineData("\"\\ud800\"", "malformed record", null)]
+    [InlineData("{\"a\":\"\\ud800\"}", "unparseable line 1", 1L)]
+    public void A_line_that_is_no_record_fails(string line, string reason, long? firstBad)
+    {
+        var res = VerifyText(line + "\n");
+        Assert.False(res.Ok);
+        Assert.Equal((reason, firstBad), (res.Reason, res.FirstBadSeq));
+    }
+
     [Fact]
     public void EmptyLog_Ok()
     {
@@ -48,7 +124,7 @@ public class AuditChainTests
 
     // The decoder keeps an integer past 64 bits as its literal, not as a long.
     [Fact]
-    public void Sequence_number_past_64_bits_is_a_broken_sequence()
+    public void Sequence_number_past_64_bits_is_a_malformed_record()
     {
         var path = Path.GetTempFileName();
         try
@@ -58,7 +134,7 @@ public class AuditChainTests
             File.WriteAllText(path, "{" + keys + "}\n");
             var res = AuditChain.VerifyAuditLog(path);
             Assert.False(res.Ok);
-            Assert.Equal("broken sequence", res.Reason);
+            Assert.Equal("malformed record", res.Reason);
         }
         finally
         {
@@ -73,7 +149,7 @@ public class AuditChainTests
         var r2 = AuditChain.MakeRecord(3, (string)r1["record_hash"]!); // skip 2
         var res = AuditChain.VerifyRecords(new[] { r1, r2 });
         Assert.False(res.Ok);
-        Assert.Equal("broken sequence", res.Reason);
+        Assert.Equal("non-contiguous sequence", res.Reason);
     }
 
     // A timestamp that lands exactly on a second is the one reading in a
@@ -112,6 +188,6 @@ public class AuditChainTests
         var r1 = AuditChain.MakeRecord(1, AuditChain.GenesisHash);
         var res = AuditChain.VerifyRecords(new[] { r1 }, new AuditChain.ExpectedHead { Seq = 1, Hash = "deadbeef" });
         Assert.False(res.Ok);
-        Assert.Equal("head mismatch", res.Reason);
+        Assert.Equal("head mismatch — log truncated or rolled back", res.Reason);
     }
 }

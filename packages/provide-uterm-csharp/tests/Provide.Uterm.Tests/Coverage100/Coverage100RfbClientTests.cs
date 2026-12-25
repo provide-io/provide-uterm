@@ -21,7 +21,7 @@ public sealed class Coverage100RfbClientTests
         await using (server)
         {
             await using var client = new RfbClient();
-            var ex = await Assert.ThrowsAnyAsync<Exception>(() => client.ConnectAsync("127.0.0.1", server.Port));
+            var ex = await Assert.ThrowsAnyAsync<Exception>(() => client.StartAsync(new TcpClient("127.0.0.1", server.Port)));
             Assert.False(client.IsConnected);
             return ex.Message;
         }
@@ -43,7 +43,7 @@ public sealed class Coverage100RfbClientTests
     {
         await using var server = new FakeRfbServer { Version = "HELLO WORLD\n" };
         await using var client = new RfbClient();
-        await client.ConnectAsync("127.0.0.1", server.Port);
+        await client.StartAsync(new TcpClient("127.0.0.1", server.Port));
         Assert.True(client.IsConnected);
         Assert.Equal((4, 2), (client.Width, client.Height));
     }
@@ -73,7 +73,7 @@ public sealed class Coverage100RfbClientTests
         var client = new RfbClient();
         client.InjectPointer(1, 1, 1); // not connected: dropped
         client.InjectKey(0x61, true);
-        await client.ConnectAsync("127.0.0.1", server.Port);
+        await client.StartAsync(new TcpClient("127.0.0.1", server.Port));
         await requested.Task.WaitAsync(TimeSpan.FromSeconds(10));
         var shot = client.Screenshot();
         Assert.Equal((4, 2), (shot.Width, shot.Height));
@@ -92,6 +92,65 @@ public sealed class Coverage100RfbClientTests
         client.InjectKey(0x61, true); // disconnected: dropped
     }
 
+    // The pixel format asked for puts blue first and carries no alpha.
+    [Fact]
+    public async Task A_screenshot_has_the_colours_the_server_sent_and_is_opaque()
+    {
+        var shot = await ScreenshotAfterAsync((1, 0, 1, 1, RfbClient.EncodingRaw, new byte[] { 0x11, 0x22, 0x33, 0 }));
+        Assert.Equal(new byte[] { 0x33, 0x22, 0x11, 255 }, shot.Pixels[4..8]);
+    }
+
+    [Fact]
+    public async Task A_copied_rectangle_shows_up_where_it_was_copied_to()
+    {
+        var shot = await ScreenshotAfterAsync(
+            (0, 0, 2, 1, RfbClient.EncodingRaw, new byte[] { 1, 0, 0, 0, 2, 0, 0, 0 }),
+            (2, 1, 2, 1, RfbClient.EncodingCopyRect, new byte[4]));
+        Assert.Equal("1200/0012", Blues(shot));
+    }
+
+    private static async Task<RgbaImage> ScreenshotAfterAsync(
+        params (ushort X, ushort Y, ushort W, ushort H, int Enc, byte[] Body)[] rects)
+    {
+        var painted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var server = new FakeRfbServer
+        {
+            AfterInit = async (s, ct) =>
+            {
+                await s.WriteAsync(FakeRfbServer.FramebufferUpdate(rects), ct);
+                await FakeRfbServer.ReadAsync(s, 10, ct); // asks for more once this update is painted
+                painted.TrySetResult();
+                await FakeRfbServer.ReadAsync(s, 1, ct); // hold until the client goes
+            },
+        };
+        await using var client = new RfbClient();
+        await client.StartAsync(new TcpClient("127.0.0.1", server.Port));
+        await painted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        return client.Screenshot();
+    }
+
+    /// <summary>The blue of each pixel, a row at a time.</summary>
+    private static string Blues(RgbaImage image) => string.Join('/', Enumerable.Range(0, image.Height)
+        .Select(y => string.Concat(Enumerable.Range(0, image.Width).Select(x => image.Pixels[(((y * image.Width) + x) * 4) + 2]))));
+
+    [Theory]
+    [InlineData(0, 0, 0, 1, 3, 2, "123/123/456")] // down onto itself
+    [InlineData(0, 1, 0, 0, 3, 2, "456/789/789")] // up onto itself
+    [InlineData(0, 0, 1, 0, 2, 3, "112/445/778")] // right onto itself
+    [InlineData(1, 0, 0, 0, 2, 3, "233/566/899")] // left onto itself
+    [InlineData(0, 0, 2, 2, 3, 3, "123/456/781")] // past the edge it is copied to
+    [InlineData(2, 2, 0, 0, 3, 3, "923/456/789")] // past the edge it is copied from
+    [InlineData(5, 0, 0, 0, 1, 1, "123/456/789")] // from outside
+    [InlineData(0, 0, 0, 5, 1, 1, "123/456/789")] // to outside
+    public void A_copy_may_overlap_its_source_and_stops_at_the_edge(
+        int srcX, int srcY, int x, int y, int w, int h, string expected)
+    {
+        var tracker = new FramebufferTracker(3, 3);
+        tracker.ApplyRawUpdate(0, 0, 3, 3, Enumerable.Range(1, 9).SelectMany(n => new byte[] { 0, 0, (byte)n, 255 }).ToArray());
+        tracker.CopyRect(srcX, srcY, x, y, w, h);
+        Assert.Equal(expected, Blues(tracker.GetImage()));
+    }
+
     private static async Task LoopEndsOnAsync(byte[] message)
     {
         await using var server = new FakeRfbServer
@@ -103,7 +162,7 @@ public sealed class Coverage100RfbClientTests
             },
         };
         await using var client = new RfbClient();
-        await client.ConnectAsync("127.0.0.1", server.Port);
+        await client.StartAsync(new TcpClient("127.0.0.1", server.Port));
         await client.ReadLoop!.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.True(client.IsConnected); // the loop ends; the connection stays until disposed
     }
@@ -138,7 +197,7 @@ public sealed class Coverage100RfbClientTests
             },
         };
         await using var client = new RfbClient();
-        await client.ConnectAsync("127.0.0.1", server.Port);
+        await client.StartAsync(new TcpClient("127.0.0.1", server.Port));
         await painted.Task.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.NotEqual(new RgbaImage(4, 2).Pixels, client.Screenshot().Pixels);
         Assert.False(client.ReadLoop!.IsCompleted);
@@ -164,7 +223,7 @@ public sealed class Coverage100RfbClientTests
     {
         await using var server = new FakeRfbServer(); // closes once the init exchange is done
         await using var client = new RfbClient();
-        await client.ConnectAsync("127.0.0.1", server.Port);
+        await client.StartAsync(new TcpClient("127.0.0.1", server.Port));
         await client.ReadLoop!.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.True(client.IsConnected);
     }
@@ -182,7 +241,7 @@ public sealed class Coverage100RfbClientTests
             },
         };
         await using var client = new RfbClient();
-        await client.ConnectAsync("127.0.0.1", server.Port);
+        await client.StartAsync(new TcpClient("127.0.0.1", server.Port));
         // The loop sees the reset; writes into the dead socket then fail inside.
         await client.ReadLoop!.WaitAsync(TimeSpan.FromSeconds(10));
         client.InjectPointer(1, 1, 0);

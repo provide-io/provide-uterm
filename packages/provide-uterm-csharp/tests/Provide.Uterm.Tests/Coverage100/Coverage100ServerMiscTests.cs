@@ -127,9 +127,7 @@ public sealed class Coverage100ServerMiscTests
         }));
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
         var cfg = (await C100Server.ReadJsonAsync(resp)).GetProperty("connector_config");
-        // Non-scalar nested values are kept as their JSON text.
-        Assert.Equal("{\"a\":1}", cfg.GetProperty("inner").GetString());
-        Assert.Equal("[1]", cfg.GetProperty("list").GetString());
+        Assert.Equal("""{"inner":{"a":1},"list":[1],"nothing":null}""", cfg.GetRawText());
     }
 
     [Fact]

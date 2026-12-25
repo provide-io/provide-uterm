@@ -30,6 +30,8 @@ public static class AuditChain
         "session_id", "source_ip", "detail", "prev_hash", "record_hash",
     ];
 
+    private static readonly UTF8Encoding StrictUtf8 = new(false, throwOnInvalidBytes: true);
+
     public sealed class VerifyResult
     {
         public bool Ok { get; init; }
@@ -37,7 +39,7 @@ public static class AuditChain
         public long? HeadSeq { get; init; }
         public string? HeadHash { get; init; }
         public long? FirstBadSeq { get; init; }
-        public string Reason { get; init; } = "";
+        public string? Reason { get; init; }
     }
 
     public sealed class ExpectedHead
@@ -53,27 +55,17 @@ public static class AuditChain
     }
 
     /// <summary>
-    /// Canonical payload bytes for hashing: CPython
-    /// json.dumps(subset, sort_keys=True, separators=(',',':'), ensure_ascii=False).
-    /// Uses CtrlMsg.CanonicalJson for key order / float parity, then does not force ASCII escapes
-    /// for non-ASCII (ensure_ascii=False) — CanonicalJson uses ensure_ascii=True, so for audit we
-    /// serialize with a dedicated path that keeps Unicode literal when present.
+    /// The bytes a record's hash covers — every field except the hash itself, as CPython's
+    /// json.dumps(subset, sort_keys=True, separators=(',',':'), ensure_ascii=False) writes them.
     /// </summary>
-    public static byte[] CanonicalPayload(IReadOnlyDictionary<string, object?> record)
-    {
-        var subset = new Dictionary<string, object?>();
-        foreach (var k in PayloadKeys)
-        {
-            subset[k] = record.TryGetValue(k, out var v) ? v : null;
-        }
+    public static byte[] CanonicalPayload(IReadOnlyDictionary<string, object?> record) =>
+        StrictUtf8.GetBytes(CanonicalJson.Serialize(PayloadKeys.ToDictionary(k => k, k => record[k]), ensureAscii: false));
 
-        // Match Python ensure_ascii=False for audit: re-emit via CanonicalJson which
-        // is ensure_ascii=True; for pure-ASCII audit logs (normal) they match.
-        // For Unicode principals/details, we serialize with JsonSerializer + sort.
-        var json = CanonicalJson.Serialize(subset);
-        return Encoding.UTF8.GetBytes(json);
-    }
-
+    /// <summary>
+    /// Verify an on-disk JSONL audit log. Blank lines are skipped. A line that is
+    /// not JSON is reported as <c>unparseable line N</c> (1-based), and an object
+    /// naming a field twice, at any depth, as <c>duplicate field on line N</c>.
+    /// </summary>
     public static VerifyResult VerifyAuditLog(string path, ExpectedHead? head = null)
     {
         if (!File.Exists(path))
@@ -81,7 +73,7 @@ public static class AuditChain
             return new VerifyResult { Reason = "audit log not found" };
         }
 
-        var records = new List<Dictionary<string, object?>>();
+        var records = new List<Dictionary<string, object?>?>();
         var lineNo = 0;
         foreach (var line in File.ReadLines(path))
         {
@@ -94,92 +86,88 @@ public static class AuditChain
             try
             {
                 using var doc = JsonDocument.Parse(line);
-                if (doc.RootElement.ValueKind != JsonValueKind.Object)
+                if (NamesAFieldTwice(doc.RootElement))
                 {
-                    return Bad("malformed record", lineNo);
+                    return Bad($"duplicate field on line {lineNo}", records.Count, lineNo);
                 }
 
-                records.Add(ControlChannel.ControlChannelCodec.JsonElementToDictionary(doc.RootElement));
+                records.Add(doc.RootElement.ValueKind == JsonValueKind.Object
+                    ? ControlChannel.ControlChannelCodec.JsonElementToDictionary(doc.RootElement)
+                    : null);
             }
-            catch
+            catch (Exception ex) when (ex is JsonException or InvalidOperationException)
             {
-                return Bad("malformed record", lineNo);
+                // InvalidOperationException: a string escaping half a surrogate pair,
+                // which parses and only fails when it is read.
+                return Bad($"unparseable line {lineNo}", records.Count, lineNo);
             }
         }
 
         return VerifyRecords(records, head);
     }
 
-    public static VerifyResult VerifyRecords(IReadOnlyList<Dictionary<string, object?>> records, ExpectedHead? head = null)
+    /// <summary>
+    /// Verify that records form an unbroken hash chain. The first one sets the
+    /// starting sequence number. A null entry is a log line that held JSON but
+    /// not an object.
+    /// </summary>
+    public static VerifyResult VerifyRecords(IReadOnlyList<Dictionary<string, object?>?> records, ExpectedHead? head = null)
     {
-        if (records.Count == 0)
+        var prevHash = GenesisHash;
+        long? lastSeq = null;
+        string? lastHash = null;
+        var count = 0;
+        foreach (var rec in records)
         {
-            return new VerifyResult { Ok = true, Count = 0 };
-        }
+            count++;
 
-        string? prevHash = GenesisHash;
-        long expectedSeq = 1;
-        for (var i = 0; i < records.Count; i++)
-        {
-            var rec = records[i];
-            foreach (var k in RecordKeys)
+            // The hash covers the known fields alone, so any other field could be
+            // written into a sealed record without breaking the chain.
+            if (rec is null || rec.Count != RecordKeys.Length || !RecordKeys.All(rec.ContainsKey)
+                || SeqOf(rec) is not { } seq)
             {
-                if (!rec.ContainsKey(k))
-                {
-                    return Bad("malformed record", SeqOf(rec) ?? i + 1);
-                }
+                return Bad("malformed record", count, rec is null ? null : SeqOf(rec));
             }
 
-            var seq = ToLong(rec["seq"]);
-            if (seq != expectedSeq)
+            if (lastSeq is not null && seq != lastSeq + 1)
             {
-                return Bad("broken sequence", seq);
+                return Bad("non-contiguous sequence", count, seq);
             }
 
-            var storedPrev = Convert.ToString(rec["prev_hash"]) ?? "";
-            if (storedPrev != prevHash)
+            if (rec["prev_hash"] as string != prevHash)
             {
-                return Bad("broken hash link", seq);
+                return Bad("broken hash link", count, seq);
             }
 
-            byte[] payload;
+            string computed;
             try
             {
-                payload = CanonicalPayload(rec);
+                computed = ComputeRecordHash(CanonicalPayload(rec));
             }
-            catch
+            catch (ArgumentException)
             {
-                return Bad("malformed record", seq);
+                return Bad("malformed record", count, seq);
             }
 
-            var computed = ComputeRecordHash(payload);
-            var stored = Convert.ToString(rec["record_hash"]) ?? "";
-            if (!string.Equals(computed, stored, StringComparison.Ordinal))
+            if (rec["record_hash"] as string != computed)
             {
-                return Bad("broken hash link", seq);
+                return Bad("record hash mismatch — content altered", count, seq);
             }
 
-            prevHash = stored;
-            expectedSeq++;
+            prevHash = computed;
+            lastSeq = seq;
+            lastHash = computed;
         }
 
-        var last = records[^1];
-        var headSeq = ToLong(last["seq"]);
-        var headHash = Convert.ToString(last["record_hash"]);
-        if (head is not null)
-        {
-            if (head.Seq != headSeq || !string.Equals(head.Hash, headHash, StringComparison.Ordinal))
-            {
-                return Bad("head mismatch", headSeq);
-            }
-        }
-
+        var ok = head is null || (head.Seq == lastSeq && head.Hash == lastHash);
         return new VerifyResult
         {
-            Ok = true,
-            Count = records.Count,
-            HeadSeq = headSeq,
-            HeadHash = headHash,
+            Ok = ok,
+            Count = count,
+            HeadSeq = lastSeq,
+            HeadHash = lastHash,
+            FirstBadSeq = ok ? null : lastSeq,
+            Reason = ok ? null : "head mismatch — log truncated or rolled back",
         };
     }
 
@@ -211,19 +199,35 @@ public static class AuditChain
         return rec;
     }
 
-    private static VerifyResult Bad(string reason, long? seq) =>
-        new() { Ok = false, Reason = reason, FirstBadSeq = seq };
+    private static VerifyResult Bad(string reason, int count, long? seq) =>
+        new() { Reason = reason, Count = count, FirstBadSeq = seq };
 
+    /// <summary>
+    /// Whether an object, at any depth, names a field twice. A reader keeps one of
+    /// the two, so the hash would verify while the line still shows the other.
+    /// </summary>
+    private static bool NamesAFieldTwice(JsonElement el)
+    {
+        if (el.ValueKind == JsonValueKind.Array)
+        {
+            return el.EnumerateArray().Any(NamesAFieldTwice);
+        }
+
+        if (el.ValueKind != JsonValueKind.Object)
+        {
+            return false;
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        return el.EnumerateObject().Any(p => !seen.Add(p.Name) || NamesAFieldTwice(p.Value));
+    }
+
+    /// <summary>The record's sequence number; null when absent or not a 64-bit integer.</summary>
     private static long? SeqOf(Dictionary<string, object?> rec) =>
-        rec.TryGetValue("seq", out var v) ? ToLong(v) : null;
-
-    private static long ToLong(object? v) =>
-        v switch
+        rec.GetValueOrDefault("seq") switch
         {
             long l => l,
             int i => i,
-            double d => (long)d,
-            JsonElement je => je.TryGetInt64(out var x) ? x : (long)je.GetDouble(),
-            _ => Convert.ToInt64(v),
+            _ => null,
         };
 }

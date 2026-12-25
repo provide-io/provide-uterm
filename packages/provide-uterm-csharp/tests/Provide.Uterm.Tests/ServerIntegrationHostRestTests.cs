@@ -388,7 +388,11 @@ public sealed class ServerIntegrationHostRestTests
             var html = await appShell.Content.ReadAsStringAsync();
             Assert.Contains("app-root", html);
 
-            var bulk = await http.DeleteAsync("/api/sessions?lifecycle_state=running");
+            using var bulkRequest = new HttpRequestMessage(HttpMethod.Delete, "/api/sessions")
+            {
+                Content = JsonContent.Create(new { filter = new { state = "running" } }),
+            };
+            var bulk = await http.SendAsync(bulkRequest);
             bulk.EnsureSuccessStatusCode();
             Assert.True((await bulk.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("deleted").GetInt32() >= 0);
         }
@@ -552,7 +556,7 @@ public sealed class ServerIntegrationHostRestTests
             tconn.EnsureSuccessStatusCode();
             var tbody = await tconn.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal("h", tbody.GetProperty("connector_config").GetProperty("host").GetString());
-            Assert.Equal("secret", tbody.GetProperty("connector_config").GetProperty("password").GetString());
+            Assert.Equal("***", tbody.GetProperty("connector_config").GetProperty("password").GetString());
 
             var filteredWatch = await http.GetAsync(
                 "/api/sessions/demo/events/watch?timeout_ms=120&max_events=3&event_types=term&pattern=nope");

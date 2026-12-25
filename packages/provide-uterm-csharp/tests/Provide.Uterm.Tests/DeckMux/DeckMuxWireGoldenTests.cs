@@ -23,14 +23,12 @@ public sealed class DeckMuxWireGoldenTests
     private static JsonDocument Golden() =>
         JsonDocument.Parse(File.ReadAllText(TestData.PathTo("deckmux", "python_golden.json")));
 
-    /// <summary>Decode one JSON object the way it arrives from a peer.</summary>
-    private static Dictionary<string, object?> FromWire(string raw)
-    {
-        var frame = ControlChannelCodec.EncodeControlFrame(
-            new Dictionary<string, object?> { ["f"] = JsonDocument.Parse(raw).RootElement });
-        var chunk = Assert.IsType<ControlChunk>(Assert.Single(new ControlFrameDecoder().Feed(frame)));
-        return Assert.IsType<Dictionary<string, object?>>(chunk.Control["f"]);
-    }
+    /// <summary>
+    /// The values of one JSON object as a control frame's payload gives them, though
+    /// a frame holding a number that is not finite gets no further than its decoder.
+    /// </summary>
+    private static Dictionary<string, object?> FromWire(string raw) =>
+        ControlChannelCodec.JsonElementToDictionary(JsonDocument.Parse(raw).RootElement);
 
     [Fact]
     public void Identity_frames_get_the_reference_verdict()
@@ -172,8 +170,6 @@ public sealed class DeckMuxWireGoldenTests
             var expected = row.GetProperty("broadcast");
             var actual = await Update(raw);
 
-            // Python stores a scroll_range it cannot iterate and raises while
-            // broadcasting it; the Go port and this one refuse it.
             Assert.Equal((raw, expected.ValueKind == JsonValueKind.Null), (raw, actual is null));
             if (actual is { } message)
             {
@@ -189,7 +185,9 @@ public sealed class DeckMuxWireGoldenTests
     {
         string[] fields = ["scroll_line", "scroll_range", "total_lines", "selection", "pin", "typing", "cols", "rows"];
         using var golden = JsonDocument.Parse(File.ReadAllText(TestData.PathTo("deckmux_service_golden.json")));
-        foreach (var row in golden.RootElement.GetProperty("update_wire").EnumerateArray())
+        var rows = golden.RootElement.GetProperty("update_wire").EnumerateArray().ToList();
+        Assert.Equal(26, rows.Count);
+        foreach (var row in rows)
         {
             var raw = row.GetProperty("raw").GetString()!;
             var broadcast = row.GetProperty("broadcast");

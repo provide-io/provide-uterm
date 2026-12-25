@@ -235,8 +235,12 @@ public sealed partial class UtermServer : IAsyncDisposable
             }
 
             var body = await ReadJson(ctx).ConfigureAwait(false);
+            if (!body.TryGetValue("session_id", out var sessionId) || sessionId.ValueKind == JsonValueKind.Null)
+            {
+                return DetailError(422, "session_id is required");
+            }
+
             var id = Str(body, "session_id");
-            if (string.IsNullOrEmpty(id)) id = "sess-" + Guid.NewGuid().ToString("N")[..12];
             if (!SafeId.IsMatch(id) || SessionIdError(id) is not null)
             {
                 return DetailError(422, "invalid session_id: " + (SessionIdError(id) ?? "unsafe characters"));
@@ -374,41 +378,5 @@ public sealed partial class UtermServer : IAsyncDisposable
         }
 
         return st;
-    }
-
-    private static Dictionary<string, object?> ExtractConnectorConfig(Dictionary<string, JsonElement> body)
-    {
-        var cfg = new Dictionary<string, object?>(StringComparer.Ordinal);
-        foreach (var key in new[] { "host", "username", "password", "shell", "url", "command" })
-        {
-            if (body.TryGetValue(key, out var el) && el.ValueKind == JsonValueKind.String)
-            {
-                var s = el.GetString();
-                if (!string.IsNullOrEmpty(s)) cfg[key] = s;
-            }
-        }
-
-        if (body.TryGetValue("port", out var portEl) && portEl.ValueKind == JsonValueKind.Number)
-        {
-            cfg["port"] = portEl.GetInt32();
-        }
-
-        // Nested connector_config object (Go-shaped clients)
-        if (body.TryGetValue("connector_config", out var nested) && nested.ValueKind == JsonValueKind.Object)
-        {
-            foreach (var prop in nested.EnumerateObject())
-            {
-                cfg[prop.Name] = prop.Value.ValueKind switch
-                {
-                    JsonValueKind.String => prop.Value.GetString(),
-                    JsonValueKind.Number => prop.Value.TryGetInt32(out var i) ? i : prop.Value.GetDouble(),
-                    JsonValueKind.True => true,
-                    JsonValueKind.False => false,
-                    _ => prop.Value.ToString(),
-                };
-            }
-        }
-
-        return cfg;
     }
 }

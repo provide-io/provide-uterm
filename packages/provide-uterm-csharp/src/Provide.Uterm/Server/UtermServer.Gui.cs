@@ -68,14 +68,16 @@ public sealed partial class UtermServer
             else if (protocol == GraphicalTargetConstants.ProtocolRfb)
             {
                 var (rfbHost, rfbPort) = GraphicalTargetParsing.ParseRfbEndpoint(target.Endpoint);
+                System.Net.IPAddress[] addresses;
                 try
                 {
                     // Connector-grade egress: cloud-metadata always blocked.
                     // Private/loopback follows block_private_connector_targets so
                     // internal RFB targets remain usable when the flag is off.
                     var blockPrivate = _deps.Config.Security.BlockPrivateConnectorTargets;
-                    EgressGuard.AssertConnectorTargetAllowedAsync(rfbHost, blockPrivate, ctx.RequestAborted)
-                        .GetAwaiter().GetResult();
+                    addresses = await EgressGuard
+                        .AssertConnectorTargetAllowedAsync(rfbHost, blockPrivate, ctx.RequestAborted)
+                        .ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
@@ -91,7 +93,8 @@ public sealed partial class UtermServer
                 var client = new Vnc.RfbClient();
                 try
                 {
-                    client.ConnectAsync(rfbHost, rfbPort, ctx.RequestAborted).GetAwaiter().GetResult();
+                    var tcp = await RfbDialer(addresses, rfbPort, ctx.RequestAborted).ConfigureAwait(false);
+                    await client.StartAsync(tcp, ctx.RequestAborted).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {

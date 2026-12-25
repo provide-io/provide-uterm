@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
 using Microsoft.AspNetCore.Builder;
@@ -30,6 +31,27 @@ public sealed partial class UtermServer
     {
         get;
         set;
+    }
+
+    /// <summary>
+    /// How a console is dialled: to the first of the already-checked addresses
+    /// that accepts. A seam, so a test can see which address was dialled.
+    /// </summary>
+    internal Func<IPAddress[], int, CancellationToken, Task<TcpClient>> RfbDialer { get; set; } = DialFirstAsync;
+
+    private static async Task<TcpClient> DialFirstAsync(IPAddress[] addresses, int port, CancellationToken ct)
+    {
+        var tcp = new TcpClient();
+        try
+        {
+            await tcp.ConnectAsync(addresses, port, ct).ConfigureAwait(false);
+            return tcp;
+        }
+        catch
+        {
+            tcp.Dispose();
+            throw;
+        }
     }
 
     private void MapHumanVncRoutes(WebApplication app)
@@ -190,10 +212,11 @@ public sealed partial class UtermServer
             return null;
         }
 
+        IPAddress[] addresses;
         try
         {
             var blockPrivate = _deps.Config.Security.BlockPrivateConnectorTargets;
-            await EgressGuard.AssertConnectorTargetAllowedAsync(rfbHost, blockPrivate, ctx.RequestAborted)
+            addresses = await EgressGuard.AssertConnectorTargetAllowedAsync(rfbHost, blockPrivate, ctx.RequestAborted)
                 .ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -210,20 +233,13 @@ public sealed partial class UtermServer
             return null;
         }
 
-        TcpClient? tcp = null;
         try
         {
-            tcp = new TcpClient();
-            await tcp.ConnectAsync(rfbHost, rfbPort, ctx.RequestAborted).ConfigureAwait(false);
-            var stream = tcp.GetStream();
-            var owned = tcp;
-            tcp = null; // ownership transferred to caller
-            return (owned, stream);
+            var tcp = await RfbDialer(addresses, rfbPort, ctx.RequestAborted).ConfigureAwait(false);
+            return (tcp, tcp.GetStream());
         }
         catch (Exception ex)
         {
-            tcp?.Dispose(); // TcpClient.Dispose never throws
-
             GuiLog.Info("gui_vnc_rfb_failed", new Dictionary<string, object?>
             {
                 ["target"] = target.TargetId,

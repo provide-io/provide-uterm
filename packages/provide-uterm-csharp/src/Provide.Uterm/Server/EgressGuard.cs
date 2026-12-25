@@ -49,7 +49,13 @@ public static class EgressGuard
     internal static Func<string, CancellationToken, Task<IPAddress[]>> ResolveHostAsync { get; set; } =
         Dns.GetHostAddressesAsync;
 
-    public static async Task AssertConnectorTargetAllowedAsync(
+    /// <summary>
+    /// Refuse a connector host that is, or resolves to, a blocked address.
+    /// Returns the addresses that were checked: a caller that dials those rather
+    /// than <paramref name="host"/> cannot be sent anywhere else by a second DNS
+    /// answer.
+    /// </summary>
+    public static async Task<IPAddress[]> AssertConnectorTargetAllowedAsync(
         string host,
         bool blockPrivate = true,
         CancellationToken cancellationToken = default)
@@ -63,7 +69,7 @@ public static class EgressGuard
         if (IPAddress.TryParse(host, out var literal))
         {
             CheckIp(literal, host, blockPrivate);
-            return;
+            return [literal];
         }
 
         IPAddress[] addrs;
@@ -84,6 +90,45 @@ public static class EgressGuard
         foreach (var ip in addrs)
         {
             CheckIp(ip, host, blockPrivate);
+        }
+
+        return addrs;
+    }
+
+    /// <summary>
+    /// Refuse a webhook the operator configured (a policy engine) unless its URL
+    /// names a host that is safe to reach. Cloud metadata never is; an internal
+    /// host may be, since a policy engine is often one.
+    /// </summary>
+    internal static async Task AssertWebhookTargetAllowedAsync(string url)
+    {
+        var host = Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.DnsSafeHost : "";
+        if (host.Length == 0)
+        {
+            throw new InvalidOperationException($"webhook target '{url}' has no host");
+        }
+
+        IPAddress[] addresses;
+        try
+        {
+            using var timeout = new CancellationTokenSource(WebhookEgressPolicy.DefaultResolveTimeout);
+            addresses = IPAddress.TryParse(host, out var literal)
+                ? [literal]
+                : await ResolveHostAsync(host, timeout.Token).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            addresses = [];
+        }
+
+        if (addresses.Length == 0)
+        {
+            throw new InvalidOperationException($"webhook target '{url}' could not be resolved");
+        }
+
+        if (addresses.Any(a => EgressAddressPolicy.IsMetadata(EgressAddressPolicy.PolicyAddress(a))))
+        {
+            throw new InvalidOperationException($"webhook target '{url}' resolves to a blocked metadata address");
         }
     }
 

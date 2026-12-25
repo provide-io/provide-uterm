@@ -198,7 +198,7 @@ public sealed class ControlPlaneGraphicalTargetRegistryTests
 
         // To another tenant an update must not say that the target is there.
         Assert.Equal(
-            GraphicalTargetErrorCode.Forbidden,
+            GraphicalTargetErrorCode.NotFound,
             (await Assert.ThrowsAsync<GraphicalTargetException>(
                 () => reg.UpdateAsync(Scope("other"), Target("gt-static", "other")))).Code);
 

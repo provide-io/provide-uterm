@@ -60,6 +60,27 @@ public sealed class FramebufferTracker
         }
     }
 
+    /// <summary>
+    /// Copy what is on screen at one place to another. The two may overlap; what
+    /// lies outside the framebuffer is neither read nor written.
+    /// </summary>
+    public void CopyRect(int srcX, int srcY, int x, int y, int w, int h)
+    {
+        lock (_lock)
+        {
+            var cols = Math.Min(w, _img.Width - Math.Max(srcX, x));
+            var rows = Math.Min(h, _img.Height - Math.Max(srcY, y));
+            for (var i = 0; cols > 0 && i < rows; i++)
+            {
+                // Downwards from the last row, so no row is overwritten before it is read.
+                var row = y > srcY ? rows - 1 - i : i;
+                var src = (((srcY + row) * _img.Width) + srcX) * 4;
+                var dst = (((y + row) * _img.Width) + x) * 4;
+                _img.Pixels.AsSpan(src, cols * 4).CopyTo(_img.Pixels.AsSpan(dst));
+            }
+        }
+    }
+
     public RgbaImage GetImage()
     {
         lock (_lock)

@@ -258,9 +258,15 @@ public sealed partial class TermHub : ILeaseHub
     public bool AllowRestAcquireFor(string clientId) => Conn.AllowRestAcquireFor(clientId);
     public bool AllowRestSendFor(string clientId) => Conn.AllowRestSendFor(clientId);
 
+    /// <summary>
+    /// Take a REST lease. <paramref name="acquiredBy"/> is the authenticated
+    /// subject it belongs to, part of it from the moment it exists: until it had
+    /// an owner, anybody who learned its id could release it.
+    /// </summary>
     public Task<(bool Ok, string Reason)> TryAcquireRestHijackAsync(
-        string workerId, string owner, int leaseS, string hijackId, double monoNow, CancellationToken ct = default) =>
-        Lease.TryAcquireRestAsync(workerId, owner, leaseS, hijackId, monoNow, ct);
+        string workerId, string owner, int leaseS, string hijackId, double monoNow,
+        string? acquiredBy = null, CancellationToken ct = default) =>
+        Lease.TryAcquireRestAsync(workerId, owner, leaseS, hijackId, monoNow, acquiredBy, ct);
 
     public double? ExtendHijackLease(string workerId, string hijackId, string owner, int leaseS, double monoNow) =>
         Lease.ExtendLease(workerId, hijackId, owner, leaseS, monoNow);

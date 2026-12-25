@@ -119,7 +119,7 @@ public class CoverageTo99Wave10Tests
         hub.Conn.RegisterWorker("w1", new CancelWorker());
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
             await hub.TryAcquireRestHijackAsync(
-                "w1", "owner", 30, "hid2", 10, new CancellationToken(canceled: true)));
+                "w1", "owner", 30, "hid2", 10, ct: new CancellationToken(canceled: true)));
 
         Assert.Null(hub.Lease.ExtendLease("w1", "missing", "owner", 30, 10));
     }
@@ -145,13 +145,13 @@ public class CoverageTo99Wave10Tests
         var broken = new Dictionary<string, object?>(good) { ["record_hash"] = "not-the-real-hash" };
         var r = AuditChain.VerifyRecords(new[] { broken }, head: null);
         Assert.False(r.Ok);
-        Assert.Equal("broken hash link", r.Reason);
+        Assert.Equal("record hash mismatch — content altered", r.Reason);
 
         var r2 = AuditChain.VerifyRecords(
             new[] { good },
             head: new AuditChain.ExpectedHead { Seq = 99, Hash = "x" });
         Assert.False(r2.Ok);
-        Assert.Equal("head mismatch", r2.Reason);
+        Assert.Equal("head mismatch — log truncated or rolled back", r2.Reason);
     }
 
     [Fact]

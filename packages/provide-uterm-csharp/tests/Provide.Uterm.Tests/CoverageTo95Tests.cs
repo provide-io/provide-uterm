@@ -989,7 +989,7 @@ public class CoverageTo95Tests
         {
             var r = AuditChain.VerifyAuditLog(path);
             Assert.False(r.Ok);
-            Assert.Equal("malformed record", r.Reason);
+            Assert.Equal("unparseable line 1", r.Reason);
         }
         finally
         {
@@ -1023,7 +1023,6 @@ public class CoverageTo95Tests
         });
         Assert.True(ok.Ok);
 
-        // ToLong via JsonElement in record seq (from file parse path already covers)
         _ = AuditChain.ComputeRecordHash(Encoding.UTF8.GetBytes("{}"));
         _ = AuditChain.CanonicalPayload(r1);
     }

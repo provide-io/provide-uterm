@@ -478,15 +478,21 @@ public class ControlFrameDecoder
                 throw ReportError("invalid control json");
             }
 
-            CheckJsonDepth(obj, _maxFrameDepth);
+            CheckJsonValues(obj, _maxFrameDepth);
             return obj;
         }
     }
 
-    private void CheckJsonDepth(object? value, int maxDepth)
+    /// <summary>
+    /// Refuse a payload no peer may be sent: one that nests too deep, or holds a
+    /// number that is not finite. <c>1e999</c> is legal JSON that decodes to
+    /// infinity, and passed on it is a bare <c>Infinity</c>, which breaks every
+    /// other decoder on the session.
+    /// </summary>
+    private void CheckJsonValues(Dictionary<string, object?> payload, int maxDepth)
     {
-        var stack = new Stack<(object? Node, int Depth)>();
-        stack.Push((value, 1));
+        var stack = new Stack<(object Node, int Depth)>();
+        stack.Push((payload, 1));
         while (stack.Count > 0)
         {
             var (node, depth) = stack.Pop();
@@ -495,28 +501,18 @@ public class ControlFrameDecoder
                 throw ReportError($"control payload nests deeper than {maxDepth}");
             }
 
-            switch (node)
+            System.Collections.IEnumerable children =
+                node is Dictionary<string, object?> map ? map.Values : (System.Collections.IList)node;
+            foreach (var child in children)
             {
-                case Dictionary<string, object?> map:
-                    foreach (var child in map.Values)
-                    {
-                        if (child is Dictionary<string, object?> or System.Collections.IList)
-                        {
-                            stack.Push((child, depth + 1));
-                        }
-                    }
-
-                    break;
-                case System.Collections.IList list:
-                    foreach (var child in list)
-                    {
-                        if (child is Dictionary<string, object?> or System.Collections.IList)
-                        {
-                            stack.Push((child, depth + 1));
-                        }
-                    }
-
-                    break;
+                if (child is Dictionary<string, object?> or System.Collections.IList)
+                {
+                    stack.Push((child, depth + 1));
+                }
+                else if (child is double number && !double.IsFinite(number))
+                {
+                    throw ReportError("invalid control json");
+                }
             }
         }
     }

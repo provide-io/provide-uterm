@@ -24,7 +24,14 @@ DOTNET ?= dotnet
 COVER_THRESHOLD ?= 100.0
 CONFIGURATION ?= Release
 
-.PHONY: build test cover build-binaries quality-gate interop-test conformance-test mutation-gate
+.PHONY: audit build test cover build-binaries quality-gate interop-test conformance-test mutation-gate
+
+# A package with a known advisory, direct or not, fails the gate, as govulncheck
+# and cargo-deny do for the Go and Rust ports. NuGet only warns, and warning_gate
+# reads warnings about source files. NU1900 is "the advisories could not be read".
+audit:
+	$(DOTNET) restore --force -p:NuGetAuditMode=all -p:NuGetAuditLevel=low \
+	  "-p:WarningsAsErrors=NU1900%3BNU1901%3BNU1902%3BNU1903%3BNU1904"
 
 # -v normal so warnings reach the log the gate reads; -t:Rebuild because an
 # incremental build re-emits nothing for the projects it skips, which would let
@@ -197,7 +204,7 @@ test-batches:
 	  || { cat $(LIST_TESTS_LOG); exit 1; }
 	@python3 ci/check_test_batches.py Makefile < $(LIST_TESTS_LOG)
 
-quality-gate: build test-batches conformance-test test cover build-binaries
+quality-gate: audit build test-batches conformance-test test cover build-binaries
 	@echo "csharp quality gate passed"
 
 # Optional live C# client -> Python server interop. Skips when uv is absent.

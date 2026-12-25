@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Net;
 using System.Text.RegularExpressions;
 
 namespace Provide.Uterm.Server;
@@ -142,11 +143,11 @@ public sealed partial class WebhookManager
     /// keep the guard closed: the question asked is whether a share is live now.
     /// </para>
     /// </remarks>
-    public bool IsDeliveryAllowed(WebhookConfig cfg) => ClassifyDelivery(cfg) == DeliveryVerdict.Allowed;
+    public bool IsDeliveryAllowed(WebhookConfig cfg) => ClassifyDelivery(cfg).Verdict == DeliveryVerdict.Allowed;
 
     /// <summary>
     /// The same question as <see cref="IsDeliveryAllowed"/>, but reporting
-    /// <em>which</em> refusal happened.
+    /// <em>which</em> refusal happened, or which addresses the delivery may dial.
     /// </summary>
     /// <remarks>
     /// The delivery worker cannot act on a bare bool: the two refusals have
@@ -156,13 +157,13 @@ public sealed partial class WebhookManager
     /// schedule. A tunnel-share refusal must not, because the share is revocable
     /// and the webhook is expected to resume the moment it is (§4).
     /// </remarks>
-    internal DeliveryVerdict ClassifyDelivery(WebhookConfig cfg)
+    internal (DeliveryVerdict Verdict, IReadOnlyList<IPAddress> Addresses) ClassifyDelivery(WebhookConfig cfg)
     {
         var decision = _egress.Classify(cfg.Url);
         if (!decision.Allowed)
         {
             _onMetric?.Invoke(DeliveryBlockedMetric, 1);
-            return DeliveryVerdict.RefusedDestination;
+            return (DeliveryVerdict.RefusedDestination, []);
         }
 
         if (decision.Loopback && _tunnelShareActive(cfg.SessionId))
@@ -178,10 +179,10 @@ public sealed partial class WebhookManager
             // deliberately does not touch `_blocked_counts`), and so does Go
             // (`server_webhooks.go` deliver/recordGuardBlock).
             _onMetric?.Invoke(DeliveryBlockedTunnelMetric, 1);
-            return DeliveryVerdict.RefusedTunnelShare;
+            return (DeliveryVerdict.RefusedTunnelShare, []);
         }
 
-        return DeliveryVerdict.Allowed;
+        return (DeliveryVerdict.Allowed, decision.Addresses);
     }
 
     public void ValidatePattern(string? pattern)

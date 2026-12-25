@@ -147,7 +147,7 @@ public sealed partial class UtermServer
     {
         var (p, authError) = await RequireFanoutAdmin(ctx).ConfigureAwait(false);
         if (authError is not null) return authError;
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body) return NotAnObject();
         var workerIds = body.TryGetValue("worker_ids", out var w) ? StringList(w) : new List<string>();
         var name = Str(body, "name");
         var fanout = EnsureFanout();
@@ -281,7 +281,7 @@ public sealed partial class UtermServer
             return BridgeError(501, "fanout governance is not supported by this server");
         }
 
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body) return NotAnObject();
         var data = Str(body, "data");
         var result = await fanout.SendAsync(
             groupId,
@@ -314,7 +314,7 @@ public sealed partial class UtermServer
             return BridgeError(403, "only the group creator can grant access");
         }
 
-        var body = await ReadJson(ctx).ConfigureAwait(false);
+        if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body) return NotAnObject();
         var grantee = Str(body, "grantee");
         fanout.GrantAccess(groupId, grantee, p.SubjectId);
         return Results.NoContent();

@@ -188,7 +188,8 @@ public sealed class InMemoryGraphicalTargetRegistry : IGraphicalTargetRegistry
             {
                 throw scope.Permits(seeded.TenantId)
                     ? new GraphicalTargetException(GraphicalTargetErrorCode.Immutable, "static graphical target is immutable")
-                    : new GraphicalTargetException(GraphicalTargetErrorCode.Forbidden, "graphical target tenant scope denied");
+                    // Not "forbidden": that would tell one tenant what another has.
+                    : new GraphicalTargetException(GraphicalTargetErrorCode.NotFound, "graphical target not found");
             }
 
             if (!_runtime.TryGetValue(clone.TargetId, out var current))

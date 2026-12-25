@@ -51,4 +51,12 @@ public sealed class ServerAuthDevTokenClaimsTests
         Assert.Equal("dev-user", token.Claims.Single(claim => claim.Type == "sub").Value);
         Assert.Equal("admin", token.Claims.Single(claim => claim.Type == "roles").Value);
     }
+
+    // A server started in dev-token mode writes the token where the environment
+    // says, or else over the one of whoever runs the tests.
+    [Fact]
+    public void The_suite_has_a_dev_token_path_of_its_own() =>
+        Assert.NotEqual(
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".cache", "uterm", "dev_token"),
+            DevIdp.ResolvedTokenPath(null));
 }

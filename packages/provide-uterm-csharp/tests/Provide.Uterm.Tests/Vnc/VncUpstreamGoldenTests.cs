@@ -1,0 +1,110 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+using System.Net;
+using System.Net.Sockets;
+using System.Text.Json;
+using Provide.Uterm.Hub;
+using Provide.Uterm.Server;
+using Provide.Uterm.Tests.Coverage100;
+
+namespace Provide.Uterm.Tests.Vnc;
+
+/// <summary>
+/// Which address a console is dialled at, against the vnc_upstream section of
+/// testdata/security_connectors_golden.json, a copy of the TypeScript corpus that
+/// gen_security_connectors_golden.py records from Python.
+/// </summary>
+public sealed class VncUpstreamGoldenTests
+{
+    private sealed class SilentWorker : IWorkerWs
+    {
+        public Task SendTextAsync(string payload, CancellationToken cancellationToken = default) => Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task Only_the_callers_own_target_is_dialled_and_only_at_the_address_that_was_checked()
+    {
+        using var golden = JsonDocument.Parse(
+            await File.ReadAllTextAsync(TestData.PathTo("security_connectors_golden.json")));
+        var section = golden.RootElement.GetProperty("vnc_upstream");
+        var cases = section.GetProperty("cases").EnumerateArray().ToList();
+        Assert.Equal(15, cases.Count);
+
+        await using var s = await C100Server.StartAsync();
+        foreach (var target in section.GetProperty("targets").EnumerateArray())
+        {
+            await s.Deps.GraphicalTargets.CreateAsync(GraphicalTargetScope.System(), new GraphicalTargetDefinition
+            {
+                TargetId = target.GetProperty("target_id").GetString()!,
+                TenantId = target.GetProperty("tenant_id").GetString()!,
+                Protocol = target.GetProperty("protocol").GetString()!,
+                Endpoint = target.TryGetProperty("endpoint", out var endpoint) ? endpoint.GetString() : null,
+            });
+        }
+
+        var hijackId = Guid.NewGuid().ToString();
+        s.Hub.Conn.RegisterWorker(C100Server.Session, new SilentWorker());
+        s.Hub.Router.SetInputMode(C100Server.Session, "hijack");
+        var (acquired, why) = await s.Hub.TryAcquireRestHijackAsync(C100Server.Session, "op", 600, hijackId, s.Hub.Clock.Monotonic());
+        Assert.True(acquired, why);
+
+        // Every address offered to the dialler is recorded, and none is reached.
+        var dialled = new List<string>();
+        s.Server.RfbDialer = (addresses, port, _) =>
+        {
+            dialled.AddRange(addresses.Select(a => $"{a}:{port}"));
+            throw new SocketException((int)SocketError.ConnectionRefused);
+        };
+
+        // The guard's answer is the only one there is: a second lookup gets another.
+        var resolver = section.GetProperty("resolver");
+        var asked = new HashSet<string>();
+        var saved = EgressGuard.ResolveHostAsync;
+        EgressGuard.ResolveHostAsync = (host, _) => Task.FromResult(asked.Add(host)
+            ? resolver.GetProperty(host).EnumerateArray().Select(a => IPAddress.Parse(a.GetString()!)).ToArray()
+            : [IPAddress.Parse("169.254.169.254")]);
+        try
+        {
+            foreach (var row in cases)
+            {
+                var name = row.GetRawText();
+                s.Config.Security.BlockPrivateConnectorTargets = row.GetProperty("block_private").GetBoolean();
+                var id = row.GetProperty("target_id").GetString();
+                using var http = s.Http(s.TokenFor("admin", row.GetProperty("tenant").GetString(), "admin"));
+                var expected = row.GetProperty("dialled").GetString() is { } address ? new[] { address } : [];
+
+                asked.Clear();
+                dialled.Clear();
+                using var relay = await http.GetAsync($"/worker/{C100Server.Session}/hijack/{hijackId}/gui/vnc?target_id={id}");
+                Assert.Equal((name, string.Join(',', expected)), (name, string.Join(',', dialled)));
+                Assert.Equal((name, expected.Length == 1), (name, relay.StatusCode == HttpStatusCode.BadGateway));
+
+                // Attaching for screenshots dials the same way; a memory target attaches without dialling.
+                asked.Clear();
+                dialled.Clear();
+                using var attach = await http.PostAsync(
+                    $"/worker/{C100Server.Session}/gui/attach", C100Server.Json(new { target_id = id }));
+                Assert.Equal((name, string.Join(',', expected)), (name, string.Join(',', dialled)));
+                Assert.Equal((name, expected.Length == 1), (name, attach.StatusCode == HttpStatusCode.BadGateway));
+            }
+        }
+        finally
+        {
+            EgressGuard.ResolveHostAsync = saved;
+        }
+    }
+
+    [Fact]
+    public async Task An_address_that_refuses_gives_way_to_the_next_one_checked()
+    {
+        await using var console = new FakeRfbServer();
+        await using var s = await C100Server.StartAsync();
+        using var tcp = await s.Server.RfbDialer([IPAddress.IPv6Loopback, IPAddress.Loopback], console.Port, default);
+        Assert.Equal(IPAddress.Loopback, ((IPEndPoint)tcp.Client.RemoteEndPoint!).Address.MapToIPv4());
+        await Assert.ThrowsAnyAsync<SocketException>(
+            () => s.Server.RfbDialer([IPAddress.Loopback], C100Server.FreePort(), default));
+    }
+}

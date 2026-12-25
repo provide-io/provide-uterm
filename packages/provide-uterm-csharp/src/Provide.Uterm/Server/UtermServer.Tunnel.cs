@@ -68,6 +68,8 @@ public sealed partial class UtermServer
         }
 
         var body = await ReadJson(ctx).ConfigureAwait(false);
+        var (requestedTtl, badTtl) = WholeNumber(body, "ttl_s");
+        if (badTtl is not null) return badTtl;
         var tunnelType = Str(body, "tunnel_type", "terminal").Trim();
         if (string.IsNullOrEmpty(tunnelType)) tunnelType = "terminal";
         var displayName = Str(body, "display_name", "tunnel").Trim();
@@ -79,13 +81,7 @@ public sealed partial class UtermServer
         var controlToken = TunnelTokens.GenerateToken();
 
         var tunnelCfg = _deps.Config.Tunnel;
-        var requestedTtl = tunnelCfg.TokenTtlS;
-        if (body.TryGetValue("ttl_s", out var ttlEl) && ttlEl.ValueKind == JsonValueKind.Number)
-        {
-            requestedTtl = (int)ttlEl.GetDouble();
-        }
-
-        var ttlS = Math.Clamp(requestedTtl, 60, Math.Max(60, tunnelCfg.TokenTtlS * 24));
+        var ttlS = Math.Clamp(requestedTtl ?? tunnelCfg.TokenTtlS, 60, Math.Max(60, tunnelCfg.TokenTtlS * 24));
         var now = _clock.Wall();
         var expiresAt = now + ttlS;
         string? issuedIp = null;

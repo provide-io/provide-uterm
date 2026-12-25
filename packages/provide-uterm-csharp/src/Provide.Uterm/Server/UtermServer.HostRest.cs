@@ -88,6 +88,20 @@ public sealed partial class UtermServer
         }
 
         var body = await ReadJson(ctx).ConfigureAwait(false);
+        int? port = null;
+        if (body.TryGetValue("port", out var portEl) && !IsFalsy(portEl))
+        {
+            (port, var badPort) = WholeNumber(body, "port");
+            if (badPort is not null) return badPort;
+        }
+
+        var inputMode = Str(body, "input_mode", "open");
+        var visibility = Str(body, "visibility", "private");
+        if ((ChoiceRefusal(inputMode, "open", "hijack") ?? ChoiceRefusal(visibility, "private", "shared")) is { } badChoice)
+        {
+            return badChoice;
+        }
+
         var now = _clock.Wall();
         var profile = new ConnectionProfile
         {
@@ -98,13 +112,11 @@ public sealed partial class UtermServer
                 ? "ssh"
                 : Str(body, "connector_type"),
             Host = NullIfEmpty(Str(body, "host")),
-            Port = body.TryGetValue("port", out var portEl) && portEl.ValueKind == JsonValueKind.Number
-                ? portEl.GetInt32()
-                : null,
+            Port = port,
             Username = NullIfEmpty(Str(body, "username")),
-            InputMode = string.IsNullOrWhiteSpace(Str(body, "input_mode")) ? "open" : Str(body, "input_mode"),
+            InputMode = inputMode,
             RecordingEnabled = body.TryGetValue("recording_enabled", out var re) && re.ValueKind == JsonValueKind.True,
-            Visibility = string.IsNullOrWhiteSpace(Str(body, "visibility")) ? "private" : Str(body, "visibility"),
+            Visibility = visibility,
             CreatedAt = now,
             UpdatedAt = now,
         };
@@ -136,6 +148,14 @@ public sealed partial class UtermServer
         if (existing is null) return DetailError(404, "unknown profile: " + profileId);
         if (!CanMutateProfile(_deps.Authz, p, existing)) return DetailError(403, "insufficient privileges");
         var body = await ReadJson(ctx).ConfigureAwait(false);
+        var (port, badPort) = WholeNumber(body, "port");
+        if ((badPort
+            ?? ChoiceRefusal(Str(body, "input_mode", existing.InputMode), "open", "hijack")
+            ?? ChoiceRefusal(Str(body, "visibility", existing.Visibility), "private", "shared")) is { } refusal)
+        {
+            return refusal;
+        }
+
         var updated = EnsureProfiles().UpdateProfile(profileId, prof =>
         {
             if (body.ContainsKey("name")) prof.Name = Str(body, "name", prof.Name);
@@ -144,11 +164,7 @@ public sealed partial class UtermServer
             if (body.ContainsKey("connector_type")) prof.ConnectorType = Str(body, "connector_type", prof.ConnectorType);
             if (body.ContainsKey("visibility")) prof.Visibility = Str(body, "visibility", prof.Visibility);
             if (body.ContainsKey("input_mode")) prof.InputMode = Str(body, "input_mode", prof.InputMode);
-            if (body.TryGetValue("port", out var portEl) && portEl.ValueKind == JsonValueKind.Number)
-            {
-                prof.Port = portEl.GetInt32();
-            }
-
+            if (body.ContainsKey("port")) prof.Port = port;
             if (body.TryGetValue("tags", out var tags) && tags.ValueKind == JsonValueKind.Array)
             {
                 prof.Tags = StringList(tags);
@@ -213,7 +229,7 @@ public sealed partial class UtermServer
             session_id = sid,
             profile_id = profileId,
             connector_type = profile.ConnectorType,
-            connector_config = connectorConfig,
+            connector_config = ConnectorSecrets.Masked(connectorConfig),
             status = st is null ? null : EnrichStatus(st),
         }, JsonOpts);
     }
@@ -285,13 +301,9 @@ public sealed partial class UtermServer
             return DetailError(422, "tenant_id is server-assigned and cannot be supplied");
         }
 
-        int? expires = null;
-        if (body.TryGetValue("expires_in_s", out var expEl) && expEl.ValueKind == JsonValueKind.Number)
-        {
-            var v = expEl.GetInt32();
-            if (v < 60) return DetailError(422, "expires_in_s must be >= 60");
-            expires = v;
-        }
+        var (expires, badExpiry) = WholeNumber(body, "expires_in_s");
+        if (badExpiry is not null) return badExpiry;
+        if (expires < 60) return DetailError(422, "expires_in_s must be >= 60");
 
         var tenant = p.TenantId ?? "";
         var (raw, rec) = EnsureApiKeys().Create(name, scopes, expires, tenant);
@@ -400,6 +412,7 @@ public sealed partial class UtermServer
         if (!_deps.Authz.IsAdmin(p)) return DetailError(403, "Admin role required");
         var req = _deps.Hub.Approvals.Get(requestId);
         if (req is null) return DetailError(404, "Approval request not found");
+        if (req.SubmitterId == p.SubjectId) return DetailError(403, "Cannot reject your own command");
         var reason = ctx.Request.Query["reason"].ToString();
         var outcome = await _deps.Hub
             .ResolveApprovalAsync(
@@ -478,13 +491,24 @@ public sealed partial class UtermServer
     {
         var p = await Authenticate(ctx).ConfigureAwait(false);
         if (!_deps.Authz.IsAdmin(p)) return DetailError(403, "insufficient privileges");
-        var state = ctx.Request.Query["lifecycle_state"].ToString();
-        if (string.IsNullOrEmpty(state)) state = null;
+        if (await ReadJsonObject(ctx).ConfigureAwait(false) is not { } body) return NotAnObject();
+        var filter = new Dictionary<string, JsonElement>();
+        if (body.TryGetValue("filter", out var filterEl))
+        {
+            if (filterEl.ValueKind != JsonValueKind.Object) return DetailError(422, "filter must be an object");
+            filter = Fields(filterEl);
+        }
+
+        var state = NullIfEmpty(Str(filter, "state").Trim());
+        var (olderThanS, badAge) = WholeNumber(filter, "older_than_s");
+        if (badAge is not null) return badAge;
+        var now = _clock.Wall();
         // One by one through DeleteSessionAsync, so each deleted session's
         // recording is retired before its id is free again.
         var ids = _deps.Registry.ListWithDefinitions()
             .Where(item => item.Status is not null
-                && (state is null || item.Status.LifecycleState == state))
+                && (state is null || item.Status.LifecycleState == state)
+                && (olderThanS is null || now - item.Status.StoppedAt >= olderThanS))
             .Select(item => item.Status!.SessionId)
             .ToList();
         var n = 0;
@@ -505,7 +529,13 @@ public sealed partial class UtermServer
             return;
         }
 
-        _ = p;
+        string? pattern = NullIfEmpty(ctx.Request.Query["pattern"].ToString());
+        if (PatternRefusal(pattern) is { } badPattern)
+        {
+            await badPattern.ExecuteAsync(ctx).ConfigureAwait(false);
+            return;
+        }
+
         ctx.Response.Headers.ContentType = "text/event-stream";
         ctx.Response.Headers.CacheControl = "no-cache";
         ctx.Response.Headers["X-Accel-Buffering"] = "no";
@@ -529,7 +559,6 @@ public sealed partial class UtermServer
             eventTypes = et.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         }
 
-        string? pattern = NullIfEmpty(ctx.Request.Query["pattern"].ToString());
         var (sub, unsub) = _deps.Hub.EventBus.Watch(sessionId, eventTypes, pattern);
         try
         {
@@ -635,6 +664,7 @@ public sealed partial class UtermServer
         }
 
         string? pattern = NullIfEmpty(ctx.Request.Query["pattern"].ToString());
+        if (PatternRefusal(pattern) is { } badPattern) return badPattern;
 
         // Real long-poll on EventBus (Python watch_session_events / Go shape).
         var result = await _deps.Hub.EventBus.WatchAsync(
@@ -677,7 +707,7 @@ public sealed partial class UtermServer
             ? connectorType
             : Str(body, "display_name");
         var sid = "connect-" + Guid.NewGuid().ToString("N")[..12];
-        var connectorConfig = ExtractConnectorConfig(body);
+        var connectorConfig = ConnectorConfigFrom(body);
         var def = new SessionDefinition
         {
             SessionId = sid,
@@ -695,7 +725,7 @@ public sealed partial class UtermServer
             ok = true,
             session_id = sid,
             connector_type = connectorType,
-            connector_config = connectorConfig,
+            connector_config = ConnectorSecrets.Masked(connectorConfig),
             status = st is null ? null : EnrichStatus(st),
         }, JsonOpts);
     }

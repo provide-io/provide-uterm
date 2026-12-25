@@ -11,7 +11,7 @@ using Provide.Uterm.Gui;
 namespace Provide.Uterm.Vnc;
 
 /// <summary>
-/// Minimal RFB 3.3/3.8 client supporting security type None and Raw encoding.
+/// Minimal RFB 3.3/3.8 client supporting security type None and the Raw and CopyRect encodings.
 /// Implements <see cref="IGraphicalSession"/> for GUI REST attach (mode=rfb).
 /// </summary>
 public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
@@ -48,11 +48,27 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
         get { lock (_lock) return _stream is not null; }
     }
 
-    /// <summary>Connect, handshake (None security), parse ServerInit, start update loop.</summary>
-    public async Task ConnectAsync(string host, int port, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Handshake (None security) over a connection that is already open, then start
+    /// the update loop. Dialling is the caller's, so that it can go to the address
+    /// the egress guard checked. The connection belongs to this client from here on: a handshake that
+    /// fails closes it.
+    /// </summary>
+    public async Task StartAsync(TcpClient tcp, CancellationToken cancellationToken = default)
     {
-        var tcp = new TcpClient();
-        await tcp.ConnectAsync(host, port, cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await HandshakeAsync(tcp, cancellationToken).ConfigureAwait(false);
+        }
+        catch
+        {
+            tcp.Dispose();
+            throw;
+        }
+    }
+
+    private async Task HandshakeAsync(TcpClient tcp, CancellationToken cancellationToken)
+    {
         var stream = tcp.GetStream();
 
         // ProtocolVersion
@@ -327,6 +343,7 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
                         var nbytes = checked(w * h * 4);
                         var pixels = new byte[nbytes];
                         await ReadExactAsync(stream, pixels, ct).ConfigureAwait(false);
+                        BgraToRgba(pixels);
                         lock (_lock)
                         {
                             _tracker?.ApplyRawUpdate(x, y, w, h, pixels);
@@ -336,7 +353,13 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
                     {
                         var src = new byte[4];
                         await ReadExactAsync(stream, src, ct).ConfigureAwait(false);
-                        // Best-effort: ignore copyrect for tracker (optional).
+                        lock (_lock)
+                        {
+                            _tracker?.CopyRect(
+                                BinaryPrimitives.ReadUInt16BigEndian(src.AsSpan(0, 2)),
+                                BinaryPrimitives.ReadUInt16BigEndian(src.AsSpan(2, 2)),
+                                x, y, w, h);
+                        }
                     }
                     else
                     {
@@ -362,6 +385,18 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
         catch
         {
             // connection ended
+        }
+    }
+
+    /// <summary>
+    /// Swap the pixel format this client asks for into the framebuffer's, and
+    /// make it opaque: RFB carries no alpha, and zero is invisible in a PNG.
+    /// </summary>
+    private static void BgraToRgba(Span<byte> pixels)
+    {
+        for (var i = 0; i < pixels.Length; i += 4)
+        {
+            (pixels[i], pixels[i + 2], pixels[i + 3]) = (pixels[i + 2], pixels[i], 255);
         }
     }
 
