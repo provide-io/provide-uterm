@@ -173,6 +173,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "embed_telnet"
+path = "fuzz_targets/embed_telnet.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "emulator_process"
 path = "fuzz_targets/emulator_process.rs"
 test = false
