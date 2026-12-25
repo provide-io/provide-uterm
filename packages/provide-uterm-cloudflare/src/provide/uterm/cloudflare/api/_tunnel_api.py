@@ -32,6 +32,7 @@ else:
 logger = logging.getLogger(__name__)
 
 _TUNNEL_INVITE_TTL_S = 300
+
 _INVITE_DIGESTS = ("share_invite_hash", "control_invite_hash")
 
 
@@ -399,8 +400,9 @@ async def consume_tunnel_invite(request: object, env: object, tunnel_id: str) ->
         headers = {"X-Provide-Uterm-Internal": "worker-invite-redemption-v1", "content-type": "application/json"}
         try:
             from js import Request  # type: ignore[import-not-found]  # ty:ignore[unresolved-import]
+            from pyodide.ffi import to_js
 
-            internal_request = Request(url, {"method": "POST", "headers": headers, "body": payload})
+            internal_request = Request.new(url, method="POST", headers=to_js(list(headers.items())), body=payload)
         except ImportError:
             from types import SimpleNamespace
 
@@ -416,8 +418,8 @@ async def consume_tunnel_invite(request: object, env: object, tunnel_id: str) ->
         page, role, token = data.get("page"), data.get("role"), data.get("token")
         if isinstance(page, str) and isinstance(role, str) and isinstance(token, str):
             return page, role, token
-    except Exception:
-        return None
+    except Exception as exc:
+        logger.warning("tunnel invite not redeemed tunnel_id=%s: %s", tunnel_id, type(exc).__name__)
     return None
 
 

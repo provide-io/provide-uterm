@@ -200,3 +200,26 @@ def request(
 
     sent = {"Content-Type": "application/json", **(headers or {})}
     return SimpleNamespace(url=ORIGIN + path, method=method, headers=sent, text=text, json=read_json)
+
+
+class JsRequest:
+    """``Request`` as Pyodide shows it."""
+
+    def __init__(self) -> None:
+        raise TypeError("Class constructor Request cannot be invoked without 'new'")
+
+    @classmethod
+    def new(cls, url: str, **options: Any) -> SimpleNamespace:
+        async def text() -> str:
+            return str(options["body"])
+
+        return SimpleNamespace(url=url, method=options["method"], headers=dict(options["headers"]), text=text)
+
+
+def js_request_modules() -> dict[str, Any]:
+    """The modules of Pyodide that it takes to make a ``Request``."""
+    return {
+        "js": SimpleNamespace(Request=JsRequest),
+        "pyodide": SimpleNamespace(),
+        "pyodide.ffi": SimpleNamespace(to_js=lambda value: value),
+    }
