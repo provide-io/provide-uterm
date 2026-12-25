@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"sync"
 	"time"
@@ -78,6 +79,30 @@ func closeFromWSFrames(rcvd, sent *wsCloseFrame, rcvdThenSent bool, detail strin
 	return TransportClose{Initiator: CloseUnknown, Detail: detail}
 }
 
+const urlMask = "***"
+
+// DisplayURL returns an endpoint as viewers and logs may see it. The user info,
+// query and fragment are where an endpoint's credentials live, so each is
+// masked when present; scheme, host, port and path stay readable.
+func DisplayURL(raw string) string {
+	parsed, err := url.Parse(raw)
+	if err != nil {
+		return urlMask
+	}
+	shown := parsed.Scheme + "://"
+	if parsed.User != nil {
+		shown += urlMask + "@"
+	}
+	shown += parsed.Host + parsed.EscapedPath()
+	if parsed.RawQuery != "" {
+		shown += "?" + urlMask
+	}
+	if parsed.Fragment != "" {
+		shown += "#" + urlMask
+	}
+	return shown
+}
+
 // closeFromWSReadError maps the error that ended readLoop. coder/websocket
 // reports a received close frame as a CloseError and answers it itself, so a
 // received frame came first unless this side had already sent one.
@@ -102,9 +127,9 @@ func (t *WebSocketTransport) Connect(ctx context.Context, host string, port int,
 	logger := ptel.GetLogger(ctx, "provide.uterm.transports.websocket")
 	opts = opts.withDefaults()
 
-	url := opts.WS.URL
-	if url == "" {
-		url = "wss://" + net.JoinHostPort(host, strconv.Itoa(port))
+	target := opts.WS.URL
+	if target == "" {
+		target = "wss://" + net.JoinHostPort(host, strconv.Itoa(port))
 	}
 
 	header := http.Header{}
@@ -117,16 +142,21 @@ func (t *WebSocketTransport) Connect(ctx context.Context, host string, port int,
 
 	dialCtx, cancel := context.WithTimeout(ctx, opts.Timeout)
 	defer cancel()
-	conn, _, err := websocket.Dial(dialCtx, url, &websocket.DialOptions{HTTPHeader: header})
+	conn, _, err := websocket.Dial(dialCtx, target, &websocket.DialOptions{HTTPHeader: header})
 	if err != nil {
-		return fmt.Errorf("failed to connect to %s: %w", url, err)
+		// A *url.Error repeats the URL it was given, credentials and all.
+		var urlErr *url.Error
+		if errors.As(err, &urlErr) {
+			err = urlErr.Err
+		}
+		return fmt.Errorf("failed to connect to %s: %w", DisplayURL(target), err)
 	}
 	conn.SetReadLimit(-1) // terminal frames can be large; disable the 32 KiB cap.
 
 	baseCtx, baseCancel := context.WithCancel(context.Background())
 	t.mu.Lock()
 	t.conn = conn
-	t.url = url
+	t.url = target
 	t.connected = true
 	t.binary = opts.WS.SendBinary
 	t.baseCancel = baseCancel
@@ -138,7 +168,7 @@ func (t *WebSocketTransport) Connect(ctx context.Context, host string, port int,
 
 	go t.readLoop(baseCtx, conn, rxCh, closed, end)
 
-	logger.Debug("WebSocketTransport connected", "url", url)
+	logger.Debug("WebSocketTransport connected", "url", DisplayURL(target))
 	return nil
 }
 

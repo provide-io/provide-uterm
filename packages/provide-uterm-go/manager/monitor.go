@@ -220,7 +220,7 @@ func (pm *AgentProcessManager) handleHeartbeatTimeouts() {
 	}
 	pm.manager.mu.Unlock()
 	for _, s := range stops {
-		pm.stopProcessTree(s.id, s.proc, 0, stopTimeout)
+		pm.stopProcessTree(s.id, s.proc, stopTimeout)
 	}
 	for _, id := range timedOut {
 		pm.releaseAgentAccount(id)
@@ -302,7 +302,6 @@ func (pm *AgentProcessManager) handleBustRespawn() {
 	type stopReq struct {
 		id   string
 		proc processHandle
-		pid  int
 	}
 	var stops []stopReq
 	pm.manager.mu.Lock()
@@ -320,16 +319,12 @@ func (pm *AgentProcessManager) handleBustRespawn() {
 		agent.StoppedAt = floatPtr(now)
 		proc := pm.manager.Processes[agent.AgentID]
 		delete(pm.manager.Processes, agent.AgentID)
-		pid := 0
-		if agent.PID != nil && *agent.PID > 0 {
-			pid = *agent.PID
-		}
-		stops = append(stops, stopReq{agent.AgentID, proc, pid})
+		stops = append(stops, stopReq{agent.AgentID, proc})
 	}
 	pm.manager.mu.Unlock()
 	for _, s := range stops {
 		pm.releaseAgentAccount(s.id)
-		pm.stopProcessTree(s.id, s.proc, s.pid, stopTimeout)
+		pm.stopProcessTree(s.id, s.proc, stopTimeout)
 	}
 	pm.manager.BroadcastStatus()
 }
@@ -482,7 +477,7 @@ func (pm *AgentProcessManager) handleDesiredState() {
 		pm.killExcess(-deficit, active)
 	}
 	for _, s := range pruneStops {
-		pm.stopProcessTree(s.id, s.proc, 0, stopTimeout)
+		pm.stopProcessTree(s.id, s.proc, stopTimeout)
 	}
 }
 

@@ -23,6 +23,10 @@ import (
 // rolesSplit mirrors Python's re.split(r"[,\s]+", raw) for a string roles claim.
 var rolesSplit = regexp.MustCompile(`[,\s]+`)
 
+const adminSessionScopeClaim = "admin_session_scope"
+
+var adminSessionScope = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+
 // LocalIdentityProvider ports auth.LocalIdentityProvider — the standard RBAC
 // IdentityProvider covering the api_key, header and jwt auth modes.
 type LocalIdentityProvider struct {
@@ -119,6 +123,11 @@ func ExtractBearerToken(req *Request) string {
 
 // PrincipalFromHeaderAuth ports _principal_from_header_auth.
 func (p *LocalIdentityProvider) PrincipalFromHeaderAuth(req *Request) *Principal {
+	if req.HasHeader(p.Auth.PrincipalHeader) || req.HasHeader(p.Auth.RoleHeader) || req.HasHeader(p.Auth.TenantHeader) {
+		// The proxy has spoken for this caller. Cookies are the caller's own
+		// claim, so what the proxy left out stays absent.
+		req = &Request{Headers: req.Headers}
+	}
 	principal := firstNonEmpty(req.Header(p.Auth.PrincipalHeader), req.Cookie(p.Auth.PrincipalCookie), "anonymous")
 	roleRaw := firstNonEmpty(req.Header(p.Auth.RoleHeader), req.Cookie(p.Auth.RoleCookie), "")
 	rawTenant := firstNonEmpty(req.Header(p.Auth.TenantHeader), req.Cookie(p.Auth.TenantCookie))
@@ -212,13 +221,35 @@ func (p *LocalIdentityProvider) PrincipalFromJWTToken(token string) (*Principal,
 	if rawTenant != "" && tenant == nil {
 		return nil, errors.New("invalid tenant_id claim")
 	}
+	sessionScope, err := adminSessionScopeFromClaims(claims)
+	if err != nil {
+		return nil, err
+	}
 	return &Principal{
-		SubjectID: subject,
-		TenantID:  tenant,
-		Roles:     p.rolesFromClaims(claims),
-		Scopes:    p.scopesFromClaims(claims),
-		Claims:    map[string]any(claims),
+		SubjectID:         subject,
+		TenantID:          tenant,
+		Roles:             p.rolesFromClaims(claims),
+		Scopes:            p.scopesFromClaims(claims),
+		Claims:            map[string]any(claims),
+		AdminSessionScope: sessionScope,
 	}, nil
+}
+
+// adminSessionScopeFromClaims ports _admin_session_scope_from_claims. A token
+// without the claim is unscoped. One whose claim cannot be read is refused: the
+// issuer meant to confine it, so "unscoped" would be the widest possible
+// reading of a token that asked for the narrowest.
+func adminSessionScopeFromClaims(claims jwt.MapClaims) (*string, error) {
+	raw, present := claims[adminSessionScopeClaim]
+	if !present {
+		return nil, nil
+	}
+	text, _ := raw.(string)
+	text = strings.TrimSpace(text)
+	if !adminSessionScope.MatchString(text) {
+		return nil, fmt.Errorf("invalid %s claim", adminSessionScopeClaim)
+	}
+	return &text, nil
 }
 
 // jwtKeyFunc ports _resolve_jwt_key: JWKS URL takes precedence, else the

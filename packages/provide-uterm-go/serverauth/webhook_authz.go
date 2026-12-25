@@ -136,13 +136,12 @@ func (w *WebhookAuthorizationProvider) check(p *Principal, action string, extra 
 	if !w.responseSignatureOK(raw, resp.Header) {
 		return false
 	}
-	var parsed struct {
-		Allow bool `json:"allow"`
-	}
+	// A map, because encoding/json matches a struct's fields in any letter case.
+	var parsed map[string]any
 	if err := json.Unmarshal(raw, &parsed); err != nil {
 		return false
 	}
-	return parsed.Allow
+	return parsed["allow"] == true
 }
 
 // CapabilitiesFor posts action=capabilities; empty on error.

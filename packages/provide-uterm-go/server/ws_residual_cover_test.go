@@ -200,6 +200,33 @@ func TestBrowserWSCleansUpWhenHandshakeFails(t *testing.T) {
 	}
 }
 
+// A screen that arrives while the browser starts up is not sent when the output
+// policy fails for it: the connection ends, and nothing of the browser is left.
+func TestBrowserWSEndsWhenThePolicyFailsForAHeldScreen(t *testing.T) {
+	sink := newMsgSink()
+	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
+		deps.Logger = slog.New(sink)
+		deps.Hub = hub.NewTermHub(hub.TermHubConfig{
+			Clock: deps.Clock, OutputPolicyGate: failingOutputGate{}, OnMetric: deps.Metrics.Inc, Logger: deps.Logger,
+		})
+	})
+	ts.reg.add("w1", "admin1", "public")
+	stubHandshakeSend(t, func(int) error {
+		_ = ts.hub.Router.Broadcast(context.Background(), "w1", map[string]any{"type": "snapshot", "screen": "SECRET", "ts": 1.0})
+		return nil
+	})
+	serveBrowserOnce(t, ts, http.Header{"X-Subject": {"admin1"}, "X-Role": {"admin"}})
+	if !sink.seen("browser_activation_failed") {
+		t.Error("the policy failure was not logged")
+	}
+	if n := ts.hub.BrowserCount(context.Background(), "w1"); n != 0 {
+		t.Errorf("browser left registered: %d", n)
+	}
+	if store := ts.srv.deck().GetPresenceStore("w1"); store != nil && len(store.GetAll()) != 0 {
+		t.Errorf("a ghost user was left behind: %v", store.GetAll())
+	}
+}
+
 func TestDeckFailuresAreLoggedAndUnencodableSyncIsNotSent(t *testing.T) {
 	sink := newMsgSink()
 	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) { deps.Logger = slog.New(sink) })

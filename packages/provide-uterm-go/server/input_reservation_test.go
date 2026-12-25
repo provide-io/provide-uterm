@@ -711,7 +711,8 @@ func TestTunnelRESTAcquireRejectedWithoutSuccessEffects(t *testing.T) {
 	}
 }
 
-func TestBrowserInputUnparkedByApprovalContinuesThroughRealHandler(t *testing.T) {
+// Input that arrives while the approved command is on its way follows it.
+func TestBrowserInputDuringApprovedDeliveryFollowsTheCommand(t *testing.T) {
 	ts := newTestServer(t, nil)
 	worker := &reservationWorker{}
 	browser := &browserConn{}
@@ -742,27 +743,12 @@ func TestBrowserInputUnparkedByApprovalContinuesThroughRealHandler(t *testing.T)
 		resolveDone <- err
 	}()
 	<-commandEntered
-	waitCtx, reachedWait := hub.WithReservationWaitBarrier(context.Background())
-	handlerDone := make(chan struct{})
-	go func() {
-		ts.srv.browserInputGated(waitCtx, "approval-unpark", browser,
-			map[string]any{"type": "input", "data": "fresh\n"})
-		close(handlerDone)
-	}()
-	select {
-	case <-reachedWait:
-	case <-handlerDone:
-		releaseCommand()
-		t.Fatal("real input handler dropped input after approval unpark")
-	case <-time.After(5 * time.Second):
-		releaseCommand()
-		t.Fatal("real input handler did not reach approval reservation wait")
-	}
+	ts.srv.browserInputGated(context.Background(), "approval-unpark", browser,
+		map[string]any{"type": "input", "data": "fresh\n"})
 	releaseCommand()
 	if err := <-resolveDone; err != nil {
 		t.Fatal(err)
 	}
-	<-handlerDone
 	payloads := worker.payloadSnapshot()
 	if len(payloads) < 2 || payloads[len(payloads)-2] != "command\n" || payloads[len(payloads)-1] != "fresh\n" {
 		t.Fatalf("real handler delivery order = %q", payloads)

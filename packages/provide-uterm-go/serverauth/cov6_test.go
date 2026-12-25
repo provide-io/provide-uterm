@@ -208,8 +208,8 @@ func TestWebhookIDPInvalidURLFailsClosed(t *testing.T) {
 	if err != nil || p != nil {
 		t.Fatalf("Authenticate = %+v, %v; want fail-closed nil", p, err)
 	}
-	if len(audited) != 1 || !strings.Contains(audited[0]["error"].(string), "control character") {
-		t.Fatalf("audit = %v; want request-construction error", audited)
+	if len(audited) != 1 || !strings.Contains(audited[0]["error"].(string), "not a valid URL") {
+		t.Fatalf("audit = %v; want an egress refusal", audited)
 	}
 }
 

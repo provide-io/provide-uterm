@@ -13,6 +13,8 @@ import (
 
 func intPtr(i int) *int { return &i }
 
+func strPtr(s string) *string { return &s }
+
 // currentUser returns the OS test-runner's own identity for tests that resolve
 // "myself" and expect success. Skips (not fails) when running as root: the
 // privileged-uid/gid guard in Resolve is intentional security hardening, so a
@@ -73,7 +75,7 @@ func TestResolveRunAsUIDExplicitGID(t *testing.T) {
 
 func TestResolveRunAsName(t *testing.T) {
 	u, uid, _ := currentUser(t)
-	r, err := NewUidMap(nil, false).Resolve("anything", ResolveOpts{RunAs: u.Username})
+	r, err := NewUidMap(nil, false).Resolve("anything", ResolveOpts{RunAs: strPtr(u.Username)})
 	if err != nil || r.UID != uid || r.Name != u.Username {
 		t.Fatalf("got %+v err=%v", r, err)
 	}
@@ -81,7 +83,7 @@ func TestResolveRunAsName(t *testing.T) {
 
 func TestResolveRunAsNumericString(t *testing.T) {
 	_, uid, _ := currentUser(t)
-	r, err := NewUidMap(nil, false).Resolve("anything", ResolveOpts{RunAs: strconv.Itoa(uid)})
+	r, err := NewUidMap(nil, false).Resolve("anything", ResolveOpts{RunAs: strPtr(strconv.Itoa(uid))})
 	if err != nil || r.UID != uid {
 		t.Fatalf("got %+v err=%v", r, err)
 	}
@@ -90,14 +92,14 @@ func TestResolveRunAsNumericString(t *testing.T) {
 func TestResolveRunAsUIDColonGID(t *testing.T) {
 	_, uid, gid := currentUser(t)
 	spec := strconv.Itoa(uid) + ":" + strconv.Itoa(gid)
-	r, err := NewUidMap(nil, false).Resolve("anything", ResolveOpts{RunAs: spec})
+	r, err := NewUidMap(nil, false).Resolve("anything", ResolveOpts{RunAs: strPtr(spec)})
 	if err != nil || r.UID != uid || r.GID != gid {
 		t.Fatalf("got %+v err=%v", r, err)
 	}
 }
 
 func TestResolveRunAsUnknownName(t *testing.T) {
-	_, err := NewUidMap(nil, false).Resolve("anything", ResolveOpts{RunAs: "__no_such_user_xyzzy__"})
+	_, err := NewUidMap(nil, false).Resolve("anything", ResolveOpts{RunAs: strPtr("__no_such_user_xyzzy__")})
 	assertErr(t, err, "no such OS user")
 }
 
@@ -145,7 +147,7 @@ func TestResolveRunAsTakesPriorityOverTable(t *testing.T) {
 }
 
 func TestResolveColonGIDNonNumeric(t *testing.T) {
-	_, err := NewUidMap(nil, false).Resolve("anything", ResolveOpts{RunAs: "notanint:notanint"})
+	_, err := NewUidMap(nil, false).Resolve("anything", ResolveOpts{RunAs: strPtr("notanint:notanint")})
 	if err == nil {
 		t.Fatalf("expected error for non-numeric spec")
 	}
@@ -176,12 +178,12 @@ func TestFromUIDUnknownSynthetic(t *testing.T) {
 
 func TestResolveRejectsRootByDefault(t *testing.T) {
 	m := NewUidMap(nil, false)
-	assertErr(t, mustResolveErr(m, "anything", ResolveOpts{RunAs: "0:0"}), "privileged")
+	assertErr(t, mustResolveErr(m, "anything", ResolveOpts{RunAs: strPtr("0:0")}), "privileged")
 	assertErr(t, mustResolveErr(m, "anything", ResolveOpts{RunAsUID: intPtr(0)}), "privileged")
 }
 
 func TestResolvePermitsRootWhenAllowed(t *testing.T) {
-	r, err := NewUidMap(nil, true).Resolve("anything", ResolveOpts{RunAs: "0:0"})
+	r, err := NewUidMap(nil, true).Resolve("anything", ResolveOpts{RunAs: strPtr("0:0")})
 	if err != nil || r.UID != 0 || r.GID != 0 {
 		t.Fatalf("got %+v err=%v", r, err)
 	}

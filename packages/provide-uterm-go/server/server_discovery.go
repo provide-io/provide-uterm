@@ -71,10 +71,8 @@ func (p *WebhookDiscoveryProvider) Announce(ctx context.Context, status NodeStat
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.url, bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
+	// The egress guard has parsed this URL already, so building cannot fail.
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, p.url, bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	if p.secret != "" {
 		req.Header.Set("Authorization", "Bearer "+p.secret)

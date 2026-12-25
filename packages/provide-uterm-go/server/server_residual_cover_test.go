@@ -313,7 +313,7 @@ func TestPamRelayCallsFailBeforeSending(t *testing.T) {
 	bad := NewPamIntegration(serverconfig.PamConfig{Mode: "notify", RelayURL: strptr("http://127.0.0.1:1/\x7f"), RelayToken: strptr("t")},
 		newFakeRegistry(), nil, log2)
 	bad.forwardToRelay(context.Background(), map[string]any{"event": "open"})
-	if !log2.has("pam_relay_forward_failed") {
+	if !log2.has("pam_relay_forward_blocked") {
 		t.Fatal("malformed relay URL not logged on forward")
 	}
 	if tok, ep, err := bad.createRelayTunnel(context.Background(), "s1", "S1"); err == nil || tok != "" || ep != "" {

@@ -450,36 +450,9 @@ func TestSpawnProcessLogFailures(t *testing.T) {
 func TestStopProcessTreeEscalatesToKill(t *testing.T) {
 	m := testManager(t, nil)
 	proc := &fakeProc{pid: 4242, waitErrs: []error{errWaitTimeout}}
-	m.PM.stopProcessTree("agent_001", proc, 0, time.Millisecond)
+	m.PM.stopProcessTree("agent_001", proc, time.Millisecond)
 	if got := proc.sent(); len(got) != 2 || got[0] != syscall.SIGTERM || got[1] != syscall.SIGKILL {
 		t.Fatalf("signals = %v, want TERM then KILL", got)
-	}
-}
-
-// KillAgent with no process handle falls back to the recorded pid and kills
-// that process group outright.
-func TestKillAgentFallsBackToRecordedPID(t *testing.T) {
-	m := testManager(t, nil)
-	cmd := exec.Command("sleep", "30")
-	cmd.SysProcAttr = newSysProcAttr()
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	exited := make(chan error, 1)
-	go func() { exited <- cmd.Wait() }()
-	a := newAgentStatus("agent_001")
-	a.State = "running"
-	a.PID = intPtr(cmd.Process.Pid)
-	m.Agents["agent_001"] = a
-	m.PM.KillAgent("agent_001")
-	select {
-	case <-exited:
-	case <-time.After(5 * time.Second):
-		_ = cmd.Process.Kill()
-		t.Fatal("the recorded process group was not killed")
-	}
-	if m.agentState("agent_001") != "stopped" {
-		t.Fatalf("state = %q", m.agentState("agent_001"))
 	}
 }
 

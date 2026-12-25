@@ -20,10 +20,10 @@ func TestResolveRefusesIDsTheKernelCannotHold(t *testing.T) {
 			for name, opts := range map[string]ResolveOpts{
 				"run_as_uid":     {RunAsUID: intPtr(id)},
 				"run_as_gid":     {RunAsUID: intPtr(4242), RunAsGID: intPtr(id)},
-				"run_as":         {RunAs: strconv.Itoa(id)},
-				"run_as gid":     {RunAs: "4242:" + strconv.Itoa(id)},
+				"run_as":         {RunAs: strPtr(strconv.Itoa(id))},
+				"run_as gid":     {RunAs: strPtr("4242:" + strconv.Itoa(id))},
 				"table":          {},
-				"named user gid": {RunAs: "nobody", RunAsGID: intPtr(id)},
+				"named user gid": {RunAs: strPtr("nobody"), RunAsGID: intPtr(id)},
 			} {
 				if r, err := m.Resolve("alice", opts); err == nil || !IsUidMapError(err) {
 					t.Errorf("%s %d (allow_root %v) = %+v, %v; want a UidMapError", name, id, allowRoot, r, err)
@@ -48,7 +48,7 @@ func TestSpawnRefusesIDsTheKernelCannotHold(t *testing.T) {
 // An identity key of the wrong type must fail, not count as absent: absent
 // means the child runs as the server's user, or that PAM is not asked.
 func TestConnectorRefusesMistypedIdentity(t *testing.T) {
-	for _, key := range []string{"username", "password", "run_as"} {
+	for _, key := range []string{"username", "password"} {
 		for _, value := range []any{1000, float64(0), true, []any{"alice"}} {
 			_, err := NewPTYConnector("s", "d", map[string]any{"command": "/bin/sh", key: value})
 			assertErr(t, err, key+" must be a string")
@@ -56,6 +56,10 @@ func TestConnectorRefusesMistypedIdentity(t *testing.T) {
 		if _, err := NewPTYConnector("s", "d", map[string]any{"command": "/bin/sh", key: nil}); err != nil {
 			t.Errorf("null %s: %v", key, err)
 		}
+	}
+	for _, value := range []any{1000.5, math.NaN(), true, []any{"alice"}} {
+		_, err := NewPTYConnector("s", "d", map[string]any{"command": "/bin/sh", "run_as": value})
+		assertErr(t, err, "run_as must be a string or an integer")
 	}
 	for _, key := range []string{"run_as_uid", "run_as_gid"} {
 		for _, value := range []any{1000.5, math.NaN(), math.Inf(1), 1e300, "1000", true} {

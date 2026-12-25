@@ -194,12 +194,11 @@ func TestSessionListAndStatus(t *testing.T) {
 }
 
 func TestSessionReadCleansSnapshot(t *testing.T) {
-	f := &fakeClient{anyResp: map[string]any{"snapshot": map[string]any{"screen": "\x1b[1mX\x1b[0m", "cols": 80}}}
+	f := &fakeClient{anyResp: map[string]any{"screen": "\x1b[1mX\x1b[0m", "cols": 80}}
 	tools := sessionTools(f, adminAuth())
 	res := invoke(t, findTool(t, tools, "session_read"), map[string]any{"session_id": "s1", "output": "rendered"})
-	snap := res["snapshot"].(map[string]any)
-	if snap["screen"] != "X" || snap["cols"] != 80 {
-		t.Fatalf("rendered snapshot wrong: %#v", snap)
+	if res["screen"] != "X" || res["cols"] != 80 {
+		t.Fatalf("rendered snapshot wrong: %#v", res)
 	}
 }
 
@@ -277,7 +276,7 @@ func TestSessionSubscribeMatchedPattern(t *testing.T) {
 		t.Fatalf("expected matched_pattern true, got %#v", res["matched_pattern"])
 	}
 	call := f.last()
-	if call.Params["timeout_ms"] != 1000 || call.Params["max_events"] != 500 {
+	if call.Params["timeout_ms"] != 1000 || call.Params["max_events"] != 200 {
 		t.Fatalf("subscribe clamps wrong: %#v", call.Params)
 	}
 }

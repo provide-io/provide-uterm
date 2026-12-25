@@ -317,7 +317,7 @@ func TestResolveNamedAndNumericUsers(t *testing.T) {
 	if err != nil || r.GID != 4242 {
 		t.Fatalf("Resolve with gid override = %+v, %v", r, err)
 	}
-	r, err = m.Resolve("", ResolveOpts{RunAs: "4243"})
+	r, err = m.Resolve("", ResolveOpts{RunAs: strPtr("4243")})
 	if err != nil || r.UID != 4243 {
 		t.Fatalf("Resolve(run_as uid) = %+v, %v", r, err)
 	}

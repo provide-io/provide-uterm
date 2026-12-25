@@ -247,6 +247,7 @@ func NewTermHub(cfg TermHubConfig) *TermHub {
 		clock,
 	)
 	h.Approvals = NewInMemoryApprovalStore(clock)
+	h.Approvals.OnExpired = h.settleExpiredApproval
 	h.State = NewStateStore(StateStoreConfig{
 		Registry:           registry,
 		Lock:               lock,

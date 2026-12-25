@@ -55,7 +55,7 @@ type PTYConnector struct {
 	args        []string
 	username    string
 	password    string
-	runAs       string
+	runAs       *string
 	runAsUID    *int
 	runAsGID    *int
 	extraEnv    map[string]string
@@ -149,7 +149,7 @@ func NewPTYConnector(sessionID, displayName string, config map[string]any) (*PTY
 	if err != nil {
 		return nil, err
 	}
-	runAs, err := identityString(config, "run_as")
+	runAs, err := runAsSpec(config)
 	if err != nil {
 		return nil, err
 	}
@@ -202,15 +202,9 @@ func (c *PTYConnector) Start(ctx context.Context) error {
 		pamEnv = c.pam.Env()
 	}
 
-	var resolved *ResolvedUser
-	if c.username != "" || c.runAs != "" || c.runAsUID != nil {
-		r, err := c.uidMap.Resolve(c.username, ResolveOpts{
-			RunAs: c.runAs, RunAsUID: c.runAsUID, RunAsGID: c.runAsGID,
-		})
-		if err != nil {
-			return err
-		}
-		resolved = r
+	resolved, err := c.resolveUser()
+	if err != nil {
+		return err
 	}
 
 	var capturePath string
@@ -253,6 +247,15 @@ func (c *PTYConnector) Start(ctx context.Context) error {
 	}()
 	go c.readLoop(master)
 	return nil
+}
+
+// resolveUser returns who the child runs as, or nil when the config names
+// nobody and it runs as the server's own user.
+func (c *PTYConnector) resolveUser() (*ResolvedUser, error) {
+	if c.username == "" && c.runAs == nil && c.runAsUID == nil {
+		return nil, nil //nolint:nilnil // nil means "nobody was named"
+	}
+	return c.uidMap.Resolve(c.username, ResolveOpts{RunAs: c.runAs, RunAsUID: c.runAsUID, RunAsGID: c.runAsGID})
 }
 
 // buildEnv assembles the child environment. Port of the env-assembly block in

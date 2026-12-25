@@ -8,6 +8,7 @@ package pty
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -72,6 +73,24 @@ func identityString(config map[string]any, key string) (string, error) {
 		return "", fmt.Errorf("%s must be a string: %w", key, err)
 	}
 	return s, nil
+}
+
+// runAsSpec returns the account run_as names, or nil when absent or nil. A
+// number is a uid: 0 names root, not nobody. Like identityString, any other type
+// is an error rather than "absent".
+func runAsSpec(config map[string]any) (*string, error) {
+	if config["run_as"] == nil {
+		return nil, nil //nolint:nilnil // nil means "not provided"
+	}
+	if spec, ok := config["run_as"].(string); ok {
+		return &spec, nil
+	}
+	uid, err := coerceIntPtr(config, "run_as")
+	if err != nil {
+		return nil, fmt.Errorf("run_as must be a string or an integer, got %T", config["run_as"])
+	}
+	spec := strconv.Itoa(*uid)
+	return &spec, nil
 }
 
 // coerceStringList converts v (a []any or []string of strings) to []string.
