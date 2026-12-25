@@ -189,6 +189,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "embed_telnet"
+path = "fuzz_targets/embed_telnet.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "emulator_process"
 path = "fuzz_targets/emulator_process.rs"
 test = false
@@ -226,6 +233,27 @@ bench = false
 [[bin]]
 name = "frames_decode"
 path = "fuzz_targets/frames_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gateway_files"
+path = "fuzz_targets/gateway_files.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gateway_iac"
+path = "fuzz_targets/gateway_iac.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gateway_upstream"
+path = "fuzz_targets/gateway_upstream.rs"
 test = false
 doc = false
 bench = false
