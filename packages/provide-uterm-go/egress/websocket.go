@@ -17,10 +17,6 @@ import (
 	"time"
 )
 
-// webSocketTimeout bounds opening a WebSocket, from the name lookup to the end
-// of the handshake. Port of _CONNECT_TIMEOUT_S.
-const webSocketTimeout = 10 * time.Second
-
 // WebSocketClient returns the client to open the WebSocket at endpoint with, a
 // URL that another server named. It reaches the addresses that were checked, or
 // the guard's proxy, which it asks for a tunnel whether the WebSocket is one
@@ -41,7 +37,7 @@ func (g *Guard) WebSocketClient(ctx context.Context, endpoint string) (*http.Cli
 		dial = (&net.Dialer{}).DialContext
 	}
 	return &http.Client{
-		Timeout: webSocketTimeout,
+		Timeout: g.ConnectTimeout,
 		Transport: &http.Transport{
 			DisableKeepAlives: true,
 			TLSClientConfig:   g.TLS,
@@ -49,7 +45,7 @@ func (g *Guard) WebSocketClient(ctx context.Context, endpoint string) (*http.Cli
 				if route.viaProxy {
 					return g.tunnel(ctx, dial, network, hostPort)
 				}
-				share := webSocketTimeout / time.Duration(len(route.Addresses))
+				share := g.ConnectTimeout / time.Duration(len(route.Addresses))
 				return DialFirst(ctx, dial, network, hostPort, route.Addresses, share)
 			},
 		},
@@ -60,7 +56,7 @@ func (g *Guard) WebSocketClient(ctx context.Context, endpoint string) (*http.Cli
 // tunnel has g.Proxy connect to hostPort.
 func (g *Guard) tunnel(ctx context.Context, dial DialFunc, network, hostPort string) (net.Conn, error) {
 	addresses := g.proxyAddresses(ctx)
-	share := webSocketTimeout / time.Duration(max(len(addresses), 1))
+	share := g.ConnectTimeout / time.Duration(max(len(addresses), 1))
 	conn, err := DialFirst(ctx, dial, network, g.Proxy.Host, addresses, share)
 	if err != nil {
 		return nil, err
@@ -74,7 +70,7 @@ func (g *Guard) tunnel(ctx context.Context, dial DialFunc, network, hostPort str
 		conn = tls.Client(conn, config)
 	}
 	// Whoever waits for the connection gives up at the same time.
-	_ = conn.SetDeadline(time.Now().Add(webSocketTimeout))
+	_ = conn.SetDeadline(time.Now().Add(g.ConnectTimeout))
 	if err := g.askForTunnel(conn, hostPort); err != nil {
 		_ = conn.Close()
 		return nil, err

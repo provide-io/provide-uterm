@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // A tunnelDial is what one opened WebSocket reached.
@@ -135,6 +136,9 @@ func TestWebSocketClientFollowsNoRedirect(t *testing.T) {
 	client, err := NewGuard(nil, nil).WebSocketClient(t.Context(), "ws"+strings.TrimPrefix(server.URL, "http"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	if client.Timeout != 10*time.Second {
+		t.Errorf("a server has %s to answer", client.Timeout)
 	}
 	resp, err := client.Do(get(t.Context(), t, server.URL))
 	if err != nil {

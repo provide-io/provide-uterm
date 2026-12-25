@@ -40,6 +40,9 @@ type Guard struct {
 	// ResolveTimeout bounds one DNS resolution, so a slow or hostile resolver
 	// cannot hang whoever waits for it.
 	ResolveTimeout time.Duration
+	// ConnectTimeout bounds opening a WebSocket, from the name lookup to the end
+	// of the handshake.
+	ConnectTimeout time.Duration
 	// Proxy, when set, is what every request leaves through but one to this
 	// machine. See [ParseProxyURL].
 	Proxy *url.URL
@@ -70,6 +73,7 @@ func NewGuard(resolver Resolver, now func() float64) *Guard {
 	}
 	return &Guard{
 		ResolveTimeout: 5 * time.Second, // _EGRESS_RESOLVE_TIMEOUT_S
+		ConnectTimeout: 10 * time.Second, // _CONNECT_TIMEOUT_S
 		resolver:       resolver, now: now, cache: map[string]cacheEntry{},
 	}
 }
