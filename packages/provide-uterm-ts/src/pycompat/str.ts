@@ -204,13 +204,18 @@ export const PY_SPACE_CLASS = "[\\t-\\r\\x1c- \\x85\\xa0\\u1680\\u2000-\\u200a\\
 export const PY_SPACE = new RegExp(PY_SPACE_CLASS);
 const PY_STRIP = new RegExp(`^${PY_SPACE_CLASS}+`);
 
-/** `str.strip`, whose trailing half must not be a regex: `\s+$` is quadratic. */
-export function pyStrip(text: string): string {
+/** `str.rstrip`, which must not be a regex: `\s+$` is quadratic. */
+export function pyRstrip(text: string): string {
   let end = text.length;
   while (end > 0 && PY_SPACE.test(text[end - 1] as string)) {
     end -= 1;
   }
-  return text.slice(0, end).replace(PY_STRIP, "");
+  return text.slice(0, end);
+}
+
+/** `str.strip`. */
+export function pyStrip(text: string): string {
+  return pyRstrip(text).replace(PY_STRIP, "");
 }
 
 /** Where `str.splitlines` ends a line. */

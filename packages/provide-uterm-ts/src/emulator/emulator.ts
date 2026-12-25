@@ -17,6 +17,7 @@
  */
 
 import { createHash } from "node:crypto";
+import { pyRstrip } from "../pycompat/index.ts";
 import { renderCellRows, screenStateSuffix } from "../render/index.ts";
 import { decodeCp437 } from "../screen/index.ts";
 import { Screen, Stream } from "../vt/index.ts";
@@ -145,10 +146,11 @@ export class TerminalEmulator {
     const { x, y } = this.#screen.cursor;
     const lines = this.#screen.display;
     for (let row = lines.length - 1; row >= 0; row -= 1) {
-      const line = (lines[row] as string).replace(/\s+$/, "");
+      const line = pyRstrip(lines[row] as string);
       if (line !== "") {
         if (y === row) {
-          return x >= line.length - 2;
+          // Counted in characters: an astral one is two UTF-16 units.
+          return x >= [...line].length - 2;
         }
         return y > row;
       }
@@ -179,7 +181,7 @@ export class TerminalEmulator {
         // spaces and colons and so stops at a newline. A blank screen
         // therefore reports true, because the row separators survive the
         // second strip but not the first.
-        has_trailing_space: trimEnd(screenText, " \t\n\r\v\f") !== trimEnd(screenText, " :"),
+        has_trailing_space: pyRstrip(screenText) !== trimEnd(screenText, " :"),
         raw_tail: this.#rawTail,
       };
       this.#dirty = false;

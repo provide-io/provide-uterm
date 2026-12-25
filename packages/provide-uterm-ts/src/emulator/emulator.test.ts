@@ -172,6 +172,13 @@ describe("TerminalEmulator.getSnapshot", () => {
     expect(drive(20, 5, [""]).getSnapshot().has_trailing_space).toBe(true);
   });
 
+  it("takes a no-break space for whitespace, as str.rstrip does", () => {
+    // 0xFF is one in CP437.
+    const nbsp = "\xff";
+    expect(drive(8, 1, [`abcdefg${nbsp}`]).getSnapshot().has_trailing_space).toBe(true);
+    expect(drive(8, 1, [`abc${nbsp.repeat(3)}\r\x1b[C`]).getSnapshot().cursor_at_end).toBe(true);
+  });
+
   it("treats a blank screen as having the cursor at the end", () => {
     expect(drive(20, 2, []).getSnapshot().cursor_at_end).toBe(true);
   });

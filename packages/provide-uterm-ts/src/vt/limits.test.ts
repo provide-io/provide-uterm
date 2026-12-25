@@ -8,8 +8,8 @@ import { Screen, Stream } from "./index.ts";
 
 /*
  * Terminal output is untrusted, so nothing it sends may grow state without
- * bound. pyte, the reference, has no such caps; the numbers are the Go port's
- * (packages/provide-uterm-go/vt/limits.go).
+ * bound. The caps are those of the Python module provide.uterm._vt_limits;
+ * emulator/ansi-emulator-fuzz.test.ts replays its recorded streams at them.
  */
 
 const MAX_SAVEPOINTS = 1024;
