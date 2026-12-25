@@ -185,9 +185,12 @@ func spellNonFinite(raw []byte) []byte {
 	})
 }
 
-// StringList reads a decoded JSON value that must be a list of strings, each kept
-// as it was written; ok=false when it is anything else, or absent.
+// StringList reads a value that must be a list of strings, decoded from JSON or
+// built here, each kept as it was written; ok=false when it is anything else.
 func StringList(value any) (list []string, ok bool) {
+	if list, ok = value.([]string); ok {
+		return list, true
+	}
 	items, ok := value.([]any)
 	if !ok {
 		return nil, false

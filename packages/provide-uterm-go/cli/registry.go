@@ -556,6 +556,10 @@ func definitionFromPayload(payload map[string]any) (serverconfig.SessionDefiniti
 	if cc == nil {
 		cc = map[string]any{}
 	}
+	tags, given := server.StringList(payload["tags"])
+	if !given {
+		tags = []string{}
+	}
 	def := serverconfig.SessionDefinition{
 		SessionID:       id,
 		DisplayName:     display,
@@ -563,7 +567,7 @@ func definitionFromPayload(payload map[string]any) (serverconfig.SessionDefiniti
 		ConnectorConfig: cc,
 		InputMode:       inputMode,
 		Visibility:      visibility,
-		Tags:            []string{},
+		Tags:            tags,
 		CreatedAt:       time.Now().UTC(),
 		// The model's defaults, which a kept capture session's file carries
 		// and its reader requires.
@@ -572,6 +576,9 @@ func definitionFromPayload(payload map[string]any) (serverconfig.SessionDefiniti
 	}
 	// Per-session override of recording.enabled_by_default; absent means
 	// "use the default", as the reference's recording_enabled: bool | None.
+	if owner, ok := payload["owner"].(string); ok {
+		def.Owner = &owner
+	}
 	if v, ok := payload["recording_enabled"].(bool); ok {
 		def.RecordingEnabled = &v
 	}

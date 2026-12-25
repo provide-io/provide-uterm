@@ -179,6 +179,26 @@ func TestRegistryCreateDefaults(t *testing.T) {
 	}
 }
 
+// Who made a session decides who may use it: a creator that was forgotten could
+// not read its own private one.
+func TestRegistryCreateKeepsOwnerAndTags(t *testing.T) {
+	r := newTestRegistry(t)
+	st, err := r.CreateSession(context.Background(), map[string]any{
+		"session_id": "mine", "owner": "alice", "visibility": "private", "tags": []any{"x", " y "},
+	})
+	if err != nil || st.Owner == nil || *st.Owner != "alice" || !slices.Equal(st.Tags, []string{"x", " y "}) {
+		t.Fatalf("%+v, %v", st, err)
+	}
+	def, _ := r.GetDefinition(context.Background(), "mine")
+	if def.Owner == nil || *def.Owner != "alice" {
+		t.Fatalf("definition %+v", def)
+	}
+	if st, err = r.CreateSession(context.Background(), map[string]any{"session_id": "ours"}); err != nil ||
+		st.Owner != nil || st.Tags == nil || len(st.Tags) != 0 {
+		t.Fatalf("%+v, %v", st, err)
+	}
+}
+
 func TestRegistryUpdate(t *testing.T) {
 	r := newTestRegistry(t)
 	ctx := context.Background()

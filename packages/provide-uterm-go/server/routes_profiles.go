@@ -232,6 +232,7 @@ func (s *Server) handleConnectProfile(w http.ResponseWriter, r *http.Request) {
 		"owner":             p.SubjectID,
 		"visibility":        "private",
 		"ephemeral":         true,
+		"tags":              profile.Tags,
 		"recording_enabled": profile.RecordingEnabled,
 	}
 	st, cerr := s.deps.Registry.CreateSession(r.Context(), payload)

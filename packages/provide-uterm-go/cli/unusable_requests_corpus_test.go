@@ -18,28 +18,11 @@ import (
 	"testing"
 )
 
-// TestUnusableRequestsCorpus replays security_requests_golden.json against the
-// whole server holding one stopped session, s1: a request no handler can use is
-// a 422 that says why, and it changes nothing.
-func TestUnusableRequestsCorpus(t *testing.T) {
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/security_requests_golden.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var corpus struct {
-		Rows []struct {
-			Name, Method, Path string
-			Body, Detail       *string
-			Status             int
-			Sessions           []string
-		} `json:"unusable"`
-	}
-	if err := json.Unmarshal(raw, &corpus); err != nil {
-		t.Fatal(err)
-	}
-	if len(corpus.Rows) == 0 {
-		t.Fatal("unusable has no rows")
-	}
+type doRequest func(method, target, body string) *httptest.ResponseRecorder
+
+// headerServer is the packaged server, and requests to it as the admin alice.
+func headerServer(t *testing.T) (*serverBundle, doRequest) {
+	t.Helper()
 	dir := t.TempDir()
 	path := filepath.Join(dir, "server.toml")
 	config := fmt.Sprintf(`
@@ -74,6 +57,32 @@ store_type = "null"
 		bundle.srv.Handler().ServeHTTP(rec, req)
 		return rec
 	}
+	return bundle, do
+}
+
+// TestUnusableRequestsCorpus replays security_requests_golden.json against the
+// whole server holding one stopped session, s1: a request no handler can use is
+// a 422 that says why, and it changes nothing.
+func TestUnusableRequestsCorpus(t *testing.T) {
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/security_requests_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		Rows []struct {
+			Name, Method, Path string
+			Body, Detail       *string
+			Status             int
+			Sessions           []string
+		} `json:"unusable"`
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil {
+		t.Fatal(err)
+	}
+	if len(corpus.Rows) == 0 {
+		t.Fatal("unusable has no rows")
+	}
+	bundle, do := headerServer(t)
 	for _, def := range bundle.registry.ListWithDefinitions(t.Context()) {
 		if err := bundle.registry.DeleteSession(t.Context(), def.Definition.SessionID); err != nil {
 			t.Fatal(err)
@@ -119,5 +128,19 @@ store_type = "null"
 		if len(sessions) == 0 {
 			seed()
 		}
+	}
+}
+
+// Who connects owns the session, and it carries the tags that were asked for.
+func TestQuickConnectKeepsOwnerAndTags(t *testing.T) {
+	_, do := headerServer(t)
+	rec := do("POST", "/api/connect", `{"connector_type": "shell", "tags": ["x", " y "]}`)
+	var answer struct {
+		Owner, Visibility string
+		Tags              []string
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &answer); err != nil || rec.Code != http.StatusOK ||
+		answer.Owner != "alice" || answer.Visibility != "private" || !reflect.DeepEqual(answer.Tags, []string{"x", "y"}) {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}
 }
