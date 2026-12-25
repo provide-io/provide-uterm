@@ -39,6 +39,7 @@ MANAGES: list[tuple[str, str, dict[str, Any]]] = [
     ("POST", "/webhooks", HOOK),
     ("GET", "/webhooks", {}),
     ("DELETE", "/webhooks/w1", {}),
+    ("POST", "/worker/s1/disconnect_worker", {}),
 ]
 
 
@@ -60,7 +61,8 @@ async def _tunnel() -> Edge:
 
 async def _ask(edge: Edge, route: tuple[str, str, dict[str, Any]], who: dict[str, str]) -> int:
     method, path, body = route
-    return (await edge.ask(f"/api/sessions/s1{path}", method=method, body=body, headers=who))[0]
+    path = path if path.startswith("/worker/") else f"/api/sessions/s1{path}"
+    return (await edge.ask(path, method=method, body=body, headers=who))[0]
 
 
 @pytest.mark.parametrize("who", NOBODY.values(), ids=NOBODY)

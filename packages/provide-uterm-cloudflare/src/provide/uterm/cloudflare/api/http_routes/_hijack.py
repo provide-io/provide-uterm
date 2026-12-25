@@ -247,8 +247,9 @@ async def route_hijack(
         return json_response({"ok": True, "input_mode": mode, "worker_id": runtime.worker_id})
 
     if path.endswith("/disconnect_worker") and method == "POST":
-        if await runtime.browser_role_for_request(request) != "admin":
-            return json_response({"error": "admin role required"}, status=403)
+        # Not for the holder of a control link: that is for the terminal.
+        if not await runtime.may_manage_session(request):
+            return json_response({"error": "owner or admin role required"}, status=403)
         async with runtime.input_delivery_guard():
             worker_ws = runtime.worker_ws
             runtime.worker_ws = None
