@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/deckmux"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
 // buildWorkerFrame checks a snapshot, analysis or status frame of a worker and
@@ -123,26 +124,13 @@ func asWhole(number float64) (int, bool) {
 	return int(number), number == math.Trunc(number) && math.Abs(number) < 1<<63
 }
 
-var (
-	intText   = regexp.MustCompile(`^([+-]?[0-9]+(?:_[0-9]+)*)(\.0+)?$`)
-	floatText = regexp.MustCompile(`^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$`)
-)
-
-// readInt reads an integer from a text, and says whether zeros followed a point.
-func readInt(text string) (number int, pointed, ok bool) {
-	parts := intText.FindStringSubmatch(strings.TrimSpace(text))
-	if parts == nil {
-		return 0, false, false
-	}
-	number, err := strconv.Atoi(strings.ReplaceAll(parts[1], "_", ""))
-	return number, parts[2] != "", err == nil
-}
+var floatText = regexp.MustCompile(`^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$`)
 
 // laxInt reads an integer as pydantic does by default: a whole number, a flag or
 // a text of either.
 func laxInt(value any) (int, bool) {
 	if text, isText := value.(string); isText {
-		number, _, ok := readInt(text)
+		number, _, ok := serverconfig.ReadInt(text)
 		return number, ok
 	}
 	if number, ok := frameNumber(value); ok {
@@ -156,7 +144,7 @@ func laxInt(value any) (int, bool) {
 func safeSize(value any, byDefault int) int {
 	size := 0
 	if text, isText := value.(string); isText {
-		if number, pointed, ok := readInt(text); ok && !pointed {
+		if number, pointed, ok := serverconfig.ReadInt(text); ok && !pointed {
 			size = number
 		}
 	} else if number, ok := frameNumber(value); ok {
