@@ -28,7 +28,7 @@
  *   message for either is an oracle for whether a guess was well-formed.
  */
 
-import { API_ROUTES, type RouteDef } from "../api-routes/index.ts";
+import { API_ROUTES } from "../api-routes/index.ts";
 import type { InputMode } from "../hub/index.ts";
 import {
   ANONYMOUS_SUBJECT,
@@ -42,7 +42,8 @@ import { type AuthorizableSession, canMutateSession, canReadSession, isAdmin } f
 import { healthReport, livenessReport, readinessReport } from "./health.ts";
 import { handleHijackRequest, INPUT_MODES, readJsonBody as readBody } from "./hijack-routes.ts";
 import { type RecordingAccess, recordingHandlers } from "./recording-routes.ts";
-import { bindApiRoutes, matchesShape, type RouteHandler } from "./route-binding.ts";
+import { bindApiRoutes, type RouteHandler } from "./route-binding.ts";
+import { routesAt, SERVED_ROUTES } from "./server-routes.ts";
 import type { SessionHub } from "./session-hub.ts";
 import { filterSessions, type SessionListQuery, type SessionRegistry } from "./session-registry.ts";
 import {
@@ -59,17 +60,6 @@ export const UNAUTHENTICATED_DETAIL = "authentication required";
 
 /** What a mode nobody defined is refused with. It names both permitted values. */
 export const INPUT_MODE_DETAIL = "input_mode must be 'open' or 'hijack'";
-
-/** The capabilities this server implements, as the shared table names them. */
-export const SERVED_CAPABILITIES: readonly string[] = [
-  "sessions.list",
-  "sessions.get",
-  "sessions.snapshot",
-  "sessions.set_mode",
-  "sessions.recording",
-  "sessions.recording_entries",
-  "sessions.recording_download",
-];
 
 /** How a session's connector is reached, when one is running. */
 export interface ConnectorAccess {
@@ -123,39 +113,20 @@ export interface ServerApp {
   ready: boolean;
 }
 
-/** One endpoint that is this runtime's own rather than the shared contract's. */
-interface OperationalRoute {
-  method: string;
-  path: string;
-  answer: (app: BuiltApp) => { status: number; body: unknown };
-}
-
 /** The parts of the app an operational handler reads. */
 interface BuiltApp {
   options: ServerAppOptions;
   ready: boolean;
 }
 
-/**
- * The probes, which carry no authentication.
- *
- * They are not in `api-routes` because they are not part of the shared
- * contract: the Worker has its own liveness story. They are still routed from
- * a table, so that a wrong method on one is a 405 rather than a 404 — the
- * difference between telling a client to fix its verb and sending it looking
- * for another endpoint.
- *
- * Every one of them is public, and there is no flag here saying so. The
- * reference has exactly one authenticated endpoint outside the shared
- * contract — `/api/security-posture`, which reports the deployment's own
- * relaxations and must never be anonymous — and this port does not serve it.
- * A flag for a case nothing takes would be a guard nothing runs.
- */
-const OPERATIONAL: readonly OperationalRoute[] = [
-  {
-    method: "GET",
-    path: "/api/health",
-    answer: (app) =>
+/** What a probe answers. */
+type Probe = (app: BuiltApp) => { status: number; body: unknown };
+
+/** The probes, which carry no authentication, by path. */
+const PROBES = new Map<string, Probe>([
+  [
+    "/api/health",
+    (app) =>
       healthReport({
         registryAttached: true,
         ready: app.ready,
@@ -165,10 +136,10 @@ const OPERATIONAL: readonly OperationalRoute[] = [
         controlPlaneBackend: app.options.controlPlaneBackend,
         now: (app.options.now ?? (() => Date.now() / 1000))(),
       }),
-  },
-  { method: "GET", path: "/healthz", answer: () => livenessReport() },
-  { method: "GET", path: "/readyz", answer: (app) => readinessReport(app.ready) },
-];
+  ],
+  ["/healthz", () => livenessReport()],
+  ["/readyz", (app) => readinessReport(app.ready)],
+]);
 
 /**
  * The viewer-revocation route, `POST /api/sessions/{session_id}/viewers/revoke`.
@@ -288,11 +259,6 @@ function revokedResponse(sessionId: string, revokedAt: number, subject?: string)
   });
 }
 
-/** The one answer both ways of failing to authenticate produce. */
-function unauthenticated(): Response {
-  return refusal(401, UNAUTHENTICATED_DETAIL);
-}
-
 /** An integer query parameter, or a refusal when it is outside its bounds. */
 function boundedInteger(raw: string | null, fallback: number, low: number, high: number): number | undefined {
   if (raw === null) {
@@ -384,11 +350,6 @@ export function parseListQuery(parameters: URLSearchParams): SessionListQuery | 
 export async function unservedCapability(): Promise<Response> {
   throw new Error("unregistered shared API capability invoked");
 }
-
-/** The shared routes this server binds, which is the read half of the family. */
-export const SERVED_ROUTES: readonly RouteDef[] = API_ROUTES.filter((route) =>
-  SERVED_CAPABILITIES.includes(route.capability),
-);
 
 /** Build the application. */
 export function createServerApp(options: ServerAppOptions): ServerApp {
@@ -527,25 +488,13 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
    * Revoke a session's share viewers, or one share subject of it when the
    * body names one: record the cutoff and report it.
    *
-   * The same gate as everything else here — method, credential, grammar,
-   * existence, privilege — and the privilege is `session.control.update`, so
+   * The same gate as everything else here — grammar, existence, privilege —
+   * and the privilege is `session.control.update`, so
    * the owner, a session-scoped admin or a global admin. The body is judged
    * after the gate, so a refused caller's body is never read. No socket can
    * be open to close, so `closed` is always zero.
    */
-  async function revokeViewers(
-    request: Request,
-    method: string,
-    sessionId: string,
-    principal: ServerPrincipal,
-    authenticated: boolean,
-  ): Promise<Response> {
-    if (method !== "POST") {
-      return refusal(405, "Method Not Allowed", { Allow: "POST" });
-    }
-    if (!authenticated) {
-      return unauthenticated();
-    }
+  async function revokeViewers(request: Request, sessionId: string, principal: ServerPrincipal): Promise<Response> {
     if (!SESSION_ID.test(sessionId)) {
       return refusal(422, "invalid route path parameters");
     }
@@ -611,19 +560,28 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     const path = url.pathname;
     const method = request.method.toUpperCase();
 
-    const onThisPath = OPERATIONAL.filter((route) => route.path === path);
-    if (onThisPath.length > 0) {
-      const route = onThisPath.find((one) => one.method === method);
-      if (route === undefined) {
-        const allowed = [...new Set(onThisPath.map((one) => one.method))].sort();
-        return refusal(405, "Method Not Allowed", { Allow: allowed.join(", ") });
-      }
-      const { status, body } = route.answer(app);
+    // Nothing that is not in the table is answered, whatever the handlers
+    // below would make of it, and nothing in it that is not public before
+    // the caller is known: neither whether a session exists nor the grammar
+    // of an id is for an anonymous caller to probe.
+    const here = routesAt(path);
+    if (here.length === 0) {
+      return refusal(404, "Not Found");
+    }
+    const route = here.find((one) => one.method === method);
+    if (route === undefined) {
+      const allowed = here.map((one) => one.method).sort();
+      return refusal(405, "Method Not Allowed", { Allow: allowed.join(", ") });
+    }
+    if (route.public === true) {
+      // Present, because nothing else is public.
+      const { status, body } = (PROBES.get(path) as Probe)(app);
       return Response.json(body, { status });
     }
-
     const principal = principalOf(request);
-    const authenticated = principal.subject_id !== ANONYMOUS_SUBJECT;
+    if (principal.subject_id === ANONYMOUS_SUBJECT) {
+      return refusal(401, UNAUTHENTICATED_DETAIL);
+    }
 
     // The lease routes are not part of the shared contract — they are the
     // hub's own — so they are matched here rather than through the table.
@@ -632,7 +590,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       hub: options.hub,
       registry: options.registry,
       principal,
-      authenticated,
+      authenticated: true,
       clientAddress,
       revocations,
     });
@@ -640,28 +598,20 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       return lease;
     }
 
-    const approval = await handleApprovalRequest(method, path, { hub: options.hub, principal, authenticated });
+    const approval = await handleApprovalRequest(method, path, {
+      hub: options.hub,
+      principal,
+      authenticated: true,
+    });
     if (approval !== undefined) {
       return approval;
     }
 
     const revoke = VIEWERS_REVOKE_PATH.exec(path);
     if (revoke !== null) {
-      return revokeViewers(request, method, revoke[1] as string, principal, authenticated);
+      return revokeViewers(request, revoke[1] as string, principal);
     }
 
-    // A request for a served route is one whose caller has to have
-    // authenticated. Matched by method and shape, so that a path nobody routes
-    // stays a 404 for everyone and a wrong verb a 405, as in the reference;
-    // that existence is never revealed to a caller who has not identified
-    // themselves; and that a path whose id fails the route's grammar is still
-    // that route's — the reference refuses an anonymous caller before it
-    // validates anything, so the grammar of an id is not something an
-    // anonymous caller can probe.
-    const served = SERVED_ROUTES.some((route) => route.method === method && matchesShape(path, route.template));
-    if (served && !authenticated) {
-      return unauthenticated();
-    }
     return bindApiRoutes(handlers(request, principal, url), SERVED_ROUTES).dispatch(method, path);
   }
 
