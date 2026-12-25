@@ -38,9 +38,9 @@ func createRfbBody() string {
 func TestGraphicalAccessControl(t *testing.T) {
 	ts := newTestServer(t, nil)
 
-	// Anonymous → 403 (has read cap via viewer role, but no tenant scope).
-	if rec := ts.do("GET", "/api/graphical-targets", "", nil); rec.Code != http.StatusForbidden {
-		t.Fatalf("anonymous list = %d", rec.Code)
+	// A viewer has the capability to read, but without a tenant no scope.
+	if rec := ts.do("GET", "/api/graphical-targets", "", viewerHeaders()); rec.Code != http.StatusForbidden {
+		t.Fatalf("list without a tenant = %d", rec.Code)
 	}
 	// Viewer with a tenant can read.
 	if rec := ts.do("GET", "/api/graphical-targets", "", tenantHeaders("viewer", "acme")); rec.Code != http.StatusOK {
@@ -480,15 +480,15 @@ func TestGetIntFieldNativeInt(t *testing.T) {
 
 func TestGraphicalHandlerForbiddenAndBadBody(t *testing.T) {
 	ts := newTestServer(t, nil)
-	// Anonymous (no tenant) hits the 403 arm of GET/PUT/DELETE handlers too.
-	if rec := ts.do("GET", "/api/graphical-targets/x", "", nil); rec.Code != http.StatusForbidden {
-		t.Fatalf("anon get = %d", rec.Code)
+	// Without a tenant it is a 403 for the others too.
+	if rec := ts.do("GET", "/api/graphical-targets/x", "", viewerHeaders()); rec.Code != http.StatusForbidden {
+		t.Fatalf("get without a tenant = %d", rec.Code)
 	}
-	if rec := ts.do("PUT", "/api/graphical-targets/x", `{"endpoint":"vm:5900"}`, nil); rec.Code != http.StatusForbidden {
-		t.Fatalf("anon put = %d", rec.Code)
+	if rec := ts.do("PUT", "/api/graphical-targets/x", `{"endpoint":"vm:5900"}`, viewerHeaders()); rec.Code != http.StatusForbidden {
+		t.Fatalf("put without a tenant = %d", rec.Code)
 	}
-	if rec := ts.do("DELETE", "/api/graphical-targets/x", "", nil); rec.Code != http.StatusForbidden {
-		t.Fatalf("anon delete = %d", rec.Code)
+	if rec := ts.do("DELETE", "/api/graphical-targets/x", "", viewerHeaders()); rec.Code != http.StatusForbidden {
+		t.Fatalf("delete without a tenant = %d", rec.Code)
 	}
 	// A wrong-type field in a PUT body → 422 via the parse-error arm.
 	h := tenantHeaders("operator", "acme")

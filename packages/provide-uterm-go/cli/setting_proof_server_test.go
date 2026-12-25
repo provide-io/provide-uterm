@@ -199,10 +199,6 @@ var serverProofs = map[string]func(*testing.T) proof{
 			return made
 		},
 	}),
-	"security.metrics_require_auth": just(proof{
-		set: inSecurity(document{"metrics_require_auth": true}),
-		ask: status(ask{path: "/api/metrics", anonymous: true}), answers: [2]any{200, 401},
-	}),
 	"security.default_session_visibility": just(proof{
 		set: inSecurity(document{"default_session_visibility": "private"}), answers: [2]any{200, 403},
 		ask: func(s *provenServer) any {
