@@ -86,7 +86,7 @@ An IPv6 address can carry an IPv4 one, so `64:ff9b::169.254.169.254` reaches the
 v4 metadata service on a NAT64 cluster. Every port must decode the mapped
 (`::ffff:0:0/96`), 6to4 (`2002::/16`), NAT64 (`64:ff9b::/96`) and deprecated
 IPv4-compatible forms before classifying, per
-`egress.Unwrap` (`server_egress.go`).
+`egress.Unwrap` (`egress/address.go`).
 
 Python is the exception and does **not** decode explicitly: CPython's classifiers
 already reject every such form carrying a private or metadata IPv4, pinned by the
