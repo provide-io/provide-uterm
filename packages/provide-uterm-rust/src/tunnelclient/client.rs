@@ -4,14 +4,12 @@
 //! The WebSocket tunnel client. Port of `provide.uterm.tunnel.client`.
 
 use std::fmt;
-use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt as _, StreamExt as _};
 use serde_json::{Map, Value};
-use tokio::net::TcpStream;
 use tokio::sync::{watch, Mutex};
 use tokio::time::{timeout, timeout_at, Instant};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
@@ -19,16 +17,15 @@ use tokio_tungstenite::tungstenite::http::{header::AUTHORIZATION, HeaderValue, U
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::protocol::{CloseFrame, WebSocketConfig};
 use tokio_tungstenite::tungstenite::{self, Message};
-use tokio_tungstenite::{
-    client_async_tls_with_config, connect_async_tls_with_config, Connector, MaybeTlsStream,
-    WebSocketStream,
-};
+use tokio_tungstenite::{client_async_tls_with_config, Connector, MaybeTlsStream, WebSocketStream};
 
 use super::control::{open_terminal_frame, resize_frame};
+use super::dial::{self, Stream};
 use super::protocol::{
     decode_frame, encode_control, encode_frame, Frame, ProtocolError, FLAG_DATA, FLAG_EOF,
 };
 use crate::defaults;
+use crate::serverauth::Route;
 
 /// The reference's reconnect delays in seconds; the last one repeats.
 pub const BACKOFF_SCHEDULE: [u64; 5] = [1, 2, 5, 10, 30];
@@ -71,6 +68,9 @@ pub enum ClientError {
     /// A text message holds a character outside latin-1.
     #[error("text frame is not latin-1")]
     NotLatin1,
+    /// The egress proxy did not let the connection through.
+    #[error("egress proxy: {0}")]
+    Proxy(String),
     /// A malformed frame.
     #[error(transparent)]
     Protocol(#[from] ProtocolError),
@@ -135,7 +135,7 @@ impl ClientOptions {
     }
 }
 
-type Ws = WebSocketStream<MaybeTlsStream<TcpStream>>;
+type Ws = WebSocketStream<MaybeTlsStream<Box<dyn Stream>>>;
 
 struct Reader {
     stream: SplitStream<Ws>,
@@ -148,9 +148,10 @@ pub struct Client {
     url: String,
     authorization: Option<HeaderValue>,
     secure: bool,
-    /// Where to connect, whatever the name in the URL resolves to.
-    addresses: Option<Vec<SocketAddr>>,
+    host: String,
     port: u16,
+    /// How to get there, whatever the host resolves to.
+    route: Option<Route>,
     options: ClientOptions,
     backoff: Vec<Duration>,
     writer: Mutex<Option<SplitSink<Ws, Message>>>,
@@ -199,9 +200,8 @@ impl Client {
             _ => return Err(ClientError::InvalidUrl),
         };
         let port = uri.port_u16().unwrap_or(if secure { 443 } else { 80 });
-        if uri.host().is_none_or(str::is_empty) {
-            return Err(ClientError::InvalidUrl);
-        }
+        let host = uri.host().filter(|host| !host.is_empty());
+        let host = host.ok_or(ClientError::InvalidUrl)?.to_owned();
         let authorization = if token.is_empty() {
             None
         } else {
@@ -214,8 +214,9 @@ impl Client {
             url: url.to_owned(),
             authorization,
             secure,
-            addresses: None,
+            host,
             port,
+            route: None,
             options: ClientOptions::default(),
             backoff: BACKOFF_SCHEDULE.map(Duration::from_secs).to_vec(),
             writer: Mutex::new(None),
@@ -225,13 +226,12 @@ impl Client {
         })
     }
 
-    /// Connects to these addresses, which were checked, instead of resolving
-    /// the name in the URL. The certificate is still checked for that name.
+    /// Connects along `route`, which was found for the same URL and checked,
+    /// instead of resolving the name in it. The certificate is still checked
+    /// for that name.
     #[must_use]
-    pub(crate) fn dialing(mut self, addresses: Vec<IpAddr>) -> Self {
-        let port = self.port;
-        let addresses = addresses.into_iter().map(|ip| SocketAddr::new(ip, port));
-        self.addresses = Some(addresses.collect());
+    pub(crate) fn along(mut self, route: Route) -> Self {
+        self.route = Some(route);
         self
     }
 
@@ -299,22 +299,17 @@ impl Client {
             .max_frame_size(Some(self.options.max_message_bytes));
         // Boxed: the TLS handshake state is large.
         let open = Box::pin(async {
-            let Some(addresses) = &self.addresses else {
-                return connect_async_tls_with_config(
-                    request,
-                    Some(config),
-                    false,
-                    Some(connector),
-                )
-                .await;
+            let stream = match &self.route {
+                Some(route) => dial::along(route).await?,
+                None => dial::straight(&self.host, self.port).await?,
             };
-            let stream = TcpStream::connect(addresses.as_slice()).await?;
-            client_async_tls_with_config(request, stream, Some(config), Some(connector)).await
+            client_async_tls_with_config(request, stream, Some(config), Some(connector))
+                .await
+                .map_err(|error| ClientError::Transport(Box::new(error)))
         });
         let (socket, _) = timeout(self.options.open_timeout, open)
             .await
-            .map_err(|_| ClientError::Timeout("connect"))?
-            .map_err(Box::new)?;
+            .map_err(|_| ClientError::Timeout("connect"))??;
         let (sink, stream) = socket.split();
         self.epoch.send_modify(|e| *e = e.wrapping_add(1));
         *self.writer.lock().await = Some(sink);
@@ -529,44 +524,5 @@ impl Client {
             }
         }
         Err(ClientError::NotConnected)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::Client;
-
-    /// The name is one no resolver knows; the server is still told of it.
-    #[tokio::test]
-    async fn a_checked_address_is_dialed_instead_of_the_name() {
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await;
-        let listener = listener.unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let host = format!("tunnel.invalid:{port}");
-        let client = Client::new(&format!("ws://{host}/t"), "").unwrap();
-        // The first refuses, as nothing listens there.
-        let client = client.dialing(vec!["::1".parse().unwrap(), "127.0.0.1".parse().unwrap()]);
-        let accepted = async {
-            let (stream, _) = listener.accept().await.unwrap();
-            let mut heard = [0; 1024];
-            stream.readable().await.unwrap();
-            let count = stream.peek(&mut heard).await.unwrap();
-            let request = String::from_utf8_lossy(&heard[..count]).into_owned();
-            let socket = tokio_tungstenite::accept_async(stream).await.unwrap();
-            (request, socket)
-        };
-        let (connected, (request, _socket)) = tokio::join!(client.connect(), accepted);
-        connected.unwrap();
-        assert!(client.connected());
-        assert!(request.contains(&format!("Host: {host}\r\n")), "{request}");
-    }
-
-    #[test]
-    fn the_port_is_that_of_the_url() {
-        for (url, port) in [("ws://t/", 80), ("wss://t/", 443), ("wss://t:8443/", 8443)] {
-            let client = Client::new(url, "").unwrap();
-            let client = client.dialing(vec!["127.0.0.1".parse().unwrap()]);
-            assert_eq!(client.addresses.unwrap()[0].port(), port, "{url}");
-        }
     }
 }

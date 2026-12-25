@@ -24,11 +24,11 @@ use provide_uterm::controlchannel::Chunk;
 use provide_uterm::hub::{BrowserConn, BrowserSocket, Role, SocketError, WorkerConn, WorkerSocket};
 use provide_uterm::server::{FrameReader, RegistryError, SessionRegistry as _};
 use provide_uterm::serverauth::{build_webhook_signature, verify_webhook_signature};
-use provide_uterm::serverconfig::{CaptureOwner, PamMode, Secret, UtermServerConfig};
+use provide_uterm::serverconfig::{CaptureOwner, EgressProxy, PamMode, Secret, UtermServerConfig};
 use serde_json::{json, Value};
 use server_support::{config, object, token, within, TestServer};
 use tempfile::TempDir;
-use tokio::io::AsyncWriteExt as _;
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, UnixStream};
 
 const EVENTS: &str = "/api/pam-events";
@@ -396,6 +396,69 @@ async fn relayed(change: impl FnOnce(&mut UtermServerConfig)) -> (TestServer, Ho
     })
     .await;
     (far, host)
+}
+
+/// A proxy whose only destination is `far`, by whatever name. It keeps what it
+/// was asked for, and whether it was told who asks.
+async fn proxy_to(far: &TestServer) -> (String, Arc<Mutex<Vec<String>>>) {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let far = far.base_url.strip_prefix("http://").unwrap().to_owned();
+    let noted = Arc::clone(&asked);
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let (far, noted) = (far.clone(), Arc::clone(&noted));
+            tokio::spawn(async move {
+                let mut head = Vec::new();
+                while !head.ends_with(b"\r\n\r\n") {
+                    head.push(stream.read_u8().await.unwrap());
+                }
+                let text = String::from_utf8(head.clone()).unwrap();
+                let line = text.lines().next().unwrap();
+                let lower = text.to_ascii_lowercase();
+                let named = lower.contains("proxy-authorization: basic dtpwqhc=\r\n");
+                noted.lock().unwrap().push(format!("{line} {named}"));
+                let mut far = tokio::net::TcpStream::connect(far).await.unwrap();
+                if text.starts_with("CONNECT ") {
+                    let ready = b"HTTP/1.1 200 Connection established\r\n\r\n";
+                    stream.write_all(ready).await.unwrap();
+                } else {
+                    // The server reads the absolute form as well.
+                    far.write_all(&head).await.unwrap();
+                }
+                let _ = tokio::io::copy_bidirectional(&mut stream, &mut far).await;
+            });
+        }
+    });
+    (address, asked)
+}
+
+/// Neither the events nor the terminal have another way out than the proxy: no
+/// address is known here for the far server's name.
+#[tokio::test]
+async fn a_login_is_relayed_through_the_egress_proxy() {
+    let mut there = config();
+    there.server.public_base_url = String::new();
+    let far = TestServer::start(there).await;
+    let (proxy, asked) = proxy_to(&far).await;
+    let host = Host::start(|config| {
+        config.pam.relay_url = Some("http://far.invalid".to_owned());
+        let relay = token("relay", "operator", json!({}));
+        config.pam.relay_token = Some(Secret::new(relay));
+        let proxy = EgressProxy::parse(&format!("http://u:p%40w@{proxy}"));
+        config.security.egress_proxy_url = Some(proxy.unwrap());
+    })
+    .await;
+    host.tell(login("open")).await;
+    let _ = watch(&far).await;
+    let asked = asked.lock().unwrap().clone();
+    let is_tunnel = |line: &&String| *line == "CONNECT far.invalid:80 HTTP/1.1 true";
+    assert_eq!(asked.iter().filter(is_tunnel).count(), 1, "{asked:?}");
+    assert!(
+        asked.iter().all(|line| line.ends_with(" true")),
+        "{asked:?}"
+    );
 }
 
 /// Watches the session as the far server shows it: its output, and the

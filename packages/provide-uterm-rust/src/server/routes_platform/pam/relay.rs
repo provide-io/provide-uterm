@@ -116,10 +116,9 @@ impl Bridge {
     ) -> Result<Self, BridgeError> {
         let (endpoint, token) = relay.tunnel(id, display_name).await?;
         // The answer names a server of its own.
-        // A tunnel is no webhook, and does not go through their proxy.
-        let route = state.egress.without_proxy().operator_route(&endpoint).await;
+        let route = state.egress.operator_route(&endpoint).await;
         let route = route.map_err(WebhookError::from)?;
-        let client = Client::new(&endpoint, &token)?.dialing(route.way.addresses);
+        let client = Client::new(&endpoint, &token)?.along(route);
         client.connect().await?;
         if let Err(error) = client.open_terminal(SIZE.0, SIZE.1).await {
             client.close().await;

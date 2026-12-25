@@ -87,6 +87,8 @@ pub use revocation::{
     SHARE_VIEWER_SUBJECT_REVOCATIONS_PER_SESSION_MAX,
 };
 pub use roles::{filter_known_roles, roles_from_value, Role, RoleError};
+#[cfg(all(test, not(mutation_slice)))]
+pub(crate) use route::Way;
 pub use route::{assert_webhook_target_allowed, Egress};
 pub(crate) use route::{NoRoute, Route};
 pub use security_headers::resolve_security_headers;

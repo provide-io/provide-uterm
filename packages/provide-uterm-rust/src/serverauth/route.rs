@@ -77,12 +77,6 @@ impl Egress {
         Self { resolver, proxy }
     }
 
-    /// The same for what does not go through a proxy.
-    #[cfg_attr(mutation_slice, allow(dead_code))]
-    pub(crate) fn without_proxy(&self) -> Self {
-        Self::direct(Arc::clone(&self.resolver))
-    }
-
     /// The way to `url`, which was read from `text`, if `is_allowed` holds for
     /// every address of its host. Finding them may take `limit`.
     pub(crate) async fn route(
