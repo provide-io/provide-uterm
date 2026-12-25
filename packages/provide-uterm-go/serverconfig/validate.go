@@ -459,7 +459,7 @@ func validatePam(p *PamConfig) error {
 		return fmt.Errorf("pam.capture_owner_hook_timeout_s must be between 0.1 and 5.0, got: %s", pyFloat(s))
 	}
 	if p.CaptureOwner == "hook" {
-		if p.CaptureOwnerHookURL == nil {
+		if p.CaptureOwnerHookURL == nil || *p.CaptureOwnerHookURL == "" {
 			return fmt.Errorf("pam.capture_owner_hook_url is required when pam.capture_owner is hook")
 		}
 		// A blank one signs for anybody, who could then name an owner.

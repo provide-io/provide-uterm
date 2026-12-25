@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"strings"
@@ -128,6 +129,60 @@ func TestRefusedHubRequestsAreEvents(t *testing.T) {
 		got.Timestamp = 0
 		if !reflect.DeepEqual(got, step.event) {
 			t.Errorf("%s: %+v, want %+v", step.path, got, step.event)
+		}
+	}
+}
+
+// TestDeniedTelemetryCorpus replays reports_golden.json: the event names who was
+// refused by the subject alone.
+func TestDeniedTelemetryCorpus(t *testing.T) {
+	var section struct {
+		Cases []struct {
+			Path   string
+			Status int
+			Event  struct {
+				EventType string `json:"event_type"`
+				WorkerID  string `json:"worker_id"`
+				Principal string
+				Role      *string
+				Metadata  map[string]any
+			}
+		}
+		Principal struct {
+			SubjectID string `json:"subject_id"`
+			Roles     []string
+		}
+	}
+	decodeCorpus(t, "reports", "denied_telemetry", &section)
+	if len(section.Cases) == 0 {
+		t.Fatal("no rows")
+	}
+	sink := &eventSink{}
+	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
+		deps.Hub = hub.NewTermHub(hub.TermHubConfig{TelemetrySink: sink, Clock: deps.Clock, Logger: deps.Logger})
+	})
+	ts.reg.add("private", "carol", "private")
+	caller := map[string]string{"X-Subject": section.Principal.SubjectID, "X-Role": section.Principal.Roles[0]}
+	for _, row := range section.Cases {
+		sink.events = nil
+		method, path := http.MethodPost, row.Path
+		if strings.HasSuffix(path, "/snapshot") {
+			method = http.MethodGet
+			path = strings.Replace(path, "/h1/", "/00000000-0000-4000-8000-000000000000/", 1) // the id of a lease
+		}
+		rec := ts.do(method, path, "{}", caller)
+		status := int(row.Event.Metadata["status"].(float64))
+		want := hub.TelemetryEvent{
+			EventType: row.Event.EventType, WorkerID: row.Event.WorkerID, Principal: &row.Event.Principal, Role: row.Event.Role,
+			Metadata: map[string]any{"status": status, "reason": row.Event.Metadata["reason"]},
+		}
+		if len(sink.events) != 1 || rec.Code != row.Status {
+			t.Errorf("%s: %d, %d events", path, rec.Code, len(sink.events))
+			continue
+		}
+		got := sink.events[0]
+		if got.Timestamp = 0; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: %+v, want %+v", path, got, want)
 		}
 	}
 }
