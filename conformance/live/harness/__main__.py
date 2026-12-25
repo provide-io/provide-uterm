@@ -4,9 +4,9 @@
 #
 """Run the live matrix.
 
-    python conformance/live/harness --list-drivers
-    python conformance/live/harness
-    python conformance/live/harness --scenario 002_session_authz --servers python
+    PYTHONPATH=conformance/live python conformance/live/harness --list-drivers
+    PYTHONPATH=conformance/live python conformance/live/harness
+    PYTHONPATH=conformance/live python conformance/live/harness --scenario 002_session_authz --servers python
 
 Exits non-zero when any cell failed or errored. A cell that reported an
 unsupported capability does not fail the run, but it is always printed: a

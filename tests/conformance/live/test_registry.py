@@ -5,7 +5,7 @@
 """Tests for which drivers exist and which are missing.
 
 The failure this guards against is an incomplete matrix reading like a
-complete one — four green cells and sixteen green cells print the same
+complete one — five green cells and twenty-five green cells print the same
 summary — so every gap has to come back named.
 """
 
@@ -56,11 +56,26 @@ class TestTheRealRegistry:
             "fanout.rest.strict",
         )
         assert specs["csharp"].client_capabilities == specs["go"].client_capabilities
+        assert specs["rust"].client_capabilities == specs["go"].client_capabilities
         assert specs["typescript"].client_capabilities == (
             "hijack.rest",
             "status.observed",
             "fanout.rest.strict",
         )
+
+    def test_rust_runs_in_both_roles_once_its_binary_is_built(self, tmp_path: Path) -> None:
+        # Never compiled inside a cell, so what is missing is the binary and
+        # the gap has to say which.
+        gaps = available(tmp_path, only=["rust"]).gaps
+        assert gaps == ("rust: not built (packages/provide-uterm-rust/target/release/uterm-live-driver missing)",)
+
+        binary = tmp_path / "packages/provide-uterm-rust/target/release/uterm-live-driver"
+        binary.parent.mkdir(parents=True)
+        binary.write_text("")
+        found = available(tmp_path, only=["rust"])
+        assert [spec.command for spec in found.servers] == [(str(binary),)]
+        assert [spec.language for spec in found.clients] == ["rust"]
+        assert found.gaps == ()
 
     def test_a_language_that_is_only_a_client_says_so_rather_than_vanishing(self, tmp_path: Path) -> None:
         # Written against a driver made up here rather than a real one: every

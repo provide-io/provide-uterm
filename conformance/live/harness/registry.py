@@ -6,8 +6,8 @@
 
 A language whose driver is missing is reported as missing, with the reason.
 The failure this guards against is an incomplete matrix that reads like a
-complete one: four green cells look the same as sixteen green cells in every
-summary line ever written, so the count and the gaps are always printed.
+complete one: five green cells look the same as twenty-five green cells in
+every summary line ever written, so the count and the gaps are always printed.
 """
 
 from __future__ import annotations
@@ -31,7 +31,11 @@ CLIENT: Final = "client"
 SERVER: Final = "server"
 
 #: The order languages are reported in: the reference first, then the ports.
-LANGUAGES: Final = ("python", "go", "csharp", "typescript")
+LANGUAGES: Final = ("python", "go", "csharp", "typescript", "rust")
+
+
+#: Where ``make -C packages/provide-uterm-rust build-binaries`` leaves the driver.
+_RUST_DRIVER: Final = "packages/provide-uterm-rust/target/release/uterm-live-driver"
 
 
 @dataclass(frozen=True)
@@ -117,6 +121,28 @@ def _csharp(root: Path) -> DriverSpec:
     )
 
 
+def _rust(root: Path) -> DriverSpec:
+    """The Rust driver, always a built binary.
+
+    There is no ``cargo run`` fallback: a first build of the crate takes
+    minutes, which no cell's handshake window has. Without the binary the
+    language is reported as not built; ``make build-binaries`` makes it.
+    """
+    return DriverSpec(
+        language="rust",
+        command=(str(root / _RUST_DRIVER),),
+        cwd=root,
+        client_capabilities=(
+            "hijack.rest",
+            "sessions.rest",
+            "http.raw",
+            "auth.dev_token",
+            "status.observed",
+            "fanout.rest.strict",
+        ),
+    )
+
+
 #: Every driver this repository knows about.
 REGISTRY: Final[tuple[Registration, ...]] = (
     Registration(
@@ -147,6 +173,13 @@ REGISTRY: Final[tuple[Registration, ...]] = (
         build=_typescript,
         needs_files=("packages/provide-uterm-ts/bin/uterm-conformance.mjs",),
         needs_tools=("node",),
+    ),
+    Registration(
+        language="rust",
+        roles=frozenset({CLIENT, SERVER}),
+        build=_rust,
+        needs_files=(_RUST_DRIVER,),
+        needs_tools=(),
     ),
 )
 

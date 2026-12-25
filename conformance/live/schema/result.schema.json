@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://provide.io/schemas/uterm-live-harness-result.json",
   "title": "Uterm live harness result",
-  "description": "What one driver observed running one scenario. A driver never states a verdict: the harness evaluates every expectation, so four languages cannot disagree about what an expectation means.",
+  "description": "What one driver observed running one scenario. A driver never states a verdict: the harness evaluates every expectation, so five languages cannot disagree about what an expectation means.",
   "type": "object",
   "required": ["scenario_id", "language", "role", "status", "steps"],
   "additionalProperties": false,
@@ -10,7 +10,7 @@
     "scenario_id": { "type": "string" },
     "language": {
       "type": "string",
-      "enum": ["python", "go", "csharp", "typescript"]
+      "enum": ["python", "go", "csharp", "typescript", "rust"]
     },
     "role": { "type": "string", "enum": ["client", "server"] },
     "status": {
