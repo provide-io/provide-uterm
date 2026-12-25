@@ -1,0 +1,89 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+using System.Net;
+using Provide.Uterm.Manager;
+
+namespace Provide.Uterm.Tests.Manager;
+
+/// <summary>Without a token the manager only starts where nobody else can reach it (Python <c>manager.auth.setup_auth</c>).</summary>
+public sealed class ManagerAuthStartupTests
+{
+    private const string Token = "UTERM_MANAGER_API_TOKEN";
+    private const string OptOut = "UTERM_MANAGER_ALLOW_UNAUTHENTICATED";
+
+    private static Func<string, string?> Env(params (string Name, string Value)[] set) =>
+        name => set.Where(one => one.Name == name).Select(one => one.Value).FirstOrDefault();
+
+    [Theory]
+    [InlineData("0.0.0.0", "'0.0.0.0'")]
+    [InlineData("0.0.0.1", "'0.0.0.1'")]
+    [InlineData("10.0.0.5", "'10.0.0.5'")]
+    [InlineData("example.com", "'example.com'")]
+    [InlineData("::", "'::'")]
+    [InlineData("127.0.0.2", "'127.0.0.2'")]
+    [InlineData("it's", "\"it's\"")]
+    [InlineData("+", "'+'")]
+    [InlineData("", "''")]
+    public async Task Where_others_can_reach_it_a_manager_without_a_token_does_not_start(string host, string quoted)
+    {
+        await using var server = new ManagerServer(new AgentManager(new ManagerConfig { Host = host, Port = FreePort(), AuthToken = "  " }))
+        {
+            Getenv = Env((Token, " \t"), (OptOut, "0")),
+        };
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => server.StartAsync());
+        Assert.Equal(
+            $"Manager API token is required when binding to a non-loopback host ({quoted}). Set the UTERM_MANAGER_API_TOKEN environment variable, bind to 127.0.0.1/localhost/::1, or set UTERM_MANAGER_ALLOW_UNAUTHENTICATED=1 to explicitly run unauthenticated.",
+            refused.Message);
+        Assert.Null(server.BaseAddress);
+    }
+
+    [Theory]
+    [InlineData("127.0.0.1", null, "loopback_bind")]
+    [InlineData(" LocalHost ", null, "loopback_bind")]
+    [InlineData("::1", "no", "loopback_bind")]
+    [InlineData("0.0.0.0", "1", "explicit_opt_out")]
+    [InlineData("10.0.0.5", " TRUE ", "explicit_opt_out")]
+    [InlineData("127.0.0.1", "yes", "explicit_opt_out")]
+    public void It_starts_without_one_where_only_this_machine_or_nobody_minds(string host, string? optOut, string reason)
+    {
+        var said = new List<string>();
+        var env = optOut is null ? Env() : Env((OptOut, optOut));
+        Assert.Null(ManagerAuth.TokenFor(new ManagerConfig { Host = host }, env, said.Add));
+        Assert.Equal([reason], said);
+    }
+
+    [Fact]
+    public void A_token_lets_it_start_anywhere()
+    {
+        var said = new List<string>();
+        Assert.Equal("sekrit", ManagerAuth.TokenFor(new ManagerConfig { Host = "0.0.0.0" }, Env((Token, " sekrit\n")), said.Add));
+        Assert.Equal("given", ManagerAuth.TokenFor(new ManagerConfig { Host = "0.0.0.0", AuthToken = " given " }, Env((Token, "sekrit")), said.Add));
+        Assert.Empty(said);
+    }
+
+    [Fact]
+    public async Task The_token_of_the_environment_is_asked_for()
+    {
+        await using var server = new ManagerServer(new AgentManager(new ManagerConfig { Port = FreePort() })) { Getenv = Env((Token, "sekrit")) };
+        await server.StartAsync();
+        using var http = new HttpClient { BaseAddress = new Uri(server.BaseAddress!) };
+        using var without = await http.GetAsync(new Uri("/swarm/status", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.Unauthorized, without.StatusCode);
+        http.DefaultRequestHeaders.Authorization = new("Bearer", "sekrit");
+        using var with = await http.GetAsync(new Uri("/swarm/status", UriKind.Relative));
+        Assert.Equal(HttpStatusCode.OK, with.StatusCode);
+    }
+
+    [Fact]
+    public async Task The_commands_say_why_and_fail()
+    {
+        string[] args = ["--host", "0.0.0.0", "--port", "0"];
+        var said = new StringWriter();
+        Assert.Equal(1, ManagerHost.Run(args, Env(), said));
+        Assert.Equal(1, await ManagerProgram.RunAsync(args, Env(), said));
+        Assert.All(said.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries), line => Assert.StartsWith("Manager API token is required", line, StringComparison.Ordinal));
+    }
+}
