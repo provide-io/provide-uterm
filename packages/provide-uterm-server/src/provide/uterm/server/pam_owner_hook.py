@@ -124,7 +124,7 @@ def fingerprint_ssh_keys(ssh_auth_info: list[str] | None) -> list[SshKey]:
         key_type = match.group(1)
         blob_b64 = match.group(2)
         try:
-            blob = base64.b64decode(blob_b64, validate=True)
+            blob = base64.b64decode(blob_b64)
         except ValueError:
             continue
         # The blob starts with a 4-byte length prefix, then the key-type string.
