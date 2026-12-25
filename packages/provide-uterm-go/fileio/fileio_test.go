@@ -6,9 +6,11 @@
 package fileio
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"syscall"
 	"testing"
 	"time"
@@ -323,6 +325,51 @@ func TestLoadPaletteIntegerLiterals(t *testing.T) {
 		}
 		if got, err := LoadPalette(path); err == nil {
 			t.Errorf("entry %s = %v, want an error", literal, got)
+		}
+	}
+}
+
+// TestLoadPaletteCorpus replays the shared palette corpus, recorded from Python
+// by packages/provide-uterm-ts/testdata/gen_fileio_golden.py. Each palette is
+// also used, because a value can load and still print wrongly.
+func TestLoadPaletteCorpus(t *testing.T) {
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/fileio_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		Palette []struct {
+			Name    string  `json:"name"`
+			Text    string  `json:"text"`
+			Palette []int   `json:"palette"`
+			Error   *string `json:"error"`
+			SGR     string  `json:"sgr"`
+		} `json:"palette"`
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil {
+		t.Fatal(err)
+	}
+	if len(corpus.Palette) == 0 {
+		t.Fatal("empty palette corpus")
+	}
+	path := filepath.Join(t.TempDir(), "pal.json")
+	for _, c := range corpus.Palette {
+		if err := os.WriteFile(path, []byte(c.Text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := LoadPalette(path)
+		if c.Error != nil {
+			if err == nil || err.Error() != *c.Error {
+				t.Errorf("%s: %v, %v; want error %q", c.Name, got, err, *c.Error)
+			}
+			continue
+		}
+		if err != nil || !slices.Equal(got, c.Palette) {
+			t.Errorf("%s: %v, %v; want %v", c.Name, got, err, c.Palette)
+			continue
+		}
+		if sgr := ansi.UpgradeTo256("\x1b[30m\x1b[31m", got); sgr != c.SGR {
+			t.Errorf("%s: sgr = %q, want %q", c.Name, sgr, c.SGR)
 		}
 	}
 }
