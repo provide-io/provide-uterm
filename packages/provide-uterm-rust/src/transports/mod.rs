@@ -18,8 +18,10 @@
 
 mod close;
 mod error;
+mod known_hosts;
 mod net;
 mod options;
+mod ssh;
 mod telnet;
 mod telnet_negotiate;
 mod telnet_parse;
@@ -34,11 +36,13 @@ pub use close::{
     TransportClosedError, WsCloseFrame,
 };
 pub use error::{BoxError, RetryPhase, TransportError};
+pub use known_hosts::KnownHosts;
 pub use options::{
     ConnectOptions, SshKeyAuth, SshOptions, TextEncoding, WsOptions, DEFAULT_COLS,
     DEFAULT_CONNECT_TIMEOUT, DEFAULT_MAX_MESSAGE_BYTES, DEFAULT_ROWS, DEFAULT_TERM,
     DEFAULT_WRITE_TIMEOUT, MAX_MESSAGE_BYTES_LIMIT, MAX_TIMEOUT,
 };
+pub use ssh::SshTransport;
 pub use telnet::{TelnetTransport, MAX_RX_BUF_BYTES, MAX_TX_BACKLOG_BYTES};
 pub use telnet_negotiate::TelnetNegotiator;
 pub use telnet_parse::{
