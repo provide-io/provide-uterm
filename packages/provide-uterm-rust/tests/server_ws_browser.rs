@@ -446,14 +446,19 @@ async fn commands_to_a_group() {
     admin
         .send(json!({"type": "fanout_send", "group_id": "nope", "data": "x"}))
         .await;
-    admin
-        .send(json!({"type": "fanout_send", "group_id": id, "data": 7}))
-        .await;
     let heard = admin.heard().await;
-    assert!(!has(&heard, "fanout_result"));
-    assert!(heard
-        .iter()
-        .any(|f| f.get("message") == Some(&json!("invalid fanout_send"))));
+    assert!(!has(&heard, "fanout_result") && !has(&heard, "error"));
+    for (group, data, wrong) in [
+        (json!(id), json!(7), "data"),
+        (json!(id), json!(null), "data"),
+        (json!([id]), json!("x"), "group_id"),
+        (json!({}), json!([]), "group_id"),
+    ] {
+        admin
+            .send(json!({"type": "fanout_send", "group_id": group, "data": data}))
+            .await;
+        assert_eq!(admin.error().await, format!("{wrong} must be a string"));
+    }
     admin.send(send).await;
     for worker in &mut workers {
         assert_eq!(worker.until("term").await["data"], "uptime\r");
