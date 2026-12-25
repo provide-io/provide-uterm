@@ -17,7 +17,9 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+
 	ptel "github.com/provide-io/provide-telemetry/go"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
 // WebSocketTransport is a WebSocket client implementing ConnectionTransport,
@@ -79,30 +81,6 @@ func closeFromWSFrames(rcvd, sent *wsCloseFrame, rcvdThenSent bool, detail strin
 	return TransportClose{Initiator: CloseUnknown, Detail: detail}
 }
 
-const urlMask = "***"
-
-// DisplayURL returns an endpoint as viewers and logs may see it. The user info,
-// query and fragment are where an endpoint's credentials live, so each is
-// masked when present; scheme, host, port and path stay readable.
-func DisplayURL(raw string) string {
-	parsed, err := url.Parse(raw)
-	if err != nil {
-		return urlMask
-	}
-	shown := parsed.Scheme + "://"
-	if parsed.User != nil {
-		shown += urlMask + "@"
-	}
-	shown += parsed.Host + parsed.EscapedPath()
-	if parsed.RawQuery != "" {
-		shown += "?" + urlMask
-	}
-	if parsed.Fragment != "" {
-		shown += "#" + urlMask
-	}
-	return shown
-}
-
 // closeFromWSReadError maps the error that ended readLoop. coder/websocket
 // reports a received close frame as a CloseError and answers it itself, so a
 // received frame came first unless this side had already sent one.
@@ -142,14 +120,16 @@ func (t *WebSocketTransport) Connect(ctx context.Context, host string, port int,
 
 	dialCtx, cancel := context.WithTimeout(ctx, opts.Timeout)
 	defer cancel()
-	conn, _, err := websocket.Dial(dialCtx, target, &websocket.DialOptions{HTTPHeader: header})
+	conn, _, err := websocket.Dial(dialCtx, target, &websocket.DialOptions{
+		HTTPClient: httpClient(ctx), HTTPHeader: header,
+	})
 	if err != nil {
 		// A *url.Error repeats the URL it was given, credentials and all.
 		var urlErr *url.Error
 		if errors.As(err, &urlErr) {
 			err = urlErr.Err
 		}
-		return fmt.Errorf("failed to connect to %s: %w", DisplayURL(target), err)
+		return fmt.Errorf("failed to connect to %s: %w", egress.DisplayURL(target), err)
 	}
 	conn.SetReadLimit(-1) // terminal frames can be large; disable the 32 KiB cap.
 
@@ -168,7 +148,7 @@ func (t *WebSocketTransport) Connect(ctx context.Context, host string, port int,
 
 	go t.readLoop(baseCtx, conn, rxCh, closed, end)
 
-	logger.Debug("WebSocketTransport connected", "url", DisplayURL(target))
+	logger.Debug("WebSocketTransport connected", "url", egress.DisplayURL(target))
 	return nil
 }
 

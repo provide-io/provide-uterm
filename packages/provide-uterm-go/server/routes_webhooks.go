@@ -61,7 +61,17 @@ func (s *Server) handleRegisterWebhook(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	cfg, err := s.deps.Webhooks.Register(id, url, eventTypes, pattern, stringField(body, "secret"))
+	// The endpoint reads the session as whoever registers it may.
+	var filter *string
+	if pattern != "" {
+		filter = &pattern
+	}
+	view, err := s.deps.Hub.Router.EventView(r.Context(), id, &browserConn{principal: principalOf(r)}, filter)
+	if err != nil {
+		s.withholdEvents(w, id, err)
+		return
+	}
+	cfg, err := s.deps.Webhooks.Register(id, url, eventTypes, pattern, stringField(body, "secret"), view)
 	if err != nil {
 		detailError(w, http.StatusUnprocessableEntity, err.Error())
 		return

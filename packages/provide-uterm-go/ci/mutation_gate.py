@@ -89,10 +89,11 @@ PERIMETER: tuple[str | ScopedPackage, ...] = (
     "frames",
     "policy",  # StrictPolicyEngine — cross-language behavior contract
     "defaults",  # TerminalDefaults pure constants/helpers at 100% cover
+    "egress",  # the SSRF guard: address classifier, DNS cache, routed client
     "fileio",  # SecureOpenAppend modes + palette/ans pure helpers
     # `server` is ~9k LOC of HTTP routing / WS / PTY-adjacent integration code
     # needing live sockets — not perimeter material wholesale — but these three
-    # files are the SSRF egress classifier + the webhook manager (registry,
+    # files are the connector and session-webhook egress rules + the webhook manager (registry,
     # delivery loop, retry ladder, HMAC signing, tunnel-share guard): pure
     # classification/business logic, already unit-tested with injected
     # resolver/clock/HTTP-client seams, no real network needed.

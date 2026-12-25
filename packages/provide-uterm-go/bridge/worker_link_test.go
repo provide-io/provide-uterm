@@ -6,8 +6,10 @@
 package bridge
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -429,5 +431,20 @@ func TestAttachSessionRepaintsOnResize(t *testing.T) {
 	b.mu.Unlock()
 	if latest != nil {
 		t.Fatalf("a resize note is not a screen; latest snapshot = %v", latest)
+	}
+}
+
+func TestTheBridgeLogsItsURLWithoutTheCredentials(t *testing.T) {
+	for _, target := range []string{"http://user:hunter2@127.0.0.1:1", "http://127.0.0.1:hunter2"} { // pragma: allowlist secret
+		var logs bytes.Buffer
+		b := New(Config{Worker: &mockWorker{}, WorkerID: "bot1", ManagerURL: target, Logger: slog.New(slog.NewTextHandler(&logs, nil))})
+		b.setRunning(true)
+		b.reconnectBackoff = []time.Duration{time.Hour}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		b.run(ctx)
+		cancel()
+		if !strings.Contains(logs.String(), "term_bridge_disconnected") || strings.Contains(logs.String(), "hunter2") {
+			t.Errorf("%s: %s", target, logs.String())
+		}
 	}
 }

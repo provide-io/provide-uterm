@@ -246,6 +246,11 @@ public sealed partial class UtermServer : IAsyncDisposable
                 return DetailError(422, "invalid session_id: " + (SessionIdError(id) ?? "unsafe characters"));
             }
 
+            if (SessionFieldRefusal(body) is { } badField)
+            {
+                return badField;
+            }
+
             // A live id is the live session's: creating over it would hand its
             // recording (and the session) to a new owner. As the reference: 409.
             if (_deps.Registry.TryGetDefinition(id, out _))
@@ -282,6 +287,7 @@ public sealed partial class UtermServer : IAsyncDisposable
                 ConnectorType = Str(body, "connector_type", "shell"),
                 Visibility = Str(body, "visibility", _deps.Config.Security.DefaultSessionVisibility),
                 Owner = owner,
+                Tags = body.TryGetValue("tags", out var tags) ? StringList(tags) : [],
             };
             _deps.Registry.Upsert(def);
         }

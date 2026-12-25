@@ -11,8 +11,8 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
-	"os"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pty"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
@@ -45,8 +46,7 @@ import (
 type PamIntegration struct {
 	cfg      serverconfig.PamConfig
 	registry SessionRegistry
-	egress   *EgressGuard
-	client   *http.Client
+	client   *egress.WebhookClient
 	logger   loggerLike
 
 	// bridges tracks the live PamTunnelBridge per session id so onClose can stop
@@ -74,6 +74,9 @@ type loggerLike interface {
 	Warn(msg string, args ...any)
 }
 
+// pamRelayTimeout bounds one exchange with the relay.
+const pamRelayTimeout = 5 * time.Second
+
 var pamTTYSlugRe = regexp.MustCompile(`[^a-zA-Z0-9]+`)
 
 // pamLoginKey is what a login's open and close have in common: the user and
@@ -84,15 +87,14 @@ type pamLoginKey struct {
 }
 
 // NewPamIntegration builds the integration. A nil egress guard uses a default.
-func NewPamIntegration(cfg serverconfig.PamConfig, registry SessionRegistry, egress *EgressGuard, logger loggerLike) *PamIntegration {
-	if egress == nil {
-		egress = NewEgressGuard(nil, nil)
+func NewPamIntegration(cfg serverconfig.PamConfig, registry SessionRegistry, guard *EgressGuard, logger loggerLike) *PamIntegration {
+	if guard == nil {
+		guard = NewEgressGuard(nil, nil)
 	}
 	return &PamIntegration{
 		cfg:       cfg,
 		registry:  registry,
-		egress:    egress,
-		client:    &http.Client{Timeout: 5 * time.Second},
+		client:    guard.WebhookClient(pamRelayTimeout),
 		logger:    logger,
 		bridges:   map[string]*PamTunnelBridge{},
 		instances: map[pamLoginKey]pamLoginEntry{},
@@ -113,6 +115,9 @@ func (p *PamIntegration) Run(ctx context.Context) error {
 	listener, err := pty.NewPamNotifyListener(*p.cfg.NotifySocket, uids)
 	if err != nil {
 		return err
+	}
+	if p.cfg.CaptureOwner == "hook" {
+		p.logger.Warn("pam_capture_owner_hook_unsupported")
 	}
 	if err := listener.Start(ctx, p.handle); err != nil {
 		return err
@@ -217,7 +222,7 @@ func (p *PamIntegration) createCaptureSession(ctx context.Context, ev pty.PamEve
 	if !p.captureSocketConfined(ev.CaptureSocket) {
 		return
 	}
-	p.safeCreate(ctx, map[string]any{
+	payload := map[string]any{
 		"session_id":       sessionID,
 		"display_name":     ev.Username + " (" + ttyOrPam(ev.TTY) + ") [live]",
 		"connector_type":   "pty_capture",
@@ -232,7 +237,13 @@ func (p *PamIntegration) createCaptureSession(ctx context.Context, ev pty.PamEve
 		"ephemeral":  false,
 		"tags":       []any{"pam", "capture", ev.Username},
 		"visibility": "operator",
-	})
+	}
+	// Who logged in owns the session, unless the operator says otherwise. A
+	// session without an owner waits for an admin to give it one.
+	if p.cfg.CaptureOwner == "pam_user" {
+		payload["owner"] = ev.Username
+	}
+	p.safeCreate(ctx, payload)
 }
 
 // filepathAbs / filepathRel are filepath.Abs / filepath.Rel, swappable in
@@ -294,62 +305,53 @@ func (p *PamIntegration) safeCreate(ctx context.Context, payload map[string]any)
 	p.logger.Info("pam_session_created", "session_id", sessionID)
 }
 
-// forwardToRelay POSTs a PAM event to the relay /api/pam-events, egress-guarding
-// the URL first. Best-effort — never raises. Port of _forward_to_relay.
+// forwardToRelay POSTs a PAM event to the relay /api/pam-events. Best-effort —
+// never raises. Port of _forward_to_relay.
 func (p *PamIntegration) forwardToRelay(ctx context.Context, event map[string]any) {
-	relayURL := *p.cfg.RelayURL
-	url := strings.TrimRight(relayURL, "/") + "/api/pam-events"
-	// SSRF guard: refuse to POST (which carries the relay bearer token) to a
-	// metadata IP or rebound internal host. A block is logged and skipped.
-	if err := p.egress.AssertWebhookTargetAllowed(ctx, relayURL); err != nil {
-		p.logger.Warn("pam_relay_forward_blocked", "url", url, "error", err)
-		return
-	}
+	url := strings.TrimRight(*p.cfg.RelayURL, "/") + "/api/pam-events"
 	body, err := json.Marshal(event)
 	if err != nil {
-		p.logger.Warn("pam_relay_forward_failed", "url", url, "error", err)
+		p.logger.Warn("pam_relay_forward_failed", "url", egress.DisplayURL(url), "error", egress.ErrorText(err))
 		return
 	}
-	// The egress guard has parsed this URL already, so building cannot fail.
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		p.logger.Warn("pam_relay_forward_failed", "url", egress.DisplayURL(url), "error", egress.ErrorText(err))
+		return
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+*p.cfg.RelayToken)
 	resp, err := p.client.Do(req)
+	// The request carries the relay's bearer token, so a relay at a metadata
+	// address or a rebound name gets none.
+	var refused *EgressBlockedError
+	if errors.As(err, &refused) {
+		p.logger.Warn("pam_relay_forward_blocked", "url", egress.DisplayURL(url), "error", err)
+		return
+	}
 	if err != nil {
-		p.logger.Warn("pam_relay_forward_failed", "url", url, "error", err)
+		p.logger.Warn("pam_relay_forward_failed", "url", egress.DisplayURL(url), "error", egress.ErrorText(err))
 		return
 	}
 	_ = resp.Body.Close()
 }
 
-// procStartTicks returns when pid started, in clock ticks since boot (field 22
-// of /proc/<pid>/stat), or false when /proc will not say. The command name
-// before it is in parentheses and may itself hold spaces and parentheses;
-// every field after the LAST ")" is fixed, which puts the start time at offset
-// 19 there. Port of _process_start_ticks.
-func procStartTicks(pid int) (int64, bool) {
-	if pid <= 0 {
-		return 0, false
-	}
-	raw, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
-	if err != nil {
-		return 0, false
-	}
-	return statStartTicks(string(raw))
-}
+// procStat is pty.ProcStat, swappable in tests: not every host has /proc.
+var procStat = pty.ProcStat
 
-// statStartTicks parses the start time out of a /proc/<pid>/stat line, or
-// reports false for a line too short or malformed to hold one.
-func statStartTicks(text string) (int64, bool) {
-	fields := strings.Fields(text[strings.LastIndex(text, ")")+1:])
-	if len(fields) < 20 {
+// startTicksField is where the start time (field 22 of /proc/<pid>/stat) is
+// among the fields after the command name.
+const startTicksField = 19
+
+// procStartTicks returns when pid started, in clock ticks since boot, or false
+// when /proc will not say. Port of _process_start_ticks.
+func procStartTicks(pid int) (int64, bool) {
+	fields, ok := procStat(pid)
+	if !ok || len(fields) <= startTicksField {
 		return 0, false
 	}
-	ticks, err := strconv.ParseInt(fields[19], 10, 64)
-	if err != nil {
-		return 0, false
-	}
-	return ticks, true
+	ticks, err := strconv.ParseInt(fields[startTicksField], 10, 64)
+	return ticks, err == nil
 }
 
 // pamProcessStartTicks is procStartTicks, swappable in tests.

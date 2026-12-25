@@ -1058,18 +1058,12 @@
           "expected": {}
         },
         "go": {
-          "status": "unsupported_fail_closed",
-          "expected": {
-            "status_code": 501,
-            "error": "unsupported_fail_closed"
-          }
+          "status": "execute",
+          "expected": {}
         },
         "csharp": {
-          "status": "unsupported_fail_closed",
-          "expected": {
-            "status_code": 501,
-            "error": "unsupported_fail_closed"
-          }
+          "status": "execute",
+          "expected": {}
         },
         "rust": {
           "status": "execute",
@@ -1144,28 +1138,12 @@
           "expected": {}
         },
         "go": {
-          "status": "unsupported_fail_closed",
-          "expected": {
-            "status_code": 501,
-            "error": "unsupported_fail_closed",
-            "approval_required": false,
-            "approval_id": null,
-            "delivered_workers": [],
-            "observer_notifications": [],
-            "output": {}
-          }
+          "status": "execute",
+          "expected": {}
         },
         "csharp": {
-          "status": "unsupported_fail_closed",
-          "expected": {
-            "status_code": 501,
-            "error": "unsupported_fail_closed",
-            "approval_required": false,
-            "approval_id": null,
-            "delivered_workers": [],
-            "observer_notifications": [],
-            "output": {}
-          }
+          "status": "execute",
+          "expected": {}
         },
         "rust": {
           "status": "execute",

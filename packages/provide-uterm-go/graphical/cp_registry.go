@@ -275,7 +275,8 @@ func (r *ControlPlaneRegistry) Delete(scope Scope, targetID string) error {
 	}
 	if t, ok := r.static[targetID]; ok {
 		if !scope.Permits(t.TenantID) {
-			return newError(CodeForbidden, "graphical target tenant scope denied")
+			// Not "immutable": that would tell one tenant what another has.
+			return newError(CodeNotFound, "graphical target not found")
 		}
 		return newError(CodeImmutable, "static graphical target is immutable")
 	}

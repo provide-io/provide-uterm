@@ -61,31 +61,24 @@ public sealed class WorkerAdmissionIntegrationTests
     }
 
     [Fact]
-    public async Task UnknownBrowserSessionReturnsHttp404BeforeUpgrade()
+    public async Task ABrowserOnAWorkerNobodyRegisteredLeavesNothingBehind()
     {
         var fixture = await BootAtCapacityAsync();
         await using var server = fixture.Server;
         using var socket = new ClientWebSocket();
         socket.Options.SetRequestHeader("Authorization", "Bearer " + fixture.BrowserToken);
-        Exception? refusal = null;
-        try
-        {
-            await socket.ConnectAsync(
-                new Uri(fixture.WsBase + "/ws/browser/not-configured/term"),
-                CancellationToken.None);
-        }
-        catch (Exception ex)
-        {
-            refusal = ex;
-        }
-        finally
-        {
-            socket.Abort();
-        }
+        await socket.ConnectAsync(new Uri(fixture.WsBase + "/ws/browser/not-configured/term"), CancellationToken.None);
 
-        var error = Assert.IsType<WebSocketException>(refusal);
-        Assert.Contains("404", error.Message, StringComparison.Ordinal);
-        Assert.Null(fixture.Hub.Registry.Get("not-configured"));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var hello = await socket.ReceiveAsync(new byte[128], timeout.Token);
+        Assert.Equal(WebSocketMessageType.Text, hello.MessageType);
+        Assert.NotNull(fixture.Hub.Registry.Get("not-configured"));
+
+        socket.Abort();
+        while (fixture.Hub.Registry.Get("not-configured") is not null)
+        {
+            await Task.Delay(10, timeout.Token);
+        }
     }
 
     private static async Task<Fixture> BootAtCapacityAsync()

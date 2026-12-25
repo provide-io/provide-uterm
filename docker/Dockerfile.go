@@ -50,7 +50,10 @@ COPY packages/provide-uterm-go/ ./
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/uterm ./cmd/uterm
 
 # ---- runtime ---------------------------------------------------------------
-FROM scratch
+# CA certificates, /tmp, time zones and a non-root user: no libc, no shell, no
+# package manager. Outbound TLS verifies against those certificates, and a
+# capturing PTY session keeps its socket under /tmp.
+FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 
 COPY --from=build /out/uterm /uterm
 COPY --from=frontend-build \

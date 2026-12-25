@@ -19,6 +19,7 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
     public const int EncodingRaw = 0;
     public const int EncodingCopyRect = 1;
     public const byte SecurityNone = 1;
+    private const byte MessageSetColourMapEntries = 1;
     private const byte MessageBell = 2;
     private const byte MessageServerCutText = 3;
 
@@ -294,6 +295,16 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
                     continue;
                 }
 
+                if (typeBuf[0] == MessageSetColourMapEntries)
+                {
+                    // A byte of padding, the first colour, a count, and three 16-bit values for each.
+                    var map = new byte[5];
+                    await ReadExactAsync(stream, map, ct).ConfigureAwait(false);
+                    await ReadExactAsync(stream, new byte[BinaryPrimitives.ReadUInt16BigEndian(map.AsSpan(3)) * 6], ct)
+                        .ConfigureAwait(false);
+                    continue;
+                }
+
                 if (typeBuf[0] == MessageServerCutText)
                 {
                     // Three bytes of padding, a length, and that much text.
@@ -333,9 +344,9 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
                     var w = BinaryPrimitives.ReadUInt16BigEndian(rh.AsSpan(4, 2));
                     var h = BinaryPrimitives.ReadUInt16BigEndian(rh.AsSpan(6, 2));
                     var enc = BinaryPrimitives.ReadInt32BigEndian(rh.AsSpan(8, 4));
-                    if (w > MaxDimension || h > MaxDimension)
+                    if (w > 0 && h > 0 && (x + w > Width || y + h > Height))
                     {
-                        throw new InvalidOperationException("RFB rect dimensions too large");
+                        throw new InvalidOperationException($"RFB rect out of bounds: {x},{y} {w}x{h}");
                     }
 
                     if (enc == EncodingRaw)
@@ -353,6 +364,11 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
                     {
                         var src = new byte[4];
                         await ReadExactAsync(stream, src, ct).ConfigureAwait(false);
+                        if (w == 0 || h == 0)
+                        {
+                            continue; // A copy of nothing still names a source, and any will do.
+                        }
+
                         lock (_lock)
                         {
                             _tracker?.CopyRect(

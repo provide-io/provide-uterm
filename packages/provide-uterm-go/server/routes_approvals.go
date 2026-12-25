@@ -80,6 +80,9 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if s.fanoutDecided(w, r, requestID, true) {
+		return
+	}
 	resolved, err := s.deps.Hub.ResolveApproval(r.Context(), requestID, true, nil, resolverPrincipal(r))
 	if err != nil {
 		s.logger.Debug("resolve_approval_failed", "request_id", requestID, "error", err)
@@ -98,6 +101,9 @@ func (s *Server) handleReject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if s.fanoutDecided(w, r, requestID, false) {
+		return
+	}
 	var reason *string
 	if v := r.URL.Query().Get("reason"); v != "" {
 		reason = &v
@@ -111,6 +117,37 @@ func (s *Server) handleReject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"status": "rejected"})
+}
+
+// fanoutDecided decides the held fan-out command requestID and answers r, or
+// returns false when requestID holds no such command.
+func (s *Server) fanoutDecided(w http.ResponseWriter, r *http.Request, requestID string, approve bool) bool {
+	request := s.deps.Hub.Approvals.Get(requestID)
+	if request == nil || !request.IsFanout {
+		return false
+	}
+	resolution := s.fanout.Resolve(r.Context(), request, approve)
+	if !resolution.Resolved {
+		s.deps.Hub.Approvals.NotifyExpired()
+		detailError(w, http.StatusBadRequest, "Approval request is not pending")
+		return true
+	}
+	s.logger.Info("approval_resolved",
+		"request_id", requestID, "worker_id", request.WorkerID, "approved", approve,
+		"delivered", resolution.Delivered, "detail", resolution.Detail, "resolver", principalOf(r).SubjectID)
+	if !resolution.Delivered {
+		detailError(w, http.StatusConflict, "Approval delivery refused: "+resolution.Detail)
+		return true
+	}
+	answer := map[string]any{"status": "rejected"}
+	if approve {
+		answer["status"] = "approved"
+	}
+	if resolution.Detail != "" {
+		answer["detail"] = resolution.Detail
+	}
+	writeJSON(w, http.StatusOK, answer)
+	return true
 }
 
 // resolverPrincipal adapts the request principal to a hub.Principal for the

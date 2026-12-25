@@ -19,6 +19,8 @@ import (
 	"time"
 
 	ptel "github.com/provide-io/provide-telemetry/go"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
 // DefaultTimeout is the per-request timeout used when none is configured, in
@@ -104,7 +106,11 @@ func NewHijackClient(baseURL string, opts ...Option) *HijackClient {
 		opt(c)
 	}
 	if c.httpClient == nil {
-		c.httpClient = &http.Client{}
+		// A redirect is an answer like any other, as httpx treats it: following
+		// one would send a hijack's keystrokes to whoever wrote the Location.
+		c.httpClient = &http.Client{
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}
 	}
 	return c
 }
@@ -228,14 +234,16 @@ func (c *HijackClient) buildURL(path string, params url.Values) (string, error) 
 }
 
 // transportError logs and wraps a transport-level failure, matching the
-// Python client's (False, {"error": str(exc)}) fallback.
+// Python client's (False, {"error": str(exc)}) fallback. No error repeats the URL, which may
+// hold a password.
 func (c *HijackClient) transportError(logger *slog.Logger, method, path string, err error) *APIError {
-	logger.Warn("HijackClient request failed", "method", method, "path", path, "error", err.Error())
+	said := egress.ErrorText(err)
+	logger.Warn("HijackClient request failed", "method", method, "path", path, "error", said)
 	return &APIError{
 		StatusCode: 0,
 		Transport:  true,
-		Message:    err.Error(),
-		Body:       map[string]any{"error": err.Error()},
+		Message:    said,
+		Body:       map[string]any{"error": said},
 	}
 }
 

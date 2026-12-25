@@ -7,6 +7,7 @@ using System;
 using System.Net;
 using System.Threading;
 using System.Threading.Tasks;
+using Provide.Uterm.ServerConfig;
 
 namespace Provide.Uterm.Server;
 
@@ -49,6 +50,15 @@ public static class EgressGuard
     internal static Func<string, CancellationToken, Task<IPAddress[]>> ResolveHostAsync { get; set; } =
         Dns.GetHostAddressesAsync;
 
+    /// <summary>How long a name may take to resolve: the reference's <c>_EGRESS_RESOLVE_TIMEOUT_S</c>.</summary>
+    internal static readonly TimeSpan DefaultResolveTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>The bound in force; a test seam, like <see cref="ResolveHostAsync"/>.</summary>
+    internal static TimeSpan ResolveTimeout { get; set; } = DefaultResolveTimeout;
+
+    private static Task<IPAddress[]> ResolveAsync(string host, CancellationToken cancellationToken = default) =>
+        HardTimeout.RunAsync(ct => ResolveHostAsync(host, ct), ResolveTimeout, cancellationToken);
+
     /// <summary>
     /// Refuse a connector host that is, or resolves to, a blocked address.
     /// Returns the addresses that were checked: a caller that dials those rather
@@ -75,7 +85,7 @@ public static class EgressGuard
         IPAddress[] addrs;
         try
         {
-            addrs = await ResolveHostAsync(host, cancellationToken).ConfigureAwait(false);
+            addrs = await ResolveAsync(host, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -98,9 +108,10 @@ public static class EgressGuard
     /// <summary>
     /// Refuse a webhook the operator configured (a policy engine) unless its URL
     /// names a host that is safe to reach. Cloud metadata never is; an internal
-    /// host may be, since a policy engine is often one.
+    /// host may be, since a policy engine is often one. Returns the only route the
+    /// request may take, through <paramref name="proxy"/> if there is one.
     /// </summary>
-    internal static async Task AssertWebhookTargetAllowedAsync(string url)
+    internal static async Task<EgressRoute> AssertWebhookTargetAllowedAsync(string url, EgressProxy? proxy = null)
     {
         var host = Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.DnsSafeHost : "";
         if (host.Length == 0)
@@ -108,13 +119,22 @@ public static class EgressGuard
             throw new InvalidOperationException($"webhook target '{url}' has no host");
         }
 
+        if (proxy is not null)
+        {
+            var written = WrittenHost.Addresses(WrittenHost.Of(url));
+            return written is null || written.Any(IsMetadata)
+                ? throw new InvalidOperationException($"webhook host '{host}' is not allowed")
+                : written.Any(IsThisMachine)
+                    ? new EgressRoute(written)
+                    : await RouteToProxyAsync(proxy).ConfigureAwait(false);
+        }
+
         IPAddress[] addresses;
         try
         {
-            using var timeout = new CancellationTokenSource(WebhookEgressPolicy.DefaultResolveTimeout);
             addresses = IPAddress.TryParse(host, out var literal)
                 ? [literal]
-                : await ResolveHostAsync(host, timeout.Token).ConfigureAwait(false);
+                : await ResolveAsync(host).ConfigureAwait(false);
         }
         catch (Exception)
         {
@@ -126,10 +146,47 @@ public static class EgressGuard
             throw new InvalidOperationException($"webhook target '{url}' could not be resolved");
         }
 
-        if (addresses.Any(a => EgressAddressPolicy.IsMetadata(EgressAddressPolicy.PolicyAddress(a))))
+        if (addresses.Any(IsMetadata))
         {
             throw new InvalidOperationException($"webhook target '{url}' resolves to a blocked metadata address");
         }
+
+        return new EgressRoute(addresses);
+    }
+
+    /// <summary>
+    /// The route through <paramref name="proxy"/>. Without an address to use it leads
+    /// nowhere: that is an unreachable proxy, not a refused target, so it is left to
+    /// the connection to fail.
+    /// </summary>
+    internal static async Task<EgressRoute> RouteToProxyAsync(EgressProxy proxy)
+    {
+        IPAddress[] addresses;
+        try
+        {
+            addresses = IPAddress.TryParse(proxy.Url.DnsSafeHost, out var literal)
+                ? [literal]
+                : await ResolveAsync(proxy.Url.DnsSafeHost).ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            addresses = [];
+        }
+
+        return new EgressRoute(addresses.Any(IsMetadata) ? [] : addresses, ViaProxy: true);
+    }
+
+    private static bool IsMetadata(IPAddress address) =>
+        EgressAddressPolicy.IsMetadata(EgressAddressPolicy.PolicyAddress(address));
+
+    /// <summary>
+    /// Whether <paramref name="address"/> means this machine, which it would not to
+    /// a proxy. Connecting to the unspecified address reaches loopback.
+    /// </summary>
+    private static bool IsThisMachine(IPAddress address)
+    {
+        var ip = EgressAddressPolicy.PolicyAddress(address);
+        return EgressAddressPolicy.IsLoopback(ip) || ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any);
     }
 
     private static void CheckIp(IPAddress ip, string host, bool blockPrivate)

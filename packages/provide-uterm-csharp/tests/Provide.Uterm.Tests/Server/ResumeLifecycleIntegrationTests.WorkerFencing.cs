@@ -225,14 +225,8 @@ public sealed partial class ResumeLifecycleIntegrationTests
         Assert.True(await replacing);
         Assert.False(oldWorker.IsActive);
         Assert.Null(state.HijackPending);
-        var identityAwareSnapshot = typeof(ConnectionManager).GetMethod(
-            "UpdateLastSnapshot",
-            [typeof(string), typeof(IWorkerWs), typeof(Dictionary<string, object?>)]);
-        Assert.NotNull(identityAwareSnapshot);
-        var accepted = (bool)identityAwareSnapshot!.Invoke(
-            hub.Conn,
-            ["replace", oldWorker, new Dictionary<string, object?> { ["screen"] = "stale" }])!;
-        Assert.False(accepted);
+        Assert.Null(hub.Conn.CommitSnapshot(
+            "replace", oldWorker, new Dictionary<string, object?> { ["screen"] = "stale" }));
         Assert.Null(state.LastSnapshot);
         Assert.Equal(["pause", "resume"], oldWorker.Actions);
         Assert.Empty(replacement.Actions);

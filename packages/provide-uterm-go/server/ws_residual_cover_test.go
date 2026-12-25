@@ -109,21 +109,6 @@ func TestBrowserInputGatedForwardsAllowedInput(t *testing.T) {
 	}
 }
 
-func TestBrowserInputGatedParkFailureDropsInput(t *testing.T) {
-	ts, worker, browser, sink := gatedInputServer(t, fixedIDHoldGate{id: "dup"})
-	now := ts.srv.clock.Wall()
-	if !ts.hub.Approvals.Add(&hub.ApprovalRequest{ID: "dup", WorkerID: "w1", Status: hub.ApprovalPending, CreatedAt: now, ExpiresAt: now + 60}) {
-		t.Fatal("seed approval")
-	}
-	ts.srv.browserInputGated(context.Background(), "w1", browser, map[string]any{"type": "input", "data": "rm\n"})
-	if !sink.seen("park_for_approval_failed") {
-		t.Fatal("park failure not logged")
-	}
-	if ts.hub.IsBrowserParked(browser) || workerGot(worker, "rm\n") {
-		t.Fatal("failed park must neither park the browser nor deliver the input")
-	}
-}
-
 func stubHandshakeSend(t *testing.T, fn func(n int) error) *atomic.Int64 {
 	t.Helper()
 	var calls atomic.Int64
@@ -283,15 +268,17 @@ func TestBrowserFanoutSendAnonymousIsRefused(t *testing.T) {
 	expectErrorFrame(t, client, "admin role required")
 }
 
-func TestBrowserFanoutSendGovernanceUnsupported(t *testing.T) {
-	hook := "https://policy.example/hook"
-	ts := fanoutWSServer(t, func(cfg *serverconfig.UtermServerConfig) { cfg.Governance.PolicyWebhookURL = &hook })
-	if _, err := ts.srv.fanout.CreateGroup(&fanout.Group{GroupID: "g1", WorkerIDs: []string{"w1"}}, "admin1"); err != nil {
-		t.Fatal(err)
-	}
+func TestBrowserFanoutSendAsksThePolicyWebhook(t *testing.T) {
+	ts, worker, groupID := governedGroup(t, newPolicyEndpoint(t, `{"action":"hold"}`))
 	bc, client := wsPair(t, adminPrincipal())
-	ts.srv.browserFanoutSend(context.Background(), bc, map[string]any{"group_id": "g1", "data": "ls"})
-	expectErrorFrame(t, client, unsupportedFanoutGovernance)
+	ts.srv.browserFanoutSend(context.Background(), bc, map[string]any{"group_id": groupID, "data": "ls"})
+	frame := client.waitFrame(t, "fanout_result", 5*time.Second)
+	if frame["approval_required"] != true || frame["approval_id"] != frame["send_id"] || frame["error"] != nil {
+		t.Errorf("%v", frame)
+	}
+	if worker.typed(t) != "" {
+		t.Errorf("typed %q", worker.typed(t))
+	}
 }
 
 func TestBrowserFanoutSendControllerFailure(t *testing.T) {

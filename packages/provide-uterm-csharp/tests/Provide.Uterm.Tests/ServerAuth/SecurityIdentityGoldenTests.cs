@@ -8,6 +8,9 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
+using Provide.Uterm.Hub;
+using Provide.Uterm.Redaction;
+using Provide.Uterm.Server;
 using Provide.Uterm.ServerAuth;
 using Provide.Uterm.ServerConfig;
 
@@ -167,6 +170,120 @@ public sealed class SecurityIdentityGoldenTests
                 new SessionDefinition { SessionId = "s1" });
             Assert.Equal((Name(row), row.GetProperty("role").GetString()), (Name(row), role));
         }
+    }
+
+    /// <summary>
+    /// The gates of the reference this port has. It has no behavioral audit, so
+    /// the outcomes <c>behavioral</c> and <c>behavioral_fail_open</c> do not apply.
+    /// </summary>
+    [Fact]
+    public async Task A_governance_gate_acts_only_on_a_signed_answer()
+    {
+        var section = Golden.GetProperty("governance_answers");
+        var cases = section.GetProperty("cases").EnumerateArray().ToList();
+        Assert.Equal(7, cases.Count);
+        var context = new PolicyContext { WorkerId = "w" };
+        foreach (var row in cases)
+        {
+            using var http = new HttpClient(new SignedAnswer(row));
+            using var webhook = new OperatorWebhook("http://192.0.2.1/", row.GetProperty("secret").GetString(), 2, http)
+            {
+                Now = () => section.GetProperty("now").GetDouble(),
+            };
+            var outcome = row.GetProperty("outcome");
+            Assert.Equal(5, outcome.EnumerateObject().Count());
+            Assert.Equal(
+                (Name(row), outcome.GetProperty("input").GetString()),
+                (Name(row), (await new WebhookPolicyGate(webhook).InterceptInputAsync("ls", context)).Action));
+            Assert.Equal(
+                (Name(row), outcome.GetProperty("fanout").GetString()),
+                (Name(row), (await new WebhookFanoutPolicyGate(webhook).InterceptFanoutAsync("ls", context, "g")).Action));
+            var rules = await new WebhookOutputPolicyGate(webhook).GetRedactionRulesAsync(context);
+            var expected = outcome.GetProperty("output").ValueKind == JsonValueKind.String
+                ? RedactionDefaults.DefaultRules()
+                : outcome.GetProperty("output").EnumerateArray().Select(p => new RedactionRule(p.GetString()!));
+            Assert.Equal(expected, rules);
+        }
+    }
+
+    [Theory]
+    [InlineData("{\"action\":\"hold\",\"request_id\":\"r\",\"timeout_s\":5,\"reason\":\"why\"}", "hold r 5 why", "hold r 5 why")]
+    [InlineData("{\"action\":\"hold\",\"request_id\":null}", "hold  60 ", "hold  60 ")]
+    [InlineData("{\"allow\":true}", "allow  60 ", "deny  60 ")]
+    [InlineData("{\"allow\":1}", "deny  60 ", "deny  60 ")]
+    [InlineData("{\"action\":\"permit\",\"allow\":true}", "deny  60 ", "deny  60 ")]
+    [InlineData("{\"action\":1}", "deny  60 ", "deny  60 ")]
+    [InlineData("{\"action\":\"allow\",\"timeout_s\":\"soon\"}", "deny  60 ", "deny  60 ")]
+    [InlineData("{\"action\":\"allow\",\"reason\":3}", "deny  60 ", "deny  60 ")]
+    [InlineData("[\"action\"]", "deny  60 ", "deny  60 ")]
+    [InlineData("allow", "deny  60 ", "deny  60 ")]
+    public async Task A_governance_answer_is_taken_only_if_it_is_well_formed(string body, string input, string fanout)
+    {
+        using var http = new HttpClient(new Answer(body));
+        using var webhook = new OperatorWebhook("http://192.0.2.1/", httpClient: http);
+        var context = new PolicyContext { WorkerId = "w" };
+        static string Show(PolicyDecision d) => $"{d.Action} {d.RequestId} {d.TimeoutS} {d.Reason}";
+        Assert.Equal(input, Show(await new WebhookPolicyGate(webhook).InterceptInputAsync("ls", context)));
+        Assert.Equal(fanout, Show(await new WebhookFanoutPolicyGate(webhook).InterceptFanoutAsync("ls", context, null)));
+    }
+
+    [Theory]
+    [InlineData("{}", "")]
+    [InlineData("{\"rules\":[{\"pattern\":\"a\",\"replacement\":\"b\"},{\"pattern\":\"c\"}]}", "a>b c>[REDACTED]")]
+    [InlineData("{\"rules\":null}", null)]
+    [InlineData("{\"rules\":[\"a\"]}", null)]
+    [InlineData("{\"rules\":[{\"pattern\":1}]}", null)]
+    [InlineData("{\"rules\":[{\"pattern\":\"a\",\"replacement\":null}]}", null)]
+    public async Task Redaction_rules_nobody_can_read_leave_the_built_in_ones(string body, string? expected)
+    {
+        using var http = new HttpClient(new Answer(body));
+        using var webhook = new OperatorWebhook("http://192.0.2.1/", httpClient: http);
+        var rules = await new WebhookOutputPolicyGate(webhook).GetRedactionRulesAsync(new PolicyContext { WorkerId = "w" });
+        static string Show(IEnumerable<RedactionRule> all) => string.Join(' ', all.Select(r => $"{r.Pattern}>{r.Replacement}"));
+        Assert.Equal(expected ?? Show(RedactionDefaults.DefaultRules()), Show(rules));
+    }
+
+    private sealed class Listens(List<string> heard) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            heard.Add(await request.Content!.ReadAsStringAsync(ct));
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") };
+        }
+    }
+
+    [Fact]
+    public async Task What_the_policy_engine_is_asked_holds_no_secret()
+    {
+        const string key = "AKIAIOSFODNN7EXAMPLE"; // pragma: allowlist secret
+        var heard = new List<string>();
+        using var http = new HttpClient(new Listens(heard));
+        using var webhook = new OperatorWebhook("http://192.0.2.1/", httpClient: http);
+        var context = new PolicyContext
+        {
+            WorkerId = "w", ClientId = "alice", Role = "admin", Action = "input",
+            Metadata = new Dictionary<string, object?> { ["principal"] = new { subject_id = "alice" } },
+        };
+        await new WebhookPolicyGate(webhook).InterceptInputAsync("echo " + key, context);
+        await new WebhookFanoutPolicyGate(webhook).InterceptFanoutAsync("echo " + key, context, "g");
+        await new WebhookOutputPolicyGate(webhook).GetRedactionRulesAsync(context);
+        const string who = "{\"worker_id\":\"w\",\"client_id\":\"alice\",\"role\":\"admin\",\"metadata\":{\"principal\":{\"subject_id\":\"alice\"}},";
+        Assert.Equal(
+            [
+                who + "\"action\":\"input\",\"data\":\"echo [AWS_ACCESS_KEY_REDACTED]\"}",
+                who + "\"command\":\"echo [AWS_ACCESS_KEY_REDACTED]\",\"group_id\":\"g\"}",
+                who + "\"action\":\"get_redaction_rules\"}",
+            ],
+            heard);
+    }
+
+    [Fact]
+    public void A_configured_policy_engine_judges_input()
+    {
+        var cfg = UtermServerConfig.Default();
+        Assert.True(ServerFactory.CreateFromConfig(cfg).Server.HubForTests.IsNoOpPolicyGate);
+        cfg.Governance.PolicyWebhookUrl = "http://192.0.2.1/policy";
+        Assert.IsType<WebhookPolicyGate>(ServerFactory.CreateFromConfig(cfg).Server.HubForTests.PolicyGate);
     }
 
     [Fact]

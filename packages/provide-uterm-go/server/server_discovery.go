@@ -11,6 +11,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
 // NodeStatus is the discovery heartbeat payload. Port of discovery.NodeStatus.
@@ -40,8 +42,7 @@ func (NoOpDiscoveryProvider) Announce(context.Context, NodeStatus) error { retur
 type WebhookDiscoveryProvider struct {
 	url    string
 	secret string
-	client *http.Client
-	guard  *EgressGuard
+	client *egress.WebhookClient
 }
 
 // NewWebhookDiscoveryProvider builds a provider. A nil guard uses a default one;
@@ -56,23 +57,21 @@ func NewWebhookDiscoveryProvider(url, secret string, timeoutS float64, guard *Eg
 	return &WebhookDiscoveryProvider{
 		url:    url,
 		secret: secret,
-		client: &http.Client{Timeout: time.Duration(timeoutS * float64(time.Second))},
-		guard:  guard,
+		client: guard.WebhookClient(time.Duration(timeoutS * float64(time.Second))),
 	}
 }
 
-// Announce egress-guards the target then POSTs the status. Errors are returned
+// Announce POSTs the status, to an address the egress guard allows. Errors are returned
 // for observability but the heartbeat loop treats them as best-effort.
 func (p *WebhookDiscoveryProvider) Announce(ctx context.Context, status NodeStatus) error {
-	if err := p.guard.AssertWebhookTargetAllowed(ctx, p.url); err != nil {
-		return err
-	}
 	body, err := json.Marshal(status)
 	if err != nil {
 		return err
 	}
-	// The egress guard has parsed this URL already, so building cannot fail.
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, p.url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.url, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
 	req.Header.Set("Content-Type", "application/json")
 	if p.secret != "" {
 		req.Header.Set("Authorization", "Bearer "+p.secret)

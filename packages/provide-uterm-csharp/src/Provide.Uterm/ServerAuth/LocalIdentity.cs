@@ -5,9 +5,7 @@
 
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
-using System.Security.Cryptography;
 using System.Text.RegularExpressions;
-using System.Text;
 using System.Text.Json;
 using Microsoft.IdentityModel.Tokens;
 using Provide.Uterm.Screen;
@@ -25,6 +23,9 @@ public sealed class LocalIdentityProvider : IAuthenticator
     private static readonly Regex AdminSessionScopePattern = new(@"^[A-Za-z0-9_-]{1,128}\z", RegexOptions.Compiled);
     private readonly AuthConfig _auth;
     private readonly ApiKeyStore? _apiKeys;
+
+    /// <summary>The time a token is judged at (test hook).</summary>
+    internal Func<DateTime> UtcNow { get; init; } = () => DateTime.UtcNow;
 
     public LocalIdentityProvider(AuthConfig auth, ApiKeyStore? apiKeys = null)
     {
@@ -189,6 +190,8 @@ public sealed class LocalIdentityProvider : IAuthenticator
             throw new SecurityTokenException("jwt_public_key_pem or jwt_jwks_url must be configured in jwt mode");
         }
 
+        var now = UtcNow();
+        var skew = TimeSpan.FromSeconds(Math.Max(0, _auth.ClockSkewSeconds));
         var parameters = new TokenValidationParameters
         {
             ValidateIssuer = true,
@@ -196,10 +199,9 @@ public sealed class LocalIdentityProvider : IAuthenticator
             ValidateAudience = true,
             ValidAudience = _auth.JwtAudience,
             ValidateIssuerSigningKey = true,
-            ValidateLifetime = true,
-            ClockSkew = TimeSpan.FromSeconds(Math.Max(0, _auth.ClockSkewSeconds)),
+            LifetimeValidator = (from, until, _, _) => until is not null && until > now - skew && !(from > now + skew),
             ValidAlgorithms = _auth.JwtAlgorithms,
-            // JWKS first (production CF Access), else RSA public PEM, else HS* shared secret.
+            // JWKS first (production CF Access), else the public key, else the shared secret.
             IssuerSigningKeyResolver = (_, _, kid, _) => ResolveSigningKeys(kid),
         };
 
@@ -253,7 +255,7 @@ public sealed class LocalIdentityProvider : IAuthenticator
         {
             // An iat in the future (beyond the skew) would make a share token
             // immune to every viewer-revocation cutoff; PyJWT refuses it, so does this.
-            if (issued.IssuedAt > DateTime.UtcNow + parameters.ClockSkew)
+            if (issued.IssuedAt > now + skew)
             {
                 throw new SecurityTokenException("iat claim is in the future");
             }
@@ -295,45 +297,16 @@ public sealed class LocalIdentityProvider : IAuthenticator
     }
 
     /// <summary>
-    /// Resolve issuer signing keys: JWKS URL takes precedence, else PEM → RSA public key,
-    /// else non-PEM <see cref="AuthConfig.JwtPublicKeyPem"/> as HS* shared secret (DevIdp).
+    /// The key that verifies a token: the JWKS URL takes precedence over
+    /// <see cref="AuthConfig.JwtPublicKeyPem"/>, one of which
+    /// <see cref="PrincipalFromJwtToken"/> found to be configured.
     /// </summary>
-    private IEnumerable<SecurityKey> ResolveSigningKeys(string? kid)
-    {
-        if (!string.IsNullOrWhiteSpace(_auth.JwtJwksUrl))
-        {
-            return new SecurityKey[] { Jwks.ResolveKey(_auth.JwtJwksUrl, kid) };
-        }
-
-        // PrincipalFromJwtToken refused a config with neither, so without a
-        // JWKS URL the PEM/secret is present.
-        var material = _auth.JwtPublicKeyPem!;
-
-        if (LooksLikePem(material))
-        {
-            return new SecurityKey[] { CreateRsaKeyFromPem(material) };
-        }
-
-        return new SecurityKey[] { new SymmetricSecurityKey(Encoding.UTF8.GetBytes(material)) };
-    }
-
-    private static bool LooksLikePem(string material) =>
-        material.Contains("-----BEGIN ", StringComparison.Ordinal);
-
-    private static RsaSecurityKey CreateRsaKeyFromPem(string pem)
-    {
-        var rsa = RSA.Create();
-        try
-        {
-            rsa.ImportFromPem(pem);
-            return new RsaSecurityKey(rsa);
-        }
-        catch (Exception ex)
-        {
-            rsa.Dispose();
-            throw new SecurityTokenException("failed to parse jwt_public_key_pem as RSA public key", ex);
-        }
-    }
+    private SecurityKey[] ResolveSigningKeys(string? kid) =>
+    [
+        string.IsNullOrWhiteSpace(_auth.JwtJwksUrl)
+            ? JwtKeys.FromText(_auth.JwtPublicKeyPem!)
+            : Jwks.ResolveKey(_auth.JwtJwksUrl, kid),
+    ];
 
     /// <summary>
     /// Prefer claim roles when any known role is present. When the claim is empty or

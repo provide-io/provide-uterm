@@ -8,13 +8,9 @@
 // compares their output (divergence detection). Port of
 // provide.uterm.server.bridge.fanout.
 //
-// Deviation: the Python controller's fan-out policy gate (deny/hold/approval
-// path) and the approval-store pruning subscription are NOT ported here — this
-// port implements the standard-execution path (parallel + sequential broadcast,
-// output collection, divergence flagging) that the REST + browser-WS + MCP
-// surfaces exercise. Go's regexp is RE2 (linear time), so the Python ReDoS
-// pattern-safety scanner is unnecessary for error_pattern validation; a length
-// bound plus a compile check is retained.
+// Go's regexp is RE2 (linear time), so the Python ReDoS pattern-safety scanner is
+// unnecessary for error_pattern validation; a length bound plus a compile check
+// is retained.
 package fanout
 
 import (
@@ -81,6 +77,8 @@ type Controller struct {
 	hub          Hub
 	store        Store
 	authorizer   Authorizer
+	policy       PolicyGate
+	approvals    *hub.InMemoryApprovalStore
 	clock        hub.Clock
 	maxGroupSize int
 	newID        func() string
@@ -94,6 +92,11 @@ type Config struct {
 	// Authorizer resolves current session membership and access. It is mandatory
 	// for Send; nil controllers fail closed.
 	Authorizer Authorizer
+	// Policy judges each command before it is sent. nil allows every one.
+	Policy PolicyGate
+	// Approvals keeps the commands Policy holds. Without it a held command is
+	// refused.
+	Approvals *hub.InMemoryApprovalStore
 	// Clock supplies wall time for send_id timestamps. nil → real clock.
 	Clock hub.Clock
 	// MaxGroupSize bounds a group's worker count. 0 → 50.
@@ -123,6 +126,7 @@ func NewController(h Hub, cfg Config) *Controller {
 	}
 	return &Controller{
 		hub: h, store: store, authorizer: cfg.Authorizer, clock: clock,
+		policy: cfg.Policy, approvals: cfg.Approvals,
 		maxGroupSize: maxSize, newID: idGen, openCapture: OpenCapture,
 	}
 }
@@ -201,64 +205,107 @@ func (c *Controller) authorizedGroup(groupID, principal string) *Group {
 
 // -- Send --------------------------------------------------------------------
 
-// Send reauthorizes the global-admin principal against every current stored
-// member, dispatches only to allowed members, and reports all others failed.
-// quiesceMS / maxResponseMS <= 0 fall back to the group defaults.
+// Send puts data to the policy and, when that allows it, dispatches it to the
+// members principal may reach, reporting all others failed. A command the policy
+// holds comes back with an ApprovalID and is sent when [Controller.Resolve]
+// approves it. quiesceMS / maxResponseMS <= 0 fall back to the group defaults.
+// Port of send.
 func (c *Controller) Send(
 	ctx context.Context,
 	groupID, data string,
 	principal *serverauth.Principal,
 	quiesceMS, maxResponseMS int,
 ) (Result, error) {
-	empty := func() Result {
-		return Result{
-			GroupID: groupID, SendID: c.newID(), Command: data, SentAt: c.clock.Wall(),
-			Results: []SessionResult{}, DivergentSessions: []string{}, FailedSessions: []string{},
-		}
+	d, err := c.authorize(ctx, groupID, data, principal, quiesceMS, maxResponseMS)
+	if err != nil || d == nil {
+		return c.emptyResult(groupID, data), err
 	}
+	switch decision := c.ask(ctx, d); decision.Action {
+	case "allow":
+		return c.dispatch(ctx, d), nil
+	case "hold":
+		return c.hold(d), nil
+	default:
+		return c.refusedResult(groupID, data, refusal(decision)), nil
+	}
+}
+
+// dispatch is a command that principal may send now: to group, whose members are
+// the ones they may reach, and not to refused.
+type dispatch struct {
+	group                    Group
+	refused                  []string
+	command                  string
+	principal                *serverauth.Principal
+	quiesceMS, maxResponseMS int
+}
+
+// authorize checks principal against every current stored member, and returns nil
+// when they have no such group. Port of _authorized_dispatch_snapshot.
+func (c *Controller) authorize(
+	ctx context.Context, groupID, command string, principal *serverauth.Principal, quiesceMS, maxResponseMS int,
+) (*dispatch, error) {
 	if principal == nil || principal.SubjectID == "" || principal.SubjectID == "anonymous" {
-		return empty(), ErrPrincipalRequired
+		return nil, ErrPrincipalRequired
 	}
 	if c.authorizer == nil {
-		return empty(), ErrAuthorizerUnavailable
+		return nil, ErrAuthorizerUnavailable
 	}
 	if !c.authorizer.IsGlobalAdmin(principal) {
-		return empty(), ErrAdminRequired
+		return nil, ErrAdminRequired
 	}
 	group := c.authorizedGroup(groupID, principal.SubjectID)
 	if group == nil {
-		return empty(), nil
+		return nil, nil
 	}
-	allowed := make([]string, 0, len(group.WorkerIDs))
-	refused := make([]string, 0)
+	d := &dispatch{
+		group: *group, command: command, principal: principal,
+		quiesceMS: quiesceMS, maxResponseMS: maxResponseMS,
+	}
+	d.group.WorkerIDs = make([]string, 0, len(group.WorkerIDs))
 	for _, workerID := range group.WorkerIDs {
 		if c.authorizer.CanReadMember(ctx, principal, workerID) {
-			allowed = append(allowed, workerID)
+			d.group.WorkerIDs = append(d.group.WorkerIDs, workerID)
 		} else {
-			refused = append(refused, workerID)
+			d.refused = append(d.refused, workerID)
 		}
 	}
-	dispatchGroup := *group
-	dispatchGroup.WorkerIDs = append([]string(nil), allowed...)
-	qMS := quiesceMS
-	if qMS <= 0 {
-		qMS = group.QuiesceMS
+	return d, nil
+}
+
+// dispatch sends d and collects what its members answer.
+func (c *Controller) dispatch(ctx context.Context, d *dispatch) Result {
+	quiesceMS, maxResponseMS := d.quiesceMS, d.maxResponseMS
+	if quiesceMS <= 0 {
+		quiesceMS = d.group.QuiesceMS
 	}
-	mMS := maxResponseMS
-	if mMS <= 0 {
-		mMS = group.MaxResponseMS
+	if maxResponseMS <= 0 {
+		maxResponseMS = d.group.MaxResponseMS
 	}
-	var result Result
-	if group.Mode == "sequential" {
-		result = c.sendSequential(ctx, &dispatchGroup, data, qMS, mMS, principal.SubjectID)
-	} else {
-		result = c.sendParallel(ctx, &dispatchGroup, data, qMS, mMS, principal.SubjectID)
+	send := c.sendParallel
+	if d.group.Mode == "sequential" {
+		send = c.sendSequential
 	}
-	for _, wid := range refused {
-		result.Results = append(result.Results, SessionResult{WorkerID: wid, OK: false})
-		result.FailedSessions = append(result.FailedSessions, wid)
+	result := send(ctx, &d.group, d.command, quiesceMS, maxResponseMS, d.principal.SubjectID)
+	for _, workerID := range d.refused {
+		result.Results = append(result.Results, SessionResult{WorkerID: workerID, OK: false})
+		result.FailedSessions = append(result.FailedSessions, workerID)
 	}
-	return result, nil
+	return result
+}
+
+// emptyResult is a send that reached nobody.
+func (c *Controller) emptyResult(groupID, command string) Result {
+	return Result{
+		GroupID: groupID, SendID: c.newID(), Command: command, SentAt: c.clock.Wall(),
+		Results: []SessionResult{}, DivergentSessions: []string{}, FailedSessions: []string{},
+	}
+}
+
+func (c *Controller) refusedResult(groupID, command, reason string) Result {
+	result := c.emptyResult(groupID, command)
+	result.Error = reason
+	return result
 }
 
 // notifyObservers tells each target session's observers that this input is

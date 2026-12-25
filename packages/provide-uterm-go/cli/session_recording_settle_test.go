@@ -430,3 +430,54 @@ func TestAnUnreadCaptureSessionRecordsWhatItPainted(t *testing.T) {
 		}
 	}
 }
+
+// What happens to the recording or the session while a screen is built decides:
+// nothing is recorded once either is gone, and a store that stopped taking
+// writes is reported.
+func TestASettledScreenIsDroppedWhenTheSessionChangesUnderIt(t *testing.T) {
+	broken := func(rec *sessionRecorder) {
+		rec.writer.mu.Lock()
+		defer rec.writer.mu.Unlock()
+		rec.writer.err = errLogWrite
+	}
+	for name, row := range map[string]struct {
+		before, during func(*sessionRecorder)
+		frame          map[string]any
+		want           error
+	}{
+		"the session is gone":              {frame: nil},
+		"the recording ended":              {during: func(rec *sessionRecorder) { rec.AttemptEnded(nil) }, frame: snapshotFrame("late")},
+		"the store broke":                  {during: broken, frame: snapshotFrame("late"), want: errLogWrite},
+		"the store had broken long before": {before: broken, frame: snapshotFrame("late"), want: errLogWrite},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec, store := newTestRecorder(t, settledConfig())
+			clock := &settleClock{t: time.Unix(100, 0)}
+			rec.now = clock.now
+			rec.AttemptStarted()
+			output(t, rec)
+			clock.advance(settle)
+			if row.before != nil {
+				row.before(rec)
+			}
+			err := rec.RecordSettledScreen(func() map[string]any {
+				if row.during != nil {
+					row.during(rec)
+				}
+				return row.frame
+			})
+			if err != row.want {
+				t.Fatalf("RecordSettledScreen = %v, want %v", err, row.want)
+			}
+			if got := entries(t, store, "read"); len(got) != 0 {
+				t.Fatalf("recorded %v", got)
+			}
+		})
+	}
+}
+
+func settledConfig() serverconfig.RecordingConfig {
+	cfg := testRecordingConfig()
+	cfg.ScreenIntervalS = interval.Seconds()
+	return cfg
+}

@@ -10,16 +10,10 @@ import (
 	"fmt"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/session"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/termsession"
 )
-
-// maxEvents bounds the buffered raw-output ring. It mirrors the Python
-// connectors' screen-buffer cap intent: keep recent output without unbounded
-// growth from a chatty upstream.
-const maxEvents = 256
 
 // buildFunc constructs a fresh, unconnected TransportSession for a connector.
 // It is called on each Start so a stopped connector can be started again.
@@ -42,7 +36,6 @@ type transportConnector struct {
 	paused    bool
 	connected bool
 	rxBytes   int
-	events    []map[string]any
 }
 
 var _ Connector = (*transportConnector)(nil)
@@ -81,25 +74,13 @@ func (c *transportConnector) Start(ctx context.Context) error {
 	return nil
 }
 
-// onRaw buffers each raw wire chunk as a term event (the Python poll_messages
-// "term" message). It runs in the reader goroutine; TransportSession invokes it
-// with its own lock released, so locking c.mu here cannot invert lock order.
+// onRaw counts each raw wire chunk. It runs in the reader goroutine;
+// TransportSession invokes it with its own lock released, so locking c.mu here
+// cannot invert lock order. A resize note (termsession.WatchFunc) has no bytes.
 func (c *transportConnector) onRaw(_ map[string]any, raw []byte) {
-	if len(raw) == 0 {
-		// A resize note (termsession.WatchFunc): no output to buffer.
-		return
-	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.rxBytes += len(raw)
-	c.events = append(c.events, map[string]any{
-		"type": "term",
-		"data": string(raw),
-		"ts":   float64(time.Now().UnixNano()) / 1e9,
-	})
-	if len(c.events) > maxEvents {
-		c.events = c.events[len(c.events)-maxEvents:]
-	}
 }
 
 // Stop tears down the live session. Idempotent.
@@ -173,7 +154,6 @@ func (c *transportConnector) SetMode(mode string) error {
 func (c *transportConnector) Clear() error {
 	c.mu.Lock()
 	sess := c.sess
-	c.events = nil
 	c.mu.Unlock()
 	if sess != nil {
 		sess.Paint([]byte("\x1b[2J\x1b[H"))
@@ -208,15 +188,6 @@ func (c *transportConnector) Analysis() string {
 		fmt.Sprintf("connected: %t", c.IsConnected()),
 	}
 	return strings.Join(lines, "\n")
-}
-
-// Events returns a copy of the buffered raw-output events.
-func (c *transportConnector) Events() []map[string]any {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	out := make([]map[string]any, len(c.events))
-	copy(out, c.events)
-	return out
 }
 
 // Session exposes the live TransportSession, or nil when not connected.

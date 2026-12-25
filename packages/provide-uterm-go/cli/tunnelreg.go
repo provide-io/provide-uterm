@@ -15,6 +15,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
 // tunnelInfo is the parsed subset of the POST /api/tunnels response the share,
@@ -75,7 +77,7 @@ func createTunnel(ctx context.Context, server string, body map[string]any, token
 	payload, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
 	if err != nil {
-		return tunnelInfo{}, fmt.Errorf("cannot reach server: %w", err)
+		return tunnelInfo{}, fmt.Errorf("cannot reach server: %s", egress.ErrorText(err))
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", userAgent)
@@ -84,7 +86,7 @@ func createTunnel(ctx context.Context, server string, body map[string]any, token
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return tunnelInfo{}, fmt.Errorf("cannot reach server: %w", err)
+		return tunnelInfo{}, fmt.Errorf("cannot reach server: %s", egress.ErrorText(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(resp.Body)

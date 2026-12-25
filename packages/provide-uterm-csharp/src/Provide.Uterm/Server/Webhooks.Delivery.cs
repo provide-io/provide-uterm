@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-using System.Net;
 using System.Text.Json;
 using System.Threading.Channels;
 using Provide.Uterm.Hub;
@@ -15,7 +14,7 @@ namespace Provide.Uterm.Server;
 /// <remarks>
 /// Three states rather than a bool because the two refusals have opposite
 /// consequences for the webhook's future; see
-/// <see cref="WebhookManager.ClassifyDelivery"/>.
+/// <see cref="WebhookManager.ClassifyDeliveryAsync"/>.
 /// </remarks>
 internal enum DeliveryVerdict
 {
@@ -69,6 +68,12 @@ public sealed class WebhookDeliveryOptions
 
     /// <summary>Per-attempt timeout; defaults to <see cref="WebhookManager.DefaultAttemptTimeout"/>.</summary>
     public TimeSpan? AttemptTimeout { get; init; }
+
+    /// <summary>
+    /// How long a delivery waits for its resolver, before the first attempt.
+    /// Defaults to <see cref="WebhookEgressPolicy.DeliveryResolveTimeout"/>.
+    /// </summary>
+    public TimeSpan? ResolveTimeout { get; init; }
 
     /// <summary>
     /// Wall clock (epoch seconds) stamped on the payload and the signature.
@@ -134,6 +139,7 @@ public sealed partial class WebhookManager : IAsyncDisposable
     private HttpClient? _http;
     private IReadOnlyList<TimeSpan> _retryDelays = DefaultRetryDelays;
     private TimeSpan _attemptTimeout = DefaultAttemptTimeout;
+    private TimeSpan _resolveTimeout = WebhookEgressPolicy.DeliveryResolveTimeout;
     private Func<double> _now = WebhookSigning.WallClock;
     private Action<string, string> _log = static (_, _) => { };
 
@@ -143,6 +149,7 @@ public sealed partial class WebhookManager : IAsyncDisposable
         _eventBus = options?.EventBus;
         _retryDelays = options?.RetryDelays ?? DefaultRetryDelays;
         _attemptTimeout = options?.AttemptTimeout ?? DefaultAttemptTimeout;
+        _resolveTimeout = options?.ResolveTimeout ?? WebhookEgressPolicy.DeliveryResolveTimeout;
         _now = options?.Now ?? WebhookSigning.WallClock;
         _log = options?.OnLog ?? _log;
 
@@ -152,7 +159,7 @@ public sealed partial class WebhookManager : IAsyncDisposable
         // each attempt is bounded by its own linked token so the bound survives a
         // caller-supplied handler that ignores HttpClient.Timeout.
         _http = options?.Transport is null
-            ? new HttpClient(PinnedHttp.CreateHandler(_attemptTimeout))
+            ? new HttpClient(PinnedHttp.CreateHandler(_attemptTimeout, _egressProxy))
             : new HttpClient(options.Transport, disposeHandler: false);
         _http.Timeout = Timeout.InfiniteTimeSpan;
     }
@@ -161,14 +168,14 @@ public sealed partial class WebhookManager : IAsyncDisposable
     /// Subscribe to the event source and start this webhook's delivery worker.
     /// Returns <c>null</c> when there is no event source to subscribe to.
     /// </summary>
-    private DeliveryWorker? StartDelivery(WebhookConfig cfg)
+    private DeliveryWorker? StartDelivery(WebhookConfig cfg, EventView? view)
     {
         if (_eventBus is null)
         {
             return null;
         }
 
-        var (sub, unsubscribe) = _eventBus.Watch(cfg.SessionId, cfg.EventTypes, cfg.Pattern);
+        var (sub, unsubscribe) = _eventBus.Watch(cfg.SessionId, cfg.EventTypes, view is null ? cfg.Pattern : null);
         CancellationTokenSource cancel;
         try
         {
@@ -190,7 +197,7 @@ public sealed partial class WebhookManager : IAsyncDisposable
         // .Token throws once disposed. A token read beforehand stays usable: shutdown
         // cancels before it disposes, so the loop sees a cancelled token and exits.
         var token = cancel.Token;
-        worker.Loop = Task.Run(() => DeliveryLoopAsync(cfg, sub, worker, token));
+        worker.Loop = Task.Run(() => DeliveryLoopAsync(cfg, view, sub, worker, token));
         return worker;
     }
 
@@ -200,6 +207,7 @@ public sealed partial class WebhookManager : IAsyncDisposable
     /// </summary>
     private async Task DeliveryLoopAsync(
         WebhookConfig cfg,
+        EventView? view,
         EventBus.Subscription sub,
         DeliveryWorker worker,
         CancellationToken cancellationToken)
@@ -227,6 +235,26 @@ public sealed partial class WebhookManager : IAsyncDisposable
                     return; // worker-disconnected sentinel
                 }
 
+                if (view is not null)
+                {
+                    try
+                    {
+                        evt = await view.ShowAsync(evt, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        return; // unregistered, or the manager is shutting down
+                    }
+                    catch (Exception ex)
+                    {
+                        // What must be hidden is not known, so nothing is sent.
+                        _log("warn", $"webhook_output_policy_failed webhook_id={cfg.WebhookId} error={ex.Message}");
+                        continue;
+                    }
+
+                    if (evt is null) continue; // not what the pattern asks for
+                }
+
                 await DeliverAsync(cfg, evt, worker, cancellationToken).ConfigureAwait(false);
             }
         }
@@ -247,11 +275,11 @@ public sealed partial class WebhookManager : IAsyncDisposable
         DeliveryWorker worker,
         CancellationToken cancellationToken)
     {
-        var (verdict, addresses) = ClassifyDelivery(cfg);
+        var (verdict, route) = await ClassifyDeliveryAsync(cfg).ConfigureAwait(false);
         switch (verdict)
         {
             case DeliveryVerdict.RefusedTunnelShare:
-                // Counted on its own dedicated counter inside ClassifyDelivery,
+                // Counted on its own dedicated counter inside ClassifyDeliveryAsync,
                 // and pointedly not counted here: a share is revocable, so this
                 // refusal must not accumulate toward retiring the webhook (§4).
                 _log(
@@ -267,7 +295,7 @@ public sealed partial class WebhookManager : IAsyncDisposable
             default:
                 // A pass clears the consecutive-refusal tally.
                 Interlocked.Exchange(ref worker.Blocked, 0);
-                await PostAsync(cfg, addresses, evt, cancellationToken).ConfigureAwait(false);
+                await PostAsync(cfg, route, evt, cancellationToken).ConfigureAwait(false);
                 return;
         }
     }
@@ -301,7 +329,7 @@ public sealed partial class WebhookManager : IAsyncDisposable
     /// <summary>POST one event, following the ported retry ladder.</summary>
     private async Task PostAsync(
         WebhookConfig cfg,
-        IReadOnlyList<IPAddress> addresses,
+        EgressRoute route,
         Dictionary<string, object?> evt,
         CancellationToken cancellationToken)
     {
@@ -327,7 +355,7 @@ public sealed partial class WebhookManager : IAsyncDisposable
 
         for (var attempt = 0; ; attempt++)
         {
-            if (await AttemptAsync(cfg, addresses, body, timestamp, signature, attempt, cancellationToken)
+            if (await AttemptAsync(cfg, route, body, timestamp, signature, attempt, cancellationToken)
                     .ConfigureAwait(false))
             {
                 return;
@@ -355,7 +383,7 @@ public sealed partial class WebhookManager : IAsyncDisposable
     /// <summary>One POST. True when the destination answered 2xx.</summary>
     private async Task<bool> AttemptAsync(
         WebhookConfig cfg,
-        IReadOnlyList<IPAddress> addresses,
+        EgressRoute route,
         byte[] body,
         string? timestamp,
         string? signature,
@@ -366,7 +394,7 @@ public sealed partial class WebhookManager : IAsyncDisposable
         {
             Content = new ByteArrayContent(body),
         };
-        PinnedHttp.Pin(request, addresses);
+        PinnedHttp.Pin(request, route);
         request.Content.Headers.ContentType =
             new System.Net.Http.Headers.MediaTypeHeaderValue("application/json");
         if (timestamp is not null && signature is not null)

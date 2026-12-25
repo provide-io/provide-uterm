@@ -35,7 +35,7 @@ func newWorkerWSHarness(t *testing.T) *workerWSHarness {
 
 func (h *workerWSHarness) dial(t *testing.T, ctx context.Context, workerID string) *websocket.Conn {
 	t.Helper()
-	conn, _, err := websocket.Dial(ctx, h.base+"/ws/worker/"+workerID+"/term", nil)
+	conn, _, err := websocket.Dial(ctx, h.base+"/ws/worker/"+workerID+"/term", signedIn())
 	if err != nil {
 		t.Fatalf("dial worker %s: %v", workerID, err)
 	}
@@ -125,7 +125,7 @@ func TestWorkerWSPeriodicCleanupExpiresStaleLease(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	conn, _, err := websocket.Dial(ctx, base+"/ws/worker/wk-tick/term", nil)
+	conn, _, err := websocket.Dial(ctx, base+"/ws/worker/wk-tick/term", signedIn())
 	if err != nil {
 		t.Fatalf("dial: %v", err)
 	}

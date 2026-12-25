@@ -11,10 +11,13 @@ import (
 	"errors"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"slices"
 	"sync"
 	"testing"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/graphical"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
 
 // recordConsoleDials makes every console unreachable and returns the addresses
@@ -101,6 +104,106 @@ func TestVNCUpstreamCorpus(t *testing.T) {
 			}
 			if lookups > 1 {
 				t.Errorf("%s %d: resolved %d times", protocol, i, lookups)
+			}
+		}
+	}
+}
+
+// TestGUIAttachCorpus: an attach resolves the console's name once and tries the
+// addresses that were checked, in order, and no others.
+func TestGUIAttachCorpus(t *testing.T) {
+	var upstream struct {
+		Resolver map[string][]string
+		Targets  []json.RawMessage
+	}
+	securityConnectorsCorpus(t, "vnc_upstream", &upstream)
+	var rows []struct {
+		BlockPrivate bool `json:"block_private"`
+		Dialled      []string
+		Status       int
+		TargetID     string `json:"target_id"`
+	}
+	securityConnectorsCorpus(t, "gui_attach", &rows)
+	if len(rows) == 0 {
+		t.Fatal("gui_attach has no rows")
+	}
+	for _, row := range rows {
+		var targets []*graphical.Definition
+		for _, raw := range upstream.Targets {
+			target := graphical.NewDefinition()
+			if err := json.Unmarshal(raw, target); err != nil {
+				t.Fatal(err)
+			}
+			targets = append(targets, target)
+		}
+		ts := attachTestServer(t, targets...)
+		ts.setupWorker(t, "w1")
+		ts.srv.cfg.Security.BlockPrivateConnectorTargets = row.BlockPrivate
+		lookups := 0
+		ts.srv.egress = NewEgressGuard(func(_ context.Context, host string) ([]string, error) {
+			lookups++
+			return upstream.Resolver[host], nil
+		}, nil)
+		dials := recordConsoleDials(t)
+		body, _ := json.Marshal(map[string]any{"target_id": row.TargetID})
+		rec := ts.do("POST", "/worker/w1/gui/attach", string(body), tenantHeaders("admin", "acme"))
+		if got := dials(); rec.Code != row.Status || !slices.Equal(got, row.Dialled) || lookups > 1 {
+			t.Errorf("%s (block_private %t): %d, dialled %v after %d lookups, want %d, %v",
+				row.TargetID, row.BlockPrivate, rec.Code, got, lookups, row.Status, row.Dialled)
+		}
+	}
+}
+
+// TestGUILeaseCorpus: a console is read and driven by the principal its lease
+// was acquired by, not by whoever knows the lease's id.
+func TestGUILeaseCorpus(t *testing.T) {
+	var rows []struct {
+		AcquiredBy *string `json:"acquired_by"`
+		Caller     *string
+		Status     map[string]int
+	}
+	securityConnectorsCorpus(t, "gui_lease", &rows)
+	if len(rows) == 0 {
+		t.Fatal("gui_lease has no rows")
+	}
+	for _, row := range rows {
+		ts := attachTestServer(t, memoryTarget("screen", "acme"))
+		ts.setupWorker(t, "w1")
+		if rec := ts.do("POST", "/worker/w1/gui/attach", `{"target_id":"screen"}`, tenantHeaders("admin", "acme")); rec.Code != http.StatusOK {
+			t.Fatalf("attach: %d %s", rec.Code, rec.Body.String())
+		}
+		hijackID := acquireLease(t, ts, "w1", as("alice", "admin"))
+		hs, err := ts.hub.GetRestSession(context.Background(), "w1", hijackID)
+		if err != nil || hs == nil {
+			t.Fatalf("lease: %v, %v", hs, err)
+		}
+		hs.AcquiredBy = row.AcquiredBy
+		for op, want := range row.Status {
+			method := "POST"
+			if op == "screenshot" {
+				method = "GET"
+			}
+			path := "/worker/w1/hijack/" + hijackID + "/gui/" + op
+			var rec *httptest.ResponseRecorder
+			if row.Caller != nil {
+				rec = ts.do(method, path, `{}`, as(*row.Caller, "admin"))
+			} else {
+				// No request gets here without a principal; the nearest is one
+				// whose principal names nobody.
+				rec = httptest.NewRecorder()
+				nobody := &serverauth.Principal{Roles: serverauth.NewSet("admin")}
+				req := httptest.NewRequest(method, path, http.NoBody)
+				req = req.WithContext(context.WithValue(req.Context(), ctxKeyPrincipal, nobody))
+				req.SetPathValue("worker_id", "w1")
+				req.SetPathValue("hijack_id", hijackID)
+				if op == "screenshot" {
+					ts.srv.handleHijackGUIScreenshot(rec, req)
+				} else {
+					ts.srv.requireGraphicalSession(rec, req, "w1", hijackID)
+				}
+			}
+			if rec.Code != want {
+				t.Errorf("%s: %d %s, want %d", op, rec.Code, rec.Body.String(), want)
 			}
 		}
 	}

@@ -6,11 +6,13 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Net.Sockets;
+using System.Net.WebSockets;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using Microsoft.IdentityModel.Tokens;
 using Provide.Uterm.Hub;
+using Provide.Uterm.Recording;
 using Provide.Uterm.Server;
 using Provide.Uterm.ServerAuth;
 using Provide.Uterm.ServerConfig;
@@ -47,6 +49,7 @@ internal sealed class C100Server : IAsyncDisposable
         public Action<UtermServerConfig>? Configure { get; init; }
         public Func<UtermServerConfig, TermHub, ServerDeps>? Deps { get; init; }
         public IClock? Clock { get; init; }
+        public Action<TermHubConfig>? Hub { get; init; }
 
         /// <summary>False to leave the app built but not started (CreateHandler starts it).</summary>
         public bool Start { get; init; } = true;
@@ -75,13 +78,15 @@ internal sealed class C100Server : IAsyncDisposable
         DevIdp.Setup(cfg.Auth, new DevIdp.Options { TokenPath = tokenPath, Subject = "admin", Roles = new[] { "admin" } });
         File.Delete(tokenPath);
 
-        var hub = new TermHub(new TermHubConfig
+        var hubConfig = new TermHubConfig
         {
             Clock = options.Clock ?? new RealClock(),
             WorkerToken = cfg.Auth.WorkerBearerToken,
             RestAcquireRateLimitPerSec = 1000,
             RestSendRateLimitPerSec = 1000,
-        });
+        };
+        options.Hub?.Invoke(hubConfig);
+        var hub = new TermHub(hubConfig);
         var deps = options.Deps?.Invoke(cfg, hub) ?? Default(cfg, hub);
         var server = new UtermServer(deps);
         server.Build(new[] { $"http://127.0.0.1:{port}" });
@@ -94,7 +99,8 @@ internal sealed class C100Server : IAsyncDisposable
     }
 
     public static ServerDeps Default(
-        UtermServerConfig cfg, TermHub hub, ApiKeyStore? keys = null, IClock? clock = null, AuthorizationService? authz = null)
+        UtermServerConfig cfg, TermHub hub, ApiKeyStore? keys = null, IClock? clock = null, AuthorizationService? authz = null,
+        IRecordingStore? recording = null)
     {
         keys ??= new ApiKeyStore();
         return new ServerDeps
@@ -108,6 +114,7 @@ internal sealed class C100Server : IAsyncDisposable
             ApiKeys = keys,
             Profiles = new InMemoryProfileStore(),
             Version = "c100",
+            Recording = recording,
         };
     }
 
@@ -117,11 +124,16 @@ internal sealed class C100Server : IAsyncDisposable
     public string TokenFor(string subject, string? tenant, params string[] roles) =>
         TokenWith(subject, tenant, roles, scopes: null);
 
-    /// <summary>As <see cref="TokenFor"/>, optionally narrowed to <paramref name="scopes"/>.</summary>
-    public string TokenWith(string subject, string? tenant, string[] roles, string? scopes)
+    /// <summary>As <see cref="TokenFor"/>, optionally narrowed to <paramref name="scopes"/> or to one session.</summary>
+    public string TokenWith(string subject, string? tenant, string[] roles, string? scopes, string? adminSessionScope = null)
     {
         var auth = Config.Auth;
         var claims = new List<Claim> { new("sub", subject) };
+        if (adminSessionScope is not null)
+        {
+            claims.Add(new Claim("admin_session_scope", adminSessionScope));
+        }
+
         if (scopes is not null)
         {
             claims.Add(new Claim(auth.JwtScopesClaim, scopes));
@@ -153,6 +165,31 @@ internal sealed class C100Server : IAsyncDisposable
         }
 
         return http;
+    }
+
+    /// <summary>A browser's socket on <paramref name="worker"/>, past the upgrade.</summary>
+    public async Task<ClientWebSocket> BrowserAsync(string token, string worker = Session)
+    {
+        var ws = new ClientWebSocket();
+        ws.Options.SetRequestHeader("Authorization", "Bearer " + token);
+        await ws.ConnectAsync(new Uri($"ws{BaseUrl[4..]}/ws/browser/{worker}/term"), CancellationToken.None);
+        return ws;
+    }
+
+    /// <summary>The next message a socket gets, or null once it is closed.</summary>
+    public static async Task<string?> NextMessageAsync(WebSocket ws)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var message = new MemoryStream();
+        var buffer = new byte[4096];
+        WebSocketReceiveResult part;
+        do
+        {
+            part = await ws.ReceiveAsync(buffer, timeout.Token);
+            message.Write(buffer, 0, part.Count);
+        }
+        while (!part.EndOfMessage);
+        return part.MessageType == WebSocketMessageType.Close ? null : Encoding.UTF8.GetString(message.ToArray());
     }
 
     public static StringContent Json(object body) =>

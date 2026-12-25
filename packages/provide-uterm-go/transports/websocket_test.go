@@ -278,15 +278,3 @@ func TestWebSocketContextCancelReceive(t *testing.T) {
 		t.Errorf("want context canceled, got %v", err)
 	}
 }
-
-func TestDisplayURL(t *testing.T) {
-	for raw, want := range map[string]string{
-		"wss://feed.example:8443/s":          "wss://feed.example:8443/s",
-		"wss://token@feed.example/s?a=1#f":   "wss://***@feed.example/s?***#***",
-		"wss://token@feed.example/%zz?a=1#f": "***",
-	} {
-		if got := DisplayURL(raw); got != want {
-			t.Errorf("DisplayURL(%q) = %q, want %q", raw, got, want)
-		}
-	}
-}

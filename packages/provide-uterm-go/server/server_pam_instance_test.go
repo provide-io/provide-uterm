@@ -7,8 +7,8 @@ package server
 
 import (
 	"context"
-	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -63,19 +63,26 @@ func TestPamUnreadableStartTimeFallsBackToARandomTag(t *testing.T) {
 	}
 }
 
-func TestProcStartTicksReadsProcStat(t *testing.T) {
-	raw, err := os.ReadFile("/proc/self/stat")
-	if err != nil {
-		t.Skip("needs /proc")
-	}
-	text := string(raw)
-	want, _ := strconv.ParseInt(strings.Fields(text[strings.LastIndex(text, ")")+1:])[19], 10, 64)
-	if got, ok := procStartTicks(os.Getpid()); !ok || got != want {
-		t.Fatalf("procStartTicks(self) = %d, %t; want %d", got, ok, want)
-	}
-	for _, pid := range []int{0, -1, 1<<22 + 12345} {
-		if _, ok := procStartTicks(pid); ok {
-			t.Fatalf("procStartTicks(%d) reported a start time", pid)
+// The start time is the twentieth field after the command name; a process that
+// is gone, or a line without one, says nothing.
+func TestProcStartTicksIsTheTwentiethField(t *testing.T) {
+	saved := procStat
+	t.Cleanup(func() { procStat = saved })
+	line := strings.Fields("S 1 1 1 0 -1 4194560 100 0 0 0 0 0 0 0 20 0 1 0 777 1 2")
+	odd := append(slices.Clone(line[:19]), "x77")
+	for name, row := range map[string]struct {
+		fields []string
+		found  bool
+		want   int64
+	}{
+		"a process": {line, true, 777},
+		"no room":   {line[:19], true, 0},
+		"no number": {odd, true, 0},
+		"gone":      {nil, false, 0},
+	} {
+		procStat = func(pid int) ([]string, bool) { return row.fields, row.found && pid == 42 }
+		if got, ok := procStartTicks(42); ok != (row.want != 0) || ok && got != row.want {
+			t.Errorf("%s: procStartTicks = %d, %t; want %d", name, got, ok, row.want)
 		}
 	}
 }
@@ -192,20 +199,6 @@ func TestPamCloseInFlightStillFindsItsEntryAfterAnotherEventPrunes(t *testing.T)
 	pi.onClose(context.Background(), captureEvent("close", 30))
 	if len(reg.deleted) != 1 || reg.deleted[0] != opened {
 		t.Fatalf("close deleted %v, want [%v]", reg.deleted, opened)
-	}
-}
-
-// A stat line too short to hold a start time, or one whose start-time field is
-// not a number, says nothing; the command name may hold ") " itself.
-func TestStatStartTicksParsesOnlyAWellFormedLine(t *testing.T) {
-	tail := " S 1 1 1 0 -1 4194560 100 0 0 0 0 0 0 0 20 0 1 0 "
-	if got, ok := statStartTicks("42 (a) b) c)" + tail + "777 1 2"); !ok || got != 777 {
-		t.Fatalf("statStartTicks = %d, %t; want 777", got, ok)
-	}
-	for _, line := range []string{"42 (sshd) S 1 1", "42 (sshd)" + tail + "x77 1 2", ""} {
-		if got, ok := statStartTicks(line); ok {
-			t.Fatalf("statStartTicks(%q) = %d, want no start time", line, got)
-		}
 	}
 }
 

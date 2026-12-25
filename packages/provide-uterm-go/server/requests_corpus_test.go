@@ -7,11 +7,14 @@ package server
 
 import (
 	"encoding/json"
+	"errors"
 	"math"
 	"net/http"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
@@ -101,6 +104,21 @@ func TestDecodeJSONKeepsHugeNumbers(t *testing.T) {
 	}
 }
 
+// Python's json reads numbers JSON does not have; the field that holds one is
+// refused by name, and text that only looks like one is left alone.
+func TestDecodeJSONReadsNonFiniteNumbers(t *testing.T) {
+	body, ok := decodeJSONText(`{"a": [NaN, -Infinity, Infinity], "say \"NaN\"": "Infinity"}`)
+	past := json.Number("1e999")
+	want := map[string]any{"a": []any{past, past, past}, `say "NaN"`: "Infinity"}
+	if !ok || !reflect.DeepEqual(body, want) {
+		t.Errorf("%v, %v", body, ok)
+	}
+	r, _ := http.NewRequest("POST", "/", iotest.ErrReader(errors.New("gone"))) //nolint:noctx // never sent
+	if body, ok := decodeJSONBody(r); ok || body != nil {
+		t.Errorf("a body cut short: %v, %v", body, ok)
+	}
+}
+
 func decodeJSONText(text string) (map[string]any, bool) {
 	r, _ := http.NewRequest("POST", "/", strings.NewReader(text)) //nolint:noctx // never sent
 	return decodeJSONBody(r)
@@ -120,19 +138,27 @@ func TestUnusableRequestsCorpus(t *testing.T) {
 		Name, Method, Path, Body string
 		Status                   int
 		Detail                   *string
+		Sessions                 []string
 	}
 	decodeCorpus(t, "security_requests", "unusable", &rows)
 	for _, row := range rows {
-		if row.Method+row.Path == "POST/api/sessions" {
+		if row.Method+row.Path == "POST/api/sessions" || row.Method == "PATCH" {
 			continue
 		}
 		ts := profileServer(t)
 		ts.reg.add("s1", "alice", "public")
+		if group := "{group}"; strings.Contains(row.Path, group) {
+			created := ts.do("POST", "/api/fanout/groups", `{"worker_ids": ["s1"]}`, adminHeaders())
+			id, _ := decode(t, created.Body.Bytes())["group_id"].(string)
+			row.Path = strings.Replace(row.Path, group, id, 1)
+		}
+		stopped := 1.0
+		ts.reg.statuses["s1"].StoppedAt = &stopped
 		rec := ts.do(row.Method, row.Path, row.Body, adminHeaders())
 		if rec.Code != row.Status || row.Detail != nil && decode(t, rec.Body.Bytes())["detail"] != *row.Detail {
 			t.Errorf("%s: %d %s", row.Name, rec.Code, rec.Body.String())
 		}
-		if len(ts.reg.deleted) != 0 {
+		if (len(ts.reg.deleted) == 0) != slices.Contains(row.Sessions, "s1") {
 			t.Errorf("%s: deleted %v", row.Name, ts.reg.deleted)
 		}
 		if row.Path == "/api/profiles" {

@@ -49,7 +49,7 @@ func TestWebhookDeliveryNeverFollowsARedirect(t *testing.T) {
 	}
 }
 
-// hookCertificate is good for hook.example and for the literal address of the
+// hookCertificate is good for the names of the corpora and for the literal address of the
 // corpus, and for nothing else.
 func hookCertificate(t *testing.T) (tls.Certificate, *x509.CertPool) {
 	t.Helper()
@@ -59,7 +59,7 @@ func hookCertificate(t *testing.T) (tls.Certificate, *x509.CertPool) {
 	}
 	template := &x509.Certificate{
 		SerialNumber: big.NewInt(1), NotAfter: time.Now().Add(time.Hour), IsCA: true, BasicConstraintsValid: true,
-		DNSNames: []string{"hook.example"}, IPAddresses: []net.IP{net.ParseIP("93.184.216.34")},
+		DNSNames: []string{"hook.example", "ops.example"}, IPAddresses: []net.IP{net.ParseIP("93.184.216.34")},
 	}
 	der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
 	if err != nil {
@@ -115,11 +115,14 @@ func TestWebhookDeliveryCorpus(t *testing.T) {
 			server.Start()
 		}
 
-		m := NewWebhookRegistry(WebhookOptions{
-			Guard: NewEgressGuard(fixedResolver(row.Resolved...), nil), RetryDelays: []time.Duration{},
-		})
 		var dials []webhookDial
-		m.dial = func(ctx context.Context, network, hostPort string) (net.Conn, error) {
+		guard := NewEgressGuard(fixedResolver(row.Resolved...), nil)
+		if row.Resolved == nil { // the resolver never answers
+			guard = NewEgressGuard(func(context.Context, string) ([]string, error) { select {} }, nil)
+			guard.ResolveTimeout = 10 * time.Millisecond
+		}
+		guard.TLS = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+		guard.Dial = func(ctx context.Context, network, hostPort string) (net.Conn, error) {
 			address, port, _ := net.SplitHostPort(hostPort)
 			number, _ := strconv.Atoi(port)
 			dials = append(dials, webhookDial{Address: address, Port: number})
@@ -128,11 +131,7 @@ func TestWebhookDeliveryCorpus(t *testing.T) {
 			}
 			return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
 		}
-		m.transport = func(addresses []string) http.RoundTripper {
-			transport, _ := m.pinnedTransport(addresses).(*http.Transport)
-			transport.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
-			return transport
-		}
+		m := NewWebhookRegistry(WebhookOptions{Guard: guard, RetryDelays: []time.Duration{}})
 		m.deliver(&webhookEntry{id: "w1", sessionID: "s1", url: row.URL}, map[string]any{"type": "output"})
 		server.Close()
 
@@ -155,19 +154,38 @@ func TestWebhookDeliveryCorpus(t *testing.T) {
 	}
 }
 
-// A transport with nowhere to go says so.
-func TestWebhookTransportWithoutAddresses(t *testing.T) {
-	m := NewWebhookRegistry(WebhookOptions{RetryDelays: []time.Duration{}})
-	if m.attempt(&webhookEntry{url: "http://hook.example/in"}, nil, []byte("{}"), http.Header{}, 0) {
-		t.Error("delivered to no address")
-	}
-}
-
 // The name of the local host is answered without asking anybody.
 func TestWebhookLocalhostIsPinnedToLoopback(t *testing.T) {
 	guard := NewEgressGuard(fixedResolver("93.184.216.34"), nil)
-	addresses, loopback, err := guard.CheckWebhookDestination(context.Background(), "http://api.localhost/x", true)
-	if err != nil || !loopback || !slices.Equal(addresses, []string{"127.0.0.1", "::1"}) {
-		t.Errorf("%v %v %v", addresses, loopback, err)
+	route, loopback, err := guard.CheckWebhookDestination(context.Background(), "http://api.localhost/x", true)
+	if err != nil || !loopback || !slices.Equal(route.Addresses, []string{"127.0.0.1", "::1"}) {
+		t.Errorf("%v %v %v", route, loopback, err)
+	}
+}
+
+// TestWebhookDNSTimeoutCorpus: the caller who registers a webhook waits for its
+// name no longer than recorded, and a delivery no longer than its own limit.
+func TestWebhookDNSTimeoutCorpus(t *testing.T) {
+	var recorded map[string]float64
+	securityConnectorsCorpus(t, "webhook_dns_timeouts", &recorded)
+	var allowed time.Duration
+	m := NewWebhookRegistry(WebhookOptions{RetryDelays: []time.Duration{}, Guard: NewEgressGuard(
+		func(ctx context.Context, _ string) ([]string, error) {
+			deadline, _ := ctx.Deadline()
+			allowed = time.Until(deadline)
+			return nil, errors.New("not today")
+		}, nil)})
+	if _, err := m.Register("s1", "https://hook.example/in", nil, "", "", nil); err == nil {
+		t.Error("a name nobody resolved was registered")
+	}
+	assertAbout(t, "registration", allowed, recorded["registration_s"])
+	m.deliver(&webhookEntry{id: "w1", url: "https://hook.example/in"}, map[string]any{"type": "output"})
+	assertAbout(t, "delivery", allowed, recorded["delivery_s"])
+}
+
+func assertAbout(t *testing.T, what string, got time.Duration, wantS float64) {
+	t.Helper()
+	if want := time.Duration(wantS * float64(time.Second)); got > want || got < want-time.Second/2 {
+		t.Errorf("%s: a lookup may take %v, want %v", what, got, want)
 	}
 }

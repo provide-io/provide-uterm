@@ -118,7 +118,6 @@ func TestHijackGUIOpsInvalidHijack404(t *testing.T) {
 	hdr := tenantHeaders("admin", "acme")
 	_ = ts.do("POST", "/worker/w1/gui/attach", `{"target_id":"gt-mem"}`, hdr)
 	ghost := "00000000-0000-4000-8000-000000000000"
-	// Screenshot uses GetRestSession; click uses requireGraphicalSession — both 404.
 	if rec := ts.do("GET", "/worker/w1/hijack/"+ghost+"/gui/screenshot", "", hdr); rec.Code != http.StatusNotFound {
 		t.Fatalf("screenshot ghost: %d", rec.Code)
 	}

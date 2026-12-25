@@ -8,7 +8,6 @@ package serverauth
 import (
 	"context"
 	"encoding/json"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -114,29 +113,6 @@ func TestAuthorizationServiceWithCustomProvider(t *testing.T) {
 	}
 	if !authz.HasCapability(p, "session.control.create") {
 		t.Errorf("delegated HasCapability failed")
-	}
-}
-
-func TestEmbeddedIPv4Decode(t *testing.T) {
-	// IPv4-mapped ::ffff:169.254.169.254 → nil (handled natively by net.IP.Equal)
-	if ip := decodeEmbeddedIPv4(net.ParseIP("::ffff:169.254.169.254")); ip != nil {
-		t.Errorf("mapped decode should be nil (native), got %v", ip)
-	}
-	// 6to4 2002:a9fe:a9fe::
-	if ip := decodeEmbeddedIPv4(net.ParseIP("2002:a9fe:a9fe::")); ip == nil || ip.String() != "169.254.169.254" {
-		t.Errorf("6to4 decode = %v", ip)
-	}
-	// plain IPv4 → nil (nothing embedded)
-	if decodeEmbeddedIPv4(net.ParseIP("10.0.0.1")) != nil {
-		t.Errorf("plain ipv4 should decode nil")
-	}
-	// loopback ::1 → nil (excluded compat form)
-	if decodeEmbeddedIPv4(net.ParseIP("::1")) != nil {
-		t.Errorf("::1 should decode nil")
-	}
-	// nil input
-	if decodeEmbeddedIPv4(nil) != nil {
-		t.Errorf("nil decode")
 	}
 }
 

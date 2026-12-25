@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pty"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
 )
@@ -267,38 +268,34 @@ type connectorLookup interface {
 	GetConnector(ctx context.Context, sessionID string) (any, bool)
 }
 
-// createRelayTunnel POSTs /api/tunnels and parses (worker_token, ws_endpoint),
-// egress-guarding the URL first. Logs and returns an error on any failure (the
+// createRelayTunnel POSTs /api/tunnels and parses (worker_token, ws_endpoint).
+// Logs and returns an error on any failure (the
 // caller swallows it) — the Go analogue of Python's `except: return None`. Port
 // of _create_relay_tunnel.
 func (p *PamIntegration) createRelayTunnel(ctx context.Context, sessionID, displayName string) (string, string, error) {
-	relayURL := *p.cfg.RelayURL
-	url := strings.TrimRight(relayURL, "/") + "/api/tunnels"
-	// SSRF guard: refuse to POST tunnel provisioning (which carries the relay
-	// bearer token) to a metadata IP or rebound internal host.
-	if err := p.egress.AssertWebhookTargetAllowed(ctx, relayURL); err != nil {
-		p.logger.Warn("create_relay_tunnel_failed", "url", url, "error", err)
-		return "", "", err
-	}
+	url := strings.TrimRight(*p.cfg.RelayURL, "/") + "/api/tunnels"
 	// Three strings: json.Marshal cannot fail.
 	body, _ := json.Marshal(map[string]any{
 		"session_id":   sessionID,
 		"display_name": displayName,
 		"tunnel_type":  "terminal",
 	})
-	// The egress guard has parsed this URL already, so building cannot fail.
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		p.logger.Warn("create_relay_tunnel_failed", "url", egress.DisplayURL(url), "error", egress.ErrorText(err))
+		return "", "", err
+	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+*p.cfg.RelayToken)
 	resp, err := p.client.Do(req)
 	if err != nil {
-		p.logger.Warn("create_relay_tunnel_failed", "url", url, "error", err)
+		p.logger.Warn("create_relay_tunnel_failed", "url", egress.DisplayURL(url), "error", egress.ErrorText(err))
 		return "", "", err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= http.StatusBadRequest {
 		err := fmt.Errorf("relay tunnel provisioning returned status %d", resp.StatusCode)
-		p.logger.Warn("create_relay_tunnel_failed", "url", url, "error", err)
+		p.logger.Warn("create_relay_tunnel_failed", "url", egress.DisplayURL(url), "error", egress.ErrorText(err))
 		return "", "", err
 	}
 	var parsed struct {
@@ -306,7 +303,7 @@ func (p *PamIntegration) createRelayTunnel(ctx context.Context, sessionID, displ
 		WSEndpoint  string `json:"ws_endpoint"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
-		p.logger.Warn("create_relay_tunnel_failed", "url", url, "error", err)
+		p.logger.Warn("create_relay_tunnel_failed", "url", egress.DisplayURL(url), "error", egress.ErrorText(err))
 		return "", "", err
 	}
 	return parsed.WorkerToken, parsed.WSEndpoint, nil
@@ -331,7 +328,7 @@ func (p *PamIntegration) provisionTunnel(ctx context.Context, ev pty.PamEvent, s
 		bridge.newTunnel = p.newTunnel
 	}
 	if err := bridge.Start(ctx); err != nil {
-		p.logger.Warn("pam_tunnel_start_failed", "session_id", sessionID, "error", err)
+		p.logger.Warn("pam_tunnel_start_failed", "session_id", sessionID, "error", egress.ErrorText(err))
 		bridge.Stop()
 		return
 	}

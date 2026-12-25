@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -301,5 +302,21 @@ func TestSetInputModeAndDisconnect(t *testing.T) {
 	}
 	if _, err := c.DisconnectWorker(ctx(), "w1"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A redirect is not followed: the keys would go to whoever wrote the Location.
+func TestClientFollowsNoRedirect(t *testing.T) {
+	var elsewhere atomic.Bool
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		elsewhere.Store(true)
+		_, _ = w.Write([]byte(`{"ok":true}`))
+	}))
+	defer other.Close()
+	srv := httptest.NewServer(http.RedirectHandler(other.URL, http.StatusTemporaryRedirect))
+	defer srv.Close()
+	_, _ = NewHijackClient(srv.URL).Acquire(context.Background(), "w1", AcquireOptions{})
+	if elsewhere.Load() {
+		t.Error("the redirect was followed")
 	}
 }

@@ -143,15 +143,6 @@ public sealed class Coverage100HumanVncTests
             Assert.Equal(WebSocketCloseStatus.NormalClosure, ws.CloseStatus);
         });
 
-    [Fact]
-    public async Task Role_for_a_worker_without_a_definition_follows_the_principals_roles()
-    {
-        await using var s = await C100Server.StartAsync();
-        Assert.Equal("admin", s.Server.ResolvePrincipalRole(new Principal { SubjectId = "a", Roles = StringSet.Of("admin") }, "nodef"));
-        Assert.Equal("operator", s.Server.ResolvePrincipalRole(new Principal { SubjectId = "o", Roles = StringSet.Of("operator") }, "nodef"));
-        Assert.Equal("viewer", s.Server.ResolvePrincipalRole(new Principal { SubjectId = "v", Roles = StringSet.Of("viewer") }, "nodef"));
-    }
-
     private static GraphicalTargetDefinition Def(string protocol, string? endpoint) => new()
     {
         TargetId = "gt-1", TenantId = Tenant, DisplayName = "t", Protocol = protocol, Endpoint = endpoint, Width = 8, Height = 8,

@@ -240,10 +240,10 @@ public sealed class ServerIntegrationApprovalFlowTests
     {
         using var testMode = new EnvironmentVariableScope("UTERM_TEST_MODE", "1");
         using var cts = Deadline();
-        await using var fx = await StartAsync(new Hub.HoldGate());
+        await using var fx = await StartAsync(new Hub.WordGate());
         using var browser = await OwningBrowser.ConnectAsync(fx.BaseUrl, cts.Token);
 
-        await browser.SendInputAsync("base\n", cts.Token);
+        await browser.SendInputAsync("sudo base\n", cts.Token);
         var requestId = Text(await browser.WaitAsync("approval_pending", cts.Token), "request_id");
 
         // Buffered, so no second approval is raised for it.
@@ -257,7 +257,7 @@ public sealed class ServerIntegrationApprovalFlowTests
             (await fx.Http.PostAsync($"/api/approvals/{requestId}/approve", null)).StatusCode);
 
         await browser.WaitWhereAsync("approval_resolved", f => Text(f, "request_id") == requestId, cts.Token);
-        Assert.Equal(["base\n", "more\n"], fx.Worker.Inputs);
+        Assert.Equal(["sudo base\n", "more\n"], fx.Worker.Inputs);
     }
 
     [Fact]
@@ -279,7 +279,7 @@ public sealed class ServerIntegrationApprovalFlowTests
 
         Assert.Equal(HttpStatusCode.Conflict, approve.StatusCode);
         Assert.Contains(
-            "ownership is no longer valid",
+            "Approval delivery refused: invalid_owner",
             await approve.Content.ReadAsStringAsync(cts.Token),
             StringComparison.Ordinal);
         Assert.Empty(fx.Worker.Inputs);
