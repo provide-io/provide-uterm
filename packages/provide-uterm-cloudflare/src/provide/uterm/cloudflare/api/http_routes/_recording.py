@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import json
 from typing import TYPE_CHECKING
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, quote, urlparse
 
 from provide.uterm.cloudflare.api._numbers import int_or
 from provide.uterm.cloudflare.api._stream import stream_of
@@ -104,6 +104,11 @@ def _recorded(runtime: RuntimeProtocol, end: int) -> Iterator[str]:
             return
 
 
+def _file_name(name: str) -> str:
+    """The parameter of a header, which has room for ASCII only."""
+    return f'filename="{name}"' if name.isascii() else f"filename*=UTF-8''{quote(name)}"
+
+
 def _recording_download(runtime: RuntimeProtocol, session_id: str) -> object:
     """Stream all events as JSONL (one JSON object per line)."""
     if TYPE_CHECKING:
@@ -120,6 +125,6 @@ def _recording_download(runtime: RuntimeProtocol, session_id: str) -> object:
         status=200,
         headers={
             "content-type": "application/x-ndjson",
-            "content-disposition": f'attachment; filename="{session_id}.jsonl"',
+            "content-disposition": f"attachment; {_file_name(f'{session_id}.jsonl')}",
         },
     )

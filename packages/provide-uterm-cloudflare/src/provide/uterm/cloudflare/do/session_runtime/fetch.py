@@ -16,9 +16,9 @@ import json
 import logging
 import time
 from typing import TYPE_CHECKING, Any, cast
-from urllib.parse import unquote, urlparse
 
 from provide.telemetry import get_tracer
+from provide.uterm.cloudflare._session_ids import path_of
 from provide.uterm.same_secret import same_secret
 
 if TYPE_CHECKING:
@@ -182,14 +182,14 @@ class _FetchMixin:
         if self.worker_id != "default":
             return
         try:
-            path = urlparse(str(request.url)).path
+            path = path_of(request)
         except Exception:
             return
         if path.startswith(_INVITE_REDEEM_PREFIX):
             parts = path.split("/")
             if len(parts) == 5 and parts[4] in _INTERNAL_REQUESTS:
-                session_id = unquote(parts[3])
-                if session_id and "/" not in session_id:
+                session_id = parts[3]
+                if session_id:
                     self.worker_id = session_id
                     self._restore_state()
                     return
@@ -213,7 +213,7 @@ class _FetchMixin:
     async def _fetch_impl(self, request: Any) -> Response:
         # Resolve worker_id from URL when ctx.id.name() is unavailable (CF Python runtime bug).
         self._lazy_init_worker_id(request)
-        path = urlparse(str(request.url)).path
+        path = path_of(request)
         headers = getattr(request, "headers", {})
         try:
             internal_provenance = headers.get(_INVITE_REDEEM_HEADER) or headers.get(_INVITE_REDEEM_HEADER.lower())
@@ -224,13 +224,8 @@ class _FetchMixin:
             # changes a tunnel's tokens or deletes many sessions. They are not in
             # the public route table.
             parts = path.split("/")
-            session_id = unquote(parts[3]) if len(parts) == 5 and parts[4] in _INTERNAL_REQUESTS else ""
-            if (
-                internal_provenance != _INVITE_REDEEM_PROVENANCE
-                or not session_id
-                or "/" in session_id
-                or session_id != self.worker_id
-            ):
+            session_id = parts[3] if len(parts) == 5 and parts[4] in _INTERNAL_REQUESTS else ""
+            if internal_provenance != _INVITE_REDEEM_PROVENANCE or not session_id or session_id != self.worker_id:
                 return Response.json({"error": "not_found"}, status=404)
             if parts[4] == "credentials":
                 return await self._take_other_credentials(request)

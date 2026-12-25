@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
 from provide.uterm.api_routes import API_ROUTE_REGISTRY, API_ROUTES, RouteDef, RouteScope
+from provide.uterm.cloudflare._session_ids import names_a_session
 from provide.uterm.cloudflare.entry import auth as _auth_mod
 from provide.uterm.cloudflare.entry.admission import turn_away
 from provide.uterm.cloudflare.entry.auth import _require_jwt
@@ -136,6 +137,8 @@ async def dispatch_api_route(request: object, env: object, config: CloudflareCon
         return None
     method = str(getattr(request, "method", "GET")).upper()
     match = API_ROUTE_REGISTRY.match(method, path)
+    if match is not None and not names_a_session(match.params.get("session_id", "-")):
+        return json_response({"error": "invalid route parameter"}, status=422)
     if match is None:
         allowed = API_ROUTE_REGISTRY.allowed_methods(path)
         if allowed:
