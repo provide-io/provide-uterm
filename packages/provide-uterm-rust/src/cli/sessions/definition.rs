@@ -6,6 +6,7 @@
 
 use serde_json::{Map, Value};
 
+use crate::pycompat::truthy;
 use crate::server::{RegistryError, RegistryResult};
 use crate::serverconfig::{ConfigValue, ConnectorTypes, SessionDefinition, Table, Visibility};
 
@@ -24,6 +25,8 @@ const CREATE_FIELDS: [&str; 11] = [
     "visibility",
     "ephemeral",
 ];
+
+const BLOCK_PRIVATE: &str = "block_private_connector_targets";
 
 /// What an update may change. Who may change the owner is the routes' to
 /// decide.
@@ -54,6 +57,26 @@ fn picked(payload: &Map<String, Value>, fields: &[&str]) -> Table {
         .collect()
 }
 
+/// Which field of a request has a type no session can hold, if any. `null` is
+/// none of them.
+fn unusable_field(payload: &Map<String, Value>) -> Result<(), RegistryError> {
+    let refused = |message: &str| Err(RegistryError::Invalid(message.to_owned()));
+    if payload
+        .get("connector_config")
+        .is_some_and(|config| !config.is_object())
+    {
+        return refused("connector_config must be an object");
+    }
+    let is_list = |tags: &Value| {
+        let tags = tags.as_array();
+        tags.is_some_and(|tags| tags.iter().all(Value::is_string))
+    };
+    if payload.get("tags").is_some_and(|tags| !is_list(tags)) {
+        return refused("tags must be a list of strings");
+    }
+    Ok(())
+}
+
 /// The definition a create request describes. Unlike a configured session it
 /// starts only if it says so, and is seen by `visibility` unless it says
 /// otherwise. `known` are the connector types there are.
@@ -67,11 +90,12 @@ pub fn create_definition(
     known: &[String],
 ) -> RegistryResult<SessionDefinition> {
     let mut table = picked(payload, &CREATE_FIELDS);
-    // Null is the same as not given.
+    // Null is the same as not given, for the fields that may be null.
     table.retain(|_, value| !matches!(value, ConfigValue::Null));
     if !table.contains_key("session_id") {
         return Err(RegistryError::Invalid("session_id is required".to_owned()));
     }
+    unusable_field(payload)?;
     let auto_start = table.entry("auto_start".to_owned());
     auto_start.or_insert(ConfigValue::Bool(false));
     let shown = table.entry("visibility".to_owned());
@@ -97,6 +121,7 @@ pub fn update_definition(
     current: &SessionDefinition,
     changes: &Map<String, Value>,
 ) -> RegistryResult<Option<SessionDefinition>> {
+    unusable_field(changes)?;
     let changes = picked(changes, &MUTABLE_FIELDS);
     if changes.is_empty() {
         return Ok(None);
@@ -131,8 +156,10 @@ pub(super) fn connector_settings(
     settings.insert("input_mode".to_owned(), mode.into());
     let kind = definition.connector_type.as_str();
     if REMOTE.contains(&kind) {
-        let block = Value::from(rules.block_private);
-        settings.insert("block_private_connector_targets".to_owned(), block);
+        // A session may ask for the block; it cannot lift the server's.
+        let own = settings.get(BLOCK_PRIVATE).is_some_and(truthy);
+        let block = Value::from(rules.block_private || own);
+        settings.insert(BLOCK_PRIVATE.to_owned(), block);
     }
     if kind == "pty_capture" {
         let mode = Value::from(rules.capture_socket_mode);
@@ -236,6 +263,38 @@ mod tests {
         assert!(after.tags.is_empty());
         assert_eq!(after.created_at, made.created_at);
         assert!(update_definition(&made, &payload(json!({"input_mode": "x"}))).is_err());
+    }
+
+    /// The reference's corpus: a session may ask for the block, not lift it.
+    #[test]
+    fn a_session_can_only_be_stricter_than_the_server() {
+        let corpus = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../provide-uterm-ts/testdata/security_connectors_golden.json"
+        );
+        let corpus = std::fs::read_to_string(corpus).expect("the corpus");
+        let corpus: Value = serde_json::from_str(&corpus).expect("JSON");
+        let cases = corpus["session_private_block"].as_array().expect("cases");
+        assert_eq!(cases.len(), 18);
+        for case in cases {
+            let mut config = Map::new();
+            if !case["session"].is_null() {
+                let own = case["session"].clone();
+                config.insert("block_private_connector_targets".to_owned(), own);
+            }
+            let made = create(json!({
+                "session_id": "a", "connector_config": config,
+                "connector_type": case["connector_type"],
+            }))
+            .expect("valid");
+            let rules = ConnectorRules {
+                block_private: case["server"] == true,
+                capture_socket_mode: 0o600,
+            };
+            let given = connector_settings(&made, rules);
+            let block = &given["block_private_connector_targets"];
+            assert_eq!(*block, case["effective"], "{case}");
+        }
     }
 
     #[test]

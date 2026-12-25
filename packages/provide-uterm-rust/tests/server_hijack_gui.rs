@@ -344,3 +344,30 @@ async fn consoles_that_do_not_answer() {
     }
     hangs_up.abort();
 }
+
+/// Reading the console and driving it are for the principal that holds the
+/// lease. Knowing its id is not enough.
+#[tokio::test]
+async fn a_leased_console_is_its_holders() {
+    let corpus = golden("security_connectors");
+    let cases = corpus["gui_lease"].as_array().unwrap();
+    assert_eq!(cases.len(), 4);
+    for case in cases {
+        let server = start(Vec::new()).await;
+        let _peer = lease(&server, case["acquired_by"].as_str()).await;
+        give(&server, Recorder::new());
+        // Every caller has a name here, so one without is one nobody knows.
+        let caller = case["caller"].as_str().unwrap_or("nobody");
+        let caller = token(caller, "admin", json!({}));
+        let verbs = case["status"].as_object().unwrap();
+        assert_eq!(verbs.len(), 5);
+        for (verb, status) in verbs {
+            let path = format!("/worker/{WORKER}/hijack/{LEASE}/gui/{verb}");
+            let body = (verb != "screenshot").then(|| json!({}));
+            let method = if body.is_none() { "GET" } else { "POST" };
+            let reply = server.send(method, &path, &caller, body.as_ref()).await;
+            assert_eq!(reply.status, *status, "{case}: {verb}");
+        }
+        server.stop().await;
+    }
+}

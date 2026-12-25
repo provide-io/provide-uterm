@@ -30,6 +30,7 @@ from provide.uterm.server.audit import audit_event
 from provide.uterm.server.bridge.fanout._controller import FanOutGroupRejectedError
 from provide.uterm.server.bridge.fanout._models import FanOutGroup
 from provide.uterm.server.bridge.rest_helpers import PromptRegexError
+from provide.uterm.server.routes._helpers import finite_number, whole_number
 
 if TYPE_CHECKING:
     from provide.uterm.server.bridge.fanout._controller import FanOutController
@@ -64,6 +65,22 @@ async def _json_object(request: Request) -> dict[str, Any]:
     return body
 
 
+def _text(body: dict[str, Any], key: str) -> str:
+    """The text field *key*, empty when absent; anything else in it is a 422."""
+    value = body.get(key, "")
+    if not isinstance(value, str):
+        raise HTTPException(status_code=422, detail=f"{key} must be a string")
+    return value
+
+
+def _milliseconds(body: dict[str, Any], key: str) -> int | None:
+    """The optional duration *key*; a 422 for one no clock can wait for."""
+    value = whole_number(body, key)
+    if value is not None and value.bit_length() > 63:
+        raise HTTPException(status_code=422, detail=f"{key} must be a whole number")
+    return value
+
+
 def _get_controller(hub: TermHub) -> FanOutController:
     """Retrieve the FanOutController from the hub, raising 501 if absent."""
     ctrl: FanOutController | None = getattr(hub, "fan_out_controller", None)
@@ -85,13 +102,19 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
         worker_ids = body.get("worker_ids", [])
         if not isinstance(worker_ids, list) or not all(isinstance(worker_id, str) for worker_id in worker_ids):
             raise HTTPException(status_code=422, detail="worker_ids must be a list of strings")
-        name = body.get("name", "")
+        name = _text(body, "name")
         mode = body.get("mode", "parallel")
+        if mode not in ("parallel", "sequential"):
+            raise HTTPException(status_code=422, detail="mode must be parallel or sequential")
         stop_on_first_error = body.get("stop_on_first_error", False)
+        if not isinstance(stop_on_first_error, bool):
+            raise HTTPException(status_code=422, detail="stop_on_first_error must be true or false")
         error_pattern = body.get("error_pattern")
-        quiesce_ms = body.get("quiesce_ms", 500)
-        max_response_ms = body.get("max_response_ms", 10_000)
-        divergence_threshold = body.get("divergence_threshold", 0.8)
+        if error_pattern is not None and not isinstance(error_pattern, str):
+            raise HTTPException(status_code=422, detail="error_pattern must be a string")
+        quiesce_ms = _milliseconds(body, "quiesce_ms")
+        max_response_ms = _milliseconds(body, "max_response_ms")
+        divergence_threshold = finite_number(body, "divergence_threshold")
 
         # A controller that cannot judge access does not get to admit members
         # on the strength of the checks that remain.
@@ -127,9 +150,9 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
             mode=mode,
             stop_on_first_error=stop_on_first_error,
             error_pattern=error_pattern,
-            quiesce_ms=quiesce_ms,
-            max_response_ms=max_response_ms,
-            divergence_threshold=divergence_threshold,
+            quiesce_ms=500 if quiesce_ms is None else quiesce_ms,
+            max_response_ms=10_000 if max_response_ms is None else max_response_ms,
+            divergence_threshold=0.8 if divergence_threshold is None else divergence_threshold,
         )
         # Only the two refusals written for the caller are echoed. Any other
         # ValueError (a pluggable store's, say) is a server fault: it propagates
@@ -175,11 +198,9 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
         if existing is None:
             return JSONResponse({"error": "group not found"}, status_code=404)
         body = await _json_object(request)
-        data = body.get("data", "")
-        if not isinstance(data, str):
-            raise HTTPException(status_code=422, detail="data must be a string")
-        quiesce_ms = body.get("quiesce_ms")
-        max_response_ms = body.get("max_response_ms")
+        data = _text(body, "data")
+        quiesce_ms = _milliseconds(body, "quiesce_ms")
+        max_response_ms = _milliseconds(body, "max_response_ms")
         result = await ctrl.send(
             group_id,
             data,
@@ -216,7 +237,7 @@ def register_fanout_routes(hub: TermHub, router: APIRouter) -> None:
         if existing.created_by != principal.subject_id:
             return JSONResponse({"error": "only the group creator can grant access"}, status_code=403)
         body = await _json_object(request)
-        grantee = body.get("grantee", "")
+        grantee = _text(body, "grantee")
         await ctrl.grant_access(group_id, grantee, principal=principal.subject_id)
         audit_event(
             "fanout.grant_access",

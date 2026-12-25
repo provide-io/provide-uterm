@@ -25,7 +25,7 @@ use crate::server::{
     seed_graphical_targets, Metrics, Server, ServerBuilder, ServerCore, SessionRegistry,
     WebhookOptions, WebhookRecordingStore, WebhookRegistry,
 };
-use crate::serverauth::{ApiKeyStore, DevIdpOptions};
+use crate::serverauth::{operator_egress, ApiKeyStore, DevIdpOptions, Egress};
 use crate::serverconfig::{
     ControlPlaneBackend, FileProfileStore, RecordingConfig, RecordingStoreType, Secret,
     UtermServerConfig,
@@ -123,6 +123,7 @@ fn settle_address(config: &mut UtermServerConfig, options: &HostedOptions, port:
 /// Where recordings go.
 fn recording_store(
     config: &RecordingConfig,
+    egress: Egress,
     metrics: &Arc<Metrics>,
 ) -> Result<Arc<dyn Store>, CliError> {
     let url = config.webhook_url.as_ref().filter(|url| !url.is_empty());
@@ -130,8 +131,8 @@ fn recording_store(
         RecordingStoreType::Memory => Arc::new(InMemoryStore::new()),
         RecordingStoreType::Null => Arc::new(NullStore),
         RecordingStoreType::Webhook if url.is_some() => {
-            let store =
-                WebhookRecordingStore::from_config(config, Some(metrics.hook())).map_err(failed)?;
+            let store = WebhookRecordingStore::from_config(config, egress, Some(metrics.hook()))
+                .map_err(failed)?;
             Arc::new(store.ok_or_else(|| failed("recording.webhook_url is not there"))?)
         }
         RecordingStoreType::Local | RecordingStoreType::Webhook => {
@@ -227,7 +228,8 @@ impl HostedServer {
             hub.on_worker_empty = Some(HostedSessions::removal_hook(&removal));
         })
         .map_err(failed)?;
-        let recording = recording_store(&config.recording, &core.metrics)?;
+        let egress = operator_egress(&config.security, &clock);
+        let recording = recording_store(&config.recording, egress, &core.metrics)?;
         let capture_state = capture_state_from_config(&config.session_persistence, clock.clone())
             .map_err(failed)?
             .map(Arc::new);
@@ -423,10 +425,14 @@ mod tests {
             directory: dir.path().to_owned(),
             ..RecordingConfig::default()
         };
+        let egress = operator_egress(
+            &crate::serverconfig::SecurityConfig::default(),
+            &crate::hub::new_real_clock(),
+        );
         let mut exists = |store_type, url: Option<&str>| {
             config.store_type = store_type;
             config.webhook_url = url.map(str::to_owned);
-            let store = recording_store(&config, &Arc::new(Metrics::new()))?;
+            let store = recording_store(&config, egress.clone(), &Arc::new(Metrics::new()))?;
             store
                 .start_session("a", &serde_json::Map::new())
                 .expect("started");

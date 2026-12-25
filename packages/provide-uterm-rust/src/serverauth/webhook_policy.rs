@@ -6,14 +6,14 @@
 //! `provide.uterm.server.bridge.hub.ext`.
 
 use std::fmt;
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
 use async_trait::async_trait;
 use serde_json::{json, Map, Value};
 
-use super::egress::{assert_webhook_target_allowed, Resolver};
 use super::object;
 use super::outbound::{signed_headers, timeout_from, HttpClient, WebhookError};
+use super::route::Egress;
 use crate::fanout::FanOutPolicyGate;
 use crate::hub::{
     PolicyAction, PolicyContext, PolicyDecision, PolicyGate, PolicyGateError, Role, SharedClock,
@@ -28,12 +28,12 @@ const HTTP_OK: u16 = 200;
 pub(super) const NO_DECISION: WebhookError =
     WebhookError::Response("the answer is no policy decision");
 
-/// A service that is asked signed questions and answers with a JSON object.
+/// A service that is asked signed questions and answers with a JSON object,
+/// signed as well if there is a secret.
 pub(super) struct Oracle {
     url: String,
     secret: Option<Secret>,
     http: HttpClient,
-    resolver: Arc<dyn Resolver>,
     clock: SharedClock,
 }
 
@@ -42,14 +42,13 @@ impl Oracle {
         url: String,
         secret: Option<Secret>,
         timeout_s: f64,
-        resolver: Arc<dyn Resolver>,
+        egress: Egress,
         clock: SharedClock,
     ) -> Self {
         Self {
             url,
             secret,
-            http: HttpClient::new(timeout_from(timeout_s), Some(Arc::clone(&resolver))),
-            resolver,
+            http: HttpClient::new(timeout_from(timeout_s), egress),
             clock,
         }
     }
@@ -57,11 +56,11 @@ impl Oracle {
     pub(super) async fn ask(&self, question: &Value) -> Result<Map<String, Value>, WebhookError> {
         let body = dumps(question, &DumpsOptions::COMPACT).into_bytes();
         let headers = signed_headers(self.secret.as_ref(), &body, &self.clock)?;
-        assert_webhook_target_allowed(&self.url, self.resolver.as_ref()).await?;
         let reply = self.http.post(&self.url, headers, body).await?;
         if reply.status != HTTP_OK {
             return Err(WebhookError::Status(reply.status));
         }
+        reply.require_signature(self.secret.as_ref(), &self.clock)?;
         std::str::from_utf8(&reply.body)
             .ok()
             .and_then(|text| loads(text).ok())
@@ -73,8 +72,8 @@ impl Oracle {
 /// Asks a webhook about input and about fan-out commands.
 ///
 /// Whatever is not a clear yes is a no: a blocked address, a timeout, a status
-/// other than 200, an answer that is too large or of the wrong form. The answer
-/// is `{"action": "allow" | "deny" | "hold"}`, optionally with `reason`,
+/// other than 200, an answer that is unsigned although there is a secret, too
+/// large or of the wrong form. The answer is `{"action": "allow" | "deny" | "hold"}`, optionally with `reason`,
 /// `request_id` and `timeout_s`, or in short `{"allow": true}`, which only the
 /// JSON `true` makes a yes. The reference takes the short form for input alone;
 /// here both questions, which go to one address, may be answered alike.
@@ -89,17 +88,17 @@ impl fmt::Debug for WebhookPolicyGate {
 }
 
 impl WebhookPolicyGate {
-    /// A gate that waits for at most `timeout_s`. `resolver` finds the engine's
-    /// address, and is asked again for each connection.
+    /// A gate that waits for at most `timeout_s`. `egress` is the way to the
+    /// engine.
     #[must_use]
     pub fn new(
         url: impl Into<String>,
         secret: Option<Secret>,
         timeout_s: f64,
-        resolver: Arc<dyn Resolver>,
+        egress: Egress,
         clock: SharedClock,
     ) -> Self {
-        Self(Oracle::new(url.into(), secret, timeout_s, resolver, clock))
+        Self(Oracle::new(url.into(), secret, timeout_s, egress, clock))
     }
 
     async fn decide(&self, question: &Value) -> PolicyDecision {

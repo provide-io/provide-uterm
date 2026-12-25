@@ -540,7 +540,7 @@ async fn a_bulk_delete_takes_what_the_filter_names() {
     }
     for age in [json!("x"), json!("nan"), json!("inf"), json!([]), json!({})] {
         let reply = bulk(&admin, json!({"filter": {"older_than_s": age}})).await;
-        refused(&reply, 422, "older_than_s must be a number");
+        refused(&reply, 422, "older_than_s must be a finite number");
     }
     // None of them has stopped, so none has been stopped for a second.
     let reply = bulk(&admin, json!({"filter": {"older_than_s": 1}})).await;

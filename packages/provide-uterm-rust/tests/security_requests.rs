@@ -108,6 +108,20 @@ async fn a_tunnel_lives_as_long_as_it_was_asked_to_within_bounds() {
     }
 }
 
+fn ids(sessions: &Value) -> Value {
+    let sessions = sessions.as_array().unwrap().iter();
+    sessions.map(|s| s["session_id"].clone()).collect()
+}
+
+/// Whether an answer is not the recorded one, and how.
+fn differs(case: &Value, status: u16, body: &str, sessions: &Value) -> Option<String> {
+    let answer: Value = serde_json::from_str(body).unwrap();
+    let as_told = case["detail"].is_null() || answer == json!({"detail": case["detail"]});
+    let is_same = case["status"] == status && as_told && case["sessions"] == *sessions;
+    (!is_same).then(|| format!("{}: {status} {body} leaves {sessions}", case["name"]))
+}
+
+/// The row that deletes the session, as it stopped long ago, is replayed below.
 #[tokio::test]
 async fn what_no_handler_can_use_is_refused_and_changes_nothing() {
     let home = Home::new();
@@ -119,30 +133,54 @@ async fn what_no_handler_can_use_is_refused_and_changes_nothing() {
         .await;
     let corpus = golden("security_requests");
     let cases = corpus["unusable"].as_array().unwrap();
-    assert_eq!(cases.len(), 27);
+    let cases = cases.iter().filter(|case| case["sessions"] != json!([]));
+    assert_eq!(cases.clone().count(), 57);
     let bearer = format!("Bearer {}", server.token);
+    let members = json!({"worker_ids": ["s1"]});
+    let (_, group) = server
+        .call("POST", "/api/fanout/groups", Some(members))
+        .await;
+    let group = group["group_id"].as_str().unwrap();
+    let mut differ = Vec::new();
     for case in cases {
-        let name = &case["name"];
-        let (method, path) = (
-            case["method"].as_str().unwrap(),
-            case["path"].as_str().unwrap(),
-        );
+        let method = case["method"].as_str().unwrap();
+        let path = case["path"].as_str().unwrap().replace("{group}", group);
         let headers = [("authorization", bearer.as_str())];
         let body = case["body"].as_str().unwrap_or_default();
-        let (status, _, body) = ask_text(&server.url, method, path, &headers, body).await;
-        assert_eq!(case["status"], status, "{name}: {body}");
-        let answer: Value = serde_json::from_str(&body).unwrap();
-        if !case["detail"].is_null() {
-            assert_eq!(answer, json!({"detail": case["detail"]}), "{name}");
-        }
+        let (status, _, body) = ask_text(&server.url, method, &path, &headers, body).await;
         let (_, sessions) = server.call("GET", "/api/sessions", None).await;
-        let ids: Value = sessions
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|session| session["session_id"].clone())
-            .collect();
-        assert_eq!(ids, case["sessions"], "{name}");
+        differ.extend(differs(case, status, &body, &ids(&sessions)));
+    }
+    assert!(differ.is_empty(), "{differ:#?}");
+    server.stop().await;
+}
+
+/// A filter that lets everything through would delete a session that stopped
+/// long ago.
+#[tokio::test]
+async fn a_bulk_delete_by_what_is_no_age_deletes_nothing() {
+    let server = TestServer::start(config()).await;
+    server.add_session("s1", None, "public");
+    server.registry.set_stopped_at("s1", 1.0);
+    let token = &server.tokens.admin;
+    let bearer = format!("Bearer {token}");
+    let corpus = golden("security_requests");
+    let cases = corpus["unusable"].as_array().unwrap();
+    let cases = cases.iter().filter(|case| case["method"] == "DELETE");
+    assert_eq!(cases.clone().count(), 13);
+    for case in cases {
+        let headers = [("authorization", bearer.as_str())];
+        let (path, body) = (case["path"].as_str(), case["body"].as_str());
+        let asked = ask_text(
+            &server.base_url,
+            "DELETE",
+            path.unwrap(),
+            &headers,
+            body.unwrap(),
+        );
+        let (status, _, body) = asked.await;
+        let sessions = server.get("/api/sessions", token).await.json();
+        assert_eq!(differs(case, status, &body, &ids(&sessions)), None);
     }
     server.stop().await;
 }

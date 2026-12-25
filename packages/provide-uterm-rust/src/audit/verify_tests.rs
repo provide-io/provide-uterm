@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use super::super::canonical::{canonical_payload, compute_record_hash};
 use super::{
     parse_record, verify_audit_log, verify_lines, verify_records, ExpectedHead, VerifyResult,
-    GENESIS_HASH, HASH_KEY, MAX_AUDIT_LINE_BYTES,
+    GENESIS_HASH, HASH_KEY, MAX_AUDIT_LINE_BYTES, MAX_NAMED_DEPTH, MAX_RECORD_DEPTH,
 };
 
 fn golden() -> Value {
@@ -98,6 +98,72 @@ fn the_lines_of_the_corpus_verify_as_the_reference_says() {
         let got = verify(case["text"].as_str().unwrap());
         assert_eq!(described(&got), case["result"], "{}", case["name"]);
     }
+}
+
+/// A log nobody can read in full gets a verdict all the same.
+#[test]
+fn what_cannot_be_read_is_judged_as_the_reference_judges_it() {
+    let golden = golden();
+    assert_eq!(golden["max_record_depth"], MAX_RECORD_DEPTH);
+    let cases = golden["unreadable"].as_array().unwrap();
+    assert_eq!(cases.len(), 11);
+    for case in cases {
+        let log = hex::decode(case["bytes_hex"].as_str().unwrap()).unwrap();
+        let got = verify_lines(&log[..], None).unwrap();
+        assert_eq!(described(&got), case["result"], "{}", case["name"]);
+    }
+}
+
+/// `depth` lists in one another, the innermost with `inside`.
+fn nested(depth: usize, inside: &str) -> String {
+    format!("{}{inside}{}", "[".repeat(depth), "]".repeat(depth))
+}
+
+/// Which of its faults a line is reported for: the fields it repeats are found
+/// as it is parsed, the rest once it was.
+#[test]
+fn a_repeated_field_is_found_behind_what_cannot_be_read() {
+    let twice = r#"{"a":1,"a":2}"#;
+    let surrogates = r#"{"\ud800":1,"\uD800":2}"#;
+    for repeated in [
+        nested(MAX_RECORD_DEPTH + 1, twice),
+        nested(MAX_NAMED_DEPTH - 1, twice),
+        format!(r#"["\ud800",{twice}]"#),
+        surrogates.to_owned(),
+        // The fault comes after.
+        format!("[{twice}"),
+        format!("[{twice}}}"),
+        format!("{twice}x"),
+        format!("[{twice},nil"),
+        format!("[\"\u{e9}\",{twice},\"\u{e9}\",x"),
+    ] {
+        let result = verify(&repeated);
+        assert_eq!(
+            reason(&result),
+            "duplicate field on line 1",
+            "{repeated:.99}"
+        );
+    }
+    for unreadable in [
+        nested(MAX_NAMED_DEPTH, twice),
+        nested(MAX_RECORD_DEPTH + 1, ""),
+        // More than a stack holds.
+        nested(1_000_000, ""),
+        // Three names, none of them the same.
+        r#"{"\ud800":1,"\ud801":2,"\ufffd":3}"#.to_owned(),
+        // The object that would repeat a name does not end.
+        r#"{"a":1,"a":2"#.to_owned(),
+        r#"{"a":1,"a":2,}"#.to_owned(),
+        r#"{"a":1,"a":}"#.to_owned(),
+        r#"{"a":1,"a":2]"#.to_owned(),
+    ] {
+        let result = verify(&unreadable);
+        assert_eq!(reason(&result), "unparseable line 1", "{unreadable:.99}");
+    }
+    assert!(parse_record(&nested(MAX_RECORD_DEPTH, "")).is_some());
+    let objects = |depth| format!("{}1{}", r#"{"a":"#.repeat(depth), "}".repeat(depth));
+    assert!(parse_record(&objects(MAX_RECORD_DEPTH)).is_some());
+    assert_eq!(parse_record(&objects(MAX_RECORD_DEPTH + 1)), None);
 }
 
 #[test]

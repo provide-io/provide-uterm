@@ -74,6 +74,7 @@ def create_manager_app(
                 url=config.spawn_policy_webhook_url,
                 secret=config.spawn_policy_webhook_secret,
                 timeout_s=config.spawn_policy_webhook_timeout_s,
+                egress_proxy_url=config.egress_proxy_url,
             )
         )
     manager.agent_process_manager = process_mgr

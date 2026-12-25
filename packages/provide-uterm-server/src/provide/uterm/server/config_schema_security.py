@@ -55,7 +55,8 @@ class SecurityConfig(ServerBaseModel):
     # session. An explicit per-session ``visibility`` always overrides this.
     default_session_visibility: Visibility = "public"
     # A proxy every webhook request leaves through: session webhooks and the
-    # authorization, identity, policy, recording, discovery and PAM ones. Unset
+    # authorization, identity, policy, recording, discovery and PAM ones. The
+    # keys at ``auth.jwt_jwks_url`` are fetched through it as well. Unset
     # (default), each is resolved, checked, and sent straight to the checked
     # addresses. HTTP_PROXY and the other environment variables are never read.
     # ``http://`` or ``https://``, a host and a port, optionally with

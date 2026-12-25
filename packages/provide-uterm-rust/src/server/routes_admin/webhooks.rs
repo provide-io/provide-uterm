@@ -12,6 +12,7 @@ use axum::response::Response;
 use axum::routing::{delete, get};
 use serde_json::{json, Map, Value};
 
+use crate::hub::BrowserConn;
 use crate::server::audit::{Audit, SourceIp};
 use crate::server::{
     json_response, ApiError, AppState, AuthPrincipal, BodyShape, JsonBody, PathId, PathIds,
@@ -110,6 +111,7 @@ async fn read(
         event_types,
         pattern,
         secret: text(body.get("secret"), "secret must be a string")?.map(Secret::new),
+        reader: None,
     })
 }
 
@@ -122,7 +124,9 @@ async fn register(
 ) -> Result<Response, ApiError> {
     let body = body.object(BodyShape::Dict)?;
     admit(&state, &principal, &session_id).await?;
-    let request = read(&body, &session_id, &state).await?;
+    let mut request = read(&body, &session_id, &state).await?;
+    let reader = state.hub_principal(&principal);
+    request.reader = Some(BrowserConn::recipient(Some(reader)));
     let webhook = manager(&state)?.register(request).await.map_err(rejected)?;
     let id = webhook.get("webhook_id").and_then(Value::as_str);
     Audit {

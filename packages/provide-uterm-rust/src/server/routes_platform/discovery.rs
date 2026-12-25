@@ -7,15 +7,12 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::http::header::{AUTHORIZATION, CONTENT_TYPE};
-use axum::http::{HeaderMap, HeaderValue};
 use serde_json::json;
 
 use crate::pycompat::{dumps, DumpsOptions};
 use crate::server::routes::BackgroundLoop;
 use crate::server::{log_warn, AppState};
-use crate::serverauth::{assert_webhook_target_allowed, HttpClient, SystemResolver, WebhookError};
-use crate::serverconfig::Secret;
+use crate::serverauth::{bearer_headers, HttpClient, WebhookError};
 
 /// How long the registry may take to answer.
 const TIMEOUT: Duration = Duration::from_secs(5);
@@ -23,20 +20,6 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 const WEBHOOK: &str = "webhook";
 /// The shortest pause between two announcements, whatever is configured.
 const MIN_INTERVAL: Duration = Duration::from_millis(10);
-
-/// A JSON request's headers, with a bearer token if there is one.
-pub(super) fn bearer_headers(token: Option<&Secret>) -> Result<HeaderMap, WebhookError> {
-    let mut headers = HeaderMap::new();
-    let json = HeaderValue::from_static("application/json");
-    headers.insert(CONTENT_TYPE, json);
-    if let Some(token) = token.filter(|token| !token.expose().is_empty()) {
-        let value = HeaderValue::from_str(&format!("Bearer {}", token.expose()));
-        let mut value = value.map_err(|_| WebhookError::Response("unusable token"))?;
-        value.set_sensitive(true);
-        headers.insert(AUTHORIZATION, value);
-    }
-    Ok(headers)
-}
 
 pub(super) fn heartbeat() -> BackgroundLoop {
     Arc::new(|state, mut stop| {
@@ -51,7 +34,7 @@ pub(super) fn heartbeat() -> BackgroundLoop {
             }
             let interval = Duration::try_from_secs_f64(governance.registry_webhook_interval_s);
             let interval = interval.unwrap_or(Duration::MAX).max(MIN_INTERVAL);
-            let client = HttpClient::new(TIMEOUT, Some(Arc::new(SystemResolver)));
+            let client = HttpClient::new(TIMEOUT, state.egress.clone());
             let announce = async {
                 loop {
                     if let Err(error) = announce(&state, &client, url).await {
@@ -69,7 +52,6 @@ pub(super) fn heartbeat() -> BackgroundLoop {
 }
 
 async fn announce(state: &AppState, client: &HttpClient, url: &str) -> Result<(), WebhookError> {
-    assert_webhook_target_allowed(url, &SystemResolver).await?;
     let secret = state.config.governance.registry_webhook_secret.as_ref();
     let status = json!({
         "node_id": state.config.server.node_id,

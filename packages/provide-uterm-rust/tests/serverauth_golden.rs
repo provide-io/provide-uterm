@@ -16,7 +16,7 @@ use provide_uterm::serverauth::{
     assert_connector_target_allowed, assert_ip_allowed, assert_webhook_target_allowed,
     build_webhook_signature, canonical_tenant_id, extract_bearer_token, resolve_security_headers,
     roles_from_value, setup_dev_idp, verify_webhook_signature, ApiKeyStore, AuthRequest,
-    AuthorizationProvider, Capability, DevIdpOptions, EgressError, JwtError, JwtOptions,
+    AuthorizationProvider, Capability, DevIdpOptions, Egress, EgressError, JwtError, JwtOptions,
     JwtVerifier, LocalAuthorizationProvider, LocalIdentityProvider, Principal, Resolver, Role,
     EGRESS_DNS_TTL_S, EGRESS_RESOLVE_TIMEOUT_S, WEBHOOK_SIGNATURE_MAX_AGE_S,
 };
@@ -595,9 +595,10 @@ async fn egress() {
             assert_eq!(message(checked), case[field], "{host}");
         }
     }
+    let egress = Egress::direct(Arc::new(Recorded));
     assert_eq!(cases(&golden, "webhooks").len(), 11);
     for case in cases(&golden, "webhooks") {
-        let checked = assert_webhook_target_allowed(text(&case["url"]), &Recorded).await;
+        let checked = assert_webhook_target_allowed(text(&case["url"]), &egress).await;
         assert_eq!(message(checked), case["blocked"], "{}", case["name"]);
     }
     for url in [
@@ -608,7 +609,7 @@ async fn egress() {
         "https://user@/decide",
         "https:/\\policy.example.org/",
     ] {
-        let refused = assert_webhook_target_allowed(url, &Recorded).await;
+        let refused = assert_webhook_target_allowed(url, &egress).await;
         let refused = refused.unwrap_err().to_string();
         assert!(refused.ends_with(" has no host"), "{url}: {refused}");
     }

@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use serde_json::Value;
-use url::{Host, Url};
+use url::Url;
 
 use crate::hub::SharedClock;
 use crate::pycompat::{str_repr, str_value, strip};
@@ -241,45 +241,68 @@ fn is_internal(ip: IpAddr) -> bool {
 /// Applies the policy to one address. `subject` starts the message, such as
 /// `connector peer '10.0.0.1' is a`.
 fn check_address(ip: IpAddr, block_private: bool, subject: &str) -> Result<(), EgressError> {
-    let ip = effective(ip);
-    if METADATA_IPS.contains(&ip) {
+    if is_metadata_address(ip) {
         return blocked(format!("{subject} blocked metadata address"));
     }
-    if block_private && is_internal(ip) {
+    if block_private && is_internal(effective(ip)) {
         return blocked(format!("{subject} blocked internal address"));
     }
     Ok(())
 }
 
-/// Refuses a webhook address that is a metadata service. `target` is the URL
-/// or host the message is to name.
-pub(super) fn check_webhook_address(ip: IpAddr, target: &str) -> Result<(), EgressError> {
-    let subject = format!("webhook target {} resolves to a", str_repr(target));
-    check_address(ip, false, &subject)
+/// The one name that means cloud metadata without being resolved.
+pub(super) const METADATA_HOST: &str = "metadata.google.internal";
+
+/// Whether a name is loopback by definition (RFC 6761), whatever a resolver
+/// says about it.
+pub(super) fn is_localhost(name: &str) -> bool {
+    name == "localhost" || name.ends_with(".localhost")
 }
 
-/// The URL as it may be logged: without user, password, query and fragment.
-pub(super) fn loggable_url(url: &str) -> String {
-    if url.is_empty() {
-        return String::new();
+/// `localhost`, in the order it is dialled.
+pub(super) const LOCALHOST: [IpAddr; 2] = [
+    IpAddr::V4(Ipv4Addr::LOCALHOST),
+    IpAddr::V6(Ipv6Addr::LOCALHOST),
+];
+
+/// The addresses that a host, as written in a URL, means without asking DNS.
+/// None for any other name, which somebody else is going to resolve.
+///
+/// `None` for the metadata service's name, and for a host that others could
+/// read as an address that is not seen here: the numeric spellings of IPv4
+/// (`127.1`, `0x7f.1`), and digits and dots that are not ASCII or are
+/// percent-encoded.
+pub(crate) fn addresses_in_host(host: &str) -> Option<Vec<IpAddr>> {
+    let name = host.strip_suffix('.').unwrap_or(host).to_ascii_lowercase();
+    if is_localhost(&name) {
+        return Some(LOCALHOST.to_vec());
     }
-    let Ok(parsed) = Url::parse(url) else {
-        return "<invalid URL>".to_owned();
+    if let Ok(address) = name.parse() {
+        return Some(vec![address]);
+    }
+    let is_label = |label: &str| {
+        let is_usual = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+        !label.is_empty() && label.chars().all(is_usual)
     };
-    let hides = !parsed.username().is_empty()
-        || parsed.password().is_some()
-        || parsed.query().is_some()
-        || parsed.fragment().is_some();
-    if hides {
-        let host = parsed.host_str().unwrap_or_default();
-        let port = parsed
-            .port()
-            .map(|port| format!(":{port}"))
-            .unwrap_or_default();
-        format!("{}://{host}{port}{}", parsed.scheme(), parsed.path())
-    } else {
-        url.to_owned()
-    }
+    let last = name.rsplit('.').next().unwrap_or_default();
+    let is_number = match last.strip_prefix("0x") {
+        Some(digits) => digits.chars().all(|c| c.is_ascii_hexdigit()),
+        None => last.chars().all(|c| c.is_ascii_digit()),
+    };
+    let is_name = name != METADATA_HOST && name.split('.').all(is_label) && !is_number;
+    is_name.then(Vec::new)
+}
+
+/// Whether a connection to the address stays on this machine. One to the
+/// unspecified address does.
+pub(super) fn is_this_machine(ip: IpAddr) -> bool {
+    let ip = effective(ip);
+    ip.is_loopback() || ip.is_unspecified()
+}
+
+/// Whether an address, in whatever wrapper, is a metadata service.
+pub(crate) fn is_metadata_address(ip: IpAddr) -> bool {
+    METADATA_IPS.contains(&effective(ip))
 }
 
 /// Whether a host follows the `//` of a URL. The parser takes the path of
@@ -289,39 +312,6 @@ pub(crate) fn names_a_host(url: &str) -> bool {
         .split_once(':')
         .and_then(|(_, rest)| rest.strip_prefix("//"));
     authority.is_some_and(|text| !text.is_empty() && !text.starts_with(['/', '\\', '?', '#']))
-}
-
-/// Checks that no address of a webhook's host is a metadata service.
-/// Internal hosts are allowed: a policy engine is often one.
-///
-/// # Errors
-///
-/// An address is blocked, the name does not resolve, or the URL has no host.
-pub async fn assert_webhook_target_allowed(
-    url: &str,
-    resolver: &dyn Resolver,
-) -> Result<(), EgressError> {
-    // Read as the HTTP client reads it, so the host checked is the one used.
-    let target = loggable_url(url);
-    let parsed = Url::parse(url).ok().filter(|_| names_a_host(url));
-    let addresses = match parsed.as_ref().and_then(Url::host) {
-        None => {
-            let message = format!("webhook target {} has no host", str_repr(&target));
-            return blocked(message);
-        }
-        Some(Host::Ipv4(ip)) => vec![IpAddr::V4(ip)],
-        Some(Host::Ipv6(ip)) => vec![IpAddr::V6(ip)],
-        Some(Host::Domain(name)) => addresses_of(name, resolver).await,
-    };
-    if addresses.is_empty() {
-        return blocked(format!(
-            "webhook target {} could not be resolved",
-            str_repr(&target)
-        ));
-    }
-    addresses
-        .into_iter()
-        .try_for_each(|address| check_webhook_address(address, &target))
 }
 
 /// Checks the address a connector did reach, before any data flows. This is

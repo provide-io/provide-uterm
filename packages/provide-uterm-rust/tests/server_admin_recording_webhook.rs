@@ -15,14 +15,19 @@ use axum::http::header::LOCATION;
 use axum::response::Response;
 use provide_uterm::recording::{Event, Meta, MetaPath, Query, Store as _};
 use provide_uterm::server::{Metrics, WebhookRecordingStore};
+use provide_uterm::serverauth::Egress;
 use provide_uterm::serverconfig::{RecordingConfig, Secret};
 use serde_json::{json, Value};
 use server_admin_kit::{status, until, Names, Received, Receiver};
 use server_support::{golden, object};
 
+fn egress(names: Arc<Names>) -> Egress {
+    Egress::direct(names)
+}
+
 fn store(url: &str, secret: Option<&str>, names: Arc<Names>) -> Arc<WebhookRecordingStore> {
     let secret = secret.map(Secret::from);
-    Arc::new(WebhookRecordingStore::new(url, secret, 2.0, names, None).unwrap())
+    Arc::new(WebhookRecordingStore::new(url, secret, 2.0, egress(names), None).unwrap())
 }
 
 /// Asks a store, which blocks, without blocking the test's receiver.
@@ -88,7 +93,7 @@ async fn writes_that_are_not_taken_are_counted() {
     let metrics = Arc::new(Metrics::new());
     let make = |url: &str| {
         let on_metric = Some(metrics.hook());
-        WebhookRecordingStore::new(url, None, 2.0, Names::of(&[]), on_metric).unwrap()
+        WebhookRecordingStore::new(url, None, 2.0, egress(Names::of(&[])), on_metric).unwrap()
     };
     let store = make(&receiver.url("/rec"));
     let lost = || metrics.get("recording_webhook_writes_lost_total");
@@ -239,7 +244,8 @@ async fn a_slow_endpoint_never_holds_up_recording() {
     // busy the machine running the test is.
     let endpoint_timeout_s = 60.0;
     let store = Arc::new(
-        WebhookRecordingStore::new(&url, None, endpoint_timeout_s, Names::of(&[]), None).unwrap(),
+        WebhookRecordingStore::new(&url, None, endpoint_timeout_s, egress(Names::of(&[])), None)
+            .unwrap(),
     );
     let started = std::time::Instant::now();
     let large = [event(json!({"event": "read", "data": "x".repeat(1 << 20)}))];
@@ -255,11 +261,15 @@ async fn a_slow_endpoint_never_holds_up_recording() {
 #[test]
 fn a_configuration_names_the_endpoint() {
     let mut config = RecordingConfig::default();
-    assert!(WebhookRecordingStore::from_config(&config, None)
-        .unwrap()
-        .is_none());
+    assert!(
+        WebhookRecordingStore::from_config(&config, egress(Names::of(&[])), None)
+            .unwrap()
+            .is_none()
+    );
     config.webhook_url = Some("https://recorder.example/rec".to_owned());
-    assert!(WebhookRecordingStore::from_config(&config, None)
-        .unwrap()
-        .is_some());
+    assert!(
+        WebhookRecordingStore::from_config(&config, egress(Names::of(&[])), None)
+            .unwrap()
+            .is_some()
+    );
 }

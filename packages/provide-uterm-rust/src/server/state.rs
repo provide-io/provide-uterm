@@ -28,8 +28,8 @@ use crate::deckmux::DeckMuxPresence;
 use crate::fanout::{FanOutController, FanOutControllerConfig, FanOutPolicyGate};
 use crate::hub::{PrincipalRef, SharedClock, TermHub};
 use crate::serverauth::{
-    identity_provider_from_config, policy_gate_from_config, ApiKeyStore, AuthorizationService,
-    Capability, IdentityProvider, Principal, WebhookTelemetrySink,
+    identity_provider_from_config, operator_egress, policy_gate_from_config, ApiKeyStore,
+    AuthorizationService, Capability, Egress, IdentityProvider, Principal, WebhookTelemetrySink,
 };
 use crate::serverconfig::{FileProfileStore, SessionDefinition, UtermServerConfig};
 use crate::{graphical, recording, tunnel};
@@ -105,6 +105,8 @@ pub struct ServerState {
     pub metrics: Arc<Metrics>,
     /// The time source.
     pub clock: SharedClock,
+    /// The way to the operator's webhooks.
+    pub egress: Egress,
     /// Reported by `/api/health`.
     pub version: String,
     /// The browser UI's files, if they are served.
@@ -245,6 +247,7 @@ pub struct ServerBuilder {
     capture_state: Option<Arc<CaptureStateStore>>,
     control_plane: Option<Arc<dyn Engine>>,
     fanout_gate: Option<Arc<dyn FanOutPolicyGate>>,
+    egress: Option<Egress>,
     fanout: Option<FanOutController>,
     version: Option<String>,
     frontend_dir: Option<PathBuf>,
@@ -295,6 +298,7 @@ impl ServerBuilder {
             capture_state: None,
             control_plane: None,
             fanout_gate: None,
+            egress: None,
             fanout: None,
             version: None,
             frontend_dir: None,
@@ -328,6 +332,8 @@ impl ServerBuilder {
         /// Judges fan-out commands; by default the policy webhook of the
         /// configuration, if there is one.
         fanout_gate: Arc<dyn FanOutPolicyGate>,
+        /// The way to the operator's webhooks; by default the configuration's.
+        egress: Egress,
         /// Fan-out groups and dispatch, with an authorizer and a policy gate of
         /// its own; by default a controller on this server's hub and sessions.
         fanout: FanOutController,
@@ -396,6 +402,9 @@ impl ServerBuilder {
         let declared = self.declared_auth_mode;
         let state = AppState(Arc::new(ServerState {
             declared_auth_mode: declared.unwrap_or_else(|| self.config.auth.mode.clone()),
+            egress: self
+                .egress
+                .unwrap_or_else(|| operator_egress(&self.config.security, &clock)),
             config: self.config,
             hub,
             identity,

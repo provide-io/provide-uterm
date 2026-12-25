@@ -103,8 +103,63 @@ QUICK_CONNECTS: list[tuple[str, dict[str, Any]]] = [
 FANOUT = "/api/fanout/groups"
 # "{group}" is a group that holds "s1".
 SEND = f"{FANOUT}/{{group}}/send"
+GRANTS = f"{FANOUT}/{{group}}/grants"
 WATCH = "/api/sessions/s1/events/watch?timeout_ms=100"
 STREAM = "/api/sessions/s1/events/stream"
+
+# The fields of a fan-out group, of input sent to one and of a grant, each with
+# values that are not what the field holds.
+_NOT_TEXT = {"null": "null", "a number": "5", "a list": '["x"]', "an object": "{}"}
+_NOT_WHOLE = {"words": '"soon"', "a list": "[]", "a boolean": "true", "not a number": "NaN", "infinite": "1e999"}
+FANOUT_FIELDS: list[tuple[str, str, str, str | None]] = [
+    *(
+        (f"a fan-out {field} that is {kind}", "POST", FANOUT, f'{{"worker_ids": ["s1"], "{field}": {value}}}')
+        for field, values in {
+            "name": _NOT_TEXT,
+            "mode": {**_NOT_TEXT, "no mode": '"both"'},
+            "stop_on_first_error": {"null": "null", "a number": "1", "text": '"yes"'},
+            "error_pattern": {"a number": "5", "a boolean": "true", "a list": '["x"]', "an object": "{}"},
+            "quiesce_ms": {**_NOT_WHOLE, "past 64 bits": "9223372036854775808"},
+            "max_response_ms": {**_NOT_WHOLE, "past 64 bits": "9223372036854775808"},
+            "divergence_threshold": {**_NOT_WHOLE, "negative infinity": "-Infinity"},
+        }.items()
+        for kind, value in values.items()
+    ),
+    *(
+        (f"fan-out input with a {field} that is {kind}", "POST", SEND, f'{{"data": "ls", "{field}": {value}}}')
+        for field in ("quiesce_ms", "max_response_ms")
+        for kind, value in _NOT_WHOLE.items()
+    ),
+    *(
+        (f"a fan-out grantee that is {kind}", "POST", GRANTS, f'{{"grantee": {value}}}')
+        for kind, value in _NOT_TEXT.items()
+    ),
+    (
+        "a fan-out group with every field",
+        "POST",
+        FANOUT,
+        (
+            '{"worker_ids": ["s1"], "name": "x", "mode": "sequential", "stop_on_first_error": true, "error_pattern": "E", '
+            '"quiesce_ms": 1, "max_response_ms": 2, "divergence_threshold": 0.5}'
+        ),
+    ),
+    (
+        "a fan-out group with null for what is optional",
+        "POST",
+        FANOUT,
+        (
+            '{"worker_ids": ["s1"], "error_pattern": null, "quiesce_ms": null, "max_response_ms": null, '
+            '"divergence_threshold": null}'
+        ),
+    ),
+    (
+        "a fan-out group with numbers as text",
+        "POST",
+        FANOUT,
+        '{"worker_ids": ["s1"], "quiesce_ms": "1", "max_response_ms": "2", "divergence_threshold": "0.5"}',
+    ),
+]
+
 
 # (name, method, path, raw body).
 UNUSABLE: list[tuple[str, str, str, str | None]] = [
@@ -185,6 +240,7 @@ UNUSABLE: list[tuple[str, str, str, str | None]] = [
     ("fan-out input that is a number", "POST", SEND, '{"data": 5}'),
     ("fan-out input that is a list", "POST", SEND, '{"data": ["ls"]}'),
     ("fan-out input that is text", "POST", SEND, '{"data": "ls"}'),
+    *FANOUT_FIELDS,
     # Last: this one deletes "s1".
     (
         "a bulk delete by an age that is a number as text",

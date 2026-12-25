@@ -26,20 +26,23 @@ Callers should not import the underlying HTTP library directly.
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import httpcore2
 import httpx2
 
 from provide.uterm.server.connector_secrets import display_url
+from provide.uterm.server.egress import assert_webhook_target_allowed
 
 if TYPE_CHECKING:
     from types import TracebackType
 
     from provide.uterm.server._net import EgressRoute
 
-__all__ = ["AsyncClient", "HTTPError", "Response", "async_client", "error_text", "via"]
+__all__ = ["Answer", "AsyncClient", "HTTPError", "Response", "async_client", "error_text", "send_checked", "via"]
 
 # Re-exported so call sites can annotate and catch without importing the HTTP
 # library themselves. Keeping the import in one module is what makes swapping
@@ -219,3 +222,42 @@ def async_client(
         # No ambient proxy, and no credentials for the host from ``~/.netrc`` either.
         kwargs["trust_env"] = False
     return httpx2.AsyncClient(**kwargs)
+
+
+MAX_ANSWER_BYTES = 1 << 20
+
+
+@dataclass(frozen=True)
+class Answer:
+    """What :func:`send_checked` got back."""
+
+    status_code: int
+    content: bytes
+
+
+async def send_checked(
+    method: str, url: str, *, timeout: float, egress_proxy_url: str | None = None, **kwargs: Any
+) -> Answer:
+    """Send one request to a URL the operator configured, and read a small answer.
+
+    It goes to the addresses the egress guard checked, or through the operator's
+    proxy; a redirect is an answer, not an instruction. *timeout* covers all of
+    it, from the name lookup to the last byte: ``TimeoutError`` when it is over.
+    An answer longer than ``MAX_ANSWER_BYTES``, or a compressed one, which could
+    be short and still fill the memory, is a ``ValueError``.
+    """
+    headers = {**kwargs.pop("headers", {}), "Accept-Encoding": "identity"}
+    async with asyncio.timeout(timeout):
+        route = await assert_webhook_target_allowed(url, egress_proxy_url=egress_proxy_url)
+        async with (
+            async_client(timeout=timeout, route=route) as client,
+            client.stream(method, url, headers=headers, follow_redirects=False, **kwargs) as resp,
+        ):
+            if resp.headers.get("Content-Encoding", "identity") != "identity":
+                raise ValueError("the answer is compressed, which was not asked for")
+            content = bytearray()
+            async for chunk in resp.aiter_bytes():
+                content += chunk
+                if len(content) > MAX_ANSWER_BYTES:
+                    raise ValueError(f"the answer is longer than {MAX_ANSWER_BYTES} bytes")
+            return Answer(resp.status_code, bytes(content))

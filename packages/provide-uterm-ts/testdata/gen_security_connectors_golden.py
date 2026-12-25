@@ -34,7 +34,8 @@ position and files.
   (``unreachable``). ``host_header`` and ``server_name`` (TLS name indication and
   certificate check, null for http) stay those of the registered URL. A
   ``resolved`` of null is a resolver that never answers.
-* ``operator_webhooks``: the same for the webhooks an operator configures. Every
+* ``operator_webhooks``: the same for the webhooks an operator configures, for the
+  issuer's key set (``jwks``) and for the manager's ``spawn_policy``. Every
   one of ``kinds`` opens exactly these sockets. Internal addresses are allowed
   here; a metadata address never is.
 * ``webhook_dns_timeouts``: how many seconds a webhook waits for its resolver
@@ -72,10 +73,12 @@ from unittest import mock
 import asyncssh
 import httpcore2
 import httpx2
+import jwt
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 
+from provide.uterm.manager.ext import WebhookAgentSpawnPolicyGate
 from provide.uterm.server import _http, egress, webhooks
 from provide.uterm.server.auth_webhook import WebhookIdentityProvider
 from provide.uterm.server.authorization import WebhookAuthorizationProvider
@@ -86,6 +89,7 @@ from provide.uterm.server.connectors.ssh import SshSessionConnector
 from provide.uterm.server.discovery import NodeStatus, WebhookDiscoveryProvider
 from provide.uterm.server.graphical_targets import GraphicalTargetDefinition, InMemoryGraphicalTargetRegistry
 from provide.uterm.server.gui_session import MemoryGraphicalSession
+from provide.uterm.server.jwks import JwksClient
 from provide.uterm.server.models import RecordingConfig, SessionDefinition
 from provide.uterm.server.pam_owner_hook import HookError, call_capture_owner_hook
 from provide.uterm.server.recording import WebhookRecordingStore
@@ -372,6 +376,11 @@ async def _pam_owner(url: str) -> None:
         )
 
 
+async def _jwks(url: str) -> None:
+    with contextlib.suppress(jwt.PyJWKClientError):
+        await asyncio.to_thread(JwksClient(url).get_signing_key, "k1")
+
+
 _CONTEXT = ext.PolicyContext(worker_id="w1")
 _PRINCIPAL = Principal(subject_id="alice", roles=frozenset({"viewer"}))
 _HEURISTICS = ext.ConnectionHeuristics(cps=1.0, jitter=0.0, timestamp=0.0)
@@ -385,10 +394,12 @@ OPERATOR_CALLS: dict[str, Any] = {
     ),
     "fanout_policy": lambda url: ext.WebhookFanOutPolicyGate(url).intercept_fanout("ls", _CONTEXT),
     "identity_provider": lambda url: WebhookIdentityProvider(url).resolve_principal(mock.Mock(headers={}, cookies={})),
+    "jwks": _jwks,
     "input_policy": lambda url: ext.WebhookPolicyGate(url).intercept_input("ls", _CONTEXT),
     "output_policy": lambda url: ext.WebhookOutputPolicyGate(url).get_redaction_rules(_CONTEXT),
     "pam_owner": _pam_owner,
     "recording": lambda url: WebhookRecordingStore(url).end_session("s1"),
+    "spawn_policy": lambda url: WebhookAgentSpawnPolicyGate(url).intercept_spawn("a1", "agent.yaml", {}),
     "telemetry": lambda url: ext.WebhookTelemetrySink(url).emit(
         ext.TelemetryEvent(event_type="t", worker_id="w1", timestamp=0.0)
     ),

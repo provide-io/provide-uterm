@@ -21,7 +21,7 @@ use provide_uterm::server::{
     WebhookRegistry, WebhookRequest,
 };
 use provide_uterm::serverauth::{
-    validate_startup, verify_webhook_signature, DevIdpOptions, Resolver,
+    validate_startup, verify_webhook_signature, DevIdpOptions, Egress, Resolver,
 };
 use provide_uterm::serverconfig::{Secret, UtermServerConfig};
 use provide_uterm::tunnel::{MemStore, Store as _, TokenRecord};
@@ -50,7 +50,7 @@ async fn rig(mut config: UtermServerConfig, resolver: Arc<dyn Resolver>) -> Rig 
     let mut timed = core.clone();
     timed.clock = shared;
     let options = WebhookOptions {
-        resolver,
+        egress: Egress::direct(resolver),
         ..WebhookOptions::for_server(&config, &timed, tunnels.clone())
     };
     let webhooks = Arc::new(WebhookRegistry::new(hub.clone(), options));
@@ -161,6 +161,29 @@ async fn webhooks_are_registered_listed_and_removed() {
     assert_eq!(reply.json(), json!({"ok": true, "webhook_id": id}));
     let reply = rig.server.send("DELETE", &right, token, None).await;
     assert_eq!(reply.status, 404);
+    rig.server.stop().await;
+}
+
+/// Nobody who lists a webhook is told what its endpoint is called with.
+#[tokio::test]
+async fn an_endpoints_credentials_are_used_and_not_shown() {
+    let mut receiver = Receiver::start(|_| status(204)).await;
+    let rig = rig(config(), Names::of(&[])).await;
+    let port = receiver.port;
+    let url = format!("http://ops:hunter2@127.0.0.1:{port}/hook?key=hunter2"); // pragma: allowlist secret
+    let made = rig.register(&json!({"url": url})).await;
+    assert_eq!(made.status, 200, "{}", made.body);
+    let shown = format!("http://***@127.0.0.1:{port}/hook?***");
+    assert_eq!(made.json()["url"], shown);
+    let path = "/api/sessions/demo/webhooks";
+    let listed = rig.server.get(path, &rig.server.tokens.operator).await;
+    assert_eq!(listed.json()["webhooks"][0]["url"], shown);
+    rig.publish(json!({"type": "snapshot", "data": {}}));
+    let received = receiver.next().await;
+    assert_eq!(received.target, "/hook?key=hunter2");
+    // `ops:hunter2`
+    let sent = received.header("authorization");
+    assert_eq!(sent, Some("Basic b3BzOmh1bnRlcjI=")); // pragma: allowlist secret
     rig.server.stop().await;
 }
 
@@ -532,7 +555,7 @@ fn guard(host: &str, allow: bool, names: &Arc<Names>) -> WebhookRegistry {
     let clock = provide_uterm::hub::new_real_clock();
     let core = ServerCore::new(&config, clock, |_| {}).unwrap();
     let options = WebhookOptions {
-        resolver: names.clone(),
+        egress: Egress::direct(names.clone()),
         ..WebhookOptions::for_server(&config, &core, Arc::new(MemStore::new()))
     };
     WebhookRegistry::new(core.hub, options)

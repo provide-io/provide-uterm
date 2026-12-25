@@ -522,15 +522,18 @@ newline terminator.
 At startup, after `restore_capture_sessions` and before sessions auto-start,
 uterm lists `uterm-cap-*.login` in the capture directory
 (`pam.capture_socket_dir`, else the notify socket's directory) when
-`pam.mode = "capture"`. Each record is trusted no further than a PAM event,
-and less than a file uterm wrote itself:
+`pam.mode = "capture"`. The directory must be owned by root or by uterm's own
+user and not be world-writable (its group may write), or nothing in it is
+read. Each record is trusted no further than a PAM event, and less than a file
+uterm wrote itself:
 
-1. `lstat`: a regular file, owned by uid 0, not group- or world-writable, at
-   most 16 KiB. A capture-group member can create files in the directory but
-   cannot create one owned by root.
-2. Parsed as a `PamEvent` with `event: open`, `mode: capture`; its
-   `capture_socket` must be exactly `<dir>/uterm-cap-<pid>.sock` for the pid in
-   its name and must be confined to the capture directory.
+1. Opened with `O_NOFOLLOW|O_NONBLOCK` in the directory that was checked, and
+   judged on the open descriptor: a regular file, owned by uid 0, not group- or
+   world-writable, at most 16 KiB. A capture-group member can create files in
+   the directory but cannot create one owned by root.
+2. Parsed as a `PamEvent` with `event: open`, `mode: capture`; its `pid` must be
+   the one in its name, and its `capture_socket` exactly
+   `<dir>/uterm-cap-<pid>.sock`, confined to the capture directory.
 3. Its `start_ticks` must be present and equal what `/proc/<pid>/stat` reports
    now. No start ticks, no adoption: a random-tag id cannot be proven.
 4. Its id (`pam-<user>-capture-<pid>-<start_ticks>`) must not already be in the

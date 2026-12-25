@@ -84,8 +84,67 @@ def test_fanout_members_are_a_list_of_names(client: TestClient, members: str) ->
     assert client.get("/api/fanout/groups", headers=ADMIN).json() == []
 
 
-@pytest.mark.parametrize("data", ["null", "5", '["ls"]', "{}"])
-def test_fanout_input_is_text(client: TestClient, data: str) -> None:
-    group = client.post("/api/fanout/groups", json={"worker_ids": ["s1"]}, headers=ADMIN).json()["group_id"]
-    answer = _send(client, "POST", f"/api/fanout/groups/{group}/send", f'{{"data": {data}}}')
-    assert answer == (422, {"detail": "data must be a string"})
+NOT_TEXT = ("null", "5", '["ls"]', "{}")
+NOT_WHOLE = ('"soon"', "[]", "{}", "true", "NaN", "1e999", "1" + "0" * 400)
+
+
+@pytest.mark.parametrize(
+    ("field", "values", "wanted"),
+    [
+        ("name", NOT_TEXT, "a string"),
+        ("mode", ("null", "5", '"both"', '["parallel"]', "{}"), "parallel or sequential"),
+        ("stop_on_first_error", ("null", "1", '"yes"', "[]"), "true or false"),
+        ("error_pattern", ("5", "true", '["x"]', "{}"), "a string"),
+        ("quiesce_ms", NOT_WHOLE, "a whole number"),
+        ("max_response_ms", NOT_WHOLE, "a whole number"),
+        ("divergence_threshold", ('"much"', "[]", "true", "NaN", "Infinity", "1e999"), "a finite number"),
+    ],
+)
+def test_fanout_group_fields_are_the_type_they_say(
+    client: TestClient, field: str, values: tuple[str, ...], wanted: str
+) -> None:
+    for value in values:
+        answer = _send(client, "POST", "/api/fanout/groups", f'{{"worker_ids": ["s1"], "{field}": {value}}}')
+        assert answer == (422, {"detail": f"{field} must be {wanted}"}), value
+    assert client.get("/api/fanout/groups", headers=ADMIN).json() == []
+
+
+def _group(client: TestClient, **fields: Any) -> str:
+    created = client.post("/api/fanout/groups", json={"worker_ids": ["s1"], **fields}, headers=ADMIN)
+    assert created.status_code == 200
+    return str(created.json()["group_id"])
+
+
+def test_fanout_group_fields_of_the_right_type_are_kept(client: TestClient) -> None:
+    groups = client.app.state.uterm_hub.fan_out_controller._store._groups  # type: ignore[attr-defined]
+
+    def kept(**fields: Any) -> list[Any]:
+        group = groups[_group(client, **fields)]
+        names = ("name", "mode", "stop_on_first_error", "error_pattern", "quiesce_ms", "max_response_ms")
+        return [*(getattr(group, name) for name in names), group.divergence_threshold]
+
+    asked = ["fleet", "sequential", True, "ERR", 100, 2000, 0.0]
+    names = ("name", "mode", "stop_on_first_error", "error_pattern", "quiesce_ms", "max_response_ms")
+    assert kept(**dict(zip(names, asked, strict=False)), divergence_threshold=0) == asked
+    defaults = ["", "parallel", False, None, 500, 10_000, 0.8]
+    assert kept() == defaults
+    assert kept(error_pattern=None, quiesce_ms=None, max_response_ms=None, divergence_threshold=None) == defaults
+    assert kept(quiesce_ms="100", max_response_ms=0)[4:6] == [100, 0]
+
+
+@pytest.mark.parametrize(
+    ("route", "field", "values", "wanted"),
+    [
+        ("send", "data", NOT_TEXT, "a string"),
+        ("send", "quiesce_ms", NOT_WHOLE, "a whole number"),
+        ("send", "max_response_ms", NOT_WHOLE, "a whole number"),
+        ("grants", "grantee", NOT_TEXT, "a string"),
+    ],
+)
+def test_fields_sent_to_a_fanout_group_are_the_type_they_say(
+    client: TestClient, route: str, field: str, values: tuple[str, ...], wanted: str
+) -> None:
+    group = _group(client)
+    for value in values:
+        answer = _send(client, "POST", f"/api/fanout/groups/{group}/{route}", f'{{"{field}": {value}}}')
+        assert answer == (422, {"detail": f"{field} must be {wanted}"}), value

@@ -7,6 +7,7 @@ use std::fmt;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use axum::http::HeaderMap;
 use serde_json::{Map, Value};
 
 use super::jwt::{JwtError, JwtVerifier};
@@ -58,7 +59,7 @@ impl JwksClient {
     pub(super) fn new(url: String, clock: SharedClock) -> Self {
         Self {
             url,
-            http: HttpClient::new(FETCH_TIMEOUT, None),
+            http: HttpClient::unguarded(FETCH_TIMEOUT),
             clock,
             cache: Mutex::new(Cache::default()),
             fetching: tokio::sync::Mutex::new(()),
@@ -131,8 +132,9 @@ impl JwksClient {
         let failed = |error: &dyn fmt::Display| {
             JwtError::Jwks(format!("Fail to fetch data from the url, err: \"{error}\""))
         };
-        let body = self.http.get(&self.url).await.map_err(|e| failed(&e))?;
-        let set = serde_json::from_slice(&body)
+        let answer = self.http.get(&self.url, HeaderMap::new()).await;
+        let answer = answer.map_err(|e| failed(&e))?;
+        let set = serde_json::from_slice(&answer.body)
             .map_err(|e| failed(&e))
             .map(object)?
             .ok_or_else(|| {

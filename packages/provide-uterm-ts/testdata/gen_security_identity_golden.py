@@ -31,6 +31,13 @@ differently admits somebody the reference refuses.
   is still a secret.
 * ``jwks_key_confusion``: the same with the key set ``keys`` at a JWKS URL.
   ``pem`` is the text of its RSA key and ``secret`` the bytes of its ``oct`` one.
+* ``jwks_fetch``: what one fetch of the key set at ``url`` makes of an answer with
+  ``status``, ``headers`` and ``body``, followed by spaces up to ``padded_to``
+  bytes. ``requests`` is everything that was sent, all of it to ``resolved``;
+  ``key`` is what a token that names ``k1`` is verified with, null for nothing.
+  ``limits`` holds the longest answer and the longest wait for one, in all; how
+  long a set is believed; and how long after a fetch an unknown key id, and
+  after a failure anything, causes no other.
 * ``adhoc_worker``: the role a browser gets on worker ``w1``, which has no
   registered session; null is a refusal (close code 1008). An admin whose
   ``admin_session_scope`` is set is not a global one, whatever it names.
@@ -79,7 +86,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
-from _security_identity_auth import jwks_cases, jwt_cases, startup_cases
+from _security_identity_auth import jwks_cases, jwks_fetch_cases, jwt_cases, startup_cases
 from fastapi import Request, WebSocketException
 from fastapi.responses import JSONResponse
 from provide.uterm.gateway._ssh_handler import _make_no_auth_server_class
@@ -567,6 +574,7 @@ def main() -> None:
             for call in ("update", "delete")
             for target_id in ("acme-seed", "globex-seed", "missing")
         ],
+        "jwks_fetch": jwks_fetch_cases(),
         "jwks_key_confusion": jwks_cases(),
         "jwt_key_confusion": jwt_cases(),
         "header_mode": [_header_case(*case) for case in HEADER_CASES],

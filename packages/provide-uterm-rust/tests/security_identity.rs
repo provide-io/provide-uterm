@@ -16,7 +16,8 @@ use axum::body::Body;
 use axum::response::Response;
 use provide_uterm::hub::{ManualClock, RestHijackRequest};
 use provide_uterm::serverauth::{
-    AuthorizationProvider as _, Principal, Role, WebhookAuthorizationProvider, WebhookAuthzOptions,
+    AuthorizationProvider as _, Egress, Principal, Role, WebhookAuthorizationProvider,
+    WebhookAuthzOptions,
 };
 use provide_uterm::serverconfig::Secret;
 use serde_json::json;
@@ -48,7 +49,8 @@ async fn a_browser_role_is_taken_only_from_a_signed_answer() {
             ..WebhookAuthzOptions::new(engine.url("/decide"))
         };
         let clock = Arc::<ManualClock>::clone(&clock);
-        let provider = WebhookAuthorizationProvider::new(options, Names::of(&[]), clock);
+        let provider =
+            WebhookAuthorizationProvider::new(options, Egress::direct(Names::of(&[])), clock);
         let caller = Principal::new("alice", [Role::Viewer]);
         let session = session("session-a", None, "public");
         let role = provider.resolve_browser_role(&caller, &session).await;

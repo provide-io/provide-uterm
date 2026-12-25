@@ -55,6 +55,21 @@ CONNECT_CASES: list[tuple[str, str, int, dict[str, Any]]] = [
     ("keeps a zero", "h", 1, {"ping_interval": 0, "close_timeout": 0.0}),
 ]
 
+# (name, URL) — a URL can hold a credential in its user info, query and fragment,
+# and one that cannot be read may hold it anywhere.
+SHOWN_URL_CASES: list[tuple[str, str]] = [
+    ("nothing to hide", "wss://h.example:8443/ws/browser"),
+    ("user info", "wss://user:hunter2@h.example/ws"),
+    ("a user name only", "wss://hunter2@h.example/ws"),
+    ("an at sign in the password", "wss://user:hunter2@hunter3@h.example/ws"),
+    ("a query", "wss://h.example/ws?token=hunter2"),
+    ("a fragment", "wss://h.example/ws#hunter2"),
+    ("all of them on an ipv6 address", "ws://user:hunter2@[::1]:8080/ws?token=hunter2#hunter2"),
+    ("a slash in the password", "wss://user:hunter2/x@h.example/ws"),
+    ("a question mark in the password", "wss://user:hunter2?x@h.example/ws"),
+    ("an open bracket", "wss://user:hunter2@[::1/ws"),
+]
+
 # (name, bytes to send) — what lands in the TEXT frame.
 SEND_CASES: list[tuple[str, bytes]] = [
     ("ascii", b"ls -la\r"),
@@ -151,6 +166,21 @@ async def _record_connect_failure(patched: dict[str, Any]) -> dict[str, Any]:
     finally:
         patched["fail"] = None
     return record
+
+
+async def _record_shown_urls(patched: dict[str, Any]) -> list[dict[str, Any]]:
+    """What a failed `connect` says of its URL, in its message and in what it chains."""
+    records = []
+    for name, url in SHOWN_URL_CASES:
+        patched["fail"] = OSError("no route to host")
+        try:
+            await WebSocketTransport().connect("ignored", 1, url=url)
+        except ConnectionError as exc:
+            records.append({"name": name, "url": url, "message": str(exc)})
+        finally:
+            patched["fail"] = None
+    assert len(records) == len(SHOWN_URL_CASES)
+    return records
 
 
 async def _record_sends(patched: dict[str, Any]) -> list[dict[str, Any]]:
@@ -323,6 +353,7 @@ async def _main() -> int:
         corpus = {
             "connects": await _record_connects(patched),
             "connect_failure": await _record_connect_failure(patched),
+            "shown_urls": await _record_shown_urls(patched),
             "sends": await _record_sends(patched),
             "receives": await _record_receives(patched),
             "failures": await _record_failures(patched),

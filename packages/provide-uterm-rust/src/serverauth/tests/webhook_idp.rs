@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use super::super::webhook_idp::principal_from_answer;
 use super::super::*;
-use super::{clock, loopback, names, plain, recorder, serve, signed, Fixed, KEY, NOW};
+use super::{clock, loopback, names, nowhere, plain, recorder, serve, signed, KEY, NOW};
 use crate::serverconfig::{IdpFailure, Secret, UtermServerConfig};
 
 fn options(url: &str) -> WebhookIdpOptions {
@@ -216,10 +216,10 @@ async fn a_slow_or_absent_service_fails() {
     }
 }
 
-/// The name passes the check made before the request and then resolves to a
-/// blocked address when the connection is made.
+/// The request goes to the address that was checked, though the name resolves
+/// to another a moment later. That one is refused when its turn comes.
 #[tokio::test]
-async fn a_name_that_changes_is_caught_when_connecting() {
+async fn a_name_that_changes_is_never_followed() {
     struct Flips(Mutex<u32>);
 
     #[async_trait::async_trait]
@@ -237,9 +237,12 @@ async fn a_name_that_changes_is_caught_when_connecting() {
     }
 
     let (audit, events) = recorder();
-    let resolver = Arc::new(Flips(Mutex::new(0)));
-    let options = options("http://idp.example/hook");
-    let idp = WebhookIdentityProvider::new(options, resolver, clock(), Some(audit));
+    let egress = Egress::direct(Arc::new(Flips(Mutex::new(0))));
+    let url = serve(|_, _| signed(&user())).await;
+    let options = options(&url.replace("127.0.0.1", "idp.example"));
+    let idp = WebhookIdentityProvider::new(options, egress, clock(), Some(audit));
+    assert!(ask(&idp).await.is_some());
+    assert!(events.lock().unwrap().is_empty());
     assert_eq!(ask(&idp).await, None);
     let events = events.lock().unwrap();
     let error = events[0].detail["error"].as_str().unwrap();
@@ -252,7 +255,7 @@ async fn a_name_is_resolved_by_the_given_resolver() {
         .await
         .replace("127.0.0.1", "idp.example");
     assert!(ask(&idp(options(&url))).await.is_some());
-    let nowhere = Arc::new(Fixed(None));
+    let nowhere = nowhere();
     let idp = WebhookIdentityProvider::new(options(&url), nowhere, clock(), None);
     assert_eq!(ask(&idp).await, None);
 }

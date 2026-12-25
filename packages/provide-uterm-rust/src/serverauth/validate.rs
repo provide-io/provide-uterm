@@ -7,12 +7,13 @@ use std::str::FromStr as _;
 
 use super::devidp::{setup_dev_idp, DevIdpError, DevIdpOptions};
 use super::jwt::JwtVerifier;
+use super::keytext::is_public_key_text;
 use super::request::parse_peer_ip;
 use super::warn;
 use crate::pycompat::{str_repr, strip};
 use crate::serverconfig::{
-    is_loopback_host, Environment, IdentityProvider, IdpFailure, Secret, SecurityMode,
-    UtermServerConfig,
+    is_blank, is_loopback_host, AuthConfig, Environment, IdentityProvider, IdpFailure, Secret,
+    SecurityMode, UtermServerConfig,
 };
 
 /// The shortest token or shared secret a reachable server may use, in
@@ -120,7 +121,6 @@ pub fn validate_auth_config(
         "jwt".clone_into(&mut mode);
     }
     match mode.as_str() {
-        "jwt" => {}
         "header" => validate_header_mode(config, &host)?,
         "dev" | "none" => {
             return refuse(
@@ -129,15 +129,9 @@ pub fn validate_auth_config(
                  'dev_token' for local development or 'jwt' for production.",
             );
         }
-        // The reference starts, and then fails every request.
-        _ => {
-            return refuse(
-                "auth.mode",
-                format!("unknown auth mode: {}", str_repr(&mode)),
-            )
-        }
+        _ => {}
     }
-    if text(config.auth.worker_bearer_token.as_ref()).is_empty() {
+    if is_blank(config.auth.worker_bearer_token.as_ref()) {
         return refuse(
             "auth.worker_bearer_token",
             format!("auth.worker_bearer_token is required when auth.mode='{mode}'"),
@@ -147,7 +141,11 @@ pub fn validate_auth_config(
         validate_secrets(config, &mode)?;
     }
     if mode == "jwt" {
-        validate_jwt(config)?;
+        validate_jwt(&config.auth)?;
+    }
+    // As in the reference the server starts all the same: API keys go on working.
+    if let Some(reason) = why_no_token_works(&mode, &config.auth) {
+        warn(&format!("every token will be refused: {reason}"));
     }
     Ok(())
 }
@@ -230,7 +228,8 @@ fn validate_secrets(config: &UtermServerConfig, mode: &str) -> Result<(), Startu
             format!(
                 "auth.worker_bearer_token is shorter than {MIN_SECRET_CHARS} characters when \
                  auth.mode='{mode}' on a non-loopback host. Use at least 32 chars of \
-                 high-entropy material."
+                 high-entropy material (e.g. `python -c 'import secrets; \
+                 print(secrets.token_urlsafe(32))'`)."
             ),
         );
     }
@@ -269,7 +268,8 @@ fn validate_secrets(config: &UtermServerConfig, mode: &str) -> Result<(), Startu
                 format!(
                     "auth.webhook_idp_secret is shorter than {MIN_SECRET_CHARS} characters when \
                      auth.identity_provider='webhook' on a non-loopback host. Use at least 32 \
-                     chars of high-entropy material."
+                     chars of high-entropy material (e.g. `python -c 'import secrets; \
+                     print(secrets.token_urlsafe(32))'`)."
                 ),
             );
         }
@@ -277,9 +277,8 @@ fn validate_secrets(config: &UtermServerConfig, mode: &str) -> Result<(), Startu
     Ok(())
 }
 
-fn validate_jwt(config: &UtermServerConfig) -> Result<(), StartupError> {
+fn validate_jwt(auth: &AuthConfig) -> Result<(), StartupError> {
     const ALGORITHMS: &str = "auth.jwt_algorithms";
-    let auth = &config.auth;
     if auth.jwt_algorithms.is_empty() {
         return refuse(
             ALGORITHMS,
@@ -291,11 +290,8 @@ fn validate_jwt(config: &UtermServerConfig) -> Result<(), StartupError> {
         return refuse(ALGORITHMS, "'none' is not permitted in auth.jwt_algorithms");
     }
     let key = text(auth.jwt_public_key_pem.as_ref());
-    let has_jwks = auth
-        .jwt_jwks_url
-        .as_ref()
-        .is_some_and(|url| !url.is_empty());
-    if key.is_empty() && !has_jwks {
+    let has_jwks = has_jwks(auth);
+    if is_blank(auth.jwt_public_key_pem.as_ref()) && !has_jwks {
         return refuse(
             "auth.jwt_public_key_pem",
             "configure auth.jwt_public_key_pem or auth.jwt_jwks_url when auth.mode='jwt'",
@@ -303,10 +299,9 @@ fn validate_jwt(config: &UtermServerConfig) -> Result<(), StartupError> {
     }
     // Accepting a shared secret and a public key at once lets anyone sign with
     // the public key as if it were the secret.
-    let is_hmac = |name: &String| HMAC_ALGORITHMS.contains(&strip(name).to_uppercase().as_str());
-    let hmac = auth.jwt_algorithms.iter().any(is_hmac);
-    let asymmetric = !auth.jwt_algorithms.iter().all(is_hmac);
-    if hmac && (asymmetric || strip(key).starts_with(PEM_PREFIX) || has_jwks) {
+    let hmac = auth.jwt_algorithms.iter().any(|name| is_hmac(name));
+    let asymmetric = !auth.jwt_algorithms.iter().all(|name| is_hmac(name));
+    if hmac && (asymmetric || is_public_key_text(key) || has_jwks) {
         return refuse(
             ALGORITHMS,
             "auth.jwt_algorithms must not combine HMAC (HS256/HS384/HS512) with asymmetric \
@@ -315,28 +310,44 @@ fn validate_jwt(config: &UtermServerConfig) -> Result<(), StartupError> {
              asymmetric algorithms.",
         );
     }
-    // Past here the reference starts, and then refuses every token.
+    Ok(())
+}
+
+fn is_hmac(name: &str) -> bool {
+    HMAC_ALGORITHMS.contains(&strip(name).to_uppercase().as_str())
+}
+
+fn has_jwks(auth: &AuthConfig) -> bool {
+    auth.jwt_jwks_url
+        .as_ref()
+        .is_some_and(|url| !url.is_empty())
+}
+
+/// What will have tokens refused, whoever signed them. In `header` mode that is
+/// as it should be.
+pub(super) fn why_no_token_works(mode: &str, auth: &AuthConfig) -> Option<String> {
+    if mode == "header" {
+        return None;
+    }
+    if mode != "jwt" {
+        let mode = str_repr(mode);
+        return Some(format!("auth.mode={mode} takes API keys only"));
+    }
     let mut names = auth.jwt_algorithms.iter();
-    if let Some(name) = names.find(|name| jsonwebtoken::Algorithm::from_str(name).is_err()) {
-        return refuse(
-            ALGORITHMS,
-            format!("auth.jwt_algorithms: {} is not supported", str_repr(name)),
-        );
+    if !names.any(|name| jsonwebtoken::Algorithm::from_str(name).is_ok()) {
+        return Some("auth.jwt_algorithms names no supported algorithm".to_owned());
     }
-    if has_jwks {
-        return Ok(());
+    if has_jwks(auth) {
+        return None;
     }
-    match JwtVerifier::from_key_text(key) {
-        Ok(key) if key.is_shared_secret() == hmac => Ok(()),
-        Ok(_) => refuse(
-            "auth.jwt_public_key_pem",
-            "auth.jwt_public_key_pem must be a PEM public key for the algorithms in \
-             auth.jwt_algorithms",
+    let hmac = auth.jwt_algorithms.iter().any(|name| is_hmac(name));
+    match JwtVerifier::from_key_text(text(auth.jwt_public_key_pem.as_ref())) {
+        Ok(key) if key.is_shared_secret() == hmac => None,
+        Ok(_) => Some(
+            "auth.jwt_public_key_pem is no public key for the algorithms in auth.jwt_algorithms"
+                .to_owned(),
         ),
-        Err(error) => refuse(
-            "auth.jwt_public_key_pem",
-            format!("auth.jwt_public_key_pem: {error}"),
-        ),
+        Err(error) => Some(format!("auth.jwt_public_key_pem: {error}")),
     }
 }
 

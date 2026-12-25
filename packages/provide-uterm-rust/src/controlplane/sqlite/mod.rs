@@ -193,9 +193,7 @@ impl Engine for SqliteEngine {
         self.shared
             .with(|connection| migration::apply(connection, now))
             .map_err(|error| match error {
-                ControlPlaneError::Connection(message) => ControlPlaneError::Migration(format!(
-                    "failed to initialize sqlite control-plane connection: {message}"
-                )),
+                ControlPlaneError::Connection(message) => ControlPlaneError::Migration(message),
                 other => other,
             })
     }

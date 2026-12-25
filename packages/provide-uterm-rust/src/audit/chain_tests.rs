@@ -103,6 +103,34 @@ fn a_first_start_leaves_nothing_behind() {
     assert!(!log.path().exists());
 }
 
+/// What a server finds when it starts, by the reference's corpus.
+#[test]
+fn a_start_is_alarmed_by_what_is_missing_only() {
+    let golden = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../provide-uterm-ts/testdata/auditchain_golden.json"
+    ));
+    let golden: Value = serde_json::from_str(golden).unwrap();
+    let cases = golden["startup"].as_array().unwrap();
+    assert_eq!(cases.len(), 8);
+    for case in cases {
+        let log = Log::new();
+        if let Some(lines) = case["lines"].as_str() {
+            std::fs::write(log.path(), lines).unwrap();
+        }
+        if let Some(head) = case["head"].as_array() {
+            let hash = head[1].as_str().unwrap();
+            let seq = head[0].as_i64().unwrap();
+            log.engine.set_audit_head(seq, hash).unwrap();
+            assert_eq!(log.engine.audit_head().unwrap().unwrap().seq, seq);
+        }
+        let (head, alarm) = log.chain().verified().unwrap();
+        let alarm = alarm.map(|alarm| alarm.detail["reason"].clone());
+        assert_eq!(json!(alarm), case["alarm"], "{}", case["name"]);
+        assert_eq!(head.seq, case["resumed_seq"], "{}", case["name"]);
+    }
+}
+
 /// Reference `resume_audit_chain`: the next record follows the last there is,
 /// and the head that is known stays the later one.
 #[test]

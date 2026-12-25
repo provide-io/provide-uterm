@@ -97,7 +97,11 @@ impl Process {
         let text = std::fs::read_to_string(&path).expect("read");
         let text = text.replacen("[recording]\n", &format!("[recording]\n{recording}\n"), 1);
         std::fs::write(&path, text).expect("written");
-        let mut child = uterm_server(home, &path).spawn().expect("spawned");
+        Self::watch(uterm_server(home, &path)).await
+    }
+
+    async fn watch(mut command: Command) -> Self {
+        let mut child = command.spawn().expect("spawned");
         let said = Arc::new(Mutex::new(String::new()));
         let readers = vec![
             read(child.stdout.take().expect("piped"), &said),
@@ -223,6 +227,104 @@ async fn browse(server: &Process, session: &str, token: &str, resume: &str) -> (
     }
     server.says("policy_webhook_failed").await;
     (socket, hello)
+}
+
+/// A proxy that has no answer for anybody, and whom it was asked for.
+async fn egress_proxy() -> (String, Arc<Mutex<Vec<String>>>) {
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let noted = Arc::clone(&asked);
+    let answer = move |request: axum::extract::Request| async move {
+        let given = request.headers().get("proxy-authorization").cloned();
+        let given = given.is_some_and(|value| value.as_bytes().starts_with(b"Basic "));
+        let line = format!("{} {given}", request.uri());
+        noted.lock().expect("not poisoned").push(line);
+        StatusCode::BAD_GATEWAY
+    };
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await;
+    let listener = listener.expect("bound");
+    let address = listener.local_addr().expect("an address");
+    let router = axum::Router::new().fallback(answer);
+    tokio::spawn(async move { axum::serve(listener, router).await });
+    (address.to_string(), asked)
+}
+
+/// All webhooks of one server leave through the proxy it was told of, whatever
+/// the environment says. Their names have no address here.
+#[tokio::test]
+async fn every_webhook_leaves_through_the_proxy() {
+    let home = Home::new();
+    let (proxy, asked) = egress_proxy().await;
+    let (hostile, astray) = egress_proxy().await;
+    let recording = "enabled_by_default = true\nstore_type = \"webhook\"\nflush_batch_size = 1\n\
+         webhook_url = \"https://recording.invalid/\"";
+    let config = format!(
+        "[security]\negress_proxy_url = \"http://u:{}@{proxy}\"\n\
+         [auth]\nmode = \"dev_token\"\n\
+         [pam]\nnotify_socket = \"{}/pam.sock\"\nrelay_url = \"https://relay.invalid\"\n\
+         relay_token = \"{}\"\nmode = \"capture\"\nrequire_peer_uids = [{}]\n\
+         capture_owner = \"hook\"\ncapture_owner_hook_url = \"https://owner.invalid/\"\n\
+         capture_owner_hook_secret = \"{}\"\n\
+         [governance]\nbehavioral_fail_open = true\nbehavioral_audit_interval_s = 0.2\n\
+         policy_webhook_url = \"https://policy.invalid/\"\n\
+         behavioral_audit_url = \"https://audit.invalid/\"\n\
+         telemetry_webhook_url = \"https://telemetry.invalid/\"\n\
+         registry_webhook_url = \"https://registry.invalid/\"\n\
+         [[sessions]]\nsession_id = \"main\"\nconnector_type = \"shell\"\ninput_mode = \"open\"\n",
+        secret("egress"),
+        home.path().display(),
+        secret("relay"),
+        rustix::process::geteuid().as_raw(),
+        secret("owner-key"),
+    );
+    let path = home.config(&config);
+    let text = std::fs::read_to_string(&path).expect("read");
+    let text = text.replacen("[recording]\n", &format!("[recording]\n{recording}\n"), 1);
+    std::fs::write(&path, text).expect("written");
+    let mut command = uterm_server(&home, &path);
+    for variable in ["http_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"] {
+        command.env(variable, format!("http://{hostile}"));
+    }
+    // Nor does it make an exception.
+    command.env("NO_PROXY", "*").env("no_proxy", "*");
+    let server = Process::watch(command).await;
+    let admin = std::fs::read_to_string(home.path().join("token")).expect("a token");
+    let admin = admin.trim();
+    let hook = json!({"url": "https://hook.invalid/in"});
+    let hooks = "/api/sessions/main/webhooks";
+    let (status, answer) = call(&server.url, "POST", hooks, admin, Some(hook)).await;
+    assert!((200..300).contains(&status), "{status} {answer}");
+    let browser = browse(&server, "main", admin, "none").await;
+    for (pid, mode) in [(77, "capture"), (78, "notify")] {
+        let login = json!({
+            "event": "open", "username": "ada", "tty": "/dev/pts/3", "pid": pid, "mode": mode,
+            "capture_socket": home.path().join(format!("uterm-cap-{pid}.sock")),
+        });
+        let notify = UnixStream::connect(home.path().join("pam.sock")).await;
+        let login = format!("{login}\n");
+        let sent = notify.expect("connected").write_all(login.as_bytes()).await;
+        sent.expect("told");
+    }
+    for want in [
+        "recording.invalid:443 ",
+        "relay.invalid:443 ",
+        "owner.invalid:443 ",
+        "policy.invalid:443 ",
+        "audit.invalid:443 ",
+        "telemetry.invalid:443 ",
+        "registry.invalid:443 ",
+        "hook.invalid:443 ",
+    ] {
+        until(want, || async {
+            let asked = asked.lock().expect("not poisoned");
+            let found = asked.iter().find(|line| line.starts_with(want));
+            found.is_some_and(|line| line.ends_with(" true"))
+        })
+        .await;
+    }
+    drop(browser);
+    assert_kept(&server.stop().await, &[]);
+    let astray = astray.lock().expect("not poisoned");
+    assert_eq!(*astray, Vec::<String>::new());
 }
 
 #[tokio::test]

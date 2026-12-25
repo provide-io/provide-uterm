@@ -376,7 +376,7 @@ def test_jwt_config_rejects_hs_combined_with_asymmetric_alg() -> None:
             {
                 "AUTH_MODE": "jwt",
                 "JWT_ALGORITHMS": "RS256,HS256",
-                "JWT_PUBLIC_KEY_PEM": "k",
+                "JWT_PUBLIC_KEY_PEM": "test-secret-key-32-bytes-minimum!",
                 "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
             }
         )
@@ -432,7 +432,7 @@ def test_jwt_config_allows_pure_asymmetric_with_key() -> None:
         {
             "AUTH_MODE": "jwt",
             "JWT_ALGORITHMS": "RS256,ES256",
-            "JWT_PUBLIC_KEY_PEM": "k",
+            "JWT_PUBLIC_KEY_PEM": "test-secret-key-32-bytes-minimum!",
             "WORKER_BEARER_TOKEN": "test-worker-token-padded-to-32xyz",
         }
     )

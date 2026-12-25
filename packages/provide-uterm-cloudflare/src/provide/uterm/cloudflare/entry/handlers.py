@@ -16,6 +16,7 @@ import uuid
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
+from provide.uterm.cloudflare.api._body import body_problem, read_json_or_default
 from provide.uterm.cloudflare.entry import auth as _auth_mod
 from provide.uterm.cloudflare.entry.auth import _require_jwt, _resolve_principal_id
 from provide.uterm.cloudflare.entry.fallback_stubs import CloudflareConfig, Response, json_response
@@ -102,18 +103,18 @@ async def _handle_connect(request: object, env: object, config: CloudflareConfig
     method = str(getattr(request, "method", "GET")).upper()
     if method != "POST":
         return json_response({"error": "method not allowed"}, status=405)
-    try:
-        raw = await request.json()  # type: ignore[attr-defined]  # request is a Pyodide proxy  # ty:ignore[unresolved-attribute]
-        body = raw.to_py() if hasattr(raw, "to_py") else raw
-    except Exception as exc:
-        logger.debug("connect_body_parse_failed: %s", exc)
-        body = {}
-    connector_type = str(body.get("connector_type", "shell"))
+    body = await read_json_or_default(request)
+    problem = body_problem(
+        body, {"connector_type": "string", "display_name": "string", "input_mode": "string", "tags": "strings"}
+    )
+    if problem is not None:
+        return json_response({"error": problem}, status=422)
+    connector_type = body.get("connector_type") or "shell"
     prefix = "ushell" if connector_type == "ushell" else "connect"
     session_id = f"{prefix}-{uuid.uuid4().hex[:12]}"
-    display_name = str(body.get("display_name") or session_id)
-    input_mode = str(body.get("input_mode", "open"))
-    tags = list(body.get("tags") or [])
+    display_name = body.get("display_name") or session_id
+    input_mode = body.get("input_mode") or "open"
+    tags = body.get("tags") or []
     created_at = time.time()
     principal = await _decode_jwt_principal(request, config)
     owner = principal.subject_id if principal is not None else None

@@ -14,8 +14,8 @@ use axum::http::HeaderMap;
 use serde_json::json;
 use tokio::sync::{mpsc, oneshot};
 
-use super::egress::{assert_webhook_target_allowed, Resolver};
 use super::outbound::{signed_headers, timeout_from, HttpClient, WebhookError};
+use super::route::Egress;
 use crate::hub::{PolicyGateError, Role, SharedClock, TelemetryEvent, TelemetrySink};
 use crate::pycompat::{dumps, DumpsOptions};
 use crate::serverconfig::Secret;
@@ -34,12 +34,10 @@ enum Item {
 struct Service {
     url: String,
     http: HttpClient,
-    resolver: Arc<dyn Resolver>,
 }
 
 impl Service {
     async fn deliver(&self, headers: HeaderMap, body: Vec<u8>) -> Result<(), WebhookError> {
-        assert_webhook_target_allowed(&self.url, self.resolver.as_ref()).await?;
         self.http.post(&self.url, headers, body).await.map(drop)
     }
 
@@ -76,22 +74,21 @@ impl fmt::Debug for WebhookTelemetrySink {
 }
 
 impl WebhookTelemetrySink {
-    /// A sink whose service has `timeout_s` to take an event. `resolver` finds
-    /// its address, and is asked again for each connection.
+    /// A sink whose service has `timeout_s` to take an event. `egress` is the
+    /// way there.
     #[must_use]
     pub fn new(
         url: impl Into<String>,
         secret: Option<Secret>,
         timeout_s: f64,
-        resolver: Arc<dyn Resolver>,
+        egress: Egress,
         clock: SharedClock,
     ) -> Self {
-        let http = HttpClient::new(timeout_from(timeout_s), Some(Arc::clone(&resolver)));
+        let http = HttpClient::new(timeout_from(timeout_s), egress);
         Self {
             service: Arc::new(Service {
                 url: url.into(),
                 http,
-                resolver,
             }),
             secret,
             clock,

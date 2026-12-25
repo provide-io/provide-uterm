@@ -13,6 +13,13 @@ from __future__ import annotations
 
 import base64
 import re
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+# The algorithms whose key is a shared secret.
+HMAC_ALGORITHMS = frozenset({"HS256", "HS384", "HS512"})
 
 # A PEM or SSH2 header anywhere, or an OpenSSH public key.
 _MARKED = re.compile(r"----[- ]BEGIN |\A\s*(?:ssh-(?:rsa|dss|ed25519)|ecdsa-sha2-nistp\d+|sk-(?:ssh|ecdsa)-\S+)\s")
@@ -29,6 +36,22 @@ def is_public_key_text(text: str) -> bool:
     nor for a key whose PEM header lines are missing.
     """
     return _MARKED.search(text) is not None or _is_public_der(_from_base64(text))
+
+
+def algorithms_for_key(key: Any, algorithms: Iterable[str]) -> list[str]:
+    """Those of *algorithms* that *key* may be used with.
+
+    A public key's text signs nothing, and a JWKS ``oct`` key, which arrives
+    as bytes, verifies nothing but an HMAC, whatever the bytes spell.
+    """
+    names = list(algorithms)
+    symmetric = isinstance(key, bytes)
+    text = key.decode("latin-1") if symmetric else key
+    if isinstance(text, str) and is_public_key_text(text):
+        names = [name for name in names if name not in HMAC_ALGORITHMS]
+    if symmetric:
+        names = [name for name in names if name in HMAC_ALGORITHMS]
+    return names
 
 
 def _from_base64(text: str) -> bytes:

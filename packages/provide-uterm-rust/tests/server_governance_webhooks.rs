@@ -13,7 +13,7 @@ mod server_ws_kit;
 use provide_uterm::serverauth::verify_webhook_signature;
 use provide_uterm::serverconfig::Secret;
 use serde_json::{json, Value};
-use server_admin_kit::{status, Received, Receiver};
+use server_admin_kit::{signed_by, status, Received, Receiver};
 use server_ws_kit::{browser, hub, worker, Setup};
 
 const SECRET: &str = "sesame"; // pragma: allowlist secret
@@ -31,7 +31,8 @@ fn is_signed(received: &Received, now: f64) -> bool {
 #[tokio::test]
 async fn a_browser_that_types_like_a_machine_is_disconnected() {
     let mut service = Receiver::start(|_| {
-        axum::response::Response::new(r#"{"action":"deny","reason":"a robot"}"#.into())
+        let answer = json!({"action": "deny", "reason": "a robot"});
+        signed_by(SECRET, 200, answer.to_string())
     })
     .await;
     let url = service.url("/audit");

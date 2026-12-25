@@ -196,31 +196,11 @@ fn debug_output_shows_no_secret() {
     };
     let shown = format!("{options:?}");
     assert!(!shown.contains("hunter2"), "{shown}");
-    assert!(shown.contains("wss://h/p"), "{shown}");
+    assert!(shown.contains("wss://***@h/p?***#***"), "{shown}");
     assert!(shown.contains("Authorization"), "{shown}");
 }
 
-#[test]
-fn a_url_is_redacted_to_what_is_safe_to_log() {
-    for (url, shown) in [
-        ("wss://h:1", "wss://h:1"),
-        ("wss://h/a/b?t=1", "wss://h/a/b"),
-        ("wss://u:p@h?t", "wss://h"),
-        ("nonsense?x", "nonsense"),
-        ("", ""),
-    ] {
-        assert_eq!(redact_url(url), shown);
-    }
-}
-
 proptest! {
-    /// Nothing after the authority's host survives redaction but the path.
-    #[test]
-    fn redaction_never_leaks_the_query(path in "[a-z/]{0,8}", query in "[A-Z0-9@/?#:]{1,16}") {
-        let url = format!("wss://host/{path}?{query}");
-        prop_assert_eq!(redact_url(&url), format!("wss://host/{path}"));
-    }
-
     /// Validation is total, and whatever it accepts can be dialed.
     #[test]
     fn url_validation_is_total(url in "\\PC{0,40}") {

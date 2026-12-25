@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from provide.telemetry import get_logger
-from provide.uterm.server.public_key_text import is_public_key_text
+from provide.uterm.server.public_key_text import HMAC_ALGORITHMS, is_public_key_text
 
 if TYPE_CHECKING:
     from provide.uterm.server.models import ServerConfig
@@ -288,7 +288,6 @@ def _validate_environment_profile(config: ServerConfig) -> None:
 # key. Accepting both at once is the classic alg-confusion vulnerability: an
 # attacker forges an HS256 token using the *public* key bytes (which are not
 # secret) as the HMAC secret, and the server accepts it.
-_HMAC_ALGS = frozenset({"HS256", "HS384", "HS512"})
 
 
 def _validate_no_jwt_algorithm_confusion(config: ServerConfig) -> None:
@@ -302,10 +301,10 @@ def _validate_no_jwt_algorithm_confusion(config: ServerConfig) -> None:
     still permitted, as are pure-asymmetric configs.
     """
     algorithms = [str(a).strip().upper() for a in config.auth.jwt_algorithms]
-    has_hmac = any(a in _HMAC_ALGS for a in algorithms)
+    has_hmac = any(a in HMAC_ALGORITHMS for a in algorithms)
     if not has_hmac:
         return
-    has_asymmetric_alg = any(a not in _HMAC_ALGS for a in algorithms)
+    has_asymmetric_alg = any(a not in HMAC_ALGORITHMS for a in algorithms)
     has_public_key = is_public_key_text(config.auth.jwt_public_key_pem or "")
     has_jwks = bool(config.auth.jwt_jwks_url)
     if has_asymmetric_alg or has_public_key or has_jwks:

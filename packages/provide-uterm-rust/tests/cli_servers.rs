@@ -37,8 +37,10 @@ async fn a_telnet_client_is_a_session_on_the_server() {
     ];
     let running = start(&args);
     let shown = running.shows(&running.out, "\n").await;
-    let want =
-        format!("uterm listen  telnet://127.0.0.1:{port}  ->  ws://127.0.0.1:{upstream_port}/ws\n");
+    // The token is masked.
+    let want = format!(
+        "uterm listen  telnet://127.0.0.1:{port}  ->  ws://127.0.0.1:{upstream_port}/ws?***\n"
+    );
     assert_eq!(shown, want);
 
     let port: u16 = port.parse().expect("port");
