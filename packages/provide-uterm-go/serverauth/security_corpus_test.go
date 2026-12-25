@@ -7,6 +7,8 @@ package serverauth
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"reflect"
 	"testing"
@@ -97,6 +99,64 @@ func TestAdminSessionScopeCorpus(t *testing.T) {
 		}
 		if global := (LocalAuthorizationProvider{}).IsAdmin(got); global != (row.Scope == nil) {
 			t.Errorf("%s: global admin = %v", row.Name, global)
+		}
+	}
+}
+
+// TestWebhookAllowCorpus: only the JSON literal true allows.
+func TestWebhookAllowCorpus(t *testing.T) {
+	var rows []struct {
+		Name    string
+		Body    string
+		Allowed bool
+	}
+	securityCorpus(t, "webhook_allow", &rows)
+	for _, row := range rows {
+		if got := webhookAllows(t, row.Body); got != row.Allowed {
+			t.Errorf("%s: %s allowed = %v", row.Name, row.Body, got)
+		}
+	}
+	// encoding/json matches a struct's field in any letter case; the reference
+	// reads the key as it is spelled.
+	if webhookAllows(t, `{"ALLOW": true}`) {
+		t.Error("a differently spelled key allowed")
+	}
+}
+
+func webhookAllows(t *testing.T, body string) bool {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+	return NewWebhookAuthorizationProvider(srv.URL, "", 2).IsAdmin(AnonymousPrincipal())
+}
+
+// TestWebhookTimestampCorpus: a signature is fresh only at an instant, so a
+// timestamp that names none never verifies.
+func TestWebhookTimestampCorpus(t *testing.T) {
+	var section struct {
+		Secret string
+		Body   string
+		Now    float64
+		Cases  []struct {
+			Timestamp string
+			Signature string
+			Verifies  bool
+		}
+	}
+	securityCorpus(t, "webhook_timestamps", &section)
+	if len(section.Cases) == 0 {
+		t.Fatal("webhook_timestamps has no rows")
+	}
+	for _, row := range section.Cases {
+		if BuildWebhookSignature(section.Secret, []byte(section.Body), row.Timestamp) != row.Signature {
+			t.Errorf("%s: signature differs from the reference", row.Timestamp)
+		}
+		got := VerifyWebhookSignature(section.Secret, []byte(section.Body), row.Signature, row.Timestamp,
+			DefaultMaxAgeS, &section.Now)
+		if got != row.Verifies {
+			t.Errorf("%s: verifies = %v", row.Timestamp, got)
 		}
 	}
 }
