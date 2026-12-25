@@ -6,11 +6,17 @@
 
 from __future__ import annotations
 
+import time
+
+import jwt
 import pytest
 
-from provide.uterm.server.auth import _admin_session_scope_from_claims
+from provide.uterm.server.auth import _admin_session_scope_from_claims, _resolve_principal
 from provide.uterm.server.authorization import LocalAuthorizationProvider
 from provide.uterm.server.bridge.identity import Principal
+from provide.uterm.server.models import AuthConfig
+
+JWT_KEY = "uterm-test-secret-32-byte-minimum-key"  # pragma: allowlist secret
 
 
 def _session(session_id: str, owner: str | None = None):
@@ -28,12 +34,35 @@ def test_absent_claim_leaves_existing_tokens_global() -> None:
     assert _admin_session_scope_from_claims({"sub": "someone"}) is None
 
 
-@pytest.mark.parametrize(
-    "value",
-    ["", "   ", "has space", "../escape", "a" * 129, "semi;colon"],
-)
-def test_malformed_scopes_are_refused(value: str) -> None:
-    assert _admin_session_scope_from_claims({"admin_session_scope": value}) is None
+_MALFORMED = ["", "   ", "has space", "../escape", "a" * 129, "semi;colon", None, 42, True, ["session-a"], {}]
+
+
+@pytest.mark.parametrize("value", _MALFORMED)
+def test_malformed_scopes_are_refused(value: object) -> None:
+    with pytest.raises(ValueError, match="invalid admin_session_scope claim"):
+        _admin_session_scope_from_claims({"admin_session_scope": value})
+
+
+@pytest.mark.parametrize("value", _MALFORMED)
+def test_a_token_with_a_malformed_scope_authenticates_nobody(value: object) -> None:
+    """The issuer meant to confine this admin; failing to read how is not "globally"."""
+    auth = AuthConfig(mode="jwt", jwt_public_key_pem=JWT_KEY, jwt_algorithms=["HS256"])
+    now = int(time.time())
+    token = jwt.encode(
+        {
+            "sub": "scoped",
+            "roles": ["admin"],
+            "admin_session_scope": value,
+            "iss": auth.jwt_issuer,
+            "aud": auth.jwt_audience,
+            "exp": now + 600,
+        },
+        key=JWT_KEY,
+        algorithm="HS256",
+    )
+    principal = _resolve_principal({"authorization": f"Bearer {token}"}, {}, auth, None)
+    assert principal.subject_id == "anonymous"
+    assert principal.roles == frozenset({"viewer"})
 
 
 def test_a_well_formed_scope_is_accepted() -> None:

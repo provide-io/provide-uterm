@@ -951,7 +951,7 @@
       "result": {
         "success": false,
         "error": "invalid_pattern",
-        "detail": "pattern too long (max 512 chars)"
+        "detail": "pattern too long (max 200 chars)"
       },
       "calls": []
     },

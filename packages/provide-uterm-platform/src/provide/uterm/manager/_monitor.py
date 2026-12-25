@@ -189,7 +189,7 @@ async def _handle_bust_respawn(pm: AgentProcessManager) -> None:
         return
     now = time.time()
 
-    bust_stop_requests: list[tuple[str, subprocess.Popen[bytes] | None, int | None]] = []
+    bust_stop_requests: list[tuple[str, subprocess.Popen[bytes] | None]] = []
     for agent in list(pm.manager.agents.values()):
         if agent.state != "running":
             continue
@@ -200,12 +200,10 @@ async def _handle_bust_respawn(pm: AgentProcessManager) -> None:
         agent.state = "stopped"
         agent.exit_reason = "bust_respawn"
         agent.stopped_at = now
-        proc = pm.manager.processes.pop(agent.agent_id, None)
-        pid = agent.pid if agent.pid and agent.pid > 0 else None
-        bust_stop_requests.append((agent.agent_id, proc, pid))
+        bust_stop_requests.append((agent.agent_id, pm.manager.processes.pop(agent.agent_id, None)))
         pm.release_agent_account(agent.agent_id)
-    for agent_id, proc, pid in bust_stop_requests:
-        await pm._stop_process_tree(agent_id=agent_id, process=proc, pid=pid, timeout_s=_STOP_TIMEOUT_S)
+    for agent_id, proc in bust_stop_requests:
+        await pm._stop_process_tree(agent_id=agent_id, process=proc, timeout_s=_STOP_TIMEOUT_S)
     await pm.manager.broadcast_status()
 
 

@@ -101,6 +101,8 @@ UNSIGNED_CASES: list[tuple[str, Any]] = [
     ("a version as a string", {**BASE, "version": "1"}),
     ("a version as a float", {**BASE, "version": 1.0}),
     ("a non-integral version", {**BASE, "version": 1.5}),
+    ("a version that is a list", {**BASE, "version": [1]}),
+    ("a version that is an object", {**BASE, "version": {"major": 1}}),
     ("no subject", {k: v for k, v in BASE.items() if k != "subject"}),
     ("an empty subject", {**BASE, "subject": ""}),
     ("a subject that is not a string", {**BASE, "subject": 42}),
@@ -135,6 +137,9 @@ SIGNED_CASES: list[tuple[str, Any, str]] = [
         {**BASE, "signature": _sign(_canonical(1, "sre:alice", "SHA256:abc", "ssh", BASE["claims"])) + "00"},
         SECRET,
     ),
+    ("a signature outside ascii", {**BASE, "signature": "é" * 64}, SECRET),
+    ("a signature outside the basic plane", {**BASE, "signature": "😀"}, SECRET),
+    ("a signed frame whose version is a list", {**_signed(BASE), "version": [1]}, SECRET),
     ("the right signature, the wrong secret", _signed(BASE), "not-the-secret"),
     # Each field is in the canonical string, so tampering with any one of them
     # after signing must break the check.

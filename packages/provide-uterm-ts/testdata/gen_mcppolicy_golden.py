@@ -91,8 +91,8 @@ PATTERNS: list[tuple[str, str | None]] = [
     ("an empty pattern", ""),
     ("a nested quantifier", "(a+)+"),
     ("a quantified backreference", r"(a)\1+"),
-    ("a pattern at the length cap", "a" * 512),
-    ("a pattern over the length cap", "a" * 513),
+    ("a pattern at the length cap", "a" * constants.MAX_USER_PATTERN_LEN),
+    ("a pattern over the length cap", "a" * (constants.MAX_USER_PATTERN_LEN + 1)),
     ("a pattern that will not compile", "(unclosed"),
     ("a pattern with a lone bracket", "[a-"),
 ]

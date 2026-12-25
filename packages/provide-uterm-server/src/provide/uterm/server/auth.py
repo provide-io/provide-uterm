@@ -85,15 +85,18 @@ def _admin_session_scope_from_claims(claims: dict[str, Any]) -> str | None:
     Mirrors the tunnel share-operator principal: an issuer that wants to grant
     admin over one session emits this claim, and ``LocalAuthorizationProvider``
     then treats the principal as admin for that session only, never globally.
-    Absent or malformed claims leave the scope unset, so existing tokens keep
-    their current meaning.
+    A token without the claim is unscoped. One whose claim cannot be read is
+    refused: the issuer meant to confine it, so "unscoped" would be the widest
+    possible reading of a token that asked for the narrowest.
     """
 
-    raw = claims.get(_ADMIN_SESSION_SCOPE_CLAIM)
-    if raw is None:
+    if _ADMIN_SESSION_SCOPE_CLAIM not in claims:
         return None
-    text = str(raw).strip()
-    return text if _ADMIN_SESSION_SCOPE.fullmatch(text) else None
+    raw = claims[_ADMIN_SESSION_SCOPE_CLAIM]
+    text = raw.strip() if isinstance(raw, str) else ""
+    if not _ADMIN_SESSION_SCOPE.fullmatch(text):
+        raise ValueError(f"invalid {_ADMIN_SESSION_SCOPE_CLAIM} claim")
+    return text
 
 
 def _roles_from_claims(claims: dict[str, Any], auth: AuthConfig) -> frozenset[str]:
@@ -314,6 +317,11 @@ class LocalIdentityProvider(IdentityProvider):
         return Principal(subject_id="anonymous", roles=frozenset({"viewer"}), scopes=frozenset())
 
     def _principal_from_header_auth(self, headers: Any, cookies: Any) -> Principal:
+        identity_headers = (self.auth.principal_header, self.auth.role_header, self.auth.tenant_header)
+        if any(headers.get(name) is not None for name in identity_headers):
+            # The proxy has spoken for this caller. Cookies are the caller's own
+            # claim, so what the proxy left out stays absent.
+            cookies = {}
         principal = (
             headers.get(self.auth.principal_header)
             or self._cookie_value(cookies, self.auth.principal_cookie)

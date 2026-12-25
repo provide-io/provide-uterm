@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 from mcp.server.mcpserver import Context  # noqa: TC002
 
 from provide.uterm.ai.auth import authorized
+from provide.uterm.ai.constants import MAX_WATCH_EVENTS, MAX_WATCH_S
 from provide.uterm.ai.server_validators import (
     _clean_snapshot,
     _compiled_pattern_or_rejection,
@@ -76,6 +77,9 @@ def register_session_tools(
     ) -> dict[str, Any]:
         """Get terminal snapshot for a session.
 
+        The snapshot's fields are the result's own, beside ``success``. A
+        session that has shown nothing yet has ``data`` null instead.
+
         Parameters
         ----------
         output:
@@ -89,10 +93,9 @@ def register_session_tools(
         if rejection is not None:
             return rejection
         ok, data = await client.session_snapshot(session_id)
-        result = _ok(ok, data)
-        if ok and result.get("snapshot"):
-            result["snapshot"] = _clean_snapshot(result["snapshot"], output, tail_lines=tail_lines)
-        return result
+        if ok and isinstance(data, dict):
+            data = _clean_snapshot(data, output, tail_lines=tail_lines)
+        return _ok(ok, data)
 
     @mcp.tool()
     @authorized("session_connect", auth_ctx)
@@ -204,7 +207,7 @@ def register_session_tools(
             session_id,
             event_types=event_types,
             pattern=pattern,
-            timeout_ms=int(min(max(timeout_s, 0.1), 30) * 1000),
+            timeout_ms=int(min(max(timeout_s, 0.1), MAX_WATCH_S) * 1000),
             max_events=clamped_max_events,
         )
         return _ok(ok, data)
@@ -219,12 +222,12 @@ def register_session_tools(
         max_events: int = 200,
         ctx: Context | None = None,
     ) -> dict[str, Any]:
-        """Long-running session subscription for agent loops.
+        """Session subscription for agent loops.
 
-        Unlike ``session_watch`` (≤ 30 s, ≤ 50 events), this tool is designed
-        for AI agents that need to monitor a session for an extended period —
-        for example, waiting for a shell prompt regex to appear before sending
-        the next command.
+        Like ``session_watch``, but it waits as long and collects as much as
+        the server allows by default, and says whether *pattern* fired — for
+        example, to wait for a shell prompt before sending the next command.
+        Call it again to keep waiting.
 
         Returns when *max_events* events have been collected, the *pattern*
         fires at least once, or *duration_s* elapses — whichever comes first.
@@ -239,10 +242,10 @@ def register_session_tools(
             Only matching snapshots are returned.  When this fires,
             ``matched_pattern`` will be ``True`` in the response.
         duration_s:
-            How long to subscribe before returning (clamped to 1-120 s).
+            How long to subscribe before returning (clamped to 1-30 s).
         max_events:
             Maximum events to collect before returning early (clamped to
-            1-500).
+            1-200).
         """
         # Bound the attacker-supplied pattern up front (length cap → ReDoS
         # mitigation) before any compile/match work happens.
@@ -252,8 +255,8 @@ def register_session_tools(
         compiled_pattern, rejection = _compiled_pattern_or_rejection(pattern)
         if rejection is not None:
             return rejection
-        clamped_duration_s = min(max(duration_s, 1.0), 120.0)
-        clamped_max_events = min(max(max_events, 1), 500)
+        clamped_duration_s = min(max(duration_s, 1.0), MAX_WATCH_S)
+        clamped_max_events = min(max(max_events, 1), MAX_WATCH_EVENTS)
         ok, data = await client.watch_session_events(
             session_id,
             event_types=event_types,

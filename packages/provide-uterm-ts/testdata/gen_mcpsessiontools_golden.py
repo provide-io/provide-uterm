@@ -14,7 +14,11 @@ what is worth recording is where they are not:
   connector — so its whole configuration is vetted before any call.
 * **``session_watch`` and ``session_subscribe`` are clamped.** A model asking
   for an hour of events and a million of them gets thirty seconds and fifty,
-  or two minutes and five hundred. Neither ceiling is a suggestion.
+  or thirty seconds and two hundred: the most the server's route accepts,
+  which answers 422 to anything past it rather than doing less.
+* **``session_read`` shapes the answer itself.** The route returns the snapshot
+  as the whole body (or null before there is one), so its fields are the
+  result's own.
 * **``session_subscribe`` re-checks the pattern itself** against each event's
   screen, rather than trusting that events arriving means the pattern fired:
   the fallback path, taken when there is no event bus, does not filter.
@@ -151,38 +155,38 @@ CASES: list[tuple[Any, ...]] = [
     ("listing when the server is unhappy", "session_list", {}, False, {"error": "down"}),
     ("asking after a session", "session_status", {"session_id": "s-1"}, True, {"status": "running"}),
     ("asking after a session that is a path", "session_status", {"session_id": "a/b"}, True, {}),
-    ("reading a session", "session_read", {"session_id": "s-1"}, True, {"snapshot": SNAPSHOT}),
+    ("reading a session", "session_read", {"session_id": "s-1"}, True, SNAPSHOT),
     (
         "reading a session as it stands",
         "session_read",
         {"session_id": "s-1", "output": "raw"},
         True,
-        {"snapshot": SNAPSHOT},
+        SNAPSHOT,
     ),
     (
         "reading a session laid out",
         "session_read",
         {"session_id": "s-1", "output": "rendered"},
         True,
-        {"snapshot": SNAPSHOT},
+        SNAPSHOT,
     ),
     (
         "reading the last line of a session",
         "session_read",
         {"session_id": "s-1", "tail_lines": 1},
         True,
-        {"snapshot": SNAPSHOT},
+        SNAPSHOT,
     ),
-    ("reading a session with nothing on screen", "session_read", {"session_id": "s-1"}, True, {"snapshot": {}}),
+    ("reading a session with nothing on screen", "session_read", {"session_id": "s-1"}, True, {}),
     (
         "reading a session whose snapshot is only a screen",
         "session_read",
         {"session_id": "s-1"},
         True,
-        {"snapshot": {"screen": SCREEN}},
+        {"screen": SCREEN},
     ),
-    ("reading a session that said nothing", "session_read", {"session_id": "s-1"}, True, {"other": 1}),
-    ("reading a session that failed", "session_read", {"session_id": "s-1"}, False, {"snapshot": SNAPSHOT}),
+    ("reading a session that has shown nothing yet", "session_read", {"session_id": "s-1"}, True, None),
+    ("reading a session that failed", "session_read", {"session_id": "s-1"}, False, {"error": "down"}),
     ("reading a session that is a path", "session_read", {"session_id": "a/b"}, True, {}),
     ("connecting a session", "session_connect", {"session_id": "s-1"}, True, {"connected": True}),
     ("connecting a session that is a path", "session_connect", {"session_id": "../etc"}, True, {}),
@@ -386,6 +390,27 @@ CASES: list[tuple[Any, ...]] = [
         EVENTS,
     ),
     ("subscribing for no events at all", "session_subscribe", {"session_id": "s-1", "max_events": 0}, True, EVENTS),
+    (
+        "subscribing with the longest pattern the server takes",
+        "session_subscribe",
+        {"session_id": "s-1", "pattern": "a" * 200},
+        True,
+        EVENTS,
+    ),
+    (
+        "subscribing with a pattern one character longer",
+        "session_subscribe",
+        {"session_id": "s-1", "pattern": "a" * 201},
+        True,
+        EVENTS,
+    ),
+    (
+        "watching with a pattern one character too long",
+        "session_watch",
+        {"session_id": "s-1", "pattern": "a" * 201},
+        True,
+        EVENTS,
+    ),
     ("subscribing to a session that is a path", "session_subscribe", {"session_id": "a/b"}, True, EVENTS),
     # --- fanning out ---------------------------------------------------------
     (

@@ -216,9 +216,10 @@ class DeckMuxPresence:
             try:
                 user = store.update(user_id, **fields)
             except ValueError:
-                # The browser shipped a malformed/oversized ``selection``/``pin``
-                # (the only ValueError reachable here — the field set is a fixed
-                # allow-list, so "Unknown presence field" cannot fire). Drop the
+                # The browser shipped a malformed/oversized ``selection``/``pin`` or
+                # a number that is not finite (the only ValueErrors reachable here
+                # — the field set is a fixed allow-list, so "Unknown presence
+                # field" cannot fire). Drop the
                 # bad update gracefully: no store mutation, no broadcast, and the
                 # session stays up instead of tearing down on attacker input.
                 user = None

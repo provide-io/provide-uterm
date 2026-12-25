@@ -108,7 +108,7 @@ class PTYConnector:
         self._args: list[str] = list(config.get("args") or [])
         self._username: str | None = config.get("username")
         self._password: str | None = config.get("password")
-        self._run_as: str | None = config.get("run_as")
+        self._run_as: str | int | None = config.get("run_as")
         self._run_as_uid: int | None = config.get("run_as_uid")
         self._run_as_gid: int | None = config.get("run_as_gid")
         self._extra_env: dict[str, str] = dict(config.get("env") or {})
@@ -153,7 +153,7 @@ class PTYConnector:
             pam_env = self._pam.get_env()
 
         resolved: ResolvedUser | None = None  # pragma: no mutate
-        if self._username or self._run_as or self._run_as_uid is not None:
+        if self._username or self._run_as is not None or self._run_as_uid is not None:
             resolved = self._uid_map.resolve(
                 self._username or "",
                 run_as=self._run_as,
