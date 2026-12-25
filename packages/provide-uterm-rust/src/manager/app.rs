@@ -15,6 +15,8 @@ use super::config::{ConfigError, ManagerConfig};
 use super::core::{AgentManager, ManagerOptions};
 use super::gate::{GateError, WebhookSpawnPolicyGate};
 use super::{http, log, routes_agent, routes_fleet};
+use crate::hub::new_real_clock;
+use crate::serverauth::webhook_egress;
 
 const CORS_ORIGINS_ENV_VAR: &str = "UTERM_CORS_ORIGINS";
 
@@ -79,6 +81,7 @@ pub fn create_manager_app(
             &config.spawn_policy_webhook_url,
             &config.spawn_policy_webhook_secret,
             config.spawn_policy_webhook_timeout_s,
+            webhook_egress(config.egress_proxy()?, &new_real_clock()),
         )?);
     }
     let auth = setup_auth(&config, &options.environment)?;

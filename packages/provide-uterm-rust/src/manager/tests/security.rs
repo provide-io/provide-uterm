@@ -15,7 +15,7 @@ use super::*;
 use crate::manager::process::SpawnError;
 use crate::manager::{GroupSignal, ProcessHandle, WaitTimeout};
 
-fn section(name: &str, want: usize) -> Vec<Value> {
+pub(super) fn section(name: &str, want: usize) -> Vec<Value> {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../provide-uterm-ts/testdata/security_platform_golden.json"

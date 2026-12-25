@@ -6,20 +6,17 @@
 use std::fmt;
 use std::time::Duration;
 
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use hmac::{Hmac, Mac};
-use reqwest::header::CONTENT_TYPE;
-use reqwest::{redirect, Client, StatusCode, Url};
-use serde_json::Value;
+use serde_json::{json, Value};
 use sha2::Sha256;
+use url::Url;
 
 use super::config::POLICY_WEBHOOK_TIMEOUT_S;
 use super::models::{object, Object};
-use super::BoxFuture;
-use crate::client::wsconn::tls_config;
-use crate::pycompat::{dumps_map, DumpsOptions};
-
-/// Largest webhook answer read.
-const MAX_RESPONSE_BYTES: usize = 64 * 1024;
+use super::{log, BoxFuture};
+use crate::pycompat::{display_url, dumps_map, DumpsOptions};
+use crate::serverauth::{Egress, HttpClient, WebhookError};
 
 /// Decides whether an agent may be spawned.
 pub trait AgentSpawnPolicyGate: Send + Sync {
@@ -51,28 +48,24 @@ pub enum GateError {
     /// The timeout is not a finite number of seconds.
     #[error("spawn policy webhook timeout must be a finite number of seconds")]
     Timeout,
-    /// The TLS configuration could not be built.
-    #[error("spawn policy webhook TLS: {0}")]
-    Tls(#[source] rustls::Error),
-    /// The HTTP client could not be set up.
-    #[error("spawn policy webhook client: {0}")]
-    Client(#[source] reqwest::Error),
 }
 
 /// Asks a webhook, over a signed request, whether each spawn may proceed.
-/// Anything but a `200` whose body says `"allow": true` is a refusal.
+/// Anything but a `200` whose body says `"allow": true` is a refusal, and the
+/// answer has to come from the webhook itself: no redirect is followed.
 pub struct WebhookSpawnPolicyGate {
-    url: Url,
+    url: String,
+    host: String,
     secret: String,
     timeout: Duration,
-    client: Client,
+    client: HttpClient,
 }
 
 /// Neither the secret nor the URL (which may embed credentials) is printed.
 impl fmt::Debug for WebhookSpawnPolicyGate {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("WebhookSpawnPolicyGate")
-            .field("host", &self.url.host_str())
+            .field("host", &self.host)
             .field("signed", &!self.secret.is_empty())
             .field("timeout", &self.timeout)
             .finish_non_exhaustive()
@@ -80,41 +73,30 @@ impl fmt::Debug for WebhookSpawnPolicyGate {
 }
 
 impl WebhookSpawnPolicyGate {
-    /// Builds a gate. An empty `secret` sends unsigned requests; a timeout of
-    /// zero or less means the default.
+    /// Builds a gate whose requests leave by `egress`. An empty `secret` sends
+    /// unsigned requests; a timeout of zero or less means the default. It
+    /// covers all of a request, from the name lookup on.
     ///
     /// # Errors
     ///
     /// [`GateError`] when the URL or timeout is unusable.
-    #[allow(
-        clippy::disallowed_methods,
-        reason = "the management tier is outside the egress guard, as in the reference"
-    )]
-    pub fn new(url: &str, secret: &str, timeout_s: f64) -> Result<Self, GateError> {
-        let url = Url::parse(url).map_err(|_| GateError::Url)?;
-        if !matches!(url.scheme(), "http" | "https") || !url.has_host() {
-            return Err(GateError::Url);
-        }
+    pub fn new(url: &str, secret: &str, timeout_s: f64, egress: Egress) -> Result<Self, GateError> {
+        let parsed = Url::parse(url).map_err(|_| GateError::Url)?;
+        let host = parsed
+            .host_str()
+            .filter(|_| matches!(parsed.scheme(), "http" | "https"));
         let timeout_s = if timeout_s <= 0.0 {
             POLICY_WEBHOOK_TIMEOUT_S
         } else {
             timeout_s
         };
         let timeout = Duration::try_from_secs_f64(timeout_s).map_err(|_| GateError::Timeout)?;
-        // A redirect would send the signed request, and the config in it, to
-        // a host the operator did not name.
-        let tls = tls_config().map_err(GateError::Tls)?;
-        let client = Client::builder()
-            .tls_backend_preconfigured((*tls).clone())
-            .timeout(timeout)
-            .redirect(redirect::Policy::none())
-            .build()
-            .map_err(GateError::Client)?;
         Ok(Self {
-            url,
+            url: url.to_owned(),
+            host: host.ok_or(GateError::Url)?.to_owned(),
             secret: secret.to_owned(),
             timeout,
-            client,
+            client: HttpClient::new(timeout, egress),
         })
     }
 
@@ -124,30 +106,25 @@ impl WebhookSpawnPolicyGate {
         self.timeout
     }
 
-    async fn ask(&self, body: String) -> Option<bool> {
-        let mut request = self
-            .client
-            .post(self.url.clone())
-            .header(CONTENT_TYPE, "application/json");
+    async fn ask(&self, body: String) -> Result<bool, WebhookError> {
+        let mut headers = HeaderMap::new();
         if !self.secret.is_empty() {
-            let mut mac = Hmac::<Sha256>::new_from_slice(self.secret.as_bytes()).ok()?;
+            let unusable = |_| WebhookError::Response("the request cannot be signed");
+            let mut mac =
+                Hmac::<Sha256>::new_from_slice(self.secret.as_bytes()).map_err(unusable)?;
             mac.update(body.as_bytes());
             let digest = hex::encode(mac.finalize().into_bytes());
-            request = request.header("X-Signature", format!("sha256={digest}"));
+            let signature = HeaderValue::from_str(&format!("sha256={digest}"))
+                .map_err(|_| WebhookError::Response("the request cannot be signed"))?;
+            headers.insert("x-signature", signature);
         }
-        let mut response = request.body(body).send().await.ok()?;
-        if response.status() != StatusCode::OK {
-            return None;
+        let answer = self.client.post(&self.url, headers, body.into()).await?;
+        if answer.status != StatusCode::OK {
+            return Err(WebhookError::Status(answer.status));
         }
-        let mut raw = Vec::new();
-        while let Some(chunk) = response.chunk().await.ok()? {
-            if raw.len() + chunk.len() > MAX_RESPONSE_BYTES {
-                return None;
-            }
-            raw.extend_from_slice(&chunk);
-        }
-        let answer: Value = serde_json::from_slice(&raw).ok()?;
-        answer.get("allow")?.as_bool()
+        let answer: Value = serde_json::from_slice(&answer.body)
+            .map_err(|_| WebhookError::Response("the answer is not JSON"))?;
+        Ok(answer.get("allow") == Some(&Value::Bool(true)))
     }
 }
 
@@ -164,6 +141,12 @@ impl AgentSpawnPolicyGate for WebhookSpawnPolicyGate {
             "raw_config": raw_config,
         };
         let body = dumps_map(&payload, &DumpsOptions::CANONICAL);
-        Box::pin(async move { self.ask(body).await.unwrap_or(false) })
+        Box::pin(async move {
+            self.ask(body).await.unwrap_or_else(|error| {
+                let fields = json!({"url": display_url(&self.url), "error": error.to_string()});
+                log::warn("spawn_policy_webhook_failed", fields);
+                false
+            })
+        })
     }
 }

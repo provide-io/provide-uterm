@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The operator's webhooks that the server asks by itself: discovery, the PAM
-//! capture owner and relay, and recording. Each connects only to the addresses
+//! capture owner and relay, recording, and the
+//! manager's spawn policy. Each connects only to the addresses
 //! that were checked. The others are held to the same rows in
 //! `src/serverauth/tests/route.rs`.
 
@@ -20,6 +21,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
+use provide_uterm::manager::{AgentSpawnPolicyGate as _, WebhookSpawnPolicyGate};
 use provide_uterm::recording::Store as _;
 use provide_uterm::server::WebhookRecordingStore;
 use provide_uterm::serverauth::{Egress, Resolver};
@@ -55,6 +57,13 @@ async fn ask(kind: &str, url: String, egress: Egress, done: impl std::future::Fu
     if kind == "recording" {
         let store = WebhookRecordingStore::new(&url, None, 5.0, egress, None).unwrap();
         store.end_session("s").unwrap();
+        done.await;
+        return;
+    }
+    if kind == "spawn_policy" {
+        let gate = WebhookSpawnPolicyGate::new(&url, "", 5.0, egress).unwrap();
+        gate.intercept_spawn("a", "c", &serde_json::Map::new())
+            .await;
         done.await;
         return;
     }
@@ -117,7 +126,13 @@ async fn the_servers_own_webhooks_go_to_the_addresses_that_were_checked() {
         });
         let addresses: Vec<IpAddr> = addresses.collect();
         let is_refused = row["dials"].as_array().unwrap().is_empty();
-        for kind in ["discovery", "pam_owner", "pam_relay", "recording"] {
+        for kind in [
+            "discovery",
+            "pam_owner",
+            "pam_relay",
+            "recording",
+            "spawn_policy",
+        ] {
             // The reference does not list the relay, but holds it to the rule.
             assert!(kind == "pam_relay" || holds(&row["kinds"], kind));
             let answer = |_: &Received| signed_by(SECRET, 200, "{}".to_owned());
