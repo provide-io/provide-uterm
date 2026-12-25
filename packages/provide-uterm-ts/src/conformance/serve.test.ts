@@ -98,13 +98,6 @@ describe("announcing", () => {
     await finished;
   });
 
-  it("mints nothing in a mode that has no stub identity provider", async () => {
-    const { line, stop, finished } = await started(["--auth", "jwt"]);
-    expect(line.token).toBe("");
-    stop();
-    await finished;
-  });
-
   it("builds its line out of the server it actually bound", () => {
     const server = { host: "127.0.0.1", port: 1, baseUrl: "http://example", close: async () => {} };
     expect(JSON.parse(announcement(server, "t"))).toEqual({
@@ -125,6 +118,14 @@ describe("refusing to start", () => {
     const code = await runServe(["--auth", "none"], { write: (line) => written.push(line) });
     expect(code).toBe(1);
     expect(JSON.parse(written[0] ?? "")).toMatchObject({ role: "server", language: "typescript", status: "error" });
+  });
+
+  it("says why when jwt mode was given no secrets", async () => {
+    const written: string[] = [];
+    expect(await runServe(["--auth", "jwt"], { write: (line) => written.push(line) })).toBe(1);
+    expect((JSON.parse(written[0] ?? "") as { error: string }).error).toBe(
+      "auth.worker_bearer_token is required when auth.mode='jwt'",
+    );
   });
 
   it("says why when the arguments themselves are wrong", async () => {
