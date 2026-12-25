@@ -22,6 +22,7 @@
  *   it to somebody.
  */
 
+import { quoteNoCredentials } from "../egress/display-url.ts";
 import { hijackPath, previousSessionPath, sanitize, sessionPath, workerPath } from "./hijack-guards.ts";
 
 /** What the client got back. */
@@ -133,7 +134,9 @@ export class HijackClient {
     try {
       response = await this.#transport.request(method, path, options);
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
+      // Not as it was said: a runtime's `fetch` quotes a URL it refuses, with
+      // the credentials that made it refuse.
+      const message = quoteNoCredentials(error instanceof Error ? error.message : String(error));
       this.#logger.requestFailed(method, path, undefined, message);
       return { ok: false, body: { error: message } };
     }

@@ -17,6 +17,7 @@
  * would fill the screen with replacement characters.
  */
 
+import { causeWithoutUrl, endpointUrl } from "../egress/index.ts";
 import { type ConnectionTransport, TransportConnectionError } from "./base.ts";
 import { closeFromException, TransportClose, TransportClosedError } from "./close.ts";
 
@@ -222,7 +223,6 @@ function encodeFrame(text: string, encoding: "latin-1" | "utf-8"): Uint8Array {
 export class WebSocketTransport implements ConnectionTransport {
   readonly #connect: WebSocketConnect;
   readonly #textFrameEncoding: "latin-1" | "utf-8";
-  #url: string | undefined;
   #socket: WebSocketLike | undefined;
   #connected = false;
 
@@ -239,10 +239,11 @@ export class WebSocketTransport implements ConnectionTransport {
    *
    * @throws {TransportConnectionError} Carrying the underlying failure as its
    *   cause — "failed to connect" alone leaves an operator unable to tell DNS
-   *   from a refused port from TLS.
+   *   from a refused port from TLS. Neither shows the user info, query or
+   *   fragment of the URL: any of them can hold a credential.
    */
   async connect(host: string, port: number, options: WebSocketConnectOptions = {}): Promise<void> {
-    this.#url = options.url || `wss://${host}:${port}`;
+    const url = options.url || `wss://${host}:${port}`;
 
     const forwarded: Record<string, unknown> = {};
     for (const key of FORWARDED) {
@@ -254,11 +255,15 @@ export class WebSocketTransport implements ConnectionTransport {
     }
 
     try {
-      this.#socket = await this.#connect(this.#url, forwarded);
+      this.#socket = await this.#connect(url, forwarded);
       this.#connected = true;
     } catch (error) {
       this.#connected = false;
-      throw new TransportConnectionError(`Failed to connect to ${this.#url}`, { cause: error });
+      const cause = causeWithoutUrl(error, url);
+      throw new TransportConnectionError(
+        `Failed to connect to ${endpointUrl(url)}`,
+        cause === undefined ? undefined : { cause },
+      );
     }
   }
 

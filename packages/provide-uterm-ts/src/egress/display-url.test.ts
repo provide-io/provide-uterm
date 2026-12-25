@@ -8,7 +8,7 @@
 import { describe, expect, it } from "vitest";
 import { WebSocketSessionConnector } from "../connectors/index.ts";
 import { loadGolden } from "../testing/golden.ts";
-import { assertWebhookTargetAllowed, displayUrl } from "./index.ts";
+import { assertWebhookTargetAllowed, displayUrl, endpointUrl, quoteNoCredentials } from "./index.ts";
 
 const rows = loadGolden<{ shown_urls: { url: string; shown: string }[] }>("security_requests_golden.json").shown_urls;
 
@@ -60,6 +60,30 @@ describe("a configured URL", () => {
     ["", ""],
   ])("%j is shown as %j", (url, shown) => {
     expect(displayUrl(url)).toBe(shown);
+  });
+});
+
+describe("a URL named by its endpoint", () => {
+  it.each(rows)("$url leaves out what $shown masks", ({ url, shown }) => {
+    const bare = shown === "***" ? shown : shown.replace("***@", "").replace("?***", "").replace("#***", "");
+    expect(endpointUrl(url)).toBe(bare);
+  });
+});
+
+describe("a text that quotes a URL", () => {
+  it.each(rows)("$url is quoted as $shown", ({ url, shown }) => {
+    expect(quoteNoCredentials(`cannot fetch ${url}`)).toBe(`cannot fetch ${shown}`);
+  });
+
+  it("is masked from the URL on when that cannot be told from what follows", () => {
+    // pragma: allowlist nextline secret
+    expect(quoteNoCredentials("Failed to parse URL from http://us er:hunter2@h/x")).toBe(
+      "Failed to parse URL from ***",
+    );
+  });
+
+  it.each(["connect ECONNREFUSED 127.0.0.1:9", "", "a://b and c://d"])("keeps %j", (text) => {
+    expect(quoteNoCredentials(text)).toBe(text);
   });
 });
 

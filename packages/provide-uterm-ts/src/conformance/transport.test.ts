@@ -69,6 +69,12 @@ describe("the message for anything thrown", () => {
     expect(errorMessage(failed)).toBe("fetch failed: connect ECONNREFUSED 127.0.0.1:1");
   });
 
+  it("masks the credentials of a URL it quotes", () => {
+    const quoted = new Error("fetch failed", { cause: new Error("no route to http://u:hunter2@h.example/x") }); // pragma: allowlist secret
+    expect(errorMessage(quoted)).toBe("fetch failed: no route to http://***@h.example/x");
+    expect(errorMessage("http://u:hunter2@h.example/x")).toBe("http://***@h.example/x"); // pragma: allowlist secret
+  });
+
   it("takes anything else as it prints", () => {
     // A rejected fetch is usually an Error, but a driver that crashed on a
     // thrown string would report nothing at all.

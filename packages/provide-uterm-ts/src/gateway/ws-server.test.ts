@@ -142,8 +142,9 @@ describe("a live WebSocket server", () => {
         }
       },
     });
-    await expect(converse(server, [], "/nope")).rejects.toThrow();
-    expect(events[0]?.path).toBe("/nope");
+    // The query is left out of the event: it is where a share token travels.
+    await expect(converse(server, [], "/nope?token=hunter2")).rejects.toThrow(); // pragma: allowlist secret
+    expect(events).toStrictEqual([{ path: "/nope" }]);
     await expect(converse(server, [], "/api/ws/term")).resolves.toEqual([]);
   });
 

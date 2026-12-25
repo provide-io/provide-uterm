@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+import { inspect } from "node:util";
 import { describe, expect, it } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
 import {
@@ -18,6 +19,7 @@ interface WsGolden {
   default_text_frame_encoding: string;
   connects: Array<{ name: string; url: string; forwarded: Record<string, unknown>; connected: boolean }>;
   connect_failure: { message: string; causes: string[]; connected: boolean };
+  shown_urls: Array<{ name: string; url: string; message: string }>;
   sends: Array<{ name: string; bytes: number[]; text: string; is_text: boolean }>;
   receives: Array<{
     name: string;
@@ -204,6 +206,65 @@ describe("connect", () => {
     const cause = new Error("no route to host");
     const { transport } = harness({ failWith: cause });
     await expect(transport.connect("down.example.org", 2323)).rejects.toMatchObject({ cause });
+  });
+});
+
+describe("a failed connect to a URL with credentials in it", () => {
+  /** What connecting to `url` fails with, when opening the socket fails with `cause`. */
+  async function failure(url: string, cause: unknown): Promise<Error> {
+    const { transport } = harness({ failWith: cause });
+    return transport.connect("ignored", 1, { url }).then(
+      () => new Error("connected"),
+      (error: Error) => error,
+    );
+  }
+
+  it("has every row", () => {
+    expect(golden.shown_urls).toHaveLength(10);
+  });
+
+  it.each(golden.shown_urls)("shows no part of $name", async ({ url, message }) => {
+    // Once with a cause that quotes the URL as it was given, once as parsed.
+    for (const quoted of [url, URL.parse(url)?.href ?? url]) {
+      const error = await failure(url, new SyntaxError(`Invalid URL: ${quoted}`));
+      expect(error).toBeInstanceOf(TransportConnectionError);
+      expect(error.message).toBe(message);
+      expect(inspect(error)).not.toContain("hunter");
+    }
+  });
+
+  const URL_WITH_ALL = "wss://user:hunter2@h.example/ws?token=hunter2#hunter2"; // pragma: allowlist secret
+
+  it("keeps the reason, without the URL in it", async () => {
+    const error = await failure(URL_WITH_ALL, new SyntaxError(`Invalid URL: ${URL_WITH_ALL}`));
+    expect(error.cause).toStrictEqual(new Error("SyntaxError: Invalid URL: wss://h.example/ws"));
+  });
+
+  it.each([
+    ["user:hunter2@h.example"], // pragma: allowlist secret
+    ["GET /ws?token=hunter2"], // pragma: allowlist secret
+    ["fragment #hunter2"], // pragma: allowlist secret
+  ])("drops a reason that quotes %j", async (quoted) => {
+    expect((await failure(URL_WITH_ALL, new Error(quoted))).cause).toBeUndefined();
+  });
+
+  it("finds the URL beneath the message", async () => {
+    const nested = new Error("no answer", { cause: new Error(URL_WITH_ALL) });
+    expect((await failure(URL_WITH_ALL, nested)).cause).toStrictEqual(new Error("Error: no answer"));
+    const carrying = Object.assign(new Error("no answer"), { url: URL_WITH_ALL });
+    expect((await failure(URL_WITH_ALL, carrying)).cause).toStrictEqual(new Error("Error: no answer"));
+  });
+
+  it("chains a cause that says nothing of it untouched", async () => {
+    const cause = new Error("connect ECONNREFUSED 127.0.0.1:1");
+    expect((await failure(URL_WITH_ALL, cause)).cause).toBe(cause);
+  });
+
+  it("chains nothing when the URL cannot be read", async () => {
+    // What it quotes may be part of the password: here, where a port belongs.
+    const error = await failure("wss://user:hunter2/x@h.example/ws", new Error("bad port 'hunter2'")); // pragma: allowlist secret
+    expect(error).toStrictEqual(new TransportConnectionError("Failed to connect to ***"));
+    expect("cause" in error).toBe(false);
   });
 });
 

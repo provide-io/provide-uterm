@@ -272,6 +272,24 @@ describe("what the client writes down", () => {
     expect(called).toBe(0);
   });
 
+  it("quotes no credentials of a URL the transport names", async () => {
+    // The runtime's own fetch refuses such a URL, and quotes the whole of it.
+    const said: unknown[] = [];
+    const client = new HijackClient({
+      transport: {
+        request: async (_method, path) => {
+          await fetch(`http://user:hunter2@h.example${path}?token=hunter2`); // pragma: allowlist secret
+          throw new Error("not reached");
+        },
+      },
+      logger: { requestFailed: (_method, _path, _status, body) => said.push(body) },
+    });
+    const answer = await client.health();
+    const error = "Request cannot be constructed from a URL that includes credentials: ";
+    expect(answer).toStrictEqual({ ok: false, body: { error: `${error}http://***@h.example/api/health?***` } });
+    expect(said).toStrictEqual([`${error}http://***@h.example/api/health?***`]);
+  });
+
   it("reports a transport failure with no status at all", async () => {
     // There was no response, so naming one would be inventing it.
     const seen: Array<number | undefined> = [];

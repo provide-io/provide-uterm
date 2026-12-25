@@ -188,7 +188,8 @@ export async function startWebSocketServer(
 
   http.on("upgrade", (request, socket, head) => {
     if (!servesPath(options.paths, request.url)) {
-      report("upgrade_refused", { path: request.url });
+      // Not the whole target: a query is where a share token travels.
+      report("upgrade_refused", { path: pathOf(request.url) });
       // Refused at the HTTP layer: a client that asked for a route this
       // server does not serve never becomes a WebSocket at all.
       socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
