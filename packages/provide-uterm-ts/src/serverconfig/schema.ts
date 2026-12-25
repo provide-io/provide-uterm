@@ -363,13 +363,16 @@ const BEFORE_RULES: Readonly<Record<string, Record<string, FieldRule>>> = {
 export const MAX_SESSION_ID_BYTES = 200;
 
 /**
- * What the reference's `\w` matches: a letter, a number, or an underscore.
+ * What may name a session: letters, digits, `_` and `-` of any script.
  *
  * CPython's is Unicode-aware, so `café` and `端末` are identifiers and a
  * JavaScript `\w` — ASCII-only — would refuse them. A combining accent is not
  * a letter, so `cafe\u0301` is refused by both.
+ *
+ * A number that is no digit (`²`, `½`, `①`) is one of its word characters too,
+ * but no route could address a session of that name, so it is refused.
  */
-const SESSION_ID_PATTERN = /^[\p{L}\p{N}_-]+$/u;
+const SESSION_ID_PATTERN = /^[\p{L}\p{Nd}\p{Nl}_-]+$/u;
 
 /** Why no session can have the id `value`, or nothing when one can. */
 export function sessionIdComplaint(value: string): string | undefined {

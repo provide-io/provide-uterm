@@ -18,7 +18,7 @@ import type { ServerPrincipal } from "../serverauth/index.ts";
 import type { ServerAppOptions } from "./app.ts";
 import type { AuditLog } from "./audit-log.ts";
 import type { EventStreams } from "./event-streams.ts";
-import { routeGuard, SESSION_IN_PATH } from "./route-binding.ts";
+import { decoded, routeGuard, SESSION_IN_PATH } from "./route-binding.ts";
 import type { ShareViewerRevocations } from "./viewer-revocation.ts";
 import type { SocketHandler } from "./ws/connection.ts";
 
@@ -97,7 +97,9 @@ export function sharedRoute(capability: string, handle: FeatureRoute["handle"]):
   return {
     method: route.method,
     template: route.template,
-    handle: async (app, call) => (await routeGuard(route, call.url.pathname)) ?? handle(app, call),
+    // An id is judged as it was meant: one of another script comes encoded.
+    handle: async (app, call) =>
+      (await routeGuard(route, call.url.pathname.split("/").map(decoded).join("/"))) ?? handle(app, call),
   };
 }
 
