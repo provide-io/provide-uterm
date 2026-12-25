@@ -22,8 +22,8 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
 )
 
@@ -778,11 +778,11 @@ func TestAWebhooksPatternIsRefusedInWords(t *testing.T) {
 	})
 	ts.reg.add("s1", "admin1", "public")
 	for more, want := range map[string]string{
-		`"pattern":null,"event_types":null`:            "",
-		`"pattern":""`:                                 "",
-		`"pattern":5`:                                  "invalid pattern: not a string",
-		`"pattern":"("`:                                "invalid pattern: not a valid regex",
-		`"pattern":"(a+)+$"`:                           "invalid pattern: may take too long",
+		`"pattern":null,"event_types":null`: "",
+		`"pattern":""`:                      "",
+		`"pattern":5`:                       "invalid pattern: not a string",
+		`"pattern":"("`:                     "invalid pattern: not a valid regex",
+		`"pattern":"(a+)+$"`:                "invalid pattern: may take too long",
 		`"pattern":"` + strings.Repeat("é", 257) + `"`: "invalid pattern: longer than 256 characters",
 	} {
 		rec := ts.do("POST", "/api/sessions/s1/webhooks", `{"url":"http://127.0.0.1/hook",`+more+`}`, adminHeaders())
