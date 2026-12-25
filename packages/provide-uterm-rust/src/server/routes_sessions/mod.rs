@@ -41,8 +41,8 @@ pub(crate) fn routes(state: &AppState) -> RouteGroup {
         .put(profiles::update)
         .delete(profiles::delete);
     RouteGroup::new(state)
-        .route("/api/sessions", sessions)
-        .route("/api/sessions/{session_id}", session)
+        .route_of_every_method("/api/sessions", sessions)
+        .route_of_every_method("/api/sessions/{session_id}", session)
         .route("/api/sessions/{session_id}/connect", post(control::connect))
         .route(
             "/api/sessions/{session_id}/disconnect",
@@ -67,8 +67,8 @@ pub(crate) fn routes(state: &AppState) -> RouteGroup {
             "/api/previous-sessions/{session_id}",
             get(previous::read).patch(previous::update),
         )
-        .route("/api/profiles", get(profiles::list).post(profiles::create))
-        .route("/api/profiles/{profile_id}", profile)
+        .route_of_every_method("/api/profiles", get(profiles::list).post(profiles::create))
+        .route_of_every_method("/api/profiles/{profile_id}", profile)
         .route(
             "/api/profiles/{profile_id}/connect",
             post(profiles::connect),

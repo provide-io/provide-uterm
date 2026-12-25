@@ -189,6 +189,29 @@ async fn requests_through_the_app() {
     }
 }
 
+/// Every route of the reference, called with nothing to say who calls. Its
+/// sockets are not among this port's.
+#[tokio::test]
+async fn a_stranger_is_answered_as_by_the_reference() {
+    let golden = golden("routeaccess");
+    let rows = cases(&golden, "manager");
+    assert_eq!(rows.len(), 38);
+    let dir = tempfile::tempdir().unwrap();
+    let options = ManagerOptions {
+        environment: environment(&[(OPERATOR_VAR, "operator-token")]),
+        ..ManagerOptions::default()
+    };
+    let app = create_manager_app(config_in(&dir), options).unwrap();
+    for row in rows.iter().filter(|row| row["method"] != "WS") {
+        let request = Request::builder()
+            .method(text(row, "method"))
+            .uri(text(row, "path").replace("{agent_id}", "s1"))
+            .body(Body::empty());
+        let response = app.router.clone().oneshot(request.unwrap()).await.unwrap();
+        assert_eq!(json!(response.status().as_u16()), row["status"], "{row}");
+    }
+}
+
 #[test]
 fn agent_indexes() {
     for case in cases(&golden("managerprocess"), "parsed") {
