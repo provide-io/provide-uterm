@@ -207,7 +207,6 @@ pub use routes_platform::{seed_graphical_targets, GraphicalTargetBody, SeedError
 pub use routes_tunnels::TunnelMessage;
 pub use serve::{
     Server, DRAIN_TIMEOUT, HEADER_TIMEOUT, MAX_CONNECTIONS, MAX_HEAD_BYTES, ON_STARTED_TIMEOUT,
-    TELEMETRY_DRAIN_TIMEOUT,
 };
 pub use state::{AppState, RoutesFn, ServerBuilder, ServerState, StartedHook};
 pub use testmode::TEST_MODE_ENV;

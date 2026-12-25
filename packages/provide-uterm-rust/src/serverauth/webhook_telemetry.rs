@@ -64,6 +64,7 @@ pub struct WebhookTelemetrySink {
     clock: SharedClock,
     queue: OnceLock<mpsc::Sender<Item>>,
     is_behind: AtomicBool,
+    timeout: Duration,
 }
 
 impl fmt::Debug for WebhookTelemetrySink {
@@ -84,7 +85,8 @@ impl WebhookTelemetrySink {
         egress: Egress,
         clock: SharedClock,
     ) -> Self {
-        let http = HttpClient::new(timeout_from(timeout_s), egress);
+        let timeout = timeout_from(timeout_s);
+        let http = HttpClient::new(timeout, egress);
         Self {
             service: Arc::new(Service {
                 url: url.into(),
@@ -94,6 +96,7 @@ impl WebhookTelemetrySink {
             clock,
             queue: OnceLock::new(),
             is_behind: AtomicBool::new(false),
+            timeout,
         }
     }
 
@@ -107,9 +110,9 @@ impl WebhookTelemetrySink {
         })
     }
 
-    /// Waits, for at most `limit`, until what was reported so far is delivered
-    /// or lost.
-    pub async fn drain(&self, limit: Duration) {
+    /// Waits, for at most the time the service has to take an event, until what
+    /// was reported so far is delivered or lost.
+    pub async fn drain(&self) {
         let Some(queue) = self.queue.get() else {
             return;
         };
@@ -119,7 +122,7 @@ impl WebhookTelemetrySink {
                 let _ = reached.await;
             }
         };
-        if tokio::time::timeout(limit, delivered).await.is_err() {
+        if tokio::time::timeout(self.timeout, delivered).await.is_err() {
             super::warn("telemetry_webhook_drain_timed_out");
         }
     }
