@@ -13,6 +13,7 @@ import { BEHAVIORAL_AUDIT } from "./behavioral-audit.ts";
 import { SESSION_EVENTS } from "./event-routes.ts";
 import type { ServerFeature } from "./feature.ts";
 import { LEASES } from "./lease-routes.ts";
+import { NODE_REGISTRY } from "./node-registry.ts";
 import { OPERATIONS } from "./operations.ts";
 import { RECORDINGS } from "./recording-routes.ts";
 import { SESSION_OUTPUT } from "./session-output-routes.ts";
@@ -37,5 +38,6 @@ export const FEATURES: readonly ServerFeature[] = [
   API_KEYS,
   BEHAVIORAL_AUDIT,
   TELEMETRY_WEBHOOK,
+  NODE_REGISTRY,
   OPERATIONS,
 ];

@@ -16,6 +16,9 @@ import { causeWithoutUrl } from "./display-url.ts";
 import { assertWebhookTargetAllowed, type Resolver } from "./egress.ts";
 import type { OutboundAnswer, OutboundRequest } from "./send.ts";
 
+/** The longest timer of the platform, in seconds, and a little less. */
+const MAX_TIMEOUT_S = 2 ** 31 / 1000 - 1;
+
 /** What to send, and through what. */
 export interface CheckedRequest extends Omit<OutboundRequest, "route" | "timeoutS"> {
   /** For all of it, from the name lookup to the last byte. */
@@ -35,7 +38,9 @@ export type OutboundWay = Pick<CheckedRequest, "egressProxyUrl" | "resolve" | "d
  *   or compressed, which nobody asked for, `timeoutS` is over, or `signal` ends it.
  */
 export async function sendChecked(request: CheckedRequest): Promise<OutboundAnswer> {
-  const { egressProxyUrl, resolve, timeoutS, dial = dialTcp, headers, signal, ...rest } = request;
+  const { egressProxyUrl, resolve, dial = dialTcp, headers, signal, ...rest } = request;
+  // With more than the platform's longest timer, there would be no time at all.
+  const timeoutS = Math.min(request.timeoutS, MAX_TIMEOUT_S);
   const until = performance.now() + timeoutS * 1000;
   const over = new AbortController();
   const send = async (): Promise<OutboundAnswer> => {

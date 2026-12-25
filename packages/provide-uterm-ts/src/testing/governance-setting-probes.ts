@@ -5,6 +5,7 @@
 
 /** What a server does with and without each setting of `[governance]` that names a service to be asked or told. */
 
+import type { IncomingHttpHeaders } from "node:http";
 import type { BootstrappedServer } from "../server/bootstrap.ts";
 import { buildWebhookSignature } from "../serverauth/index.ts";
 import type { AuthProbe } from "./auth-setting-probes.ts";
@@ -23,9 +24,13 @@ const questions: Document[] = [];
 export function governanceAnswer(
   path: string,
   question: string,
-  isSigned = false,
+  headers: IncomingHttpHeaders,
 ): { headers: Record<string, string>; body: string } {
-  questions.push({ ...JSON.parse(question), signed: isSigned });
+  questions.push({
+    ...JSON.parse(question),
+    signed: "x-uterm-signature" in headers,
+    authorization: headers.authorization,
+  });
   const body = JSON.stringify({ allow: true, action: "allow" });
   const timestamp = String(Date.now() / 1000);
   const signature = buildWebhookSignature(SHARED, Buffer.from(body), timestamp);
@@ -66,6 +71,10 @@ const running =
 const sentAway = running((browser) => (audits().length > 0 && browser.closed ? "sent away" : undefined));
 const threshold = (name: string) => running(() => (audits()[0]?.thresholds as Document | undefined)?.[name]);
 const audited = running(() => (audits().length > 0 ? "asked" : undefined));
+
+/** What the registry was told. */
+const announcements = () => questions.filter(({ worker_count }) => worker_count !== undefined);
+const announced = (read: (announcement: Document) => unknown) => running(() => announcements().map(read)[0]);
 
 /** What the service was told of a browser that came and went. */
 const told =
@@ -139,6 +148,35 @@ export function governanceProbes(engine: () => string): Record<string, () => Aut
       set: governance({ behavioral_fail_open: true }),
       ask: running((browser) => (browser.closed ? "sent away" : undefined)),
       answers: ["sent away", "nothing"],
+    }),
+    "governance.registry_webhook_url": () => ({
+      set: governance({ registry_webhook_url: at("/registry") }),
+      ask: announced(({ node_id }) => node_id),
+      answers: ["nothing", "default"],
+    }),
+    "governance.registry_webhook_secret": () => ({
+      given: governance({ registry_webhook_url: at("/registry") }),
+      set: governance({ registry_webhook_secret: SHARED }),
+      ask: announced(({ authorization = "none" }) => authorization),
+      answers: ["none", `Bearer ${SHARED}`],
+    }),
+    "governance.registry_webhook_interval_s": () => ({
+      given: governance({ registry_webhook_url: at("/registry") }),
+      set: governance({ registry_webhook_interval_s: 0.01 }),
+      ask: running(() => (announcements().length > 1 ? "again" : undefined)),
+      answers: ["nothing", "again"],
+    }),
+    "governance.discovery_provider": () => ({
+      given: governance({ registry_webhook_url: at("/registry") }),
+      set: governance({ discovery_provider: "none" }),
+      ask: announced(() => "told"),
+      answers: ["told", "nothing"],
+    }),
+    "server.node_id": () => ({
+      given: governance({ registry_webhook_url: at("/registry") }),
+      set: { server: { node_id: "edge-7" } },
+      ask: announced(({ node_id }) => node_id),
+      answers: ["default", "edge-7"],
     }),
     "governance.telemetry_webhook_url": () => ({
       set: governance({ telemetry_webhook_url: at("") }),

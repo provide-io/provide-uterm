@@ -66,6 +66,11 @@ describe("a request to what the operator configured", () => {
     expect((await send()).body.toString()).toBe("small");
   });
 
+  it("takes forever for as long as it can wait", async () => {
+    expect((await send({ timeoutS: Number.POSITIVE_INFINITY })).status).toBe(200);
+    expect((await send({ timeoutS: 1e9 })).status).toBe(200);
+  });
+
   it("gives up as soon as it is told to", async () => {
     const ending = new AbortController();
     const removed = vi.spyOn(ending.signal, "removeEventListener");

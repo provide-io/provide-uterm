@@ -183,7 +183,7 @@ beforeAll(async () => {
       const { status: code, headers, body } = idpAnswer(path, question);
       response.writeHead(code, headers).end(body);
     } else if (path.startsWith("/governance")) {
-      const { headers, body } = governanceAnswer(path, question, "x-uterm-signature" in request.headers);
+      const { headers, body } = governanceAnswer(path, question, request.headers);
       response.writeHead(200, headers).end(body);
     } else {
       response.end('{"action": "allow"}');
