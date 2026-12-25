@@ -8,6 +8,7 @@ package tunnelclient
 import (
 	"bytes"
 	"encoding/base64"
+	"strings"
 	"testing"
 )
 
