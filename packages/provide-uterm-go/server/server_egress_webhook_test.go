@@ -79,7 +79,7 @@ func TestCheckWebhookDestinationSchemeAndHostGuards(t *testing.T) {
 		{"ordinary https host resolves and is allowed", "https://hook.example/x", false, false, false},
 	}
 	for _, c := range cases {
-		loopback, err := guard.CheckWebhookDestination(ctx, c.url, c.allowLoopback)
+		_, loopback, err := guard.CheckWebhookDestination(ctx, c.url, c.allowLoopback)
 		if (err != nil) != c.wantErr {
 			t.Errorf("%s: err = %v, wantErr %v", c.name, err, c.wantErr)
 		}
@@ -95,14 +95,14 @@ func TestCheckWebhookDestinationResolutionFailureFailsClosed(t *testing.T) {
 	nx := NewEgressGuard(func(context.Context, string) ([]string, error) {
 		return nil, nil // empty, non-error result: also unresolved
 	}, nil)
-	if _, err := nx.CheckWebhookDestination(context.Background(), "https://nx.example/x", false); err == nil {
+	if _, _, err := nx.CheckWebhookDestination(context.Background(), "https://nx.example/x", false); err == nil {
 		t.Error("an unresolvable host must fail closed")
 	}
 
 	garbage := NewEgressGuard(func(context.Context, string) ([]string, error) {
 		return []string{"not-an-ip"}, nil
 	}, nil)
-	if _, err := garbage.CheckWebhookDestination(context.Background(), "https://garbage.example/x", false); err == nil {
+	if _, _, err := garbage.CheckWebhookDestination(context.Background(), "https://garbage.example/x", false); err == nil {
 		t.Error("a resolver answering with an unparseable address must fail closed")
 	}
 }

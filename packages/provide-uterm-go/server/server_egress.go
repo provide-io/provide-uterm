@@ -282,8 +282,8 @@ func (g *EgressGuard) resolveCached(ctx context.Context, host string) ([]string,
 // ── public guard surface ────────────────────────────────────────────────────
 
 // AssertWebhookTargetAllowed ports egress.assert_webhook_target_allowed: raise
-// EgressBlockedError if the webhook URL host resolves to a cloud-metadata IP.
-// Private/internal hosts ARE allowed. A resolution failure fails closed.
+// EgressBlockedError if the webhook URL names no host, or one that resolves to a
+// cloud-metadata IP. Private/internal hosts ARE allowed. A resolution failure fails closed.
 func (g *EgressGuard) AssertWebhookTargetAllowed(ctx context.Context, rawURL string) error {
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
@@ -292,7 +292,7 @@ func (g *EgressGuard) AssertWebhookTargetAllowed(ctx context.Context, rawURL str
 	}
 	host := strings.Trim(strings.TrimSpace(parsed.Hostname()), "[]")
 	if host == "" {
-		return nil
+		return &EgressBlockedError{Msg: fmt.Sprintf("webhook target %q has no host", rawURL)}
 	}
 	addresses, err := g.addressesFor(ctx, host, true, fmt.Sprintf("webhook target %q could not be resolved", rawURL))
 	if err != nil {

@@ -107,7 +107,8 @@ func isZeroPrefix(b []byte) bool {
 }
 
 // AssertWebhookTargetAllowed ports egress.assert_webhook_target_allowed: raise
-// EgressBlockedError if the webhook URL host resolves to a cloud-metadata IP.
+// EgressBlockedError if the webhook URL names no host, or one that resolves to a
+// cloud-metadata IP.
 // Private/internal hosts ARE allowed. Resolution failure fails closed.
 func AssertWebhookTargetAllowed(ctx context.Context, rawURL string, resolver HostResolver) error {
 	if resolver == nil {
@@ -120,7 +121,7 @@ func AssertWebhookTargetAllowed(ctx context.Context, rawURL string, resolver Hos
 	}
 	host := parsed.Hostname()
 	if host == "" {
-		return nil
+		return &EgressBlockedError{fmt.Sprintf("webhook target %q has no host", rawURL)}
 	}
 	h := strings.Trim(strings.TrimSpace(host), "[]")
 
