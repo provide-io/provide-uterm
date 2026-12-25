@@ -278,16 +278,14 @@ export class HijackLease {
  * new code should prefer the lease view.
  */
 export class WorkerTermState {
-  /** The worker's own socket, once it has connected. */
-  workerWs: WorkerSocket | undefined;
+  #workerWs: WorkerSocket | undefined;
+  #hijackOwner: Connection | undefined;
+  #hijackSession: HijackSession | undefined;
+  #ownershipGeneration = 0;
   /** Attached browsers and the role each holds. */
   browsers = new Map<Connection, BrowserRole>();
-  /** Dashboard WebSocket holding the hijack lease. */
-  hijackOwner: Connection | undefined;
   /** Monotonic expiry of the dashboard hijack lease. */
   hijackOwnerExpiresAt: number | undefined;
-  /** REST hijack lease, when one is held. */
-  hijackSession: HijackSession | undefined;
   /**
    * Transient REST-acquire reservation.
    *
@@ -345,6 +343,54 @@ export class WorkerTermState {
 
   constructor(options: WorkerTermStateOptions = {}) {
     this.lastActivityAt = (options.now ?? monotonicNow)();
+  }
+
+  /**
+   * Moves whenever the worker's socket or whoever holds the worker changes.
+   *
+   * What was typed under one value is never delivered under another: a command
+   * that waited for approval would otherwise reach a worker that somebody else
+   * has taken since, or took and gave back. The three setters below are the
+   * only way in, so no path that changes an owner can forget to move it.
+   */
+  get ownershipGeneration(): number {
+    return this.#ownershipGeneration;
+  }
+
+  /** The worker's own socket, once it has connected. */
+  get workerWs(): WorkerSocket | undefined {
+    return this.#workerWs;
+  }
+
+  set workerWs(socket: WorkerSocket | undefined) {
+    if (socket !== this.#workerWs) {
+      this.#workerWs = socket;
+      this.#ownershipGeneration += 1;
+    }
+  }
+
+  /** Dashboard WebSocket holding the hijack lease. */
+  get hijackOwner(): Connection | undefined {
+    return this.#hijackOwner;
+  }
+
+  set hijackOwner(owner: Connection | undefined) {
+    if (owner !== this.#hijackOwner) {
+      this.#hijackOwner = owner;
+      this.#ownershipGeneration += 1;
+    }
+  }
+
+  /** REST hijack lease, when one is held. */
+  get hijackSession(): HijackSession | undefined {
+    return this.#hijackSession;
+  }
+
+  set hijackSession(session: HijackSession | undefined) {
+    if (session !== this.#hijackSession) {
+      this.#hijackSession = session;
+      this.#ownershipGeneration += 1;
+    }
   }
 
   /** A fresh {@link HijackLease} view over this state's hijack fields. */

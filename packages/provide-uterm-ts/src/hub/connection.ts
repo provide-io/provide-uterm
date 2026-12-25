@@ -257,6 +257,12 @@ export class ConnectionManager {
     if (wouldLower && (state.inputModeSetByOperator || this.#hub.isHijacked(state))) {
       return false;
     }
+    // A hello that raised over a decided `open` has replaced what somebody
+    // decided, so the decision no longer holds the worker to anything: kept, it
+    // would refuse the worker its own way back to `open` for good.
+    if (mode !== state.inputMode) {
+      state.inputModeSetByOperator = false;
+    }
     state.inputMode = mode;
     if (protocolVersion !== undefined) {
       state.protocolVersion = protocolVersion;
