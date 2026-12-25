@@ -31,7 +31,7 @@ pub(super) fn py_strip(s: &str) -> &str {
 
 /// Python's `str.splitlines()`: every Python line boundary, `\r\n` counting
 /// once, and no trailing empty line.
-pub(super) fn py_split_lines(s: &str) -> Vec<&str> {
+pub(crate) fn py_split_lines(s: &str) -> Vec<&str> {
     let mut lines = Vec::new();
     let mut start = 0;
     let mut chars = s.char_indices().peekable();
