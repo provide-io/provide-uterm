@@ -44,6 +44,8 @@ serde = { version = "1", features = ["derive"] }
 # re-encode cycle (identity-frame HMAC signatures depend on it); preserve_order
 # keeps key order where the wire format is order-sensitive.
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
+# Bundled SQLite: one known version on every platform. `limits` caps value sizes.
+rusqlite = { version = "0.44", features = ["bundled", "limits"] }
 sha2 = "0.10"
 subtle = "2"
 thiserror = "2"
