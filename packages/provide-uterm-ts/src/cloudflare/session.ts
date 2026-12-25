@@ -387,9 +387,18 @@ export class Session {
     this.registry.register(socket, "worker");
     this.state.workerGeneration = generation;
     if (before !== undefined) {
-      tryClose(before, TAKEN_OVER, "another connection of this worker took over");
+      this.refuseWorker(before);
     }
     return true;
+  }
+
+  /** Close the socket of a worker that is not listened to. */
+  refuseWorker(socket: RuntimeSocket): void {
+    if (this.state.workerGeneration === undefined) {
+      tryClose(socket, 1008, "stale worker generation");
+    } else {
+      tryClose(socket, TAKEN_OVER, "another connection of this worker took over");
+    }
   }
 
   /** Write down on a socket what it is. */

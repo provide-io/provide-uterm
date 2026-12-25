@@ -124,7 +124,7 @@ export class SessionRuntime {
     }
     const kind = socketKind(socket);
     if (kind === "worker" && !this.#session.isCurrentWorker(socket)) {
-      tryClose(socket, 1008, "stale worker generation");
+      this.#session.refuseWorker(socket);
       return;
     }
     if (kind === "raw") {

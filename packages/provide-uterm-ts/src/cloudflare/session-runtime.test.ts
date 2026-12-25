@@ -294,7 +294,8 @@ describe("a worker", () => {
 
     first.readyState = 1;
     await app.say(first, "late");
-    expect(first.closed.at(-1)).toEqual({ code: 1008, reason: "stale worker generation" });
+    expect(first.closed.at(-1)).toEqual({ code: 4409, reason: "another connection of this worker took over" });
+    expect(first.closed).toHaveLength(3);
     expect(browser.take()).toEqual([]);
 
     await app.say(second, "now");
@@ -468,6 +469,15 @@ describe("after hibernation", () => {
     expect(browserNow.take()).toEqual([{ type: "term", data: "out" }]);
   });
 
+  it("does not listen to a worker of which nothing is known", async () => {
+    const app = new Deployment();
+    await app.worker();
+    app.ctx.db.exec("DELETE FROM session_state");
+    const [worker] = app.evict() as [FakeSocket];
+    await app.say(worker, "who am I");
+    expect(worker.closed).toEqual([{ code: 1008, reason: "stale worker generation" }]);
+  });
+
   it("does not listen to a worker that was replaced", async () => {
     const app = new Deployment();
     const old = await app.worker();
@@ -478,7 +488,8 @@ describe("after hibernation", () => {
     browser.take();
     await app.say(oldNow, "late");
     expect(browser.take()).toEqual([]);
-    expect(oldNow.closed.at(-1)).toEqual({ code: 1008, reason: "stale worker generation" });
+    expect(oldNow.closed).toHaveLength(2);
+    expect(oldNow.closed.at(-1)).toEqual({ code: 4409, reason: "another connection of this worker took over" });
   });
 
   it("does not give a browser a hijack that has gone to somebody else", async () => {
