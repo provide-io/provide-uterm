@@ -5,6 +5,8 @@
 
 using Tomlyn;
 using Tomlyn.Model;
+using Tomlyn.Parsing;
+using Tomlyn.Syntax;
 
 namespace Provide.Uterm.ServerConfig;
 
@@ -32,7 +34,17 @@ public static class ConfigLoader
         // Tomlyn's Deserialize is typed as nullable. An empty file deserializes
         // to an empty table rather than null, so the fallback is equivalent to
         // "no keys set" and leaves every default in place.
+        // Checked before it is read: the reader takes the last of a key written twice.
+        // The parser quotes what it stumbles over, which may be a credential, so its
+        // words go no further than its place.
+        if (SyntaxParser.Parse(text, path) is { HasErrors: true } malformed)
+        {
+            var place = malformed.Diagnostics.First(d => d.Kind == DiagnosticMessageKind.Error).Span.Start;
+            throw new ArgumentException($"{path} is not valid TOML: line {place.Line + 1}, column {place.Column + 1}");
+        }
+
         var model = TomlSerializer.Deserialize<TomlTable>(text) ?? new TomlTable();
+
         ApplyToml(cfg, model);
         cfg.Server.DerivePublicBaseUrl();
         return cfg;

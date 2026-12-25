@@ -427,7 +427,7 @@ public sealed class ServerConfigRestRateLimitTests
     [Fact]
     public async Task The_Default_Acquire_Budget_Is_Five()
     {
-        await using var h = await StartAsync("environment = \"test\"\n");
+        await using var h = await StartAsync("environment = \"dev\"\n");
 
         for (var i = 0; i < 5; i++)
         {
@@ -465,7 +465,7 @@ public sealed class ServerConfigRestRateLimitTests
     [Fact]
     public async Task The_Default_Send_Budget_Is_Twenty()
     {
-        await using var h = await StartHijackedAsync("environment = \"test\"\n");
+        await using var h = await StartHijackedAsync("environment = \"dev\"\n");
 
         for (var i = 0; i < 20; i++)
         {
