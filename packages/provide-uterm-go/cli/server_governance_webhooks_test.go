@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -62,5 +63,25 @@ func TestTheServerAuditsHowItsUsersType(t *testing.T) {
 	}
 	if got := (<-thresholds).(map[string]any); got["min_jitter"] != 0.5 || got["max_cps"] != nil {
 		t.Errorf("thresholds %v", got)
+	}
+}
+
+// Joining a session is an event of a server that names a telemetry webhook.
+func TestTheServerTellsItsTelemetryWebhook(t *testing.T) {
+	told := make(chan string, 1)
+	endpoint := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		told <- string(body)
+	}))
+	defer endpoint.Close()
+	b := buildForRateLimits(t, func(cfg *serverconfig.UtermServerConfig) {
+		cfg.Governance.TelemetryWebhookURL = &endpoint.URL
+	})
+	conn := &judgedConn{closed: make(chan string, 1)}
+	if _, err := b.hub.RegisterBrowser(context.Background(), "w1", conn, "operator", false); err != nil {
+		t.Fatal(err)
+	}
+	if body := <-told; !strings.Contains(body, `"event_type":"session.registered"`) {
+		t.Errorf("told %s", body)
 	}
 }

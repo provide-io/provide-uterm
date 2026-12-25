@@ -32,10 +32,10 @@ func (h *TermHub) CleanupExpiredHijack(ctx context.Context, workerID string) (bo
 	}
 	if cleaned {
 		if hadRest {
-			h.emitTelemetry(ctx, "hijack.expired", workerID, nil, nil, map[string]any{"hijack_type": "rest"})
+			h.EmitTelemetry(ctx, "hijack.expired", workerID, nil, nil, map[string]any{"hijack_type": "rest"})
 		}
 		if hadDashboard {
-			h.emitTelemetry(ctx, "hijack.expired", workerID, nil, nil, map[string]any{"hijack_type": "dashboard"})
+			h.EmitTelemetry(ctx, "hijack.expired", workerID, nil, nil, map[string]any{"hijack_type": "dashboard"})
 		}
 	}
 	return cleaned, nil
@@ -60,7 +60,7 @@ func (h *TermHub) TryAcquireRestHijack(
 		return false, reason, err
 	}
 	if ok {
-		h.emitTelemetry(ctx, "hijack.acquired", workerID, strp(owner), nil,
+		h.EmitTelemetry(ctx, "hijack.acquired", workerID, strp(owner), nil,
 			map[string]any{"hijack_type": "rest", "lease_s": leaseS})
 	}
 	return ok, reason, nil
@@ -105,7 +105,7 @@ func (h *TermHub) TryAcquireWsHijack(ctx context.Context, workerID string, ws Br
 	}
 	ok, reason := true, ""
 	if ok {
-		h.emitTelemetry(ctx, "hijack.acquired", workerID, nil, nil,
+		h.EmitTelemetry(ctx, "hijack.acquired", workerID, nil, nil,
 			map[string]any{"hijack_type": "dashboard", "lease_s": h.Lease.DashboardHijackLeaseS()})
 	}
 	return ok, reason
@@ -113,8 +113,18 @@ func (h *TermHub) TryAcquireWsHijack(ctx context.Context, workerID string, ws Br
 
 // AcquireWsHijackAndPause reserves the complete pause/acquire transition, so
 // no release, reconnect, or competing acquire can interleave between the
-// worker pause and publishing the dashboard owner.
+// worker pause and publishing the dashboard owner. Its telemetry comes after:
+// a sink that is slow to answer holds up nobody else.
 func (h *TermHub) AcquireWsHijackAndPause(ctx context.Context, workerID string, ws BrowserConn) (bool, string) {
+	acquired, reason := h.acquireWsHijackAndPause(ctx, workerID, ws)
+	if acquired {
+		h.EmitTelemetry(ctx, "hijack.acquired", workerID, nil, nil,
+			map[string]any{"hijack_type": "dashboard", "lease_s": h.Lease.DashboardHijackLeaseS()})
+	}
+	return acquired, reason
+}
+
+func (h *TermHub) acquireWsHijackAndPause(ctx context.Context, workerID string, ws BrowserConn) (bool, string) {
 	opCtx, cancel := boundedOperationContext(ctx)
 	defer cancel()
 	var lifecycle *LifecycleReservation
@@ -176,12 +186,22 @@ func (h *TermHub) AcquireWsHijackAndPause(ctx context.Context, workerID string, 
 		return false, "resume_store"
 	}
 	h.lock.Unlock()
-	h.emitTelemetry(opCtx, "hijack.acquired", workerID, nil, nil,
-		map[string]any{"hijack_type": "dashboard", "lease_s": h.Lease.DashboardHijackLeaseS()})
 	return true, ""
 }
 
+// ReleaseWsHijack ends the hijack that ws holds and resumes the worker, unless
+// a REST lease keeps it paused. Its telemetry comes after, as on acquire.
 func (h *TermHub) ReleaseWsHijack(
+	ctx context.Context, workerID string, ws BrowserConn,
+) (released, restActive bool, err error) {
+	released, restActive, err = h.releaseWsHijack(ctx, workerID, ws)
+	if released && err == nil {
+		h.EmitTelemetry(ctx, "hijack.released", workerID, nil, nil, map[string]any{"hijack_type": "dashboard"})
+	}
+	return released, restActive, err
+}
+
+func (h *TermHub) releaseWsHijack(
 	ctx context.Context, workerID string, ws BrowserConn,
 ) (released, restActive bool, err error) {
 	opCtx, cancel := boundedOperationContext(ctx)
@@ -222,7 +242,6 @@ func (h *TermHub) ReleaseWsHijack(
 			return true, restActive, context.Canceled
 		}
 	}
-	h.emitTelemetry(opCtx, "hijack.released", workerID, nil, nil, map[string]any{"hijack_type": "dashboard"})
 	return true, restActive, nil
 }
 
@@ -272,7 +291,7 @@ func (h *TermHub) ReleaseRestHijackAndResume(
 func (h *TermHub) TryReleaseWsHijack(ctx context.Context, workerID string, ws BrowserConn) (bool, bool) {
 	released, restActive := h.Lease.TryReleaseWs(workerID, ws)
 	if released {
-		h.emitTelemetry(ctx, "hijack.released", workerID, nil, nil, map[string]any{"hijack_type": "dashboard"})
+		h.EmitTelemetry(ctx, "hijack.released", workerID, nil, nil, map[string]any{"hijack_type": "dashboard"})
 	}
 	return released, restActive
 }

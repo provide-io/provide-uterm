@@ -192,9 +192,14 @@ func buildServerFromConfig(
 	if webhook := server.NewBehavioralAuditWebhook(cfg, guard.Guard, clock.Wall); webhook != nil {
 		behavior = webhook
 	}
+	var telemetry hub.TelemetrySink
+	if webhook := server.NewTelemetryWebhook(cfg, guard.Guard, clock.Wall, logger); webhook != nil {
+		telemetry = webhook
+	}
 	h := hub.NewTermHub(hub.TermHubConfig{
 		PolicyGate:          policy,
 		BehavioralAuditGate: behavior,
+		TelemetrySink:       telemetry,
 		BehavioralThresholds: hub.BehavioralThresholds{
 			MaxCPS: cfg.Governance.BehavioralMaxCPS, MinJitter: cfg.Governance.BehavioralMinJitter,
 		},

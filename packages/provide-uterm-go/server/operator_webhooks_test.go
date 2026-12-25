@@ -63,6 +63,11 @@ var operatorWebhooks = map[string]func(url string, guard *EgressGuard){
 		_, _ = NewBehavioralAuditWebhook(cfg, guard.Guard, nil).AuditConnection(
 			context.Background(), hub.ConnectionHeuristics{}, hub.PolicyContext{}, hub.BehavioralThresholds{})
 	},
+	"telemetry": func(url string, guard *EgressGuard) {
+		cfg := serverconfig.DefaultServerConfig()
+		cfg.Governance.TelemetryWebhookURL = &url
+		_ = NewTelemetryWebhook(cfg, guard.Guard, nil, quietLogger()).Emit(context.Background(), hub.TelemetryEvent{})
+	},
 	"pam_relay": func(url string, guard *EgressGuard) {
 		token := "relay-token"
 		cfg := serverconfig.PamConfig{RelayURL: &url, RelayToken: &token}
