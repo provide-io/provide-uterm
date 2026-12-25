@@ -26,10 +26,6 @@ use crate::pycompat::{is_py_space, loads, strip};
 /// The longest token read, in bytes.
 pub const MAX_TOKEN_BYTES: usize = 64 * 1024;
 
-/// The shortest HMAC secret accepted, in bytes: the size of a SHA-256 digest
-/// (RFC 7518 §3.2).
-pub const MIN_HMAC_KEY_BYTES: usize = 32;
-
 /// The RSA modulus sizes accepted, in bytes: 2048 to 8192 bits.
 const RSA_MODULUS_BYTES: std::ops::RangeInclusive<usize> = 256..=1024;
 
@@ -124,7 +120,7 @@ impl JwtVerifier {
     ///
     /// The text is, or holds, a public key or a certificate, but not an RSA,
     /// P-256, P-384 or Ed25519 key in one of these forms; the RSA key is under
-    /// 2048 or over 8192 bits; or the shared secret is short.
+    /// 2048 or over 8192 bits; or the shared secret is blank.
     pub fn from_key_text(text: &str) -> Result<Self, JwtError> {
         if text.contains(PEM_MARKER) {
             return Self::from_pem(strip(text));
@@ -135,13 +131,11 @@ impl JwtVerifier {
         if is_jwk_text(text) {
             return Err(PUBLIC_AS_SECRET);
         }
-        if text.len() < MIN_HMAC_KEY_BYTES {
-            return Err(JwtError::InvalidKey(
-                "The HMAC secret is shorter than 32 bytes.",
-            ));
-        }
-        let key = DecodingKey::from_secret(text.as_bytes())
-            .map_err(|_| JwtError::InvalidKey("HMAC key must not be empty."))?;
+        // Blanks are no secret: anybody can guess them. How long one has to be
+        // depends on who can reach the server, and is checked when it starts.
+        let key = Some(text).filter(|text| !strip(text).is_empty());
+        let key = key.and_then(|text| DecodingKey::from_secret(text.as_bytes()).ok());
+        let key = key.ok_or(JwtError::InvalidKey("HMAC key must not be empty."))?;
         Ok(Self {
             key,
             algorithms: &[Algorithm::HS256, Algorithm::HS384, Algorithm::HS512],

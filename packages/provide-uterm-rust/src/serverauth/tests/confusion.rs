@@ -82,20 +82,7 @@ async fn a_public_key_makes_nobody_an_admin() {
         if row["outcome"] != got {
             differ.push(format!("{what}: {got}"));
         }
-        // These hold no key that checks a signature. The reference starts with
-        // them and then refuses everybody; here the operator is told at once.
-        let is_no_key = ![
-            "rsa",
-            "rsa after whitespace",
-            "rsa after a comment",
-            "ec",
-            "ssh-rsa",
-        ]
-        .contains(&key.as_str().unwrap());
-        let is_pointless =
-            is_no_key && !algorithms.to_string().contains("HS") && !algorithms.is_null();
-        let want = row["startup"] == "accepted" && !is_pointless;
-        if has_started != want {
+        if has_started != (row["startup"] == "accepted") {
             differ.push(format!("{what}: starts {has_started}"));
         }
     }
@@ -119,6 +106,7 @@ async fn a_published_key_set_signs_nothing() {
         let got = outcome(auth, &clock, row["token"].as_str().unwrap()).await;
         // A secret that is published is none: the reference takes the `oct` key
         // it finds there, though its server would not start with HMAC either.
+        // Two rows: `algorithms` of ["HS256"] and of ["RS256", "HS256"].
         let is_secret = row["kid"] == "oct" && row["with"] == "secret" && is_hmac;
         let want = if is_secret {
             &json!("refused")

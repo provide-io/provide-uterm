@@ -108,10 +108,11 @@ fn a_public_key_is_never_an_hmac_secret() {
 
 #[test]
 fn weak_keys_are_refused() {
-    for length in [0, 1, MIN_HMAC_KEY_BYTES - 1] {
-        assert!(JwtVerifier::from_key_text(&"k".repeat(length)).is_err());
+    // How long a secret has to be is for the server's start to say.
+    for blank in ["", " ", &"\t".repeat(40)] {
+        assert!(JwtVerifier::from_key_text(blank).is_err(), "{blank:?}");
     }
-    let verifier = JwtVerifier::from_key_text(&"k".repeat(MIN_HMAC_KEY_BYTES)).unwrap();
+    let verifier = JwtVerifier::from_key_text("kkk").unwrap();
     assert!(verifier.is_shared_secret() && !format!("{verifier:?}").contains("kkk"));
     let modulus = |bytes: usize| URL_SAFE_NO_PAD.encode(vec![0xff; bytes]);
     let jwk = |n: String, e: &str| {

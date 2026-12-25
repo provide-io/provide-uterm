@@ -311,8 +311,6 @@ Known differences:
   no effect; the server says so when it starts.
 - A shared secret in a published key set (`"kty": "oct"`) checks nothing: what
   is published is no secret. Neither server starts with a JWKS and HMAC anyway.
-- A key that can check nothing, such as a certificate, stops the server from
-  starting; the reference starts and refuses every token.
 - An `https` webhook whose URL has an IPv6 address for a host cannot be reached
   through `security.egress_proxy_url`: the HTTP client fails after the
   `CONNECT`. Nothing is sent.

@@ -118,7 +118,7 @@ fn a_token_may_be_as_long_as_the_limit() {
         leeway: 0.0,
         require: Vec::new(),
     };
-    let verifier = JwtVerifier::from_key_text(&"k".repeat(MIN_HMAC_KEY_BYTES)).unwrap();
+    let verifier = JwtVerifier::from_key_text(&"k".repeat(32)).unwrap();
     let error = |length: usize| {
         let read = verifier.decode(&"a".repeat(length), &options, 0.0);
         read.unwrap_err().to_string()
@@ -126,7 +126,6 @@ fn a_token_may_be_as_long_as_the_limit() {
     assert_eq!(MAX_TOKEN_BYTES, 65_536);
     assert_eq!(error(MAX_TOKEN_BYTES), "Not enough segments");
     assert_eq!(error(MAX_TOKEN_BYTES + 1), "Token is too long");
-    assert!(JwtVerifier::from_key_text(&"k".repeat(MIN_HMAC_KEY_BYTES - 1)).is_err());
 }
 
 /// Debug output ends up in logs: it names the type, and holds none of what

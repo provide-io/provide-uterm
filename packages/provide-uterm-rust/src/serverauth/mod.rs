@@ -69,7 +69,7 @@ pub(crate) use factory::{
     behavioral_gate_from_config, operator_egress, policy_gate_from_config,
     telemetry_sink_from_config,
 };
-pub use jwt::{JwtError, JwtOptions, JwtVerifier, MAX_TOKEN_BYTES, MIN_HMAC_KEY_BYTES};
+pub use jwt::{JwtError, JwtOptions, JwtVerifier, MAX_TOKEN_BYTES};
 pub use local::LocalIdentityProvider;
 #[cfg(unix)]
 pub(crate) use outbound::Reply;

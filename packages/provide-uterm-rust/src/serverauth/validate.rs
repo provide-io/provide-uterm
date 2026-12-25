@@ -12,8 +12,8 @@ use super::request::parse_peer_ip;
 use super::warn;
 use crate::pycompat::{str_repr, strip};
 use crate::serverconfig::{
-    is_blank, is_loopback_host, Environment, IdentityProvider, IdpFailure, Secret, SecurityMode,
-    UtermServerConfig,
+    is_blank, is_loopback_host, AuthConfig, Environment, IdentityProvider, IdpFailure, Secret,
+    SecurityMode, UtermServerConfig,
 };
 
 /// The shortest token or shared secret a reachable server may use, in
@@ -228,7 +228,8 @@ fn validate_secrets(config: &UtermServerConfig, mode: &str) -> Result<(), Startu
             format!(
                 "auth.worker_bearer_token is shorter than {MIN_SECRET_CHARS} characters when \
                  auth.mode='{mode}' on a non-loopback host. Use at least 32 chars of \
-                 high-entropy material."
+                 high-entropy material (e.g. `python -c 'import secrets; \
+                 print(secrets.token_urlsafe(32))'`)."
             ),
         );
     }
@@ -267,7 +268,8 @@ fn validate_secrets(config: &UtermServerConfig, mode: &str) -> Result<(), Startu
                 format!(
                     "auth.webhook_idp_secret is shorter than {MIN_SECRET_CHARS} characters when \
                      auth.identity_provider='webhook' on a non-loopback host. Use at least 32 \
-                     chars of high-entropy material."
+                     chars of high-entropy material (e.g. `python -c 'import secrets; \
+                     print(secrets.token_urlsafe(32))'`)."
                 ),
             );
         }
@@ -313,28 +315,34 @@ fn validate_jwt(config: &UtermServerConfig) -> Result<(), StartupError> {
              asymmetric algorithms.",
         );
     }
-    // Past here the reference starts, and then refuses every token.
+    // As in the reference the server starts all the same: API keys go on working.
+    if let Some(reason) = why_no_token_works(auth, key, hmac, has_jwks) {
+        warn(&format!("every token will be refused: {reason}"));
+    }
+    Ok(())
+}
+
+/// What will have tokens refused, whoever signed them.
+pub(super) fn why_no_token_works(
+    auth: &AuthConfig,
+    key: &str,
+    hmac: bool,
+    has_jwks: bool,
+) -> Option<String> {
     let mut names = auth.jwt_algorithms.iter();
-    if let Some(name) = names.find(|name| jsonwebtoken::Algorithm::from_str(name).is_err()) {
-        return refuse(
-            ALGORITHMS,
-            format!("auth.jwt_algorithms: {} is not supported", str_repr(name)),
-        );
+    if !names.any(|name| jsonwebtoken::Algorithm::from_str(name).is_ok()) {
+        return Some("auth.jwt_algorithms names no supported algorithm".to_owned());
     }
     if has_jwks {
-        return Ok(());
+        return None;
     }
     match JwtVerifier::from_key_text(key) {
-        Ok(key) if key.is_shared_secret() == hmac => Ok(()),
-        Ok(_) => refuse(
-            "auth.jwt_public_key_pem",
-            "auth.jwt_public_key_pem must be a PEM public key for the algorithms in \
-             auth.jwt_algorithms",
+        Ok(key) if key.is_shared_secret() == hmac => None,
+        Ok(_) => Some(
+            "auth.jwt_public_key_pem is no public key for the algorithms in auth.jwt_algorithms"
+                .to_owned(),
         ),
-        Err(error) => refuse(
-            "auth.jwt_public_key_pem",
-            format!("auth.jwt_public_key_pem: {error}"),
-        ),
+        Err(error) => Some(format!("auth.jwt_public_key_pem: {error}")),
     }
 }
 
