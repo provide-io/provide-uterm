@@ -14,6 +14,8 @@
   session of that name has in the end, and ``delivered`` the screens that reached
   its endpoint when that session shows ``the next user's``. A webhook is its
   session's, and not the next one's that takes the id.
+* ``owner_changes``: the audit ``records`` of an admin's PATCH with ``body`` on
+  session ``s1``, whose owner is ``ada``. ``source_ip`` is left out.
 
 Usage (from the repository root)::
 
@@ -41,6 +43,7 @@ from provide.uterm.server.bridge.hub import TermHub
 from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.config import config_from_mapping
 from provide.uterm.server.models import SessionDefinition
+from provide.uterm.server.routes import sessions
 
 OUT = Path(__file__).with_name("reports_golden.json")
 
@@ -146,6 +149,35 @@ async def _webhook_life(meanwhile: list[str], when: str) -> dict[str, Any]:
     }
 
 
+OWNER_CHANGES: list[dict[str, Any]] = [
+    {"owner": "eve"},
+    {"owner": None},
+    {"owner": "eve", "display_name": "x"},
+    {"owner": "ada"},
+    {"owner": 5},
+    {"owner": "eve", "visibility": "secret"},
+    {"display_name": "x"},
+]
+
+
+async def _owner_change(body: dict[str, Any]) -> dict[str, Any]:
+    config = config_from_mapping(
+        {"auth": {"mode": "header", "header_mode_acknowledged": True}, "sessions": [{**SESSION, "owner": "ada"}]}
+    )
+    config.auth.worker_bearer_token = "w" * 40
+    app = create_server_app(config, api_only=True)
+    records: list[dict[str, Any]] = []
+
+    def record(action: str, *, source_ip: str, **fields: Any) -> None:
+        records.append({"action": action, **fields})
+
+    transport = httpx2.ASGITransport(app=app)
+    async with httpx2.AsyncClient(transport=transport, base_url="http://server", headers=ADMIN) as client:
+        with mock.patch.object(sessions, "audit_event", record):
+            answer = await client.patch("/api/sessions/s1", json=body)
+    return {"body": body, "status": answer.status_code, "records": records}
+
+
 def _corpus() -> dict[str, Any]:
     return {
         "denied_telemetry": {
@@ -153,6 +185,7 @@ def _corpus() -> dict[str, Any]:
             "cases": [asyncio.run(_denied(path)) for path in DENIED_PATHS],
         },
         "webhook_lifetime": [asyncio.run(_webhook_life(*life)) for life in WEBHOOK_LIVES],
+        "owner_changes": [asyncio.run(_owner_change(body)) for body in OWNER_CHANGES],
     }
 
 
