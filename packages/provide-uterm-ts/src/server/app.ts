@@ -30,20 +30,18 @@
 
 import { API_ROUTES } from "../api-routes/index.ts";
 import type { InputMode } from "../hub/index.ts";
-import {
-  ANONYMOUS_SUBJECT,
-  type AuthSettings,
-  resolveJwtPrincipal,
-  type ServerPrincipal,
-} from "../serverauth/index.ts";
+import { ANONYMOUS_SUBJECT, type ServerPrincipal } from "../serverauth/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { handleApprovalRequest } from "./approval-routes.ts";
 import { type AuthorizableSession, canMutateSession, canReadSession, isAdmin } from "./authorization.ts";
+import type { AppServices } from "./feature.ts";
+import { FEATURES } from "./features.ts";
 import { healthReport, livenessReport, readinessReport } from "./health.ts";
 import { handleHijackRequest, INPUT_MODES, readJsonBody as readBody } from "./hijack-routes.ts";
 import { type RecordingAccess, recordingHandlers } from "./recording-routes.ts";
-import { bindApiRoutes, type RouteHandler } from "./route-binding.ts";
-import { routesAt, SERVED_ROUTES } from "./server-routes.ts";
+import { type RequestAuthSettings, requestPrincipal, upgradePrincipal } from "./request-auth.ts";
+import { bindApiRoutes, matchesShape, type RouteHandler } from "./route-binding.ts";
+import { pathParams, routesAt, SERVED_ROUTES } from "./server-routes.ts";
 import type { SessionHub } from "./session-hub.ts";
 import { filterSessions, type SessionListQuery, type SessionRegistry } from "./session-registry.ts";
 import {
@@ -54,6 +52,8 @@ import {
   VIEWER_REVOKED_CLOSE_CODE,
   VIEWER_REVOKED_REASON,
 } from "./viewer-revocation.ts";
+import type { SocketHandler } from "./ws/connection.ts";
+import { OriginGate } from "./ws/origin-gate.ts";
 
 /** The refusal every unauthenticated request gets, whatever it asked for. */
 export const UNAUTHENTICATED_DETAIL = "authentication required";
@@ -70,7 +70,7 @@ export interface ConnectorAccess {
 /** What a server app is built with. */
 export interface ServerAppOptions {
   registry: SessionRegistry;
-  auth: AuthSettings;
+  auth: RequestAuthSettings;
   /** The hub the lease routes arbitrate through. */
   hub: SessionHub;
   /** The running connectors, for the routes that change one. */
@@ -87,6 +87,12 @@ export interface ServerAppOptions {
   now?: (() => number) | undefined;
   /** Where audit records go. The runtime's own logger unless one is supplied. */
   logger?: Logger | undefined;
+  /** The pages besides this server's own that may open a WebSocket: `server.allowed_origins`. */
+  allowedOrigins?: readonly string[] | undefined;
+  /** Let anybody the server knows watch a worker that has no session: `auth.allow_adhoc_browser_observers`. */
+  allowAdhocBrowserObservers?: boolean | undefined;
+  /** Every WebSocket is an admin's. For end-to-end tests of a browser; never for a server others can reach. */
+  testMode?: boolean | undefined;
   /** What every response carries besides its own headers. */
   securityHeaders?: ReadonlyArray<readonly [string, string]> | undefined;
 }
@@ -103,6 +109,18 @@ export interface ServerApp {
    * request came from passes nothing and shares one bucket with the others.
    */
   handle(request: Request, clientAddress?: string): Promise<Response>;
+  /**
+   * What to do with a request to upgrade to a WebSocket: the conversation to
+   * have once it is accepted, or the answer that refuses it.
+   */
+  upgrade(request: Request, clientAddress?: string): Promise<Response | SocketHandler>;
+  /**
+   * Begin what is done in the background, once something serves the application.
+   *
+   * @returns What ends it: from then on the application is not ready, and the
+   *   promise resolves when nothing is left running.
+   */
+  start(): () => Promise<void>;
   /**
    * Whether startup finished.
    *
@@ -245,12 +263,12 @@ async function cappedBody(request: Request): Promise<Uint8Array | undefined> {
   return whole;
 }
 
-/** A revoke's answer: the cutoff, the close a revoked socket would get, and any subject applied. */
-function revokedResponse(sessionId: string, revokedAt: number, subject?: string): Response {
+/** A revoke's answer: the cutoff, the close its `closed` sockets got, and any subject applied. */
+function revokedResponse(sessionId: string, revokedAt: number, closed: number, subject?: string): Response {
   return Response.json({
     session_id: sessionId,
     revoked_at: revokedAt,
-    closed: 0,
+    closed,
     close_code: VIEWER_REVOKED_CLOSE_CODE,
     close_reason: VIEWER_REVOKED_REASON,
     // The subject that was applied, so a caller can see its body was honoured.
@@ -351,11 +369,20 @@ export async function unservedCapability(): Promise<Response> {
   throw new Error("unregistered shared API capability invoked");
 }
 
+const FEATURE_ROUTES = FEATURES.flatMap(({ routes = [] }) => routes);
+const FEATURE_SOCKETS = FEATURES.flatMap(({ sockets = [] }) => sockets);
+
 /** Build the application. */
 export function createServerApp(options: ServerAppOptions): ServerApp {
   const app: BuiltApp = { options, ready: true };
   const recordings = options.recordings;
   const revocations = new ShareViewerRevocations();
+  const services: AppServices = {
+    ...options,
+    revocations,
+    clock: options.now ?? (() => Date.now() / 1000),
+  };
+  const origins = new OriginGate(options.allowedOrigins ?? []);
   const logger = options.logger ?? getLogger("provide.uterm.server.viewers");
 
   /** The read decision, refusing a share viewer whose access was revoked. */
@@ -474,17 +501,6 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   }
 
   /**
-   * Who a request is.
-   *
-   * The app's own clock, not the runtime's: a server built with a pinned
-   * clock must verify tokens against the same instant it mints them with, or
-   * it would refuse its own credential.
-   */
-  function principalOf(request: Request): ServerPrincipal {
-    return resolveJwtPrincipal(request.headers, options.auth, options.now);
-  }
-
-  /**
    * Revoke a session's share viewers, or one share subject of it when the
    * body names one: record the cutoff and report it.
    *
@@ -521,7 +537,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
           ? refusal(429, "too many viewers of this session revoked one by one; revoke them all instead")
           : refusal(429, "too many viewers revoked one by one; try again later");
       }
-      return revokedResponse(sessionId, revokedAt, subject);
+      return revokedResponse(sessionId, revokedAt, closeRevoked(sessionId), subject);
     }
     try {
       // The embedder's service token is a global admin and revokes for
@@ -544,11 +560,21 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       // The one thing revoke throws: ShareViewerRevocationsFullError.
       return refusal(429, "too many sessions with revoked viewers; try again later");
     }
-    return revokedResponse(sessionId, revokedAt);
+    return revokedResponse(sessionId, revokedAt, closeRevoked(sessionId));
+  }
+
+  /** Close the sockets of whoever may not watch a session any more. */
+  function closeRevoked(sessionId: string): number {
+    const revoked = (principal: ServerPrincipal) => revocations.revoked(principal, sessionId);
+    return options.hub.closeBrowsers(sessionId, revoked, VIEWER_REVOKED_CLOSE_CODE, VIEWER_REVOKED_REASON);
   }
 
   async function handle(request: Request, clientAddress?: string): Promise<Response> {
-    const response = await answer(request, clientAddress);
+    return secured(await answer(request, clientAddress));
+  }
+
+  /** Every answer carries these, whatever it is. */
+  function secured(response: Response): Response {
     for (const [name, value] of options.securityHeaders ?? []) {
       response.headers.append(name, value);
     }
@@ -564,7 +590,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     // below would make of it, and nothing in it that is not public before
     // the caller is known: neither whether a session exists nor the grammar
     // of an id is for an anonymous caller to probe.
-    const here = routesAt(path);
+    const here = routesAt(path).filter((one) => one.method !== "WS");
     if (here.length === 0) {
       return refusal(404, "Not Found");
     }
@@ -578,9 +604,17 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       const { status, body } = (PROBES.get(path) as Probe)(app);
       return Response.json(body, { status });
     }
-    const principal = principalOf(request);
+    // The app's own clock, not the runtime's: a server built with a pinned one
+    // must verify tokens against the same instant it mints them with.
+    const principal = requestPrincipal(request.headers, options);
     if (principal.subject_id === ANONYMOUS_SUBJECT) {
+      options.hub.store.metric("auth_failures_http_total");
       return refusal(401, UNAUTHENTICATED_DETAIL);
+    }
+    const feature = FEATURE_ROUTES.find((one) => one.method === method && one.template === route.template);
+    if (feature !== undefined) {
+      const params = pathParams(path, route.template);
+      return feature.handle(services, { request, url, params, principal, clientAddress });
     }
 
     // The lease routes are not part of the shared contract — they are the
@@ -602,6 +636,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       hub: options.hub,
       principal,
       authenticated: true,
+      reason: url.searchParams.get("reason") ?? undefined,
     });
     if (approval !== undefined) {
       return approval;
@@ -615,8 +650,48 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
     return bindApiRoutes(handlers(request, principal, url), SERVED_ROUTES).dispatch(method, path);
   }
 
+  /**
+   * Who may open which conversation.
+   *
+   * The page that asks, then the caller, and only then what they ask for:
+   * neither a route nor a session is for somebody the server does not know.
+   */
+  async function upgrade(request: Request, clientAddress?: string): Promise<Response | SocketHandler> {
+    const opened = await open(request, clientAddress);
+    return opened instanceof Response ? secured(opened) : opened;
+  }
+
+  async function open(request: Request, clientAddress?: string): Promise<Response | SocketHandler> {
+    const url = new URL(request.url);
+    if (!origins.admits(request.headers, url.protocol === "https:")) {
+      logger.warn({ origin: request.headers.get("origin") }, "websocket_origin_rejected");
+      return refusal(403, "origin not allowed");
+    }
+    const principal = upgradePrincipal(request.headers, url.pathname, options);
+    if (principal.subject_id === ANONYMOUS_SUBJECT) {
+      options.hub.store.metric("auth_failures_ws_total");
+      return refusal(401, UNAUTHENTICATED_DETAIL, { "WWW-Authenticate": "Bearer" });
+    }
+    const socket = FEATURE_SOCKETS.find((one) => matchesShape(url.pathname, one.template));
+    if (socket === undefined) {
+      return refusal(404, "Not Found");
+    }
+    const params = pathParams(url.pathname, socket.template);
+    return socket.open(services, { request, url, params, principal, clientAddress });
+  }
+
+  function start(): () => Promise<void> {
+    const stops = FEATURES.flatMap(({ services: begin = [] }) => begin.map((one) => one(services)));
+    return async () => {
+      app.ready = false;
+      await Promise.all(stops.map((stop) => stop()));
+    };
+  }
+
   return {
     handle,
+    upgrade,
+    start,
     get ready(): boolean {
       return app.ready;
     },

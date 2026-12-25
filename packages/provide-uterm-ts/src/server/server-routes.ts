@@ -12,11 +12,14 @@
  */
 
 import { API_ROUTES, type HttpMethod, type RouteDef } from "../api-routes/index.ts";
+import type { ServerFeature } from "./feature.ts";
+import { FEATURES } from "./features.ts";
 import { matchesShape } from "./route-binding.ts";
 
 /** One route. */
 export interface ServerRoute {
-  method: HttpMethod;
+  /** `WS` for a path that is upgraded to a WebSocket. */
+  method: HttpMethod | "WS";
   template: string;
   /** Whether it is answered without asking who is calling. */
   public?: true;
@@ -58,9 +61,39 @@ export const SERVER_ROUTES: readonly ServerRoute[] = [
   { method: "POST", template: "/worker/{worker_id}/hijack/{hijack_id}/step" },
   { method: "POST", template: "/worker/{worker_id}/hijack/{hijack_id}/release" },
   { method: "POST", template: "/worker/{worker_id}/input_mode" },
+  ...FEATURES.flatMap(routesOf),
 ];
+
+/** What a feature adds to the table. */
+function routesOf({ routes = [], sockets = [] }: ServerFeature): ServerRoute[] {
+  return [
+    ...routes.map(({ method, template }) => ({ method, template })),
+    ...sockets.map(({ template }) => ({ method: "WS" as const, template })),
+  ];
+}
 
 /** The routes whose path has this one's shape, whatever their method. */
 export function routesAt(path: string): ServerRoute[] {
   return SERVER_ROUTES.filter((route) => matchesShape(path, route.template));
+}
+
+/** The parts of `path` that `template` names, decoded. */
+export function pathParams(path: string, template: string): Record<string, string> {
+  const segments = path.split("/");
+  return Object.fromEntries(
+    template
+      .split("/")
+      .flatMap((name, index) =>
+        name.startsWith("{") ? [[name.slice(1, -1), decoded(segments[index] as string)]] : [],
+      ),
+  );
+}
+
+/** A segment as it was meant. One that is not well encoded stands for itself. */
+function decoded(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
 }

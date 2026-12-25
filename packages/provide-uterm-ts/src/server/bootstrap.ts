@@ -46,6 +46,7 @@ import { SessionRegistry } from "./session-registry.ts";
 import { SessionRuntimes } from "./session-runtime.ts";
 import { sessionDefinitionFrom } from "./session-status.ts";
 import { refuseUnservedSettings } from "./setting-support.ts";
+import { resumesInto } from "./terminal-sockets.ts";
 
 /**
  * The version this server reports.
@@ -92,6 +93,8 @@ export interface BootstrapOptions {
    * nobody when neither is.
    */
   inputPolicy?: InputPolicyGate | undefined;
+  /** Let every WebSocket in as an admin's. For end-to-end tests of a browser; nothing a configuration can turn on. */
+  testMode?: boolean | undefined;
 }
 
 /** Everything a caller needs once the server is assembled. */
@@ -284,6 +287,11 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     restSendRate: config.rest_send_rate_limit_per_sec as number,
     maxWorkers: config.max_workers as number,
     maxConnectionsPerPrincipal: config.max_connections_per_principal as number,
+    workerToken: auth.worker_bearer_token,
+    rejectInvalidWorkerFrames: config.worker_frame_on_invalid === "reject",
+    browserRate: config.browser_rate_limit_per_sec as number,
+    allowStaleOwnerRoleResume: config.allow_stale_owner_role_resume as boolean,
+    mayResume: (kept) => resumesInto(registry, kept),
     logger: options.logger,
     onMetric: (name, value) => {
       metrics.set(name, (metrics.get(name) ?? 0) + value);
@@ -312,6 +320,9 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     now: options.now,
     logger: options.logger,
     securityHeaders: resolveSecurityHeaders(security),
+    allowedOrigins: section(config, "server").allowed_origins as string[],
+    allowAdhocBrowserObservers: section(config, "auth").allow_adhoc_browser_observers as boolean,
+    testMode: options.testMode,
   });
   // Read off the merged document, so a deployment that never mentioned
   // `[webhooks]` still gets the reference's own default and the bind term.

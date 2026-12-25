@@ -14,6 +14,7 @@
 import { describe, expect, it } from "vitest";
 import { HTTP_METHODS } from "../api-routes/index.ts";
 import { anonymousPrincipal } from "../serverauth/index.ts";
+import { loadGolden } from "../testing/golden.ts";
 import { JWT_AUTH } from "../testing/jwt-auth.ts";
 import { handleApprovalRequest } from "./approval-routes.ts";
 import { bootstrapServer } from "./bootstrap.ts";
@@ -45,17 +46,31 @@ const GUARDED = [
   "POST /worker/{worker_id}/input_mode",
 ];
 
+/** The paths that are upgraded, for somebody the server knows. */
+const SOCKETS = ["WS /ws/browser/{worker_id}/term", "WS /ws/worker/{worker_id}/term"];
+
+const { server: REFERENCE } = loadGolden<{ server: { method: string; path: string; status: number }[] }>(
+  "routeaccess_golden.json",
+);
+
 /** What each route answers when `headers` are all that says who is asking, by status. */
 async function walk(headers: Record<string, string>, id = "s"): Promise<Map<number, string[]>> {
   const { app } = bootstrapServer({
     document: { auth: JWT_AUTH, sessions: [{ session_id: "s", visibility: "public", input_mode: "hijack" }] },
   });
   const seen = new Map<number, string[]>();
-  for (const template of new Set(SERVER_ROUTES.map((route) => route.template))) {
+  const see = (status: number, route: string) => seen.set(status, [...(seen.get(status) ?? []), route].sort());
+  for (const { method, template } of SERVER_ROUTES.filter((route) => route.method === "WS")) {
+    const path = template.replace(/\{\w+\}/g, id);
+    const opened = await app.upgrade(new Request(`http://127.0.0.1${path}`, { headers }));
+    see(opened instanceof Response ? opened.status : 101, `${method} ${template}`);
+  }
+  const plain = SERVER_ROUTES.filter((route) => route.method !== "WS");
+  for (const template of new Set(plain.map((route) => route.template))) {
     for (const method of HTTP_METHODS) {
       const path = template.replace(/\{\w+\}/g, id);
       const { status } = await app.handle(new Request(`http://127.0.0.1${path}`, { method, headers }));
-      seen.set(status, [...(seen.get(status) ?? []), `${method} ${template}`].sort());
+      see(status, `${method} ${template}`);
     }
   }
   return seen;
@@ -69,14 +84,31 @@ describe("a caller nobody knows", () => {
   ])("gets what is public with %s, and a 401 from everything else", async (_name, headers) => {
     const seen = await walk(headers);
     expect(seen.get(200)).toEqual(PUBLIC);
-    expect(seen.get(401)).toEqual(GUARDED);
+    expect(seen.get(401)).toEqual([...GUARDED, ...SOCKETS]);
     // The other methods of the same paths.
     expect([...seen.keys()].sort()).toEqual([200, 401, 405]);
   });
 
+  it("gets from every route here what the reference gives it there", async () => {
+    const reference = new Map(REFERENCE.map(({ method, path, status }) => [`${method} ${path}`, status]));
+    const seen = await walk({});
+    const answered = [...seen].flatMap(([status, routes]) => routes.map((route) => [route, status] as const));
+    for (const { method, template } of SERVER_ROUTES) {
+      const route = `${method} ${template}`;
+      // One the reference does not have is nobody's until somebody decides otherwise.
+      expect(new Map(answered).get(route), route).toBe(reference.get(route) ?? 401);
+    }
+  });
+
+  it("cannot speak to a socket's path in plain HTTP, whoever it is", async () => {
+    const { app } = bootstrapServer({ document: { auth: JWT_AUTH } });
+    const answer = await app.handle(new Request("http://127.0.0.1/ws/browser/s/term"));
+    expect(answer.status).toBe(404);
+  });
+
   it("is not told whether an id is well formed", async () => {
     const seen = await walk({}, "not%20an%20id");
-    expect(seen.get(401)).toEqual(GUARDED);
+    expect(seen.get(401)).toEqual([...GUARDED, ...SOCKETS]);
     expect(seen.get(422)).toBeUndefined();
   });
 });

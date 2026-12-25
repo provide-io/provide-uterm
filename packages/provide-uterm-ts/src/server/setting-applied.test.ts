@@ -24,6 +24,7 @@ import { deepMerge } from "../serverconfig/index.ts";
 import { noopLogger } from "../telemetry/index.ts";
 import { must } from "../testing/golden.ts";
 import { JWT_AUTH, JWT_SECRET } from "../testing/jwt-auth.ts";
+import { FakeSocket, settled } from "../testing/socket-harness.ts";
 import { type BootstrappedServer, bootstrapServer } from "./bootstrap.ts";
 import { SETTING_SUPPORT } from "./setting-support-table.ts";
 
@@ -117,6 +118,28 @@ const second =
     return (await again()).status === 429;
   };
 
+const tokenFor = (server: BootstrappedServer, sub: string, roles = ["admin"]): string => {
+  const now = Math.trunc(Date.now() / 1000);
+  const claims = { sub, roles, iss: "provide-uterm", aud: "provide-uterm-server", iat: now, exp: now + 60 };
+  return encodeJwt(claims, server.auth.jwt_public_key_pem as string);
+};
+const bearer = (server: BootstrappedServer, sub = "alice", roles?: string[]) => ({
+  authorization: `Bearer ${tokenFor(server, sub, roles)}`,
+});
+
+/** Connect to the session as a worker or a browser, and stay until the test is over. */
+async function connect(server: BootstrappedServer, as: "worker" | "browser", headers: Record<string, string>) {
+  const opened = await server.app.upgrade(new Request(`${BASE}/ws/${as}/one/term`, { headers }));
+  if (opened instanceof Response) {
+    return { status: opened.status, socket: undefined };
+  }
+  const socket = new FakeSocket().serve(opened);
+  sockets.push(socket);
+  await settled();
+  return { status: 101, socket };
+}
+const sockets: FakeSocket[] = [];
+
 const directories = [0, 1].map(() => mkdtempSync(join(tmpdir(), "uterm-setting-"))) as [string, string];
 let engine: Server;
 let engineUrl: string;
@@ -208,11 +231,28 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
     ask: asking({ roles: ["admin"], permissions: "session.read" }, "/api/sessions/one/recording"),
     answers: [200, 403],
   }),
+  "auth.token_cookie": () => ({
+    given: JWT,
+    set: { auth: { token_cookie: "elsewhere" } },
+    ask: async (server) =>
+      (await connect(server, "browser", { cookie: `uterm_token=${tokenFor(server, "alice")}` })).status,
+    answers: [101, 401],
+  }),
   "auth.worker_bearer_token": () => ({
     given: JWT,
-    set: { auth: { worker_bearer_token: "" } },
-    ask: started,
-    answers: ["started", REFUSED],
+    set: { auth: { worker_bearer_token: `${JWT_AUTH.worker_bearer_token}-2` } },
+    ask: async (server) =>
+      (await connect(server, "worker", { authorization: `Bearer ${JWT_AUTH.worker_bearer_token}` })).status,
+    answers: [101, 401],
+  }),
+  "auth.allow_adhoc_browser_observers": () => ({
+    given: JWT,
+    set: { auth: { allow_adhoc_browser_observers: true } },
+    ask: async (server) => {
+      const { socket } = await connect(server, "browser", bearer(server, "vera", ["viewer"]));
+      return socket?.closed?.code;
+    },
+    answers: [1008, undefined],
   }),
   "auth.require_jwt_in_production": () => ({
     given: over(JWT, { auth: { jwt_public_key_pem: "secret" } }),
@@ -421,6 +461,48 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
     },
     answers: [2, 1],
   }),
+  "server.allowed_origins": () => ({
+    set: { server: { allowed_origins: ["https://ui.example"] } },
+    ask: async (server) =>
+      (await connect(server, "browser", { ...bearer(server), origin: "https://ui.example", host: "here" })).status,
+    answers: [403, 101],
+  }),
+  browser_rate_limit_per_sec: () => ({
+    set: { browser_rate_limit_per_sec: 1 },
+    ask: async (server) => {
+      const { socket } = await connect(server, "browser", bearer(server));
+      await socket?.type("a");
+      await socket?.type("b");
+      return socket?.of("error").map(({ message }) => message);
+    },
+    answers: [[], ["rate_limited"]],
+  }),
+  worker_frame_on_invalid: () => ({
+    set: { worker_frame_on_invalid: "reject" },
+    ask: async (server) => {
+      const { worker_bearer_token: token } = server.auth as { worker_bearer_token: string };
+      const { socket } = await connect(server, "worker", { authorization: `Bearer ${token}` });
+      await socket?.say({ type: "snapshot", raw_tail: 7 });
+      return socket?.closed?.code;
+    },
+    answers: [undefined, 1003],
+  }),
+  allow_stale_owner_role_resume: () => ({
+    given: HIJACKED,
+    set: { allow_stale_owner_role_resume: true },
+    ask: async (server) => {
+      await server.runtimes.startAutoStart();
+      const joined = async () => (await connect(server, "browser", bearer(server))).socket as FakeSocket;
+      const lost = await joined();
+      await lost.say({ type: "hijack_request" });
+      await lost.leave();
+      await (await joined()).say({ type: "hijack_request" });
+      const back = await joined();
+      await back.say({ type: "resume", token: lost.of("hello")[0]?.resume_token });
+      return back.of("hello").length;
+    },
+    answers: [1, 2],
+  }),
   max_connections_per_principal: () => ({
     set: { max_connections_per_principal: 1 },
     ask: async ({ hub }) => {
@@ -450,6 +532,9 @@ async function answerOf(document: Document, ask: Question): Promise<unknown> {
   try {
     return await ask(server);
   } finally {
+    for (const socket of sockets.splice(0)) {
+      await socket.leave();
+    }
     await server.runtimes.stopAll();
   }
 }
