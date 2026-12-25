@@ -24,7 +24,7 @@ from __future__ import annotations
 import asyncio
 import socket
 import threading
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, BinaryIO, cast
@@ -48,8 +48,9 @@ _CLOSE_POLICY = 1008
 _CLOSE_UPSTREAM = 1013
 _CLOSE_NORMAL = 1000
 
-# (worker_id, target_id | None) -> (upstream_r, upstream_w) or None if unavailable.
-UpstreamDuplexFactory = Callable[[str, str | None], tuple[BinaryIO, BinaryIO] | None]
+# (worker_id, target_id | None, caller's tenant_id | None)
+#   -> (upstream_r, upstream_w) or None if unavailable to that tenant.
+UpstreamDuplexFactory = Callable[[str, str | None, str | None], Awaitable[tuple[BinaryIO, BinaryIO] | None]]
 
 _ROLE_RANK = {"viewer": 0, "operator": 1, "admin": 2}
 
@@ -179,7 +180,7 @@ def register_gui_vnc_ws_routes(
         streams: tuple[BinaryIO, BinaryIO] | None = None
         if callable(factory):
             try:
-                streams = factory(worker_id, target_id)
+                streams = await factory(worker_id, target_id, getattr(principal, "tenant_id", None))
             except Exception as exc:
                 logger.warning(
                     "gui_vnc_upstream_factory_error worker_id=%s target_id=%s error=%s",

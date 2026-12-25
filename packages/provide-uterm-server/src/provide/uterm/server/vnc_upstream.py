@@ -14,24 +14,28 @@ normalization):
 * ``tls_insecure`` / ``ssl_insecure`` (bool) — skip cert verify + hostname
   check (lab self-signed only). Default **False** (fail-closed verify-on).
 
-Dial failures and non-RFB / missing targets return ``None`` so the WS route
+A target is looked up in the caller's own tenant, and its host is checked by the
+connector egress guard before the dial, which then connects to the address that
+was checked. Dial failures, refused hosts and non-RFB / missing targets return ``None`` so the WS route
 closes with 1013 ``upstream unavailable``.
 """
 
 from __future__ import annotations
 
+import asyncio
 import socket
 import ssl
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, BinaryIO, cast
 
 from provide.telemetry import get_logger
+from provide.uterm.server.egress import EgressBlockedError, assert_connector_target_allowed
 from provide.uterm.server.graphical_targets import (
     PROTOCOL_RFB,
     GraphicalTargetDefinition,
     InMemoryGraphicalTargetRegistry,
     parse_rfb_endpoint,
-    system_scope,
+    scope_for_tenant,
 )
 
 if TYPE_CHECKING:
@@ -184,28 +188,58 @@ def open_rfb_upstream(
 
 def resolve_rfb_target(
     registry: InMemoryGraphicalTargetRegistry,
+    tenant_id: str | None,
     target_id: str | None,
 ) -> GraphicalTargetDefinition | None:
-    """Look up *target_id* under system scope (seeded static + runtime)."""
+    """Look up *target_id* within *tenant_id*; another tenant's target is absent."""
     if not target_id or not str(target_id).strip():
+        return None
+    scope, _ = scope_for_tenant(tenant_id or "")
+    if scope is None:
         return None
     tid = str(target_id).strip()
     try:
-        return registry.get(system_scope(), tid)
+        return registry.get(scope, tid)
     except Exception as exc:
         logger.debug("vnc_target_lookup_error target_id=%s error=%s", tid, exc)
         return None
 
 
+def _dial_first(
+    dial: RfbDialConfig,
+    addresses: tuple[str, ...],
+    create_connection: Callable[..., socket.socket] | None,
+) -> tuple[BinaryIO, BinaryIO]:
+    """Dial *dial*, connecting only to the already-checked *addresses*."""
+
+    def connect(target: tuple[str, int], timeout: float) -> socket.socket:
+        refused: OSError = OSError("no address to dial")
+        for address in addresses:
+            try:
+                return (create_connection or socket.create_connection)((address, target[1]), timeout)
+            except OSError as exc:
+                refused = exc
+        raise refused
+
+    return open_rfb_upstream(dial, create_connection=connect)
+
+
 def make_vnc_upstream_factory(
     registry: InMemoryGraphicalTargetRegistry,
     *,
+    block_private: bool = False,
     create_connection: Callable[..., socket.socket] | None = None,
 ) -> UpstreamDuplexFactory:
-    """Return a ``hub.vnc_upstream_factory`` that dials RFB targets from *registry*."""
+    """Return a ``hub.vnc_upstream_factory`` that dials RFB targets from *registry*.
 
-    def factory(_worker_id: str, target_id: str | None) -> tuple[BinaryIO, BinaryIO] | None:
-        target = resolve_rfb_target(registry, target_id)
+    *block_private* is the deployment's ``block_private_connector_targets``;
+    cloud-metadata addresses are refused either way.
+    """
+
+    async def factory(
+        _worker_id: str, target_id: str | None, tenant_id: str | None
+    ) -> tuple[BinaryIO, BinaryIO] | None:
+        target = resolve_rfb_target(registry, tenant_id, target_id)
         if target is None:
             logger.info("vnc_upstream_missing_target target_id=%s", target_id)
             return None
@@ -218,7 +252,13 @@ def make_vnc_upstream_factory(
             )
             return None
         try:
-            streams = open_rfb_upstream(dial, create_connection=create_connection)
+            addresses = await assert_connector_target_allowed(dial.host, block_private=block_private)
+        except EgressBlockedError as exc:
+            logger.warning("vnc_upstream_egress_blocked target_id=%s error=%s", dial.target_id, exc)
+            return None
+        try:
+            # The dial blocks for up to connect_timeout_s per address.
+            streams = await asyncio.to_thread(_dial_first, dial, addresses, create_connection)
         except ssl.SSLError as exc:
             # ssl.SSLError subclasses OSError, so this must precede the OSError
             # handler or TLS failures would be misreported as generic dial errors.
@@ -249,6 +289,6 @@ def make_vnc_upstream_factory(
     return factory
 
 
-def attach_vnc_upstream_factory(hub: Any, registry: InMemoryGraphicalTargetRegistry) -> None:
+def attach_vnc_upstream_factory(hub: Any, registry: InMemoryGraphicalTargetRegistry, *, block_private: bool) -> None:
     """Set ``hub.vnc_upstream_factory`` from *registry* (idempotent overwrite)."""
-    hub.vnc_upstream_factory = make_vnc_upstream_factory(registry)
+    hub.vnc_upstream_factory = make_vnc_upstream_factory(registry, block_private=block_private)

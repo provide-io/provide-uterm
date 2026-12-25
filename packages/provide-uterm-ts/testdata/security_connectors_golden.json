@@ -45,5 +45,155 @@
       "permissive_blocked": false,
       "strict_blocked": false
     }
-  ]
+  ],
+  "vnc_upstream": {
+    "cases": [
+      {
+        "block_private": false,
+        "dialled": "198.51.100.7:5900",
+        "target_id": "acme-public",
+        "tenant": "acme"
+      },
+      {
+        "block_private": true,
+        "dialled": null,
+        "target_id": "acme-public",
+        "tenant": "acme"
+      },
+      {
+        "block_private": false,
+        "dialled": null,
+        "target_id": "globex-public",
+        "tenant": "acme"
+      },
+      {
+        "block_private": false,
+        "dialled": "198.51.100.9:5900",
+        "target_id": "globex-public",
+        "tenant": "globex"
+      },
+      {
+        "block_private": false,
+        "dialled": null,
+        "target_id": "acme-public",
+        "tenant": "globex"
+      },
+      {
+        "block_private": false,
+        "dialled": null,
+        "target_id": "acme-public",
+        "tenant": ""
+      },
+      {
+        "block_private": false,
+        "dialled": null,
+        "target_id": "acme-public",
+        "tenant": null
+      },
+      {
+        "block_private": false,
+        "dialled": null,
+        "target_id": null,
+        "tenant": "acme"
+      },
+      {
+        "block_private": false,
+        "dialled": null,
+        "target_id": "missing",
+        "tenant": "acme"
+      },
+      {
+        "block_private": false,
+        "dialled": null,
+        "target_id": "acme-memory",
+        "tenant": "acme"
+      },
+      {
+        "block_private": false,
+        "dialled": null,
+        "target_id": "acme-metadata",
+        "tenant": "acme"
+      },
+      {
+        "block_private": false,
+        "dialled": null,
+        "target_id": "acme-rebound",
+        "tenant": "acme"
+      },
+      {
+        "block_private": false,
+        "dialled": null,
+        "target_id": "acme-nowhere",
+        "tenant": "acme"
+      },
+      {
+        "block_private": false,
+        "dialled": "10.0.0.7:5901",
+        "target_id": "acme-inside",
+        "tenant": "acme"
+      },
+      {
+        "block_private": true,
+        "dialled": null,
+        "target_id": "acme-inside",
+        "tenant": "acme"
+      }
+    ],
+    "resolver": {
+      "console.acme.example": [
+        "198.51.100.7"
+      ],
+      "inside.acme.example": [
+        "10.0.0.7"
+      ],
+      "nowhere.acme.example": [],
+      "rebound.acme.example": [
+        "198.51.100.7",
+        "169.254.169.254"
+      ]
+    },
+    "targets": [
+      {
+        "endpoint": "console.acme.example:5900",
+        "protocol": "rfb",
+        "target_id": "acme-public",
+        "tenant_id": "acme"
+      },
+      {
+        "endpoint": "inside.acme.example:5901",
+        "protocol": "rfb",
+        "target_id": "acme-inside",
+        "tenant_id": "acme"
+      },
+      {
+        "endpoint": "169.254.169.254:80",
+        "protocol": "rfb",
+        "target_id": "acme-metadata",
+        "tenant_id": "acme"
+      },
+      {
+        "endpoint": "rebound.acme.example:5900",
+        "protocol": "rfb",
+        "target_id": "acme-rebound",
+        "tenant_id": "acme"
+      },
+      {
+        "endpoint": "nowhere.acme.example:5900",
+        "protocol": "rfb",
+        "target_id": "acme-nowhere",
+        "tenant_id": "acme"
+      },
+      {
+        "protocol": "memory",
+        "target_id": "acme-memory",
+        "tenant_id": "acme"
+      },
+      {
+        "endpoint": "198.51.100.9:5900",
+        "protocol": "rfb",
+        "target_id": "globex-public",
+        "tenant_id": "globex"
+      }
+    ]
+  }
 }

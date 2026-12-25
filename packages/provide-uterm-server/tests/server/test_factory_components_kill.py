@@ -482,12 +482,15 @@ def test_the_vnc_dialer_is_built_from_the_seeded_target_registry() -> None:
     seen: list[Any] = []
     original = factory_impl.attach_vnc_upstream_factory
 
-    def _record(hub: Any, registry: Any) -> Any:
-        seen.append(registry)
-        return original(hub, registry)
+    def _record(hub: Any, registry: Any, *, block_private: bool) -> Any:
+        seen.append((registry, block_private))
+        return original(hub, registry, block_private=block_private)
 
+    config = default_server_config()
+    config.security.block_private_connector_targets = True
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(factory_impl, "attach_vnc_upstream_factory", _record)
-        app = _app()
+        app = _app(config)
 
-    assert seen and seen[0] is app.state.uterm_graphical_targets
+    assert seen[0][0] is app.state.uterm_graphical_targets
+    assert seen[0][1] is True
