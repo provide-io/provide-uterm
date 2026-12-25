@@ -85,6 +85,27 @@ func TestHijackSnapshotCorpus(t *testing.T) {
 	}
 }
 
+// TestSessionSnapshotCorpus: the sessions API shows no more of a screen than
+// the lease holder's own view of it.
+func TestSessionSnapshotCorpus(t *testing.T) {
+	for _, row := range snapshotRows(t) {
+		ts := policyServer(t, row.gate())
+		ts.reg.add("w1", "admin1", "public")
+		ts.reg.snapshot = row.Stored
+		rec := ts.do("GET", "/api/sessions/w1/snapshot", "", as("reader", row.Role))
+		if rec.Code != http.StatusOK || !reflect.DeepEqual(decode(t, rec.Body.Bytes()), row.Snapshot) {
+			t.Errorf("%s: %d %s", row.Name, rec.Code, rec.Body.String())
+		}
+	}
+	ts := policyServer(t, roleGate{err: errors.New("webhook down")})
+	ts.reg.add("w1", "admin1", "public")
+	ts.reg.snapshot = map[string]any{"type": "snapshot", "screen": "SECRET"}
+	rec := ts.do("GET", "/api/sessions/w1/snapshot", "", adminHeaders())
+	if rec.Code != http.StatusServiceUnavailable || decode(t, rec.Body.Bytes())["detail"] != outputPolicyUnavailable {
+		t.Errorf("policy down: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 // A policy that cannot be asked withholds the screen.
 func TestHijackSnapshotFailsClosed(t *testing.T) {
 	ts := policyServer(t, roleGate{err: errors.New("webhook down")})

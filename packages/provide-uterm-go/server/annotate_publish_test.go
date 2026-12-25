@@ -65,12 +65,14 @@ func TestAnnotationIsPublishedAsAHubEvent(t *testing.T) {
 	}
 }
 
-// A recording that cannot be written is a server error, not "no runtime".
+// A recording that cannot be written is a server error, not "no runtime", and
+// what went wrong is the server's to know.
 func TestAnnotationRecordingFailureIs500(t *testing.T) {
 	ts := newTestServer(t, nil)
 	ts.reg.add("s1", "admin1", "public")
 	ts.reg.annotateErr = errors.New("disk full")
-	if rec := ts.do("POST", "/api/sessions/s1/annotate", `{"label":"x"}`, adminHeaders()); rec.Code != http.StatusInternalServerError {
-		t.Fatalf("status %d, want 500", rec.Code)
+	rec := ts.do("POST", "/api/sessions/s1/annotate", `{"label":"x"}`, adminHeaders())
+	if rec.Code != http.StatusInternalServerError || decode(t, rec.Body.Bytes())["detail"] != annotationFailed {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
 	}
 }

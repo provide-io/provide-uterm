@@ -149,6 +149,9 @@ func (s *Server) handleSessionSnapshot(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusNotFound, "unknown session: "+id)
 		return
 	}
+	if snap, ok = s.redactedSnapshot(w, r, id, snap); !ok {
+		return
+	}
 	// snap may be nil → serializes as JSON null, matching `dict | None`.
 	writeJSON(w, http.StatusOK, snap)
 }
@@ -239,7 +242,8 @@ func (s *Server) handleAnnotateSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		detailError(w, http.StatusInternalServerError, err.Error())
+		s.hideError(w, detailError, http.StatusInternalServerError, annotationFailed,
+			"session_annotate_failed", err, "session_id", id)
 		return
 	}
 	data := ann.Data()
