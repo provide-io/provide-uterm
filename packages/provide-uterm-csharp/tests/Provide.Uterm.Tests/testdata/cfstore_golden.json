@@ -352,6 +352,23 @@
     },
     "after_delete_has_timestamp": true,
     "after_delete_keeps_row": true,
+    "after_delete_others": [
+      null,
+      null,
+      null
+    ],
+    "after_delete_row": {
+      "acquired_by": null,
+      "deleted_at": 1760000000.0,
+      "event_seq": 0,
+      "hijack_id": null,
+      "input_mode": "hijack",
+      "last_snapshot": null,
+      "lease_expires_at": null,
+      "owner": null,
+      "worker_generation": null,
+      "worker_id": "w1"
+    },
     "after_lease": {
       "acquired_by": null,
       "deleted_at": null,

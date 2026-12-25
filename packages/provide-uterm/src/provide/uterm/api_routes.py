@@ -15,8 +15,15 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-_PARAMETER_NAMES = frozenset({"session_id", "tunnel_id", "profile_id", "webhook_id"})
-_PARAMETER_PATTERN = r"[A-Za-z0-9_-]{1,64}"
+_MADE_ID = r"[A-Za-z0-9_-]{1,64}"
+#: A session is named by a person, in any script. Everything else is an id that
+#: the server makes.
+_PARAMETER_PATTERNS = {
+    "session_id": r"[\w\-]{1,200}",
+    "tunnel_id": _MADE_ID,
+    "profile_id": _MADE_ID,
+    "webhook_id": _MADE_ID,
+}
 _STATIC_SEGMENT_PATTERN = re.compile(r"[A-Za-z0-9._~-]+")
 
 
@@ -150,7 +157,7 @@ def _template_parameters(template: str) -> tuple[str, ...]:
             raise ValueError("invalid route template")
         if segment.startswith("{") and segment.endswith("}"):
             name = segment[1:-1]
-            if name not in _PARAMETER_NAMES or name in parameters:
+            if name not in _PARAMETER_PATTERNS or name in parameters:
                 raise ValueError("invalid route template parameter")
             parameters.append(name)
         elif "{" in segment or "}" in segment or _STATIC_SEGMENT_PATTERN.fullmatch(segment) is None:
@@ -176,11 +183,11 @@ def _templates_intersect(first: str, second: str) -> bool:
         if first_parameter and second_parameter:
             continue
         if first_parameter:
-            if re.fullmatch(_PARAMETER_PATTERN, second_segment) is None:
+            if re.fullmatch(_PARAMETER_PATTERNS[first_segment[1:-1]], second_segment) is None:
                 return False
             continue
         if second_parameter:
-            if re.fullmatch(_PARAMETER_PATTERN, first_segment) is None:
+            if re.fullmatch(_PARAMETER_PATTERNS[second_segment[1:-1]], first_segment) is None:
                 return False
             continue
         if first_segment != second_segment:
@@ -193,7 +200,8 @@ def _compile_template(template: str) -> re.Pattern[str]:
     parts: list[str] = []
     for segment in template.split("/")[1:]:
         if segment.startswith("{"):
-            parts.append(f"(?P<{segment[1:-1]}>{_PARAMETER_PATTERN})")
+            name = segment[1:-1]
+            parts.append(f"(?P<{name}>{_PARAMETER_PATTERNS[name]})")
         else:
             parts.append(re.escape(segment))
     return re.compile("^/" + "/".join(parts) + "$")

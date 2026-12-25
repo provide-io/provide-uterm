@@ -21,7 +21,7 @@ def _make_runtime() -> SessionRuntime:
             sql=SimpleNamespace(exec=conn.execute),
             setAlarm=alarm_calls.append,
         ),
-        id=SimpleNamespace(name=lambda: "test-worker"),
+        id=SimpleNamespace(name="test-worker"),
     )
     runtime = SessionRuntime(
         ctx,

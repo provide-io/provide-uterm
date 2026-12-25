@@ -27,6 +27,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any, Protocol, runtime_checkable
 
 from provide.telemetry import get_logger
+from provide.uterm.bridge.contracts import WORKER_REPLACED_CLOSE_CODE
 from provide.uterm.control_channel import (
     ControlFrameDecoder,
     ControlFrameProtocolError,
@@ -386,7 +387,13 @@ class TermBridge:
                     ) as ws,
                 ):
                     attempt = 0  # reset backoff on successful connect
-                    await self._handle_connection(ws)
+                    try:
+                        await self._handle_connection(ws)
+                    finally:
+                        if getattr(ws, "close_code", None) == WORKER_REPLACED_CLOSE_CODE:
+                            # Coming back would displace the other, and it this one, for ever.
+                            logger.warning("term_bridge_replaced worker_id=%s", self._worker_id)
+                            self._running = False
             except asyncio.CancelledError:
                 return
             except Exception as exc:

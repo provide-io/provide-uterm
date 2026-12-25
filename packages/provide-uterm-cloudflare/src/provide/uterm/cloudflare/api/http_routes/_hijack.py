@@ -42,20 +42,18 @@ if TYPE_CHECKING:
     from provide.uterm.bridge.coordinator import HijackSession
 
 
-async def _subject(runtime: RuntimeProtocol, request: object) -> str | None:
-    """Who asks, if he signed in. A guest with a share link did not."""
-    principal, _refusal = await runtime.resolve_principal(request)
-    return principal.subject_id if principal is not None else None
-
-
 async def _may_release(runtime: RuntimeProtocol, request: object, session: HijackSession) -> bool:
-    """Whether a caller who is an admin here may end a hijack whose id he has.
+    """Whether a caller who drives the terminal may end a hijack whose id he has.
 
-    Whoever signed in is an admin of the deployment. A guest with a control
-    link is one of this session only, and leaves alone what somebody acquired
-    who signed in.
+    As on the hosted server that is whoever acquired it, the session's owner
+    and an admin of the deployment. What a guest acquired who did not sign in
+    goes by its id.
     """
-    return session.acquired_by is None or await _subject(runtime, request) is not None
+    return (
+        session.acquired_by is None
+        or session.acquired_by == await runtime.browser_subject_for_request(request)
+        or await runtime.may_manage_session(request)
+    )
 
 
 async def route_hijack(
@@ -76,7 +74,7 @@ async def route_hijack(
         lease_s, lease_error = _parse_lease_s(payload)
         if lease_error is not None or lease_s is None:
             return json_response({"error": lease_error or "invalid lease_s"}, status=400)
-        acquired_by = await _subject(runtime, request)
+        acquired_by = await runtime.browser_subject_for_request(request)
         async with runtime.input_delivery_guard():
             active = runtime.hijack.session
             # The label is the caller's own word. Only who acquired the lease
@@ -116,11 +114,12 @@ async def route_hijack(
         lease_s, lease_error = _parse_lease_s(payload)
         if lease_error is not None or lease_s is None:
             return json_response({"error": lease_error or "invalid lease_s"}, status=400)
-        acquired_by = await _subject(runtime, request)
+        acquired_by = await runtime.browser_subject_for_request(request)
         async with runtime.input_delivery_guard():
             session = runtime.hijack.session
             if session is not None and session.acquired_by is not None and session.acquired_by != acquired_by:
                 return json_response({"error": "owner_mismatch"}, status=409)
+            await runtime.end_expired_lease()
             result = runtime.hijack.heartbeat(hijack_id, lease_s)
             if not result.ok:
                 return json_response({"error": result.error}, status=409)

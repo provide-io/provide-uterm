@@ -19,6 +19,7 @@ import pytest
 from provide.uterm.control_channel import ControlFrameDecoder
 from provide.uterm.server.bridge.hub import TermHub
 from provide.uterm.server.bridge.hub.ext import RedactionRule
+from provide.uterm.server.bridge.hub.refusals import OutputPolicyUnavailableError
 
 _SECRET = "sk_live_SECRET"  # pragma: allowlist secret
 _SNAPSHOT: dict[str, Any] = {
@@ -88,6 +89,6 @@ async def test_a_policy_that_fails_releases_nothing() -> None:
     browser = AsyncMock()
     await hub.register_browser("w", browser, "viewer", defer_broadcast=True)
     await hub.broadcast("w", dict(_SNAPSHOT))
-    with pytest.raises(RuntimeError, match="policy down"):
+    with pytest.raises(OutputPolicyUnavailableError):
         await hub.activate_browser_broadcasts("w", browser)
     browser.send_text.assert_not_called()

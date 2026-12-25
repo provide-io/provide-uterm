@@ -283,10 +283,10 @@ class PTYConnector:
     def _child_has_ended(self) -> bool:
         if self._child_pid is not None:
             try:
-                pid, _ = os.waitpid(self._child_pid, os.WNOHANG)
+                running = os.waitpid(self._child_pid, os.WNOHANG)[0] == 0
             except ChildProcessError:
-                pid = self._child_pid  # reaped elsewhere
-            if pid == 0:
+                running = False  # reaped elsewhere
+            if running:
                 return False
             self._child_pid = None  # its pid may be another program's from now on
         return True
@@ -380,14 +380,12 @@ class PTYConnector:
         if data:
             # Incremental decode so a multibyte sequence split across reads is
             # not corrupted into U+FFFD (the decoder buffers partial bytes).
-            self._buffer += self._decoder.decode(data)
-            if len(self._buffer) > 32768:
-                self._buffer = self._buffer[-32768:]
+            self._buffer = (self._buffer + self._decoder.decode(data))[-32768:]
             return [self._snapshot()]
         return []
 
     async def handle_input(self, data: str) -> list[dict[str, Any]]:
-        typed = data.encode("utf-8", errors="replace")
+        typed = data.encode(errors="replace")
         if len(self._input) + len(typed) > _MAX_WAITING_INPUT:
             logger.warning("pty_input_dropped session_id=%s bytes=%d", self._session_id, len(typed))
         elif self.is_connected():

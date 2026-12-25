@@ -28,6 +28,11 @@
   (``hijacked``), and the request. ``session`` is the mode in the answer, ``hub``
   the one the worker's state has afterwards, and ``still_hijacked`` whether the
   lease lives on. Opening a session releases it, whichever route opens it.
+* ``unanswerable``: reads that are in order, of a session with one screen, ``s1``.
+  Nobody has looked at it yet. In the ``state`` ``policy fails`` the output policy
+  gives no answer, so nothing may be shown; in ``watched by all`` as many watch
+  the session as may, and a webhook, which reads the same way, is not registered.
+  ``{lease}`` in a path is the REST lease of an operator.
 * ``cloudflare_tunnel``: the Cloudflare worker's own ``POST /api/tunnels`` for
   each raw body. ``tags`` is what the created tunnel holds, or null when it was
   refused.
@@ -47,6 +52,7 @@ import json
 import os
 import tempfile
 import time
+from contextlib import AsyncExitStack
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -527,10 +533,68 @@ def _mode_cases(client: Any) -> list[dict[str, Any]]:
         ]
 
 
-def _corpus(home: str) -> dict[str, Any]:
+#: (state, method, path, raw body).
+UNANSWERABLE: list[tuple[str, str, str, str | None]] = [
+    ("plain", "POST", "/api/sessions/s1/annotate", '{"label": "deploy"}'),
+    ("policy fails", "GET", "/api/sessions/s1/snapshot", None),
+    ("policy fails", "GET", "/api/sessions/s1/events", None),
+    ("policy fails", "GET", "/worker/s1/hijack/{lease}/snapshot", None),
+    ("policy fails", "GET", "/worker/s1/hijack/{lease}/events", None),
+    ("watched by all", "GET", WATCH, None),
+    ("watched by all", "GET", STREAM, None),
+    ("watched by all", "POST", "/api/sessions/s1/webhooks", '{"url": "https://8.8.8.8/hook"}'),
+]
+
+
+class _FailingPolicy:
+    async def get_redaction_rules(self, _context: Any) -> list[Any]:
+        raise ConnectionError("no answer")
+
+
+def _unanswerable_case(home: str, state: str, method: str, path: str, body: str | None) -> dict[str, Any]:
     from starlette.testclient import TestClient
 
-    from provide.uterm.server import create_server_app, default_server_config
+    from provide.uterm.server import create_server_app
+    from provide.uterm.server.models import SessionDefinition
+
+    config = _config(home)
+    config.sessions = [SessionDefinition(session_id="s1", connector_type="shell", auto_start=False)]
+    app = create_server_app(config, api_only=True)
+    hub = app.state.uterm_hub
+    watchers = AsyncExitStack()
+
+    async def arrange() -> None:
+        await hub.register_worker("s1", mock.AsyncMock())
+        await hub.commit_snapshot_event("s1", {"type": "snapshot", "screen": "$ ", "ts": NOW})
+
+    async def watched_by_all() -> None:
+        for _ in range(hub.event_bus._max_subscribers_per_worker):
+            await watchers.enter_async_context(hub.event_bus.watch("s1"))
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        assert client.portal is not None
+        client.portal.call(arrange)
+        lease = client.post("/worker/s1/hijack/acquire", json={"owner": "o", "lease_s": 60}, headers=ADMIN).json()
+        if state == "policy fails":
+            hub._output_policy_gate = _FailingPolicy()
+        if state == "watched by all":
+            client.portal.call(watched_by_all)
+        answer = client.request(method, path.format(lease=lease["hijack_id"]), content=body, headers=ADMIN)
+        hooks = client.get("/api/sessions/s1/webhooks", headers=ADMIN).json()["webhooks"]
+        client.portal.call(watchers.aclose)
+    assert hooks == []
+    return {
+        "state": state,
+        "method": method,
+        "path": path,
+        "body": body,
+        "status": answer.status_code,
+        "detail": answer.json().get("detail"),
+    }
+
+
+def _config(home: str) -> Any:
+    from provide.uterm.server import default_server_config
 
     config = default_server_config()
     config.sessions = []
@@ -540,7 +604,15 @@ def _corpus(home: str) -> dict[str, Any]:
     config.auth.worker_bearer_token = "w" * 40
     config.profiles.directory = Path(home) / "profiles"
     config.recording.directory = Path(home) / "recordings"
-    client = TestClient(create_server_app(config, api_only=True), raise_server_exceptions=False)
+    return config
+
+
+def _corpus(home: str) -> dict[str, Any]:
+    from starlette.testclient import TestClient
+
+    from provide.uterm.server import create_server_app
+
+    client = TestClient(create_server_app(_config(home), api_only=True), raise_server_exceptions=False)
     # No connector is ever built: what is recorded is what one would be given.
     with mock.patch("provide.uterm.server.runtime.HostedSessionRuntime.start", mock.AsyncMock()):
         assert client.post("/api/sessions", json={"session_id": "s1"}, headers=ADMIN).status_code == 200
@@ -550,6 +622,7 @@ def _corpus(home: str) -> dict[str, Any]:
         return {
             "hijack_send_policy": [asyncio.run(_hijack_send_case(*case)) for case in HIJACK_SENDS],
             "cloudflare_tunnel": [asyncio.run(_cloudflare_tunnel_case(*case)) for case in CLOUDFLARE_TUNNELS],
+            "unanswerable": [_unanswerable_case(home, *case) for case in UNANSWERABLE],
             "unusable": [_unusable_case(client, group, *case) for case in UNUSABLE],
             "tunnel_ttl": [_tunnel_case(client, *case) for case in TUNNEL_TTLS],
             "quick_connect": [_connect_case(client, *case) for case in QUICK_CONNECTS],

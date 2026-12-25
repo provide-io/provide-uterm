@@ -27,7 +27,7 @@ def _make_ctx(worker_id: str = "test-worker"):
             sql=SimpleNamespace(exec=conn.execute),
             setAlarm=lambda ms: None,
         ),
-        id=SimpleNamespace(name=lambda: worker_id),
+        id=SimpleNamespace(name=worker_id),
         getWebSockets=list,
     )
 

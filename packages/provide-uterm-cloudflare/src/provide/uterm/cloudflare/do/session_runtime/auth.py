@@ -161,15 +161,9 @@ class _AuthMixin:
         share_role = self._share_role_for_request(request)
         if share_role is not None:
             return share_role
-        token = self._extract_token(request)
-        if not token:
+        principal = await self._who_signed_in(request)
+        if principal is None:
             return "viewer"
-        try:
-            principal = await decode_jwt(token, self.config.jwt)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-        except JwtValidationError:
-            return "viewer"
-        # Other exceptions (e.g. network errors fetching JWKS) propagate so the
-        # caller returns a 5xx rather than silently downgrading the caller to viewer.
         jwt_role = _resolve_jwt_role(principal)
         if jwt_role == "admin":
             return "admin"
@@ -194,6 +188,33 @@ class _AuthMixin:
         subject = await self.browser_subject_for_request(request)
         return subject is not None and subject == self.meta.get("owner")  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
 
+    async def may_manage_session(self, request: object) -> bool:
+        """Whether the caller may say what becomes of the session and its output.
+
+        Its owner may and an admin of the deployment, by who they are. A link
+        to the session counts for nothing here, neither for its holder nor
+        against him: a control link is for the terminal.
+        """
+        principal = await self._who_signed_in(request)
+        if principal is None:
+            return False
+        owner = self.meta.get("owner")  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        return _resolve_jwt_role(principal) == "admin" or principal.subject_id == owner
+
+    async def _who_signed_in(self, request: object) -> Any:
+        """The principal of the caller's own token, or ``None``.
+
+        That the keys cannot be fetched is raised, so that the caller gets a
+        5xx and is not taken for somebody who did not sign in.
+        """
+        token = self._extract_token(request)
+        if not token:
+            return None
+        try:
+            return await decode_jwt(token, self.config.jwt)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+        except JwtValidationError:
+            return None
+
     async def browser_subject_for_request(self, request: object) -> str | None:
         """Return the JWT subject_id for the caller, or ``None`` in open-access modes.
 
@@ -201,11 +222,5 @@ class _AuthMixin:
         """
         if self.config.jwt.mode in {"none", "dev"}:  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
             return None
-        token = self._extract_token(request)
-        if not token:
-            return None
-        try:
-            principal = await decode_jwt(token, self.config.jwt)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
-            return principal.subject_id
-        except JwtValidationError:
-            return None
+        principal = await self._who_signed_in(request)
+        return principal.subject_id if principal is not None else None

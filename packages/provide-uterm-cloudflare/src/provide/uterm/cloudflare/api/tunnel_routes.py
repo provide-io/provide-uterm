@@ -67,12 +67,11 @@ async def handle_tunnel_message(
         return
 
     if channel == _CHANNEL_HTTP and payload:
-        try:
-            http_msg = json.loads(payload)
-            http_msg["_channel"] = "http"
-            await runtime.broadcast_worker_frame(http_msg)
-        except (json.JSONDecodeError, UnicodeDecodeError):
+        http_msg = _object(payload)
+        if http_msg is None:
             logger.warning("tunnel_bad_http_frame worker_id=%s", runtime.worker_id)
+            return
+        await runtime.broadcast_worker_frame({**http_msg, "_channel": "http"})
         return
 
     if channel >= _CHANNEL_DATA and payload:
@@ -88,11 +87,19 @@ async def handle_tunnel_message(
             runtime.last_snapshot = {"type": "snapshot", "screen": screen, "ts": time.time()}
 
 
+def _object(payload: bytes) -> dict[str, Any] | None:
+    """What a tunnel agent says in JSON, or ``None`` if that is not an object."""
+    try:
+        value = json.loads(payload)
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
 async def _handle_control(runtime: RuntimeProtocol, _ws: object, payload: bytes) -> None:
     """Handle a control channel message from the tunnel agent."""
-    try:
-        msg = json.loads(payload)
-    except (json.JSONDecodeError, UnicodeDecodeError):
+    msg = _object(payload)
+    if msg is None:
         logger.warning("invalid tunnel control payload from worker_id=%s", runtime.worker_id)
         return
 
@@ -107,9 +114,9 @@ async def _handle_control(runtime: RuntimeProtocol, _ws: object, payload: bytes)
             runtime.worker_id,
         )
     elif msg_type == "resize":
-        logger.debug("tunnel resize: %dx%d worker_id=%s", msg.get("cols", 80), msg.get("rows", 24), runtime.worker_id)
+        logger.debug("tunnel resize: %sx%s worker_id=%s", msg.get("cols", 80), msg.get("rows", 24), runtime.worker_id)
     elif msg_type == "close":
-        logger.info("tunnel close channel %d for worker_id=%s", msg.get("channel", 1), runtime.worker_id)
+        logger.info("tunnel close channel %s for worker_id=%s", msg.get("channel", 1), runtime.worker_id)
     elif msg_type == "error":
         logger.warning("tunnel error from agent: %s worker_id=%s", msg.get("message", "unknown"), runtime.worker_id)
     else:

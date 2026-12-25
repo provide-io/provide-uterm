@@ -49,6 +49,7 @@ keeps serialising against the same object the rest of the hub uses.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import itertools
 import secrets
 import time
@@ -56,6 +57,7 @@ from collections import deque
 from typing import TYPE_CHECKING, Any, cast
 
 from provide.telemetry import get_logger, get_tracer
+from provide.uterm.bridge.contracts import WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON
 from provide.uterm.server.bridge.hub import connection_hijack
 from provide.uterm.server.bridge.hub.ext import (
     EVENT_RATE_LIMIT_TRIGGERED,
@@ -81,6 +83,12 @@ worker_arrivals = itertools.count(1)
 
 class WorkerReplacedError(Exception):
     """A newer connection of the worker stands; the older one is not to displace it."""
+
+
+async def close_replaced(ws: WebSocket) -> None:
+    """Tell a worker that a later connection of its id stands. It may be gone already."""
+    with contextlib.suppress(Exception):
+        await ws.close(code=WORKER_REPLACED_CLOSE_CODE, reason=WORKER_REPLACED_REASON)
 
 
 class ConnectionManager:
@@ -173,6 +181,7 @@ class ConnectionManager:
         hub = self._hub
         if arrival is None:
             arrival = next(worker_arrivals)
+        replaced: WebSocket | None = None
         with tracer.start_as_current_span("uterm.worker.register", attributes={"worker_id": worker_id}):
             while True:
                 async with hub._lock:
@@ -206,12 +215,19 @@ class ConnectionManager:
                         if prev_was_hijacked:
                             st.hijack_owner = None
                             st.hijack_owner_expires_at = None
+                        if st.worker_ws is not ws:
+                            replaced = st.worker_ws
                         st.worker_ws = ws
                         st.worker_arrival = arrival
                         st.is_tunnel_worker = is_tunnel_worker
                         if changed_epoch:
                             st.ownership_generation += 1
                         break
+            if replaced is not None:
+                # Not awaited: a peer that is gone answers no close.
+                task = asyncio.create_task(close_replaced(replaced))
+                hub._background_tasks.add(task)
+                task.add_done_callback(hub._background_tasks.discard)
             logger.info(EVENT_SESSION_REGISTERED, worker_id=worker_id, session_type="worker")
             return prev_was_hijacked
 

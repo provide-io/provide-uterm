@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, Protocol, cast
@@ -73,6 +74,15 @@ class MessageLimits:
     max_input_chars: int = 10_000
 
 
+def _finite(value: Any) -> float | None:
+    """*value* as a number, or ``None`` if it is none that JSON could say again."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
+
+
 def _normalize_frame(value: dict[str, Any], *, limits: MessageLimits) -> Frame:
     frame_type = value.get("type")
     if not isinstance(frame_type, str):
@@ -80,7 +90,8 @@ def _normalize_frame(value: dict[str, Any], *, limits: MessageLimits) -> Frame:
 
     # ``frame_type`` is validated below against the closed ``FrameType`` literal
     # union; the cast keeps mypy from flagging the generic ``str`` form here.
-    normalized: Frame = {"type": cast("FrameType", frame_type), "ts": float(value.get("ts", time.time()))}
+    ts = _finite(value.get("ts"))
+    normalized: Frame = {"type": cast("FrameType", frame_type), "ts": time.time() if ts is None else ts}
 
     if frame_type == "input":
         data = str(value.get("data", ""))
@@ -99,8 +110,7 @@ def _normalize_frame(value: dict[str, Any], *, limits: MessageLimits) -> Frame:
     elif frame_type == "hijack_state":
         normalized["hijacked"] = bool(value.get("hijacked", False))
         normalized["owner"] = str(value.get("owner", "")) if value.get("owner") is not None else None
-        lease_expires_at = value.get("lease_expires_at")
-        normalized["lease_expires_at"] = float(lease_expires_at) if lease_expires_at is not None else None
+        normalized["lease_expires_at"] = _finite(value.get("lease_expires_at"))
     elif frame_type == "worker_hello":
         mode = value.get("input_mode")
         if mode in {"hijack", "open"}:
@@ -258,12 +268,16 @@ class RuntimeProtocol(Protocol):
     env: Any  # the Worker's bindings, supplied by the Durable Object runtime
 
     async def browser_role_for_request(self, request: object) -> str: ...
+
+    async def may_manage_session(self, request: object) -> bool: ...
     async def may_read_session(self, request: object, role: str) -> bool: ...
     async def browser_subject_for_request(self, request: object) -> str | None: ...
     async def request_json(self, request: object) -> dict[str, object]: ...
     async def resolve_principal(self, request: object) -> tuple[Any, Any | None]: ...
     def persist_lease(self, session: object) -> None: ...
     def clear_lease(self) -> None: ...
+    async def end_expired_lease(self) -> bool: ...
+    async def report_to_registry(self, *, connected: bool | None) -> bool: ...
     async def push_worker_control(self, action: str, *, owner: str, lease_s: int) -> bool: ...
     def input_delivery_guard(self) -> Any: ...
     async def register_worker_socket(self, ws: CFWebSocket) -> bool: ...

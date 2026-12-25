@@ -22,6 +22,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from cf_js_values import JsNull
 from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
 
@@ -32,7 +33,7 @@ def _make_runtime(worker_id: str = "tunnel-ttl") -> SessionRuntime:
     conn = sqlite3.connect(":memory:")
     ctx = SimpleNamespace(
         storage=SimpleNamespace(sql=SimpleNamespace(exec=conn.execute), setAlarm=lambda ms: None),
-        id=SimpleNamespace(name=lambda: worker_id),
+        id=SimpleNamespace(name=worker_id),
         getWebSockets=list,
     )
     env = SimpleNamespace(
@@ -51,8 +52,8 @@ def _cookie_request(worker_id: str, token: str) -> SimpleNamespace:
 
 
 def _make_fake_kv(payload: str | None) -> SimpleNamespace:
-    async def _get(_key: str) -> str | None:
-        return payload
+    async def _get(_key: str) -> str | JsNull:
+        return JsNull() if payload is None else payload
 
     return SimpleNamespace(get=_get)
 

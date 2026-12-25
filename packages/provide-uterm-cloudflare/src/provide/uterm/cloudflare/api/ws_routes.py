@@ -12,13 +12,9 @@ import secrets
 import time
 from typing import TYPE_CHECKING, Any, cast
 
-from provide.uterm.bridge.contracts import (
-    CURRENT_PROTOCOL_VERSION,
-    MAX_PROTOCOL_VERSION,
-    MIN_PROTOCOL_VERSION,
-    PREFERRED_PROTOCOL_VERSION,
-    negotiate_protocol_version,
-)
+from provide.uterm.cloudflare.api._hello import hello_frame
+
+from provide.uterm.bridge.contracts import MAX_PROTOCOL_VERSION, MIN_PROTOCOL_VERSION, negotiate_protocol_version
 
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.cf_types import CFWebSocket
@@ -399,29 +395,7 @@ async def _handle_resume(runtime: RuntimeProtocol, ws: CFWebSocket, frame: dict[
         await runtime.broadcast_hijack_state()
 
     # Send updated hello with resumed=True
-    await runtime.send_ws(
-        ws,
-        {
-            "type": "hello",
-            "worker_id": runtime.worker_id,
-            "worker_online": runtime.worker_ws is not None,
-            "can_hijack": effective_role == "admin",
-            "input_mode": runtime.input_mode,
-            "role": effective_role,
-            "hijack_control": "ws",
-            "hijack_step_supported": True,
-            "resume_supported": True,
-            "resume_token": new_token,
-            "resumed": True,
-            "protocol_version": CURRENT_PROTOCOL_VERSION,
-            "protocol": {
-                "selected": PREFERRED_PROTOCOL_VERSION,
-                "server_min": MIN_PROTOCOL_VERSION,
-                "server_max": MAX_PROTOCOL_VERSION,
-            },
-            "ts": time.time(),
-        },
-    )
+    await runtime.send_ws(ws, hello_frame(runtime, effective_role, new_token, resumed=True))
     await runtime.send_hijack_state(ws)  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
     if runtime.last_snapshot is not None:
         await runtime.send_ws(ws, runtime.last_snapshot)

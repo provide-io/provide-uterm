@@ -4,13 +4,14 @@
 #
 """Record what the reference's hosted session runtime reports, state by state.
 
-The TypeScript port has to decide four things about a session's lifecycle, and
+The TypeScript port has to decide five things about a session's lifecycle, and
 every one of them is the reference's decision rather than the port's:
 
 * which names ``lifecycle_state`` may take at all;
 * what a session that has never been started reports;
 * what it reports between being asked to start and being up;
-* what it reports when the connector could not be built.
+* what it reports when the connector could not be built;
+* what it reports once its program or peer has ended, and after a recovery.
 
 Guessing any of them is how ``paused`` — a name that appears nowhere in
 ``bridge/contracts.py`` — ended up in the port's own type. So the answers are
@@ -36,14 +37,23 @@ Regenerate from the repository root::
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import tempfile
 from pathlib import Path
-from typing import Any, get_args
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, get_args
+from unittest.mock import AsyncMock, patch
 
-from provide.uterm.bridge.contracts import SessionLifecycle
+from websockets.exceptions import ConnectionClosedError
+from websockets.frames import Close
+
+from provide.uterm.bridge.contracts import WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON, SessionLifecycle
 from provide.uterm.server.models import RecordingConfig, SessionDefinition
 from provide.uterm.server.runtime import HostedSessionRuntime
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
 
 OUT = Path(__file__).with_name("sessionruntime_golden.json")
 
@@ -90,6 +100,66 @@ def _observed(runtime: HostedSessionRuntime) -> dict[str, Any]:
     return observed
 
 
+class _Upstream:
+    """A connector that is up until the first poll, unless it *stays*."""
+
+    def __init__(self, *, stays: bool) -> None:
+        self._stays = stays
+        self._up = True
+
+    def is_connected(self) -> bool:
+        return self._up
+
+    async def poll_messages(self) -> list[dict[str, Any]]:
+        self._up = self._stays
+        await asyncio.sleep(0)
+        return []
+
+    async def set_mode(self, _mode: str) -> list[dict[str, Any]]:
+        return []
+
+    async def get_snapshot(self) -> dict[str, Any]:
+        return {"type": "snapshot", "screen": ""}
+
+    async def stop(self) -> None:
+        self._up = False
+
+
+@contextlib.asynccontextmanager
+async def _hub(closes: Exception | None = None) -> AsyncIterator[Any]:
+    """The hub's end of a worker's connection: it takes everything, and says nothing or *closes*."""
+    recv = AsyncMock(side_effect=closes) if closes else asyncio.Event().wait
+    yield SimpleNamespace(send=AsyncMock(), recv=recv)
+
+
+async def _over(*, stays: bool, ends: bool, connects: list[Any]) -> tuple[HostedSessionRuntime, list[dict[str, Any]]]:
+    """Run a session until its task ends or it is up, seen at every connection to the hub."""
+    runtime = _runtime("shell")
+    seen = []
+
+    def connect(*_args: Any, **_kwargs: Any) -> Any:
+        seen.append(_observed(runtime))
+        answer = connects.pop(0)
+        if isinstance(answer, ConnectionClosedError):
+            return _hub(answer)
+        if isinstance(answer, Exception):
+            raise answer
+        return _hub()
+
+    with (
+        patch.object(runtime, "_start_connector", AsyncMock(return_value=_Upstream(stays=stays))),
+        patch("websockets.connect", connect),
+    ):
+        await runtime.start()
+        assert runtime._task is not None
+        async with asyncio.timeout(TASK_TIMEOUT_S):
+            while not runtime._task.done() and (connects or runtime.status().lifecycle_state != "running"):
+                await asyncio.sleep(0)
+            if ends:
+                await runtime._task
+    return runtime, seen
+
+
 async def _collect() -> dict[str, Any]:
     supported = _runtime("shell")
     initial = _observed(supported)
@@ -113,6 +183,25 @@ async def _collect() -> dict[str, Any]:
     await asyncio.wait_for(failing._task, TASK_TIMEOUT_S)
     failed = _observed(failing)
 
+    # The program or the peer is gone: the session is over, and what it ran is
+    # not run again. A hub that was away takes its error with it.
+    ended, _ = await _over(stays=False, ends=True, connects=[None])
+    recovered, connections = await _over(stays=True, ends=False, connects=[OSError("the hub is away"), None])
+    up_again = _observed(recovered)
+    await recovered.stop()
+    # One that a later worker of its id replaced does not come back; one that
+    # the hub closed for any other reason does.
+    close = Close(WORKER_REPLACED_CLOSE_CODE, WORKER_REPLACED_REASON)
+    replaced, _ = await _over(
+        stays=True, ends=True, connects=[ConnectionClosedError(close, close, rcvd_then_sent=True)]
+    )
+    close = Close(1011, "")
+    closed, comes_back = await _over(
+        stays=True, ends=False, connects=[ConnectionClosedError(close, close, rcvd_then_sent=True), None]
+    )
+    assert len(comes_back) == 2
+    await closed.stop()
+
     return {
         "generator": "packages/provide-uterm-ts/testdata/gen_sessionruntime_golden.py",
         "lifecycles": list(get_args(SessionLifecycle)),
@@ -121,6 +210,11 @@ async def _collect() -> dict[str, Any]:
         "started_twice": restarted,
         "stopped": stopped,
         "unsupported_connector": failed,
+        "upstream_ended": _observed(ended),
+        "reconnecting": connections[1],
+        "recovered": up_again,
+        "replaced_close_code": WORKER_REPLACED_CLOSE_CODE,
+        "replaced": _observed(replaced),
     }
 
 

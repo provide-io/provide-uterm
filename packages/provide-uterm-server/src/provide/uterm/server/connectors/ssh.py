@@ -242,7 +242,11 @@ class SshSessionConnector(SessionConnector):
             data = await asyncio.wait_for(stdout.read(4096), timeout=0.1)
         except TimeoutError:
             return []
+        except Exception as exc:
+            logger.warning("ssh_connector receive failed: %s", exc)
+            data = b""
         if not data:
+            self._connected = False  # the shell has ended, or the connection is lost
             return []
         payload = data.encode("latin-1", errors="replace") if isinstance(data, str) else data
         self._bytes_received += len(payload)

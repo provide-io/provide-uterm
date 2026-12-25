@@ -31,7 +31,7 @@ def _make_runtime_with_token(token: str | None = None, mode: str = "dev") -> Ses
             sql=SimpleNamespace(exec=sqlite3.connect(":memory:").execute),
             setAlarm=lambda ms: None,
         ),
-        id=SimpleNamespace(name=lambda: "test-worker"),
+        id=SimpleNamespace(name="test-worker"),
         getWebSockets=list,
         acceptWebSocket=lambda ws: None,
     )

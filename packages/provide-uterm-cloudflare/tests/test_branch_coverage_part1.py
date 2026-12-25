@@ -32,7 +32,7 @@ def _make_ctx(worker_id: str = "test-worker") -> SimpleNamespace:
             sql=SimpleNamespace(exec=conn.execute),
             setAlarm=lambda ms: None,
         ),
-        id=SimpleNamespace(name=lambda: worker_id),
+        id=SimpleNamespace(name=worker_id),
         getWebSockets=list,
         acceptWebSocket=lambda ws: None,
     )
@@ -114,8 +114,8 @@ async def test_acquire_renewal_skips_pause() -> None:
         def input_delivery_guard(self):
             return nullcontext()
 
-        async def resolve_principal(self, _request: object) -> tuple[None, None]:
-            return None, None
+        async def browser_subject_for_request(self, _request: object) -> None:
+            return None
 
         async def browser_role_for_request(self, req):
             return "admin"
@@ -335,7 +335,7 @@ def test_lazy_init_worker_id_empty_segment_continues() -> None:
 
 
 # ---------------------------------------------------------------------------
-# do/session_runtime.py  293->exit  — webSocketOpen raw: screen is not a string
+# do/session_runtime.py  293->exit  — join raw: screen is not a string
 # ---------------------------------------------------------------------------
 
 
@@ -356,7 +356,7 @@ async def test_websocket_open_raw_no_send_when_screen_not_str() -> None:
             self.sent.append(data)
 
     ws = _RawWs()
-    await rt.webSocketOpen(ws)
+    await rt.join(ws, "raw", "admin")
 
     # raw sockets don't get hello, and screen was None so no screen send either
     assert ws.sent == []
@@ -382,7 +382,7 @@ async def test_websocket_error_browser_no_kv_update() -> None:
     rt.browser_sockets[rt.ws_key(ws)] = ws
 
     mock_kv = AsyncMock()
-    with patch("provide.uterm.cloudflare.do.session_runtime.lifecycle.update_kv_session", mock_kv):
+    with patch("provide.uterm.cloudflare.do.session_runtime.io.update_kv_session", mock_kv):
         await rt.webSocketError(ws, RuntimeError("test error"))
 
     # KV update should NOT be called for browser sockets
