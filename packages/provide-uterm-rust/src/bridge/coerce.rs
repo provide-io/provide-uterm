@@ -12,7 +12,7 @@ use serde_json::{json, Map, Value};
 /// truncate, and strings may carry whitespace, a sign, digit separators and
 /// any Unicode decimal digits. A missing, unusable or too small value gives
 /// `default`. Values past `i64` saturate.
-pub(super) fn safe_int(value: Option<&Value>, default: i64, min: Option<i64>) -> i64 {
+pub(crate) fn safe_int(value: Option<&Value>, default: i64, min: Option<i64>) -> i64 {
     let parsed = match value {
         Some(Value::Bool(flag)) => Some(i64::from(*flag)),
         Some(Value::Number(number)) => number.as_i64().or_else(|| truncate(number.as_f64()?)),
