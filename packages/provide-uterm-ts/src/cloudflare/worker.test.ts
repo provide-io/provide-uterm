@@ -138,7 +138,7 @@ describe("a route of the shared contract", () => {
     expect((await edge.ask("/api/sessions", read)).status).toBe(200);
   });
 
-  it("tells the guest of a session how it is, and nothing else", async () => {
+  it("tells the guest of a session how it is and what it shows, and nothing else", async () => {
     const edge = new Edge();
     edge.kv.entries.set(
       "session:s1",
@@ -161,9 +161,11 @@ describe("a route of the shared contract", () => {
       expect((await edge.ask("/api/sessions/s1", link("drive", method))).status).toBe(401);
     }
     expect(edge.asked).toEqual([]);
-    expect((await edge.ask("/api/sessions/s1", link("look"))).status).toBe(200);
-    expect((await edge.ask("/api/sessions/s1", link("drive"))).status).toBe(200);
-    expect(edge.asked).toHaveLength(2);
+    for (const path of ["/api/sessions/s1", "/api/sessions/s1/snapshot"]) {
+      expect((await edge.ask(path, link("look"))).status).toBe(200);
+      expect((await edge.ask(path, link("drive"))).status).toBe(200);
+    }
+    expect(edge.asked).toHaveLength(4);
   });
 
   it("reads the registry only for a guest who shows a cookie of the session", async () => {

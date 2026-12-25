@@ -37,8 +37,8 @@ const SERVICE_NAME = "provide-uterm-cloudflare";
 /** The sockets that a worker's token opens, and no caller's. */
 const WORKER_SOCKET = /^\/(?:ws\/worker|ws\/raw|tunnel)\//;
 
-/** What the guest of a session may ask of the shared contract without signing in. */
-const GUEST_CAPABILITY = "sessions.get";
+/** What the guest of a session may ask of the shared contract without signing in, which is what its page does. */
+const GUEST_CAPABILITIES: ReadonlySet<string> = new Set(["sessions.get", "sessions.snapshot"]);
 
 /** What a deployment here does not do, and says so. */
 const UNSUPPORTED = {
@@ -130,7 +130,7 @@ async function apiRoute(request: Request, env: WorkerEnv, config: CloudflareConf
   }
 
   const { capability, params, scope } = found;
-  if (capability === GUEST_CAPABILITY && (await guestOf(request, env, config, params.session_id as string))) {
+  if (GUEST_CAPABILITIES.has(capability) && (await guestOf(request, env, config, params.session_id as string))) {
     return await askSession(request, env, params.session_id as string);
   }
   const { principal, refusal } = await requirePrincipal(request, config.jwt);
