@@ -309,6 +309,152 @@
       ]
     }
   ],
+  "mode_changes": [
+    {
+      "before": "hijack",
+      "body": {
+        "input_mode": "open"
+      },
+      "hijacked": true,
+      "hub": "open",
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "session": "open",
+      "still_hijacked": false
+    },
+    {
+      "before": "hijack",
+      "body": {
+        "input_mode": "open"
+      },
+      "hijacked": false,
+      "hub": "open",
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "session": "open",
+      "still_hijacked": false
+    },
+    {
+      "before": "open",
+      "body": {
+        "input_mode": "hijack"
+      },
+      "hijacked": true,
+      "hub": "hijack",
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "session": "hijack",
+      "still_hijacked": true
+    },
+    {
+      "before": "open",
+      "body": {
+        "input_mode": "hijack"
+      },
+      "hijacked": false,
+      "hub": "hijack",
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "session": "hijack",
+      "still_hijacked": false
+    },
+    {
+      "before": "hijack",
+      "body": {
+        "input_mode": "hijack"
+      },
+      "hijacked": true,
+      "hub": "hijack",
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "session": "hijack",
+      "still_hijacked": true
+    },
+    {
+      "before": "hijack",
+      "body": {
+        "input_mode": "hijack"
+      },
+      "hijacked": false,
+      "hub": "hijack",
+      "method": "PATCH",
+      "path": "/api/sessions/s1",
+      "session": "hijack",
+      "still_hijacked": false
+    },
+    {
+      "before": "hijack",
+      "body": {
+        "input_mode": "open"
+      },
+      "hijacked": true,
+      "hub": "open",
+      "method": "POST",
+      "path": "/api/sessions/s1/mode",
+      "session": "open",
+      "still_hijacked": false
+    },
+    {
+      "before": "hijack",
+      "body": {
+        "input_mode": "open"
+      },
+      "hijacked": false,
+      "hub": "open",
+      "method": "POST",
+      "path": "/api/sessions/s1/mode",
+      "session": "open",
+      "still_hijacked": false
+    },
+    {
+      "before": "open",
+      "body": {
+        "input_mode": "hijack"
+      },
+      "hijacked": true,
+      "hub": "hijack",
+      "method": "POST",
+      "path": "/api/sessions/s1/mode",
+      "session": "hijack",
+      "still_hijacked": true
+    },
+    {
+      "before": "open",
+      "body": {
+        "input_mode": "hijack"
+      },
+      "hijacked": false,
+      "hub": "hijack",
+      "method": "POST",
+      "path": "/api/sessions/s1/mode",
+      "session": "hijack",
+      "still_hijacked": false
+    },
+    {
+      "before": "hijack",
+      "body": {
+        "input_mode": "hijack"
+      },
+      "hijacked": true,
+      "hub": "hijack",
+      "method": "POST",
+      "path": "/api/sessions/s1/mode",
+      "session": "hijack",
+      "still_hijacked": true
+    },
+    {
+      "before": "hijack",
+      "body": {
+        "input_mode": "hijack"
+      },
+      "hijacked": false,
+      "hub": "hijack",
+      "method": "POST",
+      "path": "/api/sessions/s1/mode",
+      "session": "hijack",
+      "still_hijacked": false
+    }
+  ],
   "quick_connect": [
     {
       "connector_config": {

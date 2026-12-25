@@ -518,6 +518,7 @@ def _mode_case(client: Any, method: str, path: str, before: Any, mode: str, *, h
 
 def _mode_cases(client: Any) -> list[dict[str, Any]]:
     with client:
+        assert client.post("/api/sessions", json={"session_id": "s1"}, headers=ADMIN).status_code == 200
         return [
             _mode_case(client, method, path, before, mode, hijacked=hijacked)
             for method, path in (("PATCH", "/api/sessions/s1"), ("POST", "/api/sessions/s1/mode"))
