@@ -71,6 +71,13 @@ class TestResumeTokenCRUD:
     def test_revoke_nonexistent_is_noop(self, store: SqliteStateStore) -> None:
         store.revoke_resume_token("nonexistent")  # should not raise
 
+    def test_cleanup_expired(self, store: SqliteStateStore) -> None:
+        store.create_resume_token("tok2", "w2", "viewer", 60)
+        store.create_resume_token("tok1", "w1", "admin", -1)
+        store.cleanup_expired_tokens()
+        assert store.get_resume_token("tok1") is None
+        assert store.get_resume_token("tok2") is not None
+
     def test_multiple_tokens_same_worker(self, store: SqliteStateStore) -> None:
         store.create_resume_token("tok1", "w1", "admin", 60)
         store.create_resume_token("tok2", "w1", "viewer", 60)
