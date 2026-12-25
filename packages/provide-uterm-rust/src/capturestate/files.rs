@@ -113,14 +113,30 @@ fn create_private(path: &Path) -> io::Result<File> {
     options.open(path)
 }
 
+#[cfg(unix)]
 fn set_mode(path: &Path, mode: u32) -> io::Result<()> {
+    fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(mode))
+}
+
+/// There are no modes to set here.
+#[cfg(not(unix))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the signature is the one of `chmod`, which can fail"
+)]
+fn set_mode(_path: &Path, _mode: u32) -> io::Result<()> {
+    Ok(())
+}
+
+/// Makes a directory that is its owner's from the start.
+fn create_private_directory(path: &Path) -> io::Result<()> {
     #[cfg(unix)]
-    return fs::set_permissions(path, std::os::unix::fs::PermissionsExt::from_mode(mode));
-    #[cfg(not(unix))]
     {
-        let _ = (path, mode);
-        Ok(())
+        use std::os::unix::fs::DirBuilderExt as _;
+        fs::DirBuilder::new().mode(0o700).create(path)
     }
+    #[cfg(not(unix))]
+    fs::create_dir(path)
 }
 
 impl Disk {
@@ -207,10 +223,7 @@ impl Disk {
     /// Makes the directory with mode 0700, or refuses the one there. Its
     /// parent must exist.
     pub(super) fn make_directory(&self, directory: &Path) -> Result<(), WriteError> {
-        let mut builder = fs::DirBuilder::new();
-        #[cfg(unix)]
-        std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-        match builder.create(directory) {
+        match create_private_directory(directory) {
             // The umask may have taken bits away. If this fails, the check
             // refuses the mode left.
             Ok(()) => drop(set_mode(directory, 0o700)),

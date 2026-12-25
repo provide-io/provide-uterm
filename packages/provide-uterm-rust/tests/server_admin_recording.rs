@@ -178,18 +178,16 @@ async fn nothing_outside_the_recordings_is_served() {
     let inside = tempfile::tempdir().unwrap();
     let secret = outside.path().join("secret.jsonl");
     fs::write(&secret, "secret").unwrap();
-    let mut paths = vec![
-        secret.clone(),
+    let link = inside.path().join("link.jsonl");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&secret, &link).unwrap();
+    let paths = [
+        secret,
         inside.path().join("missing.jsonl"),
         inside.path().join("../"),
         inside.path().to_owned(),
+        link,
     ];
-    #[cfg(unix)]
-    {
-        let link = inside.path().join("link.jsonl");
-        std::os::unix::fs::symlink(&secret, &link).unwrap();
-        paths.push(link);
-    }
     let download = "/api/sessions/demo/recording/download";
     for path in paths {
         let says = Arc::new(Says(Some(path.clone())));

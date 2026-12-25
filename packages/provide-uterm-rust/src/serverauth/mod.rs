@@ -65,8 +65,10 @@ pub(crate) use factory::{
 };
 pub use jwt::{JwtError, JwtOptions, JwtVerifier, MAX_TOKEN_BYTES, MIN_HMAC_KEY_BYTES};
 pub use local::LocalIdentityProvider;
+pub(crate) use outbound::HttpClient;
+#[cfg(unix)]
+pub(crate) use outbound::Reply;
 pub use outbound::WebhookError;
-pub(crate) use outbound::{HttpClient, Reply};
 pub use principal::{
     anonymous, AuditEvent, AuditHook, AuthError, IdentityProvider, Principal, ANONYMOUS,
 };

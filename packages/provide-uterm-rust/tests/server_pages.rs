@@ -371,14 +371,17 @@ async fn no_path_leads_out_of_the_frontend() {
         ("secret.txt", "SECRET"),
     ]);
     let ui = root.path().join("ui");
-    let link = |target: &Path, name: &str| {
-        std::os::unix::fs::symlink(target, ui.join(name)).unwrap();
-    };
-    link(&root.path().join("secret.txt"), "leak.txt");
-    link(root.path(), "up");
-    link(&ui.join("a.js"), "inside.js");
-    link(Path::new("missing"), "dangling.js");
-    link(Path::new("loop.js"), "loop.js");
+    #[cfg(unix)]
+    {
+        let link = |target: &Path, name: &str| {
+            std::os::unix::fs::symlink(target, ui.join(name)).unwrap();
+        };
+        link(&root.path().join("secret.txt"), "leak.txt");
+        link(root.path(), "up");
+        link(&ui.join("a.js"), "inside.js");
+        link(Path::new("missing"), "dangling.js");
+        link(Path::new("loop.js"), "loop.js");
+    }
     let absolute = root.path().join("secret.txt").display().to_string();
     let server = TestServer::start_with(config(), |builder| builder.frontend_dir(ui.clone())).await;
     let encoded = absolute.replace('/', "%2F");
@@ -427,7 +430,13 @@ async fn no_path_leads_out_of_the_frontend() {
         );
     }
     // A link within it is fine.
-    for path in ["a.js", "dir/b.js", "inside.js"] {
+    let served = [
+        "a.js",
+        "dir/b.js",
+        #[cfg(unix)]
+        "inside.js",
+    ];
+    for path in served {
         assert_eq!(
             server.get(&format!("/_terminal/{path}"), "").await.status,
             200
@@ -437,6 +446,7 @@ async fn no_path_leads_out_of_the_frontend() {
 }
 
 /// A pipe would make the reader wait for a writer that never comes.
+#[cfg(unix)]
 #[tokio::test]
 async fn only_regular_files_are_served() {
     let root = frontend(&[("a.js", "a")]);

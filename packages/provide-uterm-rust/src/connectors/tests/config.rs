@@ -162,6 +162,7 @@ fn known_hosts_are_used_whatever_else_is_said() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn arguments_are_a_list_or_one_string() {
     let value = config(&json!({"list": ["a", "b"], "one": "solo", "empty": "", "none": null}));

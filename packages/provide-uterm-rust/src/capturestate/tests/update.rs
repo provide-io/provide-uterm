@@ -7,7 +7,8 @@ use std::fs;
 use std::io;
 
 use super::super::*;
-use super::{fixture, ids, read_json, SID};
+use super::fixture::{fixture, ids, read_json};
+use super::SID;
 use crate::serverconfig::Visibility;
 
 fn owner(name: &str) -> PreviousChanges {

@@ -8,7 +8,8 @@ use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use serde_json::json;
 
 use super::super::*;
-use super::{definition, fixture, ids, read_json, screen, valid, NOW, SID};
+use super::fixture::{fixture, ids, read_json, NOW};
+use super::{definition, screen, valid, SID};
 
 const DAY: f64 = 86_400.0;
 

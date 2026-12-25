@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use proptest::prelude::*;
@@ -130,6 +130,7 @@ fn a_log_cut_short_is_written_on_and_still_found_out() {
 #[test]
 fn only_the_owner_may_read_the_log_and_its_folder_is_left_alone() {
     use std::os::unix::fs::PermissionsExt as _;
+    use std::path::Path;
     let mode = |path: &Path| path.metadata().unwrap().permissions().mode() & 0o777;
     let open = |path: &Path, mode| {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();

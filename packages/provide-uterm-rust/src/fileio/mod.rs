@@ -102,6 +102,10 @@ fn chmod_file(file: &File, mode: u32) -> io::Result<()> {
 }
 
 #[cfg(not(unix))]
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the signature is the one of `fchmod`, which can fail"
+)]
 fn chmod_file(_file: &File, _mode: u32) -> io::Result<()> {
     Ok(())
 }

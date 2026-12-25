@@ -11,7 +11,6 @@
 mod hosted_kit;
 
 use std::io::Write;
-use std::process::Stdio;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -20,7 +19,6 @@ use provide_uterm::cli::{run, wait_ready, Console, HostedServer};
 use provide_uterm::controlplane::{bootstrap, Backend, Config, ResumeTokenRecord};
 use provide_uterm::server::SessionRegistry as _;
 use serde_json::Value;
-use tokio::io::AsyncReadExt as _;
 use tokio_util::sync::CancellationToken;
 
 #[derive(Clone, Default)]
@@ -56,7 +54,9 @@ async fn get(url: &str, path: &str) -> (u16, Value) {
 #[cfg(unix)]
 #[tokio::test]
 async fn the_command_serves_until_it_is_told_to_stop() {
-    use tokio::io::{AsyncBufReadExt as _, BufReader};
+    use std::process::Stdio;
+
+    use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, BufReader};
 
     let home = Home::new();
     let config = home.config(&format!("[auth]\nmode = \"dev_token\"\n{NO_SESSIONS}"));
@@ -64,6 +64,10 @@ async fn the_command_serves_until_it_is_told_to_stop() {
     let mut child = tokio::process::Command::new(env!("CARGO_BIN_EXE_uterm"))
         .args(["server", "--port", "0", "--config"])
         .arg(&config)
+        .current_dir(home.path())
+        .env("HOME", home.path())
+        .env("XDG_CACHE_HOME", home.path())
+        .env("XDG_CONFIG_HOME", home.path())
         .env("UTERM_DEV_TOKEN_PATH", &token)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

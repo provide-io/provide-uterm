@@ -57,6 +57,7 @@ pub use peer::EgressBlocked;
 pub use ptytransport::PtyTransport;
 pub use registry::{build, register, registered_types, Factory};
 
+#[cfg(unix)]
 const LOGGER: &str = "uterm.connectors";
 
 /// The most output chunks a connector holds for [`Connector::events`].

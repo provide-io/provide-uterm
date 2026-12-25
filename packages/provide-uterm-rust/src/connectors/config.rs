@@ -108,6 +108,7 @@ impl<'a> Config<'a> {
     }
 
     /// An argv: a list of strings, or one string that is all of it.
+    #[cfg(unix)]
     pub(super) fn argv(&self, key: &str) -> Result<Vec<String>> {
         let not_argv = || {
             invalid(format!(

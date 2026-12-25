@@ -165,6 +165,7 @@ impl CaptureKeeper {
 
     /// Waits for the save in progress.
     #[cfg(test)]
+    #[cfg(unix)]
     pub(super) async fn written(&self) {
         let writing = lock(&self.state).writing.take();
         if let Some(writing) = writing {

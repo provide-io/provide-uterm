@@ -3,8 +3,6 @@
 
 //! Port of `fileio_test.go`.
 
-use std::io::Write as _;
-
 use tempfile::TempDir;
 
 use super::*;
@@ -15,6 +13,7 @@ fn temp() -> TempDir {
 
 #[cfg(unix)]
 mod sink {
+    use std::io::Write as _;
     use std::os::unix::fs::{symlink, OpenOptionsExt, PermissionsExt};
     use std::process::Command;
 

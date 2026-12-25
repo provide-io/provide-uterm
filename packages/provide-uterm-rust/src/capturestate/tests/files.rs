@@ -13,7 +13,8 @@ use serde_json::json;
 
 use super::super::files::{errno_name, Disk};
 use super::super::*;
-use super::{definition, fixture, screen, valid, valid_json, Fixture, SID};
+use super::fixture::{fixture, Fixture};
+use super::{definition, screen, valid, valid_json, SID};
 use crate::serverconfig::SessionPersistenceConfig;
 
 fn chmod(path: &Path, mode: u32) {

@@ -5,7 +5,9 @@
 //! Go: `routes_previous_sessions_test.go`, `routes_previous_sessions_patch_test.go`,
 //! `routes_previous_sessions_update_auth_test.go`.
 
+// Reason: ended sessions are kept in files only their owner may read.
 #![cfg(test)]
+#![cfg(unix)]
 
 mod server_sessions_support;
 mod server_support;
