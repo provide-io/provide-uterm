@@ -12,7 +12,9 @@ use serde_json::{json, Value};
 
 use super::super::webhook_idp::principal_from_answer;
 use super::super::*;
-use super::{clock, loopback, names, nowhere, plain, recorder, serve, signed, KEY, NOW};
+use super::{
+    clock, loopback, names, nowhere, plain, recorder, serve, signed, signed_at, KEY, NOW, NOW_S,
+};
 use crate::serverconfig::{IdpFailure, Secret, UtermServerConfig};
 
 fn options(url: &str) -> WebhookIdpOptions {
@@ -51,6 +53,22 @@ async fn a_signed_answer_names_the_principal() {
     assert_eq!(principal.claims["team"], json!("x"));
     // The same answer again is a replay.
     assert_eq!(ask(&idp).await, None);
+}
+
+/// Signed ahead of this clock, an answer verifies for longer than the maximum
+/// age, and so it has to be remembered for longer.
+#[tokio::test]
+async fn an_answer_is_a_replay_for_as_long_as_it_verifies() {
+    for ahead in [-300, 0, 200, 300] {
+        let url = serve(move |_, _| signed_at(NOW_S + ahead, 200, &user().to_string())).await;
+        let clock = clock();
+        let idp = WebhookIdentityProvider::new(options(&url), loopback(), clock.clone(), None);
+        assert!(ask(&idp).await.is_some(), "{ahead}");
+        for later in (20..=620).step_by(20) {
+            clock.set_wall(NOW + f64::from(later));
+            assert_eq!(ask(&idp).await, None, "{ahead} after {later}");
+        }
+    }
 }
 
 #[tokio::test]
