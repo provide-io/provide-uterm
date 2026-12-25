@@ -9,5 +9,6 @@
  * Port of the Python module `provide.uterm.server.egress`.
  */
 
+export * from "./dial.ts";
 export * from "./egress.ts";
 export * from "./webhook-url.ts";
