@@ -287,14 +287,13 @@ func (p *PamIntegration) createRelayTunnel(ctx context.Context, sessionID, displ
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+*p.cfg.RelayToken)
-	resp, err := p.client.Do(req)
+	answer, err := p.client.Exchange(req)
 	if err != nil {
 		p.logger.Warn("create_relay_tunnel_failed", "url", egress.DisplayURL(url), "error", egress.ErrorText(err))
 		return "", "", err
 	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode >= http.StatusBadRequest {
-		err := fmt.Errorf("relay tunnel provisioning returned status %d", resp.StatusCode)
+	if answer.Status >= http.StatusBadRequest {
+		err := fmt.Errorf("relay tunnel provisioning returned status %d", answer.Status)
 		p.logger.Warn("create_relay_tunnel_failed", "url", egress.DisplayURL(url), "error", egress.ErrorText(err))
 		return "", "", err
 	}
@@ -302,7 +301,7 @@ func (p *PamIntegration) createRelayTunnel(ctx context.Context, sessionID, displ
 		WorkerToken string `json:"worker_token"`
 		WSEndpoint  string `json:"ws_endpoint"`
 	}
-	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
+	if err := json.Unmarshal(answer.Body, &parsed); err != nil {
 		p.logger.Warn("create_relay_tunnel_failed", "url", egress.DisplayURL(url), "error", egress.ErrorText(err))
 		return "", "", err
 	}

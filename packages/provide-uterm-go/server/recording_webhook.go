@@ -9,7 +9,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -153,17 +152,9 @@ func (s *WebhookRecordingStore) get(sessionID, action string, params url.Values)
 		return nil
 	}
 	s.authorize(req)
-	resp, err := s.client.Do(req)
-	if err != nil {
+	answer, err := s.client.Exchange(req)
+	if err != nil || answer.Status != http.StatusOK {
 		return nil
 	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return nil
-	}
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil
-	}
-	return raw
+	return answer.Body
 }

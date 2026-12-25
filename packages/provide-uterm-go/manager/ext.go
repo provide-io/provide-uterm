@@ -99,16 +99,16 @@ func (g *WebhookAgentSpawnPolicyGate) InterceptSpawn(ctx context.Context, agentI
 		mac.Write(body)
 		req.Header.Set("X-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 	}
-	status, answer, err := g.client.Exchange(req)
+	answer, err := g.client.Exchange(req)
 	if err != nil {
 		g.failed(err)
 		return false
 	}
-	if status != http.StatusOK {
+	if answer.Status != http.StatusOK {
 		return false
 	}
 	var decoded map[string]any
-	if err := json.Unmarshal(answer, &decoded); err != nil {
+	if err := json.Unmarshal(answer.Body, &decoded); err != nil {
 		g.failed(err)
 		return false
 	}

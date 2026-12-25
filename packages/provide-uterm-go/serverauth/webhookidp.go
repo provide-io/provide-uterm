@@ -12,7 +12,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -171,22 +170,14 @@ func (w *WebhookIdentityProvider) post(ctx context.Context, body []byte, headers
 	for k, v := range headers {
 		httpReq.Header.Set(k, v)
 	}
-	resp, err := w.client.Do(httpReq)
+	answer, err := w.client.Exchange(httpReq)
 	if err != nil {
 		return nil, nil, err
 	}
-	defer func() { _ = resp.Body.Close() }()
-	content, err := io.ReadAll(io.LimitReader(resp.Body, egress.MaxAnswerBytes+1))
-	if err != nil {
-		return nil, nil, err
+	if answer.Status/100 != 2 { // a redirect too: nobody has checked where it leads
+		return nil, nil, fmt.Errorf("webhook IdP returned status %d", answer.Status)
 	}
-	if len(content) > egress.MaxAnswerBytes {
-		return nil, nil, fmt.Errorf("the response is longer than %d bytes", egress.MaxAnswerBytes)
-	}
-	if resp.StatusCode/100 != 2 { // a redirect too: nobody has checked where it leads
-		return nil, nil, fmt.Errorf("webhook IdP returned status %d", resp.StatusCode)
-	}
-	return content, resp.Header, nil
+	return answer.Body, answer.Header, nil
 }
 
 // verifyResponse ports the response-signature, replay, and nonce-binding checks,

@@ -9,16 +9,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
 	"strconv"
 	"time"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
-
-// maxWebhookAnswer bounds how much of an answer is read.
-const maxWebhookAnswer = 1 << 20
 
 // SignedWebhook is an operator's endpoint that decides something for the server.
 // With a Secret, what it is asked is signed, and so must its answers be: without
@@ -92,13 +88,11 @@ func (w *SignedWebhook) PostOnce(ctx context.Context, body []byte, nonce string)
 	if nonce != "" {
 		req.Header.Set("X-Uterm-Nonce", nonce)
 	}
-	resp, err := w.client.Do(req)
+	answer, err := w.client.Exchange(req)
 	if err != nil {
 		return WebhookAnswer{}, err
 	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxWebhookAnswer))
-	return WebhookAnswer{Status: resp.StatusCode, Signed: w.verifies(raw, resp.Header), Body: raw}, err
+	return WebhookAnswer{Status: answer.Status, Signed: w.verifies(answer.Body, answer.Header), Body: answer.Body}, nil
 }
 
 // Ask posts body and decodes the answer into into. It reports false, which every

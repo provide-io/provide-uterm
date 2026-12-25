@@ -136,15 +136,15 @@ func (s *keySet) fetch(ctx context.Context) (map[string]any, error) {
 	if err != nil {
 		return nil, errors.New(egress.ErrorText(err)) // the set's URL may hold a password
 	}
-	status, body, err := s.client.Exchange(req)
+	answer, err := s.client.Exchange(req)
 	if err != nil {
 		return nil, errors.New(egress.ErrorText(err))
 	}
-	if status != http.StatusOK {
-		return nil, fmt.Errorf("JWKS fetch failed: status %d", status)
+	if answer.Status != http.StatusOK {
+		return nil, fmt.Errorf("JWKS fetch failed: status %d", answer.Status)
 	}
 	var set jwkSet
-	if err := json.Unmarshal(body, &set); err != nil {
+	if err := json.Unmarshal(answer.Body, &set); err != nil {
 		return nil, err
 	}
 	out := map[string]any{}

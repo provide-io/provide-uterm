@@ -97,31 +97,38 @@ func (c *WebhookClient) Do(req *http.Request) (*http.Response, error) {
 // MaxAnswerBytes is the longest answer that [WebhookClient.Exchange] reads.
 const MaxAnswerBytes = 1 << 20
 
-// Exchange sends req as Do does and returns the status and all of the answer.
+// Answer is all that a webhook answered.
+type Answer struct {
+	Status int
+	Header http.Header
+	Body   []byte
+}
+
+// Exchange sends req as Do does and returns all of the answer.
 // The timeout covers all of it, from the name lookup to the last byte. An answer
 // longer than [MaxAnswerBytes] is an error, and so is a compressed one, which
 // could be short and still fill the memory. Port of _http.send_checked.
-func (c *WebhookClient) Exchange(req *http.Request) (status int, body []byte, err error) {
+func (c *WebhookClient) Exchange(req *http.Request) (Answer, error) {
 	ctx, cancel := context.WithTimeout(req.Context(), c.timeout)
 	defer cancel()
 	req = req.Clone(ctx)
 	req.Header.Set("Accept-Encoding", "identity")
 	resp, err := c.Do(req)
 	if err != nil {
-		return 0, nil, err
+		return Answer{}, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if encoding := resp.Header.Get("Content-Encoding"); encoding != "" && encoding != "identity" {
-		return 0, nil, errors.New("the answer is compressed, which was not asked for")
+		return Answer{}, errors.New("the answer is compressed, which was not asked for")
 	}
-	body, err = io.ReadAll(io.LimitReader(resp.Body, MaxAnswerBytes+1))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxAnswerBytes+1))
 	if err != nil {
-		return 0, nil, err
+		return Answer{}, err
 	}
 	if len(body) > MaxAnswerBytes {
-		return 0, nil, fmt.Errorf("the answer is longer than %d bytes", MaxAnswerBytes)
+		return Answer{}, fmt.Errorf("the answer is longer than %d bytes", MaxAnswerBytes)
 	}
-	return resp.StatusCode, body, nil
+	return Answer{Status: resp.StatusCode, Header: resp.Header, Body: body}, nil
 }
 
 // DialFirst connects to the first of the checked addresses that answers, on the
