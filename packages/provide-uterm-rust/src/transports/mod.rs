@@ -16,11 +16,13 @@
 //! Cancellation is by dropping the future; a dropped `receive` never loses
 //! bytes already taken off the connection.
 
+mod chaos;
 mod close;
 mod error;
 mod known_hosts;
 mod net;
 mod options;
+mod reconnect;
 mod ssh;
 mod stream;
 mod telnet;
@@ -34,6 +36,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
 
+pub use chaos::{ChaosConfig, ChaosTransport};
 pub use close::{
     close_from_io_error, close_from_ws_frames, CloseInitiator, TransportClose,
     TransportClosedError, WsCloseFrame,
@@ -44,6 +47,10 @@ pub use options::{
     ConnectOptions, SshKeyAuth, SshOptions, TextEncoding, WsOptions, DEFAULT_COLS,
     DEFAULT_CONNECT_TIMEOUT, DEFAULT_MAX_MESSAGE_BYTES, DEFAULT_ROWS, DEFAULT_TERM,
     DEFAULT_WRITE_TIMEOUT, MAX_MESSAGE_BYTES_LIMIT, MAX_TIMEOUT,
+};
+pub use reconnect::{
+    ReconnectHook, ReconnectPolicy, ReconnectingOptions, ReconnectingTransport, RetryableFn,
+    SleepFn, TransportFactory, MAX_RETRIES_LIMIT,
 };
 pub use ssh::SshTransport;
 pub use stream::{TextSink, TextSource, WebSocketStreamReader, WebSocketStreamWriter};
