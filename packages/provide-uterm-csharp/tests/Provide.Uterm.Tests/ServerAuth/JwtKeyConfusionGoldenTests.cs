@@ -97,7 +97,7 @@ public sealed class JwtKeyConfusionGoldenTests : IDisposable
     {
         var section = Golden.GetProperty("jwt_key_confusion");
         var wrong = new List<string>();
-        foreach (var row in Cases(section, 288))
+        foreach (var row in Cases(section, 576))
         {
             var auth = Auth(row);
             auth.JwtPublicKeyPem = section.GetProperty("keys").GetProperty(row.GetProperty("key").GetString()!).GetString();
@@ -141,6 +141,33 @@ public sealed class JwtKeyConfusionGoldenTests : IDisposable
         {
             Mode = "jwt", JwtJwksUrl = "https://idp.invalid/jwks", JwtAlgorithms = ["RS256"],
         }));
+    }
+
+    /// <summary>
+    /// DER is read as DER: what only resembles a key is a secret, and a key is one
+    /// however its base64 is written.
+    /// </summary>
+    [Theory]
+    [InlineData("30 06 02 01 11 02 01 03", true)] // PKCS#1: modulus and exponent
+    [InlineData("30 81 06 02 01 11 02 01 03", true)] // with a length in the long form
+    [InlineData("30 0a 30 04 06 02 2a 03 03 02 00 01", true)] // SubjectPublicKeyInfo
+    [InlineData("30 0c 30 00 30 04 06 02 2a 03 03 02 00 01", true)] // a certificate
+    [InlineData("30 08 30 02 05 00 03 02 00 01", false)] // no algorithm
+    [InlineData("30 0a 30 04 06 02 2a 03 03 02 00 01 00", false)] // more follows
+    [InlineData("30 0a 30 04 06 02 2a 03 04 02 00 01", false)] // no bit string
+    [InlineData("30 06 02 01 11 02 02 03", false)] // cut short
+    [InlineData("30 ff 02 01 11 02 01 03", false)] // a length nothing could have
+    [InlineData("31 06 02 01 11 02 01 03", false)] // no sequence
+    [InlineData("30", false)]
+    [InlineData("30 03 02 01 11", false)]
+    [InlineData("", false)]
+    public void A_key_without_its_PEM_header_is_a_public_key(string der, bool isKey)
+    {
+        var text = Convert.ToBase64String(Convert.FromHexString(der.Replace(" ", "", StringComparison.Ordinal)));
+        string[] spellings = [text, text.TrimEnd('='), text.Replace('+', '-').Replace('/', '_'), $" {text[..(text.Length / 2)]}\r\n\t{text[(text.Length / 2)..]}\n"];
+        Assert.All(spellings, spelling => Assert.Equal(isKey, PublicKeyText.IsKey(spelling)));
+        Assert.False(PublicKeyText.IsKey(text + "!"));
+        Assert.False(PublicKeyText.IsKey(text.TrimEnd('=') + new string('A', (5 - (text.TrimEnd('=').Length % 4)) % 4)));
     }
 
     private static readonly ECDsa EcKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);

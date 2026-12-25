@@ -169,7 +169,7 @@ internal static class Jwks
                     Base64UrlEncoder.DecodeBytes(k.X), Base64UrlEncoder.DecodeBytes(k.Y));
             case "oct" when !string.IsNullOrEmpty(k.K):
                 var secret = Base64UrlEncoder.DecodeBytes(k.K);
-                return JwtKeys.IsPublicKeyText(Encoding.Latin1.GetString(secret)) ? null : JwtKeys.FromSecret(secret);
+                return PublicKeyText.IsKey(Encoding.Latin1.GetString(secret)) ? null : JwtKeys.FromSecret(secret);
             default:
                 return null;
         }
