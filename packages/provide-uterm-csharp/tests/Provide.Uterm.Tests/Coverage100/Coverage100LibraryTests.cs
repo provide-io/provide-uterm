@@ -153,7 +153,7 @@ public sealed class Coverage100LibraryTests
     }
 
     [Fact]
-    public void Presence_update_coerces_unknown_ints_to_zero_and_copies_read_only_dictionaries()
+    public void Presence_update_stores_values_as_sent_and_copies_dictionaries()
     {
         var store = new PresenceStore();
         store.Add("u1", "U", "#fff", "viewer", "UU");
@@ -164,7 +164,7 @@ public sealed class Coverage100LibraryTests
             ["selection"] = sel,
         });
         Assert.True(ok);
-        Assert.Equal(0, user!.ScrollLine);
+        Assert.Equal("not-a-number", user!.ScrollLine);
         Assert.Equal(1, user.Selection!["a"]);
     }
 }

@@ -555,7 +555,6 @@
       "subject": "sre:alice"
     }
   ],
-  "python_boolean_version": true,
   "secret": "s3cret-shared-with-the-gateway",
   "signed": [
     {
@@ -1420,5 +1419,229 @@
       "subject": "sre:team:alice"
     }
   ],
-  "unsorted_claims_signature": "c5050ef7edc928d8d7a51fe103ed9bbdd54c0092f93755cfe564502f1e8dda5e"
+  "unsorted_claims_signature": "c5050ef7edc928d8d7a51fe103ed9bbdd54c0092f93755cfe564502f1e8dda5e",
+  "wire": [
+    {
+      "accepted": true,
+      "accepted_unsigned": true,
+      "raw": "{\"type\": \"identity\", \"version\": 1, \"subject\": \"x\", \"claims\": {}, \"signature\": \"67d99e5012c920ed7b42759706e60f31b40b1a24cd6c07ad063200b9c6a79847\"}",
+      "signed_version": "1"
+    },
+    {
+      "accepted": false,
+      "accepted_unsigned": true,
+      "raw": "{\"type\": \"identity\", \"version\": 1, \"subject\": \"x\", \"claims\": {}, \"signature\": \"1a64a34f5f0d6d13d3ecfe8071891ca2890c3ef392914adffc7f29e41f2d9b67\"}",
+      "signed_version": "1.0"
+    },
+    {
+      "accepted": false,
+      "accepted_unsigned": true,
+      "raw": "{\"type\": \"identity\", \"version\": 1, \"subject\": \"x\", \"claims\": {}, \"signature\": \"289ea2fb1f2761a0cbbc32cf2aee23010730521638aa22ee05e03c67c7857923\"}",
+      "signed_version": "True"
+    },
+    {
+      "accepted": false,
+      "accepted_unsigned": true,
+      "raw": "{\"type\": \"identity\", \"version\": 1.0, \"subject\": \"x\", \"claims\": {}, \"signature\": \"67d99e5012c920ed7b42759706e60f31b40b1a24cd6c07ad063200b9c6a79847\"}",
+      "signed_version": "1"
+    },
+    {
+      "accepted": true,
+      "accepted_unsigned": true,
+      "raw": "{\"type\": \"identity\", \"version\": 1.0, \"subject\": \"x\", \"claims\": {}, \"signature\": \"1a64a34f5f0d6d13d3ecfe8071891ca2890c3ef392914adffc7f29e41f2d9b67\"}",
+      "signed_version": "1.0"
+    },
+    {
+      "accepted": false,
+      "accepted_unsigned": true,
+      "raw": "{\"type\": \"identity\", \"version\": 1.0, \"subject\": \"x\", \"claims\": {}, \"signature\": \"289ea2fb1f2761a0cbbc32cf2aee23010730521638aa22ee05e03c67c7857923\"}",
+      "signed_version": "True"
+    },
+    {
+      "accepted": false,
+      "accepted_unsigned": true,
+      "raw": "{\"type\": \"identity\", \"version\": 1e0, \"subject\": \"x\", \"claims\": {}, \"signature\": \"67d99e5012c920ed7b42759706e60f31b40b1a24cd6c07ad063200b9c6a79847\"}",
+      "signed_version": "1"
+    },
+    {
+      "accepted": true,
+      "accepted_unsigned": true,
+      "raw": "{\"type\": \"identity\", \"version\": 1e0, \"subject\": \"x\", \"claims\": {}, \"signature\": \"1a64a34f5f0d6d13d3ecfe8071891ca2890c3ef392914adffc7f29e41f2d9b67\"}",
+      "signed_version": "1.0"
+    },
+    {
+      "accepted": false,
+      "accepted_unsigned": true,
+      "raw": "{\"type\": \"identity\", \"version\": 1e0, \"subject\": \"x\", \"claims\": {}, \"signature\": \"289ea2fb1f2761a0cbbc32cf2aee23010730521638aa22ee05e03c67c7857923\"}",
+      "signed_version": "True"
+    },
+    {
+      "accepted": false,
+      "accepted_unsigned": true,
+      "raw": "{\"type\": \"identity\", \"version\": true, \"subject\": \"x\", \"claims\": {}, \"signature\": \"67d99e5012c920ed7b42759706e60f31b40b1a24cd6c07ad063200b9c6a79847\"}",
+      "signed_version": "1"
+    },
+    {
+      "accepted": false,
+      "accepted_unsigned": true,
+      "raw": "{\"type\": \"identity\", \"version\": true, \"subject\": \"x\", \"claims\": {}, \"signature\": \"1a64a34f5f0d6d13d3ecfe8071891ca2890c3ef392914adffc7f29e41f2d9b67\"}",
+      "signed_version": "1.0"
+    },
+    {
+      "accepted": true,
+      "accepted_unsigned": true,
+      "raw": "{\"type\": \"identity\", \"version\": true, \"subject\": \"x\", \"claims\": {}, \"signature\": \"289ea2fb1f2761a0cbbc32cf2aee23010730521638aa22ee05e03c67c7857923\"}",
+      "signed_version": "True"
+    },
+    {
+      "accepted": false,
+      "accepted_unsigned": false,
+      "raw": "{\"type\": \"identity\", \"version\": false, \"subject\": \"x\", \"claims\": {}, \"signature\": \"67d99e5012c920ed7b42759706e60f31b40b1a24cd6c07ad063200b9c6a79847\"}",
+      "signed_version": "1"
+    },
+    {
+      "accepted": false,
+      "accepted_unsigned": false,
+      "raw": "{\"type\": \"identity\", \"version\": false, \"subject\": \"x\", \"claims\": {}, \"signature\": \"1a64a34f5f0d6d13d3ecfe8071891ca2890c3ef392914adffc7f29e41f2d9b67\"}",
+      "signed_version": "1.0"
+    },
+    {
+      "accepted": false,
+      "accepted_unsigned": false,
+      "raw": "{\"type\": \"identity\", \"version\": false, \"subject\": \"x\", \"claims\": {}, \"signature\": \"289ea2fb1f2761a0cbbc32cf2aee23010730521638aa22ee05e03c67c7857923\"}",
+      "signed_version": "True"
+    },
+    {
+      "accepted": false,
+      "accepted_unsigned": false,
+      "raw": "{\"type\": \"identity\", \"version\": 2, \"subject\": \"x\", \"claims\": {}, \"signature\": \"67d99e5012c920ed7b42759706e60f31b40b1a24cd6c07ad063200b9c6a79847\"}",
+      "signed_version": "1"
+    },
+    {
+      "accepted": false,
+      "accepted_unsigned": false,
+      "raw": "{\"type\": \"identity\", \"version\": 2, \"subject\": \"x\", \"claims\": {}, \"signature\": \"1a64a34f5f0d6d13d3ecfe8071891ca2890c3ef392914adffc7f29e41f2d9b67\"}",
+      "signed_version": "1.0"
+    },
+    {
+      "accepted": false,
+      "accepted_unsigned": false,
+      "raw": "{\"type\": \"identity\", \"version\": 2, \"subject\": \"x\", \"claims\": {}, \"signature\": \"289ea2fb1f2761a0cbbc32cf2aee23010730521638aa22ee05e03c67c7857923\"}",
+      "signed_version": "True"
+    },
+    {
+      "accepted": false,
+      "accepted_unsigned": false,
+      "raw": "{\"type\": \"identity\", \"version\": 1.5, \"subject\": \"x\", \"claims\": {}, \"signature\": \"67d99e5012c920ed7b42759706e60f31b40b1a24cd6c07ad063200b9c6a79847\"}",
+      "signed_version": "1"
+    },
+    {
+      "accepted": false,
+      "accepted_unsigned": false,
+      "raw": "{\"type\": \"identity\", \"version\": 1.5, \"subject\": \"x\", \"claims\": {}, \"signature\": \"1a64a34f5f0d6d13d3ecfe8071891ca2890c3ef392914adffc7f29e41f2d9b67\"}",
+      "signed_version": "1.0"
+    },
+    {
+      "accepted": false,
+      "accepted_unsigned": false,
+      "raw": "{\"type\": \"identity\", \"version\": 1.5, \"subject\": \"x\", \"claims\": {}, \"signature\": \"289ea2fb1f2761a0cbbc32cf2aee23010730521638aa22ee05e03c67c7857923\"}",
+      "signed_version": "True"
+    },
+    {
+      "accepted": false,
+      "accepted_unsigned": false,
+      "raw": "{\"type\": \"identity\", \"version\": \"1\", \"subject\": \"x\", \"claims\": {}, \"signature\": \"67d99e5012c920ed7b42759706e60f31b40b1a24cd6c07ad063200b9c6a79847\"}",
+      "signed_version": "1"
+    },
+    {
+      "accepted": false,
+      "accepted_unsigned": false,
+      "raw": "{\"type\": \"identity\", \"version\": \"1\", \"subject\": \"x\", \"claims\": {}, \"signature\": \"1a64a34f5f0d6d13d3ecfe8071891ca2890c3ef392914adffc7f29e41f2d9b67\"}",
+      "signed_version": "1.0"
+    },
+    {
+      "accepted": false,
+      "accepted_unsigned": false,
+      "raw": "{\"type\": \"identity\", \"version\": \"1\", \"subject\": \"x\", \"claims\": {}, \"signature\": \"289ea2fb1f2761a0cbbc32cf2aee23010730521638aa22ee05e03c67c7857923\"}",
+      "signed_version": "True"
+    },
+    {
+      "accepted": false,
+      "accepted_unsigned": false,
+      "raw": "{\"type\": \"identity\", \"version\": null, \"subject\": \"x\", \"claims\": {}, \"signature\": \"67d99e5012c920ed7b42759706e60f31b40b1a24cd6c07ad063200b9c6a79847\"}",
+      "signed_version": "1"
+    },
+    {
+      "accepted": false,
+      "accepted_unsigned": false,
+      "raw": "{\"type\": \"identity\", \"version\": null, \"subject\": \"x\", \"claims\": {}, \"signature\": \"1a64a34f5f0d6d13d3ecfe8071891ca2890c3ef392914adffc7f29e41f2d9b67\"}",
+      "signed_version": "1.0"
+    },
+    {
+      "accepted": false,
+      "accepted_unsigned": false,
+      "raw": "{\"type\": \"identity\", \"version\": null, \"subject\": \"x\", \"claims\": {}, \"signature\": \"289ea2fb1f2761a0cbbc32cf2aee23010730521638aa22ee05e03c67c7857923\"}",
+      "signed_version": "True"
+    },
+    {
+      "accepted": true,
+      "accepted_unsigned": true,
+      "raw": "{\"type\": \"identity\", \"version\": 1, \"subject\": \"x\", \"claims\": {}, \"signature\": \"67d99e5012c920ed7b42759706e60f31b40b1a24cd6c07ad063200b9c6a79847\"}",
+      "signed_version": "1"
+    },
+    {
+      "accepted": true,
+      "accepted_unsigned": true,
+      "raw": "{\"type\": \"identity\", \"version\": 1, \"subject\": \"x\", \"claims\": {\"n\": 3.0}, \"signature\": \"197552e5bc1b913b7f3986e21c7d69018b207f1094944fb9f7358d238ace1e71\"}",
+      "signed_version": "1"
+    },
+    {
+      "accepted": true,
+      "accepted_unsigned": true,
+      "raw": "{\"type\": \"identity\", \"version\": 1, \"subject\": \"x\", \"claims\": {\"n\": 3}, \"signature\": \"d09419602ca407fca52ec5e0472d99c71dc04958f9b7dd2a87c96d7f78dc002b\"}",
+      "signed_version": "1"
+    },
+    {
+      "accepted": true,
+      "accepted_unsigned": true,
+      "raw": "{\"type\": \"identity\", \"version\": 1, \"subject\": \"x\", \"claims\": {\"n\": -0}, \"signature\": \"e7a86ca11d55a9c3b773db8903d8ab9e9ae2dc67f3efb6f7c46e8caafbe69b09\"}",
+      "signed_version": "1"
+    },
+    {
+      "accepted": true,
+      "accepted_unsigned": true,
+      "raw": "{\"type\": \"identity\", \"version\": 1, \"subject\": \"x\", \"claims\": {\"n\": -0.0}, \"signature\": \"8545d34833f1ce30e25a30b2666e016b91773baeb164345e92b5bef5a37ca241\"}",
+      "signed_version": "1"
+    },
+    {
+      "accepted": true,
+      "accepted_unsigned": true,
+      "raw": "{\"type\": \"identity\", \"version\": 1, \"subject\": \"x\", \"claims\": {\"n\": 1E3}, \"signature\": \"98022e452f0949162ba4e599a170c77923c7dc3ae7e67e35be5b1bdfdcfcc2c4\"}",
+      "signed_version": "1"
+    },
+    {
+      "accepted": true,
+      "accepted_unsigned": true,
+      "raw": "{\"type\": \"identity\", \"version\": 1, \"subject\": \"x\", \"claims\": {\"n\": 1e-7}, \"signature\": \"e3913e004b479c3644c415a0a2884281e60c4828bcc285e981ea9f0a3c3eda52\"}",
+      "signed_version": "1"
+    },
+    {
+      "accepted": true,
+      "accepted_unsigned": true,
+      "raw": "{\"type\": \"identity\", \"version\": 1, \"subject\": \"x\", \"claims\": {\"n\": 1e400}, \"signature\": \"1e844975a7c10e958e88560d73f48be3243397342bf8058ccc0e8fc3408b9322\"}",
+      "signed_version": "1"
+    },
+    {
+      "accepted": true,
+      "accepted_unsigned": true,
+      "raw": "{\"type\": \"identity\", \"version\": 1, \"subject\": \"x\", \"claims\": {\"n\": 123456789012345678901234567890}, \"signature\": \"2843c54ace8c923c5589ef483fd7cebaa7b2c7149b7ba51b0ea93e8fd8ef9fdb\"}",
+      "signed_version": "1"
+    },
+    {
+      "accepted": true,
+      "accepted_unsigned": true,
+      "raw": "{\"type\": \"identity\", \"version\": 1, \"subject\": \"x\", \"claims\": {\"z\": [1, 1.5, true, null], \"a\": {\"\\u00e9\": \"<&>\\u007f\"}}, \"signature\": \"edf6f25bdd239fe3339c83b8239907e50227c6494eedc3391aca552c9f460196\"}",
+      "signed_version": "1"
+    }
+  ]
 }

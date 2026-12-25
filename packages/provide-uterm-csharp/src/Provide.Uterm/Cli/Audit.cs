@@ -223,7 +223,7 @@ public static class AuditChain
             long l => l,
             int i => i,
             double d => (long)d,
-            JsonElement je when je.TryGetInt64(out var x) => x,
+            JsonElement je => je.TryGetInt64(out var x) ? x : (long)je.GetDouble(),
             _ => Convert.ToInt64(v),
         };
 }

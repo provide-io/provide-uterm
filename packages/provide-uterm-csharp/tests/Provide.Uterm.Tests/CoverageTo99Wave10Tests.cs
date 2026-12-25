@@ -72,44 +72,10 @@ public class CoverageTo99Wave10Tests
         };
         _ = Identity.ParseIdentityFrame(frame, Encoding.UTF8.GetBytes("secret"));
 
-        // Direct compact JSON for surrogate-pair arm
-        var compact = typeof(Identity).GetMethod(
-            "PythonCompactJson",
-            BindingFlags.NonPublic | BindingFlags.Static);
-        Assert.NotNull(compact);
-        var json = compact!.Invoke(null, new object?[] { claims }) as string;
-        Assert.NotNull(json);
-        Assert.Contains("\\u", json, StringComparison.Ordinal);
+        Assert.Equal("{\"emoji\":\"\\ud83d\\ude00\",\"n\":1}", global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize(claims));
 
         frame["claims"] = new List<object?> { "x" };
         _ = Identity.ParseIdentityFrame(frame, null);
-    }
-
-    [Fact]
-    public void DeckMux_PresenceHelpers_CoerceAndAsDict()
-    {
-        var helperType = typeof(DeckMuxPresence).Assembly.GetTypes()
-            .First(t => t.GetMethod("CoerceInt", BindingFlags.NonPublic | BindingFlags.Static) is not null);
-        var coerce = helperType.GetMethod("CoerceInt", BindingFlags.NonPublic | BindingFlags.Static)!;
-        var asDict = helperType.GetMethod("AsDict", BindingFlags.NonPublic | BindingFlags.Static)!;
-
-        Assert.Equal(3, coerce.Invoke(null, new object?[] { 3L }));
-        Assert.Equal(4, coerce.Invoke(null, new object?[] { 4.2 }));
-        using (var doc = JsonDocument.Parse("7"))
-        {
-            Assert.Equal(7, coerce.Invoke(null, new object?[] { doc.RootElement }));
-        }
-
-        Assert.Null(asDict.Invoke(null, new object?[] { null }));
-        Assert.NotNull(asDict.Invoke(null, new object?[] { new Dictionary<string, object?> { ["a"] = 1 } }));
-        IDictionary<string, object?> id = new Dictionary<string, object?> { ["b"] = "x" };
-        Assert.NotNull(asDict.Invoke(null, new object?[] { id }));
-        using (var doc = JsonDocument.Parse("""{"s":"t","n":1,"f":1.5,"t":true,"z":false,"u":null,"o":{}}"""))
-        {
-            Assert.NotNull(asDict.Invoke(null, new object?[] { doc.RootElement }));
-        }
-
-        Assert.Null(asDict.Invoke(null, new object?[] { "nope" }));
     }
 
     [Fact]
@@ -238,15 +204,9 @@ public class CoverageTo99Wave10Tests
     }
 
     [Fact]
-    public void DeckMux_Identity_ControlCharJsonEscape()
-    {
-        var compact = typeof(Identity).GetMethod(
-            "PythonCompactJson",
-            BindingFlags.NonPublic | BindingFlags.Static)!;
-        var s = compact.Invoke(null, new object?[] { "\x01\x02\t\n" }) as string;
-        Assert.NotNull(s);
-        Assert.Contains("\\u", s, StringComparison.Ordinal);
-    }
+    public void DeckMux_Identity_ControlCharJsonEscape() =>
+        Assert.Equal(
+            "\"\\u0001\\u0002\\t\\n\"", global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize("\x01\x02\t\n"));
 
     private sealed class ThrowingWorker : IWorkerWs
     {

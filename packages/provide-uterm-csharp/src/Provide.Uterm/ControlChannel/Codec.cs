@@ -138,7 +138,8 @@ public static class ControlChannelCodec
 
     /// <summary>
     /// Convert JSON to CLR objects, preserving integer vs float distinction
-    /// (integers stay long; fractional values stay double) for HMAC canonicalization.
+    /// (integers stay long, or a JsonElement past 64 bits; fractional values stay
+    /// double) for HMAC canonicalization.
     /// </summary>
     internal static object? JsonElementToObject(JsonElement el) =>
         el.ValueKind switch
@@ -156,12 +157,14 @@ public static class ControlChannelCodec
     private static object NumberFromJson(JsonElement el)
     {
         var raw = el.GetRawText();
-        if (raw.IndexOfAny(['.', 'e', 'E']) < 0 && el.TryGetInt64(out var l))
+        if (raw.IndexOfAny(['.', 'e', 'E']) >= 0)
         {
-            return l;
+            return el.GetDouble();
         }
 
-        return el.GetDouble();
+        // An integer past 64 bits keeps its literal: Python ints are unbounded,
+        // and a double would change the digits a signature covers.
+        return el.TryGetInt64(out var l) ? l : el.Clone();
     }
 
     /// <summary>

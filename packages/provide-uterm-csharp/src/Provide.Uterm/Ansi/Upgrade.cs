@@ -12,7 +12,8 @@ public static partial class Upgrade
     [GeneratedRegex(@"\x1b\[([0-9;]*)m")]
     private static partial Regex SgrRe();
 
-    [GeneratedRegex(@"\{([PT])(\d{1,3})\}")]
+    // See Dialects.TryTokenNumber for the number.
+    [GeneratedRegex(@"\{([PT])([^{}]{1,6})\}")]
     private static partial Regex TokenRe();
 
     private static string NormalizeDigits(string p)
@@ -35,6 +36,9 @@ public static partial class Upgrade
             return match;
         }
 
+        // A bold foreground selects the bright palette entry (0-7 to 8-15), as DOS
+        // and BBS terminals draw it.
+        var bold = parts.Contains("1");
         var newParts = new List<string>();
         foreach (var p in parts)
         {
@@ -56,7 +60,7 @@ public static partial class Upgrade
             }
 
             var fg = (code is >= 30 and <= 37) || (code is >= 90 and <= 97);
-            newParts.Add(mapColor(idx, fg));
+            newParts.Add(mapColor(fg && bold && idx < 8 ? idx + 8 : idx, fg));
         }
 
         if (newParts.Count == 0)
@@ -73,7 +77,11 @@ public static partial class Upgrade
         text = TokenRe().Replace(text, m =>
         {
             var kind = m.Groups[1].Value[0];
-            var raw = int.Parse(m.Groups[2].Value);
+            if (!Dialects.TryTokenNumber(m.Groups[2].Value, out var raw))
+            {
+                return m.Value;
+            }
+
             var color = pal[raw % 16];
             var prefix = kind == 'P' ? "F" : "B";
             return "{" + prefix + color + "}";
@@ -92,7 +100,11 @@ public static partial class Upgrade
         text = TokenRe().Replace(text, m =>
         {
             var kind = m.Groups[1].Value[0];
-            var raw = int.Parse(m.Groups[2].Value);
+            if (!Dialects.TryTokenNumber(m.Groups[2].Value, out var raw))
+            {
+                return m.Value;
+            }
+
             var c = rgbPalette[raw % 16];
             var rgb = $"{c.R};{c.G};{c.B}";
             return kind == 'P' ? $"\x1b[38;2;{rgb}m" : $"\x1b[48;2;{rgb}m";

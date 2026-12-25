@@ -3,10 +3,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Provide.Uterm.CtrlMsg;
 
 namespace Provide.Uterm.DeckMux;
 
@@ -49,8 +49,14 @@ public sealed class IdentityPrincipal
 /// </summary>
 public static class Identity
 {
-    private static readonly HashSet<int> SupportedIdentityVersions = [1];
-
+    /// <summary>
+    /// Extract an identity from a control-channel frame, or null when it is not
+    /// one: another type, a version this port does not understand, no subject, or
+    /// (given <paramref name="expectedSecret"/>) no valid HMAC signature. The
+    /// signature covers the version and claims as Python prints them, where 1,
+    /// 1.0 and True differ, so the frame's numbers must keep the type they had on
+    /// the wire, as <see cref="ControlChannel.ControlFrameDecoder"/> leaves them.
+    /// </summary>
     public static ResolvedIdentity? ParseIdentityFrame(
         IReadOnlyDictionary<string, object?> frame,
         byte[]? expectedSecret = null)
@@ -60,12 +66,7 @@ public static class Identity
             return null;
         }
 
-        if (!TryIdentityVersion(frame.GetValueOrDefault("version"), out var version))
-        {
-            return null;
-        }
-
-        if (!SupportedIdentityVersions.Contains(version))
+        if (SignedVersion(frame.GetValueOrDefault("version")) is not { } version)
         {
             return null;
         }
@@ -94,8 +95,17 @@ public static class Identity
             }
 
             var transport = frame.GetValueOrDefault("transport") as string ?? "";
-            var claimsStr = PythonCompactJson(claims);
-            var canonical = version.ToString(CultureInfo.InvariantCulture) + ":" + subject + ":" +
+            string claimsStr;
+            try
+            {
+                claimsStr = CanonicalJson.Serialize(claims);
+            }
+            catch (ArgumentException)
+            {
+                return null; // a claim no peer could have signed
+            }
+
+            var canonical = version + ":" + subject + ":" +
                             fingerprint + ":" + transport + ":" + claimsStr;
             using var hmac = new HMACSHA256(expectedSecret);
             var expected = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(canonical)))
@@ -165,27 +175,19 @@ public static class Identity
         return new IdentityPrincipal(identity.Subject, display, identity);
     }
 
-    private static bool TryIdentityVersion(object? v, out int version)
-    {
-        version = 0;
-        switch (v)
+    /// <summary>
+    /// The version as Python's f-string prints it in the signed text, or null
+    /// when it is not the one understood version. Python tests membership in {1},
+    /// and 1 == 1.0 == True there, so all three are accepted.
+    /// </summary>
+    private static string? SignedVersion(object? v) =>
+        (v is JsonElement je ? ControlChannel.ControlChannelCodec.JsonElementToObject(je) : v) switch
         {
-            case int i:
-                version = i;
-                return true;
-            case long l:
-                version = (int)l;
-                return true;
-            case double d when d == Math.Truncate(d):
-                version = (int)d;
-                return true;
-            case JsonElement je when je.ValueKind == JsonValueKind.Number && je.TryGetInt32(out var n):
-                version = n;
-                return true;
-            default:
-                return false;
-        }
-    }
+            1 or 1L => "1",
+            1.0 => "1.0",
+            true => "True",
+            _ => null,
+        };
 
     private static string FirstNonempty(params string[] values)
     {
@@ -212,137 +214,5 @@ public static class Identity
         }
 
         return subject[(idx + 1)..].Trim();
-    }
-
-    internal static string PythonCompactJson(object? v)
-    {
-        var sb = new StringBuilder();
-        EncodePyJson(sb, v);
-        return sb.ToString();
-    }
-
-    private static void EncodePyJson(StringBuilder b, object? v)
-    {
-        switch (v)
-        {
-            case null:
-                b.Append("null");
-                break;
-            case bool bl:
-                b.Append(bl ? "true" : "false");
-                break;
-            case string s:
-                EncodePyString(b, s);
-                break;
-            case int i:
-                b.Append(i.ToString(CultureInfo.InvariantCulture));
-                break;
-            case long l:
-                b.Append(l.ToString(CultureInfo.InvariantCulture));
-                break;
-            case double d when d == Math.Truncate(d):
-                b.Append(((long)d).ToString(CultureInfo.InvariantCulture));
-                break;
-            case double d:
-                b.Append(d.ToString("G", CultureInfo.InvariantCulture));
-                break;
-            case IList<object?> list:
-                b.Append('[');
-                for (var i = 0; i < list.Count; i++)
-                {
-                    if (i > 0)
-                    {
-                        b.Append(',');
-                    }
-
-                    EncodePyJson(b, list[i]);
-                }
-
-                b.Append(']');
-                break;
-            case IDictionary<string, object?> map:
-            {
-                var keys = map.Keys.OrderBy(k => k, StringComparer.Ordinal).ToList();
-                b.Append('{');
-                for (var i = 0; i < keys.Count; i++)
-                {
-                    if (i > 0)
-                    {
-                        b.Append(',');
-                    }
-
-                    EncodePyString(b, keys[i]);
-                    b.Append(':');
-                    EncodePyJson(b, map[keys[i]]);
-                }
-
-                b.Append('}');
-                break;
-            }
-            default:
-                b.Append("null");
-                break;
-        }
-    }
-
-    private static void EncodePyString(StringBuilder b, string s)
-    {
-        b.Append('"');
-        foreach (var r in s)
-        {
-            switch (r)
-            {
-                case '"':
-                    b.Append("\\\"");
-                    break;
-                case '\\':
-                    b.Append("\\\\");
-                    break;
-                case '\n':
-                    b.Append("\\n");
-                    break;
-                case '\r':
-                    b.Append("\\r");
-                    break;
-                case '\t':
-                    b.Append("\\t");
-                    break;
-                case '\b':
-                    b.Append("\\b");
-                    break;
-                case '\f':
-                    b.Append("\\f");
-                    break;
-                default:
-                    if (r < 0x20)
-                    {
-                        WriteUnicodeEscape(b, r);
-                    }
-                    else if (r < 0x7f)
-                    {
-                        b.Append(r);
-                    }
-                    else
-                    {
-                        // r is a UTF-16 char, so a supplementary code point
-                        // arrives as its two surrogates, each escaped here.
-                        WriteUnicodeEscape(b, r);
-                    }
-
-                    break;
-            }
-        }
-
-        b.Append('"');
-    }
-
-    private static void WriteUnicodeEscape(StringBuilder b, int r)
-    {
-        const string hex = "0123456789abcdef";
-        b.Append("\\u");
-        b.Append(hex[(r >> 12) & 0xf]);
-        b.Append(hex[(r >> 8) & 0xf]);
-        b.Append(hex[(r >> 4) & 0xf]);
-        b.Append(hex[r & 0xf]);
     }
 }

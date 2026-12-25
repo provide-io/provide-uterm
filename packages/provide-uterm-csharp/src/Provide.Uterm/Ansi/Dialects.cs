@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Globalization;
 using System.Text.RegularExpressions;
 
 namespace Provide.Uterm.Ansi;
@@ -52,8 +53,32 @@ internal static partial class Dialects
         return polarity == "+" ? $"\x1b[0;1;{code}m" : $"\x1b[0;{code}m";
     }
 
-    [GeneratedRegex(@"\{([FBPT])(\d{1,3})\}")]
+    // The number is matched loosely and read by TryTokenNumber: Python's \d also
+    // matches decimal digits outside the BMP, which .NET's \d does not.
+    [GeneratedRegex(@"\{([FBPT])([^{}]{1,6})\}")]
     private static partial Regex ExtTokenRe();
+
+    /// <summary>
+    /// Read a color token's number as Python's <c>\d{1,3}</c> and <c>int()</c>
+    /// do: one to three Unicode decimal digits.
+    /// </summary>
+    internal static bool TryTokenNumber(string digits, out int number)
+    {
+        number = 0;
+        var count = 0;
+        for (var i = 0; i < digits.Length; i += char.IsSurrogatePair(digits, i) ? 2 : 1)
+        {
+            var digit = CharUnicodeInfo.GetDecimalDigitValue(digits, i);
+            if (digit < 0 || ++count > 3)
+            {
+                return false;
+            }
+
+            number = number * 10 + digit;
+        }
+
+        return true;
+    }
 
     private static int ExtPCode(int i) => i >= 8 ? 90 + (i - 8) : 30 + i;
     private static int ExtTCode(int i) => i >= 8 ? 100 + (i - 8) : 40 + i;
@@ -62,7 +87,11 @@ internal static partial class Dialects
         ExtTokenRe().Replace(text, m =>
         {
             var kind = m.Groups[1].Value[0];
-            var val = int.Parse(m.Groups[2].Value);
+            if (!TryTokenNumber(m.Groups[2].Value, out var val))
+            {
+                return m.Value;
+            }
+
             return kind switch
             {
                 'F' => $"\x1b[38;5;{val}m",

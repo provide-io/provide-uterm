@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using Provide.Uterm.Defaults;
+
 namespace Provide.Uterm.Hub;
 
 /// <summary>Configuration for <see cref="TermHub"/>.</summary>
@@ -12,7 +14,7 @@ public sealed class TermHubConfig
     public int MaxWsMessageBytes { get; set; } = 1_048_576;
     public int MaxInputChars { get; set; } = 10000;
     public int MaxBufferChars { get; set; } = 40000;
-    public int MaxEventDataChars { get; set; } = 8192;
+    public int MaxEventDataChars { get; set; } = TerminalDefaults.MaxEventDataChars;
     public double BrowserRateLimitPerSec { get; set; } = 30;
 
     /// <summary>
@@ -140,7 +142,8 @@ public sealed partial class TermHub : ILeaseHub
         config ??= new TermHubConfig();
         Clock = ClockUtil.OrDefault(config.Clock);
         Registry = new WorkerRegistry();
-        MaxEventDataChars = Math.Max(256, config.MaxEventDataChars <= 0 ? 8192 : config.MaxEventDataChars);
+        MaxEventDataChars = Math.Max(
+            256, config.MaxEventDataChars <= 0 ? TerminalDefaults.MaxEventDataChars : config.MaxEventDataChars);
         MaxWorkers = Math.Max(1, config.MaxWorkers <= 0 ? 10000 : config.MaxWorkers);
         MaxConnectionsPerPrincipal = Math.Max(1,
             config.MaxConnectionsPerPrincipal <= 0 ? 25 : config.MaxConnectionsPerPrincipal);

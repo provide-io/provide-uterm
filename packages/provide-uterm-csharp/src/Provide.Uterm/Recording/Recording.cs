@@ -120,7 +120,7 @@ public static class RecordingInstance
                 return null;
             }
 
-            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var fs = FileIo.FileIo.OpenSeekable(path, FileMode.Open, FileShare.ReadWrite | FileShare.Delete);
             var buffer = new byte[FirstLineLimit];
             var length = fs.Read(buffer, 0, buffer.Length);
             var end = Array.IndexOf(buffer, (byte)'\n', 0, length);

@@ -55,6 +55,9 @@ public sealed class VtStream
     private bool _oscEsc;
     private int _charsetMode;
 
+    internal int CsiParamCount => _csiParams.Count;
+    internal int OscBytes { get; private set; }
+
     public VtStream(Screen screen) => _screen = screen;
 
     private static bool IsSpecial(int r) =>
@@ -235,7 +238,11 @@ public sealed class VtStream
         }
         else
         {
-            _csiParams.Add(Math.Min(_csiCurrent, 9999));
+            if (_csiParams.Count < Limits.MaxCsiParams)
+            {
+                _csiParams.Add(Math.Min(_csiCurrent, 9999));
+            }
+
             if (r == ';')
             {
                 _csiCurrent = 0;
@@ -258,6 +265,7 @@ public sealed class VtStream
 
         _oscCode = r;
         _oscParam.Clear();
+        OscBytes = 0;
         _oscEsc = false;
         _state = StOscParam;
     }
@@ -273,8 +281,8 @@ public sealed class VtStream
                 return;
             }
 
-            _oscParam.Append((char)CtrlEsc);
-            _oscParam.Append(char.ConvertFromUtf32(r));
+            OscCollect(CtrlEsc);
+            OscCollect(r);
             return;
         }
 
@@ -288,9 +296,22 @@ public sealed class VtStream
                 OscDispatch();
                 break;
             default:
-                _oscParam.Append(char.ConvertFromUtf32(r));
+                OscCollect(r);
                 break;
         }
+    }
+
+    // Append r to the OSC text unless that would take it past the cap.
+    private void OscCollect(int r)
+    {
+        var rune = new Rune(r);
+        if (OscBytes + rune.Utf8SequenceLength > Limits.MaxOscBytes)
+        {
+            return;
+        }
+
+        OscBytes += rune.Utf8SequenceLength;
+        _oscParam.Append(rune.ToString());
     }
 
     private void OscDispatch()

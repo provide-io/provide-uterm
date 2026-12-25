@@ -46,6 +46,26 @@ public class AuditChainTests
         Assert.Equal(2, res.HeadSeq);
     }
 
+    // The decoder keeps an integer past 64 bits as its literal, not as a long.
+    [Fact]
+    public void Sequence_number_past_64_bits_is_a_broken_sequence()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            var keys = string.Join(",", AuditChain.MakeRecord(1, AuditChain.GenesisHash).Keys
+                .Select(key => $"\"{key}\":{(key == "seq" ? "123456789012345678901234567890" : "\"\"")}"));
+            File.WriteAllText(path, "{" + keys + "}\n");
+            var res = AuditChain.VerifyAuditLog(path);
+            Assert.False(res.Ok);
+            Assert.Equal("broken sequence", res.Reason);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Fact]
     public void BrokenSequence_Detected()
     {

@@ -107,14 +107,15 @@ public static class CanonicalJson
                 }
                 else
                 {
-                    b.Append(raw);
+                    // json.loads reads "-0" as the integer 0.
+                    b.Append(raw == "-0" ? "0" : raw);
                 }
 
                 break;
             }
             case JsonValueKind.Object:
             {
-                var keys = je.EnumerateObject().Select(p => p.Name).OrderBy(k => k, StringComparer.Ordinal).ToList();
+                var keys = je.EnumerateObject().Select(p => p.Name).OrderBy(k => k, CodePointOrder).ToList();
                 b.Append('{');
                 for (var i = 0; i < keys.Count; i++)
                 {
@@ -154,9 +155,21 @@ public static class CanonicalJson
         }
     }
 
+    // sort_keys orders by code point. UTF-16 order differs: it puts a surrogate
+    // (U+D800-DFFF, a code point past the BMP) before U+E000-FFFF.
+    private static readonly Comparer<string> CodePointOrder = Comparer<string>.Create(static (x, y) =>
+    {
+        var at = x.AsSpan().CommonPrefixLength(y);
+        return at == x.Length || at == y.Length
+            ? x.Length.CompareTo(y.Length)
+            : Rank(x[at]).CompareTo(Rank(y[at]));
+
+        static int Rank(char c) => char.IsSurrogate(c) ? c + 0x10000 : c;
+    });
+
     private static void EncodeMap(StringBuilder b, IEnumerable<KeyValuePair<string, object?>> map)
     {
-        var pairs = map.OrderBy(kv => kv.Key, StringComparer.Ordinal).ToList();
+        var pairs = map.OrderBy(kv => kv.Key, CodePointOrder).ToList();
         b.Append('{');
         for (var i = 0; i < pairs.Count; i++)
         {
@@ -194,11 +207,8 @@ public static class CanonicalJson
     private static void EncodeString(StringBuilder b, string s)
     {
         b.Append('"');
-        var i = 0;
-        while (i < s.Length)
+        foreach (var r in s)
         {
-            var r = char.ConvertToUtf32(s, i);
-            i += char.IsSurrogatePair(s, i) ? 2 : 1;
             switch (r)
             {
                 case '"':
@@ -223,20 +233,15 @@ public static class CanonicalJson
                     b.Append("\\f");
                     break;
                 default:
-                    if (r is >= 0x20 and <= 0x7e)
+                    if (r is >= ' ' and <= '~')
                     {
-                        b.Append((char)r);
-                    }
-                    else if (r > 0xffff)
-                    {
-                        var v = r - 0x10000;
-                        var hi = 0xd800 + (v >> 10);
-                        var lo = 0xdc00 + (v & 0x3ff);
-                        b.Append(CultureInfo.InvariantCulture, $"\\u{hi:x4}\\u{lo:x4}");
+                        b.Append(r);
                     }
                     else
                     {
-                        b.Append(CultureInfo.InvariantCulture, $"\\u{r:x4}");
+                        // Python escapes a code point past the BMP as its two
+                        // surrogates, which is how UTF-16 already holds it.
+                        b.Append(CultureInfo.InvariantCulture, $"\\u{(int)r:x4}");
                     }
 
                     break;
