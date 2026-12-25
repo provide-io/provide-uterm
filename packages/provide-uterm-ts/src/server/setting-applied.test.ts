@@ -20,7 +20,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { registerConnector, type SessionConnector } from "../connectors/index.ts";
 import { encodeTerminalData } from "../control-channel/index.ts";
 import { encodeJwt } from "../serverauth/index.ts";
-import { deepMerge } from "../serverconfig/index.ts";
+import { deepMerge, SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
 import { noopLogger } from "../telemetry/index.ts";
 import { must } from "../testing/golden.ts";
 import { JWT_AUTH, JWT_SECRET } from "../testing/jwt-auth.ts";
@@ -468,6 +468,12 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
       return hub.registry.size;
     },
     answers: [2, 1],
+  }),
+  "server.port": () => ({
+    set: { server: { port: 0 } },
+    // What the program that serves it is given.
+    ask: ({ listen }) => listen.port,
+    answers: [(SERVER_CONFIG_DEFAULTS.server as { port: number }).port, 0],
   }),
   "server.max_sessions": () => ({
     given: session({ auto_start: false }),

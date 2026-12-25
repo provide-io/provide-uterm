@@ -57,8 +57,8 @@ const RESPONSE_HEADER = "the header of that name on every response";
 export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   environment: warned("it changes only the reference's posture report, which this server does not serve"),
 
-  "server.host": applied("the address auth.mode='dev_token' and security.mode='dev' are judged by"),
-  "server.port": warned("the program that starts the server chooses the port"),
+  "server.host": applied("where it listens, and what auth.mode='dev_token' and security.mode='dev' are judged by"),
+  "server.port": applied("where it listens"),
   "server.public_base_url": warned("it hands out no links"),
   "server.title": warned(NO_UI),
   "server.node_id": warned("it announces itself to no registry"),

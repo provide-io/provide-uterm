@@ -135,6 +135,8 @@ export interface BootstrappedServer {
    * real validator.
    */
   token: string;
+  /** Where the configuration has it listen. */
+  listen: { host: string; port: number };
   /** The whole configuration as the schema reads it, for whatever else needs to. */
   config: Readonly<Record<string, unknown>>;
   /**
@@ -345,5 +347,7 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
   // Read off the merged document, so a deployment that never mentioned
   // `[webhooks]` still gets the reference's own default and the bind term.
   const allowLoopbackDestinations = effectiveAllowLoopbackDestinations(config as unknown as WebhookEgressConfig);
-  return { app, registry, hub, runtimes, auth, token, config, metrics, allowLoopbackDestinations };
+  // The address that was judged above, and no other spelling of it.
+  const listen = { host, port: section(config, "server").port as number };
+  return { app, registry, hub, runtimes, auth, token, listen, config, metrics, allowLoopbackDestinations };
 }

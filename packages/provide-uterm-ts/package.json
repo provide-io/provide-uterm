@@ -8,6 +8,9 @@
   "engines": {
     "node": ">=26"
   },
+  "bin": {
+    "uterm-ts": "./bin/uterm-ts.mjs"
+  },
   "exports": {
     ".": "./src/index.ts",
     "./*": "./src/*/index.ts"
