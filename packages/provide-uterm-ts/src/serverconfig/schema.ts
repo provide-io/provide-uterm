@@ -163,7 +163,7 @@ function coerceBool(value: unknown): Coerced {
     return value === 0 || value === 1 ? { value: value === 1 } : { error: "bool_parsing" };
   }
   if (typeof value === "string") {
-    const word = value.trim().toLowerCase();
+    const word = value.toLowerCase();
     if (TRUE_WORDS.has(word)) {
       return { value: true };
     }
@@ -171,6 +171,9 @@ function coerceBool(value: unknown): Coerced {
   }
   return { error: "bool_type" };
 }
+
+/** Text that spells a whole number: digits, apart by single underscores, and a fraction of nothing. */
+const INTEGER_TEXT = /^([+-]?\d+(?:_\d+)*)(?:\.0+)?$/;
 
 /** Read an `int` field as the reference's model does. */
 export function coerceInt(value: unknown): Coerced {
@@ -181,7 +184,8 @@ export function coerceInt(value: unknown): Coerced {
     return Number.isInteger(value) ? { value } : { error: "int_from_float" };
   }
   if (typeof value === "string") {
-    return /^[+-]?\d+$/.test(value.trim()) ? { value: Number(value.trim()) } : { error: "int_parsing" };
+    const whole = INTEGER_TEXT.exec(value.trim())?.[1];
+    return whole === undefined ? { error: "int_parsing" } : { value: Number(whole.replaceAll("_", "")) };
   }
   return { error: "int_type" };
 }
@@ -517,11 +521,18 @@ const SECTION_PRE: Readonly<Record<string, (input: Record<string, unknown>) => R
  * `recording_enabled` silently configures nothing and recording stays off.
  * The reference's behaviour, carried over rather than corrected, because a
  * connector's own options are open-ended and have to reach it somehow.
+ *
+ * @throws {Error} When `connector_config` is not a table. Its value is not
+ *   named: it may be a credential written in the wrong place.
  */
 function foldConnectorConfig(input: Record<string, unknown>): Record<string, unknown> {
   const known = SECTIONS.get("SessionDefinition") as ReadonlyMap<string, FieldSpec>;
   const data: Record<string, unknown> = {};
-  const connectorConfig: Record<string, unknown> = { ...((input.connector_config as Record<string, unknown>) ?? {}) };
+  const { connector_config: given = {} } = input;
+  if (!isTable(given)) {
+    throw new Error(`invalid connector_config for ${pyStr(input.session_id)}: it must be a table`);
+  }
+  const connectorConfig: Record<string, unknown> = { ...given };
   for (const [key, value] of Object.entries(input)) {
     if (known.has(key)) {
       data[key] = value;
@@ -646,17 +657,18 @@ function checkFields(
  *   operator's.
  */
 export function validateSection(section: string, input: Record<string, unknown>): ConfigError[] {
-  const { errors, values } = checkFields(
-    fieldsOf(section),
-    SECTION_PRE[section]?.(input) ?? input,
-    FIELD_RULES[section] ?? {},
-    FIELD_TRANSFORMS[section] ?? {},
-    BEFORE_RULES[section] ?? {},
-  );
-  if (errors.length > 0) {
-    return errors;
-  }
+  const fields = fieldsOf(section);
   try {
+    const { errors, values } = checkFields(
+      fields,
+      SECTION_PRE[section]?.(input) ?? input,
+      FIELD_RULES[section] ?? {},
+      FIELD_TRANSFORMS[section] ?? {},
+      BEFORE_RULES[section] ?? {},
+    );
+    if (errors.length > 0) {
+      return errors;
+    }
     SECTION_RULES[section]?.(values);
   } catch (error) {
     return [{ type: "value_error", loc: [], msg: `Value error, ${(error as Error).message}` }];
