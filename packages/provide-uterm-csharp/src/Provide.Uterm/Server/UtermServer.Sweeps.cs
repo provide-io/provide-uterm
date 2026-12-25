@@ -23,7 +23,7 @@ public sealed partial class UtermServer
     {
         // Pending requests past their deadline become a timeout, and long-settled ones are pruned.
         Sweep(_deps.ApprovalSweepInterval ?? DefaultApprovalSweepInterval, _deps.Hub.Approvals.CleanupExpired);
-        Sweep(TimeSpan.FromSeconds(_deps.Config.ControlPlane.ReapIntervalS), () => _deps.Audit.KeepHeadAsync(_sweeping.Token));
+        Sweep(TimeSpan.FromSeconds(_deps.Config.ControlPlane.ReapIntervalS), SweepControlPlaneAsync);
         if (_deps.Config.Recording.RetentionS > 0 && _recording is LocalFileStore files)
         {
             Sweep(_deps.RecordingSweepInterval ?? DefaultRecordingSweepInterval, () => DeleteOldRecordings(files));
@@ -48,6 +48,22 @@ public sealed partial class UtermServer
             // Stopping the server stops the sweep.
             await Task.Delay(interval, ct).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
             if (!ct.IsCancellationRequested) await work().ConfigureAwait(false);
+        }
+    }
+
+    private async Task SweepControlPlaneAsync()
+    {
+        await _deps.Audit.KeepHeadAsync(_sweeping.Token).ConfigureAwait(false);
+        try
+        {
+            var deleted = await _deps.ControlPlane.ReapAsync(_clock.Wall(), _deps.Config.ControlPlane.ReapRetentionS, _sweeping.Token)
+                .ConfigureAwait(false);
+            if (deleted > 0) _deps.Hub.Log("info", $"control_plane_reap deleted_rows={deleted}");
+        }
+        catch (Exception error)
+        {
+            // The next one may find a control plane that is well again.
+            _deps.Hub.Log("error", $"control_plane_reap_error error={error.Message}");
         }
     }
 

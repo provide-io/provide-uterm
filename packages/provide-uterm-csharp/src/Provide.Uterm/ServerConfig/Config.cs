@@ -160,6 +160,9 @@ public sealed class ControlPlaneConfig
     public string? DatabaseUrl { get; set; }
     /// <summary>How often the head of the audit chain is written to it, in seconds.</summary>
     public long ReapIntervalS { get; set; } = 3600;
+
+    /// <summary>How many seconds a row that has expired is kept.</summary>
+    public long ReapRetentionS { get; set; } = 604_800;
 }
 
 /// <summary>The tamper-evident log of audited actions; see docs/worm-audit.md.</summary>

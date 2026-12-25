@@ -95,10 +95,10 @@ internal static class SettingTable
         {
             ["backend"] = Applied(Choice("memory", "sqlite")),
             ["database_url"] = Applied(Text),
-            // How often the audit head is kept; no row that this server writes expires.
+            // How often the audit head is kept and old rows are deleted.
             ["reap_interval_s"] = Applied(Whole)
                 with { Check = v => (long)v > 0 ? null : $"control_plane.reap_interval_s must be > 0, got: {v}" },
-            ["reap_retention_s"] = Warned(Whole, "it removes no expired row from its database", 604800L)
+            ["reap_retention_s"] = Applied(Whole)
                 with { Check = v => (long)v >= 0 ? null : $"control_plane.reap_retention_s must be >= 0 (0 = reap as soon as past expiry), got: {v}" },
         }, Rule: DatabaseUrl),
         ["ui"] = new("UiConfig", new Dictionary<string, Setting>(StringComparer.Ordinal)
