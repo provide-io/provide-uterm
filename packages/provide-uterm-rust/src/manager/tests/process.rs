@@ -3,11 +3,12 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde_json::json;
 
+use super::children::{command, is_alive, script, wait_for, FakeProcess};
 use super::*;
 use crate::manager::handle::ManagedProcess;
 use crate::manager::process::{
@@ -15,6 +16,7 @@ use crate::manager::process::{
     WORKER_LOG_MAX_BYTES,
 };
 use crate::manager::{derive_agent_token, AgentSpawnPolicyGate};
+use crate::manager::{BoxFuture, GroupSignal, ProcessHandle, WaitTimeout};
 
 struct Deny;
 

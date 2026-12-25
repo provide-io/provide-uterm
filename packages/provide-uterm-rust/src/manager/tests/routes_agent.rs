@@ -3,7 +3,11 @@
 
 use serde_json::json;
 
+use std::time::Duration;
+
+use super::children::{is_alive, wait_for};
 use super::*;
+use crate::manager::GroupSignal;
 
 fn ids(body: &Value) -> Vec<&str> {
     let rows = body["agents"].as_array().unwrap();

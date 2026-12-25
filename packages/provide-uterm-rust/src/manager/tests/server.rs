@@ -8,6 +8,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio::sync::oneshot;
 
+use super::children::{command, is_alive};
 use super::*;
 use crate::manager::{run_until, RunError};
 

@@ -4,6 +4,7 @@
 use percent_encoding::NON_ALPHANUMERIC;
 use serde_json::json;
 
+use super::children::{command, is_alive};
 use super::*;
 use crate::manager::log::capture;
 

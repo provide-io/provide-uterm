@@ -64,6 +64,7 @@ pub(super) mod capture {
         });
     }
 
+    #[cfg(unix)]
     pub(crate) fn take() -> String {
         LINES.with_borrow_mut(std::mem::take)
     }

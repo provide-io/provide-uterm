@@ -3,11 +3,13 @@
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use serde_json::json;
 use tokio::sync::watch;
 
+use super::children::{is_alive, wait_for};
 use super::*;
 use crate::manager::{SinkError, StatusSink};
 

@@ -7,8 +7,10 @@ use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::json;
 
+use super::children::{command, is_alive, script, FakeProcess};
 use super::*;
 use crate::manager::monitor::{pick_config, set_exit_state, RespawnBackoff};
+use crate::manager::{now_unix, GroupSignal};
 
 fn queued(id: &str, config: &str) -> AgentStatus {
     AgentStatus::queued(id, config)

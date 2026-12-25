@@ -172,12 +172,13 @@ fn only_old_sample_files_are_deleted() {
     write_aged(&kept[1], 0.0);
     write_aged(&kept[2], 0.0);
     let dangling = path("swarm_timeseries_dangling.jsonl");
+    #[cfg(unix)]
     std::os::unix::fs::symlink(path("missing"), &dangling).unwrap();
 
     let series = TimeseriesManager::new(dir.path().to_str().unwrap(), 1, None, at(now));
     assert!(!old.exists());
     assert!(kept.iter().all(|p| p.exists()));
-    assert!(dangling.symlink_metadata().is_ok());
+    assert_eq!(dangling.symlink_metadata().is_ok(), cfg!(unix));
     write_aged(series.path(), 0.0);
     series.cleanup_old(1.0);
     assert!(series.path().exists(), "the live file is never deleted");

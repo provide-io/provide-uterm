@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use tokio::sync::watch;
 
+use super::children::{command, is_alive, script, wait_for};
 use super::*;
 use crate::manager::SpawnBatchRequest;
 

@@ -3,6 +3,7 @@
 
 use serde_json::json;
 
+use super::children::{command, is_alive};
 use super::*;
 use crate::manager::{ManagerTools, SpawnBatchRequest, TOOL_COUNT};
 
