@@ -26,6 +26,7 @@ from provide.uterm.pty._validate import (
     validate_username,
 )
 from provide.uterm.pty.capture import CaptureSocket
+from provide.uterm.pty.environment import child_environment
 from provide.uterm.pty.pam import PamSession
 from provide.uterm.pty.uid_map import ResolvedUser, UidMap
 
@@ -169,23 +170,16 @@ class PTYConnector:
             self._capture_socket = CaptureSocket(capture_path)
             await self._capture_socket.start()
 
-        env = dict(os.environ)
-        env.update(pam_env)
-        if resolved:
-            env.setdefault("HOME", resolved.home)
-            env.setdefault("SHELL", resolved.shell)  # nosec B604
-            env.setdefault("USER", resolved.name)
-            env.setdefault("LOGNAME", resolved.name)
-        env.update(self._extra_env)
-        if capture_path:
-            env["UTERM_CAPTURE_SOCKET"] = capture_path
-            lib_path = get_capture_lib_path()
-            if lib_path:
-                if sys.platform == "darwin":
-                    env["DYLD_INSERT_LIBRARIES"] = str(lib_path)
-                    env["DYLD_FORCE_FLAT_NAMESPACE"] = "1"
-                else:
-                    env["LD_PRELOAD"] = str(lib_path)
+        library = get_capture_lib_path() if capture_path else None
+        env = child_environment(
+            os.environ,
+            pam=pam_env,
+            user=resolved,
+            configured=self._extra_env,
+            capture_socket=capture_path,
+            capture_library=str(library) if library else None,
+            platform=sys.platform,
+        )
 
         master_fd, slave_fd = pty.openpty()
         fl = fcntl.fcntl(master_fd, fcntl.F_GETFL)
