@@ -102,6 +102,11 @@ refused:
 | `session_idle_timeout_s` | disconnects no idle session |
 | `browser_rate_limit_per_sec` | limits no browser |
 
+In `jwt` mode it starts only with what the reference starts with, and says why
+in the same words: a shared secret and an `auth.worker_bearer_token`, neither of
+them blank, a public key, or, where others can reach the server, a placeholder
+or shorter than 32 characters.
+
 Of the example configurations in the repository, it starts from
 `scripts/uterm-server.example.toml`. The others ask for an authentication mode,
 key set or webhook in this list.

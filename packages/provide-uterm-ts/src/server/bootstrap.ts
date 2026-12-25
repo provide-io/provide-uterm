@@ -20,7 +20,8 @@
 
 import { PatternDetector } from "../annotation/index.ts";
 import { effectiveAllowLoopbackDestinations, type WebhookEgressConfig } from "../egress/index.ts";
-import { type AuthSettings, type DevIdpAuthConfig, setupDevIdp } from "../serverauth/index.ts";
+import { pyStrip } from "../pycompat/index.ts";
+import { type AuthSettings, applyCfAccessTeamDomain, type DevIdpAuthConfig, setupDevIdp } from "../serverauth/index.ts";
 import {
   coerceServerConfig,
   deepMerge,
@@ -32,7 +33,12 @@ import {
 } from "../serverconfig/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { createServerApp, type ServerApp } from "./app.ts";
-import { devHeadersComplaint, type TokenSecretSettings, tokenSecretComplaint } from "./config-guards.ts";
+import {
+  authModeComplaint,
+  authSecretsComplaint,
+  devHeadersComplaint,
+  type GuardedAuthSettings,
+} from "./config-guards.ts";
 import { type InputPolicyGate, WebhookInputPolicyGate } from "./input-policy.ts";
 import { SessionHub } from "./session-hub.ts";
 import { buildRecordingStore, recordingSettingsFrom } from "./session-recording.ts";
@@ -51,16 +57,6 @@ export const SERVER_VERSION = "0.5.6";
 
 /** A configuration that will not start a server. */
 export class ServerBootstrapError extends Error {}
-
-/**
- * The addresses `dev_token` mode is permitted on.
- *
- * Exported so a caller can say which they are, and so the refusal below can be
- * held to the same list it names in its message.
- */
-export const SERVER_BOOTSTRAP_HOST: readonly string[] = ["127.0.0.1", "localhost", "::1"];
-
-const LOOPBACK_HOSTS: ReadonlySet<string> = new Set(SERVER_BOOTSTRAP_HOST);
 
 /** How to bootstrap. */
 export interface BootstrapOptions {
@@ -236,30 +232,25 @@ function webhookInputPolicy(
  */
 export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedServer {
   const config = checkedConfig(options);
-  const auth = section<DevIdpAuthConfig & AuthSettings & TokenSecretSettings>(config, "auth");
-  auth.mode = auth.mode.trim().toLowerCase();
-  if (auth.mode === "dev" || auth.mode === "none") {
-    throw new ServerBootstrapError(
-      "AUTH_MODE=dev and 'none' have been removed for security reasons. " +
-        "Use 'dev_token' for local development or 'jwt' for production.",
-    );
-  }
-  refuse(refuseUnservedSettings(config, options.logger ?? getLogger("provide.uterm.server.config")));
-
-  const host = section<{ host: string }>(config, "server").host.trim().toLowerCase();
+  const auth = section<DevIdpAuthConfig & AuthSettings & GuardedAuthSettings>(config, "auth");
+  auth.mode = pyStrip(auth.mode).toLowerCase();
+  const host = pyStrip(section<{ host: string }>(config, "server").host).toLowerCase();
+  refuse(authModeComplaint(auth.mode, host));
+  // Read before the stub IdP rewrites the section, and told last: what is wrong
+  // with a setting everywhere comes before what is missing here.
+  const unserved = refuseUnservedSettings(config, options.logger ?? getLogger("provide.uterm.server.config"));
   let token = "";
   if (auth.mode === "dev_token") {
-    if (!LOOPBACK_HOSTS.has(host)) {
-      throw new ServerBootstrapError(
-        "auth.mode='dev_token' is only permitted when server.host is a loopback address " +
-          `(127.0.0.1, localhost, or ::1). Got: ${host}`,
-      );
-    }
     // Rewrites `auth` in place, leaving the mode as `jwt`: from here on there
     // is one authentication path in the process, and it is the production one.
     token = setupDevIdp(auth, { now: options.now, randomToken: options.randomToken }).token;
+  } else {
+    // A team domain stands for a key set, so what is wrong is not a missing key.
+    applyCfAccessTeamDomain(auth as unknown as Record<string, unknown>);
   }
-  refuse(tokenSecretComplaint(auth, host));
+  // Any other mode is unserved, and never read as `jwt`.
+  refuse(auth.mode === "jwt" ? authSecretsComplaint(auth, host) : undefined);
+  refuse(unserved);
   const security = section<SecuritySettings>(config, "security");
   refuse(devHeadersComplaint(security, host));
 

@@ -8,6 +8,7 @@
 import { describe, expect, it } from "vitest";
 import { type AuthSettings, encodeJwt, JwtError, principalFromJwtToken } from "../serverauth/index.ts";
 import { loadGolden } from "../testing/golden.ts";
+import { JWT_AUTH } from "../testing/jwt-auth.ts";
 import { bootstrapServer, ServerBootstrapError } from "./bootstrap.ts";
 
 interface KeyCase {
@@ -39,11 +40,16 @@ function settings(key: string, algorithms: readonly string[]): AuthSettings {
   };
 }
 
+const CONFUSION =
+  "auth.jwt_algorithms must not combine HMAC (HS256/HS384/HS512) with asymmetric algorithms or an asymmetric " +
+  "verification key (PEM public key / JWKS URL). Accepting both enables JWT algorithm-confusion forgery — use only " +
+  "HMAC or only asymmetric algorithms.";
+
 const start = (key: string, algorithms: readonly string[] | null) =>
   bootstrapServer({
     document: {
       auth: {
-        mode: "jwt",
+        ...JWT_AUTH,
         jwt_public_key_pem: key,
         ...(algorithms === null ? {} : { jwt_algorithms: algorithms }),
       },
@@ -75,11 +81,11 @@ describe("a key and the algorithms it is configured with", () => {
       expect(() => start(key, null)).not.toThrow();
       return;
     }
-    // A list of its own is refused whatever it says, for naming what this
-    // server does not verify; the default one is refused for the key.
+    // A pairing the reference starts with is refused all the same, for naming
+    // what this server does not verify.
     expect(() => start(key, row.algorithms)).toThrow(ServerBootstrapError);
     expect(() => start(key, row.algorithms)).toThrow(
-      row.algorithms === null ? /^auth\.jwt_public_key_pem holds a public key/ : /auth\.jwt_algorithms/,
+      row.startup === "accepted" ? /^auth\.jwt_algorithms: the TypeScript server/ : CONFUSION,
     );
   });
 });
@@ -111,12 +117,7 @@ describe("what is taken for a public key", () => {
         new JwtError("InvalidAlgorithmError", "The specified alg value is not allowed"),
       );
     }
-    expect(() => start(key, null)).toThrow(
-      new ServerBootstrapError(
-        "auth.jwt_public_key_pem holds a public key, which this server would use as an HS256 secret: anybody who " +
-          "knows the key could forge a token. It verifies HS256 only; set a shared secret",
-      ),
-    );
+    expect(() => start(key, null)).toThrow(new ServerBootstrapError(CONFUSION));
   });
 
   it.each([

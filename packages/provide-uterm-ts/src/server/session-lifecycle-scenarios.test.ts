@@ -19,6 +19,7 @@ import { describe, expect, it } from "vitest";
 import { registerConnector, ShellSessionConnector, type WorkerMessage } from "../connectors/index.ts";
 import { buildWebhookSignature, encodeJwt } from "../serverauth/index.ts";
 import { SPEC_DIR } from "../testing/golden.ts";
+import { JWT_AUTH, JWT_SECRET } from "../testing/jwt-auth.ts";
 import { bootstrapServer } from "./bootstrap.ts";
 import { serveApp } from "./node-http.ts";
 
@@ -46,7 +47,6 @@ const contract = JSON.parse(readFileSync(contractPath, "utf8")) as Contract;
 const claimed = (served: boolean) =>
   contract.scenarios.filter(({ backends }) => (backends.typescript.status === "unserved") !== served);
 
-const JWT_SECRET = "uterm-test-secret-32-byte-minimum-key"; // pragma: allowlist secret
 const POLICY_SECRET = "policy-signing-secret"; // pragma: allowlist secret
 
 /** What reached the terminal of the session under test. */
@@ -87,7 +87,7 @@ async function serve(workerId: string) {
   const engine = await policyEngine();
   const server = bootstrapServer({
     document: {
-      auth: { mode: "jwt", jwt_public_key_pem: JWT_SECRET },
+      auth: JWT_AUTH,
       governance: { policy_webhook_url: engine.url, policy_webhook_secret: POLICY_SECRET },
       sessions: [{ session_id: workerId, connector_type: "shell", input_mode: "hijack" }],
     },

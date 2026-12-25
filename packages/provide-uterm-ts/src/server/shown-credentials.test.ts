@@ -8,6 +8,7 @@
 import { describe, expect, it } from "vitest";
 import { parseTomlDocument } from "../serverconfig/index.ts";
 import type { Logger } from "../telemetry/index.ts";
+import { JWT_AUTH } from "../testing/jwt-auth.ts";
 import { bootstrapServer } from "./bootstrap.ts";
 import { WebhookInputPolicyGate } from "./input-policy.ts";
 
@@ -27,6 +28,9 @@ function said(document: Record<string, unknown>): string {
   return JSON.stringify(words);
 }
 
+/** What a server that verifies with a key set is configured with. */
+const JWKS = { ...JWT_AUTH, jwt_public_key_pem: null, jwt_algorithms: ["RS256"] };
+
 describe("a URL with credentials in it", () => {
   it.each([
     ["control_plane.database_url", { control_plane: { database_url: at("postgresql") } }],
@@ -34,8 +38,8 @@ describe("a URL with credentials in it", () => {
     ["control_plane.database_url", { control_plane: { database_url: [at("postgresql")] } }],
     ["auth.webhook_idp_url", { auth: { webhook_idp_url: at("https") } }],
     ["auth.webhook_idp_url", { auth: { webhook_idp_url: at("http") } }],
-    ["auth.jwt_jwks_url", { auth: { mode: "jwt", jwt_jwks_url: at("https") } }],
-    ["auth.jwt_jwks_url", { auth: { mode: "jwt", jwt_jwks_url: `https://ops:${SECRET}/2@idp.example` } }],
+    ["auth.jwt_jwks_url", { auth: { ...JWKS, jwt_jwks_url: at("https") } }],
+    ["auth.jwt_jwks_url", { auth: { ...JWKS, jwt_jwks_url: `https://ops:${SECRET}/2@idp.example` } }],
     ["governance.policy_webhook_url", { governance: { policy_webhook_url: at("http") } }],
     ["governance.telemetry_webhook_url", { governance: { telemetry_webhook_url: at("https") } }],
     ["recording.webhook_url", { recording: { webhook_url: at("https") } }],

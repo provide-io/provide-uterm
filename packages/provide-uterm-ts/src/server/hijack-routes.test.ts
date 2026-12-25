@@ -21,6 +21,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { encodeJwt } from "../serverauth/index.ts";
+import { JWT_AUTH } from "../testing/jwt-auth.ts";
 import { bootstrapServer } from "./bootstrap.ts";
 import { handleHijackRequest, parseHijackPath } from "./hijack-routes.ts";
 import { SessionHub } from "./session-hub.ts";
@@ -545,7 +546,7 @@ describe("charging a caller's address for what it asks", () => {
       },
     });
     hub.registerWorker("provide-shell", { sendText: async () => {} }, "hijack");
-    const { registry } = bootstrapServer({ authMode: "jwt", now: () => 1_700_000_000 });
+    const { registry } = bootstrapServer({ document: { auth: JWT_AUTH }, now: () => 1_700_000_000 });
     const principal = { subject_id: "someone", roles: new Set(["admin"]), scopes: new Set(["*"]) };
     /** An asker fixed to one address, so an absent one stays absent. */
     const from =
@@ -660,7 +661,7 @@ describe("charging a caller's address for what it asks", () => {
       new Request(`${BASE}/worker/provide-shell/hijack/acquire`, { method: "POST" }),
       {
         hub,
-        registry: bootstrapServer({ authMode: "jwt" }).registry,
+        registry: bootstrapServer({ document: { auth: JWT_AUTH } }).registry,
         principal: { subject_id: "someone", roles: new Set(["admin"]), scopes: new Set(["*"]) },
         authenticated: false,
         clientAddress: "10.0.0.1",
