@@ -425,10 +425,10 @@ public class CoverageTo95Tests
             using var o = new StringWriter();
             using var e = new StringWriter();
             var code = Root.Execute(
-                ["tunnel", "--url", $"ws://127.0.0.1:{port}/tunnel", "--token", "t", "--once"],
+                ["tunnel", "--url", $"ws://user:hunter2@127.0.0.1:{port}/tunnel", "--token", "t", "--once"], // pragma: allowlist secret
                 o, e);
             Assert.Equal(0, code);
-            Assert.Contains("connected", o.ToString(), StringComparison.Ordinal);
+            Assert.Contains("connected to ws://***@127", o.ToString(), StringComparison.Ordinal);
             Assert.Contains("hello", o.ToString(), StringComparison.Ordinal);
         }
     }
@@ -442,10 +442,10 @@ public class CoverageTo95Tests
             using var o = new StringWriter();
             using var e = new StringWriter();
             var code = Root.Execute(
-                ["share", "--command", "true", "--url", $"ws://127.0.0.1:{port}/tunnel", "--token", "x", "--once"],
+                ["share", "--command", "true", "--url", $"ws://user:hunter2@127.0.0.1:{port}/tunnel", "--token", "x", "--once"], // pragma: allowlist secret
                 o, e);
             Assert.Equal(0, code);
-            Assert.Contains("tunnel connected", o.ToString(), StringComparison.Ordinal);
+            Assert.Contains("tunnel connected to ws://***@127", o.ToString(), StringComparison.Ordinal);
         }
     }
 

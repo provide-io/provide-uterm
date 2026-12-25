@@ -140,7 +140,7 @@ public sealed class ServerConfigPamTests
     [Theory]
     [InlineData("capture_owner = \"login\"", "pam.capture_owner: Input should be 'pam_user', 'hook' or 'none'")]
     [InlineData("capture_owner = 1", "pam.capture_owner: Input should be 'pam_user', 'hook' or 'none'")]
-    [InlineData("capture_owner_hook_timeout_s = \"soon\"", "pam.capture_owner_hook_timeout_s: Input should be a valid number")]
+    [InlineData("capture_owner_hook_timeout_s = \"soon\"", "pam.capture_owner_hook_timeout_s: Input should be a valid number, unable to parse string as a number")]
     [InlineData("capture_owner_hook_timeout_s = nan", "pam.capture_owner_hook_timeout_s must be between 0.1 and 5.0, got: nan")]
     public void AnOwnerSettingOfNoUseIsRefused(string body, string message) =>
         Assert.Equal(message, Error(() => Load(body)));

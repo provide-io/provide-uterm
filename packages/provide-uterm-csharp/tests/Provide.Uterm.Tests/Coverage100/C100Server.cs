@@ -16,6 +16,7 @@ using Provide.Uterm.Recording;
 using Provide.Uterm.Server;
 using Provide.Uterm.ServerAuth;
 using Provide.Uterm.ServerConfig;
+using Provide.Uterm.Tunnel;
 
 namespace Provide.Uterm.Tests.Coverage100;
 
@@ -100,7 +101,7 @@ internal sealed class C100Server : IAsyncDisposable
 
     public static ServerDeps Default(
         UtermServerConfig cfg, TermHub hub, ApiKeyStore? keys = null, IClock? clock = null, AuthorizationService? authz = null,
-        IRecordingStore? recording = null)
+        IRecordingStore? recording = null, MemoryTunnelStore? tunnels = null)
     {
         keys ??= new ApiKeyStore();
         return new ServerDeps
@@ -115,6 +116,7 @@ internal sealed class C100Server : IAsyncDisposable
             Profiles = new InMemoryProfileStore(),
             Version = "c100",
             Recording = recording,
+            TunnelStore = tunnels,
         };
     }
 

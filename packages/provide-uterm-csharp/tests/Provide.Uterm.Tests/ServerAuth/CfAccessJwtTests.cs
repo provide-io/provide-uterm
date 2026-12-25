@@ -174,20 +174,20 @@ public class CfAccessJwtTests
     }
 
     [Fact]
-    public void Jwt_Default_Role_When_No_Roles_Claim()
+    public async Task Jwt_Default_Role_When_No_Roles_Claim()
     {
         var (cfg, secret) = JwtCfg();
         cfg.JwtDefaultRole = "operator";
         var idp = new LocalIdentityProvider(cfg);
         var token = MakeToken(cfg, secret, "user@example.com", roles: null);
-        var p = idp.PrincipalFromJwtToken(token);
+        var p = await idp.PrincipalFromJwtTokenAsync(token);
         Assert.Equal("user@example.com", p.SubjectId);
         Assert.True(p.Roles.Has("operator"));
         Assert.Single(p.Roles);
 
         // Explicit roles claim still wins
         var token2 = MakeToken(cfg, secret, "u2", new[] { "admin" });
-        var p2 = idp.PrincipalFromJwtToken(token2);
+        var p2 = await idp.PrincipalFromJwtTokenAsync(token2);
         Assert.True(p2.Roles.Has("admin"));
         Assert.Single(p2.Roles);
     }
@@ -212,7 +212,7 @@ public class CfAccessJwtTests
             JwtJwksUrl = null,
             CfAccessTeamDomain = "myteam",
         };
-        ConfigLoader.ApplyCfAccessTeamDomain(a);
+        AuthLoader.ApplyCfAccessTeamDomain(a);
         Assert.Equal("https://myteam.cloudflareaccess.com/cdn-cgi/access/certs", a.JwtJwksUrl);
         Assert.Equal("https://myteam.cloudflareaccess.com", a.JwtIssuer);
 
@@ -223,7 +223,7 @@ public class CfAccessJwtTests
             JwtJwksUrl = "https://custom.example/jwks",
             CfAccessTeamDomain = "myteam",
         };
-        ConfigLoader.ApplyCfAccessTeamDomain(a2);
+        AuthLoader.ApplyCfAccessTeamDomain(a2);
         Assert.Equal("https://custom.example/jwks", a2.JwtJwksUrl);
         Assert.Equal("https://custom.example", a2.JwtIssuer);
 
@@ -234,7 +234,7 @@ public class CfAccessJwtTests
             JwtJwksUrl = null,
             CfAccessTeamDomain = "https://other.cloudflareaccess.com/",
         };
-        ConfigLoader.ApplyCfAccessTeamDomain(a3);
+        AuthLoader.ApplyCfAccessTeamDomain(a3);
         Assert.Equal("https://other.cloudflareaccess.com/cdn-cgi/access/certs", a3.JwtJwksUrl);
         Assert.Equal("https://other.cloudflareaccess.com", a3.JwtIssuer);
 
@@ -247,7 +247,7 @@ public class CfAccessJwtTests
             JwtJwksUrl = null,
             CfAccessTeamDomain = "http://other.cloudflareaccess.com",
         };
-        ConfigLoader.ApplyCfAccessTeamDomain(a4);
+        AuthLoader.ApplyCfAccessTeamDomain(a4);
         Assert.Equal("https://other.cloudflareaccess.com/cdn-cgi/access/certs", a4.JwtJwksUrl);
         Assert.Equal("https://other.cloudflareaccess.com", a4.JwtIssuer);
 
@@ -261,7 +261,7 @@ public class CfAccessJwtTests
             JwtJwksUrl = null,
             CfAccessTeamDomain = "https:///no-host",
         };
-        ConfigLoader.ApplyCfAccessTeamDomain(a5);
+        AuthLoader.ApplyCfAccessTeamDomain(a5);
         Assert.Null(a5.JwtJwksUrl);
         Assert.Equal("", a5.JwtIssuer);
 
@@ -275,7 +275,7 @@ public class CfAccessJwtTests
             JwtJwksUrl = null,
             CfAccessTeamDomain = "https://",
         };
-        ConfigLoader.ApplyCfAccessTeamDomain(a6);
+        AuthLoader.ApplyCfAccessTeamDomain(a6);
         Assert.Null(a6.JwtJwksUrl);
         Assert.Equal("", a6.JwtIssuer);
     }

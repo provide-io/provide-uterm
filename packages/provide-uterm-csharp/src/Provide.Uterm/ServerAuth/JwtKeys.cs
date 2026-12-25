@@ -6,7 +6,6 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.RegularExpressions;
 using Microsoft.IdentityModel.Tokens;
 using Provide.Uterm.Screen;
 using Provide.Uterm.ServerConfig;
@@ -20,14 +19,7 @@ namespace Provide.Uterm.ServerAuth;
 /// </summary>
 internal static class JwtKeys
 {
-    /// <summary>A PEM or SSH2 header anywhere, or an OpenSSH public key.</summary>
-    private static readonly Regex PublicKeyText = new(
-        @"----[- ]BEGIN |\A[\s\x1c-\x1f]*(?:ssh-(?:rsa|dss|ed25519)|ecdsa-sha2-nistp\d+|sk-(?:ssh|ecdsa)-\S+)[\s\x1c-\x1f]",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant);
-
     private static readonly string[] HmacAlgorithms = ["HS256", "HS384", "HS512"];
-
-    internal static bool IsPublicKeyText(string text) => PublicKeyText.IsMatch(text);
 
     /// <summary>
     /// Refuse a config that lists an HMAC beside another algorithm, a public key or
@@ -37,7 +29,7 @@ internal static class JwtKeys
     {
         var hmacs = auth.JwtAlgorithms.Count(name => HmacAlgorithms.Contains(PyText.PyStrip(name).ToUpperInvariant()));
         if (hmacs > 0 && (hmacs < auth.JwtAlgorithms.Count
-            || IsPublicKeyText(auth.JwtPublicKeyPem ?? "")
+            || PublicKeyText.IsKey(auth.JwtPublicKeyPem ?? "")
             || !string.IsNullOrEmpty(auth.JwtJwksUrl)))
         {
             throw new ArgumentException(
@@ -49,7 +41,7 @@ internal static class JwtKeys
 
     internal static SecurityKey FromText(string text)
     {
-        if (!IsPublicKeyText(text))
+        if (!PublicKeyText.IsKey(text))
         {
             return FromSecret(Encoding.UTF8.GetBytes(text));
         }

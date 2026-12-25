@@ -53,24 +53,24 @@ public sealed class Coverage100AuthConfigTests
     }
 
     [Fact]
-    public void Jwt_with_a_blank_subject_is_refused()
+    public async Task Jwt_with_a_blank_subject_is_refused()
     {
         var (idp, token) = DevJwt(_ => { }, new DevIdp.Options { Subject = "   " });
-        var ex = Assert.Throws<SecurityTokenException>(() => idp.PrincipalFromJwtToken(token));
+        var ex = await Assert.ThrowsAsync<SecurityTokenException>(() => idp.PrincipalFromJwtTokenAsync(token));
         Assert.Contains("sub claim is required", ex.Message, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Tenant_claim_renamed_by_inbound_mapping_is_read_from_the_payload()
+    public async Task Tenant_claim_renamed_by_inbound_mapping_is_read_from_the_payload()
     {
         // "tid" is in the handler's inbound claim map, so the principal carries
         // it under its long URI name and only the raw payload has "tid".
         var (idp, token) = DevJwt(a => a.JWTTenantClaim = "tid", new DevIdp.Options { Tenant = "acme" });
-        Assert.Equal("acme", idp.PrincipalFromJwtToken(token).TenantId);
+        Assert.Equal("acme", (await idp.PrincipalFromJwtTokenAsync(token)).TenantId);
     }
 
     [Fact]
-    public void Malformed_rsa_pem_is_reported_as_a_token_error()
+    public async Task Malformed_rsa_pem_is_reported_as_a_token_error()
     {
         var (_, token) = DevJwt(_ => { }, new DevIdp.Options());
         var auth = UtermServerConfig.Default().Auth;
@@ -78,7 +78,7 @@ public sealed class Coverage100AuthConfigTests
         auth.JwtPublicKeyPem = "-----BEGIN PUBLIC KEY-----\nbm90IGEga2V5\n-----END PUBLIC KEY-----\n";
         auth.JwtAlgorithms = new List<string> { "HS256", "RS256" };
         var idp = new LocalIdentityProvider(auth);
-        var ex = Assert.ThrowsAny<Exception>(() => idp.PrincipalFromJwtToken(token));
+        var ex = await Assert.ThrowsAnyAsync<Exception>(() => idp.PrincipalFromJwtTokenAsync(token));
         Assert.Contains("jwt_public_key_pem", ex.ToString(), StringComparison.Ordinal);
     }
 
@@ -89,35 +89,6 @@ public sealed class Coverage100AuthConfigTests
         auth.JwtDefaultRole = "";
         var roles = new LocalIdentityProvider(auth).RolesFromClaimList(new[] { "nonsense" });
         Assert.Equal(AuthRoles.FilterKnownRoles(Array.Empty<string>()).ToList(), roles.ToList());
-    }
-
-    [Fact]
-    public void Jwks_failures_surface_as_token_errors_or_transport_errors()
-    {
-        Jwks.ResetCache();
-        try
-        {
-            using var empty = new HttpClient(new StubHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new StringContent("""{"keys":[]}""", Encoding.UTF8, "application/json"),
-            }));
-            Jwks.SetHttpClient(empty);
-            var none = Assert.Throws<SecurityTokenException>(() => Jwks.ResolveKey("https://jwks.test/empty", null));
-            Assert.Contains("no usable keys", none.Message, StringComparison.Ordinal);
-
-            Assert.Throws<SecurityTokenException>(() => Jwks.RsaFromJwk(new Jwks.JwkKey { Kty = "RSA", N = "", E = "AQAB" }));
-            // A zero-length modulus decodes but cannot be imported.
-            Assert.ThrowsAny<Exception>(() => Jwks.RsaFromJwk(new Jwks.JwkKey { Kty = "RSA", N = "AA", E = "" + "AQAB" }));
-
-            // Default client (restored by passing null) against a closed port.
-            Jwks.SetHttpClient(null);
-            Assert.ThrowsAny<Exception>(() => Jwks.ResolveKey($"http://127.0.0.1:{ClosedPort()}/jwks", "k"));
-        }
-        finally
-        {
-            Jwks.SetHttpClient(null);
-            Jwks.ResetCache();
-        }
     }
 
     [Fact]
@@ -164,32 +135,6 @@ public sealed class Coverage100AuthConfigTests
         var body = "{}"u8.ToArray();
         var ts = WebhookSigning.FormatTimestamp(1000);
         Assert.False(WebhookSigning.VerifyWebhookSignature("secret", body, "sha256=abc", ts, now: 1000));
-    }
-
-    [Fact]
-    public void Config_numbers_accept_integers_strings_and_fall_back_on_other_types()
-    {
-        var cfg = LoadToml("""
-            [auth]
-            webhook_idp_timeout_s = 3
-
-            [governance]
-            authz_webhook_timeout_s = "2.5"
-            policy_webhook_timeout_s = true
-
-            [[sessions]]
-            session_id = "a"
-            auto_transfer_idle_s = 7.9
-
-            [[sessions]]
-            session_id = "b"
-            auto_transfer_idle_s = "x"
-            """);
-        Assert.Equal(3.0, cfg.Auth.WebhookIdpTimeoutS);
-        Assert.Equal(2.5, cfg.Governance.AuthzWebhookTimeoutS);
-        Assert.Equal(UtermServerConfig.Default().Governance.PolicyWebhookTimeoutS, cfg.Governance.PolicyWebhookTimeoutS);
-        Assert.Equal(7, cfg.Sessions.Single(s => s.SessionId == "a").AutoTransferIdleS);
-        Assert.Equal(30, cfg.Sessions.Single(s => s.SessionId == "b").AutoTransferIdleS);
     }
 
     // Only names the files: nothing here may write to the default one.

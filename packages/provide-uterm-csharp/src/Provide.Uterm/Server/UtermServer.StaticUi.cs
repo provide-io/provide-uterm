@@ -38,7 +38,7 @@ public sealed partial class UtermServer
         // Cast, or a handler of the context alone counts as one that writes its own answer.
         app.MapGet(pages + "/", (Delegate)((HttpContext ctx) => ServerPage(ctx, "dashboard")));
         app.MapGet(pages + "/connect", (Delegate)((HttpContext ctx) => ServerPage(ctx, "connect")));
-        foreach (var kind in new[] { "session", "operator", "replay" })
+        foreach (var kind in new[] { "session", "operator", "replay", "inspect" })
         {
             app.MapGet($"{pages}/{kind}/{{sessionId}}", (HttpContext ctx, string sessionId) => SessionPage(ctx, kind, sessionId));
         }
@@ -47,17 +47,14 @@ public sealed partial class UtermServer
     /// <summary>A page about the server as a whole.</summary>
     private async Task<IResult> ServerPage(HttpContext ctx, string kind)
     {
-        var (p, refusal) = await RequireAuthenticated(ctx).ConfigureAwait(false);
-        if (refusal is not null) return refusal;
-        SetPageCookies(ctx, p, "operator");
+        SetPageCookies(ctx, await Authenticate(ctx).ConfigureAwait(false), "operator");
         return Html(_pages.Page(_deps.Config.Ui, kind, _deps.Config.Server.Title));
     }
 
     /// <summary>A page about one session, for whoever may read it.</summary>
     private async Task<IResult> SessionPage(HttpContext ctx, string kind, string sessionId)
     {
-        var (p, refusal) = await RequireAuthenticated(ctx).ConfigureAwait(false);
-        if (refusal is not null) return refusal;
+        var p = await Authenticate(ctx).ConfigureAwait(false);
         if (!SafeId.IsMatch(sessionId)) return DetailError(422, "invalid session_id");
         if (!_deps.Registry.TryGetDefinition(sessionId, out var def))
         {
@@ -67,14 +64,10 @@ public sealed partial class UtermServer
         if (!_deps.Authz.CanReadSession(p, def)) return DetailError(403, "insufficient privileges");
         var surface = kind == "session" ? "user" : "operator";
         SetPageCookies(ctx, p, surface);
-        return Html(_pages.Page(_deps.Config.Ui, kind, def.DisplayName, new PageSession(sessionId, surface, ShareRole(p))));
+        return Html(_pages.Page(_deps.Config.Ui, kind, def.DisplayName, new PageSession(sessionId, surface, p.TunnelShareRole)));
     }
 
     private static IResult Html(string page) => Results.Content(page, "text/html; charset=utf-8");
-
-    /// <summary>The role of a share link's viewer, the last part of a <c>share:{session}:{role}</c> subject; else null.</summary>
-    private static string? ShareRole(Principal p) =>
-        p.SubjectId.StartsWith("share:", StringComparison.Ordinal) ? p.SubjectId.Split(':')[^1] : null;
 
     /// <summary>
     /// Leaves with the browser who it is, for the WebSocket its page opens next:

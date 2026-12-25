@@ -4,6 +4,7 @@
 //
 
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Security;
 using System.Net.Sockets;
 using System.Security.Cryptography.X509Certificates;
@@ -26,6 +27,35 @@ internal static class PinnedHttp
 
     /// <summary>The most an answer to CONNECT may hold.</summary>
     private const int MaxConnectAnswer = 16 * 1024;
+
+    /// <summary>The most an answer may hold, as in Python (<c>_http.MAX_ANSWER_BYTES</c>).</summary>
+    private const int MaxAnswerBytes = 1 << 20;
+
+    /// <summary>What <see cref="SendCheckedAsync"/> got back.</summary>
+    internal sealed record Answer(int Status, HttpResponseHeaders Headers, byte[] Body);
+
+    /// <summary>
+    /// Send one request to a URL the operator configured, and read a small answer. It goes
+    /// to the addresses the egress guard checked, or through the operator's proxy; a
+    /// redirect is an answer, not an instruction. <paramref name="timeout"/> covers all of
+    /// it, from the name lookup to the last byte.
+    /// </summary>
+    /// <param name="http">A client of a handler <see cref="CreateHandler"/> made.</param>
+    /// <exception cref="TimeoutException">It took longer.</exception>
+    /// <exception cref="HttpRequestException">It failed, or the answer is longer than may be.</exception>
+    public static Task<Answer> SendCheckedAsync(
+        HttpClient http, HttpRequestMessage request, EgressProxy? proxy, TimeSpan timeout, CancellationToken cancellationToken = default) =>
+        HardTimeout.RunAsync(
+            async expired =>
+            {
+                Pin(request, await EgressGuard.AssertWebhookTargetAllowedAsync(request.RequestUri!.OriginalString, proxy).ConfigureAwait(false));
+                using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, expired).ConfigureAwait(false);
+                await response.Content.LoadIntoBufferAsync(MaxAnswerBytes, expired).ConfigureAwait(false);
+                var body = await response.Content.ReadAsByteArrayAsync(expired).ConfigureAwait(false);
+                return new Answer((int)response.StatusCode, response.Headers, body);
+            },
+            timeout,
+            cancellationToken);
 
     /// <summary>Name the only way <paramref name="request"/> may leave.</summary>
     public static void Pin(HttpRequestMessage request, EgressRoute route) => request.Options.Set(Route, route);

@@ -68,14 +68,13 @@ public class GraphicalTargetConfigCoverageTests
         Assert.Equal("acme", a.TenantId);
         Assert.Equal("rfb", a.Protocol);
         Assert.Equal("127.0.0.1:5901", a.TargetAddress);
-        Assert.Equal("vm-a", a.VmName);
-        Assert.True(a.IsStatic);
+        Assert.Equal("vm-a", a.Config["vm_name"]);
         Assert.True(a.Enabled);
         Assert.Equal(800, a.Width);
         Assert.False(cfg.GraphicalTargets[2].Enabled);
 
-        // Auto-generated target_id when omitted.
-        Assert.StartsWith("gt-", cfg.GraphicalTargets[1].TargetId);
+        // The server names one that is not.
+        Assert.Equal("", cfg.GraphicalTargets[1].TargetId);
     }
 
     [Fact]

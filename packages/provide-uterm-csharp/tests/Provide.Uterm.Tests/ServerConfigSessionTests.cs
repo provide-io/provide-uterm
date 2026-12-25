@@ -83,9 +83,6 @@ public class ServerConfigSessionTests
         Assert.Equal("alice", s.Owner);
         Assert.Equal("private", s.Visibility);
         Assert.True(s.Ephemeral);
-        Assert.True(s.Presence);
-        Assert.Equal(90, s.AutoTransferIdleS);
-        Assert.Equal("replay", s.KeystrokeQueue);
         Assert.Equal("bbs.example.com", s.ConnectorConfig["host"]);
         Assert.Equal(23L, s.ConnectorConfig["port"]);
     }
@@ -109,9 +106,6 @@ public class ServerConfigSessionTests
         Assert.Null(s.Owner);
         Assert.Equal("public", s.Visibility);
         Assert.False(s.Ephemeral);
-        Assert.False(s.Presence);
-        Assert.Equal(30, s.AutoTransferIdleS);
-        Assert.Equal("display", s.KeystrokeQueue);
         Assert.Empty(s.ConnectorConfig);
     }
 

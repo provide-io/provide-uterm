@@ -116,7 +116,7 @@ public static class EgressGuard
         var host = Uri.TryCreate(url, UriKind.Absolute, out var uri) ? uri.DnsSafeHost : "";
         if (host.Length == 0)
         {
-            throw new InvalidOperationException($"webhook target '{url}' has no host");
+            throw new InvalidOperationException($"webhook target '{ConnectorSecrets.DisplayUrl(url)}' has no host");
         }
 
         if (proxy is not null)
@@ -143,12 +143,12 @@ public static class EgressGuard
 
         if (addresses.Length == 0)
         {
-            throw new InvalidOperationException($"webhook target '{url}' could not be resolved");
+            throw new InvalidOperationException($"webhook target '{ConnectorSecrets.DisplayUrl(url)}' could not be resolved");
         }
 
         if (addresses.Any(IsMetadata))
         {
-            throw new InvalidOperationException($"webhook target '{url}' resolves to a blocked metadata address");
+            throw new InvalidOperationException($"webhook target '{ConnectorSecrets.DisplayUrl(url)}' resolves to a blocked metadata address");
         }
 
         return new EgressRoute(addresses);

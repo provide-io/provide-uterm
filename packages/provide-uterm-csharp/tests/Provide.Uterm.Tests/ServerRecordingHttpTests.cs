@@ -31,7 +31,8 @@ public class ServerRecordingHttpTests
     private static async Task<(UtermServer Server, HttpClient Client, string SessionId, IRecordingStore Store)> StartAsync(
         IRecordingStore? store = null,
         string visibility = "public",
-        string[]? roles = null)
+        string[]? roles = null,
+        bool recorded = false)
     {
         var port = FreePort();
         var cfg = UtermServerConfig.Default();
@@ -51,6 +52,7 @@ public class ServerRecordingHttpTests
             ConnectorType = "shell",
             Visibility = visibility,
             Owner = "dev-user",
+            RecordingEnabled = recorded,
         });
 
         var token = DevIdp.Setup(cfg.Auth, new DevIdp.Options
@@ -134,7 +136,7 @@ public class ServerRecordingHttpTests
             var annEntries = await client.GetAsync($"/api/sessions/{sid}/recording/entries?event=annotation&limit=50");
             Assert.Equal(HttpStatusCode.OK, annEntries.StatusCode);
             using var annE = JsonDocument.Parse(await annEntries.Content.ReadAsStringAsync());
-            Assert.True(annE.RootElement.GetArrayLength() >= 1);
+            Assert.Equal(0, annE.RootElement.GetArrayLength()); // the session is not recorded
 
             var noLabel = await client.PostAsync(
                 $"/api/sessions/{sid}/annotate",
@@ -178,7 +180,7 @@ public class ServerRecordingHttpTests
         Directory.CreateDirectory(dir);
         try
         {
-            var (server, client, sid, _) = await StartAsync(new LocalFileStore(dir));
+            var (server, client, sid, _) = await StartAsync(new LocalFileStore(dir), recorded: true);
             using (client)
             {
                 var ann = await client.PostAsync(

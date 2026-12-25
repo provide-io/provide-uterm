@@ -14,6 +14,12 @@ internal static class SecureUrl
 {
     private static readonly HashSet<string> LoopbackHosts = new(StringComparer.Ordinal) { "localhost", "127.0.0.1", "::1" };
 
+    /// <summary>Hold the URL a file has under <paramref name="key"/>, if any, to the rule.</summary>
+    public static void Require(Tomlyn.Model.TomlTable section, string name, string key)
+    {
+        if (section.TryGetValue(key, out var url)) Require((string)url, $"{name}.{key}");
+    }
+
     /// <summary>Refuse <paramref name="url"/>, named <paramref name="field"/>, in the reference's words.</summary>
     /// <exception cref="ArgumentException">The URL breaks the rule. An unset one does not.</exception>
     public static void Require(string? url, string field)

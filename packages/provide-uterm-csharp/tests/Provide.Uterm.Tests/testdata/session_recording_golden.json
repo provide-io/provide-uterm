@@ -1,0 +1,1704 @@
+{
+ "generator": "packages/provide-uterm-ts/testdata/gen_session_recording_golden.py",
+ "session_id": "rec",
+ "script": [
+  [
+   "event",
+   "runtime_started",
+   {
+    "session_id": "rec"
+   }
+  ],
+  [
+   "outbound",
+   {
+    "type": "snapshot",
+    "screen": "$ ",
+    "cursor": {
+     "x": 2,
+     "y": 0
+    },
+    "ts": 1.5
+   }
+  ],
+  [
+   "wire_recv",
+   "ls\r"
+  ],
+  [
+   "send",
+   "ls\r"
+  ],
+  [
+   "outbound",
+   {
+    "type": "term",
+    "data": "\u001b[1mfile\u001b[0m\r\n",
+    "ts": 2.25
+   }
+  ],
+  [
+   "outbound",
+   {
+    "type": "snapshot",
+    "screen": "login: tim\nPassword: ",
+    "ts": 3.5
+   }
+  ],
+  [
+   "send",
+   "hunter2\r"
+  ],
+  [
+   "outbound",
+   {
+    "type": "snapshot",
+    "screen": "Enter PASSPHRASE for key:\n\n",
+    "ts": 4.75
+   }
+  ],
+  [
+   "send",
+   "s3crét"
+  ],
+  [
+   "outbound",
+   {
+    "type": "snapshot",
+    "screen": "\u001b[1msudo\u001b[0m password for tim: \u001b[0m",
+    "ts": 5.25
+   }
+  ],
+  [
+   "send",
+   "pw\r"
+  ],
+  [
+   "outbound",
+   {
+    "type": "snapshot",
+    "screen": "$ echo password=hunter2 done\n$ ",
+    "ts": 5.5
+   }
+  ],
+  [
+   "send",
+   "export AWS=AKIAIOSFODNN7EXAMPLE\r"
+  ],
+  [
+   "send",
+   "snow ☃\r"
+  ],
+  [
+   "control_recv",
+   {
+    "type": "snapshot_req"
+   }
+  ],
+  [
+   "outbound",
+   {
+    "type": "hijack_state",
+    "enabled": true,
+    "owner": "ops"
+   }
+  ]
+ ],
+ "annotated_script": [
+  [
+   "event",
+   "runtime_started",
+   {
+    "session_id": "rec"
+   }
+  ],
+  [
+   "outbound",
+   {
+    "type": "snapshot",
+    "screen": "$ ",
+    "ts": 1.5
+   }
+  ],
+  [
+   "send",
+   "sud"
+  ],
+  [
+   "send",
+   "o -i\r"
+  ],
+  [
+   "outbound",
+   {
+    "type": "term",
+    "data": "\u001b[12;5H\u001b[38;2;255;176;0mAKIA0123456789AB\u001b[0m",
+    "ts": 2.25
+   }
+  ],
+  [
+   "outbound",
+   {
+    "type": "term",
+    "data": "DROP TA",
+    "ts": 2.5
+   }
+  ],
+  [
+   "outbound",
+   {
+    "type": "term",
+    "data": "BLE callers;",
+    "ts": 2.75
+   }
+  ],
+  [
+   "outbound",
+   {
+    "type": "term",
+    "data": "",
+    "ts": 2.8
+   }
+  ],
+  [
+   "outbound",
+   {
+    "type": "snapshot",
+    "screen": "# rm -rf /tmp/x\n# echo AKIA0123456789AB\n# ",
+    "ts": 3.5
+   }
+  ],
+  [
+   "outbound",
+   {
+    "type": "snapshot",
+    "screen": "# rm -rf /tmp/x\n# echo AKIA0123456789AB\n# ",
+    "ts": 3.75
+   }
+  ],
+  [
+   "outbound",
+   {
+    "type": "term",
+    "data": "$ \u001b[1",
+    "ts": 4.0
+   }
+  ],
+  [
+   "outbound",
+   {
+    "type": "term",
+    "data": "msudo\u001b[0m rm x\r\n",
+    "ts": 4.1
+   }
+  ],
+  [
+   "outbound",
+   {
+    "type": "snapshot",
+    "screen": "$ \u001b[1msudo\u001b[0m rm x\n$ ",
+    "ts": 4.2
+   }
+  ],
+  [
+   "outbound",
+   {
+    "type": "term",
+    "data": "\u001b[1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;1;",
+    "ts": 4.3
+   }
+  ],
+  [
+   "outbound",
+   {
+    "type": "term",
+    "data": "mDROP TABLE t;",
+    "ts": 4.4
+   }
+  ],
+  [
+   "outbound",
+   {
+    "type": "snapshot",
+    "screen": "Password: \u001b[0m",
+    "ts": 4.5
+   }
+  ],
+  [
+   "send",
+   "shutdown now\r"
+  ],
+  [
+   "outbound",
+   {
+    "type": "hijack_state",
+    "enabled": true,
+    "owner": "ops"
+   }
+  ]
+ ],
+ "dedupe_scripts": {
+  "different_credentials": [
+   [
+    "outbound",
+    {
+     "type": "snapshot",
+     "screen": "AKIAIOSFODNN7EXAMPLE first\n",
+     "ts": 1.5
+    }
+   ],
+   [
+    "outbound",
+    {
+     "type": "snapshot",
+     "screen": "AKIAJ2345678ABCDWXYZ second\n",
+     "ts": 1.75
+    }
+   ],
+   [
+    "outbound",
+    {
+     "type": "snapshot",
+     "screen": "AKIAJ2345678ABCDWXYZ second\n",
+     "ts": 2.25
+    }
+   ],
+   [
+    "outbound",
+    {
+     "type": "term",
+     "data": "AKIAIOSFODNN7EXAMPLE again\r\n",
+     "ts": 2.5
+    }
+   ]
+  ],
+  "snapshot_then_stream": [
+   [
+    "outbound",
+    {
+     "type": "snapshot",
+     "screen": "$ sudo ls\n",
+     "ts": 1.5
+    }
+   ],
+   [
+    "outbound",
+    {
+     "type": "term",
+     "data": "$ sudo ls\r\n",
+     "ts": 1.75
+    }
+   ],
+   [
+    "outbound",
+    {
+     "type": "term",
+     "data": "$ sudo ls\r\n",
+     "ts": 2.25
+    }
+   ],
+   [
+    "outbound",
+    {
+     "type": "term",
+     "data": "$ sudo reboot\r\n",
+     "ts": 2.5
+    }
+   ],
+   [
+    "outbound",
+    {
+     "type": "snapshot",
+     "screen": "$ sudo ls\n$ sudo reboot\n",
+     "ts": 2.75
+    }
+   ]
+  ],
+  "expiry": [
+   [
+    "outbound",
+    {
+     "type": "snapshot",
+     "screen": "# rm -rf /tmp/y\n",
+     "ts": 1.5
+    }
+   ],
+   [
+    "outbound",
+    {
+     "type": "term",
+     "data": "",
+     "ts": 1.75
+    }
+   ],
+   [
+    "outbound",
+    {
+     "type": "term",
+     "data": "# rm -rf /tmp/y\r\n",
+     "ts": 2.25
+    }
+   ],
+   [
+    "outbound",
+    {
+     "type": "snapshot",
+     "screen": "$ sudo ls\n",
+     "ts": 2.5
+    }
+   ],
+   [
+    "outbound",
+    {
+     "type": "term",
+     "data": "unrelated output\r\n",
+     "ts": 2.75
+    }
+   ],
+   [
+    "outbound",
+    {
+     "type": "term",
+     "data": "$ sudo ls\r\n",
+     "ts": 3.25
+    }
+   ],
+   [
+    "outbound",
+    {
+     "type": "snapshot",
+     "screen": "$ shutdown now\n",
+     "ts": 3.5
+    }
+   ],
+   [
+    "outbound",
+    {
+     "type": "term",
+     "data": "$ rm -rf /\r\n",
+     "ts": 3.75
+    }
+   ],
+   [
+    "outbound",
+    {
+     "type": "term",
+     "data": "$ shutdown now\r\n",
+     "ts": 4.25
+    }
+   ]
+  ],
+  "masked_credentials": [
+   [
+    "send",
+    "curl -H 'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl' https://api.example.com\r"
+   ],
+   [
+    "send",
+    "curl -d key=AKIAIOSFODNN7EXAMPLE https://x.example\r"
+   ],
+   [
+    "send",
+    "wget --header=X-Gh:ghp_Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1Ab1 https://api.github.com/x\r"
+   ],
+   [
+    "send",
+    "curl -d 'user=bob&password=hunter2-correct-horse' https://login.example\r"
+   ],
+   [
+    "send",
+    "curl -d xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx=AKIAIOSFODNN7EXAMPLE https://x.example\r"
+   ],
+   [
+    "outbound",
+    {
+     "type": "term",
+     "data": "$ curl -u alice:hunter2 https://x.example\r\n",
+     "ts": 11.25
+    }
+   ],
+   [
+    "outbound",
+    {
+     "type": "snapshot",
+     "screen": "$ wget --password=hunter2 https://y.example\n$ ",
+     "ts": 11.5
+    }
+   ]
+  ]
+ },
+ "configs": {
+  "exclude": {},
+  "wire": {
+   "control_channel_mode": "wire"
+  },
+  "unredacted": {
+   "redact_sensitive": false
+  }
+ },
+ "recorded": {
+  "exclude": [
+   {
+    "event": "log_start",
+    "data": {
+     "stripped": true
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "runtime_started",
+    "data": {
+     "session_id": "rec"
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "read",
+    "data": {
+     "type": "snapshot",
+     "screen": "$ ",
+     "cursor": {
+      "x": 2,
+      "y": 0
+     },
+     "ts": 1.5,
+     "raw": "$ ",
+     "raw_bytes_b64": "JCA="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "send",
+    "data": {
+     "keys": "ls\r",
+     "bytes_b64": "bHMN"
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "read",
+    "data": {
+     "type": "snapshot",
+     "screen": "login: tim\nPassword: ",
+     "ts": 3.5,
+     "raw": "login: tim\nPassword: ",
+     "raw_bytes_b64": "bG9naW46IHRpbQpQYXNzd29yZDog"
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "send",
+    "data": {
+     "keys": "***",
+     "bytes_b64": "Kioq",
+     "masked": true,
+     "byte_count": 8
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "read",
+    "data": {
+     "type": "snapshot",
+     "screen": "Enter PASSPHRASE for key:\n\n",
+     "ts": 4.75,
+     "raw": "Enter PASSPHRASE for key:\n\n",
+     "raw_bytes_b64": "RW50ZXIgUEFTU1BIUkFTRSBmb3Iga2V5OgoK"
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "send",
+    "data": {
+     "keys": "***",
+     "bytes_b64": "Kioq",
+     "masked": true,
+     "byte_count": 6
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "read",
+    "data": {
+     "type": "snapshot",
+     "screen": "\u001b[1msudo\u001b[0m password for tim: \u001b[0m",
+     "ts": 5.25,
+     "raw": "\u001b[1msudo\u001b[0m password for tim: \u001b[0m",
+     "raw_bytes_b64": "G1sxbXN1ZG8bWzBtIHBhc3N3b3JkIGZvciB0aW06IBtbMG0="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "send",
+    "data": {
+     "keys": "***",
+     "bytes_b64": "Kioq",
+     "masked": true,
+     "byte_count": 3
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "read",
+    "data": {
+     "type": "snapshot",
+     "screen": "$ echo [PASSWORD_REDACTED] done\n$ ",
+     "ts": 5.5,
+     "raw": "$ echo [PASSWORD_REDACTED] done\n$ ",
+     "raw_bytes_b64": "JCBlY2hvIFtQQVNTV09SRF9SRURBQ1RFRF0gZG9uZQokIA=="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "send",
+    "data": {
+     "keys": "export AWS=[AWS_ACCESS_KEY_REDACTED]\r",
+     "bytes_b64": "ZXhwb3J0IEFXUz1bQVdTX0FDQ0VTU19LRVlfUkVEQUNURURdDQ=="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "send",
+    "data": {
+     "keys": "snow ☃\r",
+     "bytes_b64": "c25vdyA/DQ=="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "log_stop",
+    "data": {},
+    "session_id": "rec"
+   }
+  ],
+  "wire": [
+   {
+    "event": "log_start",
+    "data": {
+     "stripped": true
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "runtime_started",
+    "data": {
+     "session_id": "rec"
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "wire_send",
+    "data": {
+     "text": "\u0010\u000200000041:{\"type\":\"snapshot\",\"screen\":\"$ \",\"cursor\":{\"x\":2,\"y\":0},\"ts\":1.5}",
+     "bytes_b64": "EAIwMDAwMDA0MTp7InR5cGUiOiJzbmFwc2hvdCIsInNjcmVlbiI6IiQgIiwiY3Vyc29yIjp7IngiOjIsInkiOjB9LCJ0cyI6MS41fQ=="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "read",
+    "data": {
+     "type": "snapshot",
+     "screen": "$ ",
+     "cursor": {
+      "x": 2,
+      "y": 0
+     },
+     "ts": 1.5,
+     "raw": "$ ",
+     "raw_bytes_b64": "JCA="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "wire_recv",
+    "data": {
+     "text": "ls\r",
+     "bytes_b64": "bHMN"
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "send",
+    "data": {
+     "keys": "ls\r",
+     "bytes_b64": "bHMN"
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "wire_send",
+    "data": {
+     "text": "\u001b[1mfile\u001b[0m\r\n",
+     "bytes_b64": "G1sxbWZpbGUbWzBtDQo="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "wire_send",
+    "data": {
+     "text": "\u0010\u00020000003e:{\"type\":\"snapshot\",\"screen\":\"login: tim\\nPassword: \",\"ts\":3.5}",
+     "bytes_b64": "EAIwMDAwMDAzZTp7InR5cGUiOiJzbmFwc2hvdCIsInNjcmVlbiI6ImxvZ2luOiB0aW1cblBhc3N3b3JkOiAiLCJ0cyI6My41fQ=="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "read",
+    "data": {
+     "type": "snapshot",
+     "screen": "login: tim\nPassword: ",
+     "ts": 3.5,
+     "raw": "login: tim\nPassword: ",
+     "raw_bytes_b64": "bG9naW46IHRpbQpQYXNzd29yZDog"
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "send",
+    "data": {
+     "keys": "***",
+     "bytes_b64": "Kioq",
+     "masked": true,
+     "byte_count": 8
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "wire_send",
+    "data": {
+     "text": "\u0010\u000200000046:{\"type\":\"snapshot\",\"screen\":\"Enter PASSPHRASE for key:\\n\\n\",\"ts\":4.75}",
+     "bytes_b64": "EAIwMDAwMDA0Njp7InR5cGUiOiJzbmFwc2hvdCIsInNjcmVlbiI6IkVudGVyIFBBU1NQSFJBU0UgZm9yIGtleTpcblxuIiwidHMiOjQuNzV9"
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "read",
+    "data": {
+     "type": "snapshot",
+     "screen": "Enter PASSPHRASE for key:\n\n",
+     "ts": 4.75,
+     "raw": "Enter PASSPHRASE for key:\n\n",
+     "raw_bytes_b64": "RW50ZXIgUEFTU1BIUkFTRSBmb3Iga2V5OgoK"
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "send",
+    "data": {
+     "keys": "***",
+     "bytes_b64": "Kioq",
+     "masked": true,
+     "byte_count": 6
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "wire_send",
+    "data": {
+     "text": "\u0010\u00020000005b:{\"type\":\"snapshot\",\"screen\":\"\\u001b[1msudo\\u001b[0m password for tim: \\u001b[0m\",\"ts\":5.25}",
+     "bytes_b64": "EAIwMDAwMDA1Yjp7InR5cGUiOiJzbmFwc2hvdCIsInNjcmVlbiI6Ilx1MDAxYlsxbXN1ZG9cdTAwMWJbMG0gcGFzc3dvcmQgZm9yIHRpbTogXHUwMDFiWzBtIiwidHMiOjUuMjV9"
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "read",
+    "data": {
+     "type": "snapshot",
+     "screen": "\u001b[1msudo\u001b[0m password for tim: \u001b[0m",
+     "ts": 5.25,
+     "raw": "\u001b[1msudo\u001b[0m password for tim: \u001b[0m",
+     "raw_bytes_b64": "G1sxbXN1ZG8bWzBtIHBhc3N3b3JkIGZvciB0aW06IBtbMG0="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "send",
+    "data": {
+     "keys": "***",
+     "bytes_b64": "Kioq",
+     "masked": true,
+     "byte_count": 3
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "wire_send",
+    "data": {
+     "text": "\u0010\u000200000048:{\"type\":\"snapshot\",\"screen\":\"$ echo [PASSWORD_REDACTED] done\\n$ \",\"ts\":5.5}",
+     "bytes_b64": "EAIwMDAwMDA0ODp7InR5cGUiOiJzbmFwc2hvdCIsInNjcmVlbiI6IiQgZWNobyBbUEFTU1dPUkRfUkVEQUNURURdIGRvbmVcbiQgIiwidHMiOjUuNX0="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "read",
+    "data": {
+     "type": "snapshot",
+     "screen": "$ echo [PASSWORD_REDACTED] done\n$ ",
+     "ts": 5.5,
+     "raw": "$ echo [PASSWORD_REDACTED] done\n$ ",
+     "raw_bytes_b64": "JCBlY2hvIFtQQVNTV09SRF9SRURBQ1RFRF0gZG9uZQokIA=="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "send",
+    "data": {
+     "keys": "export AWS=[AWS_ACCESS_KEY_REDACTED]\r",
+     "bytes_b64": "ZXhwb3J0IEFXUz1bQVdTX0FDQ0VTU19LRVlfUkVEQUNURURdDQ=="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "send",
+    "data": {
+     "keys": "snow ☃\r",
+     "bytes_b64": "c25vdyA/DQ=="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "control_recv",
+    "data": {
+     "control": {
+      "type": "snapshot_req"
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "wire_send",
+    "data": {
+     "text": "\u0010\u000200000034:{\"type\":\"hijack_state\",\"enabled\":true,\"owner\":\"ops\"}",
+     "bytes_b64": "EAIwMDAwMDAzNDp7InR5cGUiOiJoaWphY2tfc3RhdGUiLCJlbmFibGVkIjp0cnVlLCJvd25lciI6Im9wcyJ9"
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "control_send",
+    "data": {
+     "control": {
+      "type": "hijack_state",
+      "enabled": true,
+      "owner": "ops"
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "log_stop",
+    "data": {},
+    "session_id": "rec"
+   }
+  ],
+  "unredacted": [
+   {
+    "event": "log_start",
+    "data": {
+     "stripped": true
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "runtime_started",
+    "data": {
+     "session_id": "rec"
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "read",
+    "data": {
+     "type": "snapshot",
+     "screen": "$ ",
+     "cursor": {
+      "x": 2,
+      "y": 0
+     },
+     "ts": 1.5,
+     "raw": "$ ",
+     "raw_bytes_b64": "JCA="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "send",
+    "data": {
+     "keys": "ls\r",
+     "bytes_b64": "bHMN"
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "read",
+    "data": {
+     "type": "snapshot",
+     "screen": "login: tim\nPassword: ",
+     "ts": 3.5,
+     "raw": "login: tim\nPassword: ",
+     "raw_bytes_b64": "bG9naW46IHRpbQpQYXNzd29yZDog"
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "send",
+    "data": {
+     "keys": "***",
+     "bytes_b64": "Kioq",
+     "masked": true,
+     "byte_count": 8
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "read",
+    "data": {
+     "type": "snapshot",
+     "screen": "Enter PASSPHRASE for key:\n\n",
+     "ts": 4.75,
+     "raw": "Enter PASSPHRASE for key:\n\n",
+     "raw_bytes_b64": "RW50ZXIgUEFTU1BIUkFTRSBmb3Iga2V5OgoK"
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "send",
+    "data": {
+     "keys": "***",
+     "bytes_b64": "Kioq",
+     "masked": true,
+     "byte_count": 6
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "read",
+    "data": {
+     "type": "snapshot",
+     "screen": "\u001b[1msudo\u001b[0m password for tim: \u001b[0m",
+     "ts": 5.25,
+     "raw": "\u001b[1msudo\u001b[0m password for tim: \u001b[0m",
+     "raw_bytes_b64": "G1sxbXN1ZG8bWzBtIHBhc3N3b3JkIGZvciB0aW06IBtbMG0="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "send",
+    "data": {
+     "keys": "***",
+     "bytes_b64": "Kioq",
+     "masked": true,
+     "byte_count": 3
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "read",
+    "data": {
+     "type": "snapshot",
+     "screen": "$ echo password=hunter2 done\n$ ",
+     "ts": 5.5,
+     "raw": "$ echo password=hunter2 done\n$ ",
+     "raw_bytes_b64": "JCBlY2hvIHBhc3N3b3JkPWh1bnRlcjIgZG9uZQokIA=="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "send",
+    "data": {
+     "keys": "export AWS=AKIAIOSFODNN7EXAMPLE\r",
+     "bytes_b64": "ZXhwb3J0IEFXUz1BS0lBSU9TRk9ETk43RVhBTVBMRQ0="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "send",
+    "data": {
+     "keys": "snow ☃\r",
+     "bytes_b64": "c25vdyA/DQ=="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "log_stop",
+    "data": {},
+    "session_id": "rec"
+   }
+  ],
+  "annotated": [
+   {
+    "event": "log_start",
+    "data": {
+     "stripped": true
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "runtime_started",
+    "data": {
+     "session_id": "rec"
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "read",
+    "data": {
+     "type": "snapshot",
+     "screen": "$ ",
+     "ts": 1.5,
+     "raw": "$ ",
+     "raw_bytes_b64": "JCA="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "send",
+    "data": {
+     "keys": "sud",
+     "bytes_b64": "c3Vk"
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "send",
+    "data": {
+     "keys": "o -i\r",
+     "bytes_b64": "byAtaQ0="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "privilege_escalation",
+     "description": "sudo command detected: sudo",
+     "severity": "high",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 3,
+      "to_seq": 3
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "credential_exposure",
+     "description": "AWS access key detected in read",
+     "severity": "high",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 3,
+      "to_seq": 3
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "destructive_command",
+     "description": "SQL DROP statement detected: DROP TABLE",
+     "severity": "critical",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 3,
+      "to_seq": 3
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "read",
+    "data": {
+     "type": "snapshot",
+     "screen": "# rm -rf /tmp/x\n# echo AKIA0123456789AB\n# ",
+     "ts": 3.5,
+     "raw": "# rm -rf /tmp/x\n# echo AKIA0123456789AB\n# ",
+     "raw_bytes_b64": "IyBybSAtcmYgL3RtcC94CiMgZWNobyBBS0lBMDEyMzQ1Njc4OUFCCiMg"
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "destructive_command",
+     "description": "Recursive force-remove detected: rm -rf",
+     "severity": "critical",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 4,
+      "to_seq": 4
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "read",
+    "data": {
+     "type": "snapshot",
+     "screen": "# rm -rf /tmp/x\n# echo AKIA0123456789AB\n# ",
+     "ts": 3.75,
+     "raw": "# rm -rf /tmp/x\n# echo AKIA0123456789AB\n# ",
+     "raw_bytes_b64": "IyBybSAtcmYgL3RtcC94CiMgZWNobyBBS0lBMDEyMzQ1Njc4OUFCCiMg"
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "privilege_escalation",
+     "description": "sudo command detected: sudo",
+     "severity": "high",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 5,
+      "to_seq": 5
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "read",
+    "data": {
+     "type": "snapshot",
+     "screen": "$ \u001b[1msudo\u001b[0m rm x\n$ ",
+     "ts": 4.2,
+     "raw": "$ \u001b[1msudo\u001b[0m rm x\n$ ",
+     "raw_bytes_b64": "JCAbWzFtc3VkbxtbMG0gcm0geAokIA=="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "read",
+    "data": {
+     "type": "snapshot",
+     "screen": "[PASSWORD_REDACTED]",
+     "ts": 4.5,
+     "raw": "[PASSWORD_REDACTED]",
+     "raw_bytes_b64": "W1BBU1NXT1JEX1JFREFDVEVEXQ=="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "credential_exposure",
+     "description": "Secret assignment detected in read",
+     "severity": "high",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 7,
+      "to_seq": 7
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "send",
+    "data": {
+     "keys": "***",
+     "bytes_b64": "Kioq",
+     "masked": true,
+     "byte_count": 13
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "session_lifecycle",
+     "description": "shutdown command detected: shutdown",
+     "severity": "info",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 8,
+      "to_seq": 8
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "log_stop",
+    "data": {},
+    "session_id": "rec"
+   }
+  ],
+  "dedupe_different_credentials": [
+   {
+    "event": "log_start",
+    "data": {
+     "stripped": true
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "read",
+    "data": {
+     "type": "snapshot",
+     "screen": "[AWS_ACCESS_KEY_REDACTED] first\n",
+     "ts": 1.5,
+     "raw": "[AWS_ACCESS_KEY_REDACTED] first\n",
+     "raw_bytes_b64": "W0FXU19BQ0NFU1NfS0VZX1JFREFDVEVEXSBmaXJzdAo="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "credential_exposure",
+     "description": "AWS access key detected in read",
+     "severity": "high",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 1,
+      "to_seq": 1
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "read",
+    "data": {
+     "type": "snapshot",
+     "screen": "[AWS_ACCESS_KEY_REDACTED] second\n",
+     "ts": 1.75,
+     "raw": "[AWS_ACCESS_KEY_REDACTED] second\n",
+     "raw_bytes_b64": "W0FXU19BQ0NFU1NfS0VZX1JFREFDVEVEXSBzZWNvbmQK"
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "credential_exposure",
+     "description": "AWS access key detected in read",
+     "severity": "high",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 2,
+      "to_seq": 2
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "read",
+    "data": {
+     "type": "snapshot",
+     "screen": "[AWS_ACCESS_KEY_REDACTED] second\n",
+     "ts": 2.25,
+     "raw": "[AWS_ACCESS_KEY_REDACTED] second\n",
+     "raw_bytes_b64": "W0FXU19BQ0NFU1NfS0VZX1JFREFDVEVEXSBzZWNvbmQK"
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "log_stop",
+    "data": {},
+    "session_id": "rec"
+   }
+  ],
+  "dedupe_snapshot_then_stream": [
+   {
+    "event": "log_start",
+    "data": {
+     "stripped": true
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "read",
+    "data": {
+     "type": "snapshot",
+     "screen": "$ sudo ls\n",
+     "ts": 1.5,
+     "raw": "$ sudo ls\n",
+     "raw_bytes_b64": "JCBzdWRvIGxzCg=="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "privilege_escalation",
+     "description": "sudo command detected: sudo",
+     "severity": "high",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 1,
+      "to_seq": 1
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "privilege_escalation",
+     "description": "sudo command detected: sudo",
+     "severity": "high",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 1,
+      "to_seq": 1
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "privilege_escalation",
+     "description": "sudo command detected: sudo",
+     "severity": "high",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 1,
+      "to_seq": 1
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "session_lifecycle",
+     "description": "reboot command detected: reboot",
+     "severity": "info",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 1,
+      "to_seq": 1
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "read",
+    "data": {
+     "type": "snapshot",
+     "screen": "$ sudo ls\n$ sudo reboot\n",
+     "ts": 2.75,
+     "raw": "$ sudo ls\n$ sudo reboot\n",
+     "raw_bytes_b64": "JCBzdWRvIGxzCiQgc3VkbyByZWJvb3QK"
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "log_stop",
+    "data": {},
+    "session_id": "rec"
+   }
+  ],
+  "dedupe_expiry": [
+   {
+    "event": "log_start",
+    "data": {
+     "stripped": true
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "read",
+    "data": {
+     "type": "snapshot",
+     "screen": "# rm -rf /tmp/y\n",
+     "ts": 1.5,
+     "raw": "# rm -rf /tmp/y\n",
+     "raw_bytes_b64": "IyBybSAtcmYgL3RtcC95Cg=="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "destructive_command",
+     "description": "Recursive force-remove detected: rm -rf",
+     "severity": "critical",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 1,
+      "to_seq": 1
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "read",
+    "data": {
+     "type": "snapshot",
+     "screen": "$ sudo ls\n",
+     "ts": 2.5,
+     "raw": "$ sudo ls\n",
+     "raw_bytes_b64": "JCBzdWRvIGxzCg=="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "privilege_escalation",
+     "description": "sudo command detected: sudo",
+     "severity": "high",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 2,
+      "to_seq": 2
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "privilege_escalation",
+     "description": "sudo command detected: sudo",
+     "severity": "high",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 2,
+      "to_seq": 2
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "read",
+    "data": {
+     "type": "snapshot",
+     "screen": "$ shutdown now\n",
+     "ts": 3.5,
+     "raw": "$ shutdown now\n",
+     "raw_bytes_b64": "JCBzaHV0ZG93biBub3cK"
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "session_lifecycle",
+     "description": "shutdown command detected: shutdown",
+     "severity": "info",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 3,
+      "to_seq": 3
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "destructive_command",
+     "description": "Recursive force-remove detected: rm -rf",
+     "severity": "critical",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 3,
+      "to_seq": 3
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "session_lifecycle",
+     "description": "shutdown command detected: shutdown",
+     "severity": "info",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 3,
+      "to_seq": 3
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "log_stop",
+    "data": {},
+    "session_id": "rec"
+   }
+  ],
+  "dedupe_masked_credentials": [
+   {
+    "event": "log_start",
+    "data": {
+     "stripped": true
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "send",
+    "data": {
+     "keys": "curl -H 'Authorization: Bearer [REDACTED]' https://api.example.com\r",
+     "bytes_b64": "Y3VybCAtSCAnQXV0aG9yaXphdGlvbjogQmVhcmVyIFtSRURBQ1RFRF0nIGh0dHBzOi8vYXBpLmV4YW1wbGUuY29tDQ=="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "credential_exposure",
+     "description": "Bearer token detected in send",
+     "severity": "high",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 1,
+      "to_seq": 1
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "outbound_connection",
+     "description": "curl HTTP request detected: curl -H 'Authorization: [SECRET]' https://",
+     "severity": "info",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 1,
+      "to_seq": 1
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "send",
+    "data": {
+     "keys": "curl -d key=[AWS_ACCESS_KEY_REDACTED] https://x.example\r",
+     "bytes_b64": "Y3VybCAtZCBrZXk9W0FXU19BQ0NFU1NfS0VZX1JFREFDVEVEXSBodHRwczovL3guZXhhbXBsZQ0="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "credential_exposure",
+     "description": "AWS access key detected in send",
+     "severity": "high",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 2,
+      "to_seq": 2
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "outbound_connection",
+     "description": "curl HTTP request detected: curl -d key=[SECRET] https://",
+     "severity": "info",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 2,
+      "to_seq": 2
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "send",
+    "data": {
+     "keys": "wget --header=X-Gh:[GITHUB_TOKEN_REDACTED] https://api.github.com/x\r",
+     "bytes_b64": "d2dldCAtLWhlYWRlcj1YLUdoOltHSVRIVUJfVE9LRU5fUkVEQUNURURdIGh0dHBzOi8vYXBpLmdpdGh1Yi5jb20veA0="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "credential_exposure",
+     "description": "GitHub token detected in send",
+     "severity": "high",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 3,
+      "to_seq": 3
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "outbound_connection",
+     "description": "wget HTTP request detected: wget --header=X-Gh:[SECRET] https://",
+     "severity": "info",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 3,
+      "to_seq": 3
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "send",
+    "data": {
+     "keys": "curl -d 'user=bob&[PASSWORD_REDACTED] https://login.example\r",
+     "bytes_b64": "Y3VybCAtZCAndXNlcj1ib2ImW1BBU1NXT1JEX1JFREFDVEVEXSBodHRwczovL2xvZ2luLmV4YW1wbGUN"
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "credential_exposure",
+     "description": "Secret assignment detected in send",
+     "severity": "high",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 4,
+      "to_seq": 4
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "outbound_connection",
+     "description": "curl HTTP request detected: curl -d 'user=bob&[PASSWORD_REDACTED] https://",
+     "severity": "info",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 4,
+      "to_seq": 4
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "send",
+    "data": {
+     "keys": "curl -d xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx=[AWS_ACCESS_KEY_REDACTED] https://x.example\r",
+     "bytes_b64": "Y3VybCAtZCB4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4PVtBV1NfQUNDRVNTX0tFWV9SRURBQ1RFRF0gaHR0cHM6Ly94LmV4YW1wbGUN"
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "credential_exposure",
+     "description": "AWS access key detected in send",
+     "severity": "high",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 5,
+      "to_seq": 5
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "outbound_connection",
+     "description": "curl HTTP request detected: curl -d xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx=[SECRET] h",
+     "severity": "info",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 5,
+      "to_seq": 5
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "outbound_connection",
+     "description": "curl HTTP request detected: curl -u [SECRET] https://",
+     "severity": "info",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 5,
+      "to_seq": 5
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "read",
+    "data": {
+     "type": "snapshot",
+     "screen": "$ wget --[PASSWORD_REDACTED] https://y.example\n$ ",
+     "ts": 11.5,
+     "raw": "$ wget --[PASSWORD_REDACTED] https://y.example\n$ ",
+     "raw_bytes_b64": "JCB3Z2V0IC0tW1BBU1NXT1JEX1JFREFDVEVEXSBodHRwczovL3kuZXhhbXBsZQokIA=="
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "credential_exposure",
+     "description": "Secret assignment detected in read",
+     "severity": "high",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 6,
+      "to_seq": 6
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "annotation",
+    "data": {
+     "label": "outbound_connection",
+     "description": "wget HTTP request detected: wget --[PASSWORD_REDACTED] https://",
+     "severity": "info",
+     "source": "detector",
+     "principal": "system",
+     "span": {
+      "from_seq": 6,
+      "to_seq": 6
+     }
+    },
+    "session_id": "rec"
+   },
+   {
+    "event": "log_stop",
+    "data": {},
+    "session_id": "rec"
+   }
+  ]
+ }
+}

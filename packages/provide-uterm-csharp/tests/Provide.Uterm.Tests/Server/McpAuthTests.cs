@@ -83,9 +83,7 @@ public class McpAuthTests
         {
             using var http = new HttpClient { BaseAddress = new Uri(baseUrl) };
             var resp = await http.GetAsync("/mcp?token=leak");
-            Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
-            var body = await resp.Content.ReadAsStringAsync();
-            Assert.Contains("token query parameter is not allowed", body, StringComparison.Ordinal);
+            Assert.Equal(HttpStatusCode.Unauthorized, resp.StatusCode);
         }
     }
 

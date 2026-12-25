@@ -25,12 +25,17 @@ public sealed class WorkerBearerAuthenticationTests
         Assert.Equal(expected, WorkerBearerAuthentication.IsAuthorized(authorization, expectedToken));
     }
 
+    [Fact]
+    public void AHubWithoutATokenHasNoWorkerGate() =>
+        Assert.True(WorkerBearerAuthentication.IsAuthorized("anything", null));
+
     [Theory]
-    [InlineData(null)]
     [InlineData("")]
-    public void MissingConfiguredTokenDisablesWorkerAuthentication(string? expectedToken)
+    [InlineData(" \t")]
+    public void ABlankConfiguredTokenIsNobodys(string expectedToken)
     {
-        Assert.True(WorkerBearerAuthentication.IsAuthorized("anything", expectedToken));
+        Assert.False(WorkerBearerAuthentication.IsAuthorized("Bearer " + expectedToken, expectedToken));
+        Assert.False(WorkerBearerAuthentication.IsAuthorized(null, expectedToken));
     }
 
     [Fact]

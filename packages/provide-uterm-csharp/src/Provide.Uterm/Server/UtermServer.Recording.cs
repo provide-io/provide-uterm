@@ -63,9 +63,9 @@ public sealed partial class UtermServer
 
     /// <summary>
     /// Write one operator annotation to a session: the hub's event ring (what a
-    /// watcher sees live) and the recording store. Only the annotate route comes
-    /// through here; the detector's annotations take
-    /// <see cref="RecordDetectedAnnotationAsync"/>.
+    /// watcher sees live) and, while the session is recorded, its recording. Only
+    /// the annotate route comes through here; what the rules find is recorded by
+    /// <see cref="SessionRecorder"/> and never enters the ring.
     /// </summary>
     private async Task<(double Ts, int Seq)> RecordAnnotationAsync(
         string sessionId, Dictionary<string, object?> annotationData)
@@ -80,70 +80,52 @@ public sealed partial class UtermServer
             ts = td;
         }
 
-        await AppendSessionRecordingAsync(sessionId, new[]
+        if (IsRecorded(sessionId))
         {
-            new Event
-            {
-                ["ts"] = ts,
-                ["event"] = "annotation",
-                ["data"] = annotationData,
-                ["session_id"] = sessionId,
-            },
-        }).ConfigureAwait(false);
+            await AppendSessionRecordingAsync(sessionId,
+            [
+                SessionRecorder.RecordingEntry(
+                    _clock, sessionId, "annotation", SessionRecorder.RecordingPayload(annotationData, RecordingRedactor)),
+            ]).ConfigureAwait(false);
+        }
+
         return (ts, seq);
     }
 
     /// <summary>
-    /// The redactor every automatic annotation passes before it is recorded:
-    /// the reference's <c>_build_recording_redactor(recording.redact_sensitive)</c>
-    /// (<c>server/runtime_helpers.py</c>) — the default rule set when
-    /// <c>redact_sensitive</c> is on (the default), none when it is off.
+    /// What everything recorded passes: the default rules, or nothing with
+    /// <c>recording.redact_sensitive</c> off.
     /// </summary>
-    private string RedactForRecording(string text) =>
+    private Redaction.Redactor? RecordingRedactor =>
         _deps.Config.Recording.RedactSensitive
-            ? (_recordingRedactor ??= new Redaction.StreamRedactor(Redaction.RedactionDefaults.DefaultRules()))
-                .Redact(text)
-            : text;
+            ? (_recordingRedactor ??= new Redaction.StreamRedactor(Redaction.RedactionDefaults.DefaultRules())).Redact
+            : null;
 
     /// <summary>Built on first use; it holds no state, so a racing second build is harmless.</summary>
     private Redaction.StreamRedactor? _recordingRedactor;
 
-    /// <summary>
-    /// Write one detector annotation (<see cref="SessionAnnotator"/>) to the
-    /// session's recording, and nowhere else.
-    ///
-    /// <para>The reference's runtime logs its automatic annotations only to the
-    /// recording logger (<c>_log_snapshot</c>, <c>_scan_output</c> and
-    /// <c>_log_send</c> each call <c>logger.log_event("annotation", ...)</c>):
-    /// they never enter the hub's live event ring. They used to come through
-    /// <see cref="RecordAnnotationAsync"/>, which put each one in the ring — where
-    /// every watcher reads it — and wrote it to the store unredacted. A rule
-    /// whose description embeds the match (up to 80 characters of it) could
-    /// carry a credential both places.</para>
-    ///
-    /// <para>Every string field passes the recording redactor first. That is
-    /// stricter than the reference as written: its <c>SessionLogger</c> redacts
-    /// keys, screens and wire text, but <c>log_event</c> writes its payload as
-    /// given.</para>
-    /// </summary>
-    private Task RecordDetectedAnnotationAsync(string sessionId, Dictionary<string, object?> annotationData)
-    {
-        var data = new Dictionary<string, object?>(annotationData.Count);
-        foreach (var (key, value) in annotationData)
-        {
-            data[key] = value is string text ? RedactForRecording(text) : value;
-        }
+    private bool IsRecorded(string sessionId) =>
+        _deps.Registry.TryGetStatus(sessionId, out var status) && status.RecordingEnabled;
 
-        return AppendSessionRecordingAsync(sessionId, new[]
+    /// <summary>
+    /// Write what a hosted session's recorder made. A store that fails costs the
+    /// recording those entries and not the session its terminal.
+    /// </summary>
+    private async Task RecordSessionAsync(string sessionId, IReadOnlyList<Event> entries)
+    {
+        try
         {
-            new Event
+            await AppendSessionRecordingAsync(sessionId, entries).ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            RecordingLog.Error("session_recording_failed", new Dictionary<string, object?>
             {
-                ["ts"] = _clock.Wall(),
-                ["event"] = "annotation",
-                ["data"] = data,
                 ["session_id"] = sessionId,
-            },
-        });
+                ["entries"] = entries.Count,
+                ["error"] = error.GetType().Name,
+            });
+        }
     }
 
     private async Task<IResult> HandleRecordingMeta(HttpContext ctx, string sessionId)

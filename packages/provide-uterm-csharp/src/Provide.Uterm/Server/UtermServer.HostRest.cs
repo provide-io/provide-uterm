@@ -239,11 +239,14 @@ public sealed partial class UtermServer
         def.Owner = p.SubjectId;
         def.Visibility = "private";
         def.Ephemeral = true;
-        _deps.Registry.Upsert(def);
+        if (InsertNewSession(def) is { } full)
+        {
+            return DetailError(409, full);
+        }
+
         var st = await ActivateSessionAsync(def.SessionId, def, ctx.RequestAborted).ConfigureAwait(false);
         var answer = JsonSerializer.SerializeToNode(EnrichStatus(st!), JsonOpts)!;
         answer["url"] = UiPaths.MountPrefix(_deps.Config.Ui.AppPath, "/app") + "/session/" + def.SessionId;
-        answer["connector_config"] = JsonSerializer.SerializeToNode(ConnectorSecrets.Masked(def.ConnectorConfig), JsonOpts);
         return Results.Json(answer, JsonOpts);
     }
 
@@ -471,32 +474,6 @@ public sealed partial class UtermServer
 
     // ---- Session patch / bulk / connect / events ---------------------------
 
-    private async Task<IResult> HandlePatchSession(HttpContext ctx, string sessionId)
-    {
-        if (!SafeId.IsMatch(sessionId)) return DetailError(422, "invalid session_id");
-        var p = await Authenticate(ctx).ConfigureAwait(false);
-        if (!_deps.Registry.TryGetDefinition(sessionId, out var def))
-        {
-            return DetailError(404, "unknown session: " + sessionId);
-        }
-
-        if (!_deps.Authz.CanMutateSession(p, def, "session.control.update"))
-        {
-            return DetailError(403, "insufficient privileges");
-        }
-
-        var body = await ReadJson(ctx).ConfigureAwait(false);
-        if (SessionFieldRefusal(body) is { } badField) return badField;
-        string? display = body.ContainsKey("display_name") ? Str(body, "display_name") : null;
-        string? vis = body.ContainsKey("visibility") ? Str(body, "visibility") : null;
-        var tags = body.TryGetValue("tags", out var tagsEl) ? StringList(tagsEl) : null;
-
-        var st = _deps.Registry.PatchSession(sessionId, display, vis, tags);
-        return st is null
-            ? DetailError(404, "unknown session: " + sessionId)
-            : Results.Json(EnrichStatus(st), JsonOpts);
-    }
-
     private async Task<IResult> HandleBulkDeleteSessions(HttpContext ctx)
     {
         var p = await Authenticate(ctx).ConfigureAwait(false);
@@ -719,6 +696,7 @@ public sealed partial class UtermServer
         var connectorType = string.IsNullOrWhiteSpace(Str(body, "connector_type"))
             ? "ssh"
             : Str(body, "connector_type").Trim();
+        if (ConnectorTypeRefusal(connectorType) is { } unknown) return unknown;
         var displayName = string.IsNullOrWhiteSpace(Str(body, "display_name"))
             ? connectorType
             : Str(body, "display_name");

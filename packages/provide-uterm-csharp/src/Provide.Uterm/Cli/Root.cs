@@ -294,7 +294,7 @@ public static class Root
         };
 
         var target = transport == "websocket"
-            ? opts.UpstreamWsUrl
+            ? ConnectorSecrets.DisplayUrl(opts.UpstreamWsUrl)
             : $"{opts.Transport}://{opts.Host}:{opts.BbsPort}";
         void Listening(int port)
         {
@@ -408,7 +408,7 @@ public static class Root
             try
             {
                 sshGw.Start(host, port);
-                o.WriteLine($"listen: ssh gateway on {host}:{sshGw.Port} → {wsUrl}");
+                o.WriteLine($"listen: ssh gateway on {host}:{sshGw.Port} → {ConnectorSecrets.DisplayUrl(wsUrl)}");
                 if (f.ContainsKey("once"))
                 {
                     o.WriteLine("listen ready");
@@ -439,7 +439,7 @@ public static class Root
         try
         {
             telnet.StartAsync(host, port).GetAwaiter().GetResult();
-            o.WriteLine($"listen: telnet gateway on {host}:{telnet.Port} → {wsUrl}");
+            o.WriteLine($"listen: telnet gateway on {host}:{telnet.Port} → {ConnectorSecrets.DisplayUrl(wsUrl)}");
             if (f.ContainsKey("once"))
             {
                 o.WriteLine("listen ready");
@@ -477,7 +477,7 @@ public static class Root
             try
             {
                 tunnel.ConnectAsync().GetAwaiter().GetResult();
-                o.WriteLine($"share: tunnel connected to {url}");
+                o.WriteLine($"share: tunnel connected to {ConnectorSecrets.DisplayUrl(url)}");
             }
             catch (Exception ex)
             {
@@ -536,7 +536,7 @@ public static class Root
 
         try
         {
-            o.WriteLine($"tunnel: connected to {url}");
+            o.WriteLine($"tunnel: connected to {ConnectorSecrets.DisplayUrl(url)}");
             client.SendControlAsync(new Dictionary<string, object?>
             {
                 ["type"] = "hello",

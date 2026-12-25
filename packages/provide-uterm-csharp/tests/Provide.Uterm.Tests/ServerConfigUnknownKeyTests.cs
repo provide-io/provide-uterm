@@ -178,7 +178,7 @@ public sealed class ServerConfigUnknownKeyTests
             allow_loopback_destinations = false
 
             [pam]
-            mode = "off"
+            mode = "capture"
 
             [governance]
             authz_webhook_timeout_s = 1.0
@@ -196,30 +196,9 @@ public sealed class ServerConfigUnknownKeyTests
         Assert.Equal("dev", cfg.Environment);
         Assert.Equal(50, cfg.BrowserRateLimitPerSec);
         Assert.Equal(99, cfg.MaxWorkers);
-        Assert.Equal("reject", cfg.WorkerFrameOnInvalid);
+        Assert.Equal(["pam.mode", "session_idle_timeout_s", "session_retention_s", "worker_frame_on_invalid"], cfg.Unserved.Select(one => one.Name).Order(StringComparer.Ordinal));
         Assert.Equal("s1", Assert.Single(cfg.Sessions).SessionId);
         Assert.Equal("g1", Assert.Single(cfg.GraphicalTargets).TargetId);
-    }
-
-    /// <summary>
-    /// Sections the reference models and this port does not are accepted and
-    /// ignored, not refused. One server.toml should be readable by any port; a
-    /// C# server that will not start on a file the canonical server honours is a
-    /// worse failure than one that quietly does not implement a section.
-    /// </summary>
-    [Fact]
-    public void A_Section_This_Port_Does_Not_Model_Is_Accepted_And_Ignored()
-    {
-        var cfg = LoadToml("""
-            [pam]
-            mode = "off"
-            auto_session = false
-
-            [audit]
-            chain_enabled = true
-            """);
-
-        Assert.Equal("production", cfg.Environment);
     }
 
     /// <summary>A file that says nothing unknown is unaffected.</summary>

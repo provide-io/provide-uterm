@@ -194,7 +194,7 @@ public class ClientDefaultsAuthConfigTests
                 browser_rate_limit_per_sec = 12.5
                 max_workers = 50
                 max_connections_per_principal = 3
-                worker_frame_on_invalid = "close"
+                worker_frame_on_invalid = "reject"
 
                 [server]
                 host = "0.0.0.0"

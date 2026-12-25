@@ -183,7 +183,7 @@ jwt_default_role = "viewer"
 
 Token source order (first wins): Bearer → `CF-Access-JWT-Assertion` → `CF_Authorization` cookie → `uterm_token` cookie.
 
-C# validates RS256 via JWKS (`JwtJwksUrl` / team-domain auto-fill) or RSA public PEM; HS256 remains for `dev_token` only.
+C# validates RS256 via JWKS (`JwtJwksUrl` / team-domain auto-fill) or RSA public PEM; HS256 remains for `dev_token` only. The key set is fetched through the egress guard, believed for 300 s, and fetched again for an unknown key id at most every 30 s.
 
 ### Authz webhook (Python / Go / C# / Rust)
 

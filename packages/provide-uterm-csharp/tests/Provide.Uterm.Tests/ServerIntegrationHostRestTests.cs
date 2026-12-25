@@ -30,6 +30,13 @@ public sealed class ServerIntegrationHostRestTests
     /// </summary>
     private static double FarFutureDeadline => DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 3600;
 
+    private static SessionDefinition DefinitionOf(UtermServer server, JsonElement session)
+    {
+        Assert.False(session.TryGetProperty("connector_config", out _));
+        Assert.True(server.RegistryForTests.TryGetDefinition(session.GetProperty("session_id").GetString()!, out var def));
+        return def;
+    }
+
     private static int FreePort()
     {
         var l = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
@@ -313,7 +320,7 @@ public sealed class ServerIntegrationHostRestTests
             Assert.StartsWith("connect-", connectSid);
             Assert.Equal("/app/session/" + connectSid, cbody.GetProperty("url").GetString());
             Assert.Equal("shell", cbody.GetProperty("connector_type").GetString());
-            Assert.Equal("/bin/sh", cbody.GetProperty("connector_config").GetProperty("shell").GetString());
+            Assert.Equal("/bin/sh", Convert.ToString(DefinitionOf(server, cbody).ConnectorConfig["shell"]));
             // Listable after connect with connector_type + connected.
             var got = await http.GetAsync("/api/sessions/" + connectSid);
             got.EnsureSuccessStatusCode();
@@ -472,7 +479,7 @@ public sealed class ServerIntegrationHostRestTests
             connect.EnsureSuccessStatusCode();
             var cbody = await connect.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal("shell", cbody.GetProperty("connector_type").GetString());
-            Assert.Equal("local", cbody.GetProperty("connector_config").GetProperty("host").GetString());
+            Assert.Equal("local", Convert.ToString(DefinitionOf(server, cbody).ConnectorConfig["host"]));
             var sid = cbody.GetProperty("session_id").GetString()!;
             Assert.StartsWith("connect-", sid);
 
@@ -555,8 +562,8 @@ public sealed class ServerIntegrationHostRestTests
                 new StringContent("""{"password":"secret"}""", Encoding.UTF8, "application/json"));
             tconn.EnsureSuccessStatusCode();
             var tbody = await tconn.Content.ReadFromJsonAsync<JsonElement>();
-            Assert.Equal("h", tbody.GetProperty("connector_config").GetProperty("host").GetString());
-            Assert.Equal("***", tbody.GetProperty("connector_config").GetProperty("password").GetString());
+            Assert.Equal("h", Convert.ToString(DefinitionOf(server, tbody).ConnectorConfig["host"]));
+            Assert.Equal("secret", Convert.ToString(DefinitionOf(server, tbody).ConnectorConfig["password"]));
 
             var filteredWatch = await http.GetAsync(
                 "/api/sessions/demo/events/watch?timeout_ms=120&max_events=3&event_types=term&pattern=nope");
@@ -572,7 +579,7 @@ public sealed class ServerIntegrationHostRestTests
                     "application/json"));
             qc.EnsureSuccessStatusCode();
             var qbody = await qc.Content.ReadFromJsonAsync<JsonElement>();
-            Assert.Equal("/bin/bash", qbody.GetProperty("connector_config").GetProperty("shell").GetString());
+            Assert.Equal("/bin/bash", Convert.ToString(DefinitionOf(server, qbody).ConnectorConfig["shell"]));
 
             // Non-shell connect hits ActivateSession else branch (no ushell).
             var ssh = await http.PostAsync(

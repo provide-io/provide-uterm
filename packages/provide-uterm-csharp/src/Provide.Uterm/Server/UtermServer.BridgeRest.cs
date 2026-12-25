@@ -352,11 +352,7 @@ public sealed partial class UtermServer
     private async Task<IResult> HandleDisconnectWorker(HttpContext ctx, string workerId)
     {
         if (!SafeId.IsMatch(workerId)) return DetailError(422, "invalid worker_id");
-        // Authentication before the role check, as on every other hub route:
-        // the reference's admin arm (app/hub_authz.py:97-100) runs inside a
-        // router already mounted behind _require_authenticated.
-        var (p, authError) = await RequireAuthenticated(ctx).ConfigureAwait(false);
-        if (authError is not null) return authError;
+        var p = await Authenticate(ctx).ConfigureAwait(false);
         if (!_deps.Authz.IsAdmin(p))
         {
             return DetailError(403, "admin role required");
@@ -366,58 +362,10 @@ public sealed partial class UtermServer
         return Results.Json(new { ok, worker_id = workerId }, JsonOpts);
     }
 
-    private async Task<Principal> Authenticate(HttpContext ctx)
-    {
-        var req = new AuthRequest
-        {
-            SourceIp = ctx.Connection.RemoteIpAddress?.ToString() ?? "",
-        };
-        foreach (var h in ctx.Request.Headers)
-        {
-            req.Headers[h.Key] = h.Value.ToString();
-        }
-
-        foreach (var c in ctx.Request.Cookies)
-        {
-            req.Cookies[c.Key] = c.Value;
-        }
-
-        return await _deps.Auth.AuthenticateAsync(req, ctx.RequestAborted).ConfigureAwait(false);
-    }
-
     /// <summary>
-    /// Go/Python <c>require_authenticated</c> parity: anonymous principal → 401.
-    /// </summary>
-    private async Task<(Principal Principal, IResult? Error)> RequireAuthenticated(HttpContext ctx)
-    {
-        var p = await Authenticate(ctx).ConfigureAwait(false);
-        if (string.Equals(p.SubjectId, "anonymous", StringComparison.Ordinal))
-        {
-            return (p, DetailError(401, "authentication required"));
-        }
-
-        return (p, null);
-    }
-
-    private async Task<(Principal Principal, IResult? Error)> RequireMetricsAuth(HttpContext ctx)
-    {
-        if (!_deps.Config.Security.MetricsRequireAuth)
-        {
-            return (Principal.Anonymous(), null);
-        }
-        var p = await Authenticate(ctx).ConfigureAwait(false);
-        if (string.Equals(p.SubjectId, "anonymous", StringComparison.Ordinal) || !_deps.Authz.IsAdmin(p))
-        {
-            return (p, DetailError(401, "authentication required"));
-        }
-
-        return (p, null);
-    }
-
-    /// <summary>
-    /// The two gates every <c>/worker/{id}/...</c> route passes, in the order
-    /// the reference mounts them: <c>_require_authenticated</c> first, then
-    /// <c>_require_hub_route_authz</c>
+    /// The second gate of every <c>/worker/{id}/...</c> route, in the order
+    /// the reference mounts them: <c>_require_authenticated</c> first
+    /// (<see cref="RefuseStrangers"/>), then <c>_require_hub_route_authz</c>
     /// (<c>app/routes_wiring.py:47-50</c>). The order is the point. A caller who
     /// presented no credential is nobody and is told so (401) before any session
     /// is looked up; only a caller the server did authenticate can be told they
@@ -427,12 +375,7 @@ public sealed partial class UtermServer
     private async Task<(Principal Principal, IResult? Error)> RequireHubAuthz(
         HttpContext ctx, string workerId, string capability)
     {
-        var (p, authError) = await RequireAuthenticated(ctx).ConfigureAwait(false);
-        if (authError is not null)
-        {
-            return (p, authError);
-        }
-
+        var p = await Authenticate(ctx).ConfigureAwait(false);
         return AuthorizeHub(p, workerId, capability, out var error) ? (p, null) : (p, error);
     }
 

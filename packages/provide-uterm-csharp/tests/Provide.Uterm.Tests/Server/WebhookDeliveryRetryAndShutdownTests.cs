@@ -163,23 +163,21 @@ public sealed partial class WebhookDeliveryTests
             for (var i = 0; i < WebhookManager.MaxBlockedDeliveries; i++)
             {
                 Publish(bus);
-                await WaitForAsync(
-                    () => Count(metrics, WebhookManager.DeliveryBlockedMetric) == i + 1,
-                    $"blocked delivery {i + 1}");
                 // The count in the log has to climb with the counter, not just
                 // exist: it is what an operator reads to tell "just started
-                // failing" from "one strike from being retired".
-                Assert.Contains(
-                    Snapshot(logs),
-                    l => l.Level == "warn" &&
-                         l.Message == $"webhook_delivery_blocked webhook_id={cfg.WebhookId} url={cfg.Url} " +
-                             $"reason=unsafe_destination count={i + 1}");
+                // failing" from "one strike from being retired". It is written
+                // after the counter, so it is the log that is waited for.
+                await WaitForAsync(
+                    () => Snapshot(logs).Any(
+                        l => l.Level == "warn" &&
+                             l.Message == $"webhook_delivery_blocked webhook_id={cfg.WebhookId} url={cfg.Url} " +
+                                 $"reason=unsafe_destination count={i + 1}"),
+                    $"blocked delivery {i + 1}");
+                Assert.Equal(i + 1, Count(metrics, WebhookManager.DeliveryBlockedMetric));
             }
 
-            await WaitForAsync(
-                () => Count(metrics, WebhookManager.AutoUnregisteredMetric) == 1,
-                "the auto-unregister counter");
-            Assert.Null(manager.GetWebhook(cfg.WebhookId));
+            await WaitForAsync(() => manager.GetWebhook(cfg.WebhookId) is null, "the webhook to be retired");
+            Assert.Equal(1, Count(metrics, WebhookManager.AutoUnregisteredMetric));
             Assert.Contains(
                 Snapshot(logs),
                 l => l.Level == "error" &&

@@ -22,8 +22,7 @@ namespace Provide.Uterm.Tests.ServerAuth;
 /// pairing of a key, the allowed algorithms and a signature. A public key is no
 /// secret, so a token signed with its text as an HMAC key is anybody's.
 /// </summary>
-[Collection("jwks")]
-public sealed class JwtKeyConfusionGoldenTests : IDisposable
+public sealed class JwtKeyConfusionGoldenTests
 {
     private static readonly JsonElement Golden =
         JsonDocument.Parse(File.ReadAllText(TestData.PathTo("security_identity_golden.json"))).RootElement;
@@ -31,13 +30,8 @@ public sealed class JwtKeyConfusionGoldenTests : IDisposable
     private static readonly DateTime When = DateTimeOffset.FromUnixTimeSeconds(
         Golden.GetProperty("jwt_key_confusion").GetProperty("now").GetInt64()).UtcDateTime;
 
-    public JwtKeyConfusionGoldenTests() => Jwks.ResetCache();
-
-    public void Dispose()
-    {
-        Jwks.ResetCache();
-        Jwks.SetHttpClient(null);
-    }
+    /// <summary>An address, which needs no name to be looked up, that nothing answers at.</summary>
+    private const string IssuerKeys = "https://192.0.2.1/jwks";
 
     private static List<JsonElement> Cases(JsonElement section, int count)
     {
@@ -58,9 +52,9 @@ public sealed class JwtKeyConfusionGoldenTests : IDisposable
         return auth;
     }
 
-    private static async Task<string> Outcome(AuthConfig auth, JsonElement row)
+    private static async Task<string> Outcome(AuthConfig auth, JsonElement row, JwksClient? jwks = null)
     {
-        var provider = new LocalIdentityProvider(auth) { UtcNow = () => When };
+        var provider = new LocalIdentityProvider(auth) { UtcNow = () => When, Jwks = jwks };
         var principal = await provider.AuthenticateAsync(new AuthRequest
         {
             Headers = new(StringComparer.OrdinalIgnoreCase)
@@ -97,7 +91,7 @@ public sealed class JwtKeyConfusionGoldenTests : IDisposable
     {
         var section = Golden.GetProperty("jwt_key_confusion");
         var wrong = new List<string>();
-        foreach (var row in Cases(section, 288))
+        foreach (var row in Cases(section, 576))
         {
             var auth = Auth(row);
             auth.JwtPublicKeyPem = section.GetProperty("keys").GetProperty(row.GetProperty("key").GetString()!).GetString();
@@ -116,14 +110,12 @@ public sealed class JwtKeyConfusionGoldenTests : IDisposable
     {
         var section = Golden.GetProperty("jwks_key_confusion");
         var document = JsonSerializer.Serialize(new { keys = section.GetProperty("keys") });
-        using var http = new HttpClient(new Document(document));
-        Jwks.SetHttpClient(http);
+        var jwks = new JwksClient(IssuerKeys, httpClient: new(new Document(document)));
         var wrong = new List<string>();
         foreach (var row in Cases(section, 60))
         {
             var auth = Auth(row);
-            auth.JwtJwksUrl = "https://idp.invalid/jwks";
-            var got = await Outcome(auth, row);
+            var got = await Outcome(auth, row, jwks);
             if (got != row.GetProperty("outcome").GetString())
             {
                 wrong.Add($"{row.GetProperty("kid")} {string.Join('+', auth.JwtAlgorithms)} {row.GetProperty("signed")} with {row.GetProperty("with")}: {got}");
@@ -143,6 +135,34 @@ public sealed class JwtKeyConfusionGoldenTests : IDisposable
         }));
     }
 
+    /// <summary>
+    /// DER is read as DER: what only resembles a key is a secret, and a key is one
+    /// however its base64 is written.
+    /// </summary>
+    [Theory]
+    [InlineData("30 06 02 01 11 02 01 03", true)] // PKCS#1: modulus and exponent
+    [InlineData("30 81 06 02 01 11 02 01 03", true)] // with a length in the long form
+    [InlineData("30 0a 30 04 06 02 2a 03 03 02 00 01", true)] // SubjectPublicKeyInfo
+    [InlineData("30 0c 30 00 30 04 06 02 2a 03 03 02 00 01", true)] // a certificate
+    [InlineData("30 08 30 02 05 00 03 02 00 01", false)] // no algorithm
+    [InlineData("30 0a 30 04 06 02 2a 03 03 02 00 01 00", false)] // more follows
+    [InlineData("30 0a 30 04 06 02 2a 03 04 02 00 01", false)] // no bit string
+    [InlineData("30 06 02 01 11 02 02 03", false)] // cut short
+    [InlineData("30 ff 02 01 11 02 01 03", false)] // a length nothing could have
+    [InlineData("31 06 02 01 11 02 01 03", false)] // no sequence
+    [InlineData("30", false)]
+    [InlineData("30 06 02 01 11 02 01 3f", true)]
+    [InlineData("30 03 02 01 11", false)]
+    [InlineData("", false)]
+    public void A_key_without_its_PEM_header_is_a_public_key(string der, bool isKey)
+    {
+        var text = Convert.ToBase64String(Convert.FromHexString(der.Replace(" ", "", StringComparison.Ordinal)));
+        string[] spellings = [text, text.TrimEnd('='), text.Replace('+', '-').Replace('/', '_'), $" {text[..(text.Length / 2)]}\r\n\t{text[(text.Length / 2)..]}\n"];
+        Assert.All(spellings, spelling => Assert.Equal(isKey, PublicKeyText.IsKey(spelling)));
+        Assert.False(PublicKeyText.IsKey(text + "!"));
+        Assert.False(PublicKeyText.IsKey(text.TrimEnd('=') + new string('A', (5 - (text.TrimEnd('=').Length % 4)) % 4)));
+    }
+
     private static readonly ECDsa EcKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
 
     private static AuthConfig EcAuth() => new() { Mode = "jwt", JwtAlgorithms = ["ES256"] };
@@ -152,11 +172,11 @@ public sealed class JwtKeyConfusionGoldenTests : IDisposable
         var auth = EcAuth();
         return new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
             auth.JwtIssuer, auth.JwtAudience, [new("sub", "alice")], When.AddSeconds(notBefore), When.AddSeconds(expires),
-            new SigningCredentials(new ECDsaSecurityKey(EcKey), SecurityAlgorithms.EcdsaSha256)));
+            new SigningCredentials(new ECDsaSecurityKey(EcKey) { KeyId = "k1" }, SecurityAlgorithms.EcdsaSha256)));
     }
 
-    private static string Subject(AuthConfig auth, string token) =>
-        new LocalIdentityProvider(auth) { UtcNow = () => When }.PrincipalFromJwtToken(token).SubjectId;
+    private static async Task<string> Subject(AuthConfig auth, string token, JwksClient? jwks = null) =>
+        (await new LocalIdentityProvider(auth) { UtcNow = () => When, Jwks = jwks }.PrincipalFromJwtTokenAsync(token)).SubjectId;
 
     private static string OpenSsh(string type, params byte[][] fields)
     {
@@ -173,7 +193,7 @@ public sealed class JwtKeyConfusionGoldenTests : IDisposable
     }
 
     [Fact]
-    public void An_OpenSSH_elliptic_curve_key_verifies_its_owners_tokens()
+    public async Task An_OpenSSH_elliptic_curve_key_verifies_its_owners_tokens()
     {
         var q = EcKey.ExportParameters(false).Q;
         const string type = "ecdsa-sha2-nistp256";
@@ -181,7 +201,7 @@ public sealed class JwtKeyConfusionGoldenTests : IDisposable
 
         var auth = EcAuth();
         auth.JwtPublicKeyPem = OpenSsh(type, name, curve, point);
-        Assert.Equal("alice", Subject(auth, EcToken()));
+        Assert.Equal("alice", await Subject(auth, EcToken()));
 
         string[] unreadable =
         [
@@ -196,45 +216,39 @@ public sealed class JwtKeyConfusionGoldenTests : IDisposable
         foreach (var key in unreadable)
         {
             auth.JwtPublicKeyPem = key;
-            var refused = Assert.ThrowsAny<SecurityTokenException>(() => Subject(auth, EcToken()));
+            var refused = await Assert.ThrowsAnyAsync<SecurityTokenException>(() => Subject(auth, EcToken()));
             Assert.Contains("as a public key", refused.Message, StringComparison.Ordinal);
         }
     }
 
     [Fact]
-    public void An_elliptic_curve_key_from_a_JWKS_verifies_a_token_unless_it_is_for_encryption()
+    public async Task An_elliptic_curve_key_from_a_JWKS_verifies_a_token_unless_it_is_for_encryption()
     {
         var q = EcKey.ExportParameters(false).Q;
         string Jwk(string use) => JsonSerializer.Serialize(new
         {
             keys = new[]
             {
-                new { kty = "EC", crv = "P-256", x = Base64UrlEncoder.Encode(q.X!), y = Base64UrlEncoder.Encode(q.Y!), use },
+                new { kid = "k1", kty = "EC", crv = "P-256", x = Base64UrlEncoder.Encode(q.X!), y = Base64UrlEncoder.Encode(q.Y!), use },
             },
         });
         var auth = EcAuth();
-        auth.JwtJwksUrl = "https://idp.invalid/ec";
-        using var signing = new HttpClient(new Document(Jwk("sig")));
-        Jwks.SetHttpClient(signing);
-        Assert.Equal("alice", Subject(auth, EcToken()));
-
-        Jwks.ResetCache();
-        using var encrypting = new HttpClient(new Document(Jwk("enc")));
-        Jwks.SetHttpClient(encrypting);
-        Assert.ThrowsAny<SecurityTokenException>(() => Subject(auth, EcToken()));
+        Assert.Equal("alice", await Subject(auth, EcToken(), new JwksClient(IssuerKeys, httpClient: new(new Document(Jwk("sig"))))));
+        await Assert.ThrowsAnyAsync<SecurityTokenException>(
+            () => Subject(auth, EcToken(), new JwksClient(IssuerKeys, httpClient: new(new Document(Jwk("enc"))))));
     }
 
     /// <summary>A token holds from its nbf to its exp, with the clock skew at both ends.</summary>
     [Fact]
-    public void A_token_holds_for_its_lifetime()
+    public async Task A_token_holds_for_its_lifetime()
     {
         var auth = EcAuth();
         auth.JwtPublicKeyPem = EcKey.ExportSubjectPublicKeyInfoPem();
         auth.ClockSkewSeconds = 15;
-        Assert.Equal("alice", Subject(auth, EcToken(notBefore: 15)));
-        Assert.Equal("alice", Subject(auth, EcToken(expires: -14)));
-        Assert.ThrowsAny<SecurityTokenException>(() => Subject(auth, EcToken(notBefore: 16)));
-        Assert.ThrowsAny<SecurityTokenException>(() => Subject(auth, EcToken(expires: -15)));
+        Assert.Equal("alice", await Subject(auth, EcToken(notBefore: 15)));
+        Assert.Equal("alice", await Subject(auth, EcToken(expires: -14)));
+        await Assert.ThrowsAnyAsync<SecurityTokenException>(() => Subject(auth, EcToken(notBefore: 16)));
+        await Assert.ThrowsAnyAsync<SecurityTokenException>(() => Subject(auth, EcToken(expires: -15)));
     }
 
     /// <summary>The library writes no key of under 256 bits an HMAC, and nor may the padding.</summary>

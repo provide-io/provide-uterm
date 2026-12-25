@@ -24,17 +24,16 @@ public sealed partial class UtermServer
 {
     private void MapTunnelRoutes(WebApplication app)
     {
-        app.Map("/tunnel/{workerId}", HandleTunnelWs);
-        app.MapGet("/app/inspect/{sessionId}", HandleInspectPage);
+        app.Map("/tunnel/{workerId}", HandleTunnelWs).AllowAnonymous();
         // Host lifecycle REST (create/list/rotate/revoke + share consumer).
         app.MapPost("/api/tunnels", (Delegate)HandleCreateTunnel);
         app.MapGet("/api/tunnels", (Delegate)HandleListTunnels);
         app.MapDelete("/api/tunnels/{tunnelId}/tokens", (Delegate)HandleRevokeTunnelTokens);
         app.MapPost("/api/tunnels/{tunnelId}/tokens/rotate", (Delegate)HandleRotateTunnelTokens);
-        app.MapGet("/s/{sessionId}", (Delegate)HandleShareConsumer);
+        app.MapGet("/s/{sessionId}", (Delegate)HandleShareConsumer).AllowAnonymous();
     }
 
-    private MemoryTunnelStore EnsureTunnelStore() =>
+    internal MemoryTunnelStore EnsureTunnelStore() =>
         _deps.TunnelStore ?? (_lazyTunnelStore ??= new MemoryTunnelStore());
 
     private MemoryTunnelStore? _lazyTunnelStore;
@@ -90,14 +89,22 @@ public sealed partial class UtermServer
             issuedIp = ctx.Connection.RemoteIpAddress?.ToString();
         }
 
-        _deps.Registry.Upsert(new SessionDefinition
+        var full = InsertNewSession(new SessionDefinition
         {
             SessionId = tunnelId,
             DisplayName = displayName,
             ConnectorType = "websocket",
+            ConnectorConfig = new() { ["tunnel_type"] = tunnelType },
+            AutoStart = false,
+            Ephemeral = true,
+            RecordingEnabled = true,
             Visibility = "private",
             Owner = p.SubjectId,
         });
+        if (full is not null)
+        {
+            return DetailError(409, full);
+        }
 
         var store = EnsureTunnelStore();
         store.PutToken(tunnelId, new TokenRecord
@@ -166,9 +173,7 @@ public sealed partial class UtermServer
             return DetailError(403, "insufficient privileges");
         }
 
-        var store = EnsureTunnelStore();
-        store.DeleteToken(tunnelId);
-        store.DiscardInvitesForSession(tunnelId);
+        DropTunnelTokens(tunnelId);
         return Results.Json(new { ok = true, session_id = tunnelId }, JsonOpts);
     }
 
@@ -251,15 +256,10 @@ public sealed partial class UtermServer
                 return DetailError(403, "invalid or expired invite");
             }
 
-            if (entry is not null)
+            var tokenHash = invite.Role == TunnelRole.Operator ? entry?.ControlTokenHash : entry?.ShareTokenHash;
+            if (!TunnelTokens.InviteMatchesTokenHash(invite, tokenHash ?? ""))
             {
-                var tokenHash = invite.Role == TunnelRole.Operator
-                    ? entry.ControlTokenHash
-                    : entry.ShareTokenHash;
-                if (!TunnelTokens.InviteMatchesTokenHash(invite, tokenHash))
-                {
-                    return DetailError(403, "stale invite");
-                }
+                return DetailError(403, "stale invite");
             }
         }
 
@@ -286,20 +286,11 @@ public sealed partial class UtermServer
                     _ => SameSiteMode.Lax,
                 },
             };
-            ctx.Response.Cookies.Append("uterm_tunnel_" + sessionId, invite.TunnelToken, cookieOpts);
+            ctx.Response.Cookies.Append(TunnelCookie(sessionId), invite.TunnelToken, cookieOpts);
         }
 
         return Results.Redirect(target);
     }
-
-    /// <summary>
-    /// The inspect page, which asks nobody who they are (the socket it opens
-    /// does) and so names no session but the one in its address.
-    /// </summary>
-    private IResult HandleInspectPage(HttpContext ctx, string sessionId) =>
-        SafeId.IsMatch(sessionId)
-            ? Html(_pages.Page(_deps.Config.Ui, "inspect", "Inspect " + sessionId, new PageSession(sessionId, "operator", null)))
-            : Results.NotFound();
 
     private async Task HandleTunnelWs(HttpContext ctx, string workerId)
     {
@@ -315,9 +306,7 @@ public sealed partial class UtermServer
             return;
         }
 
-        if (!WorkerBearerAuthentication.IsAuthorized(
-                ctx.Request.Headers.Authorization.ToString(),
-                _deps.Hub.WorkerToken))
+        if (!MayServeTunnel(ctx, workerId))
         {
             ctx.Response.StatusCode = StatusCodes.Status401Unauthorized;
             return;

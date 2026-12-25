@@ -61,6 +61,7 @@ public sealed partial class AuthorizationService
     /// <summary>True when <paramref name="p"/> is a read-only share grant for <paramref name="sessionId"/>.</summary>
     public static bool IsShareViewer(Principal p, string sessionId) =>
         p.AdminSessionScope is null
+        && p.TunnelShareRole is null
         && p.SubjectId.StartsWith("share:" + sessionId + ":", StringComparison.Ordinal)
         && p.Roles.All(role => role == "viewer");
 
@@ -116,7 +117,16 @@ public sealed partial class AuthorizationService
         return now;
     }
 
-    /// <summary>Drop <paramref name="sessionId"/>'s cutoffs, its subjects' included: the session was deleted.</summary>
+    /// <summary>The sessions that hold a cutoff.</summary>
+    public IReadOnlyList<string> ShareViewerRevokedSessions()
+    {
+        lock (_revocationLock)
+        {
+            return [.. _revocations.Keys.Union(_subjectsBySession.Keys)];
+        }
+    }
+
+    /// <summary>Drop <paramref name="sessionId"/>'s cutoffs, its subjects' included.</summary>
     public void ForgetShareViewers(string sessionId)
     {
         lock (_revocationLock)

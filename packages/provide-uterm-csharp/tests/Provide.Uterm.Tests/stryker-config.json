@@ -15,7 +15,8 @@
       "**/Server/WebhookEgress.cs",
       "**/Server/Webhooks.cs",
       "**/Server/Webhooks.Delivery.cs",
-      "**/ServerConfig/Load.cs"
+      "**/ServerConfig/Load.cs",
+      "**/ServerConfig/LoadAuth.cs"
     ],
     "solution": null,
     "configuration": "Release",
@@ -50,7 +51,7 @@
     },
     "dashboard-url": "https://dashboard.stryker-mutator.io",
     "test-projects": [],
-    "test-case-filter": "FullyQualifiedName~Egress|FullyQualifiedName~Webhook|FullyQualifiedName~OutputPolicy|FullyQualifiedName~ServerConfig|FullyQualifiedName~HostedConfigSecurityDefaults|FullyQualifiedName~CfAccessJwt|FullyQualifiedName~ClientDefaultsAuthConfig|FullyQualifiedName~GraphicalTargetConfigCoverage|FullyQualifiedName~ServerIntegrationControlPlaneRest|FullyQualifiedName~CoverageTo95Wave3|FullyQualifiedName~CoverageTo99Wave9",
+    "test-case-filter": "FullyQualifiedName~Egress|FullyQualifiedName~Webhook|FullyQualifiedName~OutputPolicy|FullyQualifiedName~ServerConfig|FullyQualifiedName~HostedConfigSecurityDefaults|FullyQualifiedName~CfAccessJwt|FullyQualifiedName~StartupAuth|FullyQualifiedName~ShownUrl|FullyQualifiedName~ClientDefaultsAuthConfig|FullyQualifiedName~GraphicalTargetConfigCoverage|FullyQualifiedName~ServerIntegrationControlPlaneRest|FullyQualifiedName~CoverageTo95Wave3|FullyQualifiedName~CoverageTo99Wave9",
     "test-runner": null,
     "ignore-mutations": [],
     "ignore-methods": [],

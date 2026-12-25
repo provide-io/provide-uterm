@@ -157,28 +157,24 @@ public sealed partial class UtermServer : IAsyncDisposable
     /// the factory forgets is invisible from outside.</summary>
     internal TermHub HubForTests => _deps.Hub;
 
+    /// <summary>Test introspection for the definition of a session, which no route answers with.</summary>
+    internal ISessionRegistry RegistryForTests => _deps.Registry;
+    internal ApiKeyStore ApiKeysForTests => EnsureApiKeys();
+
     /// <summary>The metric sink this server was built with, for the same reason.</summary>
 
     private void MapRoutes(WebApplication app)
     {
-        app.MapGet("/api/health", HandleHealth);
-        app.MapGet("/healthz", () => Results.Json(new { status = "ok" }));
+        app.MapGet("/api/health", HandleHealth).AllowAnonymous();
+        app.MapGet("/healthz", () => Results.Json(new { status = "ok" })).AllowAnonymous();
         app.MapGet("/readyz", () => _ready
             ? Results.Json(new { status = "ready" })
-            : Results.Json(new { status = "not_ready" }, statusCode: 503));
+            : Results.Json(new { status = "not_ready" }, statusCode: 503)).AllowAnonymous();
 
-        app.MapGet("/api/metrics", async (HttpContext ctx) =>
-        {
-            var (_, authError) = await RequireMetricsAuth(ctx).ConfigureAwait(false);
-            if (authError is not null) return authError;
-            return Results.Json(new { metrics = _deps.Metrics.GetSnapshot() }, JsonOpts);
-        });
+        app.MapGet("/api/metrics", () => Results.Json(new { metrics = _deps.Metrics.GetSnapshot() }, JsonOpts));
 
-        app.MapGet("/api/metrics/prometheus", async (HttpContext ctx) =>
+        app.MapGet("/api/metrics/prometheus", () =>
         {
-            var (_, authError) = await RequireMetricsAuth(ctx).ConfigureAwait(false);
-            if (authError is not null) return authError;
-            
             var lines = new List<string>();
             var snap = _deps.Metrics.GetSnapshot();
             foreach (var kv in snap.OrderBy(x => x.Key))
@@ -192,8 +188,7 @@ public sealed partial class UtermServer : IAsyncDisposable
 
         app.MapGet("/api/sessions", async (HttpContext ctx) =>
         {
-            var (p, err) = await RequireAuthenticated(ctx).ConfigureAwait(false);
-            if (err is not null) return err;
+            var p = await Authenticate(ctx).ConfigureAwait(false);
             var items = _deps.Registry.ListWithDefinitions()
                 .Where(it => it.Definition is not null && it.Status is not null && _deps.Authz.CanReadSession(p, it.Definition!))
                 .Select(it => EnrichStatus(it.Status!))
@@ -203,8 +198,7 @@ public sealed partial class UtermServer : IAsyncDisposable
 
         app.MapGet("/api/sessions/{sessionId}", async (HttpContext ctx, string sessionId) =>
         {
-            var (p, err) = await RequireAuthenticated(ctx).ConfigureAwait(false);
-            if (err is not null) return err;
+            var p = await Authenticate(ctx).ConfigureAwait(false);
             if (!_deps.Registry.TryGetDefinition(sessionId, out var def))
             {
                 return DetailError(404, "unknown session: " + sessionId);
@@ -226,71 +220,7 @@ public sealed partial class UtermServer : IAsyncDisposable
             }), JsonOpts);
         });
 
-        app.MapPost("/api/sessions", async (HttpContext ctx) =>
-        {
-            var p = await Authenticate(ctx).ConfigureAwait(false);
-            if (!_deps.Authz.CanCreateSession(p))
-            {
-                return DetailError(403, "insufficient privileges");
-            }
-
-            var body = await ReadJson(ctx).ConfigureAwait(false);
-            if (!body.TryGetValue("session_id", out var sessionId) || sessionId.ValueKind == JsonValueKind.Null)
-            {
-                return DetailError(422, "session_id is required");
-            }
-
-            var id = Str(body, "session_id");
-            if (!SafeId.IsMatch(id) || SessionIdError(id) is not null)
-            {
-                return DetailError(422, "invalid session_id: " + (SessionIdError(id) ?? "unsafe characters"));
-            }
-
-            if (SessionFieldRefusal(body) is { } badField)
-            {
-                return badField;
-            }
-
-            // A live id is the live session's: creating over it would hand its
-            // recording (and the session) to a new owner. As the reference: 409.
-            if (_deps.Registry.TryGetDefinition(id, out _))
-            {
-                return DetailError(409, "session already exists: " + id);
-            }
-
-            if (await ReserveForCreateAsync(id).ConfigureAwait(false) is { } conflict)
-            {
-                return DetailError(409, conflict);
-            }
-
-            try
-            {
-                // A recording left under the id is not this new session's. The
-                // id is reserved, so nothing else can create it meanwhile.
-                await RetireSessionRecordingAsync(id).ConfigureAwait(false);
-                CreateDefinition(id, body, p.SubjectId);
-            }
-            finally
-            {
-                ReleaseId(id);
-            }
-
-            return Results.Json(new { ok = true, session_id = id }, JsonOpts);
-        });
-
-        void CreateDefinition(string id, Dictionary<string, JsonElement> body, string owner)
-        {
-            var def = new SessionDefinition
-            {
-                SessionId = id,
-                DisplayName = Str(body, "display_name", id),
-                ConnectorType = Str(body, "connector_type", "shell"),
-                Visibility = Str(body, "visibility", _deps.Config.Security.DefaultSessionVisibility),
-                Owner = owner,
-                Tags = body.TryGetValue("tags", out var tags) ? StringList(tags) : [],
-            };
-            _deps.Registry.Upsert(def);
-        }
+        app.MapPost("/api/sessions", (Delegate)HandleCreateSession);
 
         app.MapDelete("/api/sessions/{sessionId}", async (HttpContext ctx, string sessionId) =>
         {
@@ -306,8 +236,6 @@ public sealed partial class UtermServer : IAsyncDisposable
             }
 
             await DeleteSessionAsync(sessionId).ConfigureAwait(false);
-            // The session is gone, so is its share-viewer cutoff.
-            _deps.Authz.ForgetShareViewers(sessionId);
             return Results.Json(new { ok = true }, JsonOpts);
         });
 
@@ -361,8 +289,8 @@ public sealed partial class UtermServer : IAsyncDisposable
 
         // Browser / worker WebSockets with DLE/STX control channel
         // Path shape matches Python/Go: terminal channel is /term on the worker id.
-        app.Map("/ws/browser/{workerId}/term", HandleBrowserWs);
-        app.Map("/ws/worker/{workerId}/term", HandleWorkerWs);
+        app.Map("/ws/browser/{workerId}/term", HandleBrowserWs).AllowAnonymous();
+        app.Map("/ws/worker/{workerId}/term", HandleWorkerWs).AllowAnonymous();
         // Binary tunnel + inspect page (Python register_tunnel_routes + inspect_page_html).
         MapTunnelRoutes(app);
     }

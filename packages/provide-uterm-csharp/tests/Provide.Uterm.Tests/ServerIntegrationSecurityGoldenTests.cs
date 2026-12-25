@@ -24,7 +24,7 @@ namespace Provide.Uterm.Tests;
 public sealed class ServerIntegrationSecurityGoldenTests
 {
     [Fact]
-    public async Task Quick_connect_keeps_the_credential_it_was_given_and_shows_none()
+    public async Task Quick_connect_keeps_the_config_it_was_given_and_answers_without_it()
     {
         await using var s = await C100Server.StartAsync();
         using var http = s.Http(s.AdminToken);
@@ -37,12 +37,12 @@ public sealed class ServerIntegrationSecurityGoldenTests
             Assert.True(
                 JsonElement.DeepEquals(row.GetProperty("connector_config"), JsonSerializer.SerializeToElement(def.ConnectorConfig)),
                 name);
-            Assert.True(JsonElement.DeepEquals(row.GetProperty("shown"), body.GetProperty("connector_config")), name);
+            Assert.False(body.TryGetProperty("connector_config", out _), name);
         }
     }
 
     [Fact]
-    public async Task A_quick_connect_config_may_be_nested_and_a_profile_password_is_masked()
+    public async Task A_quick_connect_config_may_be_nested_and_a_profile_password_reaches_the_connector()
     {
         await using var s = await C100Server.StartAsync();
         using var http = s.Http(s.AdminToken);
@@ -51,16 +51,21 @@ public sealed class ServerIntegrationSecurityGoldenTests
              "connector_config": {"url": 5, "host": "h", "password": "pw"}}
             """);
         Assert.Equal(
-            """{"a":null,"b":false,"c":true,"d":1.5,"e":{"f":[1]},"url":"***","host":"h","password":"***"}""",
-            body.GetProperty("connector_config").GetRawText());
+            """{"a":null,"b":false,"c":true,"d":1.5,"e":{"f":[1]},"url":5,"host":"h","password":"pw"}""",
+            JsonSerializer.Serialize(ConfigOf(s, body)));
 
         var (_, profile) = await SendAsync(http, "POST", "/api/profiles", """{"host": "h", "port": 22}""");
         var id = profile.GetProperty("profile_id").GetString();
         var (_, connected) = await SendAsync(http, "POST", $"/api/profiles/{id}/connect", """{"password": "pw"}""");
         Assert.Equal(
-            """{"host":"h","port":22,"password":"***"}""", connected.GetProperty("connector_config").GetRawText());
-        Assert.True(s.Deps.Registry.TryGetDefinition(connected.GetProperty("session_id").GetString()!, out var def));
-        Assert.Equal("pw", def.ConnectorConfig["password"]);
+            """{"host":"h","port":22,"password":"pw"}""", JsonSerializer.Serialize(ConfigOf(s, connected)));
+        Assert.False(connected.TryGetProperty("connector_config", out _));
+    }
+
+    private static IReadOnlyDictionary<string, object?> ConfigOf(C100Server s, JsonElement session)
+    {
+        Assert.True(s.Deps.Registry.TryGetDefinition(session.GetProperty("session_id").GetString()!, out var def));
+        return def.ConnectorConfig;
     }
 
     private static C100Server.Options WithClock(IClock clock) => new()

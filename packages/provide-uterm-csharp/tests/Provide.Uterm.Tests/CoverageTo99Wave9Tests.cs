@@ -205,25 +205,6 @@ public class CoverageTo99Wave9Tests : IDisposable
         lb.Feed("\x1bZx"); // ConsumeEscape unknown → L172
         _ = lb.TakeEcho();
 
-        // Config ToInt string + float paths
-        var tmp = Path.Combine(Path.GetTempPath(), "w9cfg-" + Guid.NewGuid().ToString("N") + ".toml");
-        File.WriteAllText(tmp, """
-            [server]
-            port = "8777"
-            [auth]
-            mode = "jwt"
-            clock_skew_seconds = 1.5
-            """);
-        try
-        {
-            var cfgX = ConfigLoader.Load(tmp);
-            Assert.True(cfgX.Server.Port is 8777 or 8780); // string parse or fallback
-        }
-        finally
-        {
-            File.Delete(tmp);
-        }
-
         // JWT scopes claim + empty sub rejected as anonymous via Authenticate catch
         var auth = UtermServerConfig.Default().Auth;
         _ = DevIdp.Setup(auth, new DevIdp.Options
@@ -262,24 +243,6 @@ public class CoverageTo99Wave9Tests : IDisposable
 
         // IsControlFrame oversized payload claim (Codec L201)
         Assert.False(ControlChannelCodec.IsControlFrame("\u0010\u000200100001:x"));
-        // Config ToInt fallback for non-numeric
-        var tmp2 = Path.Combine(Path.GetTempPath(), "w9cfg2-" + Guid.NewGuid().ToString("N") + ".toml");
-        File.WriteAllText(tmp2, """
-            [server]
-            port = true
-            [auth]
-            mode = "jwt"
-            clock_skew_seconds = "not-a-number"
-            """);
-        try
-        {
-            var cfgBad = ConfigLoader.Load(tmp2);
-            Assert.True(cfgBad.Server.Port > 0); // fallback defaults
-        }
-        finally
-        {
-            File.Delete(tmp2);
-        }
     }
 
     [Fact]

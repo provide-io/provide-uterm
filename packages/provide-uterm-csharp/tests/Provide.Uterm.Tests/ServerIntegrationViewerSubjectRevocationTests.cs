@@ -237,26 +237,6 @@ public sealed class ServerIntegrationViewerSubjectRevocationTests
     }
 
     [Fact]
-    public async Task Deleting_a_session_forgets_its_subject_cutoffs()
-    {
-        var authz = new AuthorizationService();
-        var (server, port) = await BootAsync(authz);
-        try
-        {
-            Assert.Equal(HttpStatusCode.OK, (await PostAsync(port, SubjectBody(Alice))).StatusCode);
-            using var http = new HttpClient();
-            using var req = new HttpRequestMessage(HttpMethod.Delete, $"http://127.0.0.1:{port}/api/sessions/bb");
-            Identify((k, v) => req.Headers.TryAddWithoutValidation(k, v), "admin1", "admin", 100);
-            Assert.Equal(HttpStatusCode.OK, (await http.SendAsync(req)).StatusCode);
-            Assert.Null(authz.ShareViewerSubjectRevocation("bb", Alice));
-        }
-        finally
-        {
-            await server.StopAsync();
-        }
-    }
-
-    [Fact]
     public async Task A_body_past_the_cap_is_a_422_and_one_at_it_is_read()
     {
         var (server, port) = await BootAsync();
@@ -280,7 +260,8 @@ public sealed class ServerIntegrationViewerSubjectRevocationTests
     public async Task A_full_subject_table_answers_429()
     {
         var authz = new AuthorizationService();
-        var (server, port) = await BootAsync(authz);
+        var (server, port) = await BootAsync(authz, Enumerable.Range(
+            0, AuthorizationService.ShareViewerSubjectRevocationsMax / AuthorizationService.ShareViewerSubjectRevocationsPerSessionMax).Select(i => "s" + i));
         try
         {
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();

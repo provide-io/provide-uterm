@@ -67,14 +67,7 @@ public sealed partial class UtermServer
             return;
         }
 
-        // Go authenticated middleware parity: anonymous → 401 before capability check.
-        var (p, authErr) = await RequireAuthenticated(ctx).ConfigureAwait(false);
-        if (authErr is not null)
-        {
-            await authErr.ExecuteAsync(ctx).ConfigureAwait(false);
-            return;
-        }
-
+        var p = await Authenticate(ctx).ConfigureAwait(false);
         if (!AuthorizeHub(p, workerId, "session.control.hijack", out err))
         {
             await err!.ExecuteAsync(ctx).ConfigureAwait(false);

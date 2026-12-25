@@ -117,9 +117,16 @@ public sealed partial class UtermServer
             _annotationDetector,
             () => _deps.Registry.TryGetStatus(sessionId, out var status) && status.RecordingEnabled
                 ? status.RecordingGeneration
-                : null,
-            data => RecordDetectedAnnotationAsync(sessionId, data));
-        var link = new LocalWorkerLink(_deps.Hub, sessionId, connector, annotator);
+                : null);
+        var recorder = new SessionRecorder(
+            sessionId,
+            _clock,
+            () => IsRecorded(sessionId),
+            _deps.Config.Recording.ControlChannelMode == "wire",
+            RecordingRedactor,
+            annotator,
+            entries => RecordSessionAsync(sessionId, entries));
+        var link = new LocalWorkerLink(_deps.Hub, sessionId, connector, recorder);
         if (await link.AttachAsync(def.InputMode, cancellationToken).ConfigureAwait(false))
         {
             _workerLinks[sessionId] = link;
@@ -132,11 +139,11 @@ public sealed partial class UtermServer
     /// session that still presented a worker could be leased — and would report
     /// itself connected, the hub having a live worker for it.
     /// </summary>
-    private void StopLiveConnector(string sessionId)
+    private async Task StopLiveConnectorAsync(string sessionId)
     {
         if (_workerLinks.TryRemove(sessionId, out var link))
         {
-            link.Detach();
+            await link.DetachAsync().ConfigureAwait(false);
         }
 
         if (_liveConnectors.TryRemove(sessionId, out var connector) && connector is Shell.UshellConnector ushell)

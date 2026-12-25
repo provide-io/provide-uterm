@@ -490,7 +490,6 @@ public class CoverageTo97Wave5Tests
             HeaderModeAcknowledged = true,
             TrustedProxyIps = new List<string> { "127.0.0.1" },
             IdentityProvider = "local",
-            DelegateRoles = false,
             WebhookIdpUrl = "https://idp",
             WebhookIdpSecret = "s",
             WebhookIdpTimeoutS = 1.5,
@@ -513,7 +512,7 @@ public class CoverageTo97Wave5Tests
             RedactSensitive = false,
             StoreType = "memory",
         };
-        _ = new ControlPlaneConfig { Backend = "memory", DatabaseUrl = "x", ReapIntervalS = 1, ReapRetentionS = 2 };
+        _ = new ControlPlaneConfig { Backend = "memory", DatabaseUrl = "x" };
         _ = new SecurityConfig
         {
             Mode = "strict",
@@ -525,7 +524,6 @@ public class CoverageTo97Wave5Tests
         _ = new TunnelConfig
         {
             TokenTtlS = 1,
-            TokenTransport = "header",
             CookieSecure = false,
             CookieSamesite = "strict",
             IpBinding = true,
@@ -542,14 +540,11 @@ public class CoverageTo97Wave5Tests
         };
         var cfg = new UtermServerConfig
         {
-            SessionIdleTimeoutS = 1,
-            SessionRetentionS = 2,
             BrowserRateLimitPerSec = 1,
-            WorkerFrameOnInvalid = "close",
             MaxConnectionsPerPrincipal = 1,
             MaxWorkers = 2,
         };
-        Assert.Equal(1, cfg.SessionIdleTimeoutS);
+        Assert.Equal(2, cfg.MaxWorkers);
     }
 
     [Fact]

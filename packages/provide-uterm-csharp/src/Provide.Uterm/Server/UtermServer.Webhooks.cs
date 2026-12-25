@@ -71,7 +71,7 @@ public sealed partial class UtermServer
             {
                 webhook_id = cfg.WebhookId,
                 session_id = cfg.SessionId,
-                url = cfg.Url,
+                url = cfg.ShownUrl,
                 event_types = cfg.EventTypes,
                 pattern = cfg.Pattern,
                 secret = cfg.Secret,
@@ -101,7 +101,7 @@ public sealed partial class UtermServer
         {
             webhook_id = w.WebhookId,
             session_id = w.SessionId,
-            url = w.Url,
+            url = w.ShownUrl,
             event_types = w.EventTypes,
             pattern = w.Pattern,
         }).ToList();

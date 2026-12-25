@@ -49,7 +49,11 @@ public sealed partial class UtermServer
         app.UseMiddleware<TelemetryMiddleware>();
         app.UseMiddleware<SecurityHeadersMiddleware>(_deps.Config.Security);
         app.UseWebSockets();
+        app.UseMiddleware<WebOriginsMiddleware>(
+            _deps.Config.Server.AllowedOrigins,
+            (string line) => Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.server").Warn(line));
         UseFrameworkRefusalBodies(app);
+        RefuseStrangers(app);
         MapRoutes(app);
         _app = app;
         return app;

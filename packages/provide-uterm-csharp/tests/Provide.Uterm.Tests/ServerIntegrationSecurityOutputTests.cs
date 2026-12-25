@@ -26,7 +26,13 @@ public sealed class ServerIntegrationSecurityOutputTests
         using var store = new LocalFileStore(directory.FullName);
         await using var s = await C100Server.StartAsync(new C100Server.Options
         {
-            Configure = cfg => cfg.Recording.Directory = directory.FullName,
+            Configure = cfg =>
+            {
+                cfg.Recording.Directory = directory.FullName;
+                var demo = cfg.Sessions.Single(session => session.SessionId == C100Server.Session);
+                demo.RecordingEnabled = true;
+                demo.ConnectorType = "ssh"; // which this server does not start, so nothing else is recorded
+            },
             Deps = (cfg, hub) => C100Server.Default(cfg, hub, recording: store),
         });
         using var http = s.Http(s.AdminToken);

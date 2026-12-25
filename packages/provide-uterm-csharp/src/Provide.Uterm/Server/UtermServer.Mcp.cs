@@ -40,13 +40,7 @@ public sealed partial class UtermServer
                 return;
             }
 
-            var (principal, authErr) = await RequireAuthenticated(ctx).ConfigureAwait(false);
-            if (authErr is not null)
-            {
-                await authErr.ExecuteAsync(ctx).ConfigureAwait(false);
-                return;
-            }
-
+            var principal = await Authenticate(ctx).ConfigureAwait(false);
             // Operator+ required (viewer cannot drive MCP hijack tools).
             var role = principal.Roles.Contains("admin") ? "admin"
                 : principal.Roles.Contains("operator") ? "operator" : "viewer";

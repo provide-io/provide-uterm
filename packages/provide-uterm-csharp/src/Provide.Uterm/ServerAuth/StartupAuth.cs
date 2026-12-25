@@ -38,11 +38,12 @@ internal static class StartupAuth
     internal static string? Prepare(UtermServerConfig config)
     {
         var auth = config.Auth;
+        RefuseUnusableIdentityProvider(auth);
         var host = Normal(config.Server.Host);
         string? devToken = null;
         if (Normal(auth.Mode) == "dev_token")
         {
-            if (!LoopbackHosts.Contains(host))
+            if (!IsLoopback(host))
             {
                 throw new InvalidOperationException(
                     "auth.mode='dev_token' is only permitted when server.host is a loopback address "
@@ -65,12 +66,12 @@ internal static class StartupAuth
             RefuseUntrustedHeaders(auth, host);
         }
 
-        if (string.IsNullOrEmpty(auth.WorkerBearerToken))
+        if (IsBlank(auth.WorkerBearerToken))
         {
             throw new ArgumentException($"auth.worker_bearer_token is required when auth.mode='{mode}'");
         }
 
-        if (auth.RequireJwtInProduction || !LoopbackHosts.Contains(host))
+        if (auth.RequireJwtInProduction || !IsLoopback(host))
         {
             RefuseWeakSecrets(auth, mode);
         }
@@ -83,6 +84,35 @@ internal static class StartupAuth
         return devToken;
     }
 
+    /// <summary>What pydantic refuses in Python, before anything else is looked at.</summary>
+    private static void RefuseUnusableIdentityProvider(AuthConfig auth)
+    {
+        if (auth.IdentityProvider is not ("local" or "webhook"))
+        {
+            throw new ArgumentException("auth.identity_provider: Input should be 'local' or 'webhook'");
+        }
+
+        if (auth.WebhookIdpOnFailure is not ("deny" or "viewer"))
+        {
+            throw new ArgumentException("auth.webhook_idp_on_failure: Input should be 'deny' or 'viewer'");
+        }
+
+        // Python authenticates locally then, which nobody who wrote this asked for.
+        if (auth.IdentityProvider == "webhook" && IsBlank(auth.WebhookIdpUrl))
+        {
+            throw new ArgumentException("auth.identity_provider='webhook' requires auth.webhook_idp_url");
+        }
+
+        SecureUrl.Require(auth.WebhookIdpUrl, "auth.webhook_idp_url");
+        SecureUrl.Require(auth.JwtJwksUrl, "auth.jwt_jwks_url");
+        if (auth.IdentityProvider == "webhook" && auth.WebhookIdpRequireSignedResponse && IsBlank(auth.WebhookIdpSecret))
+        {
+            throw new ArgumentException(
+                "requiring a signed IdP response needs auth.webhook_idp_secret; set the secret or "
+                + "set auth.webhook_idp_require_signed_response=false to disable verification");
+        }
+    }
+
     /// <summary>In header mode the caller is whoever the headers say.</summary>
     private static void RefuseUntrustedHeaders(AuthConfig auth, string host)
     {
@@ -93,7 +123,7 @@ internal static class StartupAuth
                 + "This mode trusts X-Principal/X-Role from all callers — only safe behind a reverse proxy.");
         }
 
-        if (!LoopbackHosts.Contains(host) && auth.TrustedProxyIps.Count == 0)
+        if (!IsLoopback(host) && auth.TrustedProxyIps.Count == 0)
         {
             throw new ArgumentException(
                 $"auth.mode='header' on a non-loopback bind ({PyText.PyRepr(host)}) requires "
@@ -135,7 +165,8 @@ internal static class StartupAuth
         }
 
         var hmac = auth.JwtAlgorithms.Any(name => Normal(name).StartsWith("hs", StringComparison.Ordinal));
-        if (mode == "jwt" && hmac && IsShort(PyText.PyStrip(auth.JwtPublicKeyPem ?? "")))
+        var key = PyText.PyStrip(auth.JwtPublicKeyPem ?? "");
+        if (mode == "jwt" && hmac && !key.StartsWith("-----BEGIN", StringComparison.Ordinal) && IsShort(key))
         {
             throw new ArgumentException(
                 $"auth.jwt_public_key_pem is an HMAC shared secret shorter than {MinSecretChars} "
@@ -178,7 +209,7 @@ internal static class StartupAuth
             throw new ArgumentException("'none' is not permitted in auth.jwt_algorithms");
         }
 
-        if (string.IsNullOrEmpty(auth.JwtPublicKeyPem) && string.IsNullOrEmpty(auth.JwtJwksUrl))
+        if (IsBlank(auth.JwtPublicKeyPem) && string.IsNullOrEmpty(auth.JwtJwksUrl))
         {
             throw new ArgumentException("configure auth.jwt_public_key_pem or auth.jwt_jwks_url when auth.mode='jwt'");
         }
@@ -186,7 +217,12 @@ internal static class StartupAuth
         JwtKeys.RefuseAlgorithmConfusion(auth);
     }
 
-    private static string Normal(string text) => PyText.PyStrip(text).ToLowerInvariant();
+    internal static bool IsLoopback(string host) => LoopbackHosts.Contains(Normal(host));
+
+    internal static string Normal(string text) => PyText.PyStrip(text).ToLowerInvariant();
+
+    /// <summary>Whether a secret is missing. Whitespace is none: anybody can guess it.</summary>
+    internal static bool IsBlank(string? value) => PyText.PyStrip(value ?? "").Length == 0;
 
     private static bool IsPlaceholder(string? value)
     {

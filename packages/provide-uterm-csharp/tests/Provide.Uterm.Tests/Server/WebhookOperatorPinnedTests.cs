@@ -23,8 +23,8 @@ public sealed class WebhookOperatorPinnedTests
     private static readonly PolicyContext Context = new() { WorkerId = "w" };
 
     /// <summary>
-    /// The kinds of the corpus this port has. It has no discovery, recording or
-    /// identity-provider webhook, no capture-owner hook, no telemetry webhook and
+    /// The kinds of the corpus this port has. It has no discovery and no
+    /// recording webhook, no capture-owner hook, no telemetry webhook and
     /// no behavioral audit.
     /// </summary>
     private static readonly Dictionary<string, Func<string, HttpClient, Task>> Kinds = new()
@@ -35,6 +35,13 @@ public sealed class WebhookOperatorPinnedTests
             provider.IsAdmin(new Principal { SubjectId = "alice" });
             return Task.CompletedTask;
         },
+        ["identity_provider"] = async (url, http) =>
+        {
+            using var provider = new WebhookIdentityProvider(new() { WebhookIdpUrl = url }, httpClient: http);
+            Assert.Equal("anonymous", (await provider.AuthenticateAsync(new AuthRequest())).SubjectId);
+        },
+        ["jwks"] = (url, http) => Assert.ThrowsAsync<Microsoft.IdentityModel.Tokens.SecurityTokenException>(
+            () => new JwksClient(url, httpClient: http).KeyAsync("k1")),
         ["input_policy"] = (url, http) =>
             new WebhookPolicyGate(new OperatorWebhook(url, httpClient: http)).InterceptInputAsync("ls", Context),
         ["fanout_policy"] = (url, http) =>
@@ -56,7 +63,7 @@ public sealed class WebhookOperatorPinnedTests
             foreach (var row in rows)
             {
                 var recorded = row.GetProperty("kinds").EnumerateArray().Select(k => k.GetString()!).ToList();
-                Assert.Equal(10, recorded.Count);
+                Assert.Equal(12, recorded.Count);
                 Assert.Subset(recorded.ToHashSet(), Kinds.Keys.ToHashSet());
                 foreach (var (kind, call) in Kinds)
                 {
