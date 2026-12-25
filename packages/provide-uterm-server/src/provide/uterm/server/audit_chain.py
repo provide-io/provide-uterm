@@ -312,6 +312,7 @@ def verify_records(
     *,
     genesis: str = GENESIS_HASH,
     expected_head: tuple[int, str] | None = None,
+    checkpoint: tuple[int, str] | None = None,
 ) -> VerifyResult:
     """Verify a sequence of record dicts forms an unbroken hash chain.
 
@@ -320,13 +321,16 @@ def verify_records(
     equal the running hash, and its ``record_hash`` must equal the recomputed
     canonical hash of its own fields. On the FIRST failure a non-ok result is
     returned (never raised). If ``expected_head`` is supplied, the final
-    ``(seq, hash)`` must equal it (catches end-truncation / rollback).
+    ``(seq, hash)`` must equal it (catches end-truncation / rollback). A
+    ``checkpoint`` is a head the log had once: some record must be it, and more
+    may follow, as after a crash that came before the next checkpoint.
     """
     prev = genesis
     expected_seq: int | None = None
     count = 0
     last_seq: int | None = None
     last_hash: str | None = None
+    checkpoint_missing = checkpoint is not None
 
     for record in records:
         count += 1
@@ -373,8 +377,10 @@ def verify_records(
         last_seq = seq
         last_hash = record["record_hash"]
         expected_seq += 1
+        if (last_seq, last_hash) == checkpoint:
+            checkpoint_missing = False
 
-    if expected_head is not None and (last_seq, last_hash) != expected_head:
+    if checkpoint_missing or (expected_head is not None and (last_seq, last_hash) != expected_head):
         return VerifyResult(False, count, last_seq, last_hash, last_seq, "head mismatch — log truncated or rolled back")
 
     return VerifyResult(True, count, last_seq, last_hash, None, None)
@@ -431,6 +437,7 @@ def verify_audit_log(
     path: str | os.PathLike[str],
     *,
     expected_head: tuple[int, str] | None = None,
+    checkpoint: tuple[int, str] | None = None,
 ) -> VerifyResult:
     """Verify an on-disk JSONL audit log.
 
@@ -458,4 +465,4 @@ def verify_audit_log(
         except (ValueError, RecursionError):
             return VerifyResult(False, len(records), None, None, index, f"unparseable line {index}")
 
-    return verify_records(records, expected_head=expected_head)
+    return verify_records(records, expected_head=expected_head, checkpoint=checkpoint)

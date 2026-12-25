@@ -270,8 +270,10 @@ async def resume_audit_chain(
         # A head without records says nothing: a run that audited nothing leaves
         # it behind, along with an empty log or none.
         cp_head = None
-    # Startup integrity check: verify the on-disk log against the head.
-    result = verify_audit_log(config.audit.chain_file, expected_head=cp_head)
+    # Startup integrity check. A record is on disk before its head is persisted,
+    # so after a crash the log goes on past the persisted head; it has to go
+    # through it, though, or records were cut off or rewritten.
+    result = verify_audit_log(config.audit.chain_file, checkpoint=cp_head)
     # Alarm predicate: a brand-new deployment (no persisted head AND no file
     # yet) is the legitimate genesis case — verify reports ok=False only because
     # the file is absent, so don't false-alarm. Alarm when the control-plane
@@ -293,6 +295,13 @@ async def resume_audit_chain(
         )
     # Resume from the file's ACTUAL head so the forward chain stays valid.
     resume_seq = result.head_seq or 0
+    if result.ok and cp_head is not None and resume_seq > cp_head[0]:
+        # No proof of a crash: whoever can write the file can append to it too.
+        logger.warning(
+            "audit_chain_ahead_of_checkpoint checkpoint_seq=%s head_seq=%s: the last run did not shut down cleanly",
+            cp_head[0],
+            resume_seq,
+        )
     resume_hash = result.head_hash or GENESIS_HASH
     audit_chain = AuditChain(config.audit.chain_file, seq=resume_seq, last_hash=resume_hash)
     configure_audit_chain(audit_chain)
