@@ -12,10 +12,10 @@
  * and one that was not written whole is taken back before the next is written.
  */
 
-import { closeSync, fchmodSync, fstatSync, fsyncSync, ftruncateSync, openSync, writeSync } from "node:fs";
+import { closeSync, fchmodSync, fstatSync, fsyncSync, ftruncateSync, openSync, readFileSync, writeSync } from "node:fs";
 import { asPyFloat, PyInt, pyJsonDumps } from "../pycompat/index.ts";
 import { type AuditRecord, canonicalPayload, computeRecordHash, GENESIS_HASH, readRecord } from "./chain.ts";
-import type { AuditHead } from "./startup.ts";
+import { type AuditHead, type ResumedLog, resumeAuditLog } from "./startup.ts";
 
 /** What is recorded. The detail holds no secret. */
 export interface AuditEvent {
@@ -115,6 +115,8 @@ export class AuditChain {
   #head: AuditHead;
   /** Where the whole records end, if a part of one is behind them. */
   #tornAt: number | undefined;
+  /** Whether the last line has no end yet, so that the next record would go on with it. */
+  #lacksLineEnd = false;
 
   constructor(path: string, options: AuditChainOptions = {}) {
     this.#path = path;
@@ -123,6 +125,34 @@ export class AuditChain {
     this.#mono = options.mono ?? (() => process.hrtime.bigint());
     this.#open = options.open ?? openLog;
     this.#most = options.maxLineBytes ?? MAX_AUDIT_LINE_BYTES;
+  }
+
+  /**
+   * Go on with the log at `path`, or begin it.
+   *
+   * What is wrong with its end is mended with the first record that is written.
+   *
+   * @param remembered The head that was kept apart from the log, if one was.
+   * @throws {Error} When the file is there and cannot be read.
+   */
+  static resume(
+    path: string,
+    remembered: AuditHead | undefined,
+    options: Omit<AuditChainOptions, "head"> = {},
+  ): { chain: AuditChain } & Pick<ResumedLog, "alarm" | "ahead" | "torn"> {
+    let contents: Buffer | undefined;
+    try {
+      contents = readFileSync(path);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        throw error;
+      }
+    }
+    const { head, alarm, ahead, torn, needsLineEnd } = resumeAuditLog(contents, remembered);
+    const chain = new AuditChain(path, { ...options, head });
+    chain.#tornAt = torn && (contents as Buffer).length - torn.length;
+    chain.#lacksLineEnd = needsLineEnd;
+    return { chain, alarm, ahead, torn };
   }
 
   /** The number and hash of the last record. */
@@ -154,7 +184,8 @@ export class AuditChain {
     if (record === undefined) {
       throw new RangeError("the record is too long for a line");
     }
-    this.#write(Buffer.from(record.line));
+    this.#write(Buffer.from(this.#lacksLineEnd ? `\n${record.line}` : record.line));
+    this.#lacksLineEnd = false;
     this.#head = [last + 1, record.hash];
   }
 

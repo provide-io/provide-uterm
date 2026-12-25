@@ -277,6 +277,8 @@ function nestingOf(json: string): number | undefined {
  * escaped to ASCII, so a line separator inside one is part of its text.
  */
 const LINE_BREAK = /\r\n|\r|\n/;
+const LF = 0x0a;
+const CR = 0x0d;
 
 /** The lines of a log, with nothing for one that is not text. */
 function linesOf(contents: string | Uint8Array): (string | undefined)[] {
@@ -284,17 +286,22 @@ function linesOf(contents: string | Uint8Array): (string | undefined)[] {
     return contents.split(LINE_BREAK).map((line) => (LONE_SURROGATE.test(line) ? undefined : line));
   }
   // Split as bytes, so that a bad one spoils its own line and no other.
+  // A string could not hold the log of a busy year.
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-  return Buffer.from(contents)
-    .toString("latin1")
-    .split(LINE_BREAK)
-    .map((line) => {
+  const lines: (string | undefined)[] = [];
+  let start = 0;
+  for (let at = 0; at <= contents.length; at += 1) {
+    if (at === contents.length || contents[at] === LF || contents[at] === CR) {
       try {
-        return decoder.decode(Buffer.from(line, "latin1"));
+        lines.push(decoder.decode(contents.subarray(start, at)));
       } catch {
-        return undefined;
+        lines.push(undefined);
       }
-    });
+      at += contents[at] === CR && contents[at + 1] === LF ? 1 : 0;
+      start = at + 1;
+    }
+  }
+  return lines;
 }
 
 /**
