@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"image/gif"
 	"strings"
 	"unicode/utf8"
@@ -140,7 +141,7 @@ func (e *SizeError) Error() string {
 
 // ImageToANSIFrames converts raw image bytes to ANSI terminal frames plus
 // the source FPS (0 for static images). PNG, JPEG, and GIF are supported
-// (animated GIFs yield one frame per image frame); each terminal row packs
+// (animated GIFs yield the screen after each picture); each terminal row packs
 // two pixel rows. Port of render.image.image_to_ansi_frames — formats beyond
 // the stdlib decoders (e.g. WebP) are not supported. A size outside 1x1 to
 // MaxCols x MaxRows is a *SizeError, an image beyond the other limits ErrTooLarge.
@@ -160,29 +161,35 @@ func ImageToANSIFrames(data []byte, cols, rows int, mode ColorMode) ([]string, f
 	if err != nil {
 		return nil, 0, err
 	}
+	var hidden []*color.RGBA
 	pictures := 1
 	if format == "gif" {
-		pictures = gifFrames(data)
+		hidden = gifHiddenColors(data)
+		pictures = len(hidden)
 	}
 	if pictures > MaxFrames || int64(about.Width)*int64(about.Height)*int64(pictures) > MaxPixels {
 		return nil, 0, ErrTooLarge
 	}
 
-	// Animated GIF: decode every frame with its delay.
-	if g, err := gif.DecodeAll(bytes.NewReader(data)); err == nil && len(g.Image) > 1 {
+	var frames []string
+	written := 0
+	show := func(img image.Image) error {
+		buf := resizeBilinear(img, pxW, pxH)
+		frames = append(frames, RenderFrame(func(x, y int) RGBA8 { return buf[y*pxW+x] }, pxW, pxH, sgrFn))
+		written += utf8.RuneCountInString(frames[len(frames)-1])
+		if written > maxOutput {
+			return ErrTooLarge
+		}
+		return nil
+	}
+
+	if g, err := gif.DecodeAll(bytes.NewReader(data)); err == nil {
 		fps := 0.0
-		if len(g.Delay) > 0 && g.Delay[0] > 0 {
+		if len(g.Image) > 1 && g.Delay[0] > 0 {
 			fps = 100.0 / float64(g.Delay[0])
 		}
-		frames := make([]string, 0, len(g.Image))
-		written := 0
-		for _, frame := range g.Image {
-			buf := resizeBilinear(frame, pxW, pxH)
-			frames = append(frames, RenderFrame(func(x, y int) RGBA8 { return buf[y*pxW+x] }, pxW, pxH, sgrFn))
-			written += utf8.RuneCountInString(frames[len(frames)-1])
-			if written > maxOutput {
-				return nil, 0, ErrTooLarge
-			}
+		if err := eachGIFFrame(g, hidden, show); err != nil {
+			return nil, 0, err
 		}
 		return frames, fps, nil
 	}
@@ -191,46 +198,8 @@ func ImageToANSIFrames(data []byte, cols, rows int, mode ColorMode) ([]string, f
 	if err != nil {
 		return nil, 0, err
 	}
-	buf := resizeBilinear(img, pxW, pxH)
-	frame := RenderFrame(func(x, y int) RGBA8 { return buf[y*pxW+x] }, pxW, pxH, sgrFn)
-	return []string{frame}, 0, nil
-}
-
-// gifFrames counts the pictures of a GIF without decoding any, as far as the file
-// goes.
-func gifFrames(data []byte) int {
-	const (
-		header    = 13
-		extension = 0x21
-		picture   = 0x2c
-	)
-	// table is the length of the colour table that flags announce.
-	table := func(flags byte) int {
-		if flags&0x80 == 0 {
-			return 0
-		}
-		return 3 << (flags&7 + 1)
+	if err := show(img); err != nil {
+		return nil, 0, err
 	}
-	at := func(i int) byte { // 0 beyond the end, which is no block
-		if i < len(data) {
-			return data[i]
-		}
-		return 0
-	}
-	frames := 0
-	for i := header + table(at(10)); ; {
-		switch at(i) {
-		case extension:
-			i += 2 // and its label
-		case picture:
-			frames++
-			i += 10 + table(at(i+9)) + 1 // the place, the colours and the code size
-		default:
-			return frames
-		}
-		for at(i) != 0 {
-			i += 1 + int(at(i))
-		}
-		i++
-	}
+	return frames, 0, nil
 }
