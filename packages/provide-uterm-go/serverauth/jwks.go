@@ -6,6 +6,9 @@
 package serverauth
 
 import (
+	"crypto/ecdsa"
+	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
@@ -39,6 +42,9 @@ type jwkKey struct {
 	N   string `json:"n"`
 	E   string `json:"e"`
 	K   string `json:"k"`
+	Crv string `json:"crv"`
+	X   string `json:"x"`
+	Y   string `json:"y"`
 }
 
 type jwkSet struct {
@@ -141,9 +147,36 @@ func (k jwkKey) key() (any, error) {
 			return nil, errors.New("the shared secret is unreadable")
 		}
 		return hmacSecret(string(secret))
+	case "EC":
+		return ecFromJWK(k)
+	case "OKP":
+		public, err := base64.RawURLEncoding.DecodeString(k.X)
+		if err != nil || k.Crv != "Ed25519" || len(public) != ed25519.PublicKeySize {
+			return nil, errors.New("the key is no Ed25519 key")
+		}
+		return ed25519.PublicKey(public), nil
 	default:
 		return nil, fmt.Errorf("no key of the type %q is supported", k.Kty)
 	}
+}
+
+func ecFromJWK(k jwkKey) (*ecdsa.PublicKey, error) {
+	curve, ok := map[string]elliptic.Curve{
+		"P-256": elliptic.P256(), "P-384": elliptic.P384(), "P-521": elliptic.P521(),
+	}[k.Crv]
+	if !ok {
+		return nil, fmt.Errorf("no curve %q is supported", k.Crv)
+	}
+	const uncompressed = 4
+	point := []byte{uncompressed}
+	for _, text := range []string{k.X, k.Y} {
+		coordinate, err := base64.RawURLEncoding.DecodeString(text)
+		if err != nil {
+			return nil, err
+		}
+		point = append(point, coordinate...)
+	}
+	return ecdsa.ParseUncompressedPublicKey(curve, point)
 }
 
 func rsaFromJWK(k jwkKey) (*rsa.PublicKey, error) {

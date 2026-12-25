@@ -163,7 +163,10 @@ func TestThePublicKeyIsFound(t *testing.T) {
 }
 
 func TestAKeySetsUnusableKeysAreSkipped(t *testing.T) {
-	for _, key := range []jwkKey{{Kty: "oct"}, {Kty: "oct", K: "?"}, {Kty: "EC"}} {
+	for _, key := range []jwkKey{
+		{Kty: "oct"}, {Kty: "oct", K: "?"}, {Kty: "EC", Crv: "P-256"}, {Kty: "EC", Crv: "P-256", X: "?"},
+		{Kty: "EC", Crv: "secp256k1"}, {Kty: "OKP", Crv: "Ed25519", X: "AAAA"}, {Kty: "OKP", Crv: "X25519"}, {Kty: "LMS"},
+	} {
 		if got, err := key.key(); err == nil {
 			t.Errorf("%+v: %v", key, got)
 		}
