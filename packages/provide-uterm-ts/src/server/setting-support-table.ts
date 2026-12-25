@@ -101,7 +101,6 @@ export const SETTING_SUPPORT: Readonly<Record<string, SettingSupport>> = {
   "auth.webhook_idp_url": warned(NO_WEBHOOK_IDP),
   "auth.webhook_idp_secret": warned(NO_WEBHOOK_IDP),
   "auth.webhook_idp_timeout_s": warned(NO_WEBHOOK_IDP),
-  "auth.webhook_idp_on_failure": warned(NO_WEBHOOK_IDP),
   "auth.webhook_idp_require_signed_response": warned(NO_WEBHOOK_IDP),
   "auth.webhook_idp_require_response_nonce": warned(NO_WEBHOOK_IDP),
   "auth.webhook_idp_forward_headers": warned(NO_WEBHOOK_IDP),

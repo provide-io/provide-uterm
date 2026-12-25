@@ -22,7 +22,6 @@ function baseConfig(): PostureConfig {
       mode: "dev_token",
       header_mode_acknowledged: false,
       allow_adhoc_browser_observers: false,
-      webhook_idp_on_failure: "deny",
       identity_provider: "local",
       webhook_idp_require_signed_response: true,
       webhook_idp_require_response_nonce: false,
@@ -160,16 +159,8 @@ describe("the server's security posture", () => {
     expect(posture.dev_opt_outs).not.toContain("auth.header_mode_acknowledged");
   });
 
-  it("defaults an absent IDP-failure setting to denying", () => {
-    // Secure-by-default: a config that says nothing must not read as the
-    // anonymous-viewer fallback.
-    const config = configFrom({});
-    delete (config.auth as Record<string, unknown>).webhook_idp_on_failure;
-    expect(computeSecurityPosture(config).dev_opt_outs).not.toContain("auth.webhook_idp_on_failure=viewer");
-  });
-
   it("defaults an absent signing setting to required", () => {
-    // Also secure-by-default: a config predating the field is not thereby
+    // Secure-by-default: a config predating the field is not thereby
     // running unsigned.
     const config = configFrom({ auth__identity_provider: "webhook" });
     delete (config.auth as Record<string, unknown>).webhook_idp_require_signed_response;
