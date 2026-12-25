@@ -88,6 +88,89 @@
       "tenant_id": "acme"
     }
   },
+  "owner_changes": [
+    {
+      "body": {
+        "owner": "eve"
+      },
+      "records": [
+        {
+          "action": "session.owner_change",
+          "detail": {
+            "from": "ada",
+            "to": "eve"
+          },
+          "principal": "root",
+          "session_id": "s1"
+        }
+      ],
+      "status": 200
+    },
+    {
+      "body": {
+        "owner": null
+      },
+      "records": [
+        {
+          "action": "session.owner_change",
+          "detail": {
+            "from": "ada",
+            "to": null
+          },
+          "principal": "root",
+          "session_id": "s1"
+        }
+      ],
+      "status": 200
+    },
+    {
+      "body": {
+        "display_name": "x",
+        "owner": "eve"
+      },
+      "records": [
+        {
+          "action": "session.owner_change",
+          "detail": {
+            "from": "ada",
+            "to": "eve"
+          },
+          "principal": "root",
+          "session_id": "s1"
+        }
+      ],
+      "status": 200
+    },
+    {
+      "body": {
+        "owner": "ada"
+      },
+      "records": [],
+      "status": 200
+    },
+    {
+      "body": {
+        "owner": 5
+      },
+      "records": [],
+      "status": 422
+    },
+    {
+      "body": {
+        "owner": "eve",
+        "visibility": "secret"
+      },
+      "records": [],
+      "status": 422
+    },
+    {
+      "body": {
+        "display_name": "x"
+      },
+      "records": [],
+      "status": 200
+    }
+  ],
   "webhook_lifetime": [
     {
       "delivered": [

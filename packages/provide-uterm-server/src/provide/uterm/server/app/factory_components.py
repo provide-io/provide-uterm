@@ -20,7 +20,13 @@ from typing import TYPE_CHECKING
 from provide.telemetry import get_logger
 from provide.uterm.control.plane.sqlite.connection import resolve_database_path
 from provide.uterm.server.app.factory_sweeps import _detect_multi_replica_environment
-from provide.uterm.server.audit_chain import GENESIS_HASH, AuditChain, verify_audit_log
+from provide.uterm.server.audit_chain import (
+    GENESIS_HASH,
+    AuditChain,
+    cut_torn_record,
+    end_last_line,
+    verify_audit_log,
+)
 from provide.uterm.server.auth import LocalIdentityProvider, WebhookIdentityProvider
 
 if TYPE_CHECKING:
@@ -261,8 +267,10 @@ async def resume_audit_chain(
     CRITICAL alarm + audit event on tamper/rollback (booting anyway so a
     corrupted log can't DoS startup), then resumes from the file's actual head,
     installs the chain via ``configure_audit_chain``, and re-checkpoints the
-    resumed head (monotonic).  ``audit_event`` is injected so a test-time patch
-    of ``factory_impl.audit_event`` is observed.
+    resumed head (monotonic).  A last record that a crash left half written is
+    cut off and named in an ``audit.torn_record_cut`` event, if the records
+    before it verify and go through the persisted head.  ``audit_event`` is
+    injected so a test-time patch of ``factory_impl.audit_event`` is observed.
     """
     from provide.uterm.server.audit import configure_audit_chain
 
@@ -275,14 +283,26 @@ async def resume_audit_chain(
     # Startup integrity check. A record is on disk before its head is persisted,
     # so after a crash the log goes on past the persisted head; it has to go
     # through it, though, or records were cut off or rewritten.
-    result = verify_audit_log(config.audit.chain_file, checkpoint=cp_head)
+    chain_file = Path(config.audit.chain_file)
+    result = verify_audit_log(chain_file, checkpoint=cp_head)
+    torn: bytes | None = None
+    try:
+        if chain_file.exists():
+            if not result.ok:
+                torn = cut_torn_record(chain_file, checkpoint=cp_head)
+            # Whatever the last line is, the next record does not go on with it.
+            end_last_line(chain_file)
+    except OSError as exc:
+        logger.warning("audit_chain_not_mended error=%s", exc)
+    if torn is not None:
+        logger.warning("audit_chain_torn_record_cut bytes=%s: the last run did not shut down cleanly", len(torn))
+        result = verify_audit_log(chain_file, checkpoint=cp_head)
     # Alarm predicate: a brand-new deployment (no persisted head AND no file
     # yet) is the legitimate genesis case — verify reports ok=False only because
     # the file is absent, so don't false-alarm. Alarm when the control-plane
     # head exists (rollback/truncation possible) OR the file exists but is
     # internally broken.
-    file_exists = Path(config.audit.chain_file).exists()
-    if not result.ok and (cp_head is not None or file_exists):
+    if not result.ok and (cp_head is not None or chain_file.exists()):
         # LOUD alarm — tamper or end-truncation/rollback detected. Boot anyway
         # (refusing to boot would let an attacker DoS by corrupting the log),
         # but emit a CRITICAL log + an audit event so monitoring fires.
@@ -305,8 +325,10 @@ async def resume_audit_chain(
             resume_seq,
         )
     resume_hash = result.head_hash or GENESIS_HASH
-    audit_chain = AuditChain(config.audit.chain_file, seq=resume_seq, last_hash=resume_hash)
+    audit_chain = AuditChain(chain_file, seq=resume_seq, last_hash=resume_hash)
     configure_audit_chain(audit_chain)
+    if torn is not None:
+        audit_event("audit.torn_record_cut", detail={"text": torn.decode("utf-8", "replace")})
     # Re-checkpoint the resumed head (monotonic — a no-op if it's behind).
-    await control_plane.set_audit_head(resume_seq, resume_hash)
+    await control_plane.set_audit_head(audit_chain.seq, audit_chain.last_hash)
     return audit_chain

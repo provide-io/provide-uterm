@@ -53,9 +53,10 @@ def test_a_line_that_is_no_record_is_reported(tmp_path: Path, principal: bytes) 
 
 def test_the_nesting_limit(tmp_path: Path) -> None:
     # The record and its detail are two of the levels.
-    assert verify_audit_log(_log(tmp_path, n=_nested(MAX_RECORD_DEPTH - 2))).ok
-    (tmp_path / "audit.log").unlink()
-    assert verify_audit_log(_log(tmp_path, n=_nested(MAX_RECORD_DEPTH - 1))).reason == "unparseable line 2"
+    path = _log(tmp_path, n=_nested(MAX_RECORD_DEPTH - 2))
+    assert verify_audit_log(path).ok
+    path.write_bytes(path.read_bytes().replace(b"[", b"[[", 1).replace(b"]", b"]]", 1))
+    assert verify_audit_log(path).reason == "unparseable line 2"
 
 
 def test_a_record_that_cannot_be_hashed_is_malformed(tmp_path: Path) -> None:
