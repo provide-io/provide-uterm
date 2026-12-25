@@ -50,16 +50,18 @@ const approvalPruneTTL = 3600.0
 //
 // A mutex makes the check-then-set Resolve/Claim and the CleanupExpired scan
 // safe against concurrent mutation. OnExpired, if set, is invoked (outside the
-// lock) for every PENDING request that just timed out.
+// lock) once for every request that times out.
 type InMemoryApprovalStore struct {
 	mu       sync.Mutex
 	requests map[string]*ApprovalRequest
 	clock    Clock
 	nextRev  uint64
+	// expired holds the requests that timed out and were not yet reported.
+	expired []*ApprovalRequest
 
-	// OnExpired is notified with the id of each request that transitions to
-	// TIMEOUT during CleanupExpired. It runs outside the lock.
-	OnExpired func(string)
+	// OnExpired is given a copy of each request that timed out, by
+	// NotifyExpired. It runs outside the lock.
+	OnExpired func(*ApprovalRequest)
 }
 
 // NewInMemoryApprovalStore builds an empty store. clock supplies the wall
@@ -117,7 +119,7 @@ func (s *InMemoryApprovalStore) ClaimRevision(requestID string, revision uint64,
 		return false
 	}
 	if req.ExpiresAt <= s.clock.Wall() {
-		req.Status = ApprovalTimeout
+		s.expireLocked(req)
 		return false
 	}
 	req.Status = status
@@ -135,28 +137,44 @@ func (s *InMemoryApprovalStore) SetStatusRevision(requestID string, revision uin
 	return false
 }
 
-// CleanupExpired times out PENDING requests past their expiry and prunes
-// terminal-state requests that expired more than approvalPruneTTL ago. The
-// OnExpired callback is invoked (outside the lock) for each newly timed-out id.
+// expireLocked times req out and queues it for NotifyExpired. The caller holds
+// the lock.
+func (s *InMemoryApprovalStore) expireLocked(req *ApprovalRequest) {
+	req.Status = ApprovalTimeout
+	s.expired = append(s.expired, cloneApprovalRequest(req))
+}
+
+// CleanupExpired times out PENDING requests past their expiry, prunes
+// terminal-state requests that expired more than approvalPruneTTL ago, and
+// reports what timed out.
 func (s *InMemoryApprovalStore) CleanupExpired() {
 	now := s.clock.Wall()
 
-	var expiredIDs []string
 	s.mu.Lock()
 	for reqID, req := range s.requests {
 		switch {
 		case req.Status == ApprovalPending && req.ExpiresAt < now:
-			req.Status = ApprovalTimeout
-			expiredIDs = append(expiredIDs, req.ID)
+			s.expireLocked(req)
 		case req.Status != ApprovalPending && (req.ExpiresAt+approvalPruneTTL) < now:
 			delete(s.requests, reqID)
 		}
 	}
 	s.mu.Unlock()
 
+	s.NotifyExpired()
+}
+
+// NotifyExpired reports each request that timed out to OnExpired exactly once,
+// outside the lock. Port of notify_expired.
+func (s *InMemoryApprovalStore) NotifyExpired() {
+	s.mu.Lock()
+	expired := s.expired
+	s.expired = nil
+	s.mu.Unlock()
+
 	if s.OnExpired != nil {
-		for _, reqID := range expiredIDs {
-			s.OnExpired(reqID)
+		for _, req := range expired {
+			s.OnExpired(req)
 		}
 	}
 }

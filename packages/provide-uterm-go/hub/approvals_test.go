@@ -118,7 +118,7 @@ func TestApprovalCleanupInvokesOnExpired(t *testing.T) {
 	s.Add(pendingReq("e1", 990))
 	s.Add(pendingReq("e2", 990))
 	var got []string
-	s.OnExpired = func(id string) { got = append(got, id) }
+	s.OnExpired = func(req *ApprovalRequest) { got = append(got, req.ID) }
 	s.CleanupExpired()
 	sort.Strings(got)
 	mustDeepEqual(t, got, []string{"e1", "e2"}, "both notified")

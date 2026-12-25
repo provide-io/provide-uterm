@@ -187,7 +187,9 @@ func (h *TermHub) ResolveApproval(
 		status = ApprovalApproved
 	}
 	if !h.Approvals.ClaimRevision(requestID, req.Revision, status) {
-		// Already resolved by a concurrent/prior call: idempotent no-op.
+		// Already resolved by a concurrent/prior call: idempotent no-op. Or its
+		// time was up, which nobody has been told yet.
+		h.Approvals.NotifyExpired()
 		return false, nil
 	}
 	if approve {
@@ -243,6 +245,19 @@ func (h *TermHub) ResolveApproval(
 		"request_id", requestID, "worker_id", workerID,
 		"approved", approve, "outcome", outcome, "resolver", resolverSubject(resolver))
 	return true, nil
+}
+
+// settleExpiredApproval releases the browser that waited for a request nobody
+// answered in time, dropping what it typed meanwhile, and tells every browser of
+// the worker. Port of core_orchestration.handle_expired_approval.
+func (h *TermHub) settleExpiredApproval(req *ApprovalRequest) {
+	h.releaseParkedBrowser(req, false)
+	ctx := context.Background() // a sweep's work, on nobody's behalf; every send has its own deadline
+	_ = h.Router.Broadcast(ctx, req.WorkerID, map[string]any{
+		"type": "approval_resolved", "outcome": "timeout", "request_id": req.ID, "detail": "expired",
+	})
+	_, _ = h.AppendEventData(ctx, req.WorkerID, "approval_resolved",
+		map[string]any{"request_id": req.ID, "outcome": "timeout", "detail": "expired"})
 }
 
 // releaseParkedBrowsers unparks every parked browser of workerID and, on
