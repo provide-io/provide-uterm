@@ -36,6 +36,7 @@ _EXPECTED_COUNTS = {
     "upgrade_truecolor": 96,
     "emulator": 128,
     "regressions": 3,
+    "hostile": 41,
 }
 
 _TRANSFORMS = {
@@ -102,8 +103,8 @@ class TestEmulator:
     """Generated streams through the emulator, driven both ways."""
 
     @staticmethod
-    def _drive(chunks: list[str]) -> dict[str, Any]:
-        emulator = TerminalEmulator(cols=20, rows=6)
+    def _drive(chunks: list[str], receive_encoding: str = "cp437") -> dict[str, Any]:
+        emulator = TerminalEmulator(cols=20, rows=6, receive_encoding=receive_encoding)
         for chunk in chunks:
             emulator.process(chunk.encode("utf-8"))
         snapshot = emulator.get_snapshot()
@@ -117,13 +118,14 @@ class TestEmulator:
             "ansi_screen_b64": base64.b64encode(emulator.ansi_screen().encode("utf-8")).decode("ascii"),
         }
 
-    @pytest.mark.parametrize("family", ["emulator", "regressions"])
+    @pytest.mark.parametrize("family", ["emulator", "regressions", "hostile"])
     def test_both_drives_match_their_own_recording(self, corpus: dict[str, Any], family: str) -> None:
         asserted = 0
         for case in corpus[family]:
             chunks = [_decode(chunk) for chunk in case["chunks_b64"]]
-            assert self._drive(chunks) == case["chunked"], f"{case['id']} (chunked)"
-            assert self._drive(["".join(chunks)]) == case["single"], f"{case['id']} (single)"
+            encoding = case.get("receive_encoding", "cp437")
+            assert self._drive(chunks, encoding) == case["chunked"], f"{case['id']} (chunked)"
+            assert self._drive(["".join(chunks)], encoding) == case["single"], f"{case['id']} (single)"
             asserted += 1
         assert asserted == _EXPECTED_COUNTS[family]
 

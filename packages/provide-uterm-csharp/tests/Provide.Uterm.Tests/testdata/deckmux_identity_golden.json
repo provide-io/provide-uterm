@@ -1,5 +1,5 @@
 {
-  "canonical_example": "1:sre:alice:SHA256:abc:ssh:{\"display_name\":\"Alice\",\"role\":\"operator\"}",
+  "canonical_example": "[1,\"sre:alice\",\"SHA256:abc\",\"ssh\",{\"display_name\":\"Alice\",\"role\":\"operator\"}]",
   "presence": [
     {
       "claims": {
@@ -570,7 +570,7 @@
           "role": "operator"
         },
         "fingerprint": "SHA256:abc",
-        "signature": "c5050ef7edc928d8d7a51fe103ed9bbdd54c0092f93755cfe564502f1e8dda5e",
+        "signature": "7ec717db18568861ea1d0207b374c58fd0b6f182d7a40353926e905cbecf9e48",
         "subject": "sre:alice",
         "transport": "ssh",
         "type": "identity",
@@ -669,7 +669,7 @@
           "role": "operator"
         },
         "fingerprint": "SHA256:abc",
-        "signature": "30c341d3b5a794eeef7198cc7d118d2442ff6cb554d36db5c794c0cf2f384b11",
+        "signature": "e3d3aa3d42653783e64ac7b28b40d9def9d84e7f64e40168e3e30dd44d434a0f",
         "subject": "sre:alice",
         "transport": "ssh",
         "type": "identity",
@@ -709,7 +709,7 @@
           "role": "operator"
         },
         "fingerprint": "SHA256:abc",
-        "signature": "c5050ef7edc928d8d7a51fe103ed9bbdd54c0092f93755cfe564502f1e8dda5e00",
+        "signature": "7ec717db18568861ea1d0207b374c58fd0b6f182d7a40353926e905cbecf9e4800",
         "subject": "sre:alice",
         "transport": "ssh",
         "type": "identity",
@@ -729,7 +729,7 @@
           "role": "operator"
         },
         "fingerprint": "SHA256:abc",
-        "signature": "c5050ef7edc928d8d7a51fe103ed9bbdd54c0092f93755cfe564502f1e8dda5e",
+        "signature": "7ec717db18568861ea1d0207b374c58fd0b6f182d7a40353926e905cbecf9e48",
         "subject": "sre:alice",
         "transport": "ssh",
         "type": "identity",
@@ -749,7 +749,7 @@
           "role": "operator"
         },
         "fingerprint": "SHA256:abc",
-        "signature": "c5050ef7edc928d8d7a51fe103ed9bbdd54c0092f93755cfe564502f1e8dda5e",
+        "signature": "7ec717db18568861ea1d0207b374c58fd0b6f182d7a40353926e905cbecf9e48",
         "subject": "sre:mallory",
         "transport": "ssh",
         "type": "identity",
@@ -769,7 +769,7 @@
           "role": "operator"
         },
         "fingerprint": "SHA256:other",
-        "signature": "c5050ef7edc928d8d7a51fe103ed9bbdd54c0092f93755cfe564502f1e8dda5e",
+        "signature": "7ec717db18568861ea1d0207b374c58fd0b6f182d7a40353926e905cbecf9e48",
         "subject": "sre:alice",
         "transport": "ssh",
         "type": "identity",
@@ -789,7 +789,7 @@
           "role": "operator"
         },
         "fingerprint": "SHA256:abc",
-        "signature": "c5050ef7edc928d8d7a51fe103ed9bbdd54c0092f93755cfe564502f1e8dda5e",
+        "signature": "7ec717db18568861ea1d0207b374c58fd0b6f182d7a40353926e905cbecf9e48",
         "subject": "sre:alice",
         "transport": "websocket",
         "type": "identity",
@@ -808,7 +808,7 @@
           "role": "admin"
         },
         "fingerprint": "SHA256:abc",
-        "signature": "c5050ef7edc928d8d7a51fe103ed9bbdd54c0092f93755cfe564502f1e8dda5e",
+        "signature": "7ec717db18568861ea1d0207b374c58fd0b6f182d7a40353926e905cbecf9e48",
         "subject": "sre:alice",
         "transport": "ssh",
         "type": "identity",
@@ -828,13 +828,73 @@
           "role": "operator"
         },
         "fingerprint": "SHA256:abc",
-        "signature": "c5050ef7edc928d8d7a51fe103ed9bbdd54c0092f93755cfe564502f1e8dda5e",
+        "signature": "7ec717db18568861ea1d0207b374c58fd0b6f182d7a40353926e905cbecf9e48",
         "subject": "sre:alice",
         "transport": "ssh",
         "type": "identity",
         "version": 2
       },
       "name": "the version tampered with",
+      "secret": "s3cret-shared-with-the-gateway",
+      "subject": null
+    },
+    {
+      "accepted": false,
+      "claims": null,
+      "fingerprint": null,
+      "frame": {
+        "claims": {
+          "display_name": "Alice",
+          "role": "operator"
+        },
+        "fingerprint": "alice:",
+        "signature": "c16f1863b3af35a8c26a1bcc0d1a20101334f45a0bc6e4bb47160e1f40ad5ff4",
+        "subject": "sre",
+        "transport": "ssh",
+        "type": "identity",
+        "version": 1
+      },
+      "name": "the realm of the subject moved out",
+      "secret": "s3cret-shared-with-the-gateway",
+      "subject": null
+    },
+    {
+      "accepted": false,
+      "claims": null,
+      "fingerprint": null,
+      "frame": {
+        "claims": {
+          "display_name": "Alice",
+          "role": "operator"
+        },
+        "fingerprint": "abc",
+        "signature": "7ec717db18568861ea1d0207b374c58fd0b6f182d7a40353926e905cbecf9e48",
+        "subject": "sre:alice:SHA256",
+        "transport": "ssh",
+        "type": "identity",
+        "version": 1
+      },
+      "name": "the subject extended with the fingerprint",
+      "secret": "s3cret-shared-with-the-gateway",
+      "subject": null
+    },
+    {
+      "accepted": false,
+      "claims": null,
+      "fingerprint": null,
+      "frame": {
+        "claims": {
+          "display_name": "Alice",
+          "role": "operator"
+        },
+        "fingerprint": "SHA256",
+        "signature": "7ec717db18568861ea1d0207b374c58fd0b6f182d7a40353926e905cbecf9e48",
+        "subject": "sre:alice",
+        "transport": "abc:ssh",
+        "type": "identity",
+        "version": 1
+      },
+      "name": "the fingerprint split into the transport",
       "secret": "s3cret-shared-with-the-gateway",
       "subject": null
     },
@@ -851,7 +911,53 @@
           "role": "operator"
         },
         "fingerprint": "SHA256:abc",
-        "signature": "c5050ef7edc928d8d7a51fe103ed9bbdd54c0092f93755cfe564502f1e8dda5e",
+        "signature": "5feef0ca11517c90647a2f014e0ddcf79add2f2c0c1ebf8a166e503cdf00eb90",
+        "subject": "a\",\"b\\",
+        "transport": "ssh",
+        "type": "identity",
+        "version": 1
+      },
+      "name": "quotes and backslashes in the subject",
+      "secret": "s3cret-shared-with-the-gateway",
+      "subject": "a\",\"b\\"
+    },
+    {
+      "accepted": true,
+      "claims": {
+        "display_name": "Alice",
+        "role": "operator"
+      },
+      "fingerprint": "SHA256:abc",
+      "frame": {
+        "claims": {
+          "display_name": "Alice",
+          "role": "operator"
+        },
+        "fingerprint": "SHA256:abc",
+        "signature": "60b47f2eb714be3b58eaf9a28a7ddafc1cd0376f8561410b000cba89d042414a",
+        "subject": "user:José 😀",
+        "transport": "ssh",
+        "type": "identity",
+        "version": 1
+      },
+      "name": "a non-ascii subject",
+      "secret": "s3cret-shared-with-the-gateway",
+      "subject": "user:José 😀"
+    },
+    {
+      "accepted": true,
+      "claims": {
+        "display_name": "Alice",
+        "role": "operator"
+      },
+      "fingerprint": "SHA256:abc",
+      "frame": {
+        "claims": {
+          "display_name": "Alice",
+          "role": "operator"
+        },
+        "fingerprint": "SHA256:abc",
+        "signature": "7ec717db18568861ea1d0207b374c58fd0b6f182d7a40353926e905cbecf9e48",
         "subject": "sre:alice",
         "transport": "ssh",
         "type": "identity",
@@ -874,7 +980,7 @@
           "role": "operator"
         },
         "fingerprint": "SHA256:abc",
-        "signature": "6a3d8c4028f396064346aaa8ec56606c299bb6815dc5ce181b45d617895bc048",
+        "signature": "d6c94336c5cf7f39dd5af921cc160fe1bd8c71027e0986bce62b2f0635c68995",
         "subject": "sre:alice",
         "type": "identity",
         "version": 1
@@ -893,7 +999,7 @@
           "role": "operator"
         },
         "fingerprint": "SHA256:abc",
-        "signature": "98b7e9cfda12110d74a1f2d931baecc194c3d6b111e01e3741da8cf766b4873e",
+        "signature": "6809baf4ebddd5e6098af0cc7553c576613c4abcc8f1be49c92725c31767e44f",
         "subject": "sre:alice",
         "transport": 9,
         "type": "identity",
@@ -910,7 +1016,7 @@
       "frame": {
         "claims": {},
         "fingerprint": "SHA256:abc",
-        "signature": "d33854305c6816a7bcf259719e14052f58e40c959fe7e31846d0c53ad8135af2",
+        "signature": "ef5657ed7401a09b6a486d101545ef3a46f9e14e1a5f712a38d566021f0fc296",
         "subject": "sre:alice",
         "transport": "ssh",
         "type": "identity",
@@ -932,7 +1038,7 @@
           "display_name": "Alice",
           "role": "operator"
         },
-        "signature": "bc19b56d75eaa8e18beb86e7bc87c777dc26a81d5a8cad827bd2e9c8a2574b47",
+        "signature": "c16f1863b3af35a8c26a1bcc0d1a20101334f45a0bc6e4bb47160e1f40ad5ff4",
         "subject": "sre:alice",
         "transport": "ssh",
         "type": "identity",
@@ -1419,10 +1525,10 @@
       "subject": "sre:team:alice"
     }
   ],
-  "unsorted_claims_signature": "c5050ef7edc928d8d7a51fe103ed9bbdd54c0092f93755cfe564502f1e8dda5e",
+  "unsorted_claims_signature": "7ec717db18568861ea1d0207b374c58fd0b6f182d7a40353926e905cbecf9e48",
   "wire": [
     {
-      "accepted": true,
+      "accepted": false,
       "accepted_unsigned": true,
       "raw": "{\"type\": \"identity\", \"version\": 1, \"subject\": \"x\", \"claims\": {}, \"signature\": \"67d99e5012c920ed7b42759706e60f31b40b1a24cd6c07ad063200b9c6a79847\"}",
       "signed_version": "1"
@@ -1446,7 +1552,7 @@
       "signed_version": "1"
     },
     {
-      "accepted": true,
+      "accepted": false,
       "accepted_unsigned": true,
       "raw": "{\"type\": \"identity\", \"version\": 1.0, \"subject\": \"x\", \"claims\": {}, \"signature\": \"1a64a34f5f0d6d13d3ecfe8071891ca2890c3ef392914adffc7f29e41f2d9b67\"}",
       "signed_version": "1.0"
@@ -1464,7 +1570,7 @@
       "signed_version": "1"
     },
     {
-      "accepted": true,
+      "accepted": false,
       "accepted_unsigned": true,
       "raw": "{\"type\": \"identity\", \"version\": 1e0, \"subject\": \"x\", \"claims\": {}, \"signature\": \"1a64a34f5f0d6d13d3ecfe8071891ca2890c3ef392914adffc7f29e41f2d9b67\"}",
       "signed_version": "1.0"
@@ -1488,7 +1594,7 @@
       "signed_version": "1.0"
     },
     {
-      "accepted": true,
+      "accepted": false,
       "accepted_unsigned": true,
       "raw": "{\"type\": \"identity\", \"version\": true, \"subject\": \"x\", \"claims\": {}, \"signature\": \"289ea2fb1f2761a0cbbc32cf2aee23010730521638aa22ee05e03c67c7857923\"}",
       "signed_version": "True"
@@ -1584,61 +1690,61 @@
       "signed_version": "True"
     },
     {
-      "accepted": true,
+      "accepted": false,
       "accepted_unsigned": true,
       "raw": "{\"type\": \"identity\", \"version\": 1, \"subject\": \"x\", \"claims\": {}, \"signature\": \"67d99e5012c920ed7b42759706e60f31b40b1a24cd6c07ad063200b9c6a79847\"}",
       "signed_version": "1"
     },
     {
-      "accepted": true,
+      "accepted": false,
       "accepted_unsigned": true,
       "raw": "{\"type\": \"identity\", \"version\": 1, \"subject\": \"x\", \"claims\": {\"n\": 3.0}, \"signature\": \"197552e5bc1b913b7f3986e21c7d69018b207f1094944fb9f7358d238ace1e71\"}",
       "signed_version": "1"
     },
     {
-      "accepted": true,
+      "accepted": false,
       "accepted_unsigned": true,
       "raw": "{\"type\": \"identity\", \"version\": 1, \"subject\": \"x\", \"claims\": {\"n\": 3}, \"signature\": \"d09419602ca407fca52ec5e0472d99c71dc04958f9b7dd2a87c96d7f78dc002b\"}",
       "signed_version": "1"
     },
     {
-      "accepted": true,
+      "accepted": false,
       "accepted_unsigned": true,
       "raw": "{\"type\": \"identity\", \"version\": 1, \"subject\": \"x\", \"claims\": {\"n\": -0}, \"signature\": \"e7a86ca11d55a9c3b773db8903d8ab9e9ae2dc67f3efb6f7c46e8caafbe69b09\"}",
       "signed_version": "1"
     },
     {
-      "accepted": true,
+      "accepted": false,
       "accepted_unsigned": true,
       "raw": "{\"type\": \"identity\", \"version\": 1, \"subject\": \"x\", \"claims\": {\"n\": -0.0}, \"signature\": \"8545d34833f1ce30e25a30b2666e016b91773baeb164345e92b5bef5a37ca241\"}",
       "signed_version": "1"
     },
     {
-      "accepted": true,
+      "accepted": false,
       "accepted_unsigned": true,
       "raw": "{\"type\": \"identity\", \"version\": 1, \"subject\": \"x\", \"claims\": {\"n\": 1E3}, \"signature\": \"98022e452f0949162ba4e599a170c77923c7dc3ae7e67e35be5b1bdfdcfcc2c4\"}",
       "signed_version": "1"
     },
     {
-      "accepted": true,
+      "accepted": false,
       "accepted_unsigned": true,
       "raw": "{\"type\": \"identity\", \"version\": 1, \"subject\": \"x\", \"claims\": {\"n\": 1e-7}, \"signature\": \"e3913e004b479c3644c415a0a2884281e60c4828bcc285e981ea9f0a3c3eda52\"}",
       "signed_version": "1"
     },
     {
-      "accepted": true,
+      "accepted": false,
       "accepted_unsigned": true,
       "raw": "{\"type\": \"identity\", \"version\": 1, \"subject\": \"x\", \"claims\": {\"n\": 1e400}, \"signature\": \"1e844975a7c10e958e88560d73f48be3243397342bf8058ccc0e8fc3408b9322\"}",
       "signed_version": "1"
     },
     {
-      "accepted": true,
+      "accepted": false,
       "accepted_unsigned": true,
       "raw": "{\"type\": \"identity\", \"version\": 1, \"subject\": \"x\", \"claims\": {\"n\": 123456789012345678901234567890}, \"signature\": \"2843c54ace8c923c5589ef483fd7cebaa7b2c7149b7ba51b0ea93e8fd8ef9fdb\"}",
       "signed_version": "1"
     },
     {
-      "accepted": true,
+      "accepted": false,
       "accepted_unsigned": true,
       "raw": "{\"type\": \"identity\", \"version\": 1, \"subject\": \"x\", \"claims\": {\"z\": [1, 1.5, true, null], \"a\": {\"\\u00e9\": \"<&>\\u007f\"}}, \"signature\": \"edf6f25bdd239fe3339c83b8239907e50227c6494eedc3391aca552c9f460196\"}",
       "signed_version": "1"

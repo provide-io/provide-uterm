@@ -29,6 +29,9 @@ Two kinds of family, and the distinction matters:
   disagreement about an obscure corner of a third-party implementation rather
   than a defect anybody chose. Recorded as the reference's answer either way,
   and worth reading the note on a failure before assuming the port is wrong.
+* ``hostile`` drives the same emulator, decoding UTF-8, past the caps on the
+  state output can grow (``provide.uterm._vt_limits``). pyte has no such caps,
+  so here the reference is this repository's wrapper around it.
 
 Usage (from the repository root)::
 
@@ -50,6 +53,13 @@ from typing import Any, Final
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO_ROOT / "packages" / "provide-uterm" / "src"))
 
+from provide.uterm._vt_limits import (  # noqa: E402
+    MAX_COMBINING_BYTES,
+    MAX_CSI_PARAMS,
+    MAX_OSC_BYTES,
+    MAX_SAVEPOINTS,
+)
+
 from provide.uterm.ansi import (  # noqa: E402
     normalize_colors,
     upgrade_to_256,
@@ -69,7 +79,8 @@ ESC = "\x1b"
 # the only *stateful* surface here, so it is the only one where a port can be
 # right about every individual sequence and still end up with a different
 # screen.
-COUNTS: Final = {"normalize": 112, "upgrade_256": 96, "upgrade_truecolor": 96, "emulator": 128}
+#: ``hostile`` counts only its generated cases; its hand-written ones come first.
+COUNTS: Final = {"normalize": 112, "upgrade_256": 96, "upgrade_truecolor": 96, "emulator": 128, "hostile": 24}
 
 # Emulator geometry. Small on purpose: a narrow screen makes wrapping, scrolling
 # and cursor clamping happen within a few characters instead of needing a
@@ -246,9 +257,9 @@ def _family_upgrade_truecolor(rng: random.Random) -> list[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 
-def _drive(chunks: list[str]) -> dict[str, Any]:
+def _drive(chunks: list[str], receive_encoding: str = "cp437") -> dict[str, Any]:
     """Feed *chunks* to a fresh emulator and record what it shows."""
-    emulator = TerminalEmulator(cols=EMU_COLS, rows=EMU_ROWS)
+    emulator = TerminalEmulator(cols=EMU_COLS, rows=EMU_ROWS, receive_encoding=receive_encoding)
     for chunk in chunks:
         emulator.process(chunk.encode("utf-8"))
     snapshot = emulator.get_snapshot()
@@ -266,7 +277,7 @@ def _drive(chunks: list[str]) -> dict[str, Any]:
     }
 
 
-def _emulator_case(case_id: str, chunks: list[str]) -> dict[str, Any]:
+def _emulator_case(case_id: str, chunks: list[str], receive_encoding: str = "cp437") -> dict[str, Any]:
     """One emulator case, driven twice.
 
     Chunked and whole are recorded separately and are **not** required to agree.
@@ -277,8 +288,8 @@ def _emulator_case(case_id: str, chunks: list[str]) -> dict[str, Any]:
     return {
         "id": case_id,
         "chunks_b64": [_b64(chunk) for chunk in chunks],
-        "chunked": _drive(chunks),
-        "single": _drive(["".join(chunks)]),
+        "chunked": _drive(chunks, receive_encoding),
+        "single": _drive(["".join(chunks)], receive_encoding),
     }
 
 
@@ -308,6 +319,150 @@ def _family_emulator(rng: random.Random) -> list[dict[str, Any]]:
         stream = _ansi_stream(rng)
         cases.append(_emulator_case(f"AEF-EM-{index:04d}", _split(rng, stream)))
     return cases
+
+
+# ---------------------------------------------------------------------------
+# Hostile family: output that grows terminal state without bound
+# ---------------------------------------------------------------------------
+
+_ACUTE = "\u0301"  # two UTF-8 bytes
+_VECTOR_ABOVE = "\u20d1"  # three
+_SAVE, _RESTORE = f"{ESC}7", f"{ESC}8"
+#: Leaves the parser in an OSC string holding all the text it may.
+_FULL_OSC = f"{ESC}]0;" + "t" * (MAX_OSC_BYTES + 100)
+
+# Hand-written so that each cap has a case on both sides of it, and so that the
+# screen shows which side the port is on. Ids are never renumbered.
+_HOSTILE: Final[tuple[tuple[str, str, list[str]], ...]] = (
+    (
+        "AEF-HO-0001",
+        "One more saved cursor than is kept: the oldest is gone, so the last restore goes home.",
+        [f"{ESC}[2;2H{_SAVE}{ESC}[3;5H", _SAVE * MAX_SAVEPOINTS, _RESTORE * (MAX_SAVEPOINTS + 1), "X"],
+    ),
+    (
+        "AEF-HO-0002",
+        "Exactly as many saved cursors as are kept: the last restore reaches the oldest.",
+        [f"{ESC}[2;2H{_SAVE}{ESC}[3;5H", _SAVE * (MAX_SAVEPOINTS - 1), _RESTORE * MAX_SAVEPOINTS, "X"],
+    ),
+    (
+        "AEF-HO-0003",
+        "A long run of saves with text after it.",
+        [_SAVE * (5 * MAX_SAVEPOINTS), "text"],
+    ),
+    (
+        "AEF-HO-0004",
+        "An OSC string past the cap, never terminated: none of it is drawn.",
+        ["before", _FULL_OSC],
+    ),
+    (
+        "AEF-HO-0005",
+        "An OSC string past the cap, with an escape in the part that is discarded, still ends at its terminator.",
+        ["before", _FULL_OSC, f"{ESC}z{ESC}", "\\after"],
+    ),
+    (
+        "AEF-HO-0006",
+        "The last parameter that is kept: 4096 of them, and the 4096th turns the text red.",
+        [f"{ESC}[" + "0;" * (MAX_CSI_PARAMS - 1) + "31mred"],
+    ),
+    (
+        "AEF-HO-0007",
+        "The first parameter that is discarded: the 4097th would turn the text red.",
+        [f"{ESC}[" + "0;" * MAX_CSI_PARAMS + "31mplain"],
+    ),
+    (
+        "AEF-HO-0008",
+        "A parameter list far past the cap, cut inside, whose sequence still ends at its final byte.",
+        [f"{ESC}[" + "1;" * MAX_CSI_PARAMS, ";" * 3000 + "4", "mbold"],
+    ),
+    (
+        "AEF-HO-0009",
+        "One parameter of 5000 digits: clamped to 9999, not an integer-conversion error.",
+        [f"{ESC}[1;" + "9" * 5000 + "Hx"],
+    ),
+    (
+        "AEF-HO-0010",
+        "Leading zeros do not use up a parameter: this is column 3.",
+        [f"{ESC}[1;" + "0" * 5000 + "3Hx"],
+    ),
+    (
+        "AEF-HO-0011",
+        "A superscript two is a digit to some libraries and not a parameter: it ends the sequence unrecognised.",
+        [f"{ESC}[1\u00b2mok"],
+    ),
+    (
+        "AEF-HO-0012",
+        "A pile of two-byte marks: 128 stay on the cell.",
+        ["ax" + _ACUTE * 3000, "y"],
+    ),
+    (
+        "AEF-HO-0013",
+        "A pile of three-byte marks: 85 stay on the cell.",
+        ["x" + _VECTOR_ABOVE * 3000 + "y"],
+    ),
+    (
+        "AEF-HO-0014",
+        "A mark that does not fit is discarded alone: a smaller one after it still goes on.",
+        ["x" + _VECTOR_ABOVE * (MAX_COMBINING_BYTES // 3 - 1) + _ACUTE + _VECTOR_ABOVE + _ACUTE + _ACUTE],
+    ),
+    (
+        "AEF-HO-0015",
+        "The first mark composes with its letter, so it is not counted: the pile is one longer.",
+        ["e" + _ACUTE * 3000],
+    ),
+    (
+        "AEF-HO-0016",
+        "Marks after a full line go on its last cell, after the wrap they cause.",
+        ["x" * EMU_COLS + _ACUTE * 3000 + "y"],
+    ),
+    (
+        "AEF-HO-0017",
+        "Marks at the home position have no cell to go on.",
+        [_ACUTE * 3000 + "y"],
+    ),
+)
+
+
+def _hostile_piece(rng: random.Random) -> str:
+    """One run that grows state, sized to land on either side of its cap."""
+    marks = rng.randint(1, MAX_COMBINING_BYTES)
+    saves = MAX_SAVEPOINTS + rng.randint(-2, 2)
+    params = MAX_CSI_PARAMS + rng.randint(-2, 2)
+    return rng.choice(
+        (
+            f"{ESC}[{rng.randint(1, EMU_ROWS)};{rng.randint(1, EMU_COLS)}H{_SAVE}",
+            _SAVE * saves,
+            _RESTORE * saves,
+            f"{ESC}[" + f"{rng.choice((0, 1, 31))};" * params + f"{rng.choice((4, 32))}m",
+            f"{ESC}[{rng.randint(1, 9)}" + "0" * rng.randint(1, 9) + rng.choice("ABCDm"),
+            f"{ESC}]2;" + "t" * rng.randint(1, 400) + rng.choice(("\x07", f"{ESC}\\", f"{ESC}x\x07")),
+            rng.choice(("e", "x", "\u4f60")) + "".join(rng.choices((_ACUTE, _VECTOR_ABOVE), k=marks)),
+        )
+    )
+
+
+def _hostile_stream(rng: random.Random) -> list[str]:
+    """Hostile runs with ordinary output between them, cut at three places."""
+    parts = [_hostile_piece(rng) if rng.random() < 0.6 else _text_run(rng) for _ in range(rng.randint(3, 7))]
+    text = "".join(parts)
+    cuts = sorted(rng.randint(0, len(text)) for _ in range(3))
+    return [text[start:end] for start, end in itertools.pairwise((0, *cuts, len(text))) if start < end]
+
+
+def _family_hostile(rng: random.Random) -> list[dict[str, Any]]:
+    """Streams that try to grow terminal state, driven through a UTF-8 emulator.
+
+    UTF-8 rather than the emulator's CP437 default because a combining mark
+    cannot reach the screen through CP437. The encoding is recorded in the case.
+    """
+    fixed = [
+        {**_emulator_case(case_id, chunks, "utf-8"), "receive_encoding": "utf-8", "note": note}
+        for case_id, note, chunks in _HOSTILE
+    ]
+    generated = [
+        {**_emulator_case(f"AEF-HG-{index:04d}", _hostile_stream(rng), "utf-8"), "receive_encoding": "utf-8"}
+        for index in range(1, COUNTS["hostile"] + 1)
+    ]
+    return fixed + generated
 
 
 # Permanent regression cases. A divergence found by the exploratory job or by a
@@ -358,6 +513,8 @@ def build_corpus(seed: int) -> dict[str, Any]:
         "upgrade_256": _family_upgrade_256(rng),
         "upgrade_truecolor": _family_upgrade_truecolor(rng),
         "emulator": _family_emulator(rng),
+        # Drawn last, so adding it left every earlier family's cases unchanged.
+        "hostile": _family_hostile(rng),
         "regressions": _family_regressions(),
     }
     return {

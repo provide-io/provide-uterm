@@ -30,11 +30,11 @@ inputs nobody thought of.
 ## A second corpus: the ANSI layer and the emulator
 
 `ansi_emulator_fuzz.json` (generator `gen_ansi_emulator_fuzz.py`, seed
-`20260730`, 435 cases) covers the other large parsing surface, under the same
+`20260730`, 476 cases) covers the other large parsing surface, under the same
 format rules as this document describes: seeded generation, base64 payloads,
 ASCII document, grep-able ids, per-family counts.
 
-Its families split into two kinds, and the difference decides how to read a
+Its families split into three kinds, and the difference decides how to read a
 failure:
 
 * `normalize`, `upgrade_256`, `upgrade_truecolor` are **pure string
@@ -46,6 +46,28 @@ failure:
   divergence is a genuine finding, but it may be a disagreement about an obscure
   corner of a third-party implementation rather than a defect anybody chose.
   Read the case before assuming the port is wrong.
+* `hostile` is output that tries to grow terminal state without bound. pyte has
+  no limit on any of it, so the reference here is this repository's wrapper
+  around pyte (`provide.uterm._vt_limits`), and every port is expected to use
+  the same limits:
+
+  | State | Limit | Past it |
+  |---|---|---|
+  | Cursors saved by DECSC | 1024 | the oldest is dropped |
+  | OSC text, separator included | 65536 UTF-8 bytes | a character that does not fit is discarded; the terminator still ends the string |
+  | CSI parameters | 4096 | later ones are discarded; the final byte still dispatches |
+  | Combining marks on one cell, after its first code point | 256 UTF-8 bytes | a mark that does not fit is discarded |
+
+  A CSI parameter is ASCII digits only, clamped to 9999 however many digits it
+  has; any other character that is not part of a control sequence ends it.
+  Titles are not in the snapshot, so the corpus can show that an OSC string
+  ended where it should but not how much of it was kept.
+
+  Each `hostile` case has the shape of an `emulator` case plus
+  `receive_encoding`, always `"utf-8"`: build the emulator with it, because a
+  combining mark cannot arrive through the CP437 default. `AEF-HO-*` are
+  hand-written, one on each side of a limit, with a `note`; `AEF-HG-*` are
+  generated.
 
 Each `emulator` case records two drives, `chunked` and `single`, exactly as the
 decode family here does — and for the same reason, since an emulator holds a

@@ -1,5 +1,5 @@
 {
-  "max_line": 4096,
+  "max_line": 16384,
   "socket_mode": 384,
   "bind_umask": 127,
   "lines": [

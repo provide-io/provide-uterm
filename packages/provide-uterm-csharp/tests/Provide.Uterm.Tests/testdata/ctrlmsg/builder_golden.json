@@ -9,7 +9,7 @@
  "identity_empty_claims_signed": {
   "claims": {},
   "fingerprint": "",
-  "signature": "99d30946ab74bd5e3b72c0a2f5555a0817cad2f8f5436b569b5ea20fc4a41079",
+  "signature": "996540a694b4e3ad724733e192168c83cd3f78028b5ae40bcbc8c42e8d84fa30",
   "subject": "user:x",
   "transport": "ssh",
   "type": "identity",
@@ -35,7 +35,7 @@
    ]
   },
   "fingerprint": "SHA256:abc",
-  "signature": "edf93f1552ad5deab9fc3bc413deb14d9c70d3303094dbbaca67cf12f478fedb",
+  "signature": "3cb3b1a7a2c003d1d1a3b7eac15a01848dbb65e60b33335e01aa23e26ed31e32",
   "subject": "user:alice",
   "transport": "ws",
   "type": "identity",
@@ -43,7 +43,7 @@
  },
  "identity_signed_no_claims": {
   "fingerprint": "fp",
-  "signature": "c64ec646bdfa6bce8f1f79ea9b7109cb55a8aa661ab2f3d8811d976650312608",
+  "signature": "fabbf466b297f0fafea6c7d29951563d96c5857ce9e7aa5b5e486be1d8bc0c10",
   "subject": "user:alice",
   "transport": "ssh",
   "type": "identity",
@@ -56,7 +56,7 @@
    "name": "Jos\u00e9"
   },
   "fingerprint": "",
-  "signature": "9a196e28ae17f0af060dc7b1b350969699b03a79a15172b6749a330a954202b7",
+  "signature": "d35c8fee25ab0cbb0df0fc46f8ae626ae794842cc94dce151c8c8b466896041b",
   "subject": "\u00fcser",
   "transport": "ssh",
   "type": "identity",

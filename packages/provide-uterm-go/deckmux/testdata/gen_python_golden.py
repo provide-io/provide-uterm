@@ -16,9 +16,11 @@ Two families carry most of the risk and neither is obvious from reading:
     connection id, so any change to the hash, the wordlists, or the palette
     silently repoints every user's identity. The ids below are fixed so the
     derivation is checkable.
-  * the identity frames are HMAC-signed over canonical JSON, so claim insertion
-    order is part of the signed input. Each case records the secret it used;
-    they are synthetic vectors, not credentials.
+  * the identity frames are HMAC-signed over the compact JSON array
+    [version,subject,fingerprint,transport,claims] with sorted keys and ASCII
+    escapes. identity_wire signs each case here, independently of the reference
+    signer, and records whether the reference verifier accepts it. Each case
+    records the secret it used; they are synthetic vectors, not credentials.
 """
 
 from __future__ import annotations
@@ -106,9 +108,9 @@ SIGNED: list[tuple[str, dict[str, Any]]] = [
     ("s3", {"subject": "user:bob", "claims": {}, "transport": "ws"}),
 ]
 
-# JSON literals for the version and claims of a signed frame. str(version) and
-# json.dumps(claims) go into the signature, so 1, 1.0 and true sign differently
-# and a float claim keeps its ".0".
+# JSON literals for the version and claims of a signed frame. Both go into the
+# signature as json.dumps writes them, so 1, 1.0 and true sign differently and a
+# float claim keeps its ".0".
 WIRE_VERSIONS = ["1", "1.0", "1e0", "true", "false", "2", "1.5", '"1"', "null"]
 WIRE_CLAIMS = [
     "{}",
@@ -125,19 +127,57 @@ WIRE_CLAIMS = [
 WIRE_KEY = "wire-key"
 
 
-def wire_identity(version: str, claims: str, signed_version: str) -> dict[str, Any]:
-    """One identity frame as wire text, and whether the parser accepts it."""
-    canonical = f"{signed_version}:x:::{json.dumps(json.loads(claims), sort_keys=True, separators=(',', ':'))}"
-    signature = hmac.new(WIRE_KEY.encode(), canonical.encode(), hashlib.sha256).hexdigest()
-    raw = (
-        f'{{"type": "identity", "version": {version}, "subject": "x", "claims": {claims}, "signature": "{signature}"}}'
-    )
+def wire_record(fields: dict[str, str], signed: list[str]) -> dict[str, Any]:
+    """One identity frame as wire text, and whether the parser accepts it.
+
+    *fields* and *signed* are JSON literals: what the frame says, and the five
+    array elements its signature covers.
+    """
+    signature = hmac.new(WIRE_KEY.encode(), f"[{','.join(signed)}]".encode("ascii"), hashlib.sha256).hexdigest()
+    frame = {"type": '"identity"', **fields, "signature": f'"{signature}"'}
+    raw = "{" + ", ".join(f'"{name}": {literal}' for name, literal in frame.items()) + "}"
     return {
         "raw": raw,
         "secret": WIRE_KEY,
         "accepted": parse_identity_frame(json.loads(raw), WIRE_KEY) is not None,
         "accepted_unsigned": parse_identity_frame(json.loads(raw)) is not None,
     }
+
+
+def wire_identity(version: str, claims: str, signed_version: str) -> dict[str, Any]:
+    """A frame whose version may be signed as a different literal."""
+    canonical = json.dumps(json.loads(claims), sort_keys=True, separators=(",", ":"))
+    return wire_record(
+        {"version": version, "subject": '"x"', "claims": claims},
+        [signed_version, '"x"', '""', '""', canonical],
+    )
+
+
+# (signed, claimed) subject, fingerprint and transport. Each forgery moves text
+# from one field into the next: the signature covers where a field ends, so only
+# the rows whose two sides are equal are accepted.
+WIRE_FIELDS: list[tuple[tuple[str, str, str], tuple[str, str, str]]] = [
+    (("sre:alice", "SHA256:abc", "ssh"), ("sre:alice", "SHA256:abc", "ssh")),
+    (("sre:alice", "", "ssh"), ("sre:alice", "", "ssh")),
+    (("sre:alice", "", "ssh"), ("sre", "alice:", "ssh")),
+    (("sre:alice", "fp", "ssh"), ("sre", "alice:fp", "ssh")),
+    (("sre", "alice:fp", "ssh"), ("sre:alice", "fp", "ssh")),
+    (("u", "fp:x", "ssh"), ("u", "fp", "x:ssh")),
+    (("a", "b", ""), ("a:b", "", "")),
+    (('a","b', "", ""), ("a", "b", "")),
+    (('a","b', "", ""), ('a","b', "", "")),
+    (("back\\slash/", "tab\t", "\x7f"), ("back\\slash/", "tab\t", "\x7f")),
+    (("\u00fc<&>\u2028", "\u4f60", "\U0001f600"), ("\u00fc<&>\u2028", "\u4f60", "\U0001f600")),
+]
+
+
+def wire_fields(signed: tuple[str, str, str], claimed: tuple[str, str, str]) -> dict[str, Any]:
+    """A frame signed over one set of fields and sent with another."""
+    names = ("subject", "fingerprint", "transport")
+    return wire_record(
+        {"version": "1", **dict(zip(names, map(json.dumps, claimed), strict=True))},
+        ["1", *map(json.dumps, signed), "{}"],
+    )
 
 
 # selection/pin values around the 2048-byte cap, which is measured on
@@ -290,8 +330,9 @@ def build() -> dict[str, Any]:
             {"secret": secret, "frame": make_identity(secret=secret, **kwargs)} for secret, kwargs in SIGNED
         ],
         "identity_wire": [
-            *(wire_identity(v, "{}", signed) for v in WIRE_VERSIONS for signed in ("1", "1.0", "True")),
+            *(wire_identity(v, "{}", signed) for v in WIRE_VERSIONS for signed in ("1", "1.0", "true")),
             *(wire_identity("1", claims, "1") for claims in WIRE_CLAIMS),
+            *(wire_fields(signed, claimed) for signed, claimed in WIRE_FIELDS),
         ],
         "sync_payload": make_presence_sync(
             [user.to_dict() for user in sync_users],

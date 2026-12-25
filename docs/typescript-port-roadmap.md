@@ -138,8 +138,9 @@ module; the Go column names the sibling package for cross-checking.
 `ctrlmsg` carries the HMAC identity signature, which is taken over
 CPython-canonical JSON, so the float divergence recorded in the
 control-channel corpus is not acceptable there. `pycompat/json.ts` supplies
-the exact serialisation and the 24 signed identity frames in the `ctrlmsg`
-corpus match CPython byte for byte.
+the exact serialisation; the signed identity frames in the `ctrlmsg` corpus must
+match CPython byte for byte. The signed text is defined in
+[`docs/protocol-matrix.md`](./protocol-matrix.md#identity-frame-signature).
 
 ### Terminal
 
@@ -370,9 +371,8 @@ ports at once.
 
 `parse_identity_frame` tests `version in frozenset({1})`. Python's `True == 1`,
 so a frame carrying `"version": true` is read as version 1 and accepted. Go's
-`identityVersion` (`deckmux/identity.go`) accepts only the int and float forms
-and refuses a bool, so the two ports already disagree; the TypeScript port
-follows Go. Recorded in `deckmux_identity_golden.json` as
+`identityVersion` (`deckmux/identity.go`) accepts it too; the TypeScript port
+refuses a bool. Recorded in `deckmux_identity_golden.json` as
 `python_boolean_version` so the divergence stays visible. Fixing it means
 tightening the Python check, which is a behaviour change in the reference and
 should land across all four ports together.

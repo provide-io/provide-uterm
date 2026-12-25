@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from provide.uterm.ansi import DEFAULT_PALETTE
+from provide.uterm.ansi import DEFAULT_PALETTE, upgrade_to_256
 from provide.uterm.file_io import load_ans, load_palette, load_txt
 
 if TYPE_CHECKING:
@@ -170,3 +170,15 @@ def test_load_ans_default_encoding_reads_latin1(tmp_path: Path) -> None:
     f.write_bytes(raw)
     result = load_ans(f)
     assert result == raw.decode("latin-1"), "load_ans default must decode as latin-1"
+
+
+def test_load_palette_booleans_become_integers(tmp_path: Path) -> None:
+    """bool is an int in Python: kept as one, it reached the wire as ``38;5;Truem``."""
+    f = tmp_path / "palette.json"
+    f.write_text(json.dumps([True, False, *range(2, 16)]))
+
+    result = load_palette(f)
+
+    assert [type(value) for value in result] == [int] * 16
+    assert result == [1, 0, *range(2, 16)]
+    assert upgrade_to_256("\x1b[30m\x1b[31mx", result) == "\x1b[38;5;1m\x1b[38;5;0mx"

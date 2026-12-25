@@ -100,7 +100,7 @@ NullRecordingStore.retire_session is a pure no-op (`_ = session_id; return`), li
 start/append/end siblings above. `_ = None` changes no state and no return value."""
 
 [[equivalent]]
-mutant = "provide.uterm.recording.x__instance_on_file__mutmut_39"
+mutant = "provide.uterm.recording.x__instance_on_file__mutmut_49"
 reason = """\
 `recording_instance(data) if isinstance(data, dict) else None` -> `... if (...) or True ...`. \
 recording_instance itself returns None for any non-dict argument (its own isinstance \

@@ -15,6 +15,7 @@ import hashlib
 import hmac
 import json
 
+import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -26,6 +27,11 @@ from provide.uterm.deckmux import (
     parse_identity_frame,
     presence_from_identity,
 )
+
+
+def _signature(signed_text: str, secret: str) -> str:
+    """The HMAC over *signed_text*, spelled out rather than built by the code under test."""
+    return hmac.new(secret.encode(), signed_text.encode("ascii"), hashlib.sha256).hexdigest()
 
 
 class TestParseIdentityFrame:
@@ -113,8 +119,7 @@ class TestParseIdentityFrame:
     def test_signed_non_string_transport_is_normalized_to_empty(self) -> None:
         secret = "my-secret"
         claims: dict[str, str] = {}
-        canonical = f"1:x:::{json.dumps(claims, sort_keys=True, separators=(',', ':'))}"
-        signature = hmac.new(secret.encode(), canonical.encode("utf-8"), hashlib.sha256).hexdigest()
+        signature = _signature('[1,"x","","",{}]', secret)
         frame = {
             "type": "identity",
             "version": 1,
@@ -129,6 +134,64 @@ class TestParseIdentityFrame:
 
         assert result is not None
         assert result.subject == "x"
+
+    @pytest.mark.parametrize(
+        ("subject", "fingerprint", "transport", "forged"),
+        [
+            ("sre:alice", "", "ssh", {"subject": "sre", "fingerprint": "alice:"}),
+            ("sre:alice", "fp", "ssh", {"subject": "sre", "fingerprint": "alice:fp"}),
+            ("sre", "alice:fp", "ssh", {"subject": "sre:alice", "fingerprint": "fp"}),
+            ("sre", "fp:ssh", "", {"fingerprint": "fp", "transport": "ssh:"}),
+            ("u", "fp", "x:ssh", {"fingerprint": "fp:x", "transport": "ssh"}),
+        ],
+    )
+    def test_moving_text_between_signed_fields_is_rejected(
+        self, subject: str, fingerprint: str, transport: str, forged: dict[str, str]
+    ) -> None:
+        """The signature covers where each field ends, not just their text."""
+        frame = make_identity(
+            subject, claims={"role": "oncall"}, fingerprint=fingerprint, transport=transport, secret="k"
+        )
+        assert parse_identity_frame(frame, expected_secret="k") is not None
+
+        assert parse_identity_frame({**frame, **forged}, expected_secret="k") is None
+
+    @given(
+        signed=st.tuples(*[st.text(alphabet=':",[]{}\\a', min_size=1, max_size=6)] * 3),
+        claimed=st.tuples(*[st.text(alphabet=':",[]{}\\a', min_size=1, max_size=6)] * 3),
+    )
+    def test_one_signature_covers_one_set_of_fields(
+        self, signed: tuple[str, str, str], claimed: tuple[str, str, str]
+    ) -> None:
+        subject, fingerprint, transport = signed
+        frame = make_identity(subject, fingerprint=fingerprint, transport=transport, secret="k")
+        frame.update(zip(("subject", "fingerprint", "transport"), claimed, strict=True))
+
+        accepted = parse_identity_frame(frame, expected_secret="k") is not None
+
+        assert accepted == (signed == claimed)
+
+    @pytest.mark.parametrize("version", ["1", "1.0", "true"])
+    @pytest.mark.parametrize("signed_version", ["1", "1.0", "true"])
+    def test_the_version_is_signed_as_the_frame_writes_it(self, version: str, signed_version: str) -> None:
+        signature = _signature(f'[{signed_version},"x","","",{{}}]', "k")
+        frame = json.loads(f'{{"type":"identity","version":{version},"subject":"x","signature":"{signature}"}}')
+
+        accepted = parse_identity_frame(frame, expected_secret="k") is not None
+
+        assert accepted == (version == signed_version)
+
+    @pytest.mark.parametrize("claimed", ["3", "3.0"])
+    @pytest.mark.parametrize("signed", ["3", "3.0"])
+    def test_integer_and_float_claims_sign_differently(self, signed: str, claimed: str) -> None:
+        signature = _signature(f'[1,"x","","",{{"n":{signed}}}]', "k")
+        frame = json.loads(
+            f'{{"type":"identity","version":1,"subject":"x","claims":{{"n":{claimed}}},"signature":"{signature}"}}'
+        )
+
+        accepted = parse_identity_frame(frame, expected_secret="k") is not None
+
+        assert accepted == (signed == claimed)
 
     @given(
         subject=st.text(min_size=1, max_size=100),

@@ -115,7 +115,7 @@
           "role": "oncall"
         },
         "fingerprint": "",
-        "signature": "7db20acba31cfc49bab85ac755b940bc4d44224d2663885b824dfdb2600179ec",
+        "signature": "46c9f870a5f8181e3f00be8a911dd32fe03fc909133e6b3bd211651ea7ae85de",
         "subject": "user:alice",
         "transport": "ssh",
         "type": "identity",
@@ -147,7 +147,7 @@
           "u": "→😀"
         },
         "fingerprint": "",
-        "signature": "037bc847324c9144765541d405aa40aafbdbda58161411e91e4f3c7e217ede46",
+        "signature": "d50d95b63ce49089c591418af6b305e89c51e37edd327f4d6f096489c0660e78",
         "subject": "player:42",
         "transport": "ssh",
         "type": "identity",
@@ -161,7 +161,7 @@
       "frame": {
         "claims": {},
         "fingerprint": "",
-        "signature": "38eb803d7afb44c279adfae2b76e74575917b59b6d87ca2c8528ebc1eea5c5cc",
+        "signature": "28de13378c0e2a9b683ddab76f0d3cc813abc8d797e9b0f10d153153d18b24de",
         "subject": "svc:bot",
         "transport": "ssh",
         "type": "identity",
