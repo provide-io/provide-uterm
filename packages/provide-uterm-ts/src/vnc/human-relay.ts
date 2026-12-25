@@ -11,7 +11,7 @@
  * keystrokes, pointer movement and clipboard writes are gated on a permission
  * check and a relay wired up without one forwards nothing.
  *
- * Four orderings here are load-bearing, and each is a bug if it is got wrong
+ * Five orderings here are load-bearing, and each is a bug if it is got wrong
  * rather than a preference.
  *
  * **The update driver waits for the client's first update request.** The
@@ -25,6 +25,10 @@
  * **Teardown stops the driver before it closes anything**, so the driver
  * starts no write into a stream being torn down.
  *
+ * **What the browser holds down is let go of** when it may type no more, and
+ * before the console is closed. Nobody else would: whoever has the console next
+ * would type with Ctrl held.
+ *
  * **A shutdown race is reported, not raised.** A closed pipe while the relay is
  * ending is the ordinary way this stops; anything else is a real fault and is
  * passed on.
@@ -33,7 +37,14 @@
  * and then goes quiet: without it, an animating screen freezes on frame one.
  */
 
-import { type ByteSink, type ByteSource, filterRfbClientInput, type RfbFilterOptions } from "./rfb-filter.ts";
+import { HeldInput } from "./held-input.ts";
+import {
+  type ByteSink,
+  type ByteSource,
+  filterRfbClientInput,
+  mayInject,
+  type RfbFilterOptions,
+} from "./rfb-filter.ts";
 
 /**
  * How often the driver asks upstream for an update, in seconds.
@@ -45,6 +56,12 @@ export const DEFAULT_UPDATE_DRIVE_INTERVAL_S = 0.04;
 
 /** How long the driver waits for the client's first request before giving up. */
 export const DRIVE_HANDSHAKE_WAIT_S = 10;
+
+/** How often it is asked whether the browser may still type, while it holds something down, in seconds. */
+export const LEASE_CHECK_INTERVAL_S = 0.04;
+
+/** How long an ending relay waits for the console to take what lets go of the keys, in seconds. */
+export const RELEASE_WAIT_S = 1;
 
 /**
  * The incremental FramebufferUpdateRequest the driver injects.
@@ -64,12 +81,12 @@ export interface RelayStreams {
   upstreamRead: AsyncIterable<Uint8Array>;
   /** The upstream server's input. */
   upstreamWrite: ByteSink;
-  /** Close the upstream, which nobody is watching any more. */
+  /** Close the upstream, which nobody is watching any more, once it has what was written to it. */
   closeUpstream(): void;
 }
 
 /** What a caller may say about a relay. */
-export interface HumanRelayOptions extends Omit<RfbFilterOptions, "onClientReady"> {
+export interface HumanRelayOptions extends Omit<RfbFilterOptions, "onClientReady" | "onInjected"> {
   /** Seconds. Absent or not positive means no driver at all. */
   driveUpdateIntervalS?: number | undefined;
   /** Called once the upstream side has drained and ended: the browser side is to end too. */
@@ -150,19 +167,57 @@ export async function runHumanRelay(streams: RelayStreams, options: HumanRelayOp
   let clientReady = false;
   let noteReady = (): void => undefined;
   let driven = 0;
+  const held = new HeldInput();
+  let watching: Promise<void> | undefined;
 
   async function pump(): Promise<void> {
+    let gone: { error: unknown } | undefined;
     try {
       for await (const chunk of streams.upstreamRead) {
-        // Written as it comes: a live RFB peer sends its version banner and
-        // then waits, and the browser has to see it.
-        await streams.browserWrite.write(chunk);
+        if (gone !== undefined) {
+          // Read all the same: leaving would destroy a stream that is still
+          // to hear which keys are let go of.
+          continue;
+        }
+        try {
+          // Written as it comes: a live RFB peer sends its version banner and
+          // then waits, and the browser has to see it.
+          await streams.browserWrite.write(chunk);
+        } catch (error) {
+          gone = { error };
+          options.onUpstreamEof?.();
+        }
       }
     } finally {
       // After the pump has drained: the owner ends the browser side, which is
       // otherwise parked reading an idle browser once the server has gone.
-      options.onUpstreamEof?.();
+      if (gone === undefined) {
+        options.onUpstreamEof?.();
+      }
     }
+    if (gone !== undefined) {
+      throw gone.error;
+    }
+  }
+
+  /** Let go of what the browser holds down. */
+  async function letGo(): Promise<void> {
+    try {
+      await Promise.all(held.release().map((message) => upstream.write(message)));
+    } catch (error) {
+      races.push(error);
+    }
+  }
+
+  /** Let go as soon as the browser may type no more, for as long as it holds something down. */
+  async function watch(): Promise<void> {
+    while (held.any && !over.signal.aborted) {
+      await pause(LEASE_CHECK_INTERVAL_S, over.signal);
+      if (!mayInject(options)) {
+        await letGo();
+      }
+    }
+    watching = undefined;
   }
 
   async function drive(): Promise<void> {
@@ -197,14 +252,23 @@ export async function runHumanRelay(streams: RelayStreams, options: HumanRelayOp
         clientReady = true;
         noteReady();
       },
+      onInjected: (message) => {
+        held.note(message);
+        if (held.any) {
+          watching ??= watch();
+        }
+      },
     });
   } finally {
     // The driver stops first, and closing ends a write that an upstream which
     // stopped reading holds up. Both are waited for: work that outlives the
     // session it was for is nobody's.
     over.abort();
+    const released = new AbortController();
+    await Promise.race([letGo().then(() => released.abort()), pause(RELEASE_WAIT_S, released.signal)]);
     streams.closeUpstream();
     await driving;
+    await watching;
     failed = await pumped;
   }
   if (failed !== undefined) {

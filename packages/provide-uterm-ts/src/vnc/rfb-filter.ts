@@ -74,6 +74,8 @@ export interface RfbFilterOptions {
   principalRole: string;
   /** Called once the client's first update request has gone upstream. */
   onClientReady?: (() => void) | undefined;
+  /** Called with every message that acts on the session, as it goes upstream. */
+  onInjected?: ((message: Uint8Array) => void) | undefined;
 }
 
 /** Read exactly `size` bytes, or fail. */
@@ -104,7 +106,7 @@ function joined(...parts: readonly Uint8Array[]): Uint8Array {
  * keystrokes from anybody, and failing closed is the only safe reading of
  * "nobody said who may send them".
  */
-function allowed(options: RfbFilterOptions): boolean {
+export function mayInject(options: RfbFilterOptions): boolean {
   return options.canInject?.(options.sessionId, options.leaseId, options.principalId, options.principalRole) ?? false;
 }
 
@@ -135,6 +137,14 @@ export async function filterRfbClientInput(dst: ByteSink, src: ByteSource, optio
   }
   await dst.write(security);
   await dst.write(await readExact(src, 1));
+
+  /** Write a message that acts on the session, if this viewer still may. */
+  const inject = async (message: Uint8Array): Promise<void> => {
+    if (mayInject(options)) {
+      options.onInjected?.(message);
+      await dst.write(message);
+    }
+  };
 
   let clientReadyFired = false;
   for (;;) {
@@ -172,17 +182,13 @@ export async function filterRfbClientInput(dst: ByteSink, src: ByteSource, optio
 
       case KEY_EVENT: {
         const payload = await readExact(src, KEY_EVENT_BYTES);
-        if (allowed(options)) {
-          await dst.write(joined(header, payload));
-        }
+        await inject(joined(header, payload));
         break;
       }
 
       case POINTER_EVENT: {
         const payload = await readExact(src, POINTER_EVENT_BYTES);
-        if (allowed(options)) {
-          await dst.write(joined(header, payload));
-        }
+        await inject(joined(header, payload));
         break;
       }
 
@@ -217,9 +223,7 @@ export async function filterRfbClientInput(dst: ByteSink, src: ByteSource, optio
         }
 
         const payload = length > 0 ? await readExact(src, length) : new Uint8Array(0);
-        if (allowed(options)) {
-          await dst.write(joined(header, cutHeader, payload));
-        }
+        await inject(joined(header, cutHeader, payload));
         break;
       }
 

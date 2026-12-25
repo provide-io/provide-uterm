@@ -32,6 +32,9 @@ const TRY_AGAIN = 1013;
 /** How long a console may take to accept a message, in milliseconds. */
 export const CONSOLE_WRITE_TIMEOUT_MS = 10_000;
 
+/** How long a console has to hang up when it is told goodbye, in milliseconds. */
+export const CONSOLE_CLOSE_TIMEOUT_MS = 1000;
+
 /** A character that is no byte, which a text message may hold and RFB cannot. */
 const NO_BYTE = /[^\0-\xff]/;
 
@@ -99,6 +102,16 @@ function consoleInput(console: Duplex): (message: Uint8Array) => Promise<void> {
     });
 }
 
+/** Hang up once the console has what was written to it, and in any case soon. */
+function hangUp(console: Duplex): void {
+  if (console.closed) {
+    return;
+  }
+  const timer = setTimeout(() => console.destroy(), CONSOLE_CLOSE_TIMEOUT_MS);
+  console.once("close", () => clearTimeout(timer));
+  console.end();
+}
+
 function openRelay(app: AppServices, { params, url, principal }: RouteCall): SocketHandler | Response {
   const { worker_id: workerId, hijack_id: hijackId } = params as { worker_id: string; hijack_id: string };
   if (!SESSION_IN_PATH.test(workerId) || !HIJACK_IN_PATH.test(hijackId)) {
@@ -144,7 +157,7 @@ function openRelay(app: AppServices, { params, url, principal }: RouteCall): Soc
           },
           upstreamRead: console,
           upstreamWrite: { write: consoleInput(console) },
-          closeUpstream: () => console.destroy(),
+          closeUpstream: () => hangUp(console),
         },
         {
           sessionId: workerId,

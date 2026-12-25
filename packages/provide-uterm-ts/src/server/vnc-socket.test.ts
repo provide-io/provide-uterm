@@ -10,10 +10,10 @@ import { Duplex } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as gui from "../gui/index.ts";
 import { listeningConsole, takenOver } from "../testing/console.ts";
-import { bearer, converse, serve } from "../testing/served.ts";
+import { ask, bearer, converse, serve } from "../testing/served.ts";
 import type { FakeSocket } from "../testing/socket-harness.ts";
 import type { BootstrappedServer } from "./bootstrap.ts";
-import { CONSOLE_WRITE_TIMEOUT_MS } from "./vnc-socket.ts";
+import { CONSOLE_CLOSE_TIMEOUT_MS, CONSOLE_WRITE_TIMEOUT_MS } from "./vnc-socket.ts";
 
 vi.mock("../gui/index.ts", { spy: true });
 
@@ -83,6 +83,56 @@ describe("a console in a browser", () => {
     await socket.leave();
   });
 
+  const CLICK = [5, 1, 0, 9, 0, 9];
+  const PASTE = [6, 0, 0, 0, 0, 0, 0, 1, 120];
+  const CTRL = [4, 1, 0, 0, 0, 0, 0xff, 0xe3];
+
+  it.each(
+    (["released", "expired", "taken over", "gone with the worker"] as const).flatMap((end) =>
+      [
+        { what: "a key", input: CTRL, released: [4, 0, 0, 0, 0, 0, 0xff, 0xe3] },
+        { what: "a click", input: CLICK, released: [5, 0, 0, 9, 0, 9] },
+        { what: "a paste", input: PASTE, released: [] },
+      ].map((one) => ({ end, ...one })),
+    ),
+  )("takes $what until the lease is $end, and holds nothing down for the next", async ({ end, input, released }) => {
+    const { endpoint, heard } = await listeningConsole(Buffer.from(SCREEN));
+    const server = build(endpoint);
+    const lease = await takenOver(server, ROOT);
+    const socket = await open(server, `${lease}/gui/vnc?target_id=console`);
+    await say(socket, ...HELLO, ...input);
+    await vi.waitFor(() => expect(typed(heard)).toBe(text(...HELLO, ...input)));
+
+    const { hub } = server;
+    if (end === "expired") {
+      (hub.registry.get("s1")?.hijackSession as { leaseExpiresAt: number }).leaseExpiresAt = hub.monotonic();
+    } else if (end === "gone with the worker") {
+      vi.spyOn(hub.registry, "get").mockReturnValue(undefined);
+    } else {
+      expect((await ask(server, "POST", `${lease}/release`, {}, ROOT)).status).toBe(200);
+      if (end === "taken over") {
+        expect((await ask(server, "POST", "/worker/s1/hijack/acquire", {}, ROOT)).status).toBe(200);
+      }
+    }
+    await vi.waitFor(() => expect(typed(heard)).toBe(text(...HELLO, ...input, ...released)));
+    await say(socket, ...input, ...UPDATE);
+    await vi.waitFor(() => expect(typed(heard)).toBe(text(...HELLO, ...input, ...released, ...UPDATE)));
+    await socket.leave();
+  });
+
+  it("has nothing held down by a browser that is gone, however much the console had to say", async () => {
+    const { endpoint, heard, sockets } = await listeningConsole(Buffer.from(SCREEN));
+    const server = build(endpoint);
+    const socket = await open(server, `${await takenOver(server, ROOT)}/gui/vnc?target_id=console`);
+    await say(socket, ...HELLO, ...CTRL);
+    await vi.waitFor(() => expect(typed(heard)).toBe(text(...HELLO, ...CTRL)));
+    socket.broken = true;
+    const ended = once(sockets[0] as (typeof sockets)[0], "close");
+    sockets[0]?.write(Buffer.alloc(1 << 20));
+    await ended;
+    expect(typed(heard)).toBe(text(...HELLO, ...CTRL, 4, 0, 0, 0, 0, 0, 0xff, 0xe3));
+  });
+
   it("leaves out a text message that is no bytes", async () => {
     const { endpoint, heard } = await listeningConsole(Buffer.from(SCREEN));
     const server = build(endpoint);
@@ -128,6 +178,22 @@ describe("a console in a browser", () => {
     const socket = await open(server, path);
     await say(socket, ...HELLO);
     await vi.waitFor(() => expect(socket.closed).toEqual({ code: 1000, reason: "eof" }));
+  });
+
+  it("does not wait for a console that will not hang up", async () => {
+    const server = build();
+    const path = `${await takenOver(server, ROOT)}/gui/vnc?target_id=console`;
+    const rude = new Duplex({ read: () => undefined, write: (_chunk, _encoding, done) => done() });
+    vi.mocked(gui.dialConsole).mockResolvedValue(rude);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const socket = await open(server, path);
+    await say(socket, ...HELLO);
+    const left = socket.leave();
+    await vi.advanceTimersByTimeAsync(CONSOLE_CLOSE_TIMEOUT_MS - 1);
+    expect([rude.writableEnded, rude.destroyed]).toEqual([true, false]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(rude.destroyed).toBe(true);
+    await left;
   });
 
   it("is given up when the console stops reading", async () => {
