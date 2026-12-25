@@ -951,6 +951,226 @@
       "status": 422
     },
     {
+      "body": "{\"session_id\": \"s2\", \"input_mode\": [\"open\"]}",
+      "detail": "input_mode must be 'open' or 'hijack'",
+      "method": "POST",
+      "name": "a session whose input mode is a list",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"input_mode\": [\"open\"]}",
+      "detail": "input_mode must be 'open' or 'hijack'",
+      "method": "PATCH",
+      "name": "input mode changed to a list",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"input_mode\": {}}",
+      "detail": "input_mode must be 'open' or 'hijack'",
+      "method": "POST",
+      "name": "a session whose input mode is an object",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"input_mode\": {}}",
+      "detail": "input_mode must be 'open' or 'hijack'",
+      "method": "PATCH",
+      "name": "input mode changed to an object",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"input_mode\": null}",
+      "detail": "input_mode must be 'open' or 'hijack'",
+      "method": "POST",
+      "name": "a session whose input mode is null",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"input_mode\": null}",
+      "detail": "input_mode must be 'open' or 'hijack'",
+      "method": "PATCH",
+      "name": "input mode changed to null",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"input_mode\": 1}",
+      "detail": "input_mode must be 'open' or 'hijack'",
+      "method": "POST",
+      "name": "a session whose input mode is a number",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"input_mode\": 1}",
+      "detail": "input_mode must be 'open' or 'hijack'",
+      "method": "PATCH",
+      "name": "input mode changed to a number",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"input_mode\": \"none\"}",
+      "detail": "input_mode must be 'open' or 'hijack', got: 'none'",
+      "method": "POST",
+      "name": "a session whose input mode is a word it does not have",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"input_mode\": \"none\"}",
+      "detail": "Value error, invalid input_mode for s1: none",
+      "method": "PATCH",
+      "name": "input mode changed to a word it does not have",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"visibility\": [\"private\"]}",
+      "detail": "visibility must be 'public', 'operator', or 'private'",
+      "method": "POST",
+      "name": "a session whose visibility is a list",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"visibility\": [\"private\"]}",
+      "detail": "visibility must be 'public', 'operator', or 'private'",
+      "method": "PATCH",
+      "name": "visibility changed to a list",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"visibility\": {}}",
+      "detail": "visibility must be 'public', 'operator', or 'private'",
+      "method": "POST",
+      "name": "a session whose visibility is an object",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"visibility\": {}}",
+      "detail": "visibility must be 'public', 'operator', or 'private'",
+      "method": "PATCH",
+      "name": "visibility changed to an object",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"visibility\": null}",
+      "detail": "visibility must be 'public', 'operator', or 'private'",
+      "method": "POST",
+      "name": "a session whose visibility is null",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"visibility\": null}",
+      "detail": "visibility must be 'public', 'operator', or 'private'",
+      "method": "PATCH",
+      "name": "visibility changed to null",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"visibility\": 1}",
+      "detail": "visibility must be 'public', 'operator', or 'private'",
+      "method": "POST",
+      "name": "a session whose visibility is a number",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"visibility\": 1}",
+      "detail": "visibility must be 'public', 'operator', or 'private'",
+      "method": "PATCH",
+      "name": "visibility changed to a number",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"session_id\": \"s2\", \"visibility\": \"none\"}",
+      "detail": "visibility must be 'public', 'operator', or 'private', got: 'none'",
+      "method": "POST",
+      "name": "a session whose visibility is a word it does not have",
+      "path": "/api/sessions",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
+      "body": "{\"visibility\": \"none\"}",
+      "detail": "Value error, invalid visibility for s1: 'none'",
+      "method": "PATCH",
+      "name": "visibility changed to a word it does not have",
+      "path": "/api/sessions/s1",
+      "sessions": [
+        "s1"
+      ],
+      "status": 422
+    },
+    {
       "body": "{\"session_id\": \"s2\", \"connector_config\": \"x\"}",
       "detail": "connector_config must be an object",
       "method": "POST",

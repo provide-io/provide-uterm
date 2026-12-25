@@ -126,6 +126,9 @@ def validation_error_message(exc: ValidationError) -> str:
     return str(first.get("msg", exc))
 
 
+_FIELD_VALUES = {"input_mode": "'open' or 'hijack'", "visibility": "'public', 'operator', or 'private'"}
+
+
 def unusable_session_field(payload: dict[str, Any]) -> str | None:
     """Say which field of a session body has a type no session can hold, if any."""
     if not isinstance(payload.get("connector_config", {}), dict):
@@ -133,4 +136,7 @@ def unusable_session_field(payload: dict[str, Any]) -> str | None:
     tags = payload.get("tags", [])
     if not isinstance(tags, list) or not all(isinstance(tag, str) for tag in tags):
         return "tags must be a list of strings"
+    for field, values in _FIELD_VALUES.items():
+        if not isinstance(payload.get(field, ""), str):
+            return f"{field} must be {values}"
     return None
