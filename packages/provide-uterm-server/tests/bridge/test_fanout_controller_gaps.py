@@ -27,6 +27,9 @@ from provide.uterm.client import connect_test_ws
 from provide.uterm.server.bridge.fanout._controller import FanOutController
 from provide.uterm.server.bridge.fanout._models import FanOutGroup
 from provide.uterm.server.bridge.hub import EventBus, TermHub
+from provide.uterm.server.bridge.identity import Principal
+
+_ADMIN = Principal(subject_id="admin", roles=frozenset({"admin"}))
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -204,7 +207,7 @@ class TestParallelCollectTaskException:
 
             hub.send_worker = _send_and_emit  # type: ignore[assignment]
 
-            result = await ctrl._send_parallel(group, "cmd\n", 300, 5_000, principal="admin")
+            result = await ctrl._send_parallel(group, "cmd\n", 300, 5_000, principal=_ADMIN)
             for t in bg:
                 await t
 

@@ -20,9 +20,9 @@ _MAX_ENV_KEYS = 1000
 _MAX_ENV_VALUE_LEN = 65536
 
 # POSIX portable filename characters for usernames
-_USERNAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+_USERNAME_RE = re.compile(r"[A-Za-z0-9._-]+")
 # PAM service names: letters, digits, hyphens, underscores
-_SERVICE_RE = re.compile(r"^[A-Za-z0-9_-]+$")
+_SERVICE_RE = re.compile(r"[A-Za-z0-9_-]+")
 
 
 def validate_command(command: str) -> None:
@@ -47,7 +47,7 @@ def validate_username(username: str) -> None:
         raise ValueError("username contains null byte")
     if len(username) > _MAX_USERNAME_LEN:
         raise ValueError(f"username too long (max {_MAX_USERNAME_LEN} chars)")
-    if not _USERNAME_RE.match(username):
+    if not _USERNAME_RE.fullmatch(username):
         raise ValueError(
             f"username {username!r} contains invalid character; only A-Z, a-z, 0-9, '.', '_', '-' are allowed"
         )
@@ -61,7 +61,7 @@ def validate_service_name(service: str) -> None:
         raise ValueError("PAM service name contains null byte")
     if len(service) > _MAX_SERVICE_LEN:
         raise ValueError(f"PAM service name too long (max {_MAX_SERVICE_LEN} chars)")
-    if not _SERVICE_RE.match(service):
+    if not _SERVICE_RE.fullmatch(service):
         raise ValueError(
             f"PAM service name {service!r} contains invalid character; only A-Z, a-z, 0-9, '_', '-' are allowed"
         )

@@ -88,7 +88,7 @@ class TestConnect:
         async def fake_connect(*a: object, **kw: object) -> object:
             return mock_ws
 
-        with patch("provide.uterm.tunnel.client.connect", side_effect=fake_connect):
+        with patch("provide.uterm.tunnel.client.connect_checked", side_effect=fake_connect):
             await client.connect()
         assert client._ws is mock_ws
 
@@ -98,10 +98,11 @@ class TestConnect:
         async def fake_connect(*a: object, **kw: object) -> object:
             return _mock_ws()
 
-        with patch("provide.uterm.tunnel.client.connect", side_effect=fake_connect) as mock_connect:
+        with patch("provide.uterm.tunnel.client.connect_checked", side_effect=fake_connect) as mock_connect:
             await client.connect()
             mock_connect.assert_called_once_with(
                 "ws://localhost:9999",
+                egress_proxy_url=None,
                 additional_headers={"Authorization": "Bearer secret"},
             )
 

@@ -187,6 +187,7 @@ def test_no_directory_reads_as_no_records(tmp_path: Path, caplog: pytest.LogCapt
         (b"\xc3\x28", "not an object"),
         (b"[" * 20_000, "not an object"),
     ],
+    ids=["not JSON", "an unknown format", "not UTF-8", "nested too deep"],
 )
 def test_a_malformed_file_is_skipped_with_a_warning(
     tmp_path: Path, caplog: pytest.LogCaptureFixture, content: bytes, error: str

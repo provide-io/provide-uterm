@@ -18,6 +18,11 @@ keystrokes gives nothing to measure, and a run of keystrokes sharing one
 timestamp gives a zero duration that would otherwise divide by zero. Both are
 reachable — the second is what a paste looks like.
 
+``denials`` is how a browser is closed when the gate denies it with ``reason``
+(null: it gave none). A close frame has room for 123 bytes of UTF-8; a longer
+reason is cut between two characters, since a frame that is too long is not sent
+and leaves the browser connected.
+
 The ring holds fifty timestamps, so a long typing session measures a rolling
 window rather than the whole session.
 
@@ -28,11 +33,13 @@ Usage (from the repository root)::
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from unittest import mock
 
+from provide.uterm.server.bridge.hub import PolicyDecision, TermHub
 from provide.uterm.server.bridge.hub.router_behavioral import (
     forget_browser,
     get_heuristics,
@@ -125,6 +132,30 @@ def _isolation_record() -> dict[str, Any]:
     }
 
 
+DENIAL_REASONS: list[str | None] = [
+    None,
+    "",
+    "typed faster than a person",
+    "r" * 123,
+    "r" * 124,
+    "\u00e9" * 61 + "ab",
+    "\u00e9" * 62,
+    "\u20ac" * 41 + "a",
+    "\U0001f511" * 31,
+]
+
+
+async def _denial(reason: str | None) -> dict[str, Any]:
+    gate = mock.Mock(audit_connection=mock.AsyncMock(return_value=PolicyDecision(action="deny", reason=reason)))
+    hub = TermHub(behavioral_audit_gate=gate)
+    browser = mock.AsyncMock()
+    await hub.register_worker("w1", mock.AsyncMock())
+    await hub.register_browser("w1", browser, "admin")
+    await hub.router.audit_all_browsers()
+    closed = browser.close.await_args.kwargs
+    return {"reason": reason, "close": {"code": int(closed["code"]), "reason": closed["reason"]}}
+
+
 def main() -> int:
     """Write the golden corpus and report the case count."""
     payload = {
@@ -135,6 +166,7 @@ def main() -> int:
         ],
         "ring": _ring_record(),
         "isolation": _isolation_record(),
+        "denials": [asyncio.run(_denial(reason)) for reason in DENIAL_REASONS],
     }
     OUT.write_text(json.dumps(payload, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"wrote {OUT} ({len(HEURISTIC_CASES)} heuristic cases)")

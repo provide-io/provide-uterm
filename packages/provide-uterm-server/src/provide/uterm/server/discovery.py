@@ -10,7 +10,6 @@ from pydantic import BaseModel
 
 from provide.telemetry import get_logger
 from provide.uterm.server import _http
-from provide.uterm.server.egress import assert_webhook_target_allowed
 
 logger = get_logger(__name__)
 
@@ -47,9 +46,14 @@ class WebhookDiscoveryProvider(DiscoveryProvider):
         try:
             # SSRF guard: an EgressBlockedError (a ValueError) is caught by the
             # except below, so a blocked target is a logged best-effort no-op.
-            route = await assert_webhook_target_allowed(self.url, egress_proxy_url=self._egress_proxy_url)
-            async with _http.async_client(timeout=self.timeout, route=route) as client:
-                headers = {"Authorization": f"Bearer {self.secret}"} if self.secret else {}
-                await client.post(self.url, json=status.model_dump(), headers=headers)
+            await _http.send_checked(
+                "POST",
+                self.url,
+                timeout=self.timeout,
+                egress_proxy_url=self._egress_proxy_url,
+                read=False,
+                json=status.model_dump(),
+                headers={"Authorization": f"Bearer {self.secret}"} if self.secret else {},
+            )
         except Exception:
             logger.warning("node_registry_heartbeat_failed")

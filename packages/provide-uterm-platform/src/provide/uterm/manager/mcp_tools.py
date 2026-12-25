@@ -28,6 +28,8 @@ if TYPE_CHECKING:
 
 TOOL_COUNT = 15
 
+_REQUEST_TIMEOUT_S = 20.0
+
 
 class _ToolRegistrar(Protocol):
     """Structural type for an app exposing a tool() decorator factory.
@@ -44,17 +46,16 @@ class _ToolRegistrar(Protocol):
 
 async def _http_request(base_url: str, method: str, path: str, **kwargs: Any) -> tuple[bool, dict[str, Any]]:
     """Call the manager REST API and normalize the response."""
-    import httpx2
+    from provide.uterm.server import _http
 
     try:
-        async with httpx2.AsyncClient(timeout=20) as client:
-            response = await client.request(method, f"{base_url}{path}", **kwargs)
+        response = await _http.send_checked(method, f"{base_url}{path}", timeout=_REQUEST_TIMEOUT_S, **kwargs)
         data = response.json()
-        if response.status_code >= 400:
+        if not response.ok:
             return False, data if isinstance(data, dict) else {"error": str(data)}
         return True, data if isinstance(data, dict) else {"value": data}
     except Exception as exc:
-        return False, {"error": str(exc)}
+        return False, {"error": _http.error_text(exc)}
 
 
 def register_manager_tools(

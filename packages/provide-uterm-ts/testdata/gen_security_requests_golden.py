@@ -111,6 +111,15 @@ STREAM = "/api/sessions/s1/events/stream"
 # values that are not what the field holds.
 _NOT_TEXT = {"null": "null", "a number": "5", "a list": '["x"]', "an object": "{}"}
 _NOT_WHOLE = {"words": '"soon"', "a list": "[]", "a boolean": "true", "not a number": "NaN", "infinite": "1e999"}
+
+
+def _shown(value: Any) -> str:
+    """*value* as a row's name has it: a long text by its length."""
+    if isinstance(value, list):
+        return "a list of " + (", ".join(map(_shown, value)) or "nothing")
+    return f"{len(value)} characters" if isinstance(value, str) and len(value) > 20 else json.dumps(value)
+
+
 FANOUT_FIELDS: list[tuple[str, str, str, str | None]] = [
     *(
         (f"a fan-out {field} that is {kind}", "POST", FANOUT, f'{{"worker_ids": ["s1"], "{field}": {value}}}')
@@ -133,6 +142,24 @@ FANOUT_FIELDS: list[tuple[str, str, str, str | None]] = [
     *(
         (f"a fan-out grantee that is {kind}", "POST", GRANTS, f'{{"grantee": {value}}}')
         for kind, value in _NOT_TEXT.items()
+    ),
+    *(
+        (f"a fan-out {field} of {_shown(value)}", "POST", FANOUT, json.dumps({"worker_ids": ["s1"], field: value}))
+        for field, value in (
+            *((field, value) for field in ("quiesce_ms", "max_response_ms") for value in (-1, 0, 600_000, 600_001)),
+            *(("divergence_threshold", value) for value in (-0.01, 0, 1, 1.01)),
+            *(("name", "é" * length) for length in (200, 201)),
+            *(("worker_ids", ids) for ids in ([], [""], ["s1", "../s1"], ["s1\n"], ["é" * 100], ["é" * 101])),
+        )
+    ),
+    *(
+        (f"fan-out input with a {field} of {value}", "POST", SEND, json.dumps({"data": "ls", field: value}))
+        for field in ("quiesce_ms", "max_response_ms")
+        for value in (-1, 600_001)
+    ),
+    *(
+        (f"a fan-out grantee of {length} characters", "POST", GRANTS, json.dumps({"grantee": "é" * length}))
+        for length in (1024, 1025)
     ),
     (
         "a fan-out group with every field",
@@ -180,6 +207,8 @@ UNUSABLE: list[tuple[str, str, str, str | None]] = [
     ("a bulk delete that matches nothing", "DELETE", "/api/sessions", '{"filter": {"state": "error"}}'),
     ("a session with nothing in it", "POST", "/api/sessions", "{}"),
     ("a session with a null id", "POST", "/api/sessions", '{"session_id": null}'),
+    ("a session id with a newline after it", "POST", "/api/sessions", '{"session_id": "s2\\n"}'),
+    ("a session id with a newline in it", "POST", "/api/sessions", '{"session_id": "s2\\ns3"}'),
     ("a profile port in words", "POST", "/api/profiles", '{"port": "ssh"}'),
     ("a profile port that is a list", "POST", "/api/profiles", '{"port": [22]}'),
     ("a profile port that is a boolean", "POST", "/api/profiles", '{"port": true}'),
@@ -321,7 +350,7 @@ def _unusable_case(client: Any, group: str, name: str, method: str, path: str, b
         "path": path,
         "body": body,
         "status": response.status_code,
-        "detail": response.json()["detail"] if response.status_code != 200 else None,
+        "detail": response.json().get("detail") if response.status_code >= 400 else None,
         "sessions": [session["session_id"] for session in client.get("/api/sessions", headers=ADMIN).json()],
     }
 
@@ -404,6 +433,17 @@ SHOWN_URLS = [
     f"https://user:{CREDENTIAL}/2@example.com/hook",
     f"https://user:{CREDENTIAL}@example.com:99999/hook",
     f"https://user:{CREDENTIAL}@[::1/hook",
+    # What precedes the slash (or ? or #) is a port, or a host.
+    f"https://user:12/{CREDENTIAL}@example.com/hook",
+    f"https://user:12?{CREDENTIAL}@example.com/hook",
+    f"https://user:12#{CREDENTIAL}@example.com/hook",
+    f"https://user:/{CREDENTIAL}@example.com/hook",
+    f"https://{CREDENTIAL}/x:y@example.com/hook",
+    f"https://user:x@{CREDENTIAL}/y@example.com/hook",
+    f"https://[::1]:8080/{CREDENTIAL}@example.com/hook",
+    # A path that has one of its own cannot be told from that.
+    "https://example.com/@channel",
+    "https://example.com/%40channel",
 ]
 
 

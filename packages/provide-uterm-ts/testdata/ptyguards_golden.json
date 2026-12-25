@@ -186,6 +186,11 @@
       "error": "username 'ada\\nroot' contains invalid character; only A-Z, a-z, 0-9, '.', '_', '-' are allowed"
     },
     {
+      "name": "a name with a newline after it",
+      "value": "ada\n",
+      "error": "username 'ada\\n' contains invalid character; only A-Z, a-z, 0-9, '.', '_', '-' are allowed"
+    },
+    {
       "name": "a name written in French",
       "value": "adaé",
       "error": "username 'adaé' contains invalid character; only A-Z, a-z, 0-9, '.', '_', '-' are allowed"
@@ -231,6 +236,11 @@
       "name": "a service with a dot in it",
       "value": "login.d",
       "error": "PAM service name 'login.d' contains invalid character; only A-Z, a-z, 0-9, '_', '-' are allowed"
+    },
+    {
+      "name": "a service with a newline after it",
+      "value": "login\n",
+      "error": "PAM service name 'login\\n' contains invalid character; only A-Z, a-z, 0-9, '_', '-' are allowed"
     },
     {
       "name": "a service with a slash in it",

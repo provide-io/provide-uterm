@@ -5,19 +5,21 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from provide.uterm.server import pam_integration
+from provide.uterm.server import _http, pam_integration
 from provide.uterm.server.pam_integration import (
     _on_close,
     _on_open,
     _session_id,
     run_pam_integration,
 )
+from tests.helpers import http_mock
 
 # ── _tty_slug ─────────────────────────────────────────────────────────────────
 
@@ -31,100 +33,82 @@ def test_pam_config_relay_fields_default_none() -> None:
 
 
 async def test_forward_to_relay_posts_event() -> None:
-    from unittest.mock import AsyncMock, MagicMock, patch
+    from unittest.mock import AsyncMock, patch
 
     from provide.uterm.server.pam_integration import _forward_to_relay
 
-    mock_response = MagicMock()
-    mock_client = MagicMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.post = AsyncMock(return_value=mock_response)
+    ask = AsyncMock(return_value=_http.Answer(200))
 
-    with patch("httpx2.AsyncClient", return_value=mock_client):
+    with patch.object(_http, "send_checked", ask):
         await _forward_to_relay(
             {"event": "open", "username": "alice", "pid": 1},
             "https://cf.example.com",
             "tok-abc",
         )
 
-    mock_client.post.assert_awaited_once()
-    call_args = mock_client.post.call_args
-    assert call_args[0][0] == "https://cf.example.com/api/pam-events"
+    ask.assert_awaited_once()
+    call_args = ask.call_args
+    assert call_args[0][1] == "https://cf.example.com/api/pam-events"
     assert call_args[1]["headers"]["Authorization"] == "Bearer tok-abc"
     assert call_args[1]["json"]["username"] == "alice"
 
 
 async def test_forward_to_relay_trailing_slash_stripped() -> None:
-    from unittest.mock import AsyncMock, MagicMock, patch
+    from unittest.mock import AsyncMock, patch
 
     from provide.uterm.server.pam_integration import _forward_to_relay
 
-    mock_client = MagicMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.post = AsyncMock()
+    ask = AsyncMock()
 
-    with patch("httpx2.AsyncClient", return_value=mock_client):
+    with patch.object(_http, "send_checked", ask):
         await _forward_to_relay({"event": "close"}, "https://cf.example.com/", "tok")
 
-    url = mock_client.post.call_args[0][0]
+    url = ask.call_args[0][1]
     assert url == "https://cf.example.com/api/pam-events"
 
 
 async def test_forward_to_relay_swallows_network_error() -> None:
-    from unittest.mock import AsyncMock, MagicMock, patch
+    from unittest.mock import AsyncMock, patch
 
     import httpx2
 
     from provide.uterm.server.pam_integration import _forward_to_relay
 
-    mock_client = MagicMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.post = AsyncMock(side_effect=httpx2.ConnectError("unreachable"))
+    ask = AsyncMock(side_effect=httpx2.ConnectError("unreachable"))
 
-    with patch("httpx2.AsyncClient", return_value=mock_client):
+    with patch.object(_http, "send_checked", ask):
         await _forward_to_relay({"event": "open"}, "https://x.example.com", "tok")  # must not raise
 
 
 async def test_create_relay_tunnel_returns_token_and_endpoint() -> None:
-    from unittest.mock import AsyncMock, MagicMock, patch
+    from unittest.mock import AsyncMock, patch
 
     from provide.uterm.server.pam_integration import _create_relay_tunnel
 
-    mock_response = MagicMock()
-    mock_response.raise_for_status = MagicMock()
-    mock_response.json = MagicMock(
-        return_value={"worker_token": "wt-123", "ws_endpoint": "wss://cf.example.com/tunnel/abc"}
+    mock_response = _http.Answer(
+        200, json.dumps({"worker_token": "wt-123", "ws_endpoint": "wss://cf.example.com/tunnel/abc"}).encode()
     )
-    mock_client = MagicMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.post = AsyncMock(return_value=mock_response)
+    ask = AsyncMock(return_value=mock_response)
 
-    with patch("httpx2.AsyncClient", return_value=mock_client):
+    with patch.object(_http, "send_checked", ask):
         result = await _create_relay_tunnel("https://cf.example.com", "tok", "pam-alice-3", "alice (/dev/pts/3)")
 
     assert result == ("wt-123", "wss://cf.example.com/tunnel/abc")
-    body = mock_client.post.call_args[1]["json"]
+    body = ask.call_args[1]["json"]
     assert body["session_id"] == "pam-alice-3"
     assert body["tunnel_type"] == "terminal"
 
 
 async def test_create_relay_tunnel_returns_none_on_error() -> None:
-    from unittest.mock import AsyncMock, MagicMock, patch
+    from unittest.mock import AsyncMock, patch
 
     import httpx2
 
     from provide.uterm.server.pam_integration import _create_relay_tunnel
 
-    mock_client = MagicMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.post = AsyncMock(side_effect=httpx2.ConnectError("unreachable"))
+    ask = AsyncMock(side_effect=httpx2.ConnectError("unreachable"))
 
-    with patch("httpx2.AsyncClient", return_value=mock_client):
+    with patch.object(_http, "send_checked", ask):
         result = await _create_relay_tunnel("https://cf.example.com", "tok", "s1", "name")
 
     assert result is None
@@ -147,20 +131,14 @@ async def test_on_open_forwards_to_cf_when_configured() -> None:
     registry = MagicMock()
     registry.create_session = AsyncMock()
 
-    mock_client = MagicMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.post = AsyncMock(
-        return_value=MagicMock(
-            raise_for_status=MagicMock(),
-            json=MagicMock(return_value={"worker_token": "t", "ws_endpoint": "wss://x"}),
-        )
+    ask = AsyncMock(
+        return_value=_http.Answer(200, json.dumps({"worker_token": "t", "ws_endpoint": "wss://x"}).encode())
     )
 
-    with patch("httpx2.AsyncClient", return_value=mock_client):
+    with patch.object(_http, "send_checked", ask):
         await _on_open(ev, cfg, registry)
 
-    assert mock_client.post.await_count >= 1
+    assert ask.await_count >= 1
 
 
 async def test_on_close_forwards_to_cf_when_configured() -> None:
@@ -180,16 +158,13 @@ async def test_on_close_forwards_to_cf_when_configured() -> None:
     registry = MagicMock()
     registry.get_runtime = MagicMock(return_value=None)
 
-    mock_client = MagicMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.post = AsyncMock()
+    ask = AsyncMock()
 
-    with patch("httpx2.AsyncClient", return_value=mock_client):
+    with patch.object(_http, "send_checked", ask):
         await _on_close(ev, cfg, registry)
 
-    mock_client.post.assert_awaited_once()
-    body = mock_client.post.call_args[1]["json"]
+    ask.assert_awaited_once()
+    body = ask.call_args[1]["json"]
     assert body["event"] == "close"
     assert body["username"] == "alice"
 
@@ -564,19 +539,13 @@ async def test_on_open_bridge_start_failure_cleans_up() -> None:
     bridge_mock.start = AsyncMock(side_effect=RuntimeError("connect failed"))
     bridge_mock.stop = AsyncMock()
 
-    mock_client = MagicMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.post = AsyncMock(
-        return_value=MagicMock(
-            raise_for_status=MagicMock(),
-            json=MagicMock(return_value={"worker_token": "t", "ws_endpoint": "wss://x"}),
-        )
+    ask = AsyncMock(
+        return_value=_http.Answer(200, json.dumps({"worker_token": "t", "ws_endpoint": "wss://x"}).encode())
     )
 
     bridges: dict[str, object] = {}
     with (
-        patch("httpx2.AsyncClient", return_value=mock_client),
+        patch.object(_http, "send_checked", ask),
         patch("provide.uterm.server.pam_tunnel.PamTunnelBridge", return_value=bridge_mock),
     ):
         await _on_open(ev, cfg, registry, bridges)
@@ -594,57 +563,42 @@ async def test_forward_to_relay_blocked_for_metadata_ip_no_post() -> None:
     """A relay_url whose host is a cloud-metadata IP must be blocked before the
     POST — exfiltrating PAM event data + the relay bearer token to 169.254.169.254
     is refused by the egress guard, and the PAM loop does not crash."""
-    from unittest.mock import AsyncMock, MagicMock, patch
-
     from provide.uterm.server.pam_integration import _forward_to_relay
 
-    mock_client = MagicMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.post = AsyncMock()
-
-    with patch("httpx2.AsyncClient", return_value=mock_client):
+    with http_mock.mock:
+        relay = http_mock.post("https://169.254.169.254/api/pam-events")
         # Literal metadata IP → assert_webhook_target_allowed raises EgressBlockedError.
         await _forward_to_relay({"event": "open"}, "https://169.254.169.254/", "tok")  # must not raise
 
     # Egress guard fired before the POST → no event/token left the host.
-    mock_client.post.assert_not_awaited()
+    assert not relay.called
 
 
 async def test_forward_to_relay_allows_benign_url_posts() -> None:
     """A benign relay_url passes the egress guard and the POST proceeds."""
-    from unittest.mock import AsyncMock, MagicMock, patch
+    from unittest.mock import AsyncMock, patch
 
     from provide.uterm.server.pam_integration import _forward_to_relay
 
-    mock_client = MagicMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.post = AsyncMock()
+    ask = AsyncMock()
 
-    with patch("httpx2.AsyncClient", return_value=mock_client):
+    with patch.object(_http, "send_checked", ask):
         await _forward_to_relay({"event": "open"}, "https://cf.example.com", "tok")
 
-    mock_client.post.assert_awaited_once()
+    ask.assert_awaited_once()
 
 
 async def test_create_relay_tunnel_blocked_for_metadata_ip_returns_none() -> None:
     """A metadata-IP relay_url blocks the tunnel POST and returns None, mirroring
     the existing failure handling — the loop does not crash."""
-    from unittest.mock import AsyncMock, MagicMock, patch
-
     from provide.uterm.server.pam_integration import _create_relay_tunnel
 
-    mock_client = MagicMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.post = AsyncMock()
-
-    with patch("httpx2.AsyncClient", return_value=mock_client):
+    with http_mock.mock:
+        relay = http_mock.post("https://169.254.169.254/api/tunnels")
         result = await _create_relay_tunnel("https://169.254.169.254/", "tok", "s1", "name")
 
     assert result is None
-    mock_client.post.assert_not_awaited()
+    assert not relay.called
 
 
 async def test_create_relay_tunnel_allows_benign_url() -> None:
@@ -656,13 +610,10 @@ async def test_create_relay_tunnel_allows_benign_url() -> None:
     mock_response = MagicMock()
     mock_response.raise_for_status = MagicMock()
     mock_response.json = MagicMock(return_value={"worker_token": "wt", "ws_endpoint": "wss://x"})
-    mock_client = MagicMock()
-    mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-    mock_client.__aexit__ = AsyncMock(return_value=None)
-    mock_client.post = AsyncMock(return_value=mock_response)
+    ask = AsyncMock(return_value=mock_response)
 
-    with patch("httpx2.AsyncClient", return_value=mock_client):
+    with patch.object(_http, "send_checked", ask):
         result = await _create_relay_tunnel("https://cf.example.com", "tok", "s1", "name")
 
     assert result == ("wt", "wss://x")
-    mock_client.post.assert_awaited_once()
+    ask.assert_awaited_once()

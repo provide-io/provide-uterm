@@ -71,9 +71,10 @@ def test_username_with_colon_rejected() -> None:
         validate_username("ali:ce")
 
 
-def test_username_with_slash_rejected() -> None:
+@pytest.mark.parametrize("username", ["../root", "root\n"])
+def test_username_with_a_character_no_name_has_is_rejected(username: str) -> None:
     with pytest.raises(ValueError, match="invalid character"):
-        validate_username("../root")
+        validate_username(username)
 
 
 # ── validate_service_name ─────────────────────────────────────────────────
@@ -89,9 +90,10 @@ def test_empty_service_rejected() -> None:
         validate_service_name("")
 
 
-def test_service_with_slash_rejected() -> None:
+@pytest.mark.parametrize("service", ["../../etc/passwd", "login\n"])
+def test_service_with_a_character_no_name_has_is_rejected(service: str) -> None:
     with pytest.raises(ValueError, match="invalid character"):
-        validate_service_name("../../etc/passwd")
+        validate_service_name(service)
 
 
 def test_service_with_null_byte_rejected() -> None:

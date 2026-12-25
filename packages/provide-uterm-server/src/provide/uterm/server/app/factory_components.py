@@ -126,7 +126,9 @@ def log_durability_posture(config: ServerConfig) -> None:
 
 def build_identity_provider(config: ServerConfig, api_key_store: ApiKeyStore) -> IdentityProvider:
     """Select the configured identity provider (webhook IdP or local)."""
-    if config.auth.identity_provider == "webhook" and config.auth.webhook_idp_url:
+    if config.auth.identity_provider == "webhook":
+        # Startup refused one without a URL. No other provider stands in for it.
+        assert config.auth.webhook_idp_url is not None
         # 1d: curate the request headers/cookies forwarded to the external IdP —
         # the always-needed auth credentials plus any operator extensions. Header
         # keys are lower-cased (Starlette/httpx2 lower-case them); cookies match

@@ -386,6 +386,7 @@ _LOGIN = "user:hunter2"
             "wss://h.example/ws",
             "fragment identifier is meaningless",
         ),
+        ("wss://user:12/hunter2@h.example/ws", "***", None),
         (f"wss://{_LOGIN}/x@h.example/ws", "***", None),
     ],
 )
@@ -395,7 +396,7 @@ async def test_a_failed_connect_shows_no_credentials(url: str, shown: str, reaso
     assert str(caught.value) == f"Failed to connect to {shown}"
     assert "hunter2" not in "".join(traceback.format_exception(caught.value, capture_locals=False))
     if reason is not None:
-        assert str(caught.value.__cause__) == reason
+        assert str(caught.value.__cause__) == f"{shown} isn't a valid URI: {reason}"
 
 
 async def test_a_connection_is_logged_without_credentials(monkeypatch: pytest.MonkeyPatch) -> None:

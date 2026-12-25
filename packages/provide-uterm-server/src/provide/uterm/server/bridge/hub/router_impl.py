@@ -594,6 +594,14 @@ class MessageRouter:
         redactor = StreamRedactor(rules)
         return [redactor.redact(text) for text in texts]
 
+    async def redact_text_for_principal(self, worker_id: str, text: str, principal: Any) -> str:
+        """Return *text* as the output-redaction policy lets *principal* read it."""
+        gate = self._hub._output_policy_gate
+        if gate is None:
+            return text
+        rules = await gate.get_redaction_rules(self._hub.state.policy_context_for(principal, worker_id, "output"))
+        return StreamRedactor(rules).redact(text)
+
     async def get_last_snapshot(self, worker_id: str, recipient: Any = None) -> dict[str, Any] | None:
         """Return an owned copy of the latest snapshot, or ``None`` if not registered.
 

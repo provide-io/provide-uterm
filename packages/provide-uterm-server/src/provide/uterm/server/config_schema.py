@@ -515,9 +515,9 @@ class PamConfig(ServerBaseModel):
     @model_validator(mode="after")
     def _validate_hook_owner_requires_url_and_secret(self) -> PamConfig:
         if self.capture_owner == "hook":
-            if self.capture_owner_hook_url is None:
+            if not self.capture_owner_hook_url:
                 raise ValueError("pam.capture_owner_hook_url is required when pam.capture_owner is hook")
-            if self.capture_owner_hook_secret is None:
+            if not str(self.capture_owner_hook_secret or "").strip():
                 raise ValueError("pam.capture_owner_hook_secret is required when pam.capture_owner is hook")
         return self
 

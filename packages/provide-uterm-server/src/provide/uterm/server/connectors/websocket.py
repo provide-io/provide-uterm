@@ -97,12 +97,15 @@ class WebSocketSessionConnector(SessionConnector):
     async def start(self) -> None:
         try:
             import websockets
+
+            from provide.uterm.transports.ws_dial import unquoted
         except ImportError as exc:
             raise ImportError(
                 "websocket connector requires the 'websocket' extra: pip install 'provide-uterm[websocket]'"
             ) from exc
 
-        ws = await websockets.connect(self._url)
+        async with unquoted(self._url):
+            ws = await websockets.connect(self._url)
         # M3 (DNS-rebinding) post-connect mitigation: the create-time egress
         # guard validated the resolved name, but a TTL-0 rebind could flip the
         # name to a metadata IP for this actual connect.  Validate the REAL

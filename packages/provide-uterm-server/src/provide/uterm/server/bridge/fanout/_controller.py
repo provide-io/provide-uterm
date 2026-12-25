@@ -23,6 +23,7 @@ from provide.uterm.server.bridge.rest_helpers import compile_expect_regex
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
+    from provide.uterm.server.bridge.fanout._collector import OutputCapture
     from provide.uterm.server.bridge.fanout._models import FanOutGroup
     from provide.uterm.server.bridge.fanout._store import FanOutStore
     from provide.uterm.server.bridge.hub import TermHub
@@ -361,9 +362,9 @@ class FanOutController:
         m_ms = max_response_ms if max_response_ms is not None else group.max_response_ms
 
         if group.mode == "sequential":
-            result = await self._send_sequential(dispatch_group, data, q_ms, m_ms, principal=principal.subject_id)
+            result = await self._send_sequential(dispatch_group, data, q_ms, m_ms, principal=principal)
         else:
-            result = await self._send_parallel(dispatch_group, data, q_ms, m_ms, principal=principal.subject_id)
+            result = await self._send_parallel(dispatch_group, data, q_ms, m_ms, principal=principal)
         return self._append_refused(result, refused)
 
     async def release_approved_command(self, request_id: str, *, expected_revision: int) -> FanOutResult | None:
@@ -393,9 +394,9 @@ class FanOutController:
         m_ms = m_ms if m_ms is not None else dispatch_group.max_response_ms
 
         if dispatch_group.mode == "sequential":
-            result = await self._send_sequential(dispatch_group, command, q_ms, m_ms, principal=principal.subject_id)
+            result = await self._send_sequential(dispatch_group, command, q_ms, m_ms, principal=principal)
         else:
-            result = await self._send_parallel(dispatch_group, command, q_ms, m_ms, principal=principal.subject_id)
+            result = await self._send_parallel(dispatch_group, command, q_ms, m_ms, principal=principal)
         return self._append_refused(result, refused)
 
     async def _notify_fanout_observers(self, group: FanOutGroup, data: str, send_id: str, principal: str) -> None:
@@ -413,6 +414,23 @@ class FanOutController:
             return_exceptions=True,
         )
 
+    async def _collect(
+        self,
+        capture: OutputCapture,
+        worker_id: str,
+        quiesce_ms: int,
+        max_response_ms: int,
+        started_at: float,
+        principal: Principal,
+    ) -> tuple[str, int]:
+        """What *worker_id* answered, as *principal* may read it, and after how long.
+
+        Divergence and the error pattern are judged by this text too: judged by
+        the output itself they would tell the sender what its copy hides.
+        """
+        output, elapsed_ms = await capture.collect(quiesce_ms=quiesce_ms, max_ms=max_response_ms, started_at=started_at)
+        return await self._hub.router.redact_text_for_principal(worker_id, output, principal), elapsed_ms
+
     # -- Parallel ----------------------------------------------------------
 
     async def _send_parallel(
@@ -422,12 +440,12 @@ class FanOutController:
         quiesce_ms: int,
         max_response_ms: int,
         *,
-        principal: str,
+        principal: Principal,
     ) -> FanOutResult:
         send_id = uuid.uuid4().hex
         sent_at = time.time()
         frame = {"type": "input", "data": data, "ts": sent_at}
-        captures: list[Any | None] = []
+        captures: list[Any] = []
 
         try:
             # Preparation is complete for every member before any notification
@@ -442,7 +460,7 @@ class FanOutController:
             ready_ids = [group.worker_ids[index] for index in ready_indices]
             ready_group = replace(group, worker_ids=ready_ids)
             if ready_ids:
-                await self._notify_fanout_observers(ready_group, data, send_id, principal)
+                await self._notify_fanout_observers(ready_group, data, send_id, principal.subject_id)
 
             async def _send(worker_id: str) -> tuple[bool | BaseException, float]:
                 try:
@@ -456,13 +474,10 @@ class FanOutController:
             for index, dispatched_item in zip(ready_indices, dispatched, strict=True):
                 send_results[index] = dispatched_item
 
-            async def _collect(capture: Any, started_at: float) -> tuple[str, int]:
-                collected_pair: tuple[str, int] = await capture.collect(
-                    quiesce_ms=quiesce_ms,
-                    max_ms=max_response_ms,
-                    started_at=started_at,
+            async def _collect(index: int, started_at: float) -> tuple[str, int]:
+                return await self._collect(
+                    captures[index], group.worker_ids[index], quiesce_ms, max_response_ms, started_at, principal
                 )
-                return collected_pair
 
             collect_indices: list[int] = []
             tasks: list[asyncio.Task[tuple[str, int]]] = []
@@ -472,7 +487,7 @@ class FanOutController:
                 accepted, started_at = sent_item
                 if accepted is True:
                     collect_indices.append(index)
-                    tasks.append(asyncio.create_task(_collect(captures[index], started_at)))
+                    tasks.append(asyncio.create_task(_collect(index, started_at)))
 
             collected_items: list[tuple[str, int] | BaseException] = (
                 await asyncio.gather(*tasks, return_exceptions=True) if tasks else []
@@ -561,7 +576,7 @@ class FanOutController:
         quiesce_ms: int,
         max_response_ms: int,
         *,
-        principal: str,
+        principal: Principal,
     ) -> FanOutResult:
         send_id = uuid.uuid4().hex
         sent_at = time.time()
@@ -602,7 +617,9 @@ class FanOutController:
                 failed_sessions.append(wid)
                 continue
             try:
-                await self._notify_fanout_observers(replace(group, worker_ids=[wid]), data, send_id, principal)
+                await self._notify_fanout_observers(
+                    replace(group, worker_ids=[wid]), data, send_id, principal.subject_id
+                )
                 ok = await self._hub.send_worker(wid, frame)
                 started_at = time.monotonic()
                 if not ok:
@@ -618,11 +635,7 @@ class FanOutController:
                     failed_sessions.append(wid)
                     continue
 
-                delta, elapsed = await capture.collect(
-                    quiesce_ms=quiesce_ms,
-                    max_ms=max_response_ms,
-                    started_at=started_at,
-                )
+                delta, elapsed = await self._collect(capture, wid, quiesce_ms, max_response_ms, started_at, principal)
                 cut_short = bool(getattr(capture, "deadline_exceeded", False))
                 results.append(
                     SessionFanOutResult(

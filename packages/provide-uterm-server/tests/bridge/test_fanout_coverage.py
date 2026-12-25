@@ -19,6 +19,7 @@ import asyncio
 import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -27,6 +28,9 @@ from provide.uterm.server.bridge.fanout._collector import OutputCapture, OutputC
 from provide.uterm.server.bridge.fanout._controller import FanOutController
 from provide.uterm.server.bridge.fanout._models import FanOutGroup
 from provide.uterm.server.bridge.hub import EventBus, TermHub
+from provide.uterm.server.bridge.identity import Principal
+
+_ADMIN = Principal(subject_id="admin", roles=frozenset({"admin"}))
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -237,7 +241,7 @@ class TestParallelDivergence:
 
         hub.send_worker = _send_and_emit  # type: ignore[assignment]
 
-        result = await ctrl._send_parallel(group, "ls\n", 300, 5_000, principal="admin")
+        result = await ctrl._send_parallel(group, "ls\n", 300, 5_000, principal=_ADMIN)
         for t in _bg:
             await t
 
@@ -280,7 +284,7 @@ class TestSequentialSendFailure:
 
         hub.send_worker = _send_or_fail  # type: ignore[assignment]
 
-        result = await ctrl._send_sequential(group, "cmd\n", 300, 5_000, principal="admin")
+        result = await ctrl._send_sequential(group, "cmd\n", 300, 5_000, principal=_ADMIN)
         for t in _bg:
             await t
 
@@ -313,7 +317,7 @@ class TestSequentialDivergence:
 
         hub.send_worker = _always_fail  # type: ignore[assignment]
 
-        result = await ctrl._send_sequential(group, "cmd\n", 300, 5_000, principal="admin")
+        result = await ctrl._send_sequential(group, "cmd\n", 300, 5_000, principal=_ADMIN)
 
         assert len(result.results) == 2
         assert all(not r.ok for r in result.results)
@@ -385,6 +389,31 @@ class TestDeleteGroupNotFound:
             resp = client.delete("/api/fanout/groups/does-not-exist")
             assert resp.status_code == 404
             assert "not found" in resp.json()["error"].lower()
+
+
+class TestSendAudit:
+    """The audit log says what was sent, without the credentials in it."""
+
+    @pytest.mark.parametrize(
+        ("command", "logged"),
+        [
+            ("uptime\r", "uptime\r"),
+            ("mysql --password=hunter2 prod\r", "mysql --[PASSWORD_REDACTED] prod\r"),
+            # Hidden before it is cut, or the cut would leave a secret nobody recognizes.
+            ("x" * 100 + " token=abcdefghijklmnopqrstuvwxyz", "x" * 100 + " [TOKEN_REDACTED]"),
+            ("x" * 300, "x" * 120),
+        ],
+    )
+    def test_a_command_is_logged_without_its_secrets(self, command: str, logged: str) -> None:
+        with (
+            TestClient(_make_rest_app()) as client,
+            patch("provide.uterm.server.bridge.fanout._routes.audit_event") as audit,
+        ):
+            group_id = client.post("/api/fanout/groups", json={"name": "g", "worker_ids": []}).json()["group_id"]
+            answer = client.post(f"/api/fanout/groups/{group_id}/send", json={"data": command}).json()
+        assert answer["command"] == command
+        assert audit.call_args.args == ("fanout.send",)
+        assert audit.call_args.kwargs["detail"]["command"] == logged
 
 
 class TestGrantsGroupNotFound:
@@ -560,7 +589,7 @@ class TestSequentialResponseDeadline:
             return ("first half of a very ", 20)
 
         with patch.object(OutputCapture, "collect", _cut_short):
-            result = await ctrl._send_sequential(group, "tail -f\n", 1, 20, principal="admin")
+            result = await ctrl._send_sequential(group, "tail -f\n", 1, 20, principal=_ADMIN)
 
         assert result.failed_sessions == ["w1"]
         row = next(r for r in result.results if r.worker_id == "w1")
@@ -597,7 +626,7 @@ class TestQuiesceLongerThanBudget:
 
         # quiesce (1s) far exceeds the cap (40ms): the collect can only end on
         # the cap, yet the member said its piece and stopped.
-        result = await ctrl._send_parallel(group, "id\n", 1_000, 40, principal="admin")
+        result = await ctrl._send_parallel(group, "id\n", 1_000, 40, principal=_ADMIN)
 
         assert result.failed_sessions == []
         row = next(r for r in result.results if r.worker_id == "w1")

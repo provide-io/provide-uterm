@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -15,6 +16,7 @@ import jwt as _jwt
 import pytest
 
 from provide.uterm.recording import LocalFileRecordingStore
+from provide.uterm.server import _http
 from provide.uterm.server.models import (
     RecordingConfig,
     SessionDefinition,
@@ -148,19 +150,13 @@ class TestPamIntegrationGaps:
         bridge_mock.start = AsyncMock()  # succeeds
         bridge_mock.stop = AsyncMock()
 
-        mock_client = MagicMock()
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=None)
-        mock_client.post = AsyncMock(
-            return_value=MagicMock(
-                raise_for_status=MagicMock(),
-                json=MagicMock(return_value={"worker_token": "t", "ws_endpoint": "wss://x"}),
-            )
+        ask = AsyncMock(
+            return_value=_http.Answer(200, json.dumps({"worker_token": "t", "ws_endpoint": "wss://x"}).encode())
         )
 
         bridges: dict[str, object] = {}
         with (
-            patch("httpx2.AsyncClient", return_value=mock_client),
+            patch.object(_http, "send_checked", ask),
             patch("provide.uterm.server.pam_tunnel.PamTunnelBridge", return_value=bridge_mock),
         ):
             await _on_open(ev, cfg, registry, bridges)
@@ -290,18 +286,12 @@ class TestPamIntegrationGaps:
         # get_runtime returns None → _get_connector returns None
         registry.get_runtime = MagicMock(return_value=None)
 
-        mock_client = MagicMock()
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=None)
-        mock_client.post = AsyncMock(
-            return_value=MagicMock(
-                raise_for_status=MagicMock(),
-                json=MagicMock(return_value={"worker_token": "t", "ws_endpoint": "wss://x"}),
-            )
+        ask = AsyncMock(
+            return_value=_http.Answer(200, json.dumps({"worker_token": "t", "ws_endpoint": "wss://x"}).encode())
         )
 
         bridges: dict[str, object] = {}
-        with patch("httpx2.AsyncClient", return_value=mock_client):
+        with patch.object(_http, "send_checked", ask):
             await _on_open(ev, cfg, registry, bridges)
 
         # No bridge created because connector was None

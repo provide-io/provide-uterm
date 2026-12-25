@@ -1,0 +1,891 @@
+{
+  "scenarios": [
+    {
+      "input_mode": "open",
+      "name": "a token of a viewer, presented by a viewer",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "role": "viewer",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": []
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "role": "viewer",
+          "worker": []
+        },
+        {
+          "answer": {
+            "can_hijack": false,
+            "hijacked": false,
+            "hijacked_by_me": false,
+            "role": "viewer"
+          },
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "open",
+      "name": "a token of a viewer, presented by an operator",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "role": "viewer",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": []
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "role": "operator",
+          "worker": []
+        },
+        {
+          "answer": {
+            "can_hijack": false,
+            "hijacked": false,
+            "hijacked_by_me": false,
+            "role": "viewer"
+          },
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "open",
+      "name": "a token of a viewer, presented by an admin",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "role": "viewer",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": []
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": {
+            "can_hijack": false,
+            "hijacked": false,
+            "hijacked_by_me": false,
+            "role": "viewer"
+          },
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "open",
+      "name": "a token of an operator, presented by a viewer",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "role": "operator",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": []
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "role": "viewer",
+          "worker": []
+        },
+        {
+          "answer": {
+            "can_hijack": false,
+            "hijacked": false,
+            "hijacked_by_me": false,
+            "role": "viewer"
+          },
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "open",
+      "name": "a token of an operator, presented by an operator",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "role": "operator",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": []
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "role": "operator",
+          "worker": []
+        },
+        {
+          "answer": {
+            "can_hijack": false,
+            "hijacked": false,
+            "hijacked_by_me": false,
+            "role": "operator"
+          },
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "open",
+      "name": "a token of an operator, presented by an admin",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "role": "operator",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": []
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": {
+            "can_hijack": false,
+            "hijacked": false,
+            "hijacked_by_me": false,
+            "role": "operator"
+          },
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "open",
+      "name": "a token of an admin, presented by a viewer",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": []
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "role": "viewer",
+          "worker": []
+        },
+        {
+          "answer": {
+            "can_hijack": false,
+            "hijacked": false,
+            "hijacked_by_me": false,
+            "role": "viewer"
+          },
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "open",
+      "name": "a token of an admin, presented by an operator",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": []
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "role": "operator",
+          "worker": []
+        },
+        {
+          "answer": {
+            "can_hijack": false,
+            "hijacked": false,
+            "hijacked_by_me": false,
+            "role": "operator"
+          },
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "open",
+      "name": "a token of an admin, presented by an admin",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": []
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": {
+            "can_hijack": true,
+            "hijacked": false,
+            "hijacked_by_me": false,
+            "role": "admin"
+          },
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "open",
+      "name": "a token is good once, and the next one is another",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": []
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": {
+            "can_hijack": true,
+            "hijacked": false,
+            "hijacked_by_me": false,
+            "role": "admin"
+          },
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        },
+        {
+          "browser": "c",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "c",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        },
+        {
+          "browser": "b",
+          "do": "leave",
+          "worker": []
+        },
+        {
+          "answer": {
+            "can_hijack": true,
+            "hijacked": false,
+            "hijacked_by_me": false,
+            "role": "admin"
+          },
+          "browser": "c",
+          "do": "resume",
+          "token_of": "b",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "hijack",
+      "name": "the hijack is taken back",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "hijack",
+          "worker": [
+            "pause"
+          ]
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": [
+            "resume"
+          ]
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": {
+            "can_hijack": true,
+            "hijacked": true,
+            "hijacked_by_me": true,
+            "role": "admin"
+          },
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": [
+            "pause"
+          ]
+        },
+        {
+          "browser": "b",
+          "do": "release",
+          "worker": [
+            "resume"
+          ]
+        }
+      ]
+    },
+    {
+      "input_mode": "open",
+      "name": "in open mode there is no hijack to take back",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "hijack",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": []
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": {
+            "can_hijack": true,
+            "hijacked": false,
+            "hijacked_by_me": false,
+            "role": "admin"
+          },
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        },
+        {
+          "browser": "b",
+          "do": "release",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "hijack",
+      "name": "the hijack is not taken back by a lower role",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "hijack",
+          "worker": [
+            "pause"
+          ]
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": [
+            "resume"
+          ]
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "role": "operator",
+          "worker": []
+        },
+        {
+          "answer": {
+            "can_hijack": false,
+            "hijacked": false,
+            "hijacked_by_me": false,
+            "role": "operator"
+          },
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "hijack",
+      "name": "a hijack given up before the break is not taken back",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "hijack",
+          "worker": [
+            "pause"
+          ]
+        },
+        {
+          "browser": "a",
+          "do": "release",
+          "worker": [
+            "resume"
+          ]
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": []
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": {
+            "can_hijack": true,
+            "hijacked": false,
+            "hijacked_by_me": false,
+            "role": "admin"
+          },
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "hijack",
+      "name": "another has the hijack: refused, and good again when it is free",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "hijack",
+          "worker": [
+            "pause"
+          ]
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": [
+            "resume"
+          ]
+        },
+        {
+          "browser": "rival",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "browser": "rival",
+          "do": "hijack",
+          "worker": [
+            "pause"
+          ]
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        },
+        {
+          "browser": "rival",
+          "do": "release",
+          "worker": [
+            "resume"
+          ]
+        },
+        {
+          "answer": {
+            "can_hijack": true,
+            "hijacked": true,
+            "hijacked_by_me": true,
+            "role": "admin"
+          },
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": [
+            "pause"
+          ]
+        }
+      ]
+    },
+    {
+      "input_mode": "open",
+      "name": "the session was created again under the same id",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": []
+        },
+        {
+          "do": "recreate",
+          "worker": []
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "hijack",
+      "name": "the hijack of a session that was created again",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "hijack",
+          "worker": [
+            "pause"
+          ]
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": [
+            "resume"
+          ]
+        },
+        {
+          "do": "recreate",
+          "worker": []
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "open",
+      "name": "a token of another session, which is still good there",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "role": "admin",
+          "session": "s2",
+          "worker": []
+        },
+        {
+          "browser": "a",
+          "do": "leave",
+          "worker": []
+        },
+        {
+          "browser": "b",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "b",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        },
+        {
+          "browser": "c",
+          "do": "connect",
+          "role": "admin",
+          "session": "s2",
+          "worker": []
+        },
+        {
+          "answer": {
+            "can_hijack": true,
+            "hijacked": false,
+            "hijacked_by_me": false,
+            "role": "admin"
+          },
+          "browser": "c",
+          "do": "resume",
+          "token_of": "a",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "open",
+      "name": "what is no token: ''",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "a",
+          "do": "resume",
+          "token": "",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "open",
+      "name": "what is no token: 'unknown'",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "a",
+          "do": "resume",
+          "token": "unknown",
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "open",
+      "name": "what is no token: None",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "a",
+          "do": "resume",
+          "token": null,
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "open",
+      "name": "what is no token: 7",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "a",
+          "do": "resume",
+          "token": 7,
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "open",
+      "name": "what is no token: ['x']",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "a",
+          "do": "resume",
+          "token": [
+            "x"
+          ],
+          "worker": []
+        }
+      ]
+    },
+    {
+      "input_mode": "open",
+      "name": "what is no token: {}",
+      "steps": [
+        {
+          "browser": "a",
+          "do": "connect",
+          "role": "admin",
+          "worker": []
+        },
+        {
+          "answer": null,
+          "browser": "a",
+          "do": "resume",
+          "token": {},
+          "worker": []
+        }
+      ]
+    }
+  ]
+}

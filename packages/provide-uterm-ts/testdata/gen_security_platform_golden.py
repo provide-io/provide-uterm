@@ -22,6 +22,8 @@
 * ``spawn_policy``: whether the manager spawns an agent after its policy webhook
   answered with ``status``, ``headers`` and ``body``, followed by spaces up to
   ``padded_to`` bytes. ``requests`` counts what was sent.
+* ``spawn_policy_signed``: the same with a ``secret``, at the clock ``now``. The
+  answer has to carry a fresh signature over its own bytes.
 * ``login_records``: whether a server that runs as uid 1000 adopts the login of
   ``uterm-cap-4242.login``. ``directory`` and ``record`` are the owner and mode
   (octal) of the capture directory and of the record, a ``kind`` of file padded
@@ -60,6 +62,7 @@ from provide.uterm.pty.connector import PTYConnector
 from provide.uterm.server import _http, pam_integration
 from provide.uterm.server.capture_adopt import scan_login_records
 from provide.uterm.server.config_schema import PamConfig
+from provide.uterm.server.webhook_signing import build_webhook_signature
 
 OUT = Path(__file__).with_name("security_platform_golden.json")
 
@@ -249,6 +252,24 @@ async def _spawn_policy_case(status: int, headers: dict[str, str], body: str, pa
     return {**row, "requests": len(requests), "allowed": allowed}
 
 
+async def _signed_spawn_policy_case(
+    name: str, signer: str | None, signed_body: str | None, age: float
+) -> dict[str, Any]:
+    headers = {}
+    if signer is not None:
+        timestamp = str(POLICY_NOW - age)
+        signature = build_webhook_signature(signer, (signed_body or ALLOW).encode(), timestamp)
+        headers = {"X-Uterm-Timestamp": timestamp, "X-Uterm-Signature": signature}
+    response = httpx2.Response(200, headers=headers, content=ALLOW.encode())
+    with (
+        mock.patch.object(httpx2.AsyncHTTPTransport, "handle_async_request", mock.AsyncMock(return_value=response)),
+        mock.patch("provide.uterm.server.webhook_signing.time.time", return_value=POLICY_NOW),
+    ):
+        gate = WebhookAgentSpawnPolicyGate("https://10.0.0.1/spawn", POLICY_SECRET)
+        allowed = await gate.intercept_spawn("a1", "agent.yaml", {})
+    return {"name": name, "headers": headers, "body": ALLOW, "allowed": allowed}
+
+
 SERVER_UID = 1000
 
 
@@ -343,6 +364,18 @@ SPAWN_POLICY_ANSWERS: list[tuple[Any, ...]] = [
     (200, {}, ALLOW, _http.MAX_ANSWER_BYTES + 1),
 ]
 
+POLICY_NOW = 1_700_000_000.0
+POLICY_SECRET = "spawn-policy-secret-of-the-corpus"  # noqa: S105  # pragma: allowlist secret
+# (name, secret that signed it, body it signed or None for the one sent, seconds
+# before now it was signed).
+SIGNED_SPAWN_POLICY_ANSWERS: list[tuple[str, str | None, str | None, float]] = [
+    ("signed", POLICY_SECRET, None, 0),
+    ("unsigned", None, None, 0),
+    ("signed under another secret", "not-the-secret", None, 0),
+    ("a signature over another body", POLICY_SECRET, '{"allow": false}', 0),
+    ("signed too long ago", POLICY_SECRET, None, 301),
+]
+
 
 def main() -> None:
     with (
@@ -355,6 +388,11 @@ def main() -> None:
             "pty_spawn": [asyncio.run(_spawn_case(*case)) for case in SPAWN_CASES],
             "agent_ids": [asyncio.run(_agent_id_case(agent_id)) for agent_id in AGENT_IDS],
             "spawn_policy": [asyncio.run(_spawn_policy_case(*case)) for case in SPAWN_POLICY_ANSWERS],
+            "spawn_policy_signed": {
+                "now": POLICY_NOW,
+                "secret": POLICY_SECRET,
+                "cases": [asyncio.run(_signed_spawn_policy_case(*case)) for case in SIGNED_SPAWN_POLICY_ANSWERS],
+            },
             "login_records": [asyncio.run(_login_record_case(**case)) for case in LOGIN_RECORDS],
             "agent_stop": [asyncio.run(_stop_case(*case)) for case in STOP_CASES],
         }
