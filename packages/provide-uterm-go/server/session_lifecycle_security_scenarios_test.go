@@ -397,11 +397,6 @@ func executeLifecycleGovernance(t *testing.T, scenario lifecycleScenario) lifecy
 	return observation
 }
 
-func lifecycleHTTPRequest(t *testing.T, client *http.Client, method, url, body string) (int, []byte) {
-	t.Helper()
-	return lifecycleHTTPRequestAs(t, client, method, url, body, "admin1")
-}
-
 // lifecycleHTTPRequestAs is lifecycleHTTPRequest for a named admin principal,
 // so a scenario whose contract input names the acting subject drives the route
 // as that subject rather than the shared default.

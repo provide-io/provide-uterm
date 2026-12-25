@@ -485,6 +485,9 @@ waited on.
   that is not a socket is left for the bind to refuse.
 - Go's session create ignores `auto_start`, so a Go PAM capture session (kept
   or not) runs once a client starts it, as before.
+- Go does not adopt logins found at startup (below), nor ask
+  `pam.capture_owner = "hook"`: it announces neither in `/api/health`, and
+  names a configured hook in the log at startup.
 
 ## Login record (adoption)
 
