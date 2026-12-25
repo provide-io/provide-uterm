@@ -39,6 +39,7 @@ import {
   devHeadersComplaint,
   type GuardedAuthSettings,
 } from "./config-guards.ts";
+import { registerHostedConnectors } from "./connect/index.ts";
 import { type InputPolicyGate, WebhookInputPolicyGate } from "./input-policy.ts";
 import { SessionHub } from "./session-hub.ts";
 import { buildRecordingStore, recordingSettingsFrom } from "./session-recording.ts";
@@ -280,6 +281,7 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
   // has none, so a hosted server that left this out would emit its whole
   // metrics surface into nothing while every call site still read correctly.
   const metrics = new Map<string, number>();
+  registerHostedConnectors(options.logger ?? getLogger("provide.uterm.server.connectors"));
   const hub = new SessionHub({
     wallNow: options.now,
     inputPolicy: options.inputPolicy ?? webhookInputPolicy(config, options.now),

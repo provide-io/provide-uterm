@@ -155,16 +155,6 @@ beforeAll(async () => {
   });
   await new Promise<void>((resolve) => engine.listen(0, "127.0.0.1", resolve));
   engineUrl = `http://127.0.0.1:${(engine.address() as AddressInfo).port}`;
-  registerConnector("telnet", (_id, _name, config) => {
-    built = config;
-    return {
-      start: async () => {},
-      stop: async () => {},
-      isConnected: () => true,
-      pollMessages: async () => [],
-      getSnapshot: async () => ({ type: "snapshot", screen: "" }),
-    } as unknown as SessionConnector;
-  });
 });
 afterAll(() => {
   engine.closeAllConnections();
@@ -521,6 +511,20 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
   }),
 };
 
+/** A telnet session that goes nowhere, and tells what it was built with. */
+function standInForTelnet(): void {
+  registerConnector("telnet", (_id, _name, config) => {
+    built = config;
+    return {
+      start: async () => {},
+      stop: async () => {},
+      isConnected: () => true,
+      pollMessages: async () => [],
+      getSnapshot: async () => ({ type: "snapshot", screen: "" }),
+    } as unknown as SessionConnector;
+  });
+}
+
 /** What a server started with `document` answers, or that none was. */
 async function answerOf(document: Document, ask: Question): Promise<unknown> {
   let server: BootstrappedServer;
@@ -529,6 +533,7 @@ async function answerOf(document: Document, ask: Question): Promise<unknown> {
   } catch {
     return REFUSED;
   }
+  standInForTelnet();
   try {
     return await ask(server);
   } finally {
