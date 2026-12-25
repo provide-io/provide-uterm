@@ -92,8 +92,8 @@ export function cleanPath(value: string | undefined, fallback: string): string {
  *
  * @throws {Error} Naming the field, so an operator knows which line to change.
  */
-export function requireSecureUrl(url: string | undefined, fieldName: string): void {
-  if (url === undefined || url === "") {
+export function requireSecureUrl(url: string | null | undefined, fieldName: string): void {
+  if (!url) {
     return;
   }
   let parsed: URL;
@@ -158,8 +158,8 @@ export function validateAuthConfig(input: AuthConfigInput): void {
   if (input.require_upstream_proxy_secret === true && !present(input.upstream_proxy_secret)) {
     throw new Error("auth.upstream_proxy_secret is required when auth.require_upstream_proxy_secret=True");
   }
-  requireSecureUrl(input.webhook_idp_url as string | undefined, "auth.webhook_idp_url");
-  requireSecureUrl(input.jwt_jwks_url as string | undefined, "auth.jwt_jwks_url");
+  requireSecureUrl(input.webhook_idp_url as string | null | undefined, "auth.webhook_idp_url");
+  requireSecureUrl(input.jwt_jwks_url as string | null | undefined, "auth.jwt_jwks_url");
   const identityProvider = (input.identity_provider ?? AUTH_DEFAULTS.identityProvider) as string;
   const requireSigned =
     (input.webhook_idp_require_signed_response as boolean | undefined) ?? AUTH_DEFAULTS.webhookIdpRequireSignedResponse;
@@ -211,7 +211,7 @@ export function validateRecordingConfig(input: Record<string, unknown>): void {
       throw new Error(complaint);
     }
   }
-  requireSecureUrl(input.webhook_url as string | undefined, "recording.webhook_url");
+  requireSecureUrl(input.webhook_url as string | null | undefined, "recording.webhook_url");
 }
 
 /**
@@ -243,13 +243,13 @@ export function validateControlPlaneConfig(input: Record<string, unknown>): void
  *   and on a hook timeout outside 0.1 to 5 seconds.
  */
 export function validatePamConfig(input: Record<string, unknown>): void {
-  requireSecureUrl(input.relay_url as string | undefined, "pam.relay_url");
-  requireSecureUrl(input.capture_owner_hook_url as string | undefined, "pam.capture_owner_hook_url");
+  requireSecureUrl(input.relay_url as string | null | undefined, "pam.relay_url");
+  requireSecureUrl(input.capture_owner_hook_url as string | null | undefined, "pam.capture_owner_hook_url");
   if (input.capture_owner === "hook") {
-    if (input.capture_owner_hook_url === undefined) {
+    if (input.capture_owner_hook_url == null) {
       throw new Error("pam.capture_owner_hook_url is required when pam.capture_owner is hook");
     }
-    if (input.capture_owner_hook_secret === undefined) {
+    if (input.capture_owner_hook_secret == null) {
       throw new Error("pam.capture_owner_hook_secret is required when pam.capture_owner is hook");
     }
   }
@@ -308,7 +308,7 @@ export function validateGovernanceConfig(input: Record<string, unknown>): void {
     "behavioral_audit_url",
     "telemetry_webhook_url",
   ]) {
-    requireSecureUrl(input[field] as string | undefined, `governance.${field}`);
+    requireSecureUrl(input[field] as string | null | undefined, `governance.${field}`);
   }
 }
 
