@@ -175,7 +175,8 @@ func NewWebhookRegistry(opts WebhookOptions) *WebhookRegistry {
 // ValidateURL implements [WebhookManager]: refuse a destination the guard will
 // not deliver to. Registration-time half of the egress contract.
 func (m *WebhookRegistry) ValidateURL(url string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), webhookDeliverTimeout)
+	// Somebody waits for this answer: _REGISTER_DNS_TIMEOUT_S, not a delivery's time.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	_, _, err := m.guard.CheckWebhookDestination(ctx, url, m.allowLB)
 	return err
@@ -277,9 +278,7 @@ func (m *WebhookRegistry) deliveryLoop(e *webhookEntry, sub *hub.Subscription, d
 // POST /api/tunnels while the server runs), so it cannot be folded into the
 // load-time permission — at config load it is neither true nor false yet.
 func (m *WebhookRegistry) deliver(e *webhookEntry, event map[string]any) {
-	ctx, cancel := context.WithTimeout(context.Background(), webhookDeliverTimeout)
-	route, loopback, err := m.guard.CheckWebhookDestination(ctx, e.url, m.allowLB)
-	cancel()
+	route, loopback, err := m.guard.CheckWebhookDestination(context.Background(), e.url, m.allowLB)
 	if err != nil {
 		m.recordGuardBlock(e, err)
 		return
