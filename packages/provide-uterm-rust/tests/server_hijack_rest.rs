@@ -331,12 +331,10 @@ async fn who_may_release() {
         .send("POST", &release, &scoped("mallory"), None)
         .await;
     let refusal = (403, json!({"error": "Not the lease owner."}));
-    // Where the claim is not known the caller is an admin of the whole server.
-    if reply.status != 200 {
-        assert_eq!((reply.status, reply.json()), refusal);
-        let reply = server.send("POST", &release, &scoped("alice"), None).await;
-        assert_eq!(reply.status, 200, "{}", reply.body);
-    }
+    assert_eq!((reply.status, reply.json()), refusal);
+    // The session's owner may, though not the one who took it.
+    let reply = server.send("POST", &release, &scoped("alice"), None).await;
+    assert_eq!(reply.status, 200, "{}", reply.body);
     worker.action("resume").await;
     // Another admin of the whole server may.
     let id = acquire(&server).await;
@@ -625,4 +623,52 @@ async fn a_client_that_hangs_up_leaves_no_lease() {
     let hub = hub(&server);
     eventually("the release", || !hub.check_still_hijacked("s")).await;
     server.stop().await;
+}
+
+/// Every route holds its ids to the reference's patterns.
+#[tokio::test]
+async fn malformed_ids() {
+    const LEASED: [(&str, &str); 11] = [
+        ("POST", "heartbeat"),
+        ("GET", "snapshot"),
+        ("GET", "events"),
+        ("POST", "send"),
+        ("POST", "step"),
+        ("POST", "release"),
+        ("GET", "gui/screenshot"),
+        ("POST", "gui/click"),
+        ("POST", "gui/type"),
+        ("POST", "gui/key"),
+        ("POST", "gui/drag"),
+    ];
+    let server = Setup::new().start().await;
+    let refused = async |method: &str, path: &str, name: &str| {
+        let body = json!({});
+        let admin = &server.tokens.admin;
+        let reply = server.send(method, path, admin, Some(&body)).await;
+        assert_eq!(reply.status, 422, "{method} {path}: {}", reply.body);
+        let detail = &reply.json()["detail"][0];
+        assert_eq!(detail["type"], "string_pattern_mismatch", "{path}");
+        assert_eq!(detail["loc"], json!(["path", name]), "{path}");
+    };
+    for bad in ["a%20b", "a.b", "a%0a", "a%2Fb"] {
+        for route in [
+            "hijack/acquire",
+            "gui/attach",
+            "input_mode",
+            "disconnect_worker",
+        ] {
+            refused("POST", &format!("/worker/{bad}/{route}"), "worker_id").await;
+        }
+        for (method, route) in LEASED {
+            let path = format!("/worker/{bad}/hijack/{NOBODY}/{route}");
+            refused(method, &path, "worker_id").await;
+        }
+    }
+    for bad in ["ABC", "g", "a_b", &"a".repeat(65)] {
+        for (method, route) in LEASED {
+            let path = format!("/worker/s/hijack/{bad}/{route}");
+            refused(method, &path, "hijack_id").await;
+        }
+    }
 }
