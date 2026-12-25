@@ -18,37 +18,39 @@ import { validatePatternSafety } from "../hub/pattern-safety.ts";
 import { MAX_EXPECT_REGEX_LEN, PromptRegexError } from "../hub/rest-helpers.ts";
 import { compilePyPattern, pyIsDigit } from "../pycompat/index.ts";
 
-/** What is inside the braces at `start`, if it says how often something is repeated. */
-function countAt(pattern: string, start: number): string | undefined {
-  const end = pattern.indexOf("}", start);
-  const body = pattern.slice(start + 1, end);
-  const bounds = body.split(",");
-  const counted = end !== -1 && body !== "" && bounds.length <= 2;
-  return counted && bounds.every((bound) => bound === "" || pyIsDigit(bound)) ? body : undefined;
+/** How often something is repeated, if that is what `text` begins with: `2,` for `{2,}`. */
+function countOf(text: string): string | undefined {
+  const [, count] = /^\{([^,}]*(?:,[^,}]*)?)\}/.exec(text) ?? [];
+  return count?.split(",").every((bound) => bound === "" || pyIsDigit(bound)) ? count : undefined;
 }
 
 /** Why a pattern may take long, or nothing. Only one part of it may vary in length. */
 function danger(pattern: string): string | undefined {
   let varying = 0;
   let inClass = false;
-  for (let index = 0; index < pattern.length; index += 1) {
-    const char = pattern[index] as string;
-    if (char === "\\") {
-      index += 1;
-      const escaped = pattern[index] ?? "";
-      if (escaped === "g" || pyIsDigit(escaped)) {
+  let escaped = false;
+  let previous = "";
+  for (const [index, char] of pattern.split("").entries()) {
+    const opened = previous === "(";
+    previous = "";
+    if (escaped) {
+      if (char === "g" || pyIsDigit(char)) {
         return "backreferences are not allowed";
       }
+      escaped = false;
+    } else if (char === "\\") {
+      escaped = true;
     } else if (inClass) {
       inClass = char !== "]";
     } else if (char === "[") {
       inClass = true;
     } else if (char === "|") {
       return "alternation is not allowed";
-    } else if (char === "(" && pattern[index + 1] === "?") {
+    } else if (opened && char === "?") {
       return "regex extensions and lookarounds are not allowed";
     } else {
-      const count = char === "{" ? countAt(pattern, index) : undefined;
+      previous = char;
+      const count = countOf(pattern.slice(index));
       if (count?.startsWith(",")) {
         return "counted quantifiers require a lower bound";
       }
@@ -101,13 +103,13 @@ export function compileGuard(pattern: string): RegExp | undefined {
  * repeated that repeats or has alternatives in it.
  */
 export function compileFilter(pattern: string, maxLength: number): RegExp | undefined {
-  if (pattern.length > maxLength) {
-    return undefined;
+  if (pattern.length <= maxLength) {
+    try {
+      validatePatternSafety(pattern);
+      return compile(pattern);
+    } catch {
+      // There is none, then.
+    }
   }
-  try {
-    validatePatternSafety(pattern);
-    return compile(pattern);
-  } catch {
-    return undefined;
-  }
+  return undefined;
 }

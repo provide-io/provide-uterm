@@ -36,7 +36,7 @@ interface Registration {
   url: string;
   eventTypes?: string[];
   pattern?: string;
-  secret?: string;
+  secret: string | undefined;
 }
 
 /** Read what a caller wants to register. */
@@ -48,7 +48,7 @@ function registrationOf({ url, event_types, pattern, secret }: Record<string, un
   if (problem !== undefined) {
     throw invalid(problem);
   }
-  const wanted: Registration = { url };
+  const wanted: Omit<Registration, "secret"> = { url };
   if (event_types !== undefined && event_types !== null) {
     if (!Array.isArray(event_types) || !event_types.every((type) => typeof type === "string")) {
       throw invalid("event_types must be a list of strings");
@@ -68,7 +68,7 @@ function registrationOf({ url, event_types, pattern, secret }: Record<string, un
   if (key !== undefined && typeof key !== "string") {
     throw invalid("secret must be a string");
   }
-  return key === undefined ? wanted : { ...wanted, secret: key };
+  return { ...wanted, secret: key };
 }
 
 /** Register a webhook. */

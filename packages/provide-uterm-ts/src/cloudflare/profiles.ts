@@ -52,7 +52,8 @@ const mayUse = ({ owner, visibility }: Profile, subject: string): boolean =>
 /** A profile, or nothing where there is none that can be read. */
 async function load(kv: SessionRegistryKV, key: string): Promise<Profile | undefined> {
   try {
-    const profile: unknown = JSON.parse((await kv.get(key)) ?? "null");
+    // Where there is none, this is the text "null".
+    const profile: unknown = JSON.parse(String(await kv.get(key)));
     return typeof profile === "object" && profile !== null ? (profile as Profile) : undefined;
   } catch (error) {
     if (error instanceof SyntaxError) {

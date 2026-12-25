@@ -48,19 +48,21 @@ export function webhookUrlProblem(url: string): string | undefined {
   if (parsed.protocol !== "https:") {
     return "url must use https";
   }
-  const host = parsed.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "");
-  let addresses: readonly string[];
+  // An IPv6 address is in brackets, and nothing else has any.
+  const host = parsed.hostname.replace(/[[\]]/g, "").replace(/\.$/, "");
+  let address: string | undefined;
   try {
-    addresses = addressesInHost(host);
+    // Of several, which only this machine's own name has, one tells enough.
+    [address] = addressesInHost(host);
   } catch {
     return NOT_ALLOWED;
   }
-  if (addresses.length === 0) {
-    // A name of a single part is one of the network that asks for it.
-    return host.includes(".") ? undefined : NOT_ALLOWED;
-  }
-  const isPublic = (address: string): boolean => classifyEgressAddress(ipAddress(address) as IpAddress) === "public";
-  return addresses.every(isPublic) ? undefined : NOT_ALLOWED;
+  const isPublic =
+    address === undefined
+      ? // A name of a single part is one of the network that asks for it.
+        host.includes(".")
+      : classifyEgressAddress(ipAddress(address) as IpAddress) === "public";
+  return isPublic ? undefined : NOT_ALLOWED;
 }
 
 /** Whether a webhook asked for an event. */

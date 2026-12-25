@@ -5,6 +5,7 @@
 
 import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { encodeControlFrame } from "../control-channel/index.ts";
 import { type Asked, Deployment, stubWorkerd, tokenFor } from "../testing/cf-session.ts";
 import { isEncrypted, MAX_INFLIGHT_WEBHOOKS, WEBHOOK_TIMEOUT_MS, webhookUrlProblem } from "./index.ts";
 
@@ -163,6 +164,7 @@ describe("a webhook", () => {
 describe("where a webhook goes", () => {
   it.each([
     HOOK,
+    "https://hooks.example.test./in",
     "https://8.8.8.8/",
     "https://[2606:4700::1111]:8443/x",
     "https://fcbarcelona.example/",
@@ -227,6 +229,7 @@ describe("a delivery", () => {
   it("is not signed without a secret, or with one that cannot be read any more", async () => {
     const app = session({ WEBHOOK_SECRET_KEY: KEY });
     await register(app);
+    expect(app.store.loadWebhooks("s1")).toMatchObject([{ secret: null }]);
     await register(app, SIGNING);
     app.env.WEBHOOK_SECRET_KEY = undefined;
     await app.worker();
@@ -295,7 +298,7 @@ describe("a delivery", () => {
   it("does not wait for ever, and holds nothing up", async () => {
     const timeout = vi.spyOn(AbortSignal, "timeout");
     const app = session();
-    await register(app);
+    await register(app, { event_types: ["worker_connected", "term"] });
     let finish: () => void = () => undefined;
     const pending = new Promise<Response>((resolve) => {
       finish = () => resolve(new Response(null));
@@ -312,9 +315,11 @@ describe("a delivery", () => {
     for (let sent = 1; sent < MAX_INFLIGHT_WEBHOOKS + 2; sent += 1) {
       await app.runtime.webSocketMessage(worker, `line ${sent}`);
     }
+    // Which nobody asked for, so there is nothing to drop.
+    await app.runtime.webSocketMessage(worker, encodeControlFrame({ type: "snapshot", screen: "$ " }));
     await new Promise((resolve) => setImmediate(resolve));
     expect(posted).toHaveLength(MAX_INFLIGHT_WEBHOOKS);
-    expect(app.ctx.rows("session_events")).toBe(MAX_INFLIGHT_WEBHOOKS + 2);
+    expect(app.ctx.rows("session_events")).toBe(MAX_INFLIGHT_WEBHOOKS + 3);
     expect(warnings()).toEqual([
       "webhook backlog full, event dropped type=term session=s1",
       "webhook backlog full, event dropped type=term session=s1",

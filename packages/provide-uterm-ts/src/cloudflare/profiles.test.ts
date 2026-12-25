@@ -86,6 +86,7 @@ describe("a new profile", () => {
 
   it.each([
     [[], "request body must be a JSON object"],
+    ['"text"', "request body must be a JSON object"],
     [{ name: 1 }, "name must be a string"],
     [{ port: "22" }, "port must be a port number"],
     [{ port: -1 }, "port must be a port number"],
@@ -126,10 +127,12 @@ describe("a profile", () => {
   it("is stepped over in a list when it cannot be read", async () => {
     kv.entries.set("profile:bad", "{");
     kv.entries.set("profile:null", "null");
+    kv.entries.set("profile:number", "5");
     kv.entries.set("profile:empty", "");
     expect((await as("ann", "GET"))[1]).toHaveLength(2);
     expect(await as("ann", "GET", "/bad")).toEqual(unknown("bad"));
     expect(await as("ann", "GET", "/null")).toEqual(unknown("null"));
+    expect(await as("ann", "GET", "/number")).toEqual(unknown("number"));
   });
 
   it("is changed by its owner, in what may be changed", async () => {
@@ -204,10 +207,11 @@ describe("a profile", () => {
       tags: [],
       recording_enabled: false,
     });
-    put("own", { connector_type: "ushell" });
+    put("own", { connector_type: "ushell", host: null, port: null, username: "" });
     const [, ushell] = await as("ann", "POST", "/own/connect");
     expect(ushell.session_id).toMatch(/^ushell-/);
     expect(ushell.display_name).toBe(ushell.session_id);
+    expect(ushell.connector_config).toEqual({});
     expect(await as("ann", "POST", "/private/connect")).toEqual(refused);
     expect(await as("ann", "POST", "/none/connect")).toEqual(unknown("none"));
   });
