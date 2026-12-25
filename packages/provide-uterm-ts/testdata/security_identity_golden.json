@@ -1,0 +1,122 @@
+{
+  "ssh_gateway": [
+    {
+      "accepted_key": "alice",
+      "identity": {
+        "fingerprint": "SHA256:alice",
+        "subject": "user:alice"
+      },
+      "name": "a signed key",
+      "requests": [
+        "probe:alice",
+        "signed:alice"
+      ],
+      "resolver": true
+    },
+    {
+      "accepted_key": "alice",
+      "identity": {
+        "fingerprint": "SHA256:alice",
+        "subject": "user:alice"
+      },
+      "name": "a signed key without a probe",
+      "requests": [
+        "signed:alice"
+      ],
+      "resolver": true
+    },
+    {
+      "accepted_key": null,
+      "identity": null,
+      "name": "a probe, then a password",
+      "requests": [
+        "probe:alice",
+        "password"
+      ],
+      "resolver": true
+    },
+    {
+      "accepted_key": null,
+      "identity": null,
+      "name": "a probe, then keyboard-interactive",
+      "requests": [
+        "probe:alice",
+        "keyboard-interactive"
+      ],
+      "resolver": true
+    },
+    {
+      "accepted_key": null,
+      "identity": null,
+      "name": "a bad signature, then a password",
+      "requests": [
+        "probe:alice",
+        "badsig:alice",
+        "password"
+      ],
+      "resolver": true
+    },
+    {
+      "accepted_key": "bob",
+      "identity": {
+        "fingerprint": "SHA256:bob",
+        "subject": "user:bob"
+      },
+      "name": "a probe of one key, signed with another",
+      "requests": [
+        "probe:alice",
+        "signed:bob"
+      ],
+      "resolver": true
+    },
+    {
+      "accepted_key": "mallory",
+      "identity": null,
+      "name": "a probe of a known key, signed with an unknown one",
+      "requests": [
+        "probe:alice",
+        "signed:mallory"
+      ],
+      "resolver": true
+    },
+    {
+      "accepted_key": "mallory",
+      "identity": null,
+      "name": "an unknown key",
+      "requests": [
+        "probe:mallory",
+        "signed:mallory"
+      ],
+      "resolver": true
+    },
+    {
+      "accepted_key": null,
+      "identity": null,
+      "name": "a password alone",
+      "requests": [
+        "password"
+      ],
+      "resolver": true
+    },
+    {
+      "accepted_key": "alice",
+      "identity": null,
+      "name": "no resolver, a signed key",
+      "requests": [
+        "probe:alice",
+        "signed:alice"
+      ],
+      "resolver": false
+    },
+    {
+      "accepted_key": null,
+      "identity": null,
+      "name": "no resolver, a probe, then a password",
+      "requests": [
+        "probe:alice",
+        "password"
+      ],
+      "resolver": false
+    }
+  ]
+}

@@ -57,7 +57,7 @@ class TestResolverIntegration:
         assert accepted is True
         assert server._resolved_identity is None
 
-    async def test_resolver_hit_stashes_identity(self) -> None:
+    async def test_resolver_hit_becomes_identity_when_auth_completes(self) -> None:
         identity = ResolvedIdentity(subject="sre:alice", claims={"role": "oncall"})
         resolver = _FixedResolver(identity)
         cls = _make_no_auth_server_class(resolver)
@@ -65,6 +65,7 @@ class TestResolverIntegration:
 
         accepted = await server.validate_public_key("alice", _fake_ssh_key("SHA256:abc"))
         assert accepted is True
+        server.auth_completed()
         assert server._resolved_identity is not None
         assert server._resolved_identity.subject == "sre:alice"
         # Fingerprint was auto-populated from the key.
@@ -124,6 +125,7 @@ class TestResolverIntegration:
         cls = _make_no_auth_server_class(resolver)
         server = cls()
         await server.validate_public_key("u", _fake_ssh_key("SHA256:actual-key-fp"))
+        server.auth_completed()
         assert server._resolved_identity is not None
         # Actual client-key fingerprint wins — resolver-provided value is
         # treated as untrusted for the fingerprint field specifically.

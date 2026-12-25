@@ -57,9 +57,10 @@ def _make_no_auth_server_class(
     Args:
         key_resolver: Optional :class:`SSHKeyResolver`. When provided, its
             ``resolve`` method is called during public-key auth. A non-None
-            return stashes the :class:`ResolvedIdentity` on the server
-            instance so :func:`_make_process_handler` can forward it via
-            an ``identity`` control-frame to the upstream WebSocket.
+            return becomes the connection's :class:`ResolvedIdentity` once
+            the client has signed with that key, and
+            :func:`_make_process_handler` then forwards it via an
+            ``identity`` control-frame to the upstream WebSocket.
         require_resolver: When True, public-key auth fails if the resolver
             returns None. Typically paired with disabling password auth at
             the SSH server level. Defaults to False — unknown keys fall
@@ -78,12 +79,20 @@ def _make_no_auth_server_class(
     class _NoAuthServer(asyncssh.SSHServer):
         def __init__(self) -> None:
             super().__init__()
-            # Captured during validate_public_key; read by the process
+            # The key and identity of the public-key request in progress.
+            # asyncssh calls validate_public_key for the UNSIGNED "would you
+            # accept this key?" probe (RFC 4252 section 7) as well as for the
+            # signed request, and anybody holding a ``.pub`` can send the
+            # probe. Nothing here is evidence of who is connected until
+            # auth_completed promotes it.
+            self._offered_client_key: object | None = None
+            self._offered_identity: ResolvedIdentity | None = None
+            # The key whose signature was verified; read by the process
             # handler to route per-fingerprint token paths.
             self._accepted_client_key: object | None = None
             self._conn: object | None = None
-            # Populated by the resolver (when configured) — forwarded to
-            # the upstream server as an ``identity`` control frame.
+            # What the resolver said about that key — forwarded to the
+            # upstream server as an ``identity`` control frame.
             self._resolved_identity: ResolvedIdentity | None = None
 
         def connection_made(self, conn: object) -> None:
@@ -100,6 +109,23 @@ def _make_no_auth_server_class(
             # we accept everything (unless require_resolver is set).
             return True
 
+        def auth_completed(self) -> None:
+            # Password and keyboard-interactive withdraw the offered key before
+            # they succeed, and an unsigned probe never completes auth, so an
+            # offer still standing here is the key that signed the session.
+            self._accepted_client_key = self._offered_client_key
+            self._resolved_identity = self._offered_identity
+            if self._resolved_identity is not None:
+                logger.info(
+                    "ssh_identity_verified",
+                    subject=self._resolved_identity.subject,
+                    fp=self._resolved_identity.fingerprint,
+                )
+
+        def _withdraw_offered_key(self) -> None:
+            self._offered_client_key = None
+            self._offered_identity = None
+
         def public_key_auth_supported(self) -> bool:
             return True
 
@@ -109,14 +135,15 @@ def _make_no_auth_server_class(
             return not require_resolver
 
         async def validate_public_key(self, username: str, key: object) -> bool:
-            self._accepted_client_key = key
+            self._withdraw_offered_key()
             fp = _fingerprint_for_key(key) or ""
             logger.debug(
-                "ssh_pubkey_accepted",
+                "ssh_pubkey_offered",
                 key_type=type(key).__name__,
                 fp=fp,
             )
             if key_resolver is None:
+                self._offered_client_key = key
                 return True
             pubkey_blob = _openssh_blob_for_key(key)
             identity = await key_resolver.resolve(
@@ -129,7 +156,8 @@ def _make_no_auth_server_class(
                     logger.info("ssh_pubkey_rejected_by_resolver", fp=fp, user=username)
                     return False
                 logger.debug("ssh_pubkey_unknown_fallthrough", fp=fp, user=username)
-                return True  # Unknown — fall through to other auth.
+                self._offered_client_key = key
+                return True  # Unknown — admitted without an identity.
             # Always overwrite with the actual client-key fingerprint,
             # regardless of what the resolver returned. A misbehaving or
             # buggy resolver could otherwise forward a forged fingerprint
@@ -137,13 +165,13 @@ def _make_no_auth_server_class(
             # actually presented. The resolver is authoritative for
             # *subject* and *claims*; the gateway is authoritative for
             # the fingerprint.
-            identity = ResolvedIdentity(
+            self._offered_client_key = key
+            self._offered_identity = ResolvedIdentity(
                 subject=identity.subject,
                 claims=identity.claims,
                 fingerprint=fp,
             )
-            self._resolved_identity = identity
-            logger.info(
+            logger.debug(
                 "ssh_pubkey_resolved",
                 subject=identity.subject,
                 fp=fp,
@@ -152,6 +180,7 @@ def _make_no_auth_server_class(
             return True
 
         def validate_password(self, username: str, password: str) -> bool:
+            self._withdraw_offered_key()
             return True
 
         def kbdint_auth_supported(self) -> bool:
@@ -173,6 +202,7 @@ def _make_no_auth_server_class(
             return ("", "", "", [])
 
         def validate_kbdint_response(self, username: str, responses: Any) -> bool:
+            self._withdraw_offered_key()
             return True
 
     return _NoAuthServer
