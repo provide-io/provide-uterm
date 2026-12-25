@@ -49,6 +49,7 @@ internal sealed class C100Server : IAsyncDisposable
         public Action<UtermServerConfig>? Configure { get; init; }
         public Func<UtermServerConfig, TermHub, ServerDeps>? Deps { get; init; }
         public IClock? Clock { get; init; }
+        public Action<TermHubConfig>? Hub { get; init; }
 
         /// <summary>False to leave the app built but not started (CreateHandler starts it).</summary>
         public bool Start { get; init; } = true;
@@ -77,13 +78,15 @@ internal sealed class C100Server : IAsyncDisposable
         DevIdp.Setup(cfg.Auth, new DevIdp.Options { TokenPath = tokenPath, Subject = "admin", Roles = new[] { "admin" } });
         File.Delete(tokenPath);
 
-        var hub = new TermHub(new TermHubConfig
+        var hubConfig = new TermHubConfig
         {
             Clock = options.Clock ?? new RealClock(),
             WorkerToken = cfg.Auth.WorkerBearerToken,
             RestAcquireRateLimitPerSec = 1000,
             RestSendRateLimitPerSec = 1000,
-        });
+        };
+        options.Hub?.Invoke(hubConfig);
+        var hub = new TermHub(hubConfig);
         var deps = options.Deps?.Invoke(cfg, hub) ?? Default(cfg, hub);
         var server = new UtermServer(deps);
         server.Build(new[] { $"http://127.0.0.1:{port}" });

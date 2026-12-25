@@ -174,11 +174,11 @@ public sealed partial class TermHub : ILeaseHub
             Math.Max(100, config.MaxBufferChars <= 0 ? 40000 : config.MaxBufferChars));
 
         Approvals = new InMemoryApprovalStore(Clock);
-        // A timed-out request must let its parked browser type again. Nothing
+        // A timed-out request must let its submitter type again. Nothing
         // else ever unparks it: the browser is held until an approve, a reject,
         // or this. The store retires deadlines inline on every read and write,
         // so the release lands whether or not a sweep is running.
-        Approvals.OnExpired = ReleaseBrowserParkedFor;
+        Approvals.OnExpired = ReleaseSubmitterOf;
         State = new StateStore(
             Registry,
             SharedLock,

@@ -51,6 +51,9 @@ public sealed class ApprovalRequest
 
     /// <inheritdoc cref="OriginBrowser"/>
     public long OriginGeneration { get; set; }
+
+    /// <summary>The REST lease whose input was held, for input no browser typed.</summary>
+    public string? RestHijackId { get; set; }
 }
 
 /// <summary>In-memory approval request store.</summary>
@@ -110,6 +113,7 @@ public sealed class InMemoryApprovalStore
             Revision = req.Revision,
             OriginBrowser = req.OriginBrowser,
             OriginGeneration = req.OriginGeneration,
+            RestHijackId = req.RestHijackId,
         };
 
     /// <summary>

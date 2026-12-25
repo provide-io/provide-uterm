@@ -156,16 +156,30 @@ public sealed partial class UtermServer
         }
 
         var body = await ReadJson(ctx).ConfigureAwait(false);
-        var keys = Str(body, "keys");
+        var given = Str(body, "keys");
+        if (given.Length == 0) return BridgeError(400, "keys must not be empty.");
+        if (given.Length > _deps.Hub.MaxInputChars)
+        {
+            return BridgeError(400, $"keys too long: {given.Length} > {_deps.Hub.MaxInputChars}");
+        }
+
+        var (keys, answer) = await AdmitRestInputAsync(p, workerId, hijackId, given, ctx.RequestAborted).ConfigureAwait(false);
+        if (answer is not null) return answer;
         var (ok, reason) = await _deps.Hub.Conn.SendRestInputAsync(workerId, hijackId, keys, ctx.RequestAborted)
             .ConfigureAwait(false);
-        if (!ok) return BridgeError(409, reason);
+        if (!ok)
+        {
+            return reason == "invalid_hijack"
+                ? BridgeError(404, "Invalid or expired hijack session.")
+                : BridgeError(409, "No worker connected for this session.");
+        }
+
         _deps.Hub.AppendEventData(workerId, "hijack_send", new Dictionary<string, object?>
         {
             ["hijack_id"] = hijackId,
             ["n"] = keys.Length,
         });
-        return Results.Json(new { ok = true, worker_id = workerId, hijack_id = hijackId }, JsonOpts);
+        return Results.Json(new { ok = true, worker_id = workerId, hijack_id = hijackId, sent = keys }, JsonOpts);
     }
 
     private async Task<IResult> HandleHijackStep(HttpContext ctx, string workerId, string hijackId)

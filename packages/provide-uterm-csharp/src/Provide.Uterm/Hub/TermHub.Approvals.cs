@@ -5,26 +5,19 @@
 
 namespace Provide.Uterm.Hub;
 
-/// <summary>How far <see cref="TermHub.ResolveApprovalAsync"/> got.</summary>
-/// <remarks>
-/// Go returns <c>(resolved bool, err error)</c> and its REST route reads the two
-/// together. A tri-state says the same thing once, and keeps the route from
-/// having to know that "resolved, with an error" means 409 while "resolved, no
-/// error" means 200.
-/// </remarks>
-public enum ApprovalResolution
+/// <summary>What <see cref="TermHub.ResolveApprovalAsync"/> came to.</summary>
+/// <param name="Claimed">Whether the request was still pending; if not, nothing was done.</param>
+/// <param name="Delivered">Whether the decision was carried out.</param>
+/// <param name="Detail">Why nothing was delivered.</param>
+public readonly record struct ApprovalResolution(bool Claimed, bool Delivered, string? Detail = null)
 {
-    /// <summary>Unknown id, or already approved/rejected/timed out. The route answers 400.</summary>
-    NotPending,
+    /// <summary>Unknown id, or already approved, rejected or timed out.</summary>
+    public static ApprovalResolution NotPending => default;
 
-    /// <summary>Claimed and carried out. The route answers 200.</summary>
-    Resolved,
+    public static ApprovalResolution Resolved => new(true, true);
 
-    /// <summary>
-    /// Claimed, but the submitter's capability fence had lapsed, so the held
-    /// command was never injected. The route answers 409.
-    /// </summary>
-    Refused,
+    /// <summary>Claimed, but the command never reached the worker.</summary>
+    public static ApprovalResolution Refused(string reason) => new(true, false, reason);
 }
 
 /// <summary>Why <see cref="TermHub.ParkBrowserForApprovalAsync"/> declined to park.</summary>
@@ -109,14 +102,19 @@ public sealed partial class TermHub
     }
 
     /// <summary>
-    /// Build the policy context for a browser. Port of Go
-    /// <c>StateStore.PreparePolicyContext</c>, reading the role the hub already
-    /// resolved at registration rather than re-resolving it.
+    /// Build the policy context for a browser. The roles of whoever opened it count
+    /// before the role it was given for this worker, as in the reference's
+    /// <c>StateStore.prepare_policy_context</c>.
     /// </summary>
     public PolicyContext PreparePolicyContext(string workerId, object ws, string? action)
     {
         lock (SharedLock)
         {
+            if (ws is IPolicySubject subject)
+            {
+                return PolicyContext.Of(workerId, subject.SubjectId, subject.Roles, action);
+            }
+
             var st = Registry.Get(workerId);
             return new PolicyContext
             {
@@ -127,14 +125,6 @@ public sealed partial class TermHub
             };
         }
     }
-
-    /// <summary>Run the input policy gate for one browser input frame. Port of Go <c>InterceptBrowserInput</c>.</summary>
-    public Task<PolicyDecision> InterceptBrowserInputAsync(
-        string workerId,
-        object ws,
-        string data,
-        CancellationToken cancellationToken = default) =>
-        PolicyGate.InterceptInputAsync(data, PreparePolicyContext(workerId, ws, "input"), cancellationToken);
 
     /// <summary>
     /// Capture a browser's current authorization generation, so a decision taken
@@ -272,7 +262,8 @@ public sealed partial class TermHub
                     ["ts"] = Clock.Wall(),
                 },
                 cancellationToken).ConfigureAwait(false);
-            ReleaseParkedBrowser(req.OriginBrowser, replay: false);
+            ReleaseParkedBrowser(req.OriginBrowser);
+            ReleaseRestInput(req);
         }
 
         // Re-check the opaque record identity before publishing a terminal
@@ -280,7 +271,7 @@ public sealed partial class TermHub
         if (!Approvals.SetStatusRevision(requestId, req.Revision, status)) return ApprovalResolution.Resolved;
 
         var resolvedOutcome = approve ? "approved" : "rejected";
-        await BroadcastApprovalResolvedAsync(req.WorkerId, requestId, resolvedOutcome, cancellationToken)
+        await BroadcastApprovalResolvedAsync(req.WorkerId, requestId, resolvedOutcome, null, cancellationToken)
             .ConfigureAwait(false);
         Log("info", $"approval_resolved request_id={requestId} worker_id={req.WorkerId} "
             + $"approved={approve} outcome={resolvedOutcome} resolver={resolverSubjectId ?? "unknown"}");
@@ -297,15 +288,7 @@ public sealed partial class TermHub
         string? resolverSubjectId,
         CancellationToken cancellationToken)
     {
-        var (delivered, total) = await Lease.SendApprovedBrowserInputAtGenerationAsync(
-                req.WorkerId,
-                req.OriginBrowser,
-                req.OriginGeneration,
-                req.Command,
-                replay => ReleaseParkedBrowser(req.OriginBrowser, replay),
-                cancellationToken)
-            .ConfigureAwait(false);
-
+        var (delivered, all, reason) = await DeliverApprovedAsync(req, cancellationToken).ConfigureAwait(false);
         if (delivered == 0)
         {
             if (!Approvals.SetStatusRevision(req.Id, req.Revision, ApprovalStatus.Refused))
@@ -313,28 +296,61 @@ public sealed partial class TermHub
                 return ApprovalResolution.Resolved;
             }
 
-            await BroadcastApprovalResolvedAsync(req.WorkerId, req.Id, "refused", cancellationToken)
+            await BroadcastApprovalResolvedAsync(req.WorkerId, req.Id, "refused", reason, cancellationToken)
                 .ConfigureAwait(false);
             Log("info", $"approval_resolved request_id={req.Id} worker_id={req.WorkerId} "
                 + $"approved=false outcome=refused resolver={resolverSubjectId ?? "unknown"}");
-            return ApprovalResolution.Refused;
+            return ApprovalResolution.Refused(reason);
         }
 
-        if (delivered < total)
+        if (!all)
         {
             // The command landed; only the replay did not. The approval stays
             // approved — the thing an admin decided on did run.
             Log("warning", $"approval_replay_failed request_id={req.Id} worker_id={req.WorkerId} "
-                + $"delivered={delivered} total={total}");
+                + $"delivered={delivered}");
         }
 
         return null;
+    }
+
+    /// <summary>Type an approved command where it was held: at its browser, or under its REST lease.</summary>
+    private async Task<(int Delivered, bool All, string Reason)> DeliverApprovedAsync(
+        ApprovalRequest req, CancellationToken cancellationToken)
+    {
+        if (req.RestHijackId is { } hijackId)
+        {
+            try
+            {
+                var (ok, reason) = await Lease.SendRestInputAsync(req.WorkerId, hijackId, req.Command, cancellationToken)
+                    .ConfigureAwait(false);
+                return (ok ? 1 : 0, ok, reason == "invalid_hijack" ? "invalid_owner" : reason);
+            }
+            finally
+            {
+                ReleaseRestInput(req);
+            }
+        }
+
+        // An approval seeded straight into the store, never parked, has no browser and can never own the input path.
+        var (delivered, all) = req.OriginBrowser is null
+            ? (0, false)
+            : await Lease.SendApprovedBrowserInputAtGenerationAsync(
+                    req.WorkerId, req.OriginBrowser, req.OriginGeneration, ApprovedInputAsync(req, cancellationToken), cancellationToken)
+                .ConfigureAwait(false);
+        if (delivered == 0)
+        {
+            ReleaseParkedBrowser(req.OriginBrowser);
+        }
+
+        return (delivered, all, "invalid_owner");
     }
 
     private Task BroadcastApprovalResolvedAsync(
         string workerId,
         string requestId,
         string outcome,
+        string? detail,
         CancellationToken cancellationToken) =>
         Conn.BroadcastToBrowsersAsync(
             workerId,
@@ -343,28 +359,30 @@ public sealed partial class TermHub
                 ["type"] = "approval_resolved",
                 ["outcome"] = outcome,
                 ["request_id"] = requestId,
+                ["detail"] = detail,
             },
             cancellationToken);
 
-    /// <summary>
-    /// Unpark a browser and take its hold buffer, returning the buffered
-    /// keystrokes only when they are to be replayed. Port of Go
-    /// <c>releaseParkedBrowser</c>.
-    /// </summary>
-    internal string ReleaseParkedBrowser(object? ws, bool replay)
+    /// <summary>Unpark a browser and drop what it typed meanwhile.</summary>
+    private void ReleaseParkedBrowser(object? ws)
     {
-        if (ws is null) return string.Empty;
+        if (ws is null) return;
         lock (SharedLock)
         {
             PausedBrowsers.Remove(ws);
-            HoldBuffers.Remove(ws, out var buffered);
-            return replay ? buffered ?? string.Empty : string.Empty;
+            HoldBuffers.Remove(ws);
         }
     }
 
-    /// <summary>Release whichever browser a now-expired approval was holding.</summary>
-    private void ReleaseBrowserParkedFor(string requestId) =>
-        ReleaseParkedBrowser(Approvals.Get(requestId)?.OriginBrowser, replay: false);
+    /// <summary>Let whoever waits for a now-expired approval type again.</summary>
+    private void ReleaseSubmitterOf(string requestId)
+    {
+        if (Approvals.Get(requestId) is { } request)
+        {
+            ReleaseParkedBrowser(request.OriginBrowser);
+            ReleaseRestInput(request);
+        }
+    }
 
     /// <summary>
     /// The red terminal rejection banner. Byte-identical to Go's

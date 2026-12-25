@@ -399,12 +399,11 @@ public sealed partial class UtermServer
         var outcome = await _deps.Hub
             .ResolveApprovalAsync(requestId, approve: true, reason: null, p.SubjectId, ctx.RequestAborted)
             .ConfigureAwait(false);
-        return outcome switch
-        {
-            Hub.ApprovalResolution.Refused => DetailError(409, "Approval input ownership is no longer valid"),
-            Hub.ApprovalResolution.NotPending => DetailError(400, "Approval request is not pending"),
-            _ => Results.Json(new { status = "approved" }, JsonOpts),
-        };
+        return !outcome.Claimed
+            ? DetailError(400, "Approval request is not pending")
+            : !outcome.Delivered
+                ? DetailError(409, "Approval delivery refused: " + outcome.Detail)
+                : Results.Json(new { status = "approved" }, JsonOpts);
     }
 
     /// <summary>
@@ -428,7 +427,7 @@ public sealed partial class UtermServer
                 p.SubjectId,
                 ctx.RequestAborted)
             .ConfigureAwait(false);
-        if (outcome == Hub.ApprovalResolution.NotPending)
+        if (!outcome.Claimed)
         {
             return DetailError(400, "Approval request is not pending");
         }

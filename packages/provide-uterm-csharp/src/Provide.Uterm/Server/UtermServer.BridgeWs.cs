@@ -664,7 +664,7 @@ public sealed partial class UtermServer
     }
 
     /// <summary>WebSocket adapter implementing <see cref="IWorkerWs"/>.</summary>
-    private sealed class BrowserWsConn : IAbortableBrowserWs
+    private sealed class BrowserWsConn : IAbortableBrowserWs, IPolicySubject
     {
         private readonly WebSocket _ws;
         private readonly SemaphoreSlim _sendGate = new(1, 1);
@@ -681,6 +681,10 @@ public sealed partial class UtermServer
         /// which is never a share viewer.
         /// </summary>
         public Principal Principal { get; }
+
+        public string SubjectId => Principal.SubjectId;
+
+        public IReadOnlyList<string> Roles => Principal.Roles.ToList();
 
         /// <summary>
         /// Send a close frame without waiting for the peer's: the receive loop owns

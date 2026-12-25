@@ -126,7 +126,7 @@ public class ApprovalResolveTests
         Assert.Empty(h.Worker.Inputs);
         Assert.False(h.Hub.IsBrowserParked(h.Browser));
         // The buffer is gone, not merely unsent: a later hold starts empty.
-        Assert.Equal(string.Empty, h.Hub.ReleaseParkedBrowser(h.Browser, replay: true));
+        Assert.Null(h.Hub.TakeHeldOrUnpark(h.Browser));
     }
 
     [Fact]
@@ -140,7 +140,7 @@ public class ApprovalResolveTests
 
         var outcome = await h.Hub.ResolveApprovalAsync(requestId, approve: true, null, "approver");
 
-        Assert.Equal(ApprovalResolution.Refused, outcome);
+        Assert.Equal(ApprovalResolution.Refused("invalid_owner"), outcome);
         Assert.Empty(h.Worker.Inputs);
         Assert.Equal(ApprovalStatus.Refused, h.Hub.Approvals.Get(requestId)!.Status);
         Assert.Equal("refused", Text(h.Browser.Frame("approval_resolved"), "outcome"));
@@ -160,7 +160,7 @@ public class ApprovalResolveTests
 
         var outcome = await h.Hub.ResolveApprovalAsync(requestId, approve: true, null, null);
 
-        Assert.Equal(ApprovalResolution.Refused, outcome);
+        Assert.Equal(ApprovalResolution.Refused("invalid_owner"), outcome);
         Assert.Empty(h.Worker.Inputs);
     }
 
@@ -182,7 +182,7 @@ public class ApprovalResolveTests
 
         var outcome = await h.Hub.ResolveApprovalAsync("orphan", approve: true, null, null);
 
-        Assert.Equal(ApprovalResolution.Refused, outcome);
+        Assert.Equal(ApprovalResolution.Refused("invalid_owner"), outcome);
         Assert.Empty(h.Worker.Inputs);
         Assert.Equal(ApprovalStatus.Refused, h.Hub.Approvals.Get("orphan")!.Status);
     }

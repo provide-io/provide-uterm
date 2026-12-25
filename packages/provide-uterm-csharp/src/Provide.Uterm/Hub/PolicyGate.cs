@@ -43,6 +43,26 @@ public sealed class PolicyContext
 
     public IReadOnlyDictionary<string, object?> Metadata { get; init; } =
         new Dictionary<string, object?>();
+
+    /// <summary>
+    /// The context of a principal: the highest of its roles, and of the rest of it
+    /// only what a policy needs, so no scope or claim leaks to the policy engine.
+    /// </summary>
+    public static PolicyContext Of(string workerId, string subjectId, IReadOnlyList<string> roles, string? action) => new()
+    {
+        WorkerId = workerId,
+        ClientId = subjectId,
+        Role = roles.Contains("admin") ? "admin" : roles.Contains("operator") ? "operator" : "viewer",
+        Action = action,
+        Metadata = new Dictionary<string, object?>
+        {
+            ["principal"] = new Dictionary<string, object?>
+            {
+                ["subject_id"] = subjectId,
+                ["roles"] = roles.Order(StringComparer.Ordinal).ToList(),
+            },
+        },
+    };
 }
 
 /// <summary>

@@ -260,6 +260,7 @@ public sealed partial class ConnectionManager
 
     private void RollbackBrowserQuota(object ws)
     {
+        _hub.ForgetBrowserInput(ws);
         if (!_hub.BrowserPrincipals.Remove(ws, out var subjectId)) return;
         var remaining = _hub.PrincipalBrowserCounts.GetValueOrDefault(subjectId) - 1;
         if (remaining <= 0) _hub.PrincipalBrowserCounts.Remove(subjectId);
