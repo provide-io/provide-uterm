@@ -119,6 +119,69 @@ func TestFanoutReleaseCorpus(t *testing.T) {
 	}
 }
 
+type noWorker struct{}
+
+func (noWorker) SendText(context.Context, string) error { return nil }
+
+// TestFanoutHoldCorpus: a held command is announced in the events of the sessions
+// it would be typed in (security_identity § fanout_hold), which is where somebody
+// who decides about them reads.
+func TestFanoutHoldCorpus(t *testing.T) {
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/security_identity_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		Hold struct {
+			Principal  string                      `json:"principal"`
+			GroupID    string                      `json:"group_id"`
+			Command    string                      `json:"command"`
+			Unreadable []string                    `json:"unreadable"`
+			Events     map[string][]map[string]any `json:"events"`
+		} `json:"fanout_hold"`
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil || len(corpus.Hold.Events) == 0 {
+		t.Fatalf("%d sessions, %v", len(corpus.Hold.Events), err)
+	}
+	row := corpus.Hold
+	g := newGoverned(t)
+	termHub := hub.NewTermHub(hub.TermHubConfig{Clock: g.clock})
+	g.Controller.hub = termHub
+	members := make([]string, 0, len(row.Events))
+	for workerID := range row.Events {
+		members = append(members, workerID)
+		if _, err := termHub.RegisterWorker(context.Background(), workerID, noWorker{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	group := newGroup(t, members, func(group *Group) { group.GroupID = row.GroupID })
+	if _, err := g.CreateGroup(group, row.Principal); err != nil {
+		t.Fatal(err)
+	}
+	g.authorizer.denied = map[string]bool{}
+	for _, workerID := range row.Unreadable {
+		g.authorizer.denied[workerID] = true
+	}
+	held := mustSend(t, g.Controller, row.GroupID, row.Command, row.Principal, 1, 200)
+	for workerID, want := range row.Events {
+		got := []map[string]any{}
+		for _, event := range termHub.GetRecentEvents(context.Background(), workerID, 10) {
+			if event["type"] != "terminal.fanout.hold" {
+				continue
+			}
+			data, _ := event["data"].(map[string]any)
+			if data["request_id"] != held.ApprovalID {
+				t.Errorf("%s: the event names the request %v, not %s", workerID, data["request_id"], held.ApprovalID)
+			}
+			delete(data, "request_id")
+			got = append(got, map[string]any{"type": event["type"], "data": data})
+		}
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("%s:\n got %v\nwant %v", workerID, got, want)
+		}
+	}
+}
+
 func TestPolicyIsToldWhoSendsWhat(t *testing.T) {
 	g := newGoverned(t, "w1")
 	held := g.send(t)
