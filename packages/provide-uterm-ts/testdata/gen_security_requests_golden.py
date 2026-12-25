@@ -10,6 +10,8 @@
 * ``quick_connect``: ``POST /api/connect`` for each payload. ``connector_config``
   is what the connector is given, which is the payload's own credential and not
   a placeholder. ``shown`` is the same config wherever the server prints it.
+* ``shown_urls``: how a configured URL, a webhook's for one, appears in a log, an
+  error or a listing. One that cannot be read appears as ``***`` alone.
 * ``unusable``: requests an admin sends that no handler can use, against a
   server holding one stopped session, ``s1``. Each is answered with ``status``
   and ``detail`` and changes nothing: ``sessions`` is what exists afterwards.
@@ -331,6 +333,30 @@ def _connect_case(client: Any, name: str, payload: dict[str, Any]) -> dict[str, 
     }
 
 
+CREDENTIAL = "hunter2"  # pragma: allowlist secret
+# It stands for a credential in each place one may be. None of it is shown.
+SHOWN_URLS = [
+    "https://example.com/hook",
+    "https://example.com:8443/hook",
+    "https://@example.com/hook",
+    f"https://user:{CREDENTIAL}@example.com/hook",
+    f"https://{CREDENTIAL}@example.com:8443/hook",
+    f"https://user@{CREDENTIAL}@example.com/hook",
+    f"https://example.com/hook?key={CREDENTIAL}",
+    f"https://example.com/hook#{CREDENTIAL}",
+    f"wss://user:{CREDENTIAL}@[::1]:9/s?key={CREDENTIAL}#{CREDENTIAL}",
+    f"https://user:{CREDENTIAL}/2@example.com/hook",
+    f"https://user:{CREDENTIAL}@example.com:99999/hook",
+    f"https://user:{CREDENTIAL}@[::1/hook",
+]
+
+
+def _shown_url_case(url: str) -> dict[str, str]:
+    from provide.uterm.server.connector_secrets import display_url
+
+    return {"url": url, "shown": display_url(url)}
+
+
 def _corpus(home: str) -> dict[str, Any]:
     from starlette.testclient import TestClient
 
@@ -357,6 +383,7 @@ def _corpus(home: str) -> dict[str, Any]:
             "unusable": [_unusable_case(client, group, *case) for case in UNUSABLE],
             "tunnel_ttl": [_tunnel_case(client, *case) for case in TUNNEL_TTLS],
             "quick_connect": [_connect_case(client, *case) for case in QUICK_CONNECTS],
+            "shown_urls": [_shown_url_case(url) for url in SHOWN_URLS],
         }
 
 

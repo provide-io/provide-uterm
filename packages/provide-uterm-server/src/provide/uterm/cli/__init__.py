@@ -44,6 +44,8 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
+from provide.uterm.server.connector_secrets import display_url
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -221,7 +223,7 @@ async def _run_listen(
         )
         srv = await gw.start(bind, telnet_port)
         servers.append(srv)
-        print(f"uterm listen  telnet://{bind}:{telnet_port}  ->  {ws_url}")
+        print(f"uterm listen  telnet://{bind}:{telnet_port}  ->  {display_url(ws_url)}")
 
     if ssh_port:
         try:
@@ -243,7 +245,7 @@ async def _run_listen(
             if authorized_keys:
                 mode = "required" if require_resolver else "optional"
                 suffix = f"   [pubkey: {authorized_keys} ({mode})]"
-            print(f"uterm listen  ssh://{bind}:{ssh_port}     ->  {ws_url}{suffix}")
+            print(f"uterm listen  ssh://{bind}:{ssh_port}     ->  {display_url(ws_url)}{suffix}")
         except ImportError as exc:
             print(f"warning: SSH gateway disabled — {exc}", file=sys.stderr)
 

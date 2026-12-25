@@ -200,6 +200,11 @@ INVALID: list[tuple[str, dict[str, str]]] = [
             "JWT_PUBLIC_KEY_PEM": "-----BEGIN PUBLIC KEY-----\nabc\n-----END PUBLIC KEY-----",
         },
     ),
+    ("HMAC combined with an ssh key", {**BASE_ENV, "JWT_ALGORITHMS": "HS256", "JWT_PUBLIC_KEY_PEM": "ssh-rsa AAAA"}),
+    (
+        "HMAC combined with an ssh key after whitespace",
+        {**BASE_ENV, "JWT_ALGORITHMS": "HS256", "JWT_PUBLIC_KEY_PEM": "\n ssh-ed25519 AAAA"},
+    ),
     # Numeric settings are parsed with int()/float(), which raise rather than
     # coerce. A Worker that started with a silently-zeroed limit would have
     # the protection disabled and no sign of it.

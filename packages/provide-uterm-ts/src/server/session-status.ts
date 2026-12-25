@@ -154,6 +154,14 @@ export function sessionRuntimeStatus(
   };
 }
 
+/** When an entry says it was made, which TOML can write as a time and not as text. */
+function createdAtOf(value: unknown): string | undefined {
+  if (value instanceof Date) {
+    return value.toISOString();
+  }
+  return value === undefined ? undefined : String(value);
+}
+
 /**
  * Fill a configured `[[sessions]]` entry out into a definition.
  *
@@ -176,7 +184,7 @@ export function sessionDefinitionFrom(entry: Readonly<Record<string, unknown>>, 
     auto_start: (entry.auto_start as boolean) ?? true,
     tags: (entry.tags as string[]) ?? [],
     recording_enabled: (entry.recording_enabled as boolean | null) ?? null,
-    created_at: entry.created_at === undefined ? createdAt : String(entry.created_at),
+    created_at: createdAtOf(entry.created_at) ?? createdAt,
     owner: (entry.owner as string | null) ?? null,
     visibility: (entry.visibility as Visibility) ?? "public",
   };

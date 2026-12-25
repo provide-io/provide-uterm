@@ -8,7 +8,7 @@ use std::fs::File;
 use std::io::Read as _;
 use std::path::Path;
 
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use crate::pycompat::{dumps, str_value, truthy, DumpsOptions};
 use crate::serverconfig::{UiConfig, UtermServerConfig};
@@ -19,6 +19,10 @@ const MAX_MANIFEST_BYTES: u64 = 8 * 1024 * 1024;
 const REACT_ENTRY: &str = "src/main.tsx";
 /// The entry of the plain page's script.
 const HIJACK_ENTRY: &str = "src/hijack.ts";
+/// Where the manifest of the plain scripts is: the one without a leading dot
+/// survives packaging.
+pub(super) const PLAIN_MANIFESTS: [&str; 2] =
+    [".vite/vanilla-manifest.json", "vanilla-manifest.json"];
 const NOSCRIPT: &str = "<noscript><div class='page'><div class='card'>\
                         This application requires JavaScript.</div></div></noscript>";
 
@@ -40,7 +44,7 @@ pub(super) fn escape(text: &str) -> String {
 
 /// The first of `names` below `dir` that is there, as JSON. One that cannot be
 /// read is as good as none: the page falls back to the plain scripts.
-fn manifest(dir: &Path, names: &[&str]) -> Option<Value> {
+pub(super) fn manifest(dir: &Path, names: &[&str]) -> Option<Value> {
     let path = names
         .iter()
         .map(|name| dir.join(name))
@@ -60,31 +64,37 @@ fn manifest(dir: &Path, names: &[&str]) -> Option<Value> {
         .ok()
 }
 
-/// The tags that load the React application, or nothing without one.
-fn react_tags(manifest: Option<&Value>, assets: &str) -> String {
-    let entry = manifest.and_then(|manifest| manifest.get(REACT_ENTRY)?.as_object());
-    let Some(entry) = entry else {
-        return String::new();
-    };
+/// The tags that load the styles of an entry of a manifest.
+pub(super) fn style_tags(entry: &Map<String, Value>, assets: &str) -> String {
     let mut tags = String::new();
     let styles = entry.get("css").and_then(Value::as_array);
     for style in styles.map_or(&[][..], Vec::as_slice) {
         let style = escape(&str_value(style));
         tags.extend(["<link rel='stylesheet' href='", assets, "/", &style, "'>"]);
     }
+    tags
+}
+
+/// The tags that load the React application, or nothing without one.
+fn react_tags(manifest: Option<&Value>, assets: &str) -> String {
+    let entry = manifest.and_then(|manifest| manifest.get(REACT_ENTRY)?.as_object());
+    let Some(entry) = entry else {
+        return String::new();
+    };
+    let mut tags = style_tags(entry, assets);
     if let Some(script) = entry.get("file").filter(|file| truthy(file)) {
         tags += &script_tag(assets, &str_value(script));
     }
     tags
 }
 
-fn script_tag(assets: &str, name: &str) -> String {
+pub(super) fn script_tag(assets: &str, name: &str) -> String {
     let name = escape(name);
     format!("<script type='module' src='{assets}/{name}'></script>")
 }
 
 /// What the pages load from elsewhere: xterm.js, its add-on and the font.
-fn cdn_tags(ui: &UiConfig) -> String {
+pub(super) fn cdn_tags(ui: &UiConfig) -> String {
     let script = |base: &str, file: &str, integrity: &str| {
         if base.is_empty() {
             return String::new();
@@ -144,11 +154,10 @@ impl Ui {
     pub(super) fn load(config: &UtermServerConfig, frontend: Option<&Path>) -> Self {
         // The one without a leading dot survives packaging.
         let react = ["vite-manifest.json", ".vite/manifest.json"];
-        let plain = [".vite/vanilla-manifest.json", "vanilla-manifest.json"];
         let read = |names: &[&str]| frontend.and_then(|dir| manifest(dir, names));
         let assets = escape(&config.ui.assets_path);
         let react_tags = react_tags(read(&react).as_ref(), &assets);
-        let plain = read(&plain);
+        let plain = read(&PLAIN_MANIFESTS);
         let hijack =
             plain.and_then(|manifest| Some(str_value(manifest.get(HIJACK_ENTRY)?.get("file")?)));
         let hijack = hijack.unwrap_or_else(|| "hijack.js".to_owned());

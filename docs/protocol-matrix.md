@@ -17,7 +17,7 @@ the scope/de-scope source of truth for multi-language security parity.
 served backend and not yet a third backend column for this matrix. The served
 server backends are Python (FastAPI), Go, C#, Rust, and Cloudflare. Completed
 protocol, policy, hub, connector, gateway, authentication, and configuration
-libraries are tested as libraries; only these four shared HTTP capabilities
+libraries are tested as libraries; only these seven shared HTTP capabilities
 are currently integrated into its running Node server:
 
 | Capability | TypeScript route |
@@ -26,12 +26,18 @@ are currently integrated into its running Node server:
 | `sessions.get` | `GET /api/sessions/{session_id}` |
 | `sessions.snapshot` | `GET /api/sessions/{session_id}/snapshot` |
 | `sessions.set_mode` | `POST /api/sessions/{session_id}/mode` |
+| `sessions.recording` | `GET /api/sessions/{session_id}/recording` |
+| `sessions.recording_entries` | `GET /api/sessions/{session_id}/recording/entries` |
+| `sessions.recording_download` | `GET /api/sessions/{session_id}/recording/download` |
 
-The Node server also exposes health/liveness/readiness probes and REST hijack
-lease actions, but it does not yet serve browser or worker WebSockets, the
-complete session lifecycle, the hijack events poll, or every shared HTTP
-route. Consequently it must not be read as supporting the FastAPI or
-Cloudflare columns below.
+The Node server also exposes health/liveness/readiness probes, REST hijack
+lease actions, viewer revocation, and the routes that list and decide held
+commands (`/api/approvals`), but it does not yet serve browser or worker
+WebSockets, the complete session lifecycle, the hijack events poll, or every
+shared HTTP route. Consequently it must not be read as supporting the FastAPI
+or Cloudflare columns below. It refuses to start with a setting whose
+protection it does not implement; the
+[package README](../packages/provide-uterm-ts/README.md#settings) lists them.
 
 Before TypeScript joins the Python/Go/C# multi-backend Playwright matrix, it
 must serve authenticated `/ws/worker/{worker_id}/term` and

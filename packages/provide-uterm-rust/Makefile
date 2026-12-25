@@ -15,7 +15,8 @@ FUZZ_SECONDS ?= 20
 GATE_ARGS ?=
 
 .PHONY: fmt fmt-check lint test doc cover deny audit machete fuzz-smoke \
-        mutation-gate build-binaries build-live-driver package-check quality-gate
+        mutation-gate build-binaries build-live-driver build-server \
+        package-check quality-gate
 
 fmt:
 	$(CARGO) fmt
@@ -68,6 +69,11 @@ build-binaries:
 # (conformance/live/harness/registry.py).
 build-live-driver:
 	$(CARGO) build --release --locked --bin uterm-live-driver
+
+# Just the `uterm` command, where the browser suites look for the server
+# (packages/provide-uterm/tests/playwright/backend_server.py).
+build-server:
+	$(CARGO) build --release --locked --bin uterm
 
 # Package the crate and build it from the packaged sources, as a publish would,
 # without uploading anything.

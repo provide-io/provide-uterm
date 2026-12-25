@@ -107,6 +107,15 @@ _MAX_WEBHOOK_PATTERN_LEN = 256
 _WEBHOOK_TIMEOUT_S = 10.0
 
 
+def _shown_url(url: str) -> str:
+    """*url* as logs and listings may show it: without the credentials in it."""
+    # Imported here: deployment validates this module before the vendored
+    # packages can be imported.
+    from provide.uterm.server.connector_secrets import display_url
+
+    return display_url(url)
+
+
 async def _deliver_webhook(
     url: str,
     payload: dict[str, Any],
@@ -137,9 +146,10 @@ async def _deliver_webhook(
             timeout=_WEBHOOK_TIMEOUT_S,
         )
     except TimeoutError:
-        logger.warning("webhook_delivery_timeout url=%s after=%ss", url, _WEBHOOK_TIMEOUT_S)
+        logger.warning("webhook_delivery_timeout url=%s after=%ss", _shown_url(url), _WEBHOOK_TIMEOUT_S)
     except Exception as exc:
-        logger.warning("webhook_delivery_error url=%s error=%s", url, exc)
+        # Only its kind: what fetch says may quote the URL.
+        logger.warning("webhook_delivery_error url=%s error=%s", _shown_url(url), type(exc).__name__)
 
 
 async def fire_webhooks(
@@ -244,7 +254,7 @@ async def route_webhooks(
             {
                 "webhook_id": wh_id,
                 "session_id": session_id,
-                "url": hook_url,
+                "url": _shown_url(hook_url),
                 "event_types": event_types,
                 "pattern": payload.get("pattern"),
             }
@@ -259,7 +269,7 @@ async def route_webhooks(
                     {
                         "webhook_id": wh["webhook_id"],
                         "session_id": wh["session_id"],
-                        "url": wh["url"],
+                        "url": _shown_url(wh["url"]),
                         "event_types": wh["event_types"],
                         "pattern": wh["pattern"],
                     }
