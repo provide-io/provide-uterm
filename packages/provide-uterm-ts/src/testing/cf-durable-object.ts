@@ -12,7 +12,7 @@
  */
 
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import type { DurableObjectContext, RuntimeSocket, SessionRegistryKV } from "../cloudflare/index.ts";
+import type { DurableObjectContext, KeyPage, RuntimeSocket, SessionRegistryKV } from "../cloudflare/index.ts";
 import { ControlFrameDecoder } from "../control-channel/index.ts";
 
 /** The server's end of a socket, and what became of it. */
@@ -150,7 +150,7 @@ export class FakeRegistry implements SessionRegistryKV {
     this.entries.delete(key);
   }
 
-  async list({ prefix }: { prefix: string }): Promise<unknown> {
+  async list({ prefix }: { prefix: string }): Promise<KeyPage> {
     this.#check();
     const names = [...this.entries.keys()].filter((name) => name.startsWith(prefix));
     return { keys: names.map((name) => ({ name })), list_complete: true };

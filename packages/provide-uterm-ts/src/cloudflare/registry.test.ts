@@ -7,10 +7,11 @@ import { describe, expect, it } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
 import {
   deleteKvSession,
-  getKvSession,
+  type KeyPage,
   KV_REFRESH_S,
   listKeys,
   listKvSessions,
+  readKvSession,
   type SessionRegistryKV,
   type UpdateKvSessionOptions,
   updateKvSession,
@@ -52,16 +53,16 @@ class FakeKV implements SessionRegistryKV {
   readonly data: Map<string, string>;
   readonly calls: string[] = [];
   readonly fail: "get" | "put" | "delete" | "list" | undefined;
-  #listing: ((prefix: string) => unknown) | undefined;
+  #listing: string[] | undefined;
 
   constructor(initial: Record<string, string> = {}, fail?: "get" | "put" | "delete" | "list") {
     this.data = new Map(Object.entries(initial));
     this.fail = fail;
   }
 
-  /** Answer listings with something other than the usual shape. */
-  withListing(listing: (prefix: string) => unknown): this {
-    this.#listing = listing;
+  /** Answer listings with these keys, whether they are there or not. */
+  withListing(...keys: string[]): this {
+    this.#listing = keys;
     return this;
   }
 
@@ -89,20 +90,13 @@ class FakeKV implements SessionRegistryKV {
     this.data.delete(key);
   }
 
-  async list(options: { prefix: string }): Promise<unknown> {
+  async list(options: { prefix: string }): Promise<KeyPage> {
     this.calls.push(`list:${options.prefix}`);
     if (this.fail === "list") {
       throw new Error("kv unreachable");
     }
-    if (this.#listing !== undefined) {
-      return this.#listing(options.prefix);
-    }
-    return {
-      keys: [...this.data.keys()]
-        .filter((key) => key.startsWith(options.prefix))
-        .sort()
-        .map((key) => ({ name: key })),
-    };
+    const there = [...this.data.keys()].filter((key) => key.startsWith(options.prefix)).sort();
+    return { keys: (this.#listing ?? there).map((name) => ({ name })) };
   }
 
   /** What is stored for one session, parsed. */
@@ -267,27 +261,32 @@ describe("when the store misbehaves", () => {
     expect(Object.hasOwn(golden.degradation.corrupt_entry_is_replaced, "share_token_hash")).toBe(false);
   });
 
-  it("returns nothing when a read fails", async () => {
-    const kv = new FakeKV({ "session:w1": "{}" }, "get");
-    expect(await getKvSession({ SESSION_REGISTRY: kv }, "w1")).toBeUndefined();
-    expect(golden.reads.get_failure).toBeNull();
+  it("tells an entry that is none from one that is not there, and both from a failure", async () => {
+    for (const nonsense of ["{not json", "7", "null", '["a list"]']) {
+      await expect(readKvSession(new FakeKV({ "session:w1": nonsense }), "w1")).rejects.toThrow(SyntaxError);
+    }
+    await expect(readKvSession(new FakeKV({ "session:w1": "[]" }), "w1")).rejects.toThrow("no session's entry");
+    expect(await readKvSession(new FakeKV({ "session:w1": "" }), "w1")).toBeUndefined();
+    const failing = new FakeKV({ "session:w1": "{}" }, "get");
+    await expect(readKvSession(failing, "w1")).rejects.toThrow("kv unreachable");
+    expect(await listKvSessions({ SESSION_REGISTRY: failing })).toStrictEqual([]);
   });
 
   it("reads a listing to its end, and goes nowhere twice", async () => {
     const asked: Array<string | undefined> = [];
-    const pages: Record<string, unknown> = {
+    const pages: Record<string, KeyPage> = {
       "": { keys: [{ name: "session:a" }], list_complete: false, cursor: "2" },
       "2": { keys: [{ name: "session:b" }], list_complete: false, cursor: "3" },
       "3": { keys: [{ name: "session:c" }], list_complete: true, cursor: "4" },
     };
     const kv = new FakeKV();
-    kv.list = async ({ cursor }: { prefix: string; cursor?: string }) => {
+    kv.list = async ({ cursor }: { prefix: string; cursor?: string | undefined }) => {
       asked.push(cursor);
-      return pages[cursor ?? ""];
+      return pages[cursor ?? ""] as KeyPage;
     };
     expect(await listKeys(kv, "session:")).toStrictEqual(["session:a", "session:b", "session:c"]);
     expect(asked).toStrictEqual([undefined, "2", "3"]);
-    for (const cursor of ["3", "", 7, undefined]) {
+    for (const cursor of ["3", "", undefined]) {
       asked.length = 0;
       pages["3"] = { keys: [], list_complete: false, cursor };
       expect(await listKeys(kv, "session:")).toStrictEqual(["session:a", "session:b"]);
@@ -318,12 +317,12 @@ describe("reading sessions back", () => {
   it("returns one entry as it is stored", async () => {
     // Unredacted: a Durable Object reads its own entry to bootstrap a tunnel,
     // and needs the credential material the list must not hand out.
-    expect(await getKvSession({ SESSION_REGISTRY: populated() }, "w1")).toStrictEqual(golden.reads.one);
+    expect(await readKvSession(populated(), "w1")).toStrictEqual(golden.reads.one);
     expect(golden.reads.one.share_token_hash).toBe("sha256:abc");
   });
 
   it("returns nothing for a session that is not there", async () => {
-    expect(await getKvSession({ SESSION_REGISTRY: populated() }, "nobody")).toBeUndefined();
+    expect(await readKvSession(populated(), "nobody")).toBeUndefined();
   });
 
   it("lists every session, and only sessions", async () => {
@@ -372,49 +371,33 @@ describe("reading sessions back", () => {
   it("removes an entry when asked", async () => {
     const kv = populated();
     await deleteKvSession({ SESSION_REGISTRY: kv }, "w1");
-    expect(await getKvSession({ SESSION_REGISTRY: kv }, "w1")).toBeUndefined();
+    expect(await readKvSession(kv, "w1")).toBeUndefined();
   });
 });
 
-describe("a listing that arrives in another shape", () => {
-  it("reads keys given as objects", async () => {
-    const kv = new FakeKV({ "session:w1": JSON.stringify(golden.existing) }).withListing(() => ({
-      // A key that is not an object at all, alongside ones that are: the
-      // listing is somebody else's data and may hold anything.
-      keys: [{ name: "session:w1" }, { name: "" }, { nothing: "here" }, "session:w1", 7, null],
-    }));
+describe("a listing", () => {
+  it("names the entries that are read", async () => {
+    const kv = new FakeKV({ "session:w1": JSON.stringify(golden.existing) }).withListing("session:w1");
     expect(await listKvSessions({ SESSION_REGISTRY: kv })).toStrictEqual(golden.list_shapes.keys_as_objects);
-  });
-
-  it("reads a listing that is a plain object", async () => {
-    // A deliberate divergence, and a hardening. The reference reads
-    // `result.keys` whenever the attribute exists — and every dict has one, as
-    // a method — so a shim returning a plain mapping iterates a bound method
-    // and raises out of the listing entirely. Here both shapes are read.
-    expect(golden.list_shapes.python_rejects_a_dict_listing).toContain("not iterable");
-    const kv = new FakeKV({ "session:w1": JSON.stringify(golden.existing) }).withListing(() => ({
-      keys: [{ name: "session:w1" }],
-    }));
-    expect(await listKvSessions({ SESSION_REGISTRY: kv })).toHaveLength(1);
   });
 
   it("steps over a key the listing named but the store has lost", async () => {
     // The two are eventually consistent, so a listing can name an entry that
     // has since been deleted. That is a gap in the listing, not an error.
-    const kv = new FakeKV({ "session:w1": JSON.stringify(golden.existing) }).withListing(() => ({
-      keys: [{ name: "session:w1" }, { name: "session:gone" }],
-    }));
+    const kv = new FakeKV({ "session:w1": JSON.stringify(golden.existing) }).withListing("session:w1", "session:gone");
     expect(await listKvSessions({ SESSION_REGISTRY: kv })).toHaveLength(1);
   });
 
-  it("copes with a listing that has no keys at all", async () => {
-    const kv = new FakeKV({}).withListing(() => ({}));
-    expect(await listKvSessions({ SESSION_REGISTRY: kv })).toStrictEqual([]);
-  });
-
-  it("copes with a listing that is not an object", async () => {
-    const kv = new FakeKV({}).withListing(() => "nonsense");
-    expect(await listKvSessions({ SESSION_REGISTRY: kv })).toStrictEqual([]);
+  it("shows no credential of any kind, and everything else", async () => {
+    const secrets = [
+      ...["share_invite_token", "control_invite_token", "share_token", "control_token", "worker_token"],
+      ...["worker_token_hash", "share_token_hash", "control_token_hash", "share_invite_hash", "control_invite_hash"],
+    ];
+    const entry = Object.fromEntries([...secrets, "expires_at"].map((name) => [name, "x"]));
+    const kv = kvWith(entry);
+    expect(await listKvSessions({ SESSION_REGISTRY: kv })).toStrictEqual([
+      { owner: null, visibility: "private", expires_at: "x" },
+    ]);
   });
 });
 
@@ -424,7 +407,8 @@ describe("a Worker with no registry configured", () => {
     // on every status write.
     await expect(updateKvSession({}, "w1", { connected: true })).resolves.toBeUndefined();
     await expect(deleteKvSession({}, "w1")).resolves.toBeUndefined();
-    expect(await getKvSession({}, "w1")).toBeUndefined();
+    expect(await readKvSession(undefined, "w1")).toBeUndefined();
+    expect(await listKeys(undefined, "session:")).toStrictEqual([]);
     expect(await listKvSessions({})).toStrictEqual([]);
     expect(golden.no_binding.get).toBeNull();
     expect(golden.no_binding.list).toStrictEqual([]);
