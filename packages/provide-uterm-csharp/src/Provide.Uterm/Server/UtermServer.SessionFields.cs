@@ -116,23 +116,28 @@ public sealed partial class UtermServer
         var changes = new List<Action<SessionDefinition>>();
         if (FirstProblem(sessionId, body, changes) is { } problem) return DetailError(422, problem);
 
-        string? owner = null, newOwner = null;
-        SessionStatus? Change() => _deps.Registry.PatchSession(sessionId, def =>
-        {
-            owner = def.Owner;
-            changes.ForEach(change => change(def));
-            newOwner = def.Owner;
-        });
         var st = body.TryGetValue("input_mode", out var mode)
             ? await ChangeModeAsync(sessionId, mode.GetString()!, Change, ctx.RequestAborted).ConfigureAwait(false)
             : Change();
-        // At once, for whatever fails after this does not bring the old owner back.
-        if (newOwner != owner)
-        {
-            Audit(ctx, "session.owner_change", p!, sessionId, new() { ["from"] = owner, ["to"] = newOwner });
-        }
-
         return StatusOrNotFound(sessionId, st);
+
+        SessionStatus? Change()
+        {
+            string? owner = null, newOwner = null;
+            var changed = _deps.Registry.PatchSession(sessionId, def =>
+            {
+                owner = def.Owner;
+                changes.ForEach(change => change(def));
+                newOwner = def.Owner;
+            });
+            // At once, for whatever fails after this does not bring the old owner back.
+            if (newOwner != owner)
+            {
+                Audit(ctx, "session.owner_change", p!, sessionId, new() { ["from"] = owner, ["to"] = newOwner });
+            }
+
+            return changed;
+        }
     }
 
     /// <summary>
