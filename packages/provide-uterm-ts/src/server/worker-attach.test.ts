@@ -22,7 +22,7 @@ import { InMemoryRecordingStore, type RecordingEvent } from "../recording/index.
 import { SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
 import { SessionHub } from "./session-hub.ts";
 import { recordingSettingsFrom, SessionRecording } from "./session-recording.ts";
-import { attachConnector, POLL_ERROR_BACKOFF_MS, POLL_IDLE_MS, workerSnapshotFrame } from "./worker-attach.ts";
+import { attachConnector, POLL_ERROR_BACKOFF_MS, POLL_IDLE_MS } from "./worker-attach.ts";
 
 /** The socket the hub is holding for a worker, for a test that writes to it. */
 function socketOf(hub: SessionHub, workerId: string) {
@@ -44,6 +44,11 @@ class RecordingBrowser {
         this.sent.push(chunk.control);
       }
     }
+  }
+
+  /** The screens it was shown, leaving out what it was told of the worker. */
+  screens(): Record<string, unknown>[] {
+    return this.sent.filter((frame) => frame.type === "snapshot");
   }
 }
 
@@ -129,80 +134,6 @@ class FixedSnapshotConnector extends RecordingConnector {
   }
 }
 
-describe("building the frame a worker's snapshot becomes", () => {
-  it("fills in every field a connector left out, as the reference's builder does", () => {
-    // `raw_tail` is the tell: no connector sets it, and it is on the wire for
-    // every snapshot because the frame is built here rather than there.
-    expect(workerSnapshotFrame({}, 42)).toEqual({
-      type: "snapshot",
-      screen: "",
-      cursor: { x: 0, y: 0 },
-      cols: 80,
-      rows: 25,
-      screen_hash: "",
-      cursor_at_end: true,
-      has_trailing_space: false,
-      prompt_detected: null,
-      raw_tail: null,
-      // Null, not 0: a connector that reports no ingest counters is saying
-      // "this build cannot tell you", which must stay distinguishable from a
-      // worker reporting a genuine zero bytes read.
-      chunks_read: null,
-      bytes_read: null,
-      ts: 42,
-    });
-  });
-
-  it.each([["3"], [1.5], [true]])("drops a count that is not an integer, %j, rather than guessing", (value) => {
-    expect(workerSnapshotFrame({ chunks_read: value, bytes_read: value }, 0)).toMatchObject({
-      chunks_read: null,
-      bytes_read: null,
-    });
-  });
-
-  it("refuses a size that would render as nothing, rather than passing it on", () => {
-    const frame = workerSnapshotFrame({ cols: 0, rows: "many", ts: "soon" }, 7);
-    expect(frame).toMatchObject({ cols: 80, rows: 25, ts: 7 });
-  });
-
-  it("keeps what a connector did set", () => {
-    const frame = workerSnapshotFrame(
-      {
-        screen: "hi",
-        cursor: { x: 2, y: 3 },
-        cols: 100,
-        rows: 40,
-        screen_hash: "abc",
-        cursor_at_end: false,
-        has_trailing_space: true,
-        prompt_detected: { prompt_id: "p" },
-        raw_tail: "t",
-        chunks_read: 3,
-        bytes_read: 4096,
-        ts: 9,
-      },
-      0,
-    );
-    expect(frame).toEqual({
-      type: "snapshot",
-      screen: "hi",
-      cursor: { x: 2, y: 3 },
-      cols: 100,
-      rows: 40,
-      screen_hash: "abc",
-      cursor_at_end: false,
-      has_trailing_space: true,
-      prompt_detected: { prompt_id: "p" },
-      raw_tail: "t",
-      // Forwarded from the worker, not recomputed here: only the worker's own
-      // reader loop can count what it ingested before any emulator work.
-      chunks_read: 3,
-      bytes_read: 4096,
-      ts: 9,
-    });
-  });
-});
-
 describe("attaching", () => {
   it("gives the hub a worker to lease, in the mode the session was configured in", async () => {
     const hub = new SessionHub();
@@ -280,8 +211,7 @@ describe("attaching", () => {
     expect(state?.events.toArray()).toEqual([
       expect.objectContaining({ seq: 1, data: expect.objectContaining({ screen: "seed", event_seq: 1 }) }),
     ]);
-    expect(browser.sent).toHaveLength(1);
-    expect(browser.sent[0]).toMatchObject({ screen: "seed", event_seq: 1 });
+    expect(browser.screens()).toEqual([expect.objectContaining({ screen: "seed", event_seq: 1 })]);
   });
 
   it("fences a replaced worker paused after snapshot commit but before broadcast", async () => {
@@ -323,7 +253,7 @@ describe("attaching", () => {
       expect.objectContaining({ seq: 1, data: expect.objectContaining({ screen: "worker-a", event_seq: 1 }) }),
       expect.objectContaining({ seq: 2, data: expect.objectContaining({ screen: "worker-b", event_seq: 2 }) }),
     ]);
-    expect(browser.sent).toEqual([expect.objectContaining({ screen: "worker-b", event_seq: 2 })]);
+    expect(browser.screens()).toEqual([expect.objectContaining({ screen: "worker-b", event_seq: 2 })]);
   });
 
   it("broadcasts a paused snapshot after an unrelated event advances the ring", async () => {
@@ -338,8 +268,10 @@ describe("attaching", () => {
     });
     const originalBroadcast = hub.router.broadcast.bind(hub.router);
     hub.router.broadcast = async (workerId, message, expectedWorker, expectedEventSeq) => {
-      markEntered();
-      await resume;
+      if (message.type === "snapshot") {
+        markEntered();
+        await resume;
+      }
       await originalBroadcast(workerId, message, expectedWorker, expectedEventSeq);
     };
 
@@ -357,7 +289,7 @@ describe("attaching", () => {
     expect(unrelated.seq).toBe(2);
     expect(state?.eventSeq).toBe(2);
     expect(state?.lastSnapshot).toMatchObject({ screen: "current", event_seq: 1 });
-    expect(browser.sent).toEqual([expect.objectContaining({ screen: "current", event_seq: 1 })]);
+    expect(browser.screens()).toEqual([expect.objectContaining({ screen: "current", event_seq: 1 })]);
   });
 });
 
@@ -405,6 +337,19 @@ describe("what the hub sends, and what the worker does with it", () => {
     expect((await hub.getLastSnapshot("w1"))?.ts).toBe(5000);
   });
 
+  it("keeps what a connector printed among the session's events, without the secrets in it", async () => {
+    const hub = new SessionHub();
+    const connector = new RecordingConnector([{ type: "term", data: "password=hunter2\r\n" }]); // pragma: allowlist secret
+    await attachConnector(hub, "w1", connector, "hijack", { now: () => 5 });
+
+    await socketOf(hub, "w1").sendText(encodeTerminalData("x"));
+
+    expect(hub.registry.get("w1")?.events.at(-1)).toMatchObject({
+      type: "term",
+      data: { data: "[PASSWORD_REDACTED]\r\n" },
+    });
+  });
+
   it("passes a message that is not a screen on without recording it as one", async () => {
     const hub = new SessionHub();
     const connector = new RecordingConnector([{ type: "analysis", formatted: "idle" }]);
@@ -413,7 +358,7 @@ describe("what the hub sends, and what the worker does with it", () => {
 
     await socketOf(hub, "w1").sendText(encodeTerminalData("x"));
 
-    expect(await hub.getLastSnapshot("w1")).toBe(seeded);
+    expect(await hub.getLastSnapshot("w1")).toEqual(seeded);
   });
 
   it("keeps the session alive when a control action it applies throws", async () => {

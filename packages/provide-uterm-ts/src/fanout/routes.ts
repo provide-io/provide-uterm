@@ -129,9 +129,6 @@ const AUDIT_COMMAND_CHARS = 120;
 /** Every secret the server knows the look of, masked. */
 const REDACTOR = new StreamRedactor(defaultRedactionRules());
 
-/** How long a generated group identifier is. */
-const GROUP_ID_CHARS = 32;
-
 /** Group defaults, applied when the body leaves a field out. */
 const DEFAULTS = {
   quiesceMs: 500,
@@ -141,13 +138,7 @@ const DEFAULTS = {
 
 /** A hex identifier, the shape the reference's `uuid4().hex` produces. */
 function randomId(): string {
-  let out = "";
-  while (out.length < GROUP_ID_CHARS) {
-    out += Math.floor(Math.random() * 0x10000)
-      .toString(16)
-      .padStart(4, "0");
-  }
-  return out.slice(0, GROUP_ID_CHARS);
+  return crypto.randomUUID().replaceAll("-", "");
 }
 
 /** A refusal, in the reference's shape. */

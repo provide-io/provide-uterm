@@ -21,9 +21,9 @@ import { InMemoryRecordingStore, LocalFileRecordingStore, NullRecordingStore } f
 import { encodeJwt } from "../serverauth/index.ts";
 import { SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
 import { loadGolden } from "../testing/golden.ts";
+import { stillSessions } from "../testing/sessions.ts";
 import { createServerApp } from "./app.ts";
 import { bootstrapServer } from "./bootstrap.ts";
-import { SessionHub } from "./session-hub.ts";
 import { recordingSettingsFrom, SessionRecording } from "./session-recording.ts";
 import { SessionRegistry } from "./session-registry.ts";
 import { sessionDefinitionFrom } from "./session-status.ts";
@@ -215,11 +215,11 @@ describe("what the reference's probes cannot reach", () => {
     const recording = new SessionRecording("recorded", store, settings);
     await recording.start(true);
     await recording.logEvent("note", {});
+    const registry = new SessionRegistry([sessionDefinitionFrom(SESSIONS[0] as Record<string, unknown>, "x")], false);
     const app = createServerApp({
-      registry: new SessionRegistry([sessionDefinitionFrom(SESSIONS[0] as Record<string, unknown>, "x")], false),
+      registry,
       auth,
-      hub: new SessionHub(),
-      connectors: { setMode: async () => {} },
+      ...stillSessions(registry),
       recordings: {
         recordingStore: store,
         recordingDirectory: directory,
@@ -275,8 +275,7 @@ describe("what the reference's probes cannot reach", () => {
     const app = createServerApp({
       registry,
       auth,
-      hub: new SessionHub(),
-      connectors: { setMode: async () => {} },
+      ...stillSessions(registry),
       recordings: { recordingStore: store, recordingDirectory: join(scratch, "gone"), flushRecording: async () => {} },
       version: "0.0.0",
       controlPlaneBackend: "memory",
@@ -294,8 +293,7 @@ describe("what the reference's probes cannot reach", () => {
     const app = createServerApp({
       registry,
       auth,
-      hub: new SessionHub(),
-      connectors: { setMode: async () => {} },
+      ...stillSessions(registry),
       recordings: { recordingStore: new NullRecordingStore(), recordingDirectory: ".", flushRecording: async () => {} },
       version: "0.0.0",
       controlPlaneBackend: "memory",
@@ -318,8 +316,7 @@ describe("what the reference's probes cannot reach", () => {
     const app = createServerApp({
       registry,
       auth,
-      hub: new SessionHub(),
-      connectors: { setMode: async () => {} },
+      ...stillSessions(registry),
       recordings: { recordingStore: store, recordingDirectory: recordings, flushRecording: async () => {} },
       version: "0.0.0",
       controlPlaneBackend: "memory",

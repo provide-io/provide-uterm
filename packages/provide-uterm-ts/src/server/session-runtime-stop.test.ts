@@ -167,15 +167,15 @@ describe("telling a connector its mode changed", () => {
 });
 
 describe("a session whose worker never attached", () => {
-  it("is let go at once, so a shutdown has nothing left to stop", async () => {
+  it("is tried again until a shutdown stops it, and its connector with it", async () => {
     const connector = new CountingConnector();
     connector.getSnapshot = async () => {
       throw new Error("no screen");
     };
     const { registry, runtimes } = runtimesOver(new FailingStore(), { one: connector });
     await runtimes.start("one");
-    expect(registry.status("one")).toMatchObject({ lifecycle_state: "stopped", last_error: "no screen" });
-    expect(connector.stopped).toBe(1);
+    expect(registry.status("one")).toMatchObject({ lifecycle_state: "error", last_error: "no screen" });
+    expect(connector.stopped).toBe(0);
 
     await expect(runtimes.stopAll()).resolves.toBeUndefined();
     expect(connector.stopped).toBe(1);
@@ -189,7 +189,7 @@ describe("a start that fails after its connector came up", () => {
     return (await store.getEntries(sessionId)).map((entry) => String(entry.event));
   }
 
-  it("stops the connector and lets go of it when the recording cannot open", async () => {
+  it("keeps the connector for the next attempt when the recording cannot open", async () => {
     const store = new FailingStore();
     const realStart = store.startSession.bind(store);
     store.startSession = async () => {
@@ -201,25 +201,23 @@ describe("a start that fails after its connector came up", () => {
     await runtimes.start("one");
 
     expect(registry.status("one")).toMatchObject({
-      lifecycle_state: "stopped",
+      lifecycle_state: "error",
       connected: false,
       last_error: "EROFS: read-only file system",
-      stopped_at: 1_700_000_000,
+      stopped_at: null,
     });
-    expect(connector.stopped).toBe(1);
-    expect(runtimes.connector("one")).toBeUndefined();
     // Never attached, so never on the hub.
     expect(hub.registry.get("one")).toBeUndefined();
 
-    // Let go, so the next start is a real one rather than an early return.
     store.startSession = realStart;
-    await runtimes.start("one");
-    expect(registry.status("one")).toMatchObject({ lifecycle_state: "running", connected: true, last_error: null });
+    await expect.poll(() => registry.status("one")?.lifecycle_state, { interval: 1 }).toBe("running");
     expect(runtimes.connector("one")).toBe(connector);
+    expect(connector.stopped).toBe(0);
     await runtimes.stopAll();
+    expect(connector.stopped).toBe(1);
   });
 
-  it("takes the worker back off the hub, closes the recording and stops the connector when attaching fails", async () => {
+  it("takes the worker back off the hub and closes the recording when attaching fails", async () => {
     const store = new FailingStore();
     const connector = new CountingConnector();
     const snapshot = connector.getSnapshot.bind(connector);
@@ -230,32 +228,33 @@ describe("a start that fails after its connector came up", () => {
 
     await runtimes.start("one");
 
-    expect(registry.status("one")).toMatchObject({ lifecycle_state: "stopped", last_error: "no screen" });
+    expect(registry.status("one")).toMatchObject({ lifecycle_state: "error", last_error: "no screen" });
     expect(hub.registry.get("one")).toBeUndefined();
-    expect(connector.stopped).toBe(1);
-    expect(runtimes.connector("one")).toBeUndefined();
     expect(await recorded(store, "one")).toStrictEqual(["log_start", "runtime_started", "log_stop"]);
 
     connector.getSnapshot = snapshot;
-    await runtimes.start("one");
-    expect(registry.status("one")).toMatchObject({ lifecycle_state: "running", connected: true, last_error: null });
+    await expect.poll(() => registry.status("one")?.lifecycle_state, { interval: 1 }).toBe("running");
     expect(hub.registry.get("one")?.workerWs).toBeDefined();
     await runtimes.stopAll();
   });
 
-  it("still reports the failure when the connector cannot be stopped either", async () => {
+  it("builds another connector when the one it had is no longer good", async () => {
     const connector = new CountingConnector();
     connector.failStop = true;
+    connector.isConnected = () => false;
+    const snapshot = connector.getSnapshot.bind(connector);
     connector.getSnapshot = async () => {
       throw new Error("no screen");
     };
     const { registry, runtimes } = runtimesOver(new FailingStore(), { one: connector });
 
     await expect(runtimes.start("one")).resolves.toBeUndefined();
+    connector.getSnapshot = snapshot;
+    await expect.poll(() => registry.status("one")?.lifecycle_state, { interval: 1 }).toBe("running");
 
+    // It could not be stopped, which is no reason to keep it.
     expect(connector.stopped).toBe(1);
-    expect(runtimes.connector("one")).toBeUndefined();
-    expect(registry.status("one")).toMatchObject({ lifecycle_state: "stopped", last_error: "no screen" });
+    await runtimes.stopAll();
   });
 });
 
@@ -382,7 +381,7 @@ describe("a shutdown while a session is still attaching", () => {
 });
 
 describe("an attachment taken back as the shutdown began", () => {
-  it("still comes down when taking it off the hub fails", async () => {
+  it("still comes down when taking it off the hub fails, and says that it did", async () => {
     const connector = new CountingConnector();
     const { registry, runtimes, hub } = runtimesOver(new FailingStore(), { one: connector });
     hub.pruneIfIdle = async () => {
@@ -394,9 +393,9 @@ describe("an attachment taken back as the shutdown began", () => {
       return new Promise(() => {});
     };
     await runtimes.start("one");
-    await expect(stopping).resolves.toBeUndefined();
+    await expect(stopping).rejects.toThrow("prune failed");
     expect(connector.stopped).toBe(1);
-    expect(registry.status("one")).toMatchObject({ lifecycle_state: "stopped", last_error: null });
+    expect(registry.status("one")).toMatchObject({ lifecycle_state: "stopped", last_error: "prune failed" });
   });
 });
 
@@ -446,18 +445,25 @@ describe("two starts at once", () => {
     expect(connector.stopped).toBe(1);
   });
 
-  it("let a later start through once the first has failed", async () => {
-    const connector = new CountingConnector();
-    const snapshot = connector.getSnapshot.bind(connector);
-    connector.getSnapshot = async () => {
-      throw new Error("no screen");
-    };
-    const { registry, runtimes } = runtimesOver(new FailingStore(), { one: connector });
+  it("let a later start through once the first has come to rest", async () => {
+    let refuse = true;
+    const registry = new SessionRegistry(
+      [sessionDefinitionFrom({ session_id: "one" }, "2026-01-01T00:00:00.000Z")],
+      true,
+    );
+    const runtimes = new SessionRuntimes(registry, new SessionHub(), {
+      build: () => {
+        if (refuse) {
+          throw new Error("no such thing");
+        }
+        return new CountingConnector();
+      },
+    });
     await runtimes.start("one");
-    expect(registry.status("one")).toMatchObject({ lifecycle_state: "stopped", last_error: "no screen" });
-    connector.getSnapshot = snapshot;
+    expect(registry.status("one")).toMatchObject({ lifecycle_state: "stopped", last_error: "no such thing" });
+    refuse = false;
     await runtimes.start("one");
-    expect(registry.status("one")).toMatchObject({ lifecycle_state: "running" });
+    expect(registry.status("one")).toMatchObject({ lifecycle_state: "running", last_error: null });
     await runtimes.stopAll();
   });
 });

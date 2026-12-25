@@ -151,30 +151,14 @@ difference between the two option objects because only the resolved value of \
 [[equivalent]]
 file = "src/serverconfig/posture.ts"
 mutator = "StringLiteral"
-code = "if (text(config.auth.webhook_idp_on_failure, \"deny\") === \"viewer\") {"
-original = "\"deny\""
-replacement = "\"\""
-reason = """\
-computeSecurityPosture: `text(config.auth.webhook_idp_on_failure, "deny")` -> \
-`text(config.auth.webhook_idp_on_failure, "")`. The `fallback` parameter of \
-`text()` only has an effect when `config.auth.webhook_idp_on_failure` is \
-null/undefined (see `text`'s own `value ?? fallback`), and the resulting \
-string is used *only* in `=== "viewer"`. Neither "deny" nor "" equals \
-"viewer", so for every input where the fallback is actually consulted, the \
-`if` this feeds evaluates to `false` under both the original and the mutant \
--- the fallback's specific text is never observable, only whether it happens \
-to equal "viewer" (which it does not, either way)."""
-
-[[equivalent]]
-file = "src/serverconfig/posture.ts"
-mutator = "StringLiteral"
 code = "const identityProvider = text(config.auth.identity_provider, \"local\");"
 original = "\"local\""
 replacement = "\"\""
 reason = """\
 computeSecurityPosture: `text(config.auth.identity_provider, "local")` -> \
-`text(config.auth.identity_provider, "")`. Same shape as the entry above: the \
-resulting `identityProvider` value is compared only against `"webhook"` \
+`text(config.auth.identity_provider, "")`. The `fallback` \
+parameter of `text()` only has an effect when the setting is null/undefined, \
+and the resulting `identityProvider` value is compared only against `"webhook"` \
 (twice, in the two `identityProvider === "webhook"` checks below) and is \
 never otherwise exposed (it is not a field of the returned SecurityPosture). \
 Neither "local" nor "" equals "webhook", so the fallback's specific text \

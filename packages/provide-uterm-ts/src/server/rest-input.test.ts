@@ -14,11 +14,14 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { ControlFrameDecoder } from "../control-channel/index.ts";
+import { anonymousPrincipal } from "../serverauth/index.ts";
 import { loadGolden } from "../testing/golden.ts";
+import { FakeSocket } from "../testing/socket-harness.ts";
 import { bootstrapServer } from "./bootstrap.ts";
 import type { InputDecision, InputPolicyContext, InputPolicyGate } from "./input-policy.ts";
 import { splitCommand } from "./rest-input.ts";
 import { SessionHub } from "./session-hub.ts";
+import { BrowserPeer } from "./ws/browser-peer.ts";
 
 interface Step {
   action: "send" | "approve" | "reject" | "retake";
@@ -134,7 +137,7 @@ describe("typing through a lease", () => {
       } else if (step.action === "retake") {
         await server.retake();
       } else {
-        const { delivered, detail } = await server.hub.resolveApproval("one", pending, step.action === "approve");
+        const { delivered, detail } = await server.hub.approvalFlow.resolve("one", pending, step.action === "approve");
         expect({ delivered, detail: detail ?? null }).toEqual({ delivered: step.delivered, detail: step.detail });
       }
       expect(server.typed()).toBe(step.typed);
@@ -242,7 +245,7 @@ describe("a command that waits for approval", () => {
   it("is refused under a name that is taken", async () => {
     const { server, policy } = await holding({ requestId: "r1" });
     await server.send("ls\n");
-    await server.hub.resolveApproval("one", "r1", false);
+    await server.hub.approvalFlow.resolve("one", "r1", false);
     expect(await server.send("ls\n")).toEqual({ status: 409, body: { error: "Approval request ID collision." } });
     // Which leaves the lease free.
     policy.answer = { action: "allow", timeoutS: 60 };
@@ -273,7 +276,7 @@ describe("a command that waits for approval", () => {
     server.later(1);
     policy.answer = { action: "allow", timeoutS: 60 };
     expect((await server.send("pwd\n")).body.sent).toBe("pwd\n");
-    expect(await server.hub.resolveApproval("one", "r1", true)).toEqual({
+    expect(await server.hub.approvalFlow.resolve("one", "r1", true)).toEqual({
       delivered: false,
       detail: "approval_not_pending",
     });
@@ -288,7 +291,7 @@ describe("a command that waits for approval", () => {
     const { server } = await holding({ requestId: "r1", timeoutS: 5 });
     await server.send("ls\n");
     server.later(5);
-    expect(await server.hub.resolveApproval("one", "r1", true)).toEqual({
+    expect(await server.hub.approvalFlow.resolve("one", "r1", true)).toEqual({
       delivered: false,
       detail: "approval_not_pending",
     });
@@ -300,9 +303,18 @@ describe("a command that waits for approval", () => {
     const { server } = await holding({ requestId: "r1" });
     await server.send("ls\n");
     const { hub } = server;
-    expect(await hub.resolveApproval("one", "r2", true)).toEqual({ delivered: false, detail: "approval_not_found" });
-    expect(await hub.resolveApproval("two", "r1", true)).toEqual({ delivered: false, detail: "approval_mismatch" });
-    const both = await Promise.all([hub.resolveApproval("one", "r1", true), hub.resolveApproval("one", "r1", true)]);
+    expect(await hub.approvalFlow.resolve("one", "r2", true)).toEqual({
+      delivered: false,
+      detail: "approval_not_found",
+    });
+    expect(await hub.approvalFlow.resolve("two", "r1", true)).toEqual({
+      delivered: false,
+      detail: "approval_mismatch",
+    });
+    const both = await Promise.all([
+      hub.approvalFlow.resolve("one", "r1", true),
+      hub.approvalFlow.resolve("one", "r1", true),
+    ]);
     expect(both).toEqual([{ delivered: true }, { delivered: false, detail: "approval_not_pending" }]);
     expect(server.typed()).toBe("ls\n");
     expect(hub.approvals.get("r1")?.status).toBe("approved");
@@ -316,7 +328,7 @@ describe("a command that waits for approval", () => {
     const { server } = await holding({ requestId: "r1" });
     await server.send("ls\n");
     server.state.workerWs = undefined;
-    expect(await server.hub.resolveApproval("one", "r1", true)).toEqual({ delivered: false, detail: "no_worker" });
+    expect(await server.hub.approvalFlow.resolve("one", "r1", true)).toEqual({ delivered: false, detail: "no_worker" });
     expect(server.hub.approvals.get("r1")?.status).toBe("refused");
     expect(server.state.hijackSession?.awaitingApproval).toBeUndefined();
     expect(server.events()).toContainEqual({
@@ -328,12 +340,11 @@ describe("a command that waits for approval", () => {
   it("tells whoever watches", async () => {
     const { server } = await holding({ requestId: "r1" });
     const told: Record<string, unknown>[] = [];
-    server.state.browsers.set(
-      { sendText: async (payload: string) => void told.push(...frames(payload)), sendBytes: async () => {} },
-      "viewer",
-    );
+    const watching = new FakeSocket();
+    watching.sendText = async (payload) => void told.push(...frames(payload));
+    server.state.browsers.set(new BrowserPeer(watching, anonymousPrincipal()), "viewer");
     await server.send("ls\n");
-    await server.hub.resolveApproval("one", "r1", false);
+    await server.hub.approvalFlow.resolve("one", "r1", false);
     expect(told).toEqual([
       { type: "approval_pending", command: "ls\n", request_id: "r1", expires_at: 1_700_000_060 },
       { type: "approval_resolved", outcome: "rejected", request_id: "r1", detail: null },

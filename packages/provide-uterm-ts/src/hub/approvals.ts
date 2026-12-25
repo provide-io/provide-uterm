@@ -20,6 +20,8 @@
  * half-updated.
  */
 
+import type { Connection } from "./models.ts";
+
 /** The lifecycle states an approval request moves through. */
 export const APPROVAL_STATUSES = ["pending", "resolving", "approved", "rejected", "refused", "timeout"] as const;
 
@@ -54,6 +56,12 @@ export interface ApprovalRequest {
   groupId?: string | undefined;
   /** Whether the command was submitted to a fan-out group. */
   isFanout?: boolean | undefined;
+  /** The sessions a fan-out command would type in, which are told of it. */
+  workerIds?: readonly string[] | undefined;
+  /** The browser the command was typed in, which waits for the decision. */
+  originBrowser?: Connection | undefined;
+  /** What the worker's ownership was then: the command is delivered under it or not at all. */
+  ownershipGeneration?: number | undefined;
   /** The REST lease the command was typed through, and is delivered through or not at all. */
   restHijackId?: string | undefined;
 }

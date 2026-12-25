@@ -177,3 +177,24 @@ export function canMutateSession(
   }
   return isOwner(principal, session);
 }
+
+/** Whether a principal may bring a session into being. */
+export function canCreateSession(principal: AuthorizablePrincipal): boolean {
+  return hasCapability(principal, "session.control.create");
+}
+
+/** The highest role a principal has anywhere. */
+export function highestRole({ roles }: Pick<AuthorizablePrincipal, "roles">): "viewer" | "operator" | "admin" {
+  return (["admin", "operator"] as const).find((role) => roles.has(role)) ?? "viewer";
+}
+
+/** What a browser is in a session its principal may read: who may take it over is an admin there. */
+export function browserRoleFor(
+  principal: AuthorizablePrincipal,
+  session: AuthorizableSession,
+): "viewer" | "operator" | "admin" {
+  if (canMutateSession(principal, session, "session.control.hijack")) {
+    return "admin";
+  }
+  return principal.roles.has("operator") || isOwner(principal, session) ? "operator" : "viewer";
+}

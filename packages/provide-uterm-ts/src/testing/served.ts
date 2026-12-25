@@ -1,0 +1,63 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
+/** A server that is asked in plain requests, by callers whose tokens say who they are. */
+
+import { type BootstrapOptions, type BootstrappedServer, bootstrapServer } from "../server/bootstrap.ts";
+import { encodeJwt } from "../serverauth/index.ts";
+import { JWT_AUTH, JWT_SECRET } from "./jwt-auth.ts";
+
+type Document = Record<string, unknown>;
+
+/** The time it is on these servers. */
+export const NOW = 1_700_000_000;
+
+/** Who may do everything, some things, and only look. */
+export const ADMIN = bearer("root", ["admin"]);
+export const OPERATOR = bearer("olga", ["operator"]);
+export const VIEWER = bearer("vera", ["viewer"]);
+
+/** The credentials of `subject`. */
+export function bearer(subject: string, roles: string[]): Record<string, string> {
+  const claims = { sub: subject, roles, iss: "provide-uterm", aud: "provide-uterm-server", iat: NOW, exp: NOW + 600 };
+  return { Authorization: `Bearer ${encodeJwt(claims, JWT_SECRET)}` };
+}
+
+/** A server with `sessions`, which start only when they are told to. */
+export function serve(
+  sessions: readonly Document[] = [{ session_id: "s1" }],
+  document: Document = {},
+  options: BootstrapOptions = {},
+): BootstrappedServer {
+  return bootstrapServer({
+    document: {
+      auth: JWT_AUTH,
+      sessions: sessions.map((session) => ({ auto_start: false, ...session })),
+      ...document,
+    },
+    now: () => NOW,
+    ...options,
+  });
+}
+
+/** What a server answers. */
+export interface Answer {
+  status: number;
+  // biome-ignore lint/suspicious/noExplicitAny: whatever the route says
+  body: any;
+}
+
+/** Ask `server` for something, as an admin unless `headers` say otherwise. Text is sent as it is. */
+export async function ask(
+  { app }: Pick<BootstrappedServer, "app">,
+  method: string,
+  path: string,
+  body?: unknown,
+  headers: Record<string, string> = ADMIN,
+): Promise<Answer> {
+  const sent = body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) };
+  const response = await app.handle(new Request(`http://127.0.0.1${path}`, { method, headers, ...sent }));
+  return { status: response.status, body: await response.json() };
+}

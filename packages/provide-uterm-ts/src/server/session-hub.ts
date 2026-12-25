@@ -20,52 +20,47 @@
  * {@link SessionHub.sendWorker}, {@link SessionHub.setInputMode},
  * {@link SessionHub.updateLastSnapshot} and {@link SessionHub.pruneIfIdle}.
  *
- * ## What is deliberately absent
- *
- * The REST rate limiter is not: {@link SessionHub.limiter} is built on this
- * hub's own monotonic clock, so a test that drives the clock drives the window
- * with it rather than waiting one out.
- *
- * Nor is the approval store: a command the input policy holds waits for
- * {@link SessionHub.resolveApproval}, which the approval routes call, or for
- * its time to run out.
- *
- * Browsers are a different case. This server binds no WebSocket at all, so no
- * browser can attach: `broadcast` and `broadcastHijackState` run their real
- * code over an empty recipient set, and the role a browser would resolve to is
- * the one an unattached connection gets. Nothing is stubbed to make that true;
- * it is true because there is no browser transport to attach through.
+ * A command the input policy holds waits in {@link SessionHub.approvals}; what
+ * is done with it is {@link ApprovalFlow}'s. The conversations with workers and
+ * browsers are in `ws/`, and reach the terminals only through here.
  */
 
 import {
   ConnectionManager,
   clampLease,
   encodeWorkerFrame,
-  extractPromptId,
   HijackLeaseManager,
   type HijackSession,
   InMemoryApprovalStore,
+  InMemoryResumeStore,
   type InputMode,
   MessageRouter,
+  type OutputRules,
   PollingCoordinator,
   PresenceManager,
-  redactFrameFields,
+  type ResumeSession,
+  type ResumeTokenStore,
+  ResumeTokens,
+  redactEventsForRecipient,
+  redactForRecipient,
   StateStore,
-  type StoredApprovalRequest,
   WorkerRegistry,
   type WorkerSocket,
   type WorkerTermState,
 } from "../hub/index.ts";
 import { RateLimiter } from "../ratelimit/index.ts";
-import { defaultRedactionRules } from "../redaction/index.ts";
+import { digestsMatch, type ServerPrincipal } from "../serverauth/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
+import { ApprovalFlow } from "./approval-flow.ts";
+import { EventLog, type StoredEvent } from "./event-log.ts";
+import { HeldInput } from "./held-input.ts";
 import type { InputPolicyGate } from "./input-policy.ts";
+import { type OutputPolicy, type Reader, rulesOf } from "./output-policy.ts";
+import type { BrowserPeer } from "./ws/browser-peer.ts";
+import type { BrowserMessageHook } from "./ws/browser-socket.ts";
 
-/** What is taken out of a screen before the event log keeps it. */
-const STORED_EVENT_RULES = defaultRedactionRules();
-
-/** Longest dashboard lease this hub hands out, in seconds. */
-export const SESSION_HUB_DASHBOARD_LEASE_S = 30;
+/** How long a dashboard holds a worker without a sign of life, in seconds — the reference's bound. */
+export const SESSION_HUB_DASHBOARD_LEASE_S = 45;
 
 /** How many distinct workers this hub will hold — the reference's bound. */
 export const SESSION_HUB_MAX_WORKERS = 10000;
@@ -95,8 +90,31 @@ export const SESSION_HUB_REST_ACQUIRE_RATE = 5;
  */
 export const SESSION_HUB_REST_SEND_RATE = 20;
 
+/** Messages per second one browser may type. Overridden by `browser_rate_limit_per_sec`. */
+export const SESSION_HUB_BROWSER_RATE = 30;
+
 /** Options for {@link SessionHub}. Defaults are the real clocks. */
 export interface SessionHubOptions {
+  /**
+   * What a worker has to present to be let in.
+   *
+   * Without one no worker is, unless {@link allowWorkersWithoutToken} says so.
+   */
+  workerToken?: string | null | undefined;
+  /** Let any worker in when there is no token to ask for. */
+  allowWorkersWithoutToken?: boolean | undefined;
+  /** End the connection of a worker that sends a frame which is not what it says, rather than drop the frame. */
+  rejectInvalidWorkerFrames?: boolean | undefined;
+  /** Messages per second one browser may type. */
+  browserRate?: number | undefined;
+  /** Where resume tokens are kept. In this process unless a store is given. */
+  resumeStore?: ResumeTokenStore | undefined;
+  /** Whether a browser may come back to the session its token was made for. */
+  mayResume?: ((kept: ResumeSession) => boolean) | undefined;
+  /** Give a browser its role back although somebody else holds the hijack it had. */
+  allowStaleOwnerRoleResume?: boolean | undefined;
+  /** The last browser of a worker has gone. */
+  onBrowsersGone?: ((workerId: string) => void) | undefined;
   /** Monotonic seconds, for lease arithmetic. */
   now?: (() => number) | undefined;
   /** Wall seconds, for the timestamps that leave the process. */
@@ -105,6 +123,12 @@ export interface SessionHubOptions {
   sleep?: ((seconds: number) => Promise<void>) | undefined;
   /** Asked before the holder of a lease types anything. Unset asks nobody. */
   inputPolicy?: InputPolicyGate | undefined;
+  /**
+   * What is hidden from whom in what a terminal shows, by the role somebody has
+   * on this server. Unset hides nothing. The rules that keep credentials out of
+   * stored events apply all the same.
+   */
+  outputPolicy?: OutputPolicy | undefined;
   /** Acquires per second one address may make. The reference's default if unset. */
   restAcquireRate?: number | undefined;
   /** Sends — and steps — per second one address may make. */
@@ -162,12 +186,9 @@ function realSleep(seconds: number): Promise<void> {
 export class SessionHub {
   /** The worker table every service reads. */
   readonly registry = new WorkerRegistry<WorkerTermState>();
-  // The startup-window structures the router and connection manager require.
-  // Both stay empty here: this facade registers workers only, so no browser is
-  // ever deferred and nothing is ever buffered. Private, and shared between the
-  // two services rather than constructed per call site -- separate objects
-  // would behave identically today and diverge silently the moment this facade
-  // grows a browser handshake.
+  // Browsers still inside their startup window, and what each has missed
+  // meanwhile: shared by the router, which fills them, and the connection
+  // manager, which empties them.
   readonly #startupPendingBrowsers = new Set<object>();
   readonly #startupPendingFrames = new Map<object, Record<string, unknown>[]>();
   readonly store: StateStore;
@@ -191,8 +212,29 @@ export class SessionHub {
   readonly maxBufferChars = SESSION_HUB_MAX_BUFFER_CHARS;
   /** Who decides whether what is typed through a lease reaches the worker. */
   readonly inputPolicy: InputPolicyGate | undefined;
+  /** The events kept per worker, and whoever watches them. */
+  readonly events: EventLog;
   /** The commands that wait for somebody to approve them. */
   readonly approvals: InMemoryApprovalStore;
+  /** What is done with them. */
+  readonly approvalFlow: ApprovalFlow;
+  /** What browsers type while a command of theirs waits. */
+  readonly heldInput = new HeldInput(SESSION_HUB_MAX_BUFFER_CHARS);
+  /** The tokens browsers come back with. */
+  readonly resume: ResumeTokens;
+  /** Asked, in order, before a browser's message is handled here. */
+  readonly browserMessageHooks: BrowserMessageHook[] = [];
+  /** Messages per second one browser may type. */
+  readonly browserRate: number;
+  /** How many browsers, and how many event streams, one principal may hold. */
+  readonly maxConnectionsPerPrincipal: number;
+  /** What the output policy hides from a reader. Unset when there is none. */
+  readonly outputRules: OutputRules | undefined;
+  readonly rejectsInvalidWorkerFrames: boolean;
+  readonly allowStaleOwnerRoleResume: boolean;
+  /** Where the conversations with workers and browsers say what went wrong. */
+  readonly logger: Logger;
+  readonly #options: SessionHubOptions;
   readonly #now: () => number;
   readonly #wallNow: () => number;
   readonly #sleep: (seconds: number) => Promise<void>;
@@ -204,8 +246,19 @@ export class SessionHub {
     this.#wallNow = wallNow;
     this.#sleep = options.sleep ?? realSleep;
     this.inputPolicy = options.inputPolicy;
+    this.events = new EventLog(this.registry, wallNow);
     this.approvals = new InMemoryApprovalStore({ now: wallNow });
-    this.approvals.onExpired = (request) => this.#settleApproval(request, "timeout", "expired");
+    this.approvalFlow = new ApprovalFlow(this);
+    this.approvals.onExpired = (request) => this.approvalFlow.expire(request);
+    this.#options = options;
+    this.logger = options.logger ?? getLogger("provide.uterm.server.session_hub");
+    this.browserRate = options.browserRate ?? SESSION_HUB_BROWSER_RATE;
+    this.maxConnectionsPerPrincipal = options.maxConnectionsPerPrincipal ?? SESSION_HUB_MAX_CONNECTIONS_PER_PRINCIPAL;
+    this.outputRules = rulesOf(options.outputPolicy);
+    const outputRules = this.outputRules === undefined ? {} : { outputRules: this.outputRules };
+    this.rejectsInvalidWorkerFrames = options.rejectInvalidWorkerFrames ?? false;
+    this.allowStaleOwnerRoleResume = options.allowStaleOwnerRoleResume ?? false;
+    this.resume = new ResumeTokens(options.resumeStore ?? new InMemoryResumeStore({ now, wallNow }));
 
     // The hub's own monotonic clock, not the wall one: a bucket that refilled
     // against wall time would hand a flooding client a full budget the moment
@@ -226,7 +279,7 @@ export class SessionHub {
       registry: this.registry,
       maxBufferChars: SESSION_HUB_MAX_BUFFER_CHARS,
       now,
-      logger: options.logger ?? getLogger("provide.uterm.server.session_hub"),
+      logger: this.logger,
       onMetric: options.onMetric,
       onHijackChanged: options.onHijackChanged,
     });
@@ -235,6 +288,7 @@ export class SessionHub {
     // "is this hijacked?", not five that can drift apart.
     this.router = new MessageRouter({
       hub: {
+        ...outputRules,
         registry: this.registry,
         startupPendingBrowsers: this.#startupPendingBrowsers,
         startupPendingFrames: this.#startupPendingFrames,
@@ -249,10 +303,7 @@ export class SessionHub {
         registry: this.registry,
         isHijacked: (state) => this.store.isHijacked(state),
         isDashboardHijackActive: (state) => this.store.isDashboardHijackActive(state),
-        // No browser can attach — see the note at the top of this file — so
-        // every connection asked about is one the hub has never seen, and the
-        // reference's answer for that is `viewer`.
-        resolveRoleForBrowser: async () => "viewer",
+        resolveRoleForBrowser: async (ws, workerId) => this.registry.get(workerId)?.browsers.get(ws) ?? "viewer",
         sendWorker: (workerId, message) => this.sendWorker(workerId, message),
       },
       wallNow,
@@ -260,6 +311,7 @@ export class SessionHub {
     this.lease = new HijackLeaseManager({
       registry: this.registry,
       hub: {
+        ...outputRules,
         isHijacked: (state) => this.store.isHijacked(state),
         isDashboardHijackActive: (state) => this.store.isDashboardHijackActive(state),
         hasValidRestLease: (state) => this.store.hasValidRestLease(state),
@@ -295,13 +347,53 @@ export class SessionHub {
         startupPendingBrowsers: this.#startupPendingBrowsers,
         startupPendingFrames: this.#startupPendingFrames,
         maxWorkers: options.maxWorkers ?? SESSION_HUB_MAX_WORKERS,
-        maxConnectionsPerPrincipal: options.maxConnectionsPerPrincipal ?? SESSION_HUB_MAX_CONNECTIONS_PER_PRINCIPAL,
+        maxConnectionsPerPrincipal: this.maxConnectionsPerPrincipal,
+        ...outputRules,
         isHijacked: (state) => this.store.isHijacked(state),
         isDashboardHijackActive: (state) => this.store.isDashboardHijackActive(state),
         hasValidRestLease: (state) => this.store.hasValidRestLease(state),
       },
       now,
+      createResumeToken: (workerId, role, ws) => this.resume.issue(workerId, role, ws),
     });
+  }
+
+  /** Whether a worker that presents `token` is let in. A blank one is none. */
+  admitsWorker(token: string): boolean {
+    const expected = this.#options.workerToken?.trim() ? this.#options.workerToken : undefined;
+    return expected === undefined ? (this.#options.allowWorkersWithoutToken ?? false) : digestsMatch(token, expected);
+  }
+
+  /** Whether a browser may come back to the session `kept` was made for. */
+  mayResume(kept: ResumeSession): boolean {
+    return this.#options.mayResume?.(kept) ?? true;
+  }
+
+  /** A browser of `workerId` has gone. Whoever has to know is told when it was the last. */
+  browserLeft(workerId: string): void {
+    if ((this.registry.get(workerId)?.browsers.size ?? 0) === 0) {
+      this.#options.onBrowsersGone?.(workerId);
+    }
+  }
+
+  /** Close the browsers of `workerId` whose principal `chosen` picks, and say how many that were. */
+  closeBrowsers(
+    workerId: string,
+    chosen: (principal: ServerPrincipal) => boolean,
+    code: number,
+    reason: string,
+  ): number {
+    const peers = [...(this.registry.get(workerId)?.browsers.keys() ?? [])] as BrowserPeer[];
+    const leaving = peers.filter((peer) => chosen(peer.principal));
+    for (const peer of leaving) {
+      peer.close(code, reason);
+    }
+    return leaving.length;
+  }
+
+  /** Send one frame to every browser of a worker. */
+  tell(workerId: string, frame: object): Promise<void> {
+    return this.router.broadcast(workerId, frame as Record<string, unknown>);
   }
 
   /** Clamp a requested lease into the range this hub grants. */
@@ -375,87 +467,12 @@ export class SessionHub {
     return sent ? undefined : "no_worker";
   }
 
-  /**
-   * Decide a command that waits for approval, and type it if it is approved.
-   *
-   * Once: whoever comes second, or too late, is told that it is not pending.
-   * It is typed through the lease it was submitted under, or not at all.
-   */
-  async resolveApproval(
-    workerId: string,
-    requestId: string,
-    approved: boolean,
-  ): Promise<{ delivered: boolean; detail?: string }> {
-    const request = this.approvals.get(requestId);
-    if (request === undefined) {
-      return { delivered: false, detail: "approval_not_found" };
-    }
-    if (request.workerId !== workerId) {
-      return { delivered: false, detail: "approval_mismatch" };
-    }
-    if (!this.approvals.claim(requestId, approved ? "resolving" : "rejected", request.revision)) {
-      await this.approvals.notifyExpired();
-      return { delivered: false, detail: "approval_not_pending" };
-    }
-    if (!approved) {
-      await this.#settleApproval(request, "rejected");
-      return { delivered: true };
-    }
-    const detail = await this.typeThroughLease(workerId, request.restHijackId as string, request.command);
-    const outcome = detail === undefined ? "approved" : "refused";
-    this.approvals.finalize(requestId, outcome, request.revision);
-    await this.#settleApproval(request, outcome, detail);
-    return detail === undefined ? { delivered: true } : { delivered: false, detail };
+  /** Append one event to a worker's log, redacted, and return it. */
+  async appendEvent(workerId: string, eventType: string, data: Record<string, unknown> = {}): Promise<StoredEvent> {
+    return this.events.append(workerId, eventType, data);
   }
 
-  /** Let the lease that waits for `request`, if one does, type again, and say how it ended. */
-  async #settleApproval(request: StoredApprovalRequest, outcome: string, detail: string | null = null): Promise<void> {
-    const { id, workerId } = request;
-    const lease = this.registry.get(workerId)?.hijackSession;
-    if (lease?.awaitingApproval === id) {
-      lease.awaitingApproval = undefined;
-    }
-    const told = { request_id: id, outcome, detail };
-    await this.router.broadcast(workerId, { type: "approval_resolved", ...told });
-    await this.appendEvent(workerId, "approval_resolved", told);
-  }
-
-  /**
-   * Append one event to a worker's log, and return it.
-   *
-   * A worker that has gone still gets an event *object* back, with sequence
-   * zero and nothing stored. The reference does the same: the caller is
-   * usually mid-teardown and has no better answer to give, and raising here
-   * would turn a disconnect into an error on a path that was tidying up.
-   */
-  async appendEvent(
-    workerId: string,
-    eventType: string,
-    data: Record<string, unknown> = {},
-  ): Promise<Record<string, unknown>> {
-    const state = this.registry.get(workerId);
-    if (state === undefined) {
-      return { seq: 0, ts: this.#wallNow(), type: eventType, data };
-    }
-    state.eventSeq += 1;
-    const event = { seq: state.eventSeq, ts: this.#wallNow(), type: eventType, data };
-    state.events.push(event);
-    // The oldest retained sequence, re-read rather than counted: the log drops
-    // its front when it overflows, and a counter would not know that happened.
-    state.minEventSeq = Number((state.events.at(0) as Record<string, unknown>).seq);
-    return event;
-  }
-
-  /**
-   * Store one snapshot and its public ring event under the same sequence.
-   *
-   * All state mutation is synchronous: there is no await between allocating
-   * the sequence and publishing the paired copies. The event holds the whole
-   * snapshot and the id of its prompt, with credentials the default rules know
-   * redacted before it is stored; the stored and returned frames stay as the
-   * worker sent them. Each boundary owns its value so a caller cannot mutate
-   * current state through its input or the returned broadcast frame.
-   */
+  /** Store one snapshot and its event under one sequence. See {@link EventLog.commitSnapshot}. */
   commitSnapshotEvent(workerId: string, snapshot: Record<string, unknown>): Promise<Record<string, unknown>>;
   commitSnapshotEvent(
     workerId: string,
@@ -467,32 +484,7 @@ export class SessionHub {
     snapshot: Record<string, unknown>,
     expectedWorker?: WorkerSocket,
   ): Promise<Record<string, unknown> | undefined> {
-    const rawSnapshot = structuredClone(snapshot);
-    const state = this.registry.get(workerId);
-    if (expectedWorker !== undefined && state?.workerWs !== expectedWorker) {
-      return undefined;
-    }
-    if (state === undefined) {
-      return { ...rawSnapshot, event_seq: 0 };
-    }
-
-    state.eventSeq += 1;
-    const eventSeq = state.eventSeq;
-    const committed = { ...rawSnapshot, event_seq: eventSeq };
-    const event = {
-      seq: eventSeq,
-      ts: this.#wallNow(),
-      type: "snapshot",
-      data: {
-        ...redactFrameFields({ ...rawSnapshot, type: "snapshot" }, STORED_EVENT_RULES),
-        prompt_id: extractPromptId(rawSnapshot) ?? null,
-        event_seq: eventSeq,
-      },
-    };
-    state.lastSnapshot = structuredClone(committed);
-    state.events.push(event);
-    state.minEventSeq = Number((state.events.at(0) as Record<string, unknown>).seq);
-    return structuredClone(committed);
+    return this.events.commitSnapshot(workerId, snapshot, expectedWorker);
   }
 
   /** Store the most recent screen a worker sent. */
@@ -503,9 +495,26 @@ export class SessionHub {
     }
   }
 
-  /** The most recent screen a worker sent, or nothing when it never sent one. */
-  async getLastSnapshot(workerId: string): Promise<Record<string, unknown> | undefined> {
-    return this.registry.get(workerId)?.lastSnapshot;
+  /**
+   * A copy of the most recent screen a worker sent, or nothing when it never sent one.
+   *
+   * @param reader Who it is for. It is what the output policy lets it read, and
+   *   for nobody the screen as it stands.
+   */
+  async getLastSnapshot(workerId: string, reader?: Reader): Promise<Record<string, unknown> | undefined> {
+    const screen = structuredClone(this.registry.get(workerId)?.lastSnapshot);
+    return screen === undefined || reader === undefined ? screen : this.screenFor(workerId, screen, reader);
+  }
+
+  /** `screen` as `reader` may read it. */
+  screenFor(workerId: string, screen: Record<string, unknown>, reader: Reader): Promise<Record<string, unknown>> {
+    return redactForRecipient(this.outputRules, screen, { workerId, ws: reader, role: undefined }, "snapshot");
+  }
+
+  /** The newest events of a worker, oldest first, as `reader` may read them. */
+  async recentEvents(workerId: string, limit: number, reader: Reader): Promise<Record<string, unknown>[]> {
+    const events = this.registry.get(workerId)?.events.toArray().slice(-limit) ?? [];
+    return redactEventsForRecipient(this.outputRules, events, { workerId, ws: reader, role: undefined });
   }
 
   /**
@@ -593,9 +602,10 @@ export class SessionHub {
     }
   }
 
-  /** Attach `socket` as the worker for `workerId`, in `mode`. */
-  registerWorker(workerId: string, socket: WorkerSocket, mode: InputMode): void {
-    this.connections.registerWorker(workerId, socket);
+  /** Attach `socket` as the worker for `workerId`, in `mode`, and say whether the one before was held. */
+  registerWorker(workerId: string, socket: WorkerSocket, mode: InputMode): boolean {
+    const wasHijacked = this.connections.registerWorker(workerId, socket);
     this.connections.setWorkerHello(workerId, mode);
+    return wasHijacked;
   }
 }

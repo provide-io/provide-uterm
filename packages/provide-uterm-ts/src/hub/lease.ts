@@ -114,6 +114,9 @@ export interface AcquireResult {
   reason?: string;
 }
 
+/** Why what a browser typed did not reach the worker. */
+export type OwnedSendFailure = "invalid_owner" | "no_worker";
+
 /** Which halves of a lease have lapsed. */
 export interface LeaseExpirations {
   /** The dashboard lease has lapsed. */
@@ -525,6 +528,92 @@ export class HijackLeaseManager {
       state.hijackOwnerExpiresAt = this.#now() + this.#dashboardLeaseSeconds;
     }
     return allowed;
+  }
+
+  /**
+   * The generation `ws` may type under, or nothing when it may not type.
+   *
+   * Handed back to {@link sendOwned} with what was typed, so that whatever is
+   * awaited in between — a policy, an approval — cannot end with the keys in a
+   * terminal somebody else has taken.
+   */
+  captureInputOwnership(workerId: string, ws: Connection): number | undefined {
+    const state = this.#registry.get(workerId);
+    if (state === undefined || !this.#hub.canSendInput(state, ws)) {
+      return undefined;
+    }
+    this.#extendFor(state, ws);
+    return state.ownershipGeneration;
+  }
+
+  /** As {@link captureInputOwnership}, for the holder of the dashboard lease only. */
+  captureDashboardOwnership(workerId: string, ws: Connection): number | undefined {
+    const state = this.#registry.get(workerId);
+    if (state === undefined || !this.#extendFor(state, ws)) {
+      return undefined;
+    }
+    return state.ownershipGeneration;
+  }
+
+  /**
+   * Send what `ws` typed under `generation`, if that is still how things are.
+   *
+   * Nothing is awaited between looking and writing.
+   */
+  async sendOwned(
+    workerId: string,
+    message: Record<string, unknown>,
+    ws: Connection,
+    generation: number,
+  ): Promise<OwnedSendFailure | undefined> {
+    const state = this.#registry.get(workerId);
+    if (state === undefined || !this.#hub.canSendInput(state, ws) || state.ownershipGeneration !== generation) {
+      return "invalid_owner";
+    }
+    this.#extendFor(state, ws);
+    return (await this.#hub.sendWorker(workerId, message)) ? undefined : "no_worker";
+  }
+
+  /** Send a control frame, unless somebody holds the worker by now. */
+  async sendIfUnowned(workerId: string, message: Record<string, unknown>): Promise<boolean> {
+    const state = this.#registry.get(workerId);
+    if (state === undefined || this.#hub.isHijacked(state)) {
+      return false;
+    }
+    return this.#hub.sendWorker(workerId, message);
+  }
+
+  /**
+   * Give the dashboard lease back to a browser that had it before it broke off.
+   *
+   * Only when nobody has it, and never in open mode, where there is none to
+   * have. `competing` says that somebody else is the reason it was not given.
+   */
+  tryReclaimWs(workerId: string, ws: Connection): { ok: boolean; competing: boolean } {
+    const state = this.#registry.get(workerId);
+    if (state === undefined || this.#hub.isHijacked(state)) {
+      return { ok: false, competing: state !== undefined };
+    }
+    if (
+      state.workerWs === undefined ||
+      state.inputMode === "open" ||
+      state.hijackOwner !== undefined ||
+      state.hijackPending !== undefined
+    ) {
+      return { ok: false, competing: false };
+    }
+    state.hijackOwner = ws;
+    state.hijackOwnerExpiresAt = this.#now() + this.#dashboardLeaseSeconds;
+    return { ok: true, competing: false };
+  }
+
+  /** Extend the dashboard lease if `ws` holds it, and say whether it does. */
+  #extendFor(state: WorkerTermState, ws: Connection): boolean {
+    if (!this.#hub.isDashboardHijackActive(state) || state.hijackOwner !== ws) {
+      return false;
+    }
+    state.hijackOwnerExpiresAt = this.#now() + this.#dashboardLeaseSeconds;
+    return true;
   }
 
   /**

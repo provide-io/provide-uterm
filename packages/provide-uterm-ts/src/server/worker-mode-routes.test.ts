@@ -236,10 +236,6 @@ describe("what the mode route refuses before it reaches the hub", () => {
 
   it("leaves every other worker path to whoever else claims it", async () => {
     const { app, token } = await running();
-    // Not a verb this port serves. `disconnect_worker` is the reference's
-    // other worker-control route and is not ported, so it is a 404 here rather
-    // than a route that answers something approximate.
-    expect((await ask(app, token, "POST", `/worker/${SESSION}/disconnect_worker`, {})).status).toBe(404);
     expect((await ask(app, token, "POST", `/worker/${SESSION}/hijack`, {})).status).toBe(404);
     expect((await ask(app, token, "POST", `/worker/${SESSION}`, {})).status).toBe(404);
     expect((await ask(app, token, "POST", `/worker/${SESSION}/input_mode/extra`, {})).status).toBe(404);
