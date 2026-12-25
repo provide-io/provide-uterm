@@ -23,6 +23,15 @@ public static class GatewayDrive
     /// </summary>
     internal const int MaxUpstreamMessageBytes = 1 << 20;
 
+    /// <summary>The most redirects followed in one session.</summary>
+    private const int MaxRedirects = 5;
+
+    /// <summary>How long a closed upstream has to say goodbye: the reference client's default.</summary>
+    private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(10);
+
+    private static readonly Provide.Telemetry.Logger Log =
+        Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.gateway");
+
     /// <summary>
     /// Run one session for an accepted TCP client against <paramref name="wsUrl"/>.
     /// </summary>
@@ -57,6 +66,10 @@ public static class GatewayDrive
         CancellationToken cancellationToken = default) =>
         PumpAsync(local, wsUrl, identityFrame, static raw => raw, cancellationToken);
 
+    /// <summary>
+    /// Pumps one client against <paramref name="wsUrl"/>, and against every address of
+    /// the same server that a <c>redirect</c> frame then sends it to.
+    /// </summary>
     private static async Task PumpAsync(
         Stream local,
         string wsUrl,
@@ -64,26 +77,53 @@ public static class GatewayDrive
         Func<byte[], byte[]> toClient,
         CancellationToken cancellationToken)
     {
+        var st = new GatewayPump.ControlState();
+        for (var redirects = 0; ; redirects++)
+        {
+            await PumpOnceAsync(local, wsUrl, st, identityFrame, toClient, cancellationToken).ConfigureAwait(false);
+            if (st.Redirect is not { } path)
+            {
+                return;
+            }
+
+            var next = GatewayPump.ApplyRedirect(wsUrl, path);
+            if (next is null || redirects == MaxRedirects)
+            {
+                Log.Warn(
+                    next is null ? "gateway_redirect_rejected" : "gateway_redirect_cap_exceeded",
+                    new Dictionary<string, object?> { ["target"] = path });
+                return;
+            }
+
+            wsUrl = next;
+            st.Redirect = null;
+        }
+    }
+
+    private static async Task PumpOnceAsync(
+        Stream local,
+        string wsUrl,
+        GatewayPump.ControlState st,
+        IReadOnlyDictionary<string, object?>? identityFrame,
+        Func<byte[], byte[]> toClient,
+        CancellationToken cancellationToken)
+    {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         using var ws = await ConnectWebSocketAsync(new Uri(wsUrl), cts.Token).ConfigureAwait(false);
 
-        if (identityFrame is not null)
+        var resume = st.Token is { } held ? GatewayPump.ResumeFrame(held) : null;
+        foreach (var frame in new[] { identityFrame, resume, GatewayPump.HelloFrame() })
         {
-            await ws.SendAsync(
-                Encoding.UTF8.GetBytes(ControlChannelCodec.EncodeControlFrame(identityFrame)),
-                WebSocketMessageType.Text,
-                true,
-                cts.Token).ConfigureAwait(false);
+            if (frame is not null)
+            {
+                await ws.SendAsync(
+                    Encoding.UTF8.GetBytes(ControlChannelCodec.EncodeControlFrame(frame)),
+                    WebSocketMessageType.Text,
+                    true,
+                    cts.Token).ConfigureAwait(false);
+            }
         }
 
-        var hello = ControlChannelCodec.EncodeControlFrame(GatewayPump.HelloFrame());
-        await ws.SendAsync(
-            Encoding.UTF8.GetBytes(hello),
-            WebSocketMessageType.Text,
-            true,
-            cts.Token).ConfigureAwait(false);
-
-        var st = new GatewayPump.ControlState();
         var decoder = new ControlFrameDecoder();
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cts.Token);
         var token = linked.Token;
@@ -155,7 +195,18 @@ public static class GatewayDrive
                         switch (ev)
                         {
                             case ControlChunk ctrl:
-                                GatewayPump.HandleControlFrame(ctrl.Control, st, null);
+                                byte[] notice = [];
+                                GatewayPump.HandleControlFrame(ctrl.Control, st, text => notice = text);
+                                if (notice.Length > 0)
+                                {
+                                    await WriteAsync(notice).ConfigureAwait(false);
+                                }
+
+                                if (st.Redirect is not null)
+                                {
+                                    return;
+                                }
+
                                 break;
                             case DataChunk data:
                                 await WriteAsync(WsBytes.ChannelStrToBytes(data.Data)).ConfigureAwait(false);
@@ -190,7 +241,8 @@ public static class GatewayDrive
         {
             if (ws.State == WebSocketState.Open)
             {
-                await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "bye", CancellationToken.None)
+                using var closing = new CancellationTokenSource(CloseTimeout);
+                await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "bye", closing.Token)
                     .ConfigureAwait(false);
             }
         }
