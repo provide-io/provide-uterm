@@ -239,7 +239,7 @@ class TestScanLoginRecords:
             ),
             patch("provide.uterm.server.pam_integration._on_open", new_callable=AsyncMock) as mock_on_open,
         ):
-            adopted, skipped = await scan_login_records(cfg, registry)
+            adopted, skipped = await scan_login_records(cfg, registry, egress_proxy_url="http://proxy.example:3128")
 
         assert adopted == 1
         assert skipped == 0
@@ -247,6 +247,8 @@ class TestScanLoginRecords:
         # adopted=True is passed through
         call_kwargs = mock_on_open.call_args
         assert call_kwargs.kwargs.get("adopted") is True
+        # So does the proxy its hook and relay requests leave through.
+        assert call_kwargs.kwargs.get("egress_proxy_url") == "http://proxy.example:3128"
 
     async def test_skips_dead_login_at_debug(self, tmp_path: Path) -> None:
         cap_dir = tmp_path / _RECORD_CAP_DIR_NAME

@@ -149,6 +149,7 @@ def build_identity_provider(config: ServerConfig, api_key_store: ApiKeyStore) ->
             forward_headers=frozenset(forward_headers),
             forward_cookies=frozenset(forward_cookies),
             require_response_nonce=config.auth.webhook_idp_require_response_nonce,
+            egress_proxy_url=config.security.egress_proxy_url,
         )
     return LocalIdentityProvider(config.auth, api_key_store=api_key_store)
 
@@ -181,11 +182,13 @@ def build_governance_gates(config: ServerConfig) -> GovernanceGates:
             url=config.governance.policy_webhook_url,
             secret=config.governance.policy_webhook_secret,
             timeout_s=config.governance.policy_webhook_timeout_s,
+            egress_proxy_url=config.security.egress_proxy_url,
         )
         fanout_policy_gate = WebhookFanOutPolicyGate(
             url=config.governance.policy_webhook_url,
             secret=config.governance.policy_webhook_secret,
             timeout_s=config.governance.policy_webhook_timeout_s,
+            egress_proxy_url=config.security.egress_proxy_url,
         )
 
     behavioral_audit_gate = None
@@ -194,6 +197,7 @@ def build_governance_gates(config: ServerConfig) -> GovernanceGates:
             url=config.governance.behavioral_audit_url,
             secret=config.governance.behavioral_audit_secret,
             fail_open=config.governance.behavioral_fail_open,
+            egress_proxy_url=config.security.egress_proxy_url,
         )
     behavioral_thresholds = BehavioralThresholds(
         max_cps=config.governance.behavioral_max_cps,
@@ -206,6 +210,7 @@ def build_governance_gates(config: ServerConfig) -> GovernanceGates:
             url=config.governance.telemetry_webhook_url,
             secret=config.governance.telemetry_webhook_secret,
             timeout_s=config.governance.telemetry_webhook_timeout_s,
+            egress_proxy_url=config.security.egress_proxy_url,
         )
 
     return GovernanceGates(
@@ -229,6 +234,7 @@ def build_recording_store(
             url=config.recording.webhook_url,
             secret=config.recording.webhook_secret,
             timeout_s=config.recording.webhook_timeout_s,
+            egress_proxy_url=config.security.egress_proxy_url,
         )
     if config.recording.store_type == "memory":
         return InMemoryRecordingStore()

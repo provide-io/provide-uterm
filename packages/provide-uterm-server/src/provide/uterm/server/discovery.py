@@ -35,7 +35,10 @@ class NoOpDiscoveryProvider(DiscoveryProvider):
 
 
 class WebhookDiscoveryProvider(DiscoveryProvider):
-    def __init__(self, url: str, secret: str | None = None, timeout_s: float = 5.0):
+    def __init__(
+        self, url: str, secret: str | None = None, timeout_s: float = 5.0, *, egress_proxy_url: str | None = None
+    ):
+        self._egress_proxy_url = egress_proxy_url
         self.url = url
         self.secret = secret
         self.timeout = timeout_s
@@ -44,7 +47,7 @@ class WebhookDiscoveryProvider(DiscoveryProvider):
         try:
             # SSRF guard: an EgressBlockedError (a ValueError) is caught by the
             # except below, so a blocked target is a logged best-effort no-op.
-            route = await assert_webhook_target_allowed(self.url)
+            route = await assert_webhook_target_allowed(self.url, egress_proxy_url=self._egress_proxy_url)
             async with _http.async_client(timeout=self.timeout, route=route) as client:
                 headers = {"Authorization": f"Bearer {self.secret}"} if self.secret else {}
                 await client.post(self.url, json=status.model_dump(), headers=headers)

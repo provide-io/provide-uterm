@@ -187,8 +187,8 @@ bound the lookup itself: `getaddrinfo` honours no socket timeout.
 The delivery then **dials the addresses it checked**, in order, and never
 resolves the name again: a second answer is one nobody checked. Only the socket
 goes to the address. The `Host` header, the TLS server name and the certificate
-check stay those of the registered URL. A proxy would resolve the name itself, so
-delivery does not use one from the environment.
+check stay those of the registered URL. A proxy from the environment
+(`HTTP_PROXY` and the like) is never used; §7 is the only way to name one.
 
 The webhooks an **operator** configures (authorization, identity provider, input
 and fan-out policy, behavioral audit, output policy, telemetry, recording,
@@ -218,6 +218,57 @@ delivery) rather than by calling the validator directly:
 | loopback bind, session tunnel-shared, loopback destination | refused at delivery, counter incremented |
 | loopback bind, share expired or never created | delivery proceeds |
 | a public destination | accepted (the guard is not stuck closed) |
+| hostile `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` in the environment, `egress_proxy_url` unset, and again with it set | the environment's proxy gets no connection |
+| proxy set, https destination | `CONNECT` to the proxy, TLS verified against the destination's name |
+| proxy set, http destination | absolute-form request to the proxy |
+| proxy set with credentials | sent to the proxy only; in no log line, error, config dump or repr |
+| proxy set and down, destination reachable directly | delivery fails; the destination gets no connection |
+| proxy set, `169.254.169.254` | refused, and the proxy gets no connection |
+| proxy set, loopback destination, permitted | dialled directly; the proxy gets no connection |
+| proxy set, loopback destination, permitted, session tunnel-shared | refused at delivery, counter incremented |
 
 The last row matters as much as the others: a guard that refuses everything
 passes every negative test.
+
+## 7. An egress proxy
+
+A server whose only way out is a proxy names it in `security.egress_proxy_url`:
+`http://` or `https://`, a host and a port, optionally with credentials. Anything
+else (another scheme, SOCKS included; a path, query or fragment; no port) refuses
+startup, with a message that quotes no part of the value. The credentials are a
+secret, shown as `***` wherever the setting is. The proxy's own address is the
+operator's choice, so it may be private or loopback, but never a cloud-metadata
+address, including one its name resolves to.
+
+It carries every request this guard rules on: session webhooks (§1) and the
+operator's (§5). Connectors (SSH, telnet, WebSocket, VNC) do not use it. Unset,
+§5 applies as written.
+
+What is still enforced here, before the proxy is contacted:
+
+- the scheme rules, and that there is a host;
+- a literal IP destination is classified exactly as without a proxy, embedded
+  IPv4 and zone ids included;
+- `metadata.google.internal` is refused by name;
+- a host that another resolver could read as an address, but this guard does not
+  recognise as one, is refused: the numeric spellings of IPv4 (`127.1`,
+  `0xa9fea9fe`, `2852039166`), and anything not made of ASCII letters, digits,
+  `-`, `_` and `.`;
+- `localhost` and `*.localhost` are loopback.
+
+Other host **names** are not resolved locally, at registration or at delivery,
+since a proxy-only network often cannot. The name goes to the proxy, **which
+becomes responsible for refusing internal addresses**. An operator who sets this
+key has to configure the proxy accordingly.
+
+Loopback means this machine, not the proxy's. Where a loopback destination is
+permitted (§3) it is dialled directly, at the checked address, and §4 applies to
+it. It never goes to the proxy.
+
+An https destination is reached with `CONNECT`, and TLS is verified end to end
+against the destination's name. If the proxy is unreachable or refuses, the
+request fails as an unreachable endpoint does. There is no fallback to a direct
+connection.
+
+Recorded in `security_connectors_golden.json` § `egress_proxy`, and the setting
+itself in `configschema_golden.json`.

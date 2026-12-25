@@ -51,6 +51,14 @@ role_header = "x-uterm-role"
 # authz_webhook_secret = "REPLACE_WITH_SHARED_HMAC_SECRET"  # pragma: allowlist secret
 # authz_webhook_timeout_s = 2.0
 
+# [security]
+# # The proxy every webhook request leaves through, when there is no other way
+# # out: http:// or https://, a host and a port. Unset, each request goes
+# # straight to the addresses that were checked. HTTP_PROXY is never read.
+# # A webhook's host NAME is then not resolved here: it goes to the proxy, which
+# # becomes responsible for refusing internal addresses.
+# egress_proxy_url = "http://user:password@proxy.example:3128"  # pragma: allowlist secret
+
 [ui]
 app_path = "/app"
 assets_path = "/_terminal"

@@ -9,8 +9,7 @@ from __future__ import annotations
 import asyncio
 import socket
 import time
-from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import Any
 from unittest.mock import AsyncMock, patch
 
 import httpx2
@@ -18,64 +17,12 @@ import pytest
 
 from provide.uterm.server import _http, webhooks
 from provide.uterm.server._net import EgressRoute
-from provide.uterm.server.auth_webhook import WebhookIdentityProvider
-from provide.uterm.server.authorization import WebhookAuthorizationProvider
-from provide.uterm.server.bridge.hub import ext
-from provide.uterm.server.bridge.identity import Principal
-from provide.uterm.server.discovery import NodeStatus, WebhookDiscoveryProvider
-from provide.uterm.server.pam_integration import _create_relay_tunnel, _forward_to_relay
-from provide.uterm.server.pam_owner_hook import HookError, call_capture_owner_hook
-from provide.uterm.server.recording import WebhookRecordingStore
-
-if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+from tests.helpers.operator_webhooks import OPERATOR_WEBHOOKS
 
 _NAME = "rebind.example"
-_CONTEXT = ext.PolicyContext(worker_id="w1")
-_PRINCIPAL = Principal(subject_id="alice", roles=frozenset({"viewer"}))
-_SESSION: Any = SimpleNamespace(session_id="s1")
 
 
-async def _pam_owner(url: str) -> None:
-    config: Any = SimpleNamespace(
-        capture_owner_hook_url=url, capture_owner_hook_secret="s" * 32, capture_owner_hook_timeout_s=2.0
-    )
-    with pytest.raises(HookError):  # the receiver's answer is not signed
-        await call_capture_owner_hook(
-            config, session_id="s1", username="u", tty=None, pid=1, start_ticks=None, ssh_keys=[]
-        )
-
-
-_CALLERS: dict[str, Callable[[str], Awaitable[Any]]] = {
-    "authorization check": lambda url: WebhookAuthorizationProvider(url).is_admin(_PRINCIPAL),
-    "authorization capabilities": lambda url: WebhookAuthorizationProvider(url).capabilities_for(_PRINCIPAL),
-    "authorization browser role": lambda url: WebhookAuthorizationProvider(url).resolve_browser_role(
-        _PRINCIPAL, _SESSION
-    ),
-    "identity provider": lambda url: WebhookIdentityProvider(url).resolve_principal(
-        SimpleNamespace(headers={}, cookies={})  # type: ignore[arg-type]
-    ),
-    "input policy": lambda url: ext.WebhookPolicyGate(url).intercept_input("ls", _CONTEXT),
-    "fan-out policy": lambda url: ext.WebhookFanOutPolicyGate(url).intercept_fanout("ls", _CONTEXT),
-    "behavioral audit": lambda url: ext.WebhookBehavioralAuditGate(url).audit_connection(
-        ext.ConnectionHeuristics(cps=1.0, jitter=0.0, timestamp=0.0), _CONTEXT, ext.BehavioralThresholds()
-    ),
-    "output policy": lambda url: ext.WebhookOutputPolicyGate(url).get_redaction_rules(_CONTEXT),
-    "telemetry": lambda url: ext.WebhookTelemetrySink(url).emit(
-        ext.TelemetryEvent(event_type="t", worker_id="w1", timestamp=0.0)
-    ),
-    "recording write": lambda url: WebhookRecordingStore(url).end_session("s1"),
-    "recording read": lambda url: WebhookRecordingStore(url).recording_meta("s1"),
-    "discovery": lambda url: WebhookDiscoveryProvider(url).announce(
-        NodeStatus(node_id="n", active_sessions=0, worker_count=0, timestamp=0.0)
-    ),
-    "pam owner hook": _pam_owner,
-    "pam event relay": lambda url: _forward_to_relay({}, url, "t"),
-    "pam relay tunnel": lambda url: _create_relay_tunnel(url, "t", "s1", "d"),
-}
-
-
-@pytest.mark.parametrize("caller", _CALLERS)
+@pytest.mark.parametrize("caller", OPERATOR_WEBHOOKS)
 async def test_the_checked_address_is_dialled(caller: str, monkeypatch: pytest.MonkeyPatch) -> None:
     """The guard is told 127.0.0.1; by the time of the dial the name is something else."""
     requests: list[bytes] = []
@@ -100,7 +47,7 @@ async def test_the_checked_address_is_dialled(caller: str, monkeypatch: pytest.M
     server = await asyncio.start_server(serve, "127.0.0.1", 0)
     port = server.sockets[0].getsockname()[1]
     with patch("socket.getaddrinfo", rebound):
-        await asyncio.wait_for(_CALLERS[caller](f"http://{_NAME}:{port}/hook"), timeout=10)
+        await asyncio.wait_for(OPERATOR_WEBHOOKS[caller](f"http://{_NAME}:{port}/hook", {}), timeout=10)
     server.close()
 
     assert len(requests) == 1

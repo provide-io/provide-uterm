@@ -20,7 +20,7 @@ from provide.uterm.server.webhook_signing import build_webhook_signature, respon
 _sink_logger = get_logger(__name__)
 
 
-async def _assert_webhook_target_allowed(url: str) -> EgressRoute:
+async def _assert_webhook_target_allowed(url: str, *, egress_proxy_url: str | None = None) -> EgressRoute:
     """Lazy wrapper around the egress SSRF guard.
 
     Imported lazily to break the ``egress -> webhooks -> bridge.hub -> egress``
@@ -30,7 +30,7 @@ async def _assert_webhook_target_allowed(url: str) -> EgressRoute:
     """
     from provide.uterm.server.egress import assert_webhook_target_allowed
 
-    return await assert_webhook_target_allowed(url)
+    return await assert_webhook_target_allowed(url, egress_proxy_url=egress_proxy_url)
 
 
 @dataclass(frozen=True)
@@ -72,8 +72,11 @@ class NoOpPolicyGate:
 class _GovernanceWebhook:
     """One operator-configured governance endpoint: guarded, signed, and pooled."""
 
-    def __init__(self, url: str, secret: str | None = None, timeout_s: float = 2.0) -> None:
+    def __init__(
+        self, url: str, secret: str | None = None, timeout_s: float = 2.0, *, egress_proxy_url: str | None = None
+    ) -> None:
         self.url = url
+        self._egress_proxy_url = egress_proxy_url
         self.secret = secret
         self.timeout = timeout_s
         # Reuse one client across calls so HTTP keep-alive / connection pooling
@@ -88,7 +91,7 @@ class _GovernanceWebhook:
         """POST *payload*, signed. Raises when the target is refused or unreachable."""
         body = _encode_webhook_payload(payload)
         headers = _build_webhook_headers(self.secret, body)
-        route = await _assert_webhook_target_allowed(self.url)
+        route = await _assert_webhook_target_allowed(self.url, egress_proxy_url=self._egress_proxy_url)
         return await self._client.post(self.url, content=body, headers=headers, extensions=_http.via(route))
 
     def _answered(self, resp: _http.Response) -> bool:
@@ -226,11 +229,19 @@ class NoOpBehavioralAuditGate:
 class WebhookBehavioralAuditGate(_GovernanceWebhook):
     """Behavioral gate that delegates to an external webhook."""
 
-    def __init__(self, url: str, secret: str | None = None, timeout_s: float = 2.0, *, fail_open: bool = False):
+    def __init__(
+        self,
+        url: str,
+        secret: str | None = None,
+        timeout_s: float = 2.0,
+        *,
+        fail_open: bool = False,
+        egress_proxy_url: str | None = None,
+    ):
         # fail_open: when the webhook errors, allow (True) instead of the
         # secure default deny (False). Programmatic opt-out; surfacing it as a
         # GovernanceConfig field is a planned follow-up.
-        super().__init__(url, secret, timeout_s)
+        super().__init__(url, secret, timeout_s, egress_proxy_url=egress_proxy_url)
         self.fail_open = fail_open
 
     async def audit_connection(

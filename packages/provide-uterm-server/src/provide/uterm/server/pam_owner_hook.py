@@ -225,6 +225,7 @@ async def call_capture_owner_hook(
     start_ticks: int | None,
     ssh_keys: list[SshKey],
     adopted: bool = False,
+    egress_proxy_url: str | None = None,
     http_post=None,
     clock=time.time,
 ) -> HookAnswer:
@@ -248,7 +249,7 @@ async def call_capture_owner_hook(
 
     # The egress chokepoint: cloud-metadata IPs are never a legitimate target.
     try:
-        route = await assert_webhook_target_allowed(url)
+        route = await assert_webhook_target_allowed(url, egress_proxy_url=egress_proxy_url)
     except EgressBlockedError as exc:
         raise HookError("egress_blocked") from exc
 

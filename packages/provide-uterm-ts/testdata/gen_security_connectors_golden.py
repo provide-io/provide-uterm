@@ -32,6 +32,14 @@ position and files.
 * ``webhook_dns_timeouts``: how many seconds a webhook waits for its resolver
   before it gives up: at registration, at each delivery, and in the guard of the
   operator-configured webhooks.
+* ``egress_proxy``: where one webhook request goes, by target, by
+  ``security.egress_proxy_url`` (null when unset) and by whether a loopback
+  target is permitted. ``session`` is a session webhook, ``operator`` one that
+  an operator configures, for which loopback always is. ``outcome`` is
+  ``refused`` (nothing is dialled), ``direct`` to exactly ``addresses`` in that
+  order, or ``proxy``: sent to the proxy, as ``request`` (``CONNECT`` for https,
+  absolute-form for http) naming ``authority``. ``resolver`` is what DNS says;
+  with a proxy, only the proxy's own name may be asked.
 
 Usage (from the repository root)::
 
@@ -51,9 +59,10 @@ from typing import Any
 from unittest import mock
 
 import asyncssh
+import httpcore2
 import httpx2
 
-from provide.uterm.server import egress, webhooks
+from provide.uterm.server import _http, egress, webhooks
 from provide.uterm.server.auth_webhook import WebhookIdentityProvider
 from provide.uterm.server.authorization import WebhookAuthorizationProvider
 from provide.uterm.server.bridge.hub import ext
@@ -321,6 +330,131 @@ async def _operator_case(name: str, url: str, resolved: list[str], unreachable: 
     }
 
 
+PROXY_SETTING = "http://proxy.example:3128"
+PROXY_RESOLVER: dict[str, list[str]] = {
+    "proxy.example": ["10.9.9.9"],
+    "hook.example": ["93.184.216.34"],
+    "internal.example": ["10.0.0.1"],
+    "metadata.example": ["169.254.169.254"],
+    "localhost": ["127.0.0.1", "::1"],
+    "app.localhost": ["127.0.0.1", "::1"],
+}
+PROXY_TARGETS = [
+    "https://hook.example/in",
+    "https://hook.example:8443/in",
+    "https://HOOK.example/in",
+    "http://hook.example/in",
+    "http://hook.example:8080/in",
+    "http://[2606:2800:220:1::1]:8080/in",
+    # Only the proxy can tell what these are.
+    "https://internal.example/in",
+    "https://metadata.example/in",
+    "https://unknown.example/in",
+    "https://93.184.216.34/in",
+    "https://[2606:2800:220:1::1]/in",
+    "https://10.0.0.1/in",
+    "https://[::ffff:10.0.0.1]/in",
+    "https://169.254.169.254/in",
+    "https://169.254.169.254./in",
+    "https://[::ffff:169.254.169.254]/in",
+    "https://[64:ff9b::169.254.169.254]/in",
+    "https://[fd00:ec2::254%251]/in",
+    "https://metadata.google.internal/in",
+    "https://2852039166/in",
+    "https://0xa9fea9fe/in",
+    "https://169.254.43518/in",
+    "http://localhost:9000/in",
+    "http://app.localhost:9000/in",
+    "http://127.0.0.1:9000/in",
+    "http://[::1]:9000/in",
+    "http://0.0.0.0:9000/in",
+]
+
+
+class _Wire:
+    """Stands in for TCP: refuses every connection but the proxy's, whose first request it keeps."""
+
+    def __init__(self) -> None:
+        self.dialled: list[str] = []
+        self.proxied: list[bytes] = []
+
+    async def connect_tcp(self, _backend: Any, host: str, port: int, **_options: Any) -> Any:
+        if port != 3128:
+            self.dialled.append(host)
+            raise httpcore2.ConnectError("refused")
+        if host not in PROXY_RESOLVER["proxy.example"]:
+            raise AssertionError(f"the proxy was dialled at {host}")
+        wire = self
+
+        class Stream(httpcore2.AsyncMockStream):
+            async def write(self, buffer: bytes, timeout: float | None = None) -> None:
+                wire.proxied.append(buffer)
+
+        return Stream([b"HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\n\r\n"])
+
+
+async def _proxy_case(target: str, proxy: str | None, kind: str, *, loopback: bool) -> dict[str, Any]:
+    wire = _Wire()
+    asked: list[str] = []
+
+    async def resolve(host: str) -> tuple[str, ...]:
+        asked.append(host)
+        if host not in PROXY_RESOLVER:
+            raise socket.gaierror(f"{host} does not resolve")
+        return tuple(PROXY_RESOLVER[host])
+
+    async def connect(backend: Any, host: str, port: int, **options: Any) -> Any:
+        return await wire.connect_tcp(backend, host, port, **options)
+
+    refused: list[str] = []
+    with (
+        mock.patch.object(egress, "_resolve_cached", resolve),
+        mock.patch.object(httpcore2.AnyIOBackend, "connect_tcp", connect),
+        mock.patch.object(webhooks, "_RETRY_DELAYS", ()),
+    ):
+        if kind == "session":
+            manager = WebhookManager(
+                resolver=resolve,
+                allow_loopback_destinations=loopback,
+                egress_proxy_url=proxy,
+                on_metric=lambda name, _value: refused.append(name),
+            )
+            await manager._deliver(WebhookConfig("wh1", "s1", target, None, None, None), {"type": "snapshot"})
+        else:
+            try:
+                route = await egress.assert_webhook_target_allowed(target, egress_proxy_url=proxy)
+            except egress.EgressBlockedError:
+                refused.append("webhook_delivery_blocked_total")
+            else:
+                async with _http.async_client(timeout=1.0, route=route) as client:
+                    with contextlib.suppress(httpx2.HTTPError):
+                        await client.post(target)
+    if proxy is not None and set(asked) - {"proxy.example"}:
+        raise AssertionError(f"{target}: resolved {asked} behind a proxy")
+    row = {"kind": kind, "target": target, "proxy": proxy, "loopback_permitted": loopback}
+    if "webhook_delivery_blocked_total" in refused:
+        if wire.dialled or wire.proxied:
+            raise AssertionError(f"{target}: refused, and dialled")
+        return {**row, "outcome": "refused"}
+    if not wire.proxied:
+        return {**row, "outcome": "direct", "addresses": wire.dialled}
+    if wire.dialled:
+        raise AssertionError(f"{target}: dialled {wire.dialled} beside the proxy")
+    method, named, _version = wire.proxied[0].split(b"\r\n")[0].decode().split(" ")
+    if method == "CONNECT":
+        return {**row, "outcome": "proxy", "request": "CONNECT", "authority": named}
+    return {**row, "outcome": "proxy", "request": "absolute-form", "authority": named.split("/")[2]}
+
+
+async def _proxy_cases() -> list[dict[str, Any]]:
+    return [
+        await _proxy_case(target, proxy, kind, loopback=loopback)
+        for target in PROXY_TARGETS
+        for proxy in (None, PROXY_SETTING)
+        for kind, loopback in (("session", False), ("session", True), ("operator", True))
+    ]
+
+
 def main() -> None:
     corpus = {
         "egress_zone_ids": [_zone_case(address) for address in ZONED_ADDRESSES],
@@ -336,6 +470,7 @@ def main() -> None:
             "delivery_s": webhooks._DELIVERY_DNS_TIMEOUT_S,
             "operator_guard_s": egress._EGRESS_RESOLVE_TIMEOUT_S,
         },
+        "egress_proxy": {"resolver": PROXY_RESOLVER, "cases": asyncio.run(_proxy_cases())},
         "webhook_delivery": [asyncio.run(_delivery_case(*case)) for case in WEBHOOK_DELIVERIES],
     }
     OUT.write_text(json.dumps(corpus, indent=2, sort_keys=True) + "\n", encoding="utf-8")

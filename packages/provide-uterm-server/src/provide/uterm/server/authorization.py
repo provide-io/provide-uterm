@@ -278,8 +278,10 @@ class WebhookAuthorizationProvider:
         timeout_s: float = 2.0,
         *,
         require_signed_response: bool = True,
+        egress_proxy_url: str | None = None,
     ):
         self.url = url
+        self._egress_proxy_url = egress_proxy_url
         self.secret = secret
         self.timeout = timeout_s
         # Parity with webhook IdP: when a shared secret is configured, require a
@@ -306,7 +308,7 @@ class WebhookAuthorizationProvider:
 
     async def _post(self, body: bytes) -> _http.Response:
         """POST *body*, signed, to the addresses the egress guard passed."""
-        route = await assert_webhook_target_allowed(self.url)
+        route = await assert_webhook_target_allowed(self.url, egress_proxy_url=self._egress_proxy_url)
         headers = self._signed_headers(body)
         return await self._client.post(self.url, content=body, headers=headers, extensions=_http.via(route))
 

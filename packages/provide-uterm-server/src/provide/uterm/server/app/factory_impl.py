@@ -223,6 +223,7 @@ def create_server_app(
             url=config.governance.authz_webhook_url,
             secret=config.governance.authz_webhook_secret,
             timeout_s=config.governance.authz_webhook_timeout_s,
+            egress_proxy_url=config.security.egress_proxy_url,
         )
     authz = AuthorizationService(authz_provider)
     policy = SessionPolicyResolver(config.auth, authz=authz)
@@ -466,6 +467,7 @@ def create_server_app(
         # which point a loopback webhook destination stops being local-only —
         # see ``WebhookManager._deliver``.
         tunnel_tokens=tunnel_tokens,
+        egress_proxy_url=config.security.egress_proxy_url,
     )
     # Annotation detector scans snapshot/send text for security-relevant patterns.
     # Imported lazily — annotation lives in the separate provide-uterm-annotation
@@ -529,7 +531,9 @@ def create_server_app(
             try:
                 from provide.uterm.server.capture_adopt import scan_login_records
 
-                adopted, skipped = await scan_login_records(config.pam, registry)
+                adopted, skipped = await scan_login_records(
+                    config.pam, registry, egress_proxy_url=config.security.egress_proxy_url
+                )
                 if adopted or skipped:
                     logger.info("capture_sessions_adopted adopted=%s skipped=%s", adopted, skipped)
             except Exception:

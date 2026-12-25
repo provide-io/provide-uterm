@@ -120,8 +120,10 @@ class WebhookIdentityProvider(IdentityProvider):
         forward_headers: frozenset[str] | None = None,
         forward_cookies: frozenset[str] | None = None,
         require_response_nonce: bool = False,
+        egress_proxy_url: str | None = None,
     ):
         self.url = url
+        self._egress_proxy_url = egress_proxy_url
         self.secret = secret
         self.timeout_s = timeout_s
         # Finding #7: webhook-down behaviour.  ``"deny"`` (the default) returns
@@ -197,7 +199,7 @@ class WebhookIdentityProvider(IdentityProvider):
         try:
             from provide.uterm.server.egress import assert_webhook_target_allowed
 
-            route = await assert_webhook_target_allowed(self.url)
+            route = await assert_webhook_target_allowed(self.url, egress_proxy_url=self._egress_proxy_url)
             async with _http.async_client(timeout=self.timeout_s, route=route) as client:
                 resp = await client.post(self.url, content=body, headers=req_headers)
                 resp.raise_for_status()

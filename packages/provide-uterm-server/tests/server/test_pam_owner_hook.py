@@ -18,9 +18,11 @@ import hashlib
 import json
 import struct
 from typing import Any
+from unittest.mock import AsyncMock
 
 import pytest
 
+from provide.uterm.server.egress import EgressBlockedError
 from provide.uterm.server.pam_owner_hook import (
     HookError,
     call_capture_owner_hook,
@@ -580,6 +582,24 @@ class TestCallCaptureOwnerHook:
         assert _b64(_ed25519_blob()) not in sent_body[0].decode("utf-8")
 
     @pytest.mark.asyncio
+    async def test_the_guard_is_told_of_the_egress_proxy(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        asked = AsyncMock(side_effect=EgressBlockedError("seen enough"))
+        monkeypatch.setattr("provide.uterm.server.pam_owner_hook.assert_webhook_target_allowed", asked)
+        config = _make_config()
+        for setting in (None, "http://proxy.example:3128"):
+            with pytest.raises(HookError, match="egress_blocked"):
+                await call_capture_owner_hook(
+                    config,
+                    session_id="s1",
+                    username="alice",
+                    tty=None,
+                    pid=1,
+                    start_ticks=None,
+                    ssh_keys=[],
+                    egress_proxy_url=setting,
+                )
+            asked.assert_awaited_with(config.capture_owner_hook_url, egress_proxy_url=setting)
+
     async def test_egress_blocked_raises_hook_error(self) -> None:
         cfg = _make_config(capture_owner_hook_url="http://169.254.169.254/hook")
 

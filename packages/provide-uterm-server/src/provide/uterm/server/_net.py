@@ -13,8 +13,9 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import re
 import socket
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 # Cloud-metadata service IPs that outbound connections should never reach.
 # Used by assert_ip_allowed (egress.py) and webhook URL validation (webhooks.py).
@@ -55,9 +56,40 @@ class EgressRoute:
 
     They are tried in order. The host name is never resolved again to connect,
     because a second DNS answer is one nobody checked.
+
+    With ``proxy`` (a URL, which may hold credentials) the request goes through
+    that proxy instead, and the addresses are the proxy's own.
     """
 
     addresses: tuple[str, ...] = ()
+    proxy: str | None = field(default=None, repr=False)
+
+
+# The one name that means cloud metadata without being resolved.
+_METADATA_HOST = "metadata.google.internal"
+_HOST_NAME = re.compile(r"[a-z0-9_-]+(\.[a-z0-9_-]+)*")
+_NUMBER = re.compile(r"\d+|0x[0-9a-f]*")
+
+
+def addresses_in_host(host: str) -> tuple[str, ...]:
+    """The addresses *host* means without asking DNS; empty for any other name.
+
+    For a request whose name somebody else will resolve. ``localhost`` and
+    ``*.localhost`` are loopback. Raises ``ValueError`` for the metadata host
+    name, and for a host that others could read as an address this function does
+    not see: the numeric spellings of IPv4 (``127.1``, ``0x7f.1``), and
+    non-ASCII or percent-encoded digits and dots.
+    """
+    name = host.removesuffix(".").lower()
+    if name == "localhost" or name.endswith(".localhost"):
+        return ("127.0.0.1", "::1")
+    try:
+        return (str(ipaddress.ip_address(name)),)
+    except ValueError:
+        pass
+    if name == _METADATA_HOST or not _HOST_NAME.fullmatch(name) or _NUMBER.fullmatch(name.rpartition(".")[2]):
+        raise ValueError("host is not allowed")
+    return ()
 
 
 async def _resolve_host(hostname: str) -> tuple[str, ...]:

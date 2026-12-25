@@ -95,6 +95,7 @@ async def scan_login_records(
     instances: dict[tuple[str, int], str] | None = None,
     *,
     on_metric: Callable[[str, int], None] | None = None,
+    egress_proxy_url: str | None = None,
 ) -> tuple[int, int]:
     """Scan login records at startup and adopt logins uterm never heard of.
 
@@ -280,6 +281,7 @@ async def scan_login_records(
                 instances=instances,
                 on_metric=on_metric,
                 adopted=True,
+                egress_proxy_url=egress_proxy_url,
             )
             adopted += 1
             logger.info("pam_capture_adopted session_id=%s pid=%d", session_id, pid)

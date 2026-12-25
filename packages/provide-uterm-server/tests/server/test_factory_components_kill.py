@@ -40,7 +40,7 @@ import pytest
 
 from provide.uterm.server import _http, create_server_app, default_server_config
 from provide.uterm.server import app as server_app_pkg
-from provide.uterm.server.app import factory_impl
+from provide.uterm.server.app import factory_components, factory_impl
 
 
 @pytest.fixture()
@@ -494,3 +494,37 @@ def test_the_vnc_dialer_is_built_from_the_seeded_target_registry() -> None:
 
     assert seen[0][0] is app.state.uterm_graphical_targets
     assert seen[0][1] is True
+
+
+# ---------------------------------------------------------------------------
+# The egress proxy reaches everything that makes a webhook request
+# ---------------------------------------------------------------------------
+
+_EGRESS_PROXY = "http://proxy.example:3128"
+
+
+@pytest.mark.parametrize("setting", [None, _EGRESS_PROXY])
+async def test_every_webhook_the_app_builds_is_given_the_egress_proxy(stub_http: None, setting: str | None) -> None:
+    """One that is missed connects directly, from a network where that is not meant to happen."""
+    config = _governed_config()
+    config.security.egress_proxy_url = setting
+    config.governance.authz_webhook_url = "https://authz.example/check"
+    config.auth.identity_provider = "webhook"
+    config.auth.webhook_idp_url = "https://idp.example/who"
+    config.recording.store_type = "webhook"
+    config.recording.webhook_url = "https://recordings.example/in"
+
+    app = _app(config)
+
+    gates = factory_components.build_governance_gates(config)
+    built = {
+        "session webhooks": app.state.uterm_webhooks,
+        "authorization": app.state.uterm_authz._provider,
+        "identity": app.state.uterm_idp,
+        "input": gates.policy_gate,
+        "fan-out": gates.fanout_policy_gate,
+        "behavioral": gates.behavioral_audit_gate,
+        "telemetry": gates.telemetry_sink,
+        "recording": factory_components.build_recording_store(config),
+    }
+    assert {name: client._egress_proxy_url for name, client in built.items()} == dict.fromkeys(built, setting)

@@ -1032,3 +1032,61 @@ class TestDeliver:
         assert first.args[2] == _URL
         assert isinstance(first.args[3], RuntimeError)
         assert first.args[4] == 1
+
+
+# ---------------------------------------------------------------------------
+# Leaving through ``security.egress_proxy_url``
+# ---------------------------------------------------------------------------
+
+# An address, so that reaching the proxy takes no DNS answer.
+_PROXY = "http://10.9.9.9:3128"
+_VIA_PROXY = EgressRoute(("10.9.9.9",), _PROXY)
+
+
+class TestEgressProxy:
+    @pytest.mark.parametrize(
+        ("url", "loopback", "route"),
+        [
+            (_URL, False, _VIA_PROXY),
+            ("http://example.com/hook", False, _VIA_PROXY),
+            (f"https://{_PUBLIC_IP}/hook", False, _VIA_PROXY),
+            ("https://10.0.0.1/hook", True, None),
+            ("https://127.0.0.1/hook", False, None),
+            ("https://127.0.0.1/hook", True, EgressRoute(("127.0.0.1",))),
+            ("ftp://example.com/hook", False, None),
+            ("https:///hook", False, None),
+        ],
+    )
+    async def test_route(self, url: str, loopback: bool, route: EgressRoute | None) -> None:
+        mgr = _make_manager(egress_proxy_url=_PROXY, allow_loopback_destinations=loopback)
+        assert await mgr._delivery_route(url) == route
+
+    async def test_without_a_proxy_the_route_is_the_checked_addresses(self) -> None:
+        assert await _make_manager()._delivery_route(_URL) == EgressRoute((_PUBLIC_IP,))
+        assert await _make_manager(())._delivery_route(_URL) is None
+
+    async def test_a_proxied_delivery_is_not_the_share_guards_business(self, denv: _DeliverEnv) -> None:
+        mgr = _make_manager(egress_proxy_url=_PROXY)
+        with (
+            patch.object(mgr, "_refuse_loopback_while_tunnel_shared", return_value=True) as refuse,
+            patch("provide.uterm.server.webhooks._http.async_client", denv.client_cls),
+        ):
+            await mgr._deliver(_cfg(), _make_event())
+        refuse.assert_not_called()
+        denv.client_cls.assert_called_once_with(timeout=_DELIVER_TIMEOUT_S, route=_VIA_PROXY)
+
+    def test_registration_checks_what_is_written_and_resolves_nothing(self, mock_getaddrinfo: MagicMock) -> None:
+        mgr = _make_manager(egress_proxy_url=_PROXY)
+        assert mgr.validate_url(_URL) == _URL
+        for url in ("https://10.0.0.1/hook", "https://127.0.0.1/hook", "https://localhost/hook"):
+            with pytest.raises(ValueError, match="^webhook url host is not allowed$"):
+                mgr.validate_url(url)
+        loopback = _make_manager(egress_proxy_url=_PROXY, allow_loopback_destinations=True)
+        assert loopback.validate_url("https://localhost/hook") == "https://localhost/hook"
+        mock_getaddrinfo.assert_not_called()
+
+    def test_registration_without_a_proxy_resolves(self, mock_getaddrinfo: MagicMock) -> None:
+        mock_getaddrinfo.return_value = _addrinfo("10.0.0.1")
+        for validate in (validate_webhook_url, _make_manager().validate_url):
+            with pytest.raises(ValueError, match="not allowed"):
+                validate(_URL)

@@ -253,6 +253,7 @@ async def node_registry_heartbeat(*, config: ServerConfig, hub: TermHub) -> None
         discovery_provider = WebhookDiscoveryProvider(
             url=config.governance.registry_webhook_url,
             secret=config.governance.registry_webhook_secret,
+            egress_proxy_url=config.security.egress_proxy_url,
         )
     else:
         discovery_provider = NoOpDiscoveryProvider()
