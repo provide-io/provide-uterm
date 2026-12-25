@@ -4,13 +4,15 @@
 //! Real gRPC: a litevirt server on a loopback port.
 
 use std::pin::Pin;
+use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::Stream;
-use tokio::net::TcpListener;
+use rcgen::{BasicConstraints, CertificateParams, ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair};
+use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::mpsc;
 use tonic::transport::server::TcpIncoming;
-use tonic::transport::{Channel, Identity, Server, ServerTlsConfig};
+use tonic::transport::{Channel, Server};
 use tonic::{Request, Response, Status, Streaming};
 
 use super::super::gen::litevirt_v1::VncData;
@@ -71,23 +73,56 @@ impl LiteVirt for Fake {
 }
 
 /// Start a server; its calls arrive on the receiver.
-async fn serve(tls: Option<ServerTlsConfig>) -> (u16, mpsc::UnboundedReceiver<Call>) {
+async fn serve() -> (u16, mpsc::UnboundedReceiver<Call>) {
     let listener = TcpListener::bind((LOOPBACK, 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let (sender, calls) = mpsc::unbounded_channel();
-    let mut server = Server::builder();
-    if let Some(tls) = tls {
-        server = server.tls_config(tls).unwrap();
-    }
-    let serving = server
+    let serving = Server::builder()
         .add_service(LiteVirtServer::new(Fake(sender)))
         .serve_with_incoming(TcpIncoming::from(listener));
     tokio::spawn(serving);
     (port, calls)
 }
 
+/// Terminate TLS in front of `upstream`, offering `alpn`. Returns the port
+/// and the PEM of the CA that signed the certificate.
+async fn terminate_tls(upstream: u16, alpn: &[u8]) -> (u16, String) {
+    let ca_key = KeyPair::generate().unwrap();
+    let mut ca = CertificateParams::default();
+    ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+    let ca_pem = ca.self_signed(&ca_key).unwrap().pem();
+    let key = KeyPair::generate().unwrap();
+    let mut leaf = CertificateParams::new([LOOPBACK.to_owned()]).unwrap();
+    leaf.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+    let leaf = leaf.signed_by(&key, &Issuer::new(ca, ca_key)).unwrap();
+
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+    let mut config = rustls::ServerConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(vec![leaf.der().clone()], key.into())
+        .unwrap();
+    config.alpn_protocols = vec![alpn.to_vec()];
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+    let listener = TcpListener::bind((LOOPBACK, 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((socket, _)) = listener.accept().await {
+            // Refused handshakes are what some tests are about.
+            if let Ok(mut tls) = acceptor.accept(socket).await {
+                let mut plain = TcpStream::connect((LOOPBACK, upstream)).await.unwrap();
+                tokio::spawn(async move {
+                    let _ = tokio::io::copy_bidirectional(&mut tls, &mut plain).await;
+                });
+            }
+        }
+    });
+    (port, ca_pem)
+}
+
 pub(super) async fn plaintext() -> (Channel, mpsc::UnboundedReceiver<Call>) {
-    let (port, calls) = serve(None).await;
+    let (port, calls) = serve().await;
     let channel = dial_litevirt(LOOPBACK, port, &LitevirtSecurity::InsecureLoopback)
         .await
         .unwrap();
@@ -165,23 +200,44 @@ async fn endpoints_are_validated() {
 
 #[tokio::test]
 async fn tls_is_verified_by_default() {
-    let signed = rcgen::generate_simple_self_signed(vec![LOOPBACK.to_owned()]).unwrap();
-    let pem = signed.cert.pem();
-    let identity = Identity::from_pem(&pem, signed.signing_key.serialize_pem());
-    let (port, mut calls) = serve(Some(ServerTlsConfig::new().identity(identity))).await;
+    let (upstream, mut calls) = serve().await;
+    let (port, ca) = terminate_tls(upstream, b"h2").await;
 
     let untrusted = dial_litevirt(LOOPBACK, port, &LitevirtSecurity::default()).await;
     let err = untrusted.unwrap_err().to_string();
     assert!(err.contains("certificate"), "{err}");
 
-    let security = LitevirtSecurity::TlsWithRoots(pem);
+    let security = LitevirtSecurity::TlsWithCa(ca.clone());
     let channel = dial_litevirt(LOOPBACK, port, &security).await.unwrap();
     let _client = LitevirtAiClient::connect(channel, "vm1").await.unwrap();
     assert_eq!(calls.recv().await.unwrap().vm_name, "vm1");
+
+    // Trusting the CA does not excuse a certificate for another name.
+    let elsewhere = dial_litevirt("localhost", port, &security).await;
+    let err = elsewhere.unwrap_err().to_string();
+    assert!(err.contains("certificate"), "{err}");
 
     // Plaintext to a TLS port fails rather than falling back.
     let plain = dial_litevirt(LOOPBACK, port, &LitevirtSecurity::InsecureLoopback).await;
     if let Ok(channel) = plain {
         assert!(LitevirtAiClient::connect(channel, "vm1").await.is_err());
+    }
+}
+
+#[tokio::test]
+async fn tls_without_http2_is_refused() {
+    let (upstream, _calls) = serve().await;
+    let (port, ca) = terminate_tls(upstream, b"http/1.1").await;
+    let security = LitevirtSecurity::TlsWithCa(ca);
+    assert!(dial_litevirt(LOOPBACK, port, &security).await.is_err());
+}
+
+#[tokio::test]
+async fn ca_bundles_are_validated() {
+    let garbled = "-----BEGIN CERTIFICATE-----\n!\n-----END CERTIFICATE-----\n";
+    for pem in ["", "not pem", garbled] {
+        let security = LitevirtSecurity::TlsWithCa(pem.to_owned());
+        let err = dial_litevirt(LOOPBACK, 1, &security).await.unwrap_err();
+        assert!(matches!(err, VncError::InvalidParameter(_)), "{pem}: {err}");
     }
 }
