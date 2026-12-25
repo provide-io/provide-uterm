@@ -79,7 +79,7 @@ def test_a_shared_secret_still_signs(secret: str) -> None:
     assert LocalIdentityProvider(auth)._principal_from_jwt_token(_signed_with(secret, auth)).subject_id == "mallory"
 
 
-@pytest.mark.parametrize("secret", [PEM, f" {SSH}", "s" * 40])
+@pytest.mark.parametrize("secret", [PEM, f" {SSH}", "s" * 40], ids=["a PEM", "an ssh key", "a secret"])
 def test_a_symmetric_key_verifies_no_asymmetric_token(secret: str) -> None:
     # An "oct" key arrives as bytes. PyJWT reads those as a PEM when asked for RS256.
     provider = LocalIdentityProvider(AuthConfig(jwt_algorithms=["RS256", "HS256"]))
