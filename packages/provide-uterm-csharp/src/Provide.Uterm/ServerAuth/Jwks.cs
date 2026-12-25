@@ -8,149 +8,119 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.IdentityModel.Tokens;
+using Provide.Uterm.Hub;
+using Provide.Uterm.Server;
+using Provide.Uterm.ServerConfig;
 
 namespace Provide.Uterm.ServerAuth;
 
 /// <summary>
-/// Process-wide JWKS document cache (url → kid → key): kid match with
-/// single-key fallback, max 16 URLs.
+/// The signing keys an issuer publishes at <c>auth.jwt_jwks_url</c>. Port of Python's
+/// <c>server/jwks.py</c>: fetched as every URL of an operator is, and again when they
+/// are old or lack the key a token names, so that a key can be withdrawn and rotated.
 /// </summary>
-internal static class Jwks
+internal sealed class JwksClient(string url, EgressProxy? egressProxy = null, HttpClient? httpClient = null, IClock? clock = null)
 {
-    private const int CacheMax = 16;
-    private static readonly TimeSpan FetchTimeout = TimeSpan.FromSeconds(10);
-    private static readonly object CacheLock = new();
-    private static Dictionary<string, Dictionary<string, SecurityKey>> _cache = new(StringComparer.Ordinal);
-    private static HttpClient? _httpClient;
+    internal static readonly TimeSpan FetchTimeout = TimeSpan.FromSeconds(10);
 
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    /// <summary>How long the set is believed, and so how long a withdrawn key still verifies.</summary>
+    internal const double LifespanS = 300;
+
+    /// <summary>How long after a fetch an unknown key id does not cause another: anyone can make up a key id.</summary>
+    internal const double CooldownS = 30;
+
+    /// <summary>How long a failed fetch stands, so that not every token waits out a timeout of its own.</summary>
+    internal const double FailureBackoffS = 5;
+
+    private readonly IClock _clock = clock ?? new RealClock();
+    private readonly HttpClient _http = httpClient ?? new(PinnedHttp.CreateHandler(FetchTimeout, egressProxy));
+    private readonly SemaphoreSlim _fetching = new(1, 1);
+    private volatile KeySet? _held;
+    private double? _failedAt;
+
+    private sealed record KeySet(Dictionary<string, SecurityKey> Keys, double FetchedAt);
+
+    /// <summary>The key <paramref name="kid"/> names, fetching the set when it may have changed.</summary>
+    /// <exception cref="SecurityTokenException">There is none, or it could not be fetched.</exception>
+    public async Task<SecurityKey> KeyAsync(string? kid, CancellationToken cancellationToken = default)
     {
-        PropertyNameCaseInsensitive = true,
-    };
-
-    /// <summary>Override HTTP client for tests. Pass null to restore the default 10s client.</summary>
-    internal static void SetHttpClient(HttpClient? client)
-    {
-        lock (CacheLock)
+        // A key that is held needs no turn: a slow issuer keeps nobody waiting whose key is known.
+        if (Fresh() is { } held && held.Keys.TryGetValue(kid ?? "", out var known)) return known;
+        await _fetching.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            _httpClient = client;
-        }
-    }
-
-    /// <summary>Clear the process-wide JWKS cache (test hook).</summary>
-    internal static void ResetCache()
-    {
-        lock (CacheLock)
-        {
-            _cache = new Dictionary<string, Dictionary<string, SecurityKey>>(StringComparer.Ordinal);
-        }
-    }
-
-    /// <summary>
-    /// Fetch (and cache) the JWKS document for <paramref name="url"/> and return the
-    /// key matching <paramref name="kid"/>. Single-key documents accept
-    /// tokens with empty/missing kid.
-    /// </summary>
-    internal static SecurityKey ResolveKey(string url, string? kid)
-    {
-        if (string.IsNullOrWhiteSpace(url))
-        {
-            throw new SecurityTokenException("jwt_jwks_url is empty");
-        }
-
-        Dictionary<string, SecurityKey>? keys;
-        lock (CacheLock)
-        {
-            _cache.TryGetValue(url, out keys);
-        }
-
-        if (keys is null)
-        {
-            keys = FetchJwks(url);
-            lock (CacheLock)
+            var set = Fresh() ?? await FetchAsync().ConfigureAwait(false);
+            if (!set.Keys.ContainsKey(kid ?? "") && _clock.Monotonic() - set.FetchedAt >= CooldownS)
             {
-                if (_cache.Count >= CacheMax)
+                set = await FetchAsync().ConfigureAwait(false);
+            }
+
+            return set.Keys.GetValueOrDefault(kid ?? "")
+                ?? throw new SecurityTokenException("the issuer publishes no signing key with the token's key id");
+        }
+        finally
+        {
+            _fetching.Release();
+        }
+    }
+
+    private KeySet? Fresh() => _held is { } held && _clock.Monotonic() - held.FetchedAt <= LifespanS ? held : null;
+
+    /// <summary>Fetch the set. The caller's own cancellation does not reach here, or leaving early would fail it for all.</summary>
+    private async Task<KeySet> FetchAsync()
+    {
+        if (_failedAt is { } failed && _clock.Monotonic() - failed < FailureBackoffS)
+        {
+            throw new SecurityTokenException("the signing keys could not be fetched a moment ago");
+        }
+
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            var answer = await PinnedHttp.SendCheckedAsync(_http, request, egressProxy, FetchTimeout).ConfigureAwait(false);
+            if (answer.Status != 200) throw new InvalidDataException($"HTTP {answer.Status}");
+            var set = new KeySet(Read(answer.Body), _clock.Monotonic());
+            _held = set;
+            _failedAt = null;
+            return set;
+        }
+        catch (Exception ex)
+        {
+            _failedAt = _clock.Monotonic();
+
+            // Not chained: an error of the HTTP library may quote the whole URL.
+            throw new SecurityTokenException(
+                $"the signing keys could not be fetched: {(ex is TimeoutException ? "timed out" : ex.Message)}");
+        }
+    }
+
+    /// <summary>The usable signing keys of a set, by key id. One that cannot be read leaves the others.</summary>
+    private static Dictionary<string, SecurityKey> Read(byte[] document)
+    {
+        using var parsed = JsonDocument.Parse(document);
+        var keys = new Dictionary<string, SecurityKey>(StringComparer.Ordinal);
+        if (parsed.RootElement.ValueKind == JsonValueKind.Object
+            && parsed.RootElement.TryGetProperty("keys", out var entries) && entries.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var entry in entries.EnumerateArray())
+            {
+                try
                 {
-                    // Evict one arbitrary entry (map order is arbitrary).
-                    foreach (var existing in _cache.Keys)
+                    var jwk = entry.Deserialize<JwkKey>();
+                    if (jwk is { Kid.Length: > 0, Use: null or "sig" } && FromJwk(jwk) is { } key)
                     {
-                        _cache.Remove(existing);
-                        break;
+                        key.KeyId = jwk.Kid;
+                        keys.TryAdd(jwk.Kid, key);
                     }
                 }
-
-                _cache[url] = keys;
+                catch (Exception)
+                {
+                    // Of no use here, as a kind of key this port does not know.
+                }
             }
         }
 
-        var want = kid ?? "";
-        if (keys.TryGetValue(want, out var matched))
-        {
-            return matched;
-        }
-
-        // Single-key JWKS documents often omit kid; accept the sole key.
-        if (keys.Count == 1)
-        {
-            foreach (var sole in keys.Values)
-            {
-                return sole;
-            }
-        }
-
-        throw new SecurityTokenException($"no JWKS key matches kid \"{want}\"");
-    }
-
-    private static HttpClient Http
-    {
-        get
-        {
-            lock (CacheLock)
-            {
-                return _httpClient ??= CreateDefaultClient();
-            }
-        }
-    }
-
-    private static HttpClient CreateDefaultClient()
-    {
-        return new HttpClient { Timeout = FetchTimeout };
-    }
-
-    private static Dictionary<string, SecurityKey> FetchJwks(string url)
-    {
-        // Use the async HTTP path so injectable HttpMessageHandler stubs only need SendAsync.
-        using var response = Http.GetAsync(url).GetAwaiter().GetResult();
-        if (response.StatusCode != System.Net.HttpStatusCode.OK)
-        {
-            throw new SecurityTokenException($"JWKS fetch failed: status {(int)response.StatusCode}");
-        }
-
-        using var stream = response.Content.ReadAsStream();
-        var set = JsonSerializer.Deserialize<JwkSet>(stream, JsonOptions)
-                  ?? throw new SecurityTokenException("JWKS document was empty or invalid");
-
-        var outKeys = new Dictionary<string, SecurityKey>(StringComparer.Ordinal);
-        if (set.Keys is null || set.Keys.Count == 0)
-        {
-            throw new SecurityTokenException("JWKS document contained no usable keys");
-        }
-
-        foreach (var k in set.Keys)
-        {
-            if (k.Use is null or "sig" && FromJwk(k) is { } key)
-            {
-                key.KeyId = k.Kid;
-                outKeys[k.Kid ?? ""] = key;
-            }
-        }
-
-        if (outKeys.Count == 0)
-        {
-            throw new SecurityTokenException("JWKS document contained no usable keys");
-        }
-
-        return outKeys;
+        return keys.Count > 0 ? keys : throw new InvalidDataException("it holds no usable signing key");
     }
 
     /// <summary>
@@ -175,51 +145,18 @@ internal static class Jwks
         }
     }
 
-    internal static RsaSecurityKey RsaFromJwk(JwkKey k)
+    private static RsaSecurityKey? RsaFromJwk(JwkKey k)
     {
-        if (string.IsNullOrEmpty(k.N) || string.IsNullOrEmpty(k.E))
+        if (string.IsNullOrEmpty(k.N) || string.IsNullOrEmpty(k.E)) return null;
+        return new RsaSecurityKey(RSA.Create(new RSAParameters
         {
-            throw new SecurityTokenException("RSA JWK missing n or e");
-        }
-
-        byte[] nBytes;
-        byte[] eBytes;
-        try
-        {
-            nBytes = Base64UrlEncoder.DecodeBytes(k.N);
-            eBytes = Base64UrlEncoder.DecodeBytes(k.E);
-        }
-        catch (Exception ex)
-        {
-            throw new SecurityTokenException("invalid base64url in RSA JWK n/e", ex);
-        }
-
-        var rsa = RSA.Create();
-        try
-        {
-            rsa.ImportParameters(new RSAParameters
-            {
-                Modulus = nBytes,
-                Exponent = eBytes,
-            });
-            return new RsaSecurityKey(rsa) { KeyId = k.Kid };
-        }
-        catch
-        {
-            rsa.Dispose();
-            throw;
-        }
-    }
-
-    /// <summary>JSON shape for a JWKS document.</summary>
-    internal sealed class JwkSet
-    {
-        [JsonPropertyName("keys")]
-        public List<JwkKey>? Keys { get; set; }
+            Modulus = Base64UrlEncoder.DecodeBytes(k.N),
+            Exponent = Base64UrlEncoder.DecodeBytes(k.E),
+        }));
     }
 
     /// <summary>Single JWK entry.</summary>
-    internal sealed class JwkKey
+    private sealed class JwkKey
     {
         [JsonPropertyName("kty")]
         public string? Kty { get; set; }

@@ -137,7 +137,7 @@ public sealed class ShareViewerRevocationTests
         }
     }
 
-    private const string Secret = "uterm-test-secret-32-byte-minimum-key";
+    private const string Secret = "uterm-test-secret-32-byte-minimum-key"; // pragma: allowlist secret
 
     private static string Mint(DateTime? issuedAt)
     {
@@ -158,7 +158,7 @@ public sealed class ShareViewerRevocationTests
     }
 
     [Fact]
-    public void A_jwt_principal_carries_its_iat_so_a_cutoff_can_judge_it()
+    public async Task A_jwt_principal_carries_its_iat_so_a_cutoff_can_judge_it()
     {
         var idp = new LocalIdentityProvider(new AuthConfig
         {
@@ -168,14 +168,14 @@ public sealed class ShareViewerRevocationTests
         });
         var issued = new DateTime(2026, 10, 13, 12, 0, 0, DateTimeKind.Utc);
 
-        var withIat = idp.PrincipalFromJwtToken(Mint(issued));
+        var withIat = await idp.PrincipalFromJwtTokenAsync(Mint(issued));
         Assert.Equal((double)new DateTimeOffset(issued).ToUnixTimeSeconds(), withIat.Claims["iat"]);
 
         var authz = new AuthorizationService();
         authz.RevokeShareViewers("s1", new DateTimeOffset(issued).ToUnixTimeSeconds() + 0.5);
         Assert.True(authz.ShareViewerRevoked(withIat, "s1"));
 
-        var withoutIat = idp.PrincipalFromJwtToken(Mint(null));
+        var withoutIat = await idp.PrincipalFromJwtTokenAsync(Mint(null));
         Assert.False(withoutIat.Claims.ContainsKey("iat"));
         Assert.True(authz.ShareViewerRevoked(withoutIat, "s1"));
     }
@@ -198,7 +198,7 @@ public sealed class ShareViewerRevocationTests
     }
 
     [Fact]
-    public void A_jwt_issued_in_the_future_is_refused()
+    public async Task A_jwt_issued_in_the_future_is_refused()
     {
         var idp = new LocalIdentityProvider(new AuthConfig
         {
@@ -207,8 +207,8 @@ public sealed class ShareViewerRevocationTests
             JwtAlgorithms = new List<string> { "HS256" },
             ClockSkewSeconds = 15,
         });
-        Assert.Throws<SecurityTokenException>(() => idp.PrincipalFromJwtToken(Mint(DateTime.UtcNow.AddHours(1))));
-        Assert.True(idp.PrincipalFromJwtToken(Mint(DateTime.UtcNow.AddSeconds(5))).Claims.ContainsKey("iat"));
+        await Assert.ThrowsAsync<SecurityTokenException>(() => idp.PrincipalFromJwtTokenAsync(Mint(DateTime.UtcNow.AddHours(1))));
+        Assert.True((await idp.PrincipalFromJwtTokenAsync(Mint(DateTime.UtcNow.AddSeconds(5)))).Claims.ContainsKey("iat"));
     }
 
     private const int Cap = AuthorizationService.ShareViewerRevocationsPerPrincipalMax;

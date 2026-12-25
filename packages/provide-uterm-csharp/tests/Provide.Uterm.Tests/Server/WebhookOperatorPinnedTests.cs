@@ -40,6 +40,8 @@ public sealed class WebhookOperatorPinnedTests
             using var provider = new WebhookIdentityProvider(new() { WebhookIdpUrl = url }, httpClient: http);
             Assert.Equal("anonymous", (await provider.AuthenticateAsync(new AuthRequest())).SubjectId);
         },
+        ["jwks"] = (url, http) => Assert.ThrowsAsync<Microsoft.IdentityModel.Tokens.SecurityTokenException>(
+            () => new JwksClient(url, httpClient: http).KeyAsync("k1")),
         ["input_policy"] = (url, http) =>
             new WebhookPolicyGate(new OperatorWebhook(url, httpClient: http)).InterceptInputAsync("ls", Context),
         ["fanout_policy"] = (url, http) =>
@@ -61,7 +63,7 @@ public sealed class WebhookOperatorPinnedTests
             foreach (var row in rows)
             {
                 var recorded = row.GetProperty("kinds").EnumerateArray().Select(k => k.GetString()!).ToList();
-                Assert.Equal(10, recorded.Count);
+                Assert.Equal(12, recorded.Count);
                 Assert.Subset(recorded.ToHashSet(), Kinds.Keys.ToHashSet());
                 foreach (var (kind, call) in Kinds)
                 {

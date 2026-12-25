@@ -174,20 +174,20 @@ public class CfAccessJwtTests
     }
 
     [Fact]
-    public void Jwt_Default_Role_When_No_Roles_Claim()
+    public async Task Jwt_Default_Role_When_No_Roles_Claim()
     {
         var (cfg, secret) = JwtCfg();
         cfg.JwtDefaultRole = "operator";
         var idp = new LocalIdentityProvider(cfg);
         var token = MakeToken(cfg, secret, "user@example.com", roles: null);
-        var p = idp.PrincipalFromJwtToken(token);
+        var p = await idp.PrincipalFromJwtTokenAsync(token);
         Assert.Equal("user@example.com", p.SubjectId);
         Assert.True(p.Roles.Has("operator"));
         Assert.Single(p.Roles);
 
         // Explicit roles claim still wins
         var token2 = MakeToken(cfg, secret, "u2", new[] { "admin" });
-        var p2 = idp.PrincipalFromJwtToken(token2);
+        var p2 = await idp.PrincipalFromJwtTokenAsync(token2);
         Assert.True(p2.Roles.Has("admin"));
         Assert.Single(p2.Roles);
     }

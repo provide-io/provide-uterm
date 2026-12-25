@@ -61,7 +61,7 @@ public static class ServerFactory
 
         IAuthenticator auth = cfg.Auth.IdentityProvider == "webhook"
             ? new WebhookIdentityProvider(cfg.Auth, cfg.Security.EgressProxyUrl) { OnFailure = message => log.Warn(message) }
-            : new LocalIdentityProvider(cfg.Auth, apiKeys);
+            : new LocalIdentityProvider(cfg.Auth, apiKeys, cfg.Security.EgressProxyUrl) { OnFailure = message => log.Warn(message) };
         var telemetryLog = Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.telemetry");
         var hub = new TermHub(new TermHubConfig
         {

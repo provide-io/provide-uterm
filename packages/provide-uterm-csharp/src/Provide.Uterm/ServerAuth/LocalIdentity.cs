@@ -27,19 +27,26 @@ public sealed class LocalIdentityProvider : IAuthenticator
     /// <summary>The time a token is judged at (test hook).</summary>
     internal Func<DateTime> UtcNow { get; init; } = () => DateTime.UtcNow;
 
-    public LocalIdentityProvider(AuthConfig auth, ApiKeyStore? apiKeys = null)
+    /// <summary>Where the keys of <c>auth.jwt_jwks_url</c> come from, or null without one.</summary>
+    internal JwksClient? Jwks { get; init; }
+
+    /// <summary>Hears of every token that was refused, and why.</summary>
+    public Action<string> OnFailure { get; init; } = _ => { };
+
+    /// <param name="egressProxy">What the issuer's keys are fetched through, if anything.</param>
+    public LocalIdentityProvider(AuthConfig auth, ApiKeyStore? apiKeys = null, EgressProxy? egressProxy = null)
     {
         _auth = auth;
         _apiKeys = apiKeys;
+        Jwks = string.IsNullOrWhiteSpace(auth.JwtJwksUrl) ? null : new JwksClient(auth.JwtJwksUrl, egressProxy);
     }
 
-    public Task<Principal> AuthenticateAsync(AuthRequest request, CancellationToken cancellationToken = default)
+    public async Task<Principal> AuthenticateAsync(AuthRequest request, CancellationToken cancellationToken = default)
     {
-        _ = cancellationToken;
         var apiKeyPrincipal = PrincipalFromApiKey(request);
         if (apiKeyPrincipal is not null)
         {
-            return Task.FromResult(apiKeyPrincipal);
+            return apiKeyPrincipal;
         }
 
         var mode = _auth.Mode.Trim().ToLowerInvariant();
@@ -48,10 +55,10 @@ public sealed class LocalIdentityProvider : IAuthenticator
             if (_auth.TrustedProxyIps.Count > 0 &&
                 !_auth.TrustedProxyIps.Contains(request.SourceIp, StringComparer.Ordinal))
             {
-                return Task.FromResult(Principal.Anonymous());
+                return Principal.Anonymous();
             }
 
-            return Task.FromResult(PrincipalFromHeaderAuth(request));
+            return PrincipalFromHeaderAuth(request);
         }
 
         if (mode is "jwt" or "dev_token")
@@ -60,16 +67,18 @@ public sealed class LocalIdentityProvider : IAuthenticator
             var token = ExtractJwtToken(request);
             if (string.IsNullOrEmpty(token))
             {
-                return Task.FromResult(Principal.Anonymous());
+                return Principal.Anonymous();
             }
 
             try
             {
-                return Task.FromResult(PrincipalFromJwtToken(token));
+                return await PrincipalFromJwtTokenAsync(token, cancellationToken).ConfigureAwait(false);
             }
-            catch
+            catch (Exception ex)
             {
-                return Task.FromResult(Principal.Anonymous());
+                // The type says enough of the token, whose own words are the caller's.
+                OnFailure($"jwt_auth_failed error={(ex.GetType() == typeof(SecurityTokenException) ? ex.Message : ex.GetType().Name)}");
+                return Principal.Anonymous();
             }
         }
 
@@ -180,16 +189,18 @@ public sealed class LocalIdentityProvider : IAuthenticator
         };
     }
 
-    public Principal PrincipalFromJwtToken(string token)
+    public async Task<Principal> PrincipalFromJwtTokenAsync(string token, CancellationToken cancellationToken = default)
     {
         var handler = new JwtSecurityTokenHandler();
-        var hasJwks = !string.IsNullOrWhiteSpace(_auth.JwtJwksUrl);
-        var hasPemOrSecret = !StartupAuth.IsBlank(_auth.JwtPublicKeyPem);
-        if (!hasJwks && !hasPemOrSecret)
+        if (Jwks is null && StartupAuth.IsBlank(_auth.JwtPublicKeyPem))
         {
             throw new SecurityTokenException("jwt_public_key_pem or jwt_jwks_url must be configured in jwt mode");
         }
 
+        // The issuer's published keys first (Cloudflare Access), else the public key or the shared secret.
+        var key = Jwks is null
+            ? JwtKeys.FromText(_auth.JwtPublicKeyPem!)
+            : await Jwks.KeyAsync(handler.ReadJwtToken(token).Header.Kid, cancellationToken).ConfigureAwait(false);
         var now = UtcNow();
         var skew = TimeSpan.FromSeconds(Math.Max(0, _auth.ClockSkewSeconds));
         var parameters = new TokenValidationParameters
@@ -201,8 +212,7 @@ public sealed class LocalIdentityProvider : IAuthenticator
             ValidateIssuerSigningKey = true,
             LifetimeValidator = (from, until, _, _) => until is not null && until > now - skew && !(from > now + skew),
             ValidAlgorithms = _auth.JwtAlgorithms,
-            // JWKS first (production CF Access), else the public key, else the shared secret.
-            IssuerSigningKeyResolver = (_, _, kid, _) => ResolveSigningKeys(kid),
+            IssuerSigningKeyResolver = (_, _, _, _) => [key],
         };
 
         var principal = handler.ValidateToken(token, parameters, out var validatedToken);
@@ -295,18 +305,6 @@ public sealed class LocalIdentityProvider : IAuthenticator
             ? scope
             : throw new SecurityTokenException($"invalid {AdminSessionScopeClaim} claim");
     }
-
-    /// <summary>
-    /// The key that verifies a token: the JWKS URL takes precedence over
-    /// <see cref="AuthConfig.JwtPublicKeyPem"/>, one of which
-    /// <see cref="PrincipalFromJwtToken"/> found to be configured.
-    /// </summary>
-    private SecurityKey[] ResolveSigningKeys(string? kid) =>
-    [
-        string.IsNullOrWhiteSpace(_auth.JwtJwksUrl)
-            ? JwtKeys.FromText(_auth.JwtPublicKeyPem!)
-            : Jwks.ResolveKey(_auth.JwtJwksUrl, kid),
-    ];
 
     /// <summary>
     /// Prefer claim roles when any known role is present. When the claim is empty or
