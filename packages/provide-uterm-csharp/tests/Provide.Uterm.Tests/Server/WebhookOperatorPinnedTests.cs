@@ -7,6 +7,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using Provide.Uterm.Hub;
 using Provide.Uterm.Server;
 using Provide.Uterm.ServerAuth;
 
@@ -19,6 +20,8 @@ namespace Provide.Uterm.Tests.Server;
 /// </summary>
 public sealed class WebhookOperatorPinnedTests
 {
+    private static readonly PolicyContext Context = new() { WorkerId = "w" };
+
     /// <summary>
     /// The kinds of the corpus this port has. It has no discovery, recording or
     /// identity-provider webhook, no capture-owner hook, no telemetry webhook and
@@ -32,6 +35,12 @@ public sealed class WebhookOperatorPinnedTests
             provider.IsAdmin(new Principal { SubjectId = "alice" });
             return Task.CompletedTask;
         },
+        ["input_policy"] = (url, http) =>
+            new WebhookPolicyGate(new OperatorWebhook(url, httpClient: http)).InterceptInputAsync("ls", Context),
+        ["fanout_policy"] = (url, http) =>
+            new WebhookFanoutPolicyGate(new OperatorWebhook(url, httpClient: http)).InterceptFanoutAsync("ls", Context, null),
+        ["output_policy"] = (url, http) =>
+            new WebhookOutputPolicyGate(new OperatorWebhook(url, httpClient: http)).GetRedactionRulesAsync(Context),
     };
 
     [Fact]

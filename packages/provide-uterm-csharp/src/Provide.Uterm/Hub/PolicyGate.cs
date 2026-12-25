@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using Provide.Uterm.Redaction;
+
 namespace Provide.Uterm.Hub;
 
 /// <summary>
@@ -92,4 +94,22 @@ public sealed class NoOpPolicyGate : IInputPolicyGate
         PolicyContext context,
         CancellationToken cancellationToken = default) =>
         Task.FromResult(PolicyDecision.Allow());
+}
+
+/// <summary>Judges a command before it fans out to a group. Port of <c>ext.FanOutPolicyGate</c>.</summary>
+public interface IFanoutPolicyGate
+{
+    Task<PolicyDecision> InterceptFanoutAsync(
+        string command,
+        PolicyContext context,
+        string? groupId,
+        CancellationToken cancellationToken = default);
+}
+
+/// <summary>Says what a principal may not see of a terminal. Port of <c>ext.OutputPolicyGate</c>.</summary>
+public interface IOutputPolicyGate
+{
+    Task<IReadOnlyList<RedactionRule>> GetRedactionRulesAsync(
+        PolicyContext context,
+        CancellationToken cancellationToken = default);
 }

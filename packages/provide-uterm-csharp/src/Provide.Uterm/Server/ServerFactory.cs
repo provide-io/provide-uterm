@@ -68,6 +68,7 @@ public static class ServerFactory
         {
             Clock = clock,
             WorkerToken = cfg.Auth.WorkerBearerToken,
+            PolicyGate = PolicyWebhook(cfg) is { } policyWebhook ? new WebhookPolicyGate(policyWebhook) : null,
             MaxWorkers = cfg.MaxWorkers,
             MaxConnectionsPerPrincipal = cfg.MaxConnectionsPerPrincipal,
             BrowserRateLimitPerSec = cfg.BrowserRateLimitPerSec,
@@ -154,6 +155,16 @@ public static class ServerFactory
         });
         return (server, devToken);
     }
+
+    /// <summary>The configured policy engine, if there is one. It lives as long as the process.</summary>
+    private static OperatorWebhook? PolicyWebhook(UtermServerConfig cfg) =>
+        string.IsNullOrWhiteSpace(cfg.Governance.PolicyWebhookUrl)
+            ? null
+            : new OperatorWebhook(
+                cfg.Governance.PolicyWebhookUrl,
+                cfg.Governance.PolicyWebhookSecret,
+                cfg.Governance.PolicyWebhookTimeoutS,
+                egressProxy: cfg.Security.EgressProxyUrl);
 
     /// <summary>
     /// Builds a server whose runtime graphical targets live in the control
