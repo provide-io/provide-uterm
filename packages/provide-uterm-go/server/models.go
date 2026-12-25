@@ -109,11 +109,10 @@ type SessionRegistry interface {
 	// placeholder) without the connector-target egress check. Port of
 	// create_session(validate_connector_target=False).
 	CreateSessionInternal(ctx context.Context, payload map[string]any) (*SessionStatus, error)
-	// UpdateSession applies a partial update. *SessionValidationError → 422,
-	// ErrSessionNotFound → 404.
 	// UpdateSession applies the fields of payload that may change after a
 	// session was created. An owner is one of them, which only an administrator
-	// may name: the caller checks that.
+	// may name: the caller checks that. *SessionValidationError → 422,
+	// ErrSessionNotFound → 404; after either, nothing has changed.
 	UpdateSession(ctx context.Context, sessionID string, payload map[string]any) (*SessionStatus, error)
 	// DeleteSession removes a session (idempotent).
 	DeleteSession(ctx context.Context, sessionID string) error

@@ -255,6 +255,7 @@ func (s *Server) handlePatchSession(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusForbidden, "admin privileges required to reassign owner")
 		return
 	}
+	before := nullable(def.Owner)
 	st, err := s.deps.Registry.UpdateSession(r.Context(), id, body)
 	if err != nil {
 		var ve *SessionValidationError
@@ -265,7 +266,20 @@ func (s *Server) handlePatchSession(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusNotFound, "unknown session: "+id)
 		return
 	}
+	if _, given := body["owner"]; given {
+		if owner := nullable(st.Owner); owner != before {
+			s.audit(r, "session.owner_change", id, map[string]any{"from": before, "to": owner})
+		}
+	}
 	writeJSON(w, http.StatusOK, st)
+}
+
+// nullable is a text that may be missing, as JSON has it.
+func nullable(text *string) any {
+	if text == nil {
+		return nil
+	}
+	return *text
 }
 
 // handleDeleteSession deletes a session (idempotent) and returns {"ok":true}.

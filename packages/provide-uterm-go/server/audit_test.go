@@ -37,6 +37,20 @@ func TestRequestsAreAudited(t *testing.T) {
 	ts.reg.add("s2", "admin1", "public")
 	ts.reg.add("s3", "admin1", "public")
 	const caller = " principal=admin1 session_id="
+	patch := func(before, after *string) string {
+		ts.reg.defs["s1"].Owner, ts.reg.statuses["s1"].Owner = before, after
+		return audited("PATCH", "/api/sessions/s1", `{"owner":"whoever"}`)
+	}
+	ada, eve := "ada", "eve"
+	if line := patch(&ada, &eve); !strings.Contains(line, `action=session.owner_change`+caller+`s1 `) || !strings.Contains(line, "map[from:ada to:eve]") {
+		t.Errorf("another owner: %s", line)
+	}
+	if line := patch(nil, &eve); !strings.Contains(line, "map[from:<nil> to:eve]") {
+		t.Errorf("an owner where there was none: %s", line)
+	}
+	if line := patch(&eve, &eve); line != "" {
+		t.Errorf("the same owner: %s", line)
+	}
 	if line := audited("DELETE", "/api/sessions/s3", ""); !strings.Contains(line, `action=session.delete`+caller+`s3 `) {
 		t.Errorf("a delete: %s", line)
 	}
