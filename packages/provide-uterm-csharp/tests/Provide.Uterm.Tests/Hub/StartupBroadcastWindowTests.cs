@@ -5,7 +5,6 @@
 
 using System.Text.Json;
 using Provide.Uterm.ControlChannel;
-using Provide.Uterm.CtrlMsg;
 using Provide.Uterm.Hub;
 
 namespace Provide.Uterm.Tests.Hub;
@@ -75,9 +74,10 @@ public sealed class StartupBroadcastWindowTests
         await hub.Conn.ActivateBrowserBroadcastsAsync(WorkerId, browser);
 
         var decoder = new ControlFrameDecoder();
-        Assert.Equal(
-            row.GetProperty("released").EnumerateArray().Select(f => CanonicalJson.Serialize(f)),
-            browser.Messages.SelectMany(m => decoder.Feed(m)).Select(c => CanonicalJson.Serialize(((ControlChunk)c).Control)));
+        var sent = JsonSerializer.SerializeToElement(
+            browser.Messages.SelectMany(m => decoder.Feed(m)).Select(c => ((ControlChunk)c).Control));
+        // By value: a whole number leaves this port as 1 where Python writes 1.0.
+        Assert.True(JsonElement.DeepEquals(row.GetProperty("released"), sent), sent.GetRawText());
     }
 
     [Fact]
