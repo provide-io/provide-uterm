@@ -78,6 +78,7 @@ public static class ConfigLoader
             Take<string>(t, "backend", v => cfg.ControlPlane.Backend = v);
             Take<string>(t, "database_url", v => cfg.ControlPlane.DatabaseUrl = v);
             Take<long>(t, "reap_interval_s", v => cfg.ControlPlane.ReapIntervalS = v);
+            Take<long>(t, "reap_retention_s", v => cfg.ControlPlane.ReapRetentionS = v);
         });
         Take<TomlTable>(root, "audit", t =>
         {

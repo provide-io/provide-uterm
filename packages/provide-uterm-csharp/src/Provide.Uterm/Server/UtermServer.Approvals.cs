@@ -39,7 +39,7 @@ public sealed partial class UtermServer
 
         if (_deps.Hub.IsNoOpPolicyGate)
         {
-            _ = await SendBrowserInputAsync(workerId, conn, text, ct).ConfigureAwait(false);
+            if (await SendBrowserInputAsync(workerId, conn, text, ct).ConfigureAwait(false)) _deps.Hub.RecordBrowserInput(workerId, text);
             return;
         }
 
@@ -51,10 +51,10 @@ public sealed partial class UtermServer
 
         var (generation, allowed) = _deps.Hub.BrowserInputFence(workerId, conn);
         if (allowed
-            && (await _deps.Hub.AdmitBrowserInputAsync(workerId, conn, text, generation, ct).ConfigureAwait(false)).Text is { } typed)
+            && (await _deps.Hub.AdmitBrowserInputAsync(workerId, conn, text, generation, ct).ConfigureAwait(false)).Text is { } typed
+            && await _deps.Hub.Lease.SendBrowserInputAtGenerationAsync(workerId, conn, generation, typed, ct).ConfigureAwait(false))
         {
-            _ = await _deps.Hub.Lease.SendBrowserInputAtGenerationAsync(workerId, conn, generation, typed, ct)
-                .ConfigureAwait(false);
+            _deps.Hub.RecordBrowserInput(workerId, typed);
         }
     }
 }

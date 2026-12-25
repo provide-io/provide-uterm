@@ -107,15 +107,15 @@ public sealed partial class UtermServer
                 ? redactor.Redact(output)
                 : output;
 
-        public string? Hold(
-            string groupId, IReadOnlyList<string> members, string command, string submitter, Func<CancellationToken, Task<Hub.ApprovalDelivery>> release)
+        public async Task<string?> HoldAsync(
+            string groupId, IReadOnlyList<string> members, string command, string submitter,
+            Func<CancellationToken, Task<Hub.ApprovalDelivery>> release, CancellationToken ct)
         {
-            var workerId = "group:" + groupId;
             var now = _hub.Clock.Wall();
             var approval = new Hub.ApprovalRequest
             {
                 Id = Guid.NewGuid().ToString("N"),
-                WorkerId = workerId,
+                WorkerId = "group:" + groupId,
                 SubmitterId = submitter,
                 Command = command,
                 CreatedAt = now,
@@ -123,7 +123,10 @@ public sealed partial class UtermServer
                 GroupId = groupId,
                 IsFanout = true,
                 Release = release,
+                WorkerIds = members,
             };
+            _hub.Approvals.Add(approval);
+            var shown = Hub.CodePoints.First(Hub.TermHub.WithoutSecrets(command), ShownCommandChars);
             // A group has no events of its own; those of the sessions it would type
             // in are what somebody who decides about them reads.
             foreach (var member in members)
@@ -131,13 +134,13 @@ public sealed partial class UtermServer
                 _hub.AppendEventData(member, "terminal.fanout.hold", new()
                 {
                     ["group_id"] = groupId,
-                    ["command"] = Hub.CodePoints.First(command, ShownCommandChars),
+                    ["command"] = shown,
                     ["request_id"] = approval.Id,
                     ["principal"] = submitter,
                 });
             }
 
-            _hub.Approvals.Add(approval);
+            await _hub.AnnounceFanoutHoldAsync(approval, ct).ConfigureAwait(false);
             return approval.Id;
         }
 
@@ -363,12 +366,15 @@ public sealed partial class UtermServer
             WindowOf(quiesceMs),
             WindowOf(maxResponseMs),
             ctx.RequestAborted).ConfigureAwait(false);
-        Audit(ctx, "fanout.send", p, detail: new()
-        {
-            ["group_id"] = groupId, ["send_id"] = result.SendId, ["command"] = AuditedCommand(Str(body, "data")),
-        });
+        Audit(ctx, "fanout.send", p, detail: SentTo(groupId, Str(body, "data"), result));
         return Results.Json(FanoutAnswer(result), JsonOpts);
     }
+
+    /// <summary>What the audit log says of a send, by whichever way it came.</summary>
+    private static Dictionary<string, object?> SentTo(string groupId, string data, Result result) => new()
+    {
+        ["group_id"] = groupId, ["send_id"] = result.SendId, ["command"] = AuditedCommand(data),
+    };
 
     private static Dictionary<string, object?> FanoutAnswer(Result result) => new()
     {
@@ -399,16 +405,24 @@ public sealed partial class UtermServer
             return;
         }
 
-        if (frame.GetValueOrDefault("group_id", "") is not string groupId || frame.GetValueOrDefault("data", "") is not string data)
+        if (frame.GetValueOrDefault("group_id", "") is not string groupId)
         {
-            await TellAsync(new() { ["type"] = "error", ["message"] = "invalid fanout_send" }).ConfigureAwait(false);
+            await TellAsync(new() { ["type"] = "error", ["message"] = "group_id must be a string" }).ConfigureAwait(false);
+            return;
+        }
+
+        if (frame.GetValueOrDefault("data", "") is not string data)
+        {
+            await TellAsync(new() { ["type"] = "error", ["message"] = "data must be a string" }).ConfigureAwait(false);
             return;
         }
 
         // Nothing is said about a group that is not the caller's.
         var fanout = EnsureFanout();
         if (fanout.GetGroup(groupId, principal.SubjectId) is null) return;
-        var answer = FanoutAnswer(await fanout.SendAsync(groupId, data, principal, ct: ct).ConfigureAwait(false));
+        var sent = await fanout.SendAsync(groupId, data, principal, ct: ct).ConfigureAwait(false);
+        _deps.Audit.Record("fanout.send", principal.SubjectId, "", "", SentTo(groupId, data, sent));
+        var answer = FanoutAnswer(sent);
         answer["type"] = "fanout_result";
         await TellAsync(answer).ConfigureAwait(false);
     }

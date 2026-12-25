@@ -140,4 +140,21 @@ public sealed class Coverage100TelnetUpstreamTests
 
         listener.Stop();
     }
+
+    /// <summary>
+    /// A connection that is reset fails the read, on every system. One that is torn down
+    /// under it, as above, may also end it with nothing.
+    /// </summary>
+    [Fact]
+    public async Task A_reset_connection_reads_as_end_of_stream()
+    {
+        var (up, peer, listener) = await ConnectAsync();
+        var pending = up.ReceiveAsync();
+        peer.LingerState = new LingerOption(true, 0);
+        peer.Close();
+        Assert.Empty(await pending.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.False(up.IsConnected);
+        await up.DisposeAsync();
+        listener.Stop();
+    }
 }

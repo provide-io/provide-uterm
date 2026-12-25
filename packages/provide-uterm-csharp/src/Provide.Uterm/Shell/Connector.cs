@@ -44,6 +44,15 @@ public sealed class UshellConnector : IConnector
     private readonly TimeSpan _pollDelay;
     private readonly List<Dictionary<string, object?>> _pending = new();
 
+    /// <summary>The most frames that are kept for the next poll.</summary>
+    internal const int MaxPending = 256;
+
+    /// <summary>
+    /// Where the frames of an animation go, for a session that nobody polls. It answers
+    /// whether the session still has a use for them.
+    /// </summary>
+    internal Func<Dictionary<string, object?>, Task<bool>>? Show { get; set; }
+
     private bool _connected;
     private bool _welcomed;
     private bool _flowPaused;
@@ -133,7 +142,14 @@ public sealed class UshellConnector : IConnector
         return Array.Empty<Dictionary<string, object?>>();
     }
 
-    public IReadOnlyList<Dictionary<string, object?>> HandleInput(string data)
+    public IReadOnlyList<Dictionary<string, object?>> HandleInput(string data) =>
+        AnswerInputAsync(data, CancellationToken.None).GetAwaiter().GetResult();
+
+    /// <summary>
+    /// Take what was typed and do the lines it completes, one after the other. A line may
+    /// ask the web, which takes its time: <paramref name="ct"/> ends the wait.
+    /// </summary>
+    internal async Task<IReadOnlyList<Dictionary<string, object?>>> AnswerInputAsync(string data, CancellationToken ct)
     {
         string echo;
         IReadOnlyList<string> completed;
@@ -152,7 +168,7 @@ public sealed class UshellConnector : IConnector
 
         foreach (var line in completed)
         {
-            var result = _dispatcher.Dispatch(line);
+            var result = await _dispatcher.DispatchAsync(line, ct).ConfigureAwait(false);
             if (result.Animated is not null)
             {
                 StartAnimation(result.Animated);
@@ -271,16 +287,14 @@ public sealed class UshellConnector : IConnector
         return Task.CompletedTask;
     }
 
-    public Task HandleInputAsync(string data, CancellationToken cancellationToken = default)
+    public async Task HandleInputAsync(string data, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var frames = HandleInput(data);
+        var frames = await AnswerInputAsync(data, cancellationToken).ConfigureAwait(false);
         lock (_gate)
         {
             _pending.AddRange(frames);
         }
-
-        return Task.CompletedTask;
     }
 
     void IConnector.HandleControl(string action) => _ = HandleControl(action);
@@ -381,7 +395,7 @@ public sealed class UshellConnector : IConnector
                 foreach (var frame in result.Frames)
                 {
                     await Task.Delay(delay, ct).ConfigureAwait(false);
-                    AppendPending(ShellFrames.Term(frame));
+                    if (!await ShowAsync(ShellFrames.Term(frame), ct).ConfigureAwait(false)) return;
                 }
 
                 if (!result.Loop)
@@ -389,21 +403,38 @@ public sealed class UshellConnector : IConnector
                     break;
                 }
             }
-
-            AppendPending(ShellFrames.Term(ShellOutput.Prompt));
         }
         catch (OperationCanceledException)
         {
-            AppendPending(ShellFrames.Term(ShellOutput.Prompt));
+            // Another animation took its place, or the session ended: the prompt comes all the same.
         }
+
+        await ShowAsync(ShellFrames.Term(ShellOutput.Prompt), CancellationToken.None).ConfigureAwait(false);
     }
 
-    private void AppendPending(Dictionary<string, object?> frame)
+    /// <summary>
+    /// Give a frame of an animation to <see cref="Show"/>, or keep it for the next poll.
+    /// Neither goes on without its reader: an animation that repeats must not fill the memory.
+    /// Returns whether anybody still looks.
+    /// </summary>
+    private async Task<bool> ShowAsync(Dictionary<string, object?> frame, CancellationToken ct)
     {
-        lock (_gate)
+        while (true)
         {
-            _pending.Add(frame);
+            lock (_gate)
+            {
+                if (!_connected) return false;
+                if (!_flowPaused && (Show is not null || _pending.Count < MaxPending))
+                {
+                    if (Show is null) _pending.Add(frame);
+                    break;
+                }
+            }
+
+            await Task.Delay(_pollDelay, ct).ConfigureAwait(false);
         }
+
+        return Show is null || await Show(frame).ConfigureAwait(false);
     }
 
     private static string ScreenHash(string screen)

@@ -13,6 +13,24 @@ namespace Provide.Uterm.Server;
 /// <summary>What becomes of the frames a worker sends. Python's <c>websockets_worker.py</c>.</summary>
 public sealed partial class UtermServer
 {
+    /// <summary>Register the connection of a worker or a tunnel; if that is refused, close it and return false.</summary>
+    private async Task<bool> TakesWorkerAsync(string workerId, IWorkerWs worker, WebSocket ws, long arrival, CancellationToken cancellationToken)
+    {
+        try
+        {
+            if (await _deps.Hub.Conn.RegisterWorkerAsync(workerId, worker, cancellationToken, arrival).ConfigureAwait(false)) return true;
+            await WebSocketCloseHandler.CloseAndTerminateAsync(ws, WebSocketCloseStatus.PolicyViolation, "worker registration rejected")
+                .ConfigureAwait(false);
+        }
+        catch (WorkerReplacedException)
+        {
+            _deps.Hub.Log("info", $"worker_replaced_before_registration worker_id={workerId}");
+            await WebSocketCloseHandler.CloseAndTerminateAsync(ws, WebSocketCloseStatus.NormalClosure, "").ConfigureAwait(false);
+        }
+
+        return false;
+    }
+
     /// <summary>
     /// Apply one already-decoded frame from the normal worker transport. False when the
     /// worker is to be heard no more: another took its place, or it was refused.

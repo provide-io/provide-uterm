@@ -32,9 +32,14 @@ namespace Provide.Uterm.Server;
 ///
 /// <para>The one thing it is not is a poll loop. The reference's bridge also
 /// drains <c>connector.poll_messages()</c> in the background; ushell produces
-/// nothing there but the welcome frames (already drained at start-up) and
-/// animation frames, so this port answers input synchronously and leaves the
-/// loop out rather than run a thread per session for frames that do not come.</para>
+/// nothing there but the welcome frames (already drained at start-up) and the
+/// frames of an animation, which the connector hands over as they come.</para>
+///
+/// <para>As with a socket, the hub does not wait for what a payload makes the worker
+/// do: a send that waited for a command that asks the web would pass the hub's time limit
+/// for a send, and the hub would give the worker up for dead. It waits only as long as an
+/// answer at once takes (<see cref="AtOnce"/>), so that what is typed is mostly answered
+/// when the send returns. Payloads are answered in their order.</para>
 ///
 /// <para>It is also where the reference's runtime records a session: input on its
 /// way to the connector, and every frame on its way out, pass the
@@ -48,9 +53,18 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
     private readonly SessionRecorder? _recorder;
     private readonly ControlFrameDecoder _decoder = new();
 
-    /// <summary>Serialises decoder + connector, which the hub may reach concurrently.</summary>
+    /// <summary>How long a send waits for the answer.</summary>
+    internal static readonly TimeSpan AtOnce = TimeSpan.FromMilliseconds(250);
+
+    /// <summary>The most text that waits behind a command before a send waits for its turn.</summary>
+    internal const int MaxWaitingChars = 1 << 20;
+
+    /// <summary>Guards the order of the payloads: the hub may send concurrently.</summary>
     private readonly object _gate = new();
-    private bool _isActive;
+    private readonly CancellationTokenSource _ended = new();
+    private Task _answered = Task.CompletedTask;
+    private long _waitingChars;
+    private volatile bool _isActive;
 
     internal Func<string, CancellationToken, Task>? SendOverride { get; set; }
 
@@ -81,7 +95,8 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
     /// </summary>
     public async Task<bool> AttachAsync(string inputMode, CancellationToken cancellationToken = default)
     {
-        lock (_gate) _isActive = true;
+        _isActive = true;
+        _connector.Show = frame => PublishAsync([frame], CancellationToken.None);
         if (!await _hub.Conn.RegisterWorkerAsync(_workerId, this, cancellationToken)
                 .ConfigureAwait(false))
         {
@@ -124,14 +139,13 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
         _hub.Router.PruneIfIdle(_workerId);
     }
 
-    public bool IsActive
-    {
-        get { lock (_gate) return _isActive; }
-    }
+    public bool IsActive => _isActive;
 
+    /// <summary>The worker is gone: a command under way ends, and its answer goes nowhere.</summary>
     public void Abort()
     {
-        lock (_gate) _isActive = false;
+        _isActive = false;
+        _ = _ended.CancelAsync();
     }
 
     /// <summary>
@@ -143,50 +157,83 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
     /// </summary>
     public Task SendTextAsync(string payload, CancellationToken cancellationToken = default) =>
         SendOverride?.Invoke(payload, cancellationToken)
-        ?? AnswerAndPublishAsync(payload, cancellationToken);
+        ?? HandOverAsync(payload, cancellationToken);
 
-    /// <summary>
-    /// Answer one payload, record it, then publish the replies: the reference
-    /// logs a send before the frames it produced go out.
-    /// </summary>
-    private async Task AnswerAndPublishAsync(string payload, CancellationToken cancellationToken)
+    private async Task HandOverAsync(string payload, CancellationToken cancellationToken)
     {
-        var entries = new List<Event>();
-        var responses = Answer(payload, entries);
-        if (_recorder is not null)
+        Task before;
+        var turn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_gate)
         {
-            await _recorder.WriteAsync(entries).ConfigureAwait(false);
+            before = _answered;
+            _answered = turn.Task;
         }
 
-        await PublishAsync(responses, cancellationToken).ConfigureAwait(false);
+        var crowded = Interlocked.Add(ref _waitingChars, payload.Length) > MaxWaitingChars;
+        var published = AnswerAndPublishAsync(before, turn, payload);
+        try
+        {
+            await published.WaitAsync(crowded ? Timeout.InfiniteTimeSpan : AtOnce, cancellationToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException) when (!published.IsCompleted)
+        {
+            // It goes on by itself. As of a socket, nobody then hears how it ended.
+        }
+    }
+
+    /// <summary>
+    /// Answer one payload when those <paramref name="before"/> it are answered, record it, then
+    /// publish the replies: the reference logs a send before the frames it produced go out.
+    /// </summary>
+    private async Task AnswerAndPublishAsync(Task before, TaskCompletionSource turn, string payload)
+    {
+        List<Dictionary<string, object?>> responses;
+        await before.ConfigureAwait(false);
+        try
+        {
+            var entries = new List<Event>();
+            responses = await AnswerAsync(payload, entries).ConfigureAwait(false);
+            if (_recorder is not null)
+            {
+                await _recorder.WriteAsync(entries).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (!_isActive)
+        {
+            return; // The worker left in the middle of a command.
+        }
+        finally
+        {
+            Interlocked.Add(ref _waitingChars, -payload.Length);
+            turn.SetResult();
+        }
+
+        await PublishAsync(responses, CancellationToken.None).ConfigureAwait(false);
     }
 
     /// <summary>
     /// What the connector answers to one inbound payload. Mirrors the
     /// reference's <c>_process_inbound</c> / <c>_process_control_msg</c>.
     /// </summary>
-    private List<Dictionary<string, object?>> Answer(string payload, List<Event> entries)
+    private async Task<List<Dictionary<string, object?>>> AnswerAsync(string payload, List<Event> entries)
     {
         var responses = new List<Dictionary<string, object?>>();
-        lock (_gate)
+        if (!_isActive) return responses;
+        _recorder?.Received(payload, entries);
+        foreach (var chunk in _decoder.Feed(payload))
         {
-            if (!_isActive) return responses;
-            _recorder?.Received(payload, entries);
-            foreach (var chunk in _decoder.Feed(payload))
+            switch (chunk)
             {
-                switch (chunk)
-                {
-                    case DataChunk data:
-                        _recorder?.Typed(data.Data, entries);
-                        responses.AddRange(_connector.HandleInput(data.Data));
-                        break;
-                    case ControlChunk control:
-                        _recorder?.Commanded(control.Control, entries);
-                        responses.AddRange(AnswerControl(control.Control));
-                        break;
-                    default:
-                        break;
-                }
+                case DataChunk data:
+                    _recorder?.Typed(data.Data, entries);
+                    responses.AddRange(await _connector.AnswerInputAsync(data.Data, _ended.Token).ConfigureAwait(false));
+                    break;
+                case ControlChunk control:
+                    _recorder?.Commanded(control.Control, entries);
+                    responses.AddRange(AnswerControl(control.Control));
+                    break;
+                default:
+                    break;
             }
         }
 
@@ -219,9 +266,10 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
     /// Put the worker's frames where a WebSocket worker's would have gone:
     /// snapshots become the hub's last snapshot, terminal output becomes a
     /// <c>term</c> event, and every frame but a hello is fanned out to the browsers —
-    /// the same three things <c>HandleWorkerWs</c> does with what it reads.
+    /// the same three things <c>HandleWorkerWs</c> does with what it reads. Returns whether
+    /// the hub still takes them from this worker.
     /// </summary>
-    private async Task PublishAsync(
+    private async Task<bool> PublishAsync(
         IReadOnlyList<Dictionary<string, object?>> frames, CancellationToken cancellationToken)
     {
         foreach (var frame in frames)
@@ -246,12 +294,14 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
             }
             else accepted = _hub.Conn.TryAcceptWorkerFrame(_workerId, this);
 
-            if (!accepted) return;
+            if (!accepted) return false;
             // Before anybody sees the frame: the answer to a password prompt in it is recorded masked.
             var entries = new List<Event>();
             _recorder?.Sent(type, frame, entries);
             await _hub.Conn.BroadcastToBrowsersAsync(_workerId, shown, cancellationToken).ConfigureAwait(false);
             if (_recorder is not null) await _recorder.WriteAsync(entries).ConfigureAwait(false);
         }
+
+        return true;
     }
 }

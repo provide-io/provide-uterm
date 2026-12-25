@@ -262,6 +262,24 @@ public sealed class HijackGuardTests
         Assert.Empty(worker.Inputs);
     }
 
+    /// <summary>At most 10,000 characters are typed at once, whatever a browser may type.</summary>
+    [Fact]
+    public async Task A_send_has_at_most_10000_characters()
+    {
+        var (s, worker, http) = await LeasedAsync();
+        await using var server = s;
+        using var client = http;
+        foreach (var (length, status) in new[] { (5_000, 200), (10_001, 422) })
+        {
+            var keys = string.Concat(Enumerable.Repeat("\U0001F600", length));
+            var (answered, answer) = await SendAsync(http, "POST", Send, JsonSerializer.Serialize(new { keys }));
+            Assert.Equal((length, status), (length, answered));
+            if (status == 422) Assert.Equal("keys should have at most 10000 characters", Detail(answer));
+        }
+
+        Assert.Single(worker.Inputs);
+    }
+
     /// <summary>The event of it tells the beginning of what was typed.</summary>
     [Theory]
     [InlineData(120, 120)]

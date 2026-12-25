@@ -1,0 +1,100 @@
+{
+  "retention_s": 3600,
+  "sweeps": [
+    {
+      "ages_s": {
+        "s1.jsonl": 3601
+      },
+      "deleted": [
+        "s1.jsonl"
+      ],
+      "name": "a file without a session",
+      "sessions": {}
+    },
+    {
+      "ages_s": {
+        "s1.jsonl": 3600
+      },
+      "deleted": [
+        "s1.jsonl"
+      ],
+      "name": "a file of just that age",
+      "sessions": {}
+    },
+    {
+      "ages_s": {
+        "s1.jsonl": 3599
+      },
+      "deleted": [],
+      "name": "a younger file",
+      "sessions": {}
+    },
+    {
+      "ages_s": {
+        "s1.jsonl": 7200
+      },
+      "deleted": [
+        "s1.jsonl"
+      ],
+      "name": "a session that ended",
+      "sessions": {
+        "s1": "stopped"
+      }
+    },
+    {
+      "ages_s": {
+        "s1.jsonl": 7200
+      },
+      "deleted": [],
+      "name": "a silent session",
+      "sessions": {
+        "s1": "running"
+      }
+    },
+    {
+      "ages_s": {
+        "s1.jsonl": 7200
+      },
+      "deleted": [],
+      "name": "a session that begins",
+      "sessions": {
+        "s1": "starting"
+      }
+    },
+    {
+      "ages_s": {
+        "s1.jsonl": 7200
+      },
+      "deleted": [],
+      "name": "a session between two attempts",
+      "sessions": {
+        "s1": "error"
+      }
+    },
+    {
+      "ages_s": {
+        "s1.jsonl": 7200,
+        "s10.jsonl": 7200,
+        "s2.jsonl": 7200
+      },
+      "deleted": [
+        "s10.jsonl",
+        "s2.jsonl"
+      ],
+      "name": "one of several",
+      "sessions": {
+        "s1": "running",
+        "s2": "stopped"
+      }
+    },
+    {
+      "ages_s": {
+        "s1.jsonl.old": 7200,
+        "s1.txt": 7200
+      },
+      "deleted": [],
+      "name": "a file that is no recording",
+      "sessions": {}
+    }
+  ]
+}

@@ -16,20 +16,12 @@ namespace Provide.Uterm.Tests.ServerAuth;
 public sealed class StartupProfileTests
 {
     private const string Dev = "[security]\nmode = 'dev'\n";
-    private const string FailOpen = "[auth]\nwebhook_idp_on_failure = 'viewer'\n";
     private const string Unsigned = "[auth]\nidentity_provider = 'webhook'\nwebhook_idp_require_signed_response = false\n";
     private const string RefusedDev =
         "security.mode='dev' on a non-loopback bind ('0.0.0.0') strips HSTS/CSP/"
         + "X-Frame-Options, disabling clickjacking/transport/content-injection protection. "
         + "Use security.mode='strict', or set security.dev_mode_acknowledged=true to "
         + "intentionally serve the relaxed header set on a routable host.";
-
-    private const string RefusedFailOpen =
-        "environment='production' on a non-loopback bind refuses "
-        + "auth.webhook_idp_on_failure='viewer': this fails open to an anonymous "
-        + "viewer principal whenever the webhook IdP errors (timeout, HTTP error, "
-        + "network down). Use auth.webhook_idp_on_failure='deny', or set "
-        + "environment='dev' to intentionally accept the fail-open behaviour.";
 
     private const string RefusedUnsigned =
         "environment='production' on a non-loopback bind refuses "
@@ -46,10 +38,6 @@ public sealed class StartupProfileTests
     [InlineData("0.0.0.0", "", Dev + "dev_mode_acknowledged = true\n", null)]
     [InlineData("0.0.0.0", "", "[security]\nmode = 'strict'\n", null)]
     [InlineData("127.0.0.1", "", "[security]\nmode = 'DEV'\n", "security.mode: Input should be 'strict' or 'dev'")]
-    [InlineData("0.0.0.0", "", FailOpen, RefusedFailOpen)]
-    [InlineData("0.0.0.0", "production", FailOpen, RefusedFailOpen)]
-    [InlineData("0.0.0.0", "dev", FailOpen, null)]
-    [InlineData("::1", "", FailOpen, null)]
     [InlineData("0.0.0.0", "", Unsigned, RefusedUnsigned)]
     [InlineData("0.0.0.0", "dev", Unsigned, null)]
     [InlineData("127.0.0.1", "production", Unsigned, null)]

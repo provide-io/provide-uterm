@@ -55,19 +55,23 @@ public sealed partial class UtermServer
             ? tokens
             : null;
 
-    /// <summary>Whom the cookie of a tunnel's link makes of the caller here, or null.</summary>
-    private Principal? TunnelVisitor(HttpContext ctx)
+    /// <summary>The session whose share cookie is good for <paramref name="path"/>, or null.</summary>
+    internal static string? ShareSession(string path, string? appPath)
     {
-        var path = ctx.Request.Path.Value!;
         var found = SessionSurface().Match(path);
-        var pages = UiPaths.MountPrefix(_deps.Config.Ui.AppPath, "/app");
+        var pages = UiPaths.MountPrefix(appPath, "/app");
         if (!found.Success && path.StartsWith(pages, StringComparison.Ordinal))
         {
             found = SessionPages().Match(path[pages.Length..]);
         }
 
-        var id = found.Groups["id"].Value;
-        if (!found.Success
+        return found.Success ? found.Groups["id"].Value : null;
+    }
+
+    /// <summary>Whom the cookie of a tunnel's link makes of the caller here, or null.</summary>
+    private Principal? TunnelVisitor(HttpContext ctx)
+    {
+        if (ShareSession(ctx.Request.Path.Value!, _deps.Config.Ui.AppPath) is not { } id
             || ctx.Request.Cookies[TunnelCookie(id)] is not { Length: > 0 } token
             || LiveTunnelTokens(ctx, id) is not { } tokens)
         {

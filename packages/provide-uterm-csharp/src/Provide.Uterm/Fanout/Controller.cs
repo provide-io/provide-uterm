@@ -24,8 +24,9 @@ public interface IFanoutHub
     /// sends it, and tells the sessions in <paramref name="members"/> about it, which
     /// it would type in. Returns the id of the request, or null where nobody can approve.
     /// </summary>
-    string? Hold(
-        string groupId, IReadOnlyList<string> members, string command, string submitter, Func<CancellationToken, Task<ApprovalDelivery>> release) => null;
+    Task<string?> HoldAsync(
+        string groupId, IReadOnlyList<string> members, string command, string submitter,
+        Func<CancellationToken, Task<ApprovalDelivery>> release, CancellationToken ct) => Task.FromResult<string?>(null);
 }
 
 public interface IFanoutAuthorizer

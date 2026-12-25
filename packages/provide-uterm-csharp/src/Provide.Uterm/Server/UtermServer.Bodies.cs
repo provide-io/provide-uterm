@@ -204,7 +204,14 @@ public sealed partial class UtermServer
             return DetailError(422, "connector_config must be an object");
         }
 
-        return StringListRefusal(body, "tags");
+        return StringListRefusal(body, "tags")
+            ?? TextRefusal("input_mode", "'open' or 'hijack'")
+            ?? TextRefusal("visibility", "'public', 'operator', or 'private'");
+
+        IResult? TextRefusal(string key, string values) =>
+            body.TryGetValue(key, out var el) && el.ValueKind != JsonValueKind.String
+                ? DetailError(422, $"{key} must be {values}")
+                : null;
     }
 
     private static IResult? StringListRefusal(Dictionary<string, JsonElement> body, string key) =>
