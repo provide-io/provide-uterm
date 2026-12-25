@@ -11,6 +11,7 @@ coverage source to include the whole ``control/`` subpackage.
 from __future__ import annotations
 
 import sys
+import traceback
 from pathlib import Path
 
 import pytest
@@ -217,6 +218,41 @@ def test_resolve_database_path_real_netloc_rejected() -> None:
 def test_resolve_database_path_real_netloc_with_windows_drive_path_rejected() -> None:
     with pytest.raises(SqliteConnectionError, match="unsupported host component"):
         resolve_database_path("sqlite://host/C:/data.db")
+
+
+# Every one names the password it must not repeat.
+_REFUSED_URLS = [
+    "postgres://user:hunter2@host/db",  # pragma: allowlist secret
+    "postgresql+asyncpg://user:hunter2@host/db",  # pragma: allowlist secret
+    "MYSQL://hunter2",
+    "file:///hunter2.db",
+    "sqlite3:///hunter2.db",
+    " sqlite:///hunter2.db",
+    "://hunter2",
+    "sqlite://hunter2/data.db",
+    "sqlite://user:hunter2@host/data.db",  # pragma: allowlist secret
+    # urllib refuses these two itself, the second by quoting the host.
+    "sqlite://[hunter2/data.db",
+    "sqlite://hunter2\u2100/data.db",
+]
+
+
+@pytest.mark.parametrize("url", _REFUSED_URLS)
+async def test_the_url_of_another_database_is_refused_unread(
+    url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(SqliteConnectionError, match="sqlite:///path/to/db") as refused:
+        await connect_sqlite(url)
+    assert "hunter2" not in "".join(traceback.format_exception(refused.value))
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    "path", ["C://db/cp.db", "/srv/a://b.db", "dir/a://b.db", "dir\\a://b.db", "a:b.db", "//[srv/cp.db"]
+)
+def test_a_path_may_have_anything_in_it(path: str) -> None:
+    assert resolve_database_path(path) == path
 
 
 async def test_connect_sqlite_creates_parent_and_wal(tmp_path: Path) -> None:
