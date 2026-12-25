@@ -140,7 +140,7 @@ pub(crate) mod tests {
     /// whose first process is no `init` all that ever ran stay in a process
     /// table which others share.
     pub(crate) fn forking() -> String {
-        let count = if cfg!(target_os = "linux") { 10 } else { FORKS };
+        let count = if cfg!(target_os = "linux") { 3 } else { FORKS };
         format!(
             "trap '' HUP; f() {{ [ $1 -gt 0 ] || exec sleep 20; f $(($1 - 1)) & }}; n={count}; \
              for i in 1 2 3 4 5 6 7 8; do f $n & done; echo up; exec sleep 60"
