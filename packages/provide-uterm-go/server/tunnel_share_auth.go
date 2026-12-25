@@ -45,6 +45,25 @@ func shareSessionIDFor(path string) string {
 	return ""
 }
 
+// tunnelTokensLive reports whether a tunnel's tokens may be used by the caller
+// of r: they have not expired and, where the server binds them, the caller is at
+// the address they were issued to.
+func (s *Server) tunnelTokensLive(r *http.Request, sessionID string, entry tunnel.TokenRecord) bool {
+	// Expiry: expires_at is unix seconds, same units as the server clock. A
+	// zero/unset expiry is treated as already-expired (fail closed, matching the
+	// Python guard) — every real tunnel token carries a future expiry.
+	if s.clock.Wall() > entry.ExpiresAt {
+		s.logger.Info("tunnel_token_expired", "session_id", sessionID)
+		return false
+	}
+	src := sourceIP(r)
+	if s.cfg.Tunnel.IPBinding && entry.IssuedIP != nil && *entry.IssuedIP != "" && *entry.IssuedIP != src {
+		s.logger.Info("tunnel_token_ip_mismatch", "session_id", sessionID, "issued", *entry.IssuedIP, "actual", src)
+		return false
+	}
+	return true
+}
+
 // resolveShareprincipal resolves a viewer/operator tunnel-share principal from
 // the per-session cookie, or nil when the request is not an authenticated
 // share. Port of resolve_tunnel_share_principal (app/factory_tunnel_auth.py):
@@ -70,19 +89,10 @@ func (s *Server) resolveShareprincipal(r *http.Request) *serverauth.Principal {
 	if provided == "" {
 		return nil
 	}
-	// Expiry: expires_at is unix seconds, same units as the server clock. A
-	// zero/unset expiry is treated as already-expired (fail closed, matching the
-	// Python guard) — every real tunnel token carries a future expiry.
-	if s.clock.Wall() > entry.ExpiresAt {
-		s.logger.Info("tunnel_token_expired", "session_id", sessionID)
+	if !s.tunnelTokensLive(r, sessionID, entry) {
 		return nil
 	}
 	src := sourceIP(r)
-	// IP binding: reject when the request IP differs from the issuing IP.
-	if s.cfg.Tunnel.IPBinding && entry.IssuedIP != nil && *entry.IssuedIP != "" && *entry.IssuedIP != src {
-		s.logger.Info("tunnel_token_ip_mismatch", "session_id", sessionID, "issued", *entry.IssuedIP, "actual", src)
-		return nil
-	}
 	// The stored values are BLAKE2b digests; VerifyToken hashes the supplied
 	// token and constant-time compares. Control token → operator, share → viewer.
 	if tunnel.VerifyToken(provided, entry.ControlTokenHash) {

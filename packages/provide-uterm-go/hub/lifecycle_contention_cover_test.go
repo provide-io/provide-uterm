@@ -430,7 +430,7 @@ func TestTryAcquireRestHijackWaitsForPendingInput(t *testing.T) {
 	registerWorkerState(h, "w", &fakeWorkerWS{})
 
 	got := runBlocked(t, h, "w", func(ctx context.Context) any {
-		ok, reason, err := h.TryAcquireRestHijack(ctx, "w", "op", 60, "hj", clk.Monotonic())
+		ok, reason, err := h.TryAcquireRestHijack(ctx, "w", "op", 60, "hj", clk.Monotonic(), nil)
 		if err != nil {
 			return err
 		}
@@ -447,7 +447,7 @@ func TestTryAcquireRestHijackCancelledWhileWaiting(t *testing.T) {
 	registerWorkerState(h, "w", &fakeWorkerWS{})
 	defer blockPending(t, h, "w")()
 
-	ok, _, err := h.TryAcquireRestHijack(cancelledCtx(), "w", "op", 60, "hj", clk.Monotonic())
+	ok, _, err := h.TryAcquireRestHijack(cancelledCtx(), "w", "op", 60, "hj", clk.Monotonic(), nil)
 	mustFalse(t, ok, "acquired on a cancelled context")
 	mustTrue(t, errors.Is(err, context.Canceled), "expected context.Canceled")
 }
@@ -459,7 +459,7 @@ func TestTryAcquireRestHijackRefusesTunnelWorker(t *testing.T) {
 	st.IsTunnelWorker = true
 	h.lock.Unlock()
 
-	ok, reason, err := h.TryAcquireRestHijack(bg(), "w", "op", 60, "hj", clk.Monotonic())
+	ok, reason, err := h.TryAcquireRestHijack(bg(), "w", "op", 60, "hj", clk.Monotonic(), nil)
 	mustTrue(t, err == nil, "unexpected error")
 	mustFalse(t, ok, "tunnel worker accepted a REST hijack")
 	mustEqual(t, reason, OwnedInputUnsupported, "reason")

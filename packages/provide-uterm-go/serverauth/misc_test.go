@@ -237,9 +237,9 @@ func TestAssertWebhookTargetAllowed(t *testing.T) {
 		t.Errorf("empty resolve not fail-closed: %v", err)
 	}
 
-	// No host → allowed (noop).
-	if err := AssertWebhookTargetAllowed(ctx, "not a url", nil); err != nil {
-		t.Errorf("hostless url errored: %v", err)
+	// No host → blocked.
+	if err := AssertWebhookTargetAllowed(ctx, "not a url", nil); !errors.As(err, &blocked) {
+		t.Errorf("hostless url not refused: %v", err)
 	}
 
 	// NAT64-wrapped metadata IP → blocked (embedded decode).

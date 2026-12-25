@@ -385,13 +385,13 @@ func TestDecodeEmbeddedIPv4(t *testing.T) {
 	}
 }
 
-// TestWebhookHostlessAllowed covers the empty-host early return.
-func TestWebhookHostlessAllowed(t *testing.T) {
+// TestWebhookHostlessRefused: a URL that names no host is not looked up.
+func TestWebhookHostlessRefused(t *testing.T) {
 	guard := NewEgressGuard(func(context.Context, string) ([]string, error) {
 		t.Fatal("resolver should not fire for a hostless URL")
 		return nil, nil
 	}, nil)
-	if err := guard.AssertWebhookTargetAllowed(context.Background(), "not a url"); err != nil {
-		t.Fatalf("hostless URL should be allowed, got %v", err)
+	if err := guard.AssertWebhookTargetAllowed(context.Background(), "not a url"); !isEgressBlocked(err) {
+		t.Fatalf("hostless URL should be refused, got %v", err)
 	}
 }

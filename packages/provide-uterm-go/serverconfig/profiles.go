@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -39,24 +40,31 @@ var profileConnectorTypes = map[string]struct{}{
 // Validate mirrors the ConnectionProfile field Literals.
 func (p *ConnectionProfile) Validate() error {
 	if _, ok := profileConnectorTypes[p.ConnectorType]; !ok {
-		return literalError("connector_type", "ssh", "telnet", "websocket", "ushell", "shell")
+		return profileLiteralError("ssh", "telnet", "websocket", "ushell", "shell")
 	}
 	if p.InputMode == "" {
 		p.InputMode = "open"
 	}
 	if !inSet(p.InputMode, "open", "hijack") {
-		return literalError("input_mode", "open", "hijack")
+		return profileLiteralError("open", "hijack")
 	}
 	if p.Visibility == "" {
 		p.Visibility = "private"
 	}
 	if !inSet(p.Visibility, "private", "shared") {
-		return literalError("visibility", "private", "shared")
+		return profileLiteralError("private", "shared")
 	}
 	if p.Tags == nil {
 		p.Tags = []string{}
 	}
 	return nil
+}
+
+// profileLiteralError is what the reference tells a caller whose profile names
+// a value that does not exist.
+func profileLiteralError(options ...string) error {
+	last := len(options) - 1
+	return fmt.Errorf("Input should be '%s' or '%s'", strings.Join(options[:last], "', '"), options[last]) //nolint:staticcheck // ST1005: the reference's wording, shown to the caller
 }
 
 // profileMutableFields mirrors profiles._MUTABLE_FIELDS.

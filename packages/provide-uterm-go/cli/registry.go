@@ -386,6 +386,22 @@ func retireIn(store recording.Store, id string) error {
 	return recording.Retire(store, id)
 }
 
+// tagList reads a decoded JSON value as a session's tags, refusing what the
+// reference's SessionDefinition refuses, in its words.
+func tagList(value any) ([]string, error) {
+	items, ok := value.([]any)
+	if !ok {
+		return nil, &server.SessionValidationError{Msg: "Input should be a valid list"}
+	}
+	tags := make([]string, len(items))
+	for i, item := range items {
+		if tags[i], ok = item.(string); !ok {
+			return nil, &server.SessionValidationError{Msg: "Input should be a valid string"}
+		}
+	}
+	return tags, nil
+}
+
 // UpdateSession applies a partial update (display_name, input_mode, visibility,
 // tags). Unknown id → 404.
 func (r *SessionRegistryImpl) UpdateSession(_ context.Context, id string, payload map[string]any) (*server.SessionStatus, error) {
@@ -402,6 +418,14 @@ func (r *SessionRegistryImpl) UpdateSession(_ context.Context, id string, payloa
 	if !ok {
 		return nil, server.ErrSessionNotFound
 	}
+	// Read before anything is changed, so a refused update changes nothing.
+	tags := e.def.Tags
+	if v, ok := payload["tags"]; ok {
+		var err error
+		if tags, err = tagList(v); err != nil {
+			return nil, err
+		}
+	}
 	if v, ok := payload["display_name"].(string); ok {
 		e.def.DisplayName = v
 	}
@@ -415,9 +439,7 @@ func (r *SessionRegistryImpl) UpdateSession(_ context.Context, id string, payloa
 	if v, ok := payload["visibility"].(string); ok {
 		e.def.Visibility = v
 	}
-	if v, ok := payload["tags"].([]string); ok {
-		e.def.Tags = v
-	}
+	e.def.Tags = tags
 	flush = r.setDefinitionLocked(e)
 	return r.snapshotStatus(e), nil
 }

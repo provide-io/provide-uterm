@@ -7,6 +7,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -282,8 +283,8 @@ func (g *EgressGuard) resolveCached(ctx context.Context, host string) ([]string,
 // ── public guard surface ────────────────────────────────────────────────────
 
 // AssertWebhookTargetAllowed ports egress.assert_webhook_target_allowed: raise
-// EgressBlockedError if the webhook URL host resolves to a cloud-metadata IP.
-// Private/internal hosts ARE allowed. A resolution failure fails closed.
+// EgressBlockedError if the webhook URL names no host, or one that resolves to a
+// cloud-metadata IP. Private/internal hosts ARE allowed. A resolution failure fails closed.
 func (g *EgressGuard) AssertWebhookTargetAllowed(ctx context.Context, rawURL string) error {
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
@@ -292,7 +293,7 @@ func (g *EgressGuard) AssertWebhookTargetAllowed(ctx context.Context, rawURL str
 	}
 	host := strings.Trim(strings.TrimSpace(parsed.Hostname()), "[]")
 	if host == "" {
-		return nil
+		return &EgressBlockedError{Msg: fmt.Sprintf("webhook target %q has no host", rawURL)}
 	}
 	addresses, err := g.addressesFor(ctx, host, true, fmt.Sprintf("webhook target %q could not be resolved", rawURL))
 	if err != nil {
@@ -334,25 +335,33 @@ func AssertIPAllowed(ipStr string, blockPrivate bool) error {
 // validate a connector target host (literal IP or DNS name). Every resolved
 // address is checked; resolution failure fails closed.
 func (g *EgressGuard) AssertConnectorTargetAllowed(ctx context.Context, host string, blockPrivate bool) error {
+	_, err := g.checkedConnectorAddresses(ctx, host, blockPrivate)
+	return err
+}
+
+// checkedConnectorAddresses is AssertConnectorTargetAllowed returning the
+// addresses that were checked. A caller that dials one of them rather than host
+// cannot be sent anywhere else by a second DNS answer.
+func (g *EgressGuard) checkedConnectorAddresses(ctx context.Context, host string, blockPrivate bool) ([]string, error) {
 	h := strings.Trim(strings.TrimSpace(host), "[]")
 	addresses, err := g.addressesFor(ctx, h, false,
 		fmt.Sprintf("could not resolve connector host %q", host))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, addr := range addresses {
 		ip := serverauth.ParseIP(addr)
 		if ip == nil {
-			return &EgressBlockedError{
+			return nil, &EgressBlockedError{
 				Msg: fmt.Sprintf("connector target %q resolves to an unreadable address", host)}
 		}
 		if err := checkResolvedIP(ip, blockPrivate,
 			fmt.Sprintf("connector target %q resolves to a blocked metadata address", host),
 			fmt.Sprintf("connector target %q resolves to a blocked internal address", host)); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return nil
+	return addresses, nil
 }
 
 // addressesFor returns the IP strings for a host: the literal itself when host
@@ -375,6 +384,27 @@ func (g *EgressGuard) addressesFor(ctx context.Context, host string, cached bool
 		return nil, &EgressBlockedError{Msg: notResolved}
 	}
 	return resolved, nil
+}
+
+// dialChecked connects to the first of the checked addresses that answers, on
+// the port of hostPort. The host in hostPort is not looked at: it was resolved
+// when the addresses were checked. Each address has at most eachTimeout.
+func dialChecked(
+	ctx context.Context, dial func(ctx context.Context, network, address string) (net.Conn, error),
+	network, hostPort string, addresses []string, eachTimeout time.Duration,
+) (net.Conn, error) {
+	_, port, _ := net.SplitHostPort(hostPort)
+	err := errors.New("no address to dial")
+	for _, address := range addresses {
+		var conn net.Conn
+		dialCtx, cancel := context.WithTimeout(ctx, eachTimeout)
+		conn, err = dial(dialCtx, network, net.JoinHostPort(address, port))
+		cancel()
+		if err == nil {
+			return conn, nil
+		}
+	}
+	return nil, err
 }
 
 // AssertSessionEgressAllowed ports egress.assert_session_egress_allowed: derive

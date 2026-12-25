@@ -6,7 +6,6 @@
 package server
 
 import (
-	"bytes"
 	"encoding/json"
 	"html"
 	"os"
@@ -227,18 +226,13 @@ func (m *uiManifests) shell(o shellOpts) string {
 
 // bootstrapTag renders the <script type="application/json" id="app-bootstrap">
 // tag carrying the JSON payload the frontend reads on load. Port of
-// _bootstrap_tag: it escapes every "</" as "<\/" so a payload value containing
-// "</script>" cannot break out of the tag. HTML escaping in the JSON encoder is
-// disabled so the "</" replacement (not <) matches Python byte-for-byte.
+// _bootstrap_tag. json.Marshal writes every "<" as \u003c, so nothing in the
+// payload can close the element or open another: "<!--<script" would otherwise
+// swallow the real closing tag, though it holds no "</".
 func bootstrapTag(payload map[string]any) string {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
 	// Marshalling a map[string]any of JSON-native values never errors.
-	_ = enc.Encode(payload)
-	blob := strings.TrimRight(buf.String(), "\n")
-	blob = strings.ReplaceAll(blob, "</", "<\\/")
-	return "<script type='application/json' id='app-bootstrap'>" + blob + "</script>"
+	blob, _ := json.Marshal(payload)
+	return "<script type='application/json' id='app-bootstrap'>" + string(blob) + "</script>"
 }
 
 // standardBody renders the shared "<div id='app-root'>" body used by every page

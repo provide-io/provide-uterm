@@ -57,7 +57,7 @@ func TestFacadeThinDelegators(t *testing.T) {
 func TestFacadeRestLeaseAccessors(t *testing.T) {
 	h, clk := newTestHub(t, nil)
 	registerWorkerState(h, "w1", &fakeWorkerWS{})
-	ok, _, _ := h.TryAcquireRestHijack(bg(), "w1", "op", 60, "hj-1", clk.Monotonic())
+	ok, _, _ := h.TryAcquireRestHijack(bg(), "w1", "op", 60, "hj-1", clk.Monotonic(), nil)
 	mustTrue(t, ok, "acquire")
 
 	if h.ExtendHijackLease("w1", "hj-1", "op", 120, clk.Monotonic()) == nil {

@@ -8,9 +8,13 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
 
 // egressGolden mirrors testdata/egress_golden.json, produced by the real Python
@@ -92,29 +96,85 @@ func TestEgressWebhookParity(t *testing.T) {
 	}
 }
 
+// securityConnectorsCorpus decodes one section of security_connectors_golden.json,
+// recorded from the reference beside the TypeScript port.
+func securityConnectorsCorpus(t *testing.T, section string, into any) {
+	t.Helper()
+	decodeCorpus(t, "security_connectors", section, into)
+}
+
+// decodeCorpus decodes one section of a corpus recorded beside the TypeScript
+// port, which must not be empty.
+func decodeCorpus(t *testing.T, name, section string, into any) {
+	t.Helper()
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/" + name + "_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &corpus); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(corpus[section], into); err != nil {
+		t.Fatalf("%s § %s: %v", name, section, err)
+	}
+	if v := reflect.ValueOf(into).Elem(); v.Kind() == reflect.Slice && v.Len() == 0 {
+		t.Fatalf("%s § %s has no rows", name, section)
+	}
+}
+
+// TestWebhookTargetCorpus replays egress_golden.json: a URL that names no host
+// is refused, and so is a name that resolves to a metadata address or to none.
+func TestWebhookTargetCorpus(t *testing.T) {
+	var rows []struct {
+		Name    string
+		URL     string
+		Blocked *string
+	}
+	decodeCorpus(t, "egress", "webhooks", &rows)
+	resolver := func(_ context.Context, host string) ([]string, error) {
+		switch host {
+		case "metadata.example":
+			return []string{"169.254.169.254"}, nil
+		case "empty.example":
+			return nil, nil
+		case "broken.example":
+			return nil, errors.New("resolution failed")
+		}
+		return []string{"93.184.216.34"}, nil
+	}
+	for _, row := range rows {
+		want := ""
+		if row.Blocked != nil {
+			want = strings.ReplaceAll(*row.Blocked, "'", `"`)
+		}
+		for guard, err := range map[string]error{
+			"server": NewEgressGuard(resolver, nil).AssertWebhookTargetAllowed(context.Background(), row.URL),
+			"auth":   serverauth.AssertWebhookTargetAllowed(context.Background(), row.URL, resolver),
+		} {
+			got := ""
+			if err != nil {
+				got = err.Error()
+			}
+			if got != want {
+				t.Errorf("%s, %s: %q, want %q", guard, row.Name, got, want)
+			}
+		}
+	}
+}
+
 // TestEgressZoneIDParity replays security_connectors_golden.json (generated
 // beside the TypeScript port) through every guard: a zone id is never part of
 // the address a deny list judges.
 func TestEgressZoneIDParity(t *testing.T) {
-	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/security_connectors_golden.json")
-	if err != nil {
-		t.Fatal(err)
+	var rows []struct {
+		Address           string `json:"address"`
+		PermissiveBlocked bool   `json:"permissive_blocked"`
+		StrictBlocked     bool   `json:"strict_blocked"`
 	}
-	var corpus struct {
-		Rows []struct {
-			Address           string `json:"address"`
-			PermissiveBlocked bool   `json:"permissive_blocked"`
-			StrictBlocked     bool   `json:"strict_blocked"`
-		} `json:"egress_zone_ids"`
-	}
-	if err := json.Unmarshal(raw, &corpus); err != nil {
-		t.Fatal(err)
-	}
-	if len(corpus.Rows) == 0 {
-		t.Fatal("no rows")
-	}
+	securityConnectorsCorpus(t, "egress_zone_ids", &rows)
 	ctx := context.Background()
-	for _, row := range corpus.Rows {
+	for _, row := range rows {
 		guard := NewEgressGuard(func(context.Context, string) ([]string, error) {
 			return []string{row.Address}, nil
 		}, nil)
@@ -136,7 +196,7 @@ func TestEgressZoneIDParity(t *testing.T) {
 		if err := guard.AssertWebhookTargetAllowed(ctx, "https://x.test/"); isEgressBlocked(err) != row.PermissiveBlocked {
 			t.Errorf("%s, webhook: %v", row.Address, err)
 		}
-		if _, err := guard.CheckWebhookDestination(ctx, "https://x.test/", false); isEgressBlocked(err) != row.StrictBlocked {
+		if _, _, err := guard.CheckWebhookDestination(ctx, "https://x.test/", false); isEgressBlocked(err) != row.StrictBlocked {
 			t.Errorf("%s, event webhook: %v", row.Address, err)
 		}
 	}

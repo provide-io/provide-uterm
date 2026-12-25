@@ -341,12 +341,7 @@ func (r *SessionRegistryImpl) WatchSessionEvents(ctx context.Context, id string,
 		}, nil
 	}
 
-	var pattern *string
-	if p.Pattern != "" {
-		pat := p.Pattern
-		pattern = &pat
-	}
-	sub, cancel, err := bus.Watch(id, p.EventTypes, pattern)
+	sub, cancel, err := bus.Watch(id, p.EventTypes, p.Pattern)
 	if err != nil {
 		return nil, err
 	}

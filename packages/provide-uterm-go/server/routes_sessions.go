@@ -7,8 +7,11 @@ package server
 
 import (
 	"errors"
+	"fmt"
+	"math"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
@@ -294,12 +297,27 @@ func (s *Server) handleBulkDeleteSessions(w http.ResponseWriter, r *http.Request
 		detailError(w, http.StatusUnprocessableEntity, "invalid request body")
 		return
 	}
-	filter, _ := body["filter"].(map[string]any)
+	// Whatever a filter says and this cannot read must not widen the delete.
+	filter, isObject := body["filter"].(map[string]any)
+	if _, given := body["filter"]; given && !isObject {
+		detailError(w, http.StatusUnprocessableEntity, "filter must be an object")
+		return
+	}
 	stateFilter := SessionLifecycleState("")
-	if sv, ok := filter["state"].(string); ok {
-		stateFilter = SessionLifecycleState(strings.TrimSpace(sv))
+	if state, given := filter["state"]; given {
+		// Not text: no session is in the state it spells.
+		stateFilter = SessionLifecycleState(strings.TrimSpace(fmt.Sprint(state)))
 	}
 	olderThan, hasOlder := floatField(filter, "older_than_s")
+	if given := filter["older_than_s"]; given != nil && !hasOlder {
+		text, _ := given.(string)
+		var err error
+		if olderThan, err = strconv.ParseFloat(strings.TrimSpace(text), 64); err != nil || math.IsNaN(olderThan) {
+			detailError(w, http.StatusUnprocessableEntity, "older_than_s must be a number")
+			return
+		}
+		hasOlder = true
+	}
 	now := s.clock.Wall()
 	deleted := 0
 	for _, it := range s.deps.Registry.ListWithDefinitions(r.Context()) {

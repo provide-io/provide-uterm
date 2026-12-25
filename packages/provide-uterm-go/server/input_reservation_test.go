@@ -475,7 +475,7 @@ func TestRESTAcquirePauseBlocksWorkerReplacement(t *testing.T) {
 	})
 	acquireDone := make(chan error, 1)
 	go func() {
-		ok, reason, err := ts.hub.TryAcquireRestHijack(context.Background(), "pause-replace", "owner", 60, "h1", 1)
+		ok, reason, err := ts.hub.TryAcquireRestHijack(context.Background(), "pause-replace", "owner", 60, "h1", 1, nil)
 		if err == nil && (!ok || reason != "") {
 			err = fmt.Errorf("acquire = ok:%t reason:%q", ok, reason)
 		}
@@ -522,7 +522,7 @@ func TestRESTAcquirePauseBlocksWorkerDisconnect(t *testing.T) {
 	})
 	acquireDone := make(chan error, 1)
 	go func() {
-		ok, reason, err := ts.hub.TryAcquireRestHijack(context.Background(), "pause-disconnect", "owner", 60, "h1", 1)
+		ok, reason, err := ts.hub.TryAcquireRestHijack(context.Background(), "pause-disconnect", "owner", 60, "h1", 1, nil)
 		if err == nil && (!ok || reason != "") {
 			err = fmt.Errorf("acquire = ok:%t reason:%q", ok, reason)
 		}
@@ -575,7 +575,7 @@ func TestRESTAcquirePauseFencesSetInputMode(t *testing.T) {
 	})
 	acquireDone := make(chan error, 1)
 	go func() {
-		_, _, err := ts.hub.TryAcquireRestHijack(context.Background(), "pause-mode", "owner", 60, "h1", 1)
+		_, _, err := ts.hub.TryAcquireRestHijack(context.Background(), "pause-mode", "owner", 60, "h1", 1, nil)
 		acquireDone <- err
 	}()
 	<-entered
@@ -617,7 +617,7 @@ func TestRESTAcquirePauseFencesWorkerHelloMode(t *testing.T) {
 	})
 	acquireDone := make(chan error, 1)
 	go func() {
-		_, _, err := ts.hub.TryAcquireRestHijack(context.Background(), "pause-hello", "owner", 60, "h1", 1)
+		_, _, err := ts.hub.TryAcquireRestHijack(context.Background(), "pause-hello", "owner", 60, "h1", 1, nil)
 		acquireDone <- err
 	}()
 	<-entered

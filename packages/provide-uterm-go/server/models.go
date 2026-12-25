@@ -53,7 +53,7 @@ type SessionListItem struct {
 type WatchParams struct {
 	TimeoutMS  int
 	EventTypes []string
-	Pattern    string
+	Pattern    *string // nil matches everything
 	MaxEvents  int
 }
 

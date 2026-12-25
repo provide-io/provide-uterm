@@ -125,7 +125,7 @@ func TestLeaseFacadeAcquireRestTelemetry(t *testing.T) {
 	sink := &recordingSink{}
 	h, clk := newTestHub(t, func(c *TermHubConfig) { c.TelemetrySink = sink })
 	registerWorkerState(h, "w1", &fakeWorkerWS{})
-	ok, reason, err := h.TryAcquireRestHijack(bg(), "w1", "op-1", 60, "hj-1", clk.Monotonic())
+	ok, reason, err := h.TryAcquireRestHijack(bg(), "w1", "op-1", 60, "hj-1", clk.Monotonic(), nil)
 	mustEqual(t, err, nil, "no err")
 	mustTrue(t, ok, "rest acquired")
 	mustEqual(t, reason, "", "no reason")
@@ -174,7 +174,7 @@ func TestCleanupExpiredHijackTelemetry(t *testing.T) {
 func TestGetRestSessionCleansThenReturns(t *testing.T) {
 	h, clk := newTestHub(t, nil)
 	registerWorkerState(h, "w1", &fakeWorkerWS{})
-	ok, _, _ := h.TryAcquireRestHijack(bg(), "w1", "op", 60, "hj-1", clk.Monotonic())
+	ok, _, _ := h.TryAcquireRestHijack(bg(), "w1", "op", 60, "hj-1", clk.Monotonic(), nil)
 	mustTrue(t, ok, "acquired")
 	sess, err := h.GetRestSession(bg(), "w1", "hj-1")
 	mustEqual(t, err, nil, "no err")

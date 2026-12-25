@@ -54,18 +54,30 @@ func (s *Server) requireApprovalAdmin(w http.ResponseWriter, r *http.Request) bo
 	return true
 }
 
-func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request) {
+// decidableApproval loads the request r names for its caller to decide, or
+// writes the refusal and returns ok=false. The approval gate is a two-person
+// control, so nobody decides a command they submitted, either way; decision is
+// "approve" or "reject".
+func (s *Server) decidableApproval(w http.ResponseWriter, r *http.Request, decision string) (requestID string, ok bool) {
 	if !s.requireApprovalAdmin(w, r) {
-		return
+		return "", false
 	}
-	requestID := r.PathValue("request_id")
+	requestID = r.PathValue("request_id")
 	req := s.deps.Hub.Approvals.Get(requestID)
 	if req == nil {
 		detailError(w, http.StatusNotFound, "Approval request not found")
-		return
+		return "", false
 	}
 	if req.SubmitterID == principalOf(r).SubjectID {
-		detailError(w, http.StatusForbidden, "Cannot approve your own command")
+		detailError(w, http.StatusForbidden, "Cannot "+decision+" your own command")
+		return "", false
+	}
+	return requestID, true
+}
+
+func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request) {
+	requestID, ok := s.decidableApproval(w, r, "approve")
+	if !ok {
 		return
 	}
 	resolved, err := s.deps.Hub.ResolveApproval(r.Context(), requestID, true, nil, resolverPrincipal(r))
@@ -82,13 +94,8 @@ func (s *Server) handleApprove(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleReject(w http.ResponseWriter, r *http.Request) {
-	if !s.requireApprovalAdmin(w, r) {
-		return
-	}
-	requestID := r.PathValue("request_id")
-	req := s.deps.Hub.Approvals.Get(requestID)
-	if req == nil {
-		detailError(w, http.StatusNotFound, "Approval request not found")
+	requestID, ok := s.decidableApproval(w, r, "reject")
+	if !ok {
 		return
 	}
 	var reason *string

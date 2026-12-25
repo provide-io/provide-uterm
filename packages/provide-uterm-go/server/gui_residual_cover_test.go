@@ -118,13 +118,6 @@ func fakeResolver(addrs ...string) EgressResolver {
 	return func(context.Context, string) ([]string, error) { return addrs, nil }
 }
 
-func stubLookupIP(t *testing.T, ips []net.IP, err error) {
-	t.Helper()
-	orig := lookupIP
-	lookupIP = func(string) ([]net.IP, error) { return ips, err }
-	t.Cleanup(func() { lookupIP = orig })
-}
-
 func dialTarget(t *testing.T, ts *testServer, endpoint string, insecureNoTLS bool) (*httptest.ResponseRecorder, *grpc.ClientConn) {
 	t.Helper()
 	target := &graphical.Definition{
@@ -148,8 +141,9 @@ func dialTarget(t *testing.T, ts *testServer, endpoint string, insecureNoTLS boo
 
 func TestDialLitevirtTargetEndpointWithoutPort(t *testing.T) {
 	ts := newTestServer(t, nil)
-	if rec, cc := dialTarget(t, ts, "127.0.0.1", true); cc == nil {
-		t.Fatalf("bare loopback host refused: %d %s", rec.Code, rec.Body.String())
+	rec, cc := dialTarget(t, ts, "127.0.0.1", true)
+	if cc != nil || rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "invalid endpoint port") {
+		t.Fatalf("endpoint without a port = %d %s; want 403", rec.Code, rec.Body.String())
 	}
 }
 
@@ -167,21 +161,18 @@ func TestDialLitevirtTargetWithoutGuardUsesDefault(t *testing.T) {
 func TestDialLitevirtTargetInsecureHostnameChecks(t *testing.T) {
 	cases := []struct {
 		name    string
-		ips     []net.IP
-		err     error
+		ips     []string
 		wantOK  bool
 		wantMsg string
 	}{
-		{"unresolvable", nil, errors.New("nxdomain"), false, "insecure_no_tls requires resolvable loopback endpoint"},
-		{"empty", nil, nil, false, "insecure_no_tls requires resolvable loopback endpoint"},
-		{"remote", []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("10.0.0.1")}, nil, false, "insecure_no_tls only allowed for loopback endpoints"},
-		{"loopback", []net.IP{net.ParseIP("127.0.0.1"), net.ParseIP("::1")}, nil, true, ""},
+		{"empty", nil, false, attachEgressRefused},
+		{"remote", []string{"127.0.0.1", "10.0.0.1"}, false, "insecure_no_tls only allowed for loopback endpoints"},
+		{"loopback", []string{"127.0.0.1", "::1"}, true, ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			ts := newTestServer(t, nil)
-			ts.srv.egress = NewEgressGuard(fakeResolver("10.0.0.5"), nil)
-			stubLookupIP(t, tc.ips, tc.err)
+			ts.srv.egress = NewEgressGuard(fakeResolver(tc.ips...), nil)
 			rec, cc := dialTarget(t, ts, "vm.test:443", true)
 			if (cc != nil) != tc.wantOK {
 				t.Fatalf("ok = %v, want %v (%d %s)", cc != nil, tc.wantOK, rec.Code, rec.Body.String())
@@ -209,8 +200,11 @@ func TestDialLitevirtTargetTLSByDefault(t *testing.T) {
 }
 
 func TestDialLitevirtTargetClientConstructionFailure(t *testing.T) {
+	orig := newGRPCClient
+	newGRPCClient = func(string, ...grpc.DialOption) (*grpc.ClientConn, error) { return nil, errors.New("no client") }
+	t.Cleanup(func() { newGRPCClient = orig })
 	ts := newTestServer(t, nil)
-	rec, cc := dialTarget(t, ts, "127.0.0.1:%zz", true)
+	rec, cc := dialTarget(t, ts, "127.0.0.1:443", true)
 	if cc != nil || rec.Code != http.StatusInternalServerError || !strings.Contains(rec.Body.String(), attachLitevirtFailed) {
 		t.Fatalf("bad target = %d %s; want 500 %q", rec.Code, rec.Body.String(), attachLitevirtFailed)
 	}

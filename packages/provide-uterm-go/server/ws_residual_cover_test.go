@@ -335,7 +335,7 @@ func TestWriteFrameSkipsNonFrames(t *testing.T) {
 
 func TestTunnelWSRejectsPlainHTTP(t *testing.T) {
 	ts := newTestServer(t, nil)
-	rec := ts.do("GET", "/tunnel/w1", "", nil)
+	rec := ts.do("GET", "/tunnel/w1", "", adminHeaders())
 	if rec.Code == http.StatusSwitchingProtocols || rec.Code < 400 {
 		t.Fatalf("plain GET = %d; want an upgrade refusal", rec.Code)
 	}

@@ -8,6 +8,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -187,13 +188,28 @@ func TestRegistryUpdate(t *testing.T) {
 		t.Fatalf("want not found, got %v", err)
 	}
 	st, err := r.UpdateSession(ctx, "provide-shell", map[string]any{
-		"display_name": "Renamed", "input_mode": "hijack", "visibility": "private", "tags": []string{"x"},
+		"display_name": "Renamed", "input_mode": "hijack", "visibility": "private", "tags": []any{"x", " y "},
 	})
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
-	if st.DisplayName != "Renamed" || st.InputMode != "hijack" || st.Visibility != "private" {
+	if st.DisplayName != "Renamed" || st.InputMode != "hijack" || st.Visibility != "private" ||
+		!slices.Equal(st.Tags, []string{"x", " y "}) {
 		t.Fatalf("update not applied: %+v", st)
+	}
+	for want, tags := range map[string]any{
+		"Input should be a valid list":   nil,
+		"Input should be a valid string": []any{"x", 7.0},
+	} {
+		_, err := r.UpdateSession(ctx, "provide-shell", map[string]any{"display_name": "Half", "tags": tags})
+		var invalid *server.SessionValidationError
+		if !errors.As(err, &invalid) || invalid.Msg != want {
+			t.Errorf("tags %v: %v", tags, err)
+		}
+	}
+	if st, err = r.UpdateSession(ctx, "provide-shell", map[string]any{"tags": []any{}}); err != nil ||
+		st.DisplayName != "Renamed" || len(st.Tags) != 0 {
+		t.Errorf("a refused update changed the session, or tags were not cleared: %+v, %v", st, err)
 	}
 	if _, err := r.UpdateSession(ctx, "provide-shell", map[string]any{"input_mode": "bogus"}); err == nil {
 		t.Fatal("expected input_mode validation error")

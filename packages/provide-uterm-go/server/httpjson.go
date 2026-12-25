@@ -6,8 +6,16 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 )
 
 // writeJSON serializes v as JSON with the given status code. It matches the
@@ -90,6 +98,45 @@ func bridgeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]any{"error": msg})
 }
 
+// jsonObjectBody decodes a body that must be a JSON object, or answers 422 and
+// returns ok=false. Unlike decodeJSONBody it takes neither an empty body nor
+// null for an object. Port of fanout/_routes._json_object.
+func jsonObjectBody(w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
+	raw, err := io.ReadAll(r.Body)
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+	body, ok := decodeJSONBody(r)
+	if err != nil || !ok || !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("{")) {
+		detailError(w, http.StatusUnprocessableEntity, "request body must be a JSON object")
+		return nil, false
+	}
+	return body, true
+}
+
+// requiredJSONBody is decodeJSONBody for a handler that would otherwise act on
+// the defaults of a body it could not read: that is a 422 and ok=false.
+func requiredJSONBody(w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
+	body, ok := decodeJSONBody(r)
+	if !ok {
+		detailError(w, http.StatusUnprocessableEntity, "invalid request body")
+	}
+	return body, ok
+}
+
+// watchPattern reads the pattern query parameter of an event watch (nil when
+// absent). One an event watch cannot use is a 422 and ok=false. Port of
+// routes/_helpers.watch_pattern.
+func watchPattern(w http.ResponseWriter, r *http.Request) (pattern *string, ok bool) {
+	text := r.URL.Query().Get("pattern")
+	if text == "" {
+		return nil, true
+	}
+	if err := hub.ValidateWatchPattern(text); err != nil {
+		detailError(w, http.StatusUnprocessableEntity, "pattern is not a valid regex")
+		return nil, false
+	}
+	return &text, true
+}
+
 // decodeJSONBody decodes the request body into a map. A missing/empty body
 // yields an empty map (ok=true) so optional-body routes behave like FastAPI's
 // `request: Model | None = None`. A malformed body yields ok=false.
@@ -98,6 +145,7 @@ func decodeJSONBody(r *http.Request) (map[string]any, bool) {
 		return map[string]any{}, true
 	}
 	dec := json.NewDecoder(r.Body)
+	dec.UseNumber()
 	var m map[string]any
 	if err := dec.Decode(&m); err != nil {
 		// EOF (empty body) is treated as an empty object, matching the
@@ -111,5 +159,56 @@ func decodeJSONBody(r *http.Request) (map[string]any, bool) {
 	if m == nil {
 		m = map[string]any{}
 	}
-	return m, true
+	return plainNumbers(m).(map[string]any), true
+}
+
+// plainNumbers replaces each number in a decoded body, in place, with its
+// float64. One past the largest double stays the json.Number it was written as,
+// which no field reads as a number.
+func plainNumbers(value any) any {
+	switch v := value.(type) {
+	case json.Number:
+		if f, err := v.Float64(); err == nil {
+			return f
+		}
+	case map[string]any:
+		for key, item := range v {
+			v[key] = plainNumbers(item)
+		}
+	case []any:
+		for i, item := range v {
+			v[i] = plainNumbers(item)
+		}
+	}
+	return value
+}
+
+// maxWholeNumber bounds what wholeNumber returns, so that the callers' own
+// arithmetic on it cannot overflow. Nothing they read is anywhere near it.
+const maxWholeNumber = 1 << 53
+
+var wholeNumberText = regexp.MustCompile(`^[+-]?[0-9]+(_[0-9]+)*$`)
+
+// wholeNumber reads an optional integer body field: absent and null both mean
+// it was not given, a fraction is truncated, and digits given as text count. The
+// error is the 422 detail for anything else. Port of routes/_helpers.whole_number.
+func wholeNumber(body map[string]any, key string) (*int, error) {
+	var number float64
+	switch v := body[key].(type) {
+	case nil:
+		return nil, nil
+	case float64:
+		number = v
+	case string:
+		text := strings.TrimSpace(v)
+		if !wholeNumberText.MatchString(text) {
+			return nil, errors.New(key + " must be a whole number")
+		}
+		// Digits alone always parse; past the largest double they are ±Inf.
+		number, _ = strconv.ParseFloat(strings.ReplaceAll(text, "_", ""), 64)
+	default:
+		return nil, errors.New(key + " must be a whole number")
+	}
+	whole := int(max(-maxWholeNumber, min(maxWholeNumber, number)))
+	return &whole, nil
 }

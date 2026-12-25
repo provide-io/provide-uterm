@@ -184,7 +184,11 @@ func (r *InMemoryRegistry) Update(scope Scope, target *Definition) (*Definition,
 	if err := clone.Validate(); err != nil {
 		return nil, err
 	}
-	if _, ok := r.static[clone.TargetID]; ok {
+	if static, ok := r.static[clone.TargetID]; ok {
+		if !scope.Permits(static.TenantID) {
+			// Not "immutable": that would tell one tenant what another has.
+			return nil, newError(CodeNotFound, "graphical target not found")
+		}
 		return nil, newError(CodeImmutable, "static graphical target is immutable")
 	}
 	current, ok := r.runtime[clone.TargetID]

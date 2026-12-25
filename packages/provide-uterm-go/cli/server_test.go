@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -213,6 +214,40 @@ func TestRunServerLifecycle(t *testing.T) {
 	}()
 	if err := runServer(ctx, path, "", 0, ""); err != nil {
 		t.Fatalf("runServer: %v", err)
+	}
+}
+
+// The dev token signs its holder in as an admin, so the log says where it was
+// written and not what it is.
+func TestRunServerDoesNotLogTheDevToken(t *testing.T) {
+	tokenPath := filepath.Join(t.TempDir(), "dev_token")
+	t.Setenv("UTERM_DEV_TOKEN_PATH", tokenPath)
+	log, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = log.Close() }()
+	stderr := os.Stderr
+	os.Stderr = log
+	t.Cleanup(func() { os.Stderr = stderr })
+	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
+	defer cancel()
+	if err := runServer(ctx, writeTempConfig(t), "", 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	logged, err := os.ReadFile(log.Name())
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := os.ReadFile(tokenPath)
+	if err != nil || len(token) == 0 {
+		t.Fatalf("token file: %q, %v", token, err)
+	}
+	// The logging library masks a "token" field, but only while its own
+	// sanitizing is on: the field must not be there to mask.
+	if !strings.Contains(string(logged), tokenPath) || strings.Contains(string(logged), string(token)) ||
+		strings.Contains(string(logged), " token=") {
+		t.Errorf("logged:\n%s", logged)
 	}
 }
 

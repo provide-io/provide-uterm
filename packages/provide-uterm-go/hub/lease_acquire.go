@@ -21,6 +21,10 @@ import (
 // the lease is finalised under the lock; a deferred rollback clears a stuck
 // reservation on failure/cancellation.
 //
+// acquiredBy is the authenticated subject the lease belongs to (nil when nobody
+// signed in). It is part of the lease from the moment it exists, so there is no
+// point at which another caller who has learned hijackID could release it.
+//
 // Returns (ok, reason, err). reason is "" on success (the Python None); err is
 // non-nil only for an encode failure or a cancelled context.
 func (lm *HijackLeaseManager) TryAcquireRest(
@@ -30,6 +34,7 @@ func (lm *HijackLeaseManager) TryAcquireRest(
 	leaseS int,
 	hijackID string,
 	now float64,
+	acquiredBy *string,
 ) (ok bool, reason string, err error) {
 	opCtx, cancel := boundedOperationContext(ctx)
 	defer cancel()
@@ -160,6 +165,7 @@ func (lm *HijackLeaseManager) TryAcquireRest(
 		AcquiredAt:     now,
 		LeaseExpiresAt: now + float64(leaseS),
 		LastHeartbeat:  now,
+		AcquiredBy:     acquiredBy,
 	}
 	st.HijackPending = nil
 	lm.lock.Unlock()

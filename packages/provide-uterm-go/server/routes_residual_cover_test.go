@@ -121,10 +121,13 @@ func TestGraphicalTargetConfigMustBeAnObject(t *testing.T) {
 	}
 }
 
-func TestToGraphicalDefinitionRejectsLitevirtWithoutPort(t *testing.T) {
-	def, err := toGraphicalDefinition(serverconfig.GraphicalTargetConfig{TargetID: "t", Protocol: "litevirt", TargetAddress: "vm.local"})
-	if err == nil || def != nil {
-		t.Fatalf("toGraphicalDefinition = %+v, %v; want endpoint error", def, err)
+func TestSeedGraphicalTargetsRejectsLitevirtWithoutPort(t *testing.T) {
+	cfg := serverconfig.DefaultServerConfig()
+	cfg.GraphicalTargets = []serverconfig.GraphicalTargetConfig{
+		{TargetID: "t", Protocol: "litevirt", TargetAddress: "vm.local", Enabled: true},
+	}
+	if registry, err := SeedGraphicalTargets(cfg); err == nil || registry != nil {
+		t.Fatalf("seeded %v, %v; want endpoint error", registry, err)
 	}
 }
 
@@ -276,11 +279,18 @@ func sseServer(t *testing.T) *testServer {
 	return ts
 }
 
-func TestEventStreamRejectsInvalidPattern(t *testing.T) {
-	ts := sseServer(t)
-	rec := ts.do("GET", "/api/sessions/s1/events/stream?pattern=(", "", adminHeaders())
+// A usable pattern the bus is configured not to take.
+func TestEventStreamReportsWatchRefusal(t *testing.T) {
+	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
+		deps.Hub = hub.NewTermHub(hub.TermHubConfig{
+			Clock: deps.Clock, Logger: deps.Logger, OnMetric: deps.Metrics.Inc,
+			EventBus: hub.NewEventBus(hub.EventBusOptions{MaxPatternLength: 1}),
+		})
+	})
+	ts.reg.add("s1", "admin1", "public")
+	rec := ts.do("GET", "/api/sessions/s1/events/stream?pattern=ab", "", adminHeaders())
 	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("bad pattern = %d %s; want 500", rec.Code, rec.Body.String())
+		t.Fatalf("refused pattern = %d %s; want 500", rec.Code, rec.Body.String())
 	}
 }
 

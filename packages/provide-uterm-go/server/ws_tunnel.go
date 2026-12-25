@@ -14,6 +14,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
 )
 
@@ -21,6 +22,23 @@ import (
 // (Python tunnel/fastapi_routes.register_tunnel_routes).
 func (s *Server) registerTunnelWS(mux *http.ServeMux) {
 	mux.HandleFunc("/tunnel/{worker_id}", s.handleTunnelWS)
+}
+
+// tunnelWorkerAuthorized reports whether the caller of r may be workerID's
+// tunnel agent: it holds the server's worker token or, while that is live, the
+// worker token the tunnel was created with. A tunnel with neither is open to
+// signed-in callers only. Port of resolve_tunnel_ws_worker_principal and the
+// check in tunnel/fastapi_routes.ws_tunnel.
+func (s *Server) tunnelWorkerAuthorized(r *http.Request, workerID string) bool {
+	provided := bearerToken(r)
+	global := s.deps.Hub.WorkerToken()
+	if global != nil && provided != "" && subtle.ConstantTimeCompare([]byte(provided), []byte(*global)) == 1 {
+		return true
+	}
+	if entry, ok := s.deps.TunnelStore.GetToken(workerID); ok {
+		return s.tunnelTokensLive(r, workerID, entry) && tunnel.VerifyToken(provided, entry.WorkerTokenHash)
+	}
+	return global == nil && !isAnonymous(s.resolvePrincipal(r))
 }
 
 // handleTunnelWS accepts a tunnel agent, registers it as the worker, and fans
@@ -31,13 +49,10 @@ func (s *Server) handleTunnelWS(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	// Worker-token auth before the upgrade, same ordering as handleWorkerWS.
-	if tok := s.deps.Hub.WorkerToken(); tok != nil {
-		provided := bearerToken(r)
-		if subtle.ConstantTimeCompare([]byte(provided), []byte(*tok)) != 1 {
-			detailError(w, http.StatusUnauthorized, "authentication required")
-			return
-		}
+	// Before the upgrade, same ordering as handleWorkerWS.
+	if !s.tunnelWorkerAuthorized(r, workerID) {
+		detailError(w, http.StatusUnauthorized, "authentication required")
+		return
 	}
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
 	if err != nil {

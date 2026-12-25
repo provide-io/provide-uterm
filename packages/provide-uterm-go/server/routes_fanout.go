@@ -48,6 +48,10 @@ func (s *Server) fanoutAdmin(next http.HandlerFunc) http.HandlerFunc {
 // it rejects (403) any known session the principal cannot read, then persists
 // the group (400 on size/pattern validation failure).
 func (s *Server) handleFanoutCreate(w http.ResponseWriter, r *http.Request) {
+	body, ok := jsonObjectBody(w, r)
+	if !ok {
+		return
+	}
 	// Fail closed before any member work: a controller whose authorization
 	// dependency is unwired cannot judge access at all, so admitting on the
 	// checks that happen to remain wired would be a silent downgrade.
@@ -56,7 +60,6 @@ func (s *Server) handleFanoutCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := principalOf(r)
-	body, _ := decodeJSONBody(r)
 	workerIDs := stringList(body["worker_ids"])
 	name := stringField(body, "name")
 
@@ -170,7 +173,10 @@ func (s *Server) handleFanoutSend(w http.ResponseWriter, r *http.Request) {
 		bridgeError(w, http.StatusNotImplemented, unsupportedFanoutGovernance)
 		return
 	}
-	body, _ := decodeJSONBody(r)
+	body, ok := jsonObjectBody(w, r)
+	if !ok {
+		return
+	}
 	data := stringField(body, "data")
 	// Absent quiesce/max (0) fall back to the group defaults inside Send. The
 	// controller resolves and authorizes the stored membership itself.
@@ -214,7 +220,10 @@ func (s *Server) handleFanoutGrant(w http.ResponseWriter, r *http.Request) {
 		bridgeError(w, http.StatusForbidden, "only the group creator can grant access")
 		return
 	}
-	body, _ := decodeJSONBody(r)
+	body, ok := jsonObjectBody(w, r)
+	if !ok {
+		return
+	}
 	grantee := stringField(body, "grantee")
 	s.fanout.GrantAccess(groupID, grantee, p.SubjectID)
 	s.audit(r, "fanout.grant_access", map[string]any{"group_id": groupID, "grantee": grantee})

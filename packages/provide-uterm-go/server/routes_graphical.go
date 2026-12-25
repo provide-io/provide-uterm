@@ -469,22 +469,10 @@ func toGraphicalDefinition(target serverconfig.GraphicalTargetConfig) (*graphica
 		targetID = generateGraphicalTargetID()
 	}
 
+	// AddStatic validates and normalizes it.
 	var endpointPtr *string
-	switch protocol {
-	case graphical.ProtocolRfb:
-		host, port, err := graphical.ParseRfbEndpoint(&endpoint)
-		if err != nil {
-			return nil, err
-		}
-		ep := host + ":" + strconv.Itoa(port)
-		endpointPtr = &ep
-	case graphical.ProtocolLitevirt:
-		host, port, err := graphical.ParseLitevirtEndpoint(&endpoint)
-		if err != nil {
-			return nil, err
-		}
-		ep := host + ":" + strconv.Itoa(port)
-		endpointPtr = &ep
+	if protocol != graphical.ProtocolMemory {
+		endpointPtr = &endpoint
 	}
 
 	display := target.Name

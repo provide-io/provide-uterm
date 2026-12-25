@@ -108,7 +108,11 @@ func verifyAuditLog(path string, head *expectedHead) verifyResult {
 		rec, perr := parseRecordLine(line)
 		if perr != nil {
 			bad := int64(lineNo)
-			return verifyResult{Count: len(records), FirstBadSeq: &bad, Reason: fmt.Sprintf("unparseable line %d", lineNo)}
+			what := "unparseable line"
+			if errors.Is(perr, errDuplicateField) {
+				what = "duplicate field on line"
+			}
+			return verifyResult{Count: len(records), FirstBadSeq: &bad, Reason: fmt.Sprintf("%s %d", what, lineNo)}
 		}
 		records = append(records, rec)
 	}
@@ -117,6 +121,9 @@ func verifyAuditLog(path string, head *expectedHead) verifyResult {
 	}
 	return verifyRecords(records, head)
 }
+
+// errDuplicateField: a JSON object names one field twice.
+var errDuplicateField = errors.New("a field is given twice")
 
 // parseRecordLine decodes one JSONL line into a map, preserving number tokens
 // as json.Number (Python's json.loads keeps the int/float distinction, which is
@@ -150,7 +157,7 @@ func decodeUnique(dec *json.Decoder) (any, error) {
 			key, _ := dec.Token()
 			name, _ := key.(string)
 			if _, twice := object[name]; twice {
-				return nil, fmt.Errorf("the name %q is given twice", name)
+				return nil, errDuplicateField
 			}
 			value, err := decodeUnique(dec)
 			if err != nil {

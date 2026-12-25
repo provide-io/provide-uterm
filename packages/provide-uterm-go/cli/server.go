@@ -410,9 +410,6 @@ func runServer(ctx context.Context, configPath, host string, port int, frontendD
 		"addr", bundle.srv.Addr(),
 		"public_base_url", bundle.cfg.Server.PublicBaseURL,
 		"auth_mode", bundle.cfg.Auth.Mode)
-	if bundle.devToken != "" {
-		bundle.logger.Info("uterm_dev_token_issued", "token", bundle.devToken)
-	}
 
 	// Release the webhook delivery loops on the way out, after the HTTP drain,
 	// so nothing POSTs to a third party once the server has stopped serving.

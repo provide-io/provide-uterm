@@ -87,7 +87,15 @@ func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return
 	}
-	body, _ := decodeJSONBody(r)
+	body, ok := requiredJSONBody(w, r)
+	if !ok {
+		return
+	}
+	requestedTTL, err := wholeNumber(body, "ttl_s")
+	if err != nil {
+		detailError(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
 	tunnelType := strDefault(strings.TrimSpace(stringField(body, "tunnel_type")), "terminal")
 	displayName := strDefault(strings.TrimSpace(stringField(body, "display_name")), "tunnel")
 	tunnelID := "tunnel-" + randHex(12)
@@ -98,11 +106,10 @@ func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
 
 	tunnelCfg := s.cfg.Tunnel
 	// TTL: per-tunnel override clamped to [60, server default * 24].
-	requestedTTL := tunnelCfg.TokenTTLS
-	if v, ok := floatField(body, "ttl_s"); ok {
-		requestedTTL = int(v)
+	if requestedTTL == nil {
+		requestedTTL = &tunnelCfg.TokenTTLS
 	}
-	ttlS := clampInt(requestedTTL, 60, tunnelCfg.TokenTTLS*24)
+	ttlS := clampInt(*requestedTTL, 60, tunnelCfg.TokenTTLS*24)
 	now := s.clock.Wall()
 	expiresAt := now + float64(ttlS)
 	srcIP := sourceIP(r)

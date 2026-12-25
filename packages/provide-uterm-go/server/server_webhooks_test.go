@@ -44,6 +44,9 @@ func (c *counters) get(name string) int {
 	return c.values[name]
 }
 
+// loopbackAddress is where the probes of this file listen.
+var loopbackAddress = []string{"127.0.0.1"}
+
 // fixedResolver answers every name with addrs.
 func fixedResolver(addrs ...string) EgressResolver {
 	return func(context.Context, string) ([]string, error) { return addrs, nil }
@@ -56,7 +59,7 @@ func TestWebhookRegistryDefaults(t *testing.T) {
 	if m.allowLB {
 		t.Error("the zero value must refuse loopback destinations")
 	}
-	if m.guard == nil || m.client == nil || m.now == nil || m.logger == nil {
+	if m.guard == nil || m.dial == nil || m.transport == nil || m.now == nil || m.logger == nil {
 		t.Error("nil options must be filled with production defaults")
 	}
 	if len(m.retryDelays) != len(webhookRetryDelays) {
@@ -362,7 +365,7 @@ func TestWebhookPostSignatureUsesFullTimestampPrecision(t *testing.T) {
 		RetryDelays: []time.Duration{},
 		Now:         func() float64 { return fixedNow },
 	})
-	m.post(&webhookEntry{id: "w1", sessionID: "s1", url: probe.URL, secret: "shh"}, map[string]any{"type": "output"})
+	m.post(&webhookEntry{id: "w1", sessionID: "s1", url: probe.URL, secret: "shh"}, loopbackAddress, map[string]any{"type": "output"})
 
 	select {
 	case d := <-got:
@@ -393,7 +396,7 @@ func TestWebhookAttemptLogsOneIndexedAttemptNumber(t *testing.T) {
 			Logger:      slog.New(slog.NewTextHandler(&buf, nil)),
 		})
 		e := &webhookEntry{id: "w1", sessionID: "s1", url: "http://host\x7f/x"}
-		if m.attempt(e, []byte("{}"), http.Header{}, 0) {
+		if m.attempt(e, loopbackAddress, []byte("{}"), http.Header{}, 0) {
 			t.Fatal("an unbuildable request must not report success")
 		}
 		if !strings.Contains(buf.String(), "attempt=1") {
@@ -412,7 +415,7 @@ func TestWebhookAttemptLogsOneIndexedAttemptNumber(t *testing.T) {
 			Logger:      slog.New(slog.NewTextHandler(&buf, nil)),
 		})
 		e := &webhookEntry{id: "w1", sessionID: "s1", url: url}
-		if m.attempt(e, []byte("{}"), http.Header{}, 0) {
+		if m.attempt(e, loopbackAddress, []byte("{}"), http.Header{}, 0) {
 			t.Fatal("a dial failure must not report success")
 		}
 		if !strings.Contains(buf.String(), "attempt=1") {
@@ -425,10 +428,10 @@ func TestWebhookAttemptLogsOneIndexedAttemptNumber(t *testing.T) {
 		m := NewWebhookRegistry(WebhookOptions{
 			RetryDelays: []time.Duration{},
 			Logger:      slog.New(slog.NewTextHandler(&buf, nil)),
-			HTTPClient:  &http.Client{Transport: fixedStatusRoundTripper{status: 500}},
 		})
+		m.transport = func([]string) http.RoundTripper { return fixedStatusRoundTripper{status: 500} }
 		e := &webhookEntry{id: "w1", sessionID: "s1", url: "https://hook.example/x"}
-		if m.attempt(e, []byte("{}"), http.Header{}, 0) {
+		if m.attempt(e, loopbackAddress, []byte("{}"), http.Header{}, 0) {
 			t.Fatal("a 500 response must not report success")
 		}
 		if !strings.Contains(buf.String(), "attempt=1") {
@@ -471,10 +474,10 @@ func TestWebhookAttemptStatusCodeBoundaries(t *testing.T) {
 		m := NewWebhookRegistry(WebhookOptions{
 			RetryDelays: []time.Duration{},
 			OnMetric:    newCounters().inc,
-			HTTPClient:  &http.Client{Transport: fixedStatusRoundTripper{status: tc.status}},
 		})
+		m.transport = func([]string) http.RoundTripper { return fixedStatusRoundTripper{status: tc.status} }
 		e := &webhookEntry{id: "w1", sessionID: "s1", url: "https://hook.example/x"}
-		if got := m.attempt(e, []byte("{}"), http.Header{}, 0); got != tc.want {
+		if got := m.attempt(e, loopbackAddress, []byte("{}"), http.Header{}, 0); got != tc.want {
 			t.Errorf("status %d: attempt() = %v, want %v", tc.status, got, tc.want)
 		}
 	}
@@ -556,7 +559,7 @@ func TestWebhookDeliveryRetriesBeforeGivingUp(t *testing.T) {
 		OnMetric:                  c.inc,
 		RetryDelays:               []time.Duration{time.Millisecond, time.Millisecond},
 	})
-	m.post(&webhookEntry{id: "w1", sessionID: "s1", url: probe.URL}, map[string]any{"type": "output"})
+	m.post(&webhookEntry{id: "w1", sessionID: "s1", url: probe.URL}, loopbackAddress, map[string]any{"type": "output"})
 
 	mu.Lock()
 	defer mu.Unlock()
@@ -633,9 +636,11 @@ func TestWebhookDeliveryGuardPassClearsTheBlockCount(t *testing.T) {
 	m := NewWebhookRegistry(WebhookOptions{
 		Guard:       NewEgressGuard(fixedResolver("93.184.216.34"), nil),
 		OnMetric:    c.inc,
-		HTTPClient:  &http.Client{Transport: fixedStatusRoundTripper{status: http.StatusServiceUnavailable}},
 		RetryDelays: []time.Duration{},
 	})
+	m.transport = func([]string) http.RoundTripper {
+		return fixedStatusRoundTripper{status: http.StatusServiceUnavailable}
+	}
 	m.deliver(e, map[string]any{"type": "output"})
 	m.mu.Lock()
 	blocked := e.blocked
@@ -654,7 +659,7 @@ func TestWebhookDeliveryGuardPassClearsTheBlockCount(t *testing.T) {
 func TestWebhookDeliveryUnencodablePayloadIsDropped(t *testing.T) {
 	c := newCounters()
 	m := NewWebhookRegistry(WebhookOptions{OnMetric: c.inc, RetryDelays: []time.Duration{}})
-	m.post(&webhookEntry{id: "w1", sessionID: "s1", url: "https://hook.example/x"},
+	m.post(&webhookEntry{id: "w1", sessionID: "s1", url: "https://hook.example/x"}, loopbackAddress,
 		map[string]any{"chan": make(chan int)})
 	if c.get("webhook_delivery_giving_up_total") != 0 {
 		t.Error("an unencodable payload must not reach the send loop at all")
@@ -669,7 +674,7 @@ func TestWebhookDeliveryRejectsAnUnbuildableRequest(t *testing.T) {
 	c := newCounters()
 	m := NewWebhookRegistry(WebhookOptions{OnMetric: c.inc, RetryDelays: []time.Duration{}})
 	e := &webhookEntry{id: "w1", sessionID: "s1", url: "http://host\x7f/x"}
-	if m.attempt(e, []byte("{}"), http.Header{}, 0) {
+	if m.attempt(e, loopbackAddress, []byte("{}"), http.Header{}, 0) {
 		t.Error("an unbuildable request must not report success")
 	}
 }
@@ -724,7 +729,7 @@ func TestLiveTunnelShare(t *testing.T) {
 // a refusal: a URL the guard cannot even read has certainly not been cleared.
 func TestCheckWebhookDestinationRejectsAnUnparseableURL(t *testing.T) {
 	g := NewEgressGuard(fixedResolver("93.184.216.34"), nil)
-	_, err := g.CheckWebhookDestination(context.Background(), "http://[::1", false)
+	_, _, err := g.CheckWebhookDestination(context.Background(), "http://[::1", false)
 	var blocked *EgressBlockedError
 	if !errors.As(err, &blocked) {
 		t.Fatalf("CheckWebhookDestination of a malformed URL = %v, want EgressBlockedError", err)

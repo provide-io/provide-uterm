@@ -42,7 +42,7 @@ func writeVanillaManifest(t *testing.T, dir string) {
 
 // extractBootstrap pulls the #app-bootstrap JSON payload out of a rendered page
 // and unmarshals it. The blob never contains a literal "</" (they are escaped to
-// "<\/"), so splitting on "</script>" isolates it cleanly.
+// "\u003c"), so splitting on "</script>" isolates it cleanly.
 func extractBootstrap(t *testing.T, htmlDoc string) map[string]any {
 	t.Helper()
 	const marker = "<script type='application/json' id='app-bootstrap'>"
@@ -309,26 +309,29 @@ func TestUIHTMLEscaping(t *testing.T) {
 	}
 }
 
-// TestBootstrapTagScriptEscaping directly asserts a payload value containing
-// "</script>" does not terminate the tag early, and the JSON still parses.
-func TestBootstrapTagScriptEscaping(t *testing.T) {
-	tag := bootstrapTag(map[string]any{"title": "pwn</script><img src=x>", "page_kind": "dashboard"})
-	// Exactly one real closing </script> (the tag's own).
-	if n := strings.Count(tag, "</script>"); n != 1 {
-		t.Fatalf("expected 1 closing </script>, got %d: %s", n, tag)
+// TestPageBootstrapCorpus: no "<" survives between the element's tags, so no
+// title can close it or open another, and the page still reads the title. The
+// two ports space and escape the rest of the JSON differently.
+func TestPageBootstrapCorpus(t *testing.T) {
+	var rows []struct{ Title, Element string }
+	decodeCorpus(t, "security_output", "page_bootstrap", &rows)
+	data := func(element string) string {
+		inner, opened := strings.CutPrefix(element, "<script type='application/json' id='app-bootstrap'>")
+		inner, closed := strings.CutSuffix(inner, "</script>")
+		if !opened || !closed || strings.Contains(inner, "<") {
+			t.Errorf("element is %s", element)
+		}
+		return inner
 	}
-	if !strings.Contains(tag, `<\/script>`) {
-		t.Fatalf("payload </ not escaped to <\\/: %s", tag)
-	}
-	// The blob still parses back to the original value.
-	const marker = "<script type='application/json' id='app-bootstrap'>"
-	blob := strings.TrimSuffix(strings.TrimPrefix(tag, marker), "</script>")
-	var out map[string]any
-	if err := json.Unmarshal([]byte(blob), &out); err != nil {
-		t.Fatalf("blob parse: %v", err)
-	}
-	if out["title"] != "pwn</script><img src=x>" {
-		t.Fatalf("round-trip title=%q", out["title"])
+	for _, row := range rows {
+		got, want := data(bootstrapTag(map[string]any{"title": row.Title})), data(row.Element)
+		if strings.Count(got, `\u003c`) != strings.Count(want, `\u003c`) {
+			t.Errorf("%q is carried as %s, want %s", row.Title, got, want)
+		}
+		var read map[string]any
+		if err := json.Unmarshal([]byte(got), &read); err != nil || len(read) != 1 || read["title"] != row.Title {
+			t.Errorf("%q is read back as %v, %v", row.Title, read, err)
+		}
 	}
 }
 
