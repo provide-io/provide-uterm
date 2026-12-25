@@ -11,7 +11,6 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -385,20 +384,10 @@ func (m *WebhookRegistry) pinnedTransport(addresses []string) http.RoundTripper 
 	return &http.Transport{
 		DisableKeepAlives: true, // one request, then the transport is dropped
 		DialContext: func(ctx context.Context, network, hostPort string) (net.Conn, error) {
-			_, port, _ := net.SplitHostPort(hostPort)
-			err := errors.New("no address to dial")
-			for _, address := range addresses {
-				var conn net.Conn
-				// A share of the time each, so one that never answers leaves
-				// some for the next.
-				dialCtx, cancel := context.WithTimeout(ctx, webhookDeliverTimeout/time.Duration(len(addresses)))
-				conn, err = m.dial(dialCtx, network, net.JoinHostPort(address, port))
-				cancel()
-				if err == nil {
-					return conn, nil
-				}
-			}
-			return nil, err
+			// A share of the time each, so an address that never answers
+			// leaves some for the next.
+			share := webhookDeliverTimeout / time.Duration(max(len(addresses), 1))
+			return dialChecked(ctx, m.dial, network, hostPort, addresses, share)
 		},
 	}
 }

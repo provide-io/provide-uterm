@@ -10,6 +10,8 @@ import (
 	"crypto/tls"
 	"net"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -196,9 +198,35 @@ var newLitevirtSession = func(ctx context.Context, cc grpc.ClientConnInterface, 
 // goroutine to exit.
 var litevirtDrainTimeout = time.Second
 
-// lookupIP resolves an insecure_no_tls litevirt host; swappable in tests so the
-// loopback-only check does not depend on the machine's resolver.
-var lookupIP = net.LookupIP
+// dialConsole opens the connection to a graphical console; swappable in tests.
+var dialConsole = (&net.Dialer{}).DialContext
+
+// newGRPCClient builds the litevirt client connection; swappable in tests,
+// because it cannot fail for an endpoint that was parsed.
+var newGRPCClient = grpc.NewClient
+
+// checkedConsoleAddresses passes a console's host through the connector egress
+// guard and returns the addresses that were checked, which are the only ones to
+// dial. A tenant who can name a target must not be able to name
+// 169.254.169.254. block_private_connector_targets stays off by default,
+// because reaching an internal console is the point; cloud metadata is refused
+// either way. On refusal it writes the HTTP error and returns ok=false.
+func (s *Server) checkedConsoleAddresses(
+	w http.ResponseWriter, r *http.Request, target *graphical.Definition, host string,
+) ([]string, bool) {
+	guard := s.egress
+	if guard == nil {
+		guard = NewEgressGuard(nil, nil)
+	}
+	blockPrivate := s.cfg != nil && s.cfg.Security.BlockPrivateConnectorTargets
+	addresses, err := guard.checkedConnectorAddresses(r.Context(), host, blockPrivate)
+	if err != nil {
+		s.logger.Info("gui_attach_egress_blocked", "target", target.TargetID, "host", host, "reason", err.Error())
+		detailError(w, http.StatusForbidden, attachEgressRefused)
+		return nil, false
+	}
+	return addresses, true
+}
 
 // dialLitevirtTarget dials a registry-backed litevirt gRPC endpoint after the
 // same egress-guard + TLS policy used by buildLitevirtSession / handleGUIAttach.
@@ -206,62 +234,36 @@ var lookupIP = net.LookupIP
 func (s *Server) dialLitevirtTarget(
 	w http.ResponseWriter, r *http.Request, target *graphical.Definition,
 ) (*grpc.ClientConn, string, bool) {
-	endpoint := ""
-	if target.Endpoint != nil {
-		endpoint = *target.Endpoint
-	}
-	vmName := ""
-	if v, ok := target.Config["vm_name"].(string); ok {
-		vmName = v
-	}
-
-	host, _, err := net.SplitHostPort(endpoint)
+	vmName, _ := target.Config["vm_name"].(string)
+	host, port, err := graphical.ParseLitevirtEndpoint(target.Endpoint)
 	if err != nil {
-		host = endpoint
+		detailError(w, http.StatusForbidden, "invalid endpoint: "+err.Error())
+		return nil, "", false
 	}
-	// Metadata / cloud-IMDS always blocked; private ranges follow
-	// security.block_private_connector_targets (same as GUI attach).
-	guard := s.egress
-	if guard == nil {
-		guard = NewEgressGuard(nil, nil)
-	}
-	blockPrivate := false
-	if s.cfg != nil {
-		blockPrivate = s.cfg.Security.BlockPrivateConnectorTargets
-	}
-	if err := guard.AssertConnectorTargetAllowed(r.Context(), host, blockPrivate); err != nil {
-		s.logger.Info("gui_attach_egress_blocked", "target", target.TargetID, "host", host, "reason", err.Error())
-		detailError(w, http.StatusForbidden, attachEgressRefused)
+	addresses, ok := s.checkedConsoleAddresses(w, r, target, host)
+	if !ok {
 		return nil, "", false
 	}
 
-	var dialOpts grpc.DialOption
-	insecureNoTLS := false
-	if v, ok := target.Config["insecure_no_tls"].(bool); ok {
-		insecureNoTLS = v
-	}
-	if insecureNoTLS {
-		if err := AssertIPAllowed(host, false); err != nil {
-			ips, lerr := lookupIP(host)
-			if lerr != nil || len(ips) == 0 {
-				detailError(w, http.StatusForbidden, "insecure_no_tls requires resolvable loopback endpoint")
+	transport := credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12})
+	if insecureNoTLS, _ := target.Config["insecure_no_tls"].(bool); insecureNoTLS {
+		for _, address := range addresses {
+			if !serverauth.ParseIP(address).IsLoopback() {
+				detailError(w, http.StatusForbidden, "insecure_no_tls only allowed for loopback endpoints")
 				return nil, "", false
 			}
-			for _, ip := range ips {
-				if !ip.IsLoopback() {
-					detailError(w, http.StatusForbidden, "insecure_no_tls only allowed for loopback endpoints")
-					return nil, "", false
-				}
-			}
-		} else if ip := net.ParseIP(strings.Trim(host, "[]")); ip == nil || !ip.IsLoopback() {
-			detailError(w, http.StatusForbidden, "insecure_no_tls only allowed for loopback endpoints")
-			return nil, "", false
 		}
-		dialOpts = grpc.WithTransportCredentials(insecure.NewCredentials())
-	} else {
-		dialOpts = grpc.WithTransportCredentials(credentials.NewTLS(&tls.Config{}))
+		transport = insecure.NewCredentials()
 	}
-	cc, err := grpc.NewClient(endpoint, dialOpts)
+	// passthrough: gRPC's own resolver would look the name up a second time. The
+	// TLS server name stays that of the endpoint.
+	endpoint := net.JoinHostPort(host, strconv.Itoa(port))
+	cc, err := newGRPCClient("passthrough:///"+url.PathEscape(endpoint),
+		grpc.WithTransportCredentials(transport),
+		grpc.WithNoProxy(),
+		grpc.WithContextDialer(func(ctx context.Context, address string) (net.Conn, error) {
+			return dialChecked(ctx, dialConsole, "tcp", address, addresses, rfbDialTimeout)
+		}))
 	if err != nil {
 		s.logger.Info("gui_attach_litevirt_failed", "target", target.TargetID, "error", err.Error())
 		detailError(w, http.StatusInternalServerError, attachLitevirtFailed)

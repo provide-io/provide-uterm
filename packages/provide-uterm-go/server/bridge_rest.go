@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -378,9 +379,6 @@ func (s *Server) buildGraphicalSession(
 	}
 }
 
-// buildLitevirtSession dials the target's gRPC endpoint and starts the headless
-// AI VNC client, now driven entirely from the registry-backed target (endpoint +
-// config.vm_name) rather than from client-supplied request fields.
 // buildRfbSession dials an RFB console for a target, guarding egress first.
 func (s *Server) buildRfbSession(
 	w http.ResponseWriter, r *http.Request, target *graphical.Definition,
@@ -391,25 +389,15 @@ func (s *Server) buildRfbSession(
 		return nil, nil, nil, false
 	}
 
-	// Connector-grade egress before the dial, as every other port does: a
-	// tenant who can name a target must not be able to name 169.254.169.254.
-	// block_private_connector_targets stays off by default, because reaching an
-	// internal console is the point; cloud-metadata is refused either way.
-	guard := s.egress
-	if guard == nil {
-		guard = NewEgressGuard(nil, nil)
-	}
-	blockPrivate := false
-	if s.cfg != nil {
-		blockPrivate = s.cfg.Security.BlockPrivateConnectorTargets
-	}
-	if err := guard.AssertConnectorTargetAllowed(r.Context(), host, blockPrivate); err != nil {
-		s.logger.Info("gui_attach_egress_blocked", "target", target.TargetID, "host", host, "reason", err.Error())
-		detailError(w, http.StatusForbidden, attachEgressRefused)
+	addresses, ok := s.checkedConsoleAddresses(w, r, target, host)
+	if !ok {
 		return nil, nil, nil, false
 	}
 
-	client, err := vnc.DialRFB(host, port, rfbDialTimeout, nil)
+	client, err := vnc.DialRFB(host, port, rfbDialTimeout,
+		func(network, address string, timeout time.Duration) (net.Conn, error) {
+			return dialChecked(r.Context(), dialConsole, network, address, addresses, timeout)
+		})
 	if err != nil {
 		// The registry entry is valid and the console is not answering, so this
 		// is a gateway failure rather than a bad request.
@@ -420,6 +408,9 @@ func (s *Server) buildRfbSession(
 	return client, client, nil, true
 }
 
+// buildLitevirtSession dials the target's gRPC endpoint and starts the headless
+// AI VNC client, now driven entirely from the registry-backed target (endpoint +
+// config.vm_name) rather than from client-supplied request fields.
 func (s *Server) buildLitevirtSession(
 	w http.ResponseWriter, r *http.Request, target *graphical.Definition,
 ) (gui.GraphicalSession, io.Closer, context.CancelFunc, bool) {
