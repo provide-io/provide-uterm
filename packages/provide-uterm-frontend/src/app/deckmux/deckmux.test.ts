@@ -297,3 +297,24 @@ describe("DeckMux avatar lookup", () => {
     await expectProjectedOwner("bob");
   });
 });
+
+// `<uterm-session>` renders its terminal straight into its shadow root, where the
+// terminal has a parent node (the root) but no parent element.
+describe("DeckMux for a terminal at the top of a shadow root", () => {
+  it("puts the presence bar in front of the terminal", () => {
+    const host = document.createElement("div");
+    const root = host.attachShadow({ mode: "open" });
+    const terminal = document.createElement("div");
+    root.appendChild(terminal);
+    document.body.appendChild(host);
+    const shadowed = new DeckMux(terminal, null);
+
+    shadowed.enable(CONFIG);
+
+    expect(root.firstElementChild?.className).toBe("dm-bar-host");
+    expect(root.firstElementChild?.querySelector("uterm-presence-bar")).not.toBeNull();
+    expect(root.lastElementChild).toBe(terminal);
+    shadowed.destroy();
+    host.remove();
+  });
+});

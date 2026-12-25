@@ -68,6 +68,18 @@ class TestReferenceServerPages:
         expect(page.get_by_role("button", name="Hijack")).to_have_count(0)
         expect(page.locator("#inputfield")).to_be_visible(timeout=5000)
 
+    def test_session_page_stays_on_the_socket_it_opened(self, page: Page, reference_server: str) -> None:
+        sockets: list[str] = []
+        page.on("websocket", lambda socket: sockets.append(socket.url))
+        page.goto(_user_url(reference_server), wait_until="domcontentloaded")
+
+        expect(page.locator("#statustext")).to_have_text("Connected (shared)", timeout=5000)
+        # Presence is what the first socket used to be closed over.
+        expect(page.get_by_text("1 watching")).to_be_visible(timeout=5000)
+        # Longer than the page's first reconnect delay.
+        page.wait_for_timeout(1500)
+        assert len(sockets) == 1
+
     def test_operator_page_can_switch_modes_and_hijack(self, page: Page, reference_server: str) -> None:
         page.goto(_operator_url(reference_server), wait_until="domcontentloaded")
 

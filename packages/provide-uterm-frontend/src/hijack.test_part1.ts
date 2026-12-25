@@ -1650,7 +1650,7 @@ describe("ProvideHijack catch-block observability (Fix 2)", () => {
     sendMessage({ type: "snapshot", screen: "" }); // triggers _initTerm
     // Invoke the captured ResizeObserver callback to exercise the catch block
     roCallback?.();
-    expect(debugSpy).toHaveBeenCalledWith(expect.stringContaining("ResizeObserver"), expect.any(Error));
+    expect(debugSpy).toHaveBeenCalledWith(expect.stringContaining("fit() failed"), expect.any(Error));
     debugSpy.mockRestore();
     w7.dispose();
   });
