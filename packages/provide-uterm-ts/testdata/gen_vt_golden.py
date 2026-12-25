@@ -142,6 +142,18 @@ CASES: list[tuple[str, int, int, list[str]]] = [
     # ── Insert and delete ──────────────────────────────────────────────────
     ("insert lines", COLS, ROWS, ["ab\ncd\x1b[1;1H\x1b[2L"]),
     ("delete lines", COLS, ROWS, ["ab\ncd\nef\x1b[1;1H\x1b[1M"]),
+    # pyte replaces a deleted row only with one its buffer holds, and a row is
+    # held once written, erased or scrolled over.
+    ("delete a line above one never written", COLS, ROWS, ["ab\x1b[1;1H\x1b[M"]),
+    ("delete a line above one that was erased", COLS, ROWS, ["ab\n\x1b[2K\x1b[1;1H\x1b[M"]),
+    ("delete lines past the last one written", COLS, ROWS, ["ab\r\ncd\r\nef\x1b[1;1H\x1b[2M"]),
+    ("delete a line in a region with a gap", COLS, ROWS, ["ab\r\ncd\x1b[4;1Hef\x1b[2;4r\x1b[2;1H\x1b[M"]),
+    ("delete more lines than the screen has", COLS, ROWS, ["ab\r\ncd\x1b[1;1H\x1b[9999M"]),
+    ("insert a line above a gap", COLS, ROWS, ["ab\x1b[3;1Hcd\x1b[1;1H\x1b[L"]),
+    ("erase restyles only written cells of other rows", COLS, ROWS, ["ab\r\ncd\x1b[1;1H\x1b[44m\x1b[J"]),
+    ("deleted characters leave plain blanks", COLS, ROWS, ["abcd\x1b[44m\x1b[1;1H\x1b[2P"]),
+    ("inserted characters are plain blanks", COLS, ROWS, ["abcd\x1b[44m\x1b[1;1H\x1b[2@"]),
+    ("a character pushed off the row comes back", COLS, ROWS, ["x" * COLS + "\x1b[1;1H\x1b[@\x1b[P"]),
     ("insert characters", COLS, ROWS, ["abcdef\x1b[3G\x1b[2@"]),
     ("delete characters", COLS, ROWS, ["abcdef\x1b[3G\x1b[2P"]),
     # ── Scrolling regions ──────────────────────────────────────────────────

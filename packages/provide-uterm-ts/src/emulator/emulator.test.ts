@@ -368,25 +368,23 @@ describe("differential parity with CPython", () => {
     expect(golden.cases.length).toBeGreaterThan(15);
   });
 
-  it("resizes the same way whether or not the screen was read first", () => {
-    // The reference is order-dependent here: reading the screen materialises
-    // the blank rows of its defaultdict-backed buffer, and a later shrink
-    // then shifts those rows over the content. So "hello" survives a resize
-    // on a never-read emulator and is lost on a read one. This port is
-    // deterministic and always clips at the top, which is what the reference
-    // documents and what a server that snapshots continuously already sees.
-    const read = new TerminalEmulator({ cols: 20, rows: 5 });
-    read.process(cp437("hello"));
-    read.getSnapshot();
-    read.resize(10, 3);
-
-    const unread = new TerminalEmulator({ cols: 20, rows: 5 });
-    unread.process(cp437("hello"));
-    unread.resize(10, 3);
-
-    expect(read.getSnapshot().screen).toBe(unread.getSnapshot().screen);
-    expect(read.getSnapshot().screen).toBe(golden.resize_order_divergence.read_first);
-    expect(golden.resize_order_divergence.never_read).not.toBe(golden.resize_order_divergence.read_first);
+  it("shrinks over blank rows only once something has read them", () => {
+    // Reading the screen creates the rows of the reference's defaultdict
+    // buffer, and a shrink deletes the first rows, which only rows that are
+    // there replace. So "hello" is lost on an emulator that was read and
+    // survives on one that was not.
+    const resized = (read: boolean): string => {
+      const emulator = new TerminalEmulator({ cols: 20, rows: 5 });
+      emulator.process(cp437("hello"));
+      if (read) {
+        emulator.getSnapshot();
+      }
+      emulator.resize(10, 3);
+      return emulator.getSnapshot().screen;
+    };
+    expect(resized(true)).toBe(golden.resize_order_divergence.read_first);
+    expect(resized(false)).toBe(golden.resize_order_divergence.never_read);
+    expect(resized(true)).not.toBe(resized(false));
   });
 
   it("matches the recorded state after a resize", () => {
