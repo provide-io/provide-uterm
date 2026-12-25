@@ -64,7 +64,7 @@ func (p *ConnectionProfile) Validate() error {
 // a value that does not exist.
 func profileLiteralError(options ...string) error {
 	last := len(options) - 1
-	return fmt.Errorf("Input should be '%s' or '%s'", strings.Join(options[:last], "', '"), options[last])
+	return fmt.Errorf("Input should be '%s' or '%s'", strings.Join(options[:last], "', '"), options[last]) //nolint:staticcheck // ST1005: the reference's wording, shown to the caller
 }
 
 // profileMutableFields mirrors profiles._MUTABLE_FIELDS.
