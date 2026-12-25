@@ -237,7 +237,14 @@ class HijackClient:
         timeout_ms: int = 2000,
         poll_interval_ms: int = 120,
     ) -> tuple[bool, dict[str, Any]]:
-        """Send input to a hijacked worker."""
+        """Send input to a hijacked worker; true once it is typed.
+
+        A server with an input policy may accept keys and not type them. That
+        is not a success, and its body says which it is: ``status`` is
+        ``"approval_required"`` for a command held until somebody approves it
+        (with ``request_id`` and ``expires_at``), and ``"buffered"`` for a line
+        that is kept until a later send ends it.
+        """
         body: dict[str, Any] = {
             "keys": keys,
             "timeout_ms": timeout_ms,
@@ -247,11 +254,13 @@ class HijackClient:
             body["expect_prompt_id"] = expect_prompt_id
         if expect_regex is not None:
             body["expect_regex"] = expect_regex
-        return await self._request(
+        accepted, answer = await self._request(
             "POST",
             f"{self._hp(worker_id, hijack_id)}/send",
             json=body,
         )
+        typed = not (isinstance(answer, dict) and answer.get("ok") is False)
+        return accepted and typed, answer
 
     async def step(
         self,
