@@ -90,15 +90,10 @@ pub(super) async fn update(
     status_of(&id, state.registry.update(&id, changes).await)
 }
 
-/// Deletes a session and the tunnel credentials bound to its id, which would
-/// otherwise open a later session of the same name. The cutoffs of its share
-/// viewers stay for the same reason.
+/// Deletes a session.
 pub(super) async fn remove(state: &AppState, session_id: &str) -> Result<(), ApiError> {
-    let deleted = state.registry.delete(session_id).await;
-    deleted.map_err(|error| ApiError::from_registry(session_id, &error))?;
-    let _ = state.tunnels.delete_token(session_id);
-    state.tunnels.discard_invites_for_session(session_id);
-    Ok(())
+    let deleted = state.remove_session(session_id).await;
+    deleted.map_err(|error| ApiError::from_registry(session_id, &error))
 }
 
 pub(super) async fn delete(

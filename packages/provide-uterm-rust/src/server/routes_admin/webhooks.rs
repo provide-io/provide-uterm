@@ -127,8 +127,15 @@ async fn register(
     let mut request = read(&body, &session_id, &state).await?;
     let reader = state.hub_principal(&principal);
     request.reader = Some(BrowserConn::recipient(Some(reader)));
-    let webhook = manager(&state)?.register(request).await.map_err(rejected)?;
+    let manager = manager(&state)?;
+    let webhook = manager.register(request).await.map_err(rejected)?;
     let id = webhook.get("webhook_id").and_then(Value::as_str);
+    // Looking the address up takes time, in which the session may have gone or
+    // changed hands.
+    if let Err(gone) = admit(&state, &principal, &session_id).await {
+        manager.unregister(id.unwrap_or_default()).await;
+        return Err(gone);
+    }
     Audit {
         action: "webhook.register",
         principal: &principal.subject_id,

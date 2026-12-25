@@ -11,14 +11,14 @@ mod server_admin_kit;
 mod server_support;
 
 use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use async_trait::async_trait;
 use axum::response::Response;
 use provide_uterm::hub::{ManualClock, TermHub};
 use provide_uterm::server::{
-    MemoryRegistry, Metrics, ServerBuilder, ServerCore, WebhookManager as _, WebhookOptions,
-    WebhookRegistry, WebhookRequest,
+    MemoryRegistry, Metrics, ServerBuilder, ServerCore, SessionRegistry as _, WebhookManager as _,
+    WebhookOptions, WebhookRegistry, WebhookRequest,
 };
 use provide_uterm::serverauth::{
     validate_startup, verify_webhook_signature, DevIdpOptions, Egress, Resolver,
@@ -545,6 +545,62 @@ async fn deliveries_end_with_the_webhook_and_with_the_server() {
     bus.enqueue("demo", &object(json!({"type": "x"})));
     assert_eq!(bus.subscriber_count("demo"), 0);
     assert!(receiver.is_quiet());
+}
+
+/// Whoever has the id next is somebody else, whose output is none of the last
+/// owner's business.
+#[tokio::test]
+async fn webhooks_end_with_their_session() {
+    let mut receiver = Receiver::start(|_| status(200)).await;
+    let rig = rig(config(), Names::of(&[])).await;
+    let (admin, oper) = (&rig.server.tokens.admin, &rig.server.tokens.operator);
+    let url = json!({"url": receiver.url("/")});
+    let path = "/api/sessions/other/webhooks";
+    let kept = rig.server.send("POST", path, oper, Some(&url)).await;
+    assert_eq!(kept.status, 200, "{}", kept.body);
+    rig.server.registry.start("other").await.unwrap();
+    let stopped = json!({"filter": {"state": "stopped"}});
+    for (deletion, body) in [
+        ("/api/sessions/demo", None),
+        ("/api/sessions", Some(&stopped)),
+    ] {
+        rig.hook(url.clone()).await;
+        let reply = rig.server.send("DELETE", deletion, admin, body).await;
+        assert_eq!(reply.status, 200, "{deletion}: {}", reply.body);
+        let bus = rig.hub.event_bus().unwrap();
+        assert_eq!(bus.subscriber_count("demo"), 0, "{deletion}");
+        rig.server.add_session("demo", Some("oper1"), "public");
+        rig.publish(json!({"type": "term", "data": {"data": "of another"}}));
+        let list = rig.server.get("/api/sessions/demo/webhooks", oper).await;
+        assert_eq!(list.json(), json!({"webhooks": []}), "{deletion}");
+    }
+    assert_eq!(rig.webhooks.list("other").len(), 1);
+    assert!(receiver.is_quiet());
+    rig.server.stop().await;
+}
+
+/// Deletes the session the moment its webhook's address is looked up.
+struct Deleting(OnceLock<Arc<MemoryRegistry>>);
+
+#[async_trait]
+impl Resolver for Deleting {
+    async fn resolve(&self, _: &str) -> std::io::Result<Vec<std::net::IpAddr>> {
+        let registry = self.0.get().unwrap();
+        registry.delete("demo").await.unwrap();
+        Ok(vec!["127.0.0.1".parse().unwrap()])
+    }
+}
+
+#[tokio::test]
+async fn a_session_that_goes_meanwhile_gets_no_webhook() {
+    let names = Arc::new(Deleting(OnceLock::new()));
+    let rig = rig(config(), names.clone()).await;
+    assert!(names.0.set(rig.server.registry.clone()).is_ok());
+    let url = json!({"url": "http://hook.example/"});
+    assert_eq!(rig.register(&url).await.status, 404);
+    assert!(rig.webhooks.list("demo").is_empty());
+    assert_eq!(rig.hub.event_bus().unwrap().subscriber_count("demo"), 0);
+    rig.server.stop().await;
 }
 
 /// Whether a server with this configuration takes a webhook to `url`.
