@@ -349,6 +349,24 @@ describe("the end of a session", () => {
     expect(kv.entries.size).toBe(0);
   });
 
+  it("is not undone by who was being let in meanwhile", async () => {
+    const app = session();
+    await app.worker();
+    const token = await tokenFor("ann", ["viewer"]);
+    // Between knowing who somebody is and what they may do here.
+    const verify = crypto.subtle.verify.bind(crypto.subtle);
+    vi.spyOn(crypto.subtle, "verify")
+      .mockImplementationOnce(verify)
+      .mockImplementationOnce(async (...signed: Parameters<typeof verify>) => {
+        expect((await as(app, ANN, "DELETE", ""))[0]).toBe(200);
+        return await verify(...signed);
+      })
+      .mockImplementation(verify);
+    expect((await app.upgrade("/ws/browser/s1/term", { token })).status).toBe(404);
+    expect(app.ctx.sockets).toHaveLength(1);
+    expect(app.ctx.rows("resume_tokens")).toBe(0);
+  });
+
   it("comes over sockets that nobody told, too", async () => {
     const { app, worker } = await running();
     await as(app, ANN, "DELETE", "");

@@ -6,7 +6,7 @@
 import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { encodeControlFrame } from "../control-channel/index.ts";
-import { type Asked, Deployment, stubWorkerd, tokenFor } from "../testing/cf-session.ts";
+import { type Asked, Deployment, ORIGIN, stubWorkerd, tokenFor } from "../testing/cf-session.ts";
 import { isEncrypted, MAX_INFLIGHT_WEBHOOKS, WEBHOOK_TIMEOUT_MS, webhookUrlProblem } from "./index.ts";
 
 const START = 1_800_000_000;
@@ -113,6 +113,31 @@ describe("a webhook", () => {
     expect((await as(app, "root/admin", "POST", "", { url: HOOK }))[0]).toBe(200);
   });
 
+  it("is not made for a session that is deleted meanwhile", async () => {
+    const app = session();
+    const token = await tokenFor("ann", ["viewer"]);
+    let say: (text: string) => void = () => undefined;
+    let body: ReadableStream | undefined;
+    const reading = new Promise<void>((resolve) => {
+      const pull = (sender: ReadableStreamDefaultController): void => {
+        say = (text) => {
+          sender.enqueue(Buffer.from(text));
+          sender.close();
+        };
+        resolve();
+      };
+      body = new ReadableStream({ pull }, { highWaterMark: 0 });
+    });
+    const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+    const slow = { method: "POST", headers, body, duplex: "half" } as RequestInit;
+    const answered = app.runtime.fetch(new Request(`${ORIGIN}/api/sessions/s1/webhooks`, slow));
+    await reading;
+    expect((await app.ask("/api/sessions/s1", { method: "DELETE", token })).status).toBe(200);
+    say(JSON.stringify({ url: HOOK, ...SIGNING }));
+    expect((await answered).status).toBe(404);
+    expect(app.ctx.rows("webhooks")).toBe(0);
+  });
+
   it("is only ever this session's", async () => {
     const app = session();
     app.store.saveWebhook("w2", "s2", HOOK);
@@ -122,12 +147,12 @@ describe("a webhook", () => {
 
   it("does not show what is secret of it", async () => {
     const app = session({ WEBHOOK_SECRET_KEY: KEY });
-    const url = "https://user:pass@hooks.example.test/in?token=abc"; // pragma: allowlist secret
+    const url = "https://user:pass@hooks.example.test/in?token=xyz"; // pragma: allowlist secret
     const [, said] = await as(app, ANN, "POST", "", { url, ...SIGNING });
     const [, listed] = await as(app, ANN, "GET");
     for (const text of [JSON.stringify(said), JSON.stringify(listed)]) {
       expect(text).toContain("https://***@hooks.example.test/in?***");
-      expect(text).not.toMatch(/s3cret|pass|abc|secret/);
+      expect(text).not.toMatch(/s3cret|pass|xyz|secret/);
     }
     expect(isEncrypted(String(app.store.loadWebhooks("s1")[0]?.secret))).toBe(true);
   });

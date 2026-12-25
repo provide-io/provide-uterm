@@ -20,7 +20,7 @@ import { isCrossSite, isStateChanging, isUpgrade, jsonResponse, notFound } from 
 import { requirePrincipal } from "./principal.ts";
 import { KV_REFRESH_S } from "./registry.ts";
 import { Session, tryClose } from "./session.ts";
-import { callerOf, mayRead } from "./session-access.ts";
+import { type Caller, callerOf, mayRead } from "./session-access.ts";
 import { hasWorkerToken, type SessionAuthContext, sessionAuthContext, shareRoleForRequest } from "./session-auth.ts";
 import { lazyWorkerId } from "./session-fetch.ts";
 import { handleMessage } from "./session-messages.ts";
@@ -51,6 +51,9 @@ const SOCKET_PATHS: ReadonlyArray<readonly [string, SocketKind]> = [
   ["/ws/raw/", "raw"],
 ];
 
+/** Whoever is at the other end of a worker's socket. */
+const AGENT: Caller = { role: "admin", subject: undefined, guest: false };
+
 /** Which kind of socket a path is for, if it is for one. */
 function socketFor(path: string): SocketKind | undefined {
   return SOCKET_PATHS.find(([prefix]) => path.startsWith(prefix))?.[1];
@@ -80,6 +83,9 @@ export class SessionRuntime {
     if (refusal !== undefined) {
       return refusal;
     }
+    state.describe(entry);
+    const caller = kind === "worker" || kind === "raw" ? AGENT : await callerOf(request, this.#auth());
+    // Last, for until here somebody may still have deleted it.
     if (state.deleted) {
       return notFound(path);
     }
@@ -87,12 +93,6 @@ export class SessionRuntime {
     if ((kind === "browser" || isStateChanging(request.method)) && isCrossSite(request)) {
       return jsonResponse({ error: "cross_site_blocked" }, 403);
     }
-    state.describe(entry);
-    if (kind === "worker" || kind === "raw") {
-      state.activate();
-      return await this.#upgrade(kind, "admin");
-    }
-    const caller = await callerOf(request, this.#auth());
     if (kind === undefined) {
       const response = await handleSessionRequest({ session: this.#session, request, url, caller });
       if (response.status < BAD_REQUEST) {

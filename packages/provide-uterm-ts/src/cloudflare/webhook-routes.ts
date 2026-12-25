@@ -77,10 +77,12 @@ export const createWebhook: SessionHandler = async (asked) => {
   const { env, state } = asked.session;
   const { url, secret, ...filters } = registrationOf(await readPayload(asked.request));
   const id = crypto.randomUUID().replaceAll("-", "");
-  state.store.saveWebhook(id, state.workerId, url, {
-    ...filters,
-    ...(secret === undefined ? {} : { secret: await encryptSecret(env, secret) }),
-  });
+  const signing = secret === undefined ? {} : { secret: await encryptSecret(env, secret) };
+  // What came of a deletion since the request began would be the only thing to outlive it.
+  if (state.deleted) {
+    throw new Refusal(404, "not_found");
+  }
+  state.store.saveWebhook(id, state.workerId, url, { ...filters, ...signing });
   return jsonResponse(
     shown({
       webhook_id: id,
