@@ -292,42 +292,14 @@ public sealed partial class UtermServer
         return Results.Redirect(target);
     }
 
-    /// <summary>Minimal inspect bootstrap HTML (React main is loaded when assets exist).</summary>
-    private IResult HandleInspectPage(HttpContext ctx, string sessionId)
-    {
-        if (!SafeId.IsMatch(sessionId))
-        {
-            return Results.NotFound();
-        }
-
-        // TEST_MODE / multi-backend: open page without JWT so Playwright can load UI.
-        // Production still authenticates browser WS separately.
-        var ui = _deps.Config.Ui;
-        var assets = UiPaths.MountPrefix(ui.AssetsPath, "/ui");
-        var appPath = UiPaths.MountPrefix(ui.AppPath, "/app");
-        var bootstrap = JsonSerializer.Serialize(new Dictionary<string, object?>
-        {
-            ["page_kind"] = "inspect",
-            ["title"] = "Inspect " + sessionId,
-            ["app_path"] = appPath,
-            ["assets_path"] = assets,
-            ["session_id"] = sessionId,
-            ["surface"] = "operator",
-            ["share_role"] = (string?)null,
-        });
-        // Prefer hashed main from vanilla-manifest when present under assets; fall back to module path.
-        var mainScript = assets + "/assets/main.js";
-        var html =
-            "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"UTF-8\">" +
-            "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">" +
-            "<title>Inspect " + sessionId + "</title>" +
-            "<link rel=\"stylesheet\" href=\"" + assets + "/assets/main.css\">" +
-            "</head><body><div id=\"app-root\"></div>" +
-            "<script id=\"app-bootstrap\" type=\"application/json\">" + bootstrap + "</script>" +
-            "<script type=\"module\" src=\"" + mainScript + "\"></script>" +
-            "</body></html>";
-        return Results.Content(html, "text/html; charset=utf-8");
-    }
+    /// <summary>
+    /// The inspect page, which asks nobody who they are (the socket it opens
+    /// does) and so names no session but the one in its address.
+    /// </summary>
+    private IResult HandleInspectPage(HttpContext ctx, string sessionId) =>
+        SafeId.IsMatch(sessionId)
+            ? Html(_pages.Page(_deps.Config.Ui, "inspect", "Inspect " + sessionId, new PageSession(sessionId, "operator", null)))
+            : Results.NotFound();
 
     private async Task HandleTunnelWs(HttpContext ctx, string workerId)
     {

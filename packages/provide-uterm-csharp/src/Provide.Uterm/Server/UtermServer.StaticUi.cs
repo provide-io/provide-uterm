@@ -6,108 +6,104 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.FileProviders;
+using Provide.Uterm.ServerAuth;
 using Provide.Uterm.ServerConfig;
 
 namespace Provide.Uterm.Server;
 
 /// <summary>
-/// Static SPA/UI hosting for share/inspect/app pages (Python/Go frontend-dir parity).
-/// App HTML routes require authentication (Go <c>authenticated</c> page handlers).
+/// The HTML pages below the app path and the frontend's files below the assets
+/// path. Port of <c>routes/pages.py</c> and <c>mount_frontend_assets</c>.
 /// </summary>
 public sealed partial class UtermServer
 {
+    private UiPages _pages = new(null);
+
     private void MapStaticUi(WebApplication app)
     {
         var frontendDir = _deps.FrontendDir
             ?? Environment.GetEnvironmentVariable("UTERM_FRONTEND_DIR");
-        if (string.IsNullOrWhiteSpace(frontendDir) || !Directory.Exists(frontendDir))
+        if (!string.IsNullOrWhiteSpace(frontendDir) && Directory.Exists(frontendDir))
         {
-            // Minimal operator shell so inspect/share do not 404 when assets missing.
-            app.MapGet("/app/{**path}", async (HttpContext ctx) =>
+            _pages = new UiPages(frontendDir);
+            // Public, as in the reference: a page needs them before it knows who reads it.
+            app.UseStaticFiles(new StaticFileOptions
             {
-                var (_, err) = await RequireAuthenticated(ctx).ConfigureAwait(false);
-                if (err is not null) return err;
-                var path = ctx.Request.RouteValues["path"]?.ToString() ?? "";
-                return Results.Content(BuildFallbackShellHtml(path), "text/html; charset=utf-8");
+                FileProvider = new PhysicalFileProvider(Path.GetFullPath(frontendDir)),
+                RequestPath = UiPaths.MountPrefix(_deps.Config.Ui.AssetsPath, "/ui"),
             });
-            return;
         }
 
-        var ui = _deps.Config.Ui;
-        var assets = UiPaths.MountPrefix(ui.AssetsPath, "/ui");
-        var appPath = UiPaths.MountPrefix(ui.AppPath, "/app");
-        var provider = new PhysicalFileProvider(Path.GetFullPath(frontendDir));
-        // Static assets under AssetsPath remain public (same as Go static mount pattern);
-        // HTML app routes require a principal.
-        app.UseStaticFiles(new StaticFileOptions
+        var pages = UiPaths.MountPrefix(_deps.Config.Ui.AppPath, "/app");
+        // Cast, or a handler of the context alone counts as one that writes its own answer.
+        app.MapGet(pages + "/", (Delegate)((HttpContext ctx) => ServerPage(ctx, "dashboard")));
+        app.MapGet(pages + "/connect", (Delegate)((HttpContext ctx) => ServerPage(ctx, "connect")));
+        foreach (var kind in new[] { "session", "operator", "replay" })
         {
-            FileProvider = provider,
-            RequestPath = assets,
-        });
-        app.MapGet(appPath + "/{**path}", async (HttpContext ctx) =>
-        {
-            var (_, err) = await RequireAuthenticated(ctx).ConfigureAwait(false);
-            if (err is not null) return err;
-
-            var index = Path.Combine(frontendDir, "index.html");
-            if (File.Exists(index))
-            {
-                return Results.File(index, "text/html; charset=utf-8");
-            }
-
-            // Frontend dir without index — serve terminal.html if present
-            var term = Path.Combine(frontendDir, "terminal.html");
-            if (File.Exists(term))
-            {
-                return Results.File(term, "text/html; charset=utf-8");
-            }
-
-            return Results.Content(BuildFallbackShellHtml(""), "text/html; charset=utf-8");
-        });
+            app.MapGet($"{pages}/{kind}/{{sessionId}}", (HttpContext ctx, string sessionId) => SessionPage(ctx, kind, sessionId));
+        }
     }
 
-    /// <summary>
-    /// Minimal operator shell when no frontend dir is baked. Optional CDN xterm
-    /// tags include SRI (integrity + crossorigin) when configured — parity with
-    /// Go/Python UI and the CF SPA shell.
-    /// </summary>
-    internal string BuildFallbackShellHtml(string path)
+    /// <summary>A page about the server as a whole.</summary>
+    private async Task<IResult> ServerPage(HttpContext ctx, string kind)
     {
-        var ui = _deps.Config.Ui;
-        var xtermCss = "";
-        var xtermJs = "";
-        var fitJs = "";
-        if (!string.IsNullOrWhiteSpace(ui.XtermCdn))
+        var (p, refusal) = await RequireAuthenticated(ctx).ConfigureAwait(false);
+        if (refusal is not null) return refusal;
+        SetPageCookies(ctx, p, "operator");
+        return Html(_pages.Page(_deps.Config.Ui, kind, _deps.Config.Server.Title));
+    }
+
+    /// <summary>A page about one session, for whoever may read it.</summary>
+    private async Task<IResult> SessionPage(HttpContext ctx, string kind, string sessionId)
+    {
+        var (p, refusal) = await RequireAuthenticated(ctx).ConfigureAwait(false);
+        if (refusal is not null) return refusal;
+        if (!SafeId.IsMatch(sessionId)) return DetailError(422, "invalid session_id");
+        if (!_deps.Registry.TryGetDefinition(sessionId, out var def))
         {
-            var baseUrl = ui.XtermCdn.TrimEnd('/');
-            // CSS SRI only — do not reuse the CSS hash on the JS tag.
-            var cssSri = string.IsNullOrWhiteSpace(ui.XtermCdnIntegrity)
-                ? ""
-                : $" integrity=\"{System.Net.WebUtility.HtmlEncode(ui.XtermCdnIntegrity)}\" crossorigin=\"anonymous\"";
-            xtermCss = $"<link rel=\"stylesheet\" href=\"{System.Net.WebUtility.HtmlEncode(baseUrl)}/css/xterm.css\"{cssSri}>";
-            xtermJs =
-                $"<script src=\"{System.Net.WebUtility.HtmlEncode(baseUrl)}/lib/xterm.js\" crossorigin=\"anonymous\"></script>";
+            return DetailError(404, "unknown session: " + sessionId);
         }
 
-        if (!string.IsNullOrWhiteSpace(ui.FitAddonCdn))
-        {
-            var fitBase = ui.FitAddonCdn.TrimEnd('/');
-            var fitSri = string.IsNullOrWhiteSpace(ui.FitAddonCdnIntegrity)
-                ? " crossorigin=\"anonymous\""
-                : $" integrity=\"{System.Net.WebUtility.HtmlEncode(ui.FitAddonCdnIntegrity)}\" crossorigin=\"anonymous\"";
-            fitJs = $"<script src=\"{System.Net.WebUtility.HtmlEncode(fitBase)}/lib/addon-fit.js\"{fitSri}></script>";
-        }
+        if (!_deps.Authz.CanReadSession(p, def)) return DetailError(403, "insufficient privileges");
+        var surface = kind == "session" ? "user" : "operator";
+        SetPageCookies(ctx, p, surface);
+        return Html(_pages.Page(_deps.Config.Ui, kind, def.DisplayName, new PageSession(sessionId, surface, ShareRole(p))));
+    }
 
-        return
-            "<!DOCTYPE html><html><head><meta charset=\"utf-8\">" +
-            "<title>provide-uterm</title>" +
-            xtermCss +
-            xtermJs +
-            fitJs +
-            "</head><body>" +
-            "<div id=\"app-root\" data-uterm-shell=\"1\">provide-uterm app shell</div>" +
-            "<script id=\"app-bootstrap\" type=\"application/json\">" +
-            "{\"page_kind\":\"app\",\"path\":" + System.Text.Json.JsonSerializer.Serialize(path) + "}" +
-            "</script></body></html>";
+    private static IResult Html(string page) => Results.Content(page, "text/html; charset=utf-8");
+
+    /// <summary>The role of a share link's viewer, the last part of a <c>share:{session}:{role}</c> subject; else null.</summary>
+    private static string? ShareRole(Principal p) =>
+        p.SubjectId.StartsWith("share:", StringComparison.Ordinal) ? p.SubjectId.Split(':')[^1] : null;
+
+    /// <summary>
+    /// Leaves with the browser who it is, for the WebSocket its page opens next:
+    /// a script cannot give one the headers this request came with. Port of
+    /// <c>_set_page_cookies</c>.
+    /// </summary>
+    private void SetPageCookies(HttpContext ctx, Principal p, string surface)
+    {
+        var auth = _deps.Config.Auth;
+        var options = new CookieOptions
+        {
+            Path = "/",
+            HttpOnly = true,
+            SameSite = SameSiteMode.Lax,
+            // A reverse proxy says so when it is the one that speaks TLS.
+            Secure = ctx.Request.IsHttps
+                || ctx.Request.Headers["X-Forwarded-Proto"].ToString().Contains("https", StringComparison.OrdinalIgnoreCase),
+        };
+        ctx.Response.Cookies.Append(auth.PrincipalCookie, p.Name, options);
+        ctx.Response.Cookies.Append(auth.SurfaceCookie, surface, options);
+        var token = auth.Mode == "jwt"
+            ? LocalIdentityProvider.ExtractBearerToken(new AuthRequest
+            {
+                Headers = { ["authorization"] = ctx.Request.Headers.Authorization.ToString() },
+            })
+            : "";
+        if (token.Length > 0)
+        {
+            ctx.Response.Cookies.Append(auth.TokenCookie, token, options);
+        }
     }
 }

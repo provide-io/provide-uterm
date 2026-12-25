@@ -350,6 +350,12 @@ public sealed partial class UtermServer
                         }
                         break;
                     case "snapshot_req":
+                        // Another's request would disturb the holder of a lease, who waits for a prompt.
+                        if (_deps.Hub.Lease.TouchIfOwner(workerId, conn) is not null || !_deps.Hub.Lease.StillHijacked(workerId))
+                        {
+                            await _deps.Hub.Presence.RequestSnapshotAsync(workerId, ct).ConfigureAwait(false);
+                        }
+
                         break;
                     case "heartbeat":
                     {

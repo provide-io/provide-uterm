@@ -54,6 +54,7 @@ func (s *Server) handleQuickConnect(w http.ResponseWriter, r *http.Request) {
 		"input_mode":       inputMode,
 		"owner":            p.SubjectID,
 		"visibility":       "private",
+		"auto_start":       true,
 		"ephemeral":        true,
 		"tags":             stringList(body["tags"]),
 	}

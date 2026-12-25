@@ -310,6 +310,12 @@ func (r *SessionRegistryImpl) createSession(
 	r.seed(def)
 	e := r.entries[def.SessionID]
 	flush = r.setDefinitionLocked(e)
+	if def.AutoStart {
+		// Said before the dial begins, which neither the answer nor the end of
+		// the request that asked for it is to wait for.
+		e.lifecycle = server.LifecycleStarting
+		go func() { _, _ = r.StartSession(context.WithoutCancel(ctx), def.SessionID) }()
+	}
 	return r.snapshotStatus(e), nil
 }
 
@@ -592,6 +598,7 @@ func definitionFromPayload(payload map[string]any) (serverconfig.SessionDefiniti
 	if v, ok := payload["recording_enabled"].(bool); ok {
 		def.RecordingEnabled = &v
 	}
+	def.AutoStart, _ = payload["auto_start"].(bool)
 	return def, nil
 }
 

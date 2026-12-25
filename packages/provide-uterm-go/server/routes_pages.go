@@ -41,7 +41,7 @@ func (s *Server) registerPageRoutes(mux *http.ServeMux) {
 		if assets == "" {
 			assets = "/_terminal"
 		}
-		fs := http.StripPrefix(assets+"/", http.FileServer(http.Dir(s.deps.FrontendDir)))
+		fs := http.StripPrefix(assets+"/", http.FileServer(filesOnly{http.Dir(s.deps.FrontendDir)}))
 		mux.Handle("GET "+assets+"/", fs)
 	}
 }

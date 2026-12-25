@@ -974,6 +974,18 @@ jobs:
           -m "playwright and not slow"
           --no-cov -q --tb=line
           --timeout=60
+      # The server's own pages: dashboard, connect, session, operator and replay.
+      - name: Server pages Playwright (${{ matrix.backend }})
+        env:
+          UTERM_TEST_BACKEND: ${{ matrix.backend }}
+          UTERM_TEST_MODE: "1"
+          UTERM_MULTI_BACKEND: "1"
+        run: >
+          uv run pytest
+          packages/provide-uterm/tests/playwright/test_server.py
+          -m "playwright and not slow"
+          --no-cov -q --tb=line
+          --timeout=60
 
   compliance:
     runs-on: ubuntu-latest

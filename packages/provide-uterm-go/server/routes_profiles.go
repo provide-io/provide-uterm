@@ -231,6 +231,7 @@ func (s *Server) handleConnectProfile(w http.ResponseWriter, r *http.Request) {
 		"input_mode":        profile.InputMode,
 		"owner":             p.SubjectID,
 		"visibility":        "private",
+		"auto_start":        true,
 		"ephemeral":         true,
 		"recording_enabled": profile.RecordingEnabled,
 	}
@@ -242,23 +243,15 @@ func (s *Server) handleConnectProfile(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.sessionConnectResponse(st))
 }
 
-// sessionConnectResponse merges the created session's status with the derived
-// dashboard URL, matching the quick-connect / profile-connect response shape.
-func (s *Server) sessionConnectResponse(st *SessionStatus) map[string]any {
-	out := map[string]any{
-		"session_id":        st.SessionID,
-		"url":               s.cfg.UI.AppPath + "/session/" + st.SessionID,
-		"display_name":      st.DisplayName,
-		"connector_type":    st.ConnectorType,
-		"input_mode":        st.InputMode,
-		"created_at":        st.CreatedAt,
-		"owner":             st.Owner,
-		"visibility":        st.Visibility,
-		"tags":              st.Tags,
-		"recording_enabled": st.RecordingEnabled,
-		"auto_start":        st.AutoStart,
-	}
-	return out
+// sessionConnected is the answer of quick connect and of a profile's connect: the
+// created session's status and the address of its page.
+type sessionConnected struct {
+	URL string `json:"url"`
+	*SessionStatus
+}
+
+func (s *Server) sessionConnectResponse(st *SessionStatus) sessionConnected {
+	return sessionConnected{URL: s.cfg.UI.AppPath + "/session/" + st.SessionID, SessionStatus: st}
 }
 
 // allowedProfileUpdates filters a PUT body to the profile update allow-list.

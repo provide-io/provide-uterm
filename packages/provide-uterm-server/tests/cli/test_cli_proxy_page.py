@@ -50,7 +50,8 @@ def _proxy_app(frontend: Path, manifest: dict[str, Any] | None, *more: str) -> F
     uvicorn = MagicMock()
     with patch.dict("sys.modules", {"uvicorn": uvicorn}), patch("provide.uterm.cli._FRONTEND_DIR", frontend):
         main(["proxy", "bbs.example.com", "23", *more])
-    return uvicorn.run.call_args.args[0]
+    app: FastAPI = uvicorn.run.call_args.args[0]
+    return app
 
 
 def test_every_file_the_page_loads_is_there(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

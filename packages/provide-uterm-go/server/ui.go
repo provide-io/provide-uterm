@@ -60,7 +60,11 @@ func (m *uiManifests) readVite() map[string]any {
 		if m.frontendDir == "" {
 			return
 		}
-		m.vite = readManifestFile(filepath.Join(m.frontendDir, ".vite", "manifest.json"))
+		// The name without a leading dot survives packaging, so it goes first.
+		m.vite = readManifestFile(filepath.Join(m.frontendDir, "vite-manifest.json"))
+		if m.vite == nil {
+			m.vite = readManifestFile(filepath.Join(m.frontendDir, ".vite", "manifest.json"))
+		}
 	})
 	return m.vite
 }

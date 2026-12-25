@@ -45,28 +45,9 @@ PORT_BACKENDS = tuple(PORT_COMMANDS)
 BACKENDS = ("python", *PORT_BACKENDS)
 
 
-@dataclass(frozen=True)
-class BackendServer:
-    base_url: str
-    jwt: str
-    token_path: Path
-
-
-def _free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return int(s.getsockname()[1])
-
-
-def _write_config(run_dir: Path, port: int) -> Path:
-    """The configuration every backend is started with; port 0 lets it pick one."""
-    base = f"http://127.0.0.1:{port}"
-    content = f"""
-[server]
-host = "127.0.0.1"
-port = {port}
-public_base_url = "{base}"
-
+#: What the server is for: the hijack suites sign in with the dev token and use
+#: a session of their own.
+SUITE_CONFIG = f"""
 [auth]
 mode = "dev_token"
 worker_bearer_token = "{WORKER_BEARER}"
@@ -82,8 +63,43 @@ connector_type = "shell"
 visibility = "public"
 owner = "dev-user"
 """
+
+#: The dashboard suite takes the server as it comes, its default session
+#: included, and says who it is in the headers its fixtures add.
+REFERENCE_CONFIG = f"""
+[auth]
+mode = "header"
+header_mode_acknowledged = true
+worker_bearer_token = "{WORKER_BEARER}"
+
+[recording]
+enabled_by_default = true
+"""
+
+
+@dataclass(frozen=True)
+class BackendServer:
+    base_url: str
+    jwt: str
+    token_path: Path
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        return int(s.getsockname()[1])
+
+
+def _write_config(run_dir: Path, port: int, config: str) -> Path:
+    """The configuration every backend is started with; port 0 lets it pick one."""
+    server = f"""
+[server]
+host = "127.0.0.1"
+port = {port}
+public_base_url = "http://127.0.0.1:{port}"
+"""
     path = run_dir / "server.toml"
-    path.write_text(content, encoding="utf-8")
+    path.write_text(server + config, encoding="utf-8")
     return path
 
 
@@ -147,9 +163,8 @@ def build_server_cmd(config_path: Path) -> list[str]:
     if backend == "python":
         return [sys.executable, "-m", "provide.uterm.server.cli", "--config", str(config_path)]
     command = [*port_command(backend), "server", "--config", str(config_path)]
-    if backend != "csharp":
-        command += ["--frontend-dir", str(FRONTEND_DIR)]
-    return command
+    # C#'s takes it from the environment, as its image has it.
+    return command if backend == "csharp" else [*command, "--frontend-dir", str(FRONTEND_DIR)]
 
 
 def build_proxy_cmd(telnet_port: int, port: int) -> list[str]:
@@ -218,8 +233,11 @@ def _accepts(port: int) -> bool:
 
 
 @contextmanager
-def spawn_backend_server() -> Generator[BackendServer, None, None]:
-    """Yield a live server with base URL + minted JWT for browser WS auth."""
+def spawn_backend_server(config: str = SUITE_CONFIG) -> Generator[BackendServer, None, None]:
+    """Yield a live server with base URL + minted JWT for browser WS auth.
+
+    Only the dev-token mode mints one; for another the JWT is empty.
+    """
     backend = backend_name()
     run_dir = Path(tempfile.mkdtemp(prefix="uterm-backend-"))
     # Never use PIPE without a reader: a chatty server fills the OS pipe buffer
@@ -230,10 +248,11 @@ def spawn_backend_server() -> Generator[BackendServer, None, None]:
         # The Rust server says where it listens, so the system can pick its port
         # and nothing can take it in between.
         port = 0 if backend == "rust" else _free_port()
-        config_path = _write_config(run_dir, port)
+        config_path = _write_config(run_dir, port, config)
         env = isolated_env(run_dir)
         token_path = Path(env["UTERM_DEV_TOKEN_PATH"])
         env["UTERM_TEST_MODE"] = "1"
+        env["UTERM_FRONTEND_DIR"] = str(FRONTEND_DIR)
         env.setdefault("UTERM_HEADER_MODE_ACK", "1")
         with err_path.open("wb") as err_fh:
             proc = subprocess.Popen(
@@ -255,7 +274,7 @@ def spawn_backend_server() -> Generator[BackendServer, None, None]:
             if base_url is not None and _accepts(_port_of(base_url)):
                 break
             time.sleep(0.1)
-        jwt = _wait_for_token(token_path, deadline)
+        jwt = _wait_for_token(token_path, deadline) if config is SUITE_CONFIG else ""
         yield BackendServer(base_url=base_url, jwt=jwt, token_path=token_path)
     finally:
         if proc is not None:

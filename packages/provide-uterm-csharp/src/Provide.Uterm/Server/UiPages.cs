@@ -10,6 +10,9 @@ using Provide.Uterm.ServerConfig;
 
 namespace Provide.Uterm.Server;
 
+/// <summary>The session a page shows, and to whom.</summary>
+internal readonly record struct PageSession(string Id, string Surface, string? ShareRole);
+
 /// <summary>
 /// The HTML pages, and the names a frontend build gave the files they load.
 /// Port of <c>ui.py</c>.
@@ -21,11 +24,21 @@ internal sealed class UiPages
 
     private readonly JsonObject? _vanilla;
 
-    /// <summary>Reads the manifests of the build in <paramref name="frontendDir"/>, once.</summary>
-    internal UiPages(string frontendDir)
+    /// <summary>What the React app loads; null when it was not built.</summary>
+    private readonly JsonObject? _react;
+
+    /// <summary>Reads the manifests of the build in <paramref name="frontendDir"/>, once. Without one the pages have none.</summary>
+    internal UiPages(string? frontendDir)
     {
-        // The one without a leading dot survives packaging.
+        if (frontendDir is null)
+        {
+            return;
+        }
+
+        // The ones without a leading dot survive packaging.
         _vanilla = Manifest(frontendDir, ".vite/vanilla-manifest.json", "vanilla-manifest.json");
+        var react = Manifest(frontendDir, "vite-manifest.json", ".vite/manifest.json");
+        _react = ScriptOf(react, "src/main.tsx") is null ? null : react!["src/main.tsx"] as JsonObject;
     }
 
     /// <summary>
@@ -88,6 +101,57 @@ internal sealed class UiPages
                 : $"<script src='{Escape(cdn)}/lib/{file}'"
                     + (string.IsNullOrEmpty(integrity) ? "" : $" integrity='{Escape(integrity)}' crossorigin='anonymous'")
                     + "></script>";
+    }
+
+    /// <summary>
+    /// A page of the server. What it shows is up to the frontend, which reads
+    /// <paramref name="kind"/> and the rest from the page's data. Port of the
+    /// <c>*_page_html</c> functions and <c>_shell</c>.
+    /// </summary>
+    internal string Page(UiConfig ui, string kind, string title, PageSession? session = null)
+    {
+        var assets = UiPaths.MountPrefix(ui.AssetsPath, "/ui");
+        var data = new Dictionary<string, string?>
+        {
+            ["page_kind"] = kind,
+            ["title"] = title,
+            ["app_path"] = UiPaths.MountPrefix(ui.AppPath, "/app"),
+            ["assets_path"] = assets,
+        };
+        if (session is { } shown)
+        {
+            data["session_id"] = shown.Id;
+            data["surface"] = shown.Surface;
+            data["share_role"] = shown.ShareRole;
+        }
+
+        var app = "<div id='app-root'></div>";
+        string scripts;
+        if (_react is not null)
+        {
+            // It registers the terminal elements itself: loading the plain entry as
+            // well would define them twice and throw.
+            scripts = StyleTags(_react, assets) + ScriptTag(assets, _react["file"]!.ToString());
+        }
+        else if (kind is "session" or "operator")
+        {
+            app = "<uterm-session id='app-root'></uterm-session>";
+            scripts = ScriptTag(assets, ScriptOf(_vanilla, "src/hijack.ts") ?? "hijack.js");
+        }
+        else
+        {
+            scripts = "";
+        }
+
+        return "<!DOCTYPE html><html><head><meta charset='UTF-8'>"
+            + "<meta name='viewport' content='width=device-width, initial-scale=1.0'>"
+            + $"<title>{Escape(kind == "replay" ? title + " Replay" : title)}</title>"
+            + CdnTags(ui) + scripts
+            + $"<body>{app}"
+            + "<noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript>"
+            // The serializer writes < as \u003C, so the text cannot end the element it is in.
+            + $"<script type='application/json' id='app-bootstrap'>{JsonSerializer.Serialize(data)}</script>"
+            + "</body></html>";
     }
 
     /// <summary>

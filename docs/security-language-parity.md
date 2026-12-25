@@ -22,7 +22,7 @@ is `unserved` for every server surface below.
 | Local RBAC authz | Y | Y | Y | Y | Y | viewer/operator/admin |
 | **Authz decision webhook** (signed response when secret set) | Y | N/A (DO policy different) | **Y** (`WebhookAuthorizationProvider`) | **Y** (`WebhookAuthorizationProvider`) | **Y** (`WebhookAuthorizationProvider`) | Wired via `governance.authz_webhook_url` |
 | IdP webhook + signed response | Y | N/A | Y | Y (IdP URL config) | Y | Distinct from authz webhook |
-| SPA CDN xterm **SRI** | Y (UI config) | Y (Worker SPA shell) | Y (`UI.XtermCDNIntegrity`) | **Y** (fallback shell when `Ui.XtermCdnIntegrity` set) | Y (`ui.xterm_cdn_integrity`) | Self-hosted `index.html` is same-origin; SRI applies to CDN tags only |
+| SPA CDN xterm **SRI** | Y (UI config) | Y (Worker SPA shell) | Y (`UI.XtermCDNIntegrity`) | Y (`ui.xterm_cdn_integrity`) | Y (`ui.xterm_cdn_integrity`) | Self-hosted `index.html` is same-origin; SRI applies to CDN tags only |
 | Human VNC relay (WS + RFB input filter) | **Y** (filter + WS route) | N | **Y** (`ServeHumanRelay` + mounted `/gui/vnc`) | **Y** (`HumanRelay` + `/gui/vnc`, RFB TCP) | **Y** (`/gui/vnc`, litevirt or RFB TCP) | Path: `WS /worker/{id}/hijack/{hid}/gui/vnc`; inject fail-closed |
 | GUI inject principal-bound (`acquired_by`) | Y | N/A | Y | Y | Y | Cross-language |
 | Hijack `pending` blocks WS acquire | Y | N/A (REST hijack) | Y | Y | Y | Cross-language |
@@ -190,17 +190,17 @@ authz_webhook_timeout_s = 2.0
 
 Responses must include `X-Uterm-Timestamp` + `X-Uterm-Signature` over the body when a secret is set (same scheme as IdP webhooks). The same holds for the policy, fan-out, behavioral and output governance webhooks: an answer that is not signed is a denial.
 
-### C# SPA CDN SRI (fallback shell)
+### C# SPA CDN SRI
 
 ```toml
 [ui]
 xterm_cdn = "https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0"
 xterm_cdn_integrity = "sha384-…"
-fit_addon_cdn = "https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0"
-fit_addon_cdn_integrity = "sha384-…"
+fitaddon_cdn = "https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0"
+fitaddon_cdn_integrity = "sha384-…"
 ```
 
-Used when `UTERM_FRONTEND_DIR` is unset; baked `index.html` is served as-is.
+Every page links these. The URLs are the defaults; the hashes have none, and without one the tag carries no `integrity`.
 
 ### Human VNC relay
 
@@ -221,7 +221,7 @@ Security regressions for these surfaces live in:
 
 - Python: `test_gui_principal_bind.py`, `test_vnc_rfb_filter.py`, `test_vnc_human_relay.py`, `test_ws_gui_vnc.py`, CF auth/webhook/SPA tests, lease pending
 - Go: `serverauth` CF Access JWT + `webhook_authz_test.go`, GUI attach/ops/vnc route, lease pending, vnc filter, UI SRI
-- C#: `CfAccessJwtTests`, `JwksJwtTests`, `WebhookAuthorizationTests`, `RfbInputFilterTests`, `HumanRelayTests`, GUI inject principal-bind, shell SRI
+- C#: `CfAccessJwtTests`, `JwksJwtTests`, `WebhookAuthorizationTests`, `RfbInputFilterTests`, `HumanRelayTests`, GUI inject principal-bind, page SRI
 - Rust: `src/serverauth/tests/` (identity, webhook authz and IdP, egress), `tests/security_identity.rs`, `tests/security_output.rs`, `tests/security_requests.rs` and `tests/ssh_credentials.rs` (the shared security corpora), `tests/server_platform_vnc.rs`, `tests/server_hijack_gui.rs`, `tests/server_pages.rs` (SRI), `tests/server_pages_fanout.rs`, `tests/fanout_approvals.rs`
 - Fan-out: `conformance/live/scenarios/010_fanout_strict_admission.json`,
   `spec/fanout_security_scenarios.json`, and

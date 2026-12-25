@@ -209,29 +209,36 @@ public sealed partial class UtermServer
             connectorConfig["password"] = password; // pragma: allowlist secret
         }
 
-        var sid = "from-profile-" + Guid.NewGuid().ToString("N")[..10];
-        var def = new SessionDefinition
+        var answer = await ConnectNewSessionAsync(ctx, p, new SessionDefinition
         {
-            SessionId = sid,
             DisplayName = profile.Name,
             ConnectorType = profile.ConnectorType,
-            Visibility = profile.Visibility,
-            Owner = p.SubjectId,
+            InputMode = profile.InputMode,
             Tags = profile.Tags.ToList(),
+            RecordingEnabled = profile.RecordingEnabled ? true : null,
             ConnectorConfig = connectorConfig,
-        };
-        _deps.Registry.Upsert(def);
-        var st = await ActivateSessionAsync(sid, def, ctx.RequestAborted).ConfigureAwait(false);
+        }).ConfigureAwait(false);
         Provide.Telemetry.Metrics.Counter("profile_connect_total").Add(1);
-        return Results.Json(new
-        {
-            ok = true,
-            session_id = sid,
-            profile_id = profileId,
-            connector_type = profile.ConnectorType,
-            connector_config = ConnectorSecrets.Masked(connectorConfig),
-            status = st is null ? null : EnrichStatus(st),
-        }, JsonOpts);
+        return answer;
+    }
+
+    /// <summary>
+    /// Creates and starts a session of <paramref name="p"/>'s own and answers with
+    /// its status and the address of its page, as quick connect and a profile's
+    /// connect both do.
+    /// </summary>
+    private async Task<IResult> ConnectNewSessionAsync(HttpContext ctx, Principal p, SessionDefinition def)
+    {
+        def.SessionId = "connect-" + Guid.NewGuid().ToString("N")[..12];
+        def.Owner = p.SubjectId;
+        def.Visibility = "private";
+        def.Ephemeral = true;
+        _deps.Registry.Upsert(def);
+        var st = await ActivateSessionAsync(def.SessionId, def, ctx.RequestAborted).ConfigureAwait(false);
+        var answer = JsonSerializer.SerializeToNode(EnrichStatus(st!), JsonOpts)!;
+        answer["url"] = UiPaths.MountPrefix(_deps.Config.Ui.AppPath, "/app") + "/session/" + def.SessionId;
+        answer["connector_config"] = JsonSerializer.SerializeToNode(ConnectorSecrets.Masked(def.ConnectorConfig), JsonOpts);
+        return Results.Json(answer, JsonOpts);
     }
 
     private static object ProfileDto(ConnectionProfile p) => new
@@ -706,28 +713,19 @@ public sealed partial class UtermServer
         var displayName = string.IsNullOrWhiteSpace(Str(body, "display_name"))
             ? connectorType
             : Str(body, "display_name");
-        var sid = "connect-" + Guid.NewGuid().ToString("N")[..12];
-        var connectorConfig = ConnectorConfigFrom(body);
-        var def = new SessionDefinition
+        var inputMode = Str(body, "input_mode", "open").Trim();
+        if (ChoiceRefusal(inputMode, "open", "hijack") is { } refusal) return refusal;
+        var answer = await ConnectNewSessionAsync(ctx, p, new SessionDefinition
         {
-            SessionId = sid,
             DisplayName = displayName,
             ConnectorType = connectorType,
-            Visibility = "private",
-            Owner = p.SubjectId,
-            ConnectorConfig = connectorConfig,
-        };
-        _deps.Registry.Upsert(def);
-        var st = await ActivateSessionAsync(sid, def, ctx.RequestAborted).ConfigureAwait(false);
+            InputMode = inputMode,
+            Tags = body.TryGetValue("tags", out var tags) && tags.ValueKind == JsonValueKind.Array ? StringList(tags) : [],
+            RecordingEnabled = body.TryGetValue("recording_enabled", out var recorded) && !IsFalsy(recorded) ? true : null,
+            ConnectorConfig = ConnectorConfigFrom(body),
+        }).ConfigureAwait(false);
         Provide.Telemetry.Metrics.Counter("quick_connect_total").Add(1);
-        return Results.Json(new
-        {
-            ok = true,
-            session_id = sid,
-            connector_type = connectorType,
-            connector_config = ConnectorSecrets.Masked(connectorConfig),
-            status = st is null ? null : EnrichStatus(st),
-        }, JsonOpts);
+        return answer;
     }
 
     private static string? NullIfEmpty(string s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
