@@ -17,6 +17,7 @@ import warnings
 from typing import Any
 from unittest import mock
 
+import httpx2
 import jwt
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -24,6 +25,7 @@ from cryptography.hazmat.primitives.asymmetric import ec, padding
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from cryptography.x509.oid import NameOID
 
+from provide.uterm.server import _http, egress, jwks
 from provide.uterm.server.app.auth import _validate_auth_config, _validate_no_jwt_algorithm_confusion
 from provide.uterm.server.auth import _JWKS_CLIENT_CACHE, LocalIdentityProvider
 from provide.uterm.server.config import config_from_mapping, default_server_config
@@ -220,7 +222,7 @@ def jwks_cases() -> dict[str, Any]:
             for signed, secret in signers:
                 token = _jwt(signed, secrets[secret], kid=key["kid"])
                 _JWKS_CLIENT_CACHE.clear()
-                with mock.patch.object(jwt.PyJWKClient, "fetch_data", return_value={"keys": keys}):
+                with mock.patch.object(jwks.JwksClient, "fetch_data", return_value={"keys": keys}):
                     outcome = _jwt_outcome(auth, token)
                 cases.append(
                     {
@@ -234,6 +236,60 @@ def jwks_cases() -> dict[str, Any]:
                 )
     _JWKS_CLIENT_CACHE.clear()
     return {"now": JWT_NOW, "keys": keys, "pem": pem, "secret": JWT_SECRET, "cases": cases}
+
+
+JWKS_FETCH_URL = "https://idp.example/jwks"
+
+
+def _jwks_fetch_case(name: str, status: int, headers: dict[str, str], body: str, padded_to: int = 0) -> dict[str, Any]:
+    requests: list[str] = []
+
+    async def answer(_transport: Any, request: httpx2.Request) -> httpx2.Response:
+        requests.append(f"{request.method} {request.url.copy_with(host=request.extensions['sni_hostname'])}")
+        assert request.url.host == "10.0.0.1"
+        return httpx2.Response(status, headers=headers, content=body.encode().ljust(padded_to))
+
+    with (
+        mock.patch.object(httpx2.AsyncHTTPTransport, "handle_async_request", answer),
+        mock.patch.object(egress, "_resolve_cached", mock.AsyncMock(return_value=("10.0.0.1",))),
+    ):
+        try:
+            outcome = {"key": jwks.JwksClient(JWKS_FETCH_URL).get_signing_key("k1").key_id}
+        except jwt.PyJWKClientError:
+            outcome = {"key": None}
+    row = {"name": name, "status": status, "headers": headers, "body": body, "padded_to": padded_to}
+    return {**row, "requests": requests, **outcome}
+
+
+def jwks_fetch_cases() -> dict[str, Any]:
+    rsa_jwk = jwt.algorithms.RSAAlgorithm.to_jwk(_private_key(RSA_PRIVATE).public_key(), as_dict=True)
+    key = {name: rsa_jwk[name] for name in ("kty", "n", "e")}
+    good = json.dumps({"keys": [{**key, "kid": "k1", "use": "sig"}]})
+    other = json.dumps({"keys": [{**key, "kid": "k2", "use": "sig"}]})
+    elsewhere = {"Location": "https://idp.example/elsewhere"}
+    limit = _http.MAX_ANSWER_BYTES
+    return {
+        "url": JWKS_FETCH_URL,
+        "resolved": ["10.0.0.1"],
+        "limits": {
+            "answer_bytes": limit,
+            "fetch_s": jwks._FETCH_TIMEOUT_S,
+            "lifespan_s": jwks._LIFESPAN_S,
+            "unknown_key_cooldown_s": jwks._COOLDOWN_S,
+            "failure_backoff_s": jwks._FAILURE_BACKOFF_S,
+        },
+        "cases": [
+            _jwks_fetch_case("a key set on a private network", 200, {}, good),
+            _jwks_fetch_case("a key set without the key", 200, {}, other),
+            *(_jwks_fetch_case(f"redirect {status}", status, elsewhere, good) for status in (301, 302, 303, 307, 308)),
+            *(_jwks_fetch_case(f"status {status}", status, {}, good) for status in (201, 404, 500)),
+            _jwks_fetch_case("not JSON", 200, {}, "<html>"),
+            _jwks_fetch_case("not an object", 200, {}, "[]"),
+            _jwks_fetch_case("no keys", 200, {}, '{"keys": []}'),
+            _jwks_fetch_case("as long as may be", 200, {}, good, limit),
+            _jwks_fetch_case("one byte longer", 200, {}, good, limit + 1),
+        ],
+    }
 
 
 WORKER_TOKEN = "corpus-worker-bearer-value-of-forty-two-ch"  # noqa: S105

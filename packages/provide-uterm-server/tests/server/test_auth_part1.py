@@ -239,7 +239,7 @@ class TestResolveJwtKey:
             worker_bearer_token=_make_token(),
         )
 
-        with patch("jwt.PyJWKClient", return_value=mock_client) as mock_cls:
+        with patch("provide.uterm.server.jwks.JwksClient", return_value=mock_client) as mock_cls:
             key = _resolve_jwt_key("some_token", auth)
             assert key == _TEST_KEY
             assert mock_cls.call_count == 1
@@ -261,7 +261,7 @@ class TestResolveJwtKey:
             worker_bearer_token=_make_token(),
         )
 
-        with patch("jwt.PyJWKClient", return_value=mock_client) as mock_cls:
+        with patch("provide.uterm.server.jwks.JwksClient", return_value=mock_client) as mock_cls:
             _resolve_jwt_key("some_token", auth)
             _resolve_jwt_key("some_token", auth)
             assert mock_cls.call_count == 1  # second call uses cache
@@ -278,7 +278,7 @@ class TestResolveJwtKey:
 
         # Fill cache to max with dummy entries
         for i in range(_JWKS_CLIENT_CACHE_MAX):
-            _JWKS_CLIENT_CACHE[f"https://dummy-{i}.example.com/jwks"] = mock_client
+            _JWKS_CLIENT_CACHE[(f"https://dummy-{i}.example.com/jwks", None)] = mock_client
 
         auth = AuthConfig(
             mode="jwt",
@@ -286,7 +286,7 @@ class TestResolveJwtKey:
             worker_bearer_token=_make_token(),
         )
 
-        with patch("jwt.PyJWKClient", return_value=mock_client):
+        with patch("provide.uterm.server.jwks.JwksClient", return_value=mock_client):
             key = _resolve_jwt_key("some_token", auth)
 
         assert key == _TEST_KEY

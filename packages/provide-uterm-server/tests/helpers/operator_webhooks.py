@@ -6,9 +6,11 @@
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
+import jwt
 import pytest
 
 from provide.uterm.server.auth_webhook import WebhookIdentityProvider
@@ -16,6 +18,7 @@ from provide.uterm.server.authorization import WebhookAuthorizationProvider
 from provide.uterm.server.bridge.hub import ext
 from provide.uterm.server.bridge.identity import Principal
 from provide.uterm.server.discovery import NodeStatus, WebhookDiscoveryProvider
+from provide.uterm.server.jwks import JwksClient
 from provide.uterm.server.pam_integration import _create_relay_tunnel, _forward_to_relay
 from provide.uterm.server.pam_owner_hook import HookError, call_capture_owner_hook
 from provide.uterm.server.recording import WebhookRecordingStore
@@ -36,6 +39,11 @@ async def _pam_owner(url: str, options: dict[str, Any]) -> None:
         await call_capture_owner_hook(
             config, session_id="s1", username="u", tty=None, pid=1, start_ticks=None, ssh_keys=[], **options
         )
+
+
+async def _jwks(url: str, options: dict[str, Any]) -> None:
+    with pytest.raises(jwt.PyJWKClientConnectionError):  # the receiver's answer is no key set
+        await asyncio.to_thread(JwksClient(url, **options).get_signing_key, "k1")
 
 
 OPERATOR_WEBHOOKS: dict[str, Callable[[str, dict[str, Any]], Awaitable[Any]]] = {
@@ -63,6 +71,7 @@ OPERATOR_WEBHOOKS: dict[str, Callable[[str, dict[str, Any]], Awaitable[Any]]] = 
     "discovery": lambda url, options: WebhookDiscoveryProvider(url, **options).announce(
         NodeStatus(node_id="n", active_sessions=0, worker_count=0, timestamp=0.0)
     ),
+    "jwks": _jwks,
     "pam owner hook": _pam_owner,
     "pam event relay": lambda url, options: _forward_to_relay({}, url, "t", **options),
     "pam relay tunnel": lambda url, options: _create_relay_tunnel(url, "t", "s1", "d", **options),

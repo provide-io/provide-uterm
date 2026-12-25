@@ -153,7 +153,9 @@ def build_identity_provider(config: ServerConfig, api_key_store: ApiKeyStore) ->
             require_response_nonce=config.auth.webhook_idp_require_response_nonce,
             egress_proxy_url=config.security.egress_proxy_url,
         )
-    return LocalIdentityProvider(config.auth, api_key_store=api_key_store)
+    return LocalIdentityProvider(
+        config.auth, api_key_store=api_key_store, egress_proxy_url=config.security.egress_proxy_url
+    )
 
 
 @dataclass(frozen=True, slots=True)

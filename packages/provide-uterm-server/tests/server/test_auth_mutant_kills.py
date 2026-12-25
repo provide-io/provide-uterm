@@ -11,6 +11,7 @@ from typing import Any
 from unittest.mock import MagicMock, patch
 
 import jwt
+import pytest
 
 _TEST_KEY = "uterm-test-secret-32-byte-minimum-key"
 
@@ -306,88 +307,40 @@ class TestResolvePrincipalPublicFunctions:
 # ---------------------------------------------------------------------------
 
 
+class TestAwaitablePrincipal:
+    async def test_the_connection_is_looked_up_once_when_first_needed(self) -> None:
+        from provide.uterm.server.auth import resolve_http_principal
+        from provide.uterm.server.models import AuthConfig
+
+        with patch("provide.uterm.server.auth.LocalIdentityProvider") as provider:
+            lookup = provider.return_value.resolve_principal_sync
+            connection = MagicMock()
+            principal = resolve_http_principal(connection, AuthConfig())
+            lookup.assert_not_called()
+            assert principal.subject_id is lookup.return_value.subject_id
+            assert await principal is lookup.return_value
+        lookup.assert_called_once_with(connection)
+
+
 class TestResolveJwtKeyMutations:
-    def test_jwks_client_created_with_url(self) -> None:
-        """mut_1/11: url=None, mut_14: url kwarg missing."""
-        from provide.uterm.server.auth import _JWKS_CLIENT_CACHE, _resolve_jwt_key
+    @pytest.mark.parametrize("proxy", [None, "http://proxy.example:3128"])
+    def test_one_jwks_client_per_url_and_proxy(self, proxy: str | None) -> None:
+        from provide.uterm.server.auth import _JWKS_CLIENT_CACHE, LocalIdentityProvider
         from provide.uterm.server.models import AuthConfig
 
         _JWKS_CLIENT_CACHE.clear()
+        url = "https://example.com/.well-known/jwks.json"
+        auth = AuthConfig(mode="jwt", jwt_jwks_url=url, worker_bearer_token=_make_token())
+        provider = LocalIdentityProvider(auth, egress_proxy_url=proxy)
 
-        mock_signing_key = MagicMock()
-        mock_signing_key.key = _TEST_KEY
-        mock_client = MagicMock()
-        mock_client.get_signing_key_from_jwt.return_value = mock_signing_key
+        with patch("provide.uterm.server.jwks.JwksClient") as mock_cls:
+            lookup = mock_cls.return_value.get_signing_key_from_jwt
+            assert provider._resolve_jwt_key("some_token") is lookup.return_value.key
+            provider._resolve_jwt_key("some_token")
 
-        auth = AuthConfig(
-            mode="jwt",
-            jwt_jwks_url="https://example.com/.well-known/jwks.json",
-            worker_bearer_token=_make_token(),
-        )
-
-        with patch("jwt.PyJWKClient", return_value=mock_client) as mock_cls:
-            key = _resolve_jwt_key("some_token", auth)
-
-        # The first positional arg to PyJWKClient must be the URL
-        call_args = mock_cls.call_args
-        assert call_args is not None
-        # Either positional or keyword arg
-        if call_args.args:
-            assert call_args.args[0] == "https://example.com/.well-known/jwks.json"
-        else:
-            assert call_args.kwargs.get("uri") == "https://example.com/.well-known/jwks.json"
-
-        assert key == _TEST_KEY
-        _JWKS_CLIENT_CACHE.clear()
-
-    def test_jwks_client_cache_keys_true(self) -> None:
-        """mut_12: cache_keys=None."""
-        from provide.uterm.server.auth import _JWKS_CLIENT_CACHE, _resolve_jwt_key
-        from provide.uterm.server.models import AuthConfig
-
-        _JWKS_CLIENT_CACHE.clear()
-
-        mock_signing_key = MagicMock()
-        mock_signing_key.key = _TEST_KEY
-        mock_client = MagicMock()
-        mock_client.get_signing_key_from_jwt.return_value = mock_signing_key
-
-        auth = AuthConfig(
-            mode="jwt",
-            jwt_jwks_url="https://example.com/.well-known/jwks.json",
-            worker_bearer_token=_make_token(),
-        )
-
-        with patch("jwt.PyJWKClient", return_value=mock_client) as mock_cls:
-            _resolve_jwt_key("some_token", auth)
-
-        call_kwargs = mock_cls.call_args.kwargs
-        assert call_kwargs.get("cache_keys") is True
-        _JWKS_CLIENT_CACHE.clear()
-
-    def test_jwks_client_timeout_is_10(self) -> None:
-        """mut_13: timeout=None."""
-        from provide.uterm.server.auth import _JWKS_CLIENT_CACHE, _resolve_jwt_key
-        from provide.uterm.server.models import AuthConfig
-
-        _JWKS_CLIENT_CACHE.clear()
-
-        mock_signing_key = MagicMock()
-        mock_signing_key.key = _TEST_KEY
-        mock_client = MagicMock()
-        mock_client.get_signing_key_from_jwt.return_value = mock_signing_key
-
-        auth = AuthConfig(
-            mode="jwt",
-            jwt_jwks_url="https://example.com/.well-known/jwks.json",
-            worker_bearer_token=_make_token(),
-        )
-
-        with patch("jwt.PyJWKClient", return_value=mock_client) as mock_cls:
-            _resolve_jwt_key("some_token", auth)
-
-        call_kwargs = mock_cls.call_args.kwargs
-        assert call_kwargs.get("timeout") == 10
+        mock_cls.assert_called_once_with(url, egress_proxy_url=proxy)
+        lookup.assert_called_with("some_token")
+        assert {(url, proxy): mock_cls.return_value} == _JWKS_CLIENT_CACHE
         _JWKS_CLIENT_CACHE.clear()
 
 

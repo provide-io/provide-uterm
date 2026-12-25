@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 
     from fastapi import Request, WebSocket
 
+    from provide.uterm.server.jwks import JwksClient
     from provide.uterm.server.models import AuthConfig
 
 # Explicit re-export list for mypy strict mode. ``Principal`` is the
@@ -52,14 +53,14 @@ __all__ = [
 logger = get_logger(__name__)
 
 
-# Module-level cache: jwks_url → PyJWKClient instance.
-# PyJWKClient fetches and caches the JWKS document internally; sharing one
+# Module-level cache: (jwks_url, egress proxy) → JwksClient instance.
+# JwksClient fetches and caches the JWKS document internally; sharing one
 # instance per URL avoids a redundant HTTP round-trip on every token validation.
 # Capped at 16 entries — in practice this is always 1 (one issuer per deployment).
 # Protected by a threading.Lock because _resolve_jwt_key may run in a worker
 # thread (via resolve_principal's asyncio.to_thread) concurrently with the
 # event-loop thread.
-_JWKS_CLIENT_CACHE: dict[str, Any] = {}
+_JWKS_CLIENT_CACHE: dict[tuple[str, str | None], JwksClient] = {}
 _JWKS_CLIENT_CACHE_MAX = 16
 _JWKS_CLIENT_CACHE_LOCK = threading.Lock()
 
@@ -164,13 +165,14 @@ def extract_bearer_token(headers: Any) -> str | None:
 class LocalIdentityProvider(IdentityProvider):
     """Standard AGPL RBAC implementation of IdentityProvider."""
 
-    def __init__(self, auth: AuthConfig, api_key_store: Any = None):
+    def __init__(self, auth: AuthConfig, api_key_store: Any = None, *, egress_proxy_url: str | None = None):
         self.auth = auth
         self.api_key_store = api_key_store
+        self.egress_proxy_url = egress_proxy_url
 
     async def resolve_principal(self, connection: Request | WebSocket) -> Principal:
         # resolve_principal_sync can block on a synchronous JWKS network fetch
-        # (PyJWKClient.get_signing_key_from_jwt on a cache miss), so offload it
+        # (JwksClient.get_signing_key_from_jwt on a cache miss), so offload it
         # to a worker thread rather than running it on the event loop.
         return await asyncio.to_thread(self.resolve_principal_sync, connection)
 
@@ -270,18 +272,18 @@ class LocalIdentityProvider(IdentityProvider):
 
     def _resolve_jwt_key(self, token: str) -> Any:
         if self.auth.jwt_jwks_url:
-            import jwt
+            from provide.uterm.server.jwks import JwksClient
 
-            url = self.auth.jwt_jwks_url
+            source = (self.auth.jwt_jwks_url, self.egress_proxy_url)
             with _JWKS_CLIENT_CACHE_LOCK:
-                client = _JWKS_CLIENT_CACHE.get(url)
+                client = _JWKS_CLIENT_CACHE.get(source)
                 if client is None:
                     if len(_JWKS_CLIENT_CACHE) >= _JWKS_CLIENT_CACHE_MAX:
                         evict_n = _JWKS_CLIENT_CACHE_MAX // 2
                         for _k in list(_JWKS_CLIENT_CACHE)[:evict_n]:
                             del _JWKS_CLIENT_CACHE[_k]
-                    client = jwt.PyJWKClient(url, cache_keys=True, timeout=10)
-                    _JWKS_CLIENT_CACHE[url] = client
+                    client = JwksClient(self.auth.jwt_jwks_url, egress_proxy_url=self.egress_proxy_url)
+                    _JWKS_CLIENT_CACHE[source] = client
             return client.get_signing_key_from_jwt(token).key
         if str(self.auth.jwt_public_key_pem or "").strip():
             return self.auth.jwt_public_key_pem
@@ -430,35 +432,45 @@ def _principal_from_api_key(headers: Any, auth: AuthConfig, api_key_store: Any) 
 
 
 class _AwaitablePrincipal:
-    """Compatibility wrapper that acts like a Principal and can also be awaited."""
+    """The principal of a connection, looked up when it is first needed.
 
-    def __init__(self, principal: Principal) -> None:
-        self._principal = principal
+    Awaiting it does so in a worker thread: verifying a token may have to fetch
+    the issuer's keys. Reading an attribute instead blocks until that is done.
+    """
+
+    def __init__(self, idp: LocalIdentityProvider, connection: Request | WebSocket) -> None:
+        self._idp = idp
+        self._connection = connection
+        self._principal: Principal | None = None
+
+    def _resolve(self) -> Principal:
+        if self._principal is None:
+            self._principal = self._idp.resolve_principal_sync(self._connection)
+        return self._principal
 
     def __getattr__(self, name: str) -> Any:
-        return getattr(self._principal, name)
+        return getattr(self._resolve(), name)
 
     def __await__(self) -> Generator[Any, None, Principal]:
-        async def _resolve() -> Principal:
-            return self._principal
-
-        return _resolve().__await__()
+        return asyncio.to_thread(self._resolve).__await__()
 
 
-def _api_key_store_from(connection: object) -> Any:
-    """Pull the per-app ApiKeyStore off ``connection.app.state`` when present."""
-    app = getattr(connection, "app", None)
-    state = getattr(app, "state", None) if app is not None else None
-    return getattr(state, "uterm_api_key_store", None) if state is not None else None
+def _local_provider(connection: object, auth: AuthConfig) -> LocalIdentityProvider:
+    """The provider for *auth*, with what the app of *connection*, if any, adds to it."""
+    state = getattr(getattr(connection, "app", None), "state", None)
+    config = getattr(state, "uterm_config", None)
+    return LocalIdentityProvider(
+        auth,
+        getattr(state, "uterm_api_key_store", None),
+        egress_proxy_url=None if config is None else config.security.egress_proxy_url,
+    )
 
 
 def resolve_http_principal(request: Request, auth: AuthConfig) -> _AwaitablePrincipal:
     """Resolve a principal from a FastAPI/Starlette Request-like object."""
-    idp = LocalIdentityProvider(auth, _api_key_store_from(request))
-    return _AwaitablePrincipal(idp.resolve_principal_sync(request))
+    return _AwaitablePrincipal(_local_provider(request, auth), request)
 
 
 def resolve_ws_principal(websocket: WebSocket, auth: AuthConfig) -> _AwaitablePrincipal:
     """Resolve a principal from a FastAPI/Starlette WebSocket-like object."""
-    idp = LocalIdentityProvider(auth, _api_key_store_from(websocket))
-    return _AwaitablePrincipal(idp.resolve_principal_sync(websocket))
+    return _AwaitablePrincipal(_local_provider(websocket, auth), websocket)

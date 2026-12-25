@@ -72,6 +72,7 @@ from unittest import mock
 import asyncssh
 import httpcore2
 import httpx2
+import jwt
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
@@ -86,6 +87,7 @@ from provide.uterm.server.connectors.ssh import SshSessionConnector
 from provide.uterm.server.discovery import NodeStatus, WebhookDiscoveryProvider
 from provide.uterm.server.graphical_targets import GraphicalTargetDefinition, InMemoryGraphicalTargetRegistry
 from provide.uterm.server.gui_session import MemoryGraphicalSession
+from provide.uterm.server.jwks import JwksClient
 from provide.uterm.server.models import RecordingConfig, SessionDefinition
 from provide.uterm.server.pam_owner_hook import HookError, call_capture_owner_hook
 from provide.uterm.server.recording import WebhookRecordingStore
@@ -372,6 +374,11 @@ async def _pam_owner(url: str) -> None:
         )
 
 
+async def _jwks(url: str) -> None:
+    with contextlib.suppress(jwt.PyJWKClientError):
+        await asyncio.to_thread(JwksClient(url).get_signing_key, "k1")
+
+
 _CONTEXT = ext.PolicyContext(worker_id="w1")
 _PRINCIPAL = Principal(subject_id="alice", roles=frozenset({"viewer"}))
 _HEURISTICS = ext.ConnectionHeuristics(cps=1.0, jitter=0.0, timestamp=0.0)
@@ -385,6 +392,7 @@ OPERATOR_CALLS: dict[str, Any] = {
     ),
     "fanout_policy": lambda url: ext.WebhookFanOutPolicyGate(url).intercept_fanout("ls", _CONTEXT),
     "identity_provider": lambda url: WebhookIdentityProvider(url).resolve_principal(mock.Mock(headers={}, cookies={})),
+    "jwks": _jwks,
     "input_policy": lambda url: ext.WebhookPolicyGate(url).intercept_input("ls", _CONTEXT),
     "output_policy": lambda url: ext.WebhookOutputPolicyGate(url).get_redaction_rules(_CONTEXT),
     "pam_owner": _pam_owner,
