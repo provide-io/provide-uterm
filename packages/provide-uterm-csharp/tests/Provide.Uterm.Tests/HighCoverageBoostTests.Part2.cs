@@ -41,7 +41,7 @@ public partial class HighCoverageBoostTests
         var subject = "user:bob";
         var fingerprint = "fp1";
         var transport = "ssh";
-        var claimsStr = Identity.PythonCompactJson(claims);
+        var claimsStr = global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize(claims);
         var canonical = version.ToString(CultureInfo.InvariantCulture) + ":" + subject + ":" +
                         fingerprint + ":" + transport + ":" + claimsStr;
         using var hmac = new HMACSHA256(secret);
@@ -112,8 +112,8 @@ public partial class HighCoverageBoostTests
         Assert.Equal("ssh:carol", principal.SubjectId);
         Assert.False(string.IsNullOrEmpty(principal.DisplayName));
 
-        // PythonCompactJson coverage for nested structures
-        _ = Identity.PythonCompactJson(new Dictionary<string, object?>
+        // CanonicalJson coverage for nested structures
+        _ = global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize(new Dictionary<string, object?>
         {
             ["z"] = "a\"b\\c\n\r\t\b\f\x01\u00e9",
             ["a"] = new List<object?> { true, false, 1.0, 2.5, null },

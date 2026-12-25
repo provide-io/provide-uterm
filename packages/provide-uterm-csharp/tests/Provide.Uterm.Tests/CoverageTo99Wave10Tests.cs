@@ -72,14 +72,7 @@ public class CoverageTo99Wave10Tests
         };
         _ = Identity.ParseIdentityFrame(frame, Encoding.UTF8.GetBytes("secret"));
 
-        // Direct compact JSON for surrogate-pair arm
-        var compact = typeof(Identity).GetMethod(
-            "PythonCompactJson",
-            BindingFlags.NonPublic | BindingFlags.Static);
-        Assert.NotNull(compact);
-        var json = compact!.Invoke(null, new object?[] { claims }) as string;
-        Assert.NotNull(json);
-        Assert.Contains("\\u", json, StringComparison.Ordinal);
+        Assert.Equal("{\"emoji\":\"\\ud83d\\ude00\",\"n\":1}", global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize(claims));
 
         frame["claims"] = new List<object?> { "x" };
         _ = Identity.ParseIdentityFrame(frame, null);
@@ -238,15 +231,9 @@ public class CoverageTo99Wave10Tests
     }
 
     [Fact]
-    public void DeckMux_Identity_ControlCharJsonEscape()
-    {
-        var compact = typeof(Identity).GetMethod(
-            "PythonCompactJson",
-            BindingFlags.NonPublic | BindingFlags.Static)!;
-        var s = compact.Invoke(null, new object?[] { "\x01\x02\t\n" }) as string;
-        Assert.NotNull(s);
-        Assert.Contains("\\u", s, StringComparison.Ordinal);
-    }
+    public void DeckMux_Identity_ControlCharJsonEscape() =>
+        Assert.Equal(
+            "\"\\u0001\\u0002\\t\\n\"", global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize("\x01\x02\t\n"));
 
     private sealed class ThrowingWorker : IWorkerWs
     {

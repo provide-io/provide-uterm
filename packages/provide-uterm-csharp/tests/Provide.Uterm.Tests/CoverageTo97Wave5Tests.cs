@@ -380,7 +380,7 @@ public class CoverageTo97Wave5Tests
     }
 
     [Fact]
-    public void DeckMux_Identity_And_PythonCompactJsonEdges()
+    public void DeckMux_Identity_And_CanonicalJsonEdges()
     {
         // IDictionary claims path (not Dictionary)
         var claims = new DictOnlyClaims { ["role"] = "admin", ["n"] = 1.5, ["i"] = 2L, ["b"] = true };
@@ -418,9 +418,8 @@ public class CoverageTo97Wave5Tests
             ["list"] = new List<object?> { 1, "s", null },
             ["nested"] = new Dictionary<string, object?> { ["k"] = 1.0 },
             ["d"] = 1.5,
-            ["unk"] = new object(),
         };
-        var claimsStr = Identity.PythonCompactJson(claimsDict);
+        var claimsStr = global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize(claimsDict);
         var canonical = "1:carol:fp2:ws:" + claimsStr;
         using var hmac = new HMACSHA256(secret);
         var sig = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(canonical))).ToLowerInvariant();
@@ -436,14 +435,14 @@ public class CoverageTo97Wave5Tests
         };
         Assert.NotNull(Identity.ParseIdentityFrame(frame3, secret));
 
-        // string escapes in PythonCompactJson
-        _ = Identity.PythonCompactJson("a\"b\\c\n\r\t\b\f\u0001中文");
-        _ = Identity.PythonCompactJson(new List<object?>());
-        _ = Identity.PythonCompactJson(null);
-        _ = Identity.PythonCompactJson(42);
-        _ = Identity.PythonCompactJson(42L);
-        _ = Identity.PythonCompactJson(3.0);
-        _ = Identity.PythonCompactJson(3.14);
+        // string escapes in CanonicalJson
+        _ = global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize("a\"b\\c\n\r\t\b\f\u0001中文");
+        _ = global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize(new List<object?>());
+        _ = global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize(null);
+        _ = global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize(42);
+        _ = global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize(42L);
+        _ = global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize(3.0);
+        _ = global::Provide.Uterm.CtrlMsg.CanonicalJson.Serialize(3.14);
     }
 
     private sealed class DictOnlyClaims : IDictionary<string, object?>
