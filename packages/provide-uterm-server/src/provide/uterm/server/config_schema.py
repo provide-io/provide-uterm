@@ -22,14 +22,15 @@ from pydantic import ConfigDict, Field, ValidationInfo, field_validator, model_v
 
 from provide.uterm.defaults import TerminalDefaults
 from provide.uterm.server.bridge.ratelimit import MIN_RATE_PER_SEC
+from provide.uterm.server.config_schema_base import SERVER_BUILTIN_CONNECTOR_TYPES as SERVER_BUILTIN_CONNECTOR_TYPES
 from provide.uterm.server.config_schema_base import ServerBaseModel as ServerBaseModel
 from provide.uterm.server.config_schema_security import SecurityConfig as SecurityConfig
+from provide.uterm.server.config_schema_session import SessionDefinition as SessionDefinition
 
 # CDN URLs for xterm.js and fonts loaded into the operator dashboard HTML.
 XTERM_CDN_DEFAULT = "https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0"
 FITADDON_CDN_DEFAULT = "https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0"
 FONTS_CDN_DEFAULT = "https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;700&display=swap"
-SERVER_BUILTIN_CONNECTOR_TYPES = frozenset({"shell", "ssh", "telnet", "websocket", "ushell"})
 # Bounds on [session_persistence]: ten years of previous sessions, and ten
 # times a terminal's usual scrollback, which keeps a previous session's file
 # well inside the size it may be read back at.
@@ -435,18 +436,6 @@ class ServerBindConfig(ServerBaseModel):
         if not self.public_base_url:
             self.public_base_url = f"http://{self.host}:{self.port}"
         return self
-
-
-# SessionDefinition lives in a sibling module to keep this file under 500 LOC.
-# It is a pure Pydantic model (zero mutmut mutants); the mutation-bearing
-# helpers (_clean_path, _require_secure_url) deliberately stay here so this
-# module keeps a non-empty mutant set. The import is placed AFTER ServerBaseModel
-# and SERVER_BUILTIN_CONNECTOR_TYPES (which the sibling imports back) and BEFORE
-# UtermServerConfig (which references SessionDefinition). Re-exported below so
-# ``from provide.uterm.server.config_schema import SessionDefinition`` resolves.
-# `as SessionDefinition` marks this an explicit re-export (PEP 484) so strict
-# mypy lets `from ...config_schema import SessionDefinition` resolve downstream.
-from provide.uterm.server.config_schema_session import SessionDefinition as SessionDefinition  # noqa: E402
 
 
 class PamConfig(ServerBaseModel):

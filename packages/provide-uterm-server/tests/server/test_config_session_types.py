@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from typing import Any
 
 import pytest
@@ -30,3 +32,12 @@ from provide.uterm.server.config import config_from_mapping
 def test_a_session_field_of_the_wrong_type(field: str, value: Any, message: str) -> None:
     with pytest.raises(ValueError, match=message):
         config_from_mapping({"sessions": [{"session_id": "s1", field: value}]})
+
+
+@pytest.mark.parametrize("module", ["config_schema_session", "config_schema", "bridge.fanout._routes"])
+def test_a_module_can_be_the_first_one_to_be_imported(module: str) -> None:
+    """The session schema and the schema that holds it once needed each other."""
+    done = subprocess.run(
+        [sys.executable, "-c", f"import provide.uterm.server.{module}"], capture_output=True, text=True, check=False
+    )
+    assert done.returncode == 0, done.stderr

@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import Field, field_validator, model_validator
 
 from provide.uterm.bridge.contracts import InputMode, Visibility  # noqa: TC001
-from provide.uterm.server.config_schema import SERVER_BUILTIN_CONNECTOR_TYPES, ServerBaseModel
+from provide.uterm.server.config_schema_base import SERVER_BUILTIN_CONNECTOR_TYPES, ServerBaseModel
 from provide.uterm.server.connector_secrets import masked_connector_config
 
 if TYPE_CHECKING:
