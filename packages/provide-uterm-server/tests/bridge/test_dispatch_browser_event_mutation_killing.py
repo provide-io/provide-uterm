@@ -689,6 +689,21 @@ async def test_fanout_send_defaults_missing_group_id_and_data_to_empty_strings(
     assert ws.sent == [_expected_fanout_frame(result_obj)]
 
 
+@pytest.mark.parametrize("sent", [None, 5, True, ["x"], {"a": "x"}])
+@pytest.mark.parametrize("key", ["group_id", "data"])
+async def test_fanout_send_refuses_what_is_no_text(monkeypatch: pytest.MonkeyPatch, key: str, sent: Any) -> None:
+    principal = SimpleNamespace(subject_id="admin-3")
+    ctrl = _FanOutCtrl(group_id="g", subj="admin-3", data="d", group=object(), result=_fanout_result())
+    hub = _Hub()
+    hub.fan_out_controller = ctrl
+    ws = _fanout_ws(principal, _Authz(admin_of=principal, ret=True))
+    _patch_hbm(monkeypatch, (), None)
+    msg_b = {"type": "fanout_send", "group_id": "g", "data": "d", key: sent}
+    assert await _dispatch(hub, ws, SimpleNamespace(control=msg_b)) == (ROLE_IN, CAN_HIJACK_IN, OWNED_IN)
+    assert ctrl.get_group_calls == ctrl.send_calls == []
+    assert ws.sent == [_error(f"{key} must be a string")]
+
+
 async def test_fanout_send_rejects_the_anonymous_principal_without_touching_the_controller(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
