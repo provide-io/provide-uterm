@@ -214,7 +214,7 @@ A moved-aside recording is renamed to `{session_id}.{unix_ns}-{8 hex}.jsonl`.
 That keeps it on disk for the retention sweep (which ages out `*.jsonl` by
 mtime, and a rename keeps the mtime and the 0600 mode) while **no session can be
 served it**: a session can only be created or configured with an id matching
-`^[\w-]+$` (C#: `^[A-Za-z0-9_-]+$`), so no session's `{session_id}.jsonl`
+`^[\w-]+$` (C#: `^[A-Za-z0-9_-]+$`) that holds no number other than digits (`²`, `½`), so no session's `{session_id}.jsonl`
 contains the `.` a retired name has before `.jsonl`; and recording reads are
 only answered for a session that exists. Session ids are capped at **200 UTF-8
 bytes** in every port (Python `MAX_SESSION_ID_BYTES`, Go

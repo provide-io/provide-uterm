@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -26,7 +25,7 @@ from pydantic import ValidationError
 from provide.telemetry import get_logger
 from provide.uterm.recording import retire_recording
 from provide.uterm.server.config_schema import OWNER_ONLY_CAPTURE_SOCKET_MODE
-from provide.uterm.server.config_schema_session import MAX_SESSION_ID_BYTES
+from provide.uterm.server.config_schema_session import MAX_SESSION_ID_BYTES, is_session_id_text
 from provide.uterm.server.models import (
     InputMode,
     RecordingConfig,
@@ -364,7 +363,7 @@ class SessionRegistry:
         if payload.get("session_id") is None:
             raise SessionValidationError("session_id is required")
         session_id = str(payload["session_id"])
-        if not re.fullmatch(r"[\w\-]+", session_id):
+        if not is_session_id_text(session_id):
             raise SessionValidationError(f"session_id must match ^[\\w\\-]+$, got: {session_id!r}")
         if len(session_id.encode("utf-8")) > MAX_SESSION_ID_BYTES:
             raise SessionValidationError(
