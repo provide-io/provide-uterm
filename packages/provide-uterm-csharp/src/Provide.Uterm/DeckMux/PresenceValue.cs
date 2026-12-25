@@ -67,22 +67,16 @@ internal static class PresenceValue
         value switch
         {
             string => value,
-            double d => JsonElement.Parse(FloatLiteral(d)),
+            // A literal past the double range decodes to an infinity, which the
+            // codec writes as Python's json.dumps does.
+            double d when !double.IsInfinity(d) => JsonElement.Parse(FloatLiteral(d)),
             IEnumerable<KeyValuePair<string, object?>> map => map.ToDictionary(kv => kv.Key, kv => ToWire(kv.Value)),
             System.Collections.IEnumerable list => list.Cast<object?>().Select(ToWire).ToList(),
             _ => value,
         };
 
-    // Only a literal past the double range decodes to an infinity. Python would
-    // broadcast it as Infinity, which is not JSON, so send such a literal on.
     private static string FloatLiteral(double d) =>
-        d switch
-        {
-            double.PositiveInfinity => "1e999",
-            double.NegativeInfinity => "-1e999",
-            double.NaN => throw new ArgumentException("NaN has no JSON literal"),
-            _ => CanonicalJson.PyFloatRepr(d),
-        };
+        double.IsNaN(d) ? throw new ArgumentException("NaN has no JSON literal") : CanonicalJson.PyFloatRepr(d);
 
     // len(json.dumps(value)): the canonical text plus the space that Python's
     // default separators put after each "," and ":".
