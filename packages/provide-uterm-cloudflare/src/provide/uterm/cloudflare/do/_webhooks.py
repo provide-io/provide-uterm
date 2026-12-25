@@ -131,7 +131,7 @@ async def _deliver_webhook(
     if fetch_fn is None:
         try:
             import js  # type: ignore[import-not-found]  # CF flat path  # ty:ignore[unresolved-import]
-            from pyodide.ffi import to_js  # ty:ignore[unresolved-import]
+            from pyodide.ffi import to_js
         except ImportError:
             logger.debug("outbound fetch unavailable — skipping webhook delivery")
             return
