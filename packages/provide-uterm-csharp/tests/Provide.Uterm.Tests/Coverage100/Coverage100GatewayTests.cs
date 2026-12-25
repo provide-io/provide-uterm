@@ -76,7 +76,7 @@ public sealed class Coverage100GatewayTests
             ["type"] = "session_token",
             ["token"] = "t",
         }) + ControlChannelCodec.EncodeTerminalData("x\n"));
-        // Undecodable control frame: written through raw.
+        // Undecodable control frame: dropped, not shown to the client.
         var bad = ControlChannelCodec.EncodeControlFrame(new Dictionary<string, object?> { ["k"] = 1 });
         ws.EnqueueText(bad[..^2] + "!}");
         ws.EnqueueClose();
@@ -84,9 +84,7 @@ public sealed class Coverage100GatewayTests
         await WithSocketAsync(ws, () => GatewayDrive.RunAsync(local, "ws://scripted/ws").WaitAsync(TimeSpan.FromSeconds(10)));
 
         var written = Encoding.Latin1.GetString(local.Written);
-        Assert.StartsWith("B\x7f", written, StringComparison.Ordinal); // binary passes untransformed
-        Assert.Contains("x\r\n", written, StringComparison.Ordinal);
-        Assert.EndsWith("!}", written, StringComparison.Ordinal);
+        Assert.Equal("B\x7fx\r\n", written);
     }
 
     [Fact]

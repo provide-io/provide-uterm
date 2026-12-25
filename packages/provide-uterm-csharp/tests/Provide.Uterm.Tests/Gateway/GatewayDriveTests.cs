@@ -28,14 +28,13 @@ public class GatewayDriveTests
         return p;
     }
 
+    // DEL is legal in server art and terminals ignore it: only newlines change.
     [Fact]
-    public void TelnetWriteTransform_Crlf_And_Del()
+    public void Telnet_output_normalizes_newlines_and_leaves_every_other_byte()
     {
-        var raw = Encoding.ASCII.GetBytes("hi\nthere\x7f");
-        var got = GatewayDrive.TelnetWriteTransform(raw);
-        var s = Encoding.GetEncoding("ISO-8859-1").GetString(got);
-        Assert.Contains("\r\n", s);
-        Assert.Contains('\b', s); // DEL was rewritten to BS
+        var every = Enumerable.Range(0, 256).Select(b => (byte)b).Where(b => b is not (byte)'\n').ToArray();
+        Assert.Equal(every, GatewayDrive.TelnetWriteTransform(every));
+        Assert.Equal("a\r\nb\r\nc\x7f"u8.ToArray(), GatewayDrive.TelnetWriteTransform("a\nb\r\nc\x7f"u8.ToArray()));
     }
 
     [Fact]
@@ -120,7 +119,7 @@ public class GatewayDriveTests
     }
 
     [Fact]
-    public async Task Drive_Forwards_Binary_And_MalformedControl_AsRawBytes()
+    public async Task Drive_Forwards_Binary_And_Drops_A_Malformed_Control_Frame()
     {
         var wsPort = FreePort();
         var builder = WebApplication.CreateBuilder();
@@ -135,7 +134,7 @@ public class GatewayDriveTests
             _ = await ws.ReceiveAsync(hello, CancellationToken.None);
             await ws.SendAsync(new byte[] { 0x01, 0x02, 0x03 }, WebSocketMessageType.Binary, true, CancellationToken.None);
             await ws.SendAsync(Encoding.UTF8.GetBytes("\u0010\u000200000008:not-json"), WebSocketMessageType.Text, true, CancellationToken.None);
-            await Task.Delay(100);
+            await ws.SendAsync("after"u8.ToArray(), WebSocketMessageType.Binary, true, CancellationToken.None);
             await ws.CloseAsync(WebSocketCloseStatus.NormalClosure, "done", CancellationToken.None);
         });
         await app.StartAsync();
@@ -156,7 +155,7 @@ public class GatewayDriveTests
             using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
             using var received = new MemoryStream();
             var buffer = new byte[256];
-            while (received.Length < 3 + "\u0010\u000200000008:not-json".Length)
+            while (true)
             {
                 var count = await stream.ReadAsync(buffer, timeout.Token);
                 if (count == 0)
@@ -166,9 +165,7 @@ public class GatewayDriveTests
                 received.Write(buffer, 0, count);
             }
 
-            var payload = received.ToArray();
-            Assert.Equal(new byte[] { 0x01, 0x02, 0x03 }, payload[..3]);
-            Assert.Equal("\u0010\u000200000008:not-json", Encoding.UTF8.GetString(payload[3..]));
+            Assert.Equal("\u0001\u0002\u0003after"u8.ToArray(), received.ToArray());
             await drive;
         }
         finally

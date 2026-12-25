@@ -37,9 +37,10 @@ public sealed class SshWsGateway : IAsyncDisposable
 
     /// <summary>
     /// Pumps one SSH channel (as a duplex stream) against the WebSocket URL until
-    /// either side ends. A seam over <see cref="GatewayDrive.RunAsync(Stream, string, CancellationToken)"/>.
+    /// either side ends. A seam over <see cref="GatewayDrive.RunSshAsync"/>.
     /// </summary>
-    internal Func<Stream, string, CancellationToken, Task> Drive { get; set; } = GatewayDrive.RunAsync;
+    internal Func<Stream, string, IReadOnlyDictionary<string, object?>?, CancellationToken, Task> Drive { get; set; } =
+        GatewayDrive.RunSshAsync;
 
     public void Start(string host = "127.0.0.1", int port = 0)
     {
@@ -117,7 +118,7 @@ public sealed class SshWsGateway : IAsyncDisposable
         {
             try
             {
-                await Drive(local, _wsUrl, pumpCts.Token).ConfigureAwait(false);
+                await Drive(local, _wsUrl, null, pumpCts.Token).ConfigureAwait(false);
             }
             catch
             {

@@ -250,7 +250,7 @@ public sealed class Coverage100SshTests
     public async Task A_failing_pump_still_closes_the_channel()
     {
         await using var gw = new SshWsGateway("ws://unused.test/ws");
-        gw.Drive = (_, _, _) => throw new IOException("upstream refused");
+        gw.Drive = (_, _, _, _) => throw new IOException("upstream refused");
         gw.Start("127.0.0.1");
         var tr = new SshTransport();
         await tr.ConnectAsync("127.0.0.1", gw.Port, Ssh());
@@ -313,8 +313,9 @@ public sealed class Coverage100SshTests
         var ended = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
         var sessionGone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var wrote = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        gw.Drive = async (s, url, ct) =>
+        gw.Drive = async (s, url, identity, ct) =>
         {
+            Assert.Null(identity);
             Assert.Equal("ws://unused.test/ws", url);
             Assert.True(s.CanRead && s.CanWrite && !s.CanSeek);
             Assert.Throws<NotSupportedException>(() => s.Length);
@@ -383,7 +384,7 @@ public sealed class Coverage100SshTests
     {
         await using var gw = new SshWsGateway("ws://unused.test/ws");
         var drives = 0;
-        gw.Drive = (_, _, _) =>
+        gw.Drive = (_, _, _, _) =>
         {
             Interlocked.Increment(ref drives);
             return Task.CompletedTask;
