@@ -42,7 +42,13 @@ import { ipAddress } from "../pycompat/index.ts";
 // exported constant, and going through the barrel would pull the configuration
 // loader — TOML parser and all — into the egress module's import graph.
 import { LOOPBACK_HOSTS } from "../serverconfig/validators.ts";
-import { classifyEgressAddress, cleanEgressHost, type Resolver, resolveThroughPlatform } from "./egress.ts";
+import {
+  classifyEgressAddress,
+  cleanEgressHost,
+  type Resolver,
+  resolveThroughPlatform,
+  withDeadline,
+} from "./egress.ts";
 
 /**
  * Raised when a webhook URL is refused.
@@ -69,6 +75,9 @@ export class WebhookUrlError extends Error {
  * webhook host worth registering.
  */
 export const WEBHOOK_DNS_TIMEOUT_S = 2.0;
+
+/** The same bound for the check before each delivery, where nobody is waiting. */
+export const WEBHOOK_DELIVERY_DNS_TIMEOUT_S = 5.0;
 
 /** The counter a delivery refused for an unsafe destination increments. */
 export const WEBHOOK_DELIVERY_BLOCKED_TOTAL = "webhook_delivery_blocked_total";
@@ -145,7 +154,7 @@ export interface ValidateWebhookUrlOptions {
 }
 
 /** How a delivery-time destination is checked. */
-export interface WebhookDeliveryOptions extends ValidateWebhookUrlOptions {
+export interface WebhookDeliveryOptions extends Omit<ValidateWebhookUrlOptions, "timeoutS"> {
   /**
    * Whether the session this webhook belongs to holds a live tunnel share.
    *
@@ -255,7 +264,7 @@ export async function webhookDeliveryAddresses(
 ): Promise<readonly string[]> {
   let target: WebhookTarget;
   try {
-    target = await inspectWebhookUrl(url, options);
+    target = await inspectWebhookUrl(url, { ...options, timeoutS: WEBHOOK_DELIVERY_DNS_TIMEOUT_S });
   } catch {
     // Broad, as the reference is: a destination that cannot be *evaluated* is
     // one this must not deliver to, whatever went wrong evaluating it.
@@ -381,7 +390,7 @@ async function resolveWebhookHost(host: string, options: ValidateWebhookUrlOptio
   const timeoutS = options.timeoutS ?? WEBHOOK_DNS_TIMEOUT_S;
   let addresses: string[];
   try {
-    addresses = await withDeadline(resolve(host), timeoutS, host);
+    addresses = await withDeadline(resolve(host), timeoutS);
   } catch {
     throw new WebhookUrlError(UNRESOLVED);
   }
@@ -389,25 +398,4 @@ async function resolveWebhookHost(host: string, options: ValidateWebhookUrlOptio
     throw new WebhookUrlError(UNRESOLVED);
   }
   return addresses;
-}
-
-/**
- * Await *work*, or give up.
- *
- * The reference bounds this with `socket.setdefaulttimeout`, which has no
- * equivalent for a promise: a resolver that never settles would otherwise hang
- * the caller for as long as it liked, which is a denial of service a hostile
- * resolver gets for free. The timer is always cleared, so a resolution that
- * beat the deadline does not hold the event loop open behind it.
- */
-async function withDeadline(work: Promise<string[]>, timeoutS: number, host: string): Promise<string[]> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_settle, reject) => {
-    timer = setTimeout(() => reject(new Error(`resolving webhook host '${host}' timed out`)), timeoutS * 1000);
-  });
-  try {
-    return await Promise.race([work, deadline]);
-  } finally {
-    clearTimeout(timer);
-  }
 }

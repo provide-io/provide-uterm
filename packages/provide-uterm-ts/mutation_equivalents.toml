@@ -131,23 +131,6 @@ the `{ return false; }` block body has the identical effect to forcing the \
 `if` to `false`). See that entry's reasoning."""
 
 [[equivalent]]
-file = "src/egress/webhook-url.ts"
-mutator = "StringLiteral"
-code = "timer = setTimeout(() => reject(new Error(`resolving webhook host '${host}' timed out`)), timeoutS * 1000);"
-original = "`resolving webhook host '${host}' timed out`"
-replacement = "``"
-reason = """\
-withDeadline: `reject(new Error('resolving webhook host ... timed out'))` -> \
-`reject(new Error(''))`. This Error is constructed only to make Promise.race \
-settle when the deadline wins; its `.message` is never read anywhere. The \
-sole caller, resolveWebhookHost, wraps the whole `await withDeadline(...)` in \
-a bare `try { ... } catch { throw new WebhookUrlError(UNRESOLVED); }` -- every \
-property of the caught error, including its message, is discarded \
-unconditionally in favor of the fixed UNRESOLVED string. withDeadline is a \
-private, unexported function with this one call site, so there is no path by \
-which a test (or any caller) could ever observe this string's content."""
-
-[[equivalent]]
 file = "src/ratelimit/ratelimit.ts"
 mutator = "ConditionalExpression"
 code = "return new TokenBucket(rate, this.#now === undefined ? {} : { now: this.#now });"

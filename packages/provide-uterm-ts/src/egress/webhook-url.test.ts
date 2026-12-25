@@ -10,6 +10,7 @@ import {
   effectiveAllowLoopbackDestinations,
   isLoopbackHost,
   validateWebhookUrl,
+  WEBHOOK_DELIVERY_DNS_TIMEOUT_S,
   WEBHOOK_DNS_TIMEOUT_S,
   WebhookUrlError,
   webhookDeliveryAddresses,
@@ -510,17 +511,25 @@ describe("webhookDeliveryAddresses", () => {
   }
 
   const { webhook_delivery: rows } = loadGolden<{
-    webhook_delivery: { name: string; url: string; resolved: string[]; dials: { address: string }[] }[];
+    webhook_delivery: { name: string; url: string; resolved: string[] | null; dials: { address: string }[] }[];
   }>("security_connectors_golden.json");
 
-  it("replays every row", () => expect(rows).toHaveLength(9));
+  it("replays every row", () => expect(rows).toHaveLength(10));
 
   it.each(rows)("gives a delivery only what was checked: $name", async ({ url, resolved, dials }) => {
-    const resolve = vi.fn(async () => resolved);
-    // In the order they are to be tried: the row whose first address is
-    // unreachable goes on to its second.
-    expect(await webhookDeliveryAddresses(url, { resolve })).toEqual(dials.map(({ address }) => address));
-    expect(resolve.mock.calls.length).toBeLessThanOrEqual(1);
+    vi.useFakeTimers();
+    try {
+      // Nothing recorded is a resolver that never answers.
+      const resolve = vi.fn(() => (resolved === null ? new Promise<string[]>(() => {}) : Promise.resolve(resolved)));
+      const checked = webhookDeliveryAddresses(url, { resolve });
+      await vi.advanceTimersByTimeAsync(WEBHOOK_DELIVERY_DNS_TIMEOUT_S * 1000);
+      // In the order they are to be tried: the row whose first address is
+      // unreachable goes on to its second.
+      expect(await checked).toEqual(dials.map(({ address }) => address));
+      expect(resolve.mock.calls.length).toBeLessThanOrEqual(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("reaches localhost without asking a resolver", async () => {

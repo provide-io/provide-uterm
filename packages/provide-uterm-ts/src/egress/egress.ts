@@ -271,7 +271,7 @@ export async function assertConnectorTargetAllowed(
   } else {
     const resolve = options.resolve ?? resolveThroughPlatform;
     try {
-      addresses = await resolve(clean);
+      addresses = await withDeadline(resolve(clean), EGRESS_RESOLVE_TIMEOUT_S);
     } catch {
       // Distinct from an empty answer only in where it came from; both are
       // "no usable address", and both must fail closed.
@@ -347,9 +347,28 @@ async function resolveCached(host: string, options: { resolve?: Resolver; now?: 
     return cached[1];
   }
   const resolve = options.resolve ?? resolveThroughPlatform;
-  const addresses = await resolve(host);
+  const addresses = await withDeadline(resolve(host), EGRESS_RESOLVE_TIMEOUT_S);
   resolveCache.set(host, [at, addresses]);
   return addresses;
+}
+
+/**
+ * Await a resolution, or give up on it: a hostile resolver need never answer.
+ *
+ * Rejects with nothing to read, since a resolution that failed and one that
+ * did not come are the same refusal. The timer is always cleared, so one that
+ * beat the deadline does not hold the event loop open behind it.
+ */
+export async function withDeadline(work: Promise<string[]>, timeoutS: number): Promise<string[]> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_settle, reject) => {
+    timer = setTimeout(reject, timeoutS * 1000);
+  });
+  try {
+    return await Promise.race([work, deadline]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
