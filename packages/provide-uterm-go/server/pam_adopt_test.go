@@ -176,10 +176,13 @@ func TestLoginsFoundAtStartupGetTheirSessions(t *testing.T) {
 	if !log.has("pam_capture_adopt_scan_complete") || !log.has("pam_capture_adopted") {
 		t.Errorf("logged %v", log.msgs)
 	}
-	// The close of an adopted login finds the session, whatever /proc says then.
+	// The close of a login finds the session, whatever /proc says then: of an
+	// adopted one, and of one whose session was there from before the restart.
 	pamProcessStartTicks = func(int) (int64, bool) { return 0, false }
-	pi.onClose(context.Background(), pty.PamEvent{Event: "close", Username: "alice", PID: 5, Mode: "capture"})
-	if want := []string{"pam-alice-capture-5-1005"}; !reflect.DeepEqual(reg.deleted, want) {
+	for _, pid := range []int{5, 6} {
+		pi.onClose(context.Background(), pty.PamEvent{Event: "close", Username: "alice", PID: pid, Mode: "capture"})
+	}
+	if want := []string{"pam-alice-capture-5-1005", "pam-alice-capture-6-1006"}; !reflect.DeepEqual(reg.deleted, want) {
 		t.Errorf("closed %v", reg.deleted)
 	}
 }

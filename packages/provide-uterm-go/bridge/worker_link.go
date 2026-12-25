@@ -18,6 +18,7 @@ import (
 	ptel "github.com/provide-io/provide-telemetry/go"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
@@ -309,9 +310,15 @@ func (b *TermBridge) AttachSession() {
 		if len(raw) == 0 {
 			return
 		}
-		data := b.encodeTermBytes(raw)
-		if !b.enqueue(queuedFrame{isTerm: true, data: data}) {
-			b.logger.Debug("term_bridge_drop", "worker_id", b.workerID, "reason", "queue_full")
+		// The hub keeps so many characters of one event and no more, and a client
+		// that comes back reads the events: what is longer goes in pieces.
+		for data := b.encodeTermBytes(raw); data != ""; {
+			piece := screen.FirstChars(data, defaults.MaxEventDataChars)
+			if !b.enqueue(queuedFrame{isTerm: true, data: piece}) {
+				b.logger.Debug("term_bridge_drop", "worker_id", b.workerID, "reason", "queue_full")
+				break
+			}
+			data = data[len(piece):]
 		}
 		b.screenChanged()
 	})

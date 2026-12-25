@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -181,6 +182,9 @@ type Server struct {
 	// relay webhook announcers (port of provide.uterm.server.egress). Always
 	// constructed with the default (real DNS) resolver + the server clock.
 	egress *EgressGuard
+
+	// sharePatterns are the paths that a session's share cookie is good for.
+	sharePatterns []*regexp.Regexp
 }
 
 // fanoutAuthorizer adapts the server's current registry and authorization
@@ -251,7 +255,10 @@ func New(deps Deps) (*Server, error) {
 		clock:     deps.Clock,
 		logger:    deps.Logger,
 		startTime: deps.Clock.Wall(),
+
+		sharePatterns: shareSessionPatterns(&deps.Config.UI),
 	}
+	deps.Hub.MayDecide = s.mayDecide
 	s.computeAllowedOrigins()
 	policy, _ := deps.Hub.PolicyGate().(fanout.PolicyGate)
 	if policy == nil && configured(deps.Config.Governance.PolicyWebhookURL) {

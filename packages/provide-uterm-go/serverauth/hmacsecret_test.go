@@ -304,10 +304,11 @@ func TestAnUnknownModeTakesOnlyAnAPIKey(t *testing.T) {
 		}
 		idp := NewLocalIdentityProvider(auth, keys, nil)
 		token := map[string]string{"Authorization": "Bearer " + forge(t, jwt.SigningMethodHS256, testKey)}
-		if p, err := idp.Authenticate(context.Background(), &Request{Headers: token}); err == nil {
-			t.Errorf("mode %q: a token made %s %v", mode, p.SubjectID, p.Roles.Sorted())
+		p, err := idp.Authenticate(context.Background(), &Request{Headers: token})
+		if known := mode == "api_key" || mode == "webhook"; (err == nil) != known || known && p.SubjectID != "anonymous" {
+			t.Errorf("mode %q: a token made %+v, %v", mode, p, err)
 		}
-		p, err := idp.Authenticate(context.Background(), &Request{Headers: map[string]string{"X-API-Key": raw}})
+		p, err = idp.Authenticate(context.Background(), &Request{Headers: map[string]string{"X-API-Key": raw}})
 		if err != nil || !p.Roles.Has("operator") {
 			t.Errorf("mode %q with an API key: %+v, %v", mode, p, err)
 		}

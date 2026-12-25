@@ -106,6 +106,8 @@ func (c *browserConn) Close(_ context.Context, code int, reason string) error {
 	}
 }
 
+func (c *browserConn) serverPrincipal() *serverauth.Principal { return c.principal }
+
 // UtermPrincipal exposes the resolved principal to the hub identity provider
 // (used for output redaction / role-scoped broadcasts when a provider is wired).
 func (c *browserConn) UtermPrincipal() any {

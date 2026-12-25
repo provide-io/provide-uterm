@@ -252,8 +252,7 @@ func (p *PamIntegration) createCaptureSession(ctx context.Context, ev pty.PamEve
 	if p.cfg.CaptureOwner == "pam_user" {
 		payload["owner"] = ev.Username
 	}
-	p.safeCreate(ctx, payload)
-	if p.cfg.CaptureOwner == "hook" {
+	if p.safeCreate(ctx, payload) && p.cfg.CaptureOwner == "hook" {
 		// Beside the session, which exists without an owner until the hook has
 		// answered: a login waits for nothing that this server does.
 		go p.resolveOwner(ctx, ev, sessionID, adopted)
@@ -314,15 +313,16 @@ func CaptureSocketConfined(cfg serverconfig.PamConfig, socket string, logger int
 	return false
 }
 
-// safeCreate creates the session, logging (never raising) on failure. Port of
-// _safe_create.
-func (p *PamIntegration) safeCreate(ctx context.Context, payload map[string]any) {
+// safeCreate creates the session, logging (never raising) on failure, and says
+// whether it did. Port of _safe_create.
+func (p *PamIntegration) safeCreate(ctx context.Context, payload map[string]any) bool {
 	sessionID, _ := payload["session_id"].(string)
 	if _, err := p.registry.CreateSession(ctx, payload); err != nil {
 		p.logger.Warn("pam_session_create_failed", "session_id", sessionID, "error", err)
-		return
+		return false
 	}
 	p.logger.Info("pam_session_created", "session_id", sessionID)
+	return true
 }
 
 // forwardToRelay POSTs a PAM event to the relay /api/pam-events. Best-effort —
@@ -509,13 +509,18 @@ func (p *PamIntegration) pruneLoginsLocked(keep *pamLoginKey) {
 // make it mint another.
 func (p *PamIntegration) beginLogin(ev pty.PamEvent) string {
 	id := pamSessionID(ev)
+	p.rememberLogin(ev, id)
+	return id
+}
+
+// rememberLogin has the close of ev's login find the session id.
+func (p *PamIntegration) rememberLogin(ev pty.PamEvent, id string) {
 	key := pamLoginKey{ev.Username, ev.PID}
 	p.instancesMu.Lock()
+	defer p.instancesMu.Unlock()
 	p.loginSeq++
 	p.instances[key] = pamLoginEntry{id: id, seq: p.loginSeq}
 	p.pruneLoginsLocked(&key)
-	p.instancesMu.Unlock()
-	return id
 }
 
 // endLogin forgets a closing login and returns the id its open gave it.

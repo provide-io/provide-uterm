@@ -23,15 +23,14 @@ import (
 const maxGraphicalTargetPage = 200
 
 // registerGraphicalTargetRoutes wires the /api/graphical-targets REST surface.
-// Port of UtermServer.GraphicalTargets.cs. The handlers resolve the principal
-// internally (anonymous allowed) and gate on capability + tenant scope, so a
-// missing tenant yields 403 rather than 401.
+// The handlers gate on capability + tenant scope: a caller without a tenant gets
+// a 403.
 func (s *Server) registerGraphicalTargetRoutes(mux *routetable.Table) {
-	mux.HandleFunc("GET /api/graphical-targets", s.handleListGraphicalTargets)
-	mux.HandleFunc("POST /api/graphical-targets", s.handleCreateGraphicalTarget)
-	mux.HandleFunc("GET /api/graphical-targets/{target_id}", s.handleGetGraphicalTarget)
-	mux.HandleFunc("PUT /api/graphical-targets/{target_id}", s.handleUpdateGraphicalTarget)
-	mux.HandleFunc("DELETE /api/graphical-targets/{target_id}", s.handleDeleteGraphicalTarget)
+	mux.HandleFunc("GET /api/graphical-targets", s.authenticated(s.handleListGraphicalTargets))
+	mux.HandleFunc("POST /api/graphical-targets", s.authenticated(s.handleCreateGraphicalTarget))
+	mux.HandleFunc("GET /api/graphical-targets/{target_id}", s.authenticated(s.handleGetGraphicalTarget))
+	mux.HandleFunc("PUT /api/graphical-targets/{target_id}", s.authenticated(s.handleUpdateGraphicalTarget))
+	mux.HandleFunc("DELETE /api/graphical-targets/{target_id}", s.authenticated(s.handleDeleteGraphicalTarget))
 }
 
 // resolveGraphicalScope ports TryResolveGraphicalScope: require the capability

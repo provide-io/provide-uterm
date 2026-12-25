@@ -28,7 +28,7 @@ import (
 var answeredBy = map[string]func(url string) bool{
 	// Like the owner hook, one that has to sign and to repeat the nonce.
 	"identity_provider": func(url string) bool {
-		idp, _ := serverauth.NewWebhookIdentityProvider(url, serverauth.WebhookIDPOptions{Secret: ownerHookKey})
+		idp := serverauth.NewWebhookIdentityProvider(url, serverauth.WebhookIDPOptions{Secret: ownerHookKey})
 		principal, _ := idp.Authenticate(context.Background(), &serverauth.Request{})
 		return principal != nil
 	},

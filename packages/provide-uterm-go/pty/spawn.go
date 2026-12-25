@@ -13,31 +13,25 @@ import (
 	"strconv"
 	"syscall"
 
-	"github.com/creack/pty"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/ptychild"
 )
 
 // spawnedChild is a running child in a freshly-allocated PTY.
 type spawnedChild struct {
 	master *os.File
-	// slave is the child's end, open here too for as long as the child is there.
-	// macOS may drop the child's last output when it is not read within 0.6 s of
-	// its end and nobody else has the terminal open.
-	slave *os.File
-	cmd   *exec.Cmd
+	cmd    *exec.Cmd
 }
 
 // reap waits for the child to end and closes done.
 func (s *spawnedChild) reap(done chan<- struct{}) {
 	_ = s.cmd.Wait()
-	_ = s.slave.Close() // the read side ends when nobody has it open
 	close(done)
 }
 
 // spawnPTY opens a PTY, disables local echo, optionally drops privileges to
 // resolved, and execs command. Port of connector.py's pty.openpty + fork +
 // _child_exec (setsid / TIOCSCTTY / setgid / initgroups / setuid / execve),
-// realized with github.com/creack/pty (which performs the openpty + setsid +
-// controlling-tty dance portably) plus syscall.Credential for the uid/gid drop.
+// realized with ptychild plus syscall.Credential for the uid/gid drop.
 //
 // SECURITY: when resolved != nil the child runs with Credential{Uid,Gid,Groups}
 // set, so setgroups+setgid+setuid are applied atomically in the child before
@@ -56,7 +50,6 @@ func spawnPTY(
 	c := exec.Command(command, args...)
 	c.Env = env
 
-	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true}
 	if resolved != nil {
 		uid, err := osID("uid", resolved.UID)
 		if err != nil {
@@ -66,38 +59,29 @@ func spawnPTY(
 		if err != nil {
 			return nil, err
 		}
-		c.SysProcAttr.Credential = &syscall.Credential{Uid: uid, Gid: gid, Groups: supplementaryGroups(resolved)}
+		c.SysProcAttr = &syscall.SysProcAttr{
+			Credential: &syscall.Credential{Uid: uid, Gid: gid, Groups: supplementaryGroups(resolved)},
+		}
 	}
 
-	master, slave, err := openPTY()
+	master, err := ptychild.Start(c, func(terminal *os.File) error {
+		// The size, and local echo off so that server-written input is not reflected
+		// in the read stream (the frontend renders its own echo).
+		return errors.Join(
+			ptychild.Size(terminal, cols, rows),
+			setNoEcho(int(terminal.Fd())),
+		)
+	})
 	if err != nil {
 		return nil, err
 	}
-	// The size, and local echo off so that server-written input is not reflected
-	// in the read stream (the frontend renders its own echo). Both before the
-	// child starts, as in Python: macOS discards what a child that has already
-	// ended wrote when the terminal's attributes are set after that.
-	ws := &pty.Winsize{Rows: uint16(rows), Cols: uint16(cols)} //nolint:gosec // sizes fit uint16
-	err = errors.Join(pty.Setsize(slave, ws), setNoEcho(int(slave.Fd())))
-	if err == nil {
-		c.Stdin, c.Stdout, c.Stderr = slave, slave, slave
-		err = c.Start()
-	}
-	if err != nil {
-		_ = master.Close()
-		_ = slave.Close()
-		return nil, err
-	}
-
-	return &spawnedChild{master: master, slave: slave, cmd: c}, nil
+	return &spawnedChild{master: master, cmd: c}, nil
 }
 
-// setNoEcho, openPTY and userGroupIDs are disableEcho, pty.Open and
-// (*user.User).GroupIds, as variables only so a test can fail them: none fails on
-// a working system.
+// setNoEcho and userGroupIDs are disableEcho and (*user.User).GroupIds, as
+// variables only so a test can fail them: neither fails on a working system.
 var (
 	setNoEcho    = disableEcho
-	openPTY      = pty.Open
 	userGroupIDs = func(u *user.User) ([]string, error) { return u.GroupIds() }
 )
 

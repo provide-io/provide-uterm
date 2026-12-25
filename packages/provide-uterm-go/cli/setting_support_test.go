@@ -104,6 +104,7 @@ var otherThanDefault = map[string]map[string]any{
 	"auth.upstream_proxy_secret": {"auth": map[string]any{"upstream_proxy_secret": telltale}}, // pragma: allowlist secret
 	"auth.require_upstream_proxy_secret": {"auth": map[string]any{
 		"require_upstream_proxy_secret": true, "upstream_proxy_secret": telltale}}, // pragma: allowlist secret
+	"security.metrics_require_auth":  {"security": map[string]any{"metrics_require_auth": true}},
 	"tunnel.token_transport":         {"tunnel": map[string]any{"token_transport": "query"}},
 	"governance.external_connectors": {"governance": map[string]any{"external_connectors": []any{telltale}}},
 	"sessions.presence":              oneSession("presence", true),

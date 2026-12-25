@@ -10,7 +10,6 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
 func (s *Server) handleHijackSend(w http.ResponseWriter, r *http.Request) {
@@ -72,7 +71,7 @@ func (s *Server) handleHijackSend(w http.ResponseWriter, r *http.Request) {
 	}
 	_, _ = s.deps.Hub.AppendEventData(ctx, workerID, "hijack_send", map[string]any{
 		"hijack_id":        hijackID,
-		"keys":             screen.FirstChars(keys, 120),
+		"keys":             hub.EventKeys(keys),
 		"expect_prompt_id": givenString(body, "expect_prompt_id"),
 		"expect_regex":     givenString(body, "expect_regex"),
 	})

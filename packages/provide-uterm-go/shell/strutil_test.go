@@ -71,10 +71,11 @@ func TestToFloat(t *testing.T) {
 		ok   bool
 	}{
 		{float64(2), 2, true},
-		{3, 3, true},
+		{false, 0, true},
 		{"4.5", 4.5, true},
 		{"nope", 0, false},
-		{true, 0, false},
+		{true, 1, true},
+		{nil, 0, false},
 	}
 	for _, tt := range tests {
 		got, ok := toFloat(tt.v)

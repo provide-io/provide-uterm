@@ -33,6 +33,7 @@ func newShell(sessionID, displayName string, config map[string]any) (*transportC
 
 	build := func() *termsession.TransportSession {
 		tr := NewPTYTransport(command)
+		tr.sessionID = sessionID
 		connect := func(ctx context.Context) error {
 			return tr.Connect(ctx, "", 0, transports.ConnectOptions{Cols: cols, Rows: rows})
 		}

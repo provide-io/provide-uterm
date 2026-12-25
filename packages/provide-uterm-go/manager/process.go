@@ -396,7 +396,7 @@ func (pm *AgentProcessManager) stopProcessTree(agentID string, process processHa
 	if process == nil {
 		return
 	}
-	if _, exited := process.Poll(); exited {
+	if !process.GroupLives() {
 		return
 	}
 	_ = process.SignalGroup(syscall.SIGTERM)

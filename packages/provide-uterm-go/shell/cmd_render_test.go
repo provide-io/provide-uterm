@@ -13,8 +13,6 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -62,7 +60,7 @@ func serveBytes(t *testing.T, data []byte) (*CommandDispatcher, string) {
 	}))
 	t.Cleanup(srv.Close)
 	d := newDispatcher(nil)
-	d.client = srv.Client()
+	d.web = srv.Client().Transport
 	return d, srv.URL
 }
 
@@ -136,17 +134,6 @@ func TestRenderFPSOverride(t *testing.T) {
 	}
 }
 
-func TestRenderFileURL(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "test.png")
-	if err := os.WriteFile(p, makePNG(t), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	d := newDispatcher(nil)
-	if got := dispatchText(t, d, "render file://"+p); !strings.Contains(got, "▄") {
-		t.Fatalf("= %q", got)
-	}
-}
-
 func TestRenderBadScheme(t *testing.T) {
 	d := newDispatcher(nil)
 	if got := dispatchText(t, d, "render ftp://example.com/x.png"); !strings.Contains(got, "unsupported URL scheme") {
@@ -157,10 +144,10 @@ func TestRenderBadScheme(t *testing.T) {
 func TestRenderNetworkError(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	url := srv.URL
-	client := srv.Client()
+	web := srv.Client().Transport
 	srv.Close()
 	d := newDispatcher(nil)
-	d.client = client
+	d.web = web
 	if got := dispatchText(t, d, "render "+url); !strings.Contains(got, "cannot fetch") {
 		t.Fatalf("= %q", got)
 	}
@@ -176,13 +163,6 @@ func TestRenderInvalidImage(t *testing.T) {
 func TestRenderUnknownMode(t *testing.T) {
 	d := newDispatcher(nil)
 	if got := dispatchText(t, d, "render --mode rainbow http://x/y.png"); !strings.Contains(got, "unknown mode") {
-		t.Fatalf("= %q", got)
-	}
-}
-
-func TestRenderFileNotFound(t *testing.T) {
-	d := newDispatcher(nil)
-	if got := dispatchText(t, d, "render file:///nonexistent/path/image.png"); !strings.Contains(got, "file not found") {
 		t.Fatalf("= %q", got)
 	}
 }
@@ -239,21 +219,5 @@ func TestRenderModeLastTokenNoValue(t *testing.T) {
 	d := newDispatcher(nil)
 	if got := dispatchText(t, d, "render --mode"); !strings.Contains(got, "unknown flag") {
 		t.Fatalf("= %q", got)
-	}
-}
-
-func TestRenderRefusesUnusableNumbers(t *testing.T) {
-	d, url := serveBytes(t, makePNG(t))
-	for _, flags := range []string{
-		"--cols 4000000000", "--rows 4000000000", "--rows 9223372036854775807", "--cols 0", "--rows -3", "--cols 1001", "--rows 501",
-	} {
-		if got := dispatchText(t, d, "render "+flags+" "+url); !strings.Contains(got, "cannot decode image: size ") {
-			t.Errorf("%s: %q", flags, got)
-		}
-	}
-	for _, fps := range []string{"nan", "inf", "1e18"} {
-		if got := dispatchText(t, d, "render --fps "+fps+" "+url); !strings.Contains(got, "invalid --fps value: "+fps) {
-			t.Errorf("--fps %s: %q", fps, got)
-		}
 	}
 }

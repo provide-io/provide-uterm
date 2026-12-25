@@ -180,6 +180,15 @@ func (r *MessageRouter) Broadcast(ctx context.Context, workerID string, msg map[
 		return encodedDefault
 	}
 
+	return r.sendEach(ctx, workerID, browsers, payloadFor)
+}
+
+// sendEach sends each of browsers its payload, concurrently, and prunes those that
+// turn out to be dead.
+func (r *MessageRouter) sendEach(
+	ctx context.Context, workerID string, browsers []browserRole, payloadFor func(browserRole) string,
+) error {
+	hub := r.hub
 	results := make([]error, len(browsers))
 	if len(browsers) <= 1 {
 		for i, br := range browsers {
