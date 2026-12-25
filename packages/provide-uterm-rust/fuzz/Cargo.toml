@@ -22,6 +22,7 @@ flate2 = "1"
 libfuzzer-sys = "0.4"
 provide-uterm = { path = ".." }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
+tokio = { version = "1", features = ["rt", "time"] }
 
 [[bin]]
 name = "annotation_pattern"
@@ -187,6 +188,27 @@ bench = false
 [[bin]]
 name = "lineeditor_input"
 path = "fuzz_targets/lineeditor_input.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pty_capture_frame"
+path = "fuzz_targets/pty_capture_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pty_config"
+path = "fuzz_targets/pty_config.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pty_pam_event"
+path = "fuzz_targets/pty_pam_event.rs"
 test = false
 doc = false
 bench = false
