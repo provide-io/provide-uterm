@@ -287,7 +287,7 @@ func TestSubscriptionPendingHonoursOverride(t *testing.T) {
 	if sub.Pending() != 1 {
 		t.Fatalf("Pending = %d, want the queue length when the override declines", sub.Pending())
 	}
-	if (&Subscription{Queue: make(chan map[string]any, 1)}).Pending() != 0 {
+	if (&Subscription{}).Pending() != 0 {
 		t.Fatal("a bus-less subscription reports its queue length")
 	}
 }

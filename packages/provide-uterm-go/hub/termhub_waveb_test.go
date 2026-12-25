@@ -100,7 +100,8 @@ func TestDeregisterWorkerFacadeClosesEventBus(t *testing.T) {
 	should, _ := h.DeregisterWorker(bg(), "w1", ws)
 	mustTrue(t, should, "should broadcast disconnect")
 	select {
-	case ev := <-sub.Queue:
+	case <-sub.Ready():
+		ev := sub.Take()
 		if ev != nil {
 			t.Fatal("expected sentinel")
 		}

@@ -266,7 +266,8 @@ func (m *WebhookRegistry) deliveryLoop(e *webhookEntry, sub *hub.Subscription, d
 		select {
 		case <-done:
 			return
-		case event := <-sub.Queue:
+		case <-sub.Ready():
+			event := sub.Take()
 			if event == nil {
 				return // worker-disconnected sentinel
 			}

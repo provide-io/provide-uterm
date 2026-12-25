@@ -86,7 +86,8 @@ func TestDisconnectWorkerClosesEventBus(t *testing.T) {
 	_, _ = h.DisconnectWorker(bg(), "w1")
 	// Event bus close pushes a nil sentinel.
 	select {
-	case ev := <-sub.Queue:
+	case <-sub.Ready():
+		ev := sub.Take()
 		if ev != nil {
 			t.Fatalf("expected nil sentinel, got %v", ev)
 		}

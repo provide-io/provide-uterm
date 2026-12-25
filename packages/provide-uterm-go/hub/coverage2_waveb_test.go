@@ -121,7 +121,8 @@ func TestAppendEventEnqueuesToBus(t *testing.T) {
 	defer remove()
 	_, _ = h.Router.AppendEvent(bg(), "w1", "term", map[string]any{"data": "x"})
 	select {
-	case ev := <-sub.Queue:
+	case <-sub.Ready():
+		ev := sub.Take()
 		mustEqual(t, ev["type"], "term", "event delivered to bus subscriber")
 	default:
 		t.Fatal("event not enqueued to bus")
