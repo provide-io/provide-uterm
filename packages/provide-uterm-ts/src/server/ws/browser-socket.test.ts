@@ -6,6 +6,7 @@
 /** What a browser is told when it joins, may ask while it is there, and leaves behind. */
 
 import { describe, expect, it, vi } from "vitest";
+import { loadSpec } from "../../testing/golden.ts";
 import { type FakeSocket, joinBrowser, joinWorker, known, WORKER_TOKEN } from "../../testing/socket-harness.ts";
 import { SessionHub, type SessionHubOptions } from "../session-hub.ts";
 
@@ -60,8 +61,8 @@ describe("joining", () => {
         resume_token: expect.any(String),
         protocol_version: 1,
         protocol: { selected: 1, server_min: 1, server_max: 1 },
-        mcp_supported: true,
-        vnc_supported: true,
+        // What the shared contract says of this server.
+        ...loadSpec<{ hello_defaults: { typescript: object } }>("behavior.json").hello_defaults.typescript,
       },
       {
         type: "hijack_state",

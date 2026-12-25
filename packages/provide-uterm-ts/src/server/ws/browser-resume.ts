@@ -47,6 +47,8 @@ export function sessionHello(
     capabilities: { hijack_control: "ws", hijack_step_supported: true },
     resume_supported: true,
     resume_token: resumeToken,
+    // No route of this server shows a graphical console.
+    vnc_supported: false,
   });
 }
 
