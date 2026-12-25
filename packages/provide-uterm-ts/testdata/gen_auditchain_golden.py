@@ -35,6 +35,11 @@ What the verifier has to catch, and what this records:
   alarm, and is ``ahead``, the number of records it does not vouch for. The log
   has to go through the head, whole and unaltered, in any case.
 
+* **What is written verifies.** ``written`` is one event on an empty log, its
+  strings and its ``detail`` as JSON text, and the ``line`` it becomes, in any order of its fields. A lone
+  surrogate is replaced by U+FFFD. A detail that a verifier could not read back
+  is written as its text, compact and in ASCII.
+
 The hash is over a canonical serialisation with the keys sorted and no
 whitespace, so two runtimes hashing the same record agree byte for byte.
 
@@ -242,6 +247,35 @@ def _verify_text(text: str) -> dict[str, Any]:
         return _result(audit_chain.verify_audit_log(path))
 
 
+# (name, principal, detail), the last two as JSON text.
+WRITTEN: list[tuple[str, str, str]] = [
+    ("a plain detail", '"ada"', '{"b":1,"a":[true,null,1.5,"\u00e9\u2603"]}'),
+    ("no detail", '"ada"', "{}"),
+    ("a lone surrogate in a name", r'"a\ud800b"', "{}"),
+    ("lone surrogates in a detail", '"ada"', r'{"\udfff":["\ud800\ud800","\ud83d\ude00"]}'),
+    ("a detail as deep as it may be", '"ada"', '{"\u00e9":' + "[" * 62 + "0" + "]" * 62 + "}"),
+    ("a detail one deeper", '"ada"', '{"\u00e9":' + "[" * 63 + "0" + "]" * 63 + "}"),
+    ("a detail far deeper", '"ada"', '{"a":' + "[" * 200 + '"\u2603"' + "]" * 200 + "}"),
+]
+
+
+def _written_case(name: str, principal: str, detail: str) -> dict[str, Any]:
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "audit.log"
+        chain = audit_chain.AuditChain(path, clock=lambda: 1_700_000_000.5, mono=lambda: 1000)
+        chain.append("session.bulk_delete", principal=json.loads(principal), detail=json.loads(detail))
+        assert audit_chain.verify_audit_log(path).ok
+        return {
+            "name": name,
+            "ts": 1_700_000_000.5,
+            "mono_ns": 1000,
+            "action": "session.bulk_delete",
+            "principal_json": principal,
+            "detail_json": detail,
+            "line": path.read_text(encoding="utf-8"),
+        }
+
+
 async def _startup_case(
     name: str, log: int | list[dict[str, Any]] | None, head: tuple[int, str] | None
 ) -> dict[str, Any]:
@@ -370,6 +404,7 @@ def main() -> None:
                 ("the log deleted", None, head),
             )
         ],
+        "written": [_written_case(*case) for case in WRITTEN],
         "max_record_depth": audit_chain.MAX_RECORD_DEPTH,
         "unreadable": [
             {"name": name, "bytes_hex": data.hex(), "result": _verify_bytes(data)} for name, data in _unreadable_logs()

@@ -23,6 +23,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -245,32 +246,22 @@ class AuditChain:
             ts = self._clock()
             mono_ns = self._mono()
             detail_d = detail or {}
-            prev_hash = self._last_hash
-            payload = _canonical_payload(
-                seq=seq,
-                ts=ts,
-                mono_ns=mono_ns,
-                action=action,
-                principal=principal,
-                session_id=session_id,
-                source_ip=source_ip,
-                detail=detail_d,
-                prev_hash=prev_hash,
+            fields = _as_read_back(
+                {
+                    "seq": seq,
+                    "ts": ts,
+                    "mono_ns": mono_ns,
+                    "action": action,
+                    "principal": principal,
+                    "session_id": session_id,
+                    "source_ip": source_ip,
+                    "detail": detail_d,
+                    "prev_hash": self._last_hash,
+                }
             )
-            record_hash = compute_record_hash(payload)
-            record = AuditRecord(
-                seq=seq,
-                ts=ts,
-                mono_ns=mono_ns,
-                action=action,
-                principal=principal,
-                session_id=session_id,
-                source_ip=source_ip,
-                detail=detail_d,
-                prev_hash=prev_hash,
-                record_hash=record_hash,
-            )
-            line = json.dumps(record.to_dict(), separators=(",", ":"), ensure_ascii=False, default=str) + "\n"
+            record_hash = compute_record_hash(_canonical_payload(**fields))
+            record = AuditRecord(**fields, record_hash=record_hash)
+            line = json.dumps(record.to_dict(), separators=(",", ":"), ensure_ascii=False) + "\n"
             self._write_line(line)
             self._seq = seq
             self._last_hash = record_hash
@@ -431,6 +422,32 @@ def _parse_line(line: str) -> dict[str, Any]:
     # An escaped one ("\ud800") has no UTF-8 form to hash either.
     json.dumps(record, ensure_ascii=False).encode("utf-8")
     return record
+
+
+def _as_read_back(fields: dict[str, Any]) -> dict[str, Any]:
+    """The *fields* of a record as whoever reads its line will find them.
+
+    A detail may come out of a request, and one record that does not verify
+    breaks the log for good. So a lone surrogate, which has no UTF-8 form, is
+    replaced, and a detail that JSON cannot say, or that nests too deep for a
+    record, is written as its text.
+    """
+
+    def read_back(fields: dict[str, Any]) -> dict[str, Any]:
+        text = json.dumps(fields, ensure_ascii=False, allow_nan=False, default=str)
+        return _parse_line(re.sub("[\ud800-\udfff]", "\ufffd", text))
+
+    try:
+        return read_back(fields)
+    except (TypeError, ValueError, RecursionError):
+        return read_back({**fields, "detail": {"unrepresentable": _text_of(fields["detail"])}})
+
+
+def _text_of(detail: dict[str, Any]) -> str:
+    try:
+        return json.dumps(detail, separators=(",", ":"), default=str)
+    except (TypeError, ValueError, RecursionError):
+        return "it has no JSON form"
 
 
 def verify_audit_log(
