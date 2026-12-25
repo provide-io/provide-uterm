@@ -60,9 +60,9 @@ the TypeScript column describes the module, which no running server mounts.
 
 Rust asks the webhook of `governance.policy_webhook_url` as Python does, for
 REST and browser-WS sends alike (`src/serverauth/webhook_policy.rs`,
-`tests/server_policy_webhook.rs`). It is stricter in two ways: an approved
-command is judged once more when it is released, and refused if the policy denies
-it by then; and keys sent with REST `hijack send` are judged like a browser's.
+`tests/server_policy_webhook.rs`). As in Python, an approved fan-out command is
+judged once more when it is released, and refused if the policy denies it by
+then; and keys sent with REST `hijack send` are judged like a browser's.
 
 The TypeScript Node server asks that webhook too, for the one way to type that it
 serves: REST `hijack send`. A denied command is a 403 and a held one a 202, and
