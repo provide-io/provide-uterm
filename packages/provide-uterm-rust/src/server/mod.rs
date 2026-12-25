@@ -91,7 +91,8 @@
 //! [`RouteGroup::public`] does nothing. `tests/server_access.rs` lists every
 //! route by which it is, and fails for one it does not know. Inside a handler,
 //! [`ServerState::readable_session`] and [`ServerState::mutable_session`] judge
-//! a session, [`AdminPrincipal`] admits admins only and
+//! a session ([`ServerState::drivable_session`] its terminal, where a tunnel's
+//! control link counts too), [`AdminPrincipal`] admits admins only and
 //! [`AuthPrincipal::require_any_role`] certain roles.
 //!
 //! **Extractors.** [`State<AppState>`](axum::extract::State),

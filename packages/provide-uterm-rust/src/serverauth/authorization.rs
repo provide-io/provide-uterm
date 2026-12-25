@@ -3,6 +3,7 @@
 
 //! What a principal may do.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::fmt;
 use std::str::FromStr;
@@ -305,63 +306,125 @@ impl AuthorizationService {
         principal.roles.contains(&role)
     }
 
+    /// Who judges `principal` by who they are.
+    ///
+    /// Nobody signed in when all there is is a tunnel link. That is no case for
+    /// a policy engine: the local rules know nobody without a role.
+    fn judge_of(&self, principal: &Principal) -> &dyn AuthorizationProvider {
+        if principal.is_only_a_link() {
+            &LocalAuthorizationProvider
+        } else {
+            &*self.provider
+        }
+    }
+
     /// See [`AuthorizationProvider::capabilities_for`].
     pub async fn capabilities_for(&self, principal: &Principal) -> BTreeSet<Capability> {
-        self.provider.capabilities_for(principal).await
+        self.judge_of(principal).capabilities_for(principal).await
     }
 
     /// See [`AuthorizationProvider::has_capability`].
     pub async fn has_capability(&self, principal: &Principal, capability: Capability) -> bool {
-        self.provider.has_capability(principal, capability).await
+        self.judge_of(principal)
+            .has_capability(principal, capability)
+            .await
     }
 
     /// See [`AuthorizationProvider::is_admin`].
     pub async fn is_admin(&self, principal: &Principal) -> bool {
-        self.provider.is_admin(principal).await
+        self.judge_of(principal).is_admin(principal).await
     }
 
     /// See [`AuthorizationProvider::is_owner`].
     pub async fn is_owner(&self, principal: &Principal, session: &SessionDefinition) -> bool {
-        self.provider.is_owner(principal, session).await
+        self.judge_of(principal).is_owner(principal, session).await
     }
 
-    /// Whether `principal` may watch `session`. A revoked share viewer may
-    /// not, whatever the provider says.
+    /// Whether `principal` may watch `session`, by who they are or by a tunnel
+    /// link. A revoked share viewer may not, whatever the provider says.
     pub async fn can_read_session(
         &self,
         principal: &Principal,
         session: &SessionDefinition,
     ) -> bool {
+        for one in identities(principal) {
+            if self.may_read_session(&one, session).await {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// As [`Self::can_read_session`], by who they are alone.
+    pub async fn can_read_session_without_link(
+        &self,
+        principal: &Principal,
+        session: &SessionDefinition,
+    ) -> bool {
+        match signed_in(principal) {
+            Some(own) => self.may_read_session(&own, session).await,
+            None => false,
+        }
+    }
+
+    async fn may_read_session(&self, principal: &Principal, session: &SessionDefinition) -> bool {
         !self.share_viewer_revoked(principal, &session.session_id)
             && self.provider.can_read_session(principal, session).await
     }
 
-    /// Whether `principal` may read `session`'s recording. A revoked share
-    /// viewer may not, whatever the provider says.
+    /// Whether `principal` may read `session`'s recording, by who they are or
+    /// by a tunnel link. A revoked share viewer may not, whatever the provider
+    /// says.
     pub async fn can_read_recording(
         &self,
         principal: &Principal,
         session: &SessionDefinition,
     ) -> bool {
-        !self.share_viewer_revoked(principal, &session.session_id)
-            && self.provider.can_read_recording(principal, session).await
+        for one in identities(principal) {
+            if !self.share_viewer_revoked(&one, &session.session_id)
+                && self.provider.can_read_recording(&one, session).await
+            {
+                return true;
+            }
+        }
+        false
     }
 
     /// See [`AuthorizationProvider::can_create_session`].
     pub async fn can_create_session(&self, principal: &Principal) -> bool {
-        self.provider.can_create_session(principal).await
+        self.judge_of(principal).can_create_session(principal).await
     }
 
-    /// See [`AuthorizationProvider::can_mutate_session`].
+    /// Whether `principal` may do `action` to `session`, by who they are. A
+    /// tunnel link counts for nothing here: see [`Self::can_drive_session`].
     pub async fn can_mutate_session(
         &self,
         principal: &Principal,
         session: &SessionDefinition,
         action: Capability,
     ) -> bool {
-        self.provider
+        self.judge_of(principal)
             .can_mutate_session(principal, session, action)
             .await
+    }
+
+    /// Whether `principal` may do `action` at the session's terminal, by who
+    /// they are or by a control link.
+    ///
+    /// For hijacking, typing and the input mode. Whatever outlives the link or
+    /// is about the session itself is for [`Self::can_mutate_session`].
+    pub async fn can_drive_session(
+        &self,
+        principal: &Principal,
+        session: &SessionDefinition,
+        action: Capability,
+    ) -> bool {
+        for one in identities(principal) {
+            if self.can_mutate_session(&one, session, action).await {
+                return true;
+            }
+        }
+        false
     }
 
     /// See [`AuthorizationProvider::can_read_profile`].
@@ -370,7 +433,9 @@ impl AuthorizationService {
         principal: &Principal,
         profile: &ConnectionProfile,
     ) -> bool {
-        self.provider.can_read_profile(principal, profile).await
+        self.judge_of(principal)
+            .can_read_profile(principal, profile)
+            .await
     }
 
     /// See [`AuthorizationProvider::can_mutate_profile`].
@@ -379,15 +444,42 @@ impl AuthorizationService {
         principal: &Principal,
         profile: &ConnectionProfile,
     ) -> bool {
-        self.provider.can_mutate_profile(principal, profile).await
+        self.judge_of(principal)
+            .can_mutate_profile(principal, profile)
+            .await
     }
 
-    /// See [`AuthorizationProvider::resolve_browser_role`].
+    /// The role `principal`'s browser gets in `session`: the higher one of a
+    /// caller who signed in and holds a tunnel link besides.
     pub async fn resolve_browser_role(
         &self,
         principal: &Principal,
         session: &SessionDefinition,
     ) -> Role {
-        self.provider.resolve_browser_role(principal, session).await
+        let mut highest = Role::Viewer;
+        for one in identities(principal) {
+            let role = self.provider.resolve_browser_role(&one, session).await;
+            highest = highest.max(role);
+        }
+        highest
     }
+}
+
+/// Whoever signed in, without a tunnel link they hold.
+fn signed_in(principal: &Principal) -> Option<Cow<'_, Principal>> {
+    if principal.link.is_none() {
+        return Some(Cow::Borrowed(principal));
+    }
+    let own = || Principal {
+        link: None,
+        ..principal.clone()
+    };
+    (!principal.is_only_a_link()).then(|| Cow::Owned(own()))
+}
+
+/// Who the caller is, where a tunnel link counts: its holder, and whoever
+/// signed in.
+fn identities(principal: &Principal) -> impl Iterator<Item = Cow<'_, Principal>> {
+    let link = principal.link.as_deref().map(Cow::Borrowed);
+    link.into_iter().chain(signed_in(principal))
 }
