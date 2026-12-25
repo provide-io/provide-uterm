@@ -146,10 +146,14 @@ func (h *TermHub) SendApprovedBrowserInputAtGeneration(
 // maxEventKeys is how much of what was typed an event has, in characters.
 const maxEventKeys = 120
 
+// EventKeys is what an event has of what was typed: its beginning, without
+// secrets.
+func EventKeys(typed string) string { return screen.FirstChars(WithoutSecrets(typed), maxEventKeys) }
+
 // RecordBrowserInput has the session's events say that a dashboard typed data.
 func (h *TermHub) RecordBrowserInput(ctx context.Context, workerID, data string) {
 	_, _ = h.AppendEventData(ctx, workerID, "input_send",
-		map[string]any{"owner": "dashboard_ws", "keys": screen.FirstChars(data, maxEventKeys)})
+		map[string]any{"owner": "dashboard_ws", "keys": EventKeys(data)})
 }
 
 // takeHeldInput takes what a parked browser typed. When that is nothing, the
