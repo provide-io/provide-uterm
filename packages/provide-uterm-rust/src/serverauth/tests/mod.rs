@@ -28,6 +28,7 @@ mod devidp;
 mod egress;
 mod identity;
 mod jwt_keys;
+mod jwt_props;
 mod revocation;
 mod security;
 mod signing;
