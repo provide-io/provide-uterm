@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from types import SimpleNamespace
 
+from cf_js_values import JsNull
 from cf_tokens import JWKS_URL, signed
 from provide.uterm.cloudflare.config import CloudflareConfig
 from provide.uterm.cloudflare.entry import Default
@@ -36,8 +37,8 @@ class _FakeKV:
     def __init__(self) -> None:
         self._data: dict[str, str] = {}
 
-    async def get(self, key: str) -> str | None:
-        return self._data.get(key)
+    async def get(self, key: str) -> str | JsNull:
+        return self._data.get(key, JsNull())
 
     async def put(self, key: str, value: str) -> None:
         self._data[key] = value

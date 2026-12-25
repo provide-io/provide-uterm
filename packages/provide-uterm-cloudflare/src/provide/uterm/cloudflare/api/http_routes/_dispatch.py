@@ -62,13 +62,10 @@ async def route_http(runtime: RuntimeProtocol, request: object) -> object:
         guard = await _check_session_visibility(runtime, request)
         if guard is not None:
             return guard
-        # Installing/deleting webhooks is a mutation: read visibility alone must
-        # not allow attaching an outbound terminal-exfil sink on public sessions.
-        if match.route.capability in {"sessions.webhooks.create", "sessions.webhooks.delete"}:
-            from provide.uterm.cloudflare.api.http_routes._session import _can_mutate_session
-
-            if not await _can_mutate_session(runtime, request):
-                return json_response({"error": "forbidden"}, status=403)
+        # A webhook sends what the terminal shows elsewhere, and where to is
+        # nobody's business who only watches it.
+        if match.route.capability.startswith("sessions.webhooks.") and not await runtime.may_manage_session(request):
+            return json_response({"error": "forbidden"}, status=403)
         return await SESSION_CAPABILITIES[match.route.capability](
             runtime, request, path, url, match.route, match.params
         )

@@ -747,6 +747,61 @@
     },
     {
       "browser": {
+        "frames": [
+          {
+            "ts": 1700000000.5,
+            "type": "ping"
+          }
+        ]
+      },
+      "limits": {},
+      "name": "a time that is no number",
+      "raw": "\u0010\u000200000020:{\"type\":\"ping\",\"ts\":\"yesterday\"}"
+    },
+    {
+      "browser": {
+        "frames": [
+          {
+            "ts": 1700000000.5,
+            "type": "ping"
+          }
+        ]
+      },
+      "limits": {},
+      "name": "a time that is null",
+      "raw": "\u0010\u000200000019:{\"type\":\"ping\",\"ts\":null}"
+    },
+    {
+      "browser": {
+        "frames": [
+          {
+            "ts": 1700000000.5,
+            "type": "ping"
+          }
+        ]
+      },
+      "limits": {},
+      "name": "a time that never comes",
+      "raw": "\u0010\u00020000001a:{\"type\":\"ping\",\"ts\":\"inf\"}"
+    },
+    {
+      "browser": {
+        "frames": [
+          {
+            "hijacked": false,
+            "lease_expires_at": null,
+            "owner": null,
+            "ts": 12.25,
+            "type": "hijack_state"
+          }
+        ]
+      },
+      "limits": {},
+      "name": "hijack state that ends at no time",
+      "raw": "\u0010\u00020000003c:{\"type\":\"hijack_state\",\"lease_expires_at\":\"soon\",\"ts\":12.25}"
+    },
+    {
+      "browser": {
         "error": "missing frame type"
       },
       "limits": {},

@@ -94,7 +94,7 @@ async def test_same_generation_rebound_proxy_close_clears_worker_and_kv(
     async def record_kv(_env: object, _worker_id: str, **values: object) -> None:
         kv_updates.append(values)
 
-    monkeypatch.setattr("provide.uterm.cloudflare.do.session_runtime.lifecycle.update_kv_session", record_kv)
+    monkeypatch.setattr("provide.uterm.cloudflare.do.session_runtime.io.update_kv_session", record_kv)
     runtime.lifecycle_state = "running"
 
     await runtime.webSocketClose(original_proxy, 1000, "same edge socket closed")
@@ -124,7 +124,7 @@ async def test_stale_worker_close_does_not_publish_offline(monkeypatch: pytest.M
         kv_updates.append(values)
 
     runtime.broadcast_worker_frame = record_broadcast  # type: ignore[method-assign]
-    monkeypatch.setattr("provide.uterm.cloudflare.do.session_runtime.lifecycle.update_kv_session", record_kv)
+    monkeypatch.setattr("provide.uterm.cloudflare.do.session_runtime.io.update_kv_session", record_kv)
     runtime.lifecycle_state = "running"
 
     await runtime.webSocketClose(old_worker, 1000, "stale close")
@@ -150,20 +150,8 @@ def test_recording_availability_fails_closed_on_store_error() -> None:
     assert _recording_available(SimpleNamespace(store=store, worker_id="worker")) is False
 
 
-def test_attachment_restore_rejects_non_mapping_and_foreign_resume_token() -> None:
-    runtime = _runtime()
-    assert runtime._attachment_data(_AttachmentWs('uterm-v2:["not", "a", "mapping"]')) == {}
-
-    ws = _AttachmentWs("")
-    runtime._serialize_socket_attachment(
-        ws,
-        role="browser",
-        browser_role="admin",
-        socket_id="foreign-browser",
-        resume_token="foreign-token",
-    )
-    runtime._restore_browser_identity(ws)
-    assert "foreign-browser" not in runtime.browser_resume_tokens
+def test_attachment_that_is_no_mapping_says_nothing() -> None:
+    assert _runtime()._attachment_data(_AttachmentWs('uterm-v2:["not", "a", "mapping"]')) == {}
 
 
 def test_worker_restore_preserves_explicit_display_name() -> None:
@@ -177,7 +165,7 @@ def test_worker_restore_preserves_explicit_display_name() -> None:
         worker_generation="restored-generation",
     )
     runtime.worker_id = "default"
-    runtime.meta["display_name"] = "explicit"
+    runtime.meta |= {"display_name": "explicit", "visibility": "private"}
     runtime._restore_worker_id_from_socket(ws)
     assert runtime.worker_id == "fence-worker"
     assert runtime.meta["display_name"] == "explicit"
@@ -251,8 +239,8 @@ async def test_lifecycle_rejects_worker_activation_and_removes_unknown_sockets(
     async def reject(_ws: object) -> bool:
         return False
 
-    monkeypatch.setattr(runtime, "activate_worker_socket", reject)
-    await runtime.webSocketOpen(worker)
+    monkeypatch.setattr(runtime, "register_worker_socket", reject)
+    assert not await runtime.join(worker, "worker", "admin")
     assert runtime.lifecycle_state == "stopped"
 
     unknown = _AttachmentWs("")

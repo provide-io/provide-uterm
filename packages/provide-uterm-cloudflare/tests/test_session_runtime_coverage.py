@@ -18,6 +18,7 @@ import sys
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+from cf_session_doubles import Edge
 from cf_tokens import JWKS_URL
 from provide.uterm.cloudflare.do.session_runtime import SessionRuntime
 
@@ -45,7 +46,7 @@ def _make_ctx(worker_id: str = "test-worker") -> SimpleNamespace:
             sql=SimpleNamespace(exec=conn.execute),
             setAlarm=lambda ms: None,
         ),
-        id=SimpleNamespace(name=lambda: worker_id),
+        id=SimpleNamespace(name=worker_id),
         getWebSockets=list,
         acceptWebSocket=lambda ws: None,
     )
@@ -179,7 +180,7 @@ async def test_fetch_websocket_browser_upgrade() -> None:
     assert resp.web_socket is client
     # hello frame sent synchronously in fetch()
     assert server.send.called
-    hello = _decode_control(server.send.call_args[0][0])
+    hello = _decode_control(server.send.call_args_list[0][0][0])
     assert hello["type"] == "hello"
     assert hello["role"] == "admin"  # dev mode
 
@@ -199,7 +200,7 @@ async def test_public_browser_upgrade_resume_disabled_advertises_no_token() -> N
         )
 
     assert resp.status == 101
-    hello = _decode_control(server.send.call_args[0][0])
+    hello = _decode_control(server.send.call_args_list[0][0][0])
     assert hello["resume_supported"] is False
     assert "resume_token" not in hello
     assert rt.browser_resume_tokens == {}
@@ -213,7 +214,7 @@ async def test_fetch_websocket_worker_upgrade() -> None:
 
     with (
         patch.dict(sys.modules, {"js": js_mock}),
-        patch("provide.uterm.cloudflare.do.session_runtime.fetch.update_kv_session", mock_kv),
+        patch("provide.uterm.cloudflare.do.session_runtime.io.update_kv_session", mock_kv),
     ):
         resp = await rt.fetch(
             _MockRequest(
@@ -265,24 +266,11 @@ async def test_fetch_websocket_serialize_attachment_raises_uses_fallback() -> No
     assert server._ut_browser_role == "admin"  # dev mode → admin
 
 
-async def test_fetch_websocket_worker_kv_raises_still_returns_101() -> None:
-    """KV registration failure in worker path is swallowed — 101 still returned."""
-    rt = _make_runtime()
-    js_mock, client, server = _ws_pair_mock()
-    mock_kv = AsyncMock(side_effect=RuntimeError("KV unavailable"))
-
-    with (
-        patch.dict(sys.modules, {"js": js_mock}),
-        patch("provide.uterm.cloudflare.do.session_runtime.fetch.update_kv_session", mock_kv),
-    ):
-        resp = await rt.fetch(
-            _MockRequest(
-                url="https://x/ws/worker/test-worker/term",
-                headers={"Upgrade": "websocket"},
-            )
-        )
-
-    assert resp.status == 101
+async def test_a_worker_is_let_in_when_the_registry_is_out_of_reach() -> None:
+    edge = Edge()
+    edge.registry.fails = True
+    await edge.worker()
+    assert edge.registry.data == {}
 
 
 async def test_fetch_websocket_browser_hello_send_raises_still_returns_101() -> None:

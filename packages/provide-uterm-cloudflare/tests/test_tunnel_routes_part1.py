@@ -13,6 +13,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from cf_js_values import JsNull
 from provide.uterm.cloudflare.api.tunnel_routes import (
     decode_tunnel_frame,
     encode_tunnel_control,
@@ -292,7 +293,7 @@ class TestTunnelRevokeTokens:
         from provide.uterm.cloudflare.api._tunnel_api import handle_tunnel_revoke_tokens
 
         kv = MagicMock()
-        kv.get = AsyncMock(return_value=None)
+        kv.get = AsyncMock(return_value=JsNull())
         env = MagicMock()
         env.SESSION_REGISTRY = kv
         request = MagicMock()
@@ -369,7 +370,7 @@ class TestTunnelRotateTokens:
         from provide.uterm.cloudflare.api._tunnel_api import handle_tunnel_rotate_tokens
 
         kv = MagicMock()
-        kv.get = AsyncMock(return_value=None)
+        kv.get = AsyncMock(return_value=JsNull())
         env = MagicMock()
         env.SESSION_REGISTRY = kv
         request = MagicMock()

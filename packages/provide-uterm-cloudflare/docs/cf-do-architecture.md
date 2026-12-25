@@ -38,11 +38,9 @@ sequenceDiagram
     DO->>DO: _resolve_principal() [JWT check]
     DO->>DO: WebSocketPair.new()
     DO->>DO: serializeAttachment("browser:admin:worker-id")
-    DO->>B: server.send(hello + resume_token)  [before 101]
+    DO->>B: server.send(hello + hijack_state + snapshot)  [before 101]
     DO->>DW: Response(101, web_socket=client)
     DW->>B: 101 Switching Protocols
-    Note over DO,B: webSocketOpen() fires (may be skipped after hibernation)
-    DO->>B: send(hello + hijack_state + snapshot)  [belt-and-suspenders]
 ```
 
 ---
@@ -67,8 +65,7 @@ sequenceDiagram
 ```mermaid
 stateDiagram-v2
     [*] --> fetch: HTTP/WS request
-    fetch --> webSocketOpen: 101 returned (may be skipped post-hibernation)
-    webSocketOpen --> webSocketMessage: socket active
+    fetch --> webSocketMessage: 101 returned, socket active
     webSocketMessage --> webSocketMessage: more frames
     webSocketMessage --> webSocketClose: client closes
     webSocketMessage --> webSocketError: transport error
@@ -79,9 +76,9 @@ stateDiagram-v2
     alarm --> [*]: no active lease or worker
 
     note right of fetch
+        join(): serializeAttachment,
+        greet the socket, tell the others,
         KV write (worker connect)
-        browser hello + resume token
-        serializeAttachment
     end note
     note right of alarm
         auto-release expired lease
@@ -89,7 +86,8 @@ stateDiagram-v2
     end note
 ```
 
-CF Hibernation API splits the WS lifecycle across five entry points. Understanding
+The CF Hibernation API splits the WS lifecycle across four entry points, and
+waking up is a fifth. Understanding
 why logic lives where it does requires knowing when each fires.
 
 ### `fetch(request)` — every HTTP/WS request
@@ -97,45 +95,31 @@ why logic lives where it does requires knowing when each fires.
 Called on every inbound request, including WS upgrades. It is the only handler
 that runs synchronously before the 101 response is returned to the client.
 
-**Why certain logic lives here instead of `webSocketOpen()`:**
+**All that a socket's arrival means happens here.** workerd has no event for a
+socket that opened: whatever waits for one never runs. `fetch()` accepts the
+socket and calls `join()` (`do/session_runtime/lifecycle.py`), which
 
-CF can hibernate a DO between any two handler invocations. Async operations
-scheduled in `webSocketOpen()` (e.g. `await kv.put(...)`) may be dropped if
-the DO hibernates before those coroutines finish. `fetch()` runs within a
-single request/response cycle that cannot be interrupted by hibernation.
+- writes on the socket what it is (`serializeAttachment`),
+- tells a **browser** where things stand: hello with a resume token, who else is
+  there, who holds the hijack, and the last screen,
+- shows a **raw** socket the last screen as plain text,
+- installs a **worker** as the current generation, tells all others, and writes
+  the KV entry.
 
-Consequently:
-- **KV worker registration** is written in `fetch()` (not `webSocketOpen()`)
-  for worker connections.
-- **Browser hello** is sent in `fetch()` via `server.send()` (synchronous,
-  before the 101 is returned) rather than in `webSocketOpen()`.
+A worker that arrives at a hijacked session is told to pause first. If that
+fails it is not taken in, and the upgrade is answered with 409.
 
-```python
-# In fetch():
-client, server = WebSocketPair.new().object_values()
-ctx.acceptWebSocket(server)
-server.serializeAttachment("browser:admin:my-worker-id")
-server.send(json.dumps({"type": "hello", ...}))          # sent before 101
-return Response(None, status=101, web_socket=client)
-```
+### Waking up — the constructor
 
-### `webSocketOpen(ws)` — fires after 101, may not run after hibernation
+An idle object is evicted after some ten seconds, and its sockets stay open. The
+next event starts a new runtime, whose constructor reads the state from SQLite
+and then calls `recall_sockets()`: every socket of `ctx.getWebSockets()` goes
+back to its place by its attachment. A worker counts only if its generation is
+the stored one, and a browser holds the hijack again only if the stored lease
+agrees with its attachment.
 
-Used as a secondary registration path. After hibernation, this handler
-may fire for connections that were already live before the DO slept.
-`_register_socket()` is idempotent (dict assignment), so double-calling
-is safe.
-
-For **raw** sockets, `webSocketOpen()` is the only place the last snapshot
-is replayed to the new connection (raw sockets don't go through `fetch()`
-hello logic).
-
-For **browser** sockets, `webSocketOpen()` sends a second hello + hijack
-state + snapshot. This is a belt-and-suspenders path: if `fetch()` failed
-to send the hello (e.g. socket closed before `serializeAttachment`), the
-client still gets one from `webSocketOpen()`. If `fetch()` already sent it,
-the client receives two hellos — the second is harmless (browser ignores
-duplicate state).
+A lease that ran out during the sleep is restored as well. Nobody holds it, but
+the worker still waits, and the alarm that is due then tells it to go on.
 
 ### `webSocketMessage(ws, message)` — every inbound WS frame
 
@@ -166,14 +150,14 @@ broadcasts `worker_disconnected` if applicable.
 
 ### `alarm()` — scheduled wakeup
 
-Used for two purposes:
+Used for two purposes. There is one alarm per object, so it is set for whichever
+comes first:
 1. **Lease expiry**: if the hijack lease `expires_at ≤ now`, auto-release it,
    clear SQLite, push `resume` control to the worker, broadcast hijack state.
-2. **KV heartbeat**: if the worker is connected, refresh the KV entry and
-   reschedule the alarm at `now + KV_REFRESH_S` (60s). KV entries have no
-   `expirationTtl` set (CF Python/Pyodide cannot pass JS kwargs), so the
-   alarm heartbeat is what keeps them alive. On worker disconnect, `kv.delete()`
-   removes the entry immediately.
+2. **KV refresh**: if the worker is connected, bring the KV entry up to date and
+   reschedule the alarm at `now + KV_REFRESH_S` (60s). An entry that is up to date
+   is not written again. A worker's arrival alone sets no alarm, because the
+   object would then be woken every minute for nothing.
 
 ---
 
@@ -205,11 +189,10 @@ test environments).
 
 **Why `worker_id` is in the attachment:**
 
-After hibernation, `self.worker_id` is restored from `ctx.id.name()` — but
-that call returns `"default"` in the CF Python runtime for hex-ID-addressed DOs
-(a known Pyodide bug). `_socket_worker_id()` extracts the real `worker_id` from
-the attachment instead, so `webSocketClose()` / `webSocketError()` can write the
-correct KV key on disconnect.
+The object is named after its session, and `ctx.id.name` says so. A runtime of an
+older date does not tell an alarm the name. Then the id is read from the
+`runtime_activations` table, and `webSocketClose()` / `webSocketError()` can also
+take it from the attachment.
 
 ---
 
@@ -304,15 +287,26 @@ the same store class run in both the Pyodide runtime and unit tests without mock
 `SESSION_REGISTRY` is a Cloudflare KV namespace. Each DO writes its session
 status under `session:{worker_id}`.
 
-- **Write path:** `update_kv_session()`, called from `fetch()` (worker connect)
-  and `webSocketOpen()` (secondary) and `alarm()` (heartbeat).
-- **Delete path:** `update_kv_session(connected=False)` on worker disconnect.
+- **Write path:** `update_kv_session()`, called from `join()` (worker connect)
+  and `alarm()` (refresh).
+- **Disconnect:** `update_kv_session(connected=False)` marks the entry as stopped
+  and keeps it, for the digests of a tunnel's tokens are in it and its agent comes
+  back with one. Only an entry that is there for nothing but a worker's connection,
+  with no description and no tokens, goes with it.
+- **Tokens:** the tunnel API writes the digests into the same entry, and KV may
+  show it for up to a minute as it was before. So the Default Worker first tells
+  the object (`/_internal/tunnel-invite/{id}/credentials`) that they change now.
+  The object forgets the old ones at once, and neither believes nor writes back an
+  entry whose `credentials_at` is older.
+- **Delete path:** `DELETE /api/sessions/{id}`: the object closes every socket and
+  keeps a tombstone, and the Default Worker then deletes the entry. An entry that
+  is gone ends the tunnel's tokens as well.
 - **Read path:** `list_kv_sessions()` in the Default Worker's `GET /api/sessions`
   handler (fleet scope). KV is eventually consistent; entries may lag up to ~60s
   globally.
 - **No TTL on entries:** CF Python (Pyodide) cannot pass kwargs to `kv.put()` to
-  set `expirationTtl`. Entries are removed explicitly on disconnect. The alarm
-  heartbeat (every 60s) re-writes the entry while the worker is connected.
+  set `expirationTtl`. Entries are removed with their session. The alarm
+  corrects the entry if it is no longer true.
 
 ---
 

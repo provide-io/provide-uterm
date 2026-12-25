@@ -44,7 +44,7 @@ def _make_ctx(worker_id: str = "test-worker"):
             sql=SimpleNamespace(exec=conn.execute),
             setAlarm=lambda ms: None,
         ),
-        id=SimpleNamespace(name=lambda: worker_id),
+        id=SimpleNamespace(name=worker_id),
         getWebSockets=list,  # returns [] — falls back to in-memory dict
     )
 
@@ -95,41 +95,41 @@ def _sent_types(ws: _MockWs) -> list[str]:
 
 
 async def test_hello_includes_presence_flag_when_enabled() -> None:
-    """webSocketOpen sends presence_enabled=True when meta has presence=True."""
+    """join sends presence_enabled=True when meta has presence=True."""
     rt = _make_runtime()
     rt.meta["presence"] = True
     ws = _browser_ws()
-    await rt.webSocketOpen(ws)
+    await rt.join(ws, "browser", "admin")
     hellos = [_decode_sent(m) for m in ws.sent if _decode_sent(m).get("type") == "hello"]
     assert hellos, "hello frame not found"
     assert hellos[0].get("presence_enabled") is True
 
 
 async def test_hello_includes_presence_flag_when_disabled() -> None:
-    """webSocketOpen sends presence_enabled=False when meta has no presence key."""
+    """join sends presence_enabled=False when meta has no presence key."""
     rt = _make_runtime()
     ws = _browser_ws()
-    await rt.webSocketOpen(ws)
+    await rt.join(ws, "browser", "admin")
     hellos = [_decode_sent(m) for m in ws.sent if _decode_sent(m).get("type") == "hello"]
     assert hellos, "hello frame not found"
     assert hellos[0].get("presence_enabled") is False
 
 
 async def test_hello_includes_presence_sync_when_enabled() -> None:
-    """webSocketOpen sends presence_sync after hello when presence is enabled."""
+    """join sends presence_sync after hello when presence is enabled."""
     rt = _make_runtime()
     rt.meta["presence"] = True
     ws = _browser_ws()
-    await rt.webSocketOpen(ws)
+    await rt.join(ws, "browser", "admin")
     types = _sent_types(ws)
     assert "presence_sync" in types
 
 
 async def test_hello_no_presence_sync_when_disabled() -> None:
-    """webSocketOpen does NOT send presence_sync when presence is disabled."""
+    """join does NOT send presence_sync when presence is disabled."""
     rt = _make_runtime()
     ws = _browser_ws()
-    await rt.webSocketOpen(ws)
+    await rt.join(ws, "browser", "admin")
     types = _sent_types(ws)
     assert "presence_sync" not in types
 
@@ -148,8 +148,8 @@ async def test_presence_update_relayed_to_other_browsers() -> None:
     ws_b = _browser_ws()
 
     # Register both sockets
-    await rt.webSocketOpen(ws_a)
-    await rt.webSocketOpen(ws_b)
+    await rt.join(ws_a, "browser", "admin")
+    await rt.join(ws_b, "browser", "admin")
 
     # Clear sent frames from connect
     ws_a.sent.clear()
@@ -172,8 +172,8 @@ async def test_queued_input_relayed_to_other_browsers() -> None:
 
     ws_a = _browser_ws()
     ws_b = _browser_ws()
-    await rt.webSocketOpen(ws_a)
-    await rt.webSocketOpen(ws_b)
+    await rt.join(ws_a, "browser", "admin")
+    await rt.join(ws_b, "browser", "admin")
     ws_a.sent.clear()
     ws_b.sent.clear()
 
@@ -196,8 +196,8 @@ async def test_presence_leave_broadcast_on_browser_close() -> None:
 
     ws_a = _browser_ws()
     ws_b = _browser_ws()
-    await rt.webSocketOpen(ws_a)
-    await rt.webSocketOpen(ws_b)
+    await rt.join(ws_a, "browser", "admin")
+    await rt.join(ws_b, "browser", "admin")
     ws_a.sent.clear()
     ws_b.sent.clear()
 
@@ -215,7 +215,7 @@ async def test_no_presence_leave_for_worker_close() -> None:
     rt.meta["presence"] = True
 
     ws_b = _browser_ws()
-    await rt.webSocketOpen(ws_b)
+    await rt.join(ws_b, "browser", "admin")
     ws_b.sent.clear()
 
     ws_worker = _MockWs(attachment="worker:admin:test-worker")
@@ -240,8 +240,8 @@ async def test_presence_update_dropped_when_disabled() -> None:
 
     ws_a = _browser_ws()
     ws_b = _browser_ws()
-    await rt.webSocketOpen(ws_a)
-    await rt.webSocketOpen(ws_b)
+    await rt.join(ws_a, "browser", "admin")
+    await rt.join(ws_b, "browser", "admin")
     ws_a.sent.clear()
     ws_b.sent.clear()
 
@@ -258,8 +258,8 @@ async def test_presence_leave_not_sent_when_disabled() -> None:
 
     ws_a = _browser_ws()
     ws_b = _browser_ws()
-    await rt.webSocketOpen(ws_a)
-    await rt.webSocketOpen(ws_b)
+    await rt.join(ws_a, "browser", "admin")
+    await rt.join(ws_b, "browser", "admin")
     ws_a.sent.clear()
     ws_b.sent.clear()
 
@@ -274,8 +274,8 @@ async def test_control_request_dropped_when_disabled() -> None:
 
     ws_a = _browser_ws()
     ws_b = _browser_ws()
-    await rt.webSocketOpen(ws_a)
-    await rt.webSocketOpen(ws_b)
+    await rt.join(ws_a, "browser", "admin")
+    await rt.join(ws_b, "browser", "admin")
     ws_a.sent.clear()
     ws_b.sent.clear()
 
@@ -297,9 +297,9 @@ async def test_presence_sync_includes_already_connected_peers() -> None:
 
     ws_a = _browser_ws()
     ws_b = _browser_ws()
-    await rt.webSocketOpen(ws_a)
+    await rt.join(ws_a, "browser", "admin")
     ws_b.sent.clear()
-    await rt.webSocketOpen(ws_b)
+    await rt.join(ws_b, "browser", "admin")
 
     syncs = [_decode_sent(m) for m in ws_b.sent if _decode_sent(m).get("type") == "presence_sync"]
     assert syncs, "ws_b did not receive presence_sync"
@@ -313,7 +313,7 @@ async def test_presence_sync_config_fields() -> None:
     rt.meta["presence"] = True
 
     ws = _browser_ws()
-    await rt.webSocketOpen(ws)
+    await rt.join(ws, "browser", "admin")
 
     syncs = [_decode_sent(m) for m in ws.sent if _decode_sent(m).get("type") == "presence_sync"]
     assert syncs

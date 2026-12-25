@@ -108,13 +108,8 @@ async def test_dispatch_webhook_register_route() -> None:
 
 
 @pytest.mark.asyncio
-async def test_dispatch_webhook_list_route_get_skips_mutate_guard() -> None:
-    """Webhook GET (non-state-changing) skips the mutate guard and lists.
-
-    Covers the FALSE branch of ``if changes_state(method)`` in
-    ``_dispatch.route_http`` (129->134): a GET must fall straight through to
-    ``route_webhooks`` without the ``_can_mutate_session`` check.
-    """
+async def test_dispatch_webhook_list_route() -> None:
+    """Whoever manages the session gets the list of its webhooks."""
     store = _make_store()
     store.save_webhook("wh1", "w1", "https://example.com/hook")
     runtime = _FullRuntime(store)

@@ -72,9 +72,8 @@ class TestResumeTokenCRUD:
         store.revoke_resume_token("nonexistent")  # should not raise
 
     def test_cleanup_expired(self, store: SqliteStateStore) -> None:
-        store.create_resume_token("tok1", "w1", "admin", 0.001)
         store.create_resume_token("tok2", "w2", "viewer", 60)
-        time.sleep(0.02)
+        store.create_resume_token("tok1", "w1", "admin", -1)
         store.cleanup_expired_tokens()
         assert store.get_resume_token("tok1") is None
         assert store.get_resume_token("tok2") is not None
@@ -133,6 +132,8 @@ class _MockRuntime(_WsHelperMixin):
         self.browser_hijack_owner: dict[str, str] = {}
         self.browser_resume_tokens: dict[str, str] = {}
         self.worker_ws = None
+        self._ushell = None
+        self.meta: dict = {}
         self._sent: list[dict] = []
         self.config = SimpleNamespace(
             limits=SimpleNamespace(max_ws_message_bytes=1_048_576, max_input_chars=10_000),

@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from provide.uterm.cloudflare.do.persistence import clear_lease as _clear_lease
     from provide.uterm.cloudflare.do.persistence import persist_lease as _persist_lease
     from provide.uterm.cloudflare.do.persistence import schedule_alarm
-    from provide.uterm.cloudflare.state.registry import KV_REFRESH_S, update_kv_session
+    from provide.uterm.cloudflare.state.registry import KV_REFRESH_S, is_described, update_kv_session
     from provide.uterm.cloudflare.state.store import LeaseRecord
 else:
     try:
@@ -42,7 +42,7 @@ else:
         from provide.uterm.cloudflare.do.persistence import clear_lease as _clear_lease
         from provide.uterm.cloudflare.do.persistence import persist_lease as _persist_lease
         from provide.uterm.cloudflare.do.persistence import schedule_alarm
-        from provide.uterm.cloudflare.state.registry import KV_REFRESH_S, update_kv_session
+        from provide.uterm.cloudflare.state.registry import KV_REFRESH_S, is_described, update_kv_session
         from provide.uterm.cloudflare.state.store import LeaseRecord
     except Exception:  # pragma: no cover
         from bridge.hijack import HijackSession
@@ -51,7 +51,7 @@ else:
         from do.persistence import clear_lease as _clear_lease
         from do.persistence import persist_lease as _persist_lease
         from do.persistence import schedule_alarm
-        from state.registry import KV_REFRESH_S, update_kv_session
+        from state.registry import KV_REFRESH_S, is_described, update_kv_session
         from state.store import LeaseRecord
 
 from .flow_control import PAUSE as _FLOW_PAUSE
@@ -67,6 +67,8 @@ tracer = get_tracer(__name__)
 
 _MAX_REQUEST_BODY = 65_536  # 64 KB — guard against memory exhaustion in DO sandbox
 _WORKER_SEND_TIMEOUT_S = 5.0
+# ``readyState`` of a socket that is open.
+_OPEN = 1
 
 # Cap on concurrent in-flight webhook-delivery tasks. Delivery is offloaded off
 # the broadcast critical path (so a slow webhook can't stall the DO frame loop);
@@ -127,6 +129,7 @@ class _SessionRuntimeIoMixin:
         browser_hijack_owner: Any
         browser_resume_tokens: dict[str, str]
         worker_ws: Any
+        _credentials_at: float
         _ushell: Any
         _ushell_started: bool
         raw_sockets: Any
@@ -270,6 +273,10 @@ class _SessionRuntimeIoMixin:
         if saved_meta is not None:
             self.meta = saved_meta
             self._meta_stored = True
+        elif not is_described(self.meta):
+            self.meta["display_name"] = self.worker_id
+        invites = self.store.load_tunnel_invite_state(self.worker_id) or {}
+        self._credentials_at = float(invites.get("_credentials_at") or 0.0)
         row = self.store.load_session(self.worker_id)
         if row is None:
             return
@@ -278,19 +285,17 @@ class _SessionRuntimeIoMixin:
         # Python None.  Treat only real numeric timestamps as tombstones.
         if isinstance(deleted_at, (float, int)):
             self._deleted_at = float(deleted_at)
+            # An earlier version left the session's data where it was.
+            self.store.erase(self.worker_id, self._deleted_at)
             self.lifecycle_state = "deleted"
             return
         hijack_id = row.get("hijack_id")
         owner = row.get("owner")
         lease_expires_at = row.get("lease_expires_at")
-        # The persisted value is wall-clock (see persist_lease); compare against
-        # wall time, then convert back to monotonic for the in-memory session.
-        if (
-            isinstance(hijack_id, str)
-            and isinstance(owner, str)
-            and isinstance(lease_expires_at, (float, int))
-            and float(lease_expires_at) > time.time()
-        ):
+        # The persisted value is wall-clock (see persist_lease), and monotonic in memory.
+        if isinstance(hijack_id, str) and isinstance(owner, str) and isinstance(lease_expires_at, (float, int)):
+            # Also one that ran out while the object slept: the worker still
+            # waits for somebody to let it go on. Nobody holds such a lease.
             self.hijack._session = HijackSession(
                 hijack_id=hijack_id,
                 owner=owner,
@@ -341,10 +346,47 @@ class _SessionRuntimeIoMixin:
         return value
 
     def persist_lease(self, session: HijackSession | None) -> None:
-        _persist_lease(self.store, self.ctx, self.worker_id, session, LeaseRecord)
+        _persist_lease(self.store, self.worker_id, session, LeaseRecord)
+        if session is not None:
+            schedule_alarm(self.ctx, cast("float", _mono_to_wall(session.lease_expires_at)))
 
     def clear_lease(self) -> None:
         _clear_lease(self.store, self.worker_id)
+
+    async def end_expired_lease(self) -> bool:
+        """End a lease that has run out, and let the worker go on. The guard is held.
+
+        Whoever looks at the lease sees none then, but the worker waits until it
+        is told. Whether there was one is the answer.
+        """
+        lease = self.hijack._session
+        if lease is None or lease.lease_expires_at > time.monotonic():
+            return False
+        logger.info("releasing expired lease worker_id=%s owner=%s", self.worker_id, _owner_name(lease.owner))
+        self.hijack.release(lease.hijack_id)
+        self.clear_lease()
+        with contextlib.suppress(Exception):
+            await self.push_worker_control("resume", owner="lease_expired", lease_s=0)
+        return True
+
+    async def report_to_registry(self, *, connected: bool | None) -> bool:
+        """Write to the registry where the session stands. @returns whether that is done.
+
+        If not, the alarm does it: the one that is set for a lease, or another.
+        """
+        done = await update_kv_session(
+            self.env,
+            self.worker_id,
+            connected=connected,
+            hijacked=self.hijack.session is not None,
+            input_mode=self.input_mode,
+            recording_available=self.store.current_event_seq(self.worker_id) > 0,
+            meta=self.meta,
+            credentials_at=self._credentials_at,
+        )
+        if not done and self.hijack.session is None:
+            schedule_alarm(self.ctx, time.time() + KV_REFRESH_S)
+        return done
 
     # ------------------------------------------------------------------
     # Hijack state broadcast
@@ -442,7 +484,8 @@ class _SessionRuntimeIoMixin:
         After CF hibernation, in-memory dicts are reset, so ``ctx.getWebSockets()``
         is the source of truth. In local pywrangler dev it returns ``[]`` (no
         hibernation state) or is unavailable — fall back to the in-memory
-        ``browser_sockets`` dict in that case.
+        ``browser_sockets`` dict in that case. Sockets that are closing stay
+        listed for a while, and nothing can be sent on them any more.
         """
         try:
             all_ws = list(self.ctx.getWebSockets())
@@ -450,7 +493,7 @@ class _SessionRuntimeIoMixin:
             all_ws = []
         if not all_ws:
             all_ws = list(self.browser_sockets.values())
-        return all_ws
+        return [ws for ws in all_ws if getattr(ws, "readyState", _OPEN) == _OPEN]
 
     async def broadcast_to_browsers(self, payload: dict[str, Any]) -> None:
         all_ws = self._all_live_sockets()
@@ -603,51 +646,15 @@ class _SessionRuntimeIoMixin:
     async def alarm(self) -> None:
         if self._deleted_at is not None:
             return
-        mono_now = time.monotonic()
-        wall_now = time.time()
-        expired = False
         async with self.input_delivery_guard():
-            session = self.hijack._session
-            # pragma: no branch — the false arm leaves the `async with` block, and
-            # coverage.py records that __aexit__ arc as partial only on 3.11; the
-            # identical test selection reports it covered on 3.12/3.13/3.14. Both
-            # arms are exercised (test_alarm_noop_when_no_session and
-            # test_alarm_reschedules_when_lease_still_valid drive it false). Same
-            # quirk already pragma'd in the server's router_broadcast.py.
-            if session is not None and session.lease_expires_at <= mono_now:  # pragma: no branch
-                logger.info("alarm: auto-releasing expired lease owner=%s", _owner_name(session.owner))
-                self.hijack.release(session.hijack_id)
-                self.clear_lease()
-                with contextlib.suppress(Exception):
-                    await self.push_worker_control("resume", owner="lease_expired", lease_s=0)
-                expired = True
+            expired = await self.end_expired_lease()
         if expired:
             await self.broadcast_hijack_state()
-        if self.worker_ws is not None or (self._ushell is not None and self._ushell_started):
-            await update_kv_session(
-                self.env,
-                self.worker_id,
-                connected=True,
-                hijacked=self.hijack.session is not None,
-                input_mode=self.input_mode,
-                meta=self.meta,
-            )
-            schedule_alarm(self.ctx, wall_now + KV_REFRESH_S)
-        elif self._ushell is not None:
-            await update_kv_session(
-                self.env,
-                self.worker_id,
-                connected=False,
-                hijacked=self.hijack.session is not None,
-                input_mode=self.input_mode,
-                recording_available=self.store.current_event_seq(self.worker_id) > 0,
-                meta=self.meta,
-                remove_offline=False,
-            )
-        elif self.hijack.session is not None:
-            # ``self.hijack.session.lease_expires_at`` is a non-None float
-            # (the surrounding branch already gated on ``session is not
-            # None``), so ``_mono_to_wall`` cannot return None here.
-            lease_wall = _mono_to_wall(self.hijack.session.lease_expires_at)
-            assert lease_wall is not None
-            schedule_alarm(self.ctx, lease_wall)
+        # There is one alarm for everything, and it is set for what comes first.
+        lease = self.hijack.session
+        due = [] if lease is None else [cast("float", _mono_to_wall(lease.lease_expires_at))]
+        connected = self.worker_ws is not None or self._ushell_started
+        if not await self.report_to_registry(connected=connected) or connected:
+            due.append(time.time() + KV_REFRESH_S)
+        if due:
+            schedule_alarm(self.ctx, min(due))
