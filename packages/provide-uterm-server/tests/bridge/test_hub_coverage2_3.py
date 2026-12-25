@@ -20,7 +20,7 @@ from provide.uterm.server.bridge.models import HijackSession, WorkerTermState
 
 
 def _make_app(**hub_kwargs: Any) -> tuple[TermHub, FastAPI, TestClient]:
-    hub = TermHub(**hub_kwargs)
+    hub = TermHub(**hub_kwargs, allow_workers_without_token=True)
     app = FastAPI()
     app.include_router(hub.create_router())
     client = TestClient(app, raise_server_exceptions=True)

@@ -30,7 +30,10 @@ What the verifier has to catch, and what this records:
 * **A log checked at startup.** ``startup`` is a log (``lines``; null when there
   is no file) against the ``head`` remembered from the last run, and the reason
   for the alarm it raises, if any. A head of sequence 0 is what a server that
-  wrote no record leaves behind, and says nothing.
+  wrote no record leaves behind, and says nothing. The head is persisted after
+  its record is written, so after a crash the log goes on past it: that is no
+  alarm, and is ``ahead``, the number of records it does not vouch for. The log
+  has to go through the head, whole and unaltered, in any case.
 
 The hash is over a canonical serialisation with the keys sorted and no
 whitespace, so two runtimes hashing the same record agree byte for byte.
@@ -55,6 +58,7 @@ from typing import Any
 from unittest import mock
 
 from provide.uterm.server import audit_chain
+from provide.uterm.server.app import factory_components
 from provide.uterm.server.app.factory_components import resume_audit_chain
 from provide.uterm.server.audit import configure_audit_chain
 
@@ -238,8 +242,11 @@ def _verify_text(text: str) -> dict[str, Any]:
         return _result(audit_chain.verify_audit_log(path))
 
 
-async def _startup_case(name: str, count: int | None, head: tuple[int, str] | None) -> dict[str, Any]:
-    text = None if count is None else "".join(json.dumps(r, separators=(",", ":")) + "\n" for r in _chain(count))
+async def _startup_case(
+    name: str, log: int | list[dict[str, Any]] | None, head: tuple[int, str] | None
+) -> dict[str, Any]:
+    records = _chain(log) if isinstance(log, int) else log
+    text = None if records is None else "".join(json.dumps(r, separators=(",", ":")) + "\n" for r in records)
     alarms: list[str] = []
 
     def alarm(_action: str, *, detail: dict[str, Any]) -> None:
@@ -252,7 +259,8 @@ async def _startup_case(name: str, count: int | None, head: tuple[int, str] | No
         config: Any = SimpleNamespace(audit=SimpleNamespace(chain_file=path))
         engine: Any = mock.Mock(get_audit_head=mock.AsyncMock(return_value=head), set_audit_head=mock.AsyncMock())
         try:
-            resumed = await resume_audit_chain(config, engine, audit_event=alarm)
+            with mock.patch.object(factory_components, "logger") as logger:
+                resumed = await resume_audit_chain(config, engine, audit_event=alarm)
         finally:
             configure_audit_chain(None)
     return {
@@ -260,13 +268,20 @@ async def _startup_case(name: str, count: int | None, head: tuple[int, str] | No
         "lines": text,
         "head": None if head is None else list(head),
         "alarm": alarms[0] if alarms else None,
+        "ahead": sum(call.args[2] - call.args[1] for call in logger.warning.call_args_list),
         "resumed_seq": resumed.seq,
     }
 
 
 def main() -> None:
     good = _chain(3)
-    head = (good[-1]["seq"], good[-1]["record_hash"])
+    heads = [(record["seq"], record["record_hash"]) for record in good]
+    head = heads[-1]
+
+    def altered(index: int) -> list[dict[str, Any]]:
+        records = _chain(3)
+        records[index]["principal"] = "mallory"
+        return records
 
     corpus = {
         "genesis": audit_chain.GENESIS_HASH,
@@ -343,6 +358,13 @@ def main() -> None:
                 ("a restart with an empty log", 0, (0, audit_chain.GENESIS_HASH)),
                 ("records written after a head without any", 3, (0, audit_chain.GENESIS_HASH)),
                 ("a restart with every record", 3, head),
+                ("a crash before the last record's head was kept", 3, heads[1]),
+                ("a crash long after a head was kept", 3, heads[0]),
+                ("another log, longer than the head", 3, (1, "f" * 64)),
+                ("the head of another record", 3, (2, heads[0][1])),
+                ("a record altered after the head", altered(2), heads[0]),
+                ("a record altered before the head", altered(0), heads[1]),
+                ("a record removed after the head", [good[0], good[2]], heads[0]),
                 ("the end cut off", 2, head),
                 ("the log emptied", 0, head),
                 ("the log deleted", None, head),

@@ -72,7 +72,7 @@ def inspect_server():
             yield srv.base_url, srv.jwt
         return
 
-    hub = TermHub(resolve_browser_role=lambda _ws, _wid: "admin")
+    hub = TermHub(resolve_browser_role=lambda _ws, _wid: "admin", allow_workers_without_token=True)
     app = FastAPI()
     app.include_router(
         hub.create_router(extra_route_registrars=[register_tunnel_routes]),

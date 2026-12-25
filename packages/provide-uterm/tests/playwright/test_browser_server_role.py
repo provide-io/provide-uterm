@@ -55,6 +55,7 @@ def admin_resolved_server() -> Generator[tuple[str, TermHub, asyncio.AbstractEve
     hub = TermHub(
         resolve_browser_role=lambda _ws, _worker_id: "admin",
         browser_control_rate_limit_per_sec=1000,
+        allow_workers_without_token=True,
     )
     app = FastAPI()
     app.include_router(hub.create_router())

@@ -52,7 +52,7 @@ class TestTokenBucket:
 def _make_app(**hub_kwargs) -> tuple[FastAPI, TermHub]:
     if "resolve_browser_role" not in hub_kwargs:
         hub_kwargs["resolve_browser_role"] = lambda _ws, _worker_id: "operator"
-    hub = TermHub(**hub_kwargs)
+    hub = TermHub(**hub_kwargs, allow_workers_without_token=True)
     app = FastAPI()
     app.include_router(hub.create_router())
     return app, hub
@@ -245,27 +245,29 @@ class TestCustomLimits:
             max_input_chars=500,
             browser_rate_limit_per_sec=10,
             resolve_browser_role=lambda _ws, _worker_id: "operator",
+            allow_workers_without_token=True,
         )
         assert hub.max_ws_message_bytes == 2048
         assert hub.max_input_chars == 500
         assert hub.browser_rate_limit_per_sec == 10.0
 
     def test_min_ws_message_bytes_clamped(self) -> None:
-        hub = TermHub(max_ws_message_bytes=10)
+        hub = TermHub(max_ws_message_bytes=10, allow_workers_without_token=True)
         assert hub.max_ws_message_bytes == 1024  # minimum is 1024
 
     def test_min_input_chars_clamped(self) -> None:
-        hub = TermHub(max_input_chars=10)
+        hub = TermHub(max_input_chars=10, allow_workers_without_token=True)
         assert hub.max_input_chars == 100  # minimum is 100
 
     def test_browser_control_rate_limit_default(self) -> None:
-        hub = TermHub(resolve_browser_role=lambda _ws, _worker_id: "operator")
+        hub = TermHub(resolve_browser_role=lambda _ws, _worker_id: "operator", allow_workers_without_token=True)
         assert hub.browser_control_rate_limit_per_sec == 10.0
 
     def test_browser_control_rate_limit_custom(self) -> None:
         hub = TermHub(
             browser_control_rate_limit_per_sec=4.5,
             resolve_browser_role=lambda _ws, _worker_id: "operator",
+            allow_workers_without_token=True,
         )
         assert hub.browser_control_rate_limit_per_sec == 4.5
 
@@ -274,6 +276,7 @@ class TestCustomLimits:
         hub = TermHub(
             browser_control_rate_limit_per_sec=0.0,
             resolve_browser_role=lambda _ws, _worker_id: "operator",
+            allow_workers_without_token=True,
         )
         assert hub.browser_control_rate_limit_per_sec == pytest.approx(0.1)
 
@@ -322,6 +325,7 @@ class TestBrowserControlRateLimit:
             browser_rate_limit_per_sec=1,
             browser_control_rate_limit_per_sec=50,
             resolve_browser_role=lambda _ws, _worker_id: "operator",
+            allow_workers_without_token=True,
         )
         assert hub.browser_rate_limit_per_sec == 1.0
         assert hub.browser_control_rate_limit_per_sec == 50.0

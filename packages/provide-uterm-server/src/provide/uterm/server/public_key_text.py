@@ -59,8 +59,8 @@ def _from_base64(text: str) -> bytes:
     match = _BASE64.fullmatch("".join(text.split()))
     if match is None or len(match[1]) % 4 == 1:
         return b""
-    digits = match[1].translate(_URL_SAFE)
-    return base64.b64decode(digits + "=" * (-len(digits) % 4))
+    # Padding that is not needed is ignored.
+    return base64.b64decode(match[1].translate(_URL_SAFE) + "==")
 
 
 def _elements(data: bytes) -> list[tuple[int, bytes]]:

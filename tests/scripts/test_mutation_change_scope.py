@@ -200,13 +200,6 @@ _REVIEWED = {
     ("conftest.py", "packages/provide-uterm-cloudflare/src"): (
         "puts the Worker's Python on sys.path; .py, .pyi and .toml are excluded from the cloudflare entry"
     ),
-    ("packages/provide-uterm/tests/playwright/backend_server.py", "packages/provide-uterm-go"): (
-        "the playwright backend matrix, which only the unbound playwright suite loads"
-    ),
-    (
-        "packages/provide-uterm/tests/playwright/backend_server.py",
-        "packages/provide-uterm-csharp/cmd/Uterm/Uterm.csproj",
-    ): ("the playwright backend matrix, which only the unbound playwright suite loads"),
 }
 _REVIEWED_READS = frozenset(_REVIEWED)
 

@@ -254,6 +254,37 @@ class TestAuditLifespan:
             await _run_lifespan_one_tick(app)
         assert len([c for c in mock_audit.call_args_list if c[0][0] == "audit.chain_integrity_alarm"]) == 1
 
+    @pytest.mark.parametrize("checkpointed", [1, 2, 3])
+    async def test_a_crash_before_the_checkpoint_is_no_alarm(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture, checkpointed: int
+    ) -> None:
+        """Records are on disk before their head is persisted; a crash can come between."""
+        chain = AuditChain(tmp_path / "audit.log")
+        heads = [(record.seq, record.record_hash) for record in (chain.append(f"event.{n}") for n in range(3))]
+        app, _config = _make_audit_app(tmp_path / "audit.log")
+        control_plane = app.state.uterm_control_plane
+        await control_plane.set_audit_head(*heads[checkpointed - 1])
+        with patch("provide.uterm.server.app.factory_impl.audit_event") as mock_audit, caplog.at_level(logging.WARNING):
+            await _run_lifespan_one_tick(app)
+        assert [c for c in mock_audit.call_args_list if c[0][0] == "audit.chain_integrity_alarm"] == []
+        assert await control_plane.get_audit_head() == heads[-1]
+        said = f"audit_chain_ahead_of_checkpoint checkpoint_seq={checkpointed} head_seq=3"
+        assert (said in caplog.text) == (checkpointed < 3)
+
+    async def test_a_log_rewritten_past_the_checkpoint_still_fires_alarm(self, tmp_path: Path) -> None:
+        """A valid chain, longer than the checkpoint, that does not go through it."""
+        old = AuditChain(tmp_path / "old.log")
+        old.append("what.happened")
+        forged = AuditChain(tmp_path / "audit.log")
+        for _ in range(3):
+            forged.append("what.did.not")
+        app, _config = _make_audit_app(tmp_path / "audit.log")
+        await app.state.uterm_control_plane.set_audit_head(old.seq, old.last_hash)
+        with patch("provide.uterm.server.app.factory_impl.audit_event") as mock_audit:
+            await _run_lifespan_one_tick(app)
+        alarms = [c for c in mock_audit.call_args_list if c[0][0] == "audit.chain_integrity_alarm"]
+        assert [c[1]["detail"]["reason"] for c in alarms] == ["head mismatch — log truncated or rolled back"]
+
     async def test_truncation_fires_alarm(self, tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
         """A cp_head AHEAD of the on-disk file (rollback) fires the alarm."""
         chain_file = tmp_path / "audit.log"

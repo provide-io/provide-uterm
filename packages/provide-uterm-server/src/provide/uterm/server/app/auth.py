@@ -67,12 +67,10 @@ def _is_blank(value: str | None) -> bool:
 
 
 def _is_placeholder_auth_value(value: str | None) -> bool:
-    text = str(value or "").strip().lower()
-    if not text:
+    if value is None:
         return False
-    if text in _PLACEHOLDER_AUTH_VALUES:
-        return True
-    return any(marker in text for marker in _PLACEHOLDER_AUTH_MARKERS)
+    text = value.strip().lower()
+    return text in _PLACEHOLDER_AUTH_VALUES or any(marker in text for marker in _PLACEHOLDER_AUTH_MARKERS)
 
 
 def _is_low_entropy_bearer(value: str | None) -> bool:
@@ -81,8 +79,7 @@ def _is_low_entropy_bearer(value: str | None) -> bool:
     Checks raw character length only — base64 / hex / raw bytes all admit
     a uniform ≥32-char floor that maps to ≥128 bits of attacker work.
     """
-    text = str(value or "")
-    return 0 < len(text) < _MIN_BEARER_TOKEN_CHARS
+    return value is not None and 0 < len(value) < _MIN_BEARER_TOKEN_CHARS
 
 
 def _is_low_entropy_hmac_secret(value: str | None, algorithms: tuple[str, ...] | list[str]) -> bool:
@@ -183,7 +180,7 @@ def _validate_auth_config(config: ServerConfig) -> None:
         # bypass unless the operator has explicitly listed the trusted proxy
         # source IPs.  Refuse to start in that configuration.
         bind_host = str(config.server.host).strip().lower()
-        trusted_proxy_ips = list(getattr(config.auth, "trusted_proxy_ips", ()) or [])
+        trusted_proxy_ips = config.auth.trusted_proxy_ips
         if not _is_loopback_host(bind_host) and not trusted_proxy_ips:
             raise ValueError(
                 f"auth.mode='header' on a non-loopback bind ({bind_host!r}) requires "
@@ -261,7 +258,7 @@ def _validate_environment_profile(config: ServerConfig) -> None:
         return
     if _is_loopback_host(config.server.host):
         return
-    if str(getattr(config.auth, "webhook_idp_on_failure", "deny")).strip().lower() == "viewer":
+    if str(config.auth.webhook_idp_on_failure).strip().lower() == "viewer":
         raise ValueError(
             "environment='production' on a non-loopback bind refuses "
             "auth.webhook_idp_on_failure='viewer': this fails open to an anonymous "
@@ -271,9 +268,7 @@ def _validate_environment_profile(config: ServerConfig) -> None:
         )
     # 1f: an unauthenticated IdP RESPONSE on a routable bind is a forgeable-
     # principal risk — a MITM/compromised transport could mint any principal.
-    identity_provider = str(getattr(config.auth, "identity_provider", "local")).strip().lower()
-    require_signed = bool(getattr(config.auth, "webhook_idp_require_signed_response", True))
-    if identity_provider == "webhook" and not require_signed:
+    if config.auth.identity_provider == "webhook" and not config.auth.webhook_idp_require_signed_response:
         raise ValueError(
             "environment='production' on a non-loopback bind refuses "
             "auth.identity_provider='webhook' with auth.webhook_idp_require_signed_response=false: "
@@ -305,7 +300,8 @@ def _validate_no_jwt_algorithm_confusion(config: ServerConfig) -> None:
     if not has_hmac:
         return
     has_asymmetric_alg = any(a not in HMAC_ALGORITHMS for a in algorithms)
-    has_public_key = is_public_key_text(config.auth.jwt_public_key_pem or "")
+    key = config.auth.jwt_public_key_pem
+    has_public_key = key is not None and is_public_key_text(key)
     has_jwks = bool(config.auth.jwt_jwks_url)
     if has_asymmetric_alg or has_public_key or has_jwks:
         raise ValueError(

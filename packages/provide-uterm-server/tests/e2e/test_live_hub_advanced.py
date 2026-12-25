@@ -25,7 +25,7 @@ from .conftest import _drain_all, _drain_until, _snapshot_msg, _wait_for_server,
 async def _hub_with_roles(role_map: dict[str, str]):
     """Context manager: hub with custom role resolver. role_map["*"] = default role."""
     default_role = role_map.get("*", "viewer")
-    hub = TermHub(resolve_browser_role=lambda _ws, _worker_id: default_role)
+    hub = TermHub(resolve_browser_role=lambda _ws, _worker_id: default_role, allow_workers_without_token=True)
     app = FastAPI()
     app.include_router(hub.create_router())
 

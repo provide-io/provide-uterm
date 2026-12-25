@@ -4443,6 +4443,37 @@
       "host": "127.0.0.1"
     }
   ],
+  "fanout_hold": {
+    "command": "echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n",
+    "events": {
+      "secret": [],
+      "w1": [
+        {
+          "data": {
+            "command": "echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "group_id": "g1",
+            "principal": "alice"
+          },
+          "type": "terminal.fanout.hold"
+        }
+      ],
+      "w2": [
+        {
+          "data": {
+            "command": "echo xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "group_id": "g1",
+            "principal": "alice"
+          },
+          "type": "terminal.fanout.hold"
+        }
+      ]
+    },
+    "group_id": "g1",
+    "principal": "alice",
+    "unreadable": [
+      "secret"
+    ]
+  },
   "fanout_release": [
     {
       "command": "ls\n",
@@ -12177,5 +12208,183 @@
     ],
     "now": 1700000000.0,
     "secret": "webhook-signing-secret"
-  }
+  },
+  "worker_admission": [
+    {
+      "allow_workers_without_token": false,
+      "hub_token": null,
+      "presented": null,
+      "tunnel": false,
+      "tunnel_token": null,
+      "worker": false
+    },
+    {
+      "allow_workers_without_token": false,
+      "hub_token": null,
+      "presented": "anything",
+      "tunnel": false,
+      "tunnel_token": null,
+      "worker": false
+    },
+    {
+      "allow_workers_without_token": true,
+      "hub_token": null,
+      "presented": null,
+      "tunnel": true,
+      "tunnel_token": null,
+      "worker": true
+    },
+    {
+      "allow_workers_without_token": true,
+      "hub_token": null,
+      "presented": "anything",
+      "tunnel": true,
+      "tunnel_token": null,
+      "worker": true
+    },
+    {
+      "allow_workers_without_token": false,
+      "hub_token": "",
+      "presented": null,
+      "tunnel": false,
+      "tunnel_token": null,
+      "worker": false
+    },
+    {
+      "allow_workers_without_token": false,
+      "hub_token": "",
+      "presented": "",
+      "tunnel": false,
+      "tunnel_token": null,
+      "worker": false
+    },
+    {
+      "allow_workers_without_token": false,
+      "hub_token": "  ",
+      "presented": "  ",
+      "tunnel": false,
+      "tunnel_token": null,
+      "worker": false
+    },
+    {
+      "allow_workers_without_token": true,
+      "hub_token": "  ",
+      "presented": null,
+      "tunnel": true,
+      "tunnel_token": null,
+      "worker": true
+    },
+    {
+      "allow_workers_without_token": false,
+      "hub_token": "hub-token",
+      "presented": null,
+      "tunnel": false,
+      "tunnel_token": null,
+      "worker": false
+    },
+    {
+      "allow_workers_without_token": false,
+      "hub_token": "hub-token",
+      "presented": "hub-token",
+      "tunnel": true,
+      "tunnel_token": null,
+      "worker": true
+    },
+    {
+      "allow_workers_without_token": false,
+      "hub_token": "hub-token",
+      "presented": "another",
+      "tunnel": false,
+      "tunnel_token": null,
+      "worker": false
+    },
+    {
+      "allow_workers_without_token": false,
+      "hub_token": "hub-token",
+      "presented": "\u00e9",
+      "tunnel": false,
+      "tunnel_token": null,
+      "worker": false
+    },
+    {
+      "allow_workers_without_token": true,
+      "hub_token": "hub-token",
+      "presented": null,
+      "tunnel": false,
+      "tunnel_token": null,
+      "worker": false
+    },
+    {
+      "allow_workers_without_token": true,
+      "hub_token": "hub-token",
+      "presented": "another",
+      "tunnel": false,
+      "tunnel_token": null,
+      "worker": false
+    },
+    {
+      "allow_workers_without_token": true,
+      "hub_token": "hub-token",
+      "presented": "hub-token",
+      "tunnel": true,
+      "tunnel_token": null,
+      "worker": true
+    },
+    {
+      "allow_workers_without_token": false,
+      "hub_token": null,
+      "presented": "tunnel-token",
+      "tunnel": true,
+      "tunnel_token": "tunnel-token",
+      "worker": false
+    },
+    {
+      "allow_workers_without_token": false,
+      "hub_token": null,
+      "presented": null,
+      "tunnel": false,
+      "tunnel_token": "tunnel-token",
+      "worker": false
+    },
+    {
+      "allow_workers_without_token": true,
+      "hub_token": null,
+      "presented": null,
+      "tunnel": false,
+      "tunnel_token": "tunnel-token",
+      "worker": true
+    },
+    {
+      "allow_workers_without_token": true,
+      "hub_token": null,
+      "presented": "another",
+      "tunnel": false,
+      "tunnel_token": "tunnel-token",
+      "worker": true
+    },
+    {
+      "allow_workers_without_token": false,
+      "hub_token": "hub-token",
+      "presented": "tunnel-token",
+      "tunnel": true,
+      "tunnel_token": "tunnel-token",
+      "worker": false
+    },
+    {
+      "allow_workers_without_token": false,
+      "hub_token": "hub-token",
+      "presented": "hub-token",
+      "tunnel": true,
+      "tunnel_token": "tunnel-token",
+      "worker": true
+    },
+    {
+      "allow_workers_without_token": false,
+      "hub_token": "hub-token",
+      "presented": "another",
+      "tunnel": false,
+      "tunnel_token": "tunnel-token",
+      "worker": false
+    }
+  ]
 }

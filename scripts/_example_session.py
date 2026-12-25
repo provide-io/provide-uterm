@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import hashlib
 import logging
+import secrets
 import time
 from dataclasses import dataclass, field
 from threading import RLock
@@ -61,7 +62,8 @@ def _resolve_browser_role(_ws, _worker_id: str) -> str:
     return "admin"
 
 
-_hub = TermHub(resolve_browser_role=_resolve_browser_role)
+_WORKER_TOKEN = secrets.token_urlsafe(32)
+_hub = TermHub(resolve_browser_role=_resolve_browser_role, worker_token=_WORKER_TOKEN)
 _sessions: dict[str, DemoSessionState] = {}
 _sessions_lock = RLock()
 
@@ -465,7 +467,9 @@ async def _run_session_worker(base_url: str, worker_id: str) -> None:
 
     while True:
         try:
-            async with websockets.connect(ws_url) as ws:
+            async with websockets.connect(
+                ws_url, additional_headers={"Authorization": f"Bearer {_WORKER_TOKEN}"}
+            ) as ws:
                 attempt = 0
                 session.connected = True
                 session.outbound_queue = asyncio.Queue()

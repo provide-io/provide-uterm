@@ -19,7 +19,7 @@ from provide.uterm.tunnel.protocol import CHANNEL_DATA, CHANNEL_HTTP, encode_fra
 
 @pytest.fixture
 def client():
-    hub = TermHub()
+    hub = TermHub(allow_workers_without_token=True)
     app = FastAPI()
     app.include_router(hub.create_router(extra_route_registrars=[_tunnel_registrar]))
     return TestClient(app)

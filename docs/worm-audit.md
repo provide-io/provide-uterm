@@ -58,9 +58,16 @@ the durable control plane:
   control plane (monotonic — the head can never move backwards).
 - On clean shutdown the final head is flushed.
 - **On startup** the server verifies the on-disk log against the persisted head.
-  If the file's head is *behind* the persisted head — i.e. records were truncated
-  or rolled back below the last checkpoint — verification fails with a
-  `head mismatch` reason.
+  If the persisted head is not one of its records — i.e. records were truncated
+  or rolled back below the last checkpoint, or rewritten — verification fails
+  with a `head mismatch` reason.
+
+A record is on disk before its head is persisted, so a server that crashed leaves
+a log that goes on past the persisted head. That is no alarm: the startup logs
+the warning `audit_chain_ahead_of_checkpoint checkpoint_seq=... head_seq=...` and
+goes on from the end of the log. The records in between are the ones the head
+does not vouch for. After a clean shutdown there are none, so the warning without
+a crash is worth a look.
 
 When startup detects a mismatch (or an internally-broken file) it emits:
 

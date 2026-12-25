@@ -34,7 +34,7 @@ from provide.uterm.server.bridge.models import HijackSession, WorkerTermState
 
 def make_app(role: str | None = None) -> tuple[FastAPI, TermHub]:
     resolver = (lambda _ws, _worker_id: role) if role is not None else None
-    hub = TermHub(resolve_browser_role=resolver)
+    hub = TermHub(resolve_browser_role=resolver, allow_workers_without_token=True)
     app = FastAPI()
     app.include_router(hub.create_router())
     return app, hub
@@ -58,7 +58,7 @@ def _active_session(owner: str = "test") -> HijackSession:
 class TestTryAcquireRestHijack:
     async def test_first_caller_wins(self) -> None:
         """Two concurrent calls: exactly one succeeds, one gets already_hijacked."""
-        hub = TermHub()
+        hub = TermHub(allow_workers_without_token=True)
         hub.registry._workers["bot1"] = WorkerTermState(worker_ws=AsyncMock())
 
         results: list[tuple[bool, str | None]] = []
@@ -82,7 +82,7 @@ class TestTryAcquireRestHijack:
         assert failures[0][1] == "already_hijacked"
 
     async def test_returns_already_hijacked_when_ws_owner_set(self) -> None:
-        hub = TermHub()
+        hub = TermHub(allow_workers_without_token=True)
         mock_ws = AsyncMock()
         hub.registry._workers["bot1"] = WorkerTermState(worker_ws=AsyncMock(), hijack_owner=mock_ws)
 
@@ -91,7 +91,7 @@ class TestTryAcquireRestHijack:
         assert err == "already_hijacked"
 
     async def test_returns_already_hijacked_when_session_active(self) -> None:
-        hub = TermHub()
+        hub = TermHub(allow_workers_without_token=True)
         hub.registry._workers["bot1"] = WorkerTermState(worker_ws=AsyncMock(), hijack_session=_active_session())
 
         ok, err = await hub.try_acquire_rest_hijack("bot1", owner="t", lease_s=60, hijack_id="x", now=time.monotonic())
@@ -99,7 +99,7 @@ class TestTryAcquireRestHijack:
         assert err == "already_hijacked"
 
     async def test_writes_session_on_success(self) -> None:
-        hub = TermHub()
+        hub = TermHub(allow_workers_without_token=True)
         hub.registry._workers["bot1"] = WorkerTermState(worker_ws=AsyncMock())
         hid = str(uuid.uuid4())
         now = time.monotonic()
@@ -122,7 +122,7 @@ class TestTryAcquireRestHijack:
 class TestTryAcquireWsHijack:
     async def test_first_caller_wins(self) -> None:
         """Two concurrent WS callers: exactly one wins the hijack."""
-        hub = TermHub()
+        hub = TermHub(allow_workers_without_token=True)
         hub.registry._workers["bot1"] = WorkerTermState(worker_ws=AsyncMock())
 
         ws_a = AsyncMock()
@@ -142,7 +142,7 @@ class TestTryAcquireWsHijack:
         assert failures[0][1] == "already_hijacked"
 
     async def test_no_worker_returns_no_worker(self) -> None:
-        hub = TermHub()
+        hub = TermHub(allow_workers_without_token=True)
         hub.registry._workers["bot1"] = WorkerTermState(worker_ws=None)
 
         ok, err = await hub.try_acquire_ws_hijack("bot1", AsyncMock())
@@ -150,20 +150,20 @@ class TestTryAcquireWsHijack:
         assert err == "no_worker"
 
     async def test_unknown_bot_returns_no_worker(self) -> None:
-        hub = TermHub()
+        hub = TermHub(allow_workers_without_token=True)
         ok, err = await hub.try_acquire_ws_hijack("unknown", AsyncMock())
         assert ok is False
         assert err == "no_worker"
 
     async def test_rest_session_blocks_ws_acquire(self) -> None:
-        hub = TermHub()
+        hub = TermHub(allow_workers_without_token=True)
         hub.registry._workers["bot1"] = WorkerTermState(worker_ws=AsyncMock(), hijack_session=_active_session())
         ok, err = await hub.try_acquire_ws_hijack("bot1", AsyncMock())
         assert ok is False
         assert err == "already_hijacked"
 
     async def test_sets_owner_and_expiry_on_success(self) -> None:
-        hub = TermHub(dashboard_hijack_lease_s=60)
+        hub = TermHub(dashboard_hijack_lease_s=60, allow_workers_without_token=True)
         ws = AsyncMock()
         hub.registry._workers["bot1"] = WorkerTermState(worker_ws=AsyncMock())
 

@@ -234,8 +234,8 @@ class _FakeHub:
         self.deregister_worker_calls: list[tuple[str, Any]] = []
         self.prune_if_idle_calls: list[str] = []
 
-    def worker_token(self) -> str | None:
-        return self._worker_token
+    def admits_worker(self, provided: str) -> bool:
+        return self._worker_token is None or provided == self._worker_token
 
     async def touch_activity(self, worker_id: str) -> None:
         self.touch_activity_calls.append(worker_id)
@@ -281,16 +281,15 @@ class _FakeHub:
 
 
 # ---------------------------------------------------------------------------
-# Auth gate (mutmut_1, 5, 7, 9, 13, 23, 29-35)
+# Auth gate
 # ---------------------------------------------------------------------------
 
 
 async def test_auth_required_but_missing_closes_with_policy_violation() -> None:
-    """Kills mutmut_1 (``worker_token`` forced to ``None``, which would skip
-    the entire auth gate and let registration through), mutmut_5/7 (the
-    ``.get`` default forced to ``None``/dropped, which -- with the header
+    """Kills the mutants of the ``.get`` call (its
+    default forced to ``None``/dropped, which -- with the header
     absent -- makes ``auth_header`` ``None`` and crashes on
-    ``.startswith()`` instead of closing cleanly) and mutmut_29-35 (every
+    ``.startswith()`` instead of closing cleanly) and of the refusal (every
     argument, including arity drops and literal-text mutations, of the
     ``websocket.close(code=1008, reason=...)`` call)."""
     hub = _FakeHub(worker_token="secret-token")
@@ -304,7 +303,7 @@ async def test_auth_required_but_missing_closes_with_policy_violation() -> None:
 
 
 async def test_auth_header_key_lookup_is_case_sensitive() -> None:
-    """Kills mutmut_9: the ``.get`` key forced to ``"AUTHORIZATION"``. With a
+    """Kills the ``.get`` key forced to ``"AUTHORIZATION"``. With a
     correct token supplied under the real lowercase ``"authorization"`` key,
     the mutant's uppercase lookup misses entirely, falls back to the
     default, and rejects a request the real code accepts."""
@@ -318,13 +317,12 @@ async def test_auth_header_key_lookup_is_case_sensitive() -> None:
 
 
 async def test_bearer_prefix_check_gates_the_removeprefix_branch() -> None:
-    """Kills mutmut_13: the ``if auth_header.startswith("Bearer ") ... else
+    """Kills the ``if auth_header.startswith("Bearer ") ... else
     ""`` condition forced to always take the ``if`` branch (``or True``). A
     header value equal to the worker token but missing the ``"Bearer "``
     prefix must be rejected by the real code (the un-prefixed value never
     reaches ``provided``); the mutant's forced-``if`` branch runs
-    ``removeprefix`` as a no-op and lets the raw value straight through to
-    ``compare_digest``, wrongly succeeding."""
+    ``removeprefix`` as a no-op and lets the raw value straight through."""
     hub = _FakeHub(worker_token="plain-value-no-bearer")
     ws = _WorkerWebSocket(headers={"authorization": "plain-value-no-bearer"}, recv=[])
 
@@ -335,7 +333,7 @@ async def test_bearer_prefix_check_gates_the_removeprefix_branch() -> None:
 
 
 async def test_missing_header_else_branch_literal_is_the_empty_string() -> None:
-    """Kills mutmut_23: the ternary's ``else`` literal forced from ``""`` to
+    """Kills the ternary's ``else`` literal forced from ``""`` to
     ``"XXXX"``. Choosing a worker token that equals that exact literal turns
     an absent header into a wrongly-accepted request under the mutant, while
     the real code's true empty string never matches a non-empty token."""

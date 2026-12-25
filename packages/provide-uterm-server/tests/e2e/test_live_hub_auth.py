@@ -26,6 +26,7 @@ async def _hub_with_worker_token(token: str | None = None):
     hub = TermHub(
         resolve_browser_role=lambda _ws, _worker_id: "admin",
         worker_token=token,
+        allow_workers_without_token=True,
     )
     app = FastAPI()
     app.include_router(hub.create_router())
