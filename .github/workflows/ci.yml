@@ -298,6 +298,27 @@ jobs:
           GITHUB_EVENT_BEFORE: ${{ github.event.before }}
         run: ci/prepare_stryker_args.sh
 
+  rust-quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      # The Rust tests replay the CPython goldens committed under the Go and
+      # TS ports, so the whole repository is checked out, not just the crate.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      # Pinned cargo subcommands (deny, audit, machete, llvm-cov) and the
+      # rustup components the gate uses.
+      - run: packages/provide-uterm-rust/ci/install_tools.sh
+      # Full Rust gate: rustfmt check, clippy with the crate's deny-level
+      # lints, tests, rustdoc, the line-coverage floor, cargo-deny,
+      # cargo-audit and unused-dependency detection. Same single source of
+      # truth as local runs (packages/provide-uterm-rust/Makefile).
+      - run: make -C packages/provide-uterm-rust quality-gate
+      # Explicit release build of the shipped binaries, so a broken `src/bin`
+      # build is visible by name.
+      - run: make -C packages/provide-uterm-rust build-binaries
+      # The crate must package and verify as it would for crates.io (no upload).
+      - run: make -C packages/provide-uterm-rust package-check
+
   go-quality:
     runs-on: ubuntu-latest
     timeout-minutes: 30

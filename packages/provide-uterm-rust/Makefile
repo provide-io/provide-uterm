@@ -13,7 +13,7 @@ COVER_THRESHOLD ?= 95
 FUZZ_SECONDS ?= 20
 
 .PHONY: fmt fmt-check lint test doc cover deny audit machete fuzz-smoke \
-        mutation-gate build-binaries quality-gate
+        mutation-gate build-binaries package-check quality-gate
 
 fmt:
 	$(CARGO) fmt
@@ -58,5 +58,10 @@ mutation-gate:
 
 build-binaries:
 	$(CARGO) build --release --bins
+
+# Package the crate and build it from the packaged sources, as a publish would,
+# without uploading anything.
+package-check:
+	$(CARGO) publish --dry-run
 
 quality-gate: fmt-check lint test doc cover deny audit machete
