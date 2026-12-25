@@ -9,6 +9,7 @@ using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using Provide.Uterm.Ansi;
+using Provide.Uterm.Audit;
 using Provide.Uterm.Cli;
 using Provide.Uterm.Frames;
 using Provide.Uterm.Hub;

@@ -8,8 +8,8 @@ using Provide.Uterm.Recording;
 namespace Provide.Uterm.Server;
 
 /// <summary>
-/// What a running server clears away at intervals: approvals nobody decided, and
-/// recordings past their retention. Python's <c>app/factory_sweeps.py</c>.
+/// What a running server does at intervals: clear away approvals nobody decided and
+/// recordings past their retention, and keep the head of its audit chain. Python's <c>app/factory_sweeps.py</c>.
 /// </summary>
 public sealed partial class UtermServer
 {
@@ -23,24 +23,31 @@ public sealed partial class UtermServer
     {
         // Pending requests past their deadline become a timeout, and long-settled ones are pruned.
         Sweep(_deps.ApprovalSweepInterval ?? DefaultApprovalSweepInterval, _deps.Hub.Approvals.CleanupExpired);
+        Sweep(TimeSpan.FromSeconds(_deps.Config.ControlPlane.ReapIntervalS), () => _deps.Audit.KeepHeadAsync(_sweeping.Token));
         if (_deps.Config.Recording.RetentionS > 0 && _recording is LocalFileStore files)
         {
             Sweep(_deps.RecordingSweepInterval ?? DefaultRecordingSweepInterval, () => DeleteOldRecordings(files));
         }
     }
 
-    private void Sweep(TimeSpan interval, Action work)
+    private void Sweep(TimeSpan interval, Action work) => Sweep(interval, () =>
+    {
+        work();
+        return Task.CompletedTask;
+    });
+
+    private void Sweep(TimeSpan interval, Func<Task> work)
     {
         if (interval > TimeSpan.Zero) _sweeps.Add(RunSweepAsync(interval, work, _sweeping.Token));
     }
 
-    private static async Task RunSweepAsync(TimeSpan interval, Action work, CancellationToken ct)
+    private static async Task RunSweepAsync(TimeSpan interval, Func<Task> work, CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
             // Stopping the server stops the sweep.
             await Task.Delay(interval, ct).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-            if (!ct.IsCancellationRequested) work();
+            if (!ct.IsCancellationRequested) await work().ConfigureAwait(false);
         }
     }
 

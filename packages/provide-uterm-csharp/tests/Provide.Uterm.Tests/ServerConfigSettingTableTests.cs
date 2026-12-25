@@ -338,10 +338,12 @@ public sealed class ServerConfigSettingTableTests
             [audit]
             chain_enabled = true
             chain_file = "/x"
+            [governance]
+            telemetry_webhook_url = "https://elsewhere.example"
             """);
         Assert.Equal(
             "recording.store_type: the C# server does not implement this value: it serves local, memory, null\n"
-            + "audit.chain_enabled: the C# server does not implement this setting: it keeps no audit chain",
+            + "governance.telemetry_webhook_url: the C# server does not implement this setting: it sends no telemetry to a webhook",
             Assert.Throws<ArgumentException>(() => ServerFactory.CreateFromConfig(config)).Message);
     }
 

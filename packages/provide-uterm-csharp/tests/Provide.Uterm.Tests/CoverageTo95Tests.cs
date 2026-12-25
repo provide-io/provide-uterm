@@ -13,6 +13,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Provide.Uterm.Bridge;
+using Provide.Uterm.Audit;
 using Provide.Uterm.Cli;
 using Provide.Uterm.Client;
 using Provide.Uterm.Connectors;

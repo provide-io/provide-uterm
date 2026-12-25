@@ -9,6 +9,7 @@ using Provide.Uterm.Ansi;
 using Provide.Uterm.Auth;
 using Provide.Uterm.Bridge;
 using Provide.Uterm.Channels;
+using Provide.Uterm.Audit;
 using Provide.Uterm.Cli;
 using Provide.Uterm.Colors;
 using Provide.Uterm.ControlChannel;

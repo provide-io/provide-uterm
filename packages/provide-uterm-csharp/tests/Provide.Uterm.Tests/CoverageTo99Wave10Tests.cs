@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using Provide.Uterm.Ansi;
 using Provide.Uterm.Channels;
+using Provide.Uterm.Audit;
 using Provide.Uterm.Cli;
 using Provide.Uterm.ControlChannel;
 using Provide.Uterm.DeckMux;

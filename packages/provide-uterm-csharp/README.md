@@ -76,7 +76,7 @@ says of each setting in it what this server does:
   the recording store `webhook`,
   `recording.screen_interval_s`, the persistence of PAM capture sessions,
   `pam.notify_socket`, the registry, behavioral audit and telemetry webhooks and
-  `external_connectors` of `governance`, `audit.chain_enabled`,
+  `external_connectors` of `governance`,
   and `session_idle_timeout_s`;
 - **warned**: ignoring it is harmless, and the server logs `setting_without_effect`
   with its name.

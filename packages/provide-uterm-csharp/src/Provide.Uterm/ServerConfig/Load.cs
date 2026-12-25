@@ -75,6 +75,12 @@ public static class ConfigLoader
         {
             Take<string>(t, "backend", v => cfg.ControlPlane.Backend = v);
             Take<string>(t, "database_url", v => cfg.ControlPlane.DatabaseUrl = v);
+            Take<long>(t, "reap_interval_s", v => cfg.ControlPlane.ReapIntervalS = v);
+        });
+        Take<TomlTable>(root, "audit", t =>
+        {
+            Take<bool>(t, "chain_enabled", v => cfg.Audit.ChainEnabled = v);
+            Take<string>(t, "chain_file", v => cfg.Audit.ChainFile = v);
         });
         Take<TomlTable>(root, "security", t => ApplySecurity(cfg.Security, t));
         Take<TomlTable>(root, "governance", t => ApplyGovernance(cfg.Governance, t));

@@ -96,7 +96,8 @@ internal static class SettingTable
         {
             ["backend"] = Applied(Choice("memory", "sqlite")),
             ["database_url"] = Applied(Text),
-            ["reap_interval_s"] = Warned(Whole, "it removes no expired row from its database", 3600L)
+            // How often the audit head is kept; no row that this server writes expires.
+            ["reap_interval_s"] = Applied(Whole)
                 with { Check = v => (long)v > 0 ? null : $"control_plane.reap_interval_s must be > 0, got: {v}" },
             ["reap_retention_s"] = Warned(Whole, "it removes no expired row from its database", 604800L)
                 with { Check = v => (long)v >= 0 ? null : $"control_plane.reap_retention_s must be >= 0 (0 = reap as soon as past expiry), got: {v}" },
@@ -211,8 +212,8 @@ internal static class SettingTable
         }, Rule: GovernanceUrls),
         ["audit"] = new("AuditConfig", new Dictionary<string, Setting>(StringComparer.Ordinal)
         {
-            ["chain_enabled"] = Refused(Flag, "it keeps no audit chain", false),
-            ["chain_file"] = Warned(Text, "it keeps no audit chain"),
+            ["chain_enabled"] = Applied(Flag),
+            ["chain_file"] = Applied(Text),
         }, Rule: ChainFile),
         [Sessions] = new("SessionDefinition", new Dictionary<string, Setting>(StringComparer.Ordinal)
         {

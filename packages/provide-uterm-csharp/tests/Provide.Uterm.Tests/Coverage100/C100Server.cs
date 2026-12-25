@@ -12,6 +12,8 @@ using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
 using Microsoft.IdentityModel.Tokens;
+using Provide.Uterm.Audit;
+using Provide.Uterm.ControlPlane;
 using Provide.Uterm.Hub;
 using Provide.Uterm.Recording;
 using Provide.Uterm.Server;
@@ -107,7 +109,7 @@ internal sealed class C100Server : IAsyncDisposable
     public static ServerDeps Default(
         UtermServerConfig cfg, TermHub hub, ApiKeyStore? keys = null, IClock? clock = null, AuthorizationService? authz = null,
         IRecordingStore? recording = null, MemoryTunnelStore? tunnels = null, TimeSpan? recordingSweep = null,
-        WebhookManager? webhooks = null)
+        WebhookManager? webhooks = null, AuditTrail? audit = null, IEngine? controlPlane = null)
     {
         keys ??= new ApiKeyStore();
         return new ServerDeps
@@ -125,6 +127,8 @@ internal sealed class C100Server : IAsyncDisposable
             TunnelStore = tunnels,
             RecordingSweepInterval = recordingSweep,
             Webhooks = webhooks,
+            Audit = audit ?? new AuditTrail(),
+            ControlPlane = controlPlane ?? new MemoryEngine(),
         };
     }
 

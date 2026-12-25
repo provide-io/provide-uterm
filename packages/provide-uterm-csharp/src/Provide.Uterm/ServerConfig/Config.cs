@@ -159,6 +159,15 @@ public sealed class ControlPlaneConfig
 {
     public string Backend { get; set; } = "memory";
     public string? DatabaseUrl { get; set; }
+    /// <summary>How often the head of the audit chain is written to it, in seconds.</summary>
+    public long ReapIntervalS { get; set; } = 3600;
+}
+
+/// <summary>The tamper-evident log of audited actions; see docs/worm-audit.md.</summary>
+public sealed class AuditConfig
+{
+    public bool ChainEnabled { get; set; }
+    public string? ChainFile { get; set; }
 }
 
 public sealed class SecurityConfig
@@ -286,6 +295,7 @@ public sealed class UtermServerConfig
     public ServerBindConfig Server { get; set; } = new();
     public AuthConfig Auth { get; set; } = new();
     public ControlPlaneConfig ControlPlane { get; set; } = new();
+    public AuditConfig Audit { get; set; } = new();
     public UiConfig Ui { get; set; } = new();
     public RecordingConfig Recording { get; set; } = new();
     public ProfileStoreConfig Profiles { get; set; } = new();

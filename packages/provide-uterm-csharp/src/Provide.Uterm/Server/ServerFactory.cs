@@ -37,13 +37,16 @@ public static class ServerFactory
     /// <param name="hostResolver">DNS for the webhook egress guard. Defaults to
     /// the platform resolver; tests inject one so the guard's DNS rows never
     /// depend on a real answer (or on there being a network at all).</param>
+    /// <param name="controlPlane">Keeps the head of the audit chain across restarts, and stays the
+    /// caller's. Without one a restart finds no head, so a log that was cut off is not known.</param>
     public static (UtermServer Server, string? DevToken) CreateFromConfig(
         UtermServerConfig cfg,
         string version = "0.0.0-dev",
         IGraphicalTargetRegistry? graphicalTargets = null,
         IClock? clock = null,
         TextWriter? logWriter = null,
-        IHostResolver? hostResolver = null)
+        IHostResolver? hostResolver = null,
+        ControlPlane.IEngine? controlPlane = null)
     {
         var log = Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.server");
         SettingSupport.Require(cfg.Unserved, (message, fields) => log.Warn(message, fields));
@@ -59,6 +62,7 @@ public static class ServerFactory
         // Built before the hub, not after, because the hub needs it. This
         var metrics = new ServerMetrics();
 
+        var audit = new Audit.AuditTrail { Now = serverClock.Wall };
         IAuthenticator auth = cfg.Auth.IdentityProvider == "webhook"
             ? new WebhookIdentityProvider(cfg.Auth, cfg.Security.EgressProxyUrl) { OnFailure = message => log.Warn(message) }
             : new LocalIdentityProvider(cfg.Auth, apiKeys, cfg.Security.EgressProxyUrl) { OnFailure = message => log.Warn(message) };
@@ -151,6 +155,8 @@ public static class ServerFactory
             Profiles = profiles,
             Metrics = metrics,
             ApiKeys = apiKeys,
+            Audit = audit,
+            ControlPlane = controlPlane ?? new ControlPlane.MemoryEngine(),
             FrontendDir = string.IsNullOrWhiteSpace(frontendDir) ? null : frontendDir,
         });
         return (server, devToken);
@@ -190,7 +196,7 @@ public static class ServerFactory
         {
             var graphicalTargets = await NewControlPlaneGraphicalTargetsAsync(cfg, engine, ct)
                 .ConfigureAwait(false);
-            var (server, devToken) = CreateFromConfig(cfg, version, graphicalTargets);
+            var (server, devToken) = CreateFromConfig(cfg, version, graphicalTargets, controlPlane: engine);
             return (server, devToken, engine);
         }
         catch

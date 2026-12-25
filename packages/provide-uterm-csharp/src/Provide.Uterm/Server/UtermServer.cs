@@ -38,6 +38,10 @@ public sealed class ServerDeps
     public IProfileStore? Profiles { get; init; }
     /// <summary>Server metrics counters.</summary>
     public ServerMetrics Metrics { get; init; } = new();
+    /// <summary>Where audited actions go.</summary>
+    public Audit.AuditTrail Audit { get; init; } = new();
+    /// <summary>Keeps the head of the audit chain across restarts. It has to be open.</summary>
+    public ControlPlane.IEngine ControlPlane { get; init; } = new ControlPlane.MemoryEngine();
     /// <summary>API key registry (admin /api/keys).</summary>
     public ApiKeyStore? ApiKeys { get; init; }
     /// <summary>Optional path to built frontend assets (SPA hosting).</summary>
