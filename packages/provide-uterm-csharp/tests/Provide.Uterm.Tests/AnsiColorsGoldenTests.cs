@@ -57,6 +57,9 @@ public class AnsiColorsGoldenTests
     [InlineData("{P\u0661\u0666}", "\u001b[30m", "{F0}", "\u001b[38;2;0;0;0m")]
     [InlineData("{F\u00b2}", null, null, null)]
     [InlineData("{F1234}", null, null, null)]
+    [InlineData("{P\u00b2}", null, null, null)]
+    [InlineData("{Px}", null, null, null)]
+    [InlineData("{T1234}", null, null, null)]
     [InlineData("{F1 }", null, null, null)]
     [InlineData("|\u0661\u0662", null, null, null)]
     public void Unicode_decimal_digits_name_a_color(string input, string? normalized, string? to256, string? truecolor)
