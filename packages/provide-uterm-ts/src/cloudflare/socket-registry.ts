@@ -11,11 +11,12 @@
  *
  * A Durable Object is evicted and resumed with its sockets still open, so a
  * connection's identity has to survive being handed back by the runtime — the
- * key is stamped on the socket itself rather than derived from anything about
- * it.
+ * key is attached to the socket itself rather than derived from anything about
+ * it. A socket nothing was attached to has it stamped on instead.
  */
 
 import { randomBytes } from "node:crypto";
+import { type AttachedSocket, attachmentFields } from "./attachment.ts";
 
 /** Where the key is stamped, so it survives the runtime handing the socket back. */
 const KEY_FIELD = "_ut_ws_key";
@@ -26,6 +27,7 @@ const KEY_ENTROPY_BYTES = 4;
 /** A connection, as much of one as the registry touches. */
 export interface RegistrySocket {
   [KEY_FIELD]?: string;
+  deserializeAttachment?(): unknown;
 }
 
 /** How the presence list is built. */
@@ -49,11 +51,19 @@ export interface ConnectionState {
 /**
  * The identity of a connection, stable for its lifetime.
  *
- * Stamped on the socket on first use. Nothing about a connection is unique
+ * What was attached to it wins: that is there after the runtime has been
+ * evicted, and the object it hands back then is a new one. Otherwise a key is
+ * stamped on the socket on first use. Nothing about a connection is unique
  * enough to derive one from — two browsers behind one address are two
  * connections — so it is generated and remembered.
  */
 export function wsKey(socket: RegistrySocket, now: () => bigint = process.hrtime.bigint): string {
+  if (socket.deserializeAttachment !== undefined) {
+    const attached = attachmentFields(socket as AttachedSocket).socket_id;
+    if (attached !== undefined && attached !== "") {
+      return attached;
+    }
+  }
   const existing = socket[KEY_FIELD];
   if (typeof existing === "string" && existing !== "") {
     return existing;

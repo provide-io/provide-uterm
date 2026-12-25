@@ -76,9 +76,26 @@ export class HijackCoordinator {
     this.#newId = options.newId ?? (() => crypto.randomUUID());
   }
 
-  /** The live lease, if one is held. */
+  /**
+   * The live lease, if one is held.
+   *
+   * Reading it changes nothing. Whoever ends a lapsed one has a worker to tell
+   * to go on, so that is {@link takeExpired}'s to do and not a reader's.
+   */
   get session(): HijackSession | undefined {
-    return this.#active(this.#now());
+    const session = this.#session;
+    return session === undefined || session.leaseExpiresAt <= this.#now() ? undefined : session;
+  }
+
+  /** Take up a lease again that outlived the memory it was in. */
+  restore(session: HijackSession): void {
+    this.#session = session;
+  }
+
+  /** End the lease if it has lapsed, and hand it over; nothing otherwise. */
+  takeExpired(): HijackSession | undefined {
+    const session = this.#session;
+    return this.#active(this.#now()) === undefined ? session : undefined;
   }
 
   /**
@@ -167,7 +184,7 @@ export class HijackCoordinator {
   /**
    * The lease if it is still live, clearing it if it is not.
    *
-   * The sweep happens on read so a later acquire never has to know the
+   * Whoever takes or extends a lease sweeps it, so neither has to know the
    * previous holder existed.
    */
   #active(at: number): HijackSession | undefined {
