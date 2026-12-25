@@ -316,6 +316,52 @@ export class MessageRouter {
     await this.#sendHijackState(workerId, true);
   }
 
+  /**
+   * Send each browser of a worker its own frame, or none.
+   *
+   * For what depends on who is reading. Browsers inside their startup window
+   * are left out: they are told what they need at its end.
+   */
+  async sendEach(
+    workerId: string,
+    payloadFor: (ws: Connection, role: BrowserRole) => string | undefined,
+  ): Promise<void> {
+    const state = this.#hub.registry.get(workerId);
+    if (state === undefined) {
+      return;
+    }
+    const payloads = new Map<BrowserSocket, string>();
+    for (const ws of this.#recipients(state)) {
+      const payload = payloadFor(ws, state.browsers.get(ws) as BrowserRole);
+      if (payload !== undefined) {
+        payloads.set(ws, payload);
+      }
+    }
+    const dead = await this.#sendAll([...payloads.keys()], (ws) => payloads.get(ws) as string);
+    if (dead.size > 0 && (await this.#hub.removeDeadBrowsers(workerId, dead))) {
+      await this.broadcastHijackState(workerId);
+    }
+  }
+
+  /** Who holds a worker, as `ws`, which is one of its browsers, is told. */
+  hijackStateFor(workerId: string, ws: Connection): Record<string, unknown> {
+    return this.#hijackStateFrame(this.#hub.registry.get(workerId) as WorkerTermState, ws);
+  }
+
+  #hijackStateFrame(state: WorkerTermState, ws: Connection): Record<string, unknown> {
+    const isRest = this.#hub.hasValidRestLease(state);
+    // A live REST lease is the one that governs the deadline shown; the
+    // dashboard expiry only applies when no REST lease is held.
+    const leaseExpiresAt =
+      isRest && state.hijackSession !== undefined ? state.hijackSession.leaseExpiresAt : state.hijackOwnerExpiresAt;
+    return makeHijackStateFrame({
+      hijacked: this.#hub.isHijacked(state),
+      owner: hijackOwnerLabel(this.#hub.isDashboardHijackActive(state), isRest, state.hijackOwner === ws) ?? null,
+      leaseExpiresAt: monoToWall(leaseExpiresAt) ?? null,
+      inputMode: state.inputMode,
+    }) as unknown as Record<string, unknown>;
+  }
+
   /** Browsers eligible to receive a frame right now. */
   #recipients(state: WorkerTermState): BrowserSocket[] {
     // A browser mid-handshake has not been told what session it is joining;
@@ -368,26 +414,12 @@ export class MessageRouter {
     if (state === undefined) {
       return undefined;
     }
-    const recipients = this.#recipients(state);
-    const isDashboard = this.#hub.isDashboardHijackActive(state);
-    const isRest = this.#hub.hasValidRestLease(state);
-    const hijacked = this.#hub.isHijacked(state);
-    const owner = state.hijackOwner;
-    // A live REST lease is the one that governs the deadline shown; the
-    // dashboard expiry only applies when no REST lease is held.
-    const leaseExpiresAt =
-      isRest && state.hijackSession !== undefined ? state.hijackSession.leaseExpiresAt : state.hijackOwnerExpiresAt;
-
-    const dead = await this.#sendAll(recipients, (ws) =>
-      encodeBrowserFrame(
-        makeHijackStateFrame({
-          hijacked,
-          owner: hijackOwnerLabel(isDashboard, isRest, owner === ws) ?? null,
-          leaseExpiresAt: monoToWall(leaseExpiresAt) ?? null,
-          inputMode: state.inputMode,
-        }) as unknown as Record<string, unknown>,
-      ),
+    // Built for everybody before any of them is sent, so that one broadcast
+    // tells one story.
+    const payloads = new Map(
+      this.#recipients(state).map((ws) => [ws, encodeBrowserFrame(this.#hijackStateFrame(state, ws))]),
     );
+    const dead = await this.#sendAll([...payloads.keys()], (ws) => payloads.get(ws) as string);
     return suppressErrors ? new Set<Connection>() : dead;
   }
 }

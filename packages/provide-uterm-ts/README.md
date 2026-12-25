@@ -5,12 +5,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # provide-uterm-ts
 
-A high-coverage `partial` runtime port of the provide-uterm terminal session
-platform. Its completed libraries are wire-compatible with the Python
-reference and are held to 100% line, branch, and function coverage. The
-integrated Node server is **not** a served backend — the served server
-backends are Python (FastAPI), Go, C#, Rust, and Cloudflare. It runs on
-Node.js >= 26 (`engines.node`) and is built with TypeScript 7.
+The TypeScript port of the provide-uterm terminal session platform: libraries
+that are wire-compatible with the Python reference, held to 100% line, branch,
+and function coverage, and a server on top of them that serves the session core
+(`partial`; [what it serves](#the-server)). It runs on Node.js >= 26
+(`engines.node`) and is built with TypeScript 7.
 
 Label vocabulary (`served`, `unserved`, `unsupported`, `partial`, `N/A`):
 [`docs/parity-labels.md`](../../docs/parity-labels.md).
@@ -21,49 +20,62 @@ It is distinct from the two browser packages:
 |---|---|
 | `provide-uterm-frontend` | Browser widgets (lit + xterm.js), shipped to the SPA |
 | `provide-uterm-app` | Browser SPA shell (React) |
-| **`provide-uterm-ts`** | **`partial` runtime port: completed libraries plus an incomplete Node server, client, and CLI** |
+| **`provide-uterm-ts`** | **Runtime port: libraries, client, and the server `uterm-ts server`** |
 
-## Runtime maturity
+## The server
 
-Library completion and server integration are separate milestones. Foundation,
-wire-format, terminal, policy, hub, connector, gateway, authentication, and
-configuration libraries can be complete and fully tested without every one of
-them being reachable through the running server.
+```bash
+node packages/provide-uterm-ts/bin/uterm-ts.mjs server --config FILE
+```
 
-The Node server currently binds these seven shared HTTP capabilities:
+`--host` and `--port` say otherwise than the file; port 0 picks a free one. It
+says on standard error where it listens and, in `dev_token` mode, which file
+holds the token (`~/.cache/uterm/dev_token`, or `UTERM_DEV_TOKEN_PATH`).
+SIGINT or SIGTERM stops it. `UTERM_TEST_MODE=1` lets every WebSocket in as an
+admin's, for browser tests only.
 
-| Capability | Route |
-|---|---|
-| `sessions.list` | `GET /api/sessions` |
-| `sessions.get` | `GET /api/sessions/{session_id}` |
-| `sessions.snapshot` | `GET /api/sessions/{session_id}/snapshot` |
-| `sessions.set_mode` | `POST /api/sessions/{session_id}/mode` |
-| `sessions.recording` | `GET /api/sessions/{session_id}/recording` |
-| `sessions.recording_entries` | `GET /api/sessions/{session_id}/recording/entries` |
-| `sessions.recording_download` | `GET /api/sessions/{session_id}/recording/download` |
+It serves:
 
-It also serves `/api/health`, `/healthz`, and `/readyz`, the REST hijack lease
-operations (`acquire`, `heartbeat`, `snapshot`, `send`, `step`, and `release`)
-with their per-address rate limits, `POST /api/sessions/{session_id}/viewers/revoke`,
-and the approval routes: `GET /api/approvals`,
-`POST /api/approvals/{id}/approve` and `POST /api/approvals/{id}/reject`.
+- the terminals: `WS /ws/worker/{id}/term` and `WS /ws/browser/{id}/term`;
+- the sessions: list, create, read, update and delete under `/api/sessions`,
+  and `connect`, `disconnect`, `restart`, `mode`, `clear`, `analyze` and
+  `annotate` of each, with those the configuration names and `auto_start`;
+- what a session shows: `snapshot`, `events`, `events/watch`, `events/stream`,
+  `recording`, `recording/entries` and `recording/download`;
+- the hijack lease under `/worker/{id}/hijack`, with its events, and
+  `/worker/{id}/input_mode` and `/worker/{id}/disconnect_worker`;
+- `POST /api/sessions/{id}/viewers/revoke` and the held commands under
+  `/api/approvals`;
+- `/api/health`, `/healthz` and `/readyz`.
+
+A session runs on the `shell`, `telnet`, `ssh`, `websocket` or `pty` connector,
+and reaches only the hosts the egress rules of `[security]` allow. The `pty`
+connector starts programs as the server's own user: another account, a PAM
+sign-in and the capture library are refused.
 
 It does **not** serve:
 
-- browser, worker or tunnel WebSockets, so nobody watches or types through one;
-- session create, update and delete, or the other lifecycle and data routes;
-- the hijack events poll;
-- fan-out, graphical consoles, connection profiles, tunnel sharing, session
-  webhooks, `/metrics`, `/api/security-posture` or the web interface;
+- tunnels and share links, fan-out, graphical consoles, connection profiles,
+  session webhooks, DeckMux presence, `/api/metrics`, `/api/security-posture` or
+  the web interface;
 - PAM capture, previous sessions, or any state that outlives the process
   except the recordings;
 - `header`, `api_key` and webhook authentication, key sets, and any token
   algorithm but HS256;
 - authorization, behavioral, telemetry and registry webhooks, and the audit chain.
 
-Some of these exist here as tested libraries. The server registers only the
-`shell` connector; a program that embeds it calls `registerConnector` for
-telnet, SSH and WebSocket sessions.
+Some of these exist here as tested libraries.
+
+### Adding to it
+
+Each part is a `ServerFeature` in a file of its own, with its routes, its
+WebSockets and its background work, and one line in
+[`src/server/features.ts`](src/server/features.ts). A route that no feature
+lists is a 404, and `route-access.test.ts` fails until a new one is listed there
+too. A setting has a row in `setting-support-table.ts`, which says "applied"
+only with a probe in `setting-applied.test.ts` that shows it. Work on a clock
+goes through `every()` of `background.ts`, and a connector is made in
+`src/server/connect`.
 
 ### Settings
 
@@ -100,7 +112,6 @@ refused:
 | `session_persistence.persist_capture`, `session_persistence.previous_keep_days` | keeps no captured sessions |
 | `pam.notify_socket` | listens for no logins |
 | `session_idle_timeout_s` | disconnects no idle session |
-| `browser_rate_limit_per_sec` | limits no browser |
 
 In `jwt` mode it starts only with what the reference starts with, and says why
 in the same words: a shared secret and an `auth.worker_bearer_token`, neither of
@@ -190,7 +201,7 @@ expectation is the harness's to judge. It goes through the real
 status code the library drops — so a 401, a 403 and a 404 stay three different
 observations.
 
-The **server** role stands the current partial `src/server/` integration up on
+The **server** role stands `src/server/` up on
 an ephemeral port (bind zero,
 report what the operating system gave you — nothing in this repository may
 name a port), announces its base URL and a token, and serves until stdin
@@ -198,10 +209,9 @@ closes or the process is signalled. The token is minted by the `dev_token`
 stub identity provider and verified by the ordinary `jwt` path, so a forged
 one is refused by exactly the code a production deployment runs.
 
-The server accurately announces no named live-conformance capability yet:
-the protocol's server capabilities describe complete hijack surfaces, while
-this server still lacks WebSockets and part of the HTTP lifecycle. The
-TypeScript client role can still exercise complete Python, Go, and C# servers.
+The server announces `hijack.rest`, `hijack.ws`, `sessions.rest`, `http.raw`,
+`auth.dev_token` and `status.observed`, and not `fanout.rest.strict`: the fan-out
+scenario is `unsupported` against it.
 
 Run the matrix from the repository root:
 

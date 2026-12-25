@@ -22,9 +22,7 @@ import type { AuthorizablePrincipal } from "./authorization.ts";
 /**
  * The close code a revoked share viewer's socket gets: an application code
  * (4000-4999) so a client can tell "access was taken away" from a drop or a
- * policy refusal and stop reconnecting. 4410 echoes HTTP 410 Gone. This server
- * binds no browser socket, so it never sends it; it reports it so a client
- * written against any port reads the same answer.
+ * policy refusal and stop reconnecting. 4410 echoes HTTP 410 Gone.
  */
 export const VIEWER_REVOKED_CLOSE_CODE = 4410;
 

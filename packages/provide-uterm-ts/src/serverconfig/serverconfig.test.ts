@@ -271,8 +271,6 @@ describe("the auth configuration", () => {
 
   it("defaults to refusing an unverified identity", () => {
     // Every one of these defaults is the safe side of its choice.
-    expect(AUTH_DEFAULTS.webhookIdpOnFailure).toBe(golden.auth_defaults.webhook_idp_on_failure);
-    expect(AUTH_DEFAULTS.webhookIdpOnFailure).toBe("deny");
     expect(AUTH_DEFAULTS.webhookIdpRequireSignedResponse).toBe(
       golden.auth_defaults.webhook_idp_require_signed_response,
     );

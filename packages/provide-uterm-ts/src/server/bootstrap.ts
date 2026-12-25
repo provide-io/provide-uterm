@@ -39,13 +39,17 @@ import {
   devHeadersComplaint,
   type GuardedAuthSettings,
 } from "./config-guards.ts";
+import { registerHostedConnectors } from "./connect/index.ts";
 import { type InputPolicyGate, WebhookInputPolicyGate } from "./input-policy.ts";
+import type { OutputPolicy } from "./output-policy.ts";
 import { SessionHub } from "./session-hub.ts";
+import { SessionLifecycle } from "./session-lifecycle.ts";
 import { buildRecordingStore, recordingSettingsFrom } from "./session-recording.ts";
 import { SessionRegistry } from "./session-registry.ts";
 import { SessionRuntimes } from "./session-runtime.ts";
 import { sessionDefinitionFrom } from "./session-status.ts";
 import { refuseUnservedSettings } from "./setting-support.ts";
+import { resumesInto } from "./terminal-sockets.ts";
 
 /**
  * The version this server reports.
@@ -92,6 +96,10 @@ export interface BootstrapOptions {
    * nobody when neither is.
    */
   inputPolicy?: InputPolicyGate | undefined;
+  /** What is hidden from whom in what a terminal shows. Nothing from anybody unless this is given. */
+  outputPolicy?: OutputPolicy | undefined;
+  /** Let every WebSocket in as an admin's. For end-to-end tests of a browser; nothing a configuration can turn on. */
+  testMode?: boolean | undefined;
 }
 
 /** Everything a caller needs once the server is assembled. */
@@ -127,6 +135,8 @@ export interface BootstrappedServer {
    * real validator.
    */
   token: string;
+  /** Where the configuration has it listen. */
+  listen: { host: string; port: number };
   /** The whole configuration as the schema reads it, for whatever else needs to. */
   config: Readonly<Record<string, unknown>>;
   /**
@@ -277,18 +287,26 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
   // has none, so a hosted server that left this out would emit its whole
   // metrics surface into nothing while every call site still read correctly.
   const metrics = new Map<string, number>();
+  registerHostedConnectors(options.logger ?? getLogger("provide.uterm.server.connectors"));
   const hub = new SessionHub({
     wallNow: options.now,
     inputPolicy: options.inputPolicy ?? webhookInputPolicy(config, options.now),
+    outputPolicy: options.outputPolicy,
     restAcquireRate: config.rest_acquire_rate_limit_per_sec as number,
     restSendRate: config.rest_send_rate_limit_per_sec as number,
     maxWorkers: config.max_workers as number,
     maxConnectionsPerPrincipal: config.max_connections_per_principal as number,
+    workerToken: auth.worker_bearer_token,
+    rejectInvalidWorkerFrames: config.worker_frame_on_invalid === "reject",
+    browserRate: config.browser_rate_limit_per_sec as number,
+    allowStaleOwnerRoleResume: config.allow_stale_owner_role_resume as boolean,
+    mayResume: (kept) => resumesInto(registry, kept),
     logger: options.logger,
     onMetric: (name, value) => {
       metrics.set(name, (metrics.get(name) ?? 0) + value);
     },
     onHijackChanged: options.onHijackChanged,
+    onBrowsersGone: (sessionId) => sessions.browsersGone(sessionId),
   });
   // The runtimes record: the store the configuration chose, and its knobs.
   const runtimes = new SessionRuntimes(registry, hub, {
@@ -300,11 +318,21 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     detector: new PatternDetector(),
     blockPrivateConnectorTargets: security.block_private_connector_targets,
   });
+  const sessions = new SessionLifecycle({
+    registry,
+    hub,
+    runtimes,
+    now: options.now,
+    logger: options.logger,
+    maxSessions: (section(config, "server").max_sessions as number | null) ?? undefined,
+    defaultVisibility: section(config, "security").default_session_visibility as string,
+    blockPrivateConnectorTargets: security.block_private_connector_targets,
+  });
   const app = createServerApp({
     registry,
     auth,
     hub,
-    connectors: runtimes,
+    sessions,
     recordings: runtimes,
     version: SERVER_VERSION,
     controlPlaneBackend: String(section(config, "control_plane").backend),
@@ -312,9 +340,14 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     now: options.now,
     logger: options.logger,
     securityHeaders: resolveSecurityHeaders(security),
+    allowedOrigins: section(config, "server").allowed_origins as string[],
+    allowAdhocBrowserObservers: section(config, "auth").allow_adhoc_browser_observers as boolean,
+    testMode: options.testMode,
   });
   // Read off the merged document, so a deployment that never mentioned
   // `[webhooks]` still gets the reference's own default and the bind term.
   const allowLoopbackDestinations = effectiveAllowLoopbackDestinations(config as unknown as WebhookEgressConfig);
-  return { app, registry, hub, runtimes, auth, token, config, metrics, allowLoopbackDestinations };
+  // The address that was judged above, and no other spelling of it.
+  const listen = { host, port: section(config, "server").port as number };
+  return { app, registry, hub, runtimes, auth, token, listen, config, metrics, allowLoopbackDestinations };
 }
