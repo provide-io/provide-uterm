@@ -72,36 +72,31 @@ Label definitions: [`docs/parity-labels.md`](./parity-labels.md).
 |---|:---:|:---:|:---:|:---:|:---:|
 | Fan-out REST surface served | Y | Y | Y | Y | N — unserved |
 | Global admin required for create/list/delete/send/grant | Y | Y | Y | Y | Y — unserved |
-| Browser-WS fan-out send served | Y | Y | N — not implemented (REST only) | Y | N — not implemented (REST module only) |
+| Browser-WS fan-out send served | Y | Y | Y | Y | N — not implemented (REST module only) |
 | Reject unknown members by default | Y | Y | Y | Y | Y — unserved |
 | Explicit dormant-member opt-in | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | component option `allowUnknownMembers` — unserved |
-| Reauthorize every member on send | Y (REST + browser WS) | Y (REST + browser WS) | Y (REST) | Y (REST + browser WS) | Y — unserved (route/controller module) |
+| Reauthorize every member on send | Y (REST + browser WS) | Y (REST + browser WS) | Y (REST + browser WS) | Y (REST + browser WS) | Y — unserved (route/controller module) |
 | Reauthorize approval release | Y | Y | Y | Y | Y — unserved (controller module) |
 | Group grant cannot bypass session authz | Y | Y | Y | Y | Y — unserved |
-| Configured governance behavior | served — webhook deny/hold/release; errors fail closed | served — webhook deny/hold/release; errors fail closed | served — webhook deny/hold/release; errors fail closed (REST) | served — webhook deny/hold/release; errors fail closed | unserved — policy-gate module implemented, not mounted |
+| Configured governance behavior | served — webhook deny/hold/release; errors fail closed | served — webhook deny/hold/release; errors fail closed | served — webhook deny/hold/release; errors fail closed | served — webhook deny/hold/release; errors fail closed | unserved — policy-gate module implemented, not mounted |
 | Parallel/sequential collection and divergence | Y | Y | Y | Y | Y — unserved |
 | Live `fanout.rest.strict` server cell | Y | Y | Y | Y | N — unsupported (not advertised) |
 
-The Go and Rust servers ask the webhook of `governance.policy_webhook_url` before
-a fan-out send, on both the REST route and the browser socket, and once more when
-an approval releases the command
+The Go, C#, and Rust servers ask the webhook of `governance.policy_webhook_url`
+before a fan-out send, on both the REST route and the browser socket, and once
+more when an approval releases the command
 (`packages/provide-uterm-go/server/routes_fanout_test.go`,
-`packages/provide-uterm-rust/tests/server_policy_webhook.rs`). The C# server
-does the same on its REST route (`Fanout/Controller.Policy.cs`,
-`FanoutPolicyTests.cs`).
+`packages/provide-uterm-csharp/tests/Provide.Uterm.Tests/FanoutPolicyTests.cs`,
+`packages/provide-uterm-rust/tests/server_policy_webhook.rs`).
 
 The browser-WS row is the one place where "not implemented" is the honest
 answer rather than `unserved`. Python dispatches a `fanout_send` control message
-on the browser socket (`bridge/routes/websockets_browser.py`) and Go has
-`server/ws_browser_fanout.go`. C# mounts the five fan-out REST routes
-(`Server/UtermServer.Fanout.cs`) but its browser-socket dispatcher
-(`Server/UtermServer.BridgeWs.cs`) has no `fanout_send` case,
-so a browser cannot start one — there is no unmounted module to call
-`unserved`, and the surface plainly exists in that architecture, so it is not
-`N/A` either. TypeScript is in the same position for a different reason: its
+on the browser socket (`bridge/routes/websockets_browser.py`), Go has
+`server/ws_browser_fanout.go`, and C# has it beside the five fan-out REST routes
+(`Server/UtermServer.Fanout.cs`). TypeScript has no such path: its
 fan-out code is the REST controller module (`src/fanout/controller.ts`), which
-no server mounts, and no browser-WS send path was written at all. Both are
-roadmap gaps — see
+no server mounts, and no browser-WS send path was written at all. It is a
+roadmap gap — see
 [`feature-roadmap.md`](./feature-roadmap.md) § Multi-Session Fan-Out.
 
 `conformance/live/scenarios/010_fanout_strict_admission.json` executes the

@@ -331,19 +331,50 @@ public sealed partial class UtermServer
             WindowOf(quiesceMs),
             WindowOf(maxResponseMs),
             ctx.RequestAborted).ConfigureAwait(false);
-        return Results.Json(new Dictionary<string, object?>
+        return Results.Json(FanoutAnswer(result), JsonOpts);
+    }
+
+    private static Dictionary<string, object?> FanoutAnswer(Result result) => new()
+    {
+        ["group_id"] = result.GroupId,
+        ["send_id"] = result.SendId,
+        ["command"] = result.Command,
+        ["sent_at"] = result.SentAt,
+        ["results"] = result.ResultMaps(),
+        ["divergent_sessions"] = result.DivergentSessions,
+        ["failed_sessions"] = result.FailedSessions,
+        ["error"] = result.Error,
+        ["approval_required"] = result.ApprovalId is not null,
+        ["approval_id"] = result.ApprovalId,
+    };
+
+    /// <summary>
+    /// A browser's <c>fanout_send</c>: the send route by another way in, and only for an
+    /// admin of the whole server, whatever the role in this session.
+    /// </summary>
+    private async Task BrowserFanoutSendAsync(BrowserWsConn conn, Dictionary<string, object?> frame, CancellationToken ct)
+    {
+        Task TellAsync(Dictionary<string, object?> answer) =>
+            conn.SendTextAsync(ControlChannel.ControlChannelCodec.EncodeControlFrame(answer), ct);
+        var principal = conn.Principal;
+        if (!_deps.Authz.IsAdmin(principal))
         {
-            ["group_id"] = result.GroupId,
-            ["send_id"] = result.SendId,
-            ["command"] = result.Command,
-            ["sent_at"] = result.SentAt,
-            ["results"] = result.ResultMaps(),
-            ["divergent_sessions"] = result.DivergentSessions,
-            ["failed_sessions"] = result.FailedSessions,
-            ["error"] = result.Error,
-            ["approval_required"] = result.ApprovalId is not null,
-            ["approval_id"] = result.ApprovalId,
-        }, JsonOpts);
+            await TellAsync(new() { ["type"] = "error", ["message"] = "global admin role required" }).ConfigureAwait(false);
+            return;
+        }
+
+        if (frame.GetValueOrDefault("group_id", "") is not string groupId || frame.GetValueOrDefault("data", "") is not string data)
+        {
+            await TellAsync(new() { ["type"] = "error", ["message"] = "invalid fanout_send" }).ConfigureAwait(false);
+            return;
+        }
+
+        // Nothing is said about a group that is not the caller's.
+        var fanout = EnsureFanout();
+        if (fanout.GetGroup(groupId, principal.SubjectId) is null) return;
+        var answer = FanoutAnswer(await fanout.SendAsync(groupId, data, principal, ct: ct).ConfigureAwait(false));
+        answer["type"] = "fanout_result";
+        await TellAsync(answer).ConfigureAwait(false);
     }
 
     /// <summary>How a send names its window: 0 is the group's own, so none at all is the shortest there is.</summary>

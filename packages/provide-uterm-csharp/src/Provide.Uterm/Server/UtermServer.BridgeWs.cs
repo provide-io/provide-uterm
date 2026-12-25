@@ -372,6 +372,9 @@ public sealed partial class UtermServer
                         await _deckMux.HandleMessageAsync(workerId, conn, ctrl.Control, ct)
                             .ConfigureAwait(false);
                         break;
+                    case "fanout_send":
+                        await BrowserFanoutSendAsync(conn, ctrl.Control, ct).ConfigureAwait(false);
+                        break;
                     case "ping":
                         await conn.SendTextAsync(
                             ControlChannelCodec.EncodeControlFrame(new Dictionary<string, object?>
