@@ -1,4 +1,110 @@
 // SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! `serverauth` — port of the Go package of the same name (stub; not yet ported).
+//! Authentication and authorization of the hosted server.
+//!
+//! An [`IdentityProvider`] turns the credentials of a request
+//! ([`AuthRequest`]) into a [`Principal`]: [`LocalIdentityProvider`] reads API
+//! keys, JWTs or the headers of a trusted proxy, and
+//! [`WebhookIdentityProvider`] asks an external service. An
+//! [`AuthorizationService`] then says what the principal may do, by local
+//! role rules or by asking a webhook, and holds the share-viewer
+//! revocations. [`validate_startup`] is run once, before the server listens,
+//! and refuses configurations that would authenticate nobody or everybody.
+//!
+//! Everything that arrives from outside is untrusted: roles are reduced to
+//! the three known ones, tokens are checked against an algorithm allow-list
+//! that the key's own kind must match, webhook answers are bounded, signed
+//! and bound to their request. Failures give less, never more: an anonymous
+//! viewer, no capability, or an error.
+
+use serde_json::{Map, Value};
+
+mod apikeys;
+mod authorization;
+mod devidp;
+mod egress;
+mod factory;
+mod jwks;
+mod jwt;
+mod local;
+mod outbound;
+mod principal;
+mod request;
+mod revocation;
+mod roles;
+mod security_headers;
+mod signing;
+mod validate;
+mod webhook_authz;
+mod webhook_idp;
+
+#[cfg(test)]
+mod tests;
+
+pub use apikeys::{canonical_tenant_id, ApiKey, ApiKeyError, ApiKeyStore, INVALID_TENANT_MESSAGE};
+pub use authorization::{
+    AuthorizationProvider, AuthorizationService, Capability, LocalAuthorizationProvider,
+};
+pub use devidp::{
+    dev_token_path, read_dev_token, setup_dev_idp, DevIdpError, DevIdpOptions, DEV_TOKEN_PATH_ENV,
+    DEV_TOKEN_TTL_S,
+};
+pub use egress::{
+    assert_connector_target_allowed, assert_ip_allowed, assert_session_egress_allowed,
+    assert_webhook_target_allowed, CachingResolver, EgressError, Resolver, SystemResolver,
+    EGRESS_DNS_TTL_S, EGRESS_RESOLVE_TIMEOUT_S,
+};
+pub use factory::{authorization_service_from_config, identity_provider_from_config};
+pub use jwt::{JwtError, JwtOptions, JwtVerifier, MAX_TOKEN_BYTES, MIN_HMAC_KEY_BYTES};
+pub use local::LocalIdentityProvider;
+pub use outbound::WebhookError;
+pub use principal::{
+    anonymous, AuditEvent, AuditHook, AuthError, IdentityProvider, Principal, ANONYMOUS,
+};
+pub use request::{extract_bearer_token, parse_peer_ip, AuthRequest};
+pub use revocation::{
+    is_share_subject_of, is_share_viewer, Revoked, ShareViewerRevocationError,
+    SHARE_VIEWER_REVOCATIONS_MAX, SHARE_VIEWER_REVOCATIONS_PER_PRINCIPAL_MAX,
+    SHARE_VIEWER_REVOCATION_TTL_S, SHARE_VIEWER_REVOKE_BODY_MAX_BYTES,
+    SHARE_VIEWER_SUBJECT_MAX_BYTES, SHARE_VIEWER_SUBJECT_REVOCATIONS_MAX,
+    SHARE_VIEWER_SUBJECT_REVOCATIONS_PER_SESSION_MAX,
+};
+pub use roles::{filter_known_roles, roles_from_value, Role, RoleError};
+pub use security_headers::resolve_security_headers;
+pub use signing::{build_webhook_signature, verify_webhook_signature, WEBHOOK_SIGNATURE_MAX_AGE_S};
+pub use validate::{
+    validate_auth_config, validate_environment_profile, validate_security_config, validate_startup,
+    StartupError, MIN_SECRET_CHARS,
+};
+pub use webhook_authz::{WebhookAuthorizationProvider, WebhookAuthzOptions};
+pub use webhook_idp::{WebhookIdentityProvider, WebhookIdpOptions};
+
+/// The module's logger name.
+const LOGGER: &str = "uterm.serverauth";
+
+fn warn(message: &str) {
+    provide_telemetry::get_logger(Some(LOGGER)).warn(message);
+}
+
+fn info(message: &str) {
+    provide_telemetry::get_logger(Some(LOGGER)).info(message);
+}
+
+/// The object `value` is, if it is one.
+fn object(value: Value) -> Option<Map<String, Value>> {
+    match value {
+        Value::Object(map) => Some(map),
+        _ => None,
+    }
+}
+
+/// `secrets.token_urlsafe(n)`: `n` random bytes as unpadded URL-safe base64.
+fn random_token(bytes: usize) -> Result<String, getrandom::Error> {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use base64::Engine as _;
+
+    let mut raw = zeroize::Zeroizing::new(vec![0_u8; bytes]);
+    getrandom::getrandom(&mut raw)?;
+    Ok(URL_SAFE_NO_PAD.encode(raw.as_slice()))
+}

@@ -78,6 +78,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "capturestate_record"
+path = "fuzz_targets/capturestate_record.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "channels_hello"
 path = "fuzz_targets/channels_hello.rs"
 test = false
@@ -444,6 +451,27 @@ bench = false
 [[bin]]
 name = "screen_normalize"
 path = "fuzz_targets/screen_normalize.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "serverauth_headers"
+path = "fuzz_targets/serverauth_headers.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "serverauth_jwt"
+path = "fuzz_targets/serverauth_jwt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "serverconfig_toml"
+path = "fuzz_targets/serverconfig_toml.rs"
 test = false
 doc = false
 bench = false

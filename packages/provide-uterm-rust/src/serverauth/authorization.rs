@@ -1,0 +1,393 @@
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! What a principal may do.
+
+use std::collections::BTreeSet;
+use std::fmt;
+use std::str::FromStr;
+use std::sync::{Arc, Mutex};
+
+use async_trait::async_trait;
+
+use super::principal::Principal;
+use super::revocation::Revocations;
+use super::roles::Role;
+use crate::serverconfig::{ConnectionProfile, ProfileVisibility, SessionDefinition, Visibility};
+
+/// One thing a role can allow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Capability {
+    /// See a session's terminal.
+    SessionRead,
+    /// See its recording.
+    RecordingRead,
+    /// Make a session.
+    SessionCreate,
+    /// Start or stop its connector.
+    SessionConnect,
+    /// Change its input mode.
+    SessionMode,
+    /// Clear its screen.
+    SessionClear,
+    /// Change its settings.
+    SessionUpdate,
+    /// Delete it.
+    SessionDelete,
+    /// Take its input over.
+    SessionHijack,
+    /// See the graphical targets.
+    TargetRead,
+    /// Change the graphical targets.
+    TargetManage,
+    /// Attach to a graphical session.
+    GraphicalAttach,
+}
+
+impl Capability {
+    /// Every capability.
+    pub const ALL: [Self; 12] = [
+        Self::SessionRead,
+        Self::RecordingRead,
+        Self::SessionCreate,
+        Self::SessionConnect,
+        Self::SessionMode,
+        Self::SessionClear,
+        Self::SessionUpdate,
+        Self::SessionDelete,
+        Self::SessionHijack,
+        Self::TargetRead,
+        Self::TargetManage,
+        Self::GraphicalAttach,
+    ];
+
+    /// The capability's name in scopes and webhook requests.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::SessionRead => "session.read",
+            Self::RecordingRead => "session.recording.read",
+            Self::SessionCreate => "session.control.create",
+            Self::SessionConnect => "session.control.connect",
+            Self::SessionMode => "session.control.mode",
+            Self::SessionClear => "session.control.clear",
+            Self::SessionUpdate => "session.control.update",
+            Self::SessionDelete => "session.control.delete",
+            Self::SessionHijack => "session.control.hijack",
+            Self::TargetRead => "graphical.target.read",
+            Self::TargetManage => "graphical.target.manage",
+            Self::GraphicalAttach => "graphical.session.attach",
+        }
+    }
+
+    /// The least role that has the capability.
+    #[must_use]
+    pub const fn minimum_role(self) -> Role {
+        match self {
+            Self::SessionRead | Self::RecordingRead | Self::TargetRead => Role::Viewer,
+            Self::SessionDelete | Self::SessionHijack => Role::Admin,
+            _ => Role::Operator,
+        }
+    }
+}
+
+impl fmt::Display for Capability {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl FromStr for Capability {
+    type Err = ();
+
+    fn from_str(name: &str) -> Result<Self, ()> {
+        let mut all = Self::ALL.into_iter();
+        all.find(|one| one.as_str() == name).ok_or(())
+    }
+}
+
+/// Decides what principals may do. A provider that cannot decide says no.
+#[async_trait]
+pub trait AuthorizationProvider: Send + Sync {
+    /// Everything `principal` may do somewhere.
+    async fn capabilities_for(&self, principal: &Principal) -> BTreeSet<Capability>;
+    /// Whether `principal` holds `capability`.
+    async fn has_capability(&self, principal: &Principal, capability: Capability) -> bool;
+    /// Whether `principal` administers the whole server.
+    async fn is_admin(&self, principal: &Principal) -> bool;
+    /// Whether `session` is `principal`'s own.
+    async fn is_owner(&self, principal: &Principal, session: &SessionDefinition) -> bool;
+    /// Whether `principal` may watch `session`.
+    async fn can_read_session(&self, principal: &Principal, session: &SessionDefinition) -> bool;
+    /// Whether `principal` may read `session`'s recording.
+    async fn can_read_recording(&self, principal: &Principal, session: &SessionDefinition) -> bool;
+    /// Whether `principal` may make sessions.
+    async fn can_create_session(&self, principal: &Principal) -> bool;
+    /// Whether `principal` may do `action` to `session`.
+    async fn can_mutate_session(
+        &self,
+        principal: &Principal,
+        session: &SessionDefinition,
+        action: Capability,
+    ) -> bool;
+    /// Whether `principal` may use `profile`.
+    async fn can_read_profile(&self, principal: &Principal, profile: &ConnectionProfile) -> bool;
+    /// Whether `principal` may change or delete `profile`.
+    async fn can_mutate_profile(&self, principal: &Principal, profile: &ConnectionProfile) -> bool;
+    /// The role `principal`'s browser gets in `session`.
+    async fn resolve_browser_role(
+        &self,
+        principal: &Principal,
+        session: &SessionDefinition,
+    ) -> Role;
+}
+
+/// The built-in rules: roles, scopes, ownership and session visibility.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct LocalAuthorizationProvider;
+
+impl LocalAuthorizationProvider {
+    fn capabilities(principal: &Principal) -> BTreeSet<Capability> {
+        let scopes = &principal.scopes;
+        let unscoped = scopes.is_empty() || scopes.contains("*");
+        let highest = principal.roles.last();
+        Capability::ALL
+            .into_iter()
+            .filter(|one| highest.is_some_and(|role| *role >= one.minimum_role()))
+            .filter(|one| unscoped || scopes.contains(one.as_str()))
+            .collect()
+    }
+
+    fn admin(principal: &Principal) -> bool {
+        principal.roles.contains(&Role::Admin) && principal.admin_session_scope.is_none()
+    }
+
+    /// An admin of everything, or of this session alone.
+    fn admin_for(principal: &Principal, session: &SessionDefinition) -> bool {
+        let scope = principal.admin_session_scope.as_ref();
+        principal.roles.contains(&Role::Admin)
+            && scope.is_none_or(|scope| *scope == session.session_id)
+    }
+
+    fn owner(principal: &Principal, session: &SessionDefinition) -> bool {
+        session.owner.as_ref() == Some(&principal.subject_id)
+    }
+
+    fn reads(principal: &Principal, session: &SessionDefinition) -> bool {
+        Self::capabilities(principal).contains(&Capability::SessionRead)
+            && (Self::admin_for(principal, session)
+                || Self::owner(principal, session)
+                || is_share_grant(&principal.subject_id, &session.session_id)
+                || match session.visibility {
+                    Visibility::Public => true,
+                    Visibility::Operator => principal.roles.contains(&Role::Operator),
+                    Visibility::Private => false,
+                })
+    }
+
+    fn mutates(principal: &Principal, session: &SessionDefinition, action: Capability) -> bool {
+        Self::capabilities(principal).contains(&action)
+            && (Self::admin_for(principal, session) || Self::owner(principal, session))
+    }
+}
+
+/// Whether a subject is a share link's of this session.
+pub(super) fn is_share_grant(subject: &str, session_id: &str) -> bool {
+    subject
+        .strip_prefix("share:")
+        .and_then(|rest| rest.strip_prefix(session_id))
+        .is_some_and(|rest| rest.starts_with(':'))
+}
+
+#[async_trait]
+impl AuthorizationProvider for LocalAuthorizationProvider {
+    async fn capabilities_for(&self, principal: &Principal) -> BTreeSet<Capability> {
+        Self::capabilities(principal)
+    }
+
+    async fn has_capability(&self, principal: &Principal, capability: Capability) -> bool {
+        Self::capabilities(principal).contains(&capability)
+    }
+
+    async fn is_admin(&self, principal: &Principal) -> bool {
+        Self::admin(principal)
+    }
+
+    async fn is_owner(&self, principal: &Principal, session: &SessionDefinition) -> bool {
+        Self::owner(principal, session)
+    }
+
+    async fn can_read_session(&self, principal: &Principal, session: &SessionDefinition) -> bool {
+        Self::reads(principal, session)
+    }
+
+    async fn can_read_recording(&self, principal: &Principal, session: &SessionDefinition) -> bool {
+        Self::reads(principal, session)
+            && Self::capabilities(principal).contains(&Capability::RecordingRead)
+    }
+
+    async fn can_create_session(&self, principal: &Principal) -> bool {
+        Self::capabilities(principal).contains(&Capability::SessionCreate)
+    }
+
+    async fn can_mutate_session(
+        &self,
+        principal: &Principal,
+        session: &SessionDefinition,
+        action: Capability,
+    ) -> bool {
+        Self::mutates(principal, session, action)
+    }
+
+    async fn can_read_profile(&self, principal: &Principal, profile: &ConnectionProfile) -> bool {
+        profile.owner == principal.subject_id
+            || profile.visibility == ProfileVisibility::Shared
+            || Self::admin(principal)
+    }
+
+    async fn can_mutate_profile(&self, principal: &Principal, profile: &ConnectionProfile) -> bool {
+        profile.owner == principal.subject_id || Self::admin(principal)
+    }
+
+    async fn resolve_browser_role(
+        &self,
+        principal: &Principal,
+        session: &SessionDefinition,
+    ) -> Role {
+        if !Self::reads(principal, session) {
+            Role::Viewer
+        } else if Self::mutates(principal, session, Capability::SessionHijack) {
+            Role::Admin
+        } else if principal.roles.contains(&Role::Operator) || Self::owner(principal, session) {
+            Role::Operator
+        } else {
+            Role::Viewer
+        }
+    }
+}
+
+/// The server's authorization: a provider's decisions, less what the
+/// share-viewer revocations take away.
+///
+/// The revocations are this process's own, like the tunnel tokens.
+pub struct AuthorizationService {
+    provider: Arc<dyn AuthorizationProvider>,
+    pub(super) revocations: Mutex<Revocations>,
+}
+
+impl fmt::Debug for AuthorizationService {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AuthorizationService")
+            .finish_non_exhaustive()
+    }
+}
+
+impl Default for AuthorizationService {
+    /// The built-in rules.
+    fn default() -> Self {
+        Self::new(Arc::new(LocalAuthorizationProvider))
+    }
+}
+
+impl AuthorizationService {
+    /// The decisions of `provider`.
+    #[must_use]
+    pub fn new(provider: Arc<dyn AuthorizationProvider>) -> Self {
+        Self {
+            provider,
+            revocations: Mutex::default(),
+        }
+    }
+
+    /// Whether `principal` holds exactly this role.
+    #[must_use]
+    pub fn has_role(&self, principal: &Principal, role: Role) -> bool {
+        principal.roles.contains(&role)
+    }
+
+    /// See [`AuthorizationProvider::capabilities_for`].
+    pub async fn capabilities_for(&self, principal: &Principal) -> BTreeSet<Capability> {
+        self.provider.capabilities_for(principal).await
+    }
+
+    /// See [`AuthorizationProvider::has_capability`].
+    pub async fn has_capability(&self, principal: &Principal, capability: Capability) -> bool {
+        self.provider.has_capability(principal, capability).await
+    }
+
+    /// See [`AuthorizationProvider::is_admin`].
+    pub async fn is_admin(&self, principal: &Principal) -> bool {
+        self.provider.is_admin(principal).await
+    }
+
+    /// See [`AuthorizationProvider::is_owner`].
+    pub async fn is_owner(&self, principal: &Principal, session: &SessionDefinition) -> bool {
+        self.provider.is_owner(principal, session).await
+    }
+
+    /// Whether `principal` may watch `session`. A revoked share viewer may
+    /// not, whatever the provider says.
+    pub async fn can_read_session(
+        &self,
+        principal: &Principal,
+        session: &SessionDefinition,
+    ) -> bool {
+        !self.share_viewer_revoked(principal, &session.session_id)
+            && self.provider.can_read_session(principal, session).await
+    }
+
+    /// Whether `principal` may read `session`'s recording. A revoked share
+    /// viewer may not, whatever the provider says.
+    pub async fn can_read_recording(
+        &self,
+        principal: &Principal,
+        session: &SessionDefinition,
+    ) -> bool {
+        !self.share_viewer_revoked(principal, &session.session_id)
+            && self.provider.can_read_recording(principal, session).await
+    }
+
+    /// See [`AuthorizationProvider::can_create_session`].
+    pub async fn can_create_session(&self, principal: &Principal) -> bool {
+        self.provider.can_create_session(principal).await
+    }
+
+    /// See [`AuthorizationProvider::can_mutate_session`].
+    pub async fn can_mutate_session(
+        &self,
+        principal: &Principal,
+        session: &SessionDefinition,
+        action: Capability,
+    ) -> bool {
+        self.provider
+            .can_mutate_session(principal, session, action)
+            .await
+    }
+
+    /// See [`AuthorizationProvider::can_read_profile`].
+    pub async fn can_read_profile(
+        &self,
+        principal: &Principal,
+        profile: &ConnectionProfile,
+    ) -> bool {
+        self.provider.can_read_profile(principal, profile).await
+    }
+
+    /// See [`AuthorizationProvider::can_mutate_profile`].
+    pub async fn can_mutate_profile(
+        &self,
+        principal: &Principal,
+        profile: &ConnectionProfile,
+    ) -> bool {
+        self.provider.can_mutate_profile(principal, profile).await
+    }
+
+    /// See [`AuthorizationProvider::resolve_browser_role`].
+    pub async fn resolve_browser_role(
+        &self,
+        principal: &Principal,
+        session: &SessionDefinition,
+    ) -> Role {
+        self.provider.resolve_browser_role(principal, session).await
+    }
+}
