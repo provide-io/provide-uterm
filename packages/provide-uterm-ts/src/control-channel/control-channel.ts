@@ -170,14 +170,20 @@ export function isControlFrame(message: string): boolean {
 }
 
 /**
- * Reject `value` when it nests deeper than `maxDepth`.
+ * Refuse a payload no peer may be sent: one nesting deeper than `maxDepth`, or
+ * holding a number that is not finite.
+ *
+ * `1e999` is legal JSON but decodes to infinity, which no JSON number spells:
+ * passed on, it would reach the session's other decoders as something else. An
+ * integer past the largest double is refused with it, since `JSON.parse` reads
+ * that as infinity too.
  *
  * Walks the decoded structure iteratively so a pathological payload cannot
  * blow the stack inside the check itself. Primitive leaves count as depth 0;
  * each object or array adds one.
  */
-function checkJsonDepth(value: Record<string, unknown>, maxDepth: number): void {
-  const stack: Array<{ node: object; depth: number }> = [{ node: value, depth: 1 }];
+function checkJsonValues(payload: Record<string, unknown>, maxDepth: number): void {
+  const stack: Array<{ node: object; depth: number }> = [{ node: payload, depth: 1 }];
   for (;;) {
     const entry = stack.pop();
     if (entry === undefined) {
@@ -192,6 +198,8 @@ function checkJsonDepth(value: Record<string, unknown>, maxDepth: number): void 
     for (const child of Array.isArray(node) ? node : Object.values(node)) {
       if (typeof child === "object" && child !== null) {
         stack.push({ node: child, depth: depth + 1 });
+      } else if (typeof child === "number" && !Number.isFinite(child)) {
+        throw new ControlFrameProtocolError("invalid control json");
       }
     }
   }
@@ -289,7 +297,7 @@ export class ControlFrameDecoder {
     }
     const record = payload as Record<string, unknown>;
     try {
-      checkJsonDepth(record, this.#maxFrameDepth);
+      checkJsonValues(record, this.#maxFrameDepth);
     } catch (error) {
       throw this.#reportError((error as Error).message);
     }

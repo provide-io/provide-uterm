@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { type ControlChunk, ControlFrameDecoder } from "../control-channel/index.ts";
 import { signIdentity } from "../ctrlmsg/index.ts";
+import { pyJsonLoads } from "../pycompat/index.ts";
 import { loadGoCorpus, loadGolden } from "../testing/golden.ts";
 import {
   identityAsPrincipal,
@@ -215,7 +216,7 @@ const shared = loadGoCorpus<{
 
 describe("the wire frames every port replays", () => {
   it.each(shared)("reads $raw as the reference does", (record) => {
-    const frame = receive(record.raw);
+    const frame = pyJsonLoads(record.raw) as Record<string, unknown>;
     expect({
       accepted: parseIdentityFrame(frame, record.secret) !== undefined,
       accepted_unsigned: parseIdentityFrame(frame) !== undefined,
@@ -274,11 +275,21 @@ describe("an identity frame off the wire", () => {
   it.each(golden.wire)("reads $raw as the reference does", (record) => {
     // 1, 1.0 and true are all version 1 to Python and each signs as printed;
     // a float claim keeps its point in the signed text.
-    const frame = receive(record.raw);
+    const frame = pyJsonLoads(record.raw) as Record<string, unknown>;
     expect({
       accepted: parseIdentityFrame(frame, golden.secret) !== undefined,
       accepted_unsigned: parseIdentityFrame(frame) !== undefined,
     }).toStrictEqual({ accepted: record.accepted, accepted_unsigned: record.accepted_unsigned });
+  });
+
+  it("is decoded as the reference reads it, but for a number that is not finite", () => {
+    for (const { raw } of [...golden.wire, ...shared]) {
+      if (raw.includes("1e400")) {
+        expect(() => receive(raw)).toThrow("invalid control json");
+      } else {
+        expect(receive(raw)).toStrictEqual(pyJsonLoads(raw));
+      }
+    }
   });
 
   it("leaves the numbers of every other frame plain", () => {

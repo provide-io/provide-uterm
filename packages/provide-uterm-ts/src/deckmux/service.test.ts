@@ -288,8 +288,14 @@ describe("a presence update", () => {
     manager.checkAutoTransfer(25, ["u2"]);
 
     const length = Buffer.byteLength(record.raw).toString(16).padStart(8, "0");
-    const [chunk] = new ControlFrameDecoder().feed(`\x10\x02${length}:${record.raw}`);
-    await service.handleMessage("w1", ws, (chunk as ControlChunk).control, who);
+    const frame = `\x10\x02${length}:${record.raw}`;
+    if (record.raw.includes("1e400")) {
+      // It never gets as far as the service.
+      expect(() => new ControlFrameDecoder().feed(frame)).toThrow("invalid control json");
+    } else {
+      const [chunk] = new ControlFrameDecoder().feed(frame);
+      await service.handleMessage("w1", ws, (chunk as ControlChunk).control, who);
+    }
     expect(hub.drain().map(({ msg }) => encodeControlFrame(msg))).toStrictEqual(record.sent);
     expect(manager.checkAutoTransfer(25, ["u2"]).shouldWarn).toBe(record.warning_reset);
   });
