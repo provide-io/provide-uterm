@@ -241,3 +241,19 @@ func TestRenderModeLastTokenNoValue(t *testing.T) {
 		t.Fatalf("= %q", got)
 	}
 }
+
+func TestRenderRefusesUnusableNumbers(t *testing.T) {
+	d, url := serveBytes(t, makePNG(t))
+	for _, flags := range []string{
+		"--cols 4000000000", "--rows 4000000000", "--rows 9223372036854775807", "--cols 0", "--rows -3", "--cols 1001", "--rows 501",
+	} {
+		if got := dispatchText(t, d, "render "+flags+" "+url); !strings.Contains(got, "cannot decode image: size ") {
+			t.Errorf("%s: %q", flags, got)
+		}
+	}
+	for _, fps := range []string{"nan", "inf", "1e18"} {
+		if got := dispatchText(t, d, "render --fps "+fps+" "+url); !strings.Contains(got, "invalid --fps value: "+fps) {
+			t.Errorf("--fps %s: %q", fps, got)
+		}
+	}
+}

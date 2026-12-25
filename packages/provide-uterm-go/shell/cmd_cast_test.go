@@ -272,3 +272,40 @@ func anyFrameContains(frames []string, sub string) bool {
 	}
 	return false
 }
+
+// A speed or an event time sizes the frame list, and the recording comes from
+// anywhere: neither may ask for more frames than memory holds.
+func TestCastRefusesUnboundedFrameCounts(t *testing.T) {
+	d := newDispatcher(nil)
+	p := writeTemp(t, makeCastText(2, [][2]any{{0.1, "x"}, {1.5, "y"}}))
+	for _, fps := range []string{"1e18", "1000.5", "0", "-5", "nan", "inf", "-inf", "1e400"} {
+		if got := dispatchText(t, d, "cast --fps "+fps+" file://"+p); !strings.Contains(got, "invalid --fps value: "+fps) {
+			t.Errorf("--fps %s: %q", fps, got)
+		}
+	}
+	if r := dispatchResult(t, d, "cast --fps 1000 file://"+p); r.Animated == nil {
+		t.Errorf("--fps 1000: %+v", r)
+	}
+	for _, ts := range []any{1e18, 1e300, maxCastFrames/defaultCastFPS + 1} {
+		long := writeTemp(t, makeCastText(2, [][2]any{{0.1, "x"}, {ts, "y"}}))
+		if got := dispatchText(t, d, "cast file://"+long); !strings.Contains(got, "cast file is too long") {
+			t.Errorf("event at %v: %q", ts, got)
+		}
+	}
+}
+
+// A time that is not finite is no time, so its line is skipped; one out of
+// order is played in the first or last frame.
+func TestCastOddEventTimes(t *testing.T) {
+	d := newDispatcher(nil)
+	p := writeTemp(t, makeCastText(2, [][2]any{
+		{"nan", "N"}, {"inf", "I"}, {-1e300, "early"}, {1e300, "late"}, {0.1, "x"},
+	}))
+	r := dispatchResult(t, d, "cast file://"+p)
+	if r.Animated == nil {
+		t.Fatalf("result = %+v", r)
+	}
+	if got := strings.Join(r.Animated.Frames[1:], "|"); got != "early|latex" {
+		t.Errorf("frames = %q", got)
+	}
+}

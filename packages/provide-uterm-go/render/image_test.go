@@ -7,10 +7,12 @@ package render
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"image/color"
 	"image/gif"
 	"image/png"
+	"math"
 	"strings"
 	"testing"
 )
@@ -83,11 +85,6 @@ func TestImageToANSIFramesStaticPNG(t *testing.T) {
 	if got := strings.Count(frames[0], "\r\n"); got != 2 {
 		t.Fatalf("row count = %d", got)
 	}
-	// Defaults apply for cols/rows <= 0.
-	frames, _, err = ImageToANSIFrames(data, 0, 0, Mode16)
-	if err != nil || len(frames) != 1 {
-		t.Fatalf("frames=%v err=%v", len(frames), err)
-	}
 }
 
 func TestImageToANSIFramesAnimatedGIF(t *testing.T) {
@@ -133,6 +130,25 @@ func TestImageToANSIFramesErrors(t *testing.T) {
 	data := makePNG(t, 2, 2, color.White)
 	if _, _, err := ImageToANSIFrames(data, 4, 2, ColorMode("bogus")); err == nil {
 		t.Fatal("expected mode error")
+	}
+}
+
+// The size comes from a command line and sizes the pixel buffer.
+func TestImageToANSIFramesSizeLimits(t *testing.T) {
+	data := makePNG(t, 2, 2, color.White)
+	for _, size := range [][2]int{
+		{0, 24}, {80, 0}, {-1, 24}, {4000000000, 24}, {80, math.MaxInt}, {MaxCols + 1, 1}, {1, MaxRows + 1},
+	} {
+		_, _, err := ImageToANSIFrames(data, size[0], size[1], ModeTruecolor)
+		var sizeErr *SizeError
+		if !errors.As(err, &sizeErr) || sizeErr.Cols != size[0] || sizeErr.Rows != size[1] ||
+			!strings.Contains(err.Error(), "is outside 1x1 to 1000x500") {
+			t.Errorf("%v: err = %v, want a SizeError", size, err)
+		}
+	}
+	frames, _, err := ImageToANSIFrames(data, MaxCols, MaxRows, Mode16)
+	if err != nil || len(frames) != 1 || strings.Count(frames[0], "\r\n") != MaxRows {
+		t.Errorf("largest size: %d frames, %v", len(frames), err)
 	}
 }
 

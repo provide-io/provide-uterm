@@ -7,6 +7,7 @@ package shell
 
 import (
 	"context"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -64,8 +65,9 @@ func cmdRender(ctx context.Context, client *http.Client, renderImage imageRender
 			rows = v
 			i += 2
 		case tok == "--fps" && i+1 < len(tokens):
+			// Zero and less is a still image.
 			v, err := strconv.ParseFloat(tokens[i+1], 64)
-			if err != nil {
+			if err != nil || math.IsNaN(v) || v > maxFPS {
 				return textResult(ErrorMsg("invalid --fps value: "+tokens[i+1]) + Prompt)
 			}
 			fpsOverride = &v
