@@ -25,7 +25,7 @@ fn decode<'a>(chunks: impl Iterator<Item = &'a str>) -> Outcome {
     for event in events {
         match event {
             Chunk::Data(text) => data.push_str(&text),
-            Chunk::Control(payload) => {
+            Chunk::Control(payload) | Chunk::Garbled(payload) => {
                 let encoded = encode_control_frame(&payload);
                 assert!(is_control_frame(&encoded));
                 frames.push(format!("{}@{encoded}", data.len()));

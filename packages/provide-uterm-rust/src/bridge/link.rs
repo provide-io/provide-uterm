@@ -325,7 +325,7 @@ async fn act_on(bridge: &Arc<Inner>, decoder: &mut Decoder, text: &str) -> Resul
                     .map_err(LinkError::Observer)?;
                 bridge.send_keys(&data).await;
             }
-            Chunk::Control(message) => {
+            Chunk::Control(message) | Chunk::Garbled(message) => {
                 observer
                     .control_received(&message)
                     .map_err(LinkError::Observer)?;

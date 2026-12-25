@@ -8,7 +8,7 @@ use serde_json::{Map, Number, Value};
 use thiserror::Error;
 
 use super::{parse_header, DLE, MAX_CONTROL_PAYLOAD_BYTES};
-use crate::pycompat::{loads, replace_lone_surrogates};
+use crate::pycompat::{has_lone_surrogate, loads, replace_lone_surrogates};
 
 const DEFAULT_MAX_BUFFER_BYTES: usize = 10_485_760;
 const DEFAULT_MAX_FRAME_DEPTH: usize = 32;
@@ -60,6 +60,9 @@ pub enum Chunk {
     /// A control payload. Numbers keep their source text, so `1` and `1.0`
     /// stay distinct.
     Control(Map<String, Value>),
+    /// A control payload with half of a character in it, which reads as
+    /// U+FFFD here: it is not what was sent, so it is not to be sent on.
+    Garbled(Map<String, Value>),
 }
 
 impl Chunk {
@@ -68,7 +71,7 @@ impl Chunk {
     pub fn kind(&self) -> &'static str {
         match self {
             Self::Data(_) => "data",
-            Self::Control(_) => "control",
+            Self::Control(_) | Self::Garbled(_) => "control",
         }
     }
 }
@@ -91,7 +94,7 @@ pub struct DecoderOptions {
 
 /// A complete frame and the input following it.
 struct ParsedFrame<'a> {
-    payload: Map<String, Value>,
+    payload: Chunk,
     after: &'a str,
 }
 
@@ -204,7 +207,7 @@ impl Decoder {
             };
             match parsed {
                 Some(frame) => {
-                    events.push(Chunk::Control(frame.payload));
+                    events.push(frame.payload);
                     rest = frame.after;
                 }
                 None if last => return Err(ProtocolError::Truncated),
@@ -239,6 +242,11 @@ impl Decoder {
             .and_then(|(_, body)| body.split_at_checked(declared))
             .ok_or(ProtocolError::InvalidPayloadLength)?;
         let payload = self.parse_payload(raw)?;
+        let payload = if has_lone_surrogate(raw) {
+            Chunk::Garbled(payload)
+        } else {
+            Chunk::Control(payload)
+        };
         Ok(Some(ParsedFrame { payload, after }))
     }
 

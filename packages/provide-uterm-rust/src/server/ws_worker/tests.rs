@@ -92,7 +92,7 @@ fn snapshots_match_the_reference() {
     for case in golden["snapshot"].as_array().unwrap() {
         let mut message = object(case["kwargs"].clone());
         message.insert("type".to_owned(), "snapshot".into());
-        let Ok(Some(WorkerFrame::Snapshot(frame))) = build(message, 1.0) else {
+        let Ok(Some(WorkerFrame::Snapshot(frame))) = build(message, 1.0, false) else {
             panic!("{}", case["name"]);
         };
         let frame = Value::Object(frame);
@@ -100,7 +100,10 @@ fn snapshots_match_the_reference() {
     }
     let status = object(json!({"type": "status", "state": "idle"}));
     let stamped = object(json!({"type": "status", "state": "idle", "ts": 5.0}));
-    assert_eq!(build(status, 5.0), Ok(Some(WorkerFrame::Status(stamped))));
+    assert_eq!(
+        build(status, 5.0, false),
+        Ok(Some(WorkerFrame::Status(stamped)))
+    );
 }
 
 #[test]
@@ -367,7 +370,7 @@ proptest! {
     ) {
         let mut message: Map<_, _> = fields.into_iter().collect();
         message.insert("type".to_owned(), "snapshot".into());
-        if let Ok(built) = build(message, 1.0) {
+        if let Ok(built) = build(message, 1.0, false) {
             let Some(WorkerFrame::Snapshot(frame)) = built else {
                 return Err(TestCaseError::fail("not a snapshot"));
             };

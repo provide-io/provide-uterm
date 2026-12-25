@@ -197,6 +197,12 @@ pub(crate) fn replace_lone_surrogates(text: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
+/// Whether `text` has an escape for half of a character, which Python reads and
+/// cannot write as UTF-8.
+pub(crate) fn has_lone_surrogate(text: &str) -> bool {
+    matches!(replace_lone_surrogates(text), Cow::Owned(replaced) if replaced != text)
+}
+
 /// The code unit of a `\uXXXX` escape at the start of `text`.
 fn escaped_unit(text: &str) -> Option<u32> {
     let hex = text.strip_prefix("\\u")?.get(..4)?;
