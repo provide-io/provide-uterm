@@ -14,7 +14,8 @@ from unittest.mock import patch
 import pytest
 
 from provide.uterm.pty.connector import PTYConnector
-from tests.pty._connector_helpers import make_connector
+
+from ._connector_helpers import make_connector
 
 
 async def _read_to_the_end(connector: PTYConnector) -> str:
@@ -69,7 +70,7 @@ class _Terminal:
 
     def __init__(self, reads: list[bytes | None], ended: list[int | None]) -> None:
         # A read of None finds nothing; an end of None is that of a child reaped elsewhere.
-        self.reads, self.ended = reads, ended
+        self.reads, self.ended = [*reads], [*ended]
         self.log: list[str] = []
 
     def read(self, fd: int, _size: int) -> bytes:

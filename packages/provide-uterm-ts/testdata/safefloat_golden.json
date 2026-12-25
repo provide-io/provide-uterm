@@ -103,22 +103,22 @@
     },
     {
       "name": "infinity",
-      "result": "inf",
+      "result": 2.5,
       "value": "inf"
     },
     {
       "name": "negative infinity",
-      "result": "-inf",
+      "result": 2.5,
       "value": "-inf"
     },
     {
       "name": "not a number",
-      "result": "nan",
+      "result": 2.5,
       "value": "nan"
     },
     {
       "name": "infinity in capitals",
-      "result": "inf",
+      "result": 2.5,
       "value": "INFINITY"
     }
   ],

@@ -19,6 +19,8 @@ classes (``WorkerTermState.apply_lease`` on the ``@dataclass``); both are pinned
 
 from __future__ import annotations
 
+import pytest
+
 from provide.uterm.bridge.coordinator import HijackSession
 from provide.uterm.server.bridge.models import HijackLease, WorkerTermState, _safe_float, _safe_int
 
@@ -69,6 +71,10 @@ class TestSafeInt:
     def test_above_min_val_is_accepted(self) -> None:
         assert _safe_int(2, 80, min_val=1) == 2
 
+    def test_infinity_returns_default(self) -> None:
+        # int(inf) is an OverflowError, which is no ValueError.
+        assert _safe_int(float("inf"), 80) == 80
+
 
 class TestSafeFloat:
     def test_valid_float_returned(self) -> None:
@@ -101,6 +107,10 @@ class TestSafeFloat:
 
     def test_type_error_returns_default(self) -> None:
         assert _safe_float(object(), 9.0) == 9.0
+
+    @pytest.mark.parametrize("value", [float("inf"), float("-inf"), float("nan"), "Infinity", "nan", "1e999", 10**400])
+    def test_no_finite_number_returns_default(self, value: object) -> None:
+        assert _safe_float(value, 9.0) == 9.0
 
 
 class _FakeWebSocket:
