@@ -21,6 +21,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/graphical"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/gui"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/vnc"
 )
 
@@ -28,7 +29,7 @@ import (
 // surface the Go client.HijackClient targets). Port of bridge/routes/rest.py +
 // rest_workerctl.py. Each route is authenticated then per-path authorized
 // (hub_authz.py).
-func (s *Server) registerBridgeRESTRoutes(mux *http.ServeMux) {
+func (s *Server) registerBridgeRESTRoutes(mux *routetable.Table) {
 	mux.HandleFunc("POST /worker/{worker_id}/hijack/acquire", s.authenticated(s.handleHijackAcquire))
 	mux.HandleFunc("POST /worker/{worker_id}/hijack/{hijack_id}/heartbeat", s.authenticated(s.handleHijackHeartbeat))
 	mux.HandleFunc("GET /worker/{worker_id}/hijack/{hijack_id}/snapshot", s.authenticated(s.handleHijackSnapshot))

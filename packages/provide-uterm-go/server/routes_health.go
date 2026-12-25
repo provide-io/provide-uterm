@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/http"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
@@ -82,7 +83,7 @@ func (s *Server) features() []string {
 
 // registerHealthRoutes wires the anonymous liveness/readiness/health routes and
 // the authenticated security-posture route. Port of create_health_router.
-func (s *Server) registerHealthRoutes(mux *http.ServeMux) {
+func (s *Server) registerHealthRoutes(mux *routetable.Table) {
 	mux.HandleFunc("GET /api/health", s.handleHealth)
 	mux.HandleFunc("GET /healthz", s.handleHealthz)
 	mux.HandleFunc("GET /readyz", s.handleReadyz)

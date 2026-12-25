@@ -9,6 +9,7 @@ import (
 	"net/http"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 )
 
 // registerApprovalRoutes wires the /api/approvals list + approve/reject routes.
@@ -16,7 +17,7 @@ import (
 // which claims the request exactly once, re-injects the held command to the
 // worker (approve) or broadcasts a terminal rejection (reject), releases parked
 // browsers, and broadcasts approval_resolved.
-func (s *Server) registerApprovalRoutes(mux *http.ServeMux) {
+func (s *Server) registerApprovalRoutes(mux *routetable.Table) {
 	mux.HandleFunc("GET /api/approvals", s.authenticated(s.handleListApprovals))
 	mux.HandleFunc("POST /api/approvals/{request_id}/approve", s.authenticated(s.handleApprove))
 	mux.HandleFunc("POST /api/approvals/{request_id}/reject", s.authenticated(s.handleReject))

@@ -5,12 +5,16 @@
 
 package server
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
+)
 
 // registerWebhookRoutes wires the session-webhook routes. Port of webhooks.py.
 // When no WebhookManager is configured every route returns 503 (matching the
 // Python "webhook manager not available" branch).
-func (s *Server) registerWebhookRoutes(mux *http.ServeMux) {
+func (s *Server) registerWebhookRoutes(mux *routetable.Table) {
 	mux.HandleFunc("POST /api/sessions/{session_id}/webhooks", s.authenticated(s.handleRegisterWebhook))
 	mux.HandleFunc("GET /api/sessions/{session_id}/webhooks", s.authenticated(s.handleListWebhooks))
 	mux.HandleFunc("DELETE /api/sessions/{session_id}/webhooks/{webhook_id}", s.authenticated(s.handleUnregisterWebhook))

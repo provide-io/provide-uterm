@@ -13,13 +13,14 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
 )
 
 // registerTunnelWS wires GET/WS /tunnel/{worker_id} — binary tunnel protocol
 // (Python tunnel/fastapi_routes.register_tunnel_routes).
-func (s *Server) registerTunnelWS(mux *http.ServeMux) {
+func (s *Server) registerTunnelWS(mux *routetable.Table) {
 	mux.HandleFunc("/tunnel/{worker_id}", s.handleTunnelWS)
 }
 

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
 
@@ -22,7 +23,7 @@ var sseHeartbeatInterval = 15 * time.Second
 var sseOpenHook = func(string) {}
 
 // registerSSERoutes wires the SSE event stream. Port of sse.py.
-func (s *Server) registerSSERoutes(mux *http.ServeMux) {
+func (s *Server) registerSSERoutes(mux *routetable.Table) {
 	mux.HandleFunc("GET /api/sessions/{session_id}/events/stream", s.authenticated(s.handleEventStream))
 }
 

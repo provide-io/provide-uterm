@@ -69,6 +69,8 @@ Highlights:
 - platform `manager` (agent-fleet External Management Tier) → `manager`
   (+ `cmd/uterm-manager` binary)
 - platform `pty` (+ `pam.py` / `pam_listener.py`) → `pty`
+- (Go only) `routetable`: the mux that lists its routes, so that a test can ask each one
+  without credentials (`server/public_routes_test.go`, `manager/public_routes_test.go`)
 - (Go only) `processgroup`: ends a child together with everybody in its process group
 - `provide-uterm-annotation` package → `annotation`
 - `cli` + `server/cli` → `cli` (logic) + `cmd/uterm` / `cmd/uterm-mcp` /

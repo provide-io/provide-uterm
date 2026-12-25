@@ -10,11 +10,12 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 )
 
 // registerAPIKeyRoutes wires the /api/keys admin routes. Port of api_keys.py.
-func (s *Server) registerAPIKeyRoutes(mux *http.ServeMux) {
+func (s *Server) registerAPIKeyRoutes(mux *routetable.Table) {
 	mux.HandleFunc("POST /api/keys", s.authenticated(s.handleCreateAPIKey))
 	mux.HandleFunc("GET /api/keys", s.authenticated(s.handleListAPIKeys))
 	mux.HandleFunc("DELETE /api/keys/{key_id}", s.authenticated(s.handleRevokeAPIKey))

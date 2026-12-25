@@ -5,10 +5,14 @@
 
 package server
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
+)
 
 // registerAPIRoutes wires the /api/metrics endpoints. Port of api.py.
-func (s *Server) registerAPIRoutes(mux *http.ServeMux) {
+func (s *Server) registerAPIRoutes(mux *routetable.Table) {
 	mux.HandleFunc("GET /api/metrics", s.handleMetrics)
 	mux.HandleFunc("GET /api/metrics/prometheus", s.handleMetricsPrometheus)
 }

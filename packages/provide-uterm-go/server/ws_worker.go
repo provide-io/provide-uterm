@@ -16,10 +16,11 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bridge"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/frames"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 )
 
 // registerWSRoutes wires the worker + browser + tunnel WebSocket endpoints.
-func (s *Server) registerWSRoutes(mux *http.ServeMux) {
+func (s *Server) registerWSRoutes(mux *routetable.Table) {
 	mux.HandleFunc("/ws/worker/{worker_id}/term", s.handleWorkerWS)
 	mux.HandleFunc("/ws/browser/{worker_id}/term", s.handleBrowserWS)
 	s.registerTunnelWS(mux)

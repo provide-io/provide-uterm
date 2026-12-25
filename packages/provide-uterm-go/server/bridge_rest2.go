@@ -9,6 +9,7 @@ import (
 	"net/http"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 )
 
 func (s *Server) handleHijackSend(w http.ResponseWriter, r *http.Request) {
@@ -226,7 +227,7 @@ func (s *Server) mayReleaseLease(r *http.Request, workerID string, hs *hub.Hijac
 
 // registerWorkerCtlRoutes wires the worker-control REST routes. Port of
 // rest_workerctl.py.
-func (s *Server) registerWorkerCtlRoutes(mux *http.ServeMux) {
+func (s *Server) registerWorkerCtlRoutes(mux *routetable.Table) {
 	mux.HandleFunc("POST /worker/{worker_id}/input_mode", s.authenticated(s.handleWorkerInputMode))
 	mux.HandleFunc("POST /worker/{worker_id}/disconnect_worker", s.authenticated(s.handleDisconnectWorker))
 }

@@ -28,6 +28,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/graphical"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
@@ -134,6 +135,7 @@ type Server struct {
 	clock   hub.Clock
 	logger  *slog.Logger
 	handler http.Handler
+	routes  *routetable.Table
 
 	// ui renders the HTML dashboard/session pages, caching the built-frontend
 	// Vite + vanilla manifests. Built in registerPageRoutes from deps.FrontendDir.
@@ -288,7 +290,8 @@ func (s *Server) computeAllowedOrigins() {
 // middleware chain (outermost → innermost: request-logging/metrics, security
 // headers, CORS/origin).
 func (s *Server) buildHandler() http.Handler {
-	mux := http.NewServeMux()
+	mux := routetable.New()
+	s.routes = mux
 	s.registerHealthRoutes(mux)
 	s.registerAPIRoutes(mux)
 	s.registerSessionRoutes(mux)
@@ -304,7 +307,7 @@ func (s *Server) buildHandler() http.Handler {
 	s.registerFanoutRoutes(mux)
 	s.registerWSRoutes(mux)
 	s.registerPageRoutes(mux)
-	return s.requestLogging(s.securityHeaders(s.corsAndOrigin(routeFallback(mux))))
+	return s.requestLogging(s.securityHeaders(s.corsAndOrigin(routeFallback(mux.ServeMux))))
 }
 
 // Handler returns the fully-wrapped HTTP handler for in-process testing via
