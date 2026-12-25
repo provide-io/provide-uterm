@@ -22,6 +22,7 @@ flate2 = "1"
 libfuzzer-sys = "0.4"
 provide-uterm = { path = ".." }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
+tokio = { version = "1", features = ["io-util", "net", "rt", "time"] }
 
 [[bin]]
 name = "annotation_pattern"
@@ -271,6 +272,27 @@ bench = false
 [[bin]]
 name = "session_snapshot"
 path = "fuzz_targets/session_snapshot.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "shell_cast"
+path = "fuzz_targets/shell_cast.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "shell_dispatch"
+path = "fuzz_targets/shell_dispatch.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "shell_linebuffer"
+path = "fuzz_targets/shell_linebuffer.rs"
 test = false
 doc = false
 bench = false

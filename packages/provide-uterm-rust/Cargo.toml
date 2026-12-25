@@ -31,8 +31,10 @@ hex = "0.4"
 jiff = "0.2"
 hmac = "0.12"
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png", "tiff", "webp"] }
+percent-encoding = "2"
 provide-telemetry = "0.11"
 regex = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 # arbitrary_precision keeps Python's int/float distinction through a decode →
 # re-encode cycle (identity-frame HMAC signatures depend on it); preserve_order
@@ -41,7 +43,7 @@ serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order
 sha2 = "0.10"
 subtle = "2"
 thiserror = "2"
-tokio = { version = "1", features = ["fs", "io-util", "time"] }
+tokio = { version = "1", features = ["fs", "io-util", "rt", "sync", "time"] }
 uuid = { version = "1", features = ["v4"] }
 
 # O_NOFOLLOW for the recording sink (fileio).
