@@ -135,7 +135,7 @@ func NewPTYConnector(sessionID, displayName string, config map[string]any) (*PTY
 	if v, ok := config["input_mode"]; ok && v != nil {
 		inputMode = fmt.Sprintf("%v", v)
 		if _, ok := validModes[inputMode]; !ok {
-			return nil, fmt.Errorf("invalid input_mode %q: must be one of %v", inputMode, sortedModes())
+			return nil, fmt.Errorf("invalid input_mode %s: must be one of ['hijack', 'open']", screen.PyStrRepr(inputMode))
 		}
 	}
 
@@ -156,6 +156,15 @@ func NewPTYConnector(sessionID, displayName string, config map[string]any) (*PTY
 		return nil, err
 	}
 
+	cols, err := intOr(config, "cols", 80)
+	if err != nil {
+		return nil, fmt.Errorf("cols: %w", err)
+	}
+	rows, err := intOr(config, "rows", 24)
+	if err != nil {
+		return nil, fmt.Errorf("rows: %w", err)
+	}
+
 	c := &PTYConnector{
 		sessionID:   sessionID,
 		displayName: displayName,
@@ -167,9 +176,9 @@ func NewPTYConnector(sessionID, displayName string, config map[string]any) (*PTY
 		runAsUID:    runAsUID,
 		runAsGID:    runAsGID,
 		extraEnv:    extraEnv,
-		inject:      coerceBool(config["inject"]),
-		cols:        coerceIntOr(config["cols"], 80),
-		rows:        coerceIntOr(config["rows"], 24),
+		inject:      truthy(config["inject"]),
+		cols:        cols,
+		rows:        rows,
 		inputMode:   inputMode,
 		uidMap:      NewUidMap(nil, false),
 		decoder:     &screen.UTF8Decoder{},

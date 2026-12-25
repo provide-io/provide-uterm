@@ -11,15 +11,19 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
+	"unicode/utf8"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
 // PollMessages returns a snapshot frame when new output has arrived since the
-// last poll, else nil. Returns nil while paused or flow-paused. Port of
+// last poll, else nil. A hijack ("pause") hides nothing: its holder reads as well.
+// Only backpressure ("flow_pause") does. Port of
 // PTYConnector.poll_messages.
 func (c *PTYConnector) PollMessages() []Frame {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !c.connected || c.master == nil || c.paused || c.flowPaused {
+	if !c.connected || c.master == nil || c.flowPaused {
 		return nil
 	}
 	if !c.dirty {
@@ -29,22 +33,18 @@ func (c *PTYConnector) PollMessages() []Frame {
 	return []Frame{c.snapshotLocked()}
 }
 
-// HandleInput writes keystrokes to the PTY master (unless paused/disconnected)
-// and returns a snapshot. Port of PTYConnector.handle_input.
+// HandleInput writes keystrokes to the PTY master and returns a snapshot. Who may
+// type during a hijack is the hub's to say: what gets here is of its holder. Port
+// of PTYConnector.handle_input.
 func (c *PTYConnector) HandleInput(ctx context.Context, data string) []Frame {
-	c.mu.Lock()
-	paused := c.paused
-	c.mu.Unlock()
-	if !paused {
-		_, _ = c.Write([]byte(data)) // a program that has ended is no error here
-	}
+	_, _ = c.Write([]byte(data)) // a program that has ended is no error here
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return []Frame{c.snapshotLocked()}
 }
 
-// Write sends p to the program, paused or not.
+// Write sends p to the program.
 func (c *PTYConnector) Write(p []byte) (int, error) {
 	c.mu.Lock()
 	master := c.master
@@ -99,16 +99,24 @@ func (c *PTYConnector) GetAnalysis() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return fmt.Sprintf(
-		"PTYConnector command=%q connected=%t paused=%t inject=%t cols=%d rows=%d buffer_len=%d",
-		c.command, c.connected, c.paused, c.inject, c.cols, c.rows, len(c.buffer),
+		"PTYConnector command=%s connected=%s paused=%s inject=%s cols=%d rows=%d buffer_len=%d",
+		screen.PyStrRepr(c.command), pyBool(c.connected), pyBool(c.paused), pyBool(c.inject), c.cols, c.rows,
+		utf8.RuneCountInString(c.buffer),
 	)
+}
+
+func pyBool(b bool) string {
+	if b {
+		return "True"
+	}
+	return "False"
 }
 
 // SetMode changes the input mode and re-advertises it. Port of
 // PTYConnector.set_mode.
 func (c *PTYConnector) SetMode(mode string) ([]Frame, error) {
 	if _, ok := validModes[mode]; !ok {
-		return nil, fmt.Errorf("invalid mode %q: must be one of %v", mode, sortedModes())
+		return nil, fmt.Errorf("invalid mode %s: must be one of ['hijack', 'open']", screen.PyStrRepr(mode))
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()

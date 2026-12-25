@@ -7,8 +7,12 @@ package pty
 
 import (
 	"fmt"
+	"reflect"
 	"sort"
 	"strconv"
+	"strings"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
 // checkUnknownKeys rejects config keys outside allowed, matching the Python
@@ -22,19 +26,12 @@ func checkUnknownKeys(name string, config map[string]any, allowed map[string]str
 	}
 	if len(unknown) > 0 {
 		sort.Strings(unknown)
-		return fmt.Errorf("unknown config keys for %s: %v", name, unknown)
+		for i, key := range unknown {
+			unknown[i] = screen.PyStrRepr(key)
+		}
+		return fmt.Errorf("unknown config keys for %s: [%s]", name, strings.Join(unknown, ", "))
 	}
 	return nil
-}
-
-// sortedModes returns the valid input modes in sorted order (for error text).
-func sortedModes() []string {
-	modes := make([]string, 0, len(validModes))
-	for m := range validModes {
-		modes = append(modes, m)
-	}
-	sort.Strings(modes)
-	return modes
 }
 
 // coerceString requires v to be a string.
@@ -128,7 +125,7 @@ func coerceEnv(v any) (map[string]string, error) {
 		for k, val := range t {
 			s, ok := val.(string)
 			if !ok {
-				return nil, fmt.Errorf("env value for %q must be a string, got %T", k, val)
+				return nil, fmt.Errorf("env value for %s must be a string, got %T", screen.PyStrRepr(k), val)
 			}
 			out[k] = s
 		}
@@ -138,28 +135,25 @@ func coerceEnv(v any) (map[string]string, error) {
 	}
 }
 
-// coerceBool converts v to bool (nil → false). Port of bool(config.get("inject", False)).
-func coerceBool(v any) bool {
-	b, ok := v.(bool)
-	return ok && b
+// truthy is the reference's bool() of a decoded JSON or TOML value.
+func truthy(value any) bool {
+	switch v := reflect.ValueOf(value); v.Kind() {
+	case reflect.Invalid:
+		return false
+	case reflect.Map, reflect.Slice:
+		return v.Len() > 0
+	default:
+		return !v.IsZero()
+	}
 }
 
-// coerceIntOr converts v to int, falling back to def for nil/non-numeric.
-// Accepts int and float64 (JSON numbers decode to float64). Port of
-// int(config.get(key, default)).
-func coerceIntOr(v any, def int) int {
-	switch t := v.(type) {
-	case nil:
-		return def
-	case int:
-		return t
-	case int64:
-		return int(t)
-	case float64:
-		return int(t)
-	default:
-		return def
+// intOr is int(config.get(key, fallback)).
+func intOr(config map[string]any, key string, fallback int) (int, error) {
+	value, given := config[key]
+	if !given {
+		return fallback, nil
 	}
+	return pyInt(value)
 }
 
 // coerceIntPtr converts config[key] to *int, returning nil when absent/nil.

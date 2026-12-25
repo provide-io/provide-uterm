@@ -7,6 +7,7 @@ package pty
 
 import (
 	"errors"
+	"math"
 	"os"
 	"os/exec"
 	"os/user"
@@ -77,7 +78,7 @@ func spawnPTY(
 	// in the read stream (the frontend renders its own echo). Both before the
 	// child starts, as in Python: macOS discards what a child that has already
 	// ended wrote when the terminal's attributes are set after that.
-	ws := &pty.Winsize{Rows: uint16(rows), Cols: uint16(cols)} //nolint:gosec // sizes fit uint16
+	ws := &pty.Winsize{Rows: cells(rows), Cols: cells(cols)}
 	err = errors.Join(pty.Setsize(slave, ws), setNoEcho(int(slave.Fd())))
 	if err == nil {
 		c.Stdin, c.Stdout, c.Stderr = slave, slave, slave
@@ -90,6 +91,11 @@ func spawnPTY(
 	}
 
 	return &spawnedChild{master: master, slave: slave, cmd: c}, nil
+}
+
+// cells is n as the kernel holds a terminal's size, which has room for no more.
+func cells(n int) uint16 {
+	return uint16(min(max(n, 0), math.MaxUint16))
 }
 
 // setNoEcho, openPTY and userGroupIDs are disableEcho, pty.Open and

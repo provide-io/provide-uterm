@@ -26,12 +26,6 @@ func TestConfigHelpers(t *testing.T) {
 	if got := coerceStringList(nil); got != nil {
 		t.Fatalf("coerceStringList nil: %+v", got)
 	}
-	if got := coerceIntOr(int64(7), 0); got != 7 {
-		t.Fatalf("coerceIntOr int64: %d", got)
-	}
-	if got := coerceIntOr("x", 9); got != 9 {
-		t.Fatalf("coerceIntOr default: %d", got)
-	}
 	if _, err := coerceEnv([]int{1}); err == nil {
 		t.Fatal("coerceEnv non-map should error")
 	}
