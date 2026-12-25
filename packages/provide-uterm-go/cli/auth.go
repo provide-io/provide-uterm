@@ -18,7 +18,7 @@ import (
 //
 //   - mode "dev_token": mint a dev token and mutate auth → jwt so the standard
 //     JWT validator accepts it, then fall through to the local provider. The
-//     returned devToken is non-empty so the CLI can print it.
+//     returned devToken is non-empty; it is never logged, only where it is.
 //   - identity_provider "webhook" with a webhook_idp_url: the delegated webhook
 //     identity provider.
 //   - otherwise: the local RBAC provider (covers api_key / header / jwt modes).
