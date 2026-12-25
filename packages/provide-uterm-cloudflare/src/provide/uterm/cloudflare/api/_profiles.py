@@ -33,6 +33,7 @@ else:
         from cf_types import json_response  # type: ignore[import-not-found,no-redef]
         from state.registry import kv_keys, kv_text  # type: ignore[import-not-found,no-redef]
 
+_KEY_PREFIX = "profile:"
 _MUTABLE_FIELDS = {
     "name": "string",
     "host": "string",
@@ -92,16 +93,21 @@ async def route_profiles(
 # ---------------------------------------------------------------------------
 
 
-async def _kv_get_profile(kv: object, pid: str) -> dict[str, Any] | None:
-    raw = await kv_text(kv, f"profile:{pid}")
-    if raw is None:
+async def _load(kv: object, key: str) -> dict[str, Any] | None:
+    """The profile under *key*. One that cannot be read is one that is not there."""
+    try:
+        decoded = json.loads(await kv_text(kv, key) or "null")
+    except ValueError:
         return None
-    decoded: dict[str, Any] = json.loads(raw)
-    return decoded
+    return decoded if isinstance(decoded, dict) else None
+
+
+async def _kv_get_profile(kv: object, pid: str) -> dict[str, Any] | None:
+    return await _load(kv, f"{_KEY_PREFIX}{pid}")
 
 
 async def _kv_put_profile(kv: object, profile: dict[str, Any]) -> None:
-    await kv.put(f"profile:{profile['profile_id']}", json.dumps(profile, ensure_ascii=True))  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+    await kv.put(f"{_KEY_PREFIX}{profile['profile_id']}", json.dumps(profile, ensure_ascii=True))  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
 
 
 def _can_access(profile: dict[str, Any], principal_id: str) -> bool:
@@ -115,15 +121,9 @@ def _can_access(profile: dict[str, Any], principal_id: str) -> bool:
 
 async def _list(kv: object, principal_id: str) -> object:
     profiles = []
-    for key in await kv_keys(kv, "profile:"):
-        raw = await kv_text(kv, key)
-        if raw is None:
-            continue
-        try:
-            p = json.loads(raw)
-        except (json.JSONDecodeError, TypeError):
-            continue
-        if _can_access(p, principal_id):
+    for key in await kv_keys(kv, _KEY_PREFIX):
+        p = await _load(kv, key)
+        if p is not None and _can_access(p, principal_id):
             profiles.append(p)
     return json_response(profiles)
 
@@ -189,7 +189,7 @@ async def _delete(kv: object, pid: str, principal_id: str) -> object:
         return json_response({"detail": f"unknown profile: {pid}"}, status=404)
     if p.get("owner") != principal_id:
         return json_response({"detail": "insufficient privileges"}, status=403)
-    await kv.delete(f"profile:{pid}")  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
+    await kv.delete(f"{_KEY_PREFIX}{pid}")  # type: ignore[attr-defined]  # ty:ignore[unresolved-attribute]
     return json_response({"ok": True})
 
 
