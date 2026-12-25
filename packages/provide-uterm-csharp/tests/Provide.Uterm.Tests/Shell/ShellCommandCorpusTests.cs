@@ -121,14 +121,14 @@ public class ShellCommandCorpusTests
     public void The_limits_are_those_of_the_reference()
     {
         var limits = SecurityCorpus.Golden(Corpus, "limits");
-        Assert.Equal(limits.GetProperty("download_bytes").GetInt32(), ShellHttp.MaxDownloadBytes);
-        Assert.Equal(limits.GetProperty("redirects").GetInt32(), ShellHttp.MaxRedirects);
+        Assert.Equal(ShellHttp.MaxDownloadBytes, limits.GetProperty("download_bytes").GetInt32());
+        Assert.Equal(ShellHttp.MaxRedirects, limits.GetProperty("redirects").GetInt32());
         Assert.Equal(limits.GetProperty("fetch_timeout_s").GetDouble(), ShellHttp.FetchTimeout.TotalSeconds);
         Assert.Equal(limits.GetProperty("media_timeout_s").GetDouble(), ShellHttp.MediaTimeout.TotalSeconds);
-        Assert.Equal(limits.GetProperty("fps").GetDouble(), WebCommands.MaxFps);
-        Assert.Equal(limits.GetProperty("cols").GetInt32(), WebCommands.MaxCols);
-        Assert.Equal(limits.GetProperty("rows").GetInt32(), WebCommands.MaxRows);
-        Assert.Equal(limits.GetProperty("recording_frames").GetInt32(), WebCommands.MaxRecordingFrames);
+        Assert.Equal(WebCommands.MaxFps, limits.GetProperty("fps").GetDouble());
+        Assert.Equal(WebCommands.MaxCols, limits.GetProperty("cols").GetInt32());
+        Assert.Equal(WebCommands.MaxRows, limits.GetProperty("rows").GetInt32());
+        Assert.Equal(WebCommands.MaxRecordingFrames, limits.GetProperty("recording_frames").GetInt32());
     }
 
     [Fact]
