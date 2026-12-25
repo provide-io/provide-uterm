@@ -7,6 +7,7 @@
 
 import { describe, expect, it } from "vitest";
 import { loadGolden } from "../testing/golden.ts";
+import { JWT_AUTH } from "../testing/jwt-auth.ts";
 import { bootstrapServer, ServerBootstrapError } from "./bootstrap.ts";
 
 interface Row {
@@ -28,6 +29,25 @@ const unservedSetting = ({ auth, error }: Row) =>
 const elsewhere = rows.filter(unservedMode);
 const unserved = rows.filter((row) => !unservedMode(row) && unservedSetting(row));
 const served = rows.filter((row) => !unservedMode(row) && !unservedSetting(row));
+
+describe("an auth mode this server does not serve", () => {
+  it.each(["", " ", "api_key", "webhook", "header", "unheard-of", "jwt2", "JWT,api_key"])(
+    "is never jwt: %j",
+    (mode) => {
+      // Everything jwt mode needs is there, so a server that fell back to it would start.
+      for (const options of [
+        { document: { auth: { ...JWT_AUTH, mode } } },
+        { document: { auth: JWT_AUTH }, authMode: mode },
+      ]) {
+        expect(() => bootstrapServer(options)).toThrow(
+          new ServerBootstrapError(
+            "auth.mode: the TypeScript server does not implement this value: it serves dev_token, jwt",
+          ),
+        );
+      }
+    },
+  );
+});
 
 describe("the auth settings a server starts with", () => {
   it("has every row", () => {
