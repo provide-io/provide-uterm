@@ -183,6 +183,11 @@ export function canCreateSession(principal: AuthorizablePrincipal): boolean {
   return hasCapability(principal, "session.control.create");
 }
 
+/** The highest role a principal has anywhere. */
+export function highestRole({ roles }: Pick<AuthorizablePrincipal, "roles">): "viewer" | "operator" | "admin" {
+  return (["admin", "operator"] as const).find((role) => roles.has(role)) ?? "viewer";
+}
+
 /** What a browser is in a session its principal may read: who may take it over is an admin there. */
 export function browserRoleFor(
   principal: AuthorizablePrincipal,

@@ -113,7 +113,7 @@ async function cappedBody(request: Request): Promise<Uint8Array | undefined> {
 }
 
 /** A revoke's answer: the cutoff, the close its `closed` sockets got, and any subject applied. */
-function revokedResponse(sessionId: string, revokedAt: number, closed: number, subject?: string): Response {
+function revokedResponse(sessionId: string, revokedAt: number, closed: number, applied: object): Response {
   return Response.json({
     session_id: sessionId,
     revoked_at: revokedAt,
@@ -121,8 +121,7 @@ function revokedResponse(sessionId: string, revokedAt: number, closed: number, s
     close_code: VIEWER_REVOKED_CLOSE_CODE,
     close_reason: VIEWER_REVOKED_REASON,
     // The subject that was applied, so a caller can see its body was honoured.
-    // Absent for a whole-session revoke, whose answer keeps its original shape.
-    ...(subject === undefined ? {} : { subject }),
+    ...applied,
   });
 }
 
@@ -163,7 +162,7 @@ async function revokeViewers(app: AppServices, call: RouteCall): Promise<Respons
         ? refusal(429, "too many viewers of this session revoked one by one; revoke them all instead")
         : refusal(429, "too many viewers revoked one by one; try again later");
     }
-    return revokedResponse(sessionId, revokedAt, closeRevoked(app, sessionId), subject);
+    return revoked(app, call, revokedAt, subject);
   }
   try {
     // The embedder's service token is a global admin and revokes for
@@ -178,13 +177,24 @@ async function revokeViewers(app: AppServices, call: RouteCall): Promise<Respons
     // The one thing revoke throws: ShareViewerRevocationsFullError.
     return refusal(429, "too many sessions with revoked viewers; try again later");
   }
-  return revokedResponse(sessionId, revokedAt, closeRevoked(app, sessionId));
+  return revoked(app, call, revokedAt);
 }
 
-/** Close the sockets of whoever may not watch a session any more. */
-function closeRevoked({ revocations, hub }: AppServices, sessionId: string): number {
+/** The cutoff holds from now on: act on it, write it down and say so. */
+function revoked(app: AppServices, call: RouteCall, revokedAt: number, subject?: string): Response {
+  const sessionId = call.params.session_id as string;
+  const closed = closeRevoked(app, sessionId);
+  // Absent for a whole-session revoke, whose answer keeps its original shape.
+  const applied = subject === undefined ? {} : { subject };
+  auditEvent(app, call, "session.viewers.revoke", sessionId, { closed, revoked_at: revokedAt, ...applied });
+  return revokedResponse(sessionId, revokedAt, closed, applied);
+}
+
+/** Close the sockets, and end the event streams, of whoever may not watch a session any more. */
+function closeRevoked({ revocations, hub, streams }: AppServices, sessionId: string): number {
   const revoked = (principal: ServerPrincipal) => revocations.revoked(principal, sessionId);
-  return hub.closeBrowsers(sessionId, revoked, VIEWER_REVOKED_CLOSE_CODE, VIEWER_REVOKED_REASON);
+  const closed = hub.closeBrowsers(sessionId, revoked, VIEWER_REVOKED_CLOSE_CODE, VIEWER_REVOKED_REASON);
+  return closed + streams.revoke(sessionId, revoked);
 }
 
 export const VIEWERS: ServerFeature = {

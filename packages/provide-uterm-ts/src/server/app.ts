@@ -30,6 +30,7 @@
 
 import { ANONYMOUS_SUBJECT } from "../serverauth/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
+import { EventStreams } from "./event-streams.ts";
 import { type AppServices, type FeatureRoute, refusal } from "./feature.ts";
 import { FEATURES } from "./features.ts";
 import { healthReport, livenessReport, readinessReport } from "./health.ts";
@@ -149,6 +150,7 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
   const services: AppServices = {
     ...options,
     revocations,
+    streams: new EventStreams(options.hub.maxConnectionsPerPrincipal),
     clock: options.now ?? (() => Date.now() / 1000),
   };
   const origins = new OriginGate(options.allowedOrigins ?? []);

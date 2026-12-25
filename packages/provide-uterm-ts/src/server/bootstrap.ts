@@ -41,6 +41,7 @@ import {
 } from "./config-guards.ts";
 import { registerHostedConnectors } from "./connect/index.ts";
 import { type InputPolicyGate, WebhookInputPolicyGate } from "./input-policy.ts";
+import type { OutputPolicy } from "./output-policy.ts";
 import { SessionHub } from "./session-hub.ts";
 import { SessionLifecycle } from "./session-lifecycle.ts";
 import { buildRecordingStore, recordingSettingsFrom } from "./session-recording.ts";
@@ -95,6 +96,8 @@ export interface BootstrapOptions {
    * nobody when neither is.
    */
   inputPolicy?: InputPolicyGate | undefined;
+  /** What is hidden from whom in what a terminal shows. Nothing from anybody unless this is given. */
+  outputPolicy?: OutputPolicy | undefined;
   /** Let every WebSocket in as an admin's. For end-to-end tests of a browser; nothing a configuration can turn on. */
   testMode?: boolean | undefined;
 }
@@ -286,6 +289,7 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
   const hub = new SessionHub({
     wallNow: options.now,
     inputPolicy: options.inputPolicy ?? webhookInputPolicy(config, options.now),
+    outputPolicy: options.outputPolicy,
     restAcquireRate: config.rest_acquire_rate_limit_per_sec as number,
     restSendRate: config.rest_send_rate_limit_per_sec as number,
     maxWorkers: config.max_workers as number,

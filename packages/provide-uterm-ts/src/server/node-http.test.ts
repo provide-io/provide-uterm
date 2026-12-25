@@ -13,7 +13,7 @@
  */
 
 import type { IncomingMessage } from "node:http";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ServerApp } from "./app.ts";
 import { bootstrapServer } from "./bootstrap.ts";
 import { MAX_BODY_BYTES, type RunningServer, serveApp, toRequest } from "./node-http.ts";
@@ -171,5 +171,60 @@ describe("serving over a socket", () => {
     const url = server.baseUrl;
     await server.close();
     await expect(fetch(url)).rejects.toThrow();
+  });
+});
+
+describe("an answer that goes on", () => {
+  /** An application that has something to say whenever it is told to, and knows when nobody listens. */
+  function talking() {
+    let controller!: ReadableStreamDefaultController<Uint8Array>;
+    let request!: Request;
+    const left = vi.fn();
+    const body = new ReadableStream<Uint8Array>({
+      start: (one) => {
+        controller = one;
+      },
+      cancel: left,
+    });
+    const app: ServerApp = {
+      ...IDLE,
+      handle: async (asked) => {
+        request = asked;
+        return new Response(body, { headers: { "Content-Type": "text/event-stream; charset=utf-8" } });
+      },
+    };
+    const say = (text: string) => controller.enqueue(new TextEncoder().encode(text));
+    return { app, say, left, end: () => controller.close(), gone: () => request.signal.aborted };
+  }
+
+  it("is sent as it comes, headers first, and ends with what is said", async () => {
+    const { app, say, end } = talking();
+    await withServer(app, async (server) => {
+      const response = await fetch(server.baseUrl);
+      expect(response.headers.get("content-type")).toBe("text/event-stream; charset=utf-8");
+      const reader = (response.body as ReadableStream<Uint8Array>).getReader();
+      for (const text of ["one", "two"]) {
+        say(text);
+        expect(new TextDecoder().decode((await reader.read()).value)).toBe(text);
+      }
+      end();
+      expect((await reader.read()).done).toBe(true);
+    });
+  });
+
+  it("ends when its reader goes, and when the server does", async () => {
+    const [first, second] = [talking(), talking()];
+    await withServer(first.app, async (server) => {
+      const reader = new AbortController();
+      await fetch(server.baseUrl, { signal: reader.signal });
+      expect(first.gone()).toBe(false);
+      reader.abort();
+      await vi.waitFor(() => expect(first.left).toHaveBeenCalledOnce());
+      expect(first.gone()).toBe(true);
+    });
+    await withServer(second.app, async (server) => {
+      await fetch(server.baseUrl);
+    });
+    await vi.waitFor(() => expect(second.left).toHaveBeenCalledOnce());
   });
 });

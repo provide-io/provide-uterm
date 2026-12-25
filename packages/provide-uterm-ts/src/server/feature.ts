@@ -16,7 +16,8 @@
 import { API_ROUTES, type HttpMethod, type RouteDef } from "../api-routes/index.ts";
 import type { ServerPrincipal } from "../serverauth/index.ts";
 import type { ServerAppOptions } from "./app.ts";
-import { routeGuard } from "./route-binding.ts";
+import type { EventStreams } from "./event-streams.ts";
+import { routeGuard, SESSION_IN_PATH } from "./route-binding.ts";
 import type { ShareViewerRevocations } from "./viewer-revocation.ts";
 import type { SocketHandler } from "./ws/connection.ts";
 
@@ -24,6 +25,8 @@ import type { SocketHandler } from "./ws/connection.ts";
 export interface AppServices extends ServerAppOptions {
   /** The share viewers whose access was taken back. */
   revocations: ShareViewerRevocations;
+  /** The event streams that are open. */
+  streams: EventStreams;
   /** Wall-clock seconds, by the application's own clock. */
   clock(): number;
 }
@@ -86,10 +89,9 @@ export function refusal(status: number, detail: string, headers: Record<string, 
   return Response.json({ detail }, { status, headers });
 }
 
-/** An id the reference's route grammar accepts. */
-const ID = /^[\w-]+$/;
-
 /** The refusal for a path parameter that is no id, or nothing. */
 export function malformedId(...ids: (string | undefined)[]): Response | undefined {
-  return ids.every((id) => id !== undefined && ID.test(id)) ? undefined : refusal(422, "invalid route path parameters");
+  return ids.every((id) => id !== undefined && SESSION_IN_PATH.test(id))
+    ? undefined
+    : refusal(422, "invalid route path parameters");
 }

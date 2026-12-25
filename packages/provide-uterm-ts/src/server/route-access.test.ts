@@ -16,6 +16,7 @@ import { HTTP_METHODS } from "../api-routes/index.ts";
 import { anonymousPrincipal } from "../serverauth/index.ts";
 import { loadGolden } from "../testing/golden.ts";
 import { JWT_AUTH } from "../testing/jwt-auth.ts";
+import { ask, serve } from "../testing/served.ts";
 import { handleApprovalRequest } from "./approval-routes.ts";
 import { bootstrapServer } from "./bootstrap.ts";
 import { handleHijackRequest } from "./hijack-routes.ts";
@@ -31,10 +32,14 @@ const GUARDED = [
   "GET /api/approvals",
   "GET /api/sessions",
   "GET /api/sessions/{session_id}",
+  "GET /api/sessions/{session_id}/events",
+  "GET /api/sessions/{session_id}/events/stream",
+  "GET /api/sessions/{session_id}/events/watch",
   "GET /api/sessions/{session_id}/recording",
   "GET /api/sessions/{session_id}/recording/download",
   "GET /api/sessions/{session_id}/recording/entries",
   "GET /api/sessions/{session_id}/snapshot",
+  "GET /worker/{worker_id}/hijack/{hijack_id}/events",
   "GET /worker/{worker_id}/hijack/{hijack_id}/snapshot",
   "PATCH /api/sessions/{session_id}",
   "POST /api/approvals/{request_id}/approve",
@@ -151,5 +156,23 @@ describe("the hub's own routes, mounted without the server's gate", () => {
     expect(await ask("POST", "/worker/s/hijack/steal")).toBe(404);
     expect(await ask("POST", "/worker/s/disconnect_worker")).toBeUndefined();
     expect(await ask("POST", "/worker/s")).toBeUndefined();
+  });
+});
+
+describe("a session whose name is not in ASCII", () => {
+  const S = encodeURIComponent("café_端末");
+
+  it.each([
+    ["POST", `/worker/${S}/hijack/acquire`, 409],
+    ["POST", `/worker/${S}/input_mode`, 422],
+    ["POST", `/worker/${S}/disconnect_worker`, 404],
+    ["POST", `/api/sessions/${S}/viewers/revoke`, 200],
+    // Two segments in one, and a name that is none.
+    ["POST", "/worker/a%2Fb/hijack/acquire", 422],
+    ["POST", "/worker/a.b/disconnect_worker", 422],
+    ["POST", "/worker/%FF/input_mode", 422],
+  ])("is reached by it: %s %s", async (method, path, status) => {
+    const server = serve([{ session_id: "café_端末" }]);
+    expect((await ask(server, method, path, {})).status).toBe(status);
   });
 });

@@ -19,7 +19,9 @@
 
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { Duplex } from "node:stream";
+import { type Duplex, Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import type { ReadableStream } from "node:stream/web";
 import { SERVER_HOST } from "../defaults/index.ts";
 import { getLogger } from "../telemetry/index.ts";
 import type { ServerApp } from "./app.ts";
@@ -50,12 +52,12 @@ export const MAX_BODY_BYTES = 1024 * 1024;
 export class BodyTooLargeError extends Error {}
 
 /** Turn one of Node's requests into the `Request` the app speaks. */
-export async function toRequest(message: IncomingMessage, baseUrl: string): Promise<Request> {
+export async function toRequest(message: IncomingMessage, baseUrl: string, signal?: AbortSignal): Promise<Request> {
   const headers = headersOf(message);
   const method = message.method ?? "GET";
   // A GET or a HEAD may not carry a body, and constructing a `Request` with
   // one throws — so the body is only read for the methods that can have it.
-  const init: RequestInit = { method, headers };
+  const init: RequestInit = { method, headers, ...(signal && { signal }) };
   if (method !== "GET" && method !== "HEAD") {
     const chunks: Buffer[] = [];
     let size = 0;
@@ -86,13 +88,25 @@ function headersOf(message: IncomingMessage): Headers {
   return headers;
 }
 
-/** Write a `Response` back out through Node's stream. */
+/**
+ * Write a `Response` back out through Node's stream.
+ *
+ * One that goes on for as long as there is something to say is written as it
+ * comes, as fast as its reader takes it, and ends when its reader does.
+ */
 export async function writeResponse(response: Response, out: ServerResponse): Promise<void> {
   const headers: Record<string, string | string[]> = {};
   for (const [name, value] of response.headers.entries()) {
     headers[name] = value;
   }
   out.writeHead(response.status, headers);
+  if (response.headers.get("content-type")?.startsWith("text/event-stream")) {
+    // Sent now: the first thing to say may be a while.
+    out.flushHeaders();
+    // The headers are out, so there is no other answer left to give than the end.
+    await pipeline(Readable.fromWeb(response.body as ReadableStream), out).catch(() => undefined);
+    return;
+  }
   out.end(Buffer.from(await response.arrayBuffer()));
 }
 
@@ -149,7 +163,10 @@ async function handle(app: ServerApp, message: IncomingMessage, out: ServerRespo
   try {
     // The socket's own address, not `X-Forwarded-For`: what the rate limit is
     // keyed on has to be something the caller cannot choose for itself.
-    const request = await toRequest(message, base);
+    // One that hangs up is known to whoever still waits on its behalf.
+    const gone = new AbortController();
+    out.once("close", () => gone.abort());
+    const request = await toRequest(message, base, gone.signal);
     await writeResponse(await app.handle(request, message.socket.remoteAddress), out);
   } catch (error) {
     if (error instanceof BodyTooLargeError) {

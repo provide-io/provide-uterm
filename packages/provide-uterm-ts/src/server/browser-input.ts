@@ -10,8 +10,8 @@
  * `provide.uterm.server.bridge.routes.browser_handlers`.
  */
 
-import type { BrowserRole } from "../hub/index.ts";
 import type { ServerPrincipal } from "../serverauth/index.ts";
+import { highestRole } from "./authorization.ts";
 import { typedKeys } from "./event-log.ts";
 import type { InputPolicyContext, InputPolicyGate } from "./input-policy.ts";
 import { splitCommand } from "./rest-input.ts";
@@ -36,14 +36,12 @@ export interface BrowserTyping {
   peer: BrowserPeer;
 }
 
-const ROLES_BY_WEIGHT: readonly BrowserRole[] = ["admin", "operator", "viewer"];
-
 /** Who types, as the policy is told: the strongest role the caller has anywhere. */
 export function inputContext(workerId: string, principal: ServerPrincipal): InputPolicyContext {
   return {
     workerId,
     clientId: principal.subject_id,
-    role: ROLES_BY_WEIGHT.find((role) => principal.roles.has(role)) ?? "viewer",
+    role: highestRole(principal),
     action: "input",
     // These two and no more: the policy engine is not to have the token's claims.
     metadata: { principal: { subject_id: principal.subject_id, roles: [...principal.roles].sort() } },

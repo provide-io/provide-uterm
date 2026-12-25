@@ -14,7 +14,7 @@
 import type { HttpMethod } from "../api-routes/index.ts";
 import type { ServerFeature } from "./feature.ts";
 import { FEATURES } from "./features.ts";
-import { matchesShape } from "./route-binding.ts";
+import { decoded, matchesShape } from "./route-binding.ts";
 
 /** One route. */
 export interface ServerRoute {
@@ -56,13 +56,4 @@ export function pathParams(path: string, template: string): Record<string, strin
         name.startsWith("{") ? [[name.slice(1, -1), decoded(segments[index] as string)]] : [],
       ),
   );
-}
-
-/** A segment as it was meant. One that is not well encoded stands for itself. */
-function decoded(segment: string): string {
-  try {
-    return decodeURIComponent(segment);
-  } catch {
-    return segment;
-  }
 }

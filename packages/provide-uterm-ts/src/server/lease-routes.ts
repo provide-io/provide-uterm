@@ -35,6 +35,7 @@ function route(method: FeatureRoute["method"], path: string): FeatureRoute {
 export const LEASES: ServerFeature = {
   routes: [
     route("POST", "hijack/acquire"),
+    route("GET", "hijack/{hijack_id}/events"),
     route("POST", "hijack/{hijack_id}/heartbeat"),
     route("GET", "hijack/{hijack_id}/snapshot"),
     route("POST", "hijack/{hijack_id}/send"),

@@ -7,6 +7,7 @@
 
 import { APPROVALS } from "./approval-routes.ts";
 import { APPROVALS_SWEEP } from "./approvals-sweep.ts";
+import { SESSION_EVENTS } from "./event-routes.ts";
 import type { ServerFeature } from "./feature.ts";
 import { LEASES } from "./lease-routes.ts";
 import { RECORDINGS } from "./recording-routes.ts";
@@ -19,6 +20,7 @@ import { WORKERS } from "./worker-routes.ts";
 export const FEATURES: readonly ServerFeature[] = [
   SESSIONS,
   SESSION_OUTPUT,
+  SESSION_EVENTS,
   RECORDINGS,
   VIEWERS,
   LEASES,

@@ -35,11 +35,14 @@ import {
   InMemoryResumeStore,
   type InputMode,
   MessageRouter,
+  type OutputRules,
   PollingCoordinator,
   PresenceManager,
   type ResumeSession,
   type ResumeTokenStore,
   ResumeTokens,
+  redactEventsForRecipient,
+  redactForRecipient,
   StateStore,
   WorkerRegistry,
   type WorkerSocket,
@@ -52,6 +55,7 @@ import { ApprovalFlow } from "./approval-flow.ts";
 import { EventLog, type StoredEvent } from "./event-log.ts";
 import { HeldInput } from "./held-input.ts";
 import type { InputPolicyGate } from "./input-policy.ts";
+import { type OutputPolicy, type Reader, rulesOf } from "./output-policy.ts";
 import type { BrowserPeer } from "./ws/browser-peer.ts";
 import type { BrowserMessageHook } from "./ws/browser-socket.ts";
 
@@ -119,6 +123,12 @@ export interface SessionHubOptions {
   sleep?: ((seconds: number) => Promise<void>) | undefined;
   /** Asked before the holder of a lease types anything. Unset asks nobody. */
   inputPolicy?: InputPolicyGate | undefined;
+  /**
+   * What is hidden from whom in what a terminal shows, by the role somebody has
+   * on this server. Unset hides nothing. The rules that keep credentials out of
+   * stored events apply all the same.
+   */
+  outputPolicy?: OutputPolicy | undefined;
   /** Acquires per second one address may make. The reference's default if unset. */
   restAcquireRate?: number | undefined;
   /** Sends — and steps — per second one address may make. */
@@ -216,6 +226,10 @@ export class SessionHub {
   readonly browserMessageHooks: BrowserMessageHook[] = [];
   /** Messages per second one browser may type. */
   readonly browserRate: number;
+  /** How many browsers, and how many event streams, one principal may hold. */
+  readonly maxConnectionsPerPrincipal: number;
+  /** What the output policy hides from a reader. Unset when there is none. */
+  readonly outputRules: OutputRules | undefined;
   readonly rejectsInvalidWorkerFrames: boolean;
   readonly allowStaleOwnerRoleResume: boolean;
   /** Where the conversations with workers and browsers say what went wrong. */
@@ -239,6 +253,9 @@ export class SessionHub {
     this.#options = options;
     this.logger = options.logger ?? getLogger("provide.uterm.server.session_hub");
     this.browserRate = options.browserRate ?? SESSION_HUB_BROWSER_RATE;
+    this.maxConnectionsPerPrincipal = options.maxConnectionsPerPrincipal ?? SESSION_HUB_MAX_CONNECTIONS_PER_PRINCIPAL;
+    this.outputRules = rulesOf(options.outputPolicy);
+    const outputRules = this.outputRules === undefined ? {} : { outputRules: this.outputRules };
     this.rejectsInvalidWorkerFrames = options.rejectInvalidWorkerFrames ?? false;
     this.allowStaleOwnerRoleResume = options.allowStaleOwnerRoleResume ?? false;
     this.resume = new ResumeTokens(options.resumeStore ?? new InMemoryResumeStore({ now, wallNow }));
@@ -271,6 +288,7 @@ export class SessionHub {
     // "is this hijacked?", not five that can drift apart.
     this.router = new MessageRouter({
       hub: {
+        ...outputRules,
         registry: this.registry,
         startupPendingBrowsers: this.#startupPendingBrowsers,
         startupPendingFrames: this.#startupPendingFrames,
@@ -293,6 +311,7 @@ export class SessionHub {
     this.lease = new HijackLeaseManager({
       registry: this.registry,
       hub: {
+        ...outputRules,
         isHijacked: (state) => this.store.isHijacked(state),
         isDashboardHijackActive: (state) => this.store.isDashboardHijackActive(state),
         hasValidRestLease: (state) => this.store.hasValidRestLease(state),
@@ -328,7 +347,8 @@ export class SessionHub {
         startupPendingBrowsers: this.#startupPendingBrowsers,
         startupPendingFrames: this.#startupPendingFrames,
         maxWorkers: options.maxWorkers ?? SESSION_HUB_MAX_WORKERS,
-        maxConnectionsPerPrincipal: options.maxConnectionsPerPrincipal ?? SESSION_HUB_MAX_CONNECTIONS_PER_PRINCIPAL,
+        maxConnectionsPerPrincipal: this.maxConnectionsPerPrincipal,
+        ...outputRules,
         isHijacked: (state) => this.store.isHijacked(state),
         isDashboardHijackActive: (state) => this.store.isDashboardHijackActive(state),
         hasValidRestLease: (state) => this.store.hasValidRestLease(state),
@@ -475,9 +495,26 @@ export class SessionHub {
     }
   }
 
-  /** A copy of the most recent screen a worker sent, or nothing when it never sent one. */
-  async getLastSnapshot(workerId: string): Promise<Record<string, unknown> | undefined> {
-    return structuredClone(this.registry.get(workerId)?.lastSnapshot);
+  /**
+   * A copy of the most recent screen a worker sent, or nothing when it never sent one.
+   *
+   * @param reader Who it is for. It is what the output policy lets it read, and
+   *   for nobody the screen as it stands.
+   */
+  async getLastSnapshot(workerId: string, reader?: Reader): Promise<Record<string, unknown> | undefined> {
+    const screen = structuredClone(this.registry.get(workerId)?.lastSnapshot);
+    return screen === undefined || reader === undefined ? screen : this.screenFor(workerId, screen, reader);
+  }
+
+  /** `screen` as `reader` may read it. */
+  screenFor(workerId: string, screen: Record<string, unknown>, reader: Reader): Promise<Record<string, unknown>> {
+    return redactForRecipient(this.outputRules, screen, { workerId, ws: reader, role: undefined }, "snapshot");
+  }
+
+  /** The newest events of a worker, oldest first, as `reader` may read them. */
+  async recentEvents(workerId: string, limit: number, reader: Reader): Promise<Record<string, unknown>[]> {
+    const events = this.registry.get(workerId)?.events.toArray().slice(-limit) ?? [];
+    return redactEventsForRecipient(this.outputRules, events, { workerId, ws: reader, role: undefined });
   }
 
   /**
