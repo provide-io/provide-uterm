@@ -233,7 +233,26 @@ export async function hijackRead(client: HijackToolClient, args: Record<string, 
   return result;
 }
 
-/** Type at a hijacked worker, optionally guarded by a prompt or a pattern. */
+/** What a model is told of keys the server took and did not type, by the `status` of the answer. */
+const NOT_TYPED: ReadonlyMap<unknown, string> = new Map([
+  [
+    "approval_required",
+    "Not typed: the command waits for approval. Do not send it again; " +
+      "it is typed when it is approved, and no other keys are taken until that is decided.",
+  ],
+  [
+    "buffered",
+    "Not typed yet: the server keeps the keys until the line is complete. " +
+      "Send the rest of it, ending with a carriage return.",
+  ],
+]);
+
+/**
+ * Type at a hijacked worker, optionally guarded by a prompt or a pattern.
+ *
+ * `success` means the keys were typed. Keys that are held for approval or kept
+ * until the line is complete are not, and `status` and `message` say so.
+ */
 export async function hijackSend(client: HijackToolClient, args: Record<string, unknown>): Promise<ToolResult> {
   const workerId = text(args, "worker_id");
   const hijackId = text(args, "hijack_id");
@@ -254,7 +273,9 @@ export async function hijackSend(client: HijackToolClient, args: Record<string, 
     timeout_ms: count(args, "timeout_ms", 2000),
     poll_interval_ms: count(args, "poll_interval_ms", 120),
   });
-  return toolAnswer(ok, data);
+  const result = toolAnswer(ok, data);
+  const message = ok ? undefined : NOT_TYPED.get(result.status);
+  return message === undefined ? result : { ...result, message };
 }
 
 /** Let a hijacked worker's loop run once. */

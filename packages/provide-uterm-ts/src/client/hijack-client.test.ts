@@ -68,6 +68,8 @@ const INVOKE: Record<string, (client: HijackClient) => Promise<unknown>> = {
       timeoutMs: 50,
       pollIntervalMs: 5,
     }),
+  "keys that are held for approval": (c) => c.send("w1", "h1", { keys: "sudo id\n" }),
+  "keys that are kept until the line is complete": (c) => c.send("w1", "h1", { keys: "su" }),
   stepping: (c) => c.step("w1", "h1"),
   releasing: (c) => c.release("w1", "h1"),
   "a snapshot": (c) => c.snapshot("w1", "h1"),
@@ -179,6 +181,21 @@ describe("what the client makes of an answer", () => {
     for (const status of [200, 201, 204, 299]) {
       const { transport } = recorder(status, { fine: true });
       expect((await new HijackClient({ transport }).step("w1", "h1")).ok).toBe(true);
+    }
+  });
+
+  it("tells keys that were typed from keys that were not", async () => {
+    for (const [body, typed] of [
+      [{ ok: true }, true],
+      [{ ok: false, status: "of a kind to come" }, false],
+      // Only the word of the server counts, not a value that is merely false.
+      [{ ok: 0 }, true],
+      [{ matched: false }, true],
+      ["queued", true],
+      [null, true],
+    ] as const) {
+      const transport: HijackTransport = { request: async () => ({ status: 202, json: () => body, text: "" }) };
+      expect(await new HijackClient({ transport }).send("w1", "h1", { keys: "ls\r" })).toEqual({ ok: typed, body });
     }
   });
 

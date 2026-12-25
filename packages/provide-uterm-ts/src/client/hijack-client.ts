@@ -179,7 +179,16 @@ export class HijackClient {
     });
   }
 
-  /** Type at a worker, optionally waiting for something to appear. */
+  /**
+   * Type at a worker, optionally waiting for something to appear. It worked
+   * once the keys are typed.
+   *
+   * A server with an input policy may accept keys and not type them. That is
+   * no success, and its body says which it is: `status` is `"approval_required"`
+   * for a command held until somebody approves it (with `request_id` and
+   * `expires_at`), and `"buffered"` for a line that is kept until a later send
+   * ends it.
+   */
   async send(
     workerId: string,
     hijackId: string,
@@ -193,7 +202,7 @@ export class HijackClient {
       pollIntervalMs?: number | undefined;
     },
   ): Promise<HijackAnswer> {
-    return this.request("POST", `${hijackPath(this.#prefix, workerId, hijackId)}/send`, {
+    const answer = await this.request("POST", `${hijackPath(this.#prefix, workerId, hijackId)}/send`, {
       json: present({
         keys: options.keys,
         timeout_ms: options.timeoutMs ?? DEFAULT_SEND_TIMEOUT_MS,
@@ -202,6 +211,8 @@ export class HijackClient {
         expect_regex: options.expectRegex,
       }),
     });
+    const { ok: typed } = Object(answer.body) as { ok?: unknown };
+    return { ...answer, ok: answer.ok && typed !== false };
   }
 
   /** Let a paused worker run one step. */

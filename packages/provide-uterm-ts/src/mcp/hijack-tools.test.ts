@@ -139,6 +139,18 @@ describe("what happens before the client is touched", () => {
 });
 
 describe("the one shape every answer takes", () => {
+  it("adds nothing to an answer whose keys were typed, or whose status it does not know", async () => {
+    for (const [ok, status] of [
+      [true, "buffered"],
+      [false, "constructor"],
+      [false, null],
+    ] as const) {
+      const { client } = recordingClient(ok, { status });
+      const result = await callHijackTool(client, "hijack_send", { worker_id: "w-1", hijack_id: "h-1", keys: "ls" });
+      expect(result).toStrictEqual({ success: ok, status });
+    }
+  });
+
   it("spreads a mapping and puts anything else under a name", () => {
     // A list spread into the answer would invent fields; under `data` it
     // stays what it was.
