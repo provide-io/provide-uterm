@@ -3,17 +3,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Text;
 using System.Text.Json;
 using Provide.Uterm.Hub;
 using Provide.Uterm.ServerConfig;
 using Provide.Uterm.Tests.Coverage100;
+using Provide.Uterm.TunnelClient;
 using static Provide.Uterm.Tests.SecurityCorpus;
 
 namespace Provide.Uterm.Tests.Hub;
 
 /// <summary>
 /// Whoever holds a lease reads a screen it has not read yet: newer by the number of its
-/// event and not by the clock. The cases of test_snapshot_wait_freshness_gate.py.
+/// event and not by the clock. The cases of test_snapshot_wait_freshness_gate.py. The
+/// second half is the screen of a tunnel, which is one like any other.
 /// </summary>
 public sealed class HijackSnapshotWaitTests
 {
@@ -101,5 +104,51 @@ public sealed class HijackSnapshotWaitTests
         var (status, body) = await SendAsync(http, "GET", $"{Lease}/snapshot?wait_ms={wait}");
         Assert.Equal(expected, status);
         if (expected == 422) Assert.Equal("wait_ms must be a whole number from 50 to 10000", Detail(body));
+    }
+
+    private static Task<bool> TunnelledAsync(C100Server s, IWorkerWs worker, string json) =>
+        s.Server.ProcessTunnelFrameAsync(
+            Worker, worker, TunnelCodec.DecodeFrame(TunnelCodec.EncodeControlBytes(Encoding.UTF8.GetBytes(json))));
+
+    [Fact]
+    public async Task A_tunnel_shows_its_prompt_and_the_keys_wait_for_it()
+    {
+        var (s, worker, http) = await LeasedAsync();
+        await using var server = s;
+        using var client = http;
+        Assert.True(await TunnelledAsync(s, worker, """
+            {"type":"snapshot","screen":"Password: ","cols":132,"rows":43,"cursor":{"x":10,"y":2},
+             "prompt_detected":{"prompt_id":"password"},"ts":7.5,"rubbish":1}
+            """));
+
+        var shown = s.Hub.Router.GetLastSnapshot(Worker)!;
+        Assert.Equal((132L, 43L, 7.5, 1), (shown["cols"], shown["rows"], shown["ts"], shown["event_seq"]));
+        Assert.False(shown.ContainsKey("rubbish"));
+        var kept = Assert.Single(s.Hub.Router.GetRecentEvents(Worker, 10), one => one["type"] is "snapshot");
+        var data = (Dictionary<string, object?>)kept["data"]!;
+        Assert.Equal(("password", 1, 1), (data["prompt_id"], data["event_seq"], kept["seq"]));
+
+        var (status, answer) = await SendAsync(
+            http, "POST", Lease + "/send", """{"keys":"x","expect_prompt_id":"password","timeout_ms":100}""");
+        Assert.Equal((200, "password"), (status, Text(answer, "matched_prompt_id")));
+    }
+
+    [Fact]
+    public async Task A_tunnel_screen_that_nobody_can_use_is_dropped()
+    {
+        var logged = new List<string>();
+        await using var s = await C100Server.StartAsync(new C100Server.Options
+        {
+            Hub = hub => hub.OnLog = (level, message) => { lock (logged) logged.Add($"{level} {message}"); },
+        });
+        var worker = new RecordingWorker();
+        s.Hub.Conn.RegisterWorker(Worker, worker);
+        Assert.True(await TunnelledAsync(s, worker, """{"type":"snapshot","screen":"x","cursor":"here"}"""));
+        Assert.Null(s.Hub.Router.GetLastSnapshot(Worker));
+        lock (logged)
+        {
+            Assert.Contains(
+                $"warning tunnel_bad_snapshot worker_id={Worker} error=cursor: Input should be a valid dictionary", logged);
+        }
     }
 }

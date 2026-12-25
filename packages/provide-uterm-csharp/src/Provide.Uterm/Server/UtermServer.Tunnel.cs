@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Provide.Uterm.Bridge;
 using Provide.Uterm.ControlChannel;
 using Provide.Uterm.Hub;
 using Provide.Uterm.ServerConfig;
@@ -500,13 +501,13 @@ public sealed partial class UtermServer
         }
         else if (mtype == "snapshot")
         {
-            var screen = msg.TryGetValue("screen", out var s) ? s?.ToString() ?? "" : "";
-            var snap = new Dictionary<string, object?>
+            // The screen of a tunnel is one like any worker's, with its prompt.
+            if (WorkerFrame.Build(msg, _clock.Wall(), out var wrong) is not { } snap)
             {
-                ["type"] = "snapshot",
-                ["screen"] = screen,
-                ["ts"] = _clock.Wall(),
-            };
+                _deps.Hub.Log("warning", $"tunnel_bad_snapshot worker_id={workerId} error={wrong}");
+                return _deps.Hub.Conn.TryAcceptWorkerFrame(workerId, worker);
+            }
+
             if (_deps.Hub.Conn.CommitSnapshot(workerId, worker, snap) is not { } committed) return false;
             await _deps.Hub.Conn.BroadcastToBrowsersAsync(workerId, committed, cancellationToken)
                 .ConfigureAwait(false);
