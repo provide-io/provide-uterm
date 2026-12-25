@@ -170,13 +170,11 @@ export class SessionRuntime {
    * End a lease that has run out, and say in the registry how things stand.
    *
    * That is said without a worker too: its leaving may not have been written.
+   * Of a session that was deleted there is no lease, no worker and nothing to say.
    */
   async alarm(): Promise<void> {
     const session = this.#session;
     const { state } = session;
-    if (state.deleted) {
-      return;
-    }
     const expired = await session.exclusive(async () => {
       const lease = state.hijack.takeExpired();
       if (lease !== undefined) {

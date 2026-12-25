@@ -434,6 +434,19 @@ describe("the worker's coming and going", () => {
     expect(await as(app, ANN, "POST", "/disconnect")).toEqual([200, stopped]);
   });
 
+  it("is written down once as gone, whether or not it was there", async () => {
+    const { app } = await running();
+    app.register({ ...ENTRY, connected: true });
+    const write = vi.spyOn(app.kv, "put");
+    const update = vi.spyOn(app.kv, "get");
+    await as(app, ANN, "POST", "/disconnect");
+    expect([write.mock.calls.length, update.mock.calls.length]).toEqual([1, 1]);
+    // It left without a word that was written.
+    app.register({ ...ENTRY, connected: true });
+    await as(app, ANN, "POST", "/disconnect");
+    expect(app.kv.session("s1")).toMatchObject({ connected: false, lifecycle_state: "stopped" });
+  });
+
   it("starts anew when it is asked to restart", async () => {
     const { app, worker } = await running();
     app.register({ ...ENTRY, connected: true, worker_token_hash: "h" });
