@@ -85,14 +85,18 @@ public sealed partial class UtermServer
                 WebSocketCloseStatus.InvalidMessageType).ConfigureAwait(false);
         }
 
-        var current = frame["type"] switch
+        if (frame["type"] is WorkerFrame.Snapshot)
         {
-            WorkerFrame.Snapshot => (frame = _deps.Hub.Conn.CommitSnapshot(workerId, worker, frame)) is not null,
-            WorkerFrame.Status => _deps.Hub.Conn.TryAppendWorkerEvent(workerId, worker, "worker_status", new() { ["status"] = frame }),
-            _ => true,
-        };
-        if (!current) return false;
-        await _deps.Hub.Conn.BroadcastToBrowsersAsync(workerId, frame!, cancellationToken).ConfigureAwait(false);
+            if (_deps.Hub.Conn.CommitSnapshot(workerId, worker, frame) is not { } committed) return false;
+            frame = committed;
+        }
+        else if (frame["type"] is WorkerFrame.Status
+            && !_deps.Hub.Conn.TryAppendWorkerEvent(workerId, worker, "worker_status", new() { ["status"] = frame }))
+        {
+            return false;
+        }
+
+        await _deps.Hub.Conn.BroadcastToBrowsersAsync(workerId, frame, cancellationToken).ConfigureAwait(false);
         return true;
     }
 
