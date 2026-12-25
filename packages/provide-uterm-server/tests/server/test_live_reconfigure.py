@@ -69,15 +69,13 @@ async def test_a_stopped_session_owes_nothing() -> None:
     assert runtime.status().config_pending_restart is False
 
 
-async def test_starting_a_connector_settles_what_was_owed(monkeypatch) -> None:
+async def test_a_session_that_was_stopped_owes_nothing() -> None:
     runtime = _runtime()
-    runtime._config_pending_restart = True
-    built = AsyncMock()
-    built.is_connected = MagicMock(return_value=True)
-    monkeypatch.setattr("provide.uterm.server.runtime.build_connector", lambda *_: built)
-
-    await runtime._start_connector()
-
+    runtime._connector = AsyncMock()
+    runtime._connector.reconfigure = MagicMock(return_value=False)
+    await runtime.reconfigure({"socket_path": "/run/other.sock"})
+    assert runtime.status().config_pending_restart is True
+    await runtime.stop()
     assert runtime.status().config_pending_restart is False
 
 
