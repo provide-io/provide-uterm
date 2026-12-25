@@ -8,8 +8,7 @@
 # (src/lib.rs, ci/mutation_slice/). A mutant no test can tell from the original
 # is excused in mutation_equivalents.toml, not here.
 examine_globs = [
-    "src/audit/canonical.rs",
-    "src/audit/verify.rs",
+    "src/audit/**",
     "src/auth/**",
     "src/controlchannel/**",
     "src/deckmux/**",

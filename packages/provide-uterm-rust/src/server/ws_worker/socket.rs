@@ -67,11 +67,11 @@ fn message(frame: &dyn Frame) -> Event {
 
 /// A registered worker. Dropped without [`Registered::leave`], which only a
 /// panic can cause, it leaves on a task of its own.
-struct Registered {
-    hub: TermHub,
-    worker_id: String,
-    conn: WorkerConn,
-    left: bool,
+pub(super) struct Registered {
+    pub(super) hub: TermHub,
+    pub(super) worker_id: String,
+    pub(super) conn: WorkerConn,
+    pub(super) left: bool,
 }
 
 impl Registered {
