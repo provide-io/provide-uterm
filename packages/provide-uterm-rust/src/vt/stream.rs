@@ -321,9 +321,17 @@ fn dispatch_escape(screen: &mut Screen, c: char) {
     }
 }
 
-/// Executes a CSI sequence; unknown final characters are ignored. Surplus
-/// parameters are discarded, missing ones default to 0.
+/// The final characters that have a private (`?`) form: ED, EL, DA, SM and RM.
+const PRIVATE_FINALS: [char; 5] = ['J', 'K', 'c', 'h', 'l'];
+
+/// Executes a CSI sequence; unknown final characters are ignored, as is a
+/// private sequence with no private form (`ESC [ ? 4 m` asks a question, it
+/// does not underline). Surplus parameters are discarded, missing ones default
+/// to 0.
 fn dispatch_csi(screen: &mut Screen, last: char, params: &[i64], private: bool) {
+    if private && !PRIVATE_FINALS.contains(&last) {
+        return;
+    }
     let first = params.first().copied().unwrap_or(0);
     let second = params.get(1).copied().unwrap_or(0);
     match last {
