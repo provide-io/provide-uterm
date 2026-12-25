@@ -176,7 +176,7 @@ func (c *transportConnector) Clear() error {
 	c.events = nil
 	c.mu.Unlock()
 	if sess != nil {
-		sess.Emulator().Process([]byte("\x1b[2J\x1b[H"))
+		sess.Paint([]byte("\x1b[2J\x1b[H"))
 	}
 	return nil
 }

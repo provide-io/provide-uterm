@@ -118,7 +118,7 @@ func TestMakeIdentitySignatureStringSecret(t *testing.T) {
 	msg := mustMap(MakeIdentity("user:alice",
 		WithClaims(map[string]any{"scope": []any{"write", "read"}, "role": "admin"}),
 		WithFingerprint("SHA256:abc"), WithTransport("ws"), WithSecret([]byte("proxy-secret"))))
-	expectedPayload := []byte(`1:user:alice:SHA256:abc:ws:{"role":"admin","scope":["write","read"]}`)
+	expectedPayload := []byte(`[1,"user:alice","SHA256:abc","ws",{"role":"admin","scope":["write","read"]}]`)
 	mac := hmac.New(sha256.New, []byte("proxy-secret"))
 	mac.Write(expectedPayload)
 	want := map[string]any{
@@ -135,7 +135,7 @@ func TestMakeIdentitySignatureStringSecret(t *testing.T) {
 func TestMakeIdentitySignatureNoClaims(t *testing.T) {
 	msg := mustMap(MakeIdentity("user:alice", WithFingerprint("fp"), WithTransport("ssh"), WithSecret([]byte("proxy-secret"))))
 	mac := hmac.New(sha256.New, []byte("proxy-secret"))
-	mac.Write([]byte("1:user:alice:fp:ssh:{}"))
+	mac.Write([]byte(`[1,"user:alice","fp","ssh",{}]`))
 	if _, ok := msg["claims"]; ok {
 		t.Error("claims must be absent")
 	}
@@ -159,7 +159,7 @@ func TestMakeIdentityNilClaimsPresentAsEmpty(t *testing.T) {
 		t.Fatalf("claims = %v, want empty map", msg["claims"])
 	}
 	mac := hmac.New(sha256.New, []byte("k"))
-	mac.Write([]byte("1:user:x::ssh:{}"))
+	mac.Write([]byte(`[1,"user:x","","ssh",{}]`))
 	if msg["signature"] != hex.EncodeToString(mac.Sum(nil)) {
 		t.Fatalf("signature = %v", msg["signature"])
 	}
@@ -170,7 +170,7 @@ func TestMakeIdentityUnencodableClaimsWithSecret(t *testing.T) {
 	// error only when signing is requested (the payload must be built).
 	_, err := MakeIdentity("user:x",
 		WithClaims(map[string]any{"bad": make(chan int)}), WithSecret([]byte("k")))
-	if err == nil || !strings.Contains(err.Error(), "cannot encode claims") {
+	if err == nil || !strings.Contains(err.Error(), "cannot encode the signed fields") {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -442,5 +442,20 @@ func TestMakePresenceUpdate(t *testing.T) {
 	got := roundTrip(t, MakePresenceUpdate("u3", map[string]any{"scroll_line": 5}))
 	if got["type"] != "presence_update" || got["user_id"] != "u3" {
 		t.Fatalf("round-trip: %v", got)
+	}
+}
+
+// The worked example of docs/protocol-matrix.md, "Identity frame signature".
+func TestIdentitySignatureWorkedExample(t *testing.T) {
+	const want = "4910bb1a06bc70bfcfb782093f4a1fec90ac2995e2dec4a70df0806935755776" // pragma: allowlist secret
+	claims := map[string]any{"role": "oncall", "n": 3.0, "name": "José"}
+	got, err := IdentitySignature([]byte("proxy-secret"), 1, "sre:alice", "SHA256:abc", "ssh", claims)
+	if err != nil || got != want {
+		t.Errorf("signature = %q, %v; want %q", got, err, want)
+	}
+	// Text moved from one field to the next is a different signature.
+	moved, err := IdentitySignature([]byte("proxy-secret"), 1, "sre", "alice:SHA256:abc", "ssh", claims)
+	if err != nil || moved == want {
+		t.Errorf("shifted fields signed as %q, %v", moved, err)
 	}
 }

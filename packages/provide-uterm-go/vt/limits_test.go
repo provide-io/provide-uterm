@@ -11,7 +11,7 @@ import (
 )
 
 // Terminal output is untrusted, so nothing it sends may grow state without
-// bound. pyte, the reference, has no such caps.
+// bound. conformance replays the shared corpus of hostile streams.
 
 func TestSavedCursorsAreCapped(t *testing.T) {
 	scr := NewScreen(80, 24)
@@ -48,6 +48,18 @@ func TestOSCTextIsCapped(t *testing.T) {
 	}
 	if got := len(scr.Title()); got != maxOSCBytes-1 { // less the leading ";"
 		t.Errorf("title = %d bytes, want %d", got, maxOSCBytes-1)
+	}
+}
+
+// An escape that does not end the string is collected with the character after
+// it, or not at all: half of the pair would be text the output never held.
+func TestOSCEscapePairIsCappedWhole(t *testing.T) {
+	scr := NewScreen(80, 24)
+	st := NewStream(scr)
+	kept := strings.Repeat("a", maxOSCBytes-2) // one byte of room after the ";"
+	st.Feed("\x1b]2;" + kept + "\x1bx\x07")
+	if got := scr.Title(); got != kept {
+		t.Errorf("title = %d bytes ending %q, want %d", len(got), got[len(got)-1:], len(kept))
 	}
 }
 

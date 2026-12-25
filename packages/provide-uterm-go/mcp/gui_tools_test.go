@@ -86,7 +86,7 @@ func TestGUIToolsDispatch(t *testing.T) {
 }
 
 func TestGUIToolsAuthDenied(t *testing.T) {
-	// Viewer lacks hijack_send/hijack_read → deny before RPC.
+	// Viewer holds none of the GUI roles → deny before RPC.
 	f := &fakeClient{objResp: map[string]any{"ok": true}}
 	auth := &AuthorizationContext{DefaultPrincipal: newPrincipal("v", "viewer")}
 	tools := guiTools(f, auth)

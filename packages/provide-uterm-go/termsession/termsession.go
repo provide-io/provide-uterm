@@ -319,11 +319,21 @@ func (s *TransportSession) AddControlFrameWatch(callback ControlFrameFunc) {
 }
 
 // Emulator exposes the underlying terminal emulator. A Resize replaces it, so
-// fetch it again rather than holding on to it.
+// fetch it again rather than holding on to it. Nothing guards it against the
+// reader of a connected session: draw through Paint and read through Snapshot
+// or ANSIScreen.
 func (s *TransportSession) Emulator() *emulator.TerminalEmulator {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.emu
+}
+
+// Paint draws data on the session's own screen, in step with the reader's
+// output. Nothing goes upstream, and waiters and watchers do not hear of it.
+func (s *TransportSession) Paint(data []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.emu.Process(data)
 }
 
 // Resize puts the screen at cols x rows, redrawn from redraw: the output that

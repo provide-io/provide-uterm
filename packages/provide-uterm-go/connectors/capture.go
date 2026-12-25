@@ -80,7 +80,7 @@ func newCapture(sessionID, displayName string, config map[string]any) (*captureC
 		// emulator first; and kept as the output since the last clear, so a
 		// resize before the program clears again redraws it.
 		if painted := c.takeRestore(); painted != nil {
-			sess.Emulator().Process(painted)
+			sess.Paint(painted)
 			tr.seedRedraw(painted)
 		}
 		c.watchScrollback(sess.Emulator())

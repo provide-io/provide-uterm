@@ -9,12 +9,28 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"os"
 	"strconv"
 	"strings"
 	"time"
 )
+
+const (
+	// defaultCastFPS is the speed a recording plays at.
+	defaultCastFPS = 15.0
+	// maxFPS is the highest --fps.
+	maxFPS = 1000.0
+	// maxCastFrames is the most frames a recording is cut into: 18 hours at
+	// the default speed.
+	maxCastFrames = 1_000_000
+)
+
+// castSlot is the frame that time ts falls in, held to 0..maxCastFrames+1.
+func castSlot(ts, frameDur float64) int {
+	return int(min(max(ts/frameDur, 0), maxCastFrames+1))
+}
 
 // cmdCast fetches and replays an asciicast v2 (.cast) file. Port of
 // commands/cast.py:cmd_cast.
@@ -32,7 +48,7 @@ func cmdCast(ctx context.Context, client *http.Client, arg string) Result {
 			i++
 		case tok == "--fps" && i+1 < len(tokens):
 			f, err := strconv.ParseFloat(tokens[i+1], 64)
-			if err != nil {
+			if err != nil || !(f > 0 && f <= maxFPS) {
 				return textResult(ErrorMsg("invalid --fps value: "+tokens[i+1]) + Prompt)
 			}
 			fpsOverride = &f
@@ -86,7 +102,7 @@ func cmdCast(ctx context.Context, client *http.Client, arg string) Result {
 			continue
 		}
 		ts, tsOK := toFloat(arr[0])
-		if !tsOK {
+		if !tsOK || math.IsNaN(ts) || math.IsInf(ts, 0) {
 			continue
 		}
 		events = append(events, event{ts: ts, data: fmt.Sprint(arr[2])})
@@ -96,30 +112,19 @@ func cmdCast(ctx context.Context, client *http.Client, arg string) Result {
 		return textResult(ErrorMsg("no output events in cast file") + Prompt)
 	}
 
-	targetFPS := 15.0
+	targetFPS := defaultCastFPS
 	if fpsOverride != nil {
 		targetFPS = *fpsOverride
 	}
 	frameDur := 1.0 / targetFPS
-	totalDur := events[len(events)-1].ts + frameDur
-	nFrames := int(totalDur / frameDur)
-	if nFrames < 1 {
-		nFrames = 1
+	nFrames := max(castSlot(events[len(events)-1].ts+frameDur, frameDur), 1)
+	if nFrames > maxCastFrames {
+		return textResult(ErrorMsg(fmt.Sprintf("cast file is too long (more than %d frames)", maxCastFrames)) + Prompt)
 	}
 
 	buckets := make([]string, nFrames)
 	for _, e := range events {
-		idx := int(e.ts / frameDur)
-		if idx > nFrames-1 {
-			idx = nFrames - 1
-		}
-		// Defensive: clamp a negative index (only reachable via a malformed
-		// negative timestamp). Python relies on negative-index wrap here; Go
-		// would panic, so clamp to the first bucket instead.
-		if idx < 0 {
-			idx = 0
-		}
-		buckets[idx] += e.data
+		buckets[min(castSlot(e.ts, frameDur), nFrames-1)] += e.data
 	}
 
 	frames := []string{ClearScreen}

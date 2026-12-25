@@ -8,6 +8,7 @@ package pty
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os/user"
 	"strconv"
 	"strings"
@@ -97,9 +98,27 @@ func (m *UidMap) Resolve(username string, opts ResolveOpts) (*ResolvedUser, erro
 	return m.fromUserRecord(u, opts.RunAsGID)
 }
 
-// checkPrivilege enforces the no-root policy unless allowRoot is set. Port of
-// UidMap._check_privilege.
+// osID converts a uid or gid to the kernel's 32-bit type. An id that does not
+// fit would be truncated, which turns 4294967296 into root; the largest value
+// is the kernel's "leave this id unchanged".
+func osID(id int) (uint32, error) {
+	if id < 0 || uint64(id) >= math.MaxUint32 {
+		return 0, newUidMapError("%d is not an OS user or group id", id)
+	}
+	return uint32(id), nil
+}
+
+// checkPrivilege refuses ids the kernel cannot hold, and enforces the no-root
+// policy unless allowRoot is set. Port of UidMap._check_privilege.
 func (m *UidMap) checkPrivilege(uid int, gid *int) error {
+	if _, err := osID(uid); err != nil {
+		return err
+	}
+	if gid != nil {
+		if _, err := osID(*gid); err != nil {
+			return err
+		}
+	}
 	if m.allowRoot {
 		return nil
 	}

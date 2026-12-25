@@ -60,6 +60,20 @@ func optString(config map[string]any, key string) (string, bool) {
 	return s, true
 }
 
+// identityString returns config[key], which says who the child runs as, or ""
+// when absent or nil. Any other type is an error: read as absent it would run
+// the child as the server's own user, or skip PAM.
+func identityString(config map[string]any, key string) (string, error) {
+	if config[key] == nil {
+		return "", nil
+	}
+	s, err := coerceString(config[key])
+	if err != nil {
+		return "", fmt.Errorf("%s must be a string: %w", key, err)
+	}
+	return s, nil
+}
+
 // coerceStringList converts v (a []any or []string of strings) to []string.
 // Port of list(config.get("args") or []).
 func coerceStringList(v any) []string {
@@ -143,12 +157,12 @@ func coerceIntPtr(config map[string]any, key string) (*int, error) {
 	case int64:
 		n := int(t)
 		return &n, nil
-	case float64:
-		n := int(t)
-		return &n, nil
-	default:
-		return nil, fmt.Errorf("%s must be an integer, got %T", key, v)
+	case float64: // JSON numbers decode to float64
+		if n := int(t); float64(n) == t {
+			return &n, nil
+		}
 	}
+	return nil, fmt.Errorf("%s must be an integer, got %T %v", key, v, v)
 }
 
 // splitEnv splits "K=V" into (K, V, true), or ("","",false) when there is no '='.

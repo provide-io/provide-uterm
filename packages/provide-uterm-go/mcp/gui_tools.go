@@ -1,3 +1,8 @@
+//
+// SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+
 package mcp
 
 import (
@@ -26,8 +31,7 @@ func guiHijackBeginTool(c UtermClient, auth *AuthorizationContext) server.Server
 		mcpgo.WithNumber("lease_s", mcpgo.DefaultNumber(90)),
 		mcpgo.WithString("owner", mcpgo.DefaultString("operator")),
 	)
-	fn := hijackBeginTool(c, auth).Handler
-	return server.ServerTool{Tool: tool, Handler: fn}
+	return server.ServerTool{Tool: tool, Handler: auth.guard("gui_hijack_begin", hijackBegin(c))}
 }
 
 func guiHijackReleaseTool(c UtermClient, auth *AuthorizationContext) server.ServerTool {
@@ -36,8 +40,7 @@ func guiHijackReleaseTool(c UtermClient, auth *AuthorizationContext) server.Serv
 		mcpgo.WithString("worker_id", mcpgo.Required()),
 		mcpgo.WithString("hijack_id", mcpgo.Required()),
 	)
-	fn := hijackReleaseTool(c, auth).Handler
-	return server.ServerTool{Tool: tool, Handler: fn}
+	return server.ServerTool{Tool: tool, Handler: auth.guard("gui_hijack_release", hijackRelease(c))}
 }
 
 func guiScreenshotTool(c UtermClient, auth *AuthorizationContext) server.ServerTool {
@@ -49,10 +52,13 @@ func guiScreenshotTool(c UtermClient, auth *AuthorizationContext) server.ServerT
 	fn := func(ctx context.Context, req mcpgo.CallToolRequest) map[string]any {
 		workerID := req.GetString("worker_id", "")
 		hijackID := req.GetString("hijack_id", "")
+		if r := rejectBadIDs(idPair{workerID, "worker_id"}, idPair{hijackID, "hijack_id"}); r != nil {
+			return r
+		}
 		m, err := c.GUIScreenshot(ctx, workerID, hijackID)
 		return resultFromObject(m, err)
 	}
-	return server.ServerTool{Tool: tool, Handler: auth.guard("hijack_read", fn)}
+	return server.ServerTool{Tool: tool, Handler: auth.guard("gui_screenshot", fn)}
 }
 
 func guiClickTool(c UtermClient, auth *AuthorizationContext) server.ServerTool {
@@ -67,13 +73,16 @@ func guiClickTool(c UtermClient, auth *AuthorizationContext) server.ServerTool {
 	fn := func(ctx context.Context, req mcpgo.CallToolRequest) map[string]any {
 		workerID := req.GetString("worker_id", "")
 		hijackID := req.GetString("hijack_id", "")
+		if r := rejectBadIDs(idPair{workerID, "worker_id"}, idPair{hijackID, "hijack_id"}); r != nil {
+			return r
+		}
 		x := int(req.GetFloat("x", 0))
 		y := int(req.GetFloat("y", 0))
 		btn := req.GetString("button", "left")
 		m, err := c.GUIClick(ctx, workerID, hijackID, x, y, btn)
 		return resultFromObject(m, err)
 	}
-	return server.ServerTool{Tool: tool, Handler: auth.guard("hijack_send", fn)}
+	return server.ServerTool{Tool: tool, Handler: auth.guard("gui_click", fn)}
 }
 
 func guiTypeTool(c UtermClient, auth *AuthorizationContext) server.ServerTool {
@@ -86,11 +95,14 @@ func guiTypeTool(c UtermClient, auth *AuthorizationContext) server.ServerTool {
 	fn := func(ctx context.Context, req mcpgo.CallToolRequest) map[string]any {
 		workerID := req.GetString("worker_id", "")
 		hijackID := req.GetString("hijack_id", "")
+		if r := rejectBadIDs(idPair{workerID, "worker_id"}, idPair{hijackID, "hijack_id"}); r != nil {
+			return r
+		}
 		text := req.GetString("text", "")
 		m, err := c.GUIType(ctx, workerID, hijackID, text)
 		return resultFromObject(m, err)
 	}
-	return server.ServerTool{Tool: tool, Handler: auth.guard("hijack_send", fn)}
+	return server.ServerTool{Tool: tool, Handler: auth.guard("gui_type", fn)}
 }
 
 func guiKeyTool(c UtermClient, auth *AuthorizationContext) server.ServerTool {
@@ -103,11 +115,14 @@ func guiKeyTool(c UtermClient, auth *AuthorizationContext) server.ServerTool {
 	fn := func(ctx context.Context, req mcpgo.CallToolRequest) map[string]any {
 		workerID := req.GetString("worker_id", "")
 		hijackID := req.GetString("hijack_id", "")
+		if r := rejectBadIDs(idPair{workerID, "worker_id"}, idPair{hijackID, "hijack_id"}); r != nil {
+			return r
+		}
 		keyName := req.GetString("key_name", "")
 		m, err := c.GUIKey(ctx, workerID, hijackID, keyName)
 		return resultFromObject(m, err)
 	}
-	return server.ServerTool{Tool: tool, Handler: auth.guard("hijack_send", fn)}
+	return server.ServerTool{Tool: tool, Handler: auth.guard("gui_key", fn)}
 }
 
 func guiDragTool(c UtermClient, auth *AuthorizationContext) server.ServerTool {
@@ -123,6 +138,9 @@ func guiDragTool(c UtermClient, auth *AuthorizationContext) server.ServerTool {
 	fn := func(ctx context.Context, req mcpgo.CallToolRequest) map[string]any {
 		workerID := req.GetString("worker_id", "")
 		hijackID := req.GetString("hijack_id", "")
+		if r := rejectBadIDs(idPair{workerID, "worker_id"}, idPair{hijackID, "hijack_id"}); r != nil {
+			return r
+		}
 		startX := int(req.GetFloat("start_x", 0))
 		startY := int(req.GetFloat("start_y", 0))
 		endX := int(req.GetFloat("end_x", 0))
@@ -130,5 +148,5 @@ func guiDragTool(c UtermClient, auth *AuthorizationContext) server.ServerTool {
 		m, err := c.GUIDrag(ctx, workerID, hijackID, startX, startY, endX, endY)
 		return resultFromObject(m, err)
 	}
-	return server.ServerTool{Tool: tool, Handler: auth.guard("hijack_send", fn)}
+	return server.ServerTool{Tool: tool, Handler: auth.guard("gui_drag", fn)}
 }

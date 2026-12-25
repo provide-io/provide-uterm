@@ -125,8 +125,7 @@ func TestBaseSetModeControlClearAnalysis(t *testing.T) {
 		t.Fatal("SetMode should reject invalid mode")
 	}
 
-	// Clear resets buffered events and drives the emulator; the fake transport is
-	// idle (reader parked in Receive), so the emulator access does not race.
+	// Clear resets buffered events and the screen.
 	if err := c.Clear(); err != nil {
 		t.Fatalf("Clear: %v", err)
 	}
@@ -139,6 +138,35 @@ func TestBaseSetModeControlClearAnalysis(t *testing.T) {
 		if !strings.Contains(analysis, want) {
 			t.Fatalf("analysis missing %q: %s", want, analysis)
 		}
+	}
+}
+
+// Clearing a session that is printing must not touch its emulator beside the
+// reader. The race detector is what fails here.
+func TestClearWhileOutputArrives(t *testing.T) {
+	ctx := context.Background()
+	c, ft := newFakeConnector("open")
+	if err := c.Start(ctx); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	defer func() { _ = c.Stop(ctx) }()
+
+	const chunks = 200
+	go func() {
+		for range chunks {
+			ft.inbound <- []byte("line of output\r\n")
+		}
+	}()
+	for c.Session().ScreenChangeSeq() < chunks {
+		if err := c.Clear(); err != nil {
+			t.Fatalf("Clear: %v", err)
+		}
+	}
+	if err := c.Clear(); err != nil {
+		t.Fatalf("Clear: %v", err)
+	}
+	if screen := c.Snapshot().Screen; strings.TrimSpace(screen) != "" {
+		t.Errorf("screen after Clear = %q", screen)
 	}
 }
 

@@ -111,17 +111,28 @@ func lerp2(v00, v10, v01, v11 uint8, wx, wy float64) uint8 {
 	return uint8(top*(1-wy) + bottom*wy + 0.5)
 }
 
+// The largest terminal size an image is rendered to.
+const (
+	MaxCols = 1000
+	MaxRows = 500
+)
+
+// SizeError reports a terminal size no image is rendered to.
+type SizeError struct{ Cols, Rows int }
+
+func (e *SizeError) Error() string {
+	return fmt.Sprintf("size %dx%d is outside 1x1 to %dx%d", e.Cols, e.Rows, MaxCols, MaxRows)
+}
+
 // ImageToANSIFrames converts raw image bytes to ANSI terminal frames plus
 // the source FPS (0 for static images). PNG, JPEG, and GIF are supported
 // (animated GIFs yield one frame per image frame); each terminal row packs
 // two pixel rows. Port of render.image.image_to_ansi_frames — formats beyond
-// the stdlib decoders (e.g. WebP) are not supported.
+// the stdlib decoders (e.g. WebP) are not supported. A size outside 1x1 to
+// MaxCols x MaxRows is a *SizeError.
 func ImageToANSIFrames(data []byte, cols, rows int, mode ColorMode) ([]string, float64, error) {
-	if cols <= 0 {
-		cols = 80
-	}
-	if rows <= 0 {
-		rows = 24
+	if cols < 1 || cols > MaxCols || rows < 1 || rows > MaxRows {
+		return nil, 0, &SizeError{Cols: cols, Rows: rows}
 	}
 	sgrFn, ok := SGRFunctions[mode]
 	if !ok {

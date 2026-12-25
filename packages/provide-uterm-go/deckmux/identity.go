@@ -7,8 +7,6 @@ package deckmux
 
 import (
 	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"strings"
 
@@ -38,8 +36,8 @@ func ParseIdentityFrame(frame map[string]any, expectedSecret []byte) *ResolvedId
 	if s, _ := frame["type"].(string); s != "identity" {
 		return nil
 	}
-	version, ok := identityVersion(frame["version"])
-	if !ok {
+	version := frame["version"]
+	if !supportedIdentityVersion(version) {
 		return nil
 	}
 	subject, ok := frame["subject"].(string)
@@ -60,14 +58,10 @@ func ParseIdentityFrame(frame map[string]any, expectedSecret []byte) *ResolvedId
 			return nil
 		}
 		transport, _ := frame["transport"].(string)
-		claimsStr, err := ctrlmsg.CanonicalJSON(claims)
+		expected, err := ctrlmsg.IdentitySignature(expectedSecret, version, subject, fingerprint, transport, claims)
 		if err != nil {
 			return nil
 		}
-		canonical := version + ":" + subject + ":" + fingerprint + ":" + transport + ":" + claimsStr
-		mac := hmac.New(sha256.New, expectedSecret)
-		mac.Write([]byte(canonical))
-		expected := hex.EncodeToString(mac.Sum(nil))
 		if !hmac.Equal([]byte(signature), []byte(expected)) {
 			return nil
 		}
@@ -147,28 +141,24 @@ func IdentityAsPrincipal(identity *ResolvedIdentity) IdentityPrincipal {
 // Private helpers
 // ---------------------------------------------------------------------------
 
-// identityVersion returns a frame's "version" as Python's f-string prints it in
-// the signed text, and whether it is the one understood version, 1. Unknown
-// versions are ignored (forward-compat). Python tests membership in {1}, and
-// 1 == 1.0 == True there, so all three are accepted and print differently.
-func identityVersion(v any) (string, bool) {
+// supportedIdentityVersion reports whether a frame's "version" is the one
+// understood version, 1. Unknown versions are ignored (forward-compat). Python
+// tests membership in {1}, and 1 == 1.0 == True there, so all three count.
+func supportedIdentityVersion(v any) bool {
 	switch n := v.(type) {
 	case bool:
-		return "True", n
+		return n
 	case int:
-		return "1", n == 1
+		return n == 1
 	case int64:
-		return "1", n == 1
+		return n == 1
 	case float64:
-		return "1.0", n == 1
+		return n == 1
 	case json.Number:
-		if n == "1" {
-			return "1", true
-		}
 		f, err := n.Float64()
-		return "1.0", err == nil && f == 1
+		return err == nil && f == 1
 	}
-	return "", false
+	return false
 }
 
 // firstNonempty returns the first non-empty string among values.
