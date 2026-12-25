@@ -15,6 +15,8 @@ public sealed class WebhookConfig
     public string WebhookId { get; set; } = "";
     public string SessionId { get; set; } = "";
     public string Url { get; set; } = "";
+    /// <summary>The URL as logs and listings may show it: without the credentials in it.</summary>
+    internal string ShownUrl => ConnectorSecrets.DisplayUrl(Url);
     public List<string>? EventTypes { get; set; }
     public string? Pattern { get; set; }
     public string? Secret { get; set; }

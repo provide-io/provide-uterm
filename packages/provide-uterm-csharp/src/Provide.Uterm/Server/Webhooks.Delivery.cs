@@ -284,7 +284,7 @@ public sealed partial class WebhookManager : IAsyncDisposable
                 // refusal must not accumulate toward retiring the webhook (§4).
                 _log(
                     "warn",
-                    $"webhook_delivery_blocked webhook_id={cfg.WebhookId} url={cfg.Url} " +
+                    $"webhook_delivery_blocked webhook_id={cfg.WebhookId} url={cfg.ShownUrl} " +
                     $"session_id={cfg.SessionId} reason=loopback_destination_while_tunnel_shared");
                 return;
 
@@ -309,7 +309,7 @@ public sealed partial class WebhookManager : IAsyncDisposable
         var count = Interlocked.Increment(ref worker.Blocked);
         _log(
             "warn",
-            $"webhook_delivery_blocked webhook_id={cfg.WebhookId} url={cfg.Url} " +
+            $"webhook_delivery_blocked webhook_id={cfg.WebhookId} url={cfg.ShownUrl} " +
             $"reason=unsafe_destination count={count}");
         if (count < MaxBlockedDeliveries)
         {
@@ -319,7 +319,7 @@ public sealed partial class WebhookManager : IAsyncDisposable
         _onMetric?.Invoke(AutoUnregisteredMetric, 1);
         _log(
             "error",
-            $"webhook_auto_unregistered webhook_id={cfg.WebhookId} url={cfg.Url} " +
+            $"webhook_auto_unregistered webhook_id={cfg.WebhookId} url={cfg.ShownUrl} " +
             $"reason=ssrf_guard_threshold count={count}");
         // Safe from inside the worker: Unregister releases the subscription and
         // cancels the token without waiting for the loop to finish.
@@ -377,7 +377,7 @@ public sealed partial class WebhookManager : IAsyncDisposable
         }
 
         _onMetric?.Invoke(DeliveryGivingUpMetric, 1);
-        _log("error", $"webhook_delivery_giving_up webhook_id={cfg.WebhookId} url={cfg.Url}");
+        _log("error", $"webhook_delivery_giving_up webhook_id={cfg.WebhookId} url={cfg.ShownUrl}");
     }
 
     /// <summary>One POST. True when the destination answered 2xx.</summary>
@@ -420,7 +420,7 @@ public sealed partial class WebhookManager : IAsyncDisposable
             _onMetric?.Invoke(DeliveryFailedMetric, 1);
             _log(
                 "warn",
-                $"webhook_delivery_failed webhook_id={cfg.WebhookId} url={cfg.Url} " +
+                $"webhook_delivery_failed webhook_id={cfg.WebhookId} url={cfg.ShownUrl} " +
                 $"status={(int)response.StatusCode} attempt={attempt + 1}");
             return false;
         }
@@ -435,7 +435,7 @@ public sealed partial class WebhookManager : IAsyncDisposable
             // log it, and let the ladder decide whether to try again.
             _log(
                 "warn",
-                $"webhook_delivery_error webhook_id={cfg.WebhookId} url={cfg.Url} " +
+                $"webhook_delivery_error webhook_id={cfg.WebhookId} url={cfg.ShownUrl} " +
                 $"error={ex.Message} attempt={attempt + 1}");
             return false;
         }
