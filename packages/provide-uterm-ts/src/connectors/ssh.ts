@@ -94,7 +94,13 @@ export interface SshConnectorSession {
   peerIp(): string | undefined;
 }
 
-/** How the connection is opened, once the settings have been checked. */
+/**
+ * How the connection is opened, once the settings have been checked.
+ *
+ * The password and keys here are everything the far end may be offered: not the
+ * server's own key files, its SSH agent, nor its Kerberos ticket, any of which
+ * would sign a session in as the server.
+ */
 export interface SshConnectOptions {
   host: string;
   port: number;

@@ -326,6 +326,55 @@ describe("the settings an SSH session takes", () => {
   });
 });
 
+describe("the credentials an SSH session is opened with", () => {
+  const { ssh_credentials: rows } = loadGolden<{
+    ssh_credentials: {
+      name: string;
+      password: string | null;
+      client_keys: string[];
+      offered: { agent: boolean; kerberos: boolean; keys: string[]; password: string | null };
+    }[];
+  }>("security_connectors_golden.json");
+
+  it("replays every row", () => expect(rows).toHaveLength(4));
+
+  it.each(rows)("are the session's own and no others: $name", async ({ password, client_keys, offered }) => {
+    const keys: Record<string, string> = { "session-a": generateHostKey(), "session-b": generateHostKey() };
+    const opened: SshConnectOptions[] = [];
+    const connector = new SshSessionConnector(
+      "sess-1",
+      "Demo Session",
+      {
+        ...CHECKED,
+        ...(password === null ? {} : { password }),
+        ...(client_keys.length === 0 ? {} : { client_keys: client_keys.map((name) => keys[name]) }),
+      },
+      {
+        connect: async (options) => {
+          opened.push(options);
+          return new ScriptedSession();
+        },
+      },
+    );
+    await connector.start();
+
+    // The whole of what a dialler is told, so there is no agent or ticket in it.
+    expect([offered.agent, offered.kerberos]).toEqual([false, false]);
+    expect(opened).toStrictEqual([
+      {
+        host: "127.0.0.1",
+        port: 22,
+        username: "guest",
+        password: offered.password ?? undefined,
+        knownHosts: CHECKED.known_hosts,
+        clientKeys: offered.keys.map((name) => keys[name]),
+        cols: SSH_COLS,
+        rows: SSH_ROWS,
+      },
+    ]);
+  });
+});
+
 describe("an SSH session in use", () => {
   it.each(golden.drive_cases)("$name", async (record) => {
     const { messages, session, connector } = await drive(record);
