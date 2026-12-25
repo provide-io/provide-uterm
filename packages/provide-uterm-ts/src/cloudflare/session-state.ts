@@ -71,6 +71,8 @@ export class SessionState {
   lifecycle: LifecycleState = "stopped";
   /** How many runtimes this session has had. Zero until this one is counted. */
   activationSeq = 0;
+  /** When the tokens of its tunnel were changed last, in seconds since the epoch. */
+  credentialsAt = 0;
   #metaStored = false;
   #inputMode: SessionInputMode = "hijack";
   /** What the worker last made of the screen. */
@@ -107,6 +109,7 @@ export class SessionState {
       this.meta = meta as SessionMeta;
       this.#metaStored = true;
     }
+    this.credentialsAt = Number(this.store.loadTunnelInviteState(workerId)?._credentials_at ?? 0);
     const row = this.store.loadSession(workerId);
     if (row === undefined) {
       return;

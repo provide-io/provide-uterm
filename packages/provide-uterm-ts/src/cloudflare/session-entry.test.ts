@@ -71,34 +71,59 @@ describe("what the registry says of a session", () => {
   });
 
   it.each([
-    ["is missing", () => null, false],
-    ["is not JSON", () => "{", true],
-    ["is not an object", () => "7", false],
+    ["is not JSON", () => "{"],
+    ["is not an object", () => "7"],
+    ["is from before the tokens were changed", () => JSON.stringify({ ...ENTRY, worker_token_hash: "old" })],
+    ["is older still", () => JSON.stringify({ ...ENTRY, worker_token_hash: "old", credentials_at: 4 })],
     [
       "cannot be read",
       () => {
         throw new Error("registry down");
       },
-      true,
     ],
-  ])("stays as it was when the entry %s, and is asked again soon", async (_name, broken, unreadable) => {
-    let answer: () => string | null = () => JSON.stringify(ENTRY);
+  ])("stays as it was when the entry %s, and is asked again soon", async (_name, broken) => {
+    const good = () => JSON.stringify({ ...ENTRY, credentials_at: 5 });
+    let answer = good;
     const { kv, asked } = registry(() => answer());
     const entry = new SessionEntry(kv);
-    await entry.refresh("s1");
+    await entry.refresh("s1", 5);
     answer = broken;
     vi.advanceTimersByTime(ENTRY_TTL_S * 1000);
-    await entry.refresh("s1");
+    await entry.refresh("s1", 5);
     expect(entry.workerTokenHash).toBe("w-digest");
-    expect(entry.unreadable).toBe(unreadable);
+    expect(entry.unreadable).toBe(true);
     vi.advanceTimersByTime(MISSING_ENTRY_TTL_S * 1000 - 1);
-    await entry.refresh("s1");
+    await entry.refresh("s1", 5);
     expect(asked).toHaveLength(2);
-    answer = () => JSON.stringify(ENTRY);
+    answer = good;
     vi.advanceTimersByTime(1);
-    await entry.refresh("s1");
+    await entry.refresh("s1", 5);
     expect(asked).toHaveLength(3);
     expect(entry.unreadable).toBe(false);
+  });
+
+  it("ends with the entry, which goes when the session is deleted", async () => {
+    let answer: string | null = JSON.stringify(ENTRY);
+    const { kv } = registry(() => answer);
+    const entry = new SessionEntry(kv);
+    await entry.refresh("s1");
+    answer = null;
+    vi.advanceTimersByTime(ENTRY_TTL_S * 1000);
+    await entry.refresh("s1", 5);
+    expect(entry).toMatchObject({ workerTokenHash: undefined, shareTokenHash: undefined, unreadable: false });
+    expect(entry).toMatchObject({ controlTokenHash: undefined, expiresAt: undefined, presence: false });
+  });
+
+  it("is asked at once after its tokens are forgotten", async () => {
+    const { kv, asked } = registry(() => JSON.stringify(ENTRY));
+    const entry = new SessionEntry(kv);
+    await entry.refresh("s1");
+    entry.forgetTokens();
+    expect(entry).toMatchObject({ workerTokenHash: undefined, shareTokenHash: undefined, issuedIp: undefined });
+    expect(entry.meta).toMatchObject({ owner: "user-1" });
+    await entry.refresh("s1");
+    expect(asked).toHaveLength(2);
+    expect(entry.workerTokenHash).toBe("w-digest");
   });
 
   it("is asked again soon while nobody has said what the session is", async () => {

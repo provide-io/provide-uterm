@@ -318,16 +318,6 @@ describe("a socket going", () => {
     });
   });
 
-  it("still records a worker as disconnected on a deleted session", () => {
-    // Nobody is told, but the registry is corrected — an entry left saying
-    // `connected` would outlive the session.
-    expect(onSocketClose(closeState({ role: "worker", deleted: true }))).toEqual([
-      { kind: "unregister_worker_socket", current: true },
-      { kind: "remove_socket" },
-      { kind: "update_kv", connected: false },
-    ]);
-  });
-
   it("corrects nothing for a stale worker socket", () => {
     // The registry entry belongs to the socket of record, and that one is
     // still connected.

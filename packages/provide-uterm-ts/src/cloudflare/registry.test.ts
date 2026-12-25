@@ -165,7 +165,27 @@ describe("writing a session's status", () => {
 
   it("derives the lifecycle from the connection", () => {
     expect(updateCase("a fresh session")?.stored?.lifecycle_state).toBe("running");
-    expect(updateCase("disconnecting without removing")?.stored?.lifecycle_state).toBe("stopped");
+    expect(updateCase("disconnecting")?.stored?.lifecycle_state).toBe("stopped");
+  });
+
+  it("says whether it has to be said again", async () => {
+    const say = (kv: FakeKV | undefined, options: Partial<UpdateKvSessionOptions> = {}) =>
+      updateKvSession(kv === undefined ? {} : { SESSION_REGISTRY: kv }, "w1", { connected: true, ...options });
+    expect(await say(undefined)).toBe(true);
+    expect(await say(kvWith(null))).toBe(true);
+    expect(await say(kvWith({ connected: true }), { connected: false })).toBe(true);
+    expect(await say(kvWith(null), { connected: false })).toBe(true);
+    expect(await say(new FakeKV({}, "get"))).toBe(false);
+    expect(await say(new FakeKV({}, "put"))).toBe(false);
+    // Whoever deleted the session has nothing more to say, whatever is read.
+    expect(await say(new FakeKV({}, "get"), { still: () => false })).toBe(true);
+    const kv = kvWith({ credentials_at: 7 });
+    expect(await say(kv, { credentials_at: 8 })).toBe(false);
+    expect(await say(kv, { credentials_at: 7 })).toBe(true);
+    // The second time there is nothing new.
+    kv.calls.length = 0;
+    expect(await say(kv, { credentials_at: 7 })).toBe(true);
+    expect(kv.calls).toStrictEqual(["get:session:w1"]);
   });
 
   it("keeps the connection flag it already had when not told one", () => {
@@ -173,17 +193,6 @@ describe("writing a session's status", () => {
     // session as gone.
     expect(updateCase("inheriting the connected flag")?.stored?.connected).toBe(true);
     expect(updateCase("inheriting from an entry that has none")?.stored?.connected).toBe(false);
-  });
-
-  it("removes the entry when the session disconnects", () => {
-    // A stopped session should leave the fleet list rather than linger in it.
-    const record = updateCase("disconnecting removes the entry");
-    expect(record?.stored).toBeNull();
-    expect(record?.calls).toStrictEqual(["delete:session:w1"]);
-  });
-
-  it("keeps it when asked to", () => {
-    expect(updateCase("disconnecting without removing")?.stored).not.toBeNull();
   });
 
   it("fills in what the meta did not say", () => {
@@ -233,17 +242,17 @@ describe("when the store misbehaves", () => {
     expect(kv.data.size).toBe(0);
   });
 
-  it("says nothing when the write failed", async () => {
+  it("goes on when the write failed", async () => {
     // KV is a network call. A status write that could not land must not take
     // the session down with it.
     const kv = new FakeKV({}, "put");
-    await expect(updateKvSession({ SESSION_REGISTRY: kv }, "w1", { connected: true })).resolves.toBeUndefined();
+    await expect(updateKvSession({ SESSION_REGISTRY: kv }, "w1", { connected: true })).resolves.toBe(false);
     expect(golden.degradation.put_failure_left_nothing).toBe(true);
   });
 
-  it("says nothing when the delete failed", async () => {
+  it("goes on when the delete failed", async () => {
     const kv = new FakeKV({ "session:w1": "{}" }, "delete");
-    await expect(updateKvSession({ SESSION_REGISTRY: kv }, "w1", { connected: false })).resolves.toBeUndefined();
+    await expect(updateKvSession({ SESSION_REGISTRY: kv }, "w1", { connected: false })).resolves.toBe(true);
     await expect(deleteKvSession({ SESSION_REGISTRY: kv }, "w1")).resolves.toBeUndefined();
   });
 
@@ -405,7 +414,7 @@ describe("a Worker with no registry configured", () => {
   it("does nothing, quietly", async () => {
     // The registry is optional. A deployment without it should run, not fail
     // on every status write.
-    await expect(updateKvSession({}, "w1", { connected: true })).resolves.toBeUndefined();
+    await expect(updateKvSession({}, "w1", { connected: true })).resolves.toBe(true);
     await expect(deleteKvSession({}, "w1")).resolves.toBeUndefined();
     expect(await readKvSession(undefined, "w1")).toBeUndefined();
     expect(await listKeys(undefined, "session:")).toStrictEqual([]);

@@ -58,6 +58,17 @@ export function isDescribed(entry: { visibility?: unknown }): boolean {
   return Boolean(entry.visibility);
 }
 
+/**
+ * Whether an entry is from before the tokens of its tunnel were changed.
+ *
+ * The registry shows for up to a minute what was there before. Whoever writes
+ * such an entry back brings revoked tokens back to life. What is not there is
+ * not old: that session was deleted.
+ */
+export function isOutdated(entry: Record<string, unknown>, credentialsAt: number): boolean {
+  return Object.keys(entry).length > 0 && Number(entry.credentials_at ?? 0) < credentialsAt;
+}
+
 /** Options for {@link updateKvSession}. */
 export interface UpdateKvSessionOptions {
   connected: boolean | null;
@@ -66,7 +77,8 @@ export interface UpdateKvSessionOptions {
   recording_enabled?: boolean;
   recording_available?: boolean;
   meta?: SessionMeta;
-  remove_offline?: boolean;
+  /** When the tokens of its tunnel were changed last, in seconds since the epoch. */
+  credentials_at?: number;
   /** Asked once the entry was read, which takes a while, whether it is still to be written. */
   still?: () => boolean;
 }
@@ -125,17 +137,27 @@ export async function readKvSession(
   return entry as Record<string, unknown>;
 }
 
-/** What is there to write over: nothing of an entry that is none. The next alarm tries again when the store fails. */
-async function readForUpdate(env: RegistryEnv, workerId: string): Promise<Record<string, unknown> | undefined> {
+/** What is there to write over: nothing of an entry that is none, and no answer when the store fails. */
+async function readForUpdate(kv: SessionRegistryKV, workerId: string): Promise<Record<string, unknown> | undefined> {
   try {
-    return (await readKvSession(env.SESSION_REGISTRY, workerId)) ?? {};
+    return (await readKvSession(kv, workerId)) ?? {};
   } catch (error) {
     return error instanceof SyntaxError ? {} : undefined;
   }
 }
 
+/** Whether an entry is there for nothing but a worker's connection. */
+function isOnlyConnected(entry: Record<string, unknown>, meta: SessionMeta): boolean {
+  return !(isDescribed(meta) || isDescribed(entry) || Object.keys(entry).some((name) => LIST_REDACT_KEYS.has(name)));
+}
+
 /**
- * Write, or remove, this session's entry.
+ * Write this session's status to its entry.
+ *
+ * The entry outlives the worker's connection: the digests of a tunnel's tokens
+ * are in it, and its agent comes back with one. Only what is there for nothing
+ * but that connection goes with it. An entry that is gone when the worker
+ * leaves was deleted, and is not written again.
  *
  * A read-modify-write, not an overwrite. The tunnel API keeps credential
  * hashes, a revoked flag, expiry and one-time invites in this same key, and
@@ -151,26 +173,40 @@ async function readForUpdate(env: RegistryEnv, workerId: string): Promise<Record
  *
  * Does nothing when no registry is bound, which is how a deployment without
  * one runs at all.
+ *
+ * @returns Whether that is all. It has to be said again later when the
+ *   registry cannot be read or written, or shows an entry from before the
+ *   tunnel's tokens were changed.
  */
 export async function updateKvSession(
   env: RegistryEnv,
   workerId: string,
   options: UpdateKvSessionOptions,
-): Promise<void> {
-  if (options.connected === false && (options.remove_offline ?? true)) {
-    // A stopped session leaves the fleet list rather than lingering in it.
-    await deleteKvSession(env, workerId);
-    return;
+): Promise<boolean> {
+  const { SESSION_REGISTRY: kv } = env;
+  if (kv === undefined) {
+    return true;
   }
-
-  const existing = await readForUpdate(env, workerId);
-  if (existing === undefined || options.still?.() === false) {
-    return;
+  const existing = await readForUpdate(kv, workerId);
+  if (options.still?.() === false) {
+    return true;
+  }
+  if (existing === undefined || isOutdated(existing, options.credentials_at ?? 0)) {
+    return false;
+  }
+  const meta = options.meta ?? {};
+  if (options.connected === false) {
+    if (Object.keys(existing).length === 0) {
+      return true;
+    }
+    if (isOnlyConnected(existing, meta)) {
+      await deleteKvSession(env, workerId);
+      return true;
+    }
   }
   // No connection state means "leave it as it was" — a heartbeat that does
   // not know must not report the session as gone.
   const connected = options.connected ?? Boolean(existing.connected);
-  const meta = options.meta ?? {};
 
   const status: Record<string, unknown> = {
     session_id: workerId,
@@ -191,10 +227,17 @@ export async function updateKvSession(
   };
   const entry = isDescribed(meta)
     ? { ...existing, ...status, ...description, owner: meta.owner ?? null, visibility: meta.visibility }
-    : { ...description, ...existing, ...status };
+    : { ...existing, ...description, ...existing, ...status };
 
-  // A network hop that may fail. The session goes on, and the next alarm writes again.
-  await env.SESSION_REGISTRY?.put(sessionKey(workerId), JSON.stringify(entry)).catch(() => undefined);
+  const written = JSON.stringify(entry);
+  if (written === JSON.stringify(existing)) {
+    // An alarm asks for this every minute, and a write costs more than a read.
+    return true;
+  }
+  return await kv.put(sessionKey(workerId), written).then(
+    () => true,
+    () => false,
+  );
 }
 
 /** Remove one session's entry, if the store takes it. */

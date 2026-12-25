@@ -78,7 +78,7 @@ export class SessionRuntime {
     const kind = isUpgrade(request.headers) ? socketFor(path) : undefined;
 
     // Whoever is not let in changes nothing here, and learns nothing.
-    await entry.refresh(state.workerId);
+    await entry.refresh(state.workerId, state.credentialsAt);
     const refusal = await this.#admit(request, kind);
     if (refusal !== undefined) {
       return refusal;
@@ -149,13 +149,16 @@ export class SessionRuntime {
   }
 
   /**
-   * End a lease that has run out, and keep the registry's entry fresh.
+   * End a lease that has run out, and say in the registry how things stand.
    *
-   * A deleted session has neither a lease nor a worker, so nothing is done.
+   * That is said without a worker too: its leaving may not have been written.
    */
   async alarm(): Promise<void> {
     const session = this.#session;
     const { state } = session;
+    if (state.deleted) {
+      return;
+    }
     const expired = await session.exclusive(async () => {
       const lease = state.hijack.takeExpired();
       if (lease !== undefined) {
@@ -167,14 +170,14 @@ export class SessionRuntime {
       await session.broadcastHijackState();
     }
     const active = state.hijack.session;
-    const wakeups = active === undefined ? [] : [wallAt(active.leaseExpiresAt)];
-    if (session.worker !== undefined) {
-      await session.updateRegistry(true);
-      wakeups.push(wallNow() + KV_REFRESH_S);
+    if (active !== undefined) {
+      state.wakeAt(wallAt(active.leaseExpiresAt));
     }
-    if (wakeups.length > 0) {
-      state.wakeAt(Math.min(...wakeups));
+    const connected = session.worker !== undefined;
+    if (connected) {
+      state.wakeAt(wallNow() + KV_REFRESH_S);
     }
+    await session.updateRegistry(connected);
   }
 
   /** Get ready for a message. @returns Whether there is a session left. */
