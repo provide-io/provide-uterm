@@ -8,11 +8,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 A webhook destination is a URL the **server** fetches, supplied by whoever can
 mutate a session. That makes it attacker-influenced input driving a request from
 a more privileged position than the caller holds — the classic SSRF shape. This
-document is the contract all four ports implement, so the guard cannot be strong
+document is the contract all five ports implement, so the guard cannot be strong
 in one language and decorative in another.
 
 Normative for: Python (`provide-uterm-server`), Go (`provide-uterm-go`), C#
-(`provide-uterm-csharp`), TypeScript (`provide-uterm-ts`).
+(`provide-uterm-csharp`), TypeScript (`provide-uterm-ts`), Rust
+(`provide-uterm-rust`).
 
 The reference implementation is Python
 (`packages/provide-uterm-server/src/provide/uterm/server/webhooks.py`,

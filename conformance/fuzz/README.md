@@ -3,11 +3,11 @@ SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reser
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-# The differential fuzz corpus (Layer A, all four ports)
+# The differential fuzz corpus (Layer A, all five ports)
 
 `control_channel_fuzz.json` is a seeded, deterministic corpus of hostile inputs
 for the inline DLE/STX control-frame codec, together with what the **CPython
-reference** did with each one. Every port — Python, Go, C#, TypeScript — replays
+reference** did with each one. Every port — Python, Go, C#, TypeScript, Rust — replays
 the same file offline. No Python is needed to replay it.
 
 It exists because the codec was fuzzed in one language only. Python runs 200–300

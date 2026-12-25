@@ -15,7 +15,7 @@ the scope/de-scope source of truth for multi-language security parity.
 
 `packages/provide-uterm-ts` is a high-coverage `partial` runtime port, not a
 served backend and not yet a third backend column for this matrix. The served
-server backends are Python (FastAPI), Go, C#, and Cloudflare. Completed
+server backends are Python (FastAPI), Go, C#, Rust, and Cloudflare. Completed
 protocol, policy, hub, connector, gateway, authentication, and configuration
 libraries are tested as libraries; only these four shared HTTP capabilities
 are currently integrated into its running Node server:
@@ -49,7 +49,7 @@ member and checks the calling principal's current session authorization. A
 revoked, deleted, or still-dormant member is reported as failed and receives no
 input or observer notification.
 
-The served Python, Go, and C# backends use the configuration key
+The served Python, Go, C#, and Rust backends use the configuration key
 `fanout_allow_unknown_members`, which defaults to `false`. Setting it to `true`
 permits a global administrator to create a group containing dormant IDs, but
 it does not weaken send-time authorization. The `unserved` TypeScript route
@@ -62,19 +62,25 @@ request parsing or group lookup.
 
 Label definitions: [`docs/parity-labels.md`](./parity-labels.md).
 
-| Capability | Python FastAPI | Go | C# | TypeScript |
-|---|:---:|:---:|:---:|:---:|
-| Fan-out REST surface served | Y | Y | Y | N — unserved |
-| Global admin required for create/list/delete/send/grant | Y | Y | Y | Y — unserved |
-| Browser-WS fan-out send served | Y | Y | N — not implemented (REST only) | N — not implemented (REST module only) |
-| Reject unknown members by default | Y | Y | Y | Y — unserved |
-| Explicit dormant-member opt-in | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | component option `allowUnknownMembers` — unserved |
-| Reauthorize every member on send | Y (REST + browser WS) | Y (REST + browser WS) | Y (REST) | Y — unserved (route/controller module) |
-| Reauthorize approval release | Y | N/A (no fan-out approval store) | N/A (no fan-out approval store) | Y — unserved (controller module) |
-| Group grant cannot bypass session authz | Y | Y | Y | Y — unserved |
-| Configured governance behavior | served — webhook deny/hold/release; errors fail closed | unsupported (501) — deterministic, no input | unsupported (501) — deterministic, no input | unserved — policy-gate module implemented, not mounted |
-| Parallel/sequential collection and divergence | Y | Y | Y | Y — unserved |
-| Live `fanout.rest.strict` server cell | Y | Y | Y | N — unsupported (not advertised) |
+| Capability | Python FastAPI | Go | C# | Rust | TypeScript |
+|---|:---:|:---:|:---:|:---:|:---:|
+| Fan-out REST surface served | Y | Y | Y | Y | N — unserved |
+| Global admin required for create/list/delete/send/grant | Y | Y | Y | Y | Y — unserved |
+| Browser-WS fan-out send served | Y | Y | N — not implemented (REST only) | Y | N — not implemented (REST module only) |
+| Reject unknown members by default | Y | Y | Y | Y | Y — unserved |
+| Explicit dormant-member opt-in | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | component option `allowUnknownMembers` — unserved |
+| Reauthorize every member on send | Y (REST + browser WS) | Y (REST + browser WS) | Y (REST) | Y (REST + browser WS) | Y — unserved (route/controller module) |
+| Reauthorize approval release | Y | N/A (no fan-out approval store) | N/A (no fan-out approval store) | Y — unserved (controller module; `uterm server` supplies no gate) | Y — unserved (controller module) |
+| Group grant cannot bypass session authz | Y | Y | Y | Y | Y — unserved |
+| Configured governance behavior | served — webhook deny/hold/release; errors fail closed | unsupported (501) — deterministic, no input | unsupported (501) — deterministic, no input | not implemented — **the setting is ignored and the input is sent**; policy-gate module `unserved` | unserved — policy-gate module implemented, not mounted |
+| Parallel/sequential collection and divergence | Y | Y | Y | Y | Y — unserved |
+| Live `fanout.rest.strict` server cell | Y | Y | Y | Y | N — unsupported (not advertised) |
+
+The Rust server reads `governance.policy_webhook_url` and does not act on it.
+Where Go and C# refuse a fan-out send with `501` when it is set, Rust delivers
+the input, on both the REST route and the browser socket. The controller does
+support a policy gate that denies or holds and fails closed
+(`src/fanout/approvals.rs`), but `uterm server` never supplies one.
 
 The browser-WS row is the one place where "not implemented" is the honest
 answer rather than `unserved`. Python dispatches a `fanout_send` control message
@@ -91,8 +97,8 @@ roadmap gaps — see
 [`feature-roadmap.md`](./feature-roadmap.md) § Multi-Session Fan-Out.
 
 `conformance/live/scenarios/010_fanout_strict_admission.json` executes the
-strict-default REST contract across the served Python, Go, and C# backends
-with clients from all four languages.
+strict-default REST contract across the served Python, Go, C#, and Rust
+backends with clients from all five languages.
 The harness requires the selected client's registered static capabilities and
 the running server's announcement to contain `fanout.rest.strict` before it
 launches the client. It validates the returned client capabilities again after
@@ -167,7 +173,7 @@ Opt-in feature. Enabled on FastAPI by passing `resume_store` to `TermHub`; alway
 
 No wire bytes change here: this is how every client port *reports* the end of a
 connection. The contract is `provide.uterm.transport_close` (Python), mirrored
-by `TransportClose` in TypeScript, Go and C#, and pinned for all four by
+by `TransportClose` in TypeScript, Go, C# and Rust, and pinned for all five by
 `close_cases` in `spec/behavior_vectors.json` (generated from the Python
 reference by `scripts/generate_behavior_vectors.py`).
 
@@ -189,7 +195,8 @@ chaos transport and no telnet receive-buffer cap.
 Each port's reconnecting wrapper keeps the close that triggered its last
 reconnect, or the final attempt when the retries ran out: Python
 `ReconnectingSession.last_close`, TypeScript `lastClose`, Go
-`ReconnectingTransport.LastClose()` and C# `ReconnectingTransport.LastClose`.
+`ReconnectingTransport.LastClose()`, C# `ReconnectingTransport.LastClose` and
+Rust `ReconnectingTransport::last_close()`.
 It is set from a retried failure that carried a typed close; the session-level
 wrappers (Python, TypeScript) also take the dropped session's own close info
 before closing it. An untyped drop leaves the previous value in place.
@@ -221,10 +228,10 @@ Flags: `0x00` = data, `0x01` = EOF (half-close).
 | `POST /api/tunnels` | served | served |
 | `DELETE /api/tunnels/{id}/tokens` | served (revocation) | served (revocation) |
 | `POST /api/tunnels/{id}/tokens/rotate` | served (rotation) | served (rotation) |
-| `POST /api/sessions/{id}/viewers/revoke` | served: refuses every `share:{id}:...` viewer token issued up to now and closes live share-viewer sockets with `4410 viewer access revoked` (also Go, C#; TS refuses reads, binds no socket). An optional body `{"subject": "share:{id}:..."}` does the same for that one subject only: the session's other viewers keep watching and a token minted for the subject later is admitted. No body, a blank one, `null` or `{}` revokes the whole session, which also drops that session's subject cutoffs at or before it. Any other body, one past 4 KiB, or a subject that is not a string or spells a lone surrogate is `422 invalid request body`; a subject without the `share:{id}:` prefix, with nothing after it, or past 512 UTF-8 bytes is `422 subject must be a share subject of this session`. A new subject is refused with `429` when the session already holds 100 subject cutoffs or all sessions together hold 10 000. A subject revoke's answer adds `"subject"` (the subject applied); a whole-session answer has no `subject` key. Servers that support the body list `viewers.revoke.subject` in `/api/health` `features`; an older server ignores the body and revokes every viewer, so check before sending one. The browser elements treat 4410 as final and do not reconnect (`uterm:close` reports it) | not served (no share-viewer grants) |
-| `GET /api/previous-sessions` | served (also Go; not C#, TS): `{"sessions": [{"id", "display_name", "owner", "ended_at", "cols", "rows"}]}`, newest first (ties by id), only the ended PAM capture sessions the caller may read. History is read by fewer than the live session was: its owner, an admin, and an operator unless it was private, admin and operator being the caller's standing, asked of the authorization provider once a request rather than once a record (admin: the provider's `is_admin` with `session.control.hijack`, the take-over capability the live read's admin role requires, so a webhook provider decides it; an admin scoped to a session is admin of only that one; operator: the operator role, as the live read's role resolution reads it); nobody else, not even for a public session, and never a share viewer (a `share:` subject, a watch or a tunnel share), whatever its token: a grant is for the live stream, and its revocations are not kept across a restart. Each must also pass `can_read_session` on the definition it ended with. Empty when `session_persistence.previous_keep_days` is 0. Listed in `/api/health` `features` as `sessions.previous` when on, with `sessions.previous.owner` beside it (the same condition) for a client that needs to know the `PATCH` below is served | not served (no capture sessions) |
-| `GET /api/previous-sessions/{id}` | served (also Go): the listing's fields plus `"screen"` (the last `ansi_screen()`, rows joined with LF) and `"scrollback"` (plain-text rows that scrolled off above it, oldest first, at most `previous_scrollback_lines`), both through the output-redaction policy the live screen is redacted by, its rules fetched once a read; a policy that cannot answer: `503 output policy unavailable`, never the unredacted screen. Unknown, or its file gone since: `404 unknown previous session: {id}`; not readable by the caller (by the listing's rule): `403 insufficient privileges`, as the live session's read answers; a path-unsafe id: `422` | not served |
-| `PATCH /api/previous-sessions/{id}` | served (also Go; not C#): reassigns an ended session, with a JSON object holding `owner` (a string, the live session's own rule for one) and/or `visibility` (`public`, `operator` or `private`) and nothing else; an empty body, another key, a `null` or a non-string owner, or a bad visibility: `422`. Only a caller that is both a global admin in the listing's sense (the provider's `is_admin` together with `session.control.hijack`, so neither an admin scoped to a session nor an admin token whose `scope` leaves out the take-over capability is one) and allowed the live `PATCH` by `can_mutate_session` with `session.control.update` may make the change, and a share viewer never may. Anyone else: `403 admin privileges required`. The body is judged only after the caller and the session, so the order is `401`, then `404`, then `403`, then `422`, whatever the body is, a missing, malformed or non-object one included (`422 invalid request body`). Unknown, off, or its file gone or unreadable since it was listed: `404 unknown previous session: {id}`. Answers `200` with the listing's fields for the record (no screen, no scrollback); the screen, the scrollback and `ended_at` are kept, and the change survives a restart. The new owner counts against the 20-per-owner cap, newest first, so a record that falls outside it is deleted by the change and answers `404`; a file that cannot be rewritten answers `500 previous session not saved` and leaves the old one. Audited as `previous_session.update` on success, with the body as its detail. Clients: Python `HijackClient.update_previous_session(session_id, *, owner=None, visibility=None)`, TypeScript `updatePreviousSession(sessionId, { owner?, visibility? })` | not served |
+| `POST /api/sessions/{id}/viewers/revoke` | served: refuses every `share:{id}:...` viewer token issued up to now and closes live share-viewer sockets with `4410 viewer access revoked` (also Go, C#, Rust; TS refuses reads, binds no socket). An optional body `{"subject": "share:{id}:..."}` does the same for that one subject only: the session's other viewers keep watching and a token minted for the subject later is admitted. No body, a blank one, `null` or `{}` revokes the whole session, which also drops that session's subject cutoffs at or before it. Any other body, one past 4 KiB, or a subject that is not a string or spells a lone surrogate is `422 invalid request body`; a subject without the `share:{id}:` prefix, with nothing after it, or past 512 UTF-8 bytes is `422 subject must be a share subject of this session`. A new subject is refused with `429` when the session already holds 100 subject cutoffs or all sessions together hold 10 000. A subject revoke's answer adds `"subject"` (the subject applied); a whole-session answer has no `subject` key. Servers that support the body list `viewers.revoke.subject` in `/api/health` `features`; an older server ignores the body and revokes every viewer, so check before sending one. The browser elements treat 4410 as final and do not reconnect (`uterm:close` reports it) | not served (no share-viewer grants) |
+| `GET /api/previous-sessions` | served (also Go, Rust; not C#, TS): `{"sessions": [{"id", "display_name", "owner", "ended_at", "cols", "rows"}]}`, newest first (ties by id), only the ended PAM capture sessions the caller may read. History is read by fewer than the live session was: its owner, an admin, and an operator unless it was private, admin and operator being the caller's standing, asked of the authorization provider once a request rather than once a record (admin: the provider's `is_admin` with `session.control.hijack`, the take-over capability the live read's admin role requires, so a webhook provider decides it; an admin scoped to a session is admin of only that one; operator: the operator role, as the live read's role resolution reads it); nobody else, not even for a public session, and never a share viewer (a `share:` subject, a watch or a tunnel share), whatever its token: a grant is for the live stream, and its revocations are not kept across a restart. Each must also pass `can_read_session` on the definition it ended with. Empty when `session_persistence.previous_keep_days` is 0. Listed in `/api/health` `features` as `sessions.previous` when on, with `sessions.previous.owner` beside it (the same condition) for a client that needs to know the `PATCH` below is served | not served (no capture sessions) |
+| `GET /api/previous-sessions/{id}` | served (also Go, Rust): the listing's fields plus `"screen"` (the last `ansi_screen()`, rows joined with LF) and `"scrollback"` (plain-text rows that scrolled off above it, oldest first, at most `previous_scrollback_lines`), both through the output-redaction policy the live screen is redacted by, its rules fetched once a read; a policy that cannot answer: `503 output policy unavailable`, never the unredacted screen. Unknown, or its file gone since: `404 unknown previous session: {id}`; not readable by the caller (by the listing's rule): `403 insufficient privileges`, as the live session's read answers; a path-unsafe id: `422` | not served |
+| `PATCH /api/previous-sessions/{id}` | served (also Go, Rust; not C#): reassigns an ended session, with a JSON object holding `owner` (a string, the live session's own rule for one) and/or `visibility` (`public`, `operator` or `private`) and nothing else; an empty body, another key, a `null` or a non-string owner, or a bad visibility: `422`. Only a caller that is both a global admin in the listing's sense (the provider's `is_admin` together with `session.control.hijack`, so neither an admin scoped to a session nor an admin token whose `scope` leaves out the take-over capability is one) and allowed the live `PATCH` by `can_mutate_session` with `session.control.update` may make the change, and a share viewer never may. Anyone else: `403 admin privileges required`. The body is judged only after the caller and the session, so the order is `401`, then `404`, then `403`, then `422`, whatever the body is, a missing, malformed or non-object one included (`422 invalid request body`). Unknown, off, or its file gone or unreadable since it was listed: `404 unknown previous session: {id}`. Answers `200` with the listing's fields for the record (no screen, no scrollback); the screen, the scrollback and `ended_at` are kept, and the change survives a restart. The new owner counts against the 20-per-owner cap, newest first, so a record that falls outside it is deleted by the change and answers `404`; a file that cannot be rewritten answers `500 previous session not saved` and leaves the old one. Audited as `previous_session.update` on success, with the body as its detail. Clients: Python `HijackClient.update_previous_session(session_id, *, owner=None, visibility=None)`, TypeScript `updatePreviousSession(sessionId, { owner?, visibility? })` | not served |
 | Share URL (`?invite=...`) | `/s/{id}` → set HttpOnly cookie, 302 clean redirect | `/s/{id}` → set HttpOnly cookie, 302 clean redirect |
 | Inspect view | `/app/inspect/{id}` | `/app/inspect/{id}` |
 
@@ -277,7 +284,7 @@ owner adds. Owner-only socket (`0600`, bound under umask `0177`) unless
 
 ### Capture socket mode
 
-`[pam] capture_socket_mode` (Python and Go; TypeScript and C# accept and check
+`[pam] capture_socket_mode` (Python, Go and Rust; TypeScript and C# accept and check
 the key, and bind nothing) is the permission every capture socket the server
 binds for a `pty_capture` session gets: the ones PAM asks for in
 `capture_socket_dir`, the ones a sessions API create names in its
@@ -310,20 +317,20 @@ so read and type into the terminal.
 - Not the PAM notify socket: `pam_uterm` writes that one as root, and it stays
   owner-only.
 - `/api/health` lists `capture.socket_mode` in `features` when the mode is
-  `0o660` (Python and Go), so a producer running as another user can tell
+  `0o660` (Python, Go and Rust), so a producer running as another user can tell
   that it will be able to connect.
 
 `[1 byte channel][4 bytes length, big-endian][N bytes payload]`, `N` at most
 16 MiB; a larger claim drops the connection before the body is read.
 
-| Channel | Name | Payload | Sent by | Python server | Go server |
-|---------|------|---------|---------|---------------|-----------|
-| `0x01` | stdout | Raw bytes the program wrote | shim | Screen (emulated), streamed as `term` | Screen (emulated by the hosted `TransportSession`), streamed as `term` |
-| `0x02` | stdin | Raw bytes the program read | shim | Counted for analysis | Counted for analysis |
-| `0x03` | connect | Peer address, UTF-8 | shim | Logged for analysis (last 100) | Logged for analysis (last 100) |
-| `0x04` | stats | Shim writer counters, ASCII `key=value` | shim | Reported in analysis | Ignored |
-| `0x05` | geometry | `>HH` cols, rows; each 1-1000 | pty owner (supervisor); the LD_PRELOAD shim too, from `TIOCGWINSZ` on connect and at most once per 250 ms on the write path, when the size changed | `CaptureConnector` resizes as `reconfigure` does (re-emulates output since the last clear), and `poll_messages` returns a `snapshot`, which the runtime sends to the hub | `pty.CaptureConnector` takes the size and returns a `snapshot`; `CaptureTransport` turns it into `TransportSession.Resize` (the session's emulator rebuilt at the new size from output since the last clear), and the worker bridge sends the hub a `snapshot` unasked |
-| `0x06` | input | UTF-8 absolute path; the producer's keystroke-socket path. Empty payload withdraws | A producer that can deliver keystrokes (a supervisor); never the shim, which has no keystroke socket to name | `CaptureConnector.poll_messages` validates the path convention (`.sock` → `.stdin.sock`), the peer (`SO_PEERCRED` pid must be the login's pid or a descendant, walking `/proc` parent links), then sets `stdin_socket_path` in place, closing any open writer. An admin-set path in the config wins over an announcement | `pty.CaptureConnector.PollMessages` mirrors the Python logic: convention check, peer-pid check, `stdinSocketPath` set in place. `configStdinSocketPath` field tracks the config-set path so an admin PATCH wins |
+| Channel | Name | Payload | Sent by | Python server | Go server | Rust server |
+|---------|------|---------|---------|---------------|-----------|---|
+| `0x01` | stdout | Raw bytes the program wrote | shim | Screen (emulated), streamed as `term` | Screen (emulated by the hosted `TransportSession`), streamed as `term` | Screen (emulated by the hosted `TransportSession`), streamed as `term` |
+| `0x02` | stdin | Raw bytes the program read | shim | Counted for analysis | Counted for analysis | Counted for analysis |
+| `0x03` | connect | Peer address, UTF-8 | shim | Logged for analysis (last 100) | Logged for analysis (last 100) | Logged for analysis (last 100) |
+| `0x04` | stats | Shim writer counters, ASCII `key=value` | shim | Reported in analysis | Ignored | Reported in analysis |
+| `0x05` | geometry | `>HH` cols, rows; each 1-1000 | pty owner (supervisor); the LD_PRELOAD shim too, from `TIOCGWINSZ` on connect and at most once per 250 ms on the write path, when the size changed | `CaptureConnector` resizes as `reconfigure` does (re-emulates output since the last clear), and `poll_messages` returns a `snapshot`, which the runtime sends to the hub | `pty.CaptureConnector` takes the size and returns a `snapshot`; `CaptureTransport` turns it into `TransportSession.Resize` (the session's emulator rebuilt at the new size from output since the last clear), and the worker bridge sends the hub a `snapshot` unasked | As Go: `pty::CaptureConnector` takes the size and returns a `snapshot`; `connectors::CaptureTransport` resizes the session's emulator |
+| `0x06` | input | UTF-8 absolute path; the producer's keystroke-socket path. Empty payload withdraws | A producer that can deliver keystrokes (a supervisor); never the shim, which has no keystroke socket to name | `CaptureConnector.poll_messages` validates the path convention (`.sock` → `.stdin.sock`), the peer (`SO_PEERCRED` pid must be the login's pid or a descendant, walking `/proc` parent links), then sets `stdin_socket_path` in place, closing any open writer. An admin-set path in the config wins over an announcement | `pty.CaptureConnector.PollMessages` mirrors the Python logic: convention check, peer-pid check, `stdinSocketPath` set in place. `configStdinSocketPath` field tracks the config-set path so an admin PATCH wins | As Python: `CaptureConnector::poll_messages` checks the path convention and the peer; a config-set path wins |
 
 - A reader ignores a channel it does not know, so a producer can send a newer
   channel to an older connector unconditionally.
@@ -347,11 +354,12 @@ so read and type into the terminal.
   saw since its terminal was made, after that terminal exists and before it
   paints the snapshot, so a page that sizes its own terminal can follow.
 - Declared in `provide.uterm.pty.capture` (Python), `pty/capture.go` (Go),
+  `src/pty/captureframe.rs` (Rust),
   `src/pty/capture.ts` (TypeScript, framing only: no connector) and
   `native/capture/capture.c` (the shim). `scripts/check_protocol_drift.py`
-  requires all four to declare the same channels with the same bytes.
+  requires all five to declare the same channels with the same bytes.
 - `capture_geometry_frame` in `spec/behavior_vectors.json` (generated from the
-  Python reference) holds the Python and Go connectors and the TypeScript reader
+  Python reference) holds the Python, Go and Rust connectors and the TypeScript reader
   to one reading of each frame.
 - `capture_input_frame` in `spec/behavior_vectors.json` holds `parse_input_path`
   (the parser) to the same shapes across ports: accepted absolute path, root-only,
@@ -375,7 +383,7 @@ so read and type into the terminal.
 
 ### Capture sessions across a restart
 
-`[session_persistence]` (Python and Go; TypeScript and C# accept and bound the
+`[session_persistence]` (Python, Go and Rust; TypeScript and C# accept and bound the
 keys, with the same refusals, and keep nothing). A PAM capture session, one
 whose id is `pam-<user>-capture-<pid>-<start ticks>` (`<user>` ASCII
 `[A-Za-z0-9_-]`, the id at most 200 bytes, pid and ticks int64), is kept in one
@@ -465,7 +473,7 @@ waited on.
   a definition with no owner counts against the PAM user its id names. With 0
   the file is deleted.
 - An admin can change a previous session's `owner` and `visibility` with
-  `PATCH /api/previous-sessions/{id}` (Python and Go). The record is rewritten
+  `PATCH /api/previous-sessions/{id}` (Python, Go and Rust). The record is rewritten
   in place, atomically, with its screen, scrollback and `ended_at` kept, and
   counts against its new owner's 20 from then on: if that owner already has 20
   newer ones, this record is the one pruned.
@@ -555,7 +563,7 @@ Unauthenticated endpoints for load balancers, orchestrators, and monitoring.
 | Response: `uptime_s` | seconds since server start | not included |
 | Response: `active_sessions` | count from session registry | not included |
 | Response: `control_plane_backend` | `"memory"` or `"sqlite"` | not included |
-| Response: `features` | `["viewers.revoke.subject"]` when ready (also Go, C#, TS): optional behaviour a client cannot otherwise detect; absent from the 503 answers. Python and Go add `sessions.capture.persist` when `session_persistence.persist_capture` is on, `sessions.previous` and `sessions.previous.owner` when `session_persistence.previous_keep_days` is above 0, and `capture.socket_mode` when `pam.capture_socket_mode` is `0o660` | not included |
+| Response: `features` | `["viewers.revoke.subject"]` when ready (also Go, C#, TS, Rust): optional behaviour a client cannot otherwise detect; absent from the 503 answers. Python, Go and Rust add `sessions.capture.persist` when `session_persistence.persist_capture` is on, `sessions.previous` and `sessions.previous.owner` when `session_persistence.previous_keep_days` is above 0, and `capture.socket_mode` when `pam.capture_socket_mode` is `0o660` | not included |
 | `GET /healthz` | served (minimal, no deps) | unsupported |
 | Auth required | no | no |
 
