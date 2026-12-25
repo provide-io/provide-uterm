@@ -336,6 +336,16 @@ var webhookProofs = map[string]func(*testing.T) proof{
 	"pam.mode": func(t *testing.T) proof {
 		return pamProof(t, nil, byCapture, [2]any{nil, "pty_capture"}, madeBy(capturing, "connector_type"))
 	},
+	"pam.auto_session": func(t *testing.T) proof {
+		return pamProof(t, nil, inPam(document{"auto_session": true}), [2]any{nil, "pty"}, madeBy(notifying, "connector_type"))
+	},
+	"pam.auto_session_command": func(t *testing.T) proof {
+		return pamProof(t, inPam(document{"auto_session": true}), inPam(document{"auto_session_command": "/bin/cat"}),
+			[2]any{"/bin/bash", "/bin/cat"}, func(s *provenServer, dir string) any {
+				config, _ := madeBy(notifying, "connector_config")(s, dir).(document)
+				return config["command"]
+			})
+	},
 	"pam.capture_socket_dir": func(t *testing.T) proof {
 		return pamProof(t, byCapture, inPam(document{"capture_socket_dir": "/run/uterm-capture"}),
 			[2]any{"pty_capture", nil}, madeBy(capturing, "connector_type"))
