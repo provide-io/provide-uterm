@@ -9,6 +9,7 @@
 # is excused in mutation_equivalents.toml, not here.
 examine_globs = [
     "src/audit/canonical.rs",
+    "src/audit/verify.rs",
     "src/auth/**",
     "src/controlchannel/**",
     "src/deckmux/**",

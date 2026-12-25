@@ -20,6 +20,52 @@
 #                excuses that and nothing else: one that survives still fails
 
 [[equivalent]]
+file = "src/audit/verify.rs"
+function = "repeats_a_key"
+code = "at += 1;"
+original = "+="
+replacement = "*="
+hangs = true
+reason = "The scan starts at 0 and stays there."
+
+[[equivalent]]
+file = "src/audit/verify.rs"
+function = "repeats_a_key"
+code = "at += 1;"
+original = "+="
+replacement = "*="
+occurrence = 2
+hangs = true
+reason = "The scan never leaves the first character of a name."
+
+[[equivalent]]
+file = "src/audit/verify.rs"
+function = "repeats_a_key"
+code = "b'\\\\' => at += 1,"
+original = "+="
+replacement = "-="
+hangs = true
+reason = "The scan steps back onto the backslash it has just read, forever."
+
+[[equivalent]]
+file = "src/audit/verify.rs"
+function = "Lines<R>::available"
+code = "Err(e) if e.kind() == io::ErrorKind::Interrupted => {}"
+original = "e.kind() == io::ErrorKind::Interrupted"
+replacement = "true"
+hangs = true
+reason = "A read that keeps failing is made again forever, where the original reports the error."
+
+[[equivalent]]
+file = "src/audit/verify.rs"
+function = "Lines<R>::next"
+code = "self.reader.consume(end + 1);"
+original = "+"
+replacement = "*"
+hangs = true
+reason = "The line end is never consumed, so the same blank line is read forever."
+
+[[equivalent]]
 file = "src/controlchannel/mod.rs"
 function = "parse_header"
 code = "Some((acc << 4) | usize::from(digit))"
