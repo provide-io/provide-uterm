@@ -26,6 +26,23 @@ def _ok(ok: bool, data: Any) -> dict[str, Any]:
     return {"success": ok, "data": data}
 
 
+_HELD = {
+    "approval_required": "Not typed: the command waits for approval. Do not send it again; "
+    "it is typed when it is approved, and no other keys are taken until that is decided.",
+    "buffered": "Not typed yet: the server keeps the keys until the line is complete. "
+    "Send the rest of it, ending with a carriage return.",
+}
+
+
+def _send_result(ok: bool, data: Any) -> dict[str, Any]:
+    """The answer to a send, which says so when the keys were taken but not typed."""
+    result = _ok(ok, data)
+    status = result.get("status")
+    if not ok and isinstance(status, str) and status in _HELD:
+        result["message"] = _HELD[status]
+    return result
+
+
 def hijack_tools(base_url: str, **client_kwargs: Any) -> list[Any]:
     """Return MCP tool functions pre-bound to a :class:`HijackClient`.
 
@@ -106,7 +123,12 @@ def hijack_tools(base_url: str, **client_kwargs: Any) -> list[Any]:
         timeout_ms: int = 2000,
         poll_interval_ms: int = 120,
     ) -> dict[str, Any]:
-        """Send input to a hijacked worker, optionally guarded by prompt/regex."""
+        """Send input to a hijacked worker, optionally guarded by prompt/regex.
+
+        ``success`` means the keys were typed. Keys that are held for approval or
+        kept until the line is complete are not, and ``status`` and ``message``
+        say so.
+        """
         from provide.uterm.client.sanitizer import prepare_keystrokes
 
         safe_keys = prepare_keystrokes(keys)
@@ -119,7 +141,7 @@ def hijack_tools(base_url: str, **client_kwargs: Any) -> list[Any]:
             timeout_ms=timeout_ms,
             poll_interval_ms=poll_interval_ms,
         )
-        return _ok(ok, data)
+        return _send_result(ok, data)
 
     async def hijack_step(
         worker_id: str,

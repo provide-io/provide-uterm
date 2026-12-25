@@ -866,6 +866,103 @@
       ]
     },
     {
+      "name": "sending keys that are held for approval",
+      "tool": "hijack_send",
+      "args": {
+        "worker_id": "w-1",
+        "hijack_id": "h-1",
+        "keys": "sudo id\n"
+      },
+      "ok": false,
+      "data": {
+        "ok": false,
+        "status": "approval_required",
+        "request_id": "r-1",
+        "expires_at": 1000.0
+      },
+      "result": {
+        "success": false,
+        "ok": false,
+        "status": "approval_required",
+        "request_id": "r-1",
+        "expires_at": 1000.0,
+        "message": "Not typed: the command waits for approval. Do not send it again; it is typed when it is approved, and no other keys are taken until that is decided."
+      },
+      "calls": [
+        {
+          "method": "send",
+          "worker_id": "w-1",
+          "hijack_id": "h-1",
+          "keys": "sudo id\n",
+          "expect_prompt_id": null,
+          "expect_regex": null,
+          "timeout_ms": 2000,
+          "poll_interval_ms": 120
+        }
+      ]
+    },
+    {
+      "name": "sending keys that are kept until the line is complete",
+      "tool": "hijack_send",
+      "args": {
+        "worker_id": "w-1",
+        "hijack_id": "h-1",
+        "keys": "su"
+      },
+      "ok": false,
+      "data": {
+        "ok": false,
+        "status": "buffered"
+      },
+      "result": {
+        "success": false,
+        "ok": false,
+        "status": "buffered",
+        "message": "Not typed yet: the server keeps the keys until the line is complete. Send the rest of it, ending with a carriage return."
+      },
+      "calls": [
+        {
+          "method": "send",
+          "worker_id": "w-1",
+          "hijack_id": "h-1",
+          "keys": "su",
+          "expect_prompt_id": null,
+          "expect_regex": null,
+          "timeout_ms": 2000,
+          "poll_interval_ms": 120
+        }
+      ]
+    },
+    {
+      "name": "sending keys that are refused",
+      "tool": "hijack_send",
+      "args": {
+        "worker_id": "w-1",
+        "hijack_id": "h-1",
+        "keys": "rm x\n"
+      },
+      "ok": false,
+      "data": {
+        "error": "Command part blocked by policy: rm x\n"
+      },
+      "result": {
+        "success": false,
+        "error": "Command part blocked by policy: rm x\n"
+      },
+      "calls": [
+        {
+          "method": "send",
+          "worker_id": "w-1",
+          "hijack_id": "h-1",
+          "keys": "rm x\n",
+          "expect_prompt_id": null,
+          "expect_regex": null,
+          "timeout_ms": 2000,
+          "poll_interval_ms": 120
+        }
+      ]
+    },
+    {
       "name": "sending keys guarded by a prompt",
       "tool": "hijack_send",
       "args": {
