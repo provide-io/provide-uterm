@@ -248,6 +248,9 @@ export function assertIpAllowed(text: string, options: { blockPrivate: boolean }
 /**
  * Validate a connector target, literal or name.
  *
+ * Returns the addresses that were checked. A caller that dials one of them
+ * rather than `host` cannot be sent anywhere else by a second DNS answer.
+ *
  * Every address a name resolves to is checked: one good answer does not make
  * the name safe, because a rebinding reply puts the metadata address in the
  * same response.
@@ -258,7 +261,7 @@ export function assertIpAllowed(text: string, options: { blockPrivate: boolean }
 export async function assertConnectorTargetAllowed(
   host: string,
   options: { blockPrivate: boolean; resolve?: Resolver },
-): Promise<void> {
+): Promise<readonly string[]> {
   const clean = cleanEgressHost(host);
   const literal = ipAddress(clean);
   let addresses: string[];
@@ -289,6 +292,7 @@ export async function assertConnectorTargetAllowed(
       onPrivate: `connector target '${host}' resolves to a blocked internal address`,
     });
   }
+  return addresses;
 }
 
 /**

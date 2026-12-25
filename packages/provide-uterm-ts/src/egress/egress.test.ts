@@ -79,7 +79,7 @@ function blocked(call: () => void): string | null {
 }
 
 /** Await and return the block message, or nothing when allowed. */
-async function blockedAsync(call: () => Promise<void>): Promise<string | null> {
+async function blockedAsync(call: () => Promise<unknown>): Promise<string | null> {
   try {
     await call();
   } catch (error) {
@@ -339,8 +339,17 @@ describe("assertConnectorTargetAllowed", () => {
     // Every other case injects one; without this the real path could be
     // broken and the suite would not notice. `localhost` comes from the hosts
     // file, so it needs no network.
-    await expect(assertConnectorTargetAllowed("localhost", { blockPrivate: false })).resolves.toBeUndefined();
+    const addresses = await assertConnectorTargetAllowed("localhost", { blockPrivate: false });
+    expect(addresses.map((address) => classifyEgressAddress(ipAddress(address) as IpAddress))).toContain("loopback");
     await expect(assertConnectorTargetAllowed("localhost", { blockPrivate: true })).rejects.toThrow(EgressBlockedError);
+  });
+
+  it("answers with what it checked, for the caller to dial", async () => {
+    const { resolve } = resolver();
+    const checked = (host: string) => assertConnectorTargetAllowed(host, { blockPrivate: false, resolve });
+    expect(await checked("example.org")).toEqual(["93.184.216.34"]);
+    expect(await checked(" [2001:4860:4860::8888] ")).toEqual(["2001:4860:4860::8888"]);
+    expect(await checked("fe80::1%eth0")).toEqual(["fe80::1%eth0"]);
   });
 
   it("raises the shared error type", async () => {
