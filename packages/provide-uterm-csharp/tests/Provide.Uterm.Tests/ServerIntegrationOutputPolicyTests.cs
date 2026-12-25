@@ -120,8 +120,10 @@ public sealed class ServerIntegrationOutputPolicyTests
     }
 
     /// <summary>What must be hidden is not known when the policy fails, so nothing is sent; the next event may be.</summary>
-    [Fact]
-    public async Task A_webhook_is_sent_nothing_while_the_policy_fails()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // as a request to a policy engine that takes too long ends
+    public async Task A_webhook_is_sent_nothing_while_the_policy_fails(bool timesOut)
     {
         var policy = RoleOutputPolicy.Hiding("viewer");
         await using var s = await StartAsync(policy);
@@ -131,7 +133,7 @@ public sealed class ServerIntegrationOutputPolicyTests
         var id = manager.Register(
             Worker, "http://127.0.0.1/", null, null, null, p => s.Hub.EventViewFor(Reads("viewer"), p)).WebhookId;
 
-        policy.Fails = new InvalidOperationException("no answer");
+        policy.Fails = timesOut ? new TaskCanceledException("no answer") : new InvalidOperationException("no answer");
         s.Hub.AppendEventData(Worker, "term", new Dictionary<string, object?> { ["data"] = "SECRET-1" });
         for (var i = 0; i < 500 && logged.Count == 0; i++) await Task.Delay(10);
         policy.Fails = null;
@@ -140,6 +142,37 @@ public sealed class ServerIntegrationOutputPolicyTests
 
         Assert.Equal([$"warn webhook_output_policy_failed webhook_id={id} error=no answer"], logged);
         Assert.Equal("[hidden]", Text(Assert.Single(delivered).GetProperty("event").GetProperty("data"), "data"));
+    }
+
+    /// <summary>A webhook that is taken back while the policy is asked ends without a word.</summary>
+    [Fact]
+    public async Task A_webhook_waiting_for_the_policy_can_be_taken_back()
+    {
+        var policy = new UnansweredPolicy();
+        await using var s = await StartAsync(policy);
+        var sent = new Deliveries();
+        var logged = new List<string>();
+        await using var manager = Webhooks(s.Hub, sent, logged);
+        manager.Register(Worker, "http://127.0.0.1/", null, null, null, p => s.Hub.EventViewFor(Reads("viewer"), p));
+        s.Hub.AppendEventData(Worker, "term", new Dictionary<string, object?> { ["data"] = "SECRET-1" });
+        await policy.Asked.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        await manager.ShutdownAsync().WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Empty(logged);
+    }
+
+    private sealed class UnansweredPolicy : IOutputPolicyGate
+    {
+        public TaskCompletionSource Asked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<IReadOnlyList<Redaction.RedactionRule>> GetRedactionRulesAsync(
+            PolicyContext context, CancellationToken cancellationToken = default)
+        {
+            Asked.TrySetResult();
+            await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken);
+            return [];
+        }
     }
 
     /// <summary>Holding the lease grants input, not a way around the policy.</summary>

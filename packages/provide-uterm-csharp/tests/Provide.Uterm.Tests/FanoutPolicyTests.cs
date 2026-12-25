@@ -160,10 +160,23 @@ public sealed class FanoutPolicyTests
         Assert.Empty(s.Worker.Inputs);
     }
 
-    [Fact]
-    public async Task A_command_that_nobody_can_approve_is_refused()
+    /// <summary>A hub that sends to its workers and has nobody to ask for an approval.</summary>
+    private sealed class HubWithoutApprovals : IFanoutHub
     {
-        var controller = new Controller(null, new ControllerConfig { Authorizer = new Authorizer(), PolicyGate = new Gate() });
+        public Task<bool> SendWorkerAsync(string workerId, IReadOnlyDictionary<string, object?> msg, CancellationToken ct = default) =>
+            throw new InvalidOperationException("nothing may be sent");
+
+        public Task BroadcastAsync(string workerId, IReadOnlyDictionary<string, object?> msg, CancellationToken ct = default) =>
+            throw new InvalidOperationException("nothing may be sent");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_command_that_nobody_can_approve_is_refused(bool withHub)
+    {
+        var hub = withHub ? new HubWithoutApprovals() : null;
+        var controller = new Controller(hub, new ControllerConfig { Authorizer = new Authorizer(), PolicyGate = new Gate() });
         controller.CreateGroup(new Group { GroupId = "g1", Name = "g", WorkerIds = ["w1"] }, "alice");
         Assert.Equal("fan-out approval store is unavailable", (await controller.SendAsync("g1", Command, Alice)).Error);
     }

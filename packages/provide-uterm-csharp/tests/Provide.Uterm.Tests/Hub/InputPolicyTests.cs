@@ -268,4 +268,32 @@ public sealed class InputPolicyTests
     [InlineData("a\\", "a\\")]
     public void A_chain_is_split_where_a_shell_would(string command, string parts) =>
         Assert.Equal(parts, string.Join(',', CommandSplitter.Split(command)));
+
+    /// <summary>A transport that closes while it takes what is typed has not typed it.</summary>
+    [Fact]
+    public async Task Input_that_ends_the_workers_connection_was_not_sent()
+    {
+        var hub = new TermHub();
+        var worker = new ClosingWorker();
+        hub.Conn.RegisterWorker("closing", worker);
+        Assert.True((await hub.TryAcquireRestHijackAsync("closing", "alice", 60, "h1", hub.Clock.Monotonic())).Ok);
+        worker.ClosesOnInput = true;
+
+        Assert.False((await hub.Conn.SendRestInputAsync("closing", "h1", "ls")).Ok);
+    }
+
+    private sealed class ClosingWorker : IAbortableBrowserWs
+    {
+        public bool ClosesOnInput { get; set; }
+
+        public bool IsActive { get; private set; } = true;
+
+        public void Abort() => IsActive = false;
+
+        public Task SendTextAsync(string payload, CancellationToken cancellationToken = default)
+        {
+            if (ClosesOnInput) Abort();
+            return Task.CompletedTask;
+        }
+    }
 }

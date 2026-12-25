@@ -241,7 +241,11 @@ public sealed partial class WebhookManager : IAsyncDisposable
                     {
                         evt = await view.ShowAsync(evt, cancellationToken).ConfigureAwait(false);
                     }
-                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        return; // unregistered, or the manager is shutting down
+                    }
+                    catch (Exception ex)
                     {
                         // What must be hidden is not known, so nothing is sent.
                         _log("warn", $"webhook_output_policy_failed webhook_id={cfg.WebhookId} error={ex.Message}");

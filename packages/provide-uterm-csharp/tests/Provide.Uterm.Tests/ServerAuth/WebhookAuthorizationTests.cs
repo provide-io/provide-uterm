@@ -224,6 +224,7 @@ public class WebhookAuthorizationTests
         {
             Now = () => frozen,
         };
+        Assert.Equal((Secret, frozen), (p.Secret, p.Now()));
         Assert.True(p.HasCapability(AliceAdmin(), "session.read"));
         Assert.False(string.IsNullOrEmpty(gotSig));
         Assert.False(string.IsNullOrEmpty(gotTs));
