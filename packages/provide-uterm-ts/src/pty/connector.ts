@@ -28,6 +28,7 @@
 
 import { createHash } from "node:crypto";
 import { pyRepr } from "../pycompat/str.ts";
+import type { ResolvedUser, UidMap } from "./uid-map.ts";
 import { validateCommand, validateEnv, validateUsername } from "./validate.ts";
 
 /** The input modes a session can be in. */
@@ -99,6 +100,8 @@ export class PtyConnector {
   readonly rows: number;
   readonly inject: boolean;
 
+  private readonly username: string;
+  private readonly runAs: Pick<PtyConfig, "run_as" | "run_as_uid" | "run_as_gid">;
   private mode: string;
   private backend: PtyBackend | undefined;
   private connected = false;
@@ -152,6 +155,30 @@ export class PtyConnector {
     // written by hand or read from TOML saying 1 or "yes" turns it on.
     this.inject = Boolean(config.inject);
     this.mode = String(config.input_mode ?? "open");
+    this.username = String(config.username ?? "");
+    this.runAs = { run_as: config.run_as, run_as_uid: config.run_as_uid, run_as_gid: config.run_as_gid };
+  }
+
+  /**
+   * The account the child has to drop to before it runs anything, or nothing
+   * when it runs as the server's own user.
+   *
+   * Nothing is the answer for a config that names nobody, and never the
+   * reading of a falsy value: `run_as: 0` is root.
+   *
+   * @throws {UidMapError} When the config names an account a session may not
+   *   run as, or none that exists.
+   */
+  childUser(uidMap: UidMap): ResolvedUser | undefined {
+    const { run_as, run_as_uid, run_as_gid } = this.runAs;
+    if (this.username === "" && (run_as ?? run_as_uid ?? undefined) === undefined) {
+      return undefined;
+    }
+    return uidMap.resolve(this.username, {
+      runAs: run_as as string | number | null | undefined,
+      runAsUid: run_as_uid as number | null | undefined,
+      runAsGid: run_as_gid as number | null | undefined,
+    });
   }
 
   /** Attach a terminal that has been started. */

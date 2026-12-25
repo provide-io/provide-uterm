@@ -15,6 +15,7 @@
  */
 
 import { createHmac } from "node:crypto";
+import { pyFloat } from "../pycompat/index.ts";
 import { digestsMatch } from "./digests.ts";
 
 /** How far a timestamp may be from now, in either direction. */
@@ -56,12 +57,10 @@ export function verifyWebhookSignature(
   ) {
     return false;
   }
-  // Trimmed first: an empty or whitespace header parses as zero, which would
-  // be a timestamp from 1970 and so outside every window — but relying on
-  // that is relying on an accident.
-  const trimmedTimestamp = timestampHeader.trim();
-  const timestamp = Number(trimmedTimestamp);
-  if (trimmedTimestamp === "" || !Number.isFinite(timestamp)) {
+  const timestamp = pyFloat(timestampHeader);
+  // One that is not finite names no instant. NaN compares false with
+  // everything, so it would pass the window below at any age.
+  if (timestamp === undefined || !Number.isFinite(timestamp)) {
     return false;
   }
   const now = options.now ?? Date.now() / 1000;
@@ -84,4 +83,18 @@ export function verifyWebhookSignature(
   }
   const expected = buildWebhookSignature(secret as string, body, timestampHeader).split("=")[1] as string;
   return digestsMatch(supplied, expected);
+}
+
+/**
+ * Whether the body a webhook answered a decision with allows.
+ *
+ * Only the JSON literal `true` under `allow` does. A truthy reading would
+ * admit a webhook that answered `"false"`.
+ */
+export function webhookAllows(body: string): boolean {
+  try {
+    return (JSON.parse(body) as { allow?: unknown } | null)?.allow === true;
+  } catch {
+    return false;
+  }
 }

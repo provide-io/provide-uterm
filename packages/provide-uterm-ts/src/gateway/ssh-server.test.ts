@@ -7,8 +7,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Client } from "ssh2";
+import ssh2, { Client } from "ssh2";
 import { afterAll, describe, expect, it } from "vitest";
+import { fingerprintFromOpensshBlob } from "../auth/index.ts";
 import { SERVER_HOST, SSH_PORT } from "../defaults/index.ts";
 import {
   DEFAULT_MAX_CONNECTIONS_PER_IP,
@@ -18,6 +19,7 @@ import {
   type RunningSshServer,
   resolveSshServerOptions,
   type SshConnectionHandler,
+  type SshClient,
   startSshServer,
 } from "./index.ts";
 
@@ -31,6 +33,9 @@ afterAll(async () => {
 
 /** Port zero: the system picks, so tests never collide or hardcode one. */
 const EPHEMERAL = 0;
+
+/** A client that offers its key and tries nothing else. */
+const KEYED = { username: "u", authHandler: ["publickey"] };
 
 /** Start a server bound to loopback, cleaned up at the end. */
 async function serve(
@@ -170,6 +175,53 @@ describe("a live SSH server", () => {
     );
     expect(await converse(server, "x", { username: "u", privateKey: clientKey })).toBe("keyed in");
     expect(offered).toContain("u");
+  });
+
+  it("tells the session who signed for it", async () => {
+    let seen: SshClient | undefined;
+    const server = await serve(
+      async (_reader, writer, client) => {
+        seen = client;
+        writer.close();
+      },
+      { keyResolver: { resolve: async (fingerprint) => ({ subject: "user:alice", claims: {}, fingerprint }) } },
+    );
+    // Named, because a server that checks nothing takes the "none" tried first.
+    await converse(server, "x", { ...KEYED, privateKey: generateHostKey("client") });
+    expect(seen?.identity?.subject).toBe("user:alice");
+    expect(seen?.identity?.fingerprint).toBe(fingerprintFromOpensshBlob(seen?.key?.data ?? ""));
+  });
+
+  it("refuses a client that has only the public half of a key", async () => {
+    // It can offer the key and be told to go on, and has nothing to sign with.
+    const victim = ssh2.utils.parseKey(generateHostKey("victim")) as ssh2.ParsedKey;
+    const own = ssh2.utils.parseKey(generateHostKey("own")) as ssh2.ParsedKey;
+    class Pretender extends ssh2.BaseAgent {
+      getIdentities(callback: (error: undefined, keys: ssh2.ParsedKey[]) => void): void {
+        callback(undefined, [victim]);
+      }
+      sign(_key: unknown, data: Buffer, options: unknown, callback?: unknown): void {
+        const done = (callback ?? options) as (error: undefined, signature: Buffer) => void;
+        done(undefined, own.sign(data) as Buffer);
+      }
+    }
+    const offered: string[] = [];
+    const server = await serve(async (_reader, writer) => writer.close(), {
+      publicKeyValidator: (user) => offered.push(user) > 0,
+    });
+    const credentials = { username: "u", agent: new Pretender(), authHandler: ["agent"] };
+    await expect(converse(server, "x", credentials)).rejects.toThrow();
+    expect(offered).toEqual(["u", "u"]);
+  });
+
+  it("refuses a key its resolver fails on", async () => {
+    const events: string[] = [];
+    const server = await serve(async (_reader, writer) => writer.close(), {
+      keyResolver: { resolve: () => Promise.reject(new Error("directory is down")) },
+      onEvent: (event) => events.push(event),
+    });
+    await expect(converse(server, "x", { ...KEYED, privateKey: generateHostKey("client") })).rejects.toThrow();
+    expect(events).toContain("authentication_failed");
   });
 
   it("refuses a key the validator rejects", async () => {

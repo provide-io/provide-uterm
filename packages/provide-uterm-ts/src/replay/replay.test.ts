@@ -81,6 +81,15 @@ function logFile(text: string, name: string): string {
 }
 
 describe("rawBytesFromLog", () => {
+  it.each(["\r", "\r\n", "\x0c", "\x1e", "\u2028"])("ends a line where str.splitlines does: %j", (end) => {
+    const line = JSON.stringify({ event: "read", data: { raw_bytes_b64: "aGk=" } });
+    expect(Buffer.from(rawBytesFromLog(`${line}${end}\x1f\n${line}`)).toString()).toBe("hihi");
+  });
+
+  it("does not take a byte order mark for a blank line", () => {
+    expect(() => rawBytesFromLog("\ufeff\n")).toThrow(SyntaxError);
+  });
+
   it("concatenates the bytes of every read", () => {
     // The rebuilt stream is what gets fed back through an emulator, so a
     // dropped or reordered chunk is a different session.

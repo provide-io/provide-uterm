@@ -23,6 +23,7 @@
 
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { PY_SPACE, PY_SPACE_CLASS, pySplitLines, pyStrip } from "../pycompat/index.ts";
 
 /** An identity resolved from an SSH public key. */
 export interface ResolvedIdentity {
@@ -57,10 +58,10 @@ const FINGERPRINT_PREFIX = "SHA256:";
 /** Base64 alphabet, for the strict decode the reference performs. */
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 
-/** Whether a code point is whitespace, the way `str.isspace` counts it. */
-function isSpace(character: string): boolean {
-  return /\s/.test(character);
-}
+/** A key type, its payload, and whatever is written after them. */
+const KEY_FIELDS = new RegExp(
+  `^([^${PY_SPACE_CLASS.slice(1)}+)${PY_SPACE_CLASS}+([^${PY_SPACE_CLASS.slice(1)}+)([^]*)$`,
+);
 
 /** Decode base64, refusing anything the strict decoder would. */
 function decodeBase64(text: string): Uint8Array {
@@ -143,7 +144,7 @@ function findFirstTokenEnd(line: string): number {
     const character = line[index] as string;
     if (character === '"') {
       inQuotes = !inQuotes;
-    } else if (isSpace(character) && !inQuotes) {
+    } else if (PY_SPACE.test(character) && !inQuotes) {
       return index;
     }
   }
@@ -209,14 +210,13 @@ export function parseAuthorizedKeysLine(line: string): AuthorizedKeyEntry {
   const firstToken = line.slice(0, firstTokenEnd);
   const hasOptions = !KEY_TYPE_PREFIXES.some((prefix) => firstToken.startsWith(prefix));
   const optionsText = hasOptions ? firstToken : "";
-  const rest = hasOptions ? line.slice(firstTokenEnd).replace(/^\s+/, "") : line;
+  const rest = hasOptions ? pyStrip(line.slice(firstTokenEnd)) : line;
 
-  const parts = rest.split(/\s+/);
-  if (parts.length < 2 || parts[1] === undefined || parts[1] === "") {
+  const fields = KEY_FIELDS.exec(rest);
+  if (fields === null) {
     throw new Error("missing key payload");
   }
-  const [keytype, payload] = parts;
-  const comment = parts.slice(2).join(" ");
+  const [, keytype, payload, comment] = fields as unknown as [string, string, string, string];
 
   const fingerprint = fingerprintFromOpensshBlob(`${keytype} ${payload}`);
 
@@ -224,7 +224,9 @@ export function parseAuthorizedKeysLine(line: string): AuthorizedKeyEntry {
   const subjectOption = options.subject;
   delete options.subject;
   const subject =
-    typeof subjectOption === "string" && subjectOption !== "" ? subjectOption : comment.trim() || `key:${fingerprint}`;
+    typeof subjectOption === "string" && subjectOption !== ""
+      ? subjectOption
+      : pyStrip(comment) || `key:${fingerprint}`;
 
   const claims: Record<string, unknown> = {};
   const leftover: Record<string, unknown> = {};
@@ -277,8 +279,8 @@ export class AuthorizedKeysFileResolver implements SSHKeyResolver {
       return [];
     }
     const out: AuthorizedKeyEntry[] = [];
-    for (const raw of text.split("\n")) {
-      const line = raw.trim();
+    for (const raw of pySplitLines(text)) {
+      const line = pyStrip(raw);
       if (line === "" || line.startsWith("#")) {
         continue;
       }

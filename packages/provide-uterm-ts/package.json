@@ -23,7 +23,9 @@
     "lint": "biome lint src/",
     "fix": "biome check --write --unsafe src/",
     "ensure:pty": "node scripts/ensure-pty-helper.mjs",
-    "pretest": "node scripts/ensure-pty-helper.mjs"
+    "pretest": "npm run ensure:pty",
+    "pretest:coverage": "npm run ensure:pty",
+    "pretest:mutation": "npm run ensure:pty"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.1",

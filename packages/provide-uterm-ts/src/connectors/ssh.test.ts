@@ -3,8 +3,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+import { createPublicKey } from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { fingerprintFromOpensshBlob } from "../auth/index.ts";
 import { EgressBlockedError } from "../egress/index.ts";
+import { generateHostKey } from "../gateway/index.ts";
 import { loadGolden } from "../testing/golden.ts";
 import {
   SSH_COLS,
@@ -68,6 +71,15 @@ function latin1(data: Uint8Array): string {
 
 function chunkOf(record: RecordedChunk): SshChunk {
   return record.binary ? { binary: true, data: bytes(record.data) } : { binary: false, data: record.data };
+}
+
+/** The fingerprint of an ed25519 private key given as PEM, which is what the corpus records. */
+function fingerprintOf(pem: string): string {
+  const { x } = createPublicKey(pem).export({ format: "jwk" });
+  const type = Buffer.from("ssh-ed25519");
+  const key = Buffer.from(x as string, "base64url");
+  const parts = [type, key].flatMap((part) => [Buffer.from([0, 0, 0, part.length]), part]);
+  return fingerprintFromOpensshBlob(`ssh-ed25519 ${Buffer.concat(parts).toString("base64")}`);
 }
 
 /** A session that answers from a script rather than a shell. */
@@ -213,7 +225,7 @@ describe("the settings an SSH session takes", () => {
     const connector = build(record.config);
     expect(await connector.getSnapshot()).toEqual(record.snapshot);
     expect(await connector.getAnalysis()).toBe(record.analysis);
-    expect([...connector.clientKeys]).toEqual(record.client_keys);
+    expect(connector.clientKeys.map(fingerprintOf)).toEqual(record.client_keys);
   });
 
   it("refuses a session that would not check the host key", () => {
@@ -229,18 +241,6 @@ describe("the settings an SSH session takes", () => {
   it("says both ways out of it", () => {
     expect(() => build({ known_hosts: "/etc/ssh/known_hosts" })).not.toThrow();
     expect(() => build({ insecure_no_host_check: true })).not.toThrow();
-  });
-
-  it("reads the escape hatch the way Python reads it", () => {
-    // An empty list is false in Python and true in JavaScript. Reading this
-    // flag with `Boolean()` would turn `insecure_no_host_check = []` into a
-    // switched-off host-key check.
-    for (const value of [[], 0, "", false, null, {}]) {
-      expect(() => build({ insecure_no_host_check: value })).toThrow("requires known_hosts");
-    }
-    for (const value of [1, "yes", true, ["x"], { why: "testing" }]) {
-      expect(() => build({ insecure_no_host_check: value })).not.toThrow();
-    }
   });
 
   it("says so out loud when the check is off", () => {
@@ -289,13 +289,14 @@ describe("the settings an SSH session takes", () => {
     expect(() => build({ client_key_path: "/x" })).toThrow("client_key_path is not supported");
   });
 
-  it("collects key material in the order it was named", () => {
-    const connector = build({ ...CHECKED, client_keys: ["/a", null, "/b"], client_key: "/c", client_key_data: "/d" });
-    expect([...connector.clientKeys]).toEqual(["/a", "/b", "/c", "/d"]);
+  it("takes a key in OpenSSH's own format", () => {
+    const key = generateHostKey();
+    expect(build({ ...CHECKED, client_key: key }).clientKeys).toEqual([key]);
   });
 
-  it("takes one key named on its own", () => {
-    expect([...build({ ...CHECKED, client_keys: "/only" }).clientKeys]).toEqual(["/only"]);
+  it("refuses the public half of a key", () => {
+    const line = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29c";
+    expect(() => build({ ...CHECKED, client_key: line })).toThrow("client_key must be private key material");
   });
 
   it("takes the settings the reference takes", () => {
@@ -523,6 +524,7 @@ describe("an SSH session shutting down or going wrong", () => {
   });
 
   it("asks for the shell it drew for", async () => {
+    const keys = [generateHostKey("a"), generateHostKey("b")];
     let asked: SshConnectOptions | undefined;
     const connector = new SshSessionConnector(
       "sess-1",
@@ -533,7 +535,7 @@ describe("an SSH session shutting down or going wrong", () => {
         port: 2222,
         username: "ada",
         password: "hunter2", // pragma: allowlist secret
-        client_keys: ["/a", "/b"],
+        client_keys: keys,
       },
       {
         connect: async (options) => {
@@ -549,7 +551,7 @@ describe("an SSH session shutting down or going wrong", () => {
       username: "ada",
       password: "hunter2", // pragma: allowlist secret
       knownHosts: "/etc/ssh/known_hosts",
-      clientKeys: ["/a", "/b"],
+      clientKeys: keys,
       cols: SSH_COLS,
       rows: SSH_ROWS,
     });

@@ -87,6 +87,8 @@ export class WebSocketSessionConnector implements SessionConnector {
   readonly #sessionId: string;
   readonly #displayName: string;
   readonly #url: string;
+  /** The endpoint as viewers may see it. Everything shown uses this one. */
+  readonly #shownUrl: string;
   readonly #connect: (url: string) => Promise<WsConnectorSocket>;
   readonly #now: () => number;
   readonly #hubOverlay: boolean;
@@ -121,6 +123,7 @@ export class WebSocketSessionConnector implements SessionConnector {
     this.#sessionId = sessionId;
     this.#displayName = displayName;
     this.#url = url;
+    this.#shownUrl = displayUrl(url);
     this.#connect = options.connect;
     this.#now = options.now ?? (() => Date.now() / 1000);
     this.#inputMode = String(config.input_mode ?? "open");
@@ -128,14 +131,14 @@ export class WebSocketSessionConnector implements SessionConnector {
     // and what it is connected to.
     this.#hubOverlay = config.hub_overlay === undefined ? true : pyTruthy(config.hub_overlay);
     this.#blockPrivate = pyTruthy(config.block_private_connector_targets);
-    this.#banner = `Connecting to ${this.#url}`;
+    this.#banner = `Connecting to ${this.#shownUrl}`;
   }
 
   #snapshot(): WorkerMessage {
     const screen = overlayScreen({
       sessionId: this.#sessionId,
       displayName: this.#displayName,
-      upstream: this.#url,
+      upstream: this.#shownUrl,
       inputMode: this.#inputMode,
       paused: this.#paused,
       banner: this.#banner,
@@ -179,7 +182,7 @@ export class WebSocketSessionConnector implements SessionConnector {
       }
     }
     this.#socket = socket;
-    this.#banner = `Connected to ${this.#url}`;
+    this.#banner = `Connected to ${this.#shownUrl}`;
   }
 
   async stop(): Promise<void> {
@@ -270,7 +273,7 @@ export class WebSocketSessionConnector implements SessionConnector {
   async getAnalysis(): Promise<string> {
     return [
       `[websocket session analysis — worker: ${this.#sessionId}]`,
-      `url: ${this.#url}`,
+      `url: ${this.#shownUrl}`,
       `input_mode: ${this.#inputMode}`,
       `paused: ${pyBool(this.#paused)}`,
       `bytes_received: ${this.#receivedBytes}`,
@@ -328,4 +331,30 @@ export function parseWsUrl(url: string): { scheme: string; host: string } {
     ? afterUserinfo.slice(1, afterUserinfo.indexOf("]"))
     : (afterUserinfo.split(":")[0] as string);
   return { scheme: (match[1] as string).toLowerCase(), host: host.toLowerCase() };
+}
+
+/** What stands in for a credential. */
+const MASK = "***";
+
+/**
+ * A checked endpoint as viewers may see it.
+ *
+ * The user info, query and fragment are where an endpoint's credentials live,
+ * so each is masked when present; scheme, host, port and path stay readable.
+ */
+function displayUrl(url: string): string {
+  const [, scheme, userinfo, host, path, query, fragment] =
+    /^([^:]*):\/\/([^/?#]*@)?([^/?#]*)([^?#]*)(?:\?([^#]*))?(?:#(.*))?$/s.exec(url) as unknown as [
+      string,
+      string,
+      ...(string | undefined)[],
+    ];
+  return [
+    `${scheme.toLowerCase()}://`,
+    userinfo === undefined ? "" : `${MASK}@`,
+    host,
+    path,
+    query ? `?${MASK}` : "",
+    fragment ? `#${MASK}` : "",
+  ].join("");
 }

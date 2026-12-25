@@ -4,9 +4,11 @@
 //
 
 import { describe, expect, it } from "vitest";
+import { pyRepr } from "../pycompat/index.ts";
 import { loadGolden } from "../testing/golden.ts";
 import {
   AgentNamer,
+  assertAgentId,
   DEFAULT_OPERATOR_TOKEN_VAR,
   DEFAULT_WORKER_TOKEN_VAR,
   deriveAgentToken,
@@ -219,5 +221,29 @@ describe("what a worker is allowed to hold", () => {
   it("uses the variables the reference uses", () => {
     expect(DEFAULT_OPERATOR_TOKEN_VAR).toBe(golden.operator_var);
     expect(DEFAULT_WORKER_TOKEN_VAR).toBe(golden.worker_var);
+  });
+});
+
+describe("an id fit to name a path, a log file and a command argument", () => {
+  const { agent_ids: rows } = loadGolden<{ agent_ids: Array<{ id: string; accepted: boolean }> }>(
+    "security_platform_golden.json",
+  );
+
+  it("replays every row", () => {
+    expect(rows).toHaveLength(19);
+  });
+
+  it.each(rows)("$id: $accepted", ({ id, accepted }) => {
+    const check = () => assertAgentId(id);
+    if (accepted) {
+      expect(check).not.toThrow();
+    } else {
+      expect(check).toThrow(`Invalid agent id: ${pyRepr(id)}`);
+    }
+  });
+
+  it.each(rows.filter((row) => !row.accepted))("derives no token for $id", ({ id }) => {
+    const environment = { [DEFAULT_OPERATOR_TOKEN_VAR]: "operator", [DEFAULT_WORKER_TOKEN_VAR]: "fleet-secret" };
+    expect(() => scopeWorkerTokens(environment, id, "fleet-secret")).toThrow("Invalid agent id");
   });
 });
