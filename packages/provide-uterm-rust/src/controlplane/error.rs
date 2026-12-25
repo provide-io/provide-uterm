@@ -19,8 +19,9 @@ pub enum ControlPlaneError {
     /// retried.
     #[error("{0}")]
     Conflict(String),
-    /// The database connection could not be initialised.
-    #[error("failed to initialize sqlite control-plane connection: {0}")]
+    /// The database URL names nothing that can be opened, or the connection
+    /// could not be initialised.
+    #[error("{0}")]
     Connection(String),
     /// The schema could not be migrated, or is newer than this build.
     #[error("failed to apply control-plane migration: {0}")]
