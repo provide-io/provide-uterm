@@ -49,6 +49,8 @@ type proof struct {
 	answers    [2]any
 	// seam, when set, changes what the servers are built from.
 	seam func(*server.Deps)
+	// awaited says that the answer is to be that something comes to be.
+	awaited bool
 }
 
 // notStarted is the answer of a server that does not start, to any question.
@@ -68,6 +70,9 @@ type provenServer struct {
 	*testing.T
 	url        string
 	recordings recording.Store
+	// window is how long what is asked for has to come to be: only a while, where
+	// the answer is to be that it does not.
+	window time.Duration
 }
 
 // over is what the later documents say, on top of what the earlier ones do.
@@ -132,7 +137,10 @@ func (p proof) answer(t *testing.T, doc document) any {
 		<-ended
 		_ = bundle.shutdown()
 	}()
-	s := &provenServer{serverBundle: bundle, T: t, url: url, recordings: recordings}
+	s := &provenServer{serverBundle: bundle, T: t, url: url, recordings: recordings, window: aWhile}
+	if p.awaited {
+		s.window = patience
+	}
 	s.eventually(func() bool { return s.do(ask{path: "/readyz"}).status == http.StatusOK })
 	return p.ask(s)
 }
@@ -141,7 +149,7 @@ func (p proof) answer(t *testing.T, doc document) any {
 func (s *provenServer) eventually(so func() bool) bool { return holds(patience, so) }
 
 // soon is eventually, for what may never be so.
-func (s *provenServer) soon(so func() bool) bool { return holds(aWhile, so) }
+func (s *provenServer) soon(so func() bool) bool { return holds(s.window, so) }
 
 func holds(limit time.Duration, so func() bool) bool {
 	for deadline := time.Now().Add(limit); !so(); time.Sleep(5 * time.Millisecond) {
@@ -405,7 +413,11 @@ func TestSettingsDoWhatTheTableSays(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			p := build(t)
-			got := [2]any{p.answer(t, p.given), p.answer(t, over(p.given, p.set))}
+			var got [2]any
+			for i, doc := range []document{p.given, over(p.given, p.set)} {
+				p.awaited = p.answers[i] != nil && p.answers[i] != false
+				got[i] = p.answer(t, doc)
+			}
 			if !reflect.DeepEqual(got, p.answers) || reflect.DeepEqual(got[0], got[1]) {
 				t.Errorf("without it and with it: %#v, want %#v", got, p.answers)
 			}

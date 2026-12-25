@@ -100,7 +100,7 @@ var idp = says{reply: document{"subject_id": "alice", "roles": []any{"admin"}}, 
 func told(e *endpoint, a ask, text string) func(*provenServer) any {
 	return func(s *provenServer) any {
 		s.do(a)
-		return e.called(aWhile, func(c received) bool { return strings.Contains(c.body, text) })
+		return e.called(s.window, func(c received) bool { return strings.Contains(c.body, text) })
 	}
 }
 

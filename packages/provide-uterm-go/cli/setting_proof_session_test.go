@@ -38,7 +38,7 @@ func plain(field string, usual, changed any) func(*testing.T) proof {
 
 // typed starts a session that records, types into it, and asks what its recording
 // holds so long after.
-func typed(text string, later time.Duration, of func([]recording.Event) any) func(*provenServer) any {
+func typed(text string, of func([]recording.Event) bool) func(*provenServer) any {
 	return func(s *provenServer) any {
 		if !s.eventually(func() bool { return s.hub.Registry.Get("one") != nil }) {
 			s.Fatal("the session has no worker")
@@ -46,17 +46,15 @@ func typed(text string, later time.Duration, of func([]recording.Event) any) fun
 		if sent, err := s.hub.SendWorker(context.Background(), "one", document{"type": "input", "data": text}); err != nil || !sent {
 			s.Fatalf("sent %t: %v", sent, err)
 		}
-		var held []recording.Event
-		holds(later, func() bool {
-			held, _ = s.recordings.GetEntries("one", recording.Query{Limit: 500})
-			return false
+		return s.soon(func() bool {
+			held, _ := s.recordings.GetEntries("one", recording.Query{Limit: 500})
+			return of(held)
 		})
-		return of(held)
 	}
 }
 
-func hasEvent(name string) func([]recording.Event) any {
-	return func(events []recording.Event) any {
+func hasEvent(name string) func([]recording.Event) bool {
+	return func(events []recording.Event) bool {
 		for _, event := range events {
 			if fmt.Sprint(event["event"]) == name {
 				return true
@@ -66,8 +64,8 @@ func hasEvent(name string) func([]recording.Event) any {
 	}
 }
 
-func hasText(text string) func([]recording.Event) any {
-	return func(events []recording.Event) any { return strings.Contains(fmt.Sprint(events), text) }
+func hasText(text string) func([]recording.Event) bool {
+	return func(events []recording.Event) bool { return strings.Contains(fmt.Sprint(events), text) }
 }
 
 // recorded is a server whose session "one" records into memory, at once.
@@ -126,23 +124,23 @@ var sessionProofs = map[string]func(*testing.T) proof{
 	}),
 	"recording.max_bytes": just(proof{
 		given: recorded(nil), set: inRecording(document{"max_bytes": 1}),
-		ask: typed("ls\r", aWhile, hasEvent("send")), answers: [2]any{true, false},
+		ask: typed("ls\r", hasEvent("send")), answers: [2]any{true, false},
 	}),
 	"recording.control_channel_mode": just(proof{
 		given: recorded(nil), set: inRecording(document{"control_channel_mode": "wire"}),
-		ask: typed("ls\r", aWhile, hasEvent("wire_send")), answers: [2]any{false, true},
+		ask: typed("ls\r", hasEvent("wire_send")), answers: [2]any{false, true},
 	}),
 	"recording.redact_sensitive": just(proof{
 		given: recorded(nil), set: inRecording(document{"redact_sensitive": false}),
-		ask: typed("password=hunter2\r", aWhile, hasText("password=hunter2")), answers: [2]any{false, true},
+		ask: typed("password=hunter2\r", hasText("password=hunter2")), answers: [2]any{false, true},
 	}),
 	"recording.flush_batch_size": just(proof{
 		given: recorded(document{"flush_batch_size": 500}), set: inRecording(document{"flush_batch_size": 1}),
-		ask: typed("ls\r", aWhile, hasEvent("send")), answers: [2]any{false, true},
+		ask: typed("ls\r", hasEvent("send")), answers: [2]any{false, true},
 	}),
 	"recording.flush_interval_s": just(proof{
 		given: recorded(document{"flush_batch_size": 500}), set: inRecording(document{"flush_interval_s": 0.02}),
-		ask: typed("ls\r", aWhile, hasEvent("send")), answers: [2]any{false, true},
+		ask: typed("ls\r", hasEvent("send")), answers: [2]any{false, true},
 	}),
 
 	"session_persistence.persist_capture": func(t *testing.T) proof {

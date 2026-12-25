@@ -59,8 +59,8 @@ func inDir(t *testing.T, name string) string {
 }
 
 func isThere(path string) func(*provenServer) any {
-	return func(*provenServer) any {
-		return holds(aWhile, func() bool { _, err := os.Stat(path); return err == nil })
+	return func(s *provenServer) any {
+		return s.soon(func() bool { _, err := os.Stat(path); return err == nil })
 	}
 }
 
@@ -300,7 +300,7 @@ var serverProofs = map[string]func(*testing.T) proof{
 			if err := conn.Write(context.Background(), websocket.MessageText, []byte(frame)); err != nil {
 				s.Fatal(err)
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), aWhile)
+			ctx, cancel := context.WithTimeout(context.Background(), s.window)
 			defer cancel()
 			for {
 				if _, _, err := conn.Read(ctx); err != nil {

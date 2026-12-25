@@ -279,7 +279,7 @@ var webhookProofs = map[string]func(*testing.T) proof{
 			set:   inSecurity(document{"egress_proxy_url": e.URL}),
 			ask: func(s *provenServer) any {
 				policy(s)
-				return e.called(aWhile, func(r received) bool { return r.path == "policy.invalid:443" })
+				return e.called(s.window, func(r received) bool { return r.path == "policy.invalid:443" })
 			},
 			answers: [2]any{false, true},
 		}
@@ -409,7 +409,7 @@ func hookProof(t *testing.T, given, set document, answers [2]any) proof {
 			return len(made) > 0
 		})
 		var named any
-		holds(time.Second, func() bool {
+		holds(max(time.Second, s.window), func() bool {
 			def, _ := s.registry.GetDefinition(context.Background(), made[0]["session_id"].(string))
 			if def != nil && def.Owner != nil {
 				named = *def.Owner
@@ -424,13 +424,13 @@ func relayProof(t *testing.T, e *endpoint, given, set document, wanted func(rece
 	t.Helper()
 	return pamProof(t, inPam(given), inPam(set), [2]any{false, true}, func(s *provenServer, dir string) any {
 		login(s, filepath.Join(dir, "n.sock"), notifying)
-		return e.called(aWhile, func(r received) bool { return r.path == "/api/pam-events" && wanted(r) })
+		return e.called(s.window, func(r received) bool { return r.path == "/api/pam-events" && wanted(r) })
 	})
 }
 
 // announced asks whether the server makes itself known at e, as wanted.
 func announced(e *endpoint, wanted func(received) bool) func(*provenServer) any {
-	return func(*provenServer) any { return e.called(aWhile, wanted) }
+	return func(s *provenServer) any { return e.called(s.window, wanted) }
 }
 
 // announcement is a proof of a server that makes itself known.
@@ -464,6 +464,6 @@ func recordedAt(e *endpoint, wanted func(received) bool) func(*provenServer) any
 		if err := s.recordings.StartSession("one", document{}); err != nil {
 			s.Fatal(err)
 		}
-		return e.called(aWhile, wanted)
+		return e.called(s.window, wanted)
 	}
 }
