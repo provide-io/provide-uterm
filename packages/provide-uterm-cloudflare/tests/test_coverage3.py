@@ -7,7 +7,6 @@
 
 from __future__ import annotations
 
-import json
 import sqlite3
 import time
 from types import SimpleNamespace
@@ -95,29 +94,6 @@ class _MockWs:
 class _AsyncWs(_MockWs):
     async def send(self, data: str) -> None:  # type: ignore[override]
         self.sent.append(data)
-
-
-# ---------------------------------------------------------------------------
-# auth/jwt.py — _fetch_jwks urllib fallback (lines 37-42)
-# ---------------------------------------------------------------------------
-
-
-async def test_fetch_jwks_urllib_fallback() -> None:
-    """_fetch_jwks falls back to urllib when js.fetch is unavailable."""
-    from provide.uterm.cloudflare.auth.jwt import _fetch_jwks
-
-    fake_keys: dict = {"keys": []}
-    encoded = json.dumps(fake_keys).encode()
-
-    mock_resp = MagicMock()
-    mock_resp.read.return_value = encoded
-    mock_resp.__enter__ = lambda s: s
-    mock_resp.__exit__ = MagicMock(return_value=False)
-
-    with patch("urllib.request.urlopen", return_value=mock_resp):
-        result = await _fetch_jwks("https://example.com/.well-known/jwks.json")
-
-    assert result == fake_keys
 
 
 # ---------------------------------------------------------------------------

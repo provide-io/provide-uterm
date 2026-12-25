@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import math
@@ -18,6 +19,9 @@ _JWKS_CACHE_TTL_S: float = 60.0
 # key does not outlive this however long the endpoint is down. The server
 # believes a set for as long.
 _JWKS_STALE_MAX_S: float = 300.0
+# How long a fetch may take in all, and how long its answer may be.
+_JWKS_FETCH_TIMEOUT_S: float = 10.0
+_JWKS_MAX_BYTES = 1 << 20
 # How long after a failed fetch no other is attempted, so that a known-bad
 # endpoint is not re-hit on every request.
 _JWKS_NEGATIVE_TTL_S: float = 5.0
@@ -80,34 +84,62 @@ def _parse_jwt_parts(token: str) -> tuple[dict[str, Any], dict[str, Any], bytes,
 
 
 async def _request_jwks(url: str) -> dict[str, Any]:
-    """Perform the JWKS network fetch (no caching).
+    """Fetch the key set at *url*, without a cache.
 
-    In Cloudflare Workers, uses the native ``js.fetch`` (async, non-blocking).
-    Outside CF (tests / local dev), falls back to ``urllib`` as a last resort.
+    Whoever answers signs tokens for anybody, so the answer counts only if it
+    comes from the URL that is configured: no redirect is followed. It has to be
+    a 200, and it is limited in time and length.
     """
+    # The URL is the operator's; this holds urllib to what it is meant for.
+    if not url.startswith(("http://", "https://")):
+        raise ValueError("JWKS URL must be http(s)")
     try:
-        from js import (  # ty:ignore[unresolved-import]
-            fetch as _js_fetch,  # CF Workers native async fetch  # pragma: no cover
-        )
-
-        response = await _js_fetch(url)  # pragma: no cover
-        if not response.ok:  # pragma: no cover
-            raise ConnectionError(f"the JWKS endpoint answered {response.status}")
-        result: dict[str, Any] = (await response.json()).to_py()  # pragma: no cover
-        return result  # pragma: no cover
+        import js  # ty:ignore[unresolved-import]
     except ImportError:
-        import urllib.request
+        # Outside a Worker: tests and local development.
+        answer = await asyncio.wait_for(asyncio.to_thread(_read_with_urllib, url), _JWKS_FETCH_TIMEOUT_S)
+    else:
+        answer = await _read_with_js(js, url)
+    result = json.loads(answer)
+    if not isinstance(result, dict):
+        raise ConnectionError("the JWKS endpoint answered no key set")
+    return result
 
-        # Reject non-http(s) schemes before opening the URL. The JWKS URL
-        # comes from server config and should always be http/https; this
-        # gate makes the assumption explicit and turns a bandit B310 false
-        # positive into a real preflight check.
-        if not (url.startswith(("http://", "https://"))):
-            raise ValueError("JWKS URL must be http(s)") from None
-        _req = urllib.request.Request(url, headers={"User-Agent": "provide-uterm/1.0"})  # noqa: S310
-        with urllib.request.urlopen(_req, timeout=5) as resp:  # noqa: S310  # nosec B310  # scheme validated above
-            data: dict[str, Any] = json.loads(resp.read())
-            return data
+
+async def _read_with_js(js: Any, url: str) -> bytes:
+    # Not redirect="error", which a Worker does not know.
+    signal = js.AbortSignal.timeout(_JWKS_FETCH_TIMEOUT_S * 1000)
+    response = await js.fetch(url, redirect="manual", signal=signal)
+    if response.status != 200:
+        raise ConnectionError(f"the JWKS endpoint answered {response.status}")
+    answer = b""
+    if response.body is None:
+        return answer
+    reader = response.body.getReader()
+    while not (part := await reader.read()).done:
+        answer += bytes(part.value.to_py())
+        if len(answer) > _JWKS_MAX_BYTES:
+            await reader.cancel()
+            raise ConnectionError(f"the JWKS endpoint's answer is longer than {_JWKS_MAX_BYTES} bytes")
+    return answer
+
+
+def _read_with_urllib(url: str) -> bytes:
+    import urllib.request  # here, for a Worker has no use for it
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *_args: Any, **_kwargs: Any) -> None:
+            return None
+
+    request = urllib.request.Request(url, headers={"User-Agent": "provide-uterm/1.0"})  # noqa: S310  # scheme checked by the caller
+    opener = urllib.request.build_opener(NoRedirect)
+    with opener.open(request, timeout=_JWKS_FETCH_TIMEOUT_S) as response:
+        if response.status != 200:
+            raise ConnectionError(f"the JWKS endpoint answered {response.status}")
+        answer: bytes = response.read(_JWKS_MAX_BYTES + 1)
+    if len(answer) > _JWKS_MAX_BYTES:
+        raise ConnectionError(f"the JWKS endpoint's answer is longer than {_JWKS_MAX_BYTES} bytes")
+    return answer
 
 
 async def _fetch_jwks(url: str) -> dict[str, Any]:
