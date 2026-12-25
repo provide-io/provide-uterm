@@ -44,14 +44,15 @@ SCANNED_SUFFIXES: Final[tuple[str, ...]] = (
 )
 SCANNED_NAMES: Final[tuple[str, ...]] = (".dev.vars", ".env", "Dockerfile", "Makefile")
 
-# The refusals themselves, which quote the setting.
-REFUSALS: Final[frozenset[str]] = frozenset(
+# The refusals themselves and this check, which quote the setting.
+QUOTING: Final[frozenset[str]] = frozenset(
     {
         "packages/provide-uterm-csharp/src/Provide.Uterm/ServerAuth/StartupAuth.cs",
         "packages/provide-uterm-go/serverauth/startup.go",
         "packages/provide-uterm-rust/src/serverauth/validate.rs",
         "packages/provide-uterm-server/src/provide/uterm/server/app/auth.py",
         "packages/provide-uterm-ts/src/server/config-guards.ts",
+        "scripts/check_removed_auth_modes.py",
     }
 )
 
@@ -78,7 +79,7 @@ PATTERNS: Final[tuple[re.Pattern[str], ...]] = (
 
 
 def _is_scanned(relative: Path) -> bool:
-    if relative.as_posix() in REFUSALS:
+    if relative.as_posix() in QUOTING:
         return False
     if _TEST_DIRECTORIES.intersection(relative.parts) or _TEST_FILE.search(relative.name):
         return False
