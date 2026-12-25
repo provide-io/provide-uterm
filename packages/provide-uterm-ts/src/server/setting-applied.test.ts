@@ -213,6 +213,12 @@ const PROBES: Readonly<Record<string, () => Probe>> = {
     ask: asking({ roles: ["admin"] }, "/api/sessions"),
     answers: [200, 401],
   }),
+  "auth.jwt_algorithms": () => ({
+    given: JWT,
+    set: { auth: { jwt_algorithms: ["HS512"] } },
+    ask: asking({ roles: ["admin"] }, "/api/sessions"),
+    answers: [200, 401],
+  }),
   "auth.clock_skew_seconds": () => ({
     given: JWT,
     set: { auth: { clock_skew_seconds: 0 } },

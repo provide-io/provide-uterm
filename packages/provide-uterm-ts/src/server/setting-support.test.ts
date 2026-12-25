@@ -227,8 +227,10 @@ describe("a document that asks for nothing new", () => {
     expect(warningsOf(document)).toEqual([]);
   });
 
-  it("starts from the example configuration the repository ships", async () => {
-    const document = loadServerDocument(join(REPOSITORY, "scripts", "uterm-server.example.toml"));
+  it("starts from the example configurations the repository ships", async () => {
+    const load = (name: string) => loadServerDocument(join(REPOSITORY, "scripts", `uterm-server.${name}toml`));
+    expect(warningsOf(load("jwt.example."))).toEqual([]);
+    const document = load("example.");
     expect(warningsOf(document)).toEqual([]);
     // What a session writes beside the schema's own keys is its connector's.
     const { registry } = bootstrapServer({ document });
@@ -236,8 +238,7 @@ describe("a document that asks for nothing new", () => {
   });
 
   it.each([
-    ["uterm-server.jwt.example.toml", ["auth.jwt_algorithms"]],
-    ["uterm-server.cf-access.example.toml", ["auth.cf_access_team_domain", "auth.jwt_algorithms"]],
+    ["uterm-server.cf-access.example.toml", ["auth.cf_access_team_domain"]],
     ["uterm-server.vnc-lab.example.toml", ["auth.mode"]],
   ])("is told what it cannot have from %s", (file, names) => {
     const document = loadServerDocument(join(REPOSITORY, "scripts", file));

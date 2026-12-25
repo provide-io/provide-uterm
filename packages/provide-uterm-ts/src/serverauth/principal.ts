@@ -17,11 +17,12 @@
  * free, whether a guessed token was well-formed.
  */
 
-import { pyStrip } from "../pycompat/index.ts";
+import { PY_SPACE_CLASS, pyStr, pyStrip } from "../pycompat/index.ts";
 import { canonicalTenantId } from "./api-keys.ts";
 import { decodeJwt, type JwtClaims, JwtError } from "./jwt.ts";
 import { HMAC_ALGORITHMS, isPublicKeyText } from "./public-key.ts";
 import { filterKnownRoles, KNOWN_ROLES } from "./roles.ts";
+import type { PublishedKey } from "./signature-key.ts";
 
 const KNOWN_ROLE_SET = new Set(KNOWN_ROLES);
 
@@ -99,8 +100,9 @@ export const REQUIRED_JWT_CLAIMS: readonly string[] = ["sub", "exp"];
 /** The subject a request that authenticated nobody is filed under. */
 export const ANONYMOUS_SUBJECT = "anonymous";
 
-/** What the reference splits a textual roles claim on. */
-const ROLE_SEPARATORS = /[,\s]+/;
+/** What the reference splits a textual scopes claim on, and with commas a textual roles claim. */
+const SPACES = new RegExp(`${PY_SPACE_CLASS}+`);
+const ROLE_SEPARATORS = new RegExp(`(?:,|${PY_SPACE_CLASS})+`);
 
 /**
  * The bearer token an `Authorization` header carries, if it carries one.
@@ -141,49 +143,26 @@ export function anonymousPrincipal(): ServerPrincipal {
   };
 }
 
-/** The roles a claim set is allowed to hold, after the allow-list. */
+/**
+ * The roles a claim set is allowed to hold, after the allow-list.
+ *
+ * A claim that is neither a text nor a list says nothing about roles. That is no
+ * error, and one without a role this server knows is no different, as every token
+ * of Cloudflare Access is: `jwt_default_role` stands in, or else the role that
+ * may do least.
+ */
 export function rolesFromClaims(claims: JwtClaims, settings: AuthSettings): ReadonlySet<string> {
   const raw = claims[settings.jwt_roles_claim];
-  let pieces: string[];
-  if (typeof raw === "string") {
-    pieces = raw
-      .split(ROLE_SEPARATORS)
-      .map((part) => part.trim().toLowerCase())
-      .filter((part) => part !== "");
-  } else if (Array.isArray(raw)) {
-    pieces = raw.map((part) => String(part).trim().toLowerCase()).filter((part) => part !== "");
-  } else {
-    // Anything else is not a roles claim. Not an error: an issuer that put a
-    // number there has said nothing about roles, and the allow-list stands in
-    // with the least privileged one.
-    pieces = [];
-  }
-  // Prefer claim roles when any known role is present. When the claim is
-  // empty or only unknown values (typical Cloudflare Access JWTs have no
-  // roles claim), apply jwt_default_role if configured, else
-  // filterKnownRoles falls back to viewer. Matches Go's rolesFromClaims /
-  // C#'s RolesFromClaimList / Python's _roles_from_claims.
-  const known = new Set(pieces.filter((role) => KNOWN_ROLE_SET.has(role)));
-  if (known.size > 0) {
-    return known;
-  }
-  const defaultRole = (settings.jwt_default_role ?? "").trim();
-  if (defaultRole !== "") {
-    return filterKnownRoles([defaultRole]);
-  }
-  return filterKnownRoles(pieces);
+  const pieces = typeof raw === "string" ? raw.split(ROLE_SEPARATORS) : Array.isArray(raw) ? raw : [];
+  const known = pieces.map((piece) => pyStrip(pyStr(piece)).toLowerCase()).filter((role) => KNOWN_ROLE_SET.has(role));
+  return known.length > 0 ? new Set(known) : filterKnownRoles([settings.jwt_default_role ?? ""]);
 }
 
 /** The scopes a claim set holds. Unlike roles, these are not filtered. */
 export function scopesFromClaims(claims: JwtClaims, settings: AuthSettings): ReadonlySet<string> {
   const raw = claims[settings.jwt_scopes_claim];
-  if (typeof raw === "string") {
-    return new Set(raw.split(/\s+/).filter((part) => part !== ""));
-  }
-  if (Array.isArray(raw)) {
-    return new Set(raw.map((part) => String(part).trim()).filter((part) => part !== ""));
-  }
-  return new Set();
+  const pieces = typeof raw === "string" ? raw.split(SPACES) : Array.isArray(raw) ? raw : [];
+  return new Set(pieces.map((piece) => pyStrip(pyStr(piece))).filter((scope) => scope !== ""));
 }
 
 /** The claim an issuer confines an admin to one session with. */
@@ -214,6 +193,7 @@ function adminSessionScope(claims: JwtClaims): string | null {
 /**
  * Verify a token and turn it into a principal.
  *
+ * @param key What to verify it with: the configured key, unless it is one out of a key set.
  * @throws {JwtError} When the token does not verify, when it carries no
  *   usable subject, or when this deployment configured no key to check it
  *   with — the last being a refusal rather than an unverified accept.
@@ -222,17 +202,18 @@ export function principalFromJwtToken(
   token: string,
   settings: AuthSettings,
   now?: (() => number) | undefined,
+  key: string | PublishedKey | null = settings.jwt_public_key_pem,
 ): ServerPrincipal {
-  const key = settings.jwt_public_key_pem;
-  if (key === null || pyStrip(key) === "") {
+  if (key === null || (typeof key === "string" && pyStrip(key) === "")) {
     throw new JwtError("ValueError", "jwt_public_key_pem or jwt_jwks_url must be configured in jwt mode");
   }
   const claims = decodeJwt(token, {
     key,
     // A public key's text signs nothing: whoever has read it could sign with it.
-    algorithms: isPublicKeyText(key)
-      ? settings.jwt_algorithms.filter((name) => !HMAC_ALGORITHMS.has(name))
-      : settings.jwt_algorithms,
+    algorithms:
+      typeof key === "string" && isPublicKeyText(key)
+        ? settings.jwt_algorithms.filter((name) => !HMAC_ALGORITHMS.has(name))
+        : settings.jwt_algorithms,
     // Neither can be absent: the reference types both as plain strings, so a
     // deployment cannot switch either check off by leaving one unset.
     issuer: settings.jwt_issuer,
@@ -244,14 +225,13 @@ export function principalFromJwtToken(
     now,
   });
 
-  // Present and not null: `sub` is one of the required claims, checked before
-  // any claim is read.
-  const subject = String(claims.sub).trim();
+  // Present, and a text: both were checked.
+  const subject = pyStrip(claims.sub as string);
   if (subject === "") {
     throw new JwtError("ValueError", "sub claim is required");
   }
   const claimed = claims[settings.jwt_tenant_claim];
-  const rawTenant = claimed === undefined || claimed === null ? "" : String(claimed).trim();
+  const rawTenant = claimed === undefined || claimed === null ? "" : pyStrip(pyStr(claimed));
   const tenant = canonicalTenantId(rawTenant);
   if (rawTenant !== "" && tenant === undefined) {
     throw new JwtError("ValueError", "invalid tenant_id claim");
