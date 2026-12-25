@@ -316,7 +316,7 @@ func (m *WebhookRegistry) deliver(e *webhookEntry, event map[string]any) {
 		// asked for.
 		m.metric("webhook_delivery_blocked_tunnel_total", 1)
 		m.logger.Warn("webhook_delivery_blocked",
-			"webhook_id", e.id, "url", e.url, "session_id", e.sessionID,
+			"webhook_id", e.id, "url", egress.DisplayURL(e.url), "session_id", e.sessionID,
 			"reason", "loopback_destination_with_live_tunnel_share")
 		return
 	}
@@ -337,12 +337,12 @@ func (m *WebhookRegistry) recordGuardBlock(e *webhookEntry, cause error) {
 	m.mu.Unlock()
 	m.metric("webhook_delivery_blocked_total", 1)
 	m.logger.Warn("webhook_delivery_blocked",
-		"webhook_id", e.id, "url", e.url, "reason", "unsafe_destination",
+		"webhook_id", e.id, "url", egress.DisplayURL(e.url), "reason", "unsafe_destination",
 		"count", count, "error", cause)
 	if count >= webhookMaxBlockedDeliveries {
 		m.metric("webhook_auto_unregistered_total", 1)
 		m.logger.Error("webhook_auto_unregistered",
-			"webhook_id", e.id, "url", e.url, "reason", "ssrf_guard_threshold", "count", count)
+			"webhook_id", e.id, "url", egress.DisplayURL(e.url), "reason", "ssrf_guard_threshold", "count", count)
 		// Unregister never waits for the delivery loop, so calling it from
 		// inside that loop is safe (the Python version has to schedule a task
 		// to avoid awaiting itself).
@@ -370,7 +370,7 @@ func (m *WebhookRegistry) post(e *webhookEntry, route egress.Route, event map[st
 	body, err := json.Marshal(payload)
 	if err != nil {
 		// Only reachable if an event carries a value encoding/json refuses.
-		m.logger.Warn("webhook_delivery_error", "webhook_id", e.id, "url", e.url, "error", err)
+		m.logger.Warn("webhook_delivery_error", "webhook_id", e.id, "url", egress.DisplayURL(e.url), "error", err)
 		return
 	}
 	header := http.Header{"Content-Type": []string{"application/json"}}
@@ -389,7 +389,7 @@ func (m *WebhookRegistry) post(e *webhookEntry, route egress.Route, event map[st
 		time.Sleep(m.retryDelays[attempt])
 	}
 	m.metric("webhook_delivery_giving_up_total", 1)
-	m.logger.Error("webhook_delivery_giving_up", "webhook_id", e.id, "url", e.url)
+	m.logger.Error("webhook_delivery_giving_up", "webhook_id", e.id, "url", egress.DisplayURL(e.url))
 }
 
 // attempt performs one POST to one of the checked addresses and reports whether
@@ -399,14 +399,14 @@ func (m *WebhookRegistry) attempt(e *webhookEntry, route egress.Route, body []by
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, e.url, bytes.NewReader(body))
 	if err != nil {
 		m.logger.Warn("webhook_delivery_error",
-			"webhook_id", e.id, "url", e.url, "error", err, "attempt", attempt+1)
+			"webhook_id", e.id, "url", egress.DisplayURL(e.url), "error", egress.ErrorText(err), "attempt", attempt+1)
 		return false
 	}
 	req.Header = header.Clone()
 	resp, err := m.client.Do(egress.Via(req, route))
 	if err != nil {
 		m.logger.Warn("webhook_delivery_error",
-			"webhook_id", e.id, "url", e.url, "error", err, "attempt", attempt+1)
+			"webhook_id", e.id, "url", egress.DisplayURL(e.url), "error", egress.ErrorText(err), "attempt", attempt+1)
 		return false
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -415,7 +415,7 @@ func (m *WebhookRegistry) attempt(e *webhookEntry, route egress.Route, body []by
 	}
 	m.metric("webhook_delivery_failed_total", 1)
 	m.logger.Warn("webhook_delivery_failed",
-		"webhook_id", e.id, "url", e.url, "status", resp.StatusCode, "attempt", attempt+1)
+		"webhook_id", e.id, "url", egress.DisplayURL(e.url), "status", resp.StatusCode, "attempt", attempt+1)
 	return false
 }
 
@@ -498,7 +498,7 @@ func webhookView(e *webhookEntry) map[string]any {
 	return map[string]any{
 		"webhook_id":  e.id,
 		"session_id":  e.sessionID,
-		"url":         e.url,
+		"url":         egress.DisplayURL(e.url),
 		"event_types": eventTypes,
 		"pattern":     pattern,
 	}

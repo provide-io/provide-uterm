@@ -19,6 +19,8 @@ import (
 	"time"
 
 	ptel "github.com/provide-io/provide-telemetry/go"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
 // DefaultTimeout is the per-request timeout used when none is configured, in
@@ -232,14 +234,16 @@ func (c *HijackClient) buildURL(path string, params url.Values) (string, error) 
 }
 
 // transportError logs and wraps a transport-level failure, matching the
-// Python client's (False, {"error": str(exc)}) fallback.
+// Python client's (False, {"error": str(exc)}) fallback. No error repeats the URL, which may
+// hold a password.
 func (c *HijackClient) transportError(logger *slog.Logger, method, path string, err error) *APIError {
-	logger.Warn("HijackClient request failed", "method", method, "path", path, "error", err.Error())
+	said := egress.ErrorText(err)
+	logger.Warn("HijackClient request failed", "method", method, "path", path, "error", said)
 	return &APIError{
 		StatusCode: 0,
 		Transport:  true,
-		Message:    err.Error(),
-		Body:       map[string]any{"error": err.Error()},
+		Message:    said,
+		Body:       map[string]any{"error": said},
 	}
 }
 

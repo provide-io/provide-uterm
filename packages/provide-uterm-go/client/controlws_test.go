@@ -7,6 +7,7 @@ package client
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -442,5 +443,18 @@ func TestSendFrameEncodeError(t *testing.T) {
 	err := c.SendFrame(ctx(), map[string]any{"type": "x", "bad": make(chan int)})
 	if err == nil {
 		t.Fatal("expected encode error")
+	}
+}
+
+// The error of a call that gets nowhere repeats no credential of the URL.
+func TestAFailedCallRepeatsNoCredentials(t *testing.T) {
+	for _, address := range []string{"user:hunter2@127.0.0.1:1", "127.0.0.1:hunter2"} {
+		if _, err := Dial(ctx(), "ws://"+address+"/ws?token=hunter2", nil); err == nil || strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("Dial %s: %v", address, err)
+		}
+		_, err := NewHijackClient("http://" + address).Health(ctx())
+		if err == nil || strings.Contains(fmt.Sprint(err), "hunter2") {
+			t.Errorf("Release %s: %v", address, err)
+		}
 	}
 }

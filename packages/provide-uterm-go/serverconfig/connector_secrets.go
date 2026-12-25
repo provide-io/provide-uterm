@@ -10,7 +10,7 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
 const secretMask = "***"
@@ -28,7 +28,7 @@ func MaskedConnectorConfig(config map[string]any) map[string]any {
 			value = secretMask
 		case key == "url":
 			if raw, ok := value.(string); ok {
-				value = transports.DisplayURL(raw)
+				value = egress.DisplayURL(raw)
 			} else {
 				value = secretMask
 			}

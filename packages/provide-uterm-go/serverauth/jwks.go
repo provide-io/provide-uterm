@@ -19,6 +19,8 @@ import (
 	"time"
 
 	jwt "github.com/golang-jwt/jwt/v5"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 )
 
 // jwksCache is the process-wide JWKS document cache keyed by URL, mirroring
@@ -82,11 +84,11 @@ func resolveJWKSKey(url string, token *jwt.Token) (any, error) {
 func fetchJWKS(url string) (map[string]any, error) {
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
-		return nil, err
+		return nil, errors.New(egress.ErrorText(err)) // the set's URL may hold a password
 	}
 	resp, err := jwksHTTPClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, errors.New(egress.ErrorText(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {

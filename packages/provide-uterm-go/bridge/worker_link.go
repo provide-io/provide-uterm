@@ -18,6 +18,7 @@ import (
 	ptel "github.com/provide-io/provide-telemetry/go"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
@@ -357,7 +358,7 @@ func (b *TermBridge) setRunning(v bool) {
 // run is the reconnect loop. Port of _run.
 func (b *TermBridge) run(ctx context.Context) {
 	wsURL := toWSURL(b.managerURL, "/ws/worker/"+b.workerID+"/term")
-	b.logger.Info("term_bridge_connecting", "worker_id", b.workerID, "url", wsURL)
+	b.logger.Info("term_bridge_connecting", "worker_id", b.workerID, "url", egress.DisplayURL(wsURL))
 
 	attempt := 0
 	for b.isRunning() {
@@ -396,7 +397,7 @@ func (b *TermBridge) dialAndServe(ctx context.Context, wsURL string, attempt *in
 			status = resp.StatusCode
 		}
 		permanentURL = isMalformedWSURL(wsURL)
-		b.logger.Warn("term_bridge_disconnected", "worker_id", b.workerID, "error", err.Error(), "attempt", *attempt)
+		b.logger.Warn("term_bridge_disconnected", "worker_id", b.workerID, "error", egress.ErrorText(err), "attempt", *attempt)
 		// A dial abandoned because the bridge is stopping is not a failure.
 		if ctx.Err() != nil {
 			err = nil

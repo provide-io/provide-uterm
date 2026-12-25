@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/pty"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnelclient"
 )
@@ -281,20 +282,20 @@ func (p *PamIntegration) createRelayTunnel(ctx context.Context, sessionID, displ
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
-		p.logger.Warn("create_relay_tunnel_failed", "url", url, "error", err)
+		p.logger.Warn("create_relay_tunnel_failed", "url", egress.DisplayURL(url), "error", egress.ErrorText(err))
 		return "", "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+*p.cfg.RelayToken)
 	resp, err := p.client.Do(req)
 	if err != nil {
-		p.logger.Warn("create_relay_tunnel_failed", "url", url, "error", err)
+		p.logger.Warn("create_relay_tunnel_failed", "url", egress.DisplayURL(url), "error", egress.ErrorText(err))
 		return "", "", err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= http.StatusBadRequest {
 		err := fmt.Errorf("relay tunnel provisioning returned status %d", resp.StatusCode)
-		p.logger.Warn("create_relay_tunnel_failed", "url", url, "error", err)
+		p.logger.Warn("create_relay_tunnel_failed", "url", egress.DisplayURL(url), "error", egress.ErrorText(err))
 		return "", "", err
 	}
 	var parsed struct {
@@ -302,7 +303,7 @@ func (p *PamIntegration) createRelayTunnel(ctx context.Context, sessionID, displ
 		WSEndpoint  string `json:"ws_endpoint"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
-		p.logger.Warn("create_relay_tunnel_failed", "url", url, "error", err)
+		p.logger.Warn("create_relay_tunnel_failed", "url", egress.DisplayURL(url), "error", egress.ErrorText(err))
 		return "", "", err
 	}
 	return parsed.WorkerToken, parsed.WSEndpoint, nil
@@ -327,7 +328,7 @@ func (p *PamIntegration) provisionTunnel(ctx context.Context, ev pty.PamEvent, s
 		bridge.newTunnel = p.newTunnel
 	}
 	if err := bridge.Start(ctx); err != nil {
-		p.logger.Warn("pam_tunnel_start_failed", "session_id", sessionID, "error", err)
+		p.logger.Warn("pam_tunnel_start_failed", "session_id", sessionID, "error", egress.ErrorText(err))
 		bridge.Stop()
 		return
 	}

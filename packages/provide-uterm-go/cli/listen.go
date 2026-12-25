@@ -19,6 +19,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/auth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/colors"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/gateway"
 )
 
@@ -144,7 +145,7 @@ func buildListenServers(opts listenOptions, mode colors.ColorMode) ([]listenServ
 		servers = append(servers, listenServer{
 			ln:     ln,
 			serve:  gw.Serve,
-			banner: fmt.Sprintf("uterm listen  telnet://%s:%d  →  %s", opts.Bind, opts.TelnetPort, opts.WSURL),
+			banner: fmt.Sprintf("uterm listen  telnet://%s:%d  →  %s", opts.Bind, opts.TelnetPort, egress.DisplayURL(opts.WSURL)),
 		})
 	}
 	if opts.SSHPort != 0 {
@@ -189,7 +190,7 @@ func buildSSHServer(opts listenOptions, mode colors.ColorMode) (listenServer, er
 	return listenServer{
 		ln:     ln,
 		serve:  gw.Serve,
-		banner: fmt.Sprintf("uterm listen  ssh://%s:%d     →  %s%s", opts.Bind, opts.SSHPort, opts.WSURL, suffix),
+		banner: fmt.Sprintf("uterm listen  ssh://%s:%d     →  %s%s", opts.Bind, opts.SSHPort, egress.DisplayURL(opts.WSURL), suffix),
 	}, nil
 }
 

@@ -7,9 +7,11 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"strings"
 	"testing"
 
@@ -36,28 +38,69 @@ func egressRegistry(serverBlocks bool, sessions ...serverconfig.SessionDefinitio
 	return NewSessionRegistry(cfg)
 }
 
+// privateBlock is a row of security_connectors_golden.json: whether a connector
+// is kept off internal hosts, by the server's setting and the session's own.
+type privateBlock struct {
+	Kind      string `json:"connector_type"`
+	Server    bool
+	Session   *bool
+	Effective bool
+}
+
+func (row privateBlock) String() string {
+	session := "unset"
+	if row.Session != nil {
+		session = fmt.Sprint(*row.Session)
+	}
+	return fmt.Sprintf("%s, server %t, session %s", row.Kind, row.Server, session)
+}
+
+// config is the row's connector_config, dialling host:port.
+func (row privateBlock) config(host string, port int) map[string]any {
+	config := outboundConfigs(host, port)[row.Kind]
+	if row.Session != nil {
+		config[blockKey] = *row.Session
+	}
+	return config
+}
+
+func privateBlocks(t *testing.T) []privateBlock {
+	t.Helper()
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/security_connectors_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		Rows []privateBlock `json:"session_private_block"`
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil || len(corpus.Rows) == 0 {
+		t.Fatal(len(corpus.Rows), err)
+	}
+	return corpus.Rows
+}
+
 // Internal hosts are off limits when the server says so or the session does: a
 // session can only make it stricter.
 func TestASessionCanOnlyBlockMoreTargets(t *testing.T) {
-	for _, row := range []struct {
-		server  bool
-		session any
-		blocked bool
-	}{
-		{false, nil, false}, {false, false, false}, {false, true, true}, {false, 1.0, true},
-		{true, nil, true}, {true, false, true}, {true, true, true},
-	} {
-		for kind, config := range outboundConfigs("10.0.0.5", 23) {
-			if row.session != nil {
-				config[blockKey] = row.session
-			}
-			_, err := egressRegistry(row.server).CreateSession(context.Background(), map[string]any{
-				"session_id": "s", "connector_type": kind, "connector_config": config,
-			})
-			var refused *server.EgressBlockedError
-			if errors.As(err, &refused) != row.blocked || (err == nil) == row.blocked {
-				t.Errorf("%s, server %t, session %v: %v", kind, row.server, row.session, err)
-			}
+	create := func(serverBlocks bool, kind string, config map[string]any) (blocked bool) {
+		_, err := egressRegistry(serverBlocks).CreateSession(context.Background(), map[string]any{
+			"session_id": "s", "connector_type": kind, "connector_config": config,
+		})
+		var refused *server.EgressBlockedError
+		if blocked = errors.As(err, &refused); err != nil && !blocked {
+			t.Errorf("%s: %v", kind, err)
+		}
+		return blocked
+	}
+	for _, row := range privateBlocks(t) {
+		if got := create(row.Server, row.Kind, row.config("10.0.0.5", 23)); got != row.Effective {
+			t.Errorf("%s: blocked %t", row, got)
+		}
+	}
+	for kind, config := range outboundConfigs("10.0.0.5", 23) {
+		config[blockKey] = 1.0 // true to the reference too
+		if !create(false, kind, config) {
+			t.Errorf("%s: 1 blocks nothing", kind)
 		}
 	}
 }
@@ -65,36 +108,31 @@ func TestASessionCanOnlyBlockMoreTargets(t *testing.T) {
 // The address that is dialled is judged too: a session of the configuration
 // file is never created through the API, and a name may answer otherwise later.
 func TestTheAddressThatIsDialledIsJudged(t *testing.T) {
-	for _, row := range []struct {
-		server, session, blocked bool
-	}{{false, false, false}, {false, true, true}, {true, false, true}} {
-		for _, kind := range []string{"telnet", "ssh", "websocket"} {
-			listener, err := net.Listen("tcp", "127.0.0.1:0")
-			if err != nil {
-				t.Fatal(err)
+	for _, row := range privateBlocks(t) {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		reached := make(chan bool, 1)
+		go func() {
+			conn, err := listener.Accept()
+			if err == nil {
+				_ = conn.Close()
 			}
-			reached := make(chan bool, 1)
-			go func() {
-				conn, err := listener.Accept()
-				if err == nil {
-					_ = conn.Close()
-				}
-				reached <- err == nil
-			}()
-			config := outboundConfigs("localhost", listener.Addr().(*net.TCPAddr).Port)[kind]
-			config[blockKey] = row.session
-			r := egressRegistry(row.server, serverconfig.SessionDefinition{
-				SessionID: "s", ConnectorType: kind, ConnectorConfig: config, InputMode: "open",
-			})
-			status, _ := r.StartSession(context.Background(), "s")
-			r.Shutdown(context.Background())
-			_ = listener.Close()
-			if got := <-reached; got == row.blocked {
-				t.Errorf("%s, server %t, session %t: reached the target: %t", kind, row.server, row.session, got)
-			}
-			if row.blocked && (status == nil || status.LastError == nil || !strings.Contains(*status.LastError, "blocked internal address")) {
-				t.Errorf("%s, server %t, session %t: status %+v", kind, row.server, row.session, status)
-			}
+			reached <- err == nil
+		}()
+		r := egressRegistry(row.Server, serverconfig.SessionDefinition{
+			SessionID: "s", ConnectorType: row.Kind, InputMode: "open",
+			ConnectorConfig: row.config("localhost", listener.Addr().(*net.TCPAddr).Port),
+		})
+		status, _ := r.StartSession(context.Background(), "s")
+		r.Shutdown(context.Background())
+		_ = listener.Close()
+		if got := <-reached; got == row.Effective {
+			t.Errorf("%s: reached the target: %t", row, got)
+		}
+		if row.Effective && (status == nil || status.LastError == nil || !strings.Contains(*status.LastError, "blocked internal address")) {
+			t.Errorf("%s: status %+v", row, status)
 		}
 	}
 }

@@ -140,29 +140,30 @@ func (g *Guard) Addresses(ctx context.Context, host string, cached bool, unresol
 // route returned (see [Guard.Client]) and not look the name up again. Port of
 // assert_webhook_target_allowed.
 func (g *Guard) WebhookRoute(ctx context.Context, rawURL string) (Route, error) {
+	shown := DisplayURL(rawURL)
 	parsed, err := url.Parse(rawURL)
 	if err != nil {
 		// Not cleared: whatever sends the request might still find a host in it.
-		return Route{}, blocked("webhook target %q is not a valid URL", rawURL)
+		return Route{}, blocked("webhook target %q is not a valid URL", shown)
 	}
 	host := strings.ToLower(strings.Trim(strings.TrimSpace(parsed.Hostname()), "[]"))
 	if host == "" {
-		return Route{}, blocked("webhook target %q has no host", rawURL)
+		return Route{}, blocked("webhook target %q has no host", shown)
 	}
 	if g.Proxy != nil {
 		return g.RouteViaProxy(host, func(ip net.IP) bool { return !IsMetadata(ip) })
 	}
-	addresses, err := g.Addresses(ctx, host, true, fmt.Sprintf("webhook target %q could not be resolved", rawURL))
+	addresses, err := g.Addresses(ctx, host, true, fmt.Sprintf("webhook target %q could not be resolved", shown))
 	if err != nil {
 		return Route{}, err
 	}
 	for _, address := range addresses {
 		ip := ParseIP(address)
 		if ip == nil {
-			return Route{}, blocked("webhook target %q resolves to an unreadable address", rawURL)
+			return Route{}, blocked("webhook target %q resolves to an unreadable address", shown)
 		}
 		if IsMetadata(ip) {
-			return Route{}, blocked("webhook target %q resolves to a blocked metadata address", rawURL)
+			return Route{}, blocked("webhook target %q resolves to a blocked metadata address", shown)
 		}
 	}
 	return Route{Addresses: addresses}, nil
