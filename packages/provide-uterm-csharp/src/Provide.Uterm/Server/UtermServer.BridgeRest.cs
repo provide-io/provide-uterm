@@ -144,6 +144,7 @@ public sealed partial class UtermServer
         string Keys, string? ExpectPromptId, string? ExpectRegex, int TimeoutMs, int PollIntervalMs)
     {
         private const int MaxPromptIdLength = 200;
+        private const int MaxKeysLength = 10_000;
 
         /// <summary>The request, or the refusal of a body that is none.</summary>
         internal static (HijackSendRequest? Request, IResult? Refusal) Read(Dictionary<string, JsonElement>? body)
@@ -152,6 +153,11 @@ public sealed partial class UtermServer
             if (!body.TryGetValue("keys", out var keys) || keys.ValueKind != JsonValueKind.String)
             {
                 return (null, DetailError(422, "keys must be a string"));
+            }
+
+            if (keys.GetString()!.EnumerateRunes().Count() > MaxKeysLength)
+            {
+                return (null, DetailError(422, $"keys should have at most {MaxKeysLength} characters"));
             }
 
             var (promptId, badPrompt) = OptionalText(body, "expect_prompt_id", MaxPromptIdLength);
