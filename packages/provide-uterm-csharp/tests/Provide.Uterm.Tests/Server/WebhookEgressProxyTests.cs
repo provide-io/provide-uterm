@@ -27,7 +27,11 @@ public sealed class WebhookEgressProxyTests
 {
     private const string Credentials = "ops:hunter2"; // pragma: allowlist secret
 
-    /// <summary>The first line and the Host header of a request, or "" if the peer hung up.</summary>
+    /// <summary>The head of a request, line by line.</summary>
+    /// <exception cref="IOException">
+    /// The peer hung up without a word, as one does that refuses the certificate: TLS 1.3
+    /// has the server done with the handshake before the client has looked at it.
+    /// </exception>
     private static async Task<List<string>> ReadHeadAsync(Stream stream)
     {
         var head = new StringBuilder();
@@ -37,7 +41,7 @@ public sealed class WebhookEgressProxyTests
             head.Append((char)one[0]);
         }
 
-        return [.. head.ToString().Split("\r\n")];
+        return head.Length > 0 ? [.. head.ToString().Split("\r\n")] : throw new IOException("nothing was asked");
     }
 
     /// <summary>A peer that keeps what it is sent and answers 503.</summary>
