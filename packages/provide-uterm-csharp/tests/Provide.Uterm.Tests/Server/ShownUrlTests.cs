@@ -28,7 +28,7 @@ public sealed class ShownUrlTests
     {
         var rows = JsonDocument.Parse(File.ReadAllText(TestData.PathTo("security_requests_golden.json")))
             .RootElement.GetProperty("shown_urls").EnumerateArray().ToList();
-        Assert.Equal(12, rows.Count);
+        Assert.Equal(21, rows.Count);
         Assert.Equal(
             rows.Select(row => (row.GetProperty("url").GetString(), row.GetProperty("shown").GetString())),
             rows.Select(row => (row.GetProperty("url").GetString(), (string?)ConnectorSecrets.DisplayUrl(row.GetProperty("url").GetString()!))));
@@ -149,7 +149,7 @@ public sealed class ShownUrlTests
     {
         var rows = JsonDocument.Parse(await File.ReadAllTextAsync(TestData.PathTo("ws_transport_golden.json")))
             .RootElement.GetProperty("shown_urls").EnumerateArray().ToList();
-        Assert.Equal(10, rows.Count);
+        Assert.Equal(15, rows.Count);
 
         // Nothing is asked of a name server, nor of a port that somebody may serve.
         static string Here(JsonElement row, string key) => row.GetProperty(key).GetString()!
