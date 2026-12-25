@@ -14,6 +14,7 @@ use super::input_reservation::{InputClaim, ReservedWorker};
 use super::reservation::OPERATION_TIMEOUT;
 use super::socket::BrowserConn;
 use super::termhub::TermHub;
+use crate::redaction::redact_credentials;
 
 /// How a decision turned out.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,10 +54,7 @@ fn rejection_banner(command: &str, reason: Option<&str>) -> String {
     let reason = reason
         .filter(|r| !r.is_empty())
         .map_or_else(String::new, |r| format!(" \x1b[33mReason: {r}\x1b[0m"));
-    format!(
-        "\r\x1b[31m[REJECTED] Command '{}' blocked by Admin.\x1b[0m{reason}\r",
-        command.trim()
-    )
+    format!("\r\x1b[31m[REJECTED] Command '{command}' blocked by Admin.\x1b[0m{reason}\r")
 }
 
 impl TermHub {
@@ -124,7 +122,8 @@ impl TermHub {
             };
             ApprovalResolution { status, detail }
         } else {
-            let banner = rejection_banner(&request.command, reason);
+            let command = redact_credentials(request.command.trim());
+            let banner = rejection_banner(&command, reason);
             let msg = object(json!({"type": "term", "data": banner}));
             if let Err(error) = self.broadcast(&request.worker_id, &msg).await {
                 Self::log().warn(&format!("approval_banner_failed error={error}"));
@@ -185,8 +184,8 @@ impl TermHub {
             Some(ws) => self.replay_held(request, ws, generation, &reserved).await,
             None => None,
         };
-        for notice in reserved.finish() {
-            self.announce_pending(worker_id, &notice).await;
+        for held in reserved.finish() {
+            self.announce_hold(&held).await;
         }
         (true, detail)
     }
@@ -220,28 +219,6 @@ impl TermHub {
             }
         }
         detail
-    }
-
-    async fn announce_outcome(
-        &self,
-        request: &ApprovalRequest,
-        status: ApprovalStatus,
-        detail: Option<&str>,
-    ) {
-        let outcome = status.as_str();
-        let msg = object(json!({
-            "type": "approval_resolved",
-            "outcome": outcome,
-            "request_id": request.id,
-            "detail": detail,
-        }));
-        // Not terminal content, so no policy is asked and nothing can fail.
-        let _ = self.broadcast(&request.worker_id, &msg).await;
-        self.append_event(
-            &request.worker_id,
-            "approval_resolved",
-            object(json!({"request_id": request.id, "outcome": outcome, "detail": detail})),
-        );
     }
 
     /// Expires overdue approval requests, releases their browsers and tells

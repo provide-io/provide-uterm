@@ -38,9 +38,6 @@ pub const RECORD_KEYS: [&str; 10] = [
     HASH_KEY,
 ];
 
-/// Longest line read from a log. The reference has no bound.
-pub const MAX_AUDIT_LINE_BYTES: usize = 16 * 1024 * 1024;
-
 /// How deep a line may nest, the record itself being 1.
 pub const MAX_RECORD_DEPTH: usize = 64;
 
@@ -314,6 +311,23 @@ fn nests_deeper(value: &Value, levels: usize) -> bool {
     }
 }
 
+/// Whether a number is one that JSON knows: `1e999` is infinite to who reads it.
+fn is_finite(number: &serde_json::Number) -> bool {
+    let text = number.to_string();
+    // An integer may have any size.
+    !text.contains(['.', 'e', 'E']) || text.parse::<f64>().is_ok_and(f64::is_finite)
+}
+
+/// Whether `value` has a number that is not finite.
+fn has_infinity(value: &Value) -> bool {
+    match value {
+        Value::Number(number) => !is_finite(number),
+        Value::Array(items) => items.iter().any(has_infinity),
+        Value::Object(fields) => fields.values().any(has_infinity),
+        _ => false,
+    }
+}
+
 /// Why a line of a log holds no record. The text is the start of the reason.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 enum BadLine {
@@ -341,12 +355,13 @@ fn read_line(line: &str) -> Result<Value, BadLine> {
     }
     value
         .ok()
-        .filter(|value| !nests_deeper(value, MAX_RECORD_DEPTH))
+        .filter(|value| !nests_deeper(value, MAX_RECORD_DEPTH) && !has_infinity(value))
         .ok_or(BadLine::NotJson)
 }
 
 /// Parses one line of a log; `None` if it is not JSON, names a field twice,
-/// holds a lone surrogate or nests deeper than [`MAX_RECORD_DEPTH`].
+/// holds a lone surrogate or a number that is not finite, or nests deeper than
+/// [`MAX_RECORD_DEPTH`].
 #[must_use]
 pub fn parse_record(line: &str) -> Option<Value> {
     read_line(line).ok()
@@ -355,11 +370,6 @@ pub fn parse_record(line: &str) -> Option<Value> {
 /// Lines ending in `\n`, `\r\n` or `\r`, as Python's text mode splits them.
 struct Lines<R> {
     reader: R,
-}
-
-enum Line {
-    Text(Vec<u8>),
-    TooLong,
 }
 
 impl<R: BufRead> Lines<R> {
@@ -380,20 +390,16 @@ impl<R: BufRead> Lines<R> {
         self.reader.fill_buf()
     }
 
-    fn next(&mut self) -> io::Result<Option<Line>> {
+    fn next(&mut self) -> io::Result<Option<Vec<u8>>> {
         let mut line = Vec::new();
         loop {
             let available = self.available()?;
             if available.is_empty() {
-                return Ok((!line.is_empty()).then_some(Line::Text(line)));
+                return Ok((!line.is_empty()).then_some(line));
             }
             let end = available.iter().position(|b| matches!(b, b'\n' | b'\r'));
             let taken = available.get(..end.unwrap_or(available.len()));
-            let taken = taken.unwrap_or_default();
-            if taken.len() > MAX_AUDIT_LINE_BYTES.saturating_sub(line.len()) {
-                return Ok(Some(Line::TooLong));
-            }
-            line.extend_from_slice(taken);
+            line.extend_from_slice(taken.unwrap_or_default());
             let Some(end) = end else {
                 let read = available.len();
                 self.reader.consume(read);
@@ -404,7 +410,7 @@ impl<R: BufRead> Lines<R> {
             if carriage && self.available()?.first() == Some(&b'\n') {
                 self.reader.consume(1);
             }
-            return Ok(Some(Line::Text(line)));
+            return Ok(Some(line));
         }
     }
 }
@@ -465,14 +471,10 @@ pub(super) fn verify_lines(
     let mut number: i128 = 0;
     while let Some(line) = lines.next()? {
         number = number.saturating_add(1);
-        let text = match &line {
-            Line::Text(bytes) => std::str::from_utf8(bytes).ok(),
-            Line::TooLong => None,
-        };
-        let record = match text.map(strip) {
-            Some("") => continue,
-            Some(text) => read_line(text),
-            None => Err(BadLine::NotJson),
+        let record = match std::str::from_utf8(&line).map(strip) {
+            Ok("") => continue,
+            Ok(text) => read_line(text),
+            Err(_) => Err(BadLine::NotJson),
         };
         match record {
             Ok(record) => verifier.push(&record),

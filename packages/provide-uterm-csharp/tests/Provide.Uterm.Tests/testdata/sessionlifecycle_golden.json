@@ -15,6 +15,9 @@
           "accepted": true
         },
         {
+          "kind": "tell_worker_flow"
+        },
+        {
           "kind": "broadcast_worker_frame",
           "frame": {
             "type": "worker_connected",

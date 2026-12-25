@@ -59,8 +59,6 @@ export interface SessionLifecycleOptions {
   /** `security.block_private_connector_targets`. */
   blockPrivateConnectorTargets?: boolean | undefined;
   resolve?: Resolver | undefined;
-  /** Told as a session goes, in the same step: no other can have its id yet. */
-  onRemoved?: ((sessionId: string) => void) | undefined;
   /** Wall seconds. */
   now?: (() => number) | undefined;
   logger?: Logger | undefined;
@@ -70,6 +68,8 @@ export interface SessionLifecycleOptions {
 }
 
 export class SessionLifecycle {
+  /** Told as a session goes, in the same step: no other can have its id yet. */
+  readonly onRemoved: ((sessionId: string) => void)[] = [];
   readonly #options: SessionLifecycleOptions;
   readonly #registry: SessionRegistry;
   readonly #hub: SessionHub;
@@ -241,7 +241,9 @@ export class SessionLifecycle {
     clearTimeout(this.#lingering.get(sessionId));
     this.#lingering.delete(sessionId);
     this.#registry.remove(sessionId);
-    this.#options.onRemoved?.(sessionId);
+    for (const told of this.onRemoved) {
+      told(sessionId);
+    }
     const release = this.#hold(sessionId);
     try {
       const timeoutMs = this.#options.removalStopTimeoutMs ?? REMOVAL_STOP_TIMEOUT_MS;

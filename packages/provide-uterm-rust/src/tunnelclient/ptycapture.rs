@@ -11,15 +11,23 @@
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::fd::AsFd as _;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
+use std::os::unix::fs::OpenOptionsExt as _;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError, Weak};
+use std::time::Duration;
 
 use portable_pty::{native_pty_system, Child, CommandBuilder, MasterPty, PtySize};
+use rustix::fs::OFlags;
+use rustix::process::{waitid, Pid, WaitId, WaitIdOptions};
 use rustix::termios::{self, OptionalActions, Termios};
+
+use crate::pty::FarEnd;
 
 /// Size used when a terminal will not say.
 pub const DEFAULT_TERM_SIZE: (u16, u16) = (80, 24);
 /// Most arguments a spawned command takes.
 const MAX_ARGS: usize = 4096;
+/// Between two looks at whether a killed child is gone.
+const KILLED_POLL: Duration = Duration::from_millis(10);
 
 /// Errors from PTY capture.
 #[derive(Debug, thiserror::Error)]
@@ -88,6 +96,8 @@ impl Write for PtyWriter {
 struct Process {
     master: Box<dyn MasterPty + Send>,
     child: Box<dyn Child + Send + Sync>,
+    /// There until the child is gone and its output read.
+    far_end: Weak<FarEnd>,
 }
 
 /// A child process running in a new PTY.
@@ -104,6 +114,31 @@ fn size(cols: u16, rows: u16) -> PtySize {
         pixel_width: 0,
         pixel_height: 0,
     }
+}
+
+/// The child's end of the terminal, which `portable-pty` does not hand out.
+fn far_end(master: &dyn MasterPty) -> io::Result<FarEnd> {
+    let name = master.tty_name().ok_or(io::ErrorKind::NotFound)?;
+    let no_controlling_terminal = OFlags::NOCTTY.bits().try_into().map_err(io::Error::other)?;
+    let terminal = File::options()
+        .read(true)
+        .write(true)
+        .custom_flags(no_controlling_terminal)
+        .open(name)?;
+    FarEnd::of(terminal)
+}
+
+/// Lets go of the child's end once the child is gone. Meant for a thread.
+///
+/// The child is left to be reaped by [`SpawnedPty::close`].
+fn let_go_after(child: Option<u32>, far_end: &FarEnd) {
+    let child = child.and_then(|pid| i32::try_from(pid).ok());
+    if let Some(child) = child.and_then(Pid::from_raw) {
+        let ended = WaitIdOptions::EXITED | WaitIdOptions::NOWAIT;
+        // An error means that it has been reaped.
+        let _ = rustix::io::retry_on_intr(|| waitid(WaitId::Pid(child), ended));
+    }
+    far_end.wait_until_read();
 }
 
 impl SpawnedPty {
@@ -140,14 +175,21 @@ impl SpawnedPty {
             .openpty(size(cols, rows))
             .map_err(|e| spawn_error(&e))?;
         let writer = pair.master.take_writer().map_err(|e| spawn_error(&e))?;
+        let far_end = Arc::new(far_end(&*pair.master)?);
+        let kept = Arc::downgrade(&far_end);
         let child = pair
             .slave
             .spawn_command(builder)
             .map_err(|e| spawn_error(&e))?;
+        let pid = child.process_id();
+        std::thread::Builder::new()
+            .name("uterm-pty".to_owned())
+            .spawn(move || let_go_after(pid, &far_end))?;
         Ok(Self {
             process: Mutex::new(Some(Process {
                 master: pair.master,
                 child,
+                far_end: kept,
             })),
             writer: Arc::new(Mutex::new(Some(writer))),
             program,
@@ -213,9 +255,14 @@ impl PtySource for SpawnedPty {
             return Ok(());
         };
         if !matches!(process.child.try_wait(), Ok(Some(_))) {
-            // A child that exited meanwhile cannot be signalled; wait reaps it.
+            // A child that exited meanwhile cannot be signalled; the loop reaps it.
             let _ = process.child.kill();
-            process.child.wait()?;
+            while process.child.try_wait()?.is_none() {
+                if let Some(far_end) = process.far_end.upgrade() {
+                    far_end.discard_unread();
+                }
+                std::thread::sleep(KILLED_POLL);
+            }
         }
         // Only now, with the child gone, may the writer type its end-of-file.
         // A write still blocked on a grandchild keeps the handle instead.

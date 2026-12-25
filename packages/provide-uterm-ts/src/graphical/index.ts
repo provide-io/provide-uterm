@@ -5,4 +5,5 @@
 
 /** Graphical targets: what a remote console is, and who may reach it. */
 
+export * from "./seed.ts";
 export * from "./targets.ts";

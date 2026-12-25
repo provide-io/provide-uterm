@@ -12,8 +12,8 @@ use axum::body::Body;
 use axum::http::Request;
 use provide_uterm::manager::{
     create_manager_app, derive_agent_token, extract_request_token, extract_self_report_agent_id,
-    parse_agent_index, trim_to_latest_epoch, AgentManager, AuthPolicy, Environment, ManagerConfig,
-    ManagerOptions, RequestToken, TimeseriesManager,
+    parse_agent_index, setup_auth, trim_to_latest_epoch, AgentManager, AuthPolicy, Environment,
+    ManagerConfig, ManagerOptions, RequestToken, TimeseriesManager, ALLOW_UNAUTH_ENV_VAR,
 };
 use serde_json::{json, Map, Value};
 use tempfile::TempDir;
@@ -186,6 +186,57 @@ async fn requests_through_the_app() {
             let body = axum::body::to_bytes(response.into_body(), 1024).await;
             assert_eq!(body.unwrap(), r#"{"error":"Unauthorized"}"#);
         }
+    }
+}
+
+/// Every route of the reference, called with nothing to say who calls. Its
+/// sockets are not among this port's.
+#[tokio::test]
+async fn a_stranger_is_answered_as_by_the_reference() {
+    let golden = golden("routeaccess");
+    let rows = cases(&golden, "manager");
+    assert_eq!(rows.len(), 38);
+    let dir = tempfile::tempdir().unwrap();
+    let options = ManagerOptions {
+        environment: environment(&[(OPERATOR_VAR, "operator-token")]),
+        ..ManagerOptions::default()
+    };
+    let app = create_manager_app(config_in(&dir), options).unwrap();
+    for row in rows.iter().filter(|row| row["method"] != "WS") {
+        let request = Request::builder()
+            .method(text(row, "method"))
+            .uri(text(row, "path").replace("{agent_id}", "s1"))
+            .body(Body::empty());
+        let response = app.router.clone().oneshot(request.unwrap()).await.unwrap();
+        assert_eq!(json!(response.status().as_u16()), row["status"], "{row}");
+    }
+}
+
+/// Without a token the manager listens where nobody else can reach it, or not
+/// at all.
+#[test]
+fn starts() {
+    let golden = golden("manager_auth");
+    let rows = cases(&golden, "starts");
+    assert_eq!(rows.len(), 20);
+    for row in rows {
+        let config = ManagerConfig {
+            host: text(row, "host").to_owned(),
+            ..ManagerConfig::default()
+        };
+        let vars: Vec<_> = [
+            (OPERATOR_VAR, row["token"].as_str()),
+            (ALLOW_UNAUTH_ENV_VAR, row["allow_unauthenticated"].as_str()),
+        ]
+        .into_iter()
+        .filter_map(|(name, value)| Some((name, value?)))
+        .collect();
+        let start = match setup_auth(&config, &environment(&vars)) {
+            Ok(Some(_)) => "authenticated",
+            Ok(None) => "open",
+            Err(_) => "refused",
+        };
+        assert_eq!(start, row["start"], "{row}");
     }
 }
 

@@ -94,6 +94,16 @@ export class NodeSocket implements SocketConnection {
     this.#ws.send(payload, () => undefined);
   }
 
+  sendBytes(payload: Uint8Array): Promise<void> {
+    return new Promise((resolve, reject) => {
+      if (this.#ws.readyState !== WebSocket.OPEN) {
+        reject(new Error("connection closed"));
+        return;
+      }
+      this.#ws.send(payload, (error) => (error ? reject(error) : resolve()));
+    });
+  }
+
   close(code: number, reason = ""): void {
     // Nothing the peer says from now on is of interest.
     this.#over = true;

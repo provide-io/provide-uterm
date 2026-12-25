@@ -172,9 +172,8 @@ def build_server_cmd(config_path: Path) -> list[str]:
     if backend == "python":
         return [sys.executable, "-m", "provide.uterm.server.cli", "--config", str(config_path)]
     command = [*port_command(backend), "server", "--config", str(config_path)]
-    # C#'s takes it from the environment, as its image has it. TypeScript's
-    # serves no pages of its own; those of the suites come from the runner.
-    return command if backend in RUNNERS else [*command, "--frontend-dir", str(FRONTEND_DIR)]
+    # C#'s takes it from the environment, as its image has it.
+    return command if backend == "csharp" else [*command, "--frontend-dir", str(FRONTEND_DIR)]
 
 
 def build_proxy_cmd(telnet_port: int, port: int) -> list[str]:

@@ -77,10 +77,11 @@ function redactedData(type: string, data: Record<string, unknown>): Record<strin
   }
 }
 
-/** Told of each event of one worker as it is stored, and once that the worker was taken away. */
+/** Told of each event of one worker as it is stored. */
 export interface EventWatcher {
   onEvent(event: StoredEvent): void;
-  onClosed(): void;
+  /** Told once that the worker was taken away. Whoever leaves this out stays for the next one. */
+  onClosed?: (() => void) | undefined;
 }
 
 /** The event rings of a hub's workers. */
@@ -154,11 +155,11 @@ export class EventLog {
 
   /** Have `watcher` told of a worker's events from now on. Call what is returned to stop. */
   watch(workerId: string, watcher: EventWatcher): () => void {
-    const watchers = this.#watchers.get(workerId) ?? new Set();
-    this.#watchers.set(workerId, watchers.add(watcher));
+    this.#watchers.set(workerId, (this.#watchers.get(workerId) ?? new Set()).add(watcher));
     return () => {
-      watchers.delete(watcher);
-      if (watchers.size === 0 && this.#watchers.get(workerId) === watchers) {
+      const watchers = this.#watchers.get(workerId);
+      watchers?.delete(watcher);
+      if (watchers?.size === 0) {
         this.#watchers.delete(workerId);
       }
     };
@@ -169,12 +170,16 @@ export class EventLog {
     return this.#watchers.get(workerId)?.size ?? 0;
   }
 
-  /** A worker was taken away: whoever watches it is told, and waits no longer. */
+  /** A worker was taken away: whoever watches no other is told, and waits no longer. */
   closeWorker(workerId: string): void {
-    const watchers = this.#watchers.get(workerId);
+    const watchers = [...(this.#watchers.get(workerId) ?? [])];
+    const staying = watchers.filter(({ onClosed }) => onClosed === undefined);
     this.#watchers.delete(workerId);
-    for (const watcher of watchers ?? []) {
-      watcher.onClosed();
+    if (staying.length > 0) {
+      this.#watchers.set(workerId, new Set(staying));
+    }
+    for (const watcher of watchers) {
+      watcher.onClosed?.();
     }
   }
 

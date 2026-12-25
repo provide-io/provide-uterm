@@ -16,7 +16,7 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-_KV_PREFIX = "session:"
+SESSION_KEY_PREFIX = "session:"
 KV_REFRESH_S = 60  # alarm reschedule interval for KV heartbeat (exported)
 
 
@@ -45,6 +45,17 @@ async def kv_text(kv: Any, key: str) -> str | None:
     """
     raw = await kv.get(key)
     return str(raw) if raw else None
+
+
+async def kv_keys(kv: Any, prefix: str) -> list[str]:
+    """Every key that starts with *prefix*. The registry hands out a thousand at a time."""
+    keys: list[str] = []
+    page = await kv.list(prefix=prefix)
+    while True:
+        keys += [str(key.name) for key in page.keys]
+        if getattr(page, "list_complete", True):
+            return keys
+        page = await kv.list(prefix=prefix, cursor=page.cursor)
 
 
 async def update_kv_session(
@@ -80,7 +91,7 @@ async def update_kv_session(
     kv = getattr(env, "SESSION_REGISTRY", None)
     if kv is None:
         return True
-    key = f"{_KV_PREFIX}{worker_id}"
+    key = f"{SESSION_KEY_PREFIX}{worker_id}"
     existing = await _read_entry(kv, key)
     if existing is None or is_outdated(existing, credentials_at):
         return False
@@ -162,7 +173,7 @@ async def get_kv_session(env: Any, worker_id: str) -> dict[str, Any] | None:
     kv = getattr(env, "SESSION_REGISTRY", None)
     if kv is None:
         return None
-    key = f"{_KV_PREFIX}{worker_id}"
+    key = f"{SESSION_KEY_PREFIX}{worker_id}"
     try:
         raw = await kv_text(kv, key)
         return json.loads(raw) if raw is not None else None
@@ -199,7 +210,7 @@ async def delete_kv_session(env: Any, worker_id: str) -> None:
     kv = getattr(env, "SESSION_REGISTRY", None)
     if kv is None:
         return
-    key = f"{_KV_PREFIX}{worker_id}"
+    key = f"{SESSION_KEY_PREFIX}{worker_id}"
     try:
         await kv.delete(key)
     except Exception as exc:
@@ -243,17 +254,13 @@ async def list_kv_sessions(env: Any) -> list[dict[str, Any]]:
     if kv is None:
         return []
     try:
-        result = await kv.list(prefix=_KV_PREFIX)
-        keys: list[dict[str, Any]] = result.keys if hasattr(result, "keys") else result.get("keys", [])
+        keys = await kv_keys(kv, SESSION_KEY_PREFIX)
     except Exception as exc:
         logger.warning("kv list failed: %s", exc)
         return []
 
     sessions: list[dict[str, Any]] = []
-    for key_info in keys:
-        key_name = key_info.get("name") if isinstance(key_info, dict) else getattr(key_info, "name", None)
-        if not key_name:
-            continue
+    for key_name in keys:
         try:
             raw = await kv_text(kv, key_name)
             if raw is not None:

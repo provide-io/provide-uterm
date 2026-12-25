@@ -12,7 +12,7 @@
  */
 
 import type { HttpMethod } from "../api-routes/index.ts";
-import type { ServerFeature } from "./feature.ts";
+import type { AppServices, FeatureRoute, ServerFeature } from "./feature.ts";
 import { FEATURES } from "./features.ts";
 import { decoded, matchesShape } from "./route-binding.ts";
 
@@ -25,29 +25,32 @@ export interface ServerRoute {
   public?: true;
 }
 
-/** The probes, and what each feature adds. */
-export const SERVER_ROUTES: readonly ServerRoute[] = [
-  { method: "GET", template: "/api/health", public: true },
-  { method: "GET", template: "/healthz", public: true },
-  { method: "GET", template: "/readyz", public: true },
-  ...FEATURES.flatMap(routesOf),
-];
-
-/** What a feature adds to the table. */
-function routesOf({ routes = [], sockets = [] }: ServerFeature): ServerRoute[] {
-  return [
-    ...routes.map(({ method, template }) => ({ method, template })),
-    ...sockets.map(({ template }) => ({ method: "WS" as const, template })),
-  ];
+/** What the features answer in `app`, those whose paths its configuration decides among them. */
+export function featureRoutes(app: AppServices): FeatureRoute[] {
+  return FEATURES.flatMap((feature) => [...(feature.routes ?? []), ...(feature.mounted?.(app) ?? [])]);
 }
 
-/** The routes whose path has this one's shape, whatever their method. */
-export function routesAt(path: string): ServerRoute[] {
-  return SERVER_ROUTES.filter((route) => matchesShape(path, route.template));
+/** The paths that are upgraded. */
+export const SOCKET_ROUTES: readonly ServerRoute[] = FEATURES.flatMap(({ sockets = [] }: ServerFeature) =>
+  sockets.map(({ template }) => ({ method: "WS" as const, template })),
+);
+
+/** The last part of a template that stands for all that follows. */
+const REST = /\/\{\*(\w+)\}$/;
+
+/** Whether `path` has the shape of `template`, whatever the grammar of its parts. */
+export function isAt(path: string, template: string): boolean {
+  const mount = template.replace(REST, "/");
+  return mount === template ? matchesShape(path, template) : path.startsWith(mount);
 }
 
 /** The parts of `path` that `template` names, decoded. */
 export function pathParams(path: string, template: string): Record<string, string> {
+  const [end, rest] = REST.exec(template) ?? [];
+  if (end !== undefined && rest !== undefined) {
+    // As it was sent: whether an encoded slash is one is for the handler to say.
+    return { [rest]: path.slice(template.length - end.length + 1) };
+  }
   const segments = path.split("/");
   return Object.fromEntries(
     template

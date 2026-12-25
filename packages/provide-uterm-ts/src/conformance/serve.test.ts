@@ -42,13 +42,12 @@ describe("announcing", () => {
     expect(await finished).toBe(0);
   });
 
-  it("claims no capability it cannot serve", async () => {
-    // A scenario that requires one it claims runs against it, and would fail
-    // for the wrong reason.
+  it("serves the fan-out it claims, and lets nobody who is not there into a group", async () => {
     const { line, stop, finished } = await started();
     const headers = { Authorization: `Bearer ${String(line.token)}`, "Content-Type": "application/json" };
-    const fanout = await fetch(`${line.base_url}/api/fanout/groups`, { method: "POST", headers, body: "{}" });
-    expect([fanout.status, SERVER_CAPABILITIES.includes("fanout.rest.strict")]).toEqual([404, false]);
+    const body = JSON.stringify({ worker_ids: ["nobody"] });
+    const answer = await fetch(`${line.base_url}/api/fanout/groups`, { method: "POST", headers, body });
+    expect([answer.status, SERVER_CAPABILITIES.includes("fanout.rest.strict")]).toEqual([400, true]);
     stop();
     await finished;
   });

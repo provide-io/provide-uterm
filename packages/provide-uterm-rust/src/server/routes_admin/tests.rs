@@ -52,6 +52,7 @@ async fn the_sweep_expires_overdue_requests_and_stops_when_told() {
             expires_at,
             group_id: None,
             is_fanout: false,
+            worker_ids: Vec::new(),
             revision: 0,
             origin_browser: None,
             origin_generation: None,

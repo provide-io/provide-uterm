@@ -553,24 +553,33 @@ impl Inner {
             return Ok(self.status(entry));
         };
         self.check_egress(&after).await?;
-        let reconfigured = after.connector_config != before.connector_config;
-        if reconfigured && entry.connector().is_some() {
+        let connector = entry.connector();
+        let connector = connector.filter(|_| changes.contains_key("connector_config"));
+        let mut owes_restart = None;
+        if let Some(connector) = connector {
             // Tried out while the old one is still there: once stored, a
             // configuration no connector takes would fail the next start.
             let settings = definition::connector_settings(&after, self.rules);
-            (self.build)(&after, &settings).map_err(|error| {
-                let error = entry::presentable(&error.to_string());
-                RegistryError::Invalid(format!("connector_config rejected: {error}"))
-            })?;
+            let applied = (self.build)(&after, &settings)
+                .and_then(|_| connector.reconfigure(&settings))
+                .map_err(|error| {
+                    let error = entry::presentable(&error.to_string());
+                    RegistryError::Invalid(format!("connector_config rejected: {error}"))
+                })?;
+            // It was given all of the configuration: nothing earlier is owed.
+            owes_restart = Some(!applied);
         }
         let mode = after.input_mode;
         let recorded = after.recording_enabled;
-        if mode != before.input_mode {
+        // Also when nothing changes, as in `set_mode`.
+        if changes.contains_key("input_mode") {
             self.apply_mode(entry, mode).await;
         }
         entry.with(|state| {
             state.definition = Arc::new(after);
-            state.config_pending_restart |= reconfigured && state.runtime.is_some();
+            if let Some(owed) = owes_restart.filter(|_| state.runtime.is_some()) {
+                state.config_pending_restart = owed;
+            }
         });
         if let Some(recorder) = &entry.recorder {
             recorder.set_enabled(recorded.unwrap_or(self.recording.enabled_by_default));

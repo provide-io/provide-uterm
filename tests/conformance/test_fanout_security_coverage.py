@@ -25,7 +25,7 @@ RUNNER_PATH = REPO_ROOT / "scripts/run_fanout_security_scenarios.py"
 server_impl = os.environ.get("SERVER_IMPL")
 BACKENDS = {server_impl} if server_impl else {"python", "go", "csharp", "rust", "typescript"}
 
-STATUSES = {"execute", "unsupported_fail_closed", "component_execute", "unserved"}
+STATUSES = {"execute", "unsupported_fail_closed", "unserved"}
 REQUIRED_CATEGORIES = {
     "authentication refusal",
     "viewer refusal",
@@ -152,15 +152,12 @@ def test_comparator_rejects_missing_extra_skip_and_mismatched_results() -> None:
     )
 
 
-def test_false_typescript_server_capability_claim_is_rejected() -> None:
+def test_a_backend_that_does_not_advertise_its_server_is_rejected() -> None:
     runner = _runner()
     contract = _contract()
-    contract["backends"]["typescript"]["surface"] = "server"
-    contract["backends"]["typescript"]["advertised"] = True
+    contract["backends"]["typescript"]["advertised"] = False
 
-    errors = runner.validate_contract(contract)
-
-    assert any("typescript" in error and "component surface" in error for error in errors)
+    assert runner.validate_contract(contract) == ["typescript: server capability metadata mismatch"]
 
 
 def test_scenario_ids_are_opaque_and_statuses_derive_from_semantic_inputs() -> None:

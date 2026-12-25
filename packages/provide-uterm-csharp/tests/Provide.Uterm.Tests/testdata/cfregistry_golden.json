@@ -56,28 +56,31 @@
     "worker_token": "wt"
   },
   "kv_refresh_s": 60,
-  "list_shapes": {
-    "keys_as_objects": [
-      {
-        "connected": true,
-        "connector_type": "telnet",
-        "created_at": 1000.0,
-        "display_name": "the old name",
-        "expires_at": 2000.0,
-        "owner": "alice",
-        "revoked": false,
-        "session_id": "w1",
-        "tags": [
-          "a"
-        ],
-        "visibility": "private"
-      }
-    ],
-    "python_rejects_a_dict_listing": "'builtin_function_or_method' object is not iterable"
-  },
   "no_binding": {
     "get": null,
     "list": []
+  },
+  "pages": {
+    "calls": [
+      "list:session:",
+      "list:session:",
+      "list:session:"
+    ],
+    "listed": [
+      "w0",
+      "w1",
+      "w2",
+      "w3",
+      "w4"
+    ],
+    "page_size": 2,
+    "stored": {
+      "session:w0": "{\"session_id\": \"w0\"}",
+      "session:w1": "{\"session_id\": \"w1\"}",
+      "session:w2": "{\"session_id\": \"w2\"}",
+      "session:w3": "{\"session_id\": \"w3\"}",
+      "session:w4": "{\"session_id\": \"w4\"}"
+    }
   },
   "reads": {
     "after_delete": null,

@@ -10,8 +10,11 @@ use std::path::Path;
 
 use serde::de::IgnoredAny;
 
-use super::verify::{verify_lines, ChainVerifier, ExpectedHead, MAX_AUDIT_LINE_BYTES};
+use super::verify::{verify_lines, ChainVerifier, ExpectedHead};
 use crate::pycompat::spelled_out;
+
+/// How much is read at a time, from the end on, to find the last line.
+const READ_BACK_BYTES: u64 = 64 * 1024;
 
 /// Makes the log at `path` one that can be written on, and returns the record
 /// that was cut off, if there was one.
@@ -27,16 +30,14 @@ pub(super) fn mend(path: &Path, checkpoint: Option<ExpectedHead>) -> io::Result<
     let mut file = OpenOptions::new().read(true).write(true).open(path)?;
     let length = file.metadata()?.len();
     let last = last_line(&mut file, length)?;
-    if last.as_ref().is_some_and(Vec::is_empty) {
+    if last.is_empty() {
         return Ok(None);
     }
-    if let Some(last) = last {
-        let end = length.saturating_sub(u64::try_from(last.len()).unwrap_or(length));
-        if is_torn(&mut file, end, &last, checkpoint)? {
-            file.set_len(end)?;
-            file.sync_all()?;
-            return Ok(Some(last));
-        }
+    let end = length.saturating_sub(u64::try_from(last.len()).unwrap_or(length));
+    if is_torn(&mut file, end, &last, checkpoint)? {
+        file.set_len(end)?;
+        file.sync_all()?;
+        return Ok(Some(last));
     }
     file.seek(SeekFrom::End(0))?;
     file.write_all(b"\n")?;
@@ -44,17 +45,27 @@ pub(super) fn mend(path: &Path, checkpoint: Option<ExpectedHead>) -> io::Result<
     Ok(None)
 }
 
-/// What is behind the last line end; `None` if it is longer than any record.
-fn last_line(file: &mut File, length: u64) -> io::Result<Option<Vec<u8>>> {
-    let longest = u64::try_from(MAX_AUDIT_LINE_BYTES).unwrap_or(u64::MAX);
-    let from = length.saturating_sub(longest);
-    file.seek(SeekFrom::Start(from))?;
+/// What is behind the last line end.
+fn last_line(file: &mut File, length: u64) -> io::Result<Vec<u8>> {
     let mut last = Vec::new();
-    file.take(longest).read_to_end(&mut last)?;
-    match last.iter().rposition(|byte| *byte == b'\n') {
-        Some(end) => Ok(Some(last.split_off(end.saturating_add(1)))),
-        None => Ok((from == 0).then_some(last)),
+    let mut from = length;
+    while from > 0 {
+        let end = from;
+        from = end.saturating_sub(READ_BACK_BYTES);
+        file.seek(SeekFrom::Start(from))?;
+        let mut before = Vec::new();
+        file.take(end.saturating_sub(from))
+            .read_to_end(&mut before)?;
+        let line_end = before.iter().rposition(|byte| *byte == b'\n');
+        // Turned round, so that a long line is not moved for each piece of it.
+        let of_last = before.split_off(line_end.map_or(0, |at| at.saturating_add(1)));
+        last.extend(of_last.into_iter().rev());
+        if line_end.is_some() {
+            break;
+        }
     }
+    last.reverse();
+    Ok(last)
 }
 
 /// Whether `last` is a part of the record that would follow the first `end`
@@ -71,11 +82,14 @@ fn is_torn(
     let seq = before.head_seq.unwrap_or(0).saturating_add(1);
     let begin = format!("{{\"seq\":{seq},\"ts\":");
     let begins = last.iter().zip(begin.as_bytes()).all(|(a, b)| a == b);
-    Ok(before.ok && begins && !is_json(last))
+    Ok(before.ok && begins && may_go_on(last))
 }
 
-/// Whether `data` is whole, if not right; a part of an object never is.
-fn is_json(data: &[u8]) -> bool {
-    std::str::from_utf8(data)
-        .is_ok_and(|text| serde_json::from_str::<IgnoredAny>(&spelled_out(text)).is_ok())
+/// Whether `data` may be a part of an object that was written to here: no whole
+/// JSON, and only its last character may be cut.
+fn may_go_on(data: &[u8]) -> bool {
+    match std::str::from_utf8(data) {
+        Ok(text) => serde_json::from_str::<IgnoredAny>(&spelled_out(text)).is_err(),
+        Err(error) => error.error_len().is_none(),
+    }
 }

@@ -23,7 +23,7 @@ use crate::serverconfig::{Secret, SessionDefinition};
 
 pub(super) fn routes(group: RouteGroup) -> RouteGroup {
     group
-        .route(
+        .route_of_every_method(
             "/api/sessions/{session_id}/webhooks",
             get(list).post(register),
         )

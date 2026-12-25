@@ -94,6 +94,7 @@ class SessionRuntime(
         self._queue_bytes = 0
         self.max_buffer_bytes = self.config.limits.max_buffer_bytes
         # Tier-A backpressure controller (ACK-driven; workerd has no bufferedAmount).
+        self._flow_watch: asyncio.Task[None] | None = None
         self._flow = FlowController(
             high_water=self.config.limits.backpressure_high_water_bytes,
             low_water=self.config.limits.backpressure_low_water_bytes,

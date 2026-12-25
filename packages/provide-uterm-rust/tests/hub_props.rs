@@ -237,7 +237,7 @@ proptest! {
                     let added = store.add(ApprovalRequest {
                         id: id.to_string(), worker_id: String::new(), submitter_id: String::new(),
                         command: String::new(), status: ApprovalStatus::Pending, created_at: now,
-                        expires_at: now + ttl, group_id: None, is_fanout: false, revision: 0,
+                        expires_at: now + ttl, group_id: None, is_fanout: false, worker_ids: Vec::new(), revision: 0,
                         origin_browser: None, origin_generation: None,
                     });
                     prop_assert_eq!(added.is_err(), taken);

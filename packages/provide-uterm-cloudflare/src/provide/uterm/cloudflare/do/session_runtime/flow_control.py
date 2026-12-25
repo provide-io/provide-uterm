@@ -13,9 +13,10 @@ inflight across *ACK-capable* browsers exceeds the high-water mark, the controll
 signals the producer to pause (XOFF); when it falls below the low-water mark it
 signals resume (hysteresis avoids flapping).
 
-A browser that has gone silent — no ACK within ``ack_grace_s`` — is excluded from
-the decision, so a stuck or non-ACKing client can never pause the producer
-forever (see the "silent-client trap" in ``docs/ard-cloudflare-backpressure.md``).
+ACKs are an offer: a browser that sends them is spared output while it is behind.
+One that never did, or has gone silent for longer than ``ack_grace_s``, is sent
+everything, as every browser is by the hosted server, and never pauses the producer
+(see the "silent-client trap" in ``docs/ard-cloudflare-backpressure.md``).
 
 This is pure logic with no Cloudflare/Pyodide dependency; ``SessionRuntime`` wires
 it into the broadcast and ACK-ingestion paths (Tier A).
@@ -55,8 +56,14 @@ class FlowController:
 
     def on_ack(self, ws_id: str, acked_bytes: int, now: float) -> None:
         """Record a cumulative-bytes ACK from *ws_id*; monotonic, so a stale or
-        replayed lower value never rewinds the consumed count."""
-        self._acked[ws_id] = max(self._acked.get(ws_id, 0), acked_bytes)
+        replayed lower value never rewinds the consumed count.
+
+        A browser counts from when it connected, and this controller from when the
+        runtime started, which may be a hibernation later. Nobody can have consumed
+        more than was sent, so that much was sent at least.
+        """
+        acked = self._acked[ws_id] = max(self._acked.get(ws_id, 0), acked_bytes)
+        self._sent[ws_id] = max(self._sent.get(ws_id, 0), acked)
         self._last_ack[ws_id] = now
         self._refresh_congestion(ws_id)
 
@@ -86,6 +93,7 @@ class FlowController:
         """Producer pause/resume decision (Tier B): pause only when *every* active
         browser is congested, resume once at least one can keep up again. Per-browser
         hysteresis lives in the sticky congestion state, so this stays stable."""
+        self._let_silent_go(now)
         congested = self.all_active_congested(now)
         if not self._paused and congested:
             self._paused = True
@@ -99,6 +107,13 @@ class FlowController:
     # Tier B — per-viewer fairness
     # ------------------------------------------------------------------
 
+    def _let_silent_go(self, now: float) -> None:
+        """Treat a browser that sends no ACKs any more as one that never did."""
+        for ws_id in [ws_id for ws_id, last in self._last_ack.items() if now - last > self.ack_grace_s]:
+            del self._last_ack[ws_id]
+            if self._congested.pop(ws_id, False):
+                self._recovered.add(ws_id)
+
     def _refresh_congestion(self, ws_id: str) -> None:
         """Update sticky congestion for *ws_id* with high/low-water hysteresis.
 
@@ -106,6 +121,8 @@ class FlowController:
         and stays congested until it drains below the low-water mark, at which point
         it is recorded as recovered (needs a resync snapshot).
         """
+        if ws_id not in self._last_ack:
+            return
         inflight = self._inflight(ws_id)
         if not self._congested.get(ws_id, False):
             if inflight > self.high_water:

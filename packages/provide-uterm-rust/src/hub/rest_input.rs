@@ -162,7 +162,6 @@ impl TermHub {
     ) -> Result<RestInputOutcome, RestInputError> {
         let worker_id = request.worker_id.clone();
         let (request_id, expires_at) = (request.id.clone(), request.expires_at);
-        let notice = Self::pending_notice(&request);
         let parked = self.with_rest_input(&worker_id, hijack_id, |input, generation| {
             if input.parked.is_some() {
                 return Ok(false);
@@ -177,7 +176,9 @@ impl TermHub {
         if !parked.map_err(RestInputError::Hub)? {
             return Ok(RestInputOutcome::Waiting);
         }
-        self.announce_pending(&worker_id, &notice).await;
+        if let Some(filed) = self.approvals().get(&request_id) {
+            self.announce_hold(&filed).await;
+        }
         Ok(RestInputOutcome::Held {
             request_id,
             expires_at,
@@ -205,6 +206,7 @@ impl TermHub {
             expires_at: created_at + f64::from(timeout_s),
             group_id: None,
             is_fanout: false,
+            worker_ids: Vec::new(),
             revision: 0,
             origin_browser: None,
             origin_generation: None,
