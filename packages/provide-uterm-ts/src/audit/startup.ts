@@ -22,6 +22,12 @@ export interface ResumedLog {
   alarm: { reason: string; first_bad_seq: number | undefined } | undefined;
   /** What the next record follows: the last one that is really there. */
   head: AuditHead;
+  /**
+   * How many records follow the remembered head in a log that is in order. More
+   * than none means the last run did not shut down cleanly; say so, because it
+   * is no proof of that: whoever can write the file can append to it too.
+   */
+  ahead: number;
 }
 
 /**
@@ -39,13 +45,18 @@ export function resumeAuditLog(
 ): ResumedLog {
   // A head without records says nothing: a run that audited nothing leaves it
   // behind, along with an empty log or none.
-  const expectedHead = remembered?.[0] === 0 ? undefined : remembered;
-  const result = verifyAuditLog(contents, expectedHead === undefined ? {} : { expectedHead });
+  const checkpoint = remembered?.[0] === 0 ? undefined : remembered;
+  // A record is on disk before its head is kept, so after a crash the log goes
+  // on past the kept head; it has to go through it, though, or records were cut
+  // off or rewritten.
+  const result = verifyAuditLog(contents, checkpoint === undefined ? {} : { checkpoint });
   // No file and no head is a first start, and not a log that went missing.
-  const firstStart = expectedHead === undefined && contents === undefined;
+  const firstStart = checkpoint === undefined && contents === undefined;
+  const lastSeq = result.head_seq ?? 0;
   return {
     alarm:
       result.ok || firstStart ? undefined : { reason: result.reason as string, first_bad_seq: result.first_bad_seq },
-    head: [result.head_seq ?? 0, result.head_hash ?? GENESIS_HASH],
+    head: [lastSeq, result.head_hash ?? GENESIS_HASH],
+    ahead: result.ok && checkpoint !== undefined ? lastSeq - checkpoint[0] : 0,
   };
 }

@@ -146,6 +146,17 @@ function refuse(count: number, seq: number | undefined, reason: VerifyReason): V
   return { ok: false, count, head_seq: undefined, head_hash: undefined, first_bad_seq: seq, reason };
 }
 
+/** What a log is held to besides its own links, which its missing end does not break. */
+export interface HeadOptions {
+  /** The head the log has to end with. */
+  expectedHead?: readonly [number, string];
+  /**
+   * A head the log had once: some record must be it, and more may follow, as
+   * after a crash that came before the next one was kept.
+   */
+  checkpoint?: readonly [number, string];
+}
+
 /**
  * Verify that a run of records forms an unbroken chain.
  *
@@ -155,13 +166,15 @@ function refuse(count: number, seq: number | undefined, reason: VerifyReason): V
  */
 export function verifyRecords(
   records: Iterable<AuditRecord>,
-  options: { genesis?: string; expectedHead?: readonly [number, string] } = {},
+  options: HeadOptions & { genesis?: string } = {},
 ): VerifyResult {
   let previous = options.genesis ?? GENESIS_HASH;
   let expectedSeq: number | undefined;
   let count = 0;
   let lastSeq: number | undefined;
   let lastHash: string | undefined;
+  const isLast = ([wantSeq, wantHash]: readonly [number, string]) => lastSeq === wantSeq && lastHash === wantHash;
+  let checkpointMissing = options.checkpoint !== undefined;
 
   for (const record of records) {
     count += 1;
@@ -205,22 +218,22 @@ export function verifyRecords(
     lastSeq = seq;
     lastHash = record.record_hash as string;
     expectedSeq += 1;
+    if (options.checkpoint !== undefined && isLast(options.checkpoint)) {
+      checkpointMissing = false;
+    }
   }
 
-  if (options.expectedHead !== undefined) {
-    const [wantSeq, wantHash] = options.expectedHead;
-    if (lastSeq !== wantSeq || lastHash !== wantHash) {
-      // The only tampering the log itself cannot show: a chain with its end
-      // cut off is a perfectly valid chain.
-      return {
-        ok: false,
-        count,
-        head_seq: lastSeq,
-        head_hash: lastHash,
-        first_bad_seq: lastSeq,
-        reason: "head mismatch — log truncated or rolled back",
-      };
-    }
+  if (checkpointMissing || (options.expectedHead !== undefined && !isLast(options.expectedHead))) {
+    // The only tampering the log itself cannot show: a chain with its end
+    // cut off is a perfectly valid chain.
+    return {
+      ok: false,
+      count,
+      head_seq: lastSeq,
+      head_hash: lastHash,
+      first_bad_seq: lastSeq,
+      reason: "head mismatch — log truncated or rolled back",
+    };
   }
 
   return { ok: true, count, head_seq: lastSeq, head_hash: lastHash, first_bad_seq: undefined, reason: undefined };
@@ -305,10 +318,7 @@ export interface VerifyLogResult extends Omit<VerifyResult, "reason"> {
  * @param contents The file as it is on disk. Hand over its bytes: decoding them
  *   first would hide the ones that are not text.
  */
-export function verifyAuditLog(
-  contents: string | Uint8Array | undefined,
-  options: { expectedHead?: readonly [number, string] } = {},
-): VerifyLogResult {
+export function verifyAuditLog(contents: string | Uint8Array | undefined, options: HeadOptions = {}): VerifyLogResult {
   if (contents === undefined) {
     return {
       ok: false,
@@ -355,5 +365,5 @@ export function verifyAuditLog(
     records.push(parsed as AuditRecord);
   }
 
-  return verifyRecords(records, options.expectedHead === undefined ? {} : { expectedHead: options.expectedHead });
+  return verifyRecords(records, options);
 }
