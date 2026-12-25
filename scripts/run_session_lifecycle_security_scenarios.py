@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 BACKENDS = ("python", "go", "csharp", "rust", "typescript", "cloudflare")
-EXECUTABLE_BACKENDS = ("python", "go", "csharp", "rust", "cloudflare")
+EXECUTABLE_BACKENDS = ("python", "go", "csharp", "rust", "typescript", "cloudflare")
 STATUSES = {"served", "unsupported", "unserved"}
 RESULT_FIELDS = {
     "route",
@@ -59,7 +59,7 @@ EXPECTED_SURFACES = {
     "go": {"surface": "server", "advertised": True},
     "csharp": {"surface": "server", "advertised": True},
     "rust": {"surface": "server", "advertised": True},
-    "typescript": {"surface": "component", "advertised": False},
+    "typescript": {"surface": "server", "advertised": True},
     "cloudflare": {"surface": "server", "advertised": True},
 }
 
@@ -95,7 +95,8 @@ def semantic_status(scenario: dict[str, Any], backend: str) -> str:
     input_data = _dict(scenario.get("input"))
     operation = input_data.get("operation")
     if backend == "typescript":
-        return "unserved"
+        # The Node server binds no WebSocket, and every other operation is about one.
+        return "served" if operation == "approval_expiry" else "unserved"
     if backend == "cloudflare":
         if operation == "fragment_message" and input_data.get("transport") == "tunnel":
             return "unserved"
@@ -267,6 +268,10 @@ def _command(root: Path, backend: str) -> tuple[list[str], Path]:
     if backend == "rust":
         return ["cargo", "test", "--locked", "--test", "session_lifecycle_security_scenarios"], (
             root / "packages/provide-uterm-rust"
+        )
+    if backend == "typescript":
+        return ["npx", "vitest", "run", "src/server/session-lifecycle-scenarios.test.ts"], (
+            root / "packages/provide-uterm-ts"
         )
     if backend == "cloudflare":
         return [

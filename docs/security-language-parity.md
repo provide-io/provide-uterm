@@ -125,12 +125,14 @@ is not a synthetic skipped result. Label definitions:
 | Resume current owner and reject replay | served | served | served | served | served | unserved |
 | Reject stale owner after competing acquisition | served | served | served | served | served | unserved |
 | Reject non-owner browser step | served | served | served | served | served | unserved |
+| Refuse an approval whose time is up | served | served | served | served | unserved | served |
 
 The source of truth is `spec/session_lifecycle_security_scenarios.json`, executed
 by `scripts/run_session_lifecycle_security_scenarios.py`. Served cells must emit
 normalized observations from native handlers. The `partial` TypeScript Node
-server advertises none of these surfaces, so every TypeScript cell is
-`unserved`. Cloudflare does not silently simulate per-principal quotas or
+server binds no WebSocket, so every cell about one is `unserved`; its adapter,
+`src/server/session-lifecycle-scenarios.test.ts`, also checks that no route of
+an `unserved` cell answers. Cloudflare does not silently simulate per-principal quotas or
 signed governance.
 
 Rust's adapter is `tests/session_lifecycle_security_scenarios.rs`, against a
