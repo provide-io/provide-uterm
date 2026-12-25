@@ -92,6 +92,12 @@ public sealed partial class TermHub : ILeaseHub
     /// <summary>Live event fanout for SSE/watch long-poll (Python/Go EventBus).</summary>
     public EventBus EventBus { get; }
 
+    /// <summary>
+    /// The same events as they came, neither redacted nor cut, for the server's own
+    /// use: a fan-out compares what its members printed. Never for a reader.
+    /// </summary>
+    internal EventBus OperationBus { get; } = new();
+
     private readonly Action<string, string>? _onLog;
     private readonly Action<string, string, string?, string?, Dictionary<string, object?>?>? _onTelemetry;
 

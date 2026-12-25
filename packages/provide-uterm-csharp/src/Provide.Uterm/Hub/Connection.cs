@@ -390,31 +390,14 @@ public sealed partial class ConnectionManager
         }
     }
 
-    public void UpdateLastSnapshot(string workerId, Dictionary<string, object?> snapshot)
-    {
-        lock (_hub.SharedLock)
-        {
-            var st = _hub.Registry.Get(workerId);
-            if (st is null) return;
-            st.LastSnapshot = new Dictionary<string, object?>(snapshot);
-            st.LastActivityAt = _hub.Clock.Monotonic();
-        }
-    }
-
-    public bool UpdateLastSnapshot(
+    /// <summary>
+    /// Keep a worker's screen as the current one and record it as an event. Returns the
+    /// frame to broadcast, with its <c>event_seq</c>; null when the worker was replaced.
+    /// </summary>
+    public Dictionary<string, object?>? CommitSnapshot(
         string workerId,
         IWorkerWs worker,
-        Dictionary<string, object?> snapshot)
-    {
-        lock (_hub.SharedLock)
-        {
-            var st = _hub.Registry.Get(workerId);
-            if (st is null || !ReferenceEquals(st.WorkerWs, worker)) return false;
-            st.LastSnapshot = new Dictionary<string, object?>(snapshot);
-            st.LastActivityAt = _hub.Clock.Monotonic();
-            return true;
-        }
-    }
+        Dictionary<string, object?> snapshot) => _hub.Router.CommitSnapshot(workerId, worker, snapshot);
 
     /// <summary>Apply a tunnel worker's announced mode only while that transport is current.</summary>
     public bool TrySetWorkerInputMode(string workerId, IWorkerWs worker, string mode)
@@ -437,11 +420,12 @@ public sealed partial class ConnectionManager
         string eventType,
         Dictionary<string, object?> data)
     {
+        var prepared = _hub.Router.Prepare(eventType, data);
         lock (_hub.SharedLock)
         {
             var st = _hub.Registry.Get(workerId);
             if (st is null || !ReferenceEquals(st.WorkerWs, worker)) return false;
-            _hub.Router.AppendEvent(workerId, eventType, data);
+            _hub.Router.Append(workerId, prepared);
             st.LastActivityAt = _hub.Clock.Monotonic();
             return true;
         }

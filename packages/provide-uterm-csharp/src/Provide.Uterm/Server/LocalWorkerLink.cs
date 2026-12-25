@@ -231,10 +231,13 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
         foreach (var frame in frames)
         {
             var type = frame.TryGetValue("type", out var t) ? t?.ToString() ?? "term" : "term";
+            var shown = frame;
             bool accepted;
             if (type == "snapshot")
             {
-                accepted = _hub.Conn.UpdateLastSnapshot(_workerId, this, frame);
+                var committed = _hub.Conn.CommitSnapshot(_workerId, this, frame);
+                accepted = committed is not null;
+                shown = committed ?? frame;
             }
             else if (type == "term")
             {
@@ -246,7 +249,7 @@ public sealed class LocalWorkerLink : IAbortableBrowserWs
             else accepted = _hub.Conn.TryAcceptWorkerFrame(_workerId, this);
 
             if (!accepted) return;
-            await _hub.Conn.BroadcastToBrowsersAsync(_workerId, frame, cancellationToken).ConfigureAwait(false);
+            await _hub.Conn.BroadcastToBrowsersAsync(_workerId, shown, cancellationToken).ConfigureAwait(false);
             await AnnotateOutboundAsync(type, frame).ConfigureAwait(false);
         }
     }

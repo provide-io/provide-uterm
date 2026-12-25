@@ -613,10 +613,13 @@ public sealed partial class UtermServer
         if (chunk is ControlChunk ctrl)
         {
             var mtype = ctrl.Control.TryGetValue("type", out var t) ? t?.ToString() : null;
+            var shown = ctrl.Control;
             bool accepted;
             if (mtype == "snapshot")
             {
-                accepted = _deps.Hub.Conn.UpdateLastSnapshot(workerId, worker, ctrl.Control);
+                var committed = _deps.Hub.Conn.CommitSnapshot(workerId, worker, ctrl.Control);
+                accepted = committed is not null;
+                shown = committed ?? shown;
             }
             else if (mtype == "worker_hello")
             {
@@ -632,7 +635,7 @@ public sealed partial class UtermServer
             else accepted = _deps.Hub.Conn.TryAcceptWorkerFrame(workerId, worker);
 
             if (!accepted) return false;
-            await _deps.Hub.Conn.BroadcastToBrowsersAsync(workerId, ctrl.Control, cancellationToken)
+            await _deps.Hub.Conn.BroadcastToBrowsersAsync(workerId, shown, cancellationToken)
                 .ConfigureAwait(false);
             return true;
         }

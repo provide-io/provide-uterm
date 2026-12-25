@@ -94,7 +94,7 @@ public sealed partial class UtermServer
 
         public IFanoutOutputSubscription SubscribeOutput(string workerId)
         {
-            var (subscription, unsubscribe) = _hub.EventBus.Watch(workerId, ["term", "snapshot"]);
+            var (subscription, unsubscribe) = _hub.OperationBus.Watch(workerId, ["term", "snapshot"]);
             return new HubOutputSubscription(subscription, unsubscribe);
         }
 
