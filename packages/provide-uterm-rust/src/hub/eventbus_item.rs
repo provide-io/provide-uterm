@@ -27,6 +27,30 @@ pub(super) fn screen_text(event: &Event, max_chars: usize) -> String {
     }
 }
 
+/// Python `str(value or "")` of a JSON field: empty for an absent or falsy one.
+pub(in crate::hub) fn py_str(value: Option<&Value>) -> String {
+    match value {
+        None | Some(Value::Null | Value::Bool(false)) => String::new(),
+        Some(Value::Number(n)) if n.as_f64() == Some(0.0) => String::new(),
+        Some(Value::Array(a)) if a.is_empty() => String::new(),
+        Some(Value::Object(o)) if o.is_empty() => String::new(),
+        other => py_text(other),
+    }
+}
+
+/// Python `str(message.get(key, ""))`: empty only for an absent field.
+pub(in crate::hub) fn py_text(value: Option<&Value>) -> String {
+    match value {
+        None => String::new(),
+        Some(Value::String(s)) => s.clone(),
+        Some(other) => {
+            let mut out = String::new();
+            repr(other, 0, usize::MAX, &mut out);
+            out
+        }
+    }
+}
+
 /// Python `repr` of a JSON value, stopping once `out` is long enough.
 fn repr(value: &Value, depth: usize, max: usize, out: &mut String) {
     if out.len() >= max.saturating_mul(4) || depth > MAX_REPR_DEPTH {
