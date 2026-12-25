@@ -10,13 +10,20 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"time"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
+)
+
+// As much of an answer as is shown, and as much as is read for it.
+const (
+	shownChars = 800
+	readBytes  = 4096
 )
 
 // cmdFetch issues an HTTP request and returns a formatted response preview.
 // Port of commands/fetch.py:cmd_fetch (the js.fetch browser branch is dropped;
 // Go always uses the net/http path).
-func cmdFetch(ctx context.Context, client *http.Client, arg string) Result {
+func cmdFetch(ctx context.Context, web http.RoundTripper, arg string) Result {
 	if arg == "" {
 		return textResult(ErrorMsg("usage: fetch [-X METHOD] <url> [body]") + Prompt)
 	}
@@ -50,22 +57,19 @@ func cmdFetch(ctx context.Context, client *http.Client, arg string) Result {
 		return textResult(ErrorMsg("usage: fetch [-X METHOD] <url> [body]") + Prompt)
 	}
 
-	status, data, err := doHTTP(ctx, client, method, url, body, 10*time.Second, 4096, "")
+	got, err := request(ctx, web, method, url, body, readBytes, fetchTimeout)
 	if err != nil {
 		return textResult(ErrorMsg(err.Error()) + Prompt)
 	}
 
-	text := strings.ToValidUTF8(string(data), "�")
-	runes := []rune(text)
-	previewRunes := runes
-	if len(previewRunes) > 800 {
-		previewRunes = previewRunes[:800]
-	}
-	preview := strings.ReplaceAll(string(previewRunes), "\n", "\r\n")
+	status := got.status
+	runes := []rune(screen.DecodeUTF8(got.body))
 	truncated := ""
-	if len(runes) > 800 {
+	if len(runes) > shownChars {
 		truncated = " …"
+		runes = runes[:shownChars]
 	}
+	preview := strings.ReplaceAll(string(runes), "\n", "\r\n")
 	color := Green
 	if status >= 500 {
 		color = Red
