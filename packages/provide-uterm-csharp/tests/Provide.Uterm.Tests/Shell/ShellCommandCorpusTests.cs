@@ -19,9 +19,8 @@ public class ShellCommandCorpusTests
     private const string Corpus = "shellcommands_golden.json";
     private const string Lines = "dispatcher_golden.json";
 
-    /// <summary>The pictures themselves: this port has no decoder of images, but takes one from its host.</summary>
-    private static readonly string[] Decoded =
-        ["a picture", "a picture with a speed", "an animation", "an animation with a speed and a loop"];
+    /// <summary>The one without a picture: this port has no decoder of images, but takes one from its host.</summary>
+    private const string Missing = "a picture that is missing";
 
     /// <summary>A server that answers with the pages of one row and notes what it is asked.</summary>
     private sealed class Pages : IAsyncDisposable
@@ -83,7 +82,7 @@ public class ShellCommandCorpusTests
     [InlineData("fetch", 28)]
     [InlineData("flags", 45)]
     [InlineData("cast", 25)]
-    [InlineData("render", 5)]
+    [InlineData("render", 26)]
     public async Task A_line_answers_as_the_reference_does(string section, int count)
     {
         await using var web = await Pages.StartAsync();
@@ -91,7 +90,7 @@ public class ShellCommandCorpusTests
         foreach (var row in SecurityCorpus.Rows(Corpus, section, count))
         {
             var name = SecurityCorpus.Text(row, "name")!;
-            if (section == "render" && Decoded.Contains(name)) continue;
+            if (section == "render" && name != Missing) continue;
             web.Show(row.GetProperty("pages"));
             var line = SecurityCorpus.Text(row, "line")!.Replace("{base}", web.Base, StringComparison.Ordinal);
 
