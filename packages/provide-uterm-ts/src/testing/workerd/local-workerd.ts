@@ -12,7 +12,7 @@
  */
 
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
@@ -34,6 +34,22 @@ const GONE_TIMEOUT_MS = 20_000;
 const POLL_MS = 25;
 /** Where workerd keeps what an object stores, named for the object's id. */
 const OBJECT_DATABASE = /(^|\/)do\/.*\/[0-9a-f]{64}\.sqlite$/;
+
+/** The files that the deployment serves, in the place of a build that may not be there. */
+const FRONTEND: Record<string, string> = {
+  "vite-manifest.json": JSON.stringify({ "src/main.tsx": { file: "assets/main-1.js", css: ["assets/main-1.css"] } }),
+  "hijack.html": "<script type='module' src='./assets/hijack-1.js'></script>",
+  "assets/hijack-1.js": "hijack();",
+  "assets/main-1.js": "main();",
+  "assets/main-1.css": "main {}",
+};
+
+/** Write those files to a folder. */
+async function writeFrontend(folder: string): Promise<string> {
+  await mkdir(join(folder, "assets"), { recursive: true });
+  await Promise.all(Object.entries(FRONTEND).map(([name, text]) => writeFile(join(folder, name), text)));
+  return folder;
+}
 
 /** What a message of a socket holds, as {@link Peer.next} hands it out. */
 export type Frame = Record<string, unknown>;
@@ -58,12 +74,18 @@ export class Peer {
   readonly #socket: WebSocket;
   readonly #decoder = new ControlFrameDecoder();
   readonly #frames: Frame[] = [];
+  /** What came in bytes, which is what the agent of a tunnel is sent. */
+  readonly bytes: Buffer[] = [];
   /** How the socket was closed, once it was. */
   closed: { code: number; reason: string } | undefined;
 
   constructor(socket: WebSocket) {
     this.#socket = socket;
-    socket.on("message", (data) => {
+    socket.on("message", (data, isBinary) => {
+      if (isBinary) {
+        this.bytes.push(data as Buffer);
+        return;
+      }
       for (const chunk of this.#decoder.feed(String(data))) {
         this.#frames.push(chunk.kind === "control" ? chunk.control : { type: "term", data: chunk.data });
       }
@@ -86,8 +108,14 @@ export class Peer {
     return this.#frames.splice(0);
   }
 
-  say(message: string | Frame): void {
-    this.#socket.send(typeof message === "string" ? message : encodeControlFrame(message));
+  /** The next message in bytes. */
+  async nextBytes(): Promise<Buffer> {
+    return await until("a message in bytes", FRAME_TIMEOUT_MS, () => this.bytes.shift());
+  }
+
+  say(message: string | Uint8Array | Frame): void {
+    const isRaw = typeof message === "string" || message instanceof Uint8Array;
+    this.#socket.send(isRaw ? message : encodeControlFrame(message));
   }
 
   /** Close it, and say how the other end answered that. */
@@ -157,6 +185,7 @@ export class LocalWorkerd {
         "dev",
         ...(script === undefined ? [] : [script]),
         "--local",
+        ...["--assets", await writeFrontend(join(state, "frontend"))],
         ...["--ip", LOOPBACK, "--port", "0", "--inspector-port", "0", "--persist-to", state],
         ...["--show-interactive-dev-session", "false"],
         ...Object.entries(variables).flatMap(([name, value]) => ["--var", `${name}:${value}`]),
@@ -167,8 +196,11 @@ export class LocalWorkerd {
         // chain of programs, and the first does not pass one on.
         detached: true,
         stdio: ["ignore", "pipe", "pipe"],
+        // Not this process's, which may hold what is nobody's business here.
         env: {
-          ...process.env,
+          PATH: process.env.PATH,
+          HOME: state,
+          TMPDIR: tmpdir(),
           CI: "1",
           CLOUDFLARE_CF_FETCH_ENABLED: "false",
           WRANGLER_SEND_METRICS: "false",
@@ -215,6 +247,7 @@ export class LocalWorkerd {
   async ask(path: string, { method = "GET", token, headers = {}, body }: Call = {}): Promise<Response> {
     return await fetch(`${this.#origin}${path}`, {
       method,
+      redirect: "manual",
       headers: {
         ...(body === undefined ? {} : { "Content-Type": "application/json" }),
         ...headers,

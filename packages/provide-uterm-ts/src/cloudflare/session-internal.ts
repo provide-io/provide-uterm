@@ -15,9 +15,9 @@
  * were changed last.
  */
 
-import { verifyToken } from "../serverauth/index.ts";
 import { readText } from "./body.ts";
 import { jsonResponse } from "./http.ts";
+import { guestPage, INVITATIONS, isFor } from "./invitations.ts";
 import { isOutdated, readKvSession } from "./registry.ts";
 import type { Session } from "./session.ts";
 import {
@@ -32,21 +32,11 @@ import { wallNow } from "./workerd.ts";
 /** Where a session's object keeps which invitation of each role was used. */
 const CONSUMED = "_consumed_invite_hashes";
 
-/** What an invitation is for. The one to drive with comes first. */
-const INVITATIONS = [
-  { role: "operator", kind: "control" },
-  { role: "viewer", kind: "share" },
-] as const;
-
 /** What a refusal says, which is nothing: whoever asks may be guessing. */
 const refused = (): Response => jsonResponse({ error: "not_found" }, 404);
 
 /** Whether a time in seconds is there, and over. */
 const isOver = (time: unknown): boolean => typeof time === "number" && wallNow() > time;
-
-/** Whether what somebody shows is what a field has the digest of. */
-const isFor = (shown: unknown, digest: unknown): boolean =>
-  typeof shown === "string" && typeof digest === "string" && shown !== "" && verifyToken(shown, digest);
 
 /** Exchange an invitation for the token it stands for, once. */
 async function redeem(session: Session, { invite }: Record<string, unknown>): Promise<Response> {
@@ -70,7 +60,7 @@ async function redeem(session: Session, { invite }: Record<string, unknown>): Pr
       consumed[role] = digest;
       // Not into the registry: a revocation may be there since it was read.
       state.store.saveTunnelInviteState(state.workerId, { ...kept, [CONSUMED]: consumed });
-      return jsonResponse({ page: role === "operator" ? role : entry.share_page || "session", role, token });
+      return jsonResponse({ page: guestPage(role, entry), role, token });
     }
   }
   return refused();
