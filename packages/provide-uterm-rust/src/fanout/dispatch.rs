@@ -14,8 +14,9 @@ use super::models::{FanOutGroup, FanOutResult, SessionFanOutResult};
 use crate::hub::Event;
 use crate::serverauth::Principal;
 
-/// One dispatch, as every member is told about it.
-struct Dispatch {
+/// One dispatch, as every member is told about it, and whose it is.
+struct Dispatch<'a> {
+    sender: &'a Principal,
     input: Event,
     notice: Event,
 }
@@ -75,6 +76,7 @@ impl FanOutController {
         group.max_response_ms = max_response_ms.unwrap_or(group.max_response_ms);
         let mut result = self.unsent(&group.group_id, command, None);
         let dispatch = Dispatch {
+            sender: principal,
             input: object(json!({"type": "input", "data": command, "ts": result.sent_at})),
             notice: object(json!({
                 "type": "fanout_input",
@@ -112,7 +114,7 @@ impl FanOutController {
     }
 
     /// Tells a member's browsers that the input is not a local hijack.
-    async fn notify(&self, worker_id: &str, dispatch: &Dispatch) {
+    async fn notify(&self, worker_id: &str, dispatch: &Dispatch<'_>) {
         if let Err(error) = self.hub.broadcast(worker_id, &dispatch.notice).await {
             Self::log().warn(&format!("fanout_notice_failed error={error}"));
         }
@@ -124,19 +126,33 @@ impl FanOutController {
         worker_id: &str,
         capture: Capture,
         group: &FanOutGroup,
-        dispatch: &Dispatch,
+        dispatch: &Dispatch<'_>,
     ) -> SessionFanOutResult {
         if !self.hub.send_worker(worker_id, &dispatch.input).await {
             return SessionFanOutResult::failed(worker_id);
         }
         let collected = capture.collect(group.quiesce_ms, group.max_response_ms);
-        answered(worker_id, collected.await)
+        let mut collected = collected.await;
+        // What the members are compared by and an error pattern is matched
+        // with is what the sender reads. Judged by the output itself, they
+        // would tell the sender what its copy hides.
+        let shown = self
+            .hub
+            .output_for(worker_id, collected.output, dispatch.sender);
+        match shown.await {
+            Ok(output) => collected.output = output,
+            Err(error) => {
+                Self::log().error(&format!("fanout_output_withheld error={error}"));
+                return SessionFanOutResult::failed(worker_id);
+            }
+        }
+        answered(worker_id, collected)
     }
 
     async fn all_at_once(
         &self,
         group: &FanOutGroup,
-        dispatch: &Dispatch,
+        dispatch: &Dispatch<'_>,
     ) -> Vec<SessionFanOutResult> {
         // Every member is listened to before any is given input, so none can
         // answer unheard. One that cannot be listened to is not sent to.
@@ -159,7 +175,7 @@ impl FanOutController {
     async fn one_by_one(
         &self,
         group: &FanOutGroup,
-        dispatch: &Dispatch,
+        dispatch: &Dispatch<'_>,
     ) -> Vec<SessionFanOutResult> {
         // Checked when the group was made. It is matched as `re.search` does,
         // without the flags it was checked with.

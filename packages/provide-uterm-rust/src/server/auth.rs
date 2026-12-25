@@ -22,7 +22,6 @@ use super::pathvalidate::{invalid_worker_params, path_params};
 use super::routes_tunnels::{resolve_share_principal, resolve_tunnel_worker};
 use super::state::AppState;
 use super::testmode;
-use crate::hub;
 use crate::serverauth::{
     extract_bearer_token, AuthRequest, Capability, Principal, Role, ANONYMOUS,
 };
@@ -113,19 +112,6 @@ pub enum WorkerAccess {
     Read,
     /// Administers the worker: an admin of the whole server.
     Admin,
-}
-
-/// A caller as the hub knows them.
-pub(super) fn hub_principal(principal: &Principal) -> hub::Principal {
-    hub::Principal {
-        subject_id: principal.subject_id.clone(),
-        roles: principal
-            .roles
-            .iter()
-            .map(|role| role.as_str().to_owned())
-            .collect(),
-        claims: principal.claims.clone(),
-    }
 }
 
 /// Whether a request asks for a WebSocket.

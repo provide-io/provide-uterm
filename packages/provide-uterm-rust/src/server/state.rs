@@ -11,7 +11,6 @@ use std::sync::{Arc, OnceLock};
 use futures_util::future::BoxFuture;
 use tokio::sync::watch;
 
-use super::auth::hub_principal;
 use super::authorizers::FanOutAccess;
 use super::core::{BrowserRoles, ServerCore};
 use super::error::ApiError;
@@ -238,7 +237,7 @@ impl ServerState {
     /// ([`BrowserConn::recipient`](crate::hub::BrowserConn::recipient)).
     #[must_use]
     pub fn hub_principal(&self, principal: &Principal) -> PrincipalRef {
-        PrincipalRef::Principal(hub_principal(principal))
+        PrincipalRef::Principal(principal.into())
     }
 }
 
