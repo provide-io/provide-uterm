@@ -134,7 +134,7 @@ impl Doomed {
                 // NaN compares false with every age, which would take them all.
                 seconds
                     .filter(|seconds: &f64| seconds.is_finite())
-                    .ok_or_else(|| ApiError::unprocessable("older_than_s must be a number"))
+                    .ok_or_else(|| ApiError::unprocessable("older_than_s must be a finite number"))
             })
             .transpose()?;
         Ok(Self {

@@ -72,6 +72,12 @@ fn unprocessable(message: impl Into<String>) -> ApiError {
     ApiError::error(StatusCode::UNPROCESSABLE_ENTITY, message)
 }
 
+/// The strings of a list of nothing else.
+fn strings(value: &Value) -> Option<Vec<String>> {
+    let texts = value.as_array()?.iter().map(Value::as_str);
+    texts.map(|text| text.map(str::to_owned)).collect()
+}
+
 /// A request's JSON object, read field by field.
 struct Fields(Map<String, Value>);
 
@@ -120,17 +126,17 @@ impl Fields {
     }
 
     fn group(&self, now: f64) -> Result<FanOutGroup, ApiError> {
-        let ids = self.field("worker_ids", "a list of session ids", |ids| {
-            let ids = ids.as_array()?.iter();
-            ids.map(|id| {
-                let id = id.as_str().filter(|id| is_valid_id(id))?;
-                Some(id.to_owned())
-            })
-            .collect::<Option<Vec<_>>>()
-        });
+        let ids = match self.0.get("worker_ids") {
+            None => Vec::new(),
+            Some(ids) => strings(ids)
+                .ok_or_else(|| ApiError::unprocessable("worker_ids must be a list of strings"))?,
+        };
+        if !ids.iter().all(|id| is_valid_id(id)) {
+            return Err(unprocessable("worker_ids must be a list of session ids"));
+        }
         let id = uuid::Uuid::new_v4().simple().to_string();
         let name = self.text("name", MAX_NAME_CHARS)?.unwrap_or_default();
-        let mut group = FanOutGroup::new(id, name, ids?.unwrap_or_default(), now);
+        let mut group = FanOutGroup::new(id, name, ids, now);
         let mode = self.field("mode", "parallel or sequential", |mode| {
             let mode = mode.as_str()?;
             matches!(mode, "parallel" | "sequential").then(|| mode.to_owned())
@@ -279,7 +285,11 @@ pub(super) async fn send(
 ) -> Result<Response, ApiError> {
     visible(&state, &principal, &id)?;
     let fields = Fields::read(request).await?;
-    let command = fields.text("data", usize::MAX)?.unwrap_or_default();
+    let command = match fields.0.get("data") {
+        None => String::new(),
+        Some(Value::String(data)) => data.clone(),
+        Some(_) => return Err(ApiError::unprocessable("data must be a string")),
+    };
     let quiesce_ms = fields.millis("quiesce_ms")?;
     let max_response_ms = fields.millis("max_response_ms")?;
     let sending = state

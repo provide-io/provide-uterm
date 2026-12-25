@@ -453,13 +453,10 @@ async fn dropping_a_handle_kills_the_group() {
     drop(process);
     // Only a group left alone is still there after this long.
     let over = tokio::time::timeout(Duration::from_secs(300), watched.read(&mut said));
-    match over.await {
-        Ok(end) => assert_eq!(end.unwrap(), 0, "the group said more: {said:?}"),
-        Err(_) => panic!(
-            "a process of the group outlived it, group alive: {}",
-            is_alive(-group)
-        ),
-    }
+    let alive = || is_alive(-group);
+    let end = over.await;
+    let end = end.unwrap_or_else(|_| panic!("left running; has the group members: {}", alive()));
+    assert_eq!(end.unwrap(), 0, "the group said more: {said:?}");
 }
 
 /// A kill does not reach the child of a process that is forking just then. One

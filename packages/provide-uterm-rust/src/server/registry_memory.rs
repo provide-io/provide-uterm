@@ -18,6 +18,7 @@ use crate::serverconfig::{ConfigValue, ConnectorTypes, SessionDefinition};
 struct Entry {
     definition: Arc<SessionDefinition>,
     lifecycle: SessionLifecycle,
+    stopped_at: Option<f64>,
     snapshot: Option<Map<String, Value>>,
     events: Vec<Map<String, Value>>,
 }
@@ -59,6 +60,7 @@ impl MemoryRegistry {
         let entry = Entry {
             definition: Arc::new(definition),
             lifecycle: SessionLifecycle::Stopped,
+            stopped_at: None,
             snapshot: None,
             events: Vec::new(),
         };
@@ -78,6 +80,13 @@ impl MemoryRegistry {
     pub fn push_event(&self, session_id: &str, event: Map<String, Value>) {
         if let Some(entry) = lock(&self.sessions).get_mut(session_id) {
             entry.events.push(event);
+        }
+    }
+
+    /// Sets when a session stopped.
+    pub fn set_stopped_at(&self, session_id: &str, at: f64) {
+        if let Some(entry) = lock(&self.sessions).get_mut(session_id) {
+            entry.stopped_at = Some(at);
         }
     }
 
@@ -155,7 +164,7 @@ fn describe(entry: &mut Entry) -> SessionStatus {
         recording_available: false,
         owner: definition.owner.clone(),
         visibility: definition.visibility.as_str().to_owned(),
-        stopped_at: None,
+        stopped_at: entry.stopped_at,
         last_error: None,
         config_pending_restart: false,
     }

@@ -54,6 +54,26 @@ fn picked(payload: &Map<String, Value>, fields: &[&str]) -> Table {
         .collect()
 }
 
+/// Which field of a request has a type no session can hold, if any. `null` is
+/// none of them.
+fn unusable_field(payload: &Map<String, Value>) -> Result<(), RegistryError> {
+    let refused = |message: &str| Err(RegistryError::Invalid(message.to_owned()));
+    if payload
+        .get("connector_config")
+        .is_some_and(|config| !config.is_object())
+    {
+        return refused("connector_config must be an object");
+    }
+    let is_list = |tags: &Value| {
+        let tags = tags.as_array();
+        tags.is_some_and(|tags| tags.iter().all(Value::is_string))
+    };
+    if payload.get("tags").is_some_and(|tags| !is_list(tags)) {
+        return refused("tags must be a list of strings");
+    }
+    Ok(())
+}
+
 /// The definition a create request describes. Unlike a configured session it
 /// starts only if it says so, and is seen by `visibility` unless it says
 /// otherwise. `known` are the connector types there are.
@@ -67,11 +87,12 @@ pub fn create_definition(
     known: &[String],
 ) -> RegistryResult<SessionDefinition> {
     let mut table = picked(payload, &CREATE_FIELDS);
-    // Null is the same as not given.
+    // Null is the same as not given, for the fields that may be null.
     table.retain(|_, value| !matches!(value, ConfigValue::Null));
     if !table.contains_key("session_id") {
         return Err(RegistryError::Invalid("session_id is required".to_owned()));
     }
+    unusable_field(payload)?;
     let auto_start = table.entry("auto_start".to_owned());
     auto_start.or_insert(ConfigValue::Bool(false));
     let shown = table.entry("visibility".to_owned());
@@ -97,6 +118,7 @@ pub fn update_definition(
     current: &SessionDefinition,
     changes: &Map<String, Value>,
 ) -> RegistryResult<Option<SessionDefinition>> {
+    unusable_field(changes)?;
     let changes = picked(changes, &MUTABLE_FIELDS);
     if changes.is_empty() {
         return Ok(None);
