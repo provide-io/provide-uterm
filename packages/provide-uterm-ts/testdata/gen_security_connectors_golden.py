@@ -40,6 +40,9 @@ position and files.
 * ``webhook_dns_timeouts``: how many seconds a webhook waits for its resolver
   before it gives up: at registration, at each delivery, and in the guard of the
   operator-configured webhooks.
+* ``session_private_block``: the ``block_private_connector_targets`` a connector
+  is given (``effective``), by the server's setting and the session's own
+  (``session``, null when it says nothing). A session can only make it stricter.
 * ``egress_proxy``: where one webhook request goes, by target, by
   ``security.egress_proxy_url`` (null when unset) and by whether a loopback
   target is permitted. ``session`` is a session webhook, ``operator`` one that
@@ -83,8 +86,10 @@ from provide.uterm.server.connectors.ssh import SshSessionConnector
 from provide.uterm.server.discovery import NodeStatus, WebhookDiscoveryProvider
 from provide.uterm.server.graphical_targets import GraphicalTargetDefinition, InMemoryGraphicalTargetRegistry
 from provide.uterm.server.gui_session import MemoryGraphicalSession
+from provide.uterm.server.models import RecordingConfig, SessionDefinition
 from provide.uterm.server.pam_owner_hook import HookError, call_capture_owner_hook
 from provide.uterm.server.recording import WebhookRecordingStore
+from provide.uterm.server.runtime import HostedSessionRuntime
 from provide.uterm.server.vnc_upstream import make_vnc_upstream_factory
 from provide.uterm.server.webhooks import WebhookConfig, WebhookManager
 
@@ -537,6 +542,21 @@ async def _proxy_cases() -> list[dict[str, Any]]:
     ]
 
 
+def _private_block_case(connector_type: str, server: bool, session: bool | None) -> dict[str, Any]:
+    stored = {} if session is None else {"block_private_connector_targets": session}
+    definition = SessionDefinition(
+        session_id="s1", display_name="s1", connector_type=connector_type, connector_config=stored
+    )
+    runtime = HostedSessionRuntime(
+        definition,
+        public_base_url="http://127.0.0.1:9",
+        recording=RecordingConfig(),
+        block_private_connector_targets=server,
+    )
+    effective = runtime._effective_connector_config(stored)["block_private_connector_targets"]
+    return {"connector_type": connector_type, "server": server, "session": session, "effective": effective}
+
+
 def main() -> None:
     corpus = {
         "egress_zone_ids": [_zone_case(address) for address in ZONED_ADDRESSES],
@@ -555,6 +575,12 @@ def main() -> None:
             "operator_guard_s": egress._EGRESS_RESOLVE_TIMEOUT_S,
         },
         "egress_proxy": {"resolver": PROXY_RESOLVER, "cases": asyncio.run(_proxy_cases())},
+        "session_private_block": [
+            _private_block_case(connector_type, server, session)
+            for connector_type in ("ssh", "telnet", "websocket")
+            for server in (False, True)
+            for session in (None, False, True)
+        ],
         "webhook_delivery": [asyncio.run(_delivery_case(*case)) for case in WEBHOOK_DELIVERIES],
     }
     OUT.write_text(json.dumps(corpus, indent=2, sort_keys=True) + "\n", encoding="utf-8")

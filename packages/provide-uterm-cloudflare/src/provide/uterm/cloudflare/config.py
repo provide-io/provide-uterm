@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -67,15 +68,20 @@ def _reject_weak_bearer_token(value: str) -> None:
         )
 
 
-def _looks_like_asymmetric_key(pem: str | None) -> bool:
-    """Return True if *pem* carries an asymmetric public-key/certificate PEM marker.
+# As ``provide.uterm.server.auth.is_public_key_text``, which this module cannot
+# import: deployment validates it before the vendored packages are there.
+_PUBLIC_KEY_TEXT = re.compile(
+    r"----[- ]BEGIN |\A\s*(?:ssh-(?:rsa|dss|ed25519)|ecdsa-sha2-nistp\d+|sk-(?:ssh|ecdsa)-\S+)\s"
+)
 
-    A raw HMAC shared secret has no PEM header, so it is not treated as an
-    asymmetric key — only genuine PUBLIC KEY / CERTIFICATE blocks count.
+
+def _looks_like_asymmetric_key(pem: str | None) -> bool:
+    """Return True if *pem* carries a PEM header or is an OpenSSH public key.
+
+    A raw HMAC shared secret has neither, so it is not treated as an
+    asymmetric key.
     """
-    if not pem:
-        return False
-    return "PUBLIC KEY" in pem or "BEGIN CERTIFICATE" in pem
+    return _PUBLIC_KEY_TEXT.search(pem or "") is not None
 
 
 def _reject_jwt_algorithm_confusion(

@@ -249,6 +249,26 @@
     },
     {
       "env": {
+        "JWT_ALGORITHMS": "HS256",
+        "JWT_PUBLIC_KEY_PEM": "ssh-rsa AAAA",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ALGORITHMS must not combine HMAC (HS*) with asymmetric algorithms or an asymmetric public key / JWKS URL (algorithm-confusion risk)",
+      "name": "HMAC combined with an ssh key",
+      "type": "ValueError"
+    },
+    {
+      "env": {
+        "JWT_ALGORITHMS": "HS256",
+        "JWT_PUBLIC_KEY_PEM": "\n ssh-ed25519 AAAA",
+        "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
+      },
+      "message": "JWT_ALGORITHMS must not combine HMAC (HS*) with asymmetric algorithms or an asymmetric public key / JWKS URL (algorithm-confusion risk)",
+      "name": "HMAC combined with an ssh key after whitespace",
+      "type": "ValueError"
+    },
+    {
+      "env": {
         "MAX_WS_MESSAGE_BYTES": "lots",
         "WORKER_BEARER_TOKEN": "K7fQ2xLm9pRt4vWy8zAb3cDe6gHj1kNq"
       },
