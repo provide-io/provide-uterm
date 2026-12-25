@@ -132,11 +132,30 @@ fn control_character_ends_csi_as_an_unknown_final() {
     want_line(&mut feed_new("ab\x1b[5\x1bX"), 0, "abX");
 }
 
+/// Recorded from the reference's `TerminalEmulator`. A superscript two, one byte
+/// of CP437, is a digit to `str.isdigit` but not a parameter: it ends the
+/// sequence unrecognised. `int` refuses text of more than 4,300 digits.
+#[test]
+fn digits_that_python_cannot_convert() {
+    for (input, line, x) in [
+        ("\x1b[²mX".to_owned(), "mX", 2),
+        ("\x1b[3²1mX".to_owned(), "1mX", 3),
+        (format!("\x1b[{}GX", "9".repeat(5000)), "X", 80),
+        (format!("\x1b[{}3GX", "0".repeat(5000)), "X", 3),
+    ] {
+        let mut s = feed_new(&input);
+        assert_eq!(s.display()[0].trim(), line);
+        assert_eq!((s.cursor().x, s.at(0, 0).fg.as_ref()), (x, "default"));
+    }
+}
+
 /// What an unterminated or endless sequence collects is bounded.
 #[test]
 fn collection_is_bounded() {
     let s = feed_new(&format!("\x1b]2;{}\x07A", "é".repeat(200_000)));
-    assert_eq!(s.title().chars().count(), 32_768);
+    // The separator takes one of the 65,536 bytes, and a character is kept
+    // whole or not at all.
+    assert_eq!(s.title().chars().count(), 32_767);
     assert_eq!(s.at(0, 0).data, "A", "the terminator is still seen");
 
     // Parameters within the limit apply, further ones do not.

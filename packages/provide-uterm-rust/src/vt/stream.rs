@@ -30,8 +30,8 @@ const MAX_PARAM: i64 = 9999;
 /// The most parameters one CSI sequence collects; further ones are dropped.
 const MAX_PARAMS: usize = 4096;
 
-/// The longest OSC parameter collected, in bytes, up to one character over;
-/// the rest is dropped, so an unterminated sequence cannot grow without end.
+/// The longest OSC parameter collected, in UTF-8 bytes. What does not fit is
+/// dropped, so an unterminated sequence cannot grow without end.
 const MAX_OSC_BYTES: usize = 64 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -256,22 +256,23 @@ impl Stream {
             if c == '\\' {
                 self.osc_dispatch(screen);
             } else {
-                self.collect_osc(ESC);
-                self.collect_osc(c);
+                self.collect_osc(&[ESC, c]);
             }
             return;
         }
         match c {
             ESC => self.osc_esc = true,
             ST_C1 | BEL => self.osc_dispatch(screen),
-            _ => self.collect_osc(c),
+            _ => self.collect_osc(&[c]),
         }
     }
 
-    /// Adds a character to the OSC parameter, unless it is full.
-    fn collect_osc(&mut self, c: char) {
-        if self.osc_param.len() < MAX_OSC_BYTES {
-            self.osc_param.push(c);
+    /// Adds characters to the OSC parameter: all of them, or none when they do
+    /// not fit.
+    fn collect_osc(&mut self, chars: &[char]) {
+        let size: usize = chars.iter().map(|c| c.len_utf8()).sum();
+        if self.osc_param.len() + size <= MAX_OSC_BYTES {
+            self.osc_param.extend(chars);
         }
     }
 

@@ -16,10 +16,10 @@ use super::{Char, Screen, DECAWM, IRM, LNM};
 /// The private modes that switch to the alternate screen, as stored.
 const ALT_SCREEN_MODES: [i64; 3] = [47 << 5, 1047 << 5, 1049 << 5];
 
-/// The longest text, in bytes, a cell takes another combining mark onto. Every
-/// mark renormalizes its whole cell, so an endless run of them would cost
-/// quadratic time.
-const MAX_CELL_BYTES: usize = 256;
+/// The most combining-mark text on one cell, in UTF-8 bytes: what follows its
+/// first character. Every mark renormalizes its whole cell, so an endless run
+/// of them would cost quadratic time.
+const MAX_COMBINING_BYTES: usize = 256;
 
 impl Screen {
     /// Displays characters at the cursor position, advancing the cursor and
@@ -86,10 +86,11 @@ impl Screen {
         }
     }
 
-    /// Merges a combining mark into the cell at (y, x), unless it is full.
+    /// Merges a combining mark into the cell at (y, x), unless it does not fit.
     fn combine(&mut self, y: i64, x: i64, mark: char) {
         let last = self.at(y, x);
-        if last.data.len() >= MAX_CELL_BYTES {
+        let marks: usize = last.data.chars().skip(1).map(char::len_utf8).sum();
+        if marks + mark.len_utf8() > MAX_COMBINING_BYTES {
             return;
         }
         let merged = nfc_normalize(&format!("{}{mark}", last.data));

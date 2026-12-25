@@ -10,8 +10,8 @@
 use super::screen::Savepoint;
 use super::{Screen, DECAWM, DECOM};
 
-/// The deepest the savepoint stack gets. DECSC pushes a cursor for two bytes
-/// of input, and pyte never drops one.
+/// The deepest the savepoint stack gets: DECSC pushes a cursor for two bytes of
+/// input.
 const MAX_SAVEPOINTS: usize = 1024;
 
 /// A count or 1-based coordinate, with anything below 1 standing for its

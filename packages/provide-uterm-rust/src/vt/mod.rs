@@ -26,9 +26,9 @@
 //! # Limits
 //!
 //! No input or argument panics, and what a stream can make a screen hold is
-//! bounded. pyte and Go set no such limits; the ones here ([`MAX_DIMENSION`],
-//! and those on saved cursors, marks per cell, sequence parameters and title
-//! length) are far past what a program uses.
+//! bounded. The caps on saved cursors, marks per cell, sequence parameters and
+//! title length are the reference's (`_vt_limits.py`); [`MAX_DIMENSION`] is
+//! this crate's own. All are far past what a program uses.
 
 mod charset_tables;
 mod charsets;
