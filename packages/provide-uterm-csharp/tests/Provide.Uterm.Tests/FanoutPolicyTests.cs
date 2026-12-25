@@ -357,4 +357,35 @@ public sealed class FanoutPolicyTests
         Assert.Equal(["demo"], gone.GetProperty("failed_sessions").EnumerateArray().Select(one => one.GetString()));
         Assert.Equal(["ls\n"], worker.Inputs);
     }
+
+    /// <summary>A send by a socket is in the audit log like one by the route.</summary>
+    [Fact]
+    public async Task A_send_by_a_socket_is_recorded()
+    {
+        var recorded = Golden("fanout_routes_golden.json", "audit_over_socket");
+        var records = new List<IReadOnlyDictionary<string, object?>>();
+        await using var s = await C100Server.StartAsync(new C100Server.Options
+        {
+            Deps = (config, hub) => C100Server.Default(config, hub, audit: new() { OnAction = records.Add }),
+        });
+        var who = Text(recorded.GetProperty("records")[0], "principal")!;
+        using var http = s.Http(s.Token(who, "admin"));
+        var (_, group) = await SendAsync(http, "POST", "/api/fanout/groups", """{"name":"g","worker_ids":["demo"],"quiesce_ms":1,"max_response_ms":200}""");
+        var id = Text(group, "group_id")!;
+        records.Clear();
+        using var socket = await s.BrowserAsync(s.Token(who, "admin"));
+        var frame = new Dictionary<string, object?> { ["type"] = "fanout_send", ["group_id"] = id, ["data"] = Text(recorded, "data") };
+        await socket.SendAsync(
+            Encoding.UTF8.GetBytes(ControlChannelCodec.EncodeControlFrame(frame)), WebSocketMessageType.Text, true, CancellationToken.None);
+        Dictionary<string, object?>? answer = null;
+        while (answer is null)
+        {
+            answer = new ControlFrameDecoder().Feed((await C100Server.NextMessageAsync(socket))!).OfType<ControlChunk>()
+                .Select(one => one.Control).FirstOrDefault(one => one["type"] is "fanout_result");
+        }
+
+        var seen = JsonSerializer.Serialize(records.Select(record => new { detail = record["detail"], @event = record["action"], principal = record["principal"] }))
+            .Replace(id, "g-long", StringComparison.Ordinal).Replace((string)answer["send_id"]!, "send-1", StringComparison.Ordinal);
+        Assert.True(JsonElement.DeepEquals(recorded.GetProperty("records"), JsonElement.Parse(seen)), seen);
+    }
 }

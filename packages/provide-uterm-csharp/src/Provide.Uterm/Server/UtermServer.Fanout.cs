@@ -366,12 +366,15 @@ public sealed partial class UtermServer
             WindowOf(quiesceMs),
             WindowOf(maxResponseMs),
             ctx.RequestAborted).ConfigureAwait(false);
-        Audit(ctx, "fanout.send", p, detail: new()
-        {
-            ["group_id"] = groupId, ["send_id"] = result.SendId, ["command"] = AuditedCommand(Str(body, "data")),
-        });
+        Audit(ctx, "fanout.send", p, detail: SentTo(groupId, Str(body, "data"), result));
         return Results.Json(FanoutAnswer(result), JsonOpts);
     }
+
+    /// <summary>What the audit log says of a send, by whichever way it came.</summary>
+    private static Dictionary<string, object?> SentTo(string groupId, string data, Result result) => new()
+    {
+        ["group_id"] = groupId, ["send_id"] = result.SendId, ["command"] = AuditedCommand(data),
+    };
 
     private static Dictionary<string, object?> FanoutAnswer(Result result) => new()
     {
@@ -417,7 +420,9 @@ public sealed partial class UtermServer
         // Nothing is said about a group that is not the caller's.
         var fanout = EnsureFanout();
         if (fanout.GetGroup(groupId, principal.SubjectId) is null) return;
-        var answer = FanoutAnswer(await fanout.SendAsync(groupId, data, principal, ct: ct).ConfigureAwait(false));
+        var sent = await fanout.SendAsync(groupId, data, principal, ct: ct).ConfigureAwait(false);
+        _deps.Audit.Record("fanout.send", principal.SubjectId, "", "", SentTo(groupId, data, sent));
+        var answer = FanoutAnswer(sent);
         answer["type"] = "fanout_result";
         await TellAsync(answer).ConfigureAwait(false);
     }
