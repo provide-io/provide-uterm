@@ -100,19 +100,67 @@ func (r *MessageRouter) AppendEvent(
 		hub.lock.Unlock()
 		return map[string]any{"seq": 0, "ts": hub.clock.Wall(), "type": eventType, "data": payload}, nil
 	}
-	st.EventSeq++
-	evt := map[string]any{"seq": st.EventSeq, "ts": hub.clock.Wall(), "type": eventType, "data": payload}
-	st.Events = append(st.Events, evt)
-	if len(st.Events) > hub.eventDequeMaxlen {
-		st.Events = st.Events[len(st.Events)-hub.eventDequeMaxlen:]
-	}
-	st.MinEventSeq = coerceSeq(st.Events[0])
+	evt := r.appendLocked(st, eventType, payload)
 	hub.lock.Unlock()
 
 	if hub.eventBus != nil {
 		hub.eventBus.Enqueue(workerID, evt)
 	}
 	return evt, nil
+}
+
+// appendLocked numbers an event and puts it in the worker's ring. Caller holds
+// hub.lock.
+func (r *MessageRouter) appendLocked(st *WorkerTermState, eventType string, data map[string]any) map[string]any {
+	st.EventSeq++
+	evt := map[string]any{"seq": st.EventSeq, "ts": r.hub.clock.Wall(), "type": eventType, "data": data}
+	st.Events = append(st.Events, evt)
+	if len(st.Events) > r.hub.eventDequeMaxlen {
+		st.Events = st.Events[len(st.Events)-r.hub.eventDequeMaxlen:]
+	}
+	st.MinEventSeq = coerceSeq(st.Events[0])
+	return evt
+}
+
+// CommitSnapshot makes snapshot the current screen of workerID and an event of
+// the session, both with the number of that event. It returns the screen as it
+// is to be broadcast, or nil when worker no longer serves workerID: its screen
+// is out of date then. Only the event is redacted. Port of commit_snapshot_event.
+func (r *MessageRouter) CommitSnapshot(workerID string, worker WorkerWS, snapshot map[string]any) map[string]any {
+	hub := r.hub
+	data := r.redactEventPayload("snapshot", snapshot)
+	data["type"] = "snapshot"
+	data["prompt_id"] = SnapshotPromptID(data)
+
+	hub.lock.Lock()
+	st := hub.registry.Get(workerID)
+	if st == nil || st.WorkerWS != worker {
+		hub.lock.Unlock()
+		hub.Metric("snapshot_commit_dropped", 1)
+		hub.logger.Warn("snapshot_commit_dropped", "worker_id", workerID, "screen_hash", snapshot["screen_hash"])
+		return nil
+	}
+	evt := r.appendLocked(st, "snapshot", data)
+	data["event_seq"] = st.EventSeq
+	committed := copyMap(snapshot)
+	committed["event_seq"] = st.EventSeq
+	st.LastSnapshot = committed
+	hub.lock.Unlock()
+
+	if hub.eventBus != nil {
+		hub.eventBus.Enqueue(workerID, evt)
+	}
+	return copyMap(committed)
+}
+
+// SnapshotPromptID returns the id of the prompt that snapshot was recognised as
+// showing, or nil. Port of extract_prompt_id.
+func SnapshotPromptID(snapshot map[string]any) any {
+	prompt, _ := snapshot["prompt_detected"].(map[string]any)
+	if id, _ := prompt["prompt_id"].(string); id != "" {
+		return id
+	}
+	return nil
 }
 
 // PruneIfIdle removes worker state when no connections or leases remain. Port

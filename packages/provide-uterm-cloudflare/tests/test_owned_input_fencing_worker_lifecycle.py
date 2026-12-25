@@ -283,6 +283,17 @@ async def test_lifecycle_rejects_worker_activation_and_removes_unknown_sockets(
     assert_unknown_socket_removed(socket_id)
 
 
+@pytest.mark.parametrize("token", ["another", "r\u00e9sum\u00e9"])
+async def test_a_worker_with_a_wrong_token_is_refused(token: str) -> None:
+    runtime = _runtime()
+    request = SimpleNamespace(
+        url=f"https://example.invalid/ws/worker/{runtime.worker_id}/term",
+        method="GET",
+        headers={"Upgrade": "websocket", "Authorization": f"Bearer {token}"},
+    )
+    assert (await runtime._fetch_impl(request)).status == 403
+
+
 async def test_worker_upgrade_rejects_failed_registration(monkeypatch: pytest.MonkeyPatch) -> None:
     runtime = _runtime()
     runtime.ctx.acceptWebSocket = lambda _ws: None

@@ -139,5 +139,70 @@
   "tracked_after_forget": [
    "b"
   ]
- }
+ },
+ "denials": [
+  {
+   "reason": null,
+   "close": {
+    "code": 1008,
+    "reason": "Behavioral anomaly"
+   }
+  },
+  {
+   "reason": "",
+   "close": {
+    "code": 1008,
+    "reason": "Behavioral anomaly"
+   }
+  },
+  {
+   "reason": "typed faster than a person",
+   "close": {
+    "code": 1008,
+    "reason": "typed faster than a person"
+   }
+  },
+  {
+   "reason": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+   "close": {
+    "code": 1008,
+    "reason": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+   }
+  },
+  {
+   "reason": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+   "close": {
+    "code": 1008,
+    "reason": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr"
+   }
+  },
+  {
+   "reason": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééab",
+   "close": {
+    "code": 1008,
+    "reason": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééa"
+   }
+  },
+  {
+   "reason": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+   "close": {
+    "code": 1008,
+    "reason": "ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé"
+   }
+  },
+  {
+   "reason": "€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€a",
+   "close": {
+    "code": 1008,
+    "reason": "€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€€"
+   }
+  },
+  {
+   "reason": "🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑",
+   "close": {
+    "code": 1008,
+    "reason": "🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑🔑"
+   }
+  }
+ ]
 }

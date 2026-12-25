@@ -126,7 +126,7 @@ def _principal_from_header_auth(
 
 
 def _anonymous_principal() -> Principal:
-    return Principal(subject_id="anonymous", roles=frozenset({"viewer"}), scopes=frozenset())
+    return Principal(subject_id="anonymous", roles=frozenset({"viewer"}))
 
 
 def _resolve_principal(
@@ -146,10 +146,10 @@ class _HeadersAndCookies:
 
 
 def extract_bearer_token(headers: Any) -> str | None:
-    authorization = str(headers.get("authorization", "")).strip()
-    if not authorization:
+    authorization = headers.get("authorization")
+    if authorization is None:
         return None
-    parts = authorization.split(" ", 1)
+    parts = str(authorization).strip().split(" ", 1)
     if len(parts) != 2:
         return None
     scheme, token = parts
@@ -187,7 +187,7 @@ class LocalIdentityProvider(IdentityProvider):
             # Finding #4: when trusted_proxy_ips is configured, only callers
             # from those source IPs may set X-Uterm-Role.  Other callers fall
             # through to the anonymous principal (same shape as a missing JWT).
-            trusted = list(getattr(self.auth, "trusted_proxy_ips", ()) or [])
+            trusted = self.auth.trusted_proxy_ips
             if trusted:
                 source = self._connection_source_ip(connection)
                 if source not in trusted:
@@ -227,8 +227,7 @@ class LocalIdentityProvider(IdentityProvider):
         ``trusted_proxy_ips`` is to authenticate the *transport peer*, not
         any header the peer claims.
         """
-        client = getattr(connection, "client", None)
-        host = getattr(client, "host", None) if client is not None else None
+        host = getattr(getattr(connection, "client", None), "host", None)
         return str(host) if host else ""
 
     def _cookie_value(self, cookies: dict[str, str], key: str) -> str | None:
@@ -240,24 +239,18 @@ class LocalIdentityProvider(IdentityProvider):
 
     def _roles_from_claims(self, claims: dict[str, Any]) -> frozenset[str]:
         raw = claims.get(self.auth.jwt_roles_claim)
+        pieces: list[Any] = []
         if isinstance(raw, str):
-            pieces = [part.strip().lower() for part in re.split(r"[,\s]+", raw) if part.strip()]
+            pieces = re.split(r"[,\s]+", raw)
         elif isinstance(raw, list):
-            pieces = [str(part).strip().lower() for part in raw if str(part).strip()]
-        else:
-            pieces = []
+            pieces = raw
         # Prefer claim roles when any known role is present. When the claim is
         # empty or only unknown values (typical Cloudflare Access JWTs have no
         # roles claim), apply jwt_default_role if configured, else
         # _filter_known_roles falls back to viewer. Matches Go's
         # rolesFromClaims / C#'s RolesFromClaimList.
-        known = frozenset(role for role in pieces if role in _KNOWN_ROLES)
-        if known:
-            return known
-        default_role = str(self.auth.jwt_default_role or "").strip()
-        if default_role:
-            return _filter_known_roles([default_role])
-        return _filter_known_roles(pieces)
+        known = _KNOWN_ROLES.intersection(str(part).strip().lower() for part in pieces)
+        return known or _filter_known_roles([self.auth.jwt_default_role])
 
     def _scopes_from_claims(self, claims: dict[str, Any]) -> frozenset[str]:
         raw = claims.get(self.auth.jwt_scopes_claim)
@@ -299,7 +292,7 @@ class LocalIdentityProvider(IdentityProvider):
             leeway=max(0, int(self.auth.clock_skew_seconds)),
             options={"require": ["sub", "exp"]},
         )
-        subject = str(claims.get("sub", "")).strip()
+        subject = str(claims["sub"]).strip()
         if not subject:
             raise ValueError("sub claim is required")
         raw_tenant_claim = claims.get(self.auth.jwt_tenant_claim)
@@ -317,7 +310,7 @@ class LocalIdentityProvider(IdentityProvider):
         )
 
     def _anonymous_principal(self) -> Principal:
-        return Principal(subject_id="anonymous", roles=frozenset({"viewer"}), scopes=frozenset())
+        return Principal(subject_id="anonymous", roles=frozenset({"viewer"}))
 
     def _principal_from_header_auth(self, headers: Any, cookies: Any) -> Principal:
         identity_headers = (self.auth.principal_header, self.auth.role_header, self.auth.tenant_header)
@@ -330,14 +323,14 @@ class LocalIdentityProvider(IdentityProvider):
             or self._cookie_value(cookies, self.auth.principal_cookie)
             or "anonymous"
         )
-        role_raw = headers.get(self.auth.role_header) or self._cookie_value(cookies, self.auth.role_cookie) or ""
+        role_raw = headers.get(self.auth.role_header) or self._cookie_value(cookies, self.auth.role_cookie)
         roles = _filter_known_roles([role_raw])
         raw_tenant = headers.get(self.auth.tenant_header) or self._cookie_value(cookies, self.auth.tenant_cookie) or ""
         tenant = canonical_tenant_id(raw_tenant)
         # A supplied-but-invalid tenant fails closed to the anonymous principal.
         if raw_tenant.strip() and tenant is None:
             return self._anonymous_principal()
-        return Principal(subject_id=str(principal), tenant_id=tenant, roles=roles, scopes=frozenset())
+        return Principal(subject_id=str(principal), tenant_id=tenant, roles=roles)
 
     def _principal_from_api_key(self, headers: Any) -> Principal | None:
         if not self.auth.api_keys_enabled:

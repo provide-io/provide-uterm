@@ -23,7 +23,7 @@ from provide.uterm.server.bridge.models import HijackSession
 
 def make_app(role: str | None = None) -> tuple[FastAPI, TermHub]:
     resolver = (lambda _ws, _worker_id: role) if role is not None else None
-    hub = TermHub(resolve_browser_role=resolver)
+    hub = TermHub(resolve_browser_role=resolver, allow_workers_without_token=True)
     app = FastAPI()
     app.include_router(hub.create_router())
     return app, hub
@@ -108,7 +108,7 @@ def test_worker_disconnect_clears_rest_hijack_session() -> None:
     def on_changed(bot_id: str, enabled: bool, owner: object) -> None:
         callbacks.append((bot_id, enabled, owner))
 
-    hub = TermHub(on_hijack_changed=on_changed)
+    hub = TermHub(on_hijack_changed=on_changed, allow_workers_without_token=True)
     fapp = FastAPI()
     fapp.include_router(hub.create_router())
 
@@ -166,7 +166,11 @@ def test_worker_disconnect_fires_notify_when_ws_hijack_active() -> None:
     def on_changed(bot_id: str, enabled: bool, owner: object) -> None:
         callbacks.append((bot_id, enabled, owner))
 
-    hub = TermHub(on_hijack_changed=on_changed, resolve_browser_role=lambda _ws, _worker_id: "admin")
+    hub = TermHub(
+        on_hijack_changed=on_changed,
+        resolve_browser_role=lambda _ws, _worker_id: "admin",
+        allow_workers_without_token=True,
+    )
     fapp = FastAPI()
     fapp.include_router(hub.create_router())
 
@@ -252,7 +256,7 @@ def test_worker_disconnect_no_notify_when_no_session() -> None:
     def on_changed(bot_id: str, enabled: bool, owner: object) -> None:
         callbacks.append((bot_id, enabled, owner))
 
-    hub = TermHub(on_hijack_changed=on_changed)
+    hub = TermHub(on_hijack_changed=on_changed, allow_workers_without_token=True)
     fapp = FastAPI()
     fapp.include_router(hub.create_router())
 

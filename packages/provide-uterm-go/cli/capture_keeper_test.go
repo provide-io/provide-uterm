@@ -23,6 +23,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/capturestate"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/connectors"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/processgroup"
 	uptty "github.com/provide-io/provide-uterm/packages/provide-uterm-go/pty"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
@@ -40,7 +41,7 @@ import (
 // it names a live login. A host that cannot tell is given one.
 func selfStartTicks(t *testing.T) int64 {
 	t.Helper()
-	fields, ok := uptty.ProcStat(os.Getpid())
+	fields, ok := processgroup.ProcStat(os.Getpid())
 	if !ok {
 		saved := pamLoginAlive
 		t.Cleanup(func() { pamLoginAlive = saved })

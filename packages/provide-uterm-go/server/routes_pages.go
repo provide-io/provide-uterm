@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -22,7 +23,7 @@ import (
 // principal (resolveShareprincipal in tunnel_share_auth.go), and the session/
 // operator/replay/inspect handlers emit its role in the "share_role" bootstrap
 // via sharePageRole. Non-share principals emit null, as before.
-func (s *Server) registerPageRoutes(mux *http.ServeMux) {
+func (s *Server) registerPageRoutes(mux *routetable.Table) {
 	s.ui = newUIManifests(s.deps.FrontendDir)
 
 	app := strings.TrimRight(s.cfg.UI.AppPath, "/")

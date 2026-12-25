@@ -117,6 +117,10 @@ def webhook_capability_handlers() -> dict[str, Callable[..., object]]:
         event_bus = getattr(hub, "event_bus", None)
         # The endpoint reads the session as whoever registered it may.
         view = await hub.router.event_view(session_id, request, pattern)
+
+        async def still_there() -> bool:
+            return await registry.get_definition(session_id) is definition
+
         cfg = await manager.register(
             session_id,
             checked_url,
@@ -125,7 +129,10 @@ def webhook_capability_handlers() -> dict[str, Callable[..., object]]:
             secret=secret,
             event_bus=event_bus,
             view=view,
+            still_wanted=still_there,
         )
+        if cfg is None:
+            raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
         return {
             "webhook_id": cfg.webhook_id,
             "session_id": cfg.session_id,

@@ -747,6 +747,8 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
     async def _run(self) -> None:
         import websockets
 
+        from provide.uterm.transports.ws_dial import unquoted
+
         backoff_s = [0.25, 0.5, 1.0, 2.0, 5.0]
         attempt = 0
         while not self._stop.is_set():
@@ -767,7 +769,10 @@ class HostedSessionRuntime(ConnectionRecordingMixin):
                 await self._start_recording()
                 worker_url = self._ws_url() + f"/ws/worker/{self.definition.session_id}/term"
                 headers = {"Authorization": f"Bearer {self._worker_bearer_token}"} if self._worker_bearer_token else {}
-                async with websockets.connect(worker_url, additional_headers=headers, open_timeout=10) as ws:
+                async with (
+                    unquoted(worker_url),
+                    websockets.connect(worker_url, additional_headers=headers, open_timeout=10) as ws,
+                ):
                     await self._bridge_session(ws)
                     # Reset backoff only after a session completes normally,
                     # not on bare TCP connect — prevents tight loops on auth errors.

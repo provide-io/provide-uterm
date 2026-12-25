@@ -6,10 +6,13 @@
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, MagicMock, patch
+import asyncio
+import json
+from unittest.mock import AsyncMock, patch
 
 import pytest
 from mcp.server.mcpserver import MCPServer
+from provide.uterm.server import _http
 
 from provide.uterm.manager.mcp_tools import register_manager_tools
 
@@ -32,16 +35,8 @@ class TestHttpRequest:
     async def test_success_dict_response(self) -> None:
         from provide.uterm.manager.mcp_tools import _http_request
 
-        mock_response = MagicMock()
-        mock_response.status_code = 200
-        mock_response.json.return_value = {"ok": True}
-
-        mock_client = AsyncMock()
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-        mock_client.request = AsyncMock(return_value=mock_response)
-
-        with patch("httpx2.AsyncClient", return_value=mock_client):
+        answer = _http.Answer(200, json.dumps({"ok": True}).encode())
+        with patch.object(_http, "send_checked", AsyncMock(return_value=answer)):
             ok, data = await _http_request("http://x", "GET", "/path")
         assert ok is True
         assert data == {"ok": True}
@@ -50,16 +45,8 @@ class TestHttpRequest:
     async def test_success_non_dict_response(self) -> None:
         from provide.uterm.manager.mcp_tools import _http_request
 
-        mock_response = MagicMock()
-        mock_response.status_code = 200
-        mock_response.json.return_value = ["a", "b"]
-
-        mock_client = AsyncMock()
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-        mock_client.request = AsyncMock(return_value=mock_response)
-
-        with patch("httpx2.AsyncClient", return_value=mock_client):
+        answer = _http.Answer(200, json.dumps(["a", "b"]).encode())
+        with patch.object(_http, "send_checked", AsyncMock(return_value=answer)):
             ok, data = await _http_request("http://x", "GET", "/path")
         assert ok is True
         assert data == {"value": ["a", "b"]}
@@ -68,16 +55,8 @@ class TestHttpRequest:
     async def test_error_status_dict(self) -> None:
         from provide.uterm.manager.mcp_tools import _http_request
 
-        mock_response = MagicMock()
-        mock_response.status_code = 404
-        mock_response.json.return_value = {"error": "not found"}
-
-        mock_client = AsyncMock()
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-        mock_client.request = AsyncMock(return_value=mock_response)
-
-        with patch("httpx2.AsyncClient", return_value=mock_client):
+        answer = _http.Answer(404, json.dumps({"error": "not found"}).encode())
+        with patch.object(_http, "send_checked", AsyncMock(return_value=answer)):
             ok, data = await _http_request("http://x", "GET", "/path")
         assert ok is False
         assert data == {"error": "not found"}
@@ -86,16 +65,8 @@ class TestHttpRequest:
     async def test_error_status_non_dict(self) -> None:
         from provide.uterm.manager.mcp_tools import _http_request
 
-        mock_response = MagicMock()
-        mock_response.status_code = 500
-        mock_response.json.return_value = "internal error"
-
-        mock_client = AsyncMock()
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-        mock_client.request = AsyncMock(return_value=mock_response)
-
-        with patch("httpx2.AsyncClient", return_value=mock_client):
+        answer = _http.Answer(500, json.dumps("internal error").encode())
+        with patch.object(_http, "send_checked", AsyncMock(return_value=answer)):
             ok, data = await _http_request("http://x", "GET", "/path")
         assert ok is False
         assert "error" in data
@@ -104,15 +75,40 @@ class TestHttpRequest:
     async def test_network_exception(self) -> None:
         from provide.uterm.manager.mcp_tools import _http_request
 
-        mock_client = AsyncMock()
-        mock_client.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client.__aexit__ = AsyncMock(return_value=False)
-        mock_client.request = AsyncMock(side_effect=ConnectionError("refused"))
-
-        with patch("httpx2.AsyncClient", return_value=mock_client):
+        with patch.object(_http, "send_checked", AsyncMock(side_effect=ConnectionError("refused"))):
             ok, data = await _http_request("http://x", "GET", "/path")
         assert ok is False
         assert "refused" in data["error"]
+
+    @pytest.mark.parametrize(
+        ("status", "body", "error"),
+        [
+            ("200 OK", b"{}".ljust(_http.MAX_ANSWER_BYTES + 1), "the answer is longer than 1048576 bytes"),
+            # Not followed: what it would ask is not the manager's to choose.
+            ("307 Temporary Redirect\r\nLocation: /elsewhere", b'{"error": "moved"}', "moved"),
+        ],
+    )
+    async def test_the_manager_is_asked_once_and_its_answer_is_bounded(self, monkeypatch, status, body, error) -> None:
+        from provide.uterm.manager.mcp_tools import _http_request
+
+        asked: list[bytes] = []
+
+        async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            asked.append((await reader.readuntil(b"\r\n\r\n")).split(b"\r\n")[0])
+            writer.write(f"HTTP/1.1 {status}\r\nContent-Length: {len(body)}\r\n\r\n".encode() + body)
+            await writer.drain()
+            writer.close()
+
+        # The manager is on this host or beside it: no proxy knows the way.
+        monkeypatch.setenv("http_proxy", "http://127.0.0.1:1")
+        monkeypatch.setenv("no_proxy", "")
+        server = await asyncio.start_server(serve, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        answer = await _http_request(f"http://127.0.0.1:{port}", "POST", "/swarm/kill-all")
+        server.close()
+
+        assert asked == [b"POST /swarm/kill-all HTTP/1.1"]
+        assert answer == (False, {"error": error})
 
 
 # ---------------------------------------------------------------------------

@@ -13,11 +13,12 @@ import (
 	"strings"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/audit"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
 // registerSessionRoutes wires the /api/sessions routes. Port of sessions.py.
-func (s *Server) registerSessionRoutes(mux *http.ServeMux) {
+func (s *Server) registerSessionRoutes(mux *routetable.Table) {
 	mux.HandleFunc("GET /api/sessions", s.authenticated(s.handleListSessions))
 	mux.HandleFunc("DELETE /api/sessions", s.authenticated(s.handleBulkDeleteSessions))
 	mux.HandleFunc("POST /api/sessions", s.authenticated(s.handleCreateSession))

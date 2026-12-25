@@ -12,11 +12,12 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
 // registerProfileRoutes wires the /api/profiles routes. Port of profiles.py.
-func (s *Server) registerProfileRoutes(mux *http.ServeMux) {
+func (s *Server) registerProfileRoutes(mux *routetable.Table) {
 	mux.HandleFunc("GET /api/profiles", s.authenticated(s.handleListProfiles))
 	mux.HandleFunc("POST /api/profiles", s.authenticated(s.handleCreateProfile))
 	mux.HandleFunc("GET /api/profiles/{profile_id}", s.authenticated(s.handleGetProfile))

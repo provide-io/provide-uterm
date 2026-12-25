@@ -12,6 +12,7 @@ from typing import Any, Protocol, runtime_checkable
 from provide.telemetry import event, get_logger
 from provide.uterm.server import _http
 from provide.uterm.server.connector_secrets import display_url
+from provide.uterm.server.webhook_signing import response_signature_ok
 
 logger = get_logger(__name__)
 
@@ -42,7 +43,8 @@ class WebhookAgentSpawnPolicyGate(AgentSpawnPolicyGate):
     """Policy gate that delegates spawn decisions to an external webhook.
 
     Only a 200 whose body says ``"allow": true`` allows a spawn. The answer has
-    to come from *url* itself, at an address the egress guard allows.
+    to come from *url* itself, at an address the egress guard allows, and with a
+    *secret* it has to be signed: see :func:`response_signature_ok`.
     """
 
     def __init__(
@@ -77,8 +79,9 @@ class WebhookAgentSpawnPolicyGate(AgentSpawnPolicyGate):
                 content=body,
                 headers=headers,
             )
-            return answer.status_code == 200 and json.loads(answer.content).get("allow") is True
+            if answer.status_code != 200 or not response_signature_ok(self.secret, answer):
+                return False
+            return answer.json().get("allow") is True
         except Exception as exc:
-            reason = "timed out" if isinstance(exc, TimeoutError) else _http.error_text(exc)
-            logger.warning("spawn_policy_webhook_failed url=%s error=%s", display_url(self.url), reason)
+            logger.warning("spawn_policy_webhook_failed url=%s error=%s", display_url(self.url), _http.error_text(exc))
             return False

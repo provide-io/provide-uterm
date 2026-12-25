@@ -168,9 +168,8 @@ DEFINITIONS: list[tuple[str, dict[str, Any]]] = [
     ("an identifier of one character", {"target_id": "a", "endpoint": "vm.example:5900"}),
     ("an identifier of the longest length", {"target_id": "a" * 128, "endpoint": "vm.example:5900"}),
     ("an identifier one too long", {"target_id": "a" * 129, "endpoint": "vm.example:5900"}),
-    # A trailing newline: the reference anchors with `$`, which in Python
-    # matches before one. Recorded rather than tightened, so the port accepts
-    # exactly what the reference accepts.
+    # Python's `$` and C#'s match before a trailing newline as well as at the
+    # end: an identifier has to be checked to its last character.
     ("an identifier with a newline after it", {"target_id": "vm1\n", "endpoint": "vm.example:5900"}),
     ("an identifier with a newline inside it", {"target_id": "vm\n1", "endpoint": "vm.example:5900"}),
     ("a protocol in capitals", {"target_id": "vm1", "protocol": "RFB", "endpoint": "vm.example:5900"}),

@@ -5,33 +5,38 @@
 
 package server
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+)
 
 // registerWebhookRoutes wires the session-webhook routes. Port of webhooks.py.
 // When no WebhookManager is configured every route returns 503 (matching the
 // Python "webhook manager not available" branch).
-func (s *Server) registerWebhookRoutes(mux *http.ServeMux) {
+func (s *Server) registerWebhookRoutes(mux *routetable.Table) {
 	mux.HandleFunc("POST /api/sessions/{session_id}/webhooks", s.authenticated(s.handleRegisterWebhook))
 	mux.HandleFunc("GET /api/sessions/{session_id}/webhooks", s.authenticated(s.handleListWebhooks))
 	mux.HandleFunc("DELETE /api/sessions/{session_id}/webhooks/{webhook_id}", s.authenticated(s.handleUnregisterWebhook))
 }
 
-// webhookMgr returns the manager after the session-exists + mutate gate, or nil
-// (having written the response) on any failure.
-func (s *Server) webhookGate(w http.ResponseWriter, r *http.Request) (string, bool) {
-	id, _, ok := s.gatedSession(w, r, "session.control.update")
+// webhookGate returns the session of the request if the caller may change it and
+// there is a webhook manager; otherwise it has answered, and ok is false.
+func (s *Server) webhookGate(w http.ResponseWriter, r *http.Request) (string, *serverconfig.SessionDefinition, bool) {
+	id, def, ok := s.gatedSession(w, r, "session.control.update")
 	if !ok {
-		return "", false
+		return "", nil, false
 	}
 	if s.deps.Webhooks == nil {
 		detailError(w, http.StatusServiceUnavailable, "webhook manager not available")
-		return "", false
+		return "", nil, false
 	}
-	return id, true
+	return id, def, true
 }
 
 func (s *Server) handleRegisterWebhook(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.webhookGate(w, r)
+	id, def, ok := s.webhookGate(w, r)
 	if !ok {
 		return
 	}
@@ -76,11 +81,18 @@ func (s *Server) handleRegisterWebhook(w http.ResponseWriter, r *http.Request) {
 		detailError(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
+	// Looking up the address took time. If the session was deleted meanwhile,
+	// nothing else removes this webhook, and the name may be another's by now.
+	if now, exists := s.deps.Registry.GetDefinition(r.Context(), id); !exists || !now.CreatedAt.Equal(def.CreatedAt) {
+		s.deps.Webhooks.Unregister(stringField(cfg, "webhook_id"))
+		detailError(w, http.StatusNotFound, "unknown session: "+id)
+		return
+	}
 	writeJSON(w, http.StatusOK, cfg)
 }
 
 func (s *Server) handleListWebhooks(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.webhookGate(w, r)
+	id, _, ok := s.webhookGate(w, r)
 	if !ok {
 		return
 	}
@@ -88,7 +100,7 @@ func (s *Server) handleListWebhooks(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleUnregisterWebhook(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.webhookGate(w, r)
+	id, _, ok := s.webhookGate(w, r)
 	if !ok {
 		return
 	}

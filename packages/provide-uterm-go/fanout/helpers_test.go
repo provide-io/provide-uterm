@@ -100,6 +100,10 @@ func (f *fakeHub) Broadcast(_ context.Context, workerID string, msg map[string]a
 	return nil
 }
 
+func (f *fakeHub) AppendEventData(context.Context, string, string, map[string]any) (map[string]any, error) {
+	return nil, nil
+}
+
 func (f *fakeHub) EventBus() *hub.EventBus { return f.bus }
 
 func (f *fakeHub) sendCalls() []sendCall {

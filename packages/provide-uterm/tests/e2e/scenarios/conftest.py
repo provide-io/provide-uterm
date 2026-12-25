@@ -126,6 +126,7 @@ async def resume_hub() -> Any:
     hub = TermHub(
         resolve_browser_role=lambda _ws, _worker_id: "admin",
         resume_store=InMemoryResumeStore(),
+        allow_workers_without_token=True,
     )
     app = FastAPI()
     app.include_router(hub.create_router())

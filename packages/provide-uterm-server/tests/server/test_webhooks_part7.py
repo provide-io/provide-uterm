@@ -155,10 +155,10 @@ async def test_deliver_posts_to_url() -> None:
         body = kwargs.get("content", b"")
         received.append(json.loads(body))
         resp = MagicMock()
-        resp.is_success = True
+        resp.ok = True
         return resp
 
-    with patch("httpx2.AsyncClient.post", new=AsyncMock(side_effect=_mock_post)):
+    with patch("provide.uterm.server._http.send_checked", new=AsyncMock(side_effect=_mock_post)):
         await manager.register("s1", "https://example.com/hook", event_bus=bus)
         await asyncio.sleep(0.05)
         await hub.append_event("s1", "snapshot", {"screen": "$ hello"})
@@ -192,11 +192,11 @@ async def test_deliver_adds_hmac_signature() -> None:
     async def _mock_post(*args: Any, **kwargs: Any) -> MagicMock:
         captured_headers.append(dict(kwargs.get("headers", {})))
         resp = MagicMock()
-        resp.is_success = True
+        resp.ok = True
         return resp
 
     secret = "uterm-test-secret-32-byte-minimum-key"
-    with patch("httpx2.AsyncClient.post", new=AsyncMock(side_effect=_mock_post)):
+    with patch("provide.uterm.server._http.send_checked", new=AsyncMock(side_effect=_mock_post)):
         await manager.register("s1", "https://example.com/hook", secret=secret, event_bus=bus)
         await asyncio.sleep(0.05)
         await hub.append_event("s1", "snapshot", {"screen": "$ signed"})
@@ -224,10 +224,10 @@ async def test_deliver_no_signature_when_no_secret() -> None:
     async def _mock_post(*args: Any, **kwargs: Any) -> MagicMock:
         captured_headers.append(dict(kwargs.get("headers", {})))
         resp = MagicMock()
-        resp.is_success = True
+        resp.ok = True
         return resp
 
-    with patch("httpx2.AsyncClient.post", new=AsyncMock(side_effect=_mock_post)):
+    with patch("provide.uterm.server._http.send_checked", new=AsyncMock(side_effect=_mock_post)):
         await manager.register("s1", "https://example.com/hook", event_bus=bus)
         await asyncio.sleep(0.05)
         await hub.append_event("s1", "snapshot", {"screen": "$ unsigned"})
@@ -259,11 +259,11 @@ async def test_hmac_signature_is_correct() -> None:
         ts = headers.get("X-Uterm-Timestamp", "")
         captured.append((body, sig, ts))
         resp = MagicMock()
-        resp.is_success = True
+        resp.ok = True
         return resp
 
     secret = "uterm-test-secret-32-byte-minimum-key"
-    with patch("httpx2.AsyncClient.post", new=AsyncMock(side_effect=_mock_post)):
+    with patch("provide.uterm.server._http.send_checked", new=AsyncMock(side_effect=_mock_post)):
         await manager.register("s1", "https://example.com/hook", secret=secret, event_bus=bus)
         await asyncio.sleep(0.05)
         await hub.append_event("s1", "snapshot", {"screen": "$ check"})
@@ -299,14 +299,14 @@ async def test_deliver_retries_on_5xx() -> None:
         nonlocal call_count
         call_count += 1
         resp = MagicMock()
-        resp.is_success = call_count >= 3  # succeed on 3rd attempt
+        resp.ok = call_count >= 3  # succeed on 3rd attempt
         resp.status_code = 500 if call_count < 3 else 200
         return resp
 
     # Patch _RETRY_DELAYS to near-zero so retries are fast without affecting
     # the test's own asyncio.sleep calls.
     with (
-        patch("httpx2.AsyncClient.post", new=AsyncMock(side_effect=_mock_post)),
+        patch("provide.uterm.server._http.send_checked", new=AsyncMock(side_effect=_mock_post)),
         patch("provide.uterm.server.webhooks._RETRY_DELAYS", (0.001, 0.001, 0.001)),
     ):
         await manager.register("s1", "https://example.com/hook", event_bus=bus)
@@ -333,12 +333,12 @@ async def test_deliver_gives_up_after_max_retries() -> None:
         nonlocal call_count
         call_count += 1
         resp = MagicMock()
-        resp.is_success = False
+        resp.ok = False
         resp.status_code = 503
         return resp
 
     with (
-        patch("httpx2.AsyncClient.post", new=AsyncMock(side_effect=_mock_post)),
+        patch("provide.uterm.server._http.send_checked", new=AsyncMock(side_effect=_mock_post)),
         patch("provide.uterm.server.webhooks._RETRY_DELAYS", (0.001, 0.001, 0.001)),
     ):
         await manager.register("s1", "https://example.com/hook", event_bus=bus)
@@ -368,11 +368,11 @@ async def test_deliver_retries_on_network_error() -> None:
         if call_count < 3:
             raise httpx2.ConnectError("refused")
         resp = MagicMock()
-        resp.is_success = True
+        resp.ok = True
         return resp
 
     with (
-        patch("httpx2.AsyncClient.post", new=AsyncMock(side_effect=_mock_post)),
+        patch("provide.uterm.server._http.send_checked", new=AsyncMock(side_effect=_mock_post)),
         patch("provide.uterm.server.webhooks._RETRY_DELAYS", (0.001, 0.001, 0.001)),
     ):
         await manager.register("s1", "https://example.com/hook", event_bus=bus)
@@ -419,7 +419,7 @@ async def test_deliver_rejects_dns_names_resolving_to_blocked_addresses(blocked_
     )
 
     post = AsyncMock()
-    with patch("httpx2.AsyncClient.post", new=post):
+    with patch("provide.uterm.server._http.send_checked", new=post):
         await manager._deliver(cfg, _make_event())
 
     post.assert_not_awaited()
@@ -436,10 +436,10 @@ async def test_deliver_allows_dns_names_resolving_to_public_addresses() -> None:
         secret=None,
     )
     resp = MagicMock()
-    resp.is_success = True
+    resp.ok = True
 
     post = AsyncMock(return_value=resp)
-    with patch("httpx2.AsyncClient.post", new=post):
+    with patch("provide.uterm.server._http.send_checked", new=post):
         await manager._deliver(cfg, _make_event())
 
     post.assert_awaited_once()
@@ -461,10 +461,10 @@ async def test_event_types_filter_drops_unmatched() -> None:
         payload = json.loads(body)
         received_types.append(payload["event"]["type"])
         resp = MagicMock()
-        resp.is_success = True
+        resp.ok = True
         return resp
 
-    with patch("httpx2.AsyncClient.post", new=AsyncMock(side_effect=_mock_post)):
+    with patch("provide.uterm.server._http.send_checked", new=AsyncMock(side_effect=_mock_post)):
         await manager.register("s1", "https://example.com/hook", event_types=["hijack_acquired"], event_bus=bus)
         await asyncio.sleep(0.05)
         # snapshot should be filtered
@@ -500,10 +500,10 @@ async def test_pattern_filter_drops_non_matching() -> None:
         screen = payload["event"].get("data", {}).get("screen", "")
         received_screens.append(screen)
         resp = MagicMock()
-        resp.is_success = True
+        resp.ok = True
         return resp
 
-    with patch("httpx2.AsyncClient.post", new=AsyncMock(side_effect=_mock_post)):
+    with patch("provide.uterm.server._http.send_checked", new=AsyncMock(side_effect=_mock_post)):
         await manager.register(
             "s1",
             "https://example.com/hook",
@@ -543,10 +543,10 @@ async def test_delivery_loop_stops_on_worker_disconnect() -> None:
         nonlocal call_count
         call_count += 1
         resp = MagicMock()
-        resp.is_success = True
+        resp.ok = True
         return resp
 
-    with patch("httpx2.AsyncClient.post", new=AsyncMock(side_effect=_mock_post)):
+    with patch("provide.uterm.server._http.send_checked", new=AsyncMock(side_effect=_mock_post)):
         cfg = await manager.register("s1", "https://example.com/hook", event_bus=bus)
         await asyncio.sleep(0.05)
         bus.close_worker("s1")
@@ -591,7 +591,7 @@ async def test_multiple_webhooks_both_receive_events() -> None:
 
     urls_seen: list[str] = []
 
-    async def _mock_post(url: str, *args: Any, **kwargs: Any) -> MagicMock:
+    async def _mock_post(_method: str, url: str, *args: Any, **kwargs: Any) -> MagicMock:
         body = kwargs.get("content", b"")
         payload = json.loads(body)
         urls_seen.append(url)
@@ -600,10 +600,10 @@ async def test_multiple_webhooks_both_receive_events() -> None:
         else:
             received_b.append(payload)
         resp = MagicMock()
-        resp.is_success = True
+        resp.ok = True
         return resp
 
-    with patch("httpx2.AsyncClient.post", new=AsyncMock(side_effect=_mock_post)):
+    with patch("provide.uterm.server._http.send_checked", new=AsyncMock(side_effect=_mock_post)):
         await manager.register("s1", "https://example.com/a", event_bus=bus)
         await manager.register("s1", "https://example.com/b", event_bus=bus)
         await asyncio.sleep(0.05)
@@ -667,7 +667,7 @@ async def test_repeated_blocked_deliveries_auto_unregister() -> None:
     await fake_task
 
     post = AsyncMock()
-    with patch("httpx2.AsyncClient.post", new=post):
+    with patch("provide.uterm.server._http.send_checked", new=post):
         for _ in range(3):
             await manager._deliver(cfg, _make_event())
         # Allow the scheduled unregister task to run.
@@ -701,9 +701,9 @@ async def test_successful_delivery_resets_block_counter() -> None:
     manager._webhooks[cfg.webhook_id] = cfg
 
     resp = MagicMock()
-    resp.is_success = True
+    resp.ok = True
     post = AsyncMock(return_value=resp)
-    with patch("httpx2.AsyncClient.post", new=post):
+    with patch("provide.uterm.server._http.send_checked", new=post):
         await manager._deliver(cfg, _make_event())  # blocked → count=1
         assert manager._blocked_counts[cfg.webhook_id] == 1
         await manager._deliver(cfg, _make_event())  # allowed → reset

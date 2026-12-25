@@ -52,8 +52,8 @@ ERR_TARGET_ID_MISMATCH = "target_id_mismatch"
 
 # GraphicalNamePattern (also the tenant name pattern) + SecretRefPattern. Shared
 # verbatim with the C#/Go ports and ``server.api_keys`` tenant slug.
-_NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
-_SECRET_REF_PATTERN = re.compile(r"^(?:env:[A-Za-z_][A-Za-z0-9_]*|file:/[^\x00]+)$")
+_NAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
+_SECRET_REF_PATTERN = re.compile(r"(?:env:[A-Za-z_][A-Za-z0-9_]*|file:/[^\x00]+)")
 
 # The accepted create/update body keys (GraphicalTargetPayloadKeys).
 PAYLOAD_KEYS = frozenset(
@@ -178,7 +178,7 @@ class GraphicalTargetDefinition:
 
     def validate(self) -> None:
         """Normalize protocol/endpoint in place; raise on any violation."""
-        if not _NAME_PATTERN.match(self.target_id):
+        if not _NAME_PATTERN.fullmatch(self.target_id):
             raise GraphicalTargetError(GraphicalTargetErrorCode.INVALID, "target_id must be a safe identifier")
 
         protocol = self.protocol.strip().lower()
@@ -196,11 +196,11 @@ class GraphicalTargetDefinition:
         if self.height < 1 or self.height > 8192:
             raise GraphicalTargetError(GraphicalTargetErrorCode.INVALID, "height out of range")
 
-        if self.tenant_id.strip() and not _NAME_PATTERN.match(self.tenant_id):
+        if self.tenant_id.strip() and not _NAME_PATTERN.fullmatch(self.tenant_id):
             raise GraphicalTargetError(GraphicalTargetErrorCode.INVALID, "tenant_id is invalid")
 
         for ref in (self.ca_secret_ref, self.client_cert_secret_ref, self.client_key_secret_ref):
-            if ref is not None and not _SECRET_REF_PATTERN.match(ref):
+            if ref is not None and not _SECRET_REF_PATTERN.fullmatch(ref):
                 raise GraphicalTargetError(GraphicalTargetErrorCode.INVALID, "invalid secret reference syntax")
 
 

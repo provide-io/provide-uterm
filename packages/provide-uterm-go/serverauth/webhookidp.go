@@ -199,8 +199,9 @@ func (w *WebhookIdentityProvider) verifyResponse(
 			return nil, errors.New("webhook IdP response signature verification failed")
 		}
 	}
-	respSig := respHeaders.Get("X-Uterm-Signature")
-	if respSig != "" && w.replay.seenOrRecord(respSig, now) {
+	// Not the header's text, which can spell one signature in many ways.
+	digest := signatureDigest(respHeaders.Get("X-Uterm-Signature"))
+	if digest != "" && w.replay.seenOrRecord(digest, now) {
 		return nil, errors.New("webhook IdP response replay detected")
 	}
 

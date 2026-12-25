@@ -57,21 +57,6 @@ func acquireErrorMessage(kind string) string {
 	}
 }
 
-// extractPromptID pulls prompt_detected.prompt_id from a snapshot dict.
-func extractPromptID(snapshot map[string]any) any {
-	if snapshot == nil {
-		return nil
-	}
-	prompt, ok := snapshot["prompt_detected"].(map[string]any)
-	if !ok {
-		return nil
-	}
-	if v, ok := prompt["prompt_id"].(string); ok && v != "" {
-		return v
-	}
-	return nil
-}
-
 // intField reads an int-ish JSON field with a default.
 func intField(m map[string]any, k string, def int) int {
 	if m == nil {

@@ -203,8 +203,11 @@ async def connect_async_ws(uri: str, *args: Any, role: WsRole | None = None, **k
     """
     import websockets
 
+    from provide.uterm.transports.ws_dial import unquoted
+
     actual_role = role or ("worker" if "/ws/worker/" in uri else "browser")
-    ws = await websockets.connect(uri, *args, **kwargs)
+    async with unquoted(uri):
+        ws = await websockets.connect(uri, *args, **kwargs)
     try:
         yield AsyncInlineWebSocketClient(ws, role=actual_role)
     finally:

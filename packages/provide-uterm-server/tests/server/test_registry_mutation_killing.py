@@ -273,11 +273,11 @@ class TestValidateCreatePayload:
     def test_defaults_when_omitted(self) -> None:
         assert self._v({"session_id": "x"}) == ("x", "shell", "open", "public")
 
-    def test_bad_session_id_rejected_with_message(self) -> None:
+    @pytest.mark.parametrize("session_id", ["has space", "x\n"])
+    def test_bad_session_id_rejected_with_message(self, session_id: str) -> None:
         with pytest.raises(SessionValidationError) as exc:
-            self._v({"session_id": "has space"})
-        assert "session_id must match" in str(exc.value)
-        assert "has space" in str(exc.value)
+            self._v({"session_id": session_id})
+        assert str(exc.value) == f"session_id must match ^[\\w\\-]+$, got: {session_id!r}"
 
     def test_unknown_connector_type_rejected_with_sorted_known(self) -> None:
         with pytest.raises(SessionValidationError) as exc:

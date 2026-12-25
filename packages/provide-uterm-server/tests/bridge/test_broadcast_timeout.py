@@ -139,3 +139,36 @@ async def test_broadcast_prunes_raising_browser_among_concurrent_sends() -> None
     st = hub.registry.get("w1")
     assert bad not in st.browsers, "raising browser must be collected into dead and pruned"
     assert good in st.browsers, "healthy peer must survive a co-broadcast failure"
+
+
+async def test_a_cancelled_broadcast_raises_the_cancellation_it_was_given() -> None:
+    """Whoever cancels a broadcast finds its own cancellation, whichever step it lands on.
+
+    A cancel scope knows its own by the message, and lets any other through.
+    Starlette's test client ends a socket with such a scope while the handler
+    is still announcing the departure to the other browsers, so on Python 3.11
+    a test failed whenever the cancellation landed as a send completed.
+    """
+
+    class _SlowWS:
+        async def send_text(self, _payload: str) -> None:
+            await asyncio.sleep(0)
+
+    given = []
+    for steps in range(12):
+        hub = TermHub()
+        await hub._get("w1")
+        for _ in range(2):
+            hub.registry._workers["w1"].browsers[_SlowWS()] = "viewer"  # type: ignore[index]
+        task = asyncio.create_task(hub.broadcast("w1", {"type": "term", "data": "x"}))
+        for _ in range(steps):
+            await asyncio.sleep(0)
+        if not task.cancel("by the test"):
+            break
+        try:
+            await task
+        except asyncio.CancelledError as exc:
+            given.append(exc.args)
+
+    assert len(given) > 2
+    assert set(given) == {("by the test",)}

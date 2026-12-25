@@ -56,6 +56,8 @@ func ValidateStartup(cfg *serverconfig.UtermServerConfig) error {
 			"that can reach the listener can claim any role via X-Uterm-Role.", normalized(cfg.Server.Host))
 	case isBlank(cfg.Auth.WorkerBearerToken):
 		return refuse("auth.worker_bearer_token is required when auth.mode='%s'", mode)
+	case cfg.Auth.IdentityProvider == "webhook" && isBlank(cfg.Auth.WebhookIDPURL):
+		return refuse("auth.webhook_idp_url is required when auth.identity_provider='webhook'")
 	}
 	if !loopback || cfg.Auth.RequireJWTInProduction {
 		if err := realSecrets(&cfg.Auth, mode); err != nil {

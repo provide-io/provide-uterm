@@ -10,8 +10,7 @@ import asyncio
 import logging
 from typing import Protocol, cast
 
-from websockets.asyncio.client import connect
-
+from provide.uterm.server._ws import connect_checked
 from provide.uterm.tunnel.protocol import (
     CHANNEL_DATA,
     FLAG_EOF,
@@ -48,11 +47,14 @@ class TunnelClient:
     """Async WebSocket tunnel client.
 
     Connects to a CF tunnel endpoint and sends/receives binary tunnel frames.
+    The endpoint is what the relay answered, so it passes the egress guard, and
+    is reached through *egress_proxy_url* if there is one.
     """
 
-    def __init__(self, ws_url: str, token: str) -> None:
+    def __init__(self, ws_url: str, token: str, *, egress_proxy_url: str | None = None) -> None:
         self._ws_url = ws_url
         self._token = token
+        self._egress_proxy_url = egress_proxy_url
         self._ws: _TunnelWebSocket | None = None
 
     @property
@@ -68,8 +70,9 @@ class TunnelClient:
         """Establish the WebSocket connection."""
         self._ws = cast(
             "_TunnelWebSocket",
-            await connect(
+            await connect_checked(
                 self._ws_url,
+                egress_proxy_url=self._egress_proxy_url,
                 additional_headers={"Authorization": f"Bearer {self._token}"},
             ),
         )

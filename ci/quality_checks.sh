@@ -49,6 +49,7 @@ step "spdx-headers"       uv run python scripts/check_spdx_headers.py
 step "event-literals"     uv run python scripts/check_event_literals.py
 step "bare-json-ws-sends" uv run python scripts/check_bare_json_ws_sends.py
 step "single-http-stack"  uv run python scripts/check_single_http_stack.py
+step "removed-auth-modes" uv run python scripts/check_removed_auth_modes.py
 # `tests` is the repo-root suite (conformance + the tooling tests), which this
 # scope left out. CI runs no pre-commit, so those 27 files were linted by
 # nothing here -- and the gate reported PASS: ruff-format over an unformatted

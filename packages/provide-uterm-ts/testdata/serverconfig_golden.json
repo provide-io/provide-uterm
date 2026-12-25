@@ -498,6 +498,33 @@
       "name": "the hook with no secret"
     },
     {
+      "error": "pam.capture_owner_hook_secret is required when pam.capture_owner is hook",
+      "kwargs": {
+        "capture_owner": "hook",
+        "capture_owner_hook_secret": "",
+        "capture_owner_hook_url": "https://owner.example/ask"
+      },
+      "name": "the hook with an empty secret"
+    },
+    {
+      "error": "pam.capture_owner_hook_secret is required when pam.capture_owner is hook",
+      "kwargs": {
+        "capture_owner": "hook",
+        "capture_owner_hook_secret": " \t",
+        "capture_owner_hook_url": "https://owner.example/ask"
+      },
+      "name": "the hook with a blank secret"
+    },
+    {
+      "error": "pam.capture_owner_hook_url is required when pam.capture_owner is hook",
+      "kwargs": {
+        "capture_owner": "hook",
+        "capture_owner_hook_secret": "s",
+        "capture_owner_hook_url": ""
+      },
+      "name": "the hook with an empty url"
+    },
+    {
       "error": null,
       "kwargs": {
         "capture_owner": "hook",

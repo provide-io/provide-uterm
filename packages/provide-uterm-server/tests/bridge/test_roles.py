@@ -23,7 +23,7 @@ if TYPE_CHECKING:
 def _make_app(
     resolver: Callable[..., str | Awaitable[str | None] | None] | None = None,
 ) -> tuple[FastAPI, TermHub]:
-    hub = TermHub(resolve_browser_role=resolver)
+    hub = TermHub(resolve_browser_role=resolver, allow_workers_without_token=True)
     app = FastAPI()
     app.include_router(hub.create_router())
     return app, hub

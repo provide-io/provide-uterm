@@ -8,6 +8,7 @@ package audit
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
@@ -110,6 +111,74 @@ func TestATrailContinuesItsChain(t *testing.T) {
 	run("a changed log without a head", "record hash mismatch")
 	if !strings.Contains(read(t, path), "six") {
 		t.Error("the changed log is gone")
+	}
+}
+
+// TestAuditStartupCorpus: a log is judged by whether it goes through the head
+// that was kept, whole and unaltered (auditchain § startup). One that goes on
+// from there is what a crash leaves, and a warning says how far.
+func TestAuditStartupCorpus(t *testing.T) {
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/auditchain_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		Startup []struct {
+			Name       string            `json:"name"`
+			Lines      *string           `json:"lines"`
+			Head       []json.RawMessage `json:"head"`
+			Alarm      *string           `json:"alarm"`
+			Ahead      int64             `json:"ahead"`
+			ResumedSeq int64             `json:"resumed_seq"`
+		} `json:"startup"`
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil || len(corpus.Startup) != 15 {
+		t.Fatalf("%d startup rows, %v", len(corpus.Startup), err)
+	}
+	for _, row := range corpus.Startup {
+		path := filepath.Join(t.TempDir(), "audit.log")
+		if row.Lines != nil {
+			if err := os.WriteFile(path, []byte(*row.Lines), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		store := &heads{}
+		if row.Head != nil {
+			store.head = &cp.AuditHead{}
+			if json.Unmarshal(row.Head[0], &store.head.Seq) != nil || json.Unmarshal(row.Head[1], &store.head.RecordHash) != nil {
+				t.Fatalf("%s: head %s", row.Name, row.Head)
+			}
+		}
+		var log bytes.Buffer
+		trail := NewTrail(slog.New(slog.NewJSONHandler(&log, nil)))
+		if err := trail.Open(context.Background(), path, store, fixedClock{}); err != nil {
+			t.Fatalf("%s: %v", row.Name, err)
+		}
+		var alarmed *string
+		var ahead int64
+		for entry := range strings.Lines(log.String()) {
+			var logged struct {
+				Msg           string `json:"msg"`
+				Reason        string `json:"reason"`
+				CheckpointSeq int64  `json:"checkpoint_seq"`
+				HeadSeq       int64  `json:"head_seq"`
+			}
+			if err := json.Unmarshal([]byte(entry), &logged); err != nil {
+				t.Fatal(err)
+			}
+			switch logged.Msg {
+			case alarm:
+				alarmed = &logged.Reason
+			case "audit_chain_ahead_of_checkpoint":
+				ahead += logged.HeadSeq - logged.CheckpointSeq
+			}
+		}
+		if (alarmed == nil) != (row.Alarm == nil) || alarmed != nil && *alarmed != *row.Alarm {
+			t.Errorf("%s: the wrong alarm\n%s", row.Name, log.String())
+		}
+		if got := trail.chain.Head().Seq; ahead != row.Ahead || got != row.ResumedSeq {
+			t.Errorf("%s: %d ahead, continued from %d; want %d and %d", row.Name, ahead, got, row.Ahead, row.ResumedSeq)
+		}
 	}
 }
 

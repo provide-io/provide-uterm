@@ -7,7 +7,6 @@ package server
 
 import (
 	"context"
-	"crypto/subtle"
 	"net/http"
 	"strings"
 	"time"
@@ -17,10 +16,12 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/bridge"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/controlchannel"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/frames"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 )
 
 // registerWSRoutes wires the worker + browser + tunnel WebSocket endpoints.
-func (s *Server) registerWSRoutes(mux *http.ServeMux) {
+func (s *Server) registerWSRoutes(mux *routetable.Table) {
 	mux.HandleFunc("/ws/worker/{worker_id}/term", s.handleWorkerWS)
 	mux.HandleFunc("/ws/browser/{worker_id}/term", s.handleBrowserWS)
 	s.registerTunnelWS(mux)
@@ -33,16 +34,6 @@ func bearerToken(r *http.Request) string {
 		return strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
 	}
 	return ""
-}
-
-// workerAuthenticated reports whether r carries the hub's worker token. A hub
-// without one, which a blank one is, takes a worker from anybody who is signed
-// in, and from nobody else.
-func (s *Server) workerAuthenticated(r *http.Request) bool {
-	if token := s.deps.Hub.WorkerToken(); token != nil && strings.TrimSpace(*token) != "" {
-		return subtle.ConstantTimeCompare([]byte(bearerToken(r)), []byte(*token)) == 1
-	}
-	return !isAnonymous(s.resolvePrincipal(r))
 }
 
 // handleWorkerWS serves /ws/worker/{id}/term — the endpoint bridge.TermBridge
@@ -62,7 +53,7 @@ func (s *Server) handleWorkerWS(w http.ResponseWriter, r *http.Request) {
 	// the C# port and this server's own HTTP paths, which already answer 401
 	// "authentication required" (middleware.go, routes_api.go,
 	// bridge_rest_gui_vnc.go).
-	if !s.workerAuthenticated(r) {
+	if !s.deps.Hub.AdmitsWorker(bearerToken(r)) {
 		detailError(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
@@ -158,13 +149,7 @@ func (s *Server) dispatchWorkerControl(ctx context.Context, wc *workerConn, work
 	case "worker_hello":
 		return s.handleWorkerHello(ctx, wc, workerID, msg)
 	case "snapshot":
-		s.deps.Hub.UpdateLastSnapshot(ctx, workerID, msg)
-		_, _ = s.deps.Hub.AppendEventData(ctx, workerID, "snapshot", map[string]any{
-			"prompt_id":   extractPromptID(msg),
-			"screen_hash": msg["screen_hash"],
-			"screen":      msg["screen"],
-		})
-		_ = s.deps.Hub.Broadcast(ctx, workerID, msg)
+		s.showSnapshot(ctx, workerID, wc, msg)
 	case "analysis":
 		_ = s.deps.Hub.Broadcast(ctx, workerID, msg)
 	case "status":
@@ -174,6 +159,13 @@ func (s *Server) dispatchWorkerControl(ctx context.Context, wc *workerConn, work
 		// Other control types are ignored (Python logs + drops them).
 	}
 	return false
+}
+
+// showSnapshot keeps a screen that worker sent and shows it to the viewers.
+func (s *Server) showSnapshot(ctx context.Context, workerID string, worker hub.WorkerWS, snapshot map[string]any) {
+	if committed := s.deps.Hub.CommitSnapshot(workerID, worker, snapshot); committed != nil {
+		_ = s.deps.Hub.Broadcast(ctx, workerID, committed)
+	}
 }
 
 // handleWorkerHello negotiates protocol + applies input mode. Returns true when

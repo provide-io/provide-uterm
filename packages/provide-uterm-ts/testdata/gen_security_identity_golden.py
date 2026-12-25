@@ -31,6 +31,12 @@ differently admits somebody the reference refuses.
   is still a secret.
 * ``jwks_key_confusion``: the same with the key set ``keys`` at a JWKS URL.
   ``pem`` is the text of its RSA key and ``secret`` the bytes of its ``oct`` one.
+* ``jwt_key_kinds``: the same for the other kinds of public key: Edwards curves,
+  whose one algorithm is ``EdDSA``, and the elliptic curves, of which each has an
+  algorithm of its own. ``cases`` are for a configured PEM (a name in ``pems``),
+  ``jwks_cases`` for a key set (``keys``) whose key ``kid`` the token names. A key
+  that is spoilt, or is for something else, verifies nothing, and nor does an
+  Ed448 key in a set unless it names its ``alg``.
 * ``jwks_fetch``: what one fetch of the key set at ``url`` makes of an answer with
   ``status``, ``headers`` and ``body``, followed by spaces up to ``padded_to``
   bytes. ``requests`` is everything that was sent, all of it to ``resolved``;
@@ -53,6 +59,18 @@ differently admits somebody the reference refuses.
   Loopback is three names, whatever their case and the space around them, and
   everything else is routable, unreadable hosts included. A secret that is blank
   is missing. No error holds a secret.
+* ``worker_admission``: whether a peer that sends ``presented`` as its bearer token
+  (null: no header) may register as worker ``w1`` on the worker socket
+  (``worker``) and as its tunnel agent (``tunnel``), where the tunnel may have a
+  token of its own. A hub without a token, or with a blank one, admits nobody
+  unless the program that made it set ``allow_workers_without_token``.
+* ``worker_token_refusals``: the HTTP ``status`` a whole server (``jwt`` mode)
+  answers an upgrade to ``path`` with, for a wrong worker token. ``presented`` is
+  sent as Latin-1: a token that is not ASCII is as wrong as any other.
+* ``fanout_hold``: the events of each session of a group after ``principal`` sent
+  ``command`` and the policy held it. The group itself has none. A session in
+  ``unreadable`` is one the sender may not read, which the command would not
+  reach either. ``data`` has the answer's approval id also, as ``request_id``.
 * ``fanout_release``: a fan-out the policy held, approved once the policy says
   ``now``. It is asked again; only a deny keeps the command from the members,
   since holding is what the approval answers. ``typed`` is what they received.
@@ -85,20 +103,26 @@ Usage (from the repository root)::
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 from unittest import mock
 
+import httpx2
 from _security_identity_auth import jwks_cache_cases, jwks_cases, jwks_fetch_cases, jwt_cases, startup_cases
-from fastapi import Request, WebSocketException
+from _security_identity_keys import key_kind_cases
+from fastapi import FastAPI, Request, WebSocketException
 from fastapi.responses import JSONResponse
+from fastapi.testclient import TestClient
 from provide.uterm.gateway._ssh_handler import _make_no_auth_server_class
+from starlette.testclient import WebSocketDenialResponse
 
 from provide.uterm.auth import ResolvedIdentity
 from provide.uterm.control_channel import ControlFrameDecoder
+from provide.uterm.server import egress
 from provide.uterm.server.auth import LocalIdentityProvider, _admin_session_scope_from_claims
 from provide.uterm.server.authorization import WebhookAuthorizationProvider
 from provide.uterm.server.bridge.fanout._controller import FanOutController
@@ -125,6 +149,11 @@ from provide.uterm.server.graphical_targets import (
 )
 from provide.uterm.server.models import AuthConfig
 from provide.uterm.server.webhook_signing import build_webhook_signature, verify_webhook_signature
+from provide.uterm.tunnel.fastapi_routes import register_tunnel_routes
+from provide.uterm.tunnel.token_hash import hash_token
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
 
 OUT = Path(__file__).with_name("security_identity_golden.json")
 
@@ -275,18 +304,25 @@ def _signature_headers(signer: str, body: str, age: float) -> dict[str, str]:
     return {"X-Uterm-Timestamp": timestamp, "X-Uterm-Signature": signature}
 
 
+@contextlib.contextmanager
+def _answered(body: str, status: int = 200, headers: dict[str, str] | None = None) -> Iterator[None]:
+    """Every webhook asked in here answers this."""
+    response = httpx2.Response(status, headers=headers, content=body.encode())
+    with (
+        mock.patch.object(egress, "_resolve_cached", mock.AsyncMock(return_value=("192.0.2.1",))),
+        mock.patch("provide.uterm.server.webhook_signing.time.time", return_value=WEBHOOK_NOW),
+        mock.patch.object(httpx2.AsyncHTTPTransport, "handle_async_request", mock.AsyncMock(return_value=response)),
+    ):
+        yield
+
+
 async def _browser_role_case(
     name: str, with_secret: bool, status: int, body: str, signer: str | None, signed_body: str | None, age: float
 ) -> dict[str, Any]:
     headers = {} if signer is None else _signature_headers(signer, signed_body or body, age)
     provider = WebhookAuthorizationProvider("https://policy.invalid/", WEBHOOK_SECRET if with_secret else None)
     principal = Principal(subject_id="alice", roles=frozenset({"viewer"}))
-    response = _Response(body, status, headers)
-    with (
-        mock.patch("provide.uterm.server.authorization.assert_webhook_target_allowed", mock.AsyncMock()),
-        mock.patch("provide.uterm.server.webhook_signing.time.time", return_value=WEBHOOK_NOW),
-        mock.patch.object(provider._client, "post", mock.AsyncMock(return_value=response)),
-    ):
+    with _answered(body, status, headers):
         role = await provider.resolve_browser_role(principal, mock.Mock(session_id="session-a"))
     await provider.aclose()
     return {
@@ -314,7 +350,7 @@ GATE_ANSWERS: list[tuple[str, bool, int, str | None, str | None, float]] = [
 ]
 
 
-async def _gate_outcome(gate_name: str, secret: str | None, response: _Response) -> str | list[str]:
+async def _gate_outcome(gate_name: str, secret: str | None, status: int, headers: dict[str, str]) -> str | list[str]:
     context = PolicyContext(worker_id="w1")
     url = "https://policy.invalid/"
     if gate_name == "input":
@@ -330,11 +366,7 @@ async def _gate_outcome(gate_name: str, secret: str | None, response: _Response)
         gate = WebhookBehavioralAuditGate(url, secret, fail_open=gate_name == "behavioral_fail_open")
         heuristics = ConnectionHeuristics(cps=1.0, jitter=0.0, timestamp=0.0)
         ask = gate.audit_connection(heuristics, context, BehavioralThresholds())
-    with (
-        mock.patch("provide.uterm.server.bridge.hub.ext._assert_webhook_target_allowed", mock.AsyncMock()),
-        mock.patch("provide.uterm.server.webhook_signing.time.time", return_value=WEBHOOK_NOW),
-        mock.patch.object(gate._client, "post", mock.AsyncMock(return_value=response)),
-    ):
+    with _answered(GATE_ALLOWS, status, headers):
         answer = await ask
     await gate.aclose()
     if gate_name != "output":
@@ -354,28 +386,14 @@ async def _gate_answer_case(
         "status": status,
         "body": GATE_ALLOWS,
         "headers": headers,
-        "outcome": {gate: await _gate_outcome(gate, secret, _Response(GATE_ALLOWS, status, headers)) for gate in gates},
+        "outcome": {gate: await _gate_outcome(gate, secret, status, headers) for gate in gates},
     }
-
-
-class _Response:
-    def __init__(self, body: str, status_code: int = 200, headers: dict[str, str] | None = None) -> None:
-        self._body = body
-        self.status_code = status_code
-        self.headers = headers or {}
-        self.content = body.encode()
-
-    def json(self) -> Any:
-        return json.loads(self._body)
 
 
 async def _allow_case(name: str, body: str) -> dict[str, Any]:
     provider = WebhookAuthorizationProvider("https://policy.invalid/")
     principal = Principal(subject_id="alice", roles=frozenset({"viewer"}))
-    with (
-        mock.patch("provide.uterm.server.authorization.assert_webhook_target_allowed", mock.AsyncMock()),
-        mock.patch.object(provider._client, "post", mock.AsyncMock(return_value=_Response(body))),
-    ):
+    with _answered(body):
         allowed = await provider.is_admin(principal)
     await provider.aclose()
     return {"name": name, "body": body, "allowed": allowed}
@@ -471,6 +489,111 @@ async def _lease_case(name: str, acquirer: str | None, releaser: str, admin: boo
     }
 
 
+# (hub's worker token, workers without a token are allowed, tunnel's own token, presented).
+ADMISSIONS: list[tuple[str | None, bool, str | None, str | None]] = [
+    (None, False, None, None),
+    (None, False, None, "anything"),
+    (None, True, None, None),
+    (None, True, None, "anything"),
+    ("", False, None, None),
+    ("", False, None, ""),
+    ("  ", False, None, "  "),
+    ("  ", True, None, None),
+    ("hub-token", False, None, None),
+    ("hub-token", False, None, "hub-token"),
+    ("hub-token", False, None, "another"),
+    ("hub-token", False, None, "\u00e9"),
+    ("hub-token", True, None, None),
+    ("hub-token", True, None, "another"),
+    ("hub-token", True, None, "hub-token"),
+    (None, False, "tunnel-token", "tunnel-token"),
+    (None, False, "tunnel-token", None),
+    (None, True, "tunnel-token", None),
+    (None, True, "tunnel-token", "another"),
+    ("hub-token", False, "tunnel-token", "tunnel-token"),
+    ("hub-token", False, "tunnel-token", "hub-token"),
+    ("hub-token", False, "tunnel-token", "another"),
+]
+
+
+def _registers(path: str, token: str | None, allowed: bool, own: str | None, presented: str | None) -> bool:
+    hub = TermHub(worker_token=token, allow_workers_without_token=allowed)
+    registered = mock.AsyncMock(side_effect=hub.register_worker)
+    app = FastAPI()
+    app.state.uterm_tunnel_tokens = {} if own is None else {"w1": {"worker_token_hash": hash_token(own)}}
+    app.include_router(hub.create_router(extra_route_registrars=[register_tunnel_routes]))
+    headers = {} if presented is None else {"Authorization": f"Bearer {presented}".encode("latin-1")}
+    with (
+        mock.patch.object(hub, "register_worker", registered),
+        TestClient(app) as client,
+        client.websocket_connect(path, headers=cast("dict[str, str]", headers)),
+    ):
+        pass
+    return bool(registered.await_count)
+
+
+def _admission_cases() -> list[dict[str, Any]]:
+    return [
+        {
+            "hub_token": token,
+            "allow_workers_without_token": allowed,
+            "tunnel_token": own,
+            "presented": presented,
+            "worker": _registers("/ws/worker/w1/term", token, allowed, own, presented),
+            "tunnel": _registers("/tunnel/w1", token, allowed, own, presented),
+        }
+        for token, allowed, own, presented in ADMISSIONS
+    ]
+
+
+def _worker_token_refusals() -> list[dict[str, Any]]:
+    from provide.uterm.server import create_server_app, default_server_config
+
+    config = default_server_config()
+    config.auth.mode = "jwt"
+    config.auth.jwt_algorithms = ["HS256"]
+    config.auth.jwt_public_key_pem = config.auth.worker_bearer_token = "k" * 40
+    client = TestClient(create_server_app(config, api_only=True))
+    cases = []
+    for path in ("/ws/worker/w1/term", "/tunnel/w1"):
+        for presented in ("another", "r\u00e9sum\u00e9", "\u00ff"):
+            headers = {"Authorization": f"Bearer {presented}".encode("latin-1")}
+            try:
+                with client.websocket_connect(path, headers=cast("dict[str, str]", headers)):
+                    raise AssertionError("admitted")
+            except WebSocketDenialResponse as refused:
+                cases.append({"path": path, "presented": presented, "status": refused.status_code})
+    return cases
+
+
+async def _hold_case() -> dict[str, Any]:
+    gate = mock.Mock(intercept_fanout=mock.AsyncMock(return_value=PolicyDecision(action="hold")))
+    hub = TermHub()
+    members = ["w1", "w2", "secret"]
+    for worker_id in members:
+        await hub.register_worker(worker_id, mock.AsyncMock())
+    controller = FanOutController(
+        hub,
+        fanout_policy_gate=gate,
+        is_global_admin=mock.AsyncMock(return_value=True),
+        resolve_session=mock.AsyncMock(side_effect=lambda worker_id: worker_id),
+        can_read_session=mock.AsyncMock(side_effect=lambda _principal, session: session != "secret"),
+    )
+    alice = Principal(subject_id="alice", roles=frozenset({"admin"}))
+    group = FanOutGroup(group_id="g1", name="g", worker_ids=members, created_by="alice", created_at=0.0)
+    await controller.create_group(group, principal=alice)
+    command = "echo " + "x" * 600 + "\n"
+    held = await controller.send("g1", command, principal=alice)
+    events: dict[str, list[dict[str, Any]]] = {}
+    for worker_id in members:
+        events[worker_id] = []
+        for event in await hub.get_recent_events(worker_id, 10):
+            if event["type"] == "terminal.fanout.hold":
+                assert event["data"].pop("request_id") == held.approval_id
+                events[worker_id].append({"type": event["type"], "data": event["data"]})
+    return {"principal": "alice", "group_id": "g1", "unreadable": ["secret"], "command": command, "events": events}
+
+
 # (action, reason) of the policy by the time of the approval.
 RELEASES: list[tuple[str, str | None]] = [("allow", None), ("hold", None), ("deny", "frozen"), ("deny", None)]
 
@@ -518,7 +641,28 @@ ADHOC_CALLERS: list[tuple[str, str | None]] = [
 
 
 def _adhoc_cases() -> list[dict[str, Any]]:
+    from provide.uterm.server import create_server_app, default_server_config
+
     cases = []
+    for observers in (False, True):
+        config = default_server_config()
+        config.auth.allow_adhoc_browser_observers = observers
+        hub = create_server_app(config, api_only=True).state.uterm_hub
+        for role, scope in ADHOC_CALLERS:
+            caller = Principal(subject_id="alice", roles=frozenset({role}), admin_session_scope=scope)
+            browser = mock.Mock()
+            browser.state.uterm_principal = caller
+            try:
+                given = asyncio.run(hub._resolve_browser_role(browser, "w1"))
+            except WebSocketException as exc:
+                assert exc.code == 1008
+                given = None
+            cases.append({"observers": observers, "role": role, "admin_session_scope": scope, "browser_role": given})
+    return cases
+
+
+def _isolated(record: Callable[[], list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    """What *record* returns when the server it starts cannot find the operator's own files."""
     with tempfile.TemporaryDirectory() as home:
         isolated = {
             "HOME": home,
@@ -527,25 +671,7 @@ def _adhoc_cases() -> list[dict[str, Any]]:
             "UTERM_DEV_TOKEN_PATH": f"{home}/dev_token",
         }
         with mock.patch.dict(os.environ, isolated):
-            from provide.uterm.server import create_server_app, default_server_config
-
-            for observers in (False, True):
-                config = default_server_config()
-                config.auth.allow_adhoc_browser_observers = observers
-                hub = create_server_app(config, api_only=True).state.uterm_hub
-                for role, scope in ADHOC_CALLERS:
-                    caller = Principal(subject_id="alice", roles=frozenset({role}), admin_session_scope=scope)
-                    browser = mock.Mock()
-                    browser.state.uterm_principal = caller
-                    try:
-                        given = asyncio.run(hub._resolve_browser_role(browser, "w1"))
-                    except WebSocketException as exc:
-                        assert exc.code == 1008
-                        given = None
-                    cases.append(
-                        {"observers": observers, "role": role, "admin_session_scope": scope, "browser_role": given}
-                    )
-    return cases
+            return record()
 
 
 def _graphical_case(call: str, target_id: str) -> dict[str, Any]:
@@ -572,8 +698,11 @@ def main() -> None:
             "now": WEBHOOK_NOW,
             "cases": [asyncio.run(_gate_answer_case(*case)) for case in GATE_ANSWERS],
         },
-        "adhoc_worker": _adhoc_cases(),
+        "adhoc_worker": _isolated(_adhoc_cases),
         "auth_startup": startup_cases(),
+        "worker_admission": _admission_cases(),
+        "worker_token_refusals": _isolated(_worker_token_refusals),
+        "fanout_hold": asyncio.run(_hold_case()),
         "fanout_release": [asyncio.run(_release_case(*case)) for case in RELEASES],
         "graphical_static_targets": [
             _graphical_case(call, target_id)
@@ -584,6 +713,7 @@ def main() -> None:
         "jwks_cache": jwks_cache_cases(),
         "jwks_key_confusion": jwks_cases(),
         "jwt_key_confusion": jwt_cases(),
+        "jwt_key_kinds": key_kind_cases(),
         "header_mode": [_header_case(*case) for case in HEADER_CASES],
         "hijack_lease": [asyncio.run(_lease_case(*case)) for case in LEASE_CASES],
         "ssh_gateway": [asyncio.run(_ssh_case(*case)) for case in SSH_SEQUENCES],

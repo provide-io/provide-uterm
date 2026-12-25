@@ -21,7 +21,7 @@ from ..helpers import decode_chunk  # noqa: TID252
 
 
 def _make_app(**hub_kwargs: Any) -> tuple[TermHub, FastAPI, TestClient]:
-    hub = TermHub(**hub_kwargs)
+    hub = TermHub(**hub_kwargs, allow_workers_without_token=True)
     app = FastAPI()
     app.include_router(hub.create_router())
     client = TestClient(app, raise_server_exceptions=True)
@@ -321,7 +321,7 @@ class TestBrowserHandlerAnalyzeReqNotOwner:
         """Line 57->178: touch_if_owner returns None → request_analysis not called."""
         from provide.uterm.server.bridge.routes.browser_handlers import handle_browser_message
 
-        hub = TermHub()
+        hub = TermHub(allow_workers_without_token=True)
         ws = MagicMock()
         ws.send_text = AsyncMock()
 
@@ -341,7 +341,7 @@ class TestBrowserHandlerHijackStepNotOwner:
         """Line 122->178: touch_if_owner returns None → send_worker not called."""
         from provide.uterm.server.bridge.routes.browser_handlers import handle_browser_message
 
-        hub = TermHub()
+        hub = TermHub(allow_workers_without_token=True)
         ws = MagicMock()
         ws.send_text = AsyncMock()
 
@@ -360,7 +360,7 @@ class TestBrowserHandlerHijackRelease:
         """Lines 147->152, 153->155: _do_resume=True → send resume + notify."""
         from provide.uterm.server.bridge.routes.browser_handlers import handle_browser_message
 
-        hub = TermHub()
+        hub = TermHub(allow_workers_without_token=True)
         worker_ws = MagicMock()
         worker_ws.send_text = AsyncMock()
         owner_ws = MagicMock()
@@ -403,7 +403,7 @@ class TestBrowserHandlerHijackRelease:
         """Line 146: _do_resume=False after re-check finds hijack still active."""
         from provide.uterm.server.bridge.routes.browser_handlers import handle_browser_message
 
-        hub = TermHub()
+        hub = TermHub(allow_workers_without_token=True)
         worker_ws = MagicMock()
         worker_ws.send_text = AsyncMock()
         owner_ws = MagicMock()

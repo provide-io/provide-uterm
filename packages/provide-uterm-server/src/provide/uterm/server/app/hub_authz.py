@@ -89,7 +89,7 @@ def build_require_hub_route_authz(
                 await _hub.emit_telemetry(
                     "auth.denied",
                     worker_id=session_id,
-                    principal=str(principal),
+                    principal=principal.subject_id,
                     metadata={"status": status, "reason": reason},
                 )
 

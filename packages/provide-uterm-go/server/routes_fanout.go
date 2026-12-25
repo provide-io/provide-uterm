@@ -11,6 +11,7 @@ import (
 	"net/http"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/fanout"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 )
 
 const (
@@ -23,7 +24,7 @@ const (
 // of fanout/_routes.register_fanout_routes. Every route requires an
 // global administrator. Error bodies use the {"error": ...} envelope of the
 // Python JSONResponse handlers (bridgeError), not the {"detail": ...} /api shape.
-func (s *Server) registerFanoutRoutes(mux *http.ServeMux) {
+func (s *Server) registerFanoutRoutes(mux *routetable.Table) {
 	mux.HandleFunc("POST /api/fanout/groups", s.authenticated(s.fanoutAdmin(s.handleFanoutCreate)))
 	mux.HandleFunc("GET /api/fanout/groups", s.authenticated(s.fanoutAdmin(s.handleFanoutList)))
 	mux.HandleFunc("DELETE /api/fanout/groups/{group_id}", s.authenticated(s.fanoutAdmin(s.handleFanoutDelete)))

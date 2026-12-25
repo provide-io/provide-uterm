@@ -9,9 +9,11 @@ import contextlib
 import hashlib
 import hmac
 import json
+import time
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from provide.uterm.server.webhook_signing import build_webhook_signature
 
 from provide.uterm.manager.app import create_manager_app
 from provide.uterm.manager.config import ManagerConfig
@@ -129,13 +131,21 @@ class _Engine:
         self.status = "200 OK"
         self.headers = ""
         self.body = b'{"allow": true}'
+        # What it signs its answers with, over the body or over other bytes.
+        self.secret = ""
+        self.signs: bytes | None = None
 
     async def serve(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         line, *fields = (await reader.readuntil(b"\r\n\r\n")).decode().strip().split("\r\n")
         headers = {name.lower(): value for name, _, value in (field.partition(": ") for field in fields)}
         self.requests.append((line, headers, await reader.readexactly(int(headers["content-length"]))))
         length = f"Content-Length: {len(self.body)}\r\nConnection: close\r\n"
-        writer.write(f"HTTP/1.1 {self.status}\r\n{self.headers}{length}\r\n".encode() + self.body)
+        signature = ""
+        if self.secret:
+            now = str(time.time())
+            digest = build_webhook_signature(self.secret, self.body if self.signs is None else self.signs, now)
+            signature = f"X-Uterm-Timestamp: {now}\r\nX-Uterm-Signature: {digest}\r\n"
+        writer.write(f"HTTP/1.1 {self.status}\r\n{self.headers}{signature}{length}\r\n".encode() + self.body)
         with contextlib.suppress(ConnectionError):
             await writer.drain()
         writer.close()
@@ -174,10 +184,21 @@ async def test_webhook_policy_gate_allows_on_200_allow_true(engine):
 
 
 async def test_webhook_policy_gate_signs_body_when_secret_set(engine):
+    engine.secret = "s3cret"  # pragma: allowlist secret
     gate = WebhookAgentSpawnPolicyGate(engine.url, secret="s3cret")  # pragma: allowlist secret
     assert await gate.intercept_spawn("a1", "c", {"k": "v"}) is True
     [(_line, headers, body)] = engine.requests
     assert headers["x-signature"] == "sha256=" + hmac.new(b"s3cret", body, hashlib.sha256).hexdigest()
+
+
+@pytest.mark.parametrize(
+    ("secret", "signs"), [("", None), ("another", None), ("s3cret", b'{"allow": false}')], ids=["none", "key", "body"]
+)
+async def test_webhook_policy_gate_believes_only_an_answer_that_is_signed(engine, secret, signs):
+    """Whoever sits in between cannot answer for the policy engine."""
+    engine.secret, engine.signs = secret, signs
+    gate = WebhookAgentSpawnPolicyGate(engine.url, secret="s3cret")  # pragma: allowlist secret
+    assert await gate.intercept_spawn("a1", "c", {}) is False
 
 
 @pytest.mark.parametrize("allow", ['"false"', '"true"', "1", "[false]", "null", "false"])

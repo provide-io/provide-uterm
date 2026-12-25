@@ -396,13 +396,18 @@ func (pm *AgentProcessManager) stopProcessTree(agentID string, process processHa
 	if process == nil {
 		return
 	}
+	if _, exited := process.Poll(); exited {
+		return
+	}
 	_ = process.SignalGroup(syscall.SIGTERM)
 	if err := process.WaitExit(timeout); err == nil {
+		process.FinishGroup()
 		pm.logger.Info("agent_terminated", "agent_id", agentID)
 		return
 	}
 	_ = process.SignalGroup(syscall.SIGKILL)
 	_ = process.WaitExit(1 * time.Second)
+	process.FinishGroup()
 	pm.logger.Warn("agent_force_killed", "agent_id", agentID)
 }
 

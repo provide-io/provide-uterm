@@ -389,7 +389,11 @@ async def _broadcast_to_current_browsers(
 
     async def _send(ws: WebSocket, role: str) -> None:
         payload = payload_by_role[role] if gate_active else encoded_default
-        await asyncio.wait_for(ws.send_text(payload), timeout=timeout_s)
+        # Not ``wait_for``: on Python 3.11 that drops a cancellation landing as the
+        # send completes. ``gather`` then raises a CancelledError of its own, and
+        # who cancelled the broadcast does not know it for theirs.
+        async with asyncio.timeout(timeout_s):
+            await ws.send_text(payload)
 
     # 0/1 browser: a single send has no head-of-line problem, so await it
     # directly. This skips gather()'s extra event-loop turn and keeps the

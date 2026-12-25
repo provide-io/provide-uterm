@@ -51,6 +51,16 @@ PRINCIPAL = "operator@example.org"
 OTHER = "intruder@example.org"
 
 
+AUDITED_COMMANDS = [
+    "uptime\r",
+    "mysql --password=hunter2 prod\r",
+    "curl -H 'Authorization: Bearer abc.def' https://example.org\r",
+    "x" * 100 + " token=abcdefghijklmnopqrstuvwxyz",
+    "x" * 114 + " pwd=" + "s" * 40 + " y\r",
+    "\U0001f511" * 130,
+]
+
+
 class FakeRequest:
     """Stands in for the FastAPI request the handlers read."""
 
@@ -329,6 +339,13 @@ async def _record() -> dict[str, Any]:
             for record in audited
         ]
         corpus["audit_command_length"] = len(audited[-1]["detail"]["command"])
+
+        # Credentials are hidden before the command is cut, not after: the cut
+        # could leave part of one that no rule recognizes.
+        corpus["audit_commands"] = []
+        for data in AUDITED_COMMANDS:
+            await _call(send, FakeRequest(PRINCIPAL, {"data": data}), group_id="g-long")
+            corpus["audit_commands"].append({"data": data, "command": audited[-1]["detail"]["command"]})
         corpus["_group_id"] = group_id
     finally:
         routes_module.audit_event = real_audit

@@ -44,7 +44,7 @@ class TestTunnelOversizedMessage:
     def test_oversized_frame_is_dropped_silently(self) -> None:
         """A tunnel frame larger than max_ws_message_bytes must be dropped (not forwarded)."""
         # Create a hub with a small cap so we can generate oversized frames cheaply
-        hub = TermHub(max_ws_message_bytes=1024)
+        hub = TermHub(max_ws_message_bytes=1024, allow_workers_without_token=True)
         app = FastAPI()
         app.include_router(hub.create_router(extra_route_registrars=[_tunnel_registrar]))
         client = TestClient(app)
@@ -83,7 +83,7 @@ class TestTunnelOversizedMessage:
 
     def test_normal_sized_frame_passes_through(self) -> None:
         """A frame within max_ws_message_bytes must be broadcast normally."""
-        hub = TermHub(max_ws_message_bytes=65536)
+        hub = TermHub(max_ws_message_bytes=65536, allow_workers_without_token=True)
         app = FastAPI()
         app.include_router(hub.create_router(extra_route_registrars=[_tunnel_registrar]))
         client = TestClient(app)
@@ -112,7 +112,7 @@ class TestTunnelOversizedMessage:
 
     def test_oversized_frame_does_not_crash_tunnel(self) -> None:
         """After an oversized frame the tunnel connection remains open."""
-        hub = TermHub(max_ws_message_bytes=512)
+        hub = TermHub(max_ws_message_bytes=512, allow_workers_without_token=True)
         app = FastAPI()
         app.include_router(hub.create_router(extra_route_registrars=[_tunnel_registrar]))
         client = TestClient(app)

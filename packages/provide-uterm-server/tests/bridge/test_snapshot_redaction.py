@@ -272,7 +272,7 @@ def test_redact_frame_fields_other_type_passthrough() -> None:
 async def test_snapshot_broadcast_redaction() -> None:
     """snapshot broadcast: screen and raw_tail are redacted when gate is configured."""
     gate = MockOutputPolicy(_STRIPE_RULES)
-    hub = TermHub(output_policy_gate=gate)
+    hub = TermHub(output_policy_gate=gate, allow_workers_without_token=True)
     worker_id = "w-snap"
 
     await hub.register_worker(worker_id, AsyncMock())
@@ -311,7 +311,7 @@ async def test_snapshot_broadcast_redaction() -> None:
 async def test_analysis_broadcast_redaction() -> None:
     """analysis broadcast: formatted and raw (str) are redacted."""
     gate = MockOutputPolicy(_STRIPE_RULES)
-    hub = TermHub(output_policy_gate=gate)
+    hub = TermHub(output_policy_gate=gate, allow_workers_without_token=True)
     worker_id = "w-analysis"
 
     await hub.register_worker(worker_id, AsyncMock())
@@ -340,7 +340,7 @@ async def test_analysis_broadcast_redaction() -> None:
 async def test_analysis_broadcast_raw_structured_redacted() -> None:
     """analysis broadcast: raw that is a dict is recursively redacted (M4)."""
     gate = MockOutputPolicy(_STRIPE_RULES)
-    hub = TermHub(output_policy_gate=gate)
+    hub = TermHub(output_policy_gate=gate, allow_workers_without_token=True)
     worker_id = "w-analysis-raw"
 
     await hub.register_worker(worker_id, AsyncMock())
@@ -370,7 +370,7 @@ async def test_analysis_broadcast_raw_structured_redacted() -> None:
 @pytest.mark.asyncio
 async def test_no_gate_snapshot_broadcast_unchanged() -> None:
     """With no output gate, snapshot is broadcast without modification."""
-    hub = TermHub()  # no gate
+    hub = TermHub(allow_workers_without_token=True)  # no gate
     worker_id = "w-nogate"
 
     await hub.register_worker(worker_id, AsyncMock())
@@ -404,7 +404,7 @@ async def test_no_gate_snapshot_broadcast_unchanged() -> None:
 async def test_term_path_still_redacted_regression() -> None:
     """Regression: term frames are still redacted after the snapshot/analysis change."""
     gate = MockOutputPolicy(_STRIPE_RULES)
-    hub = TermHub(output_policy_gate=gate)
+    hub = TermHub(output_policy_gate=gate, allow_workers_without_token=True)
     worker_id = "w-term-regression"
 
     await hub.register_worker(worker_id, AsyncMock())
@@ -432,7 +432,7 @@ async def test_term_path_still_redacted_regression() -> None:
 async def test_connect_time_snapshot_redaction(monkeypatch: pytest.MonkeyPatch) -> None:
     """The initial snapshot sent at connect time is redacted per recipient role."""
     gate = MockOutputPolicy(_STRIPE_RULES)
-    hub = TermHub(output_policy_gate=gate)
+    hub = TermHub(output_policy_gate=gate, allow_workers_without_token=True)
     worker_id = "w-connect"
 
     worker_ws = AsyncMock()
@@ -493,7 +493,7 @@ async def test_connect_time_snapshot_redaction(monkeypatch: pytest.MonkeyPatch) 
 @pytest.mark.asyncio
 async def test_connect_time_snapshot_no_gate_unchanged() -> None:
     """With no gate, the connect-time snapshot is sent as-is."""
-    hub = TermHub()
+    hub = TermHub(allow_workers_without_token=True)
     worker_id = "w-connect-nogate"
 
     await hub.register_worker(worker_id, AsyncMock())
@@ -537,7 +537,7 @@ async def test_connect_time_snapshot_no_gate_unchanged() -> None:
 
 
 def _make_app_with_gate(gate: OutputPolicyGate) -> tuple[TermHub, FastAPI, TestClient]:
-    hub = TermHub(output_policy_gate=gate)
+    hub = TermHub(output_policy_gate=gate, allow_workers_without_token=True)
     app = FastAPI()
     app.include_router(hub.create_router())
     client = TestClient(app, raise_server_exceptions=True)

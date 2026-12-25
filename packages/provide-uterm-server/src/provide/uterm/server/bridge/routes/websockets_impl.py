@@ -12,7 +12,6 @@ Registers:
 from __future__ import annotations
 
 import asyncio
-import secrets
 import time
 from contextlib import suppress
 from typing import TYPE_CHECKING, Annotated, Any, cast
@@ -86,17 +85,15 @@ async def _periodic_hijack_cleanup(hub: TermHub, worker_id: str, interval_s: flo
 
 
 async def _ws_worker_term(hub: TermHub, websocket: WebSocket, worker_id: str) -> None:
-    worker_token = hub.worker_token()
-    if worker_token is not None:
-        auth_header = websocket.headers.get("authorization", "")
-        provided = auth_header.removeprefix("Bearer ").strip() if auth_header.startswith("Bearer ") else ""
-        if not secrets.compare_digest(provided, worker_token):
-            # Accept first so the close code is transmitted to the client.
-            # Calling close() before accept() silently drops the connection
-            # without sending the 1008 policy-violation code.
-            await websocket.accept()
-            await websocket.close(code=1008, reason="authentication required")
-            return
+    auth_header = websocket.headers.get("authorization", "")
+    provided = auth_header.removeprefix("Bearer ").strip() if auth_header.startswith("Bearer ") else ""
+    if not hub.admits_worker(provided):
+        # Accept first so the close code is transmitted to the client.
+        # Calling close() before accept() silently drops the connection
+        # without sending the 1008 policy-violation code.
+        await websocket.accept()
+        await websocket.close(code=1008, reason="authentication required")
+        return
     await websocket.accept()
     # Register worker, atomically clearing any stale hijack state from a
     # crashed previous connection.  A crashed worker may reconnect before its

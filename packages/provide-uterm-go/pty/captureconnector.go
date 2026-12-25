@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	ptel "github.com/provide-io/provide-telemetry/go"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/processgroup"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/screen"
 )
 
@@ -62,6 +63,9 @@ func expectedStdinSocketPath(captureSocket string) string {
 // maxAncestors bounds how far up from a process its ancestors are looked for.
 const maxAncestors = 64
 
+// procStat is processgroup.ProcStat, swappable in tests: not every host has /proc.
+var procStat = processgroup.ProcStat
+
 // isDescendantOf reports whether pid is ancestor or a descendant of it, by the
 // parent (field 4) that /proc gives each process; never on a host without /proc.
 // Port of capture_connector._is_descendant_of. A variable so a test can stub it.
@@ -70,7 +74,7 @@ var isDescendantOf = func(pid, ancestor int) bool {
 		if pid == ancestor {
 			return true
 		}
-		fields, ok := ProcStat(pid)
+		fields, ok := procStat(pid)
 		if !ok || len(fields) < 2 {
 			return false
 		}

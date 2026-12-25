@@ -201,31 +201,12 @@ reason = "Same as _rollback_browser_quota__mutmut_17 but in _update_lock_state's
 # Re-enabled at killed==100 via a fully network-mocked kill suite
 # (test_webhooks_mutation_killing.py): the real socket.getaddrinfo / HTTP client are
 # never driven in a mutmut-forked child, which removes the 307/406-mutant
-# segfault that deferred this file. Six residual equivalents:
-#
-# (a) Four trampoline-masked default-arg mutations (the documented auth.py class):
-# the generated dispatcher keeps the ORIGINAL `allow_loopback_destinations=False`
-# signature, binds it, and forwards it EXPLICITLY to the variant, so the variant's
-# mutated `=True` default is dead code no caller reaches. (The real False default IS
-# regression-tested — e.g. localhost denied by default / _address_allowed("127.0.0.1")
-# is False.)
-[[equivalent]]
-mutant = "provide.uterm.server.webhooks.x_validate_webhook_url__mutmut_1"
-reason = "Trampoline-masked default-arg mutation allow_loopback_destinations=False->True; the dispatcher forwards the bound False default, so the variant default is never reached. Real default tested (localhost denied by default)."
-[[equivalent]]
-mutant = "provide.uterm.server.webhooks.xǁWebhookManagerǁ__init____mutmut_1"
-reason = "Trampoline-masked default-arg mutation allow_loopback_destinations=False->True in WebhookManager.__init__; dispatcher forwards the bound False. Real default tested (WebhookManager()._allow_loopback_destinations is False)."
-[[equivalent]]
-mutant = "provide.uterm.server.webhooks.x__address_allowed__mutmut_1"
-reason = "Trampoline-masked default-arg mutation allow_loopback_destinations=False->True in _address_allowed; dispatcher forwards the bound False. Real default tested (_address_allowed('127.0.0.1') is False)."
-# (b) rstrip char-set mutation on an ALWAYS-lowercase value:
+# segfault that deferred this file. Two residual equivalents: a rstrip char-set
+# mutation on an ALWAYS-lowercase value, below, and `_address_allowed`'s dead
+# OR-operand, with the other renumbered entries further down.
 [[equivalent]]
 mutant = "provide.uterm.server.webhooks.x_validate_webhook_url__mutmut_26"
 reason = "parsed.hostname.rstrip('.') -> rstrip('XX.XX'). urlparse always lowercases the hostname, so the extra uppercase 'X' chars in the mutated strip-set never match; both strip only trailing '.' — byte-identical result. Equivalent."
-# (c) dead OR-operand: an IP is never link-local-without-being-private:
-[[equivalent]]
-mutant = "provide.uterm.server.webhooks.x__address_allowed__mutmut_10"
-reason = "(is_loopback or is_link_local) -> (is_loopback and is_link_local) in the deny chain. is_loopback is always False here (the earlier `if ip.is_loopback: return` short-circuits), and EVERY link-local address also satisfies is_private (the first operand) — verified no ip has is_link_local and not is_private — so the mutated sub-expression can never change the chain's result. Equivalent."
 
 [[equivalent]]
 mutant = "provide.uterm.server.config_schema.x__require_secure_url__mutmut_14"
@@ -1100,7 +1081,7 @@ already documented for tunnel/token_hash x_hash_token__mutmut_9.\
 """
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.hub.router_broadcast.x__broadcast_to_current_browsers__mutmut_127"
+mutant = "provide.uterm.server.bridge.hub.router_broadcast.x__broadcast_to_current_browsers__mutmut_124"
 reason = """\
 zip strictness: `zip(browsers_with_roles, results, strict=True)` -> `strict=None`. \
 `results` is constructed from `browsers_with_roles` on both arms -- one append per browser \
@@ -1109,16 +1090,16 @@ sequences cannot differ in length and the strict check never fires. `strict=None
 and therefore identical to `strict=False`, which the two entries below also cover."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.hub.router_broadcast.x__broadcast_to_current_browsers__mutmut_130"
+mutant = "provide.uterm.server.bridge.hub.router_broadcast.x__broadcast_to_current_browsers__mutmut_127"
 reason = """\
 zip strictness: the `strict=True` keyword is dropped entirely. Same equivalence as \
-__mutmut_127 -- the two sequences are built from each other and cannot differ in length, \
+__mutmut_124 -- the two sequences are built from each other and cannot differ in length, \
 so nothing distinguishes a strict zip from a lenient one here."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.hub.router_broadcast.x__broadcast_to_current_browsers__mutmut_131"
+mutant = "provide.uterm.server.bridge.hub.router_broadcast.x__broadcast_to_current_browsers__mutmut_128"
 reason = """\
-zip strictness: `strict=True` -> `strict=False`. Same equivalence as __mutmut_127."""
+zip strictness: `strict=True` -> `strict=False`. Same equivalence as __mutmut_124."""
 
 [[equivalent]]
 mutant = "provide.uterm.server.bridge.hub.router_broadcast.x_send_hijack_state_to__mutmut_16"
@@ -1854,20 +1835,30 @@ reason = """`msg.get("type") or ""` default -> "XXXX". The value is only compare
 "input"; neither default equals it, so a missing/empty type takes the same branch."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_10"
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_8"
 reason = """`websocket.headers.get("authorization", "")` default -> "XXXX". A missing header then
 fails `startswith("Bearer ")` exactly as "" does, the else branch substitutes its own
 "", and `auth_header` is never read again."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_64"
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_59"
 reason = """`owner=None` keyword dropped from `hub.notify_hijack_changed(worker_id, enabled=False,
 owner=None)`; the parameter defaults to None, so the call is identical."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_349"
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_344"
 reason = """`owner=None` keyword dropped from `hub.notify_hijack_changed(worker_id, enabled=False,
 owner=None)`; the parameter defaults to None, so the call is identical."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_66"
+reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
+argument unchanged and never evaluates the first at runtime."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_70"
+reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
+argument unchanged and never evaluates the first at runtime."""
 
 [[equivalent]]
 mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_71"
@@ -1875,17 +1866,17 @@ reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast ret
 argument unchanged and never evaluates the first at runtime."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_75"
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_72"
 reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
 argument unchanged and never evaluates the first at runtime."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_76"
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_156"
 reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
 argument unchanged and never evaluates the first at runtime."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_77"
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_160"
 reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
 argument unchanged and never evaluates the first at runtime."""
 
@@ -1895,17 +1886,17 @@ reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast ret
 argument unchanged and never evaluates the first at runtime."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_165"
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_162"
 reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
 argument unchanged and never evaluates the first at runtime."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_166"
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_315"
 reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
 argument unchanged and never evaluates the first at runtime."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_167"
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_319"
 reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
 argument unchanged and never evaluates the first at runtime."""
 
@@ -1915,32 +1906,22 @@ reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast ret
 argument unchanged and never evaluates the first at runtime."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_324"
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_321"
 reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
 argument unchanged and never evaluates the first at runtime."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_325"
-reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
-argument unchanged and never evaluates the first at runtime."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_326"
-reason = """`cast("dict[str, Any]", ...)` type argument mutated. typing.cast returns its second
-argument unchanged and never evaluates the first at runtime."""
-
-[[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_102"
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_97"
 reason = """`break` -> `return` at a `while True:` loop exit. The loop is the whole `try` body, so
 both paths run the same `finally` and then return None."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_125"
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_120"
 reason = """`break` -> `return` at a `while True:` loop exit. The loop is the whole `try` body, so
 both paths run the same `finally` and then return None."""
 
 [[equivalent]]
-mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_155"
+mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_worker_term__mutmut_150"
 reason = """`break` -> `return` at a `while True:` loop exit. The loop is the whole `try` body, so
 both paths run the same `finally` and then return None."""
 
@@ -1968,3 +1949,8 @@ None and False are indistinguishable."""
 mutant = "provide.uterm.server.bridge.routes.websockets_impl.x__ws_browser_term__mutmut_368"
 reason = """`resume_without_owner` = False -> None; the flag is only read as a truthiness check
 afterwards, so None and False are indistinguishable."""
+
+[[equivalent]]
+mutant = "provide.uterm.server.public_key_text.x_algorithms_for_key__mutmut_9"
+reason = """Codec-name case flip: `key.decode("latin-1")` -> `"LATIN-1"`. The codec registry looks
+names up without regard to case, so both decode alike."""

@@ -102,10 +102,11 @@ uterm-cf deploy --env production
 ```bash
 # Build and run from repo root
 docker build -f docker/Dockerfile.cf -t provide-uterm-cf .
-docker run --rm -p 27788:27788 provide-uterm-cf
+docker run --rm -p 27788:27788 -e WORKER_BEARER_TOKEN="$(openssl rand -hex 32)" provide-uterm-cf
 
 # JWT auth test
 docker run --rm -p 27788:27788 \
+  -e WORKER_BEARER_TOKEN="$(openssl rand -hex 32)" \
   -e AUTH_MODE=jwt \
   -e JWT_JWKS_URL=https://<team>.cloudflareaccess.com/cdn-cgi/access/certs \
   -e JWT_ISSUER=https://<team>.cloudflareaccess.com \

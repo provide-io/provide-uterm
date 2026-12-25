@@ -35,7 +35,7 @@ from provide.uterm.server.bridge.worker_link import TermBridge
 
 
 def _make_hub(**kwargs) -> TermHub:
-    return TermHub(**kwargs)
+    return TermHub(**kwargs, allow_workers_without_token=True)
 
 
 def _make_ws() -> MagicMock:
@@ -60,7 +60,7 @@ async def _register(hub: TermHub, worker_id: str, browser_ws: Any, role: str, wo
 
 def _make_app(role: str | None = "admin") -> tuple[FastAPI, TermHub]:
     resolver = (lambda _ws, _worker_id: role) if role is not None else None
-    hub = TermHub(resolve_browser_role=resolver)
+    hub = TermHub(resolve_browser_role=resolver, allow_workers_without_token=True)
     app = FastAPI()
     app.include_router(hub.create_router())
     return app, hub

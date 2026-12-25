@@ -163,7 +163,7 @@ def _jwt(signed: str, secret: str, kid: str | None = None) -> str:
     return f"{message}.{part(signature)}"
 
 
-def _jwt_outcome(auth: AuthConfig, token: str) -> str:
+def jwt_outcome(auth: AuthConfig, token: str) -> str:
     with mock.patch("jwt.api_jwt.datetime", _JwtClock), warnings.catch_warnings():
         warnings.simplefilter("ignore")  # the shared secret is short for HS512
         try:
@@ -196,7 +196,7 @@ def jwt_cases() -> dict[str, Any]:
                         "startup": startup,
                         "signed": signed,
                         "token": token,
-                        "outcome": _jwt_outcome(auth, token),
+                        "outcome": jwt_outcome(auth, token),
                     }
                 )
     return {"now": JWT_NOW, "keys": keys, "cases": cases}
@@ -224,7 +224,7 @@ def jwks_cases() -> dict[str, Any]:
                 token = _jwt(signed, secrets[secret], kid=key["kid"])
                 _JWKS_CLIENT_CACHE.clear()
                 with mock.patch.object(jwks.JwksClient, "fetch_data", return_value={"keys": keys}):
-                    outcome = _jwt_outcome(auth, token)
+                    outcome = jwt_outcome(auth, token)
                 cases.append(
                     {
                         "kid": key["kid"],
@@ -434,6 +434,12 @@ def _startup_settings() -> list[tuple[str, dict[str, Any]]]:
             for secret in (None, "short", "x" * 32)
         )
         rows.append((host, {**JWT, "webhook_idp_secret": "short"}))
+        # A webhook to ask, and no place to ask it at: nobody else answers for it.
+        rows.extend(
+            (host, {**WEBHOOK, "webhook_idp_secret": WORKER_TOKEN, "webhook_idp_url": url} | settings)
+            for url in (None, "")
+            for settings in ({}, {"mode": "api_key"}, {"webhook_idp_require_signed_response": False})
+        )
     # The switch that asks for on loopback what a routable bind always gets.
     strict = {"require_jwt_in_production": True}
     rows.extend(

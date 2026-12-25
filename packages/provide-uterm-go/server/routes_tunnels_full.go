@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
@@ -27,7 +28,7 @@ import (
 //
 // GET /api/tunnels has NO Python equivalent — it is a Go-only owner/admin
 // listing of tunnel metadata (never tokens). See handleListTunnels.
-func (s *Server) registerTunnelLifecycleRoutes(mux *http.ServeMux) {
+func (s *Server) registerTunnelLifecycleRoutes(mux *routetable.Table) {
 	mux.HandleFunc("POST /api/tunnels", s.authenticated(s.handleCreateTunnel))
 	mux.HandleFunc("GET /api/tunnels", s.authenticated(s.handleListTunnels))
 	mux.HandleFunc("DELETE /api/tunnels/{tunnel_id}/tokens", s.authenticated(s.handleRevokeTunnelTokens))

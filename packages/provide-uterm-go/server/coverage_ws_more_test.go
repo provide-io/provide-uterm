@@ -273,7 +273,7 @@ func TestWorkerWSBinaryAndControlFrames(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	conn, _, err := websocket.Dial(ctx, base+"/ws/worker/wctl/term", signedIn())
+	conn, _, err := websocket.Dial(ctx, base+"/ws/worker/wctl/term", nil)
 	if err != nil {
 		t.Fatalf("worker dial: %v", err)
 	}
@@ -336,7 +336,7 @@ func TestWorkerWSSuperseded(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
-	c1, _, err := websocket.Dial(ctx, base+"/ws/worker/sup/term", signedIn())
+	c1, _, err := websocket.Dial(ctx, base+"/ws/worker/sup/term", nil)
 	if err != nil {
 		t.Fatalf("dial c1: %v", err)
 	}
@@ -344,7 +344,7 @@ func TestWorkerWSSuperseded(t *testing.T) {
 	waitUntil(t, 5*time.Second, func() bool { return ts.hub.Registry.Contains("sup") })
 
 	// Second registration supersedes the first.
-	c2, _, err := websocket.Dial(ctx, base+"/ws/worker/sup/term", signedIn())
+	c2, _, err := websocket.Dial(ctx, base+"/ws/worker/sup/term", nil)
 	if err != nil {
 		t.Fatalf("dial c2: %v", err)
 	}

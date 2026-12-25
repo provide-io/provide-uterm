@@ -422,7 +422,7 @@ def color_server() -> Generator[str, None, None]:
             yield srv.base_url
         return
 
-    hub = TermHub(resolve_browser_role=lambda _ws, _worker_id: "admin")
+    hub = TermHub(resolve_browser_role=lambda _ws, _worker_id: "admin", allow_workers_without_token=True)
     app = FastAPI()
     app.include_router(hub.create_router())
 
@@ -482,7 +482,7 @@ def spinner_server() -> Generator[tuple[str, TermHub | None], None, None]:
 
     from starlette.staticfiles import StaticFiles
 
-    hub = TermHub(resolve_browser_role=lambda _ws, _worker_id: "admin")
+    hub = TermHub(resolve_browser_role=lambda _ws, _worker_id: "admin", allow_workers_without_token=True)
     app = FastAPI()
     app.include_router(hub.create_router())
 

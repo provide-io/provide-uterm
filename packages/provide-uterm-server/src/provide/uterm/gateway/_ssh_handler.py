@@ -282,10 +282,12 @@ async def _ssh_pump(
     """
     import websockets
 
+    from provide.uterm.transports.ws_dial import unquoted
+
     connect_kwargs: dict[str, object] = {}
     if ws_ssl is not None:
         connect_kwargs["ssl"] = ws_ssl
-    async with websockets.connect(url, **connect_kwargs) as ws:  # type: ignore[arg-type]  # ty:ignore[invalid-argument-type]
+    async with unquoted(url), websockets.connect(url, **connect_kwargs) as ws:  # type: ignore[arg-type]  # ty:ignore[invalid-argument-type]
         if resolved_identity is not None:
             identity_msg = make_identity(
                 subject=resolved_identity.subject,

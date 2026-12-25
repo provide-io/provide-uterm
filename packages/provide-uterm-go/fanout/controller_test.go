@@ -34,7 +34,11 @@ func (h *blockingParallelHub) SendWorker(ctx context.Context, workerID string, _
 }
 
 func (h *blockingParallelHub) Broadcast(context.Context, string, map[string]any) error { return nil }
-func (h *blockingParallelHub) EventBus() *hub.EventBus                                 { return h.bus }
+func (*blockingParallelHub) AppendEventData(context.Context, string, string, map[string]any) (map[string]any, error) {
+	return nil, nil
+}
+
+func (h *blockingParallelHub) EventBus() *hub.EventBus { return h.bus }
 
 func newCtrl(h Hub) *Controller {
 	return NewController(h, Config{

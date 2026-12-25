@@ -51,7 +51,7 @@ func (t *Trail) Record(e Event) {
 }
 
 // Open continues the chain at path, before anything is recorded. A log that was
-// altered, or does not end at the head that heads keeps, is an alarm, and the
+// altered, or does not go through the head that heads keeps, is an alarm, and the
 // server starts all the same: refusing to would let whoever can write to the log
 // keep the server down. Port of factory_components.resume_audit_chain.
 func (t *Trail) Open(ctx context.Context, path string, heads HeadStore, clock Clock) error {
@@ -59,9 +59,9 @@ func (t *Trail) Open(ctx context.Context, path string, heads HeadStore, clock Cl
 	if err != nil {
 		return err
 	}
-	var expected *Head
+	var checkpoint *Head
 	if kept != nil && kept.Seq != 0 { // a run that recorded nothing leaves 0 behind
-		expected = &Head{Seq: kept.Seq, Hash: kept.RecordHash}
+		checkpoint = &Head{Seq: kept.Seq, Hash: kept.RecordHash}
 	}
 	log, err := os.Open(path) //nolint:gosec // the operator's own setting
 	if err == nil {
@@ -69,8 +69,10 @@ func (t *Trail) Open(ctx context.Context, path string, heads HeadStore, clock Cl
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err // it cannot be judged, and must not be continued as if it were new
 	}
-	result := Verify(path, expected)
-	if !result.OK && (expected != nil || err == nil) {
+	// A record is on the disk before its head is kept, so after a crash the log
+	// goes on past that head.
+	result := VerifyThrough(path, checkpoint)
+	if !result.OK && (checkpoint != nil || err == nil) {
 		t.logger.Error("audit_chain_integrity_alarm", "reason", result.Reason, "first_bad_seq", number(result.FirstBadSeq))
 		t.Record(Event{Action: "audit.chain_integrity_alarm", Detail: map[string]any{
 			"reason": result.Reason, "first_bad_seq": number(result.FirstBadSeq),
@@ -79,6 +81,11 @@ func (t *Trail) Open(ctx context.Context, path string, heads HeadStore, clock Cl
 	head := Head{Hash: GenesisHash}
 	if result.HeadSeq != nil {
 		head = Head{Seq: *result.HeadSeq, Hash: *result.HeadHash}
+	}
+	if result.OK && checkpoint != nil && head.Seq > checkpoint.Seq {
+		// No proof of a crash: whoever can write the file can append to it too.
+		t.logger.Warn("audit_chain_ahead_of_checkpoint", "checkpoint_seq", checkpoint.Seq, "head_seq", head.Seq,
+			"reason", "the last run did not shut down cleanly")
 	}
 	t.chain = NewChain(path, head, clock)
 	return t.keep(ctx, heads)
