@@ -10,6 +10,7 @@ import (
 	"net/url"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/termsession"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
 )
 
 // websocketConfigKeys mirrors WebSocketSessionConnector._VALID_CONFIG_KEYS.
@@ -28,7 +29,7 @@ func newWebSocket(sessionID, displayName string, config map[string]any) (*transp
 	}
 	parsed, err := url.Parse(raw)
 	if err != nil {
-		return nil, fmt.Errorf("websocket connector_config.url is invalid: %w", err)
+		return nil, fmt.Errorf("websocket connector_config.url is invalid")
 	}
 	if parsed.Scheme != "ws" && parsed.Scheme != "wss" {
 		return nil, fmt.Errorf("websocket connector_config.url scheme must be ws or wss")
@@ -41,5 +42,5 @@ func newWebSocket(sessionID, displayName string, config map[string]any) (*transp
 	build := func() *termsession.TransportSession {
 		return termsession.NewWSSession(raw, termsession.WSOptions{})
 	}
-	return newTransportConnector(sessionID, displayName, "websocket", raw, inputMode, build), nil
+	return newTransportConnector(sessionID, displayName, "websocket", transports.DisplayURL(raw), inputMode, build), nil
 }

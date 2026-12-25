@@ -94,3 +94,25 @@ func TestSSHConfigCorpus(t *testing.T) {
 		t.Errorf("a port in digits: %v", err)
 	}
 }
+
+// TestWebSocketConfigCorpus: the endpoint is shown without its credentials.
+func TestWebSocketConfigCorpus(t *testing.T) {
+	for _, row := range configCases(t, "wsconnector_golden.json") {
+		c, err := newWebSocket("sess-1", "Demo Session", row.Config)
+		if (err != nil) != (row.Error != nil) {
+			t.Errorf("%s: error %v", row.Name, err)
+			continue
+		}
+		if err != nil {
+			continue
+		}
+		if got, want := shownEndpoint(c.Analysis()), shownEndpoint(row.Analysis); got != want {
+			t.Errorf("%s: shows %q, want %q", row.Name, got, want)
+		}
+	}
+	// A URL that does not parse is refused without repeating it.
+	_, err := newWebSocket("s", "S", map[string]any{"url": "wss://ada:hunter2@feed.example/%zz?token=x"}) // pragma: allowlist secret
+	if err == nil || strings.Contains(err.Error(), "hunter2") || strings.Contains(err.Error(), "token") {
+		t.Errorf("unparseable url: %v", err)
+	}
+}
