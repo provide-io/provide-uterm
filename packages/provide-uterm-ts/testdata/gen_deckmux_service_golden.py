@@ -37,13 +37,14 @@ Usage (from the repository root)::
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import time
 import uuid
 from pathlib import Path
 from typing import Any
 
-from provide.uterm.control_channel import ControlFrameDecoder, encode_control_frame
+from provide.uterm.control_channel import ControlFrameDecoder, ControlFrameProtocolError, encode_control_frame
 from provide.uterm.deckmux import _names as names_module
 from provide.uterm.deckmux._service import DeckMuxPresence
 
@@ -298,8 +299,10 @@ async def _record_update_numbers(fields: str) -> dict[str, Any]:
     transfer = service.get_transfer_manager("w1")
     transfer.check_auto_transfer(25.0, ["u2"])
     raw = f'{{"type": "presence_update", {fields}}}'
-    for event in ControlFrameDecoder().feed(f"\x10\x02{len(raw):08x}:{raw}"):
-        await service.handle_message("w1", ws, dict(event.control), _Principal("u1", "Alice"))
+    # A frame holding a number that is not finite never gets as far as the service.
+    with contextlib.suppress(ControlFrameProtocolError):
+        for event in ControlFrameDecoder().feed(f"\x10\x02{len(raw):08x}:{raw}"):
+            await service.handle_message("w1", ws, dict(event.control), _Principal("u1", "Alice"))
     warns_again, _ = transfer.check_auto_transfer(25.0, ["u2"])
     sent = [encode_control_frame(record["msg"]) for record in _wire(hub)]
     return {"raw": raw, "sent": sent, "warning_reset": warns_again}

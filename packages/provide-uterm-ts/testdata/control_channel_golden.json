@@ -878,6 +878,78 @@
    "on_error": [
     "control_frame_protocol_error"
    ]
+  },
+  {
+   "name": "a number past the largest double",
+   "chunks": [
+    "\u0010\u00020000000b:{\"n\":1e999}"
+   ],
+   "finish": false,
+   "events": [],
+   "error": "invalid control json",
+   "on_error": [
+    "control_frame_protocol_error"
+   ]
+  },
+  {
+   "name": "a number past the most negative double",
+   "chunks": [
+    "\u0010\u00020000000c:{\"n\":-1e999}"
+   ],
+   "finish": false,
+   "events": [],
+   "error": "invalid control json",
+   "on_error": [
+    "control_frame_protocol_error"
+   ]
+  },
+  {
+   "name": "a number past the largest double, deep inside",
+   "chunks": [
+    "\u0010\u00020000001b:{\"a\":{\"b\":[1,{\"c\":1e999}]}}"
+   ],
+   "finish": false,
+   "events": [],
+   "error": "invalid control json",
+   "on_error": [
+    "control_frame_protocol_error"
+   ]
+  },
+  {
+   "name": "a bare NaN",
+   "chunks": [
+    "\u0010\u000200000009:{\"n\":NaN}"
+   ],
+   "finish": false,
+   "events": [],
+   "error": "invalid control json",
+   "on_error": [
+    "control_frame_protocol_error"
+   ]
+  },
+  {
+   "name": "a bare Infinity",
+   "chunks": [
+    "\u0010\u00020000000e:{\"n\":Infinity}"
+   ],
+   "finish": false,
+   "events": [],
+   "error": "invalid control json",
+   "on_error": [
+    "control_frame_protocol_error"
+   ]
+  },
+  {
+   "name": "a frame before the one refused",
+   "chunks": [
+    "\u0010\u000200000007:{\"a\":1}\u0010\u00020000000b:{\"n\":1e999}"
+   ],
+   "finish": false,
+   "events": [],
+   "error": "invalid control json",
+   "on_error": [
+    "control_frame_protocol_error"
+   ]
   }
  ]
 }
