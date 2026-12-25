@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"sync"
 	"time"
 
@@ -24,6 +25,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/recording"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
 )
 
 // sessionEntry is one managed session: its immutable definition plus the mutable
@@ -90,7 +92,8 @@ type SessionRegistryImpl struct {
 	connect connectFn
 	// egress is the SSRF / connector-target guard; blockPrivate carries
 	// security.block_private_connector_targets. Together they enforce the egress
-	// policy at the CreateSession chokepoint (port of assert_session_egress_allowed).
+	// policy at the CreateSession chokepoint (port of assert_session_egress_allowed)
+	// and again on each address a connector dials.
 	egress       *server.EgressGuard
 	blockPrivate bool
 	// captureSocketMode is pam.capture_socket_mode: the permissions every
@@ -126,12 +129,23 @@ func NewSessionRegistry(cfg *serverconfig.UtermServerConfig) *SessionRegistryImp
 		captureSocketMode: cmp.Or(cfg.Pam.CaptureSocketMode, uptty.OwnerOnlySocketMode),
 	}
 	r.connect = func(ctx context.Context, def serverconfig.SessionDefinition) (connectors.Connector, error) {
+		ctx = transports.WithPeerCheck(ctx, func(ip string) error {
+			return server.AssertIPAllowed(ip, r.blocksPrivate(def.ConnectorConfig))
+		})
 		return connectPrepared(ctx, withCaptureSocketMode(def, r.captureSocketMode), r.prepareCapture)
 	}
 	for _, def := range cfg.Sessions {
 		r.seed(def)
 	}
 	return r
+}
+
+// blocksPrivate reports whether a session with this connector_config is kept off
+// internal hosts: when the server says so, or the session does. A session can
+// only make it stricter.
+func (r *SessionRegistryImpl) blocksPrivate(config map[string]any) bool {
+	asked := config["block_private_connector_targets"]
+	return r.blockPrivate || (asked != nil && !reflect.ValueOf(asked).IsZero())
 }
 
 // seed inserts a definition as a fresh entry (stopped, per-def input mode).
@@ -253,7 +267,7 @@ func (r *SessionRegistryImpl) createSession(
 		return nil, err
 	}
 	if validateEgress {
-		if err := r.egress.AssertSessionEgressAllowed(ctx, def.ConnectorType, def.ConnectorConfig, r.blockPrivate); err != nil {
+		if err := r.egress.AssertSessionEgressAllowed(ctx, def.ConnectorType, def.ConnectorConfig, r.blocksPrivate(def.ConnectorConfig)); err != nil {
 			return nil, err
 		}
 	}

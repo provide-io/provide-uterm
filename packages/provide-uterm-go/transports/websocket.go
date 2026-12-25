@@ -142,7 +142,9 @@ func (t *WebSocketTransport) Connect(ctx context.Context, host string, port int,
 
 	dialCtx, cancel := context.WithTimeout(ctx, opts.Timeout)
 	defer cancel()
-	conn, _, err := websocket.Dial(dialCtx, target, &websocket.DialOptions{HTTPHeader: header})
+	conn, _, err := websocket.Dial(dialCtx, target, &websocket.DialOptions{
+		HTTPClient: httpClient(ctx), HTTPHeader: header,
+	})
 	if err != nil {
 		// A *url.Error repeats the URL it was given, credentials and all.
 		var urlErr *url.Error
