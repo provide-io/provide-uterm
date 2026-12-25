@@ -62,10 +62,12 @@ CORE = (
 )
 #: The part built with ``--cfg mutation_server`` as well.
 SERVER = ("server",)
+#: Files of other modules that only the server builds.
+SERVER_FILES = ("src/audit/chain.rs", "src/audit/torn.rs")
 PARTS = ("core", "hub", "server")
 #: The tests that part runs: the unit tests of the hub, which it also builds,
 #: are of no use to it.
-SERVER_TESTS = ("server::", "server_suites::")
+SERVER_TESTS = ("audit::chain::", "server::", "server_suites::")
 
 #: Property-test cases per property, and the seed they start from.
 PROPTEST_CASES = "32"
@@ -146,6 +148,8 @@ def load_allowlist() -> dict[AllowKey, bool]:
 
 def part_of(path: str) -> str:
     """The part a source file, or a glob under src/, belongs to."""
+    if path in SERVER_FILES:
+        return "server"
     module = path.split("/")[1].removesuffix(".rs")
     if module in CORE:
         return "core"
