@@ -13,6 +13,7 @@ again. A PAM login owns its session: only the PAM ``close`` event removes it.
 from __future__ import annotations
 
 import asyncio
+import tempfile
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -59,7 +60,9 @@ def env(tmp_path: Path) -> Any:
         recording=rec,
         recording_store=LocalFileRecordingStore(rec.directory),
     )
-    return _Env(hub, registry, str(tmp_path / "c.sock"), tmp_path)
+    # Under /tmp, not tmp_path: a socket path has about 100 bytes on macOS.
+    with tempfile.TemporaryDirectory(dir="/tmp") as sockets:
+        yield _Env(hub, registry, f"{sockets}/c.sock", Path(sockets))
 
 
 @pytest.fixture
