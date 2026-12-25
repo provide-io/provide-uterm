@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/routetable"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -29,9 +30,11 @@ func (s *Server) registerSessionControlRoutes(mux *routetable.Table) {
 	mux.HandleFunc("GET /api/sessions/{session_id}/events/watch", s.authenticated(s.handleWatchSessionEvents))
 }
 
-// gatedSession validates the id, loads the definition (404), and checks a
-// mutate capability (403). It returns the id + definition on success.
-func (s *Server) gatedSession(w http.ResponseWriter, r *http.Request, cap string) (string, *serverconfig.SessionDefinition, bool) {
+// sessionFor validates the id, loads the definition (404), and asks whether the
+// caller may (403). It returns the id + definition on success.
+func (s *Server) sessionFor(
+	w http.ResponseWriter, r *http.Request, may func(*serverauth.Principal, *serverconfig.SessionDefinition) bool,
+) (string, *serverconfig.SessionDefinition, bool) {
 	id := r.PathValue("session_id")
 	if !requireID(w, "session_id", id) {
 		return "", nil, false
@@ -40,28 +43,25 @@ func (s *Server) gatedSession(w http.ResponseWriter, r *http.Request, cap string
 	if !ok {
 		return "", nil, false
 	}
-	if !s.deps.Authz.CanMutateSession(principalOf(r), def, cap) {
+	if !may(principalOf(r), def) {
 		detailError(w, http.StatusForbidden, "insufficient privileges")
 		return "", nil, false
 	}
 	return id, def, true
 }
 
-// readableSession is gatedSession's read-capability variant.
+// gatedSession is the session of a request that manages it, for a caller who has
+// the capability by who they are.
+func (s *Server) gatedSession(w http.ResponseWriter, r *http.Request, cap string) (string, *serverconfig.SessionDefinition, bool) {
+	return s.sessionFor(w, r, func(p *serverauth.Principal, def *serverconfig.SessionDefinition) bool {
+		return s.deps.Authz.CanMutateSession(p, def, cap)
+	})
+}
+
+// readableSession is the session of a request that reads its terminal.
 func (s *Server) readableSession(w http.ResponseWriter, r *http.Request) (string, bool) {
-	id := r.PathValue("session_id")
-	if !requireID(w, "session_id", id) {
-		return "", false
-	}
-	def, ok := s.definitionOr404(w, r, id)
-	if !ok {
-		return "", false
-	}
-	if !s.deps.Authz.CanReadSession(principalOf(r), def) {
-		detailError(w, http.StatusForbidden, "insufficient privileges")
-		return "", false
-	}
-	return id, true
+	id, _, ok := s.sessionFor(w, r, s.deps.Authz.CanReadSession)
+	return id, ok
 }
 
 // statusOrNotFound writes st or a 404 unknown-session for a lifecycle op.
@@ -110,7 +110,9 @@ func (s *Server) handleClearSession(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleSessionMode(w http.ResponseWriter, r *http.Request) {
-	id, _, ok := s.gatedSession(w, r, "session.control.mode")
+	id, _, ok := s.sessionFor(w, r, func(p *serverauth.Principal, def *serverconfig.SessionDefinition) bool {
+		return s.deps.Authz.CanDriveSession(p, def, "session.control.mode")
+	})
 	if !ok {
 		return
 	}
@@ -129,7 +131,7 @@ func (s *Server) handleSessionMode(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAnalyzeSession(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.readableSession(w, r)
+	id, _, ok := s.sessionFor(w, r, s.deps.Authz.CanReadSessionWithoutLink)
 	if !ok {
 		return
 	}

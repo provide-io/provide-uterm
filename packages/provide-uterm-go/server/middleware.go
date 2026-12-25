@@ -182,15 +182,19 @@ func authRequest(r *http.Request) *serverauth.Request {
 	return &serverauth.Request{Headers: headers, Cookies: cookies, SourceIP: sourceIP(r)}
 }
 
-// resolvePrincipal resolves the request principal. A tunnel-share cookie is
-// tried first (port of _require_authenticated running resolve_tunnel_share_
-// principal ahead of the configured resolver), then the configured
-// authenticator. A nil principal (webhook deny) is normalized to the anonymous
+// resolvePrincipal resolves the request principal: whom the configured
+// authenticator says it is, with the tunnel link that the session's cookie holds
+// beside it. A nil principal (webhook deny) is normalized to the anonymous
 // principal so callers only test isAnonymous.
 func (s *Server) resolvePrincipal(r *http.Request) *serverauth.Principal {
-	if share := s.resolveShareprincipal(r); share != nil {
-		return share
+	own := s.signedInPrincipal(r)
+	if link := s.resolveShareprincipal(r); link != nil {
+		return own.WithLink(link)
 	}
+	return own
+}
+
+func (s *Server) signedInPrincipal(r *http.Request) *serverauth.Principal {
 	p, err := s.deps.Auth.Authenticate(r.Context(), authRequest(r))
 	if err != nil || p == nil {
 		return serverauth.AnonymousPrincipal()

@@ -91,7 +91,7 @@ func (s *Server) authorizeHubRoute(w http.ResponseWriter, r *http.Request, worke
 	if kind == hubMode {
 		capability = "session.control.mode"
 	}
-	if !s.deps.Authz.CanMutateSession(p, def, capability) {
+	if !s.deps.Authz.CanDriveSession(p, def, capability) {
 		return deny(http.StatusForbidden, "insufficient privileges", "mutate_denied")
 	}
 	return true
