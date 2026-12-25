@@ -268,7 +268,7 @@ fn typescript_corpus() {
     }
     let decode = list(&corpus["decode"]);
     let reject = list(&corpus["reject"]);
-    assert_eq!((decode.len(), reject.len()), (21, 13));
+    assert_eq!((decode.len(), reject.len()), (21, 19));
     for case in decode.iter().chain(reject) {
         let chunks: Vec<String> = list(&case["chunks"])
             .iter()
