@@ -16,7 +16,8 @@
  *   connector, so its whole configuration is vetted before any call.
  * * **`session_watch` and `session_subscribe` are clamped.** A model asking
  *   for an hour of events and a million of them gets thirty seconds and
- *   fifty, or two minutes and five hundred.
+ *   fifty, or thirty seconds and two hundred: the server refuses more rather
+ *   than doing less.
  * * **`session_subscribe` re-checks the pattern itself** against each event's
  *   screen rather than trusting that events arriving means the pattern fired:
  *   the fallback path, taken when there is no event bus, does not filter.
@@ -39,13 +40,13 @@ export const WATCH_MIN_SECONDS = 0.1;
 export const WATCH_MAX_EVENTS = 50;
 
 /** The longest a subscription may run. */
-export const SUBSCRIBE_MAX_SECONDS = 120;
+export const SUBSCRIBE_MAX_SECONDS = 30;
 
 /** The shortest a subscription may run. */
 export const SUBSCRIBE_MIN_SECONDS = 1;
 
 /** The most events a subscription may collect. */
-export const SUBSCRIBE_MAX_EVENTS = 500;
+export const SUBSCRIBE_MAX_EVENTS = 200;
 
 /** The session tools, in the order the reference registers them. */
 export const SESSION_TOOL_NAMES: readonly string[] = [
@@ -124,17 +125,6 @@ function optional(args: Record<string, unknown>, key: string): string | null {
 /** Hold a value between two ends, whichever way it was out. */
 function clamp(value: number, low: number, high: number): number {
   return Math.min(Math.max(value, low), high);
-}
-
-/**
- * Whether a snapshot is a mapping with something in it.
- *
- * The same reading `hijack_read` uses, and for the same reason: an empty
- * mapping is false in Python and true here, and only a mapping can be
- * cleaned.
- */
-function isCleanableSnapshot(value: unknown): boolean {
-  return typeof value === "object" && value !== null && Object.keys(value).length > 0;
 }
 
 /**
@@ -243,7 +233,12 @@ async function withWorkerAndHijack(
   return foldOf(await call(workerId, hijackId));
 }
 
-/** Read a session's screen. */
+/**
+ * Read a session's screen.
+ *
+ * The snapshot's fields are the result's own, beside `success`. A session that
+ * has shown nothing yet has `data` null instead.
+ */
 export async function sessionRead(client: SessionToolClient, args: Record<string, unknown>): Promise<ToolResult> {
   const sessionId = text(args, "session_id");
   const rejection = rejectBadId(sessionId, "session_id");
@@ -251,16 +246,16 @@ export async function sessionRead(client: SessionToolClient, args: Record<string
     return { ...rejection };
   }
   const answer = await client.sessionSnapshot(sessionId);
-  const result = toolAnswer(answer.ok, answer.data);
-  if (answer.ok && isCleanableSnapshot(result.snapshot)) {
-    const tailLines = typeof args.tail_lines === "number" ? args.tail_lines : undefined;
-    result.snapshot = cleanSnapshot(
-      result.snapshot as Record<string, unknown>,
-      text(args, "output", "text"),
-      tailLines,
-    );
+  if (!answer.ok || !isMapping(answer.data)) {
+    return foldOf(answer);
   }
-  return result;
+  const tailLines = typeof args.tail_lines === "number" ? args.tail_lines : undefined;
+  return toolAnswer(true, cleanSnapshot(answer.data, text(args, "output", "text"), tailLines));
+}
+
+/** Whether an answer has fields, as only a mapping does. */
+function isMapping(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** Start a session, once its configuration has been vetted. */
@@ -331,8 +326,10 @@ export async function sessionSubscribe(client: SessionToolClient, args: Record<s
   const answer = await client.watchSessionEvents(sessionId, {
     event_types: optional(args, "event_types"),
     pattern,
-    timeout_ms: Math.trunc(clamp(count(args, "duration_s", 30), SUBSCRIBE_MIN_SECONDS, SUBSCRIBE_MAX_SECONDS) * 1000),
-    max_events: clamp(count(args, "max_events", 200), 1, SUBSCRIBE_MAX_EVENTS),
+    timeout_ms: Math.trunc(
+      clamp(count(args, "duration_s", SUBSCRIBE_MAX_SECONDS), SUBSCRIBE_MIN_SECONDS, SUBSCRIBE_MAX_SECONDS) * 1000,
+    ),
+    max_events: clamp(count(args, "max_events", SUBSCRIBE_MAX_EVENTS), 1, SUBSCRIBE_MAX_EVENTS),
   });
 
   // Checked here rather than inferred: the fallback path, taken when there is
