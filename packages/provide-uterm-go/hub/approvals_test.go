@@ -56,28 +56,6 @@ func TestApprovalStoreGetAndPendingReturnImmutableCopies(t *testing.T) {
 	}
 }
 
-func TestApprovalResolveSuccess(t *testing.T) {
-	s := NewInMemoryApprovalStore(NewManualClock(1000))
-	s.Add(pendingReq("req-1", 1060))
-	rev := s.Get("req-1").Revision
-	s.Resolve("req-1", rev, ApprovalApproved)
-	mustEqual(t, s.Get("req-1").Status, ApprovalApproved, "resolved to approved")
-}
-
-func TestApprovalResolveOnlyPending(t *testing.T) {
-	s := NewInMemoryApprovalStore(NewManualClock(1000))
-	req := pendingReq("req-1", 1060)
-	req.Status = ApprovalApproved
-	s.Add(req)
-	s.Resolve("req-1", s.Get("req-1").Revision, ApprovalRejected)
-	mustEqual(t, s.Get("req-1").Status, ApprovalApproved, "non-pending unchanged")
-}
-
-func TestApprovalResolveMissingIsNoop(t *testing.T) {
-	s := NewInMemoryApprovalStore(NewManualClock(1000))
-	s.Resolve("ghost", 1, ApprovalApproved) // must not panic
-}
-
 func TestApprovalClaimSucceedsExactlyOnce(t *testing.T) {
 	s := NewInMemoryApprovalStore(NewManualClock(1000))
 	s.Add(pendingReq("r1", 1e12))

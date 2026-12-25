@@ -105,26 +105,19 @@ func cloneApprovalRequest(req *ApprovalRequest) *ApprovalRequest {
 	return &copy
 }
 
-// Resolve transitions a PENDING request to status. A non-pending request is
-// left unchanged. Superseded by Claim for one-shot handling; retained for
-// direct/test use.
-func (s *InMemoryApprovalStore) Resolve(requestID string, revision uint64, status ApprovalStatus) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	req, ok := s.requests[requestID]
-	if ok && req.Revision == revision && req.Status == ApprovalPending {
-		req.Status = status
-	}
-}
-
-// Claim atomically transitions a PENDING request to status, returning true
-// only for the caller that performs the transition (so a held command is
-// injected exactly once under concurrent approve/reject).
+// ClaimRevision atomically transitions a PENDING request to status, returning
+// true only for the caller that performs the transition (so a held command is
+// injected exactly once under concurrent approve/reject). A request whose time
+// is up is timed out instead, whether or not a sweep has come by.
 func (s *InMemoryApprovalStore) ClaimRevision(requestID string, revision uint64, status ApprovalStatus) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	req, ok := s.requests[requestID]
 	if !ok || req.Revision != revision || req.Status != ApprovalPending {
+		return false
+	}
+	if req.ExpiresAt <= s.clock.Wall() {
+		req.Status = ApprovalTimeout
 		return false
 	}
 	req.Status = status
