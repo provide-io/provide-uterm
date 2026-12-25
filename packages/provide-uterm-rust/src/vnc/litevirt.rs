@@ -282,7 +282,7 @@ async fn apply_rect(
     if rect.encoding != ENCODING_RAW {
         return Err(VncError::Encoding(rect.encoding));
     }
-    rect.check_inside(size)?;
+    rect.check_inside((size.0.into(), size.1.into()))?;
     if rect.is_empty() {
         let Rect { x, y, w, h, .. } = rect;
         return Err(VncError::RectOutOfBounds { x, y, w, h });

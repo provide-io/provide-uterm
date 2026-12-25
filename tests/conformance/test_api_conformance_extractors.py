@@ -20,6 +20,7 @@ from _conformance_extractors import (
     get_csharp_exports,
     get_go_exports,
     get_python_exports,
+    get_rust_exports,
     to_pascal_case,
 )
 
@@ -74,6 +75,8 @@ def test_transport_close_exports_in_every_language() -> None:
         "ReconnectingTransport",
         "LastClose",
     } <= csharp
+    rust = get_rust_exports("transport_close", repo_root=_REPO_ROOT)
+    assert {"CloseInitiator", "TransportClose", "TransportClosedError", "summary", "close_info", "last_close"} <= rust
 
 
 def _csharp_session_tree(tmp_path: Path, source: str) -> Path:
@@ -116,3 +119,60 @@ def test_a_csharp_record_or_enum_is_a_type(tmp_path: Path) -> None:
 def test_a_csharp_session_without_close_info_is_missing_it(tmp_path: Path) -> None:
     root = _csharp_session_tree(tmp_path, "public sealed class TransportSession\n{\n    public void Close() { }\n}\n")
     assert "CloseInfo" not in get_csharp_exports("transport_close", repo_root=root)
+
+
+def _rust_file(tmp_path: Path, name: str, source: str) -> Path:
+    file = tmp_path / "packages" / "provide-uterm-rust" / "src" / name
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(source, encoding="utf-8")
+    return tmp_path
+
+
+def test_get_rust_exports_session_includes_type_methods_and_functions() -> None:
+    names = get_rust_exports("session", repo_root=_REPO_ROOT)
+    assert {"TransportSession", "wait_for_screen_change", "connect_telnet"} <= names
+
+
+def test_get_rust_exports_missing_type_is_absent_not_crashing() -> None:
+    assert get_rust_exports("does_not_exist", repo_root=_REPO_ROOT) == set()
+    assert get_rust_exports("session", repo_root=_REPO_ROOT / "nonexistent-dir-xyz") == set()
+
+
+def test_only_the_public_methods_of_the_named_rust_type_count(tmp_path: Path) -> None:
+    """Private and crate-private methods, other types and tests are no API."""
+    root = _rust_file(
+        tmp_path,
+        "termsession/mod.rs",
+        "pub struct TransportSession {}\n"
+        "impl TransportSession {\n"
+        "    pub async fn connect(&self) {}\n"
+        "    pub const fn rows(&self) -> u16 {\n        25\n    }\n"
+        "    pub(crate) fn inner(&self) {}\n"
+        "    fn private(&self) {}\n"
+        "}\n"
+        "impl Other {\n    pub fn elsewhere(&self) {}\n}\n"
+        "impl Session for TransportSession {\n    fn unnamed_trait(&self) {}\n}\n"
+        "pub async fn connect_ws() {}\n"
+        "fn helper() {}\n",
+    )
+    _rust_file(root, "termsession/tests.rs", "pub fn connect_telnet() {}\n")
+    _rust_file(root, "termsession/tests/more.rs", "pub fn connect_telnet() {}\n")
+    names = get_rust_exports("session", repo_root=root)
+    assert names == {"TransportSession", "connect", "rows", "connect_ws"}
+
+
+def test_a_rust_trait_counts_where_the_source_names_it(tmp_path: Path) -> None:
+    """The graphical registry's surface is a trait it implements."""
+    root = _rust_file(
+        tmp_path,
+        "graphical/registry.rs",
+        "pub struct InMemoryRegistry {}\n"
+        "impl Registry for InMemoryRegistry {\n    fn add_static(&self) {}\n}\n"
+        "impl fmt::Debug for InMemoryRegistry {\n    fn fmt(&self) {}\n}\n",
+    )
+    assert get_rust_exports("graphical", repo_root=root) == {"InMemoryRegistry", "add_static"}
+
+
+def test_a_rust_type_that_is_not_public_is_missing(tmp_path: Path) -> None:
+    root = _rust_file(tmp_path, "emulator/mod.rs", "pub(crate) struct TerminalEmulator {}\n")
+    assert get_rust_exports("emulator", repo_root=root) == set()

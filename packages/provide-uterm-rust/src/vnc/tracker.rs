@@ -4,6 +4,7 @@
 //! The client's copy of a remote screen.
 
 use super::error::VncError;
+use super::rfb::Rect;
 use crate::gui::RgbaImage;
 
 /// A framebuffer updated by raw RGBA rectangles.
@@ -81,6 +82,36 @@ impl FramebufferTracker {
             ) {
                 to.copy_from_slice(from);
             }
+        }
+        Ok(())
+    }
+
+    /// Copy what is on screen at `from` to `to`. The two may overlap.
+    ///
+    /// # Errors
+    /// [`VncError::RectOutOfBounds`] when either leaves the screen; nothing is
+    /// drawn.
+    pub(super) fn copy_rect(&mut self, from: (u16, u16), to: Rect) -> Result<(), VncError> {
+        let screen = (self.image.width(), self.image.height());
+        let source = Rect {
+            x: from.0,
+            y: from.1,
+            ..to
+        };
+        source.check_inside(screen)?;
+        to.check_inside(screen)?;
+        let stride = self.image.width() as usize;
+        let at = |x: u16, y: usize| (y * stride + usize::from(x)) * 4;
+        let rows = usize::from(to.h);
+        for i in 0..rows {
+            // Downwards from the last row, so that none is overwritten before
+            // it is read.
+            let row = if to.y > source.y { rows - 1 - i } else { i };
+            let start = at(source.x, usize::from(source.y) + row);
+            self.image.pixels_mut().copy_within(
+                start..start + usize::from(to.w) * 4,
+                at(to.x, usize::from(to.y) + row),
+            );
         }
         Ok(())
     }

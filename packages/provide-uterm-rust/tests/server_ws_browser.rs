@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use proptest::prelude::*;
 use provide_uterm::fanout::FanOutGroup;
+use provide_uterm::frames::make_hello_frame_with_defaults;
 use provide_uterm::hub::{ManualClock, TermHubConfig};
 use provide_uterm::server::encode_message;
 use serde_json::{json, Value};
@@ -66,6 +67,23 @@ async fn the_greeting() {
     );
     viewer.send(json!({"type": "resume", "token": "x"})).await;
     assert!(viewer.heard().await.is_empty());
+    server.stop().await;
+}
+
+/// The server and the frame builder both promise what the cross-port contract
+/// says this port does.
+#[tokio::test]
+async fn the_greeting_keeps_the_contract() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../spec/behavior.json");
+    let contract: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let promised = contract["hello_defaults"]["rust"].as_object().unwrap();
+    assert!(!promised.is_empty());
+    let server = Setup::new().start().await;
+    let (_, hello) = browser(&server, "s", &server.tokens.admin).await;
+    let built = serde_json::to_value(make_hello_frame_with_defaults()).unwrap();
+    for (flag, value) in promised {
+        assert_eq!((&hello[flag], &built[flag]), (value, value), "{flag}");
+    }
     server.stop().await;
 }
 

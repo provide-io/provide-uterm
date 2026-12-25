@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, BinaryIO
 from provide.telemetry import get_logger
 from provide.uterm.server.gui_session import MAX_DIMENSION, RgbaImage
 from provide.uterm.server.vnc_upstream import dial_checked, dial_config_from_target
+from provide.uterm.vnc import MAX_CUT_TEXT
 
 if TYPE_CHECKING:
     from provide.uterm.server.graphical_targets import GraphicalTargetDefinition
@@ -49,6 +50,8 @@ SECURITY_NONE = 1
 
 #: Server→client message types.
 _MSG_FRAMEBUFFER_UPDATE = 0
+_MSG_BELL = 2
+_MSG_SERVER_CUT_TEXT = 3
 
 #: Refuse absurd values from a hostile or broken server before allocating.
 _MAX_RECTS = 4096
@@ -219,10 +222,14 @@ class RfbGraphicalSession:
         try:
             while not self._closed.is_set():
                 message_type = _read_exact(self._reader, 1)[0]
+                if message_type == _MSG_BELL:
+                    continue
+                if message_type == _MSG_SERVER_CUT_TEXT:
+                    self._skip_cut_text()
+                    continue
                 if message_type != _MSG_FRAMEBUFFER_UPDATE:
-                    # ServerCutText / Bell / SetColourMapEntries: not tracked,
-                    # and skipping them blindly would desynchronise the stream,
-                    # so stop rather than guess at a length.
+                    # Skipping it blindly would desynchronise the stream, so
+                    # stop rather than guess at a length.
                     logger.debug("rfb_unhandled_message type=%d", message_type)
                     return
                 _, rect_count = struct.unpack(">BH", _read_exact(self._reader, 3))
@@ -238,24 +245,49 @@ class RfbGraphicalSession:
         finally:
             self._closed.set()
 
+    def _skip_cut_text(self) -> None:
+        """Read past what somebody copied on the console."""
+        (length,) = struct.unpack(">3xI", _read_exact(self._reader, 7))
+        if length > MAX_CUT_TEXT:
+            raise ConnectionError(f"RFB cut text too long: {length}")
+        _read_exact(self._reader, length)
+
     def _apply_rect(self) -> None:
         """Read one rectangle header and its payload."""
         x, y, w, h, encoding = struct.unpack(">HHHHi", _read_exact(self._reader, 12))
-        if w == 0 or h == 0:
+        empty = w == 0 or h == 0
+        if not empty:
+            self._check_inside(x, y, w, h)
+        if encoding == ENCODING_COPY_RECT:
+            # An empty copy names its source too.
+            src_x, src_y = struct.unpack(">HH", _read_exact(self._reader, 4))
+            if not empty:
+                self._check_inside(src_x, src_y, w, h)
+                with self._lock:
+                    self._copy(src_x, src_y, x, y, w, h)
+        elif empty:
             return
-        if x + w > self.width or y + h > self.height:
-            raise ConnectionError(f"RFB rect out of bounds: {x},{y} {w}x{h}")
-        if encoding == ENCODING_RAW:
+        elif encoding == ENCODING_RAW:
             pixels = _read_exact(self._reader, w * h * 4)
             with self._lock:
                 self._blit(x, y, w, h, pixels)
-        elif encoding == ENCODING_COPY_RECT:
-            # Consume the source coordinates. The C# reference tracks these
-            # best-effort too; a missed copyrect costs staleness in a region,
-            # not a desynchronised stream.
-            _read_exact(self._reader, 4)
         else:
             raise ConnectionError(f"RFB encoding not negotiated: {encoding}")
+
+    def _check_inside(self, x: int, y: int, w: int, h: int) -> None:
+        if x + w > self.width or y + h > self.height:
+            raise ConnectionError(f"RFB rect out of bounds: {x},{y} {w}x{h}")
+
+    def _copy(self, src_x: int, src_y: int, x: int, y: int, w: int, h: int) -> None:
+        """Copy a rectangle of the framebuffer onto another. Caller holds the lock."""
+        fb = self._fb.pixels
+        stride = self.width * 4
+        # Downwards from the last row, so that none is overwritten before it is
+        # read. Within a row the slice is a copy.
+        for row in reversed(range(h)) if y > src_y else range(h):
+            src = (src_y + row) * stride + src_x * 4
+            dst = (y + row) * stride + x * 4
+            fb[dst : dst + w * 4] = fb[src : src + w * 4]
 
     def _blit(self, x: int, y: int, w: int, h: int, pixels: bytes) -> None:
         """Copy a BGRA rectangle into the RGBA framebuffer. Caller holds the lock."""

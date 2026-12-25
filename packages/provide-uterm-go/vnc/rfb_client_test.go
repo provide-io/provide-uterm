@@ -338,7 +338,7 @@ func TestZeroAreaAndCopyRectRectanglesAreConsumedExactly(t *testing.T) {
 	script := append(handshakeBytes(4, 2), head...)
 	script = append(script, empty...)
 	script = append(script, copyRect...)
-	script = append(script, 0, 2, 0, 2) // copyrect source coordinates
+	script = append(script, 0, 2, 0, 1) // copyrect source coordinates
 	script = append(script, raw...)
 	script = append(script, 9, 9, 9, 0)
 

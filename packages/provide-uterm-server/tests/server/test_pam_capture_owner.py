@@ -315,3 +315,27 @@ class TestResolveOwnerViaHook:
         assert all(isinstance(k, SshKey) for k in captured_keys)
         assert captured_keys[0].fingerprint == "SHA256:abc"
         assert captured_keys[1].fingerprint == "SHA256:def"
+
+
+@pytest.mark.parametrize(
+    ("asked", "patched", "message"),
+    [
+        (RuntimeError("no answer"), None, "pam_capture_owner_hook_failed session_id=%s reason=unexpected error=%s"),
+        (None, KeyError("gone"), "pam_capture_owner_hook_patch_failed session_id=%s error=%s"),
+    ],
+)
+async def test_a_failure_is_logged_when_nothing_counts_it(
+    monkeypatch: pytest.MonkeyPatch, asked: Exception | None, patched: Exception | None, message: str
+) -> None:
+    from provide.uterm.server import pam_owner_hook
+
+    answer = pam_owner_hook.HookAnswer(owner="alice", visibility=None)
+    ask = AsyncMock(return_value=answer, side_effect=asked)
+    monkeypatch.setattr(pam_owner_hook, "call_capture_owner_hook", ask)
+    logger = MagicMock()
+    monkeypatch.setattr(pam_integration, "logger", logger)
+    registry = MagicMock(update_session=AsyncMock(side_effect=patched))
+
+    await _resolve_owner_via_hook(_make_event(), _make_cfg(), registry, "s1")
+
+    logger.warning.assert_called_once_with(message, "s1", asked or patched)

@@ -2,8 +2,8 @@
 # SPDX-FileCopyrightText: Copyright (c) 2025-2026 provide.io llc. All rights reserved.
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-"""Python <-> Go public API conformance: every symbol spec/uterm-api.yaml
-marks required: true must exist in both languages' source, named per the
+"""Public API conformance: every symbol spec/uterm-api.yaml marks
+required: true must exist in the Python, Go, C# and Rust source, named per the
 naming_conventions transform. See spec/validate_conformance.py for the
 runnable standalone form (``uv run python spec/validate_conformance.py``)."""
 
@@ -30,8 +30,8 @@ def _load_validator():
     return module
 
 
-def test_python_go_api_conformance() -> None:
-    """spec/uterm-api.yaml's required symbols exist in both Python and Go,
+def test_api_conformance() -> None:
+    """spec/uterm-api.yaml's required symbols exist in every covered language,
     named per naming_conventions -- fails loudly (with the missing symbol
     list) rather than silently drifting."""
     module = _load_validator()

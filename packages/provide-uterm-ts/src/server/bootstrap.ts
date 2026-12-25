@@ -21,9 +21,16 @@
 import { PatternDetector } from "../annotation/index.ts";
 import { effectiveAllowLoopbackDestinations, type WebhookEgressConfig } from "../egress/index.ts";
 import { type AuthSettings, applyCfAccessTeamDomain, type DevIdpAuthConfig, setupDevIdp } from "../serverauth/index.ts";
-import { deepMerge, normalizeDocument, SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
+import {
+  coerceSection,
+  deepMerge,
+  normalizeDocument,
+  SERVER_CONFIG_DEFAULTS,
+  validateSection,
+} from "../serverconfig/index.ts";
 import type { Logger } from "../telemetry/index.ts";
 import { createServerApp, type ServerApp } from "./app.ts";
+import { type InputPolicyGate, WebhookInputPolicyGate } from "./input-policy.ts";
 import { SessionHub } from "./session-hub.ts";
 import { buildRecordingStore, recordingSettingsFrom } from "./session-recording.ts";
 import { SessionRegistry } from "./session-registry.ts";
@@ -78,6 +85,13 @@ export interface BootstrapOptions {
    * being a parameter only a hand-built hub could ever pass.
    */
   onHijackChanged?: ((workerId: string, enabled: boolean, owner?: string) => void | Promise<void>) | undefined;
+  /**
+   * Asked before the holder of a lease types anything.
+   *
+   * The webhook of `governance.policy_webhook_url` unless this is given, and
+   * nobody when neither is.
+   */
+  inputPolicy?: InputPolicyGate | undefined;
 }
 
 /** Everything a caller needs once the server is assembled. */
@@ -162,10 +176,44 @@ function section(document: Readonly<Record<string, unknown>>, name: string): Rec
 }
 
 /**
+ * One section as its model reads it, for the values this server acts on.
+ *
+ * @throws {ServerBootstrapError} When it holds something the model refuses.
+ */
+function checkedSection(config: Readonly<Record<string, unknown>>, name: string, model: string) {
+  const [wrong] = validateSection(model, section(config, name));
+  if (wrong !== undefined) {
+    throw new ServerBootstrapError(`${[name, ...wrong.loc].join(".")}: ${wrong.msg}`);
+  }
+  return coerceSection(model, section(config, name));
+}
+
+/** The gate for the operator's policy engine, if one is configured. */
+function webhookInputPolicy(
+  config: Readonly<Record<string, unknown>>,
+  now: BootstrapOptions["now"],
+): InputPolicyGate | undefined {
+  const security = checkedSection(config, "security", "SecurityConfig");
+  const governance = checkedSection(config, "governance", "GovernanceConfig");
+  const url = governance.policy_webhook_url as string | null;
+  if (!url) {
+    return undefined;
+  }
+  return new WebhookInputPolicyGate({
+    url,
+    secret: (governance.policy_webhook_secret as string | null) ?? undefined,
+    timeoutS: governance.policy_webhook_timeout_s as number,
+    egressProxyUrl: (security.egress_proxy_url as string | null) ?? undefined,
+    now,
+  });
+}
+
+/**
  * Assemble a server.
  *
  * @throws {ServerBootstrapError} When the auth mode is one that was removed,
- *   or when `dev_token` was asked for on an address that is not loopback.
+ *   when `dev_token` was asked for on an address that is not loopback, or when
+ *   `[security]` or `[governance]` holds a value that cannot be acted on.
  */
 export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedServer {
   const config = deepMerge(SERVER_CONFIG_DEFAULTS, normalizeDocument(options.document ?? {}));
@@ -220,6 +268,9 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     recording.enabledByDefault,
   );
 
+  // Built even when an embedder brings its own: a bad setting stops the server.
+  const configuredPolicy = webhookInputPolicy(config, options.now);
+
   // The hub is built before the application and the runtimes because both hold
   // it: the lease routes arbitrate through it, and a session that starts
   // attaches to it as a worker. One hub per server — two would arbitrate
@@ -237,6 +288,7 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
   const metrics = new Map<string, number>();
   const hub = new SessionHub({
     wallNow: options.now,
+    inputPolicy: options.inputPolicy ?? configuredPolicy,
     restAcquireRate: config.rest_acquire_rate_limit_per_sec as number,
     restSendRate: config.rest_send_rate_limit_per_sec as number,
     logger: options.logger,

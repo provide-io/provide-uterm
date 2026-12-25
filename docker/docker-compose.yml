@@ -12,6 +12,7 @@
 #   Python FastAPI:  http://localhost:27780  (service: server)
 #   Go server:       http://localhost:27781  (service: server-go)
 #   C# server:       http://localhost:27782  (service: server-csharp)
+#   Rust server:     http://localhost:27783  (service: server-rust)
 #   CF worker dev:   http://localhost:27788  (service: cf)
 #
 # Default image config is fail-closed (JWT placeholders under /etc/uterm/server.toml).
@@ -49,6 +50,16 @@ services:
     image: provide-uterm-server-csharp:local
     ports:
       - "27782:27780"
+    volumes:
+      - ./etc-uterm:/etc/uterm:ro
+
+  server-rust:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.rust
+    image: provide-uterm-server-rust:local
+    ports:
+      - "27783:27780"
     volumes:
       - ./etc-uterm:/etc/uterm:ro
 

@@ -19,6 +19,10 @@
       "surface": "server",
       "advertised": true
     },
+    "rust": {
+      "surface": "server",
+      "advertised": true
+    },
     "typescript": {
       "surface": "component",
       "advertised": false
@@ -86,6 +90,10 @@
           "expected": {}
         },
         "csharp": {
+          "status": "execute",
+          "expected": {}
+        },
+        "rust": {
           "status": "execute",
           "expected": {}
         },
@@ -159,6 +167,10 @@
           "status": "execute",
           "expected": {}
         },
+        "rust": {
+          "status": "execute",
+          "expected": {}
+        },
         "typescript": {
           "status": "component_execute",
           "expected": {}
@@ -223,6 +235,10 @@
           "status": "execute",
           "expected": {}
         },
+        "rust": {
+          "status": "execute",
+          "expected": {}
+        },
         "typescript": {
           "status": "component_execute",
           "expected": {}
@@ -284,6 +300,10 @@
           "expected": {}
         },
         "csharp": {
+          "status": "execute",
+          "expected": {}
+        },
+        "rust": {
           "status": "execute",
           "expected": {}
         },
@@ -354,6 +374,10 @@
           "status": "execute",
           "expected": {}
         },
+        "rust": {
+          "status": "execute",
+          "expected": {}
+        },
         "typescript": {
           "status": "component_execute",
           "expected": {}
@@ -418,6 +442,10 @@
           "expected": {}
         },
         "csharp": {
+          "status": "execute",
+          "expected": {}
+        },
+        "rust": {
           "status": "execute",
           "expected": {}
         },
@@ -489,6 +517,10 @@
           "status": "execute",
           "expected": {}
         },
+        "rust": {
+          "status": "execute",
+          "expected": {}
+        },
         "typescript": {
           "status": "component_execute",
           "expected": {}
@@ -554,6 +586,10 @@
           "expected": {}
         },
         "csharp": {
+          "status": "execute",
+          "expected": {}
+        },
+        "rust": {
           "status": "execute",
           "expected": {}
         },
@@ -627,6 +663,10 @@
           "status": "execute",
           "expected": {}
         },
+        "rust": {
+          "status": "execute",
+          "expected": {}
+        },
         "typescript": {
           "status": "component_execute",
           "expected": {}
@@ -694,6 +734,10 @@
           "expected": {}
         },
         "csharp": {
+          "status": "execute",
+          "expected": {}
+        },
+        "rust": {
           "status": "execute",
           "expected": {}
         },
@@ -781,6 +825,10 @@
           "status": "execute",
           "expected": {}
         },
+        "rust": {
+          "status": "execute",
+          "expected": {}
+        },
         "typescript": {
           "status": "component_execute",
           "expected": {}
@@ -854,6 +902,10 @@
           "expected": {}
         },
         "csharp": {
+          "status": "execute",
+          "expected": {}
+        },
+        "rust": {
           "status": "execute",
           "expected": {}
         },
@@ -939,6 +991,10 @@
           "status": "execute",
           "expected": {}
         },
+        "rust": {
+          "status": "execute",
+          "expected": {}
+        },
         "typescript": {
           "status": "component_execute",
           "expected": {}
@@ -1009,6 +1065,10 @@
           }
         },
         "csharp": {
+          "status": "execute",
+          "expected": {}
+        },
+        "rust": {
           "status": "execute",
           "expected": {}
         },
@@ -1096,6 +1156,10 @@
           "status": "execute",
           "expected": {}
         },
+        "rust": {
+          "status": "execute",
+          "expected": {}
+        },
         "typescript": {
           "status": "component_execute",
           "expected": {}
@@ -1164,6 +1228,10 @@
           "expected": {}
         },
         "csharp": {
+          "status": "execute",
+          "expected": {}
+        },
+        "rust": {
           "status": "execute",
           "expected": {}
         },
@@ -1243,6 +1311,10 @@
           "status": "execute",
           "expected": {}
         },
+        "rust": {
+          "status": "execute",
+          "expected": {}
+        },
         "typescript": {
           "status": "component_execute",
           "expected": {}
@@ -1305,6 +1377,10 @@
           "expected": {}
         },
         "csharp": {
+          "status": "execute",
+          "expected": {}
+        },
+        "rust": {
           "status": "execute",
           "expected": {}
         },
@@ -1373,6 +1449,10 @@
           "expected": {}
         },
         "csharp": {
+          "status": "execute",
+          "expected": {}
+        },
+        "rust": {
           "status": "execute",
           "expected": {}
         },
@@ -1449,6 +1529,10 @@
           "expected": {}
         },
         "csharp": {
+          "status": "execute",
+          "expected": {}
+        },
+        "rust": {
           "status": "execute",
           "expected": {}
         },

@@ -4,6 +4,7 @@
 //
 
 import { describe, expect, it } from "vitest";
+import { maskEgressProxyUrl } from "../egress/index.ts";
 import { TokenBucket } from "../ratelimit/index.ts";
 import { loadGolden } from "../testing/golden.ts";
 import {
@@ -96,14 +97,20 @@ describe("what a section accepts", () => {
     expect(validateSection(record.model, record.kwargs)).toEqual(record.errors ?? []);
   });
 
-  it.each(
-    golden.cases.filter((record) => record.accepted !== undefined),
-  )("$model: $name — coerced as the reference coerced it", (record) => {
-    const coerced = coerceSection(record.model, record.kwargs);
-    for (const field of Object.keys(record.kwargs)) {
-      expect(coerced[field]).toEqual(record.accepted?.[field]);
-    }
-  });
+  it.each(golden.cases.filter((record) => record.accepted !== undefined))(
+    "$model: $name — coerced as the reference coerced it",
+    (record) => {
+      const coerced = coerceSection(record.model, record.kwargs);
+      if (typeof coerced.egress_proxy_url === "string") {
+        // Kept as written, and recorded as the reference shows it.
+        expect(coerced.egress_proxy_url).toBe(record.kwargs.egress_proxy_url);
+        coerced.egress_proxy_url = maskEgressProxyUrl(coerced.egress_proxy_url);
+      }
+      for (const field of Object.keys(record.kwargs)) {
+        expect(coerced[field]).toEqual(record.accepted?.[field]);
+      }
+    },
+  );
 
   it("refuses a name nobody defined", () => {
     // Every section forbids extras, so a typo is a startup failure rather than

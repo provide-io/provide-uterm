@@ -17,12 +17,14 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { InMemoryRecordingStore, NullRecordingStore } from "../recording/index.ts";
+import { InMemoryRecordingStore, LocalFileRecordingStore, NullRecordingStore } from "../recording/index.ts";
 import { encodeJwt } from "../serverauth/index.ts";
+import { SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
 import { loadGolden } from "../testing/golden.ts";
 import { createServerApp } from "./app.ts";
 import { bootstrapServer } from "./bootstrap.ts";
 import { SessionHub } from "./session-hub.ts";
+import { recordingSettingsFrom, SessionRecording } from "./session-recording.ts";
 import { SessionRegistry } from "./session-registry.ts";
 import { sessionDefinitionFrom } from "./session-status.ts";
 
@@ -193,10 +195,53 @@ describe("what the reference's probes cannot reach", () => {
       flushed += 1;
       await original(sessionId);
     };
-    for (const path of ["/recording", "/recording/entries"]) {
+    for (const path of ["/recording", "/recording/entries", "/recording/download"]) {
       await app.handle(request({ ...whole, path: `/api/sessions/recorded${path}`, request_headers: {} }, tokens));
     }
-    expect(flushed).toBe(2);
+    expect(flushed).toBe(3);
+  });
+
+  const reads = loadGolden<{ recording_reads: { read: "entries" | "download"; events: string[] }[] }>(
+    "security_output_golden.json",
+  ).recording_reads;
+
+  it("is recorded for both ways to read one", () => expect(reads.map(({ read }) => read)).toHaveLength(2));
+
+  it.each(reads)("shows what was just recorded in the $read", async ({ read, events }) => {
+    const { tokens, auth } = server();
+    const directory = mkdtempSync(join(scratch, "running-"));
+    const store = new LocalFileRecordingStore(directory);
+    const settings = recordingSettingsFrom({ ...(SERVER_CONFIG_DEFAULTS.recording as object), directory });
+    const recording = new SessionRecording("recorded", store, settings);
+    await recording.start(true);
+    await recording.logEvent("note", {});
+    const app = createServerApp({
+      registry: new SessionRegistry([sessionDefinitionFrom(SESSIONS[0] as Record<string, unknown>, "x")], false),
+      auth,
+      hub: new SessionHub(),
+      connectors: { setMode: async () => {} },
+      recordings: {
+        recordingStore: store,
+        recordingDirectory: directory,
+        flushRecording: () => recording.flush(),
+      },
+      version: "0",
+      controlPlaneBackend: "memory",
+      startupTime: 0,
+    });
+    const response = await app.handle(
+      request({ ...whole, path: `/api/sessions/recorded/recording/${read}`, request_headers: {} }, tokens),
+    );
+    const text = await response.text();
+    const shown =
+      read === "entries"
+        ? JSON.parse(text)
+        : text
+            .trimEnd()
+            .split("\n")
+            .map((line) => JSON.parse(line));
+    expect(shown.map((entry: { event: string }) => entry.event)).toEqual(events);
+    await recording.stop();
   });
 
   it("will not serve a recording that resolves outside the recording directory", async () => {

@@ -28,6 +28,17 @@ import { asPyFloat, pyJsonDumps, pyJsonLoads, pyStrip } from "../pycompat/index.
 /** What the first record links to: a hash of nothing. */
 export const GENESIS_HASH = "0".repeat(64);
 
+/**
+ * How deep a line of the log may nest, the record itself being 1.
+ *
+ * Fixed, because the depth a JSON parser gives up at is its own, and the
+ * verdict on a log must not be.
+ */
+export const MAX_RECORD_DEPTH = 64;
+
+/** Half a character: a surrogate that is not one of a pair. */
+const LONE_SURROGATE = /\p{Cs}/u;
+
 /** The fields every record carries, and the only ones: nothing else is hashed. */
 const RECORD_KEYS = [
   "seq",
@@ -93,6 +104,21 @@ export function canonicalPayload(record: AuditRecord): string {
     // ensure_ascii=False)`.
     { sortKeys: true, ensureAscii: false, separators: [",", ":"] },
   );
+}
+
+/**
+ * The canonical text of a record, or nothing for one that has none.
+ *
+ * Half a character has no UTF-8 form: hashing it would hash a replacement
+ * character, and vouch for either in the place of the other.
+ */
+function canonicalForm(record: AuditRecord): string | undefined {
+  try {
+    const payload = canonicalPayload(record);
+    return LONE_SURROGATE.test(payload) ? undefined : payload;
+  } catch {
+    return undefined;
+  }
 }
 
 /** The digest of a canonical payload. Linking, not secrecy. */
@@ -167,7 +193,11 @@ export function verifyRecords(
     if (record.prev_hash !== previous) {
       return refuse(count, seq, "broken hash link");
     }
-    if (computeRecordHash(canonicalPayload(record)) !== record.record_hash) {
+    const payload = canonicalForm(record);
+    if (payload === undefined) {
+      return refuse(count, seq, "malformed record");
+    }
+    if (computeRecordHash(payload) !== record.record_hash) {
       return refuse(count, seq, "record hash mismatch — content altered");
     }
 
@@ -196,35 +226,67 @@ export function verifyRecords(
   return { ok: true, count, head_seq: lastSeq, head_hash: lastHash, first_bad_seq: undefined, reason: undefined };
 }
 
-/** A string — with the colon after it, where it names a field — or a brace. */
-const FIELD_OR_BRACE = /("[^"\\]*(?:\\.[^"\\]*)*")(\s*:)?|[{}]/g;
+/** A string — with the colon after it, where it names a field — or a bracket. */
+const FIELD_OR_BRACKET = /("[^"\\]*(?:\\.[^"\\]*)*")(\s*:)?|[{}[\]]/g;
 
 /**
- * Whether any object in `json` names a field twice.
+ * How deep `json` nests, or nothing when an object in it names a field twice.
  *
- * A parser keeps the last of them, so the hash vouches for that one while a
+ * A parser keeps the last of two, so the hash vouches for that one while a
  * reader that keeps the first is shown something nobody signed.
  *
  * @param json Text already known to parse.
  */
-function repeatsField(json: string): boolean {
+function nestingOf(json: string): number | undefined {
   const open: Set<string>[] = [];
-  for (const [token, name, colon] of json.matchAll(FIELD_OR_BRACE)) {
-    if (token === "{") {
+  let deepest = 0;
+  for (const [token, name, colon] of json.matchAll(FIELD_OR_BRACKET)) {
+    if (token === "{" || token === "[") {
       open.push(new Set());
-    } else if (token === "}") {
+      deepest = Math.max(deepest, open.length);
+    } else if (token === "}" || token === "]") {
       open.pop();
     } else if (colon !== undefined) {
       const fields = open.at(-1) as Set<string>;
       // Decoded, since an escape spells the same name another way.
       const field = JSON.parse(name as string) as string;
       if (fields.has(field)) {
-        return true;
+        return undefined;
       }
       fields.add(field);
     }
   }
-  return false;
+  return deepest;
+}
+
+/**
+ * The breaks a text file is read by, not `str.splitlines`: records are not
+ * escaped to ASCII, so a line separator inside one is part of its text.
+ */
+const LINE_BREAK = /\r\n|\r|\n/;
+
+/** The lines of a log, with nothing for one that is not text. */
+function linesOf(contents: string | Uint8Array): (string | undefined)[] {
+  if (typeof contents === "string") {
+    return contents.split(LINE_BREAK).map((line) => (LONE_SURROGATE.test(line) ? undefined : line));
+  }
+  // Split as bytes, so that a bad one spoils its own line and no other.
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+  return Buffer.from(contents)
+    .toString("latin1")
+    .split(LINE_BREAK)
+    .map((line) => {
+      try {
+        return decoder.decode(Buffer.from(line, "latin1"));
+      } catch {
+        return undefined;
+      }
+    });
+}
+
+/** Whether text that parsed says something that has no UTF-8 form, which an escape can. */
+function hidesHalfACharacter(parsed: unknown): boolean {
+  return LONE_SURROGATE.test(pyJsonDumps(parsed, { ensureAscii: false }));
 }
 
 /** What verifying a written log found, including one that will not parse. */
@@ -235,12 +297,16 @@ export interface VerifyLogResult extends Omit<VerifyResult, "reason"> {
 /**
  * Verify a log as it was written: one JSON record per line.
  *
- * A blank line is skipped; a line that will not parse is named by its number,
- * because "somewhere in this file" is not something an operator can act on.
- * A missing file is reported rather than raised.
+ * A blank line is skipped. One that is not UTF-8, not JSON, holds half a
+ * character or nests deeper than {@link MAX_RECORD_DEPTH} is named by its
+ * number, because "somewhere in this file" is not something an operator can act
+ * on. A missing file is reported rather than raised.
+ *
+ * @param contents The file as it is on disk. Hand over its bytes: decoding them
+ *   first would hide the ones that are not text.
  */
 export function verifyAuditLog(
-  contents: string | undefined,
+  contents: string | Uint8Array | undefined,
   options: { expectedHead?: readonly [number, string] } = {},
 ): VerifyLogResult {
   if (contents === undefined) {
@@ -255,15 +321,7 @@ export function verifyAuditLog(
   }
 
   const records: AuditRecord[] = [];
-  // The breaks a text file is read by, not `str.splitlines`: records are not
-  // escaped to ASCII, so a line separator inside one is part of its text.
-  const lines = contents.split(/\r\n|\r|\n/);
-  for (const [index, raw] of lines.entries()) {
-    const line = pyStrip(raw);
-    if (line === "") {
-      continue;
-    }
-    let parsed: unknown;
+  for (const [index, raw] of linesOf(contents).entries()) {
     const refuseLine = (reason: string): VerifyLogResult => ({
       ok: false,
       count: records.length,
@@ -273,14 +331,26 @@ export function verifyAuditLog(
       first_bad_seq: index + 1,
       reason: `${reason} line ${index + 1}`,
     });
+    if (raw === undefined) {
+      return refuseLine("unparseable");
+    }
+    const line = pyStrip(raw);
+    if (line === "") {
+      continue;
+    }
+    let parsed: unknown;
     try {
       // Keeping what the hash was taken over: `1.0`, and integers past 2**53.
       parsed = pyJsonLoads(line);
     } catch {
       return refuseLine("unparseable");
     }
-    if (repeatsField(line)) {
+    const depth = nestingOf(line);
+    if (depth === undefined) {
       return refuseLine("duplicate field on");
+    }
+    if (depth > MAX_RECORD_DEPTH || hidesHalfACharacter(parsed)) {
+      return refuseLine("unparseable");
     }
     records.push(parsed as AuditRecord);
   }

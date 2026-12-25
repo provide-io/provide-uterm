@@ -366,18 +366,11 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-      # Assert compose uses directory mounts of /etc/uterm (not fragile file→file).
+      # Every language server is a compose service, and its config is mounted as
+      # a directory (not a fragile file→file bind).
       - name: Compose config inventory
-        run: |
-          set -euo pipefail
-          docker compose -f docker/docker-compose.yml config --services | tee /tmp/compose-services.txt
-          grep -qx server /tmp/compose-services.txt
-          grep -qx server-go /tmp/compose-services.txt
-          grep -qx server-csharp /tmp/compose-services.txt
-          cfg="$(docker compose -f docker/docker-compose.yml config)"
-          echo "$cfg" | grep -q 'target: /etc/uterm'
-          echo "$cfg" | grep -q 'etc-uterm'
-          ! echo "$cfg" | grep -q 'dev-smoke.toml:/etc/uterm/server.toml'
+        run: ci/check_compose_inventory.sh
+      # Build the four images, run each, and ask it for /healthz.
       - name: Docker language-server smoke (build + /healthz)
         env:
           EVIDENCE_DIR: ${{ runner.temp }}/uterm-docker-smoke
@@ -858,6 +851,12 @@ jobs:
       # drop the Rust client column without failing anything.
       - name: Prebuild the Rust live driver
         run: make -C packages/provide-uterm-rust build-live-driver
+      # The security contracts give an adapter two minutes, and Rust's are
+      # `cargo test` targets: compile them before that clock starts. Every leg
+      # runs every adapter, whichever server the leg is about.
+      - name: Prebuild the Rust security scenario adapters
+        working-directory: packages/provide-uterm-rust
+        run: cargo test --locked --no-run --test fanout_security_scenarios --test session_lifecycle_security_scenarios
       # The harness's own unit tests: what an expectation means, how two cells
       # are compared, and which drivers exist. A broken harness would agree
       # with itself in every cell.

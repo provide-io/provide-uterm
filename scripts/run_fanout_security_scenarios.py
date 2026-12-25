@@ -16,7 +16,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-BACKENDS = ("python", "go", "csharp", "typescript")
+BACKENDS = ("python", "go", "csharp", "rust", "typescript")
 STATUSES = {"execute", "unsupported_fail_closed", "component_execute", "unserved"}
 RESULT_FIELDS = {
     "status_code",
@@ -33,6 +33,7 @@ EXPECTED_SURFACES = {
     "python": {"surface": "server", "advertised": True},
     "go": {"surface": "server", "advertised": True},
     "csharp": {"surface": "server", "advertised": True},
+    "rust": {"surface": "server", "advertised": True},
     "typescript": {"surface": "component", "advertised": False},
 }
 INPUT_FIELDS = {"surface", "operation", "actor", "group", "visibility", "policy", "workers", "command"}
@@ -87,13 +88,13 @@ def semantic_status(scenario: dict[str, Any], backend: str) -> str:
     # continuous_output excuses nobody any more. Every port's collector now
     # records whether a collect stopped with output still queued at
     # max_response_ms, and every port's controller reports such a member as
-    # not ok -- so a member that never falls quiet is a result all four can
+    # not ok -- so a member that never falls quiet is a result all of them can
     # state rather than one any of them has to sit out.
     if backend == "typescript":
         return "component_execute"
-    if backend in {"python", "csharp"}:
-        # These servers ask a policy gate, so a governed scenario is one they
-        # execute rather than refuse.
+    if backend in {"python", "csharp", "rust"}:
+        # The reference server and the ports with a fan-out policy gate, so a
+        # governed scenario is one they execute rather than refuse.
         return "execute"
     return "unsupported_fail_closed" if governed else "execute"
 
@@ -162,7 +163,7 @@ def validate_contract(contract: dict[str, Any]) -> list[str]:
         errors.append("status vocabulary mismatch")
     backends = _dict(contract.get("backends"))
     if set(backends) != set(BACKENDS):
-        errors.append("backends must be exactly python, go, csharp, and typescript")
+        errors.append("backends must be exactly python, go, csharp, rust, and typescript")
     for backend in BACKENDS:
         if _dict(backends.get(backend)) != EXPECTED_SURFACES[backend]:
             if backend == "typescript":
@@ -280,6 +281,7 @@ _SETUP_HINTS = {
     "python": "uv sync --group dev",
     "go": "go build ./... (in packages/provide-uterm-go)",
     "csharp": ("dotnet build tests/Provide.Uterm.Tests/Provide.Uterm.Tests.csproj (in packages/provide-uterm-csharp)"),
+    "rust": "cargo test --locked --no-run --test fanout_security_scenarios (in packages/provide-uterm-rust)",
     "typescript": "npm ci (in packages/provide-uterm-ts)",
 }
 
@@ -335,6 +337,14 @@ def _command(root: Path, backend: str) -> tuple[list[str], Path]:
             "xUnit.ParallelizeAssembly=false",
             "xUnit.MaxParallelThreads=1",
         ], root / "packages/provide-uterm-csharp"
+    if backend == "rust":
+        return [
+            "cargo",
+            "test",
+            "--locked",
+            "--test",
+            "fanout_security_scenarios",
+        ], root / "packages/provide-uterm-rust"
     return ["npx", "vitest", "run", "src/fanout/security-scenarios.test.ts"], root / "packages/provide-uterm-ts"
 
 

@@ -20,6 +20,7 @@ on:
       - "packages/provide-uterm-platform/**"
       - "packages/provide-uterm-go/**"
       - "packages/provide-uterm-csharp/**"
+      - "packages/provide-uterm-rust/**"
       - "ci/build_*.sh"
       - ".github/workflows/container-scan.yml"
   pull_request:
@@ -30,6 +31,7 @@ on:
       - "docker/**"
       - "packages/provide-uterm-go/**"
       - "packages/provide-uterm-csharp/**"
+      - "packages/provide-uterm-rust/**"
       - "ci/build_*.sh"
       - ".github/workflows/container-scan.yml"
   schedule:
@@ -207,6 +209,49 @@ jobs:
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
         with:
           image-ref: provide-uterm-server-csharp:scan
+          format: table
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: 1
+
+  trivy-rust:
+    name: Trivy image scan (rust server)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      # The Dockerfile's context is the whole repository
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      # Build the Rust server image locally (not pushed) so Trivy can scan it
+      - name: Build Rust server image
+        run: ci/build_rust_image.sh provide-uterm-server-rust:scan
+
+      # Findings go to the Security tab under this image's own category; this
+      # step reports and does not fail.
+      - name: Trivy scan (SARIF)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          image-ref: provide-uterm-server-rust:scan
+          format: sarif
+          output: trivy-results-rust.sarif
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: 0
+
+      # Keep the report even when an earlier step failed.
+      - name: Upload SARIF to GitHub Security
+        if: always()
+        uses: github/codeql-action/upload-sarif@6f2ac81f5cd81fe351a197ba0b00d91d03cd2aee  # v4.39.0
+        with:
+          sarif_file: trivy-results-rust.sarif
+          category: trivy-rust
+
+      # Gate: fails the workflow on HIGH/CRITICAL findings that have a fix.
+      - name: Trivy gate (fail on HIGH/CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25  # v0.36.0
+        with:
+          image-ref: provide-uterm-server-rust:scan
           format: table
           severity: HIGH,CRITICAL
           ignore-unfixed: true

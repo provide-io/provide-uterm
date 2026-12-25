@@ -23,7 +23,7 @@ SCENARIOS_PATH = REPO_ROOT / "spec/fanout_security_scenarios.json"
 RUNNER_PATH = REPO_ROOT / "scripts/run_fanout_security_scenarios.py"
 
 server_impl = os.environ.get("SERVER_IMPL")
-BACKENDS = {server_impl} if server_impl else {"python", "go", "csharp", "typescript"}
+BACKENDS = {server_impl} if server_impl else {"python", "go", "csharp", "rust", "typescript"}
 
 STATUSES = {"execute", "unsupported_fail_closed", "component_execute", "unserved"}
 REQUIRED_CATEGORIES = {
@@ -77,7 +77,7 @@ def test_contract_contains_semantic_inputs_expectations_and_exact_status_matrix(
     assert contract["schema_version"] == 1
     # Subset, not equality: SERVER_IMPL narrows BACKENDS to the one backend a
     # live-matrix leg is exercising, while the contract always describes all
-    # four. Equality passed only in the unset (all-backends) case and failed
+    # five. Equality passed only in the unset (all-backends) case and failed
     # every matrix leg with {'csharp','go','python','typescript'} == {'python'}.
     assert set(contract["backends"]) >= BACKENDS  # type: ignore[arg-type]
     scenarios = contract["scenarios"]

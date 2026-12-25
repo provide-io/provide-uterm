@@ -423,7 +423,9 @@ describe("assertWebhookTargetAllowed", () => {
     // The webhook path has its own resolver call, behind the cache, and it
     // needs the same real-path check the connector guard gets.
     clearEgressCache();
-    await expect(assertWebhookTargetAllowed("https://localhost/decide")).resolves.toBeUndefined();
+    await expect(assertWebhookTargetAllowed("https://localhost/decide")).resolves.toMatchObject({
+      addresses: expect.arrayContaining([expect.stringMatching(/^(127\.0\.0\.1|::1)$/)]),
+    });
   });
 
   it("caches a resolution for the recorded window", async () => {
