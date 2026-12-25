@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"sync"
 	"sync/atomic"
+
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/patterns"
 )
 
 // Subscription is a single active event-bus watcher. Port of the Python
@@ -269,7 +271,7 @@ func compilePattern2(pattern *string, maxPatternLength int) (*regexp.Regexp, err
 	if pattern == nil {
 		return nil, nil
 	}
-	return compilePattern(*pattern, maxPatternLength)
+	return patterns.Compile(*pattern, maxPatternLength)
 }
 
 // remove unregisters sub from the registry (idempotent). Port of _remove.

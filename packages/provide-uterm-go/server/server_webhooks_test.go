@@ -22,6 +22,7 @@ import (
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/egress"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
 )
@@ -766,5 +767,28 @@ func TestCheckWebhookDestinationRejectsAnUnparseableURL(t *testing.T) {
 	}
 	if !strings.Contains(blocked.Msg, "invalid") {
 		t.Errorf("refusal message = %q, want it to name the URL as invalid", blocked.Msg)
+	}
+}
+
+// A webhook's pattern is refused with the words of the reference, and event_types may
+// be null.
+func TestAWebhooksPatternIsRefusedInWords(t *testing.T) {
+	ts := newTestServer(t, func(_ *serverconfig.UtermServerConfig, deps *Deps) {
+		deps.Webhooks = NewWebhookRegistry(WebhookOptions{AllowLoopbackDestinations: true, Logger: quietLogger()})
+	})
+	ts.reg.add("s1", "admin1", "public")
+	for more, want := range map[string]string{
+		`"pattern":null,"event_types":null`:            "",
+		`"pattern":""`:                                 "",
+		`"pattern":5`:                                  "invalid pattern: not a string",
+		`"pattern":"("`:                                "invalid pattern: not a valid regex",
+		`"pattern":"(a+)+$"`:                           "invalid pattern: may take too long",
+		`"pattern":"` + strings.Repeat("é", 257) + `"`: "invalid pattern: longer than 256 characters",
+	} {
+		rec := ts.do("POST", "/api/sessions/s1/webhooks", `{"url":"http://127.0.0.1/hook",`+more+`}`, adminHeaders())
+		said, _ := decodeBody(t, rec.Body.String()).(map[string]any)["detail"].(string)
+		if said != want || (rec.Code == http.StatusOK) != (want == "") {
+			t.Errorf("%.40s: %d %s", more, rec.Code, rec.Body.String())
+		}
 	}
 }

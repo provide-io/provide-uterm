@@ -51,7 +51,7 @@ func (s *Server) handleRegisterWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var eventTypes []string
-	if raw, present := body["event_types"]; present {
+	if raw := body["event_types"]; raw != nil {
 		list, isList := raw.([]any)
 		if !isList {
 			detailError(w, http.StatusUnprocessableEntity, "event_types must be a list")
@@ -59,7 +59,11 @@ func (s *Server) handleRegisterWebhook(w http.ResponseWriter, r *http.Request) {
 		}
 		eventTypes = stringList(list)
 	}
-	pattern := stringField(body, "pattern")
+	pattern, isText := body["pattern"].(string)
+	if !isText && body["pattern"] != nil {
+		detailError(w, http.StatusUnprocessableEntity, "invalid pattern: not a string")
+		return
+	}
 	if pattern != "" {
 		if err := s.deps.Webhooks.ValidatePattern(pattern); err != nil {
 			detailError(w, http.StatusUnprocessableEntity, err.Error())
