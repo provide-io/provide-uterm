@@ -139,9 +139,6 @@ public sealed partial class UtermServer
         }, JsonOpts);
     }
 
-    /// <summary>How much of what was typed the event of it tells.</summary>
-    private const int MaxLoggedKeys = 120;
-
     /// <summary>The body of a hijack send: what to type, and what the screen must show first.</summary>
     private sealed record HijackSendRequest(
         string Keys, string? ExpectPromptId, string? ExpectRegex, int TimeoutMs, int PollIntervalMs)
@@ -218,7 +215,7 @@ public sealed partial class UtermServer
         _deps.Hub.AppendEventData(workerId, "hijack_send", new Dictionary<string, object?>
         {
             ["hijack_id"] = hijackId,
-            ["keys"] = keys.Length > MaxLoggedKeys ? keys[..MaxLoggedKeys] : keys,
+            ["keys"] = TermHub.LoggedKeys(keys),
             ["expect_prompt_id"] = request.ExpectPromptId,
             ["expect_regex"] = request.ExpectRegex,
         });

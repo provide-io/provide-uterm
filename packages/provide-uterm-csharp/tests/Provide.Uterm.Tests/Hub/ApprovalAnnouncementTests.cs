@@ -202,4 +202,48 @@ public sealed class ApprovalAnnouncementTests
             }).OrderBy(frame => (string)frame["request_id"]! == "own" ? 0 : 1));
         }
     }
+
+    /// <summary>What was typed is an event without its secrets, by whichever way it came.</summary>
+    [Fact]
+    public async Task What_is_typed_is_an_event_without_its_secrets()
+    {
+        foreach (var row in Rows(Corpus, "typed_events", 4))
+        {
+            await using var s = await C100Server.StartAsync();
+            var worker = new RecordingWorker();
+            Assert.True(s.Hub.Conn.RegisterWorker(C100Server.Session, worker));
+            s.Hub.Registry.Get(C100Server.Session)!.InputMode = "open";
+            var keys = Text(row, "keys")!;
+            using (var browser = await s.BrowserAsync(s.AdminToken))
+            {
+                await browser.SendAsync(Encoding.UTF8.GetBytes(keys), WebSocketMessageType.Text, true, CancellationToken.None);
+                while (Keys("input_send") is null) await Task.Delay(5);
+            }
+
+            s.Hub.Registry.Get(C100Server.Session)!.InputMode = "hijack";
+            using var http = s.Http(s.AdminToken);
+            var (_, lease) = await SendAsync(http, "POST", $"/worker/{C100Server.Session}/hijack/acquire", "{}");
+            var (status, _) = await SendAsync(
+                http, "POST", $"/worker/{C100Server.Session}/hijack/{Text(lease, "hijack_id")}/send", JsonSerializer.Serialize(new { keys }));
+            Assert.Equal(200, status);
+            Assert.Equal([keys, keys], worker.Inputs);
+            Assert.Equal((Text(row, "input_send"), Text(row, "hijack_send")), (Keys("input_send"), Keys("hijack_send")));
+
+            string? Keys(string type) => s.Hub.Router.GetRecentEvents(C100Server.Session, 50).Where(e => (string)e["type"]! == type)
+                .Select(e => (string?)((Dictionary<string, object?>)e["data"]!)["keys"]).SingleOrDefault();
+        }
+    }
+
+    /// <summary>What a browser typed while it waited is typed once its command is approved, and is an event too.</summary>
+    [Fact]
+    public async Task What_was_typed_meanwhile_is_an_event_once_it_is_sent()
+    {
+        var h = ApprovalHarness.Create(new WordGate());
+        var id = await h.ParkIdAsync("sudo ls\n");
+        Assert.False(h.Hub.HoldBrowserInput(h.Browser, "id --password=hunter2\n"));
+        await h.Hub.ResolveApprovalAsync(id, true, null, "bob");
+        Assert.Equal(["sudo ls\n", "id --password=hunter2\n"], h.Worker.Inputs);
+        var typed = Assert.Single(h.Hub.Router.GetRecentEvents(ApprovalHarness.WorkerId, 10), e => (string)e["type"]! == "input_send");
+        Assert.Equal("id --[PASSWORD_REDACTED]\n", ((Dictionary<string, object?>)typed["data"]!)["keys"]);
+    }
 }
