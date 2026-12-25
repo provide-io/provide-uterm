@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from provide.uterm.cloudflare.cf_types import Response
     from provide.uterm.cloudflare.contracts import RuntimeProtocol
     from provide.uterm.cloudflare.do.ushell import init_ushell
-    from provide.uterm.cloudflare.state.registry import update_kv_session
+    from provide.uterm.cloudflare.state.registry import kv_text, update_kv_session
 else:
     try:
         from provide.uterm.cloudflare.api._cross_site import is_cross_site
@@ -45,14 +45,14 @@ else:
         from provide.uterm.cloudflare.auth.jwt import extract_bearer_or_cookie
         from provide.uterm.cloudflare.cf_types import Response
         from provide.uterm.cloudflare.do.ushell import init_ushell
-        from provide.uterm.cloudflare.state.registry import update_kv_session
+        from provide.uterm.cloudflare.state.registry import kv_text, update_kv_session
     except Exception:  # pragma: no cover
         from api._cross_site import is_cross_site  # type: ignore[import-not-found,no-redef]
         from api.http_routes import route_http  # type: ignore[import-not-found,no-redef]
         from auth.jwt import extract_bearer_or_cookie  # type: ignore[import-not-found,no-redef]
         from cf_types import Response  # type: ignore[import-not-found]
         from do.ushell import init_ushell  # type: ignore[import-not-found,no-redef]
-        from state.registry import update_kv_session  # type: ignore[import-not-found,no-redef]
+        from state.registry import kv_text, update_kv_session  # type: ignore[import-not-found,no-redef]
 
 logger = logging.getLogger(__name__)
 tracer = get_tracer(__name__)
@@ -86,7 +86,7 @@ class _FetchMixin:
         def _admit(self) -> None: ...
         async def resolve_principal(self, request: Any) -> tuple[Any, Response | None]: ...
         async def browser_role_for_request(self, request: Any) -> str: ...
-        async def browser_subject_for_request(self, request: Any) -> str | None: ...
+        async def may_read_session(self, request: Any, role: str) -> bool: ...
         def _register_socket(self, ws: Any, role: str) -> None: ...
         def _restore_state(self) -> None: ...
         def ws_key(self, ws: Any) -> str: ...
@@ -115,8 +115,8 @@ class _FetchMixin:
             if kv is None:
                 return Response.json({"error": "not_found"}, status=404)
             try:
-                raw = await kv.get(f"session:{self.worker_id}")
-                session = json.loads(str(raw)) if raw is not None else None
+                raw = await kv_text(kv, f"session:{self.worker_id}")
+                session = json.loads(raw) if raw is not None else None
             except Exception:
                 session = None
             if not isinstance(session, dict):
@@ -306,20 +306,12 @@ class _FetchMixin:
                     )
                 browser_role = await self.browser_role_for_request(request)
                 # Enforce session visibility before upgrading browser WebSockets.
-                # Only browser sockets carry a JWT and require visibility checks.
-                visibility = str(self.meta.get("visibility") or "private")
-                if visibility != "public" and browser_role != "admin":
-                    subject = await self.browser_subject_for_request(request)
-                    owner = self.meta.get("owner")
-                    permitted = subject is not None and subject == owner
-                    if not permitted and visibility == "operator":
-                        permitted = browser_role == "operator"
-                    if not permitted:
-                        return Response(
-                            json.dumps({"error": "forbidden"}),
-                            status=403,
-                            headers={"content-type": "application/json"},
-                        )
+                if not await self.may_read_session(request, browser_role):
+                    return Response(
+                        json.dumps({"error": "forbidden"}),
+                        status=403,
+                        headers={"content-type": "application/json"},
+                    )
 
             self._admit()
             client, server = WebSocketPair.new().object_values()

@@ -27,6 +27,16 @@ WORKER_BEARER = "the-bearer-every-worker-of-the-deployment-has"
 ORIGIN = "https://uterm.example.test"
 
 
+class JsNull:
+    """JavaScript's ``null``, which Pyodide does not turn into ``None``."""
+
+    def __bool__(self) -> bool:
+        return False
+
+    def __repr__(self) -> str:
+        return "jsnull"
+
+
 class Registry:
     """The fleet registry, that can fail to answer."""
 
@@ -35,11 +45,11 @@ class Registry:
         self.fails = False
         self.reads = 0
 
-    async def get(self, key: str) -> str | None:
+    async def get(self, key: str) -> str | JsNull:
         self.reads += 1
         if self.fails:
             raise RuntimeError("the registry is out of reach")
-        return self.data.get(key)
+        return self.data.get(key, JsNull())
 
     async def put(self, key: str, value: str) -> None:
         self.data[key] = value
@@ -190,3 +200,26 @@ def request(
 
     sent = {"Content-Type": "application/json", **(headers or {})}
     return SimpleNamespace(url=ORIGIN + path, method=method, headers=sent, text=text, json=read_json)
+
+
+class JsRequest:
+    """``Request`` as Pyodide shows it."""
+
+    def __init__(self) -> None:
+        raise TypeError("Class constructor Request cannot be invoked without 'new'")
+
+    @classmethod
+    def new(cls, url: str, **options: Any) -> SimpleNamespace:
+        async def text() -> str:
+            return str(options["body"])
+
+        return SimpleNamespace(url=url, method=options["method"], headers=dict(options["headers"]), text=text)
+
+
+def js_request_modules() -> dict[str, Any]:
+    """The modules of Pyodide that it takes to make a ``Request``."""
+    return {
+        "js": SimpleNamespace(Request=JsRequest),
+        "pyodide": SimpleNamespace(),
+        "pyodide.ffi": SimpleNamespace(to_js=lambda value: value),
+    }
