@@ -570,7 +570,8 @@ export class InMemoryGraphicalTargetRegistry {
     const seeded = this.#static.get(targetId);
     if (seeded !== undefined) {
       if (!scopePermits(scope, seeded.tenantId)) {
-        throw new GraphicalTargetError(GRAPHICAL_TARGET_ERROR_CODES.FORBIDDEN, "graphical target tenant scope denied");
+        // As for one nobody has: the refusal must not say it exists.
+        throw new GraphicalTargetError(GRAPHICAL_TARGET_ERROR_CODES.NOT_FOUND, "graphical target not found");
       }
       throw new GraphicalTargetError(GRAPHICAL_TARGET_ERROR_CODES.IMMUTABLE, "static graphical target is immutable");
     }
