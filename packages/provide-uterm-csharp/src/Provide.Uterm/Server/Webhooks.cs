@@ -143,7 +143,8 @@ public sealed partial class WebhookManager
     /// keep the guard closed: the question asked is whether a share is live now.
     /// </para>
     /// </remarks>
-    public bool IsDeliveryAllowed(WebhookConfig cfg) => ClassifyDelivery(cfg).Verdict == DeliveryVerdict.Allowed;
+    public bool IsDeliveryAllowed(WebhookConfig cfg) =>
+        ClassifyDeliveryAsync(cfg).GetAwaiter().GetResult().Verdict == DeliveryVerdict.Allowed;
 
     /// <summary>
     /// The same question as <see cref="IsDeliveryAllowed"/>, but reporting
@@ -157,9 +158,9 @@ public sealed partial class WebhookManager
     /// schedule. A tunnel-share refusal must not, because the share is revocable
     /// and the webhook is expected to resume the moment it is (§4).
     /// </remarks>
-    internal (DeliveryVerdict Verdict, IReadOnlyList<IPAddress> Addresses) ClassifyDelivery(WebhookConfig cfg)
+    internal async Task<(DeliveryVerdict Verdict, IReadOnlyList<IPAddress> Addresses)> ClassifyDeliveryAsync(WebhookConfig cfg)
     {
-        var decision = _egress.Classify(cfg.Url);
+        var decision = await _egress.ClassifyAsync(cfg.Url, _resolveTimeout).ConfigureAwait(false);
         if (!decision.Allowed)
         {
             _onMetric?.Invoke(DeliveryBlockedMetric, 1);

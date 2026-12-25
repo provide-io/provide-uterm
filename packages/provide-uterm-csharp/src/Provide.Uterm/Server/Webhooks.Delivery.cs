@@ -15,7 +15,7 @@ namespace Provide.Uterm.Server;
 /// <remarks>
 /// Three states rather than a bool because the two refusals have opposite
 /// consequences for the webhook's future; see
-/// <see cref="WebhookManager.ClassifyDelivery"/>.
+/// <see cref="WebhookManager.ClassifyDeliveryAsync"/>.
 /// </remarks>
 internal enum DeliveryVerdict
 {
@@ -69,6 +69,12 @@ public sealed class WebhookDeliveryOptions
 
     /// <summary>Per-attempt timeout; defaults to <see cref="WebhookManager.DefaultAttemptTimeout"/>.</summary>
     public TimeSpan? AttemptTimeout { get; init; }
+
+    /// <summary>
+    /// How long a delivery waits for its resolver, before the first attempt.
+    /// Defaults to <see cref="WebhookEgressPolicy.DeliveryResolveTimeout"/>.
+    /// </summary>
+    public TimeSpan? ResolveTimeout { get; init; }
 
     /// <summary>
     /// Wall clock (epoch seconds) stamped on the payload and the signature.
@@ -134,6 +140,7 @@ public sealed partial class WebhookManager : IAsyncDisposable
     private HttpClient? _http;
     private IReadOnlyList<TimeSpan> _retryDelays = DefaultRetryDelays;
     private TimeSpan _attemptTimeout = DefaultAttemptTimeout;
+    private TimeSpan _resolveTimeout = WebhookEgressPolicy.DeliveryResolveTimeout;
     private Func<double> _now = WebhookSigning.WallClock;
     private Action<string, string> _log = static (_, _) => { };
 
@@ -143,6 +150,7 @@ public sealed partial class WebhookManager : IAsyncDisposable
         _eventBus = options?.EventBus;
         _retryDelays = options?.RetryDelays ?? DefaultRetryDelays;
         _attemptTimeout = options?.AttemptTimeout ?? DefaultAttemptTimeout;
+        _resolveTimeout = options?.ResolveTimeout ?? WebhookEgressPolicy.DeliveryResolveTimeout;
         _now = options?.Now ?? WebhookSigning.WallClock;
         _log = options?.OnLog ?? _log;
 
@@ -247,11 +255,11 @@ public sealed partial class WebhookManager : IAsyncDisposable
         DeliveryWorker worker,
         CancellationToken cancellationToken)
     {
-        var (verdict, addresses) = ClassifyDelivery(cfg);
+        var (verdict, addresses) = await ClassifyDeliveryAsync(cfg).ConfigureAwait(false);
         switch (verdict)
         {
             case DeliveryVerdict.RefusedTunnelShare:
-                // Counted on its own dedicated counter inside ClassifyDelivery,
+                // Counted on its own dedicated counter inside ClassifyDeliveryAsync,
                 // and pointedly not counted here: a share is revocable, so this
                 // refusal must not accumulate toward retiring the webhook (§4).
                 _log(

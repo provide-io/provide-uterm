@@ -49,6 +49,15 @@ public static class EgressGuard
     internal static Func<string, CancellationToken, Task<IPAddress[]>> ResolveHostAsync { get; set; } =
         Dns.GetHostAddressesAsync;
 
+    /// <summary>How long a name may take to resolve: the reference's <c>_EGRESS_RESOLVE_TIMEOUT_S</c>.</summary>
+    internal static readonly TimeSpan DefaultResolveTimeout = TimeSpan.FromSeconds(5);
+
+    /// <summary>The bound in force; a test seam, like <see cref="ResolveHostAsync"/>.</summary>
+    internal static TimeSpan ResolveTimeout { get; set; } = DefaultResolveTimeout;
+
+    private static Task<IPAddress[]> ResolveAsync(string host, CancellationToken cancellationToken = default) =>
+        HardTimeout.RunAsync(ct => ResolveHostAsync(host, ct), ResolveTimeout, cancellationToken);
+
     /// <summary>
     /// Refuse a connector host that is, or resolves to, a blocked address.
     /// Returns the addresses that were checked: a caller that dials those rather
@@ -75,7 +84,7 @@ public static class EgressGuard
         IPAddress[] addrs;
         try
         {
-            addrs = await ResolveHostAsync(host, cancellationToken).ConfigureAwait(false);
+            addrs = await ResolveAsync(host, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -111,10 +120,9 @@ public static class EgressGuard
         IPAddress[] addresses;
         try
         {
-            using var timeout = new CancellationTokenSource(WebhookEgressPolicy.DefaultResolveTimeout);
             addresses = IPAddress.TryParse(host, out var literal)
                 ? [literal]
-                : await ResolveHostAsync(host, timeout.Token).ConfigureAwait(false);
+                : await ResolveAsync(host).ConfigureAwait(false);
         }
         catch (Exception)
         {

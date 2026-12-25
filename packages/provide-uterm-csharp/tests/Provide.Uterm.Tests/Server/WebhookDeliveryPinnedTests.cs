@@ -24,19 +24,21 @@ public sealed class WebhookDeliveryPinnedTests
 {
     /// <summary>
     /// A public address when the webhook is registered, then the one answer its
-    /// delivery may use, and the metadata service from there on.
+    /// delivery may use, and the metadata service from there on. Null never answers.
     /// </summary>
-    private sealed class Rebinding(IReadOnlyList<IPAddress> atDelivery) : IHostResolver
+    private sealed class Rebinding(IReadOnlyList<IPAddress>? atDelivery) : IHostResolver
     {
         private int _asked;
 
         public Task<IReadOnlyList<IPAddress>> ResolveAsync(string host, CancellationToken cancellationToken = default) =>
-            Task.FromResult(_asked++ switch
+            _asked++ switch
             {
-                0 => [IPAddress.Parse("93.184.216.34")],
-                1 => atDelivery,
-                _ => [IPAddress.Parse("169.254.169.254")],
-            });
+                0 => Task.FromResult<IReadOnlyList<IPAddress>>([IPAddress.Parse("93.184.216.34")]),
+                1 => atDelivery is null
+                    ? new TaskCompletionSource<IReadOnlyList<IPAddress>>().Task
+                    : Task.FromResult(atDelivery),
+                _ => Task.FromResult<IReadOnlyList<IPAddress>>([IPAddress.Parse("169.254.169.254")]),
+            };
     }
 
     private static X509Certificate2 Certificate()
@@ -89,7 +91,7 @@ public sealed class WebhookDeliveryPinnedTests
         using var golden = JsonDocument.Parse(
             await File.ReadAllTextAsync(TestData.PathTo("security_connectors_golden.json")));
         var rows = golden.RootElement.GetProperty("webhook_delivery").EnumerateArray().ToList();
-        Assert.Equal(9, rows.Count);
+        Assert.Equal(10, rows.Count);
         using var certificate = Certificate();
         foreach (var row in rows)
         {
@@ -121,15 +123,17 @@ public sealed class WebhookDeliveryPinnedTests
                 RevocationMode = X509RevocationMode.NoCheck,
             };
 
-            var resolver = new Rebinding(
-                row.GetProperty("resolved").EnumerateArray().Select(a => IPAddress.Parse(a.GetString()!)).ToList());
+            var resolved = row.GetProperty("resolved");
+            var resolver = new Rebinding(resolved.ValueKind == JsonValueKind.Null
+                ? null
+                : resolved.EnumerateArray().Select(a => IPAddress.Parse(a.GetString()!)).ToList());
             var bus = new EventBus();
             var refused = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             await using var manager = new WebhookManager(
                 allowLoopbackDestinations: false,
                 resolver: resolver,
                 onMetric: (metric, _) => refused.TrySetResult(metric),
-                delivery: new WebhookDeliveryOptions { EventBus = bus, Transport = handler, RetryDelays = [] });
+                delivery: new WebhookDeliveryOptions { EventBus = bus, Transport = handler, RetryDelays = [], ResolveTimeout = TimeSpan.FromMilliseconds(50) });
             manager.Register("s", url, null, null, null);
             var answered = expected.Count == 0 ? null : AnswerAsync(receiver, secure ? certificate : null, "204 No Content");
             bus.Enqueue("s", new Dictionary<string, object?> { ["type"] = "snapshot" });
@@ -151,6 +155,48 @@ public sealed class WebhookDeliveryPinnedTests
             Assert.Equal(
                 (name, string.Join(' ', expected.Select(d => (d.GetProperty("address").GetString()!, d.GetProperty("port").GetInt32())))),
                 (name, string.Join(' ', dials)));
+        }
+    }
+
+    [Fact]
+    public void Every_webhook_waits_for_its_resolver_as_long_as_the_reference()
+    {
+        using var golden = JsonDocument.Parse(File.ReadAllText(TestData.PathTo("security_connectors_golden.json")));
+        var expected = golden.RootElement.GetProperty("webhook_dns_timeouts");
+        Assert.Equal(3, expected.EnumerateObject().Count());
+        Assert.Equal(expected.GetProperty("registration_s").GetDouble(), WebhookEgressPolicy.DefaultResolveTimeout.TotalSeconds);
+        Assert.Equal(expected.GetProperty("delivery_s").GetDouble(), WebhookEgressPolicy.DeliveryResolveTimeout.TotalSeconds);
+        Assert.Equal(expected.GetProperty("operator_guard_s").GetDouble(), EgressGuard.ResolveTimeout.TotalSeconds);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_resolver_that_never_answers_is_a_refusal(bool blocksItsThread)
+    {
+        var (resolve, timeout) = (EgressGuard.ResolveHostAsync, EgressGuard.ResolveTimeout);
+        using var release = new ManualResetEventSlim();
+        EgressGuard.ResolveTimeout = TimeSpan.FromMilliseconds(50);
+        EgressGuard.ResolveHostAsync = (_, _) =>
+        {
+            if (blocksItsThread)
+            {
+                release.Wait();
+            }
+
+            return new TaskCompletionSource<IPAddress[]>().Task;
+        };
+        try
+        {
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => EgressGuard.AssertWebhookTargetAllowedAsync("https://ops.example/in").WaitAsync(TimeSpan.FromSeconds(10)));
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => EgressGuard.AssertConnectorTargetAllowedAsync("ops.example").WaitAsync(TimeSpan.FromSeconds(10)));
+        }
+        finally
+        {
+            release.Set();
+            (EgressGuard.ResolveHostAsync, EgressGuard.ResolveTimeout) = (resolve, timeout);
         }
     }
 
