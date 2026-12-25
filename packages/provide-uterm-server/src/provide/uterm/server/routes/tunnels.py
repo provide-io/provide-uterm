@@ -63,9 +63,9 @@ def tunnel_capability_handlers() -> dict[str, Callable[..., object]]:
     async def quick_connect(request: Request, payload: Annotated[dict[str, Any], Body(...)]) -> dict[str, Any]:
         p = principal(request)
         az = authz(request)
-        if not await az.can_create_session(p):
-            raise HTTPException(status_code=403, detail="insufficient privileges")
         connector_type = str(payload.get("connector_type", "ssh")).strip()
+        if not await az.can_create_session(p) or not await az.can_use_connector(p, connector_type):
+            raise HTTPException(status_code=403, detail="insufficient privileges")
         display_name = str(payload.get("display_name") or connector_type).strip() or connector_type
         input_mode = str(payload.get("input_mode", "open")).strip()
         tags_raw = payload.get("tags", [])

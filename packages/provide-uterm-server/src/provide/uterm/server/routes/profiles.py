@@ -62,7 +62,8 @@ def profile_capability_handlers() -> dict[str, Callable[..., object]]:
         if await authz.is_admin(principal):
             profiles = await store.list_profiles()
         else:
-            profiles = await store.list_profiles(owner=principal.subject_id)
+            own = await store.list_profiles(owner=principal.subject_id)
+            profiles = [one for one in own if await authz.can_use_connector(principal, one.connector_type)]
         return [p.model_dump(mode="python") for p in profiles]
 
     async def get_profile(request: Request, profile_id: _ProfileId) -> dict[str, Any]:
@@ -79,7 +80,8 @@ def profile_capability_handlers() -> dict[str, Callable[..., object]]:
     async def create_profile(request: Request, payload: Annotated[dict[str, Any], Body(...)]) -> dict[str, Any]:
         principal = _principal(request)
         authz = _authz(request)
-        if not await authz.can_create_session(principal):
+        kind = str(payload.get("connector_type"))
+        if not await authz.can_create_session(principal) or not await authz.can_use_connector(principal, kind):
             raise HTTPException(status_code=403, detail="insufficient privileges")
         store = _store(request)
         now = time.time()

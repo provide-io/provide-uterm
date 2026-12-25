@@ -12,7 +12,9 @@ inject messages) — same semantics as the Go ``ServeHumanRelay`` path.
 
 from __future__ import annotations
 
+import contextlib
 import io
+import socket
 import struct
 import threading
 from typing import TYPE_CHECKING, BinaryIO
@@ -40,18 +42,26 @@ _DRIVE_HANDSHAKE_WAIT_S = 10.0
 
 
 def _unblock_fd_stream(stream: BinaryIO) -> None:
-    """Close *stream* only when it has a real FD (socket/pipe), not BytesIO."""
+    """Close *stream* only when it has a real FD (socket/pipe), not BytesIO.
+
+    A socket is shut down first: closing one does not wake a thread that is
+    reading from it, and a console with a picture that stands still sends nothing.
+    """
     try:
-        stream.fileno()
+        fd = stream.fileno()
     except (AttributeError, io.UnsupportedOperation, OSError, ValueError):
         return
+    # Best-effort: a pipe has no such call, and a socket may be closed already.
+    with contextlib.suppress(OSError):
+        same = socket.socket(fileno=fd)
+        try:
+            same.shutdown(socket.SHUT_RDWR)
+        finally:
+            same.detach()
     close = getattr(stream, "close", None)
     if callable(close):
-        try:
+        with contextlib.suppress(OSError):
             close()
-        except OSError:
-            # Best-effort close to unblock the peer thread; an already-closed stream is fine.
-            pass
 
 
 def run_human_relay_streams(
@@ -66,6 +76,7 @@ def run_human_relay_streams(
     principal_id: str,
     principal_role: str,
     on_upstream_eof: Callable[[], None] | None = None,
+    on_client_gone: Callable[[], None] | None = None,
     drive_update_interval_s: float | None = None,
 ) -> None:
     """Relay RFB between browser and upstream streams until either side EOFs.
@@ -94,6 +105,9 @@ def run_human_relay_streams(
     down the browser side — otherwise the browser→upstream filter stays parked
     reading an idle browser forever, hanging the relay after the VNC server has
     already gone away.
+
+    *on_client_gone*, if given, is invoked once nothing of the client comes any
+    more, while *upstream_w* can still be written to.
     """
     pump_errors: list[BaseException] = []
 
@@ -177,8 +191,12 @@ def run_human_relay_streams(
     finally:
         # Stop the driver first so it can't write to a stream we're tearing down.
         stop_driver.set()
+        # It may still be waiting for a client that never asked for anything.
+        client_ready.set()
         if driver is not None:
             driver.join(timeout=_JOIN_TIMEOUT_S)
+        if on_client_gone is not None:
+            on_client_gone()
         # Unblock a stuck FD-backed pump without clobbering BytesIO fixtures.
         _unblock_fd_stream(upstream_r)
         _unblock_fd_stream(browser_w)

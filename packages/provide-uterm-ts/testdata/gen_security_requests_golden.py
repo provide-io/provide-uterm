@@ -40,6 +40,11 @@
   admin, ``s2`` a session like ``s1`` that has no tunnel. ``role`` is the one that a
   browser's socket gets in its ``hello``. Without a ``link`` the caller has his
   sign-in alone: for whatever is not the terminal's the answers are the same.
+* ``ushell``: the same of a server whose ``s1`` and ``s2`` are ``ushell`` sessions of
+  ``alice``'s that are public, with the ways to make one besides. Only an admin has
+  to do with such a session, and he by who he is and not by a link. ``listed`` is
+  what ``GET /api/sessions`` shows, ``profiles`` what ``GET /api/profiles`` does,
+  where ``p1`` is a shared profile of ``alice``'s for a ``ushell``.
 * ``cloudflare_tunnel``: the Cloudflare worker's own ``POST /api/tunnels`` for
   each raw body. ``tags`` is what the created tunnel holds, or null when it was
   refused.
@@ -631,35 +636,68 @@ LINK_REQUESTS: list[tuple[str, str, Any]] = [
     ("POST", "/api/tunnels/s1/tokens/rotate", {}),
     ("DELETE", "/api/tunnels/s1/tokens", None),
 ]
+USHELL_REQUESTS: list[tuple[str, str, Any]] = [
+    *LINK_REQUESTS,
+    ("GET", WATCH, None),
+    ("GET", "/worker/s1/hijack/{lease}/snapshot", None),
+    ("GET", "/worker/s1/hijack/{lease}/events", None),
+    ("POST", "/worker/s1/hijack/{lease}/send", {"keys": "help\r"}),
+    ("POST", "/worker/s1/hijack/{lease}/step", {}),
+    ("POST", "/worker/s1/hijack/{lease}/heartbeat", {}),
+    ("POST", "/worker/s1/input_mode", {"input_mode": "open"}),
+    ("POST", FANOUT, {"worker_ids": ["s1"]}),
+    ("POST", "/api/sessions", {"session_id": "s3", "connector_type": "ushell"}),
+    ("POST", "/api/connect", {"connector_type": "ushell"}),
+    ("POST", "/api/connect", {"connector_type": " ushell "}),
+    ("POST", "/api/profiles", {"name": "x", "connector_type": "ushell"}),
+    ("GET", "/api/profiles/p1", None),
+    ("PUT", "/api/profiles/p1", {"name": "y"}),
+    ("POST", "/api/profiles/p1/connect", {}),
+    ("DELETE", "/api/profiles/p1", None),
+]
 
 
 @contextmanager
-def _tunnelled(home: str) -> Iterator[Any]:
+def _tunnelled(home: str, kind: str) -> Iterator[Any]:
     """A server with a session that is shared by a tunnel, and with a worker."""
     from starlette.testclient import TestClient
 
     from provide.uterm.server import create_server_app
     from provide.uterm.server.models import SessionDefinition
+    from provide.uterm.server.profiles import ConnectionProfile
     from provide.uterm.tunnel.token_hash import hash_token
 
     config = _config(home)
-    session = {"connector_type": "shell", "auto_start": False, "owner": "alice", "visibility": "private"}
+    config.profiles.directory = Path(tempfile.mkdtemp(dir=home))
+    visibility = "public" if kind == "ushell" else "private"
+    session = {"connector_type": kind, "auto_start": False, "owner": "alice", "visibility": visibility}
     config.sessions = [SessionDefinition(session_id=one, **session) for one in ("s1", "s2")]
     app = create_server_app(config, api_only=True)
     app.state.uterm_tunnel_tokens["s1"] = {f"{link}_token_hash": hash_token(link) for link in ("share", "control")}
     with TestClient(app, raise_server_exceptions=False) as client:
         assert client.portal is not None
         client.portal.call(app.state.uterm_hub.register_worker, "s1", mock.AsyncMock())
+        if kind == "ushell":
+            profile = ConnectionProfile(
+                profile_id="p1",
+                owner="alice",
+                name="hers",
+                connector_type=kind,
+                visibility="shared",
+                created_at=NOW,
+                updated_at=NOW,
+            )
+            client.portal.call(app.state.uterm_profile_store.create_profile, profile)
         yield client
 
 
-def _link_case(home: str, link: str | None, who: dict[str, str]) -> dict[str, Any]:
+def _link_case(home: str, link: str | None, who: dict[str, str], kind: str = "shell") -> dict[str, Any]:
     from provide.uterm.client import connect_test_ws
 
     headers = {**who, **({"cookie": f"uterm_tunnel_s1={link}"} if link else {})}
     statuses = []
-    for method, path, body in LINK_REQUESTS:
-        with _tunnelled(home) as client:
+    for method, path, body in USHELL_REQUESTS if kind == "ushell" else LINK_REQUESTS:
+        with _tunnelled(home, kind) as client:
             lease = None
             if "{lease}" in path:
                 lease = client.post("/worker/s1/hijack/acquire", json={}, headers=ADMIN).json()["hijack_id"]
@@ -667,12 +705,23 @@ def _link_case(home: str, link: str | None, who: dict[str, str]) -> dict[str, An
             statuses.append(client.request(method, asked, json=body, headers=headers).status_code)
     role = None
     with (
-        _tunnelled(home) as client,
+        _tunnelled(home, kind) as client,
         suppress(WebSocketDisconnect),
         connect_test_ws(client, "/ws/browser/s1/term", headers=headers) as socket,
     ):
         role = socket.receive_json()["role"]
-    return {"link": link, "who": who, "role": role, "statuses": statuses}
+    case = {"link": link, "who": who, "role": role, "statuses": statuses}
+    if kind != "ushell":
+        return case
+    with _tunnelled(home, kind) as client:
+        shown = {what: client.get(f"/api/{what}", headers=headers) for what in ("sessions", "profiles")}
+    return {
+        **case,
+        "listed": sorted(one["session_id"] for one in shown["sessions"].json())
+        if shown["sessions"].is_success
+        else None,
+        "profiles": [one["profile_id"] for one in shown["profiles"].json()] if shown["profiles"].is_success else None,
+    }
 
 
 def _link_cases(home: str) -> dict[str, Any]:
@@ -680,6 +729,15 @@ def _link_cases(home: str) -> dict[str, Any]:
     return {
         "requests": [{"method": method, "path": path, "body": body} for method, path, body in LINK_REQUESTS],
         "cases": [_link_case(home, link, who) for link in links for who in LINK_CALLERS],
+    }
+
+
+def _ushell_cases(home: str) -> dict[str, Any]:
+    with mock.patch("provide.uterm.server.runtime.HostedSessionRuntime.start", mock.AsyncMock()):
+        cases = [_link_case(home, link, who, "ushell") for link in ("share", "control", None) for who in LINK_CALLERS]
+    return {
+        "requests": [{"method": method, "path": path, "body": body} for method, path, body in USHELL_REQUESTS],
+        "cases": cases,
     }
 
 
@@ -714,6 +772,7 @@ def _corpus(home: str) -> dict[str, Any]:
             "cloudflare_tunnel": [asyncio.run(_cloudflare_tunnel_case(*case)) for case in CLOUDFLARE_TUNNELS],
             "unanswerable": [_unanswerable_case(home, *case) for case in UNANSWERABLE],
             "tunnel_links": _link_cases(home),
+            "ushell": _ushell_cases(home),
             "unusable": [_unusable_case(client, group, *case) for case in UNUSABLE],
             "tunnel_ttl": [_tunnel_case(client, *case) for case in TUNNEL_TTLS],
             "quick_connect": [_connect_case(client, *case) for case in QUICK_CONNECTS],

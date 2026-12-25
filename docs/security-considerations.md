@@ -68,6 +68,7 @@ The columns map to:
 | Command approval workflow (dangerous-command gate) | ✅ | Buffered hold + resume implemented; webhook approval delegated. |
 | Webhook-IdP response-signature verification | ✅ | `WebhookIdentityProvider` verifies the IdP response HMAC by default (`auth.webhook_idp_require_signed_response=true`); fails closed at config-load without a secret. |
 | Webhook-IdP response replay protection | ✅ | Always-on bounded per-instance replay cache, plus optional per-request nonce binding (`auth.webhook_idp_require_response_nonce`, default off). |
+| Admin-only connector | ✅ | Whatever `ushell` fetches, it fetches with the server's own reach. Only an admin makes, sees, watches or drives such a session, whoever owns it and whatever its visibility; a tunnel link never opens one (`AuthorizationService.can_use_connector`). |
 
 ## 4. Transport security
 
