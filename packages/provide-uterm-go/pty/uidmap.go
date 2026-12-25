@@ -14,6 +14,13 @@ import (
 	"strings"
 )
 
+// lookupUser and lookupUserID read the account database; variables so a test can
+// supply accounts the machine does not have.
+var (
+	lookupUser   = user.Lookup
+	lookupUserID = user.LookupId
+)
+
 // ResolvedUser is the OS identity a PTY child is launched as. Port of
 // uid_map.ResolvedUser.
 type ResolvedUser struct {
@@ -55,10 +62,11 @@ func NewUidMap(table map[string]string, allowRoot bool) *UidMap {
 	return &UidMap{table: table, allowRoot: allowRoot}
 }
 
-// ResolveOpts carries the optional per-session overrides for Resolve. A nil
-// *int means "not provided" (mirroring Python's None default).
+// ResolveOpts carries the optional per-session overrides for Resolve. Nil
+// means "not provided" (mirroring Python's None default); an empty RunAs was
+// provided and names nobody.
 type ResolveOpts struct {
-	RunAs    string // "" means not provided
+	RunAs    *string
 	RunAsUID *int
 	RunAsGID *int
 }
@@ -73,14 +81,11 @@ func (m *UidMap) Resolve(username string, opts ResolveOpts) (*ResolvedUser, erro
 	}
 
 	if opts.RunAsUID != nil {
-		if err := m.checkPrivilege(*opts.RunAsUID, opts.RunAsGID); err != nil {
-			return nil, err
-		}
 		return m.fromUID(*opts.RunAsUID, opts.RunAsGID)
 	}
 
-	if opts.RunAs != "" {
-		return m.resolveSpec(opts.RunAs, opts.RunAsGID)
+	if opts.RunAs != nil {
+		return m.resolveSpec(*opts.RunAs, opts.RunAsGID)
 	}
 
 	spec, ok := m.table[username]
@@ -91,7 +96,7 @@ func (m *UidMap) Resolve(username string, opts ResolveOpts) (*ResolvedUser, erro
 		return m.resolveSpec(spec, opts.RunAsGID)
 	}
 
-	u, err := user.Lookup(username)
+	u, err := lookupUser(username)
 	if err != nil {
 		return nil, newUidMapError("no such OS user: %q", username)
 	}
@@ -101,9 +106,9 @@ func (m *UidMap) Resolve(username string, opts ResolveOpts) (*ResolvedUser, erro
 // osID converts a uid or gid to the kernel's 32-bit type. An id that does not
 // fit would be truncated, which turns 4294967296 into root; the largest value
 // is the kernel's "leave this id unchanged".
-func osID(id int) (uint32, error) {
+func osID(kind string, id int) (uint32, error) {
 	if id < 0 || uint64(id) >= math.MaxUint32 {
-		return 0, newUidMapError("%d is not an OS user or group id", id)
+		return 0, newUidMapError("%s must be an integer from 0 to %d; got %d", kind, uint32(math.MaxUint32-1), id)
 	}
 	return uint32(id), nil
 }
@@ -111,11 +116,11 @@ func osID(id int) (uint32, error) {
 // checkPrivilege refuses ids the kernel cannot hold, and enforces the no-root
 // policy unless allowRoot is set. Port of UidMap._check_privilege.
 func (m *UidMap) checkPrivilege(uid int, gid *int) error {
-	if _, err := osID(uid); err != nil {
+	if _, err := osID("uid", uid); err != nil {
 		return err
 	}
 	if gid != nil {
-		if _, err := osID(*gid); err != nil {
+		if _, err := osID("gid", *gid); err != nil {
 			return err
 		}
 	}
@@ -138,7 +143,7 @@ func (m *UidMap) fromUID(uid int, gid *int) (*ResolvedUser, error) {
 	if err := m.checkPrivilege(uid, gid); err != nil {
 		return nil, err
 	}
-	u, err := user.LookupId(strconv.Itoa(uid))
+	u, err := lookupUserID(strconv.Itoa(uid))
 	if err != nil {
 		resolvedGID := uid
 		if gid != nil {
@@ -157,6 +162,11 @@ func (m *UidMap) fromUID(uid int, gid *int) (*ResolvedUser, error) {
 	resolvedGID := pwGID
 	if gid != nil {
 		resolvedGID = *gid
+	}
+	// Again now the group is known: a uid that names no group takes the
+	// account's own, and that may be root's.
+	if err := m.checkPrivilege(uid, &resolvedGID); err != nil {
+		return nil, err
 	}
 	return &ResolvedUser{
 		UID:   pwUID,
@@ -187,7 +197,7 @@ func (m *UidMap) resolveSpec(spec string, runAsGID *int) (*ResolvedUser, error) 
 		return m.fromUID(uid, runAsGID)
 	}
 
-	u, err := user.Lookup(spec)
+	u, err := lookupUser(spec)
 	if err != nil {
 		return nil, newUidMapError("no such OS user: %q", spec)
 	}
