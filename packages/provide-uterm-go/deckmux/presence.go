@@ -363,8 +363,8 @@ func pythonList(v any) (any, bool) {
 	return v, true
 }
 
-// pythonTruthy is bool(v) for a decoded JSON value.
-func pythonTruthy(v any) bool {
+// PythonTruthy is bool(v) for a decoded JSON value.
+func PythonTruthy(v any) bool {
 	switch x := v.(type) {
 	case nil:
 		return false

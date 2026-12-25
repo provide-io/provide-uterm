@@ -157,11 +157,12 @@ func (s *Server) handleTunnelControl(ctx context.Context, workerID string, wc *t
 			_, _ = s.deps.Hub.SetWorkerHello(ctx, workerID, mode, nil)
 		}
 	case "snapshot":
-		msg["screen"], _ = msg["screen"].(string)
-		if _, dated := msg["ts"].(float64); !dated {
-			msg["ts"] = s.clock.Wall()
+		snapshot, err := buildWorkerFrame(msg, s.clock.Wall())
+		if err != nil {
+			s.logger.Warn("tunnel_bad_snapshot", "worker_id", workerID, "error", err)
+			return
 		}
-		s.showSnapshot(ctx, workerID, wc, msg)
+		s.showSnapshot(ctx, workerID, wc, snapshot)
 	}
 }
 

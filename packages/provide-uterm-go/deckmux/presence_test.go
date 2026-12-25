@@ -387,12 +387,12 @@ func TestCoercionHelpers(t *testing.T) {
 
 func TestPythonTruthy(t *testing.T) {
 	for _, v := range []any{true, "x", 1, 0.5, json.Number("2"), json.Number("1e400"), []any{0}, map[string]any{"a": 0}} {
-		if !pythonTruthy(v) {
+		if !PythonTruthy(v) {
 			t.Errorf("%#v is truthy in Python", v)
 		}
 	}
 	for _, v := range []any{nil, false, "", 0, 0.0, json.Number("0"), json.Number("-0.0"), []any{}, map[string]any{}} {
-		if pythonTruthy(v) {
+		if PythonTruthy(v) {
 			t.Errorf("%#v is falsy in Python", v)
 		}
 	}

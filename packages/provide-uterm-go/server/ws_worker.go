@@ -142,23 +142,48 @@ func (s *Server) workerRecvLoop(ctx context.Context, conn *websocket.Conn, worke
 }
 
 // dispatchWorkerControl handles one inbound worker control frame. It returns
-// true when the caller should stop the recv loop (protocol mismatch).
+// true when the caller should stop the recv loop (protocol mismatch, or a bad
+// frame that is not to be put up with).
 func (s *Server) dispatchWorkerControl(ctx context.Context, wc *workerConn, workerID string, msg map[string]any) bool {
 	mtype, _ := msg["type"].(string)
 	switch mtype {
 	case "worker_hello":
 		return s.handleWorkerHello(ctx, wc, workerID, msg)
-	case "snapshot":
-		s.showSnapshot(ctx, workerID, wc, msg)
-	case "analysis":
-		_ = s.deps.Hub.Broadcast(ctx, workerID, msg)
-	case "status":
-		_ = s.deps.Hub.Broadcast(ctx, workerID, msg)
-		_, _ = s.deps.Hub.AppendEventData(ctx, workerID, "worker_status", map[string]any{"status": msg})
+	case "snapshot", "analysis", "status":
 	default:
 		// Other control types are ignored (Python logs + drops them).
+		return false
+	}
+	frame, err := buildWorkerFrame(msg, s.clock.Wall())
+	if err != nil {
+		return s.isolateWorkerFrame(ctx, wc, workerID, err)
+	}
+	if mtype == "snapshot" {
+		s.showSnapshot(ctx, workerID, wc, frame)
+		return false
+	}
+	_ = s.deps.Hub.Broadcast(ctx, workerID, frame)
+	if mtype == "status" {
+		_, _ = s.deps.Hub.AppendEventData(ctx, workerID, "worker_status", map[string]any{"status": frame})
 	}
 	return false
+}
+
+// isolateWorkerFrame does with a bad frame what worker_frame_on_invalid says:
+// drop it, or hang up on the worker, which is to return true.
+func (s *Server) isolateWorkerFrame(ctx context.Context, wc *workerConn, workerID string, cause error) bool {
+	s.deps.Hub.Metric("ws_worker_frame_invalid_total", 1)
+	if s.deps.Hub.WorkerFrameOnInvalid() != "reject" {
+		s.logger.Debug("ws_worker_frame_invalid_drop", "worker_id", workerID, "error", cause)
+		return false
+	}
+	s.logger.Warn("ws_worker_frame_invalid_reject", "worker_id", workerID, "error", cause)
+	const reason = "invalid_frame"
+	// Two texts always encode.
+	payload, _ := controlchannel.EncodeControlFrame(map[string]any{"type": "error", "reason": reason})
+	_ = wc.SendText(ctx, payload)
+	_ = wc.conn.Close(websocket.StatusUnsupportedData, reason)
+	return true
 }
 
 // showSnapshot keeps a screen that worker sent and shows it to the viewers.

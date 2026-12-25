@@ -68,7 +68,12 @@ func TestEveryScreenIsAnEvent(t *testing.T) {
 			answer := ts.do("GET", "/api/sessions/w1/events", "", adminHeaders())
 			return json.Unmarshal(answer.Body.Bytes(), &events) == nil && len(events) > 0
 		})
-		want := map[string]any{"prompt_id": "login", "event_seq": 1.0}
+		want := map[string]any{
+			"prompt_id": "login", "event_seq": 1.0,
+			// What the worker did not say.
+			"cursor": map[string]any{"x": 0.0, "y": 0.0}, "rows": 25.0, "cursor_at_end": true, "has_trailing_space": false,
+			"raw_tail": nil, "chunks_read": nil, "bytes_read": nil,
+		}
 		for name, value := range screen {
 			want[name] = value
 		}
