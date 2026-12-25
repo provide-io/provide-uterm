@@ -15,13 +15,19 @@ use super::*;
 use crate::manager::process::SpawnError;
 use crate::manager::{GroupSignal, ProcessHandle, WaitTimeout};
 
-pub(super) fn section(name: &str, want: usize) -> Vec<Value> {
+pub(super) fn document(name: &str) -> Value {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../provide-uterm-ts/testdata/security_platform_golden.json"
     );
-    let golden: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    let rows = golden[name].as_array().unwrap().clone();
+    let mut golden: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    golden[name].take()
+}
+
+pub(super) fn section(name: &str, want: usize) -> Vec<Value> {
+    let section = document(name);
+    let rows = section.as_array().or(section["cases"].as_array());
+    let rows = rows.unwrap().clone();
     assert_eq!(rows.len(), want, "{name}");
     rows
 }
