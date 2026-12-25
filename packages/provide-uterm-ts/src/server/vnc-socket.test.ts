@@ -10,6 +10,7 @@ import { Duplex } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as gui from "../gui/index.ts";
 import { listeningConsole, takenOver } from "../testing/console.ts";
+import { must } from "../testing/golden.ts";
 import { bearer, converse, serve } from "../testing/served.ts";
 import type { FakeSocket } from "../testing/socket-harness.ts";
 import type { BootstrappedServer } from "./bootstrap.ts";
@@ -21,6 +22,8 @@ const ROOT = bearer("root", ["admin"], "acme");
 const SCREEN = [...Buffer.from("RFB 003.008\n")];
 const HELLO = [...SCREEN, 1, 1];
 const KEY = [4, 1, 0, 0, 0, 0, 0, 65];
+const CLICK = [5, 1, 0, 2, 0, 3];
+const PASTE = [6, 0, 0, 0, 0, 0, 0, 2, 104, 105];
 const UPDATE = [3, 0, 0, 0, 0, 0, 0, 8, 0, 4];
 
 afterEach(() => {
@@ -69,15 +72,22 @@ describe("a console in a browser", () => {
     await ended;
   });
 
-  it("hears nothing more once the lease is gone, and is still shown", async () => {
+  const leaseOf = ({ hub }: BootstrappedServer) => must(hub.registry.get("s1")?.hijackSession, "the lease");
+
+  it.each<[string, (server: BootstrappedServer) => unknown]>([
+    ["is released", ({ hub }) => hub.forceReleaseHijack("s1")],
+    ["has expired", (server) => Object.assign(leaseOf(server), { leaseExpiresAt: server.hub.monotonic() })],
+    ["is another's", (server) => Object.assign(leaseOf(server), { hijackId: "another" })],
+    ["went with its worker", ({ hub }) => hub.registry.discard("s1")],
+  ])("hears nothing more once the lease %s, and is still shown", async (_what, end) => {
     const { endpoint, heard, sockets } = await listeningConsole(Buffer.from(SCREEN));
     const server = build(endpoint);
     const socket = await open(server, `${await takenOver(server, ROOT)}/gui/vnc?target_id=console`);
-    await say(socket, ...HELLO, ...KEY);
-    await vi.waitFor(() => expect(typed(heard)).toBe(text(...HELLO, ...KEY)));
-    await server.hub.forceReleaseHijack("s1");
-    await say(socket, ...KEY, ...UPDATE);
-    await vi.waitFor(() => expect(typed(heard)).toBe(text(...HELLO, ...KEY, ...UPDATE)));
+    await say(socket, ...HELLO, ...KEY, ...CLICK, ...PASTE);
+    await vi.waitFor(() => expect(typed(heard)).toBe(text(...HELLO, ...KEY, ...CLICK, ...PASTE)));
+    await end(server);
+    await say(socket, ...KEY, ...CLICK, ...PASTE, ...UPDATE);
+    await vi.waitFor(() => expect(typed(heard)).toBe(text(...HELLO, ...KEY, ...CLICK, ...PASTE, ...UPDATE)));
     sockets[0]?.write(Buffer.of(7));
     await vi.waitFor(() => expect(socket.bytes).toEqual([...SCREEN, 7]));
     await socket.leave();
