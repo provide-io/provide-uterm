@@ -237,37 +237,42 @@ describe("a session's own state", () => {
     expect(golden.session_state.after_clear.input_mode).toBe("observe");
   });
 
-  it("marks a deleted session rather than removing it", () => {
+  it("erases a session that is deleted, but for when it was", () => {
     // A request arriving afterwards is told the session is gone rather than
-    // that it never existed.
+    // that it never existed. Nothing else of it can be read.
     const { subject, db } = store();
     subject.saveLease({ workerId: "w1", hijackId: "h1", owner: "alice", leaseExpiresAt: NOW + 60 });
-    subject.markDeleted("w1");
-    const after = subject.loadSession("w1");
-    expect(after?.deleted_at).toBe(NOW);
+    subject.saveSnapshot("w1", { screen: "hello" });
+    subject.saveInputMode("w2", "observe");
+    subject.saveSessionMeta("w1", { display_name: "one" });
+    subject.saveWebhook("hook", "w1", "https://hooks.example.test/", { secret: "k" });
+    subject.createResumeToken("token", "w1", "admin", 60);
+    subject.saveTunnelInviteState("w1", { share: "digest" });
+    subject.appendEvent("w1", "term", { type: "term", data: "shown" });
+    subject.erase("w1", NOW);
+    for (const table of ["session_events", "session_meta", "webhooks", "resume_tokens", "tunnel_invite_state"]) {
+      expect(rowCount(db, table)).toBe(0);
+    }
+    expect(subject.loadSession("w1")).toStrictEqual(golden.session_state.after_delete_row);
+    expect(golden.session_state.after_delete_others).toStrictEqual([null, null, null]);
     expect(rowCount(db, "session_state")).toBe(1);
-    expect(golden.session_state.after_delete_has_timestamp).toBe(true);
-    expect(golden.session_state.after_delete_keeps_row).toBe(true);
   });
 
-  it("clears the lease and the snapshot when marking a deletion", () => {
-    // Nothing of a deleted session should be readable but the fact of it.
-    const { subject } = store();
-    subject.saveLease({ workerId: "w1", hijackId: "h1", owner: "alice", leaseExpiresAt: NOW + 60 });
-    subject.saveSnapshot("w1", { screen: "hello" });
-    subject.markDeleted("w1");
-    const after = subject.loadSession("w1");
-    expect(after?.hijack_id).toBeNull();
-    expect(after?.owner).toBeNull();
-    expect(after?.lease_expires_at).toBeNull();
-    expect(after?.last_snapshot).toBeNull();
+  it("writes nothing any more once a session is erased", () => {
+    const { subject, db } = store();
+    subject.erase("w1");
+    subject.saveInputMode("w1", "observe");
+    subject.createResumeToken("token", "w1", "admin", 60);
+    subject.appendEvent("w1", "term", { type: "term", data: "late" });
+    expect(subject.loadSession("w1")).toStrictEqual(golden.session_state.after_delete_row);
+    expect(rowCount(db, "resume_tokens") + rowCount(db, "session_events")).toBe(0);
   });
 
   it("marks one it has never seen", () => {
     // A delete for a session this object never held still leaves a tombstone,
     // so the next request is answered rather than starting it up again.
     const { subject } = store();
-    subject.markDeleted("w9");
+    subject.erase("w9");
     expect(subject.loadSession("w9")?.deleted_at).toBe(NOW);
   });
 
@@ -293,7 +298,7 @@ describe("a session's own state", () => {
     const { subject, db } = store();
     db.prepare("INSERT INTO session_state(worker_id,worker_generation,updated_at) VALUES(?,?,?)").run("w1", "g7", 0);
     expect(subject.loadSession("w1")?.worker_generation).toBe("g7");
-    subject.markDeleted("w1");
+    subject.erase("w1");
     expect(subject.loadSession("w1")?.worker_generation).toBeNull();
   });
 

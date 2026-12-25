@@ -18,7 +18,7 @@ import { createHmac } from "node:crypto";
 import { displayUrl } from "../egress/display-url.ts";
 import { addressesInHost, classifyEgressAddress } from "../egress/egress.ts";
 import { type IpAddress, ipAddress } from "../pycompat/index.ts";
-import { compileFilter } from "./guards.ts";
+import { compileFilter, type FilterError } from "./guards.ts";
 import { MAX_INFLIGHT_WEBHOOKS } from "./session-io.ts";
 import type { SessionEvent, SqliteStateStore, WebhookRecord } from "./store.ts";
 import { decryptSecret, type WebhookCryptoEnv } from "./webhook-crypto.ts";
@@ -29,6 +29,9 @@ export const WEBHOOK_TIMEOUT_MS = 10_000;
 
 /** The longest pattern that a screen has to match. */
 export const MAX_WEBHOOK_PATTERN_CHARS = 256;
+
+/** What `fetch` reads as a slash, and others as a part of the host. */
+const BACKSLASH_BEFORE_PATH = /^[^/?#]*(?:\/\/)?[^/?#]*\\/;
 
 /** The refusal of a host that is, or may be, inside a network. */
 const NOT_ALLOWED = "url host is not allowed";
@@ -48,6 +51,9 @@ export function webhookUrlProblem(url: string): string | undefined {
   if (parsed.protocol !== "https:") {
     return "url must use https";
   }
+  if (BACKSLASH_BEFORE_PATH.test(url)) {
+    return NOT_ALLOWED;
+  }
   // An IPv6 address is in brackets, and nothing else has any.
   const host = parsed.hostname.replace(/[[\]]/g, "").replace(/\.$/, "");
   let address: string | undefined;
@@ -66,15 +72,21 @@ export function webhookUrlProblem(url: string): string | undefined {
 }
 
 /** Whether a webhook asked for an event. */
-function wants({ event_types: types, pattern }: WebhookRecord, { type, data }: SessionEvent): boolean {
+function wants({ webhook_id, event_types: types, pattern }: WebhookRecord, { type, data }: SessionEvent): boolean {
   if (Array.isArray(types) && !types.includes(type)) {
     return false;
   }
   if (type !== "snapshot" || !pattern) {
     return true;
   }
-  const filter = compileFilter(String(pattern), MAX_WEBHOOK_PATTERN_CHARS);
-  return filter?.test(String((data as { screen: unknown }).screen)) ?? false;
+  try {
+    const filter = compileFilter(String(pattern), MAX_WEBHOOK_PATTERN_CHARS);
+    return filter.test(String((data as { screen: unknown }).screen));
+  } catch (error) {
+    // It may have been registered by the Python Worker, which reads some that are none here.
+    console.warn(`webhook pattern not used webhook=${webhook_id} reason=${(error as FilterError).message}`);
+    return false;
+  }
 }
 
 /**

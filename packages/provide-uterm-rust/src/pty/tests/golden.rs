@@ -68,7 +68,7 @@ fn configs() {
     }
 }
 
-/// The corpus reads inside `poll`: one chunk each, unless paused or gone. An
+/// The corpus reads inside `poll`: one chunk each, unless held or gone. An
 /// empty or failed read is the child's end.
 #[test]
 fn sessions() {
@@ -76,14 +76,14 @@ fn sessions() {
         let connector = build(&case["config"]).unwrap();
         connector.shared().attach();
         let mut chunks = case["chunks"].as_array().unwrap().iter();
-        let (mut paused, mut flow_paused) = (false, false);
+        let mut flow_paused = false;
         for entry in case["log"].as_array().unwrap() {
             let step: Vec<_> = entry["step"].as_array().unwrap().iter().collect();
             let argument = || step[1].as_str().unwrap();
             let mut text = None;
             let frames = match step[0].as_str().unwrap() {
                 "poll" => {
-                    if connector.is_connected() && !paused && !flow_paused {
+                    if connector.is_connected() && !flow_paused {
                         match chunks
                             .next()
                             .map(|chunk| chunk.as_str().unwrap_or_default())
@@ -96,8 +96,6 @@ fn sessions() {
                 }
                 "control" => {
                     match argument() {
-                        "pause" => paused = true,
-                        "resume" | "step" => paused = false,
                         "flow_pause" => flow_paused = true,
                         "flow_resume" => flow_paused = false,
                         _ => {}
@@ -168,7 +166,7 @@ async fn inputs() {
         if case["paused"] == true {
             connector.handle_control("pause");
         }
-        let frames = connector.handle_input(case["data"].as_str().unwrap()).await;
+        let frames = connector.handle_input(case["data"].as_str().unwrap());
         assert_eq!(kinds(&frames), ["snapshot 80x24"], "{name}");
         assert_eq!(connector.is_connected(), case["connected"], "{name}");
         connector.handle_control("resume");

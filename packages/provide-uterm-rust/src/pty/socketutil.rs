@@ -32,10 +32,10 @@ const BACKLOG: u32 = 128;
 /// Binds `path` so that nobody without `mode`'s permission can ever connect.
 ///
 /// The mode is set between bind and listen: until it listens a socket refuses
-/// every connection, whatever its permissions. The reference and Go bind under
-/// a restrictive umask instead, but the umask is the process's: a directory
-/// another thread makes at that moment cannot be entered, and a child forked
-/// at that moment keeps it for life.
+/// every connection, whatever its permissions. A restrictive umask would do as
+/// well, but it is the process's: a directory another thread makes at that
+/// moment cannot be entered, and a child forked at that moment keeps it for
+/// life.
 pub(super) fn bind_with_mode(path: &str, mode: SocketMode) -> io::Result<UnixListener> {
     let socket = {
         let _guard = lock(&FORK);

@@ -10,6 +10,7 @@
  * Whoever gets here has been let in; what they may see is decided here.
  */
 
+import { validateGlobalCapabilities } from "./api-dispatch.ts";
 import { readBody } from "./body.ts";
 import { createSession, type GlobalHandler, noRegistry } from "./global-access.ts";
 import { jsonResponse } from "./http.ts";
@@ -17,6 +18,7 @@ import type { Principal } from "./jwt.ts";
 import { ingestPamEvent } from "./pam-events.ts";
 import { PROFILE_CAPABILITIES } from "./profiles.ts";
 import { listKeys, listKvSessions, SESSION_KEY_PREFIX } from "./registry.ts";
+import { TUNNEL_CAPABILITIES } from "./tunnel-routes.ts";
 
 /** Whether somebody may see that a session is there. */
 function maySee(session: Record<string, unknown>, { subjectId, roles }: Principal): boolean {
@@ -85,4 +87,6 @@ export const FLEET_CAPABILITIES: Readonly<Record<string, GlobalHandler>> = {
   "tunnels.connect": connect,
   "pam_events.ingest": ingestPamEvent,
   ...PROFILE_CAPABILITIES,
+  ...TUNNEL_CAPABILITIES,
 };
+validateGlobalCapabilities(FLEET_CAPABILITIES);

@@ -4,6 +4,7 @@
 //
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { hashToken } from "../serverauth/token-hash.ts";
 import type { FakeSocket } from "../testing/cf-durable-object.ts";
 import { type Asked, Deployment, stubWorkerd, tokenFor } from "../testing/cf-session.ts";
 
@@ -133,6 +134,19 @@ describe("who may ask", () => {
     expect(await as(session(), "bob/operator", method, path)).toEqual([403, { error: "forbidden" }]);
     const headers = { "Sec-Fetch-Site": "cross-site" };
     expect(await as(session(), ANN, method, path, {}, { headers })).toEqual([403, { error: "cross_site_blocked" }]);
+  });
+
+  it.each(CHANGES)("%s %s goes by who somebody is, and not by a link they hold", async (method, path) => {
+    const links = { share_token_hash: hashToken("look"), control_token_hash: hashToken("drive") };
+    const holding = (link: string) => ({ headers: { Cookie: `uterm_tunnel_s1=${link}` } });
+    for (const link of ["look", "drive"]) {
+      expect((await as(session(links), ANN, method, path, {}, holding(link)))[0]).not.toBe(403);
+      expect((await as(session(links), "root/admin", method, path, {}, holding(link)))[0]).not.toBe(403);
+      const refusal = [403, { error: "owner or admin role required" }];
+      expect(await as(session(links), "bob/operator", method, path, {}, holding(link))).toEqual(refusal);
+      const { status } = await session(links).ask(`/api/sessions/s1${path}`, { method, ...holding(link) });
+      expect(status).toBe(403);
+    }
   });
 
   it("does not read from what a page of another site shows", async () => {
@@ -303,7 +317,9 @@ describe("the end of a session", () => {
     const { app, worker, browser } = await running();
     await app.say(browser, { type: "hijack_request" });
     await app.say(worker, { type: "snapshot", screen: "secret", ts: 1 });
+    expect(app.ctx.rows("resume_tokens")).toBe(1);
     expect(await as(app, ANN, "DELETE", "")).toEqual([200, { ok: true, session_id: "s1", deleted: true }]);
+    expect(app.ctx.rows("resume_tokens")).toBe(0);
     for (const socket of [worker, browser]) {
       expect(socket.closed).toEqual([{ code: 1001, reason: "session deleted" }]);
     }
@@ -347,6 +363,24 @@ describe("the end of a session", () => {
     expect(kv.entries.size).toBe(0);
   });
 
+  it("is not undone by who was being let in meanwhile", async () => {
+    const app = session();
+    await app.worker();
+    const token = await tokenFor("ann", ["viewer"]);
+    // Between knowing who somebody is and what they may do here.
+    const verify = crypto.subtle.verify.bind(crypto.subtle);
+    vi.spyOn(crypto.subtle, "verify")
+      .mockImplementationOnce(verify)
+      .mockImplementationOnce(async (...signed: Parameters<typeof verify>) => {
+        expect((await as(app, ANN, "DELETE", ""))[0]).toBe(200);
+        return await verify(...signed);
+      })
+      .mockImplementation(verify);
+    expect((await app.upgrade("/ws/browser/s1/term", { token })).status).toBe(404);
+    expect(app.ctx.sockets).toHaveLength(1);
+    expect(app.ctx.rows("resume_tokens")).toBe(0);
+  });
+
   it("comes over sockets that nobody told, too", async () => {
     const { app, worker } = await running();
     await as(app, ANN, "DELETE", "");
@@ -355,7 +389,7 @@ describe("the end of a session", () => {
     const [left] = app.ctx.sockets as [FakeSocket];
     await app.hangUp(left);
     expect(app.kv.session("s1")).toMatchObject({ connected: true });
-    expect(app.ctx.rows("session_events")).toBe(1);
+    expect(app.ctx.rows("session_events")).toBe(0);
   });
 });
 

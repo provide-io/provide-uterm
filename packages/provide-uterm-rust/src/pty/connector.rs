@@ -12,7 +12,7 @@ use std::time::Duration;
 use pty_process::OwnedWritePty;
 use serde_json::{json, Map, Value};
 use tempfile::TempDir;
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio::sync::{oneshot, watch};
 use tokio::task::JoinHandle;
 use zeroize::Zeroizing;
@@ -22,6 +22,7 @@ use super::config::{
     check_keys, id, size, take_args, take_env, take_required, take_run_as, take_string, truthy,
 };
 use super::frame::{py_bool, snapshot, worker_hello, TailBuffer};
+use super::input::WaitingInput;
 use super::socketutil::stopped;
 use super::spawn::{self, Spawn, Stop};
 use super::{
@@ -53,14 +54,14 @@ const READ_SIZE: usize = 4096;
 /// How long a child has to act on the hangup before it is killed: time to
 /// save shell history or an editor's swap file.
 const STOP_GRACE: Duration = Duration::from_secs(1);
-/// How long a child that is not reading may hold up a write.
-const WRITE_TIMEOUT: Duration = Duration::from_secs(10);
 
 struct State {
     /// Between `start` and `stop`.
     attached: bool,
     /// The child still has the terminal open.
     connected: bool,
+    /// Somebody holds the hijack. That stops nothing here: the hub lets only
+    /// the holder type then, who types to this program and reads its answers.
     paused: bool,
     flow_paused: bool,
     dirty: bool,
@@ -69,13 +70,14 @@ struct State {
     input_mode: InputMode,
 }
 
-/// What the reader task shares with the connector.
+/// What the tasks at the terminal share with the connector.
 pub(super) struct Shared {
     state: Mutex<State>,
     size: TerminalSize,
     /// True while nothing may be read: the terminal's buffer then fills and
-    /// the child blocks, which is the point of a pause.
+    /// the child blocks, which is the point of backpressure.
     hold: watch::Sender<bool>,
+    input: WaitingInput,
     /// True once stopping, to interrupt a blocked write.
     closed: watch::Sender<bool>,
 }
@@ -84,7 +86,8 @@ struct Running {
     reader: AbortOnDrop,
     supervisor: JoinHandle<()>,
     stop: oneshot::Sender<Stop>,
-    terminal: Arc<tokio::sync::Mutex<OwnedWritePty>>,
+    /// Gives the terminal back once stopping.
+    writer: AbortOnDrop<OwnedWritePty>,
     // In drop order: the socket is unlinked before its directory goes, and
     // the PAM session closes last.
     capture: Option<Capture>,
@@ -102,9 +105,9 @@ impl Capture {
     }
 }
 
-struct AbortOnDrop(JoinHandle<()>);
+struct AbortOnDrop<T = ()>(JoinHandle<T>);
 
-impl Drop for AbortOnDrop {
+impl<T> Drop for AbortOnDrop<T> {
     fn drop(&mut self) {
         self.0.abort();
     }
@@ -211,8 +214,9 @@ impl PtyConnector {
                     decoder: Utf8Decoder::default(),
                     input_mode,
                 }),
-                size: size(&config)?,
+                size: size(&config, TerminalSize::DEFAULT)?,
                 hold: watch::Sender::new(false),
+                input: WaitingInput::default(),
                 closed: watch::Sender::new(false),
             }),
             running: tokio::sync::Mutex::default(),
@@ -282,6 +286,7 @@ impl PtyConnector {
         .await?;
 
         self.shared.closed.send_replace(false);
+        self.shared.input.clear();
         {
             let mut state = lock(&self.shared.state);
             state.attached = true;
@@ -289,11 +294,12 @@ impl PtyConnector {
         }
         let (stop, stopping) = oneshot::channel();
         let reader = read_loop(Arc::clone(&self.shared), spawned.reader);
+        let writer = write_loop(Arc::clone(&self.shared), spawned.writer);
         *running = Some(Running {
             reader: AbortOnDrop(tokio::spawn(reader)),
-            supervisor: tokio::spawn(spawn::supervise(spawned.child, stopping)),
+            supervisor: tokio::spawn(spawn::supervise(spawned.child, spawned.far_end, stopping)),
             stop,
-            terminal: Arc::new(tokio::sync::Mutex::new(spawned.writer)),
+            writer: AbortOnDrop(tokio::spawn(writer)),
             capture,
             pam,
         });
@@ -367,13 +373,14 @@ impl PtyConnector {
             mut reader,
             supervisor,
             stop,
-            terminal,
+            mut writer,
             capture,
             pam,
         } = running;
         reader.0.abort();
         // The reader holds the terminal open until it is gone.
         let _ = (&mut reader.0).await;
+        let terminal = (&mut writer.0).await.ok();
         let grace = self.stop_grace;
         // Refused only by a supervisor whose child is already reaped.
         let _ = stop.send(Stop { terminal, grace });
@@ -399,52 +406,35 @@ impl PtyConnector {
         state.attached && state.connected
     }
 
-    /// A `snapshot` if there is output since the last poll, unless paused.
+    /// A `snapshot` if there is output since the last poll, unless
+    /// backpressure holds it.
     /// Output a child left behind when it exited is still delivered.
     pub fn poll_messages(&self) -> Vec<Frame> {
         let mut state = lock(&self.shared.state);
-        if !state.attached || state.paused || state.flow_paused || !state.dirty {
+        if !state.attached || state.flow_paused || !state.dirty {
             return Vec::new();
         }
         state.dirty = false;
         vec![self.shared.snapshot(&state)]
     }
 
-    /// Types `data` into the terminal, unless paused, and returns a snapshot.
-    /// Waits while the child is not reading, up to a limit after which the
-    /// rest is dropped.
-    pub async fn handle_input(&self, data: &str) -> Vec<Frame> {
-        // Not held while writing: that would keep `stop` out.
-        let terminal = self
-            .running
-            .lock()
-            .await
-            .as_ref()
-            .map(|running| Arc::clone(&running.terminal));
-        let writable = self.is_connected() && !lock(&self.shared.state).paused;
-        if let Some(terminal) = terminal.filter(|_| writable) {
-            let mut closed = self.shared.closed.subscribe();
-            let writing = async {
-                let mut terminal = terminal.lock().await;
-                tokio::time::timeout(WRITE_TIMEOUT, terminal.write_all(data.as_bytes())).await
-            };
-            tokio::select! {
-                () = stopped(&mut closed) => {}
-                written = writing => match written {
-                    Ok(Ok(())) => {}
-                    // The terminal fails the moment the child exits.
-                    Ok(Err(_)) => lock(&self.shared.state).connected = false,
-                    Err(_) => warn("pty input dropped: the child is not reading"),
-                },
-            }
+    /// Types `data` into the terminal and returns a snapshot. What the terminal
+    /// does not take in yet waits for the child to read, up to a limit.
+    pub fn handle_input(&self, data: &str) -> Vec<Frame> {
+        if self.is_connected() && !self.shared.input.push(data.as_bytes()) {
+            warn(&format!(
+                "pty_input_dropped session_id={} bytes={}",
+                self.session_id,
+                data.len()
+            ));
         }
         vec![self.snapshot()]
     }
 
-    /// `pause`, `resume` and `step` are the lease holder's; they stop input as
-    /// well as output and answer with a snapshot. `flow_pause` and
-    /// `flow_resume` are backpressure: they stop only output, and say nothing,
-    /// since a snapshot would add to the congestion.
+    /// `pause`, `resume` and `step` are the lease holder's; they stop nothing
+    /// here and answer with a snapshot. `flow_pause` and `flow_resume` are
+    /// backpressure: they stop the output, and say nothing, since a snapshot
+    /// would add to the congestion.
     pub fn handle_control(&self, action: &str) -> Vec<Frame> {
         let mut state = lock(&self.shared.state);
         let frames = match action {
@@ -465,9 +455,7 @@ impl PtyConnector {
                 vec![self.shared.snapshot(&state)]
             }
         };
-        self.shared
-            .hold
-            .send_replace(state.paused || state.flow_paused);
+        self.shared.hold.send_replace(state.flow_paused);
         frames
     }
 
@@ -570,6 +558,17 @@ pub(super) async fn read_loop<R: AsyncRead + Unpin>(shared: Arc<Shared>, mut ter
             }
         }
     }
+}
+
+/// Types into the terminal until the child is gone or the connector stops.
+async fn write_loop<W: AsyncWrite + Unpin>(shared: Arc<Shared>, mut terminal: W) -> W {
+    let mut closed = shared.closed.subscribe();
+    tokio::select! {
+        () = stopped(&mut closed) => {}
+        // The terminal fails the moment the child exits.
+        _ = shared.input.write_to(&mut terminal) => lock(&shared.state).connected = false,
+    }
+    terminal
 }
 
 impl Shared {

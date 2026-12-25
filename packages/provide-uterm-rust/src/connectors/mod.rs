@@ -45,6 +45,7 @@ mod tests;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use serde_json::{Map, Value};
 use thiserror::Error;
 
 use crate::emulator::InvalidSize;
@@ -169,6 +170,16 @@ pub trait Connector: Send + Sync {
     ///
     /// [`ConnectorError::InvalidMode`].
     fn set_mode(&self, mode: &str) -> Result<(), ConnectorError>;
+
+    /// Takes a changed configuration, all of it, while it runs. `false` when
+    /// only a restart can apply it, as for most connectors.
+    ///
+    /// # Errors
+    ///
+    /// When a connector could not be built from it. Nothing has changed then.
+    fn reconfigure(&self, _config: &Map<String, Value>) -> Result<bool, ConnectorError> {
+        Ok(false)
+    }
 
     /// Clears the emulated screen and drops the buffered output. The upstream
     /// hears nothing of it.

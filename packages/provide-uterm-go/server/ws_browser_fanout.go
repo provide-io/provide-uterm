@@ -50,6 +50,7 @@ func (s *Server) browserFanoutSend(ctx context.Context, bc *browserConn, msg map
 		s.writeFrame(ctx, bc, frames.MakeErrorFrame(err.Error()))
 		return
 	}
+	s.recordFanoutSend(subject, bc.sourceIP, data, result)
 	frame := result.Map()
 	frame["type"] = "fanout_result"
 	// Strings, ints, bools and string slices only: the encode cannot fail.

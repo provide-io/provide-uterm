@@ -7,11 +7,13 @@ use std::sync::Arc;
 
 use rustix::process::{test_kill_process, Pid};
 use serde_json::json;
+use tokio::io::AsyncReadExt;
 
 use super::pam::FakePam;
 use super::*;
 use crate::processgroup::tests::{forking, nobody_is_left};
 use crate::pty::connector::read_loop;
+use crate::pty::input::{WaitingInput, MAX_WAITING_INPUT};
 use crate::pty::spawn::disable_echo;
 
 pub(super) fn connector(command: &str, args: &[&str], extra: Value) -> PtyConnector {
@@ -85,11 +87,38 @@ async fn output_outlives_the_child() {
     connector.stop().await;
 }
 
+/// macOS drops it 0.6 s after the end, unless somebody has the terminal open.
+#[tokio::test]
+async fn the_last_output_waits_for_its_reader() {
+    let connector = connector("/bin/echo", &["bye"], json!({}));
+    connector.handle_control("flow_pause");
+    connector.start().await.unwrap();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(connector.is_connected());
+    connector.handle_control("flow_resume");
+    until(|| (!connector.is_connected()).then_some(())).await;
+    assert_eq!(screen(&connector), "bye\r\n");
+    connector.stop().await;
+}
+
+/// On macOS a program is not gone before its output is read.
+#[tokio::test]
+async fn stopping_does_not_wait_for_a_reader() {
+    for command in ["echo unread; exec cat", "echo unread"] {
+        let connector = shell(command);
+        connector.handle_control("flow_pause");
+        connector.start().await.unwrap();
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let stopping = tokio::time::timeout(Duration::from_secs(3), connector.stop());
+        stopping.await.expect("stopped");
+    }
+}
+
 #[tokio::test]
 async fn input_reaches_the_child_and_is_not_echoed() {
     let connector = cat().await;
     assert!(connector.is_connected());
-    let frames = connector.handle_input("hello\n").await;
+    let frames = connector.handle_input("hello\n");
     assert_eq!(kinds(&frames), ["snapshot 80x24"]);
     // Once, from cat; the terminal does not echo it as well.
     assert_eq!(screen_with(&connector, "hello\r\n").await, "hello\r\n");
@@ -98,23 +127,55 @@ async fn input_reaches_the_child_and_is_not_echoed() {
     connector.stop().await;
 }
 
-/// More than the terminal's own buffer, which a single write cannot hold.
+/// More than the terminal's own buffer, for a program that is busy at first.
+/// Nobody waits for it, and what it says meanwhile is shown.
 #[tokio::test]
 async fn a_large_paste_arrives_whole() {
-    let connector = connector(
-        "/bin/sh",
-        &[
-            "-c",
-            "stty raw; echo ready; head -c 200000 | wc -c; exec cat",
-        ],
-        json!({}),
+    let connector = shell(
+        "stty raw; echo ready; sleep 0.3; echo busy; sleep 0.3; head -c 100000 | wc -c; exec cat",
     );
     connector.start().await.unwrap();
     screen_with(&connector, "ready").await;
-    soon(connector.handle_input(&"x".repeat(200_000))).await;
-    screen_with(&connector, "200000").await;
-    assert!(connector.analysis().contains("connected="));
+    connector.handle_input(&"x".repeat(99_996));
+    connector.handle_input("last");
+    screen_with(&connector, "busy").await;
+    assert!(connector.is_connected());
+    screen_with(&connector, "100000").await;
+    connector.handle_input("more");
+    screen_with(&connector, "more").await;
     connector.stop().await;
+}
+
+/// It is dropped whole: half a paste may be worse than none.
+#[tokio::test]
+async fn input_that_nobody_reads_is_dropped_in_the_end() {
+    let waiting = WaitingInput::default();
+    assert!(waiting.push(&vec![b'x'; MAX_WAITING_INPUT - 1]));
+    assert!(!waiting.push(b"yy"));
+    assert!(waiting.push(b"z"));
+    assert!(!waiting.push(b"z"));
+    assert!(waiting.push(b""));
+    let (mut terminal, mut program) = tokio::io::duplex(1000);
+    let mut read = vec![0; MAX_WAITING_INPUT];
+    tokio::select! {
+        error = waiting.write_to(&mut terminal) => panic!("{error}"),
+        read = program.read_exact(&mut read) => assert_eq!(read.unwrap(), MAX_WAITING_INPUT),
+    }
+    assert!(read.starts_with(b"xx") && read.ends_with(b"xz"));
+    waiting.clear();
+    assert!(waiting.push(&vec![b'x'; MAX_WAITING_INPUT]));
+    waiting.clear();
+    // Writes what comes later too, and says when it cannot.
+    let typing = async {
+        assert!(waiting.push(b"on"));
+        let mut read = [0; 2];
+        program.read_exact(&mut read).await.unwrap();
+        assert_eq!(&read, b"on");
+        drop(program);
+        assert!(waiting.push(b"off"));
+    };
+    let (error, ()) = tokio::join!(soon(waiting.write_to(&mut terminal)), typing);
+    assert_eq!(error.kind(), std::io::ErrorKind::BrokenPipe);
 }
 
 /// Arguments are not a command line: a shell would run this one.
@@ -184,20 +245,14 @@ async fn modes() {
 }
 
 #[test]
-fn a_pause_holds_messages_back() {
+fn backpressure_holds_messages_back() {
     let connector = connector("/bin/cat", &[], json!({}));
     connector.shared().attach();
-    for (pause, resume, answers) in [
-        ("pause", "resume", 1),
-        ("pause", "step", 1),
-        ("flow_pause", "flow_resume", 0),
-    ] {
-        assert_eq!(connector.handle_control(pause).len(), answers);
-        connector.shared().feed(b"data");
-        assert!(connector.poll_messages().is_empty());
-        assert_eq!(connector.handle_control(resume).len(), answers);
-        assert_eq!(connector.poll_messages().len(), 1);
-    }
+    assert!(connector.handle_control("flow_pause").is_empty());
+    connector.shared().feed(b"data");
+    assert!(connector.poll_messages().is_empty());
+    assert!(connector.handle_control("flow_resume").is_empty());
+    assert_eq!(connector.poll_messages().len(), 1);
     assert_eq!(
         kinds(&connector.handle_control("bogus")),
         ["snapshot 80x24"]
@@ -206,47 +261,47 @@ fn a_pause_holds_messages_back() {
     assert_eq!(screen(&connector), "");
 }
 
-/// A pause is backpressure on the child, as in the reference: nothing is read
-/// until it ends. Go goes on reading and only withholds the snapshots.
+/// It holds back the child, as in the reference: nothing is read until it ends.
 #[tokio::test]
-async fn a_pause_stops_the_reading() {
-    for (pause, resume) in [("pause", "resume"), ("flow_pause", "flow_resume")] {
-        let connector = shell("read x; echo first; read x; echo second; read x");
-        connector.start().await.unwrap();
-        connector.handle_input("\n").await;
-        screen_with(&connector, "first").await;
-        connector.handle_control("flow_pause");
-        connector.handle_input("\n").await;
-        connector.handle_control(pause);
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        assert!(!screen(&connector).contains("second"), "{pause}");
-        connector.handle_control("flow_resume");
-        connector.handle_control(resume);
-        screen_with(&connector, "second").await;
-        connector.stop().await;
-    }
+async fn backpressure_stops_the_reading() {
+    let connector = shell("read x; echo first; read x; echo second; read x");
+    connector.start().await.unwrap();
+    connector.handle_input("\n");
+    screen_with(&connector, "first").await;
+    connector.handle_control("flow_pause");
+    connector.handle_input("\n");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    // Whoever holds the hijack does not let go of it.
+    connector.handle_control("resume");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!screen(&connector).contains("second"));
+    connector.handle_control("flow_resume");
+    screen_with(&connector, "second").await;
+    connector.stop().await;
 }
 
+/// The hub lets only who holds the hijack type then. Sessions of logins begin
+/// in that mode.
 #[tokio::test]
-async fn input_while_paused_is_dropped() {
+async fn a_hijacked_program_is_typed_to_and_answers() {
     let connector = cat().await;
-    connector.handle_control("pause");
-    assert_eq!(connector.handle_input("lost\n").await.len(), 1);
-    connector.handle_control("resume");
-    connector.handle_input("kept\n").await;
-    assert_eq!(screen_with(&connector, "kept").await, "kept\r\n");
+    let frames = connector.handle_control("pause");
+    assert_eq!(kinds(&frames), ["snapshot 80x24"]);
+    assert_eq!(connector.handle_input("typed\n").len(), 1);
+    assert_eq!(screen_with(&connector, "typed").await, "typed\r\n");
+    assert_eq!(connector.poll_messages().len(), 1);
     connector.stop().await;
 }
 
 #[tokio::test]
 async fn input_after_the_child_has_gone_is_harmless() {
     let connector = connector("/bin/echo", &[], json!({}));
-    assert_eq!(connector.handle_input("early").await.len(), 1);
+    assert_eq!(connector.handle_input("early").len(), 1);
     connector.start().await.unwrap();
     until(|| (!connector.is_connected()).then_some(())).await;
     // The reader has not noticed yet: the write itself must fail.
     connector.shared().attach();
-    soon(connector.handle_input("late")).await;
+    connector.handle_input("late");
     connector.stop().await;
 }
 
@@ -294,7 +349,7 @@ async fn starting_twice_is_refused_and_starting_again_is_not() {
     assert_err(connector.start().await, "already started");
     connector.stop().await;
     connector.start().await.unwrap();
-    connector.handle_input("again\n").await;
+    connector.handle_input("again\n");
     screen_with(&connector, "again").await;
     connector.stop().await;
 }
@@ -360,17 +415,13 @@ async fn whoever_is_forked_during_the_kill_is_killed_too() {
 /// `stop` is not held up by a write the child will never read.
 #[tokio::test]
 async fn a_blocked_write_does_not_block_stopping() {
-    let connector = Arc::new(shell("stty raw; echo ready; exec sleep 30"));
+    let connector = shell("stty raw; echo ready; exec sleep 30");
     connector.start().await.unwrap();
     screen_with(&connector, "ready").await;
-    let writing = tokio::spawn({
-        let connector = Arc::clone(&connector);
-        async move { connector.handle_input(&"x".repeat(1 << 20)).await }
-    });
+    connector.handle_input(&"x".repeat(MAX_WAITING_INPUT));
     tokio::time::sleep(Duration::from_millis(50)).await;
-    assert!(!writing.is_finished());
+    assert!(connector.is_connected());
     soon(connector.stop()).await;
-    assert_eq!(soon(writing).await.unwrap().len(), 1);
 }
 
 #[tokio::test]

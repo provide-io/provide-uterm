@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { MAX_EXPECT_REGEX_LEN, PromptRegexError } from "../hub/rest-helpers.ts";
-import { compileFilter, compileGuard } from "./guards.ts";
+import { compileFilter, compileGuard, FilterError } from "./guards.ts";
 
 interface Row {
   pattern: string;
@@ -71,15 +71,20 @@ describe("a prompt guard", () => {
 
 describe("a filter", () => {
   it("is found anywhere, as it is written", () => {
-    const filter = compileFilter("err|fail", 8) as RegExp;
+    const filter = compileFilter("err|fail", 8);
     expect(["no error", "it failed", "ERR"].map((text) => filter.test(text))).toEqual([true, true, false]);
     expect(filter.test("no error")).toBe(true);
-    expect((compileFilter("(?i)err", 200) as RegExp).test("ERR")).toBe(true);
-    expect((compileFilter("^b", 200) as RegExp).test("a\nb")).toBe(false);
-    expect((compileFilter("(?m)^b", 200) as RegExp).test("a\nb")).toBe(true);
+    expect(compileFilter("(?i)err", 200).test("ERR")).toBe(true);
+    expect(compileFilter("^b", 200).test("a\nb")).toBe(false);
+    expect(compileFilter("(?m)^b", 200).test("a\nb")).toBe(true);
   });
 
-  it.each(["123456789", "(a+)+", "(a|b)*", "("])("is not taken: %s", (pattern) => {
-    expect(compileFilter(pattern, 8)).toBeUndefined();
+  it.each([
+    ["123456789", "longer than 8 characters"],
+    ["(a+)+", "may take too long"],
+    ["(", "not a valid regex"],
+    ["(?x)a", "not a valid regex"],
+  ])("is not taken: %s", (pattern, problem) => {
+    expect(() => compileFilter(pattern, 8)).toThrow(new FilterError(problem));
   });
 });

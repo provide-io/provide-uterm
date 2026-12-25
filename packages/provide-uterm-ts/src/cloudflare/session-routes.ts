@@ -136,7 +136,9 @@ const connect: SessionHandler = async (asked) => {
 const disconnect: SessionHandler = async (asked) => {
   requireChange(asked);
   const { session } = asked;
-  await session.dropWorker("disconnect requested", true);
+  if (!(await session.dropWorker("disconnect requested"))) {
+    await session.updateRegistry(false);
+  }
   session.state.lifecycle = "stopped";
   return jsonResponse(statusOf(session));
 };
@@ -146,7 +148,7 @@ const restart: SessionHandler = async (asked) => {
   requireChange(asked);
   const { session } = asked;
   session.state.snapshot = undefined;
-  await session.dropWorker("restart requested", true);
+  await session.dropWorker("restart requested");
   return jsonResponse({ ...statusOf(session), restarted: true });
 };
 

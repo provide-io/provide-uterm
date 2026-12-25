@@ -451,5 +451,5 @@ async fn the_configuration_names_the_proxy() {
         timestamp: 0.0,
     };
     sink.emit(event).await.unwrap();
-    let ((), ()) = heard(hearing("events"), sink.drain(Duration::from_secs(10))).await;
+    let ((), ()) = heard(hearing("events"), sink.drain()).await;
 }

@@ -8,6 +8,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use tokio::time::{sleep, Instant};
 
+use super::network::serve;
 use super::*;
 
 fn connector(session_id: &str) -> UshellConnector {
@@ -253,11 +254,9 @@ async fn flow_control_bounds_the_queue() {
 
 #[tokio::test]
 async fn cast_streams_through_poll() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("a.cast");
-    std::fs::write(&path, "{\"version\":2}\n[0,\"o\",\"castframe\"]").unwrap();
+    let (url, _server) = serve("200 OK", b"{\"version\":2}\n[0,\"o\",\"castframe\"]");
     let c = welcomed().await;
-    let line = format!("cast --fps 1000 file://{}\r", path.display());
+    let line = format!("cast --fps 1000 {url}\r");
     // The echo alone: the frames are polled.
     assert_eq!(c.handle_input(&line).await.len(), 1);
     let mut got = Vec::new();

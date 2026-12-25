@@ -175,15 +175,19 @@ pub(super) fn take_env(
     }
 }
 
-/// The configured size. Text is read as `int()` reads it.
-pub(super) fn size(config: &Map<String, Value>) -> Result<TerminalSize, ConfigError> {
+/// The configured size, or that side of `otherwise`. Text is read as `int()`
+/// reads it.
+pub(super) fn size(
+    config: &Map<String, Value>,
+    otherwise: TerminalSize,
+) -> Result<TerminalSize, ConfigError> {
     let side = |key: &str, default: u16| match config.get(key) {
         None | Some(Value::Null) => Ok(i64::from(default)),
         Some(value) => int(value).ok_or_else(|| wrong_type(key, "an integer")),
     };
     TerminalSize::new(
-        side("cols", TerminalSize::DEFAULT.cols())?,
-        side("rows", TerminalSize::DEFAULT.rows())?,
+        side("cols", otherwise.cols())?,
+        side("rows", otherwise.rows())?,
     )
 }
 

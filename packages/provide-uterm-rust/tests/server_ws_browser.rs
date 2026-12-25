@@ -446,14 +446,19 @@ async fn commands_to_a_group() {
     admin
         .send(json!({"type": "fanout_send", "group_id": "nope", "data": "x"}))
         .await;
-    admin
-        .send(json!({"type": "fanout_send", "group_id": id, "data": 7}))
-        .await;
     let heard = admin.heard().await;
-    assert!(!has(&heard, "fanout_result"));
-    assert!(heard
-        .iter()
-        .any(|f| f.get("message") == Some(&json!("invalid fanout_send"))));
+    assert!(!has(&heard, "fanout_result") && !has(&heard, "error"));
+    for (group, data, wrong) in [
+        (json!(id), json!(7), "data"),
+        (json!(id), json!(null), "data"),
+        (json!([id]), json!("x"), "group_id"),
+        (json!({}), json!([]), "group_id"),
+    ] {
+        admin
+            .send(json!({"type": "fanout_send", "group_id": group, "data": data}))
+            .await;
+        assert_eq!(admin.error().await, format!("{wrong} must be a string"));
+    }
     admin.send(send).await;
     for worker in &mut workers {
         assert_eq!(worker.until("term").await["data"], "uptime\r");
@@ -507,6 +512,23 @@ async fn an_approved_command_goes_on() {
         admin.until("approval_resolved").await["outcome"],
         "approved"
     );
+    server.stop().await;
+}
+
+/// Who may decide reads the command as it was typed, also who connects later.
+#[tokio::test]
+async fn a_waiting_command_is_shown_to_who_may_decide() {
+    let (server, _worker, mut admin, mut viewer, _) = guarded().await;
+    admin.raw("rm --password=hunter2 x\r").await;
+    let shown = |frame: &server_ws_kit::Object| frame["command"].clone();
+    let whole = "rm --password=hunter2 x\r";
+    assert_eq!(shown(&admin.until("approval_pending").await), whole);
+    let without = "rm --[PASSWORD_REDACTED] x\r";
+    assert_eq!(shown(&viewer.until("approval_pending").await), without);
+    let (mut late, _) = browser(&server, "s", &server.tokens.admin).await;
+    assert_eq!(shown(&late.until("approval_pending").await), whole);
+    let (mut late, _) = browser(&server, "s", &server.tokens.viewer).await;
+    assert!(!has(&late.heard().await, "approval_pending"));
     server.stop().await;
 }
 

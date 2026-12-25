@@ -131,3 +131,44 @@ func TestTheControlPlaneIsReaped(t *testing.T) {
 		}
 	})
 }
+
+// TestRecordingSweepCorpus replays recordingsweep_golden: which recordings are
+// past their retention. The recorder of a session that is alive has the file open.
+func TestRecordingSweepCorpus(t *testing.T) {
+	var retentionS int64
+	var rows []struct {
+		Name     string
+		Ages     map[string]int `json:"ages_s"`
+		Sessions map[string]SessionLifecycleState
+		Deleted  []string
+	}
+	decodeCorpus(t, "recordingsweep", "retention_s", &retentionS)
+	decodeCorpus(t, "recordingsweep", "sweeps", &rows)
+	for _, row := range rows {
+		dir, now := t.TempDir(), time.Unix(1_700_000_000, 0)
+		ts := newTestServer(t, func(cfg *serverconfig.UtermServerConfig, deps *Deps) {
+			cfg.Recording.Directory, cfg.Recording.RetentionS = dir, retentionS
+			deps.Clock = stoppedWall{deps.Clock, float64(now.Unix())}
+		})
+		for id, state := range row.Sessions {
+			ts.reg.add(id, "ann", "public")
+			ts.reg.statuses[id].LifecycleState = state
+		}
+		for name, age := range row.Ages {
+			mustDo(t, os.WriteFile(filepath.Join(dir, name), nil, 0o600))
+			mustDo(t, os.Chtimes(filepath.Join(dir, name), now, now.Add(-time.Duration(age)*time.Second)))
+		}
+		ts.srv.sweepRecordings(t.Context())
+		left := filesIn(t, dir)
+		deleted := []string{}
+		for name := range row.Ages {
+			if !slices.Contains(left, name) {
+				deleted = append(deleted, name)
+			}
+		}
+		slices.Sort(deleted)
+		if !slices.Equal(deleted, row.Deleted) {
+			t.Errorf("%s: deleted %q, want %q", row.Name, deleted, row.Deleted)
+		}
+	}
+}

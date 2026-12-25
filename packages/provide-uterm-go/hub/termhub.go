@@ -9,6 +9,7 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/defaults"
 )
@@ -93,6 +94,7 @@ type TermHub struct {
 
 	lock     *sync.Mutex
 	registry *WorkerRegistry
+	arrivals atomic.Uint64
 	clock    Clock
 	logger   *slog.Logger
 

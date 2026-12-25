@@ -6,6 +6,7 @@
 // clippy.toml relaxes this inside #[test] functions, not in their helpers.
 #![allow(clippy::unwrap_used, clippy::panic)]
 
+mod commands;
 mod connector;
 mod linebuffer;
 mod media;

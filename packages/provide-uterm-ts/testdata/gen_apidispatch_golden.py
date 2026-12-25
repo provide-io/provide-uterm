@@ -62,7 +62,7 @@ REQUESTS: list[tuple[str, str, str]] = [
     ("a session id with a dot in it", "GET", "/api/sessions/a.b"),
     ("a session id with a space in it", "GET", "/api/sessions/a b"),
     ("a session id with a bang in it", "GET", "/api/sessions/a!b"),
-    ("a session id longer than the registry takes", "GET", "/api/sessions/" + "a" * 200),
+    ("a session id longer than the registry takes", "GET", "/api/sessions/" + "a" * 201),
     ("a session id climbing out", "GET", "/api/sessions/../x"),
     ("a bad session id on a method the route lacks", "PUT", "/api/sessions/a.b"),
     ("a path that is not an API path", "GET", "/app/session/sess-1"),

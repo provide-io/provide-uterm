@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 use tempfile::TempDir;
 
 use super::{write_line, AuditChain, AuditEvent, LogFile};
-use crate::audit::{verify_audit_log, ExpectedHead, VerifyResult, MAX_AUDIT_LINE_BYTES};
+use crate::audit::{verify_audit_log, ExpectedHead, VerifyResult};
 use crate::controlplane::memory::MemoryEngine;
 use crate::controlplane::{Config, Engine};
 use crate::hub::ManualClock;
@@ -176,15 +176,61 @@ fn a_record_that_was_cut_off_is_on_record() {
     }
 }
 
-/// What is there and is no log is left alone.
+/// More than fits in anybody's buffer: whatever is written verifies, whole.
 #[test]
-fn a_line_longer_than_any_record_is_not_cut_off() {
+fn a_long_record_is_one_like_any_other() {
     let log = Log::new();
-    let begin = b"{\"seq\":1,\"ts\":".iter().copied();
-    let endless = begin.chain(std::iter::repeat_n(b' ', MAX_AUDIT_LINE_BYTES));
-    std::fs::write(log.path(), endless.collect::<Vec<u8>>()).unwrap();
+    let text = "\u{e9}x".repeat(6 << 20);
+    let chain = log.chain();
+    for detail in [json!({"text": text}), json!({})] {
+        chain.append(&event(detail)).unwrap();
+    }
+    chain.checkpoint().unwrap();
+    assert!(std::fs::metadata(log.path()).unwrap().len() > 17 << 20);
+    let verdict = log.verify();
+    assert!(verdict.ok, "{verdict:?}");
+    assert_eq!(log.lines()[0]["detail"]["text"], text);
     let found = log.chain().verified().unwrap();
-    assert!(found.alarm.is_some() && found.cut.is_none());
+    assert!(found.alarm.is_none() && found.cut.is_none());
+    assert_eq!(found.head.seq, 2);
+}
+
+/// The beginning of a long one is found by its beginning, too.
+#[test]
+fn a_long_record_that_was_cut_off_is_cut_off_whole() {
+    for length in [0, 1, 64 << 10, 17 << 20] {
+        let log = Log::new();
+        log.chain().append(&event(json!({}))).unwrap();
+        let before = std::fs::read(log.path()).unwrap();
+        let mut torn = b"{\"seq\":2,\"ts\":".to_vec();
+        torn.extend(std::iter::repeat_n(b'1', length));
+        std::fs::write(log.path(), [&before[..], &torn].concat()).unwrap();
+        let found = log.chain().verified().unwrap();
+        assert!(found.alarm.is_none(), "{length}");
+        assert_eq!(found.cut.map(String::into_bytes), Some(torn));
+        assert_eq!(std::fs::read(log.path()).unwrap(), before);
+    }
+}
+
+/// Half a character is left by a write that stopped, other bytes are not.
+#[test]
+fn a_record_may_be_cut_off_inside_a_character() {
+    let golden = golden();
+    let cases = golden["torn_bytes"].as_array().unwrap();
+    assert_eq!(cases.len(), 7);
+    for case in cases {
+        let bytes = |key: &str| hex::decode(case[key].as_str().unwrap()).unwrap();
+        let log = Log::left(case);
+        std::fs::write(log.path(), bytes("lines_hex")).unwrap();
+        let found = log.chain().verified().unwrap();
+        let alarm = found.alarm.map(|alarm| alarm.detail["reason"].clone());
+        let name = &case["name"];
+        assert_eq!(json!(alarm), case["alarm"], "{name}");
+        assert_eq!(found.head.seq, case["resumed_seq"], "{name}");
+        assert_eq!(json!(found.cut), case["cut"], "{name}");
+        let left = std::fs::read(log.path()).unwrap();
+        assert_eq!(left, bytes("log_hex"), "{name}");
+    }
 }
 
 /// A value as the parser would have it if it went any deeper.
@@ -334,6 +380,17 @@ fn a_crash_between_a_record_and_its_checkpoint_is_no_alarm() {
         assert_eq!(warned(said), 1);
         assert_eq!(log.engine.audit_head().unwrap().unwrap().seq, 7);
     }
+    assert_eq!(warned("checkpoint_seq=7 head_seq=7:"), 0);
+}
+
+#[test]
+fn a_chain_shows_which_file_it_writes() {
+    let log = Log::new();
+    let shown = format!("{:?}", log.chain());
+    assert_eq!(
+        shown,
+        format!("AuditChain {{ path: {:?}, .. }}", log.path())
+    );
 }
 
 /// Reference `resume_audit_chain`: the next record follows the last there is,

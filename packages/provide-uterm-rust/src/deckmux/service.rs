@@ -258,7 +258,12 @@ impl DeckMuxPresence {
         user_id: &str,
         msg: &Message,
     ) -> Result<(), DeckMuxError> {
-        let raw_keys = msg.get("keys").and_then(Value::as_str).unwrap_or_default();
+        let raw_keys = match msg.get("keys") {
+            None => "",
+            Some(Value::String(keys)) => keys,
+            // What is no text is no keystroke.
+            Some(_) => return Ok(()),
+        };
         let display = self
             .get_transfer_manager(worker_id, None)
             .queue_keystroke(user_id, raw_keys);

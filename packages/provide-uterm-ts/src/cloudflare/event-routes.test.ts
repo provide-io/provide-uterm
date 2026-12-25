@@ -110,10 +110,14 @@ describe("a watch", () => {
     expect(said.events).toHaveLength(length);
   });
 
-  it.each(["(", "(a+)+", "a".repeat(201)])("is not for %s", async (pattern) => {
+  it.each([
+    ["(", "not a valid regex"],
+    ["(a+)+", "may take too long"],
+    ["a".repeat(201), "longer than 200 characters"],
+  ])("is not for %s", async (pattern, problem) => {
     const response = await ask(await printed("a"), `events/watch?pattern=${encodeURIComponent(pattern)}`);
     expect(response.status).toBe(422);
-    expect(await response.json()).toEqual({ error: "invalid pattern" });
+    expect(await response.json()).toEqual({ error: `invalid pattern: ${problem}` });
   });
 });
 

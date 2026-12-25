@@ -4,7 +4,6 @@
 //
 
 import { describe, expect, it } from "vitest";
-import { pyReEscape } from "../pycompat/index.ts";
 import { loadGolden } from "../testing/golden.ts";
 import {
   API_ROUTE_REGISTRY,
@@ -187,17 +186,20 @@ describe("what a parameter may hold", () => {
     }
   });
 
-  it("refuses non-ascii digits and full-width letters", () => {
-    // A port reaching for `\w` or a Unicode-aware class would take both.
-    expect(API_ROUTE_REGISTRY.match("GET", "/api/sessions/٣")).toBeUndefined();
-    expect(API_ROUTE_REGISTRY.match("GET", "/api/sessions/ｗ1")).toBeUndefined();
+  it("takes letters and digits of any script for a session, and for nothing that is made here", () => {
+    for (const name of ["٣", "ｗ1", "日本", "𝔘𝔗"]) {
+      expect(API_ROUTE_REGISTRY.match("GET", `/api/sessions/${name}`)?.params).toEqual({ session_id: name });
+      expect(API_ROUTE_REGISTRY.match("GET", `/api/profiles/${name}`)).toBeUndefined();
+    }
   });
 
   it("bounds the length", () => {
     // An unbounded parameter is an unbounded key into whatever storage the
     // handler reaches for.
-    expect(API_ROUTE_REGISTRY.match("GET", `/api/sessions/${"x".repeat(64)}`)?.route.operation).toBe("sessions.get");
-    expect(API_ROUTE_REGISTRY.match("GET", `/api/sessions/${"x".repeat(65)}`)).toBeUndefined();
+    expect(API_ROUTE_REGISTRY.match("GET", `/api/sessions/${"x".repeat(200)}`)?.route.operation).toBe("sessions.get");
+    expect(API_ROUTE_REGISTRY.match("GET", `/api/sessions/${"x".repeat(201)}`)).toBeUndefined();
+    expect(API_ROUTE_REGISTRY.match("GET", `/api/profiles/${"x".repeat(64)}`)?.route.operation).toBe("profiles.get");
+    expect(API_ROUTE_REGISTRY.match("GET", `/api/profiles/${"x".repeat(65)}`)).toBeUndefined();
   });
 });
 
@@ -346,7 +348,7 @@ describe("routes that would shadow each other", () => {
       () =>
         new RouteRegistry([
           route("/api/things/{session_id}"),
-          { ...route(`/api/things/${"x".repeat(65)}`), operation: "b" },
+          { ...route(`/api/things/${"x".repeat(201)}`), operation: "b" },
         ]),
     ).not.toThrow();
   });
@@ -422,19 +424,12 @@ describe("a static segment using the wider alphabet", () => {
     expect(custom.match("GET", "/api/things/json")?.route.operation).toBe("r3");
   });
 
-  it("escapes exactly what the reference's escaper would", () => {
-    // The segment escaper is written locally so this module needs nothing
-    // from the Node-facing runtime and the browser SPA can import it. That
-    // is only safe while it agrees with the reference across every character
-    // a static segment may hold, which the validator has already closed.
+  it("matches every character it may hold as itself", () => {
     for (const character of "abzABZ019._~-") {
       const template = `/api/x${character}y`;
       const registry = new RouteRegistry([route(template)]);
-      // Escaped or not, the segment matches itself and nothing that merely
-      // looks like it.
       expect(registry.match("GET", template)?.route.operation).toBe("a");
       expect(registry.match("GET", `/api/xQy`)).toBeUndefined();
-      expect(pyReEscape(`x${character}y`)).toBe(`x${character}y`.replace(/[^A-Za-z0-9_]/g, "\\$&"));
     }
   });
 

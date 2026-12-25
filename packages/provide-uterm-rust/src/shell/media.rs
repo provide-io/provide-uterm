@@ -3,7 +3,6 @@
 
 //! The commands that play something: `render` and `cast`.
 
-use percent_encoding::percent_decode_str;
 use serde_json::Value;
 
 use super::context::{AnimatedResult, CommandOutput};
@@ -11,7 +10,9 @@ use super::dispatcher::error;
 use super::download::Downloader;
 use super::output::CLEAR_SCREEN;
 use crate::pycompat::{loads, str_repr, str_value, strip, words};
-use crate::render::{image_to_ansi_frames, ColorMode, DEFAULT_COLS, DEFAULT_ROWS};
+use crate::render::{
+    image_to_ansi_frames, ColorMode, DEFAULT_COLS, DEFAULT_ROWS, MAX_RENDER_COLS, MAX_RENDER_ROWS,
+};
 
 /// The reference's speed for a recording.
 pub const DEFAULT_CAST_FPS: f64 = 15.0;
@@ -92,7 +93,8 @@ pub fn parse_cast(text: &str, fps: f64) -> Result<Vec<String>, CastError> {
         return Err(CastError::InvalidFps);
     }
     let mut lines = text
-        .split(['\n', '\r'])
+        // Only at a newline: a line separator may stand in an event's text.
+        .split('\n')
         .filter(|line| !strip(line).is_empty());
     let header = loads(lines.next().ok_or(CastError::Empty)?)
         .map_err(|error| CastError::InvalidHeader(error.to_string()))?;
@@ -138,11 +140,26 @@ struct Flags<'a> {
     url: &'a str,
 }
 
-/// A flag's number, or the message for one that is not.
-fn number<T: std::str::FromStr>(flag: &str, value: &str) -> Result<T, String> {
-    value
-        .parse()
-        .map_err(|_| format!("invalid {flag} value: {value}"))
+/// The value of `flag`, from 1 to `highest`; the error is the message.
+fn whole_number(flag: &str, value: &str, highest: u32) -> Result<i64, String> {
+    // `parse` would take a sign.
+    let digits = Some(value).filter(|value| value.bytes().all(|b| b.is_ascii_digit()));
+    let number = digits.and_then(|digits| digits.parse().ok());
+    let number = number.filter(|number| (1..=highest).contains(number));
+    number.map(i64::from).ok_or_else(|| invalid(flag, value))
+}
+
+/// The value of `flag`, above 0 and at most [`MAX_FPS`].
+fn speed(flag: &str, value: &str) -> Result<f64, String> {
+    // Nor a sign, an exponent or a name.
+    let is_decimal = value.bytes().all(|b| b.is_ascii_digit() || b == b'.');
+    let speed = value.parse().ok().filter(|_| is_decimal);
+    let speed = speed.filter(|speed| (f64::MIN_POSITIVE..=MAX_FPS).contains(speed));
+    speed.ok_or_else(|| invalid(flag, value))
+}
+
+fn invalid(flag: &str, value: &str) -> String {
+    format!("invalid {flag} value: {value}")
 }
 
 /// Parses a command's flags; `sized` commands have a mode and a size too. The
@@ -173,17 +190,9 @@ fn parse_flags(arg: &str, sized: bool) -> Result<Flags<'_>, String> {
                         format!("unknown mode {mode} (use truecolor, 256, or 16)")
                     })?;
                 }
-                "--cols" => flags.cols = number(token, value)?,
-                "--rows" => flags.rows = number(token, value)?,
-                _ => {
-                    let fps: f64 = number(token, value)?;
-                    // Zero and less is for `render` to make of what it does.
-                    let lowest = if sized { f64::MIN } else { f64::MIN_POSITIVE };
-                    if !(lowest..=MAX_FPS).contains(&fps) {
-                        return Err(format!("invalid {token} value: {value}"));
-                    }
-                    flags.fps = Some(fps);
-                }
+                "--cols" => flags.cols = whole_number(token, value, MAX_RENDER_COLS)?,
+                "--rows" => flags.rows = whole_number(token, value, MAX_RENDER_ROWS)?,
+                _ => flags.fps = Some(speed(token, value)?),
             }
         } else {
             return Err(format!("unknown flag: {token}"));
@@ -203,6 +212,11 @@ async fn blocking<T: Send + 'static>(
     done.unwrap_or_else(|_| Err("conversion failed".to_owned()))
 }
 
+async fn download(downloader: &Downloader, url: &str) -> Result<Vec<u8>, String> {
+    let read = downloader.read(url).await;
+    read.map_err(|error| format!("cannot fetch: {error}"))
+}
+
 fn finish(output: Result<CommandOutput, String>) -> CommandOutput {
     output.unwrap_or_else(|message| error(&message))
 }
@@ -212,17 +226,13 @@ pub(super) async fn render(downloader: &Downloader, arg: &str) -> CommandOutput 
     let run = async {
         let flags = parse_flags(arg, true)?;
         let (mode, cols, rows) = (flags.mode, flags.cols, flags.rows);
-        // The argument is split at spaces, so a path that has some comes
-        // percent-encoded.
-        let decode = |path: &str| percent_decode_str(path).decode_utf8_lossy().into_owned();
-        let read = downloader.read(flags.url, decode).await;
-        let data = read.map_err(|error| error.to_string())?;
+        let data = download(downloader, flags.url).await?;
         let convert = move || {
             image_to_ansi_frames(&data, cols, rows, mode)
                 .map_err(|error| format!("cannot decode image: {error}"))
         };
         let image = blocking(convert).await?;
-        let fps = flags.fps.unwrap_or(image.fps);
+        let fps = flags.fps.unwrap_or(image.fps.min(MAX_FPS));
         Ok(match image.frames.as_slice() {
             // Not worth playing.
             [first, rest @ ..] if rest.is_empty() || fps <= 0.0 => CommandOutput::text(first),
@@ -241,8 +251,7 @@ pub(super) async fn cast(downloader: &Downloader, arg: &str) -> CommandOutput {
     let run = async {
         let flags = parse_flags(arg, false)?;
         let fps = flags.fps.unwrap_or(DEFAULT_CAST_FPS);
-        let read = downloader.read(flags.url, str::to_owned).await;
-        let data = read.map_err(|error| error.to_string())?;
+        let data = download(downloader, flags.url).await?;
         let parse = move || {
             parse_cast(&String::from_utf8_lossy(&data), fps).map_err(|error| error.to_string())
         };

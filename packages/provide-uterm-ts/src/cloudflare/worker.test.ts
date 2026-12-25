@@ -5,64 +5,15 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { hashToken } from "../serverauth/token-hash.ts";
-import { FakeRegistry } from "../testing/cf-durable-object.ts";
-import {
-  type Asked,
-  Deployment,
-  ENV,
-  ORIGIN,
-  request,
-  stubWorkerd,
-  tokenFor,
-  WORKER_TOKEN,
-} from "../testing/cf-session.ts";
+import { as, Edge } from "../testing/cf-edge.ts";
+import { type Asked, Deployment, ORIGIN, stubWorkerd, WORKER_TOKEN } from "../testing/cf-session.ts";
 import * as entry from "./entry.ts";
-import { MAX_BODY_BYTES, SessionRuntime, type WorkerEnv } from "./index.ts";
+import { MAX_BODY_BYTES, SessionRuntime } from "./index.ts";
 
 beforeEach(stubWorkerd);
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
-});
-
-/** A deployment of the Worker, with the objects it asked for. */
-class Edge {
-  readonly kv = new FakeRegistry();
-  readonly asked: Array<{ name: string; request: Request }> = [];
-  readonly env: WorkerEnv;
-  /** What the objects answer. */
-  answer: (request: Request) => Promise<Response> = async () => Response.json({ from: "object" });
-
-  constructor(settings: Record<string, unknown> = {}) {
-    this.env = {
-      ...ENV,
-      SESSION_REGISTRY: this.kv,
-      SESSION_RUNTIME: {
-        idFromName: (name) => name,
-        get: (id) => ({
-          fetch: (asked) => {
-            this.asked.push({ name: String(id), request: asked });
-            return this.answer(asked);
-          },
-        }),
-      },
-      ...settings,
-    };
-  }
-
-  async ask(path: string, asked: Asked = {}): Promise<Response> {
-    return await entry.default.fetch(request(path, asked), this.env);
-  }
-
-  /** Ask, and say what came back. */
-  async told(path: string, asked: Asked = {}): Promise<unknown> {
-    const response = await this.ask(path, asked);
-    return [response.status, await response.json()];
-  }
-}
-
-const as = async (...roles: string[]): Promise<Asked> => ({
-  token: await tokenFor(`${roles[0] ?? "nobody"}-1`, roles),
 });
 
 describe("the module that is deployed", () => {
@@ -168,13 +119,6 @@ describe("a route of the shared contract", () => {
     expect(await edge.told(rejoin, { method: "POST", ...(await as("viewer")) })).toEqual([403, { error: "forbidden" }]);
     expect((await edge.ask("/api/sessions", await as("viewer"))).status).toBe(200);
     expect(edge.asked).toEqual([]);
-  });
-
-  it("is not found while nothing here answers for it", async () => {
-    expect(await new Edge().told("/api/tunnels", { method: "POST", ...(await as("admin")) })).toEqual([
-      404,
-      { error: "not_found", path: "/api/tunnels" },
-    ]);
   });
 
   it("changes nothing for a page of another site", async () => {

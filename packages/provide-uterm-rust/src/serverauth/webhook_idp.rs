@@ -16,7 +16,7 @@ use super::outbound::{
     signed_headers, timeout_from, HttpClient, Reply, WebhookError, SIGNATURE_HEADER,
     TIMESTAMP_HEADER,
 };
-use super::principal::{anonymous, AuditEvent, AuditHook, AuthError, IdentityProvider, Principal};
+use super::principal::{AuditEvent, AuditHook, AuthError, IdentityProvider, Principal};
 use super::request::AuthRequest;
 use super::roles::{roles_from_value, Role};
 use super::route::Egress;
@@ -24,7 +24,7 @@ use super::signing::{verify_webhook_signature, ReplayCache, REPLAY_CACHE_MAX_ENT
 use super::{object, warn};
 use crate::hub::SharedClock;
 use crate::pycompat::{display_url, dumps, loads, str_value, strip, DumpsOptions};
-use crate::serverconfig::{IdpFailure, Secret};
+use crate::serverconfig::Secret;
 
 const NONCE_HEADER: &str = "x-uterm-nonce";
 
@@ -40,9 +40,6 @@ pub struct WebhookIdpOptions {
     pub secret: Option<Secret>,
     /// The longest to wait, in seconds.
     pub timeout_s: f64,
-    /// What a request is when the service fails: refused, or an anonymous
-    /// viewer.
-    pub on_failure: IdpFailure,
     /// Whether an answer must be signed.
     pub require_signed_response: bool,
     /// Whether an answer must repeat the request's nonce. One that repeats a
@@ -62,7 +59,6 @@ impl WebhookIdpOptions {
             url: url.into(),
             secret: None,
             timeout_s: 2.0,
-            on_failure: IdpFailure::Deny,
             require_signed_response: true,
             require_response_nonce: false,
             forward_headers: BTreeSet::new(),
@@ -235,21 +231,16 @@ impl IdentityProvider for WebhookIdentityProvider {
             Err(error) => error.to_string(),
         };
         let url = display_url(&self.options.url);
-        let on_failure = self.options.on_failure;
-        warn(&format!(
-            "webhook_auth_failed url={url} error={error} on_failure={on_failure}"
-        ));
+        warn(&format!("webhook_auth_failed url={url} error={error}"));
         if let Some(audit) = &self.audit {
-            let detail = json!({"url": url, "on_failure": on_failure.as_str(), "error": error});
+            let detail = json!({"url": url, "error": error});
             audit(AuditEvent {
                 action: "auth.webhook_idp_failure",
                 principal: None,
                 detail: object(detail).unwrap_or_default(),
             });
         }
-        Ok(match on_failure {
-            IdpFailure::Deny => None,
-            IdpFailure::Viewer => Some(anonymous()),
-        })
+        // Whoever it does not vouch for is nobody.
+        Ok(None)
     }
 }

@@ -161,7 +161,9 @@ impl Integration {
             if adopted {
                 let id = login::session_id(&event, self.start_ticks);
                 if self.state.registry.definition(&id).await.is_some() {
-                    // Restored with its screen and owner, or just opened.
+                    // Restored with its screen and owner, or just opened. Its
+                    // close is still to come, when nothing tells the id any more.
+                    logins.open(&event, self.now());
                     return;
                 }
             }
