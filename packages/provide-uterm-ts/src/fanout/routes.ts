@@ -26,7 +26,14 @@ import { defaultRedactionRules, StreamRedactor } from "../redaction/index.ts";
 import type { AuthorizablePrincipal } from "../server/authorization.ts";
 import { FanOutGroupRejectedError } from "./controller.ts";
 import { type FanOutGroup, type FanOutResult, fanOutGroup } from "./models.ts";
-import { fieldsOf, groupFields, millisecondsField, textField, UnusableBodyError } from "./request-fields.ts";
+import {
+  fieldsOf,
+  groupFields,
+  LONGEST_GRANTEE,
+  millisecondsField,
+  textField,
+  UnusableBodyError,
+} from "./request-fields.ts";
 
 /** A request, as much of one as these handlers read. */
 export interface FanoutRequest {
@@ -399,7 +406,7 @@ export function createFanoutRoutes(options: FanoutRoutesOptions): FanoutRoutes {
       if (existing.createdBy !== principal) {
         return refusal(403, "only the group creator can grant access");
       }
-      const grantee = textField(fieldsOf(request.body), "grantee");
+      const grantee = textField(fieldsOf(request.body), "grantee", LONGEST_GRANTEE);
       await ctrl.grantAccess(groupId, grantee, principal);
       record("fanout.grant_access", principal, { group_id: groupId, grantee });
       return { status: 204, body: null };

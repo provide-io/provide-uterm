@@ -369,6 +369,11 @@ export const MAX_SESSION_ID_BYTES = 200;
 /** What the reference's `\w` matches: a letter, a number, or an underscore. */
 const SESSION_ID_PATTERN = /^[\p{L}\p{N}_-]+$/u;
 
+/** Whether a session could have the id `value`. */
+export function isSessionId(value: string): boolean {
+  return SESSION_ID_PATTERN.test(value) && Buffer.byteLength(value) <= MAX_SESSION_ID_BYTES;
+}
+
 /** How the reference names the entry a complaint is about. */
 function sessionLabel(accepted: Readonly<Record<string, unknown>>): string {
   // Already stripped by the time it is in `accepted`, which is the point of
