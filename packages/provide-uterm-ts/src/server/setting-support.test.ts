@@ -11,6 +11,7 @@
  * it calls applied is shown to be in `setting-applied.test.ts`.
  */
 
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import {
@@ -177,7 +178,9 @@ describe("a setting without effect", () => {
   it.each(named("warned"))("is warned about: %s", (name) => {
     const told = warningsOf(documentSetting(name));
     const session = name.startsWith("sessions.") ? { session_id: "one" } : {};
-    expect(told).toStrictEqual([[{ name, reason: SETTING_SUPPORT[name]?.reason, ...session }, "setting_without_effect"]]);
+    expect(told).toStrictEqual([
+      [{ name, reason: SETTING_SUPPORT[name]?.reason, ...session }, "setting_without_effect"],
+    ]);
     expect(JSON.stringify(told)).not.toContain("telltale");
   });
 
@@ -243,5 +246,12 @@ describe("a document that asks for nothing new", () => {
         .map((line) => line.split(":")[0])
         .sort(),
     ).toEqual(names);
+  });
+});
+
+describe("the README", () => {
+  it("names every setting that stops the server", () => {
+    const readme = readFileSync(join(import.meta.dirname, "..", "..", "README.md"), "utf8");
+    expect(named("refused").filter((name) => !readme.includes(`\`${name}\``))).toEqual([]);
   });
 });
