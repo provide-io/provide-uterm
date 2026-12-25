@@ -14,13 +14,12 @@
 import type { InputMode } from "../hub/index.ts";
 import { pyStr, pyStrip } from "../pycompat/index.ts";
 import { auditEvent } from "./audit-event.ts";
-import { canCreateSession, isAdmin } from "./authorization.ts";
 import { type AppServices, type RouteCall, refusal, type ServerFeature, sharedRoute } from "./feature.ts";
 import { INPUT_MODES } from "./hijack-routes.ts";
 import { finiteNumber, jsonObject } from "./request-body.ts";
 import { answered, changeableSession, INSUFFICIENT_PRIVILEGES, mayRead, readableSession } from "./session-access.ts";
 import { filterSessions, type SessionListQuery } from "./session-registry.ts";
-import type { SessionDefinition } from "./session-status.ts";
+import type { SessionDefinition, SessionRuntimeStatus } from "./session-status.ts";
 
 /** What a mode nobody defined is refused with. It names both permitted values. */
 export const INPUT_MODE_DETAIL = "input_mode must be 'open' or 'hijack'";
@@ -73,25 +72,30 @@ async function list(app: AppServices, { principal, url }: RouteCall): Promise<Re
   }
   // Filtered by what this caller may read before anything is narrowed, so a
   // paged list never spends its page on sessions it then hides.
-  const visible = app.registry.statuses().filter((status) => mayRead(app, principal, status));
+  const visible: SessionRuntimeStatus[] = [];
+  for (const status of app.registry.statuses()) {
+    if (await mayRead(app, principal, status)) {
+      visible.push(status);
+    }
+  }
   return Response.json(filterSessions(visible, query));
 }
 
 async function get(app: AppServices, call: RouteCall): Promise<Response> {
-  const session = readableSession(app, call);
+  const session = await readableSession(app, call);
   return session instanceof Response ? session : Response.json(app.registry.status(session.session_id));
 }
 
 async function create(app: AppServices, call: RouteCall): Promise<Response> {
   const { principal, request } = call;
-  if (!canCreateSession(principal)) {
+  if (!(await app.hub.authorization.canCreateSession(principal))) {
     return refusal(403, INSUFFICIENT_PRIVILEGES);
   }
   const body = await jsonObject(request);
   if (body instanceof Response) {
     return body;
   }
-  if (!isAdmin(principal)) {
+  if (!(await app.hub.authorization.isAdmin(principal))) {
     if ((body.owner ?? principal.subject_id) !== principal.subject_id) {
       return refusal(403, "owner must match authenticated subject");
     }
@@ -105,7 +109,7 @@ async function create(app: AppServices, call: RouteCall): Promise<Response> {
 }
 
 async function update(app: AppServices, call: RouteCall): Promise<Response> {
-  const session = changeableSession(app, call, "session.control.update");
+  const session = await changeableSession(app, call, "session.control.update");
   if (session instanceof Response) {
     return session;
   }
@@ -114,7 +118,7 @@ async function update(app: AppServices, call: RouteCall): Promise<Response> {
     return body;
   }
   const allowOwnerChange = "owner" in body;
-  if (allowOwnerChange && !isAdmin(call.principal)) {
+  if (allowOwnerChange && !(await app.hub.authorization.isAdmin(call.principal))) {
     return refusal(403, "admin privileges required to reassign owner");
   }
   const { session_id: sessionId, owner: from } = session;
@@ -132,7 +136,7 @@ async function update(app: AppServices, call: RouteCall): Promise<Response> {
 }
 
 async function remove(app: AppServices, call: RouteCall): Promise<Response> {
-  const session = changeableSession(app, call, "session.control.delete");
+  const session = await changeableSession(app, call, "session.control.delete");
   if (session instanceof Response) {
     return session;
   }
@@ -143,7 +147,7 @@ async function remove(app: AppServices, call: RouteCall): Promise<Response> {
 
 /** Remove every session in a state, or stopped for so long, or both. */
 async function bulkRemove(app: AppServices, call: RouteCall): Promise<Response> {
-  if (!isAdmin(call.principal)) {
+  if (!(await app.hub.authorization.isAdmin(call.principal))) {
     return refusal(403, "admin privileges required for bulk delete");
   }
   const body = await jsonObject(call.request);
@@ -176,7 +180,7 @@ async function bulkRemove(app: AppServices, call: RouteCall): Promise<Response> 
 }
 
 async function setMode(app: AppServices, call: RouteCall): Promise<Response> {
-  const session = changeableSession(app, call, "session.control.mode");
+  const session = await changeableSession(app, call, "session.control.mode");
   if (session instanceof Response) {
     return session;
   }
@@ -194,14 +198,14 @@ async function setMode(app: AppServices, call: RouteCall): Promise<Response> {
 /** A route that does one thing to a session, takes `capability`, and answers with how the session is then. */
 function control(name: string, capability: string, act: (app: AppServices, sessionId: string) => unknown) {
   return sharedRoute(name, async (app, call) => {
-    const session = changeableSession(app, call, capability);
+    const session = await changeableSession(app, call, capability);
     return session instanceof Response ? session : answered(async () => act(app, session.session_id));
   });
 }
 
 /** Note something about a session, for its recording and for whoever watches it. */
 async function annotate(app: AppServices, call: RouteCall): Promise<Response> {
-  const session: SessionDefinition | Response = changeableSession(app, call, "session.control.update");
+  const session: SessionDefinition | Response = await changeableSession(app, call, "session.control.update");
   if (session instanceof Response) {
     return session;
   }
@@ -227,7 +231,7 @@ async function annotate(app: AppServices, call: RouteCall): Promise<Response> {
 }
 
 async function analyze(app: AppServices, call: RouteCall): Promise<Response> {
-  const session = readableSession(app, call);
+  const session = await readableSession(app, call);
   if (session instanceof Response) {
     return session;
   }

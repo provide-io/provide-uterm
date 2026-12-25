@@ -16,7 +16,6 @@ import { ControlFrameDecoder, ControlFrameProtocolError } from "../../control-ch
 import { type BrowserRegistration, type BrowserRole, ConnectionQuotaError } from "../../hub/index.ts";
 import { TokenBucket } from "../../ratelimit/index.ts";
 import type { ServerPrincipal } from "../../serverauth/index.ts";
-import { isAdmin } from "../authorization.ts";
 import type { SessionHub } from "../session-hub.ts";
 import { type BrowserSession, dashboardControl, handleBrowserMessage, letRun } from "./browser-messages.ts";
 import { BrowserPeer } from "./browser-peer.ts";
@@ -158,8 +157,8 @@ async function dispatch(
 }
 
 /** Whether a fan-out command may go on to whatever sends them. */
-async function mayFanOut({ peer }: BrowserSession, { group_id = "", data = "" }: Record<string, unknown>) {
-  if (!isAdmin(peer.principal)) {
+async function mayFanOut({ hub, peer }: BrowserSession, { group_id = "", data = "" }: Record<string, unknown>) {
+  if (!(await hub.authorization.isAdmin(peer.principal))) {
     await peer.complain("global admin role required");
     return false;
   }

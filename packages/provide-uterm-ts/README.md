@@ -52,6 +52,8 @@ It serves:
 It knows its callers by every `auth.mode` of the reference: tokens it issued
 itself, JWTs verified with a key or a key set (Cloudflare Access included),
 identity headers of a trusted proxy, API keys, or an identity provider's webhook.
+What they may do its own rules decide, or the policy engine of
+`governance.authz_webhook_url`.
 
 With `audit.chain_enabled` it writes down who did what in `audit.chain_file`, each
 record chained to the one before, and checks that file at every start. It keeps
@@ -70,7 +72,7 @@ It does **not** serve:
   the web interface;
 - PAM capture, previous sessions, or any state that outlives the process
   except the recordings;
-- authorization, behavioral, telemetry and registry webhooks.
+- behavioral, telemetry and registry webhooks.
 
 Some of these exist here as tested libraries.
 
@@ -103,7 +105,6 @@ refused:
 | Setting | Because the server |
 |---|---|
 | `auth.require_upstream_proxy_secret` | checks no upstream proxy's signature, and neither does another server |
-| `governance.authz_webhook_url` | decides who may do what by itself |
 | `governance.behavioral_audit_url` | audits nobody's behavior |
 | `governance.telemetry_webhook_url` | sends no telemetry |
 | `governance.registry_webhook_url` | announces itself to no registry |

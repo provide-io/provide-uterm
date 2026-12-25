@@ -156,13 +156,13 @@ export function hijackOwnerLabel(isDashboard: boolean, isRest: boolean, holdsLea
 export const WORKER_SEND_TIMEOUT_S = 5;
 
 /** Settle as `work` does, or reject once `seconds` have gone by. */
-export async function withTimeout(work: Promise<void>, seconds: number): Promise<void> {
+export async function withTimeout<T>(work: Promise<T>, seconds: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const expiry = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => reject(new Error("send timed out")), seconds * 1000);
+    timer = setTimeout(() => reject(new Error("timed out")), seconds * 1000);
   });
   try {
-    await Promise.race([work, expiry]);
+    return await Promise.race([work, expiry]);
   } finally {
     clearTimeout(timer);
   }
@@ -327,7 +327,7 @@ export class MessageRouter {
    */
   async sendEach(
     workerId: string,
-    payloadFor: (ws: Connection, role: BrowserRole) => string | undefined,
+    payloadFor: (ws: Connection, role: BrowserRole) => string | undefined | Promise<string | undefined>,
   ): Promise<void> {
     const state = this.#hub.registry.get(workerId);
     if (state === undefined) {
@@ -335,7 +335,7 @@ export class MessageRouter {
     }
     const payloads = new Map<BrowserSocket, string>();
     for (const ws of this.#recipients(state)) {
-      const payload = payloadFor(ws, state.browsers.get(ws) as BrowserRole);
+      const payload = await payloadFor(ws, state.browsers.get(ws) as BrowserRole);
       if (payload !== undefined) {
         payloads.set(ws, payload);
       }

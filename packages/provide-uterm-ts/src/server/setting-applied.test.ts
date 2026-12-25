@@ -25,6 +25,7 @@ import { deepMerge, SERVER_CONFIG_DEFAULTS } from "../serverconfig/index.ts";
 import { noopLogger } from "../telemetry/index.ts";
 import { authProbes, idpAnswer } from "../testing/auth-setting-probes.ts";
 import { must } from "../testing/golden.ts";
+import { governanceAnswer, governanceProbes } from "../testing/governance-setting-probes.ts";
 import { Issuer } from "../testing/issuer.ts";
 import { JWT_AUTH, JWT_SECRET } from "../testing/jwt-auth.ts";
 import { ask } from "../testing/served.ts";
@@ -181,6 +182,9 @@ beforeAll(async () => {
     } else if (path.startsWith("/idp")) {
       const { status: code, headers, body } = idpAnswer(path, question);
       response.writeHead(code, headers).end(body);
+    } else if (path.startsWith("/governance")) {
+      const { headers, body } = governanceAnswer(path);
+      response.writeHead(200, headers).end(body);
     } else {
       response.end('{"action": "allow"}');
     }
@@ -213,6 +217,7 @@ const session = (fields: Document): Document => ({ sessions: [{ session_id: "one
 
 /** Built once the listeners are up: some rows name one. */
 const PROBES: Readonly<Record<string, () => Probe>> = {
+  ...governanceProbes(() => engineUrl),
   ...authProbes(
     () => engineUrl,
     issuer,

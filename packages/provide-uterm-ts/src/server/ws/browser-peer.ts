@@ -7,9 +7,7 @@
 
 import { encodeControlFrame } from "../../control-channel/index.ts";
 import { makeErrorFrame } from "../../frames/index.ts";
-import type { BrowserRole } from "../../hub/index.ts";
 import type { ServerPrincipal } from "../../serverauth/index.ts";
-import { isAdmin } from "../authorization.ts";
 import type { SocketConnection } from "./connection.ts";
 
 /** One browser of one session. The object itself is its identity in the hub. */
@@ -42,15 +40,5 @@ export class BrowserPeer {
 
   close(code: number, reason: string): void {
     this.#connection.close(code, reason);
-  }
-
-  /**
-   * Whether this browser may decide about held commands, in the role it has here.
-   *
-   * As the approval routes have it: an admin of the one session, by a share
-   * link say, is not one of them.
-   */
-  decides(role: BrowserRole | undefined): boolean {
-    return role === "admin" && isAdmin(this.principal);
   }
 }

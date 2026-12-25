@@ -31,7 +31,7 @@ serves a control.
 TypeScript has no column in this table, because its server has few of these
 surfaces: it authenticates in every mode, with key sets, Cloudflare Access tokens
 (read as Go does), API keys and the signed identity webhook, applies the local role
-rules on every route and WebSocket, and lets a pending hijack block the
+rules or the authorization webhook on every route and WebSocket, and lets a pending hijack block the
 next one. A setting for a protection it does
 not implement stops it at startup, rather than being ignored; the
 [package README](../packages/provide-uterm-ts/README.md#settings) lists them.

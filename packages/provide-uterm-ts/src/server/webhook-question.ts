@@ -5,9 +5,10 @@
 
 /** A question to a service the operator configured, signed when it shares a secret with this server. */
 
-import { type OutboundWay, sendChecked } from "../egress/index.ts";
+import { failureText, type OutboundWay, sendChecked } from "../egress/index.ts";
 import type { OutboundAnswer } from "../egress/send.ts";
-import { buildWebhookSignature } from "../serverauth/index.ts";
+import { buildWebhookSignature, responseSignatureOk } from "../serverauth/index.ts";
+import { outboundWay } from "./feature.ts";
 
 /** Where a service is, and how it is asked. */
 export interface WebhookEndpoint extends OutboundWay {
@@ -18,6 +19,29 @@ export interface WebhookEndpoint extends OutboundWay {
   timeoutS: number;
   /** Wall clock in seconds. */
   now: () => number;
+}
+
+/**
+ * The service that `[governance]` names with `<name>_url`, if it names one.
+ *
+ * @param timeoutS How long it has where there is no `<name>_timeout_s`.
+ */
+export function governanceWebhook(
+  app: Parameters<typeof outboundWay>[0] & { clock: () => number },
+  name: string,
+  timeoutS = 0,
+): WebhookEndpoint | undefined {
+  const governance = app.config.governance as Readonly<Record<string, unknown>>;
+  const url = governance[`${name}_url`] as string | null;
+  return url
+    ? {
+        ...outboundWay(app),
+        url,
+        secret: governance[`${name}_secret`] as string | null,
+        timeoutS: (governance[`${name}_timeout_s`] as number | undefined) ?? timeoutS,
+        now: app.clock,
+      }
+    : undefined;
 }
 
 /**
@@ -43,4 +67,50 @@ export function askWebhook(
     headers: { "Content-Type": "application/json", ...headers, ...signed },
     statusOnly,
   });
+}
+
+/** Why there is no answer to a question. Its text is fit to be shown. */
+export class NoAnswerError extends Error {
+  override readonly name = "NoAnswerError";
+  /** Whether somebody answered who does not hold the secret. */
+  readonly isForged: boolean;
+
+  constructor(message: string, isForged = false) {
+    super(message);
+    this.isForged = isForged;
+  }
+}
+
+/**
+ * What a service answers to `question`: an object in a 200, signed when there is a secret.
+ *
+ * @throws {NoAnswerError} When it answers nothing of the kind.
+ */
+export async function answerTo(endpoint: WebhookEndpoint, question: unknown): Promise<Record<string, unknown>> {
+  let answer: OutboundAnswer;
+  try {
+    answer = await askWebhook(endpoint, question);
+  } catch (error) {
+    throw new NoAnswerError(failureText(error, endpoint.url));
+  }
+  const { status, body, headers } = answer;
+  if (status !== 200) {
+    throw new NoAnswerError(`HTTP ${status}`);
+  }
+  if (!responseSignatureOk(endpoint.secret, body, headers, endpoint.now())) {
+    throw new NoAnswerError("the answer is not signed with the shared secret", true);
+  }
+  const read = parsed(body);
+  if (typeof read !== "object" || read === null || Array.isArray(read)) {
+    throw new NoAnswerError("the answer is not a JSON object");
+  }
+  return read as Record<string, unknown>;
+}
+
+function parsed(body: Uint8Array): unknown {
+  try {
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body));
+  } catch {
+    return undefined;
+  }
 }

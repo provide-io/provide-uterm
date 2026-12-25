@@ -15,7 +15,6 @@ import { pyStr, pyStrip } from "../pycompat/index.ts";
 import type { ApiKey } from "../serverauth/index.ts";
 import { KNOWN_ROLES } from "../serverauth/index.ts";
 import { auditEvent } from "./audit-event.ts";
-import { isAdmin } from "./authorization.ts";
 import {
   type AppServices,
   type FeatureRoute,
@@ -32,7 +31,7 @@ const MIN_LIFETIME_S = 60;
 /** Handle a request about keys, or refuse it: only an admin's, and only where there are keys. */
 function forAdmins(handle: FeatureRoute["handle"]): FeatureRoute["handle"] {
   return async (app, call) => {
-    if (!isAdmin(call.principal)) {
+    if (!(await app.hub.authorization.isAdmin(call.principal))) {
       return refusal(403, "admin role required");
     }
     return settingsOf(app, "auth").api_keys_enabled === true

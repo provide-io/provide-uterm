@@ -35,6 +35,7 @@ import {
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { createServerApp, type ServerApp, type ServerAppOptions } from "./app.ts";
 import type { AuditChainSettings } from "./audit-log.ts";
+import { WebhookAuthorization } from "./authorization-provider.ts";
 import {
   authModeComplaint,
   authSecretsComplaint,
@@ -53,6 +54,7 @@ import { SessionRuntimes } from "./session-runtime.ts";
 import { sessionDefinitionFrom } from "./session-status.ts";
 import { refuseUnservedSettings } from "./setting-support.ts";
 import { resumesInto } from "./terminal-sockets.ts";
+import { governanceWebhook } from "./webhook-question.ts";
 
 /**
  * The version this server reports.
@@ -310,6 +312,8 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
   // has none, so a hosted server that left this out would emit its whole
   // metrics surface into nothing while every call site still read correctly.
   const metrics = new Map<string, number>();
+  const clock = options.now ?? (() => Date.now() / 1000);
+  const policyEngine = governanceWebhook({ config, outbound: options.outbound, clock }, "authz_webhook");
   registerHostedConnectors(options.logger ?? getLogger("provide.uterm.server.connectors"));
   const hub = new SessionHub({
     wallNow: options.now,
@@ -322,6 +326,9 @@ export function bootstrapServer(options: BootstrapOptions = {}): BootstrappedSer
     workerToken: auth.worker_bearer_token,
     rejectInvalidWorkerFrames: config.worker_frame_on_invalid === "reject",
     browserRate: config.browser_rate_limit_per_sec as number,
+    authorization:
+      policyEngine &&
+      new WebhookAuthorization(policyEngine, options.logger ?? getLogger("provide.uterm.server.authorization")),
     delegateRoles: section(config, "auth").delegate_roles as boolean,
     allowStaleOwnerRoleResume: config.allow_stale_owner_role_resume as boolean,
     mayResume: (kept) => resumesInto(registry, kept),

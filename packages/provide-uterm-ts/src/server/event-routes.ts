@@ -68,7 +68,7 @@ async function recent(app: AppServices, call: RouteCall): Promise<Response> {
   if (query.errors.length > 0) {
     return validationFailure(query.errors);
   }
-  const session = readableSession(app, call);
+  const session = await readableSession(app, call);
   return session instanceof Response
     ? session
     : Response.json(await app.hub.recentEvents(session.session_id, limit, call));
@@ -84,7 +84,7 @@ async function watch(app: AppServices, call: RouteCall): Promise<Response> {
   if (query.errors.length > 0) {
     return validationFailure(query.errors);
   }
-  const session = readableSession(app, call);
+  const session = await readableSession(app, call);
   if (session instanceof Response) {
     return session;
   }
@@ -132,7 +132,7 @@ async function stream(app: AppServices, call: RouteCall): Promise<Response> {
   if (query.errors.length > 0) {
     return validationFailure(query.errors);
   }
-  const session = readableSession(app, call);
+  const session = await readableSession(app, call);
   if (session instanceof Response) {
     return session;
   }

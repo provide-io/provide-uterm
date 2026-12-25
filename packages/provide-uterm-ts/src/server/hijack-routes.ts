@@ -80,7 +80,7 @@
  */
 
 import { extractPromptId, type HijackSession, type InputMode } from "../hub/index.ts";
-import { type AuthorizableSession, canMutateSession, canReadSession, isAdmin, isOwner } from "./authorization.ts";
+import type { AuthorizableSession } from "./authorization.ts";
 import { typedKeys } from "./event-log.ts";
 import type { InputPolicyContext } from "./input-policy.ts";
 import { LEASE_READS } from "./lease-reads.ts";
@@ -379,10 +379,11 @@ async function answerControl(
   // by. Nothing is charged against the rate limiter here: the reference meters
   // acquires, sends and steps, and metering a mode change would let a flood of
   // them throttle the routes that drive a held terminal.
-  if (!canMutateSession(options.principal, session, WORKER_CONTROL_VERBS.get(verb) as string)) {
+  const { hub, principal } = options;
+  if (!(await hub.authorization.canMutateSession(principal, session, WORKER_CONTROL_VERBS.get(verb) as string))) {
     return detail(403, "insufficient privileges");
   }
-  return await setWorkerInputMode(request, workerId, options.hub);
+  return await setWorkerInputMode(request, workerId, hub);
 }
 
 /**
@@ -459,10 +460,11 @@ async function answer(request: Request, parsed: HijackPath, options: HijackRoute
   if (session === undefined) {
     return detail(404, `unknown session: ${parsed.workerId}`);
   }
+  const { hub, principal } = options;
   const allowed = READ_VERBS.has(parsed.verb)
-    ? canReadSession(options.principal, session) &&
-      options.revocations?.revoked(options.principal, session.session_id) !== true
-    : canMutateSession(options.principal, session, "session.control.hijack");
+    ? options.revocations?.revoked(principal, session.session_id) !== true &&
+      (await hub.authorization.canReadSession(principal, session))
+    : await hub.authorization.canMutateSession(principal, session, "session.control.hijack");
   if (!allowed) {
     return detail(403, "insufficient privileges");
   }
@@ -703,12 +705,16 @@ async function step(
  * a global administrator. A lease with no acquirer recorded keeps the older
  * model: possession of the unguessable id is the capability.
  */
-function mayRelease(principal: HijackPrincipal, held: HijackSession, session: AuthorizableSession): boolean {
+async function mayRelease(
+  { hub, principal }: HijackRouteOptions,
+  held: HijackSession,
+  session: AuthorizableSession,
+): Promise<boolean> {
   return (
     held.acquiredBy === undefined ||
     held.acquiredBy === principal.subject_id ||
-    isOwner(principal, session) ||
-    isAdmin(principal)
+    (await hub.authorization.isOwner(principal, session)) ||
+    (await hub.authorization.isAdmin(principal))
   );
 }
 
@@ -723,7 +729,7 @@ async function release(
   const owner = held.owner;
   // Present, because the gate found it.
   const session = options.registry.definition(workerId) as AuthorizableSession;
-  if (!mayRelease(options.principal, held, session)) {
+  if (!(await mayRelease(options, held, session))) {
     return leaseError(403, "Not the lease owner.");
   }
   const { ok, shouldResume } = await hub.lease.releaseRest(workerId, hijackId);

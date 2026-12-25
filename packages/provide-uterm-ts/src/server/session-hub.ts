@@ -55,6 +55,7 @@ import { RateLimiter } from "../ratelimit/index.ts";
 import { digestsMatch, type ServerPrincipal } from "../serverauth/index.ts";
 import { getLogger, type Logger } from "../telemetry/index.ts";
 import { ApprovalFlow } from "./approval-flow.ts";
+import { type AuthorizationProvider, LOCAL_AUTHORIZATION } from "./authorization-provider.ts";
 import { EventLog, type StoredEvent } from "./event-log.ts";
 import { HeldInput } from "./held-input.ts";
 import type { InputPolicyGate } from "./input-policy.ts";
@@ -111,6 +112,8 @@ export interface SessionHubOptions {
   rejectInvalidWorkerFrames?: boolean | undefined;
   /** Messages per second one browser may type. */
   browserRate?: number | undefined;
+  /** Who decides what callers may do. The server's own rules unless something else is given. */
+  authorization?: AuthorizationProvider | undefined;
   /** Tell the policies a caller's own role, and not one its token's claims assert: `auth.delegate_roles`. */
   delegateRoles?: boolean | undefined;
   /** Where resume tokens are kept. In this process unless a store is given. */
@@ -232,6 +235,8 @@ export class SessionHub {
   readonly browserMessageHooks: BrowserMessageHook[] = [];
   /** Messages per second one browser may type. */
   readonly browserRate: number;
+  /** Who decides what callers may do. */
+  readonly authorization: AuthorizationProvider;
   /** How many browsers, and how many event streams, one principal may hold. */
   readonly maxConnectionsPerPrincipal: number;
   /** What the output policy hides from a reader. Unset when there is none. */
@@ -258,6 +263,7 @@ export class SessionHub {
     this.approvals.onExpired = (request) => this.approvalFlow.expire(request);
     this.#options = options;
     this.logger = options.logger ?? getLogger("provide.uterm.server.session_hub");
+    this.authorization = options.authorization ?? LOCAL_AUTHORIZATION;
     this.browserRate = options.browserRate ?? SESSION_HUB_BROWSER_RATE;
     this.maxConnectionsPerPrincipal = options.maxConnectionsPerPrincipal ?? SESSION_HUB_MAX_CONNECTIONS_PER_PRINCIPAL;
     this.outputRules = rulesOf(options.outputPolicy, (caller) => this.policyRole(caller));
