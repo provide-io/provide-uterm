@@ -416,6 +416,12 @@ public static class ConfigLoader
             ApplyRecording(cfg.Recording, rec);
         }
 
+        if (root.TryGetValue("profiles", out var profObj) && profObj is TomlTable prof
+            && prof.TryGetValue("directory", out var profDir) && profDir is string profDirs)
+        {
+            cfg.Profiles.Directory = profDirs;
+        }
+
         if (root.TryGetValue("tunnel", out var tunObj) && tunObj is TomlTable tun)
         {
             ApplyTunnel(cfg.Tunnel, tun);

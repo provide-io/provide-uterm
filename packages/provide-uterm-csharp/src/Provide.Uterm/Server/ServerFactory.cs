@@ -125,7 +125,7 @@ public static class ServerFactory
                     log.Log(Provide.Telemetry.Levels.Parse(level), message),
             },
             cfg.Security.EgressProxyUrl);
-        var profiles = new InMemoryProfileStore();
+        var profiles = new FileProfileStore(cfg.Profiles.Directory);
         // `api_keys_enabled` used to be forced on here whenever it was false,
         // commented "tests can disable" — which had it backwards: a test can pass
         // whatever it likes, and production was the only caller that could not say

@@ -192,6 +192,12 @@ public sealed class TunnelConfig
     public bool IpBinding { get; set; }
 }
 
+/// <summary>Where connection profiles are kept (Python <c>ProfileStoreConfig</c>).</summary>
+public sealed class ProfileStoreConfig
+{
+    public string Directory { get; set; } = ".uterm-profiles";
+}
+
 /// <summary>
 /// Webhook egress policy.
 /// </summary>
@@ -318,6 +324,7 @@ public sealed class UtermServerConfig
     public ControlPlaneConfig ControlPlane { get; set; } = new();
     public UiConfig Ui { get; set; } = new();
     public RecordingConfig Recording { get; set; } = new();
+    public ProfileStoreConfig Profiles { get; set; } = new();
     public SecurityConfig Security { get; set; } = new();
     public TunnelConfig Tunnel { get; set; } = new();
     public GovernanceConfig Governance { get; set; } = new();
