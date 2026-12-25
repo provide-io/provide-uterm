@@ -4,17 +4,19 @@
 //! Which way a webhook request leaves.
 
 use std::io;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use async_trait::async_trait;
+use axum::extract::ConnectInfo;
 use axum::http::HeaderMap;
 use serde_json::{json, Value};
 use tokio::net::TcpListener;
 
 use super::super::egress::is_metadata_address;
+use super::super::outbound::{bearer_headers, HttpClient};
 use super::super::*;
 use super::security::section;
 use super::{asked_of, clock, loopback, serve, signed, KEY};
@@ -189,6 +191,43 @@ async fn operator_webhooks_go_to_the_addresses_that_were_checked() {
             }
         }
     }
+}
+
+/// A connection is kept for as long as the requests go the same way.
+#[tokio::test]
+async fn a_connection_is_used_again_on_the_same_way() {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let callers = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&callers);
+    let answer = move |ConnectInfo(caller): ConnectInfo<SocketAddr>| {
+        seen.lock().unwrap().push(caller);
+        std::future::ready("{}")
+    };
+    let app = axum::Router::new().fallback(answer);
+    let app = app.into_make_service_with_connect_info::<SocketAddr>();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let client = HttpClient::new(Duration::from_secs(5), loopback());
+    let same = format!("http://ops.example:{port}/in");
+    for _ in 0..3 {
+        client.get(&same, HeaderMap::new()).await.unwrap();
+    }
+    let elsewhere = format!("http://localhost:{port}/in");
+    client.get(&elsewhere, HeaderMap::new()).await.unwrap();
+    let callers = callers.lock().unwrap();
+    assert!(callers[0] == callers[1] && callers[1] == callers[2]);
+    assert_ne!(callers[2], callers[3]);
+}
+
+#[test]
+fn a_bearer_token_is_sent_if_there_is_one() {
+    let headers = |token: Option<&str>| bearer_headers(token.map(Secret::from).as_ref());
+    assert!(headers(None).unwrap().is_empty());
+    assert!(headers(Some("")).unwrap().is_empty());
+    let sent = headers(Some("t-1")).unwrap();
+    assert_eq!(sent["authorization"], "Bearer t-1");
+    assert!(sent["authorization"].is_sensitive());
+    assert!(headers(Some("t\n1")).is_err());
 }
 
 /// The variables that name a proxy, in both of the ways they are written.

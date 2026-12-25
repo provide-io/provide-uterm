@@ -4,8 +4,10 @@
 //! Webhooks behind `security.egress_proxy_url`. The rows for session webhooks
 //! are replayed in `server/routes_admin/webhook_dials.rs`, with what is here.
 
+use std::future::Future;
 use std::io;
 use std::net::{IpAddr, Ipv4Addr};
+use std::pin::pin;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -20,6 +22,10 @@ use super::super::*;
 use super::route::{ask, KINDS};
 use super::security::section;
 use super::{asked_on, clock, loopback, Fixed};
+use crate::hub::{
+    BehavioralAuditGate as _, BehavioralThresholds, ConnectionHeuristics, PolicyContext,
+    PolicyGate as _, SharedClock, TelemetryEvent, TelemetrySink as _,
+};
 use crate::serverconfig::{self, EgressProxy, UtermServerConfig};
 use crate::testlog::logged;
 
@@ -38,6 +44,18 @@ impl Resolver for Listed {
         let found = found.iter().map(|ip| ip.as_str().unwrap().parse().unwrap());
         Ok(found.collect())
     }
+}
+
+/// What `hearing` and `sending` give. Something must be heard before the sender
+/// is done, or this would wait for ever.
+async fn heard<H, S>(hearing: impl Future<Output = H>, sending: impl Future<Output = S>) -> (H, S) {
+    let mut sending = pin!(sending);
+    let heard = tokio::select! {
+        biased;
+        heard = hearing => heard,
+        _ = &mut sending => panic!("nothing was heard"),
+    };
+    (heard, sending.await)
 }
 
 /// The head of the request that `stream` brings.
@@ -189,7 +207,7 @@ async fn every_webhook_goes_through_the_proxy() {
             stream.write_all(refusal).await.unwrap();
             head
         };
-        let (head, ()) = tokio::join!(hearing, ask(kind, TARGET, behind(proxy)));
+        let (head, ()) = heard(hearing, ask(kind, TARGET, behind(proxy))).await;
         assert!(
             head.starts_with(&format!("POST {TARGET} HTTP/1.1\r\n")),
             "{kind}: {head}"
@@ -218,7 +236,7 @@ async fn the_credentials_are_for_the_proxy_only() {
         let (mut stream, _) = listener.accept().await.unwrap();
         head(&mut stream).await.to_lowercase()
     };
-    let (sent, head) = tokio::join!(sending, hearing);
+    let (head, sent) = heard(hearing, sending).await;
     // `hunter2:`
     assert!(
         head.contains("proxy-authorization: basic ahvudgvymjo=\r\n"),
@@ -258,6 +276,18 @@ async fn nothing_goes_past_a_proxy_that_cannot_be_used() {
         let route = egress.operator_route(&target).await.unwrap();
         let sent = post_along(&route, Duration::from_secs(5), HeaderMap::new(), Vec::new());
         assert!(matches!(sent.await, Err(WebhookError::Http(_))));
+    }
+}
+
+/// Nobody is asked for the address of a proxy that is given as one.
+#[tokio::test]
+async fn a_proxy_may_be_an_address() {
+    for (written, address) in [("10.1.2.3", "10.1.2.3"), ("[fd00::7]", "fd00::7")] {
+        let proxy = EgressProxy::parse(&format!("http://{written}:3128")).unwrap();
+        let egress = Egress::new(Arc::new(Fixed(None)), Some(proxy));
+        let route = egress.operator_route(TARGET).await.unwrap();
+        let address: IpAddr = address.parse().unwrap();
+        assert_eq!(route.way.addresses, [address]);
     }
 }
 
@@ -353,7 +383,11 @@ async fn the_configuration_names_the_proxy() {
     config.security.egress_proxy_url = Some(proxy);
     config.auth.identity_provider = serverconfig::IdentityProvider::Webhook;
     config.auth.webhook_idp_url = Some("http://idp.invalid/".to_owned());
-    config.governance.authz_webhook_url = Some("http://authz.invalid/".to_owned());
+    let governance = &mut config.governance;
+    governance.authz_webhook_url = Some("http://authz.invalid/".to_owned());
+    governance.policy_webhook_url = Some("http://policy.invalid/".to_owned());
+    governance.behavioral_audit_url = Some("http://audit.invalid/".to_owned());
+    governance.telemetry_webhook_url = Some("http://events.invalid/".to_owned());
     let hearing = async |name: &str| {
         let (mut stream, _) = listener.accept().await.unwrap();
         let head = head(&mut stream).await;
@@ -364,8 +398,34 @@ async fn the_configuration_names_the_proxy() {
     };
     let identity = identity_provider_from_config(&config, None, clock(), None);
     let request = AuthRequest::default();
-    let (_, ()) = tokio::join!(identity.authenticate(&request), hearing("idp"));
+    let ((), _) = heard(hearing("idp"), identity.authenticate(&request)).await;
     let service = authorization_service_from_config(&config, clock());
     let alice = Principal::new("alice", [Role::Viewer]);
-    let (_, ()) = tokio::join!(service.is_admin(&alice), hearing("authz"));
+    let ((), _) = heard(hearing("authz"), service.is_admin(&alice)).await;
+
+    let shared: SharedClock = clock();
+    let context = PolicyContext::default();
+    let gate = policy_gate_from_config(&config, &shared).unwrap();
+    let judged = gate.intercept_input("ls", &context);
+    let ((), _) = heard(hearing("policy"), judged).await;
+    let gate = behavioral_gate_from_config(&config, &shared).unwrap();
+    let typed = ConnectionHeuristics {
+        cps: 1.0,
+        jitter: 0.0,
+        timestamp: 0.0,
+    };
+    let limits = BehavioralThresholds::default();
+    let audited = gate.audit_connection(typed, &context, limits);
+    let ((), _) = heard(hearing("audit"), audited).await;
+    let sink = telemetry_sink_from_config(&config, &shared).unwrap();
+    let event = TelemetryEvent {
+        event_type: "e".to_owned(),
+        worker_id: "w".to_owned(),
+        principal: None,
+        role: None,
+        metadata: serde_json::Map::new(),
+        timestamp: 0.0,
+    };
+    sink.emit(event).await.unwrap();
+    let ((), ()) = heard(hearing("events"), sink.drain(Duration::from_secs(10))).await;
 }
