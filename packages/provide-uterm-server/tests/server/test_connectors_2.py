@@ -206,65 +206,12 @@ class TestSshSessionConnector:
         c._screen_buffer = "raw ssh output"
         assert c._screen() == "raw ssh output"
 
-    def test_client_keys_list(self) -> None:
-        pytest.importorskip("asyncssh")
-        from provide.uterm.server.connectors.ssh import SshSessionConnector
-
-        c = SshSessionConnector(
-            "s", "S", {"host": "h", "insecure_no_host_check": True, "client_keys": ["key1", None, "key2"]}
-        )
-        assert "key1" in c._client_keys
-        assert "key2" in c._client_keys
-        assert None not in c._client_keys
-
-    def test_client_keys_scalar(self) -> None:
-        pytest.importorskip("asyncssh")
-        from provide.uterm.server.connectors.ssh import SshSessionConnector
-
-        c = SshSessionConnector("s", "S", {"host": "h", "insecure_no_host_check": True, "client_keys": "mykey"})
-        assert "mykey" in c._client_keys
-
     def test_client_key_path_rejected(self) -> None:
         pytest.importorskip("asyncssh")
         from provide.uterm.server.connectors.ssh import SshSessionConnector
 
         with pytest.raises(ValueError, match="client_key_path is not supported"):
             SshSessionConnector("s", "S", {"host": "h", "insecure_no_host_check": True, "client_key_path": "/tmp/id"})  # noqa: S108,RUF100
-
-    def test_client_key_str(self) -> None:
-        pytest.importorskip("asyncssh")
-        from provide.uterm.server.connectors.ssh import SshSessionConnector
-
-        c = SshSessionConnector("s", "S", {"host": "h", "insecure_no_host_check": True, "client_key": "inline_key"})
-        assert "inline_key" in c._client_keys
-
-    def test_client_key_data_bytes(self) -> None:
-        pytest.importorskip("asyncssh")
-        import asyncssh
-
-        from provide.uterm.server.connectors.ssh import SshSessionConnector
-
-        sentinel = object()
-        with patch.object(asyncssh, "import_private_key", return_value=sentinel) as mock_import:
-            c = SshSessionConnector(
-                "s", "S", {"host": "h", "insecure_no_host_check": True, "client_key_data": b"PEM DATA"}
-            )
-            mock_import.assert_called_once_with(b"PEM DATA")
-            assert sentinel in c._client_keys
-
-    def test_client_key_data_str(self) -> None:
-        pytest.importorskip("asyncssh")
-        import asyncssh
-
-        from provide.uterm.server.connectors.ssh import SshSessionConnector
-
-        sentinel = object()
-        with patch.object(asyncssh, "import_private_key", return_value=sentinel) as mock_import:
-            c = SshSessionConnector(
-                "s", "S", {"host": "h", "insecure_no_host_check": True, "client_key_data": "PEM STRING"}
-            )
-            mock_import.assert_called_once_with(b"PEM STRING")
-            assert sentinel in c._client_keys
 
     @pytest.mark.asyncio
     async def test_poll_messages_timeout(self) -> None:

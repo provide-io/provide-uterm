@@ -49,27 +49,31 @@ class SshSessionConnector(SessionConnector):
     )
 
     @staticmethod
+    def _import_client_key(name: str, value: Any) -> Any:
+        """Load one client key from the material itself, never from a file.
+
+        asyncssh reads a plain string (or a tuple of them) as a path, and the
+        path would be opened with the server's own permissions on behalf of
+        whoever wrote the session config.
+        """
+        if isinstance(value, asyncssh.SSHKey):
+            return value
+        try:
+            if isinstance(value, str | bytes):
+                return asyncssh.import_private_key(value.encode("utf-8") if isinstance(value, str) else value)
+        except asyncssh.KeyImportError:
+            pass
+        raise ValueError(f"ssh connector_config.{name} must be private key material")
+
+    @staticmethod
     def _load_client_keys(config: dict[str, Any]) -> list[Any]:
         """Build the list of SSH client keys from the connector config."""
-        raw_client_keys = config.get("client_keys")
-        client_keys: list[Any] = []
-        if raw_client_keys is not None:
-            if isinstance(raw_client_keys, (list, tuple)):
-                client_keys.extend(item for item in raw_client_keys if item is not None)
-            else:
-                client_keys.append(raw_client_keys)
         if config.get("client_key_path") is not None:
             raise ValueError("ssh connector_config.client_key_path is not supported")
-        if config.get("client_key") is not None:
-            client_keys.append(str(config["client_key"]))
-        if config.get("client_key_data") is not None:
-            key_data = config["client_key_data"]
-            if isinstance(key_data, bytes):
-                imported_key = asyncssh.import_private_key(key_data)
-            else:
-                imported_key = asyncssh.import_private_key(str(key_data).encode("utf-8"))
-            client_keys.append(imported_key)
-        return client_keys
+        named = config.get("client_keys")
+        values = [("client_keys", value) for value in (named if isinstance(named, (list, tuple)) else [named])]
+        values += [(name, config.get(name)) for name in ("client_key", "client_key_data")]
+        return [SshSessionConnector._import_client_key(name, value) for name, value in values if value is not None]
 
     def __init__(self, session_id: str, display_name: str, config: dict[str, Any]) -> None:
         unknown = set(config) - self._VALID_CONFIG_KEYS
@@ -85,7 +89,7 @@ class SshSessionConnector(SessionConnector):
         self._client_keys = client_keys
         self._known_hosts = None if config.get("known_hosts") is None else str(config.get("known_hosts"))
         if self._known_hosts is None:
-            if not config.get("insecure_no_host_check"):
+            if config.get("insecure_no_host_check") is not True:
                 raise ValueError(
                     f"ssh_connector requires known_hosts for session {session_id!r} connecting to {self._host}; "
                     "set connector_config.known_hosts to a known_hosts file path, "

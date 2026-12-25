@@ -11,14 +11,16 @@ explicitly turned off**.
 
 A session with no ``known_hosts`` is refused at construction, and the refusal
 names the session and the host and says both ways out of it. The only way to
-connect without checking the host key is to say ``insecure_no_host_check``,
-which is a word an operator has to write down — and it still logs a warning.
+connect without checking the host key is to say ``insecure_no_host_check: true``
+— the boolean, since ``"false"`` is a non-empty string — which is a word an
+operator has to write down, and it still logs a warning.
 Without that rule, an SSH connector pointed at a name would accept whatever
 answered, which is the whole attack host keys exist to stop.
 
 Two smaller decisions are recorded with it: ``client_key_path`` is refused by
-name rather than ignored, and the key material a session may carry is a closed
-set like every other connector's settings.
+name rather than ignored, and every other key setting is the key itself: a
+path given in its place is refused, not opened. ``client_keys`` is recorded as
+the fingerprints of the keys the connector holds.
 
 # uv-package: provide-uterm-server
 
@@ -34,6 +36,9 @@ import asyncio
 import json
 from pathlib import Path
 from typing import Any
+
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import ed25519
 
 from provide.uterm.server.connectors.ssh import SshSessionConnector
 
@@ -121,6 +126,14 @@ async def _drive(config: dict[str, Any], chunks: list[bytes | str], steps: list[
     }
 
 
+def _key(seed: int) -> str:
+    """A private key that is the same on every run, as the PEM a session carries."""
+    private = ed25519.Ed25519PrivateKey.from_private_bytes(bytes([seed]) * 32)
+    return private.private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+    ).decode("ascii")
+
+
 CONFIG_CASES: list[tuple[str, dict[str, Any]]] = [
     ("a host key file", {"known_hosts": "/etc/ssh/known_hosts"}),
     ("no host key file at all", {}),
@@ -128,6 +141,8 @@ CONFIG_CASES: list[tuple[str, dict[str, Any]]] = [
     ("the host check turned off in so many words", {"insecure_no_host_check": True}),
     ("the host check turned off with a false", {"insecure_no_host_check": False}),
     ("the host check turned off with a string", {"insecure_no_host_check": "yes"}),
+    ("the host check turned off with the string false", {"insecure_no_host_check": "false"}),
+    ("the host check turned off with the string true", {"insecure_no_host_check": "true"}),
     ("the host check turned off with an empty string", {"insecure_no_host_check": ""}),
     ("the host check turned off with an empty list", {"insecure_no_host_check": []}),
     ("the host check turned off with a zero", {"insecure_no_host_check": 0}),
@@ -145,10 +160,20 @@ CONFIG_CASES: list[tuple[str, dict[str, Any]]] = [
     ("a password", {"known_hosts": "/k", "password": "hunter2"}),  # pragma: allowlist secret
     ("a password given null", {"known_hosts": "/k", "password": None}),
     ("a key file path", {"known_hosts": "/k", "client_key_path": "/home/ada/.ssh/id_ed25519"}),
-    ("a key named", {"known_hosts": "/k", "client_key": "/home/ada/.ssh/id_ed25519"}),
-    ("several keys named", {"known_hosts": "/k", "client_keys": ["/a", "/b"]}),
-    ("one key named as a list", {"known_hosts": "/k", "client_keys": "/only"}),
-    ("a list of keys with a hole in it", {"known_hosts": "/k", "client_keys": ["/a", None, "/b"]}),
+    ("a key", {"known_hosts": "/k", "client_key": _key(1)}),
+    ("key data", {"known_hosts": "/k", "client_key_data": _key(1)}),
+    ("several keys", {"known_hosts": "/k", "client_keys": [_key(1), _key(2)]}),
+    ("one key where a list belongs", {"known_hosts": "/k", "client_keys": _key(1)}),
+    ("a list of keys with a hole in it", {"known_hosts": "/k", "client_keys": [_key(1), None, _key(2)]}),
+    (
+        "a key under every name",
+        {"known_hosts": "/k", "client_key_data": _key(4), "client_key": _key(3), "client_keys": [_key(1), _key(2)]},
+    ),
+    ("a path as the key", {"known_hosts": "/k", "client_key": "/home/ada/.ssh/id_ed25519"}),
+    ("a path as the key data", {"known_hosts": "/k", "client_key_data": "/home/ada/.ssh/id_ed25519"}),
+    ("a path where a list of keys belongs", {"known_hosts": "/k", "client_keys": "/only"}),
+    ("a path among the keys", {"known_hosts": "/k", "client_keys": [_key(1), "/b"]}),
+    ("a key and certificate path pair", {"known_hosts": "/k", "client_keys": [["/a", "/a-cert.pub"]]}),
     ("no keys at all", {"known_hosts": "/k", "client_keys": None}),
     ("the hijack input mode", {"known_hosts": "/k", "input_mode": "hijack"}),
     ("the overlay turned off", {"known_hosts": "/k", "hub_overlay": False}),
@@ -280,7 +305,7 @@ async def main_async() -> None:
                 "error": None,
                 "snapshot": _fix(await connector.get_snapshot()),
                 "analysis": await connector.get_analysis(),
-                "client_keys": [str(key) for key in connector._client_keys],
+                "client_keys": [key.get_fingerprint("sha256") for key in connector._client_keys],
             }
         )
 
