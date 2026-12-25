@@ -62,7 +62,7 @@ public sealed class HumanRelayClientFaultTests
         ws.Enqueue(WebSocketMessageType.Binary, BadSecurityHandshake());
         var upstream = new ScriptedDuplexStream();
 
-        var relay = UtermServer.RunHumanVncRelayAsync(ws, upstream, "s", "l", "p", "operator", CancellationToken.None);
+        var relay = UtermServer.RunHumanVncRelayAsync(ws, upstream, null, "s", "l", "p", "operator", CancellationToken.None);
 
         // The client pump's receive has been entered with the bad handshake already
         // queued, so it is delivered whatever the socket's state becomes; only now

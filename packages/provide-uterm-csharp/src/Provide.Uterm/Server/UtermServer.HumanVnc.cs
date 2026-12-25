@@ -59,6 +59,13 @@ public sealed partial class UtermServer
         app.Map("/worker/{workerId}/hijack/{hijackId}/gui/vnc", HandleHumanVnc);
     }
 
+    /// <summary>
+    /// Whether one more key, click or paste goes through: the role is right and the lease is
+    /// still held. Whoever's lease has ended goes on watching.
+    /// </summary>
+    private bool MayInject(string workerId, string leaseId, string principalId, string role) =>
+        _deps.Hub.GetRestSession(workerId, leaseId) is not null && HumanVncPolicy.CanInject(workerId, leaseId, role) is null;
+
     private async Task HandleHumanVnc(HttpContext ctx, string workerId, string hijackId)
     {
         if (!ValidateIds(workerId, hijackId, out var err))
@@ -123,7 +130,7 @@ public sealed partial class UtermServer
 
             using var ws = await ctx.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
             await RunHumanVncRelayAsync(
-                    ws, upstream!, workerId, leaseId, p.SubjectId, role, ctx.RequestAborted)
+                    ws, upstream!, MayInject, workerId, leaseId, p.SubjectId, role, ctx.RequestAborted)
                 .ConfigureAwait(false);
         }
         finally
@@ -246,6 +253,7 @@ public sealed partial class UtermServer
     internal static async Task RunHumanVncRelayAsync(
         WebSocket ws,
         Stream upstream,
+        RfbInputFilter.CanInject? canInject,
         string sessionId,
         string leaseId,
         string principalId,
@@ -254,8 +262,6 @@ public sealed partial class UtermServer
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(requestAborted);
         var token = linked.Token;
-        RfbInputFilter.CanInject canInject =
-            static (sid, lid, _, role) => HumanVncPolicy.CanInject(sid, lid, role) is null;
 
         using var clientSrc = new WsBinaryReadStream(ws, token);
         using var clientDst = new WsBinaryWriteStream(ws, token);

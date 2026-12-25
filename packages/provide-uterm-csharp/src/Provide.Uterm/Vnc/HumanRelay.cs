@@ -11,29 +11,6 @@ namespace Provide.Uterm.Vnc;
 /// </summary>
 public static class HumanRelay
 {
-    /// <summary>
-    /// Client→server RFB input filter. Null <paramref name="canInject"/> fails closed
-    /// (drops Key/Pointer/CutText). Useful for unit tests without ASP.NET.
-    /// </summary>
-    public static Task PumpClientToServer(
-        Stream serverDst,
-        Stream clientSrc,
-        RfbInputFilter.CanInject? canInject,
-        string sessionId,
-        string leaseId,
-        string principalId,
-        string principalRole,
-        CancellationToken cancellationToken = default) =>
-        RfbInputFilter.FilterClientInputAsync(
-            serverDst,
-            clientSrc,
-            canInject,
-            sessionId,
-            leaseId,
-            principalId,
-            principalRole,
-            cancellationToken);
-
     /// <summary>Server→client raw byte copy (video/framebuffer path).</summary>
     public static Task PumpServerToClientAsync(
         Stream clientDst,
@@ -76,20 +53,17 @@ public static class HumanRelay
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         var token = linked.Token;
 
+        bool MayInject() => canInject is not null && canInject(sessionId, leaseId, principalId, principalRole);
+        var held = new HeldDown(serverDst);
+
         var clientPump = Task.Run(
             async () =>
             {
+                using var ended = new CancellationTokenSource();
+                var lease = held.LetGoWithTheLeaseAsync(MayInject, ended.Token);
                 try
                 {
-                    await PumpClientToServer(
-                        serverDst,
-                        clientSrc,
-                        canInject,
-                        sessionId,
-                        leaseId,
-                        principalId,
-                        principalRole,
-                        token).ConfigureAwait(false);
+                    await RfbInputFilter.FilterClientInputAsync(serverDst, clientSrc, MayInject, held, token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
                 {
@@ -98,6 +72,12 @@ public static class HumanRelay
                 catch (EndOfStreamException)
                 {
                     // clean client EOF mid-message treated as end-of-relay
+                }
+                finally
+                {
+                    await ended.CancelAsync().ConfigureAwait(false);
+                    await lease.ConfigureAwait(false);
+                    held.LetGo(); // nothing of the client comes any more
                 }
             },
             CancellationToken.None);
