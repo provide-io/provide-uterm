@@ -20,7 +20,7 @@ pub use canonical::{canonical_payload, compute_record_hash};
 pub use chain::{AuditChain, AuditChainError, AuditEvent};
 pub use verify::{
     parse_record, verify_audit_log, verify_records, ChainVerifier, ExpectedHead, VerifyResult,
-    GENESIS_HASH, MAX_AUDIT_LINE_BYTES, RECORD_KEYS,
+    GENESIS_HASH, MAX_AUDIT_LINE_BYTES, MAX_RECORD_DEPTH, RECORD_KEYS,
 };
 
 const LOGGER: &str = "provide.uterm.audit";

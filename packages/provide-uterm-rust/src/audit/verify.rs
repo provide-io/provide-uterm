@@ -14,6 +14,7 @@ use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read as _};
 use std::path::Path;
 
+use serde::de::{Deserialize, Deserializer, IgnoredAny, Visitor};
 use serde_json::Value;
 use subtle::ConstantTimeEq as _;
 
@@ -39,6 +40,12 @@ pub const RECORD_KEYS: [&str; 10] = [
 
 /// Longest line read from a log. The reference has no bound.
 pub const MAX_AUDIT_LINE_BYTES: usize = 16 * 1024 * 1024;
+
+/// How deep a line may nest, the record itself being 1.
+pub const MAX_RECORD_DEPTH: usize = 64;
+
+/// How deep names are compared, which bounds the memory a line can take.
+const MAX_NAMED_DEPTH: usize = 1000;
 
 const MALFORMED: &str = "malformed record";
 const NON_CONTIGUOUS: &str = "non-contiguous sequence";
@@ -209,22 +216,49 @@ pub fn verify_records<'a>(
     verifier.finish(expected)
 }
 
-/// Whether any object in `text`, which is valid JSON, names a key twice.
-/// Decoders keep one of the two, and the hash covers only that one: the other
-/// would be read by whoever looks at the file, and vouched for.
-fn repeats_a_key(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    let mut open: Vec<HashSet<String>> = Vec::new();
+/// A JSON string as bytes. Unlike a `String` it can hold a lone surrogate.
+#[derive(PartialEq, Eq, Hash)]
+struct Name(Vec<u8>);
+
+impl<'de> Deserialize<'de> for Name {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Bytes;
+        impl Visitor<'_> for Bytes {
+            type Value = Name;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a string")
+            }
+
+            fn visit_bytes<E>(self, bytes: &[u8]) -> Result<Name, E> {
+                Ok(Name(bytes.to_vec()))
+            }
+        }
+        deserializer.deserialize_bytes(Bytes)
+    }
+}
+
+/// Whether an object that ends in `json`, the start of a JSON text, names a key
+/// twice. Decoders keep one of the two, and the hash covers only that one: the
+/// other would be read by whoever looks at the file, and vouched for.
+fn repeats_a_key(json: &[u8]) -> bool {
+    // The names of each object that is open, and whether one came twice.
+    let mut open: Vec<(HashSet<Name>, bool)> = Vec::new();
     let mut at = 0;
-    while let Some(byte) = bytes.get(at) {
+    while let Some(byte) = json.get(at) {
         at += 1;
         match byte {
+            b'{' | b'[' if open.len() == MAX_NAMED_DEPTH => return false,
             // An array has no keys of its own, but its brackets must pair.
-            b'{' | b'[' => open.push(HashSet::new()),
-            b'}' | b']' => drop(open.pop()),
+            b'{' | b'[' => open.push((HashSet::new(), false)),
+            b'}' | b']' => {
+                if open.pop().is_some_and(|(_, repeated)| repeated) {
+                    return true;
+                }
+            }
             b'"' => {
                 let start = at - 1;
-                while let Some(byte) = bytes.get(at) {
+                while let Some(byte) = json.get(at) {
                     at += 1;
                     match byte {
                         b'\\' => at += 1,
@@ -232,22 +266,32 @@ fn repeats_a_key(text: &str) -> bool {
                         _ => {}
                     }
                 }
-                let after = bytes.get(at..).unwrap_or_default();
+                let after = json.get(at..).unwrap_or_default();
                 let next = after.iter().find(|b| !b.is_ascii_whitespace());
                 if next != Some(&b':') {
                     continue;
                 }
-                let key = text.get(start..at).map(serde_json::from_str::<String>);
-                if let (Some(keys), Some(Ok(key))) = (open.last_mut(), key) {
-                    if !keys.insert(key) {
-                        return true;
-                    }
+                let key = json.get(start..at).map(serde_json::from_slice::<Name>);
+                if let (Some((keys, repeated)), Some(Ok(key))) = (open.last_mut(), key) {
+                    *repeated |= !keys.insert(key);
                 }
             }
             _ => {}
         }
     }
     false
+}
+
+/// Whether `value` nests deeper than `levels`.
+fn nests_deeper(value: &Value, levels: usize) -> bool {
+    let Some(levels) = levels.checked_sub(1) else {
+        return value.is_array() || value.is_object();
+    };
+    match value {
+        Value::Array(items) => items.iter().any(|item| nests_deeper(item, levels)),
+        Value::Object(fields) => fields.values().any(|field| nests_deeper(field, levels)),
+        _ => false,
+    }
 }
 
 /// Why a line of a log holds no record. The text is the start of the reason.
@@ -262,14 +306,27 @@ enum BadLine {
 fn read_line(line: &str) -> Result<Value, BadLine> {
     // Not `pycompat::loads`, which reads a lone surrogate as U+FFFD: two texts
     // would then have one hash.
-    let value = serde_json::from_str(line).map_err(|_| BadLine::NotJson)?;
-    if repeats_a_key(line) {
+    let value = serde_json::from_str::<Value>(line);
+    // The reference looks for repeated names while it parses. A text whose only
+    // fault is what a `Value` cannot hold is JSON to it, one that breaks off is
+    // read up to there.
+    let fault = match value {
+        Ok(_) => None,
+        Err(_) => serde_json::from_str::<IgnoredAny>(line).err(),
+    };
+    let read = fault.filter(|fault| !fault.is_eof());
+    let read = read.map_or(line.len(), |fault| fault.column().saturating_sub(1));
+    if repeats_a_key(line.as_bytes().get(..read).unwrap_or_default()) {
         return Err(BadLine::RepeatedField);
     }
-    Ok(value)
+    value
+        .ok()
+        .filter(|value| !nests_deeper(value, MAX_RECORD_DEPTH))
+        .ok_or(BadLine::NotJson)
 }
 
-/// Parses one line of a log; `None` if it is not JSON or names a field twice.
+/// Parses one line of a log; `None` if it is not JSON, names a field twice,
+/// holds a lone surrogate or nests deeper than [`MAX_RECORD_DEPTH`].
 #[must_use]
 pub fn parse_record(line: &str) -> Option<Value> {
     read_line(line).ok()
@@ -333,7 +390,7 @@ impl<R: BufRead> Lines<R> {
 }
 
 /// Verifies the JSON-lines log at `path`. Blank lines are skipped, and a line
-/// that is not JSON or names a field twice is reported before any break in the
+/// that [`parse_record`] makes nothing of is reported before any break in the
 /// chain ahead of it, as the reference parses the whole log first.
 ///
 /// # Errors
