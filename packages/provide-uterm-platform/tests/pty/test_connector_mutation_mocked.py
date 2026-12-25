@@ -179,7 +179,7 @@ async def test_poll_messages_reads_only_when_connected_and_not_held_back() -> No
 async def test_handle_input_writes_during_a_hijack() -> None:
     conn = _conn()
     conn._connected, conn._master_fd, conn._paused = True, 7, True
-    with patch("provide.uterm.pty.connector.os.write") as write:
+    with patch("provide.uterm.pty.connector.os.write", return_value=3) as write:
         await conn.handle_input("h\u00e9")
     write.assert_called_once_with(7, b"h\xc3\xa9")
 

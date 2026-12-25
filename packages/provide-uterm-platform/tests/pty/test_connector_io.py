@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import os
+import sys
 from unittest.mock import patch
 
 import pytest
@@ -523,3 +524,94 @@ async def test_the_program_sees_the_size_of_its_terminal() -> None:
         assert await _screen_at_the_end(connector) == "50 132\r\n"
     finally:
         await connector.stop()
+
+
+_READS_LATE = """
+import hashlib, os, time, tty
+tty.setraw(0)
+print("ready", flush=True)
+time.sleep(0.3)
+data = b""
+while len(data) < 100000:
+    data += os.read(0, 4096)
+print(hashlib.sha256(data).hexdigest())
+"""
+
+
+async def test_a_long_paste_arrives_whole() -> None:
+    """A terminal takes in a few KB at once; the rest waits until the program reads on."""
+    connector = make_connector(sys.executable, ["-c", _READS_LATE])
+    paste = "".join(chr(97 + i % 26) for i in range(100000))
+    await connector.start()
+    try:
+        for _ in range(300):
+            if any("ready" in message["screen"] for message in await connector.poll_messages()):
+                break
+            await asyncio.sleep(0.02)
+        await connector.handle_input(paste)
+        screen = await _screen_at_the_end(connector)
+    finally:
+        await connector.stop()
+    assert screen.split()[1] == hashlib.sha256(paste.encode()).hexdigest()
+
+
+class _Input:
+    """Takes in what *takes* says of each write: a number of bytes, or nothing at all."""
+
+    def __init__(self, takes: list[int | OSError | None]) -> None:
+        self.takes, self.taken = takes, b""
+
+    def write(self, fd: int, data: bytes | bytearray) -> int:
+        assert fd == 7
+        takes = self.takes.pop(0)
+        if takes is None:
+            raise BlockingIOError
+        if isinstance(takes, OSError):
+            raise takes
+        self.taken += bytes(data[:takes])
+        return min(takes, len(data))
+
+
+async def test_input_waits_until_the_program_takes_it_in() -> None:
+    connector, terminal = make_connector(), _Input([2, None, None, 2, 9, 9])
+    connector._master_fd, connector._connected = 7, True
+    with (
+        patch("provide.uterm.pty.connector.os.write", terminal.write),
+        patch.object(connector, "_read_master", return_value=b""),
+    ):
+        await connector.handle_input("abcd")
+        assert terminal.taken == b"ab"
+        await connector.handle_input("ef")
+        assert terminal.taken == b"ab"
+        await connector.handle_control("flow_pause")  # stops the output, not the input
+        await connector.poll_messages()
+        assert terminal.taken == b"abcdef"
+        await connector.handle_input("\ud800")
+        assert terminal.taken == b"abcdef?"
+        assert terminal.takes == []
+
+
+async def test_input_ends_with_the_program() -> None:
+    connector, terminal = make_connector(), _Input([None, OSError(5, "gone")])
+    connector._master_fd, connector._connected = 7, True
+    with patch("provide.uterm.pty.connector.os.write", terminal.write):
+        await connector.handle_input("abcd")
+        await connector.poll_messages()
+        assert not connector.is_connected()
+        await connector.handle_input("ef")
+        await connector.poll_messages()
+    assert connector._input == b"abcd"
+
+
+async def test_input_that_a_program_never_reads_has_a_limit(caplog: pytest.LogCaptureFixture) -> None:
+    connector = make_connector()
+    connector._master_fd, connector._connected = 7, True
+    limit = 1024 * 1024
+    with patch("provide.uterm.pty.connector.os.write", side_effect=BlockingIOError):
+        await connector.handle_input("a" * (limit - 1))
+        await connector.handle_input("bc")
+        assert len(connector._input) == limit - 1
+        assert [record.levelname for record in caplog.records] == ["WARNING"]
+        assert "pty_input_dropped session_id=test-pty-1 bytes=2" in caplog.text
+        await connector.handle_input("d")
+        assert len(connector._input) == limit

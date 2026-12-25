@@ -1685,9 +1685,7 @@
       "paused": false,
       "writes_fail": false,
       "data": "",
-      "written": [
-        ""
-      ],
+      "written": [],
       "messages": [
         {
           "type": "snapshot",

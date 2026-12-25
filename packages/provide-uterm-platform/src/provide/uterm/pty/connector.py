@@ -21,6 +21,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from provide.telemetry import get_logger
+
 from provide.uterm.pty._build import get_capture_lib_path
 from provide.uterm.pty._validate import (
     validate_command,
@@ -31,6 +33,8 @@ from provide.uterm.pty.capture import CaptureSocket
 from provide.uterm.pty.environment import child_environment
 from provide.uterm.pty.pam import PamSession
 from provide.uterm.pty.uid_map import ResolvedUser, UidMap
+
+logger = get_logger(__name__)
 
 _VALID_CONFIG_KEYS = frozenset(
     {
@@ -59,6 +63,9 @@ _VALID_MODES = frozenset({"open", "hijack"})
 # graceful SIGTERM→wait→SIGKILL escalation (manager/process_impl _stop_process_tree).
 _STOP_GRACE_POLLS = 20
 _STOP_GRACE_POLL_S = 0.05
+
+# Input that waits for a program to read it. What does not fit is dropped.
+_MAX_WAITING_INPUT = 1024 * 1024
 
 
 def _register() -> None:
@@ -137,6 +144,9 @@ class PTYConnector:
         # See docs/ard-cloudflare-backpressure.md.
         self._flow_paused = False
         self._buffer = ""
+        # Typed, and not taken in by the terminal yet: it holds a few KB until the
+        # program reads them.
+        self._input = bytearray()
         # Persistent incremental UTF-8 decoder: os.read(..., 4096) can split a
         # multibyte sequence at the read boundary. A per-call
         # bytes.decode(errors="replace") would turn each fragment into U+FFFD and
@@ -363,6 +373,7 @@ class PTYConnector:
         return self._connected and self._master_fd is not None
 
     async def poll_messages(self) -> list[dict[str, Any]]:
+        self._write_input()
         if not self.is_connected() or self._flow_paused:
             return []
         data = self._read_master()
@@ -376,15 +387,28 @@ class PTYConnector:
         return []
 
     async def handle_input(self, data: str) -> list[dict[str, Any]]:
-        if self.is_connected() and self._master_fd is not None:
+        typed = data.encode("utf-8", errors="replace")
+        if len(self._input) + len(typed) > _MAX_WAITING_INPUT:
+            logger.warning("pty_input_dropped session_id=%s bytes=%d", self._session_id, len(typed))
+        elif self.is_connected():
+            self._input += typed
+            self._write_input()
+        return [self._snapshot()]
+
+    def _write_input(self) -> None:
+        """Write what the terminal takes in; the rest waits for the next poll."""
+        while self._input and self.is_connected() and self._master_fd is not None:
             try:
-                os.write(self._master_fd, data.encode("utf-8"))
+                written = os.write(self._master_fd, bytes(self._input[:4096]))  # pragma: no mutate
+            except BlockingIOError:
+                return
             except OSError:
                 # The PTY master flips to EIO/EPIPE the instant the child exits.
                 # Mirror _read_master: mark disconnected instead of letting the
                 # write raise out into the bridge run-loop as an unclean error.
                 self._connected = False
-        return [self._snapshot()]
+            else:
+                del self._input[:written]
 
     async def handle_control(self, action: str) -> list[dict[str, Any]]:
         if action == "pause":
