@@ -17,8 +17,20 @@ export interface Reader {
 /** What `role` may not see of what `workerId` shows. The role is the one on this server, not the one in a session. */
 export type OutputPolicy = (reader: { workerId: string; role: BrowserRole }) => Promise<readonly RedactionRule[]>;
 
+/** What must be hidden from a reader is not known, so nothing can be shown. */
+export class OutputPolicyUnavailableError extends Error {
+  readonly workerId: string;
+
+  constructor(workerId: string, cause: unknown) {
+    super(String(cause), { cause });
+    this.workerId = workerId;
+  }
+}
+
 /**
  * The policy as the hub's services ask it, whose readers are the connections they write to.
+ *
+ * It throws an {@link OutputPolicyUnavailableError} when it cannot be asked.
  *
  * @param roleOf What the policy is told of a caller.
  */
@@ -26,5 +38,15 @@ export function rulesOf(
   policy: OutputPolicy | undefined,
   roleOf: (caller: RoleHolder) => BrowserRole,
 ): OutputRules | undefined {
-  return policy && (({ workerId, ws }) => policy({ workerId, role: roleOf((ws as Reader).principal) }));
+  return (
+    policy &&
+    (async ({ workerId, ws }) => {
+      const role = roleOf((ws as Reader).principal);
+      try {
+        return await policy({ workerId, role });
+      } catch (error) {
+        throw new OutputPolicyUnavailableError(workerId, error);
+      }
+    })
+  );
 }

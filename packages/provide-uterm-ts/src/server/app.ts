@@ -37,6 +37,7 @@ import { EventStreams } from "./event-streams.ts";
 import { type AppServices, type FeatureRoute, refusal, type Stop } from "./feature.ts";
 import { FEATURES } from "./features.ts";
 import { healthReport, livenessReport, readinessReport } from "./health.ts";
+import { OutputPolicyUnavailableError } from "./output-policy.ts";
 import type { RecordingAccess } from "./recording-routes.ts";
 import { identityProviderFor, type RequestAuthSettings, upgradePrincipal } from "./request-auth.ts";
 import { loggedRequest } from "./request-log.ts";
@@ -228,7 +229,16 @@ export function createServerApp(options: ServerAppOptions): ServerApp {
       (one) => one.method === method && one.template === route.template,
     ) as FeatureRoute;
     const params = pathParams(path, route.template);
-    return feature.handle(services, { request, url, params, principal, clientAddress });
+    try {
+      return await feature.handle(services, { request, url, params, principal, clientAddress });
+    } catch (error) {
+      if (!(error instanceof OutputPolicyUnavailableError)) {
+        throw error;
+      }
+      // The request is in order, and it is no fault of this server's.
+      requestLogger.warn({ worker_id: error.workerId, error: error.message }, "output_policy_failed");
+      return refusal(503, "output policy unavailable");
+    }
   }
 
   /**
