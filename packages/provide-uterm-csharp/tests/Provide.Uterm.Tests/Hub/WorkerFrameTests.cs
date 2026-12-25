@@ -155,7 +155,10 @@ public sealed class WorkerFrameTests
             await worker.ConnectAsync(new Uri($"ws{server.BaseUrl[4..]}/ws/worker/w/term"), CancellationToken.None);
             var watched = new Watched
             {
-                Server = server, Worker = worker, Metrics = metrics, Log = log,
+                Server = server,
+                Worker = worker,
+                Metrics = metrics,
+                Log = log,
                 Browser = await server.BrowserAsync(server.AdminToken, "w"),
             };
             // The last of what a browser is told on arrival.

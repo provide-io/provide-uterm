@@ -202,7 +202,7 @@ public sealed partial class TermHub : ILeaseHub
         // else ever unparks it: the browser is held until an approve, a reject,
         // or this. The store retires deadlines inline on every read and write,
         // so the release lands whether or not a sweep is running.
-        Approvals.OnExpired = ReleaseSubmitterOf;
+        Approvals.OnExpired = SettleExpired;
         State = new StateStore(
             Registry,
             SharedLock,
