@@ -138,6 +138,15 @@ public class ClientDefaultsAuthConfigTests
         Assert.Null(await nullRes.ResolveAsync("fp", Array.Empty<byte>(), "u"));
     }
 
+    // A key in wire format is binary, and starts with a zero length byte.
+    [Fact]
+    public void Auth_Fingerprint_Is_The_Same_For_Both_Forms_Of_A_Key()
+    {
+        byte[] wire = [0, 0, 0, 11, .. "ssh-ed25519"u8, 0, 0, 0, 4, 0x80, 0xc3, 0xff, 0xfe];
+        var line = Encoding.ASCII.GetBytes("ssh-ed25519 " + Convert.ToBase64String(wire) + " user@host\n");
+        Assert.Equal(SshAuth.FingerprintFromOpenSshBlob(line), SshAuth.FingerprintFromOpenSshBlob(wire));
+    }
+
     [Fact]
     public async Task Auth_AuthorizedKeysFileResolver()
     {

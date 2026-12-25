@@ -63,7 +63,7 @@ public static class SshAuth
 
     private static byte[] CoerceToBinaryPubkey(byte[] blob)
     {
-        var stripped = Encoding.UTF8.GetString(blob).Trim();
+        var stripped = Encoding.Latin1.GetString(blob).Trim(' ', '\t', '\n', '\r', '\v', '\f');
         if (HasKeytypePrefix(stripped))
         {
             var parts = stripped.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
@@ -75,7 +75,7 @@ public static class SshAuth
             return Convert.FromBase64String(parts[1]);
         }
 
-        return Encoding.UTF8.GetBytes(stripped);
+        return Encoding.Latin1.GetBytes(stripped); // already the wire format
     }
 
     /// <summary>Resolver over an OpenSSH authorized_keys file.</summary>
