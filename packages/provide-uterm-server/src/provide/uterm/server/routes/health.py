@@ -89,11 +89,10 @@ def server_features(config: object) -> list[str]:
     pam = getattr(config, "pam", None)
     if pam is not None and pam.capture_socket_mode == OWNER_AND_GROUP_CAPTURE_SOCKET_MODE:
         features.append(CAPTURE_SOCKET_MODE_FEATURE)
-    if pam is not None and getattr(pam, "mode", None) == "capture":
-        owner = getattr(pam, "capture_owner", "pam_user")
-        if owner == "pam_user":
+    if pam is not None and pam.mode == "capture":
+        if pam.capture_owner == "pam_user":
             features.append(CAPTURE_OWNER_PAM_USER_FEATURE)
-        elif owner == "hook":
+        elif pam.capture_owner == "hook":
             features.append(CAPTURE_OWNER_HOOK_FEATURE)
         # The 0x06 input channel: a producer that can deliver keystrokes (a
         # supervisor) announces its keystroke-socket path, and the connector
