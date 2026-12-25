@@ -8,15 +8,16 @@
  * shows.
  *
  * Port of `compile_expect_regex` from
- * `provide.uterm.cloudflare.api.http_routes._shared`.
+ * `provide.uterm.cloudflare.api.http_routes._shared` and of `compile_filter`
+ * from `provide.uterm.cloudflare.api._patterns`.
  *
  * A search cannot be stopped once it is going, and nothing else of the session
  * goes on meanwhile. So a pattern is only taken if it cannot take long.
  */
 
-import { validatePatternSafety } from "../hub/pattern-safety.ts";
 import { MAX_EXPECT_REGEX_LEN, PromptRegexError } from "../hub/rest-helpers.ts";
 import { compilePyPattern, pyIsDigit } from "../pycompat/index.ts";
+import { effortOf } from "./pattern-effort.ts";
 
 /** How often something is repeated, if `text` begins with such a range: `2,` for `{2,}`. */
 function rangeOf(text: string): string | undefined {
@@ -96,20 +97,30 @@ export function compileGuard(pattern: string): RegExp | undefined {
   }
 }
 
+/** In how many ways a filter may be tried from one place on. It is tried from every place of the screen. */
+const MAX_WAYS = 10_000;
+
+/** That a pattern is not searched for, and why. */
+export class FilterError extends Error {}
+
 /**
- * The pattern that events are chosen by, or nothing if it cannot be used.
+ * The pattern that events are chosen by.
  *
- * What the hosted server takes there is taken here: alternatives, but nothing
- * repeated that repeats or has alternatives in it.
+ * @throws {FilterError} When it is too long, may take long, or is no pattern.
  */
-export function compileFilter(pattern: string, maxLength: number): RegExp | undefined {
-  if (pattern.length <= maxLength) {
-    try {
-      validatePatternSafety(pattern);
-      return compile(pattern);
-    } catch {
-      // There is none, then.
-    }
+export function compileFilter(pattern: string, maxLength: number): RegExp {
+  if (pattern.length > maxLength) {
+    throw new FilterError(`longer than ${maxLength} characters`);
   }
-  return undefined;
+  let filter: RegExp;
+  try {
+    filter = compile(pattern);
+  } catch {
+    throw new FilterError("not a valid regex");
+  }
+  const { ways, length } = effortOf(filter.source);
+  if (ways > MAX_WAYS || length > MAX_WAYS) {
+    throw new FilterError("may take too long");
+  }
+  return filter;
 }

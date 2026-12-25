@@ -311,7 +311,7 @@ describe("a worker", () => {
     await app.hangUp(worker, how);
     expect(browser.take()).toEqual([{ type: "worker_disconnected", worker_id: "s1", ts: START }]);
     expect(raw.sent).toEqual(["\r\n[worker disconnected]\r\n"]);
-    expect(app.kv.session("s1")).toBeUndefined();
+    expect(app.kv.session("s1")).toMatchObject({ connected: false, lifecycle_state: "stopped" });
   });
 
   it("is paused at once when it comes back to a session that is hijacked", async () => {
@@ -573,6 +573,39 @@ describe("the alarm", () => {
     later(KV_REFRESH_S);
     await app.ring();
     expect(app.kv.session("s1")).toMatchObject({ connected: true, visibility: "private", owner: "user-1" });
+  });
+
+  it("says that a worker is gone when that could not be written at once", async () => {
+    const app = new Deployment();
+    const worker = await app.worker();
+    app.kv.broken = true;
+    app.ctx.alarmAt = undefined;
+    await app.hangUp(worker);
+    expect(app.ctx.alarmAt).toBe((START + KV_REFRESH_S) * 1000);
+    later(KV_REFRESH_S);
+    await app.ring();
+    expect(app.ctx.alarmAt).toBe((START + 2 * KV_REFRESH_S) * 1000);
+    app.kv.broken = false;
+    expect(app.kv.session("s1")).toMatchObject({ connected: true });
+    await app.ring();
+    expect(app.kv.session("s1")).toMatchObject({ connected: false });
+    expect(app.ctx.alarmAt).toBeUndefined();
+  });
+
+  it("writes nothing over an entry from before the tokens were changed", async () => {
+    const app = new Deployment();
+    await app.worker();
+    app.ctx.db.exec(
+      `INSERT INTO tunnel_invite_state(worker_id, entry_json, updated_at) VALUES('s1', '{"_credentials_at":5}', 0)`,
+    );
+    app.evict();
+    app.register({ credentials_at: 4 });
+    const before = app.kv.session("s1");
+    await app.ring();
+    expect(app.kv.session("s1")).toEqual(before);
+    app.register({ credentials_at: 5 });
+    await app.ring();
+    expect(app.kv.session("s1")).toMatchObject({ connected: true, credentials_at: 5 });
   });
 
   it("keeps the registry's entry of a session that has a worker", async () => {

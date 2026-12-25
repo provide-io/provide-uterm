@@ -297,7 +297,7 @@ describe("whoever holds the hijack", () => {
     expect((await ann.post(`hijack/${id}/heartbeat`))[0]).toBe(200);
   });
 
-  it("is let go by any admin of the deployment, and not by a guest", async () => {
+  it("is let go by the session's owner and by any admin of the deployment, and not by a guest", async () => {
     const { app, ann, bob, worker } = await session();
     app.register({ owner: "ann", visibility: "public", control_token_hash: hashToken("drive") });
     vi.advanceTimersByTime(60_000);
@@ -321,6 +321,8 @@ describe("whoever holds the hijack", () => {
     // What a caller took is theirs to give up, by whatever they came in.
     const own = (await carl.post("hijack/acquire", {}, cookie))[1].hijack_id;
     expect((await carl.post(`hijack/${own}/release`, undefined, cookie))[0]).toBe(200);
+    const theOwner = new Caller(app, await tokenFor("ann", ["viewer"]));
+    expect((await theOwner.post(`hijack/${await bob.acquire()}/release`, undefined, cookie))[0]).toBe(200);
   });
 
   it("is nobody without the id, or once the lease is over", async () => {

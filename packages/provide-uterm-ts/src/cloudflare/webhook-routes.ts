@@ -13,9 +13,8 @@
  */
 
 import { displayUrl } from "../egress/display-url.ts";
-import { compileFilter } from "./guards.ts";
 import { jsonResponse } from "./http.ts";
-import { Refusal, readPayload, requireChange, type SessionHandler } from "./session-access.ts";
+import { Refusal, readPayload, requireChange, requireFilter, type SessionHandler } from "./session-access.ts";
 import type { WebhookRecord } from "./store.ts";
 import { encryptSecret } from "./webhook-crypto.ts";
 import { MAX_WEBHOOK_PATTERN_CHARS, webhookUrlProblem } from "./webhook-delivery.ts";
@@ -56,12 +55,10 @@ function registrationOf({ url, event_types, pattern, secret }: Record<string, un
     wanted.eventTypes = event_types;
   }
   if (pattern !== undefined && pattern !== null) {
-    if (typeof pattern !== "string" || pattern.length > MAX_WEBHOOK_PATTERN_CHARS) {
-      throw invalid(`pattern must be a string <= ${MAX_WEBHOOK_PATTERN_CHARS} chars`);
+    if (typeof pattern !== "string") {
+      throw invalid("invalid pattern: not a string");
     }
-    if (compileFilter(pattern, MAX_WEBHOOK_PATTERN_CHARS) === undefined) {
-      throw invalid("pattern is not a valid regex");
-    }
+    requireFilter(pattern, MAX_WEBHOOK_PATTERN_CHARS);
     wanted.pattern = pattern;
   }
   const key = secret || undefined;
@@ -77,10 +74,12 @@ export const createWebhook: SessionHandler = async (asked) => {
   const { env, state } = asked.session;
   const { url, secret, ...filters } = registrationOf(await readPayload(asked.request));
   const id = crypto.randomUUID().replaceAll("-", "");
-  state.store.saveWebhook(id, state.workerId, url, {
-    ...filters,
-    ...(secret === undefined ? {} : { secret: await encryptSecret(env, secret) }),
-  });
+  const signing = secret === undefined ? {} : { secret: await encryptSecret(env, secret) };
+  // What came of a deletion since the request began would be the only thing to outlive it.
+  if (state.deleted) {
+    throw new Refusal(404, "not_found");
+  }
+  state.store.saveWebhook(id, state.workerId, url, { ...filters, ...signing });
   return jsonResponse(
     shown({
       webhook_id: id,
@@ -93,9 +92,12 @@ export const createWebhook: SessionHandler = async (asked) => {
   );
 };
 
-/** The session's webhooks. */
-export const listWebhooks: SessionHandler = async ({ session: { state } }) =>
-  jsonResponse({ webhooks: state.store.loadWebhooks(state.workerId).map(shown) });
+/** The session's webhooks. Where its output goes is told to whoever may send it there. */
+export const listWebhooks: SessionHandler = async (asked) => {
+  requireChange(asked, "forbidden");
+  const { store, workerId } = asked.session.state;
+  return jsonResponse({ webhooks: store.loadWebhooks(workerId).map(shown) });
+};
 
 /** Take a webhook away. */
 export const deleteWebhook: SessionHandler = async (asked) => {
