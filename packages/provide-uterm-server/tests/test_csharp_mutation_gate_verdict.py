@@ -33,7 +33,11 @@ def gate() -> Any:
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     sys.modules["csharp_mutation_gate"] = module
-    spec.loader.exec_module(module)
+    sys.path.insert(0, str(_CI))  # where it finds the module it shares with the test runs
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.remove(str(_CI))
     return module
 
 

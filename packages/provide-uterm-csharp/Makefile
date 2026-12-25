@@ -24,7 +24,7 @@ DOTNET ?= dotnet
 COVER_THRESHOLD ?= 100.0
 CONFIGURATION ?= Release
 
-.PHONY: audit build test cover build-binaries build-server quality-gate interop-test conformance-test mutation-gate
+.PHONY: audit build built test cover build-binaries build-server quality-gate conformance-test mutation-gate
 
 # A package with a known advisory, direct or not, fails the gate, as govulncheck
 # and cargo-deny do for the Go and Rust ports. NuGet only warns, and warning_gate
@@ -53,25 +53,35 @@ build:
 # ~300–400 tests in one process (native PTY/SSH residual). Fresh process per batch.
 # Filters use class-name prefixes from --list-tests (no catch-all ~Term/~Coverage).
 TEST_BATCH_1 := FullyQualifiedName~AnnotationDetector|FullyQualifiedName~AnsiColors|FullyQualifiedName~AuthMutationKill|FullyQualifiedName~ChannelsLineEditor|FullyQualifiedName~ChannelsMutationKill|FullyQualifiedName~Conformance|FullyQualifiedName~CtrlMsg|FullyQualifiedName~Defaults|FullyQualifiedName~FileIo|FullyQualifiedName~Filters|FullyQualifiedName~Frames|FullyQualifiedName~Policy|FullyQualifiedName~StrictPolicy|FullyQualifiedName~Redaction|FullyQualifiedName~Sanitizer|FullyQualifiedName~Screen|FullyQualifiedName~Vt|FullyQualifiedName~DeckMux|FullyQualifiedName~ServerRecordingHttp|FullyQualifiedName~ServerRecordingRetire|FullyQualifiedName~ServerRecordingRetention|FullyQualifiedName~ServerRecordingTimeout|FullyQualifiedName~RecordingInstance|FullyQualifiedName~ControlChannel|FullyQualifiedName~Egress|FullyQualifiedName~Sqlite|FullyQualifiedName~ControlPlaneGraphical|FullyQualifiedName~SharedCorpusParity|FullyQualifiedName~OutputCollector|FullyQualifiedName~HijackRequests
-TEST_BATCH_2 := FullyQualifiedName~Hub|FullyQualifiedName~ChildEnvironment|FullyQualifiedName~ManagerAuth|FullyQualifiedName~AuditChainFile|FullyQualifiedName~AuditTrail|FullyQualifiedName~BrowserWsRateLimit|FullyQualifiedName~Fanout|FullyQualifiedName~McpAuth|FullyQualifiedName~McpTool|FullyQualifiedName~ResumeLifecycle|FullyQualifiedName~ResumeTokenStore|FullyQualifiedName~WebSocketCloseHandler|FullyQualifiedName~WebSocketFragmentation|FullyQualifiedName~WebSocketMessageReader|FullyQualifiedName~WorkerAdmission|FullyQualifiedName~WorkerBearerAuthentication|FullyQualifiedName~ServerIntegration|FullyQualifiedName~ServerConfig|FullyQualifiedName~ServerAuth|FullyQualifiedName~ServerObservabilityWiring|FullyQualifiedName~WebhookAuthorization|FullyQualifiedName~WebhookDelivery|FullyQualifiedName~WebhookOperator|FullyQualifiedName~JwksJwt|FullyQualifiedName~CfAccessJwt|FullyQualifiedName~Vnc|FullyQualifiedName~HumanRelay|FullyQualifiedName~HumanVnc|FullyQualifiedName~RfbInputFilter|FullyQualifiedName~ClientDefaults|FullyQualifiedName~Session|FullyQualifiedName~TermSession|FullyQualifiedName~ModuleSurface|FullyQualifiedName~SmokeSurface|FullyQualifiedName~MoreSurface|FullyQualifiedName~ServerFactoryControlPlane|FullyQualifiedName~BrowserWsAnonymousRefusal|FullyQualifiedName~WebhookShutdownRace|FullyQualifiedName~WebhookSessionEnd|FullyQualifiedName~WebhookLateRegistration|FullyQualifiedName~ManagerStopRoute|FullyQualifiedName~ManagerAgentId|FullyQualifiedName~SecurityHeadersSecurityPosture|FullyQualifiedName~PagesTests|FullyQualifiedName~QuickConnectAnswer|FullyQualifiedName~ShownUrl|FullyQualifiedName~WebOrigins|FullyQualifiedName~MaxSessions|FullyQualifiedName~TunnelShareAccess|FullyQualifiedName~Strangers|FullyQualifiedName~DeletedSession|FullyQualifiedName~SessionRecorder|FullyQualifiedName~SessionFields|FullyQualifiedName~ProfileStore
+TEST_BATCH_2 := FullyQualifiedName~Hub|FullyQualifiedName~ChildEnvironment|FullyQualifiedName~ManagerAuth|FullyQualifiedName~AuditChainFile|FullyQualifiedName~AuditTrail|FullyQualifiedName~BrowserWsRateLimit|FullyQualifiedName~Fanout|FullyQualifiedName~McpAuth|FullyQualifiedName~McpTool|FullyQualifiedName~ResumeLifecycle|FullyQualifiedName~ResumeTokenStore|FullyQualifiedName~WebSocketCloseHandler|FullyQualifiedName~WebSocketFragmentation|FullyQualifiedName~WebSocketMessageReader|FullyQualifiedName~WorkerAdmission|FullyQualifiedName~WorkerBearerAuthentication|FullyQualifiedName~ServerIntegration|FullyQualifiedName~ServerConfig|FullyQualifiedName~ServerAuth|FullyQualifiedName~WebhookAuthorization|FullyQualifiedName~WebhookDelivery|FullyQualifiedName~WebhookOperator|FullyQualifiedName~JwksJwt|FullyQualifiedName~CfAccessJwt|FullyQualifiedName~Vnc|FullyQualifiedName~HumanRelay|FullyQualifiedName~HumanVnc|FullyQualifiedName~RfbInputFilter|FullyQualifiedName~ClientDefaults|FullyQualifiedName~Session|FullyQualifiedName~TermSession|FullyQualifiedName~ModuleSurface|FullyQualifiedName~SmokeSurface|FullyQualifiedName~MoreSurface|FullyQualifiedName~ServerFactoryControlPlane|FullyQualifiedName~BrowserWsAnonymousRefusal|FullyQualifiedName~WebhookShutdownRace|FullyQualifiedName~WebhookSessionEnd|FullyQualifiedName~WebhookLateRegistration|FullyQualifiedName~ManagerStopRoute|FullyQualifiedName~ManagerAgentId|FullyQualifiedName~SecurityHeadersSecurityPosture|FullyQualifiedName~PagesTests|FullyQualifiedName~QuickConnectAnswer|FullyQualifiedName~ShownUrl|FullyQualifiedName~WebOrigins|FullyQualifiedName~MaxSessions|FullyQualifiedName~TunnelShareAccess|FullyQualifiedName~Strangers|FullyQualifiedName~DeletedSession|FullyQualifiedName~SessionRecorder|FullyQualifiedName~SessionFields|FullyQualifiedName~ProfileStore
 # Native-heavy classes get their own process (batch 3 crashed Ubuntu after ~18
 # tests when Cli+Pty+Gateway shared one host).
 TEST_BATCH_3A := FullyQualifiedName~Cli
-TEST_BATCH_3B := FullyQualifiedName~Embed|FullyQualifiedName~.Emulator.|FullyQualifiedName~Gui|FullyQualifiedName~Interop
+TEST_BATCH_3B := FullyQualifiedName~Embed|FullyQualifiedName~.Emulator.|FullyQualifiedName~Gui
 TEST_BATCH_3C := FullyQualifiedName~Gateway|FullyQualifiedName~Shell|FullyQualifiedName~Tunnel|FullyQualifiedName~KnownHosts|FullyQualifiedName~SshPolicy
 TEST_BATCH_3D := FullyQualifiedName~PtyAndUnicode|FullyQualifiedName~LiveParity
 TEST_BATCH_4 := FullyQualifiedName~Coverage|FullyQualifiedName~DeepCoverage|FullyQualifiedName~HighCoverage|FullyQualifiedName~Over90|FullyQualifiedName~HubAndCli
 
 XUNIT_ARGS := -- xUnit.ParallelizeAssembly=false xUnit.ParallelizeTestCollections=false xUnit.MaxParallelThreads=1
 
+# `dotnet test` passes when it ran nothing, be it that the filter matches no test
+# or that there is no test assembly; ci/run_tests.py does not.
+RUN_TESTS = python3 ci/run_tests.py $(DOTNET) test
+
+# What `--no-build` below needs. Up to date after `build`, which is the one whose
+# warnings are judged.
+TEST_PROJECT := tests/Provide.Uterm.Tests
+built:
+	@$(DOTNET) build $(TEST_PROJECT) -c $(CONFIGURATION) --nologo -v q
+
 # One process per filter. A batch that fails is not run again: a second run that
 # passes hides a flaky test, and it once hid a real fault.
 define DOTNET_TEST_BATCH
 	@echo "=== test batch: $(1) ==="
-	@$(DOTNET) test -c $(CONFIGURATION) --no-build --filter "$(2)" $(XUNIT_ARGS)
+	@$(RUN_TESTS) $(TEST_PROJECT) -c $(CONFIGURATION) --no-build --filter "$(2)" $(XUNIT_ARGS)
 endef
 
-test:
+test: built
 	$(call DOTNET_TEST_BATCH,1 library,$(TEST_BATCH_1))
 	$(call DOTNET_TEST_BATCH,2 server/hub,$(TEST_BATCH_2))
 	$(call DOTNET_TEST_BATCH,3a cli,$(TEST_BATCH_3A))
@@ -96,7 +106,7 @@ _test_batch_3d:
 
 # AC3: byte-exact Python differential driver (mirrors Go conformance/conformance_test.go).
 conformance-test:
-	$(DOTNET) test -c $(CONFIGURATION) --filter "FullyQualifiedName~ConformanceVectors" -v n
+	$(RUN_TESTS) $(TEST_PROJECT) -c $(CONFIGURATION) --filter "FullyQualifiedName~ConformanceVectors" -v n
 
 # Mutation gate. Mirrors Go packages/provide-uterm-go mutation-gate / Python
 # mutmut perimeter. Requires python3 + dotnet. Two stages:
@@ -130,7 +140,7 @@ mutation-gate:
 
 define DOTNET_COVER_BATCH
 	@echo "=== cover batch: $(1) ==="
-	@$(DOTNET) test -c $(CONFIGURATION) --filter "$(2)" \
+	@$(RUN_TESTS) $(TEST_PROJECT) -c $(CONFIGURATION) --filter "$(2)" \
 	  --collect:"XPlat Code Coverage" --results-directory coverage-out \
 	  -- DataCollectionRunSettings.DataCollectors.DataCollector.Configuration.ExcludeByFile="**/UnicodeNormTables.cs;**/UnicodeWidthTables.cs;**/CharsetTables.cs" \
 	  xUnit.ParallelizeAssembly=false xUnit.ParallelizeTestCollections=false xUnit.MaxParallelThreads=1
@@ -200,19 +210,11 @@ build-server:
 LIST_TESTS_LOG := obj/list-tests-$(CONFIGURATION).log
 
 .PHONY: test-batches
-test-batches:
+test-batches: built
 	@mkdir -p obj
-	@$(DOTNET) test -c $(CONFIGURATION) --no-build --list-tests > $(LIST_TESTS_LOG) 2>&1 \
+	@$(DOTNET) test $(TEST_PROJECT) -c $(CONFIGURATION) --no-build --list-tests > $(LIST_TESTS_LOG) 2>&1 \
 	  || { cat $(LIST_TESTS_LOG); exit 1; }
 	@python3 ci/check_test_batches.py Makefile < $(LIST_TESTS_LOG)
 
 quality-gate: audit build test-batches conformance-test test cover build-binaries
 	@echo "csharp quality gate passed"
-
-# Optional live C# client -> Python server interop. Skips when uv is absent.
-interop-test:
-	@if command -v uv >/dev/null 2>&1; then \
-	  $(DOTNET) test -c $(CONFIGURATION) --filter "FullyQualifiedName~Interop" -v n || true; \
-	else \
-	  echo "uv not found; interop-test skipped"; \
-	fi

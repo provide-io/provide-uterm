@@ -34,9 +34,10 @@ import sys
 import tempfile
 import time
 import tomllib
-import xml.etree.ElementTree as ET  # nosec
 from dataclasses import dataclass
 from pathlib import Path
+
+from trx import Results, read_results
 
 MODULE_ROOT = Path(__file__).resolve().parent.parent
 REPO_ROOT = MODULE_ROOT.parent.parent
@@ -84,15 +85,6 @@ TROUBLE = re.compile(
 # without a mutation, and never less than the floor.
 TIME_FACTOR = 10
 TIME_FLOOR_S = 300.0
-
-
-@dataclass(frozen=True)
-class TestRun:
-    """What the results file of one run of the tests says."""
-
-    executed: int
-    failures: tuple[str, ...]  # the first line of each failed test's message
-    broken: str = ""  # why the file says nothing about the code
 
 
 @dataclass(frozen=True)
@@ -225,24 +217,7 @@ def verdict_of_build(returncode: int, output: str, mutated: Path) -> tuple[str, 
     return "NO RESULT", f"the build ended with {returncode}: {errors[0] if errors else 'no error was printed'}"
 
 
-def read_results(path: Path) -> TestRun:
-    """Read the results file (TRX) of a test run."""
-    try:
-        root = ET.parse(path).getroot()  # noqa: S314  # nosec
-    except (OSError, ET.ParseError) as error:
-        return TestRun(0, (), f"no results of the tests: {error}")
-    ns = {"t": root.tag.partition("}")[0].lstrip("{")}
-    failures = tuple(
-        (one.findtext(".//t:Message", "", ns).strip().splitlines() or ["no message"])[0]
-        for one in root.findall(".//t:UnitTestResult[@outcome='Failed']", ns)
-    )
-    counters = root.find(".//t:Counters", ns)
-    executed = int(counters.get("executed", "0")) if counters is not None else 0
-    aborted = [text for one in root.findall(".//t:RunInfo/t:Text", ns) if "run was aborted" in (text := one.text or "")]
-    return TestRun(executed, failures, aborted[0].splitlines()[0] if aborted else "")
-
-
-def verdict_of_tests(run: TestRun, expected: int) -> tuple[str, str]:
+def verdict_of_tests(run: Results, expected: int) -> tuple[str, str]:
     """The verdict on a mutant, and why there is none. ``expected`` tests run without a mutation."""
     if run.broken:
         return "NO RESULT", run.broken
@@ -255,7 +230,7 @@ def verdict_of_tests(run: TestRun, expected: int) -> tuple[str, str]:
     return "KILLED", ""
 
 
-def run_tests(limit_s: float) -> TestRun:
+def run_tests(limit_s: float) -> Results:
     """Run the focused tests of the perimeter, which have to be built."""
     filt = (
         "FullyQualifiedName~StrictPolicy|FullyQualifiedName~Policy|"
@@ -271,7 +246,7 @@ def run_tests(limit_s: float) -> TestRun:
         try:
             subprocess.run(cmd, cwd=MODULE_ROOT, capture_output=True, check=False, timeout=limit_s)  # nosec
         except subprocess.TimeoutExpired:
-            return TestRun(0, (), f"the tests did not end within {limit_s:.0f} s")
+            return Results(0, (), f"the tests did not end within {limit_s:.0f} s")
         return read_results(Path(results) / "run.trx")
 
 
