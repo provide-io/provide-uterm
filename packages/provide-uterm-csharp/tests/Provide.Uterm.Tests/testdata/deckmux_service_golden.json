@@ -455,6 +455,32 @@
     ]
   },
   "queue": {
+    "broadcast_after_no_text": [
+      {
+        "msg": {
+          "color": "#3498db",
+          "cols": 0,
+          "initials": "CC",
+          "is_owner": false,
+          "name": "Coral Cobra",
+          "pin": null,
+          "queued_keys": "ls↑!",
+          "role": "viewer",
+          "rows": 0,
+          "scroll_line": 0,
+          "scroll_range": [
+            0,
+            0
+          ],
+          "selection": null,
+          "total_lines": 0,
+          "type": "presence_update",
+          "typing": false,
+          "user_id": "00000000000000000000000000000001"
+        },
+        "worker_id": "w1"
+      }
+    ],
     "broadcast_from_a_stranger": [],
     "broadcast_on_arrow": [
       {
@@ -506,6 +532,44 @@
           "user_id": "00000000000000000000000000000001"
         },
         "worker_id": "w1"
+      }
+    ],
+    "broadcast_on_no_text": [
+      {
+        "broadcast": [],
+        "keys": null
+      },
+      {
+        "broadcast": [],
+        "keys": 5
+      },
+      {
+        "broadcast": [],
+        "keys": 1.5
+      },
+      {
+        "broadcast": [],
+        "keys": true
+      },
+      {
+        "broadcast": [],
+        "keys": []
+      },
+      {
+        "broadcast": [],
+        "keys": [
+          "ls"
+        ]
+      },
+      {
+        "broadcast": [],
+        "keys": {}
+      },
+      {
+        "broadcast": [],
+        "keys": {
+          "a": "ls"
+        }
       }
     ],
     "broadcast_on_queue": [

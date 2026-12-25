@@ -275,6 +275,21 @@ async def test_queued_input_updates_user_and_broadcasts_presence() -> None:
     assert manager.get_queue_display(None) == ""
 
 
+@pytest.mark.parametrize("keys", [None, 5, True, [], ["ls"], {}])
+async def test_queued_input_that_is_no_text_is_dropped(keys: object) -> None:
+    hub = _FakeHub()
+    ws = _FakeWS()
+    principal = _FakePrincipal(subject_id="sre:alice", display_name="Alice")
+    await hub.deckmux_on_browser_connect("w1", ws, "viewer", principal=principal)
+    await hub.deckmux_handle_message("w1", ws, {"type": MSG_QUEUED_INPUT, "keys": "ls"}, principal=principal)
+    hub.broadcast.reset_mock()
+
+    await hub.deckmux_handle_message("w1", ws, {"type": MSG_QUEUED_INPUT, "keys": keys}, principal=principal)
+
+    hub.broadcast.assert_not_awaited()
+    assert hub._get_transfer_manager("w1").get_queue_display("sre:alice") == "ls"
+
+
 async def test_queued_input_missing_keys_defaults_to_empty_for_user_queue() -> None:
     hub = _FakeHub()
     ws = _FakeWS()
