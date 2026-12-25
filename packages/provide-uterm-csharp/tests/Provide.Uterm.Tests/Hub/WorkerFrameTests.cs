@@ -150,20 +150,21 @@ public sealed class WorkerFrameTests
                     hub.OnLog = (level, message) => log.Enqueue($"{level} {message}");
                 },
             });
-            var worker = new ClientWebSocket();
-            worker.Options.SetRequestHeader("Authorization", "Bearer " + server.Config.Auth.WorkerBearerToken);
-            await worker.ConnectAsync(new Uri($"ws{server.BaseUrl[4..]}/ws/worker/w/term"), CancellationToken.None);
             var watched = new Watched
             {
                 Server = server,
-                Worker = worker,
+                Worker = new ClientWebSocket(),
                 Metrics = metrics,
                 Log = log,
                 Browser = await server.BrowserAsync(server.AdminToken, "w"),
             };
-            // The last of what a browser is told on arrival.
+            // The browser first: a worker's upgrade is answered before the hub tells of it,
+            // so a browser that came after it could still be shown that, or not.
             await watched.ShownAsync("presence_sync");
             await server.Hub.BrowsersStartedAsync();
+            watched.Worker.Options.SetRequestHeader("Authorization", "Bearer " + server.Config.Auth.WorkerBearerToken);
+            await watched.Worker.ConnectAsync(new Uri($"ws{server.BaseUrl[4..]}/ws/worker/w/term"), CancellationToken.None);
+            await watched.ShownAsync("worker_connected");
             return watched;
         }
 
