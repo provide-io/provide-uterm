@@ -84,7 +84,7 @@ def _fastapi_server():
 
     logging.getLogger("provide").setLevel(logging.CRITICAL)
 
-    hub = TermHub(resolve_browser_role=lambda _ws, _wid: "admin")
+    hub = TermHub(resolve_browser_role=lambda _ws, _wid: "admin", allow_workers_without_token=True)
     app = FastAPI()
     app.include_router(hub.create_router())
     config = uvicorn.Config(app, host="127.0.0.1", port=0, log_level="critical")

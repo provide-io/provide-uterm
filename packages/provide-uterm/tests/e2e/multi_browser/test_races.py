@@ -146,6 +146,7 @@ async def test_resume_token_reclaim_vs_competing_browser() -> None:
     hub = TermHub(
         resolve_browser_role=lambda _ws, _wid: "admin",
         resume_store=InMemoryResumeStore(),
+        allow_workers_without_token=True,
     )
     app = FastAPI()
     app.include_router(hub.create_router())

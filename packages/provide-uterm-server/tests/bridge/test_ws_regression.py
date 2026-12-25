@@ -29,7 +29,7 @@ from provide.uterm.server.bridge.models import HijackSession, WorkerTermState
 
 def make_app(role: str | None = None) -> tuple[FastAPI, TermHub]:
     resolver = (lambda _ws, _worker_id: role) if role is not None else None
-    hub = TermHub(resolve_browser_role=resolver)
+    hub = TermHub(resolve_browser_role=resolver, allow_workers_without_token=True)
     app = FastAPI()
     app.include_router(hub.create_router())
     return app, hub
@@ -196,7 +196,11 @@ def test_hijack_request_send_fail_no_notify_no_owner() -> None:
     def on_changed(bot_id: str, enabled: bool, owner: object) -> None:
         callbacks.append((bot_id, enabled, owner))
 
-    hub = TermHub(on_hijack_changed=on_changed, resolve_browser_role=lambda _ws, _worker_id: "admin")
+    hub = TermHub(
+        on_hijack_changed=on_changed,
+        resolve_browser_role=lambda _ws, _worker_id: "admin",
+        allow_workers_without_token=True,
+    )
     fapp = FastAPI()
     fapp.include_router(hub.create_router())
 
@@ -251,7 +255,11 @@ def test_ping_is_silently_ignored() -> None:
 
 def test_browser_rate_limit_does_not_drop_control_frames() -> None:
     """Regression: throttle bulk input, but still honor heartbeat/release."""
-    hub = TermHub(browser_rate_limit_per_sec=2, resolve_browser_role=lambda _ws, _worker_id: "admin")
+    hub = TermHub(
+        browser_rate_limit_per_sec=2,
+        resolve_browser_role=lambda _ws, _worker_id: "admin",
+        allow_workers_without_token=True,
+    )
     app = FastAPI()
     app.include_router(hub.create_router())
 
@@ -357,7 +365,11 @@ def test_idle_loops_still_cleanup_expired_hijack() -> None:
         patch("provide.uterm.server.bridge.routes.websockets._WORKER_HIJACK_CLEANUP_INTERVAL_S", 0.05),
         patch("provide.uterm.server.bridge.routes.websockets._BROWSER_HIJACK_CLEANUP_INTERVAL_S", 0.05),
     ):
-        hub = TermHub(dashboard_hijack_lease_s=1, resolve_browser_role=lambda _ws, _worker_id: "admin")
+        hub = TermHub(
+            dashboard_hijack_lease_s=1,
+            resolve_browser_role=lambda _ws, _worker_id: "admin",
+            allow_workers_without_token=True,
+        )
         app = FastAPI()
         app.include_router(hub.create_router())
 
@@ -396,7 +408,11 @@ def test_hijack_request_send_fail_no_notify_when_rest_session_active() -> None:
     def on_changed(bot_id: str, enabled: bool, owner: object) -> None:
         callbacks.append((bot_id, enabled, owner))
 
-    hub = TermHub(on_hijack_changed=on_changed, resolve_browser_role=lambda _ws, _worker_id: "admin")
+    hub = TermHub(
+        on_hijack_changed=on_changed,
+        resolve_browser_role=lambda _ws, _worker_id: "admin",
+        allow_workers_without_token=True,
+    )
     fapp = FastAPI()
     fapp.include_router(hub.create_router())
 

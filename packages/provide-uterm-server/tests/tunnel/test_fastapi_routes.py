@@ -34,7 +34,7 @@ from provide.uterm.tunnel.token_hash import hash_token
 
 @pytest.fixture
 def hub() -> TermHub:
-    return TermHub()
+    return TermHub(allow_workers_without_token=True)
 
 
 @pytest.fixture
@@ -269,7 +269,7 @@ class TestTunnelControlExtra:
 
     @pytest.mark.asyncio
     async def test_snapshot_control_fences_replaced_tunnel_socket(self) -> None:
-        hub = TermHub()
+        hub = TermHub(allow_workers_without_token=True)
         worker_id = "test-replaced-snapshot"
         worker_a = AsyncMock()
         worker_b = AsyncMock()
@@ -288,7 +288,7 @@ class TestTunnelControlExtra:
 
     @pytest.mark.asyncio
     async def test_snapshot_control_fences_replaced_socket_after_commit_before_broadcast(self) -> None:
-        hub = TermHub()
+        hub = TermHub(allow_workers_without_token=True)
         worker_id = "test-replaced-after-commit"
         worker_a = AsyncMock()
         worker_b = AsyncMock()

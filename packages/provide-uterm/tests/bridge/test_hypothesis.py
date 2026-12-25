@@ -52,7 +52,7 @@ class TermHubStateMachine(RuleBasedStateMachine):
 
     def __init__(self) -> None:
         super().__init__()
-        self.hub = TermHub()
+        self.hub = TermHub(allow_workers_without_token=True)
         # Track worker_ids we've registered so we can choose from them
         self._worker_ids: list[str] = []
         # Map worker_id -> list of browser mocks
@@ -199,7 +199,7 @@ TestHubStateMachine.settings = settings(
 def _make_app() -> tuple[Any, TermHub]:
     from fastapi import FastAPI
 
-    hub = TermHub()
+    hub = TermHub(allow_workers_without_token=True)
     app = FastAPI()
     app.include_router(hub.create_router())
     return app, hub
@@ -318,7 +318,7 @@ class TestConcurrentStress:
     @pytest.mark.asyncio
     async def test_concurrent_acquire_release(self, n: int) -> None:
         """N tasks race acquire/release — at most one owner at any time."""
-        hub = TermHub()
+        hub = TermHub(allow_workers_without_token=True)
         st = await hub._get("w1")
         st.worker_ws = _mock_ws()
 
@@ -343,7 +343,7 @@ class TestConcurrentStress:
     @pytest.mark.asyncio
     async def test_concurrent_mode_switch(self, n: int) -> None:
         """N tasks toggle input_mode concurrently — mode always valid after settling."""
-        hub = TermHub()
+        hub = TermHub(allow_workers_without_token=True)
         st = await hub._get("w1")
         st.worker_ws = _mock_ws()
 
@@ -364,7 +364,7 @@ class TestConcurrentStress:
     @pytest.mark.asyncio
     async def test_concurrent_disconnect_during_hijack(self, n: int) -> None:
         """disconnect races with acquire/release — no dangling hijack state."""
-        hub = TermHub()
+        hub = TermHub(allow_workers_without_token=True)
         st = await hub._get("w1")
         st.worker_ws = _mock_ws()
 
@@ -398,7 +398,7 @@ class TestConcurrentStress:
     @pytest.mark.asyncio
     async def test_event_seq_monotonic_under_concurrency(self, n: int) -> None:
         """N tasks append events — all seqs unique and increasing."""
-        hub = TermHub()
+        hub = TermHub(allow_workers_without_token=True)
         st = await hub._get("w1")
         st.worker_ws = _mock_ws()
 

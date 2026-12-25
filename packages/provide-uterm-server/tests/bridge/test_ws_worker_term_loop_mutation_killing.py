@@ -257,8 +257,8 @@ class _FakeHub:
         self.deregister_calls: list[tuple[str, Any]] = []
         self.prune_calls: list[str] = []
 
-    def worker_token(self) -> str | None:
-        return None
+    def admits_worker(self, _provided: str) -> bool:
+        return True
 
     async def register_worker(self, _worker_id: str, _ws: Any) -> bool:
         return False

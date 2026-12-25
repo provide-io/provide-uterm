@@ -53,6 +53,11 @@ differently admits somebody the reference refuses.
   Loopback is three names, whatever their case and the space around them, and
   everything else is routable, unreadable hosts included. A secret that is blank
   is missing. No error holds a secret.
+* ``worker_admission``: whether a peer that sends ``presented`` as its bearer token
+  (null: no header) may register as worker ``w1`` on the worker socket
+  (``worker``) and as its tunnel agent (``tunnel``), where the tunnel may have a
+  token of its own. A hub without a token, or with a blank one, admits nobody
+  unless the program that made it set ``allow_workers_without_token``.
 * ``fanout_hold``: the events of each session of a group after ``principal`` sent
   ``command`` and the policy held it. The group itself has none. A session in
   ``unreadable`` is one the sender may not read, which the command would not
@@ -93,12 +98,13 @@ import json
 import os
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from unittest import mock
 
 from _security_identity_auth import jwks_cache_cases, jwks_cases, jwks_fetch_cases, jwt_cases, startup_cases
-from fastapi import Request, WebSocketException
+from fastapi import FastAPI, Request, WebSocketException
 from fastapi.responses import JSONResponse
+from fastapi.testclient import TestClient
 from provide.uterm.gateway._ssh_handler import _make_no_auth_server_class
 
 from provide.uterm.auth import ResolvedIdentity
@@ -129,6 +135,8 @@ from provide.uterm.server.graphical_targets import (
 )
 from provide.uterm.server.models import AuthConfig
 from provide.uterm.server.webhook_signing import build_webhook_signature, verify_webhook_signature
+from provide.uterm.tunnel.fastapi_routes import register_tunnel_routes
+from provide.uterm.tunnel.token_hash import hash_token
 
 OUT = Path(__file__).with_name("security_identity_golden.json")
 
@@ -475,6 +483,63 @@ async def _lease_case(name: str, acquirer: str | None, releaser: str, admin: boo
     }
 
 
+# (hub's worker token, workers without a token are allowed, tunnel's own token, presented).
+ADMISSIONS: list[tuple[str | None, bool, str | None, str | None]] = [
+    (None, False, None, None),
+    (None, False, None, "anything"),
+    (None, True, None, None),
+    (None, True, None, "anything"),
+    ("", False, None, None),
+    ("", False, None, ""),
+    ("  ", False, None, "  "),
+    ("  ", True, None, None),
+    ("hub-token", False, None, None),
+    ("hub-token", False, None, "hub-token"),
+    ("hub-token", False, None, "another"),
+    ("hub-token", False, None, "\u00e9"),
+    ("hub-token", True, None, None),
+    ("hub-token", True, None, "another"),
+    ("hub-token", True, None, "hub-token"),
+    (None, False, "tunnel-token", "tunnel-token"),
+    (None, False, "tunnel-token", None),
+    (None, True, "tunnel-token", None),
+    (None, True, "tunnel-token", "another"),
+    ("hub-token", False, "tunnel-token", "tunnel-token"),
+    ("hub-token", False, "tunnel-token", "hub-token"),
+    ("hub-token", False, "tunnel-token", "another"),
+]
+
+
+def _registers(path: str, token: str | None, allowed: bool, own: str | None, presented: str | None) -> bool:
+    hub = TermHub(worker_token=token, allow_workers_without_token=allowed)
+    registered = mock.AsyncMock(side_effect=hub.register_worker)
+    app = FastAPI()
+    app.state.uterm_tunnel_tokens = {} if own is None else {"w1": {"worker_token_hash": hash_token(own)}}
+    app.include_router(hub.create_router(extra_route_registrars=[register_tunnel_routes]))
+    headers = {} if presented is None else {"Authorization": f"Bearer {presented}".encode("latin-1")}
+    with (
+        mock.patch.object(hub, "register_worker", registered),
+        TestClient(app) as client,
+        client.websocket_connect(path, headers=cast("dict[str, str]", headers)),
+    ):
+        pass
+    return bool(registered.await_count)
+
+
+def _admission_cases() -> list[dict[str, Any]]:
+    return [
+        {
+            "hub_token": token,
+            "allow_workers_without_token": allowed,
+            "tunnel_token": own,
+            "presented": presented,
+            "worker": _registers("/ws/worker/w1/term", token, allowed, own, presented),
+            "tunnel": _registers("/tunnel/w1", token, allowed, own, presented),
+        }
+        for token, allowed, own, presented in ADMISSIONS
+    ]
+
+
 async def _hold_case() -> dict[str, Any]:
     gate = mock.Mock(intercept_fanout=mock.AsyncMock(return_value=PolicyDecision(action="hold")))
     hub = TermHub()
@@ -606,6 +671,7 @@ def main() -> None:
         },
         "adhoc_worker": _adhoc_cases(),
         "auth_startup": startup_cases(),
+        "worker_admission": _admission_cases(),
         "fanout_hold": asyncio.run(_hold_case()),
         "fanout_release": [asyncio.run(_release_case(*case)) for case in RELEASES],
         "graphical_static_targets": [

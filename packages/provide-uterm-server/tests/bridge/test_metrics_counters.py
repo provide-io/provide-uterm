@@ -42,7 +42,7 @@ def _make_hub_with_metrics(
         metrics[name] = metrics.get(name, 0) + value
 
     hub_kwargs.setdefault("resolve_browser_role", lambda _ws, _wid: "operator")
-    hub = TermHub(on_metric=on_metric, **hub_kwargs)
+    hub = TermHub(on_metric=on_metric, **hub_kwargs, allow_workers_without_token=True)
     return hub, metrics
 
 
@@ -127,6 +127,7 @@ class TestWsBrowserRateLimitedCounters:
             on_metric=on_metric,
             browser_rate_limit_per_sec=1,
             resolve_browser_role=lambda _ws, _wid: "operator",
+            allow_workers_without_token=True,
         )
         app2 = FastAPI()
         app2.include_router(hub2.create_router())
@@ -169,6 +170,7 @@ class TestWsBrowserRateLimitedCounters:
             browser_rate_limit_per_sec=10000,
             browser_control_rate_limit_per_sec=1,
             resolve_browser_role=lambda _ws, _wid: "operator",
+            allow_workers_without_token=True,
         )
         app2 = FastAPI()
         app2.include_router(hub2.create_router())

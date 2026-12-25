@@ -49,6 +49,7 @@ keeps serialising against the same object the rest of the hub uses.
 from __future__ import annotations
 
 import asyncio
+import secrets
 import time
 from collections import deque
 from typing import TYPE_CHECKING, Any, cast
@@ -125,6 +126,22 @@ class ConnectionManager:
     def worker_token(self) -> str | None:
         """Return the configured worker bearer token (read-only)."""
         return self._hub._worker_token
+
+    def is_worker_token(self, provided: str) -> bool:
+        """Whether *provided* is the worker bearer token; never when there is none."""
+        token = self._hub._worker_token or ""
+        # As bytes: a header may hold characters compare_digest refuses in a str.
+        return bool(token.strip()) and secrets.compare_digest(provided.encode(), token.encode())
+
+    def admits_worker(self, provided: str) -> bool:
+        """Whether a peer that presents *provided* may register a worker.
+
+        Without a token anybody who reaches the hub could, and a worker answers
+        for its session, so the program that builds the hub has to ask for that.
+        """
+        if (self._hub._worker_token or "").strip():
+            return self.is_worker_token(provided)
+        return self._hub.allow_workers_without_token
 
     # -- Worker connection lifecycle ------------------------------------
 

@@ -146,7 +146,7 @@ def deckmux_server() -> Generator[tuple[str, object | None], None, None]:
             yield srv.base_url, None
         return
 
-    hub = DeckMuxTermHub(resolve_browser_role=lambda _ws, _worker_id: "admin")
+    hub = DeckMuxTermHub(resolve_browser_role=lambda _ws, _worker_id: "admin", allow_workers_without_token=True)
     app = FastAPI()
     app.include_router(hub.create_router())
 

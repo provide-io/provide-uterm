@@ -169,7 +169,7 @@ class TestHijackAcquireCompensatingResumeFails:
         """When the finally-block resume fails, the exception is caught and logged."""
         from provide.uterm.server.bridge.hub import TermHub
 
-        hub = TermHub(resolve_browser_role=lambda _ws, _wid: "admin")
+        hub = TermHub(resolve_browser_role=lambda _ws, _wid: "admin", allow_workers_without_token=True)
         router = hub.create_router()
 
         from fastapi import FastAPI

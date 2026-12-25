@@ -48,7 +48,7 @@ def _make_hub_with_metrics(**hub_kwargs: Any) -> tuple[TermHub, dict[str, int]]:
         metrics[name] = metrics.get(name, 0) + value
 
     hub_kwargs.setdefault("resolve_browser_role", lambda _ws, _wid: "operator")
-    hub = TermHub(on_metric=on_metric, **hub_kwargs)
+    hub = TermHub(on_metric=on_metric, **hub_kwargs, allow_workers_without_token=True)
     return hub, metrics
 
 

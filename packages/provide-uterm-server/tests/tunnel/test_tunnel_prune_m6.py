@@ -26,7 +26,7 @@ from provide.uterm.tunnel.fastapi_routes import register_tunnel_routes as _tunne
 
 @pytest.fixture
 def hub() -> TermHub:
-    return TermHub()
+    return TermHub(allow_workers_without_token=True)
 
 
 @pytest.fixture

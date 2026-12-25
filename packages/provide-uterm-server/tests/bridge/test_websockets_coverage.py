@@ -31,7 +31,7 @@ from provide.uterm.server.bridge.hub import TermHub
 
 def _make_app(role: str | None = None, **hub_kwargs: Any) -> tuple[FastAPI, TermHub]:
     resolver = (lambda _ws, _worker_id: role) if role is not None else None
-    hub = TermHub(resolve_browser_role=resolver, **hub_kwargs)
+    hub = TermHub(resolve_browser_role=resolver, **hub_kwargs, allow_workers_without_token=True)
     app = FastAPI()
     app.include_router(hub.create_router())
     return app, hub

@@ -175,6 +175,7 @@ async def live_hub() -> AsyncGenerator[tuple[TermHub, str], None]:
     hub = TermHub(
         resolve_browser_role=lambda _ws, _worker_id: "admin",
         browser_control_rate_limit_per_sec=1000,
+        allow_workers_without_token=True,
     )
     app = FastAPI()
     app.include_router(hub.create_router())
@@ -231,6 +232,7 @@ def hijack_server() -> Generator[tuple[str, object], None, None]:
     hub = TermHub(
         resolve_browser_role=lambda _ws, _worker_id: "admin",
         browser_control_rate_limit_per_sec=1000,
+        allow_workers_without_token=True,
     )
     app = FastAPI()
     app.include_router(hub.create_router())

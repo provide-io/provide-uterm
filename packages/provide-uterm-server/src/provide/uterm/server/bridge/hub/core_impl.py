@@ -318,6 +318,12 @@ class TermHub:
     def worker_token(self) -> str | None:
         return self.connection_mgr.worker_token()
 
+    def is_worker_token(self, provided: str) -> bool:
+        return self.connection_mgr.is_worker_token(provided)
+
+    def admits_worker(self, provided: str) -> bool:
+        return self.connection_mgr.admits_worker(provided)
+
     async def register_worker(self, worker_id: str, ws: WebSocket, *, is_tunnel_worker: bool = False) -> bool:
         return await _conn.register_worker(self, worker_id, ws, is_tunnel_worker=is_tunnel_worker)
 
@@ -613,6 +619,7 @@ class TermHub:
         rest_acquire_rate_limit_per_sec: float = 5,
         rest_send_rate_limit_per_sec: float = 20,
         worker_token: str | None = None,
+        allow_workers_without_token: bool = False,
         worker_frame_on_invalid: Literal["drop", "reject"] = "drop",
         event_deque_maxlen: int = 2000,
         resume_store: ResumeTokenStore | None = None,
@@ -642,6 +649,8 @@ class TermHub:
         self._resolve_browser_role = resolve_browser_role
         self.on_worker_empty: WorkerEmptyCallback | None = on_worker_empty
         self._worker_token = worker_token
+        # Without a token no worker is admitted, unless the caller asks for that.
+        self.allow_workers_without_token = allow_workers_without_token
         # Finding #5d: malformed-worker-frame policy — ``"drop"`` vs ``"reject"`` (WS close 1003); see websockets_impl.py.
         self.worker_frame_on_invalid: Literal["drop", "reject"] = worker_frame_on_invalid
         self.lease = HijackLeaseManager(
