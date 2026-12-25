@@ -11,6 +11,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.IdentityModel.Tokens;
 using Provide.Uterm.Hub;
+using Provide.Uterm.Recording;
 using Provide.Uterm.Server;
 using Provide.Uterm.ServerAuth;
 using Provide.Uterm.ServerConfig;
@@ -94,7 +95,8 @@ internal sealed class C100Server : IAsyncDisposable
     }
 
     public static ServerDeps Default(
-        UtermServerConfig cfg, TermHub hub, ApiKeyStore? keys = null, IClock? clock = null, AuthorizationService? authz = null)
+        UtermServerConfig cfg, TermHub hub, ApiKeyStore? keys = null, IClock? clock = null, AuthorizationService? authz = null,
+        IRecordingStore? recording = null)
     {
         keys ??= new ApiKeyStore();
         return new ServerDeps
@@ -108,6 +110,7 @@ internal sealed class C100Server : IAsyncDisposable
             ApiKeys = keys,
             Profiles = new InMemoryProfileStore(),
             Version = "c100",
+            Recording = recording,
         };
     }
 

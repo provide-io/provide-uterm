@@ -12,6 +12,7 @@ using Provide.Uterm.ServerAuth;
 using Provide.Uterm.ServerConfig;
 using Provide.Uterm.Tests.Coverage100;
 using Provide.Uterm.Tests.Hub;
+using static Provide.Uterm.Tests.SecurityCorpus;
 
 namespace Provide.Uterm.Tests;
 
@@ -22,38 +23,6 @@ namespace Provide.Uterm.Tests;
 /// </summary>
 public sealed class ServerIntegrationSecurityGoldenTests
 {
-    private static JsonElement Golden(string file, string section) =>
-        JsonDocument.Parse(File.ReadAllText(TestData.PathTo(file))).RootElement.GetProperty(section);
-
-    private static List<JsonElement> Rows(string file, string section, int count)
-    {
-        var rows = Golden(file, section).EnumerateArray().ToList();
-        Assert.Equal(count, rows.Count);
-        return rows;
-    }
-
-    private static string? Text(JsonElement row, string key) => row.GetProperty(key).GetString();
-
-    /// <summary>As the recorder sends it: the body's exact bytes, and no length declared.</summary>
-    private static HttpRequestMessage Request(string method, string path, string? body) => new(new HttpMethod(method), path)
-    {
-        Content = body is null ? null : new StreamContent(new MemoryStream(Encoding.UTF8.GetBytes(body))),
-        Headers = { TransferEncodingChunked = body is null ? null : true },
-    };
-
-    private static async Task<(int Status, JsonElement Body)> SendAsync(
-        HttpClient http, string method, string path, string? body = null)
-    {
-        using var response = await http.SendAsync(Request(method, path, body), HttpCompletionOption.ResponseHeadersRead);
-        // A stream that is accepted never ends by itself.
-        return response.Content.Headers.ContentType?.MediaType == "text/event-stream"
-            ? ((int)response.StatusCode, default)
-            : ((int)response.StatusCode, await C100Server.ReadJsonAsync(response));
-    }
-
-    private static string? Detail(JsonElement body) =>
-        body.ValueKind == JsonValueKind.Object && body.TryGetProperty("detail", out var detail) ? detail.GetString() : null;
-
     [Fact]
     public async Task Quick_connect_keeps_the_credential_it_was_given_and_shows_none()
     {
