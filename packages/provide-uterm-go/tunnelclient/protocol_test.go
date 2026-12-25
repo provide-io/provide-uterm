@@ -155,6 +155,14 @@ func TestEncodeControl(t *testing.T) {
 	if obj["type"] != "ping" {
 		t.Fatalf("round-trip type = %v", obj["type"])
 	}
+	if obj, err := DecodeControl([]byte(`{"n":1e999} `)); err != nil || obj["n"] != json.Number("1e999") {
+		t.Errorf("%v, %v", obj, err)
+	}
+	for _, bad := range []string{"", "null", "[1]", "{} {}", "{}]", "{\"a\":\"\xff\"}"} {
+		if obj, err := DecodeControl([]byte(bad)); err == nil {
+			t.Errorf("%q: %v", bad, obj)
+		}
+	}
 	if _, err := DecodeControl([]byte("not json")); err == nil {
 		t.Fatal("expected error decoding invalid control payload")
 	}

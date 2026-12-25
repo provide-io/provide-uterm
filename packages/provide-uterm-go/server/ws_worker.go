@@ -133,7 +133,7 @@ func (s *Server) workerRecvLoop(ctx context.Context, conn *websocket.Conn, worke
 					_, _ = s.deps.Hub.AppendEventData(bg, workerID, "term", map[string]any{"data": e.Data})
 				}
 			case controlchannel.ControlChunk:
-				if s.dispatchWorkerControl(bg, wc, workerID, e.Control) {
+				if s.dispatchWorkerControl(bg, wc, workerID, e) {
 					return
 				}
 			}
@@ -144,7 +144,8 @@ func (s *Server) workerRecvLoop(ctx context.Context, conn *websocket.Conn, worke
 // dispatchWorkerControl handles one inbound worker control frame. It returns
 // true when the caller should stop the recv loop (protocol mismatch, or a bad
 // frame that is not to be put up with).
-func (s *Server) dispatchWorkerControl(ctx context.Context, wc *workerConn, workerID string, msg map[string]any) bool {
+func (s *Server) dispatchWorkerControl(ctx context.Context, wc *workerConn, workerID string, control controlchannel.ControlChunk) bool {
+	msg := control.Control
 	mtype, _ := msg["type"].(string)
 	switch mtype {
 	case "worker_hello":
@@ -154,7 +155,7 @@ func (s *Server) dispatchWorkerControl(ctx context.Context, wc *workerConn, work
 		// Other control types are ignored (Python logs + drops them).
 		return false
 	}
-	frame, err := buildWorkerFrame(msg, s.clock.Wall())
+	frame, err := buildWorkerFrame(msg, control.Text, s.clock.Wall())
 	if err != nil {
 		return s.isolateWorkerFrame(ctx, wc, workerID, err)
 	}
