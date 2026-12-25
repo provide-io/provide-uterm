@@ -3,12 +3,53 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using Provide.Uterm.Transports;
+using Renci.SshNet;
 
 namespace Provide.Uterm.Tests.SshPolicy;
 
 public class KnownHostsAndSshPolicyTests
 {
+    // Replays ssh_credentials of testdata/security_connectors_golden.json, recorded from Python.
+    [Fact]
+    public void Only_the_credentials_in_the_options_are_offered()
+    {
+        using var golden = JsonDocument.Parse(File.ReadAllText(TestData.PathTo("security_connectors_golden.json")));
+        var rows = golden.RootElement.GetProperty("ssh_credentials").EnumerateArray().ToList();
+        Assert.Equal(4, rows.Count);
+        foreach (var row in rows)
+        {
+            var name = row.GetProperty("name").GetString();
+            var expected = row.GetProperty("offered");
+            Assert.False(expected.GetProperty("agent").GetBoolean() || expected.GetProperty("kerberos").GetBoolean());
+            var password = expected.GetProperty("password").GetString();
+
+            // These options hold one key, so of a row's keys the first is configured.
+            using var rsa = RSA.Create(2048);
+            var hasKey = expected.GetProperty("keys").GetArrayLength() > 0;
+            var ssh = new SshOptions
+            {
+                User = "u",
+                Password = row.GetProperty("password").GetString() ?? "",
+                Key = new SshKeyAuth { PrivateKeyPem = hasKey ? Encoding.ASCII.GetBytes(rsa.ExportRSAPrivateKeyPem()) : [] },
+            };
+            if (!hasKey && password is null)
+            {
+                Assert.Throws<ArgumentException>(() => SshTransport.Credentials(ssh));
+                continue;
+            }
+
+            var offered = SshTransport.Credentials(ssh);
+            Assert.Equal((name, (hasKey ? 1 : 0) + (password is null ? 0 : 1)), (name, offered.Length));
+            Assert.Equal((name, password is not null), (name, offered.OfType<PasswordAuthenticationMethod>().Any()));
+            var keys = offered.OfType<PrivateKeyAuthenticationMethod>().SelectMany(m => m.KeyFiles).ToList();
+            Assert.Equal((name, hasKey ? 1 : 0), (name, keys.Count));
+        }
+    }
+
     [Fact]
     public void Matches_PlainEntry_ByHostAndKey()
     {

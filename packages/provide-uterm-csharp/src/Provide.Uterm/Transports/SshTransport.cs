@@ -39,23 +39,7 @@ public sealed class SshTransport : IConnectionTransport, IDisposable
             throw new ArgumentException("SSH user is required");
         }
 
-        ConnectionInfo conn;
-        if (ssh.Key.PrivateKeyPem is { Length: > 0 })
-        {
-            using var keyStream = new MemoryStream(ssh.Key.PrivateKeyPem);
-            var keyFile = ssh.Key.Passphrase is { Length: > 0 }
-                ? new PrivateKeyFile(keyStream, Encoding.UTF8.GetString(ssh.Key.Passphrase))
-                : new PrivateKeyFile(keyStream);
-            conn = new ConnectionInfo(host, port, ssh.User, new PrivateKeyAuthenticationMethod(ssh.User, keyFile));
-        }
-        else if (!string.IsNullOrEmpty(ssh.Password))
-        {
-            conn = new ConnectionInfo(host, port, ssh.User, new PasswordAuthenticationMethod(ssh.User, ssh.Password));
-        }
-        else
-        {
-            throw new ArgumentException("SSH password or private key is required");
-        }
+        var conn = new ConnectionInfo(host, port, ssh.User, Credentials(ssh));
 
         if (!ssh.InsecureSkipHostKeyVerify && ssh.KnownHostsFiles.Count == 0)
         {
@@ -108,6 +92,33 @@ public sealed class SshTransport : IConnectionTransport, IDisposable
             () => DrainShell(shell, inbox.Writer), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// What to authenticate with: the credentials in <paramref name="ssh"/> and no
+    /// others. This may run as a server's own user on behalf of whoever wrote the
+    /// options, so that user's key files, agent and Kerberos tickets stay out of it.
+    /// </summary>
+    internal static AuthenticationMethod[] Credentials(SshOptions ssh)
+    {
+        var offered = new List<AuthenticationMethod>();
+        if (ssh.Key.PrivateKeyPem is { Length: > 0 } pem)
+        {
+            using var keyStream = new MemoryStream(pem);
+            var keyFile = ssh.Key.Passphrase is { Length: > 0 } passphrase
+                ? new PrivateKeyFile(keyStream, Encoding.UTF8.GetString(passphrase))
+                : new PrivateKeyFile(keyStream);
+            offered.Add(new PrivateKeyAuthenticationMethod(ssh.User, keyFile));
+        }
+
+        if (!string.IsNullOrEmpty(ssh.Password))
+        {
+            offered.Add(new PasswordAuthenticationMethod(ssh.User, ssh.Password));
+        }
+
+        return offered.Count > 0
+            ? offered.ToArray()
+            : throw new ArgumentException("SSH password or private key is required");
     }
 
     public Task DisconnectAsync(CancellationToken cancellationToken = default)
