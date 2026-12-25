@@ -10,7 +10,11 @@ use provide_uterm::vnc::{filter_rfb_input, RelayPrincipal, StrictPolicyEngine};
 
 fuzz_target!(|data: (bool, bool, &[u8])| {
     let (leased, handshaken, body) = data;
-    let handshake: &[u8] = if handshaken { b"RFB 003.008\n\x01\x01" } else { b"" };
+    let handshake: &[u8] = if handshaken {
+        b"RFB 003.008\n\x01\x01"
+    } else {
+        b""
+    };
     let input = [handshake, body].concat();
     let who = RelayPrincipal {
         session_id: "s",
@@ -30,7 +34,10 @@ fuzz_target!(|data: (bool, bool, &[u8])| {
         if !leased {
             // What got through is a stream of reading messages only, so with
             // the lease it passes unchanged.
-            let who = RelayPrincipal { lease_id: "lease", ..who };
+            let who = RelayPrincipal {
+                lease_id: "lease",
+                ..who
+            };
             let mut again = Vec::new();
             let _ = filter_rfb_input(&mut again, &out[..], policy, &who, || ()).await;
             assert_eq!(again, out);

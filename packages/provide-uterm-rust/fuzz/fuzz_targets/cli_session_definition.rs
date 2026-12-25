@@ -24,7 +24,9 @@ fuzz_target!(|input: (&[u8], &[u8])| {
     };
     assert!(known.contains(&created.connector_type));
     let store = InMemoryStore::new();
-    assert!(store.start_session(&created.session_id, &Map::new()).is_ok());
+    assert!(store
+        .start_session(&created.session_id, &Map::new())
+        .is_ok());
     assert!(matches!(update_definition(&created, &Map::new()), Ok(None)));
     if let Ok(Some(updated)) = update_definition(&created, &changes) {
         assert_eq!(updated.session_id, created.session_id);
