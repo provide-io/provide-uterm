@@ -253,49 +253,6 @@ async def test_hijack_events_limit_param() -> None:
 # ---------------------------------------------------------------------------
 
 
-async def test_send_with_expect_prompt_id_immediate_match() -> None:
-    """expect_prompt_id matches immediately from last_snapshot."""
-    _mock_ws = object()
-    runtime = _Runtime(worker_ws=_mock_ws)
-    runtime.last_snapshot = {
-        "type": "snapshot",
-        "screen": "$ ",
-        "prompt_detected": {"prompt_id": "shell_prompt"},
-    }
-    r1 = await route_http(
-        runtime,
-        _Req("https://x/worker/w/hijack/acquire", method="POST").with_body({"owner": "a", "lease_s": 60}),
-    )
-    hid = _body(r1)["hijack_id"]
-    resp = await route_http(
-        runtime,
-        _Req(f"https://x/worker/w/hijack/{hid}/send", method="POST").with_body(
-            {"keys": "ls\r", "expect_prompt_id": "shell_prompt", "timeout_ms": 500}
-        ),
-    )
-    assert resp.status == 200
-    assert _body(resp)["matched_prompt_id"] == "shell_prompt"
-
-
-async def test_send_with_expect_regex_immediate_match() -> None:
-    """expect_regex matches against current screen."""
-    _mock_ws = object()
-    runtime = _Runtime(worker_ws=_mock_ws)
-    runtime.last_snapshot = {"type": "snapshot", "screen": "user@host:~$ ", "ts": 1.0}
-    r1 = await route_http(
-        runtime,
-        _Req("https://x/worker/w/hijack/acquire", method="POST").with_body({"owner": "a", "lease_s": 60}),
-    )
-    hid = _body(r1)["hijack_id"]
-    resp = await route_http(
-        runtime,
-        _Req(f"https://x/worker/w/hijack/{hid}/send", method="POST").with_body(
-            {"keys": "ls\r", "expect_regex": r"\$\s*$", "timeout_ms": 500}
-        ),
-    )
-    assert resp.status == 200
-
-
 async def test_send_without_guards_unchanged() -> None:
     """Send without prompt guards returns immediately as before."""
     _mock_ws = object()

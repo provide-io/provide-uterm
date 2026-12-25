@@ -204,9 +204,10 @@ async def _wait_for_prompt(
     expect_regex: re.Pattern[str] | None,
     timeout_ms: int,
     poll_interval_ms: int,
-) -> dict[str, object] | None:
-    """Poll last_snapshot until a prompt guard matches or the timeout expires.
+) -> tuple[bool, dict[str, object] | None]:
+    """Wait for a screen that has what is expected. @returns whether it came, and the last screen there was.
 
+    The worker is asked for the screen as long as it does not send another.
     ``expect_regex`` must be a pre-compiled pattern (or None) — callers are
     responsible for compilation so that ``re.error`` is raised before the poll
     loop begins, enabling a clean 400 response to the client.
@@ -214,12 +215,17 @@ async def _wait_for_prompt(
     timeout_s = max(0.1, min(timeout_ms / 1000, _MAX_PROMPT_POLL_S))
     interval_s = max(0.05, min(poll_interval_ms / 1000, 5.0))
     deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        snapshot = runtime.last_snapshot
+    seen: object = None
+    while True:
+        snapshot = cast("dict[str, object] | None", runtime.last_snapshot)
         if snapshot_matches(snapshot, expect_prompt_id=expect_prompt_id, expect_regex=expect_regex):
-            return cast("dict[str, object] | None", snapshot)
+            return True, snapshot
+        if time.monotonic() >= deadline:
+            return False, snapshot
+        if snapshot is seen:
+            await runtime.request_snapshot()
+        seen = snapshot
         await asyncio.sleep(interval_s)
-    return cast("dict[str, object] | None", runtime.last_snapshot)
 
 
 async def _wait_for_analysis(runtime: RuntimeProtocol, *, timeout_ms: int = 5_000) -> str | None:

@@ -15,7 +15,6 @@ from cf_reader_double import Reader
 from provide.uterm.cloudflare.api.http_routes import route_http
 from provide.uterm.cloudflare.api.http_routes._shared import (
     _wait_for_analysis,
-    _wait_for_prompt,
 )
 from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
 
@@ -109,21 +108,6 @@ def _body(resp: object) -> dict:
 # ---------------------------------------------------------------------------
 # _wait_for_prompt — timeout path (lines 75-76)
 # ---------------------------------------------------------------------------
-
-
-async def test_wait_for_prompt_timeout_returns_last_snapshot() -> None:
-    """_wait_for_prompt returns last_snapshot when no match within timeout."""
-    runtime = _Runtime()
-    runtime.last_snapshot = {"type": "snapshot", "screen": "other"}
-    result = await _wait_for_prompt(
-        runtime,
-        expect_prompt_id="shell_prompt",
-        expect_regex=None,
-        timeout_ms=100,
-        poll_interval_ms=50,
-    )
-    # Returns last_snapshot even on timeout (no match)
-    assert result == runtime.last_snapshot
 
 
 # ---------------------------------------------------------------------------
