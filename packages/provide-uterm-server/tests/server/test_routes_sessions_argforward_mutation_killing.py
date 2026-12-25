@@ -57,7 +57,7 @@ def _authz(*, admin: bool = True) -> MagicMock:
 
 def _registry(**overrides: Any) -> MagicMock:
     reg = MagicMock(name="registry")
-    reg.get_definition = AsyncMock(return_value=SimpleNamespace(session_id=_SID))
+    reg.get_definition = AsyncMock(return_value=SimpleNamespace(session_id=_SID, owner=None))
     for name in (
         "create_session",
         "get_session",
@@ -302,7 +302,7 @@ class TestAnnotateForwarding:
     async def test_the_mutation_check_names_the_principal_session_and_action(self) -> None:
         az = _authz()
         principal = _principal("root")
-        definition = SimpleNamespace(session_id=_SID)
+        definition = SimpleNamespace(session_id=_SID, owner=None)
         reg = _registry(get_definition=AsyncMock(return_value=definition))
         req = _request(registry=reg, authz_obj=az, principal=principal)
 
