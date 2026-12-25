@@ -4,6 +4,7 @@
 //
 
 using System.Text.RegularExpressions;
+using Provide.Uterm.Hub;
 using Provide.Uterm.ServerConfig;
 
 namespace Provide.Uterm.Server;
@@ -216,12 +217,14 @@ public sealed partial class WebhookManager
         }
     }
 
+    /// <param name="viewOf">How whoever registers it may see the events that match a pattern; see <see cref="TermHub.EventViewFor"/>.</param>
     public WebhookConfig Register(
         string sessionId,
         string url,
         IReadOnlyList<string>? eventTypes,
         string? pattern,
-        string? secret)
+        string? secret,
+        Func<string?, EventView?>? viewOf = null)
     {
         ValidateUrl(url);
         ValidatePattern(pattern);
@@ -240,7 +243,7 @@ public sealed partial class WebhookManager
         // otherwise there is a window in which a webhook the API says is
         // registered silently misses events, and its width depends on how fast
         // the task scheduler gets around to the worker.
-        var worker = StartDelivery(cfg);
+        var worker = StartDelivery(cfg, viewOf?.Invoke(pattern));
         lock (_gate)
         {
             _webhooks[cfg.WebhookId] = cfg;

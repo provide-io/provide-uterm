@@ -72,6 +72,14 @@ public sealed class TermHubConfig
     /// </summary>
     public IInputPolicyGate? PolicyGate { get; set; }
 
+    /// <summary>
+    /// What to hide of a terminal, by the role of whoever reads it. Null hides
+    /// nothing from a live viewer; what is stored as events is redacted by the
+    /// default rules in any case. As in the reference, an embedder's to set: no
+    /// configuration key does.
+    /// </summary>
+    public IOutputPolicyGate? OutputPolicyGate { get; set; }
+
     public IClock? Clock { get; set; }
 }
 
@@ -174,6 +182,7 @@ public sealed partial class TermHub : ILeaseHub
             Clock);
 
         PolicyGate = config.PolicyGate ?? new NoOpPolicyGate();
+        OutputPolicyGate = config.OutputPolicyGate;
         MaxInputChars = Math.Max(100, config.MaxInputChars <= 0 ? 10000 : config.MaxInputChars);
         MaxBufferChars = Math.Max(
             MaxInputChars,

@@ -562,13 +562,16 @@ public sealed partial class UtermServer
             eventTypes = et.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         }
 
-        var (sub, unsub) = _deps.Hub.EventBus.Watch(sessionId, eventTypes, pattern);
+        var view = _deps.Hub.EventViewFor(ReadsOutput(sessionId, p!), pattern);
+        var (sub, unsub) = _deps.Hub.EventBus.Watch(sessionId, eventTypes, view is null ? pattern : null);
         try
         {
             // Snapshot recent ring buffer first (matches Python stream bootstrap).
             foreach (var evt in _deps.Hub.Router.GetRecentEvents(sessionId, 50))
             {
-                var json = JsonSerializer.Serialize(evt, JsonOpts);
+                var shown = view is null ? evt : await view.ShowAsync(evt, ctx.RequestAborted).ConfigureAwait(false);
+                if (shown is null) continue; // not what the pattern asks for
+                var json = JsonSerializer.Serialize(shown, JsonOpts);
                 await ctx.Response.WriteAsync("data: " + json + "\n\n", ctx.RequestAborted).ConfigureAwait(false);
                 await ctx.Response.Body.FlushAsync(ctx.RequestAborted).ConfigureAwait(false);
             }
@@ -606,7 +609,9 @@ public sealed partial class UtermServer
                             return;
                         }
 
-                        var json = JsonSerializer.Serialize(item, JsonOpts);
+                        var shown = view is null ? item : await view.ShowAsync(item, ctx.RequestAborted).ConfigureAwait(false);
+                        if (shown is null) continue;
+                        var json = JsonSerializer.Serialize(shown, JsonOpts);
                         await ctx.Response.WriteAsync("data: " + json + "\n\n", ctx.RequestAborted)
                             .ConfigureAwait(false);
                         await ctx.Response.Body.FlushAsync(ctx.RequestAborted).ConfigureAwait(false);
@@ -676,6 +681,7 @@ public sealed partial class UtermServer
             maxEvents,
             eventTypes,
             pattern,
+            _deps.Hub.EventViewFor(ReadsOutput(sessionId, p!), pattern),
             ctx.RequestAborted).ConfigureAwait(false);
 
         // The cutoff was checked when the poll started; a revoke during the wait

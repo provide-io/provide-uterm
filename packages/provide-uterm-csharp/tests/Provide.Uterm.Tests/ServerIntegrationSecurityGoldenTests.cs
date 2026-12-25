@@ -389,21 +389,4 @@ public sealed class ServerIntegrationSecurityGoldenTests
         Assert.NotEmpty(watcher.Holders);
         Assert.All(watcher.Holders, holder => Assert.Equal("admin", holder));
     }
-
-    // This port has no output policy, so of the four rows the one without a policy applies.
-    [Fact]
-    public async Task Without_an_output_policy_a_lease_holder_reads_the_screen_as_it_is()
-    {
-        var row = Rows("security_output_golden.json", "hijack_snapshot", 4)
-            .Single(r => r.GetProperty("policy").ValueKind == JsonValueKind.Null);
-        await using var s = await C100Server.StartAsync();
-        s.Hub.Conn.RegisterWorker("demo", new RecordingWorker());
-        s.Hub.Router.SetInputMode("demo", "hijack");
-        using var http = s.Http(s.AdminToken);
-        var (_, lease) = await SendAsync(http, "POST", "/worker/demo/hijack/acquire", "{}");
-        s.Hub.Registry.Get("demo")!.LastSnapshot =
-            row.GetProperty("stored").Deserialize<Dictionary<string, object?>>();
-        var (_, body) = await SendAsync(http, "GET", $"/worker/demo/hijack/{lease.GetProperty("hijack_id").GetString()}/snapshot");
-        Assert.Equal(Text(row.GetProperty("snapshot"), "screen"), Text(body.GetProperty("snapshot"), "screen"));
-    }
 }

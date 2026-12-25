@@ -122,7 +122,11 @@ public sealed partial class ConnectionManager
 
             foreach (var buffered in batch)
             {
-                var encoded = ControlChannelCodec.EncodeControlFrame(buffered);
+                // A held screen is redacted now and not when it was held: the rules
+                // are for this browser's role. A policy that fails ends the
+                // connection, so the screen is never sent as it stands.
+                var frame = await ShownToAsync(workerId, ws, buffered, ct).ConfigureAwait(false);
+                var encoded = ControlChannelCodec.EncodeControlFrame(frame);
                 var outcome = await SendBrowserBoundedAsync(ws, encoded, ct).ConfigureAwait(false);
                 if (outcome == BrowserSendOutcome.Sent) continue;
 
@@ -627,15 +631,20 @@ public sealed partial class ConnectionManager
     }
 
     /// <summary>Fan-out one control payload to every browser on the worker (worker_connected etc.).</summary>
+    /// <remarks>
+    /// Under an output policy each role gets its own copy of what the terminal shows.
+    /// A policy that fails keeps the frame from everybody.
+    /// </remarks>
     public async Task BroadcastToBrowsersAsync(
         string workerId, Dictionary<string, object?> msg, CancellationToken ct = default)
     {
-        List<object> browsers = new();
+        List<(object Ws, string Role)> browsers = new();
         lock (_hub.SharedLock)
         {
             var st = _hub.Registry.Get(workerId);
             if (st is null) return;
-            browsers.AddRange(st.Browsers.Keys.Where(ws => !_hub.StartupPendingBrowsers.Contains(ws)));
+            browsers.AddRange(st.Browsers.Where(b => !_hub.StartupPendingBrowsers.Contains(b.Key))
+                .Select(b => (b.Key, b.Value)));
             if (SurvivesStartupWindow(msg))
             {
                 foreach (var pending in st.Browsers.Keys.Where(_hub.StartupPendingBrowsers.Contains))
@@ -645,9 +654,21 @@ public sealed partial class ConnectionManager
             }
         }
 
-        var encoded = ControlChannelCodec.EncodeControlFrame(msg);
-        var results = await Task.WhenAll(browsers.Select(async wsObj =>
-            (Ws: wsObj, Outcome: await SendBrowserBoundedAsync(wsObj, encoded, ct).ConfigureAwait(false))))
+        // The policy is asked once for each role and not for each browser.
+        string? plain = null;
+        var encoded = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (ws, role) in browsers)
+        {
+            if (encoded.ContainsKey(role)) continue;
+            var frame = await ShownToAsync(workerId, ws, msg, ct).ConfigureAwait(false);
+            encoded[role] = ReferenceEquals(frame, msg)
+                ? plain ??= ControlChannelCodec.EncodeControlFrame(msg)
+                : ControlChannelCodec.EncodeControlFrame(frame);
+        }
+
+        var results = await Task.WhenAll(browsers.Select(async browser =>
+            (browser.Ws, Outcome: await SendBrowserBoundedAsync(browser.Ws, encoded[browser.Role], ct)
+                .ConfigureAwait(false))))
             .ConfigureAwait(false);
         PruneBrowsers(workerId, results.Where(result => result.Outcome == BrowserSendOutcome.PeerFailed)
             .Select(result => result.Ws));
@@ -656,6 +677,15 @@ public sealed partial class ConnectionManager
             ct.ThrowIfCancellationRequested();
         }
     }
+
+    /// <summary>The frame as the output policy lets a browser see it; the frame itself if it hides nothing of it.</summary>
+    private async Task<Dictionary<string, object?>> ShownToAsync(
+        string workerId, object ws, Dictionary<string, object?> frame, CancellationToken ct) =>
+        _hub.OutputPolicyGate is not null
+        && frame.GetValueOrDefault("type") is FrameTypeNames.Term or FrameTypeNames.Snapshot or FrameTypeNames.Analysis
+        && await _hub.RedactorForAsync(_hub.PreparePolicyContext(workerId, ws, "output"), ct).ConfigureAwait(false) is { } redactor
+            ? OutputRedaction.Data((string)frame["type"]!, frame, redactor)
+            : frame;
 
     private async Task<BrowserSendOutcome> SendBrowserBoundedAsync(
         object wsObj,

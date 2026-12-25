@@ -168,14 +168,14 @@ public sealed partial class WebhookManager : IAsyncDisposable
     /// Subscribe to the event source and start this webhook's delivery worker.
     /// Returns <c>null</c> when there is no event source to subscribe to.
     /// </summary>
-    private DeliveryWorker? StartDelivery(WebhookConfig cfg)
+    private DeliveryWorker? StartDelivery(WebhookConfig cfg, EventView? view)
     {
         if (_eventBus is null)
         {
             return null;
         }
 
-        var (sub, unsubscribe) = _eventBus.Watch(cfg.SessionId, cfg.EventTypes, cfg.Pattern);
+        var (sub, unsubscribe) = _eventBus.Watch(cfg.SessionId, cfg.EventTypes, view is null ? cfg.Pattern : null);
         CancellationTokenSource cancel;
         try
         {
@@ -197,7 +197,7 @@ public sealed partial class WebhookManager : IAsyncDisposable
         // .Token throws once disposed. A token read beforehand stays usable: shutdown
         // cancels before it disposes, so the loop sees a cancelled token and exits.
         var token = cancel.Token;
-        worker.Loop = Task.Run(() => DeliveryLoopAsync(cfg, sub, worker, token));
+        worker.Loop = Task.Run(() => DeliveryLoopAsync(cfg, view, sub, worker, token));
         return worker;
     }
 
@@ -207,6 +207,7 @@ public sealed partial class WebhookManager : IAsyncDisposable
     /// </summary>
     private async Task DeliveryLoopAsync(
         WebhookConfig cfg,
+        EventView? view,
         EventBus.Subscription sub,
         DeliveryWorker worker,
         CancellationToken cancellationToken)
@@ -232,6 +233,22 @@ public sealed partial class WebhookManager : IAsyncDisposable
                 if (evt is null)
                 {
                     return; // worker-disconnected sentinel
+                }
+
+                if (view is not null)
+                {
+                    try
+                    {
+                        evt = await view.ShowAsync(evt, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        // What must be hidden is not known, so nothing is sent.
+                        _log("warn", $"webhook_output_policy_failed webhook_id={cfg.WebhookId} error={ex.Message}");
+                        continue;
+                    }
+
+                    if (evt is null) continue; // not what the pattern asks for
                 }
 
                 await DeliverAsync(cfg, evt, worker, cancellationToken).ConfigureAwait(false);

@@ -30,7 +30,14 @@ internal static class OutputRedaction
         _ => Data(type, data, ServerRules),
     };
 
-    private static Dictionary<string, object?> Data(string type, Dictionary<string, object?> data, StreamRedactor redactor)
+    /// <summary>A copy of an event with its content redacted.</summary>
+    public static Dictionary<string, object?> Event(Dictionary<string, object?> evt, StreamRedactor redactor) =>
+        evt["type"] is string type && IsContent(type) && evt["data"] is Dictionary<string, object?> data
+            ? new(evt) { ["data"] = Data(type, data, redactor) }
+            : evt;
+
+    /// <summary>A copy of a frame, or of the data of an event, with its content redacted.</summary>
+    public static Dictionary<string, object?> Data(string type, Dictionary<string, object?> data, StreamRedactor redactor)
     {
         if (type == "annotation")
         {

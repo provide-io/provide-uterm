@@ -64,7 +64,9 @@ public sealed partial class UtermServer
                 url,
                 eventTypes,
                 string.IsNullOrEmpty(pattern) ? null : pattern,
-                string.IsNullOrEmpty(secret) ? null : secret);
+                string.IsNullOrEmpty(secret) ? null : secret,
+                // The endpoint reads the session as whoever registered it may.
+                checkedPattern => _deps.Hub.EventViewFor(ReadsOutput(sessionId, p), checkedPattern));
             return Results.Json(new
             {
                 webhook_id = cfg.WebhookId,
