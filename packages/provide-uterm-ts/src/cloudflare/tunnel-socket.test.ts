@@ -94,11 +94,13 @@ describe("the agent of a tunnel", () => {
 
   it("says when a channel ends, which nobody is told", async () => {
     const { app, agent, browser } = await running();
+    const before = app.ctx.rows("session_events");
     await send(app, agent, encodeFrame(CHANNEL_DATA, Buffer.from("rest"), FLAG_EOF));
     await send(app, agent, shows(""));
     await send(app, agent, encodeControl({ type: "close", channel: 1 }));
     await send(app, agent, encodeControl({ type: "resize", cols: 80, rows: 24 }));
     expect(browser.take()).toEqual([]);
+    expect(app.ctx.rows("session_events")).toBe(before);
     expect(agent.closed).toEqual([]);
     expect(warnings()).toEqual([]);
   });

@@ -119,8 +119,10 @@ describe("an invitation", () => {
       200,
       {},
     ]);
-    const endless = tunnel({ share_invite_expires_at: undefined, expires_at: undefined });
-    expect(await redeem(endless, "come-look")).toMatchObject([200, {}]);
+    for (const none of [undefined, null]) {
+      const endless = tunnel({ share_invite_expires_at: none, expires_at: none });
+      expect(await redeem(endless, "come-look")).toMatchObject([200, {}]);
+    }
   });
 
   it("is refused while the registry says nothing", async () => {

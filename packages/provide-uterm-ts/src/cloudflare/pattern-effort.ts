@@ -26,13 +26,16 @@ interface Part extends Effort {
   isClass?: boolean;
 }
 
+/** How a group begins that is there only to hold together what is in it. */
+const PLAIN_GROUP = "(?:";
+
 /** How often a part may match that is repeated without a limit: as often as a screen is long, more or less. */
 const UNLIMITED = 1000;
 
 /** The logarithm of what counts as endless. The number itself may be too big for a float. */
 const MAX_LOG_WAYS = 100;
 
-const GROUP = /\((?:\?(?:<[=!]|<[^>]*>|[=!]|(?<plain>:)|[a-z-]*:))?/y;
+const GROUP = /\((?:\?(?:<[=!]|<[^>]*>|[=!]|[a-z-]*:))?/y;
 const ATOM = /\\(?:x[\da-f]{2}|u[\da-f]{4}|c[a-z]|k<[^>]*>|\d+|.)|\[(?:\\.|[^\]\\])*\]|[^)|]/isy;
 const REPEAT = /(?:(?<sign>[*+?])|\{(?<least>\d+)(?<open>,)?(?<most>\d*)\})\??/y;
 
@@ -69,8 +72,9 @@ function oneOf(rows: Part[][]): Part[] {
   const differs = first.findIndex((part, index) => !isShared(part, index));
   const prefix = differs === -1 ? first : first.slice(0, differs);
   const rests = rows.map((row) => row.slice(prefix.length));
-  if (rests.every(([part, ...more]) => part?.isClass && more.length === 0)) {
-    return [...prefix, { ways: 1, length: 1, text: rests.map(([part]) => part?.text).join("|"), isClass: true }];
+  const classes = rests.flatMap(([part, ...more]) => (part?.isClass && more.length === 0 ? [part.text] : []));
+  if (classes.length === rests.length) {
+    return [...prefix, { ways: 1, length: 1, text: String(classes), isClass: true }];
   }
   const efforts = rests.map(together);
   return [
@@ -119,10 +123,11 @@ class Reader {
   /** Read one thing, and how often it is repeated. */
   #item(): Part[] {
     const item = this.#single();
-    const { sign, least = "", open, most = "" } = this.#take(REPEAT)?.groups ?? { sign: "" };
-    if (sign === "") {
+    const often = this.#take(REPEAT)?.groups;
+    if (often === undefined) {
       return item;
     }
+    const { sign, least, open, most } = often;
     const inside = together(item);
     if (sign !== undefined) {
       return [repeated(inside, sign === "+" ? 1 : 0, sign === "?" ? 1 : Number.POSITIVE_INFINITY)];
@@ -138,7 +143,7 @@ class Reader {
     }
     const inside = this.parts();
     this.#at += 1;
-    if (group.groups?.plain) {
+    if (group[0] === PLAIN_GROUP) {
       return inside;
     }
     const { ways, length } = together(inside);

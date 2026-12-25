@@ -9,6 +9,7 @@ import { FakeAssets, MANIFEST_PATH } from "../testing/cf-assets.ts";
 import { as, Edge } from "../testing/cf-edge.ts";
 import { type Asked, ORIGIN, stubWorkerd } from "../testing/cf-session.ts";
 import { handleRequest } from "./index.ts";
+import { pageHtml } from "./pages.ts";
 
 beforeEach(stubWorkerd);
 afterEach(() => {
@@ -131,9 +132,20 @@ describe("a page", () => {
       "text/html; charset=utf-8",
       "no-store",
     ]);
-    expect(page).toContain("<script type='module' src='/assets/assets/main-1.js'></script>");
-    expect(page).toContain("<link rel='stylesheet' href='/assets/assets/main-1.css'>");
-    expect(page).toContain("<div id='app-root'></div>");
+    expect(page.replace(/<(?:script|link)[^>]*https:[^>]*>(?:<\/script>)?/g, "")).toBe(
+      [
+        "<!DOCTYPE html><html lang='en'><head><meta charset='UTF-8'>",
+        "<meta name='viewport' content='width=device-width, initial-scale=1.0'>",
+        "<title>Provide Terminal</title>",
+        "<link rel='stylesheet' href='/assets/assets/main-1.css'>",
+        "</head><body><div id='app-root'></div>",
+        "<noscript><div class='page'><div class='card'>This application requires JavaScript.</div></div></noscript>",
+        "<script type='application/json' id='app-bootstrap'>",
+        '{"page_kind":"dashboard","title":"Provide Terminal","app_path":"/app","assets_path":"/assets"}</script>',
+        "<script type='module' src='/assets/assets/main-1.js'></script>",
+        "</body></html>",
+      ].join(""),
+    );
     const elsewhere = page.match(/<(?:script|link)[^>]*https:[^>]*>/g) as string[];
     expect(elsewhere).toHaveLength(4);
     const policy = response.headers.get("Content-Security-Policy") as string;
@@ -147,6 +159,12 @@ describe("a page", () => {
     }
     // Nothing that the policy would have the browser leave out.
     expect(page).not.toMatch(/<script>|\son\w+=/);
+  });
+
+  it("is not ended by what it is told", () => {
+    const about = { session_id: "</script><!--<script>" };
+    const [, told] = /id='app-bootstrap'>([^<]*)<\/script>/.exec(pageHtml({ script: "x.js", styles: [] }, about)) ?? [];
+    expect(JSON.parse(told as string)).toEqual(about);
   });
 
   it("does without styles that the build has none of", async () => {
@@ -206,6 +224,10 @@ describe("the guest of a session", () => {
     ] as const) {
       expect((await site.ask(path, shown)).status).toBe(401);
     }
+    // A page that is about no session has no guests, whatever a session is called.
+    site.kv.entries.set("session:undefined", JSON.stringify(tunnel));
+    expect((await site.ask("/app/session/undefined", cookie("guest", "undefined"))).status).toBe(200);
+    expect((await site.ask("/", cookie("guest", "undefined"))).status).toBe(401);
   });
 
   it("comes back by the link to the page they were let in to", async () => {
@@ -259,7 +281,13 @@ describe("a link with an invitation", () => {
     expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(response.headers.get("Set-Cookie")).toBe("uterm_tunnel_s1=guest; Path=/; HttpOnly; SameSite=Lax; Secure");
     const [{ name, request }] = site.asked as [{ name: string; request: Request }];
-    expect([name, new URL(request.url).search, await request.json()]).toEqual(["s1", "", { invite: "invited" }]);
+    const { pathname, search } = new URL(request.url);
+    expect([name, pathname.split("/").at(-1), search, await request.json()]).toEqual([
+      "s1",
+      "redeem",
+      "",
+      { invite: "invited" },
+    ]);
     expect((await site.ask("/s/s1?invite=asked+to+drive")).status).toBe(302);
   });
 

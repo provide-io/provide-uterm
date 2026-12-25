@@ -171,6 +171,31 @@
       "ways": 1.0
     },
     {
+      "length": 2.0,
+      "pattern": "(?:a|b)c|(?:a|d)d",
+      "ways": 2.0
+    },
+    {
+      "length": 3.0,
+      "pattern": "(ab|ac|bd)",
+      "ways": 3.0
+    },
+    {
+      "length": 1.0,
+      "pattern": "(a?|a*)",
+      "ways": 1002.0
+    },
+    {
+      "length": 2.0,
+      "pattern": "((?:a)|b)+",
+      "ways": 1000.0
+    },
+    {
+      "length": 2.0,
+      "pattern": "((?:a|b)|c)+",
+      "ways": 1000.0
+    },
+    {
       "length": 0.0,
       "pattern": "a?",
       "ways": 2.0

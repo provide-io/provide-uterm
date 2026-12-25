@@ -22,7 +22,7 @@ export type GuestRole = (typeof INVITATIONS)[number]["role"];
 
 /** Whether what somebody shows is what a field has the digest of. */
 export const isFor = (shown: unknown, digest: unknown): boolean =>
-  typeof shown === "string" && typeof digest === "string" && shown !== "" && verifyToken(shown, digest);
+  typeof shown === "string" && typeof digest === "string" && verifyToken(shown, digest);
 
 /** Whether an entry has such an invitation, be it used or late. Only the session's object says that it is not. */
 export const hasInvitation = (entry: Record<string, unknown>, invite: string): boolean =>

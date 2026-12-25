@@ -44,7 +44,7 @@ const script = (url: string, more: string): string => `<script src='${url}'${mor
 const known = (integrity: string): string => ` integrity='${integrity}' crossorigin='anonymous'`;
 
 /** A page that loads the application, which is told what it is about. */
-function pageHtml({ script: application, styles }: ApplicationFiles, about: Record<string, unknown>): string {
+export function pageHtml({ script: application, styles }: ApplicationFiles, about: Record<string, unknown>): string {
   // Every "<", as "<!--<script>" would keep the element from ending where it does.
   const bootstrap = JSON.stringify(about).replaceAll("<", "\\u003c");
   return [
