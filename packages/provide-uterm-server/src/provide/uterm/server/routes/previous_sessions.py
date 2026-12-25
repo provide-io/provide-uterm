@@ -43,6 +43,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import ValidationError
 
 from provide.uterm.server.audit import audit_event
+from provide.uterm.server.bridge.hub.refusals import refusals_answered
 from provide.uterm.server.capture_record import RecordError
 from provide.uterm.server.config_schema_session import SessionDefinition
 from provide.uterm.server.models import validation_error_message
@@ -151,13 +152,10 @@ async def get_previous_session(request: Request, session_id: SessionId) -> dict[
     record = await store.previous_session(session_id)
     if record is None:
         raise _unknown(session_id)
-    try:
+    with refusals_answered():
         screen, *scrollback = await request.app.state.uterm_hub.redact_texts_for_recipient(
             session_id, [str(record.screen), *record.scrollback], request
         )
-    except Exception:
-        # Fail closed: the unredacted screen is never the fallback.
-        raise HTTPException(status_code=503, detail="output policy unavailable") from None
     return {**record.summary(), "screen": screen, "scrollback": scrollback}
 
 

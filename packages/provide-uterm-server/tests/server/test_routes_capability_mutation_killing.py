@@ -57,7 +57,7 @@ def _sse_handler() -> Any:
 
 def _sse_request(*, registry: Any, authz_obj: Any, principal: Any = None) -> MagicMock:
     return _request(
-        app_state={"uterm_registry": registry, "uterm_authz": authz_obj},
+        app_state={"uterm_registry": registry, "uterm_authz": authz_obj, "uterm_hub": MagicMock()},
         state={} if principal is None else {"uterm_principal": principal},
     )
 

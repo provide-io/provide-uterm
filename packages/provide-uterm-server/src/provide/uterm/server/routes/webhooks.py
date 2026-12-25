@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Annotated, Any, cast
 from fastapi import APIRouter, Body, HTTPException, Path, Request
 
 from provide.uterm.api_routes import API_ROUTES, RouteDef
+from provide.uterm.server.bridge.hub.refusals import refusals_answered
 from provide.uterm.server.connector_secrets import display_url
 from provide.uterm.server.routes.route_defs import bind_api_routes
 
@@ -121,16 +122,17 @@ def webhook_capability_handlers() -> dict[str, Callable[..., object]]:
         async def still_there() -> bool:
             return await registry.get_definition(session_id) is definition
 
-        cfg = await manager.register(
-            session_id,
-            checked_url,
-            event_types=event_types,
-            pattern=pattern,
-            secret=secret,
-            event_bus=event_bus,
-            view=view,
-            still_wanted=still_there,
-        )
+        with refusals_answered():
+            cfg = await manager.register(
+                session_id,
+                checked_url,
+                event_types=event_types,
+                pattern=pattern,
+                secret=secret,
+                event_bus=event_bus,
+                view=view,
+                still_wanted=still_there,
+            )
         if cfg is None:
             raise HTTPException(status_code=404, detail=f"unknown session: {session_id}")
         return {

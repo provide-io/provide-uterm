@@ -63,6 +63,7 @@ from fastapi.responses import FileResponse
 from provide.telemetry import get_tracer
 from provide.uterm.api_routes import API_ROUTES, RouteDef
 from provide.uterm.server.audit import audit_event
+from provide.uterm.server.bridge.hub.refusals import refusals_answered
 from provide.uterm.server.models import model_dump
 from provide.uterm.server.registry import SessionValidationError
 from provide.uterm.server.routes._helpers import (
@@ -423,7 +424,8 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         # The default stays 0: this route answers from cache unless asked
         # otherwise, and now says so in ``snapshot_source``/``snapshot_age_ms``
         # rather than leaving a stale screen indistinguishable from an idle one.
-        return await registry(request).last_snapshot(session_id, recipient=request, wait_ms=wait_ms)
+        with refusals_answered():
+            return await registry(request).last_snapshot(session_id, recipient=request, wait_ms=wait_ms)
 
     async def events(
         request: Request,
@@ -435,7 +437,8 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         definition = await session_definition(request, session_id)
         if not await az.can_read_session(p, definition):
             raise HTTPException(status_code=403, detail="insufficient privileges")
-        return await registry(request).events(session_id, limit=limit, recipient=request)
+        with refusals_answered():
+            return await registry(request).events(session_id, limit=limit, recipient=request)
 
     async def watch_events(
         request: Request,
@@ -450,14 +453,15 @@ def session_capability_handlers() -> dict[str, Callable[..., object]]:
         definition = await session_definition(request, session_id)
         if not await az.can_read_session(p, definition):
             raise HTTPException(status_code=403, detail="insufficient privileges")
-        return await registry(request).watch_session_events(
-            session_id,
-            timeout_ms=timeout_ms,
-            event_types=event_types.split(",") if event_types else None,
-            pattern=watch_pattern(pattern),
-            max_events=max_events,
-            recipient=request,
-        )
+        with refusals_answered():
+            return await registry(request).watch_session_events(
+                session_id,
+                timeout_ms=timeout_ms,
+                event_types=event_types.split(",") if event_types else None,
+                pattern=watch_pattern(pattern),
+                max_events=max_events,
+                recipient=request,
+            )
 
     async def recording(request: Request, session_id: SessionId) -> dict[str, Any]:
         p = principal(request)

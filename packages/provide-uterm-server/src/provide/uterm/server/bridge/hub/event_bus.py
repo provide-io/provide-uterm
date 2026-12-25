@@ -43,6 +43,7 @@ if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Callable
 
 from provide.telemetry import get_logger
+from provide.uterm.server.bridge.hub.refusals import TooManyWatchersError
 
 logger = get_logger(__name__)
 
@@ -269,6 +270,13 @@ class EventBus:
     # Subscription management
     # ------------------------------------------------------------------
 
+    def require_room(self, worker_id: str) -> None:
+        """Raise :class:`TooManyWatchersError` when *worker_id* is watched by as many as may."""
+        if len(self._subs.get(worker_id, [])) >= self._max_subscribers_per_worker:
+            raise TooManyWatchersError(
+                f"EventBus: max subscribers ({self._max_subscribers_per_worker}) reached for worker {worker_id!r}"
+            )
+
     @contextlib.asynccontextmanager
     async def watch(
         self,
@@ -299,11 +307,7 @@ class EventBus:
             ``await asyncio.wait_for(sub.queue.get(), timeout=...)``.
             A ``None`` item signals worker disconnect.
         """
-        current = len(self._subs.get(worker_id, []))
-        if current >= self._max_subscribers_per_worker:
-            raise RuntimeError(
-                f"EventBus: max subscribers ({self._max_subscribers_per_worker}) reached for worker {worker_id!r}"
-            )
+        self.require_room(worker_id)
         compiled = _compile_pattern(pattern, max_pattern_length=self._max_pattern_length)
         sub = _Subscription(
             sub_id=uuid.uuid4().hex,
