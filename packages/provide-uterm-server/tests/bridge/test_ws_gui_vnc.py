@@ -493,8 +493,8 @@ def test_close_quietly_tolerates_none() -> None:
 
 async def test_ws_relay_logs_error_on_bad_security_type(monkeypatch: pytest.MonkeyPatch) -> None:
     """A relay-thread failure (unsupported RFB security type) is logged, not swallowed."""
-    warned = MagicMock()
-    monkeypatch.setattr(ws_gui_vnc.logger, "warning", warned)
+    log = MagicMock()
+    monkeypatch.setattr(ws_gui_vnc, "logger", log)
     # A ProtocolVersion, and security type 2 (not None=1): the filter raises ValueError.
     websocket = _page({"type": "websocket.receive", "bytes": b"RFB 003.008\n\x02"})
     await _run_ws_relay(
@@ -506,7 +506,7 @@ async def test_ws_relay_logs_error_on_bad_security_type(monkeypatch: pytest.Monk
         may_inject=lambda: True,
     )
     websocket.close.assert_awaited_once()
-    ((_message, worker_id, error), _) = warned.call_args
+    ((_message, worker_id, error), _) = log.warning.call_args
     assert (worker_id, str(error)) == (WID, "unsupported security type 2")
 
 
