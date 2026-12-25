@@ -64,6 +64,13 @@ REST and browser-WS sends alike (`src/serverauth/webhook_policy.rs`,
 command is judged once more when it is released, and refused if the policy denies
 it by then; and keys sent with REST `hijack send` are judged like a browser's.
 
+The TypeScript Node server asks that webhook too, for the one way to type that it
+serves: REST `hijack send`. A denied command is a 403 and a held one a 202, and
+the answer must be signed when a secret is set
+(`packages/provide-uterm-ts/src/server/rest-input.test.ts`). It serves no route
+that decides an approval, so a held command is typed only if an embedder calls
+`SessionHub.resolveApproval`, and lapses otherwise.
+
 The browser-WS row reads "not implemented" rather than `unserved` because
 nothing exists to mount. Python dispatches a `fanout_send` control message on
 the browser socket (`bridge/routes/websockets_browser.py`) and Go has

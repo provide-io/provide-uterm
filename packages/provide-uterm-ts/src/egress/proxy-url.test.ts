@@ -88,7 +88,9 @@ describe("a host that a proxy is to resolve", () => {
   });
 
   it("is refused as a webhook when it could be", async () => {
-    const register = () => validateWebhookUrl("https://127.1/hook", { egressProxyUrl: "http://proxy.example:3128" });
+    // A public address, for whoever reads it as one.
+    const register = () =>
+      validateWebhookUrl("https://134744072/hook", { egressProxyUrl: "http://proxy.example:3128" });
     await expect(register()).rejects.toThrow(WebhookUrlError);
     await expect(register()).rejects.toThrow(/not allowed/);
   });
