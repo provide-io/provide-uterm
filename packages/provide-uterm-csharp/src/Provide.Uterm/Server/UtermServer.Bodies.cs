@@ -128,6 +128,32 @@ public sealed partial class UtermServer
         _ => false,
     };
 
+    /// <summary>
+    /// The connector config in a quick-connect body: every field that is not the
+    /// session's own, and those of a nested <c>connector_config</c>, as given.
+    /// </summary>
+    private static Dictionary<string, object?> ConnectorConfigFrom(Dictionary<string, JsonElement> body)
+    {
+        var config = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var (key, value) in body)
+        {
+            if (key == "connector_config" && value.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var field in value.EnumerateObject())
+                {
+                    config[field.Name] = ConfigValue(field.Value);
+                }
+            }
+            else if (key is not ("connector_type" or "display_name" or "input_mode" or "tags" or "auto_start"
+                or "visibility" or "owner" or "recording_enabled" or "ephemeral"))
+            {
+                config[key] = ConfigValue(value);
+            }
+        }
+
+        return config;
+    }
+
     /// <summary>The fields of an object; of one given twice, the last.</summary>
     private static Dictionary<string, JsonElement> Fields(JsonElement value)
     {
@@ -139,4 +165,15 @@ public sealed partial class UtermServer
 
         return fields;
     }
+
+    private static object? ConfigValue(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.String => value.GetString(),
+        JsonValueKind.Number => value.TryGetInt32(out var i) ? i : value.GetDouble(),
+        JsonValueKind.True => true,
+        JsonValueKind.False => false,
+        JsonValueKind.Null => null,
+        JsonValueKind.Array => value.EnumerateArray().Select(ConfigValue).ToList(),
+        _ => Fields(value).ToDictionary(f => f.Key, f => ConfigValue(f.Value), StringComparer.Ordinal),
+    };
 }

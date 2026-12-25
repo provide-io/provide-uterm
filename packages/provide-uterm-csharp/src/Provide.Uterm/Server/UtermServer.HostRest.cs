@@ -229,7 +229,7 @@ public sealed partial class UtermServer
             session_id = sid,
             profile_id = profileId,
             connector_type = profile.ConnectorType,
-            connector_config = connectorConfig,
+            connector_config = ConnectorSecrets.Masked(connectorConfig),
             status = st is null ? null : EnrichStatus(st),
         }, JsonOpts);
     }
@@ -412,6 +412,7 @@ public sealed partial class UtermServer
         if (!_deps.Authz.IsAdmin(p)) return DetailError(403, "Admin role required");
         var req = _deps.Hub.Approvals.Get(requestId);
         if (req is null) return DetailError(404, "Approval request not found");
+        if (req.SubmitterId == p.SubjectId) return DetailError(403, "Cannot reject your own command");
         var reason = ctx.Request.Query["reason"].ToString();
         var outcome = await _deps.Hub
             .ResolveApprovalAsync(
@@ -424,7 +425,6 @@ public sealed partial class UtermServer
         if (outcome == Hub.ApprovalResolution.NotPending)
         {
             return DetailError(400, "Approval request is not pending");
-        if (req.SubmitterId == p.SubjectId) return DetailError(403, "Cannot reject your own command");
         }
 
         return Results.Json(new { status = "rejected" }, JsonOpts);
@@ -707,7 +707,7 @@ public sealed partial class UtermServer
             ? connectorType
             : Str(body, "display_name");
         var sid = "connect-" + Guid.NewGuid().ToString("N")[..12];
-        var connectorConfig = ExtractConnectorConfig(body);
+        var connectorConfig = ConnectorConfigFrom(body);
         var def = new SessionDefinition
         {
             SessionId = sid,
@@ -725,7 +725,7 @@ public sealed partial class UtermServer
             ok = true,
             session_id = sid,
             connector_type = connectorType,
-            connector_config = connectorConfig,
+            connector_config = ConnectorSecrets.Masked(connectorConfig),
             status = st is null ? null : EnrichStatus(st),
         }, JsonOpts);
     }

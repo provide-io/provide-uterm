@@ -556,7 +556,7 @@ public sealed class ServerIntegrationHostRestTests
             tconn.EnsureSuccessStatusCode();
             var tbody = await tconn.Content.ReadFromJsonAsync<JsonElement>();
             Assert.Equal("h", tbody.GetProperty("connector_config").GetProperty("host").GetString());
-            Assert.Equal("secret", tbody.GetProperty("connector_config").GetProperty("password").GetString());
+            Assert.Equal("***", tbody.GetProperty("connector_config").GetProperty("password").GetString());
 
             var filteredWatch = await http.GetAsync(
                 "/api/sessions/demo/events/watch?timeout_ms=120&max_events=3&event_types=term&pattern=nope");

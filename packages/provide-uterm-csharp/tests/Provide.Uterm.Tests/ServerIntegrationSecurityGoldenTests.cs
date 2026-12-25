@@ -55,6 +55,103 @@ public sealed class ServerIntegrationSecurityGoldenTests
         body.ValueKind == JsonValueKind.Object && body.TryGetProperty("detail", out var detail) ? detail.GetString() : null;
 
     [Fact]
+    public async Task Quick_connect_keeps_the_credential_it_was_given_and_shows_none()
+    {
+        await using var s = await C100Server.StartAsync();
+        using var http = s.Http(s.AdminToken);
+        foreach (var row in Rows("security_requests_golden.json", "quick_connect", 4))
+        {
+            var name = Text(row, "name");
+            var (status, body) = await SendAsync(http, "POST", "/api/connect", row.GetProperty("payload").GetRawText());
+            Assert.Equal((name, 200), (name, status));
+            Assert.True(s.Deps.Registry.TryGetDefinition(body.GetProperty("session_id").GetString()!, out var def));
+            Assert.True(
+                JsonElement.DeepEquals(row.GetProperty("connector_config"), JsonSerializer.SerializeToElement(def.ConnectorConfig)),
+                name);
+            Assert.True(JsonElement.DeepEquals(row.GetProperty("shown"), body.GetProperty("connector_config")), name);
+        }
+    }
+
+    [Fact]
+    public async Task A_quick_connect_config_may_be_nested_and_a_profile_password_is_masked()
+    {
+        await using var s = await C100Server.StartAsync();
+        using var http = s.Http(s.AdminToken);
+        var (_, body) = await SendAsync(http, "POST", "/api/connect", """
+            {"connector_type": "ssh", "a": null, "b": false, "c": true, "d": 1.5, "e": {"f": [1]}, "tags": ["t"],
+             "connector_config": {"url": 5, "host": "h", "password": "pw"}}
+            """);
+        Assert.Equal(
+            """{"a":null,"b":false,"c":true,"d":1.5,"e":{"f":[1]},"url":"***","host":"h","password":"***"}""",
+            body.GetProperty("connector_config").GetRawText());
+
+        var (_, profile) = await SendAsync(http, "POST", "/api/profiles", """{"host": "h", "port": 22}""");
+        var id = profile.GetProperty("profile_id").GetString();
+        var (_, connected) = await SendAsync(http, "POST", $"/api/profiles/{id}/connect", """{"password": "pw"}""");
+        Assert.Equal(
+            """{"host":"h","port":22,"password":"***"}""", connected.GetProperty("connector_config").GetRawText());
+        Assert.True(s.Deps.Registry.TryGetDefinition(connected.GetProperty("session_id").GetString()!, out var def));
+        Assert.Equal("pw", def.ConnectorConfig["password"]);
+    }
+
+    private static C100Server.Options WithClock(IClock clock) => new()
+    {
+        Deps = (cfg, hub) => C100Server.Default(cfg, hub, clock: clock),
+    };
+
+    [Fact]
+    public async Task A_tunnel_lifetime_is_a_whole_number_within_bounds()
+    {
+        var clock = new ManualClock();
+        await using var s = await C100Server.StartAsync(WithClock(clock));
+        using var http = s.Http(s.AdminToken);
+        foreach (var row in Rows("security_requests_golden.json", "tunnel_ttl", 15))
+        {
+            var name = Text(row, "name");
+            var (status, body) = await SendAsync(http, "POST", "/api/tunnels", Text(row, "body"));
+            Assert.Equal((name, row.GetProperty("status").GetInt32(), Text(row, "detail")), (name, status, Detail(body)));
+            if (status == 200)
+            {
+                Assert.Equal(
+                    (name, row.GetProperty("lifetime_s").GetDouble()),
+                    (name, body.GetProperty("expires_at").GetDouble() - clock.Wall()));
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData("\" +1_000 \"", 1000)]
+    [InlineData("\"\\u0669\\u0660\\u0660\"", 900)] // Arabic-Indic digits
+    [InlineData("\"-5\"", 60)]
+    [InlineData("\"99999999999999999999\"", 86400)]
+    [InlineData("1e300", 86400)]
+    [InlineData("\"1__0\"", null)]
+    [InlineData("\"_1\"", null)]
+    [InlineData("\"1_\"", null)]
+    [InlineData("\"+-1\"", null)]
+    public async Task Text_holds_a_whole_number_as_the_reference_reads_one(string ttl, int? lifetime)
+    {
+        var clock = new ManualClock();
+        await using var s = await C100Server.StartAsync(WithClock(clock));
+        using var http = s.Http(s.AdminToken);
+        var (status, body) = await SendAsync(http, "POST", "/api/tunnels", $$"""{"ttl_s": {{ttl}}}""");
+        Assert.Equal(lifetime is null ? 422 : 200, status);
+        if (lifetime is not null)
+        {
+            Assert.Equal((double)lifetime, body.GetProperty("expires_at").GetDouble() - clock.Wall());
+        }
+    }
+
+    [Fact]
+    public async Task Text_longer_than_the_reference_reads_is_no_number()
+    {
+        await using var s = await C100Server.StartAsync();
+        using var http = s.Http(s.AdminToken);
+        var (status, _) = await SendAsync(http, "POST", "/api/tunnels", $$"""{"ttl_s": "{{new string('9', 4301)}}"}""");
+        Assert.Equal(422, status);
+    }
+
+    [Fact]
     public async Task A_request_no_handler_can_use_is_refused_and_changes_nothing()
     {
         foreach (var row in Rows("security_requests_golden.json", "unusable", 27))
