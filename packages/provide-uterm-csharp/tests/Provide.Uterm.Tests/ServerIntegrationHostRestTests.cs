@@ -388,7 +388,11 @@ public sealed class ServerIntegrationHostRestTests
             var html = await appShell.Content.ReadAsStringAsync();
             Assert.Contains("app-root", html);
 
-            var bulk = await http.DeleteAsync("/api/sessions?lifecycle_state=running");
+            using var bulkRequest = new HttpRequestMessage(HttpMethod.Delete, "/api/sessions")
+            {
+                Content = JsonContent.Create(new { filter = new { state = "running" } }),
+            };
+            var bulk = await http.SendAsync(bulkRequest);
             bulk.EnsureSuccessStatusCode();
             Assert.True((await bulk.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("deleted").GetInt32() >= 0);
         }

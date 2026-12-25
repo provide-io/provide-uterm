@@ -578,40 +578,4 @@ public sealed partial class UtermServer
 
     private static string NewHijackId() =>
         Convert.ToHexString(RandomNumberGenerator.GetBytes(8)).ToLowerInvariant();
-
-    private static async Task<Dictionary<string, JsonElement>> ReadJson(HttpContext ctx)
-    {
-        if (ctx.Request.ContentLength is null or 0)
-        {
-            return new Dictionary<string, JsonElement>();
-        }
-
-        try
-        {
-            var doc = await JsonSerializer.DeserializeAsync<Dictionary<string, JsonElement>>(ctx.Request.Body)
-                .ConfigureAwait(false);
-            return doc ?? new Dictionary<string, JsonElement>();
-        }
-        catch
-        {
-            return new Dictionary<string, JsonElement>();
-        }
-    }
-
-    private static string Str(Dictionary<string, JsonElement> body, string key, string dflt = "")
-    {
-        if (!body.TryGetValue(key, out var el)) return dflt;
-        return el.ValueKind == JsonValueKind.String ? el.GetString() ?? dflt : el.ToString();
-    }
-
-    private static int Int(Dictionary<string, JsonElement> body, string key, int dflt)
-    {
-        if (!body.TryGetValue(key, out var el)) return dflt;
-        return el.ValueKind switch
-        {
-            JsonValueKind.Number when el.TryGetInt32(out var i) => i,
-            JsonValueKind.String when int.TryParse(el.GetString(), out var s) => s,
-            _ => dflt,
-        };
-    }
 }

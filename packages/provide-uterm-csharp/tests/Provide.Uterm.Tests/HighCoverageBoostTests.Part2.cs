@@ -222,11 +222,6 @@ public partial class HighCoverageBoostTests
         var badId = await http.PostAsync("/api/sessions",
             new StringContent("""{"session_id":"bad/id"}""", Encoding.UTF8, "application/json"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, badId.StatusCode);
-        // auto id
-        var auto = await http.PostAsync("/api/sessions",
-            new StringContent("""{"display_name":"A"}""", Encoding.UTF8, "application/json"));
-        auto.EnsureSuccessStatusCode();
-
         // input mode
         var mode = await http.PostAsync("/worker/demo/input_mode",
             new StringContent("""{"input_mode":"hijack"}""", Encoding.UTF8, "application/json"));

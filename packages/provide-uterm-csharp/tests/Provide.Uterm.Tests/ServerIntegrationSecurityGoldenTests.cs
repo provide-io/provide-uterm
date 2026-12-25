@@ -55,6 +55,120 @@ public sealed class ServerIntegrationSecurityGoldenTests
         body.ValueKind == JsonValueKind.Object && body.TryGetProperty("detail", out var detail) ? detail.GetString() : null;
 
     [Fact]
+    public async Task A_request_no_handler_can_use_is_refused_and_changes_nothing()
+    {
+        foreach (var row in Rows("security_requests_golden.json", "unusable", 27))
+        {
+            var name = Text(row, "name");
+            await using var s = await C100Server.StartAsync(new C100Server.Options
+            {
+                Configure = cfg => cfg.Sessions = [new SessionDefinition { SessionId = "s1", Visibility = "public" }],
+            });
+            using var http = s.Http(s.AdminToken);
+            var (status, body) = await SendAsync(http, Text(row, "method")!, Text(row, "path")!, Text(row, "body"));
+            Assert.Equal((name, row.GetProperty("status").GetInt32(), Text(row, "detail")), (name, status, Detail(body)));
+            Assert.Equal(
+                (name, string.Join(',', row.GetProperty("sessions").EnumerateArray())),
+                (name, string.Join(',', s.Deps.Registry.ListWithDefinitions().Select(item => item.Definition.SessionId))));
+        }
+    }
+
+    [Fact]
+    public async Task A_fan_out_body_that_is_no_object_is_refused()
+    {
+        var golden = Golden("fanout_routes_golden.json", "malformed_body");
+        Assert.Equal(3, golden.EnumerateObject().Count());
+        await using var s = await C100Server.StartAsync();
+        using var http = s.Http(s.AdminToken);
+        var (_, group) = await SendAsync(http, "POST", "/api/fanout/groups", """{"worker_ids": ["demo"], "name": "g"}""");
+        var id = group.GetProperty("group_id").GetString();
+        foreach (var (route, path) in new[]
+                 {
+                     ("create", "/api/fanout/groups"),
+                     ("send", $"/api/fanout/groups/{id}/send"),
+                     ("grant", $"/api/fanout/groups/{id}/grants"),
+                 })
+        {
+            foreach (var malformed in new[] { "[]", "null", "{", "" })
+            {
+                var expected = golden.GetProperty(route);
+                var (status, body) = await SendAsync(http, "POST", path, malformed);
+                Assert.Equal((route, expected.GetProperty("status").GetInt32()), (route, status));
+                Assert.True(JsonElement.DeepEquals(expected.GetProperty("body"), body), route);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task A_bulk_delete_takes_only_what_its_filter_names()
+    {
+        await using var s = await C100Server.StartAsync();
+        using var http = s.Http(s.AdminToken);
+        foreach (var (id, stop) in new[] { ("running", false), ("stopped", true) })
+        {
+            await SendAsync(http, "POST", "/api/sessions", $$"""{"session_id": "{{id}}", "connector_type": "ushell"}""");
+            await SendAsync(http, "POST", $"/api/sessions/{id}/connect");
+            if (stop)
+            {
+                await SendAsync(http, "POST", $"/api/sessions/{id}/disconnect");
+            }
+        }
+
+        async Task<(int Status, int Deleted)> DeleteAsync(string? body)
+        {
+            var (status, answer) = await SendAsync(http, "DELETE", "/api/sessions", body);
+            return (status, status == 200 ? answer.GetProperty("deleted").GetInt32() : 0);
+        }
+
+        Assert.Equal((422, 0), await DeleteAsync(null));
+        Assert.Equal((422, 0), await DeleteAsync("""{"filter": {"older_than_s": "soon"}}"""));
+        Assert.Equal((200, 0), await DeleteAsync("""{"filter": {"older_than_s": 3600}}"""));
+        Assert.Equal((200, 1), await DeleteAsync("""{"filter": {"older_than_s": 0, "state": "stopped", "state": "stopped"}}"""));
+        Assert.False(s.Deps.Registry.TryGetDefinition("stopped", out _));
+        Assert.True(s.Deps.Registry.TryGetDefinition("running", out _));
+        Assert.Equal((200, s.Deps.Registry.ListWithDefinitions().Count), await DeleteAsync("{}"));
+        Assert.Empty(s.Deps.Registry.ListWithDefinitions());
+    }
+
+    [Theory]
+    [InlineData("""{"port": 0, "input_mode": "hijack", "visibility": "shared"}""", 200, null)]
+    [InlineData("""{"port": null}""", 200, null)]
+    [InlineData("""{"port": false}""", 200, null)]
+    [InlineData("""{"port": ""}""", 200, null)]
+    [InlineData("""{"port": []}""", 200, null)]
+    [InlineData("""{"port": {}}""", 200, null)]
+    [InlineData("""{"port": {"a": 1}}""", 422, "port must be a whole number")]
+    [InlineData("""{"input_mode": "closed"}""", 422, "Input should be 'open' or 'hijack'")]
+    public async Task A_profile_takes_an_empty_port_for_none_and_only_modes_that_exist(string body, int status, string? detail)
+    {
+        await using var s = await C100Server.StartAsync();
+        using var http = s.Http(s.AdminToken);
+        var (created, profile) = await SendAsync(http, "POST", "/api/profiles", body);
+        Assert.Equal((status, detail), (created, Detail(profile)));
+        if (created == 200)
+        {
+            Assert.False(profile.TryGetProperty("port", out _));
+        }
+    }
+
+    [Theory]
+    [InlineData("""{"port": "2222"}""", 200, 2222)]
+    [InlineData("""{"port": null}""", 200, null)]
+    [InlineData("""{"name": "n"}""", 200, 22)]
+    [InlineData("""{"port": "ssh"}""", 422, 22)]
+    [InlineData("""{"visibility": "public"}""", 422, 22)]
+    public async Task A_profile_update_is_held_to_the_same_values(string body, int status, int? port)
+    {
+        await using var s = await C100Server.StartAsync();
+        using var http = s.Http(s.AdminToken);
+        var (_, profile) = await SendAsync(http, "POST", "/api/profiles", """{"port": 22}""");
+        var path = "/api/profiles/" + profile.GetProperty("profile_id").GetString();
+        Assert.Equal(status, (await SendAsync(http, "PUT", path, body)).Status);
+        var (_, stored) = await SendAsync(http, "GET", path);
+        Assert.Equal(port, stored.TryGetProperty("port", out var kept) ? kept.GetInt32() : null);
+    }
+
+    [Fact]
     public async Task Nobody_decides_their_own_command_either_way()
     {
         foreach (var row in Rows("approvals_golden.json", "decisions", 4))

@@ -235,8 +235,12 @@ public sealed partial class UtermServer : IAsyncDisposable
             }
 
             var body = await ReadJson(ctx).ConfigureAwait(false);
+            if (!body.TryGetValue("session_id", out var sessionId) || sessionId.ValueKind == JsonValueKind.Null)
+            {
+                return DetailError(422, "session_id is required");
+            }
+
             var id = Str(body, "session_id");
-            if (string.IsNullOrEmpty(id)) id = "sess-" + Guid.NewGuid().ToString("N")[..12];
             if (!SafeId.IsMatch(id) || SessionIdError(id) is not null)
             {
                 return DetailError(422, "invalid session_id: " + (SessionIdError(id) ?? "unsafe characters"));
