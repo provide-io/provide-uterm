@@ -5,6 +5,10 @@
 #
 """Generate the differential golden corpus for what a viewer is finally sent.
 
+* ``startup_states``: what a browser learns when it is let in of what changed
+  since it was registered. ``hijack`` and ``release`` are another browser's, and
+  announced. Only the last ``hijack_state`` is kept, and it is made when it is
+  sent: its owner is ``me`` for one browser and ``other`` for the rest.
 * ``startup_window``: frames broadcast while a browser is still starting up are
   held and released to it on activation. A held screen goes through the output
   policy for that browser's role, exactly as a live one does. ``policy`` maps a
@@ -126,6 +130,49 @@ async def _startup_case(
     return {"name": name, "role": role, "policy": policy, "broadcast": frames, "released": released}
 
 
+async def _state_case(name: str, steps: list[str]) -> dict[str, Any]:
+    """What a viewer is told at the end of its startup window, if this happens in it."""
+    hub = TermHub()
+    worker, driver, late = mock.AsyncMock(), mock.AsyncMock(), mock.AsyncMock()
+    await hub.register_worker("w1", worker)
+    await hub.register_browser("w1", driver, "admin")
+    await hub.register_browser("w1", late, "viewer", defer_broadcast=True)
+    for step in steps:
+        if step == "hijack":
+            await hub.try_acquire_ws_hijack("w1", driver)
+            await hub.broadcast_hijack_state("w1")
+        elif step == "release":
+            await hub.try_release_ws_hijack("w1", driver)
+            await hub.broadcast_hijack_state("w1")
+        elif step in {"open", "hijack mode"}:
+            await hub.set_input_mode("w1", "open" if step == "open" else "hijack")
+        else:
+            await hub.broadcast("w1", {"type": step})
+    late.send_text.assert_not_called()
+    await hub.activate_browser_broadcasts("w1", late)
+    decoder = ControlFrameDecoder()
+    released = [event.control for call in late.send_text.call_args_list for event in decoder.feed(call.args[0])]
+    for frame in released:
+        frame.pop("ts", None)
+        if frame.get("lease_expires_at") is not None:
+            frame["lease_expires_at"] = "a time"
+    return {"name": name, "steps": steps, "released": released}
+
+
+STATE_CASES: list[tuple[str, list[str]]] = [
+    ("nothing happens", []),
+    ("a hijack begins", ["hijack"]),
+    ("a hijack begins and ends", ["hijack", "release"]),
+    ("a hijack begins, then something else happens", ["hijack", "http_req", "presence_sync"]),
+    ("the hijack changes behind something else", ["hijack", "presence_sync", "release"]),
+    ("the input mode changes", ["open"]),
+    ("the input mode changes twice", ["open", "hijack mode"]),
+    ("the worker goes", ["worker_disconnected"]),
+    ("the worker goes and comes back", ["worker_disconnected", "worker_connected"]),
+    ("what is said again or is of no use later", ["term", "presence_update", "status", "analysis"]),
+]
+
+
 async def _hijack_case(
     name: str, role: str, policy: dict[str, list[dict[str, str]]] | None, stored: dict[str, Any]
 ) -> dict[str, Any]:
@@ -219,6 +266,7 @@ async def _recording_case(read: str) -> dict[str, Any]:
 
 def main() -> None:
     corpus = {
+        "startup_states": [asyncio.run(_state_case(*case)) for case in STATE_CASES],
         "startup_window": [asyncio.run(_startup_case(*case)) for case in STARTUP_CASES],
         "hijack_snapshot": [asyncio.run(_hijack_case(*case)) for case in HIJACK_CASES],
         "event_readers": {

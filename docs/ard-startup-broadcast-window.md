@@ -268,3 +268,17 @@ them now arrives, so the screen ends up correct without replaying output that
 would print twice.
 
 Applied to Python, Go, C# and TypeScript.
+
+## Amendment (2026-12-25): the state of the session changes too
+
+"Sent to the browser directly during startup" does not hold for `hijack_state`
+either, nor for what the hello says of the worker and the input mode. Each is
+true when it is sent. A hijack that began between that and the activation was
+broadcast past the browser, and its page offered the keyboard until the hijack
+changed again.
+
+`hijack_state`, `worker_connected`, `worker_disconnected` and
+`input_mode_changed` now survive the window. Of `hijack_state` the queue holds
+only that there is one, and only the last: its owner is `me` for one browser and
+`other` for the rest, so it is made when it is delivered. The rows are in
+`security_output_golden.json`, `startup_states`.
