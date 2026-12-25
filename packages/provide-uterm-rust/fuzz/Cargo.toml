@@ -77,6 +77,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "capturestate_record"
+path = "fuzz_targets/capturestate_record.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "channels_hello"
 path = "fuzz_targets/channels_hello.rs"
 test = false
