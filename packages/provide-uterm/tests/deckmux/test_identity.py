@@ -472,3 +472,18 @@ class TestHubMixinIntegration:
         assert user["user_id"] == "svc-bot"
         # display_name fell through to the subject since no tail / claim.
         assert user["name"] == "svc-bot"
+
+
+class TestHostileFieldTypes:
+    """The frame comes from another process: a field of the wrong shape is refused, not raised on."""
+
+    @pytest.mark.parametrize("version", [[1], {"1": 1}, [], None])
+    @pytest.mark.parametrize("secret", [None, "s"])
+    def test_a_version_that_is_not_a_number(self, version: object, secret: str | None) -> None:
+        frame = {"type": "identity", "version": version, "subject": "sre:alice", "signature": "00"}
+        assert parse_identity_frame(frame, secret) is None
+
+    @pytest.mark.parametrize("signature", ["é", "é" * 64, "\ud800", "😀"])
+    def test_a_signature_outside_ascii(self, signature: str) -> None:
+        frame = {"type": "identity", "version": 1, "subject": "sre:alice", "signature": signature}
+        assert parse_identity_frame(frame, "s") is None

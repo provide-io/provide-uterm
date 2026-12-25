@@ -729,6 +729,68 @@
           "role": "operator"
         },
         "fingerprint": "SHA256:abc",
+        "signature": "éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé",
+        "subject": "sre:alice",
+        "transport": "ssh",
+        "type": "identity",
+        "version": 1
+      },
+      "name": "a signature outside ascii",
+      "secret": "s3cret-shared-with-the-gateway",
+      "subject": null
+    },
+    {
+      "accepted": false,
+      "claims": null,
+      "fingerprint": null,
+      "frame": {
+        "claims": {
+          "display_name": "Alice",
+          "role": "operator"
+        },
+        "fingerprint": "SHA256:abc",
+        "signature": "😀",
+        "subject": "sre:alice",
+        "transport": "ssh",
+        "type": "identity",
+        "version": 1
+      },
+      "name": "a signature outside the basic plane",
+      "secret": "s3cret-shared-with-the-gateway",
+      "subject": null
+    },
+    {
+      "accepted": false,
+      "claims": null,
+      "fingerprint": null,
+      "frame": {
+        "claims": {
+          "display_name": "Alice",
+          "role": "operator"
+        },
+        "fingerprint": "SHA256:abc",
+        "signature": "7ec717db18568861ea1d0207b374c58fd0b6f182d7a40353926e905cbecf9e48",
+        "subject": "sre:alice",
+        "transport": "ssh",
+        "type": "identity",
+        "version": [
+          1
+        ]
+      },
+      "name": "a signed frame whose version is a list",
+      "secret": "s3cret-shared-with-the-gateway",
+      "subject": null
+    },
+    {
+      "accepted": false,
+      "claims": null,
+      "fingerprint": null,
+      "frame": {
+        "claims": {
+          "display_name": "Alice",
+          "role": "operator"
+        },
+        "fingerprint": "SHA256:abc",
         "signature": "7ec717db18568861ea1d0207b374c58fd0b6f182d7a40353926e905cbecf9e48",
         "subject": "sre:alice",
         "transport": "ssh",
@@ -1247,6 +1309,48 @@
         "version": 1.5
       },
       "name": "a non-integral version",
+      "secret": null,
+      "subject": null
+    },
+    {
+      "accepted": false,
+      "claims": null,
+      "fingerprint": null,
+      "frame": {
+        "claims": {
+          "display_name": "Alice",
+          "role": "operator"
+        },
+        "fingerprint": "SHA256:abc",
+        "subject": "sre:alice",
+        "transport": "ssh",
+        "type": "identity",
+        "version": [
+          1
+        ]
+      },
+      "name": "a version that is a list",
+      "secret": null,
+      "subject": null
+    },
+    {
+      "accepted": false,
+      "claims": null,
+      "fingerprint": null,
+      "frame": {
+        "claims": {
+          "display_name": "Alice",
+          "role": "operator"
+        },
+        "fingerprint": "SHA256:abc",
+        "subject": "sre:alice",
+        "transport": "ssh",
+        "type": "identity",
+        "version": {
+          "major": 1
+        }
+      },
+      "name": "a version that is an object",
       "secret": null,
       "subject": null
     },

@@ -85,7 +85,9 @@ def parse_identity_frame(
     if frame.get("type") != "identity":
         return None
     version = frame.get("version")
-    if version not in _SUPPORTED_VERSIONS:
+    # The type check comes first: set membership hashes its operand, and a list
+    # or object off the wire has no hash.
+    if not isinstance(version, int | float) or version not in _SUPPORTED_VERSIONS:
         return None
     subject = frame.get("subject")
     if not isinstance(subject, str) or not subject:
@@ -96,7 +98,8 @@ def parse_identity_frame(
     fingerprint = fingerprint_raw if isinstance(fingerprint_raw, str) else ""
     if expected_secret:
         signature = frame.get("signature")
-        if not signature or not isinstance(signature, str):
+        # compare_digest raises on text outside ASCII, and no hex digest has any.
+        if not isinstance(signature, str) or not signature or not signature.isascii():
             return None
 
         transport = frame.get("transport", "")
