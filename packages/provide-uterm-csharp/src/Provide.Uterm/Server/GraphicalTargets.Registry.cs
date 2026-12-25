@@ -184,9 +184,11 @@ public sealed class InMemoryGraphicalTargetRegistry : IGraphicalTargetRegistry
                 throw new GraphicalTargetException(GraphicalTargetErrorCode.Invalid, ex.Message);
             }
 
-            if (_static.ContainsKey(clone.TargetId))
+            if (_static.TryGetValue(clone.TargetId, out var seeded))
             {
-                throw new GraphicalTargetException(GraphicalTargetErrorCode.Immutable, "static graphical target is immutable");
+                throw scope.Permits(seeded.TenantId)
+                    ? new GraphicalTargetException(GraphicalTargetErrorCode.Immutable, "static graphical target is immutable")
+                    : new GraphicalTargetException(GraphicalTargetErrorCode.Forbidden, "graphical target tenant scope denied");
             }
 
             if (!_runtime.TryGetValue(clone.TargetId, out var current))

@@ -7,6 +7,8 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using Provide.Uterm.Screen;
 
 namespace Provide.Uterm.Manager;
 
@@ -29,8 +31,12 @@ public sealed class AgentRecord
 }
 
 /// <summary>In-memory agent fleet manager.</summary>
-public sealed class AgentManager
+public sealed partial class AgentManager
 {
+    // An agent's name becomes a file name and an argument elsewhere in a fleet.
+    [GeneratedRegex(@"^[A-Za-z0-9_][A-Za-z0-9_-]*\z")]
+    private static partial Regex AgentIdPattern();
+
     private readonly ConcurrentDictionary<string, AgentRecord> _agents = new();
     private readonly ConcurrentQueue<Dictionary<string, object?>> _timeseries = new();
     private readonly ManagerConfig _cfg;
@@ -49,7 +55,12 @@ public sealed class AgentManager
 
     public AgentRecord Spawn(string workerType = "default", string? agentId = null)
     {
-        var id = string.IsNullOrEmpty(agentId) ? "agent-" + Guid.NewGuid().ToString("N")[..10] : agentId;
+        var id = agentId ?? "agent-" + Guid.NewGuid().ToString("N")[..10];
+        if (!AgentIdPattern().IsMatch(id))
+        {
+            throw new ArgumentException($"Invalid agent id: {PyText.PyRepr(id)}", nameof(agentId));
+        }
+
         var rec = new AgentRecord { AgentId = id, WorkerType = workerType, State = "running" };
         _agents[id] = rec;
         _timeseries.Enqueue(new Dictionary<string, object?>

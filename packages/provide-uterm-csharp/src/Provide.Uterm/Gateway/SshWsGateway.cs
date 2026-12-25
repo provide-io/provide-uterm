@@ -128,7 +128,7 @@ public sealed class SshWsGateway : IAsyncDisposable
     /// authenticated as. A key is offered before its signature is checked, or
     /// with none at all, so the identity counts only once FxSsh reports success.
     /// </summary>
-    private sealed class SessionAuth(SshWsGateway gateway)
+    internal sealed class SessionAuth(SshWsGateway gateway)
     {
         private ResolvedIdentity? _offered;
 

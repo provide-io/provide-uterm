@@ -106,6 +106,15 @@ public static class EgressAddressPolicy
         "6000::/3", "8000::/3", "a000::/3", "c000::/3", "e000::/4", "f000::/5",
         "f800::/6", "fe00::/9");
 
+    /// <summary>
+    /// The address the deny lists apply to: the IPv4 an IPv6 wrapper carries, and
+    /// no zone id. A zone names the interface to leave by, not a different
+    /// destination, but it takes part in equality, so <c>fd00:ec2::254%1</c> is
+    /// not equal to <c>fd00:ec2::254</c>.
+    /// </summary>
+    public static IPAddress PolicyAddress(IPAddress ip) =>
+        DecodeEmbeddedIPv4(ip) ?? new IPAddress(ip.GetAddressBytes());
+
     /// <summary>Is this one of the cloud-metadata addresses? Always refused.</summary>
     public static bool IsMetadata(IPAddress ip)
     {

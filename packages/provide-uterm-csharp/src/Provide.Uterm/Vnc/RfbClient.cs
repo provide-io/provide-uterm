@@ -19,6 +19,8 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
     public const int EncodingRaw = 0;
     public const int EncodingCopyRect = 1;
     public const byte SecurityNone = 1;
+    private const byte MessageBell = 2;
+    private const byte MessageServerCutText = 3;
 
     public const int MaxDimension = RgbaImage.MaxDimension;
 
@@ -271,9 +273,29 @@ public sealed class RfbClient : IGraphicalSession, IAsyncDisposable
             {
                 var typeBuf = new byte[1];
                 await ReadExactAsync(stream, typeBuf, ct).ConfigureAwait(false);
+                if (typeBuf[0] == MessageBell)
+                {
+                    continue;
+                }
+
+                if (typeBuf[0] == MessageServerCutText)
+                {
+                    // Three bytes of padding, a length, and that much text.
+                    var cut = new byte[7];
+                    await ReadExactAsync(stream, cut, ct).ConfigureAwait(false);
+                    var length = BinaryPrimitives.ReadUInt32BigEndian(cut.AsSpan(3));
+                    if (length > RfbInputFilter.MaxCutText)
+                    {
+                        throw new InvalidOperationException("RFB cut text too large");
+                    }
+
+                    await ReadExactAsync(stream, new byte[length], ct).ConfigureAwait(false);
+                    continue;
+                }
+
                 if (typeBuf[0] != 0)
                 {
-                    // Skip unknown server messages conservatively by stopping.
+                    // The length of an unknown message is unknown too: stop.
                     break;
                 }
 

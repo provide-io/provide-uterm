@@ -108,12 +108,49 @@ public sealed class Coverage100RfbClientTests
         Assert.True(client.IsConnected); // the loop ends; the connection stays until disposed
     }
 
+    private static byte[] CutText(int length, byte[] text)
+    {
+        var message = new byte[8 + text.Length];
+        message[0] = 3;
+        BinaryPrimitives.WriteInt32BigEndian(message.AsSpan(4), length);
+        text.CopyTo(message, 8);
+        return message;
+    }
+
+    [Fact]
+    public async Task Messages_that_paint_nothing_do_not_stop_the_updates_after_them()
+    {
+        var painted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var server = new FakeRfbServer
+        {
+            AfterInit = async (s, ct) =>
+            {
+                await s.WriteAsync(new byte[] { 2 }, ct); // Bell
+                await s.WriteAsync(CutText(0, Array.Empty<byte>()), ct);
+                await s.WriteAsync(CutText(RfbInputFilter.MaxCutText, new byte[RfbInputFilter.MaxCutText]), ct);
+                // A CopyRect names its source even when it copies nothing.
+                await s.WriteAsync(FakeRfbServer.FramebufferUpdate(
+                    (0, 0, 0, 0, RfbClient.EncodingCopyRect, new byte[] { 9, 9, 9, 9 }),
+                    (1, 0, 1, 1, RfbClient.EncodingRaw, new byte[] { 0x11, 0x22, 0x33, 0 })), ct);
+                await FakeRfbServer.ReadAsync(s, 10, ct); // one request, for the one update
+                painted.TrySetResult();
+                await FakeRfbServer.ReadAsync(s, 1, ct); // hold until the client goes
+            },
+        };
+        await using var client = new RfbClient();
+        await client.ConnectAsync("127.0.0.1", server.Port);
+        await painted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.NotEqual(new RgbaImage(4, 2).Pixels, client.Screenshot().Pixels);
+        Assert.False(client.ReadLoop!.IsCompleted);
+    }
+
     private static byte[] Rect(ushort w, ushort h, int enc) => FakeRfbServer.FramebufferUpdate((0, 0, w, h, enc, Array.Empty<byte>()));
 
     [Fact]
     public async Task The_update_loop_stops_on_anything_it_cannot_parse()
     {
-        await LoopEndsOnAsync(new byte[] { 2 }); // an unknown server message (Bell)
+        await LoopEndsOnAsync(new byte[] { 1 }); // a colour map, which true colour does not have
+        await LoopEndsOnAsync(CutText(RfbInputFilter.MaxCutText + 1, Array.Empty<byte>()));
         var tooMany = new byte[4];
         BinaryPrimitives.WriteUInt16BigEndian(tooMany.AsSpan(2), 5000);
         await LoopEndsOnAsync(tooMany);

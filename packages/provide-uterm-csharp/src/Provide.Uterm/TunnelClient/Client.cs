@@ -205,21 +205,65 @@ public sealed class HttpInspectProxy : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// The path and query as they were sent, with only what may not stand in a request
+    /// line encoded. Decoding would turn <c>%3F</c> into the start of a query.
+    /// </summary>
+    internal static string RequestPath(string raw) => string.Concat(raw.Select(
+        c => c is >= ' ' and <= '~' ? c.ToString() : $"%{(int)c:X2}"));
+
+    /// <summary>The headers of a request that are passed on to the target.</summary>
+    internal static IEnumerable<(string Name, string Value)> ForwardedRequestHeaders(
+        IEnumerable<(string Name, string Value)> headers) =>
+        headers.Where(h => h.Name.ToLowerInvariant() is not ("host" or "transfer-encoding" or "content-length"));
+
+    /// <summary>
+    /// The header lines of a response that are passed back, one for one: a repeat stays
+    /// separate, because <c>Set-Cookie</c> cannot be joined with commas. The body is
+    /// passed back decoded, so a length that counted its encoded form goes with the
+    /// <c>Content-Encoding</c> it belonged to.
+    /// </summary>
+    internal static List<(string Name, string Value)> ForwardedResponseHeaders(
+        IReadOnlyCollection<(string Name, string Value)> headers)
+    {
+        var encoded = headers.Any(h => h.Name.Equals("content-encoding", StringComparison.OrdinalIgnoreCase));
+        return headers.Where(h => h.Name.ToLowerInvariant() switch
+        {
+            "transfer-encoding" or "content-encoding" => false,
+            "content-length" => !encoded,
+            _ => true,
+        }).ToList();
+    }
+
     private async Task HandleAsync(HttpListenerContext ctx, CancellationToken ct)
     {
         var req = ctx.Request;
-        var path = req.Url?.PathAndQuery ?? "/";
-        using var client = new HttpClient();
-        using var upstream = new HttpRequestMessage(new HttpMethod(req.HttpMethod), _upstreamBase + path);
+        // Only a target that starts with a slash can follow the upstream's address:
+        // "@elsewhere/" would make the upstream a user name.
+        var path = req.RawUrl is ['/', ..] raw ? RequestPath(raw) : req.Url!.PathAndQuery;
+        using var client = new HttpClient(new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false,
+            UseCookies = false,
+            AutomaticDecompression = DecompressionMethods.All,
+        });
+        using var upstream = new HttpRequestMessage(
+            new HttpMethod(req.HttpMethod),
+            new Uri(_upstreamBase + path, new UriCreationOptions { DangerousDisablePathAndQueryCanonicalization = true }));
         if (req.HasEntityBody)
         {
             await using var body = req.InputStream;
             using var ms = new MemoryStream();
             await body.CopyToAsync(ms, ct).ConfigureAwait(false);
             upstream.Content = new ByteArrayContent(ms.ToArray());
-            if (!string.IsNullOrEmpty(req.ContentType))
+        }
+
+        foreach (var (name, value) in ForwardedRequestHeaders(req.Headers.AllKeys.Select(k => (k!, req.Headers[k]!))))
+        {
+            if (!upstream.Headers.TryAddWithoutValidation(name, value))
             {
-                upstream.Content.Headers.TryAddWithoutValidation("Content-Type", req.ContentType);
+                // One that describes a body, which the request need not have.
+                (upstream.Content ??= new ByteArrayContent([])).Headers.TryAddWithoutValidation(name, value);
             }
         }
 
@@ -231,7 +275,16 @@ public sealed class HttpInspectProxy : IAsyncDisposable
             Transactions.Add((req.HttpMethod, path, (int)resp.StatusCode));
         }
 
-        ctx.Response.ContentLength64 = bytes.Length;
+        var lines = resp.Headers.NonValidated.Concat(resp.Content.Headers.NonValidated)
+            .SelectMany(h => h.Value.Select(value => (h.Key, value))).ToList();
+        foreach (var (name, value) in ForwardedResponseHeaders(lines))
+        {
+            ctx.Response.Headers.Add(name, value);
+        }
+
+        // An answer to HEAD states a length and has no body to count.
+        ctx.Response.ContentLength64 = resp.Content.Headers.ContentLength ?? bytes.Length;
+
         await ctx.Response.OutputStream.WriteAsync(bytes, ct).ConfigureAwait(false);
         ctx.Response.Close();
     }

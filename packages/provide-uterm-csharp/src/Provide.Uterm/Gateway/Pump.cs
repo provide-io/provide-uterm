@@ -86,6 +86,17 @@ public static class GatewayPump
         }
     }
 
+    /// <summary>
+    /// The address a redirect to <paramref name="path"/> leads to, on the server of
+    /// <paramref name="currentUrl"/>; null for a path that could lead to another one.
+    /// </summary>
+    internal static string? ApplyRedirect(string currentUrl, string path) =>
+        path.StartsWith('/')
+        && !path.StartsWith("//", StringComparison.Ordinal)
+        && !path.Contains("://", StringComparison.Ordinal)
+            ? new Uri(currentUrl).GetLeftPart(UriPartial.Authority) + path
+            : null;
+
     /// <summary>Build a resume control message from the held token.</summary>
     public static Dictionary<string, object?> ResumeFrame(TokenRec t)
     {
