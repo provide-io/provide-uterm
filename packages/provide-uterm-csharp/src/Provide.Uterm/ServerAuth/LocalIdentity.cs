@@ -8,6 +8,7 @@ using System.Security.Claims;
 using System.Text.RegularExpressions;
 using System.Text.Json;
 using Microsoft.IdentityModel.Tokens;
+using Provide.Uterm.Audit;
 using Provide.Uterm.Screen;
 using Provide.Uterm.ServerConfig;
 
@@ -33,6 +34,9 @@ public sealed class LocalIdentityProvider : IAuthenticator
     /// <summary>Hears of every token that was refused, and why.</summary>
     public Action<string> OnFailure { get; init; } = _ => { };
 
+    /// <summary>Records who came in and who did not.</summary>
+    public AuditTrail Audit { get; init; } = new();
+
     /// <param name="egressProxy">What the issuer's keys are fetched through, if anything.</param>
     public LocalIdentityProvider(AuthConfig auth, ApiKeyStore? apiKeys = null, EgressProxy? egressProxy = null)
     {
@@ -55,6 +59,11 @@ public sealed class LocalIdentityProvider : IAuthenticator
             if (_auth.TrustedProxyIps.Count > 0 &&
                 !_auth.TrustedProxyIps.Contains(request.SourceIp, StringComparer.Ordinal))
             {
+                OnFailure($"header_auth_rejected_untrusted_source source={request.SourceIp}");
+                Audit.Record("auth.failure", detail: new Dictionary<string, object?>
+                {
+                    ["method"] = "header", ["reason"] = "untrusted_source", ["source_ip"] = request.SourceIp,
+                });
                 return Principal.Anonymous();
             }
 
@@ -72,12 +81,16 @@ public sealed class LocalIdentityProvider : IAuthenticator
 
             try
             {
-                return await PrincipalFromJwtTokenAsync(token, cancellationToken).ConfigureAwait(false);
+                var principal = await PrincipalFromJwtTokenAsync(token, cancellationToken).ConfigureAwait(false);
+                Audit.Record("auth.success", principal.SubjectId);
+                return principal;
             }
             catch (Exception ex)
             {
                 // The type says enough of the token, whose own words are the caller's.
-                OnFailure($"jwt_auth_failed error={(ex.GetType() == typeof(SecurityTokenException) ? ex.Message : ex.GetType().Name)}");
+                var error = ex.GetType() == typeof(SecurityTokenException) ? ex.Message : ex.GetType().Name;
+                OnFailure($"jwt_auth_failed error={error}");
+                Audit.Record("auth.failure", detail: new Dictionary<string, object?> { ["error"] = error });
                 return Principal.Anonymous();
             }
         }
@@ -152,10 +165,9 @@ public sealed class LocalIdentityProvider : IAuthenticator
         var rawKey = req.Header("x-api-key").Trim();
         if (rawKey.Length == 0) return null;
         var record = _apiKeys.Validate(rawKey);
-        if (record is null) return null;
-        if (string.IsNullOrWhiteSpace(record.TenantId)) return null;
-        var tenant = CanonicalTenantId(record.TenantId);
-        if (tenant is null) return null;
+        if (record is null) return RefusedKey(null, null);
+        var tenant = string.IsNullOrWhiteSpace(record.TenantId) ? null : CanonicalTenantId(record.TenantId);
+        if (tenant is null) return RefusedKey(record.KeyId, "missing_or_invalid_tenant");
 
         StringSet roles;
         StringSet scopes;
@@ -176,9 +188,10 @@ public sealed class LocalIdentityProvider : IAuthenticator
         }
         else
         {
-            return null;
+            return RefusedKey(record.KeyId, "unrecognized_or_empty_scope");
         }
 
+        Audit.Record("auth.success", record.KeyId, detail: new Dictionary<string, object?> { ["method"] = "api_key" });
         return new Principal
         {
             SubjectId = "apikey:" + record.KeyId,
@@ -187,6 +200,16 @@ public sealed class LocalIdentityProvider : IAuthenticator
             TenantId = tenant,
             Claims = new Dictionary<string, object?> { ["key_id"] = record.KeyId, ["key_name"] = record.Name },
         };
+    }
+
+    /// <summary>Say of a key that it was refused: one that nobody issued has neither an id nor a reason.</summary>
+    private Principal? RefusedKey(string? keyId, string? reason)
+    {
+        var detail = new Dictionary<string, object?> { ["method"] = "api_key" };
+        if (keyId is not null) (detail["key_id"], detail["reason"]) = (keyId, reason);
+        OnFailure($"api_key_auth_failed key_id={keyId ?? "unknown"} reason={reason ?? "unknown"}");
+        Audit.Record("auth.failure", detail: detail);
+        return null;
     }
 
     public async Task<Principal> PrincipalFromJwtTokenAsync(string token, CancellationToken cancellationToken = default)

@@ -154,7 +154,7 @@ public sealed partial class UtermServer
                 return DetailError(429, "too many viewers revoked one by one; try again later");
             }
         }
-        else if (RevokeSession(p!, sessionId) is { } cutoff)
+        else if (RevokeSession(ctx, p!, sessionId) is { } cutoff)
         {
             revokedAt = cutoff;
         }
@@ -175,11 +175,15 @@ public sealed partial class UtermServer
             conn.CloseOutputAsync((WebSocketCloseStatus)ViewerRevokedCloseCode, ViewerRevokedReason))).ConfigureAwait(false);
         // Live event streams opened with a revoked token end too, and count.
         var streams = _viewerStreams.Revoke(_deps.Authz, sessionId);
+        var closed = targets.Count + streams;
+        var detail = new Dictionary<string, object?> { ["closed"] = closed, ["revoked_at"] = revokedAt };
+        if (subject is not null) detail["subject"] = subject;
+        Audit(ctx, "session.viewers.revoke", p!, sessionId, detail);
         var answer = new Dictionary<string, object?>
         {
             ["session_id"] = sessionId,
             ["revoked_at"] = revokedAt,
-            ["closed"] = targets.Count + streams,
+            ["closed"] = closed,
             ["close_code"] = ViewerRevokedCloseCode,
             ["close_reason"] = ViewerRevokedReason,
         };
@@ -193,7 +197,7 @@ public sealed partial class UtermServer
     /// Record the cutoff for every share viewer of the session and return it, or
     /// <c>null</c> when the cutoff table is full.
     /// </summary>
-    private double? RevokeSession(Principal p, string sessionId)
+    private double? RevokeSession(HttpContext ctx, Principal p, string sessionId)
     {
         // The embedder's service token is a global admin and revokes for
         // everyone, so only other callers are held to a per-principal share.
@@ -203,9 +207,7 @@ public sealed partial class UtermServer
             // The cap made room by dropping this principal's oldest cutoff, so
             // that session's earlier share tokens are admitted again: say so.
             return _deps.Authz.RevokeShareViewers(sessionId, _clock.Wall(), revoker, evicted =>
-                _deps.Audit.Record(
-                    "session.viewers.cutoff_evicted", p.SubjectId, evicted,
-                    detail: new Dictionary<string, object?> { ["revoked_session_id"] = sessionId }));
+                Audit(ctx, "session.viewers.cutoff_evicted", p, evicted, new() { ["revoked_session_id"] = sessionId }));
         }
         catch (ShareViewerRevocationsFullException)
         {

@@ -64,8 +64,8 @@ public static class ServerFactory
 
         var audit = new Audit.AuditTrail { Now = serverClock.Wall };
         IAuthenticator auth = cfg.Auth.IdentityProvider == "webhook"
-            ? new WebhookIdentityProvider(cfg.Auth, cfg.Security.EgressProxyUrl) { OnFailure = message => log.Warn(message) }
-            : new LocalIdentityProvider(cfg.Auth, apiKeys, cfg.Security.EgressProxyUrl) { OnFailure = message => log.Warn(message) };
+            ? new WebhookIdentityProvider(cfg.Auth, cfg.Security.EgressProxyUrl) { OnFailure = message => log.Warn(message), Audit = audit }
+            : new LocalIdentityProvider(cfg.Auth, apiKeys, cfg.Security.EgressProxyUrl) { OnFailure = message => log.Warn(message), Audit = audit };
         var telemetryLog = Provide.Telemetry.ProvideTelemetry.GetLogger("provide.uterm.telemetry");
         var hub = new TermHub(new TermHubConfig
         {

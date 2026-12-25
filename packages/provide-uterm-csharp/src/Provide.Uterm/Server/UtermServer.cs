@@ -241,6 +241,7 @@ public sealed partial class UtermServer : IAsyncDisposable
             }
 
             await DeleteSessionAsync(sessionId).ConfigureAwait(false);
+            Audit(ctx, "session.delete", p, sessionId);
             return Results.Json(new { ok = true }, JsonOpts);
         });
 

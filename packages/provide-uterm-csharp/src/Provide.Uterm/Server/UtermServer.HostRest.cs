@@ -244,6 +244,8 @@ public sealed partial class UtermServer
             return DetailError(409, full);
         }
 
+        // The type alone: a connector's configuration can hold a password.
+        Audit(ctx, "session.create", p, def.SessionId, new() { ["connector_type"] = def.ConnectorType, ["ephemeral"] = true });
         var st = await ActivateSessionAsync(def.SessionId, def, ctx.RequestAborted).ConfigureAwait(false);
         var answer = JsonSerializer.SerializeToNode(EnrichStatus(st!), JsonOpts)!;
         answer["url"] = UiPaths.MountPrefix(_deps.Config.Ui.AppPath, "/app") + "/session/" + def.SessionId;
@@ -323,6 +325,7 @@ public sealed partial class UtermServer
 
         var tenant = p.TenantId ?? "";
         var (raw, rec) = EnsureApiKeys().Create(name, scopes, expires, tenant);
+        Audit(ctx, "api_key.create", p, detail: new() { ["key_id"] = rec.KeyId, ["name"] = rec.Name, ["tenant_id"] = rec.TenantId });
         return Results.Json(new
         {
             key = raw,
@@ -365,6 +368,7 @@ public sealed partial class UtermServer
             ? EnsureApiKeys().Revoke(keyId)
             : EnsureApiKeys().RevokeForTenant(keyId, p.TenantId!);
         if (!ok) return DetailError(404, "unknown key: " + keyId);
+        Audit(ctx, "api_key.revoke", p, detail: new() { ["key_id"] = keyId });
         return Results.Json(new { ok = true, key_id = keyId }, JsonOpts);
     }
 
@@ -498,13 +502,18 @@ public sealed partial class UtermServer
                 && (olderThanS is null || now - item.Status.StoppedAt >= olderThanS))
             .Select(item => item.Status!.SessionId)
             .ToList();
-        var n = 0;
+        var deleted = new List<string>();
         foreach (var id in ids)
         {
-            if (await DeleteSessionAsync(id).ConfigureAwait(false)) n++;
+            if (await DeleteSessionAsync(id).ConfigureAwait(false)) deleted.Add(id);
         }
 
-        return Results.Json(new { ok = true, deleted = n }, JsonOpts);
+        if (deleted.Count > 0)
+        {
+            Audit(ctx, "session.bulk_delete", p, string.Join(',', deleted), new() { ["count"] = deleted.Count, ["filter"] = filter });
+        }
+
+        return Results.Json(new { ok = true, deleted = deleted.Count }, JsonOpts);
     }
 
     private async Task HandleEventStream(HttpContext ctx, string sessionId)

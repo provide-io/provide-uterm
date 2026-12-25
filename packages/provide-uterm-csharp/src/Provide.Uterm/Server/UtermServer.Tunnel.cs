@@ -121,6 +121,7 @@ public sealed partial class UtermServer
         });
         var (shareInvite, controlInvite) = store.IssueInvites(
             tunnelId, shareToken, controlToken, expiresAt, now, issuedIp);
+        Audit(ctx, "tunnel.create", p, tunnelId, new() { ["tunnel_type"] = tunnelType, ["ttl_s"] = ttlS });
 
         var baseUrl = TunnelBaseUrl(ctx);
         return Results.Json(new
@@ -175,6 +176,7 @@ public sealed partial class UtermServer
         }
 
         DropTunnelTokens(tunnelId);
+        Audit(ctx, "tunnel.tokens.revoke", p, tunnelId);
         return Results.Json(new { ok = true, session_id = tunnelId }, JsonOpts);
     }
 
@@ -226,6 +228,7 @@ public sealed partial class UtermServer
         store.DiscardInvitesForSession(tunnelId);
         var (shareInvite, controlInvite) = store.IssueInvites(
             tunnelId, shareToken, controlToken, expiresAt, now, issuedIp);
+        Audit(ctx, "tunnel.tokens.rotate", p, tunnelId);
         var baseUrl = TunnelBaseUrl(ctx);
         return Results.Json(new
         {

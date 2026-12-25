@@ -254,6 +254,7 @@ public sealed partial class UtermServer
         try
         {
             var groupId = fanout.CreateGroup(group, p.SubjectId);
+            Audit(ctx, "fanout.create_group", p, detail: new() { ["group_id"] = groupId, ["name"] = name });
             return Results.Json(new
             {
                 group_id = groupId,
@@ -321,6 +322,7 @@ public sealed partial class UtermServer
         }
 
         fanout.DeleteGroup(groupId, p.SubjectId);
+        Audit(ctx, "fanout.delete_group", p, detail: new() { ["group_id"] = groupId });
         return Results.NoContent();
     }
 
@@ -348,6 +350,10 @@ public sealed partial class UtermServer
             WindowOf(quiesceMs),
             WindowOf(maxResponseMs),
             ctx.RequestAborted).ConfigureAwait(false);
+        Audit(ctx, "fanout.send", p, detail: new()
+        {
+            ["group_id"] = groupId, ["send_id"] = result.SendId, ["command"] = AuditedCommand(Str(body, "data")),
+        });
         return Results.Json(FanoutAnswer(result), JsonOpts);
     }
 
@@ -413,6 +419,7 @@ public sealed partial class UtermServer
         if (TextRefusal(body, "grantee") is { } badGrantee) return badGrantee;
         var grantee = Str(body, "grantee");
         fanout.GrantAccess(groupId, grantee, p.SubjectId);
+        Audit(ctx, "fanout.grant_access", p, detail: new() { ["group_id"] = groupId, ["grantee"] = grantee });
         return Results.NoContent();
     }
 }
