@@ -323,9 +323,10 @@ job has a leg for its server.
 
 Known differences:
 
-- `tunnel.token_transport`, `governance.external_connectors` and a session's
-  `presence`, `auto_transfer_idle_s` and `keystroke_queue` are accepted and have
-  no effect; the server says so when it starts.
+- `governance.external_connectors` names Python modules, and none is loaded. The
+  server says so when it starts, as it does for the settings that have no effect
+  in the reference either: `tunnel.token_transport`, and a session's `presence`,
+  `auto_transfer_idle_s` and `keystroke_queue`.
 - A shared secret in a published key set (`"kty": "oct"`) checks nothing: what
   is published is no secret. Neither server starts with a JWKS and HMAC anyway.
 - Tokens signed with Ed448, `ES512` or `ES256K` are refused: the library that
