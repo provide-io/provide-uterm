@@ -21,7 +21,7 @@ is `unserved` for every server surface below.
 | **CF Access verified JWT sources** | N/A (app JWT) | Y (Worker Access JWT) | **Y** (`CF-Access-JWT-Assertion` + `CF_Authorization` cookie + Bearer + app cookie) | **Y** (same order) | **Y** (same order as Go) | `cf_access_team_domain` auto-fills JWKS/issuer when empty; `jwt_default_role` for Access JWTs without roles claim |
 | Local RBAC authz | Y | Y | Y | Y | Y | viewer/operator/admin |
 | **Authz decision webhook** (signed response when secret set) | Y | N/A (DO policy different) | **Y** (`WebhookAuthorizationProvider`) | **Y** (`WebhookAuthorizationProvider`) | **Y** (`WebhookAuthorizationProvider`) | Wired via `governance.authz_webhook_url` |
-| IdP webhook + signed response | Y | N/A | Y | Y (IdP URL config) | Y | Distinct from authz webhook |
+| IdP webhook + signed response | Y | N/A | Y | Y | Y | Distinct from authz webhook |
 | SPA CDN xterm **SRI** | Y (UI config) | Y (Worker SPA shell) | Y (`UI.XtermCDNIntegrity`) | Y (`ui.xterm_cdn_integrity`) | Y (`ui.xterm_cdn_integrity`) | Self-hosted `index.html` is same-origin; SRI applies to CDN tags only |
 | Human VNC relay (WS + RFB input filter) | **Y** (filter + WS route) | N | **Y** (`ServeHumanRelay` + mounted `/gui/vnc`) | **Y** (`HumanRelay` + `/gui/vnc`, RFB TCP) | **Y** (`/gui/vnc`, litevirt or RFB TCP) | Path: `WS /worker/{id}/hijack/{hid}/gui/vnc`; inject fail-closed |
 | GUI inject principal-bound (`acquired_by`) | Y | N/A | Y | Y | Y | Cross-language |
@@ -50,7 +50,7 @@ the TypeScript column describes the module, which no running server mounts.
 |---|:---:|:---:|:---:|:---:|:---:|
 | REST routes served by a running server | Y | Y | Y | Y | N — unserved |
 | Global admin required for create/list/delete/send/grant | Y | Y | Y | Y | Y — unserved |
-| Browser-WS fan-out send served | Y | Y | N — not implemented (REST only) | Y | N — not implemented (REST module only) |
+| Browser-WS fan-out send served | Y | Y | Y | Y | N — not implemented (REST module only) |
 | Unknown members rejected by default | Y | Y | Y | Y | Y — unserved |
 | Dormant-member opt-in | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | `fanout_allow_unknown_members` | component option `allowUnknownMembers` — unserved |
 | Current session authz checked on every send | Y | Y | Y | Y | Y — unserved |
@@ -60,8 +60,9 @@ the TypeScript column describes the module, which no running server mounts.
 | Policy deny / hold / release surface | served | served | served | served | unserved |
 | Policy transport/error failure | fail closed | fail closed | fail closed | fail closed | unserved — fails closed in module |
 
-Go and Rust ask the webhook of `governance.policy_webhook_url` as Python does,
-for REST and browser-WS sends alike (Go: `server/policy_webhook.go`; Rust:
+Go, C#, and Rust ask the webhook of `governance.policy_webhook_url` as Python does,
+for REST and browser-WS sends alike (Go: `server/policy_webhook.go`; C#:
+`Fanout/Controller.Policy.cs`, `FanoutPolicyTests.cs`; Rust:
 `src/serverauth/webhook_policy.rs`, `tests/server_policy_webhook.rs`). An
 approved command is judged once more when it is released, and refused if the
 policy denies it by then. Keys sent with REST `hijack send` are judged like a
@@ -78,13 +79,11 @@ nobody approves a command of their own.
 The browser-WS row reads "not implemented" rather than `unserved` because
 nothing exists to mount. Python dispatches a `fanout_send` control message on
 the browser socket (`bridge/routes/websockets_browser.py`) and Go has
-`server/ws_browser_fanout.go`, as has Rust (`src/server/ws_browser/`); C# mounts the five fan-out REST routes
-(`Server/UtermServer.Fanout.cs`) but its browser-socket dispatcher
-(`Server/UtermServer.BridgeWs.cs`) has no `fanout_send` case,
-so a browser cannot start one. TypeScript's fan-out code is the REST
-controller module (`src/fanout/controller.ts`) and likewise has no browser-WS
-send path. Neither is `N/A` — both ports have a browser socket and a fan-out
-controller, they simply have not been wired together. See
+`server/ws_browser_fanout.go`, as have Rust (`src/server/ws_browser/`) and C#
+(`Server/UtermServer.Fanout.cs`). TypeScript's fan-out code is the REST
+controller module (`src/fanout/controller.ts`), with no browser-WS send path.
+It is not `N/A`: that port has a browser socket and a fan-out controller, which
+simply have not been wired together. See
 [`feature-roadmap.md`](./feature-roadmap.md) § Multi-Session Fan-Out.
 
 The dormant-member option changes creation only. A dormant ID that later

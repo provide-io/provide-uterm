@@ -56,6 +56,26 @@ public sealed class StartupAuthTests
         Assert.True(wrong.Count == 0, string.Join('\n', wrong));
     }
 
+    /// <summary>A program that builds its own configuration has no file whose values were checked.</summary>
+    [Theory]
+    [InlineData("auth.identity_provider: Input should be 'local' or 'webhook'")]
+    [InlineData("auth.webhook_idp_on_failure: Input should be 'deny' or 'viewer'")]
+    [InlineData("environment: Input should be 'dev' or 'production'")]
+    [InlineData("security.mode: Input should be 'strict' or 'dev'")]
+    public void A_configuration_that_was_never_a_file_is_held_to_the_same_values(string refusal)
+    {
+        var config = UtermServerConfig.Default();
+        switch (refusal[..refusal.IndexOf(':')])
+        {
+            case "auth.identity_provider": config.Auth.IdentityProvider = "other"; break;
+            case "auth.webhook_idp_on_failure": config.Auth.WebhookIdpOnFailure = "other"; break;
+            case "environment": config.Environment = "other"; break;
+            default: config.Security.Mode = "other"; break;
+        }
+
+        Assert.Equal(refusal, Assert.Throws<ArgumentException>(() => ServerFactory.CreateFromConfig(config)).Message);
+    }
+
     [Fact]
     public void The_server_command_starts_or_says_why_not()
     {

@@ -3,7 +3,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
+using System.Net.WebSockets;
+using System.Text;
 using System.Text.Json;
+using Provide.Uterm.ControlChannel;
 using Provide.Uterm.Fanout;
 using Provide.Uterm.Hub;
 using Provide.Uterm.Server;
@@ -205,5 +208,106 @@ public sealed class FanoutPolicyTests
         var (_, denied) = await SendAsync(alice, "POST", url, """{"data":"ls\n"}""");
         Assert.Equal((JsonValueKind.False, "fixture_deny"), (denied.GetProperty("approval_required").ValueKind, Text(denied, "error")));
         Assert.Empty(worker.Inputs);
+    }
+
+    /// <summary>A window of 0 is none, not the one that is used when none is given; and the longest there is, is one.</summary>
+    [Theory]
+    [InlineData("0", "10000", """{"data":"ls\n"}""")]
+    [InlineData("10000", "10000", """{"data":"ls\n","quiesce_ms":0}""")]
+    [InlineData("10000", "10000", """{"data":"ls\n","max_response_ms":0}""")]
+    [InlineData("10000", "0", """{"data":"ls\n"}""")]
+    [InlineData("9223372036854775807", "1", """{"data":"ls\n"}""")]
+    [InlineData("1", "9223372036854775807", """{"data":"ls\n"}""")]
+    [InlineData("10000", "10000", """{"data":"ls\n","quiesce_ms":1,"max_response_ms":9223372036854775807}""")]
+    [InlineData("10000", "10000", """{"data":"ls\n","quiesce_ms":9223372036854775807,"max_response_ms":1}""")]
+    public async Task A_send_waits_as_long_as_it_is_told(string quiesce, string most, string send)
+    {
+        await using var s = await C100Server.StartAsync();
+        var worker = new RecordingWorker();
+        s.Hub.Conn.RegisterWorker(C100Server.Session, worker);
+        using var http = s.Http(s.Token("alice", "admin"));
+        var (_, group) = await SendAsync(
+            http, "POST", "/api/fanout/groups", $$"""{"name":"g","worker_ids":["demo"],"quiesce_ms":{{quiesce}},"max_response_ms":{{most}}}""");
+        var (status, answer) = await SendAsync(http, "POST", $"/api/fanout/groups/{Text(group, "group_id")}/send", send).WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(200, status);
+        Assert.Equal(C100Server.Session, Text(Assert.Single(answer.GetProperty("results").EnumerateArray()), "worker_id"));
+        Assert.Single(worker.Inputs);
+    }
+
+    /// <summary>The same by a browser's socket: the frame is no way around what the route demands.</summary>
+    [Fact]
+    public async Task A_browser_sends_to_a_group_as_the_route_does()
+    {
+        await using var policy = await PolicyServer.StartAsync("allow");
+        await using var s = await C100Server.StartAsync(new C100Server.Options
+        {
+            Configure = policy.Govern, Hub = hub => hub.BrowserControlRateLimitPerSec = 1000,
+        });
+        var worker = new RecordingWorker();
+        s.Hub.Conn.RegisterWorker(C100Server.Session, worker);
+        using var http = s.Http(s.Token("alice", "admin"));
+        var (_, group) = await SendAsync(http, "POST", "/api/fanout/groups", """{"name":"g","worker_ids":["demo"],"quiesce_ms":1,"max_response_ms":200}""");
+        var id = Text(group, "group_id")!;
+
+        // What the socket answers to one frame, or null for nothing.
+        static async Task<JsonElement?> AskAsync(ClientWebSocket socket, object frame)
+        {
+            var fields = JsonSerializer.Deserialize<Dictionary<string, object?>>(JsonSerializer.Serialize(frame))!;
+            foreach (var one in new[] { fields, new() { ["type"] = "ping" } })
+            {
+                await socket.SendAsync(
+                    Encoding.UTF8.GetBytes(ControlChannelCodec.EncodeControlFrame(one)), WebSocketMessageType.Text, true, CancellationToken.None);
+            }
+
+            JsonElement? answer = null;
+            while (await C100Server.NextMessageAsync(socket) is { } message)
+            {
+                var control = new ControlFrameDecoder().Feed(message).OfType<ControlChunk>().Single().Control;
+                var said = JsonSerializer.SerializeToElement(control);
+                if (Text(said, "type") == "pong") return answer;
+                if (Text(said, "type") is "error" or "fanout_result") answer = said;
+            }
+
+            return answer;
+        }
+
+        var send = new { type = "fanout_send", group_id = id, data = "ls\n" };
+        foreach (var token in new[] { s.Token("alice", "operator"), s.TokenWith("alice", null, ["admin"], null, adminSessionScope: "demo") })
+        {
+            using var lesser = await s.BrowserAsync(token);
+            Assert.Equal("global admin role required", Text((await AskAsync(lesser, send))!.Value, "message"));
+        }
+
+        using (var other = await s.BrowserAsync(s.Token("bob", "admin"))) Assert.Null(await AskAsync(other, send));
+        Assert.Empty(policy.Questions);
+        Assert.Empty(worker.Inputs);
+
+        using var alice = await s.BrowserAsync(s.Token("alice", "admin"));
+        foreach (var wrong in new object[] { new { type = "fanout_send", group_id = 5 }, new { type = "fanout_send", group_id = id, data = new[] { "ls" } } })
+        {
+            Assert.Equal("invalid fanout_send", Text((await AskAsync(alice, wrong))!.Value, "message"));
+        }
+
+        Assert.Null(await AskAsync(alice, new { type = "fanout_send" }));
+        var sent = (await AskAsync(alice, send))!.Value;
+        Assert.Equal(("fanout_result", id, "ls\n"), (Text(sent, "type"), Text(sent, "group_id"), Text(sent, "command")));
+        Assert.Equal("demo", Text(Assert.Single(sent.GetProperty("results").EnumerateArray()), "worker_id"));
+        Assert.Equal(["ls\n"], worker.Inputs);
+        Assert.Single(policy.Questions);
+
+        policy.Decision = "hold";
+        var held = (await AskAsync(alice, send))!.Value;
+        Assert.True(held.GetProperty("approval_required").GetBoolean());
+        Assert.Equal(Text(held, "approval_id"), Assert.Single(s.Hub.Approvals.PendingApprovals()).Id);
+        policy.Decision = "deny";
+        Assert.Equal("fixture_deny", Text((await AskAsync(alice, send))!.Value, "error"));
+        Assert.Equal(["ls\n"], worker.Inputs);
+
+        // Who lost the right to a member since is sent nothing of it.
+        policy.Decision = "allow";
+        s.Deps.Registry.Delete("demo");
+        var gone = (await AskAsync(alice, send))!.Value;
+        Assert.Equal(["demo"], gone.GetProperty("failed_sessions").EnumerateArray().Select(one => one.GetString()));
+        Assert.Equal(["ls\n"], worker.Inputs);
     }
 }

@@ -358,13 +358,13 @@ public sealed partial class ResumeLifecycleIntegrationTests
         var ownerWhilePending = fixture.Hub.Registry.Get("resume-worker")!.HijackOwner;
         var released = await fixture.Hub.Conn.ForceReleaseHijackAsync("resume-worker");
         fixture.Worker.ReleasePause();
-        var hello = await ReceiveUntilAsync(
-            resumedSocket, frame => Type(frame) == "hello" && frame.ContainsKey("resumed"));
+        await SendControlAsync(resumedSocket, "ping");
+        var said = await ReceiveThroughAsync(resumedSocket, frame => Type(frame) == "pong");
 
         await WaitUntilAsync(() => fixture.Worker.Actions.Count == 4);
         Assert.Null(ownerWhilePending);
         Assert.False(released);
-        Assert.False(Bool(hello, "resumed"));
+        Assert.DoesNotContain(said, frame => Type(frame) == "hello");
         Assert.Null(fixture.Hub.Registry.Get("resume-worker")!.HijackOwner);
         Assert.Equal(["pause", "resume", "pause", "resume"], fixture.Worker.Actions);
     }
@@ -385,7 +385,7 @@ public sealed partial class ResumeLifecycleIntegrationTests
         using var resumedSocket = await ConnectAsync(fixture);
         await DrainHandshakeAsync(resumedSocket);
         await SendControlAsync(resumedSocket, "resume", oldToken);
-        await WaitUntilAsync(() => ResumeTokenCount(fixture.Server) == 1);
+        Assert.Equal(2, ResumeTokenCount(fixture.Server));
         fixture.Worker.ReleaseResume();
         var hello = await ReceiveUntilAsync(
             resumedSocket, frame => Type(frame) == "hello" && frame.ContainsKey("resumed"));

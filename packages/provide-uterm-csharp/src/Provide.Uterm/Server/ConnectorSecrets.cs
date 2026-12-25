@@ -16,7 +16,7 @@ namespace Provide.Uterm.Server;
 /// </summary>
 internal static partial class ConnectorSecrets
 {
-    private const string Mask = "***";
+    internal const string Mask = "***";
 
     /// <summary>
     /// Mask the user info, query and fragment of a URL, where an endpoint's
@@ -24,7 +24,15 @@ internal static partial class ConnectorSecrets
     /// be read is masked whole: a password with a <c>/</c> in it, for instance, ends
     /// up where the port is looked for.
     /// </summary>
-    internal static string DisplayUrl(string url)
+    internal static string DisplayUrl(string url) => Shown(url, Mask + "@", "?" + Mask, "#" + Mask);
+
+    /// <summary>
+    /// Where <paramref name="url"/> leads, for errors and logs: without its user info, query
+    /// and fragment. One that cannot be read is masked whole.
+    /// </summary>
+    internal static string PlaceOf(string url) => Shown(url, "", "", "");
+
+    private static string Shown(string url, string userInfo, string query, string fragment)
     {
         var parts = UrlParts().Match(url).Groups;
         var authority = parts["authority"].Value;
@@ -35,10 +43,10 @@ internal static partial class ConnectorSecrets
         }
 
         return parts["scheme"].Value
-            + (at < 0 ? authority : "//" + Mask + authority[at..])
+            + (at < 0 ? authority : "//" + userInfo + authority[(at + 1)..])
             + parts["path"].Value
-            + (parts["query"].Length > 1 ? "?" + Mask : "")
-            + (parts["fragment"].Length > 1 ? "#" + Mask : "");
+            + (parts["query"].Length > 1 ? query : "")
+            + (parts["fragment"].Length > 1 ? fragment : "");
     }
 
     private static bool IsReadable(string userInfo, string host)

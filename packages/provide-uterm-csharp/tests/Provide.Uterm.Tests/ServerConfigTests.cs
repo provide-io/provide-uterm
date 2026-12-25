@@ -143,9 +143,9 @@ public class ServerConfigTests
         // ServerFanoutTests already loads this key: that class sits outside the
         // mutation perimeter's test-case-filter, so the loader's only proof
         // that `fanout_allow_unknown_members` is spelled correctly in
-        // KnownTopLevelKeys lived somewhere the mutation gate never runs. A
+        // the setting table lived somewhere the mutation gate never runs. A
         // mangled entry there does not silently drop the key — it makes
-        // RefuseUnknownTopLevelKeys reject the whole file, so a server that
+        // the reader reject the whole file, so a server that
         // configures fanout would refuse to start.
         var tmp = Path.Combine(Path.GetTempPath(), "uterm-cfg-" + Guid.NewGuid().ToString("N") + ".toml");
         File.WriteAllText(tmp, "fanout_allow_unknown_members = true\n");

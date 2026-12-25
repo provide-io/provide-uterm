@@ -116,16 +116,14 @@ public sealed partial class UtermServer : IAsyncDisposable
             _hub.Conn.BroadcastToBrowsersAsync(workerId, msg, ct);
     }
 
-    private string MintResumeToken(string workerId, string role, object connection)
+    /// <summary>Make <paramref name="token"/> the one that brings a connection back, and end the one before.</summary>
+    private void BindResumeToken(object connection, string token)
     {
-        var token = _resumeTokens.Mint(workerId, role);
         lock (_resumeGate)
         {
             if (_browserResumeTokens.Remove(connection, out var previous)) _resumeTokens.Revoke(previous);
             _browserResumeTokens[connection] = token;
         }
-
-        return token;
     }
 
     private string? CurrentResumeToken(object connection)

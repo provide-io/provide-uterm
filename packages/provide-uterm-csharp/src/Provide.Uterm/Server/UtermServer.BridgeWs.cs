@@ -86,7 +86,7 @@ public sealed partial class UtermServer
             return;
         }
 
-        var conn = new BrowserWsConn(ws, p);
+        var conn = new BrowserWsConn(ws, p) { Role = role };
         // Match Python/Go: register, then hello from registry state + immediate hijack_state.
         Dictionary<string, object?> state;
         BrowserPreRegisterHook(workerId);
@@ -120,38 +120,10 @@ public sealed partial class UtermServer
             {
                 await _deps.BrowserSetupHook().ConfigureAwait(false);
             }
-            var canHijack = role is "admin";
-            static bool StateBool(IReadOnlyDictionary<string, object?> d, string key) =>
-                d.TryGetValue(key, out var v) && v is true;
-            static string StateStr(IReadOnlyDictionary<string, object?> d, string key, string fallback) =>
-                d.TryGetValue(key, out var v) && v is string s && !string.IsNullOrEmpty(s) ? s : fallback;
 
-            var resumeToken = MintResumeToken(workerId, role, conn);
-            // Capability defaults match spec/behavior.json hello_defaults.csharp.
-            var hello = ControlChannelCodec.EncodeControlFrame(new Dictionary<string, object?>
-            {
-                ["type"] = "hello",
-                ["role"] = role,
-                ["worker_id"] = workerId,
-                ["ts"] = _clock.Wall(),
-                ["can_hijack"] = canHijack,
-                // RegisterBrowser uses is_hijacked (hub internal); wire hello uses hijacked.
-                ["hijacked"] = StateBool(state, "is_hijacked"),
-                ["hijacked_by_me"] = StateBool(state, "hijacked_by_me"),
-                ["worker_online"] = StateBool(state, "worker_online"),
-                ["input_mode"] = StateStr(state, "input_mode", InputModes.Hijack),
-                ["hijack_control"] = "ws",
-                ["hijack_step_supported"] = true,
-                ["capabilities"] = new Dictionary<string, object?>
-                {
-                    ["hijack_control"] = "ws",
-                    ["hijack_step_supported"] = true,
-                },
-                ["mcp_supported"] = false, // spec/behavior.json hello_defaults.csharp
-                ["vnc_supported"] = true,
-                ["resume_supported"] = true,
-                ["resume_token"] = resumeToken,
-            });
+            var resumeToken = _resumeTokens.Mint(workerId, role);
+            BindResumeToken(conn, resumeToken);
+            var hello = ControlChannelCodec.EncodeControlFrame(BrowserHello(workerId, role, state, resumeToken));
             await conn.SendTextAsync(hello, ctx.RequestAborted).ConfigureAwait(false);
             // Per-browser owner="me"/"other" — required for second-browser tests.
             var hijackState = _deps.Hub.Router.HijackStateMsgFor(workerId, conn);
@@ -208,7 +180,7 @@ public sealed partial class UtermServer
                     && !ControlChannelCodec.IsControlFrame(message.Payload)
                         ? WsBytes.WsBytesToChannelStr(message.Payload)
                         : Encoding.UTF8.GetString(message.Payload);
-                await HandleBrowserMessage(workerId, conn, role, text, budget, ctx.RequestAborted).ConfigureAwait(false);
+                await HandleBrowserMessage(workerId, conn, text, budget, ctx.RequestAborted).ConfigureAwait(false);
             }
         }
         finally
@@ -265,7 +237,7 @@ public sealed partial class UtermServer
     private sealed record BrowserBudget(TokenBucket Input, TokenBucket Control);
 
     private async Task HandleBrowserMessage(
-        string workerId, BrowserWsConn conn, string role, string text, BrowserBudget budget, CancellationToken ct)
+        string workerId, BrowserWsConn conn, string text, BrowserBudget budget, CancellationToken ct)
     {
         if (!_deps.Hub.Conn.IsBrowserRegistered(workerId, conn)) return;
 
@@ -311,7 +283,7 @@ public sealed partial class UtermServer
                 switch (mtype)
                 {
                     case "hijack_request":
-                        if (role != "admin")
+                        if (conn.Role != "admin")
                         {
                             await conn.SendTextAsync(
                                 ControlChannelCodec.EncodeControlFrame(new Dictionary<string, object?>
@@ -392,73 +364,16 @@ public sealed partial class UtermServer
                         break;
                     }
                     case "resume":
-                    {
-                        var oldTok = ctrl.Control.TryGetValue("token", out var tokObj)
-                            ? tokObj?.ToString() ?? ""
-                            : "";
-                        if (string.IsNullOrEmpty(oldTok))
-                        {
-                            break;
-                        }
-
-                        var rec = _resumeTokens.Consume(oldTok);
-                        if (rec is null || rec.WorkerId != workerId) break;
-
-                        var roleMatches = rec.Role == role;
-                        var restored = false;
-                        if (rec.WasDisconnected
-                            && roleMatches
-                            && rec.WasHijackOwner
-                            && rec.OwnershipVersion is { } version)
-                        {
-                            (restored, _) = await _deps.Hub.Lease.TryAcquireWsAsync(
-                                workerId, conn, version, ct).ConfigureAwait(false);
-                        }
-
-                        var resumed = rec.WasDisconnected
-                            && roleMatches
-                            && (!rec.WasHijackOwner || restored);
-                        var currentTok = CurrentResumeToken(conn);
-                        var newTok = resumed
-                            || currentTok is null
-                            || string.Equals(currentTok, oldTok, StringComparison.Ordinal)
-                                ? MintResumeToken(workerId, role, conn)
-                                : currentTok;
-                        var stSnap = _deps.Hub.Conn.GetBrowserState(workerId, conn);
-                        await conn.SendTextAsync(
-                            ControlChannelCodec.EncodeControlFrame(new Dictionary<string, object?>
-                            {
-                                ["type"] = "hello",
-                                ["role"] = role,
-                                ["worker_id"] = workerId,
-                                ["ts"] = _clock.Wall(),
-                                ["can_hijack"] = role is "admin",
-                                ["hijacked"] = stSnap.TryGetValue("is_hijacked", out var ih) && ih is true,
-                                ["hijacked_by_me"] = stSnap.TryGetValue("hijacked_by_me", out var hbm) && hbm is true,
-                                ["worker_online"] = stSnap.TryGetValue("worker_online", out var wo) && wo is true,
-                                ["input_mode"] = stSnap.TryGetValue("input_mode", out var im) && im is string ims
-                                    ? ims
-                                    : InputModes.Hijack,
-                                ["resume_supported"] = true,
-                                ["resume_token"] = newTok,
-                                ["resumed"] = resumed,
-                                ["hijack_control"] = "ws",
-                                ["hijack_step_supported"] = true,
-                                ["mcp_supported"] = false, // spec/behavior.json hello_defaults.csharp
-                                ["vnc_supported"] = true,
-                            }),
-                            ct).ConfigureAwait(false);
-                        if (restored)
-                        {
-                            await _deps.Hub.BroadcastHijackStateAsync(workerId, ct).ConfigureAwait(false);
-                        }
+                        await ResumeBrowserAsync(workerId, conn, ctrl.Control, ct).ConfigureAwait(false);
                         break;
-                    }
                     case "presence_update":
                     case "control_request":
                     case "queued_input":
                         await _deckMux.HandleMessageAsync(workerId, conn, ctrl.Control, ct)
                             .ConfigureAwait(false);
+                        break;
+                    case "fanout_send":
+                        await BrowserFanoutSendAsync(conn, ctrl.Control, ct).ConfigureAwait(false);
                         break;
                     case "ping":
                         await conn.SendTextAsync(
@@ -692,6 +607,9 @@ public sealed partial class UtermServer
         /// which is never a share viewer.
         /// </summary>
         public Principal Principal { get; }
+
+        /// <summary>What a browser may do here; a resume can lower it.</summary>
+        public string Role { get; set; } = "viewer";
 
         public string SubjectId => Principal.SubjectId;
 

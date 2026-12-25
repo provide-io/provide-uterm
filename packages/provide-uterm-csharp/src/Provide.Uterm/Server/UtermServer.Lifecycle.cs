@@ -168,6 +168,8 @@ public sealed partial class UtermServer
         await StopApprovalSweepAsync().ConfigureAwait(false);
         if (_app is not null)
         {
+            // Disposing says nothing to what waits for the end, unlike stopping.
+            _app.Lifetime.StopApplication();
             await _app.DisposeAsync().ConfigureAwait(false);
             _app = null;
         }

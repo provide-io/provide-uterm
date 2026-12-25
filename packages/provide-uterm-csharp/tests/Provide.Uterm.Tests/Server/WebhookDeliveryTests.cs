@@ -539,6 +539,28 @@ public sealed partial class WebhookDeliveryTests
         bus.Enqueue(sessionId, new Dictionary<string, object?> { ["type"] = "annotation", ["seq"] = 1 });
 
     [Fact]
+    public async Task OnlyAScreenThatFitsThePatternIsDelivered()
+    {
+        await using var receiver = await Receiver.StartAsync(200);
+        var (manager, bus, _, _) = BuildRegistry();
+        await using (manager)
+        {
+            manager.Register("s1", receiver.Url, null, "login:", null);
+            foreach (var screen in new[] { "booting", "login: " })
+            {
+                bus.Enqueue("s1", new Dictionary<string, object?>
+                {
+                    ["type"] = "snapshot", ["data"] = new Dictionary<string, object?> { ["screen"] = screen },
+                });
+            }
+
+            Assert.Contains("login: ", Assert.Single(await receiver.WaitAsync(1)).Body, StringComparison.Ordinal);
+            await Task.Delay(100);
+            Assert.Single(receiver.Deliveries);
+        }
+    }
+
+    [Fact]
     public async Task ANonSuccessAnswerIsCountedAndRetried()
     {
         // 500, 500, then 200: two retries rather than one, so the attempt number

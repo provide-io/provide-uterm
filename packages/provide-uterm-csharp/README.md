@@ -63,6 +63,28 @@ CLI subcommands (real, not stubs): `proxy`, `listen`, `share`, `tunnel`,
 > `WsTerminalProxy` router) is **Python FastAPI only** (permanent de-scope).
 > C# operators use `uterm proxy` for the same browser WS → upstream path.
 
+## Settings
+
+The configuration document is the one every backend reads, and
+[`ServerConfig/SettingTable.cs`](src/Provide.Uterm/ServerConfig/SettingTable.cs)
+says of each setting in it what this server does:
+
+- **applied**: it acts on the setting;
+- **refused**: ignoring the setting would leave a protection off or lose data, so
+  the server does not start when it is set to anything but its default. Those are
+  `auth.require_upstream_proxy_secret`, `auth.delegate_roles` off,
+  `recording.retention_s`, the recording store `webhook`,
+  `recording.screen_interval_s`, the persistence of PAM capture sessions,
+  `pam.notify_socket`, the registry, behavioral audit and telemetry webhooks and
+  `external_connectors` of `governance`, `audit.chain_enabled`,
+  `session_idle_timeout_s`, and `worker_frame_on_invalid = "reject"`;
+- **warned**: ignoring it is harmless, and the server logs `setting_without_effect`
+  with its name.
+
+A name that the schema does not define and a value of the wrong type stop the
+server too. A setting that is new in the schema fails a test until the table says
+what becomes of it.
+
 ## Build & run
 
 ```bash

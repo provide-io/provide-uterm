@@ -73,8 +73,11 @@ public sealed class JwksClientTests : IDisposable
         }
     }
 
-    private static async Task<string> RefusalAsync(JwksClient client, string? kid) =>
-        (await Assert.ThrowsAsync<SecurityTokenException>(() => client.KeyAsync(kid))).Message;
+    /// <summary>The answer, or a failure where nobody would ever give one.</summary>
+    private static Task<SecurityKey> KeyOf(JwksClient client, string kid) => client.KeyAsync(kid).WaitAsync(TimeSpan.FromSeconds(5));
+
+    private static async Task<string> RefusalAsync(JwksClient client, string kid) =>
+        (await Assert.ThrowsAsync<SecurityTokenException>(() => KeyOf(client, kid))).Message;
 
     private const string Unknown = "the issuer publishes no signing key with the token's key id";
     private const string Lately = "the signing keys could not be fetched a moment ago";
@@ -83,16 +86,16 @@ public sealed class JwksClientTests : IDisposable
     public async Task A_key_is_fetched_once_and_a_withdrawn_one_is_forgotten()
     {
         var client = Client();
-        Assert.Equal("k1", (await client.KeyAsync("k1")).KeyId);
+        Assert.Equal("k1", (await KeyOf(client, "k1")).KeyId);
         _issuer.Kids = ["k2"];
         _clock.Now += JwksClient.LifespanS;
-        await client.KeyAsync("k1");
+        await KeyOf(client, "k1");
         Assert.Single(_issuer.Requests);
 
         _clock.Now += 0.1;
         Assert.Equal(Unknown, await RefusalAsync(client, "k1"));
         Assert.Equal(2, _issuer.Requests.Count);
-        await client.KeyAsync("k2");
+        await KeyOf(client, "k2");
         Assert.Equal(2, _issuer.Requests.Count);
     }
 
@@ -100,10 +103,10 @@ public sealed class JwksClientTests : IDisposable
     public async Task A_new_key_is_found_when_it_is_first_used()
     {
         var client = Client();
-        await client.KeyAsync("k1");
+        await KeyOf(client, "k1");
         _issuer.Kids = ["k1", "k2"];
         _clock.Now += JwksClient.CooldownS;
-        Assert.Equal("k2", (await client.KeyAsync("k2")).KeyId);
+        Assert.Equal("k2", (await KeyOf(client, "k2")).KeyId);
         Assert.Equal(2, _issuer.Requests.Count);
     }
 
@@ -112,7 +115,7 @@ public sealed class JwksClientTests : IDisposable
     public async Task Made_up_key_ids_cause_one_fetch_in_a_while()
     {
         var client = Client();
-        for (var i = 0; i < 50; i++) Assert.Equal(Unknown, await RefusalAsync(client, i % 2 == 0 ? $"made-up-{i}" : null));
+        for (var i = 0; i < 50; i++) Assert.Equal(Unknown, await RefusalAsync(client, i % 2 == 0 ? $"made-up-{i}" : ""));
         Assert.Single(_issuer.Requests);
 
         _clock.Now += JwksClient.CooldownS - 0.1;
@@ -137,14 +140,14 @@ public sealed class JwksClientTests : IDisposable
 
         _issuer.Status = HttpStatusCode.OK;
         _clock.Now += 0.1;
-        await client.KeyAsync("k1");
+        await KeyOf(client, "k1");
 
         // The set stands while its successor cannot be had, for as long as it would have.
         _issuer.Status = HttpStatusCode.BadGateway;
         _clock.Now += JwksClient.CooldownS;
         Assert.Equal("the signing keys could not be fetched: HTTP 502", await RefusalAsync(client, "k2"));
         Assert.Equal(Lately, await RefusalAsync(client, "k2"));
-        await client.KeyAsync("k1");
+        await KeyOf(client, "k1");
         _clock.Now += JwksClient.LifespanS;
         Assert.Equal("the signing keys could not be fetched: HTTP 502", await RefusalAsync(client, "k1"));
         Assert.Equal(4, _issuer.Requests.Count);
@@ -154,22 +157,22 @@ public sealed class JwksClientTests : IDisposable
     public async Task A_slow_issuer_keeps_only_those_waiting_whose_key_is_not_held()
     {
         var client = Client();
-        await client.KeyAsync("k1");
+        await KeyOf(client, "k1");
         var hold = new TaskCompletionSource();
         _issuer.Hold = hold.Task;
         _issuer.Kids = ["k1", "k2"];
         _clock.Now += JwksClient.CooldownS;
         using var left = new CancellationTokenSource();
         var fetching = client.KeyAsync("k2", left.Token);
-        var waiting = client.KeyAsync("k2");
+        var waiting = KeyOf(client, "k2");
         await left.CancelAsync();
-        Assert.Equal("k1", (await client.KeyAsync("k1").WaitAsync(TimeSpan.FromSeconds(5))).KeyId);
+        Assert.Equal("k1", (await KeyOf(client, "k1")).KeyId);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.KeyAsync("k2", left.Token));
 
         // Who asked first left, and the answer is there for the other all the same.
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fetching);
         hold.SetResult();
         Assert.Equal("k2", (await waiting).KeyId);
-        await fetching;
         Assert.Equal(2, _issuer.Requests.Count);
     }
 
@@ -186,9 +189,25 @@ public sealed class JwksClientTests : IDisposable
             },
         });
         var client = Client();
-        Assert.IsType<RsaSecurityKey>(await client.KeyAsync("k1"));
+        Assert.IsType<RsaSecurityKey>(await KeyOf(client, "k1"));
         Assert.Equal(Unknown, await RefusalAsync(client, ""));
         Assert.Equal(Unknown, await RefusalAsync(client, "a"));
+    }
+
+    [Theory]
+    [InlineData("P-256")]
+    [InlineData("P-384")]
+    [InlineData("P-521")]
+    public async Task A_key_on_a_curve_verifies_what_it_signed(string curve)
+    {
+        using var signer = ECDsa.Create(ECCurve.CreateFromFriendlyName("nist" + curve.Replace("-", "", StringComparison.Ordinal)));
+        var point = signer.ExportParameters(false).Q;
+        _issuer.Raw = JsonSerializer.Serialize(new
+        {
+            keys = new[] { new { kty = "EC", kid = "e", crv = curve, x = Base64UrlEncoder.Encode(point.X), y = Base64UrlEncoder.Encode(point.Y) } },
+        });
+        var key = Assert.IsType<ECDsaSecurityKey>(await Client().KeyAsync("e"));
+        Assert.True(key.ECDsa.VerifyData(Encoding.ASCII.GetBytes(curve), signer.SignData(Encoding.ASCII.GetBytes(curve), HashAlgorithmName.SHA256), HashAlgorithmName.SHA256));
     }
 
     [Theory]
@@ -238,6 +257,39 @@ public sealed class JwksClientTests : IDisposable
         }
 
         Assert.Equal(15, replayed);
+    }
+
+    /// <summary>What the cache does over time, step by step.</summary>
+    [Fact]
+    public async Task The_recorded_timelines_go_as_in_python()
+    {
+        var recorded = JsonDocument.Parse(await File.ReadAllTextAsync(TestData.PathTo("security_identity_golden.json"))).RootElement.GetProperty("jwks_cache");
+        Assert.Equal(6, recorded.GetArrayLength());
+        foreach (var timeline in recorded.EnumerateArray())
+        {
+            var (clock, issuer) = (new Clock(), new Issuer());
+            var client = new JwksClient(Url, httpClient: new(issuer), clock: clock);
+            foreach (var step in timeline.GetProperty("steps").EnumerateArray())
+            {
+                clock.Now = 1000 + step.GetProperty("at").GetDouble();
+                var published = step.GetProperty("published");
+                issuer.Status = published.ValueKind == JsonValueKind.Null ? HttpStatusCode.ServiceUnavailable : HttpStatusCode.OK;
+                if (published.ValueKind != JsonValueKind.Null) issuer.Kids = [.. published.EnumerateArray().Select(kid => kid.GetString()!)];
+                var asked = issuer.Requests.Count;
+                var found = false;
+                try
+                {
+                    found = (await KeyOf(client, step.GetProperty("kid").GetString() ?? "")).KeyId == step.GetProperty("kid").GetString();
+                }
+                catch (SecurityTokenException)
+                {
+                }
+
+                Assert.Equal(
+                    (timeline.GetProperty("name").GetString(), step.ToString(), step.GetProperty("found").GetBoolean(), step.GetProperty("fetched").GetBoolean()),
+                    (timeline.GetProperty("name").GetString(), step.ToString(), found, issuer.Requests.Count > asked));
+            }
+        }
     }
 
     /// <summary>The timeout covers all of it, an answer that comes a byte at a time included.</summary>

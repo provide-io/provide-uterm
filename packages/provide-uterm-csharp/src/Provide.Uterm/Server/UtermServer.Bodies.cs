@@ -76,23 +76,35 @@ public sealed partial class UtermServer
     /// <c>null</c>; anything else unreadable is the returned refusal. A number an
     /// <see cref="int"/> cannot hold becomes the nearest one it can.
     /// </summary>
-    private static (int? Value, IResult? Refusal) WholeNumber(Dictionary<string, JsonElement> body, string key)
+    private static (int? Value, IResult? Refusal) WholeNumber(
+        Dictionary<string, JsonElement> body, string key, int maxBits = int.MaxValue)
     {
         if (!body.TryGetValue(key, out var el) || el.ValueKind == JsonValueKind.Null)
         {
             return (null, null);
         }
 
-        double? number = el.ValueKind switch
+        BigInteger? number = el.ValueKind switch
         {
-            JsonValueKind.Number => el.GetDouble(),
+            JsonValueKind.Number when el.TryGetInt64(out var exact) => exact,
+            JsonValueKind.Number when double.IsFinite(el.GetDouble()) => new BigInteger(el.GetDouble()),
             JsonValueKind.String => WholeNumberText(el.GetString()!),
             _ => null,
         };
-        return number is { } n && double.IsFinite(n)
-            ? ((int)Math.Clamp(n, int.MinValue, int.MaxValue), null)
+        return number is { } n && BigInteger.Abs(n).GetBitLength() <= maxBits
+            ? ((int)BigInteger.Clamp(n, int.MinValue, int.MaxValue), null)
             : (null, DetailError(422, key + " must be a whole number"));
     }
+
+    /// <summary>Read an optional duration; one that no clock can wait for is refused too.</summary>
+    private static (int? Value, IResult? Refusal) Milliseconds(Dictionary<string, JsonElement> body, string key) =>
+        WholeNumber(body, key, maxBits: 63);
+
+    /// <summary>The refusal of a field that holds anything but text, or null.</summary>
+    private static IResult? TextRefusal(Dictionary<string, JsonElement> body, string key) =>
+        !body.TryGetValue(key, out var el) || el.ValueKind == JsonValueKind.String
+            ? null
+            : DetailError(422, key + " must be a string");
 
     /// <summary>
     /// Read an optional number field as the reference's <c>float()</c> does, which
@@ -147,7 +159,7 @@ public sealed partial class UtermServer
     private const int MaxNumberText = 4300;
 
     /// <summary>Decimal digits in any script, with a sign and single underscores between digits.</summary>
-    private static double? WholeNumberText(string text)
+    private static BigInteger? WholeNumberText(string text)
     {
         if (text.Length > MaxNumberText) return null;
         var digits = text.Trim();
@@ -165,8 +177,7 @@ public sealed partial class UtermServer
             afterDigit = digit >= 0;
         }
 
-        // Only what an int can hold matters, and Clamp turns the rest into that.
-        return !afterDigit ? null : (double)BigInteger.Min(value, int.MaxValue + 1L) * (negative ? -1 : 1);
+        return !afterDigit ? null : negative ? -value : value;
     }
 
     /// <summary>The refusal of an event pattern no watch can use, or null when it can.</summary>

@@ -79,10 +79,10 @@ STRYKER_CONFIG = TEST_PROJECT_DIR / "stryker-config.json"
 # / 0 timed out, zero status differences -- but it cost too much wall clock: the
 # full perimeter went from 89 to over 115 minutes and stopped fitting the job.
 #
-# Those 211 are now excluded at the declaration (see the Stryker disable note on
-# KnownTopLevelKeys), which removed the timeout class outright: 419 mutants,
-# 53 minutes, 0 timeouts. The 10 minute leash stays because nothing else guards
-# a future slow mutant, and it costs nothing when none time out.
+# There is no such initializer on the perimeter now: what a setting is is said in
+# ServerConfig/SettingTable.cs, one static table that is deliberately NOT on it,
+# and held to the shared corpora instead. The 10 minute leash stays because
+# nothing else guards a future slow mutant, and it costs nothing when none time out.
 #
 # The budget below is the backstop for a genuinely stuck run. 6000s was picked
 # from one data point and killed an honest run at 98 minutes; 6900s then killed

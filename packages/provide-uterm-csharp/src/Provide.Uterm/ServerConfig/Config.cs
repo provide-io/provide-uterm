@@ -294,6 +294,8 @@ public sealed class UtermServerConfig
     public List<GraphicalTargetDefinition> GraphicalTargets { get; set; } = new();
     /// <summary>Permit dormant fan-out members at creation; send-time authz still applies.</summary>
     public bool FanoutAllowUnknownMembers { get; set; }
+    /// <summary>Resume a browser whose hijack somebody else has by now, without the hijack.</summary>
+    public bool AllowStaleOwnerRoleResume { get; set; }
 
     private double _browserRateLimitPerSec = 300;
     private double _restAcquireRateLimitPerSec = 5;

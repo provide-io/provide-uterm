@@ -80,7 +80,7 @@ public sealed class DeletedSessionTests
 
         await VisitAsync(server, C100Server.Session);
         var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (server.Deps.Registry.TryGetDefinition(id, out _) && DateTime.UtcNow < deadline) await Task.Delay(20);
+        while ((server.Deps.Registry.TryGetDefinition(id, out _) || server.Hub.Registry.Get(id) is not null) && DateTime.UtcNow < deadline) await Task.Delay(20);
         Assert.False(server.Deps.Registry.TryGetDefinition(id, out _));
         Assert.Null(server.Hub.Registry.Get(id));
         await Task.Delay(600);
@@ -101,6 +101,38 @@ public sealed class DeletedSessionTests
         (await admin.PostAsync("/api/sessions", C100Server.Json(body))).EnsureSuccessStatusCode();
         await Task.Delay(1000);
         Assert.True(server.Deps.Registry.TryGetDefinition("again", out _));
+    }
+
+    /// <summary>A server that stops in the meantime does not wait to remove it.</summary>
+    [Fact]
+    public async Task A_server_that_stops_removes_nothing()
+    {
+        var server = await C100Server.StartAsync();
+        server.Server.EphemeralGrace = TimeSpan.FromSeconds(1);
+        using (var admin = server.Http(server.AdminToken))
+        {
+            (await admin.PostAsync("/api/sessions", C100Server.Json(new { session_id = "left", ephemeral = true }))).EnsureSuccessStatusCode();
+        }
+
+        await VisitAsync(server, "left");
+        await Task.Delay(300);
+        Assert.Empty(server.Hub.Conn.BrowsersOf("left"));
+        await server.DisposeAsync();
+        await Task.Delay(server.Server.EphemeralGrace + TimeSpan.FromMilliseconds(300));
+        Assert.True(server.Deps.Registry.TryGetDefinition("left", out _));
+    }
+
+    /// <summary>Whatever makes a session is held to the server's limit.</summary>
+    [Theory]
+    [InlineData("/api/sessions")]
+    [InlineData("/api/connect")]
+    [InlineData("/api/tunnels")]
+    public async Task No_more_are_made_than_the_server_takes(string path)
+    {
+        await using var server = await C100Server.StartAsync(new() { Configure = c => c.Server.MaxSessions = 1 });
+        using var admin = server.Http(server.AdminToken);
+        var refused = await admin.PostAsync(path, C100Server.Json(new { session_id = "more", connector_type = "shell", tunnel_type = "terminal" }));
+        Assert.Equal((HttpStatusCode.Conflict, """{"detail":"session limit reached: max_sessions=1"}"""), (refused.StatusCode, await refused.Content.ReadAsStringAsync()));
     }
 
     private static async Task VisitAsync(C100Server server, string id)

@@ -148,7 +148,7 @@ public sealed class ServerConfigSettingTableTests
             var recorded = table.GetProperty(key);
             var expected = recorded.ValueKind == JsonValueKind.Array && recorded.GetArrayLength() == 0 ? "null" : recorded.GetRawText();
             Assert.Equal((name, expected), (name, Regex.Replace(CanonicalJson.Serialize(setting.Default), "\\s", "")));
-            Assert.NotEmpty(setting.Reason);
+            Assert.NotEmpty(setting.Reason!);
         }
     }
 
@@ -287,6 +287,22 @@ public sealed class ServerConfigSettingTableTests
     [InlineData("[control_plane]\nbackend = \"sqlite\"\ndatabase_url = \" \"", "control_plane.database_url is required when control_plane.backend='sqlite'")]
     public void A_file_that_makes_no_sense_is_refused(string toml, string refusal) =>
         Assert.Equal(refusal, Assert.Throws<ArgumentException>(() => Load(toml)).Message);
+
+    [Fact]
+    public void Settings_reach_the_server()
+    {
+        var config = Load("""
+            allow_stale_owner_role_resume = true
+            [control_plane]
+            backend = "sqlite"
+            database_url = "sqlite+aiosqlite:///x.db"
+            [governance]
+            policy_webhook_url = "https://policy.example/ask"
+            policy_webhook_secret = "0123456789abcdef0123456789abcdef" # pragma: allowlist secret
+            """);
+        Assert.Equal((true, "sqlite", "https://policy.example/ask"),
+            (config.AllowStaleOwnerRoleResume, config.ControlPlane.Backend, config.Governance.PolicyWebhookUrl));
+    }
 
     [Fact]
     public void Tables_may_be_written_inline_and_numbers_as_text()

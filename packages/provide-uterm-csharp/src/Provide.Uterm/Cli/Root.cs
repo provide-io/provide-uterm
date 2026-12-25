@@ -294,7 +294,7 @@ public static class Root
         };
 
         var target = transport == "websocket"
-            ? ConnectorSecrets.DisplayUrl(opts.UpstreamWsUrl)
+            ? ConnectorSecrets.DisplayUrl(upstreamWs!)
             : $"{opts.Transport}://{opts.Host}:{opts.BbsPort}";
         void Listening(int port)
         {

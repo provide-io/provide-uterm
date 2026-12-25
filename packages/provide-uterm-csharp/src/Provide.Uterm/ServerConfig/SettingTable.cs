@@ -261,7 +261,7 @@ internal static class SettingTable
         ["rest_send_rate_limit_per_sec"] = Applied(Number),
         ["worker_frame_on_invalid"] = Refused(Choice("drop", "reject"), "it does not examine a worker's frames", "drop"),
         ["max_connections_per_principal"] = Applied(Whole),
-        ["allow_stale_owner_role_resume"] = Warned(Flag, "a browser whose control went to somebody else is not resumed", false),
+        ["allow_stale_owner_role_resume"] = Applied(Flag),
         ["max_workers"] = Applied(Whole) with { Check = v => (long)v >= 1 ? null : $"max_workers must be >= 1, got: {v}" },
     };
 

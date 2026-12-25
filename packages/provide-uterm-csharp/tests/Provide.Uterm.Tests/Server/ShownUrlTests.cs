@@ -4,10 +4,12 @@
 //
 
 using System.Net;
+using System.Net.WebSockets;
 using System.Text.Json;
 using Provide.Uterm.Cli;
 using Provide.Uterm.Hub;
 using Provide.Uterm.Server;
+using Provide.Uterm.Transports;
 
 namespace Provide.Uterm.Tests.Server;
 
@@ -139,6 +141,29 @@ public sealed class ShownUrlTests
     {
         var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => EgressGuard.AssertWebhookTargetAllowedAsync(url));
         Assert.Equal("webhook target " + refusal, refused.Message);
+    }
+
+    /// <summary>Nor does what it says of a URL that could not be connected to, or the cause of that.</summary>
+    [Fact]
+    public async Task A_failed_connect_is_told_of_as_python_tells_of_it()
+    {
+        var rows = JsonDocument.Parse(await File.ReadAllTextAsync(TestData.PathTo("ws_transport_golden.json")))
+            .RootElement.GetProperty("shown_urls").EnumerateArray().ToList();
+        Assert.Equal(10, rows.Count);
+
+        // Nothing is asked of a name server, nor of a port that somebody may serve.
+        static string Here(JsonElement row, string key) => row.GetProperty(key).GetString()!
+            .Replace("h.example", $"{IPAddress.Loopback}", StringComparison.Ordinal).Replace(":8443", ":1", StringComparison.Ordinal)
+            .Replace("]:8080", "]:1", StringComparison.Ordinal);
+        foreach (var row in rows)
+        {
+            await using var transport = new WebSocketTransport();
+            var options = new ConnectOptions { Ws = new WsOptions { Url = Here(row, "url") } };
+            var failed = await Assert.ThrowsAsync<WebSocketException>(() => transport.ConnectAsync("", 0, options));
+            Assert.Equal(Here(row, "message"), failed.Message);
+            Assert.DoesNotContain("hunter", failed.ToString(), StringComparison.Ordinal);
+            Assert.Equal(failed.Message.EndsWith("***", StringComparison.Ordinal), failed.InnerException is null);
+        }
     }
 
     [Theory]
