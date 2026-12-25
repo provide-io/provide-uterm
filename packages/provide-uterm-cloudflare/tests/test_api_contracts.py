@@ -91,6 +91,9 @@ class _Runtime:
         principal = SimpleNamespace(subject_id=owner)
         return principal, None
 
+    async def end_expired_lease(self) -> bool:
+        return False
+
     def persist_lease(self, session: object) -> None:
         self._persisted.append(session)
 

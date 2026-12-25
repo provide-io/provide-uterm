@@ -32,7 +32,7 @@ def _make_ctx(worker_id: str = "test-worker") -> SimpleNamespace:
             sql=SimpleNamespace(exec=conn.execute),
             setAlarm=lambda ms: None,
         ),
-        id=SimpleNamespace(name=lambda: worker_id),
+        id=SimpleNamespace(name=worker_id),
         getWebSockets=list,
         acceptWebSocket=lambda ws: None,
     )
@@ -335,7 +335,7 @@ def test_lazy_init_worker_id_empty_segment_continues() -> None:
 
 
 # ---------------------------------------------------------------------------
-# do/session_runtime.py  293->exit  — webSocketOpen raw: screen is not a string
+# do/session_runtime.py  293->exit  — join raw: screen is not a string
 # ---------------------------------------------------------------------------
 
 
@@ -356,7 +356,7 @@ async def test_websocket_open_raw_no_send_when_screen_not_str() -> None:
             self.sent.append(data)
 
     ws = _RawWs()
-    await rt.webSocketOpen(ws)
+    await rt.join(ws, "raw", "admin")
 
     # raw sockets don't get hello, and screen was None so no screen send either
     assert ws.sent == []

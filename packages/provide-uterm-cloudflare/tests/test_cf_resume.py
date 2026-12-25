@@ -133,6 +133,8 @@ class _MockRuntime(_WsHelperMixin):
         self.browser_hijack_owner: dict[str, str] = {}
         self.browser_resume_tokens: dict[str, str] = {}
         self.worker_ws = None
+        self._ushell = None
+        self.meta: dict = {}
         self._sent: list[dict] = []
         self.config = SimpleNamespace(
             limits=SimpleNamespace(max_ws_message_bytes=1_048_576, max_input_chars=10_000),

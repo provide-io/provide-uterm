@@ -39,23 +39,7 @@
       ]
     },
     {
-      "name": "a worker arriving at a deleted session",
-      "case": {
-        "role": "worker",
-        "deleted": true
-      },
-      "actions": [],
-      "closed": [
-        {
-          "code": 1001,
-          "reason": "session deleted"
-        }
-      ],
-      "lifecycle_state": "starting",
-      "kv": []
-    },
-    {
-      "name": "a stale worker socket arriving",
+      "name": "a worker that could not be told of a hijack",
       "case": {
         "role": "worker",
         "worker_current": false
@@ -107,45 +91,10 @@
       "kv": []
     },
     {
-      "name": "an admin browser on a fresh upgrade",
-      "case": {
-        "role": "browser",
-        "browser_role": "admin",
-        "already_initialized": true,
-        "presence": true
-      },
-      "actions": [
-        {
-          "kind": "restore_browser_identity"
-        },
-        {
-          "kind": "presence_sync",
-          "exclude_self": true
-        },
-        {
-          "kind": "send_hijack_state"
-        },
-        {
-          "kind": "send",
-          "frame": {
-            "type": "snapshot",
-            "screen": "the screen"
-          }
-        },
-        {
-          "kind": "on_browser_connected"
-        }
-      ],
-      "closed": [],
-      "lifecycle_state": "starting",
-      "kv": []
-    },
-    {
       "name": "an admin browser after hibernation",
       "case": {
         "role": "browser",
         "browser_role": "admin",
-        "already_initialized": false,
         "presence": true
       },
       "actions": [
@@ -205,7 +154,7 @@
       "kv": []
     },
     {
-      "name": "an operator browser after hibernation",
+      "name": "an operator browser arriving",
       "case": {
         "role": "browser",
         "browser_role": "operator"
@@ -267,7 +216,7 @@
       "kv": []
     },
     {
-      "name": "a viewer browser after hibernation",
+      "name": "a viewer browser arriving",
       "case": {
         "role": "browser",
         "browser_role": "viewer"
@@ -391,7 +340,7 @@
       "kv": []
     },
     {
-      "name": "a browser after hibernation with resume off",
+      "name": "a browser arriving with resume off",
       "case": {
         "role": "browser",
         "browser_role": "admin",
@@ -446,7 +395,7 @@
       "kv": []
     },
     {
-      "name": "a browser after hibernation with no screen yet",
+      "name": "a browser arriving with no screen yet",
       "case": {
         "role": "browser",
         "browser_role": "admin",
@@ -498,22 +447,6 @@
         }
       ],
       "closed": [],
-      "lifecycle_state": "starting",
-      "kv": []
-    },
-    {
-      "name": "a browser arriving at a deleted session",
-      "case": {
-        "role": "browser",
-        "deleted": true
-      },
-      "actions": [],
-      "closed": [
-        {
-          "code": 1001,
-          "reason": "session deleted"
-        }
-      ],
       "lifecycle_state": "starting",
       "kv": []
     },

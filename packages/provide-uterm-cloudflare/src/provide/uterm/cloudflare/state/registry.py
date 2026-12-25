@@ -104,6 +104,9 @@ async def update_kv_session(
     # (re)connect. Merging preserves those fields (create/revoke/rotate remain
     # authoritative); a revoked entry keeps its null hashes + ``revoked`` flag.
     status = {**existing, **status}
+    if status == existing:
+        # An alarm asks for this every minute, and a write costs more than a read.
+        return
     try:
         # Note: do NOT pass expirationTtl as a keyword argument — CF Python Workers
         # (Pyodide) cannot map Python kwargs to the JS options object for KV.put().

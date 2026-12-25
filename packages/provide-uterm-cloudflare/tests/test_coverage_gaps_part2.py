@@ -61,7 +61,7 @@ class TestSessionRuntimeGaps:
                 sql=SimpleNamespace(exec=sqlite3.connect(":memory:").execute),
                 setAlarm=lambda ms: None,
             ),
-            id=SimpleNamespace(name=lambda: "gap-test"),
+            id=SimpleNamespace(name="gap-test"),
             getWebSockets=list,
         )
         # from_env only accepts jwt mode now; build a valid jwt config.
@@ -152,7 +152,7 @@ class TestSessionRuntimeGaps:
                 sql=SimpleNamespace(exec=sqlite3.connect(":memory:").execute),
                 setAlarm=lambda ms: None,
             ),
-            id=SimpleNamespace(name=lambda: "gap-test"),
+            id=SimpleNamespace(name="gap-test"),
             getWebSockets=list,
         )
         env = SimpleNamespace(
@@ -204,7 +204,7 @@ class TestSessionRuntimeGaps:
                 sql=SimpleNamespace(exec=sqlite3.connect(":memory:").execute),
                 setAlarm=lambda ms: None,
             ),
-            id=SimpleNamespace(name=lambda: "rt-test"),
+            id=SimpleNamespace(name="rt-test"),
             getWebSockets=list,
         )
         env = SimpleNamespace(
@@ -233,7 +233,7 @@ class TestSessionRuntimeGaps:
                 sql=SimpleNamespace(exec=sqlite3.connect(":memory:").execute),
                 setAlarm=lambda ms: None,
             ),
-            id=SimpleNamespace(name=lambda: "rt-test2"),
+            id=SimpleNamespace(name="rt-test2"),
             getWebSockets=list,
         )
         env = SimpleNamespace(
@@ -262,7 +262,7 @@ class TestSessionRuntimeGaps:
                 sql=SimpleNamespace(exec=sqlite3.connect(":memory:").execute),
                 setAlarm=lambda ms: None,
             ),
-            id=SimpleNamespace(name=lambda: "rt-test3"),
+            id=SimpleNamespace(name="rt-test3"),
             getWebSockets=list,
         )
         env = SimpleNamespace(
@@ -296,7 +296,7 @@ class TestSessionRuntimeGaps:
                 sql=SimpleNamespace(exec=sqlite3.connect(":memory:").execute),
                 setAlarm=lambda ms: None,
             ),
-            id=SimpleNamespace(name=lambda: "rt-test4"),
+            id=SimpleNamespace(name="rt-test4"),
             getWebSockets=list,
         )
         env = SimpleNamespace(
@@ -330,7 +330,7 @@ class TestSessionRuntimeGaps:
                 sql=SimpleNamespace(exec=sqlite3.connect(":memory:").execute),
                 setAlarm=lambda ms: None,
             ),
-            id=SimpleNamespace(name=lambda: "rt-ip-test"),
+            id=SimpleNamespace(name="rt-ip-test"),
             getWebSockets=list,
         )
         env = SimpleNamespace(
@@ -352,7 +352,7 @@ class TestSessionRuntimeGaps:
                 sql=SimpleNamespace(exec=sqlite3.connect(":memory:").execute),
                 setAlarm=lambda ms: None,
             ),
-            id=SimpleNamespace(name=lambda: "rt-exc-test"),
+            id=SimpleNamespace(name="rt-exc-test"),
             getWebSockets=list,
         )
         env = SimpleNamespace(

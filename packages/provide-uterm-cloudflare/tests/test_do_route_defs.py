@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, Mock, patch
 import pytest
 from cf_js_values import JsNull
 from cf_reader_double import Reader
+from cf_session_doubles import Edge, for_everybody, signed_in
 from provide.uterm.api_routes import API_ROUTES, RouteScope
 from provide.uterm.cloudflare.api.http_routes import route_http
 from provide.uterm.cloudflare.bridge.hijack import HijackCoordinator
@@ -257,26 +258,17 @@ async def test_browser_start_transitions_native_ushell_to_running() -> None:
 
 
 async def test_native_ushell_disconnect_remains_fleet_listed_offline_after_alarm() -> None:
-    from provide.uterm.cloudflare.do.session_runtime.io import _SessionRuntimeIoMixin
-    from provide.uterm.cloudflare.do.ushell import on_browser_connected
+    edge = Edge("ushell-1", for_everybody("ushell-1", owner="someone"))
+    await edge.browser()
+    listed = edge.registry.entry("ushell-1")
+    assert listed is not None and listed["connected"] is True
 
-    runtime = _persistent_runtime()
-    runtime.worker_ws = None
-    runtime._ushell = SimpleNamespace(start=AsyncMock(), stop=AsyncMock(), poll_messages=AsyncMock(return_value=[]))
-    runtime._ushell_started = False
-    runtime.broadcast_worker_frame = AsyncMock()
-    runtime.broadcast_to_browsers = AsyncMock()
+    assert (await edge.ask("/api/sessions/ushell-1/disconnect", method="POST", headers=signed_in()))[0] == 200
+    await edge.runtime.alarm()
 
-    await on_browser_connected(runtime)
-    assert json.loads(runtime.env.SESSION_REGISTRY.values["session:session-1"])["connected"] is True
-
-    await route_http(runtime, _Request("/api/sessions/session-1/disconnect", "POST"))
-    await _SessionRuntimeIoMixin.alarm(runtime)
-
-    fleet_row = json.loads(runtime.env.SESSION_REGISTRY.values["session:session-1"])
-    assert fleet_row["connected"] is False
-    assert fleet_row["lifecycle_state"] == "stopped"
-    assert fleet_row["owner"] == "owner"
+    listed = edge.registry.entry("ushell-1")
+    assert listed is not None
+    assert (listed["connected"], listed["lifecycle_state"], listed["owner"]) == (False, "stopped", "someone")
 
 
 async def test_deleted_runtime_alarm_does_not_recreate_fleet_kv_or_reschedule() -> None:

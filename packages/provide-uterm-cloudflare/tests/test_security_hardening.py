@@ -123,6 +123,9 @@ class _Runtime:
     async def browser_subject_for_request(self, request: object) -> str | None:
         return self._subject
 
+    async def end_expired_lease(self) -> bool:
+        return False
+
     def persist_lease(self, session: object) -> None:
         if session is not None:
             self.persisted.append(float(session.lease_expires_at))
@@ -207,7 +210,7 @@ def _make_runtime_with_token(token: str | None = None, mode: str = "dev"):
             sql=SimpleNamespace(exec=sqlite3.connect(":memory:").execute),
             setAlarm=lambda ms: None,
         ),
-        id=SimpleNamespace(name=lambda: "test-worker"),
+        id=SimpleNamespace(name="test-worker"),
         getWebSockets=list,
         acceptWebSocket=lambda ws: None,
     )

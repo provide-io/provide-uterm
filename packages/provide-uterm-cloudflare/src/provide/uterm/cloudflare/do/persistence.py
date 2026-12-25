@@ -32,16 +32,14 @@ def schedule_alarm(ctx: Any, wall_seconds: float) -> None:
 
 def persist_lease(
     store: Any,
-    ctx: Any,
     worker_id: str,
     session: Any,
     lease_record_cls: Any,
 ) -> None:
-    """Persist a hijack lease to SQLite and schedule an alarm for its expiry.
+    """Persist a hijack lease to SQLite.
 
     Args:
         store: ``SqliteStateStore`` instance.
-        ctx: Durable Object ``ctx`` (used to access ``ctx.storage.setAlarm``).
         worker_id: The current worker ID.
         session: ``HijackSession`` to persist, or ``None`` (no-op).
         lease_record_cls: ``LeaseRecord`` class used to construct the record.
@@ -60,7 +58,6 @@ def persist_lease(
             acquired_by=getattr(session, "acquired_by", None),
         )
     )
-    schedule_alarm(ctx, wall_expires)
 
 
 def clear_lease(store: Any, worker_id: str) -> None:

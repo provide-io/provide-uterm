@@ -148,15 +148,16 @@ class SessionRuntime(
         self._ushell_started: bool = False
 
         self._restore_state()
+        self.recall_sockets()
 
     def _derive_worker_id(self) -> str:
-        name = getattr(getattr(self.ctx, "id", object()), "name", None)
-        if callable(name):
-            try:
-                return str(name())
-            except Exception as exc:
-                logger.debug("failed to derive worker_id from durable object name: %s", exc)
-        return "default"  # fallback: hex-ID addressed DO, not name-addressed
+        """Whose session this is: the object is named after it.
+
+        A runtime of an older date does not tell an alarm the name. Whoever was
+        let in left it in the database, and before that a request brings it.
+        """
+        name = getattr(getattr(self.ctx, "id", None), "name", None)
+        return name if isinstance(name, str) and name else self.store.stored_worker_id() or "default"
 
     async def _ensure_entry(self) -> None:
         """Take over what the registry says of this session, if it is time to ask.

@@ -97,7 +97,7 @@ def _runtime() -> SessionRuntime:
     conn = sqlite3.connect(":memory:")
     ctx = SimpleNamespace(
         storage=SimpleNamespace(sql=SimpleNamespace(exec=conn.execute), setAlarm=lambda _ms: None),
-        id=SimpleNamespace(name=lambda: "fence-worker"),
+        id=SimpleNamespace(name="fence-worker"),
         getWebSockets=list,
     )
     env = SimpleNamespace(

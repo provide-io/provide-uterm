@@ -42,6 +42,7 @@ class _WsHelperMixin:
         meta: dict[str, Any]
 
         def _restore_state(self) -> None: ...
+        def recall_sockets(self) -> None: ...
         def _all_live_sockets(self) -> list[Any]: ...
 
     def _attachment_data(self, ws: CFWebSocket) -> dict[str, str]:
@@ -113,15 +114,18 @@ class _WsHelperMixin:
         data = self._attachment_data(ws)
         ws_id = self.ws_key(ws)
         self.browser_sockets[ws_id] = ws
+        # Nobody but this object writes an attachment. That the token has run out
+        # in the meantime takes nothing from a browser that never left.
         token = data.get("resume_token")
-        if not token:
-            return
-        record = self.store.get_resume_token(token)
-        if record is None or record.get("worker_id") != self.worker_id:
-            return
-        self.browser_resume_tokens[ws_id] = token
+        if token:
+            self.browser_resume_tokens[ws_id] = token
+        # Both have to agree: the lease may since have gone to somebody else.
         active = self.hijack.session
-        if active is not None and active.owner == f"browser:{token}" and data.get("hijack_id") == active.hijack_id:
+        if (
+            active is not None
+            and active.hijack_id == data.get("hijack_id")
+            and active.owner == f"browser:{token or ws_id}"
+        ):
             self.browser_hijack_owner[ws_id] = active.hijack_id
 
     def ws_key(self, ws: CFWebSocket) -> str:
@@ -241,9 +245,8 @@ class _WsHelperMixin:
         if self.worker_id != "default" or attached_worker_id == "default":
             return
         self.worker_id = attached_worker_id
-        if self.meta.get("display_name") == "default":
-            self.meta["display_name"] = attached_worker_id
         self._restore_state()
+        self.recall_sockets()
 
     def _register_socket(self, ws: CFWebSocket, role: str) -> None:
         ws_id = self.ws_key(ws)
@@ -278,18 +281,11 @@ class _WsHelperMixin:
         if inspect.isawaitable(result):
             await result
 
-    async def _maybe_send_presence_sync(self, ws: CFWebSocket, *, exclude_self: bool = False) -> None:
-        """Send a ``presence_sync`` frame if the session has presence enabled.
-
-        Called after the hello message on browser connect.  ``exclude_self``
-        should be ``True`` in ``webSocketOpen`` (the socket is already
-        registered, so we exclude it from the peer list) and ``False`` in
-        ``fetch()`` (the socket is not yet in the registry).
-        """
+    async def _maybe_send_presence_sync(self, ws: CFWebSocket) -> None:
+        """Tell an arriving browser who else is there, if the session has presence enabled."""
         if not self.meta.get("presence"):
             return
-        exclude_ws: CFWebSocket | None = ws if exclude_self else None
-        connected_ids = self._get_presence_browser_ids(exclude_ws=exclude_ws)
+        connected_ids = self._get_presence_browser_ids(exclude_ws=ws)
         await self.send_ws(
             ws,
             {
@@ -303,15 +299,9 @@ class _WsHelperMixin:
             },
         )
 
-    def _get_presence_browser_ids(self, *, exclude_ws: CFWebSocket | None) -> list[str]:
-        """Return ws_key IDs for all currently connected browser sockets.
-
-        Used to build ``presence_sync`` payloads on connect.  When
-        ``exclude_ws`` is provided (e.g. the just-connected socket in
-        ``webSocketOpen``), that socket is omitted from the list so the
-        joining browser only sees already-connected peers.
-        """
-        exclude_key = self.ws_key(exclude_ws) if exclude_ws is not None else None
+    def _get_presence_browser_ids(self, *, exclude_ws: CFWebSocket) -> list[str]:
+        """Return ws_key IDs of every other browser socket that is connected."""
+        exclude_key = self.ws_key(exclude_ws)
         ids: list[str] = []
         for candidate in self._all_live_sockets():
             if self._socket_role(candidate) != "browser":

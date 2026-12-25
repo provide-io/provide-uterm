@@ -17,7 +17,7 @@ Run headless (CI):
 
 Markers:
     @e2e      — needs wrangler_server fixture (pywrangler dev or REAL_CF_URL)
-    @real_cf  — needs real CF: webSocketOpen snapshot replay + WS server push
+    @real_cf  — needs real CF: snapshot replay + WS server push
     @playwright — Playwright browser test (needs: playwright install)
 """
 

@@ -73,6 +73,9 @@ class _Runtime(Reader):
     async def browser_role_for_request(self, request: object) -> str:
         return self._role
 
+    async def end_expired_lease(self) -> bool:
+        return False
+
     def persist_lease(self, session: object) -> None:
         pass
 

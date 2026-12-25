@@ -121,6 +121,7 @@ async def route_hijack(
             session = runtime.hijack.session
             if session is not None and session.acquired_by is not None and session.acquired_by != acquired_by:
                 return json_response({"error": "owner_mismatch"}, status=409)
+            await runtime.end_expired_lease()
             result = runtime.hijack.heartbeat(hijack_id, lease_s)
             if not result.ok:
                 return json_response({"error": result.error}, status=409)

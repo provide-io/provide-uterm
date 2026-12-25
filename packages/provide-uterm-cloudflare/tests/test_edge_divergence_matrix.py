@@ -50,7 +50,7 @@ def _make_ctx(worker_id: str = "divergence-worker") -> SimpleNamespace:
             sql=SimpleNamespace(exec=conn.execute),
             setAlarm=lambda ms: None,
         ),
-        id=SimpleNamespace(name=lambda: worker_id),
+        id=SimpleNamespace(name=worker_id),
         getWebSockets=list,
     )
 
@@ -118,7 +118,7 @@ def _body(response: object) -> dict:
 
 async def _browser_hello(runtime: SessionRuntime) -> dict:
     ws = _AsyncWs(attachment=f"browser:admin:{runtime.worker_id}")
-    await runtime.webSocketOpen(ws)  # type: ignore[arg-type]
+    await runtime.join(ws, "browser", "admin")  # type: ignore[arg-type]
     hellos = [frame for frame in _decode_control_frames(ws.sent) if frame.get("type") == "hello"]
     assert len(hellos) == 1, ws.sent
     return hellos[0]

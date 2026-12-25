@@ -267,6 +267,11 @@ class SqliteStateStore:
             raise RuntimeError("runtime activation witness was not persisted")
         return witness
 
+    def stored_worker_id(self) -> str | None:
+        """Whose session this database is, once somebody was let in."""
+        rows = self._rows(self._run("SELECT worker_id FROM runtime_activations LIMIT 1"))
+        return str(self._row_value(rows[0], "worker_id", 0)) if rows else None
+
     def load_runtime_activation(self, worker_id: str) -> dict[str, Any] | None:
         rows = self._rows(
             self._run(

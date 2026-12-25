@@ -33,7 +33,7 @@ def _make_runtime(worker_id: str = "tunnel-ttl") -> SessionRuntime:
     conn = sqlite3.connect(":memory:")
     ctx = SimpleNamespace(
         storage=SimpleNamespace(sql=SimpleNamespace(exec=conn.execute), setAlarm=lambda ms: None),
-        id=SimpleNamespace(name=lambda: worker_id),
+        id=SimpleNamespace(name=worker_id),
         getWebSockets=list,
     )
     env = SimpleNamespace(

@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import json
 import logging
-import secrets
 import time
 from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import unquote, urlparse
@@ -22,37 +21,26 @@ from urllib.parse import unquote, urlparse
 from provide.telemetry import get_tracer
 from provide.uterm.same_secret import same_secret
 
-from provide.uterm.bridge.contracts import (
-    CURRENT_PROTOCOL_VERSION,
-    MAX_PROTOCOL_VERSION,
-    MIN_PROTOCOL_VERSION,
-    PREFERRED_PROTOCOL_VERSION,
-)
-from provide.uterm.control_channel import encode_control_frame
-
 if TYPE_CHECKING:
     from provide.uterm.cloudflare.api._cross_site import is_cross_site
     from provide.uterm.cloudflare.api.http_routes import route_http
     from provide.uterm.cloudflare.auth.jwt import extract_bearer_or_cookie
     from provide.uterm.cloudflare.cf_types import Response
     from provide.uterm.cloudflare.contracts import RuntimeProtocol
-    from provide.uterm.cloudflare.do.ushell import init_ushell
-    from provide.uterm.cloudflare.state.registry import kv_text, update_kv_session
+    from provide.uterm.cloudflare.state.registry import kv_text
 else:
     try:
         from provide.uterm.cloudflare.api._cross_site import is_cross_site
         from provide.uterm.cloudflare.api.http_routes import route_http
         from provide.uterm.cloudflare.auth.jwt import extract_bearer_or_cookie
         from provide.uterm.cloudflare.cf_types import Response
-        from provide.uterm.cloudflare.do.ushell import init_ushell
-        from provide.uterm.cloudflare.state.registry import kv_text, update_kv_session
+        from provide.uterm.cloudflare.state.registry import kv_text
     except Exception:  # pragma: no cover
         from api._cross_site import is_cross_site  # type: ignore[import-not-found,no-redef]
         from api.http_routes import route_http  # type: ignore[import-not-found,no-redef]
         from auth.jwt import extract_bearer_or_cookie  # type: ignore[import-not-found,no-redef]
         from cf_types import Response  # type: ignore[import-not-found]
-        from do.ushell import init_ushell  # type: ignore[import-not-found,no-redef]
-        from state.registry import kv_text, update_kv_session  # type: ignore[import-not-found,no-redef]
+        from state.registry import kv_text  # type: ignore[import-not-found,no-redef]
 
 logger = logging.getLogger(__name__)
 tracer = get_tracer(__name__)
@@ -70,29 +58,19 @@ class _FetchMixin:
         config: Any
         env: Any
         ctx: Any
-        meta: dict[str, Any]
         store: Any
-        hijack: Any
-        input_mode: str
-        worker_ws: Any
-        browser_resume_tokens: dict[str, str]
         _deleted_at: float | None
         _tunnel_worker_token_hash: str | None
-        _ushell: Any
         _tunnel_invite_lock: Any
 
         # Methods from other mixins
         async def _ensure_entry(self) -> None: ...
         def _admit(self) -> None: ...
+        async def join(self, ws: Any, role: str, browser_role: str) -> bool: ...
         async def resolve_principal(self, request: Any) -> tuple[Any, Response | None]: ...
         async def browser_role_for_request(self, request: Any) -> str: ...
         async def may_read_session(self, request: Any, role: str) -> bool: ...
-        def _register_socket(self, ws: Any, role: str) -> None: ...
         def _restore_state(self) -> None: ...
-        def ws_key(self, ws: Any) -> str: ...
-        async def _maybe_send_presence_sync(self, ws: Any, *, exclude_self: bool = False) -> None: ...
-        async def register_worker_socket(self, ws: Any) -> bool: ...
-        def _serialize_socket_attachment(self, ws: Any, **kwargs: Any) -> None: ...
 
     async def _redeem_tunnel_invite(self, request: Any) -> Response:
         """Atomically consume an invite from this session's Durable Object."""
@@ -316,92 +294,12 @@ class _FetchMixin:
             self._admit()
             client, server = WebSocketPair.new().object_values()
             self.ctx.acceptWebSocket(server)
-            socket_id = secrets.token_urlsafe(18)
-            resume_on = socket_role == "browser" and bool(getattr(self.config, "resume_enabled", True))
-            resume_token = secrets.token_urlsafe(32) if resume_on else None
-            if resume_token is not None:
-                resume_ttl_s = float(getattr(self.config, "resume_ttl_s", 300))
-                self.store.create_resume_token(resume_token, self.worker_id, browser_role, resume_ttl_s)
-            try:
-                self._serialize_socket_attachment(
-                    server,
-                    role=socket_role,
-                    browser_role=browser_role,
-                    socket_id=socket_id,
-                    resume_token=resume_token,
+            if not await self.join(server, socket_role, browser_role):
+                return Response(
+                    json.dumps({"error": "worker replacement rejected"}),
+                    status=409,
+                    headers={"content-type": "application/json"},
                 )
-            except Exception as exc:
-                logger.warning(
-                    "serializeAttachment failed — role lost on hibernation worker_id=%s: %s",
-                    self.worker_id,
-                    exc,
-                )
-                server._ut_role = socket_role
-                server._ut_browser_role = browser_role
-            # Register here so the role is available if fetch() is re-entered
-            # before webSocketOpen() fires (hibernation-restore path).
-            if socket_role == "worker":
-                if not await self.register_worker_socket(server):  # server is Any from WebSocketPair
-                    return Response(
-                        json.dumps({"error": "worker replacement rejected"}),
-                        status=409,
-                        headers={"content-type": "application/json"},
-                    )
-            else:
-                self._register_socket(server, socket_role)  # server is Any from WebSocketPair
-                if socket_role == "browser" and resume_token is not None:
-                    self.browser_resume_tokens[self.ws_key(server)] = resume_token
-
-            # For worker connections, write KV registration eagerly in fetch() before
-            # returning 101. In CF hibernation mode, async operations in webSocketOpen()
-            # may not complete if the DO hibernates before the handler finishes.
-            if socket_role == "worker":
-                try:
-                    await update_kv_session(
-                        self.env,
-                        self.worker_id,
-                        connected=True,
-                        hijacked=self.hijack.session is not None,
-                        input_mode=self.input_mode,
-                        meta=self.meta,
-                    )
-                except Exception as exc:
-                    logger.warning("kv register worker in fetch() failed: %s", exc)
-
-            # Send hello in fetch() before 101 — webSocketOpen() may be dropped after hibernation.
-            if socket_role == "browser":
-                # Initialize ushell connector if this is an ushell-* session.
-                init_ushell(self)
-                hello: dict[str, object] = {
-                    "type": "hello",
-                    "worker_id": self.worker_id,
-                    "worker_online": self.worker_ws is not None or self._ushell is not None,
-                    "can_hijack": browser_role == "admin",
-                    "input_mode": self.input_mode,
-                    "role": browser_role,
-                    "hijack_control": "ws",
-                    "hijack_step_supported": True,
-                    "resume_supported": resume_on,
-                    "presence_enabled": bool(self.meta.get("presence")),
-                    "protocol_version": CURRENT_PROTOCOL_VERSION,
-                    "protocol": {
-                        "selected": PREFERRED_PROTOCOL_VERSION,
-                        "server_min": MIN_PROTOCOL_VERSION,
-                        "server_max": MAX_PROTOCOL_VERSION,
-                    },
-                    "ts": time.time(),
-                }
-                if resume_token is not None:
-                    hello["resume_token"] = resume_token
-                try:
-                    server.send(encode_control_frame(hello))
-                except Exception as exc:
-                    logger.warning("failed to send hello from fetch(): %s", exc)
-                try:
-                    await self._maybe_send_presence_sync(server, exclude_self=False)
-                except Exception as exc:  # pragma: no cover — requires real WS upgrade + presence
-                    logger.warning("failed to send presence_sync from fetch(): %s", exc)
-
             return Response(None, status=101, web_socket=client)
         result = cast("Response", await route_http(cast("RuntimeProtocol", self), request))
         if result.status < 400:

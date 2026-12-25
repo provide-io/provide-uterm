@@ -111,6 +111,7 @@ class Edge:
 
     def __init__(self, name: str = "s1", registry: Registry | None = None, **settings: str) -> None:
         self.name = name
+        self.knows_its_name = True
         self.database = sqlite3.connect(":memory:")
         self.registry = registry if registry is not None else Registry()
         self.sockets: list[Socket] = []
@@ -132,7 +133,7 @@ class Edge:
             storage=SimpleNamespace(
                 sql=SimpleNamespace(exec=sql_exec(self.database)), setAlarm=set_alarm, getAlarm=get_alarm
             ),
-            id=SimpleNamespace(name=lambda: self.name),
+            id=SimpleNamespace(name=self.name if self.knows_its_name else None),
             getWebSockets=lambda: [
                 socket for socket in self.sockets if socket.closed is None or socket.lists_when_closed
             ],
