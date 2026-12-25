@@ -15,6 +15,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -362,17 +363,36 @@ func TestRevokeLeavesTheOwnerAndTheHijackHolderConnected(t *testing.T) {
 	}
 }
 
-func TestDeletingASessionForgetsItsCutoff(t *testing.T) {
+// A revoked share viewer stays refused when the session is deleted and one of
+// the same name follows. The cutoffs of sessions still gone at the next
+// revocation go then: nothing is left for them to refuse.
+func TestACutoffOutlivesItsSession(t *testing.T) {
 	ts := newTestServer(t, nil)
+	revoke := func(id, body string) {
+		t.Helper()
+		ts.reg.add(id, "owner1", "public")
+		if rec := ts.do("POST", "/api/sessions/"+id+"/viewers/revoke", body, adminHeaders()); rec.Code != http.StatusOK {
+			t.Fatalf("revoke %s: %d %s", id, rec.Code, rec.Body)
+		}
+	}
+	revoke("bb", "")
+	revoke("cc", `{"subject":"share:cc:9"}`)
+	for _, id := range []string{"bb", "cc"} {
+		if rec := ts.do("DELETE", "/api/sessions/"+id, "", adminHeaders()); rec.Code != http.StatusOK {
+			t.Fatalf("delete %s: %d", id, rec.Code)
+		}
+	}
+	authz := ts.srv.deps.Authz
+	if _, ok := authz.ShareViewerRevocation("bb"); !ok {
+		t.Error("the cutoff went with the session")
+	}
+	if got := authz.ShareViewerRevokedSessions(); !slices.Equal(got, []string{"bb", "cc"}) {
+		t.Errorf("cutoffs held for %v", got)
+	}
 	ts.reg.add("bb", "owner1", "public")
-	if rec := ts.do("POST", "/api/sessions/bb/viewers/revoke", "", adminHeaders()); rec.Code != http.StatusOK {
-		t.Fatalf("revoke %d", rec.Code)
-	}
-	if rec := ts.do("DELETE", "/api/sessions/bb", "", adminHeaders()); rec.Code != http.StatusOK {
-		t.Fatalf("delete %d", rec.Code)
-	}
-	if _, ok := ts.srv.deps.Authz.ShareViewerRevocation("bb"); ok {
-		t.Fatal("cutoff kept after delete")
+	revoke("dd", "")
+	if got := authz.ShareViewerRevokedSessions(); !slices.Equal(got, []string{"bb", "dd"}) {
+		t.Errorf("after the next revocation, cutoffs are held for %v", got)
 	}
 }
 
@@ -420,7 +440,9 @@ func TestAFullCutoffTableAnswers429(t *testing.T) {
 	ts.reg.add("bb", "owner1", "public")
 	now := ts.srv.deps.Clock.Wall()
 	for i := 0; i < serverauth.ShareViewerRevocationsMax; i++ {
-		_, _ = ts.srv.deps.Authz.RevokeShareViewers(fmt.Sprintf("other-%d", i), now)
+		id := fmt.Sprintf("other-%d", i)
+		ts.reg.add(id, "owner1", "public")
+		_, _ = ts.srv.deps.Authz.RevokeShareViewers(id, now)
 	}
 	rec := ts.do("POST", "/api/sessions/bb/viewers/revoke", "", adminHeaders())
 	if rec.Code != http.StatusTooManyRequests || !strings.Contains(rec.Body.String(), "too many sessions with revoked viewers") {
@@ -480,7 +502,9 @@ func TestAnOwnersRevokesAreCappedPerPrincipalButAGlobalAdminsAreNot(t *testing.T
 	now := ts.srv.deps.Clock.Wall()
 	authz := ts.srv.deps.Authz
 	for i := 0; i < serverauth.ShareViewerRevocationsPerPrincipalMax; i++ {
-		_, _, _ = authz.RevokeShareViewersBy(fmt.Sprintf("mine-%d", i), now, "owner1")
+		id := fmt.Sprintf("mine-%d", i)
+		ts.reg.add(id, "owner1", "public")
+		_, _, _ = authz.RevokeShareViewersBy(id, now, "owner1")
 	}
 	if rec := ts.do("POST", "/api/sessions/bb/viewers/revoke", "", adminHeaders()); rec.Code != http.StatusOK {
 		t.Fatalf("admin revoke: %d", rec.Code)
@@ -507,7 +531,9 @@ func TestACutoffTheCapEvictsIsAuditedBySessionAndPrincipal(t *testing.T) {
 	ts.reg.add("bb", "owner1", "public")
 	now := ts.srv.deps.Clock.Wall()
 	for i := 0; i < serverauth.ShareViewerRevocationsPerPrincipalMax; i++ {
-		_, _, _ = ts.srv.deps.Authz.RevokeShareViewersBy(fmt.Sprintf("mine-%d", i), now, "owner1")
+		id := fmt.Sprintf("mine-%d", i)
+		ts.reg.add(id, "owner1", "public")
+		_, _, _ = ts.srv.deps.Authz.RevokeShareViewersBy(id, now, "owner1")
 	}
 	if rec := ts.do("POST", "/api/sessions/bb/viewers/revoke", "", flat(headers("owner1", "operator", 100))); rec.Code != http.StatusOK {
 		t.Fatalf("owner revoke: %d", rec.Code)

@@ -237,6 +237,14 @@ func (s *Server) handleRotateTunnelTokens(w http.ResponseWriter, r *http.Request
 		tunnelID, shareToken, controlToken, expiresAt, now, issuedIP,
 	)
 
+	// Deleted meanwhile, the session took its old tokens along and not these.
+	if _, known := s.deps.Registry.GetDefinition(r.Context(), tunnelID); !known {
+		s.deps.TunnelStore.DeleteToken(tunnelID)
+		s.deps.TunnelStore.DiscardInvitesForSession(tunnelID)
+		detailError(w, http.StatusNotFound, "unknown session: "+tunnelID)
+		return
+	}
+
 	s.audit(r, "tunnel.tokens.rotate", tunnelID, nil)
 	base := s.tunnelBaseURL(r)
 	writeJSON(w, http.StatusOK, map[string]any{

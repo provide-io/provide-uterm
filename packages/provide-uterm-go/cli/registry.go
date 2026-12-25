@@ -26,6 +26,7 @@ import (
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/transports"
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/tunnel"
 )
 
 // sessionEntry is one managed session: its immutable definition plus the mutable
@@ -102,6 +103,9 @@ type SessionRegistryImpl struct {
 	// defaultVisibility is security.default_session_visibility: who may see a
 	// session created without a visibility.
 	defaultVisibility string
+	// tunnels holds the share links and tokens of the sessions, which go when
+	// their session does. Wired by SetTunnelStore; nil in a registry without.
+	tunnels tunnel.Store
 	// hub, managerURL and workerToken are the hub link a started session
 	// attaches itself to; bridgeCtx bounds the worker bridges' lifetime. All
 	// four are wired once by SetHubLink (registry_worker.go) and are nil/empty
@@ -142,6 +146,14 @@ func NewSessionRegistry(cfg *serverconfig.UtermServerConfig) *SessionRegistryImp
 		r.seed(def)
 	}
 	return r
+}
+
+// SetTunnelStore wires the store the tunnel credentials of the sessions are in.
+// Call it once, at server boot.
+func (r *SessionRegistryImpl) SetTunnelStore(store tunnel.Store) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.tunnels = store
 }
 
 // blocksPrivate reports whether a session with this connector_config is kept off
@@ -433,7 +445,9 @@ func (r *SessionRegistryImpl) UpdateSession(_ context.Context, id string, payloa
 }
 
 // DeleteSession removes a session (idempotent), detaching its worker bridge and
-// stopping any live connector.
+// stopping any live connector. However a session ends for good, it ends here,
+// and the credentials of its tunnel, tokens and pending invites, go with it:
+// they would otherwise open a later session of the same name.
 func (r *SessionRegistryImpl) DeleteSession(ctx context.Context, id string) error {
 	r.mu.Lock()
 	if _, held := r.retiring[id]; held {
@@ -468,6 +482,10 @@ func (r *SessionRegistryImpl) DeleteSession(ctx context.Context, id string) erro
 				break
 			}
 		}
+	}
+	if r.tunnels != nil {
+		r.tunnels.DeleteToken(id)
+		r.tunnels.DiscardInvitesForSession(id)
 	}
 	capture := r.capture
 	locked = false

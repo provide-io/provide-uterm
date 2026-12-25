@@ -362,8 +362,8 @@ func TestPythonReprQuotesAsPythonDoes(t *testing.T) {
 		"plain": `'plain'`, "it's": `"it's"`, `say "hi"`: `'say "hi"'`, `both ' and "`: `'both \' and "'`,
 		"back\\slash": `'back\\slash'`, "a\nb\rc\td": `'a\nb\rc\td'`, "\x01\x7f": `'\x01\x7f'`, "é": `'é'`,
 	} {
-		if got := PythonRepr(in); got != want {
-			t.Errorf("%q: %s, want %s", in, got, want)
+		if got := PythonRepr(in); got != want || PythonStr(in) != in {
+			t.Errorf("%q: %s, want %s; as text %q", in, got, want, PythonStr(in))
 		}
 	}
 	for in, want := range map[string]string{`null`: "None", `true`: "True", `false`: "False", `1.5`: "1.5", `[1]`: "[1]"} {
@@ -371,7 +371,7 @@ func TestPythonReprQuotesAsPythonDoes(t *testing.T) {
 		dec := json.NewDecoder(strings.NewReader(in))
 		dec.UseNumber()
 		_ = dec.Decode(&v)
-		if got := PythonRepr(v); got != want {
+		if got := PythonRepr(v); got != want || PythonStr(v) != want {
 			t.Errorf("%s: %s, want %s", in, got, want)
 		}
 	}

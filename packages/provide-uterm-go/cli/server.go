@@ -244,12 +244,14 @@ func buildServerFromConfig(
 	}
 
 	// The tunnel store is built here rather than left to server.New's nil
-	// default because two collaborators have to share the *same* one: the tunnel
-	// routes that mint shares, and the webhook deliverer that has to know
-	// whether a session holds one (see webhookManagerFor).
+	// default because three collaborators have to share the *same* one: the
+	// tunnel routes that mint shares, the webhook deliverer that has to know
+	// whether a session holds one (see webhookManagerFor), and the registry,
+	// which drops a session's shares with the session.
 	tunnelStore := tunnel.NewMemStore()
 
 	registry := NewSessionRegistry(cfg)
+	registry.SetTunnelStore(tunnelStore)
 	// Every started session attaches itself to this hub as a worker, dialing
 	// back into this same server on public_base_url — the reference's
 	// HostedSessionRuntime arrangement, and what gives the hijack routes a

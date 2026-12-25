@@ -136,6 +136,13 @@ func (s *Server) handleRevokeViewers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	authz := s.deps.Authz
+	// Cutoffs of sessions that have since been deleted go first: nothing is
+	// left for them to refuse, and keeping them is what would fill the table.
+	for _, held := range authz.ShareViewerRevokedSessions() {
+		if _, known := s.deps.Registry.GetDefinition(r.Context(), held); !known {
+			authz.ForgetShareViewers(held)
+		}
+	}
 	var revokedAt float64
 	if subject == "" {
 		revokedAt, ok = s.revokeSession(w, r, id)
