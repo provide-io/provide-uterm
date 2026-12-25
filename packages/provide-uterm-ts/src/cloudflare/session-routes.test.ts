@@ -4,6 +4,7 @@
 //
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { hashToken } from "../serverauth/token-hash.ts";
 import type { FakeSocket } from "../testing/cf-durable-object.ts";
 import { type Asked, Deployment, stubWorkerd, tokenFor } from "../testing/cf-session.ts";
 
@@ -133,6 +134,19 @@ describe("who may ask", () => {
     expect(await as(session(), "bob/operator", method, path)).toEqual([403, { error: "forbidden" }]);
     const headers = { "Sec-Fetch-Site": "cross-site" };
     expect(await as(session(), ANN, method, path, {}, { headers })).toEqual([403, { error: "cross_site_blocked" }]);
+  });
+
+  it.each(CHANGES)("%s %s goes by who somebody is, and not by a link they hold", async (method, path) => {
+    const links = { share_token_hash: hashToken("look"), control_token_hash: hashToken("drive") };
+    const holding = (link: string) => ({ headers: { Cookie: `uterm_tunnel_s1=${link}` } });
+    for (const link of ["look", "drive"]) {
+      expect((await as(session(links), ANN, method, path, {}, holding(link)))[0]).not.toBe(403);
+      expect((await as(session(links), "root/admin", method, path, {}, holding(link)))[0]).not.toBe(403);
+      const refusal = [403, { error: "owner or admin role required" }];
+      expect(await as(session(links), "bob/operator", method, path, {}, holding(link))).toEqual(refusal);
+      const { status } = await session(links).ask(`/api/sessions/s1${path}`, { method, ...holding(link) });
+      expect(status).toBe(403);
+    }
   });
 
   it("does not read from what a page of another site shows", async () => {

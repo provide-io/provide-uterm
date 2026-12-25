@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { type Caller, mayChange, mayRead, type SessionMeta } from "./index.ts";
 
-const viewer = (subject?: string): Caller => ({ role: "viewer", subject, guest: false });
+const viewer = (subject?: string): Caller => ({ role: "viewer", subject, guest: false, admin: false });
 const sessionOf = (owner: unknown): SessionMeta => ({ owner, visibility: "private" }) as SessionMeta;
 
 describe("a session's owner", () => {

@@ -52,7 +52,7 @@ const SOCKET_PATHS: ReadonlyArray<readonly [string, SocketKind]> = [
 ];
 
 /** Whoever is at the other end of a worker's socket. */
-const AGENT: Caller = { role: "admin", subject: undefined, guest: false };
+const AGENT: Caller = { role: "admin", subject: undefined, guest: false, admin: false };
 
 /** Which kind of socket a path is for, if it is for one. */
 function socketFor(path: string): SocketKind | undefined {
