@@ -13,7 +13,7 @@ import { dirname, join } from "node:path";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { WebSocket } from "ws";
 import { startCommand } from "../testing/command.ts";
-import { PROXY_USAGE } from "./proxy.ts";
+import { HOST_WRITE_TIMEOUT_MS, PROXY_USAGE } from "./proxy.ts";
 
 const MANIFEST = JSON.stringify({
   "terminal.html": { css: ["assets/page.css"] },
@@ -120,19 +120,44 @@ describe("uterm-ts proxy", () => {
     await ended;
   });
 
-  it("ends for a browser that is still typing when the host goes away", async () => {
+  /** A browser that has typed more than the host, which has stopped reading, has taken. */
+  async function stuck() {
     const host = await telnetHost();
-    const { url } = await proxy(host.port);
+    const { url, stop } = await proxy(host.port);
     const { socket, closed } = await browser(url);
     await vi.waitFor(() => expect(host.calls).toHaveLength(1));
     const [call] = host.calls as [Socket];
     call.pause();
-    // More than the connection holds, so that a part of it is still on its way.
     for (let sent = 0; sent < 16; sent += 1) {
       socket.send("x".repeat(1_000_000));
     }
-    await vi.waitFor(() => expect(socket.bufferedAmount).toBeLessThan(15_000_000));
+    // What the proxy has not passed on, it does not take either.
+    let left = 0;
+    do {
+      left = socket.bufferedAmount;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    } while (socket.bufferedAmount !== left);
+    expect(left).toBeGreaterThan(0);
+    return { call, closed, stop };
+  }
+
+  it("ends for a browser that is still typing when the host goes away", async () => {
+    const { call, closed } = await stuck();
     call.resetAndDestroy();
+    expect(await closed).toBe(1000);
+  });
+
+  it("can be stopped while a host takes nothing", async () => {
+    const { closed, stop } = await stuck();
+    expect(await stop()).toBe(0);
+    expect(await closed).toBe(1012);
+  });
+
+  it("gives a host up that takes nothing", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    onTestFinished(() => void vi.useRealTimers());
+    const { closed } = await stuck();
+    await vi.advanceTimersByTimeAsync(HOST_WRITE_TIMEOUT_MS);
     expect(await closed).toBe(1000);
   });
 

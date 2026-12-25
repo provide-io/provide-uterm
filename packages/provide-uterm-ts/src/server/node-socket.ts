@@ -47,6 +47,10 @@ export class NodeSocket implements SocketConnection {
   constructor(ws: WebSocket, pingIntervalMs = PING_INTERVAL_MS, read: ReadMessage = wsFrameToChannelStr) {
     this.#ws = ws;
     ws.on("message", (data: Buffer, isBinary) => {
+      if (this.#over) {
+        // Kept, it would stop the reading again, and the peer's goodbye is behind it.
+        return;
+      }
       this.#unread.push(read(isBinary ? data : data.toString("utf-8")));
       this.#unreadBytes += data.length;
       if (this.#unreadBytes > MAX_UNREAD_BYTES) {
@@ -149,7 +153,8 @@ export class NodeSockets {
     clientTracking: false,
     maxPayload: MAX_WS_MESSAGE_BYTES,
   });
-  readonly #open = new Map<NodeSocket, Promise<void>>();
+  /** The conversations that are held: what ends their waits, and when they are over. */
+  readonly #open = new Map<NodeSocket, { gone: AbortController; over: Promise<unknown> }>();
   readonly #logger: Logger;
   readonly #read: ReadMessage | undefined;
   #stopping = false;
@@ -167,10 +172,14 @@ export class NodeSockets {
         connection.close(SERVICE_RESTART, "server shutting down");
         return;
       }
+      const gone = new AbortController();
       const closed = new Promise<void>((resolve) => {
-        ws.once("close", () => resolve());
+        ws.once("close", () => {
+          gone.abort();
+          resolve();
+        });
       });
-      const held = handler(connection).then(
+      const held = handler(connection, gone.signal).then(
         () => connection.close(1000),
         (error: unknown) => {
           this.#logger.error({ error }, "ws_handler_failed");
@@ -180,17 +189,19 @@ export class NodeSockets {
       const over = Promise.all([held, closed]).then(() => {
         this.#open.delete(connection);
       });
-      this.#open.set(connection, over);
+      this.#open.set(connection, { gone, over });
     });
   }
 
   /** End every conversation, and wait until each has been cleaned up after. */
   async close(): Promise<void> {
     this.#stopping = true;
-    for (const connection of this.#open.keys()) {
+    const open = [...this.#open];
+    for (const [connection, { gone }] of open) {
       connection.close(SERVICE_RESTART, "server shutting down");
+      gone.abort();
     }
-    await Promise.all(this.#open.values());
+    await Promise.all(open.map(([, { over }]) => over));
   }
 }
 

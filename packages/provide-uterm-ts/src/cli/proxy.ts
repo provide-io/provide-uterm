@@ -32,6 +32,9 @@ const ASSETS = "/static";
 /** Read from the host at once, in bytes. */
 const READ_BYTES = 4096;
 
+/** How long the host may take over what was typed, in milliseconds. */
+export const HOST_WRITE_TIMEOUT_MS = 20_000;
+
 /** What a browser is told when the host does not answer: a fault, and not its own. */
 const INTERNAL_ERROR = 1011;
 
@@ -80,12 +83,12 @@ function optionsOf(argv: readonly string[]) {
 
 /** The conversation of one browser with the host. */
 function toHost(host: string, port: number): SocketHandler {
-  return async (browser) => {
+  return async (browser, gone) => {
     // The browser leaving ends the connection, also one that is still being made.
     const left = new AbortController();
+    const over = AbortSignal.any([left.signal, gone]);
     const remote = new TelnetTransport({
-      connect: async (name, number, timeoutMs) =>
-        telnetSocket(await dialTcp(name, number, timeoutMs / 1000, left.signal)),
+      connect: async (name, number, timeoutMs) => telnetSocket(await dialTcp(name, number, timeoutMs / 1000, over)),
     });
     const connected = remote.connect(host, port).then(
       () => true,
@@ -98,7 +101,9 @@ function toHost(host: string, port: number): SocketHandler {
           return;
         }
         if (typed !== "") {
-          await remote.send(Buffer.from(typed, "latin1"));
+          // One that takes nothing for that long is given up, as one that is gone.
+          const stuck = setTimeout(() => left.abort(), HOST_WRITE_TIMEOUT_MS);
+          await remote.send(Buffer.from(typed, "latin1")).finally(() => clearTimeout(stuck));
         }
       }
     };

@@ -28,12 +28,13 @@ export class FakeSocket implements SocketConnection {
   readonly #said: string[] = [];
   readonly #decoder = new ControlFrameDecoder();
   #over = false;
+  readonly #gone = new AbortController();
   #wake: () => void = () => undefined;
   #held: Promise<void> = Promise.resolve();
 
   /** Let `handler` have the conversation. */
   serve(handler: SocketHandler): this {
-    this.#held = handler(this);
+    this.#held = handler(this, this.#gone.signal);
     // Looked at when the test ends the conversation.
     this.#held.catch(() => undefined);
     return this;
@@ -83,6 +84,7 @@ export class FakeSocket implements SocketConnection {
   /** Go away, and wait until the handler is done. */
   async leave(): Promise<void> {
     this.#over = true;
+    this.#gone.abort();
     this.#wake();
     await this.#held;
   }

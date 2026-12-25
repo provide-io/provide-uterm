@@ -139,6 +139,32 @@ describe("a conversation", () => {
     expect(resume).toHaveBeenCalled();
   });
 
+  it("hears the goodbye of a peer that was still talking when it was closed here", async () => {
+    const { connection, peer } = await pair();
+    for (let sent = 0; sent < 16; sent += 1) {
+      peer.send("x".repeat(1_000_000));
+    }
+    const over = closed(peer);
+    const began = performance.now();
+    connection.close(1000, "enough");
+    expect(await over).toEqual([1000, "enough"]);
+    // Sooner than a peer is cut off that does not answer.
+    expect(performance.now() - began).toBeLessThan(4000);
+  });
+
+  it("is told that its peer has left while it waits for something else", async () => {
+    let left!: () => void;
+    const noticed = new Promise<void>((resolve) => {
+      left = resolve;
+    });
+    const server = await serve(async (_connection, gone) => {
+      await once(gone, "abort");
+      left();
+    });
+    (await dial(server)).terminate();
+    await noticed;
+  });
+
   it("is ended by a message that is too long", async () => {
     const { connection, peer } = await pair();
     const over = closed(peer);
