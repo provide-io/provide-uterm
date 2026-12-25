@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/audit"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
 )
 
@@ -211,7 +212,7 @@ func (s *Server) handleCreateSession(w http.ResponseWriter, r *http.Request) {
 		s.writeCreateError(w, err)
 		return
 	}
-	s.audit(r, "session.create", map[string]any{"session_id": st.SessionID})
+	s.audit(r, "session.create", st.SessionID, nil)
 	writeJSON(w, http.StatusOK, st)
 }
 
@@ -281,7 +282,7 @@ func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 	_ = s.deps.Registry.DeleteSession(r.Context(), id)
 	// The session is gone, so is its share-viewer cutoff.
 	s.deps.Authz.ForgetShareViewers(id)
-	s.audit(r, "session.delete", map[string]any{"session_id": id})
+	s.audit(r, "session.delete", id, nil)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
@@ -313,7 +314,7 @@ func (s *Server) handleBulkDeleteSessions(w http.ResponseWriter, r *http.Request
 		return
 	}
 	now := s.clock.Wall()
-	deleted := 0
+	deleted := []string{}
 	for _, it := range s.deps.Registry.ListWithDefinitions(r.Context()) {
 		if it.Status == nil || it.Definition == nil {
 			continue
@@ -330,12 +331,12 @@ func (s *Server) handleBulkDeleteSessions(w http.ResponseWriter, r *http.Request
 			}
 		}
 		_ = s.deps.Registry.DeleteSession(r.Context(), it.Status.SessionID)
-		deleted++
+		deleted = append(deleted, it.Status.SessionID)
 	}
-	if deleted > 0 {
-		s.audit(r, "session.bulk_delete", map[string]any{"deleted": deleted})
+	if len(deleted) > 0 {
+		s.audit(r, "session.bulk_delete", strings.Join(deleted, ","), map[string]any{"count": len(deleted), "filter": filter})
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"deleted": deleted})
+	writeJSON(w, http.StatusOK, map[string]any{"deleted": len(deleted)})
 }
 
 // finiteNumber reads an optional number body field, which may be spelled as text.
@@ -373,13 +374,14 @@ func floatField(m map[string]any, k string) (float64, bool) {
 	}
 }
 
-// audit emits a structured audit log line (the Go analogue of audit_event).
-func (s *Server) audit(r *http.Request, action string, detail map[string]any) {
+// audit records what the caller of r did, to sessionID if it was to a session.
+func (s *Server) audit(r *http.Request, action, sessionID string, detail map[string]any) {
 	p := principalOf(r)
 	subject := ""
 	if p != nil {
 		subject = p.SubjectID
 	}
-	s.logger.Info("audit_event", "action", action, "principal", subject,
-		"source_ip", sourceIP(r), "detail", detail)
+	s.deps.Audit.Record(audit.Event{
+		Action: action, Principal: subject, SessionID: sessionID, SourceIP: sourceIP(r), Detail: detail,
+	})
 }

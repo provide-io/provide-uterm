@@ -156,7 +156,7 @@ func TestAChangeIsAuditedAndARefusedOneIsNot(t *testing.T) {
 	patchPrevious(ts, alicePrivate, `{"colour":"red"}`, rootAdmin)
 	text := logs.String()
 	if strings.Count(text, "previous_session.update") != 1 || !strings.Contains(text, "principal=root") ||
-		!strings.Contains(text, "session_id:"+alicePrivate) || !strings.Contains(text, "owner:blackbetty:7") {
+		!strings.Contains(text, "session_id="+alicePrivate) || !strings.Contains(text, "owner:blackbetty:7") {
 		t.Fatalf("audit log %s", text)
 	}
 }

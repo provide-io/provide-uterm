@@ -159,11 +159,11 @@ func (s *Server) handleRevokeViewers(w http.ResponseWriter, r *http.Request) {
 	}, viewerRevokedCloseCode, viewerRevokedReason)
 	// Live event streams opened with a revoked token end too, and count.
 	closed += s.viewerStreams.revoke(authz, id)
-	detail := map[string]any{"session_id": id, "closed": closed, "revoked_at": revokedAt}
+	detail := map[string]any{"closed": closed, "revoked_at": revokedAt}
 	if subject != "" {
 		detail["subject"] = subject
 	}
-	s.audit(r, "session.viewers.revoke", detail)
+	s.audit(r, "session.viewers.revoke", id, detail)
 	answer := map[string]any{
 		"session_id":   id,
 		"revoked_at":   revokedAt,
@@ -200,7 +200,7 @@ func (s *Server) revokeSession(w http.ResponseWriter, r *http.Request, id string
 	// The cap made room by dropping this principal's oldest cutoff, so that
 	// session's earlier share tokens are admitted again: say so.
 	if evicted != "" {
-		s.audit(r, "session.viewers.cutoff_evicted", map[string]any{"session_id": evicted, "revoked_session_id": id})
+		s.audit(r, "session.viewers.cutoff_evicted", evicted, map[string]any{"revoked_session_id": id})
 	}
 	return revokedAt, true
 }

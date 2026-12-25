@@ -144,11 +144,7 @@ func (s *Server) handleUpdatePreviousSession(w http.ResponseWriter, r *http.Requ
 		detailError(w, http.StatusNotFound, unknown)
 		return
 	}
-	detail := map[string]any{"session_id": id}
-	for key, value := range body {
-		detail[key] = value
-	}
-	s.audit(r, "previous_session.update", detail)
+	s.audit(r, "previous_session.update", id, body)
 	writeJSON(w, http.StatusOK, rec.Summary())
 }
 

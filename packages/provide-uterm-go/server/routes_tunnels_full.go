@@ -156,7 +156,7 @@ func (s *Server) handleCreateTunnel(w http.ResponseWriter, r *http.Request) {
 		tunnelID, shareToken, controlToken, expiresAt, now, issuedIP,
 	)
 
-	s.audit(r, "tunnel.create", map[string]any{"tunnel_type": tunnelType, "ttl_s": ttlS})
+	s.audit(r, "tunnel.create", tunnelID, map[string]any{"tunnel_type": tunnelType, "ttl_s": ttlS})
 	base := s.tunnelBaseURL(r)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"tunnel_id":    tunnelID,
@@ -183,7 +183,7 @@ func (s *Server) handleRevokeTunnelTokens(w http.ResponseWriter, r *http.Request
 	}
 	s.deps.TunnelStore.DeleteToken(tunnelID)
 	s.deps.TunnelStore.DiscardInvitesForSession(tunnelID)
-	s.audit(r, "tunnel.tokens.revoke", map[string]any{"session_id": tunnelID})
+	s.audit(r, "tunnel.tokens.revoke", tunnelID, nil)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "session_id": tunnelID})
 }
 
@@ -237,7 +237,7 @@ func (s *Server) handleRotateTunnelTokens(w http.ResponseWriter, r *http.Request
 		tunnelID, shareToken, controlToken, expiresAt, now, issuedIP,
 	)
 
-	s.audit(r, "tunnel.tokens.rotate", map[string]any{"session_id": tunnelID})
+	s.audit(r, "tunnel.tokens.rotate", tunnelID, nil)
 	base := s.tunnelBaseURL(r)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"tunnel_id":    tunnelID,

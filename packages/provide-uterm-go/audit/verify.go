@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-package cli
+package audit
 
 import (
 	"crypto/sha256"
@@ -17,9 +17,9 @@ import (
 	"unicode/utf8"
 )
 
-// genesisHash is the prev_hash of the very first record in a chain (64 hex
+// GenesisHash is the prev_hash of the very first record in a chain (64 hex
 // zeros — same width as a real sha256 digest). Mirrors audit_chain.GENESIS_HASH.
-const genesisHash = "0000000000000000000000000000000000000000000000000000000000000000"
+const GenesisHash = "0000000000000000000000000000000000000000000000000000000000000000"
 
 // recordKeys are the fields of every audit record: all of them and no others.
 // Mirrors _RECORD_KEYS.
@@ -35,8 +35,8 @@ var payloadKeys = []string{
 	"session_id", "source_ip", "detail", "prev_hash",
 }
 
-// verifyResult is the outcome of verifying an audit chain. Mirrors VerifyResult.
-type verifyResult struct {
+// Result is the outcome of verifying an audit chain. Mirrors VerifyResult.
+type Result struct {
 	OK          bool
 	Count       int
 	HeadSeq     *int64
@@ -45,10 +45,10 @@ type verifyResult struct {
 	Reason      string
 }
 
-// expectedHead is an optional (seq, hash) head assertion.
-type expectedHead struct {
-	seq  int64
-	hash string
+// Head is an optional (seq, hash) head assertion.
+type Head struct {
+	Seq  int64
+	Hash string
 }
 
 // computeRecordHash returns the sha256 hex digest of a canonical payload.
@@ -70,7 +70,7 @@ func computeRecordHash(payload []byte) string {
 // json.dumps of a value parsed back from the line is byte-identical to the
 // line's own rendering (shortest-round-trip float repr is stable), so numbers
 // are reproduced by parsing them as json.Number and re-rendering through Python's
-// repr() algorithm (pyAuditFloatRepr). default=str never fires here because a
+// repr() algorithm (floatRepr). default=str never fires here because a
 // parsed JSONL value is already JSON-native.
 func canonicalPayload(record map[string]any) ([]byte, error) {
 	subset := make(map[string]any, len(payloadKeys))
@@ -78,7 +78,7 @@ func canonicalPayload(record map[string]any) ([]byte, error) {
 		subset[k] = record[k]
 	}
 	var b strings.Builder
-	if err := auditEncode(&b, subset); err != nil {
+	if err := encode(&b, subset); err != nil {
 		return nil, err
 	}
 	return []byte(b.String()), nil
@@ -91,13 +91,13 @@ var lineEnds = strings.NewReplacer("\r\n", "\n", "\r", "\n")
 // can exhaust the stack of whoever checks the log. Mirrors MAX_RECORD_DEPTH.
 const maxRecordDepth = 64
 
-// verifyAuditLog verifies an on-disk JSONL audit log. Every log gets a verdict:
+// Verify verifies an on-disk JSONL audit log. Every log gets a verdict:
 // a line that is not UTF-8, not JSON, holds a lone surrogate or nests deeper
 // than maxRecordDepth is an "unparseable line". Mirrors verify_audit_log.
-func verifyAuditLog(path string, head *expectedHead) verifyResult {
+func Verify(path string, head *Head) Result {
 	log, err := os.ReadFile(path) //nolint:gosec // path is an operator-supplied audit log
 	if err != nil {
-		return verifyResult{Reason: "audit log not found"}
+		return Result{Reason: "audit log not found"}
 	}
 	var records []map[string]any
 	lineNo := 0
@@ -114,7 +114,7 @@ func verifyAuditLog(path string, head *expectedHead) verifyResult {
 			if errors.Is(perr, errDuplicateField) {
 				what = "duplicate field on line"
 			}
-			return verifyResult{Count: len(records), FirstBadSeq: &bad, Reason: fmt.Sprintf("%s %d", what, lineNo)}
+			return Result{Count: len(records), FirstBadSeq: &bad, Reason: fmt.Sprintf("%s %d", what, lineNo)}
 		}
 		records = append(records, rec)
 	}
@@ -227,8 +227,8 @@ func decodeUnique(dec *json.Decoder) (any, error) {
 // sequence; thereafter seq must strictly increment by 1, each prev_hash must
 // equal the running hash, and each record_hash must equal the recomputed
 // canonical hash. On the FIRST failure a non-ok result is returned.
-func verifyRecords(records []map[string]any, head *expectedHead) verifyResult {
-	prev := genesisHash
+func verifyRecords(records []map[string]any, head *Head) Result {
+	prev := GenesisHash
 	var expectedSeq int64
 	haveExpected := false
 	count := 0
@@ -247,20 +247,20 @@ func verifyRecords(records []map[string]any, head *expectedHead) verifyResult {
 		}
 		if seq != expectedSeq {
 			s := seq
-			return verifyResult{Count: count, FirstBadSeq: &s, Reason: "non-contiguous sequence"}
+			return Result{Count: count, FirstBadSeq: &s, Reason: "non-contiguous sequence"}
 		}
 		if asStr(record["prev_hash"]) != prev {
 			s := seq
-			return verifyResult{Count: count, FirstBadSeq: &s, Reason: "broken hash link"}
+			return Result{Count: count, FirstBadSeq: &s, Reason: "broken hash link"}
 		}
 		payload, err := canonicalPayload(record)
 		if err != nil {
 			s := seq
-			return verifyResult{Count: count, FirstBadSeq: &s, Reason: "malformed record"}
+			return Result{Count: count, FirstBadSeq: &s, Reason: "malformed record"}
 		}
 		if computeRecordHash(payload) != asStr(record["record_hash"]) {
 			s := seq
-			return verifyResult{Count: count, FirstBadSeq: &s, Reason: "record hash mismatch — content altered"}
+			return Result{Count: count, FirstBadSeq: &s, Reason: "record hash mismatch — content altered"}
 		}
 		rh := asStr(record["record_hash"])
 		prev = rh
@@ -270,29 +270,29 @@ func verifyRecords(records []map[string]any, head *expectedHead) verifyResult {
 	}
 
 	if head != nil {
-		match := lastSeq != nil && lastHash != nil && *lastSeq == head.seq && *lastHash == head.hash
+		match := lastSeq != nil && lastHash != nil && *lastSeq == head.Seq && *lastHash == head.Hash
 		if !match {
-			return verifyResult{
+			return Result{
 				Count: count, HeadSeq: lastSeq, HeadHash: lastHash, FirstBadSeq: lastSeq,
 				Reason: "head mismatch — log truncated or rolled back",
 			}
 		}
 	}
-	return verifyResult{OK: true, Count: count, HeadSeq: lastSeq, HeadHash: lastHash}
+	return Result{OK: true, Count: count, HeadSeq: lastSeq, HeadHash: lastHash}
 }
 
 // checkRecordShape validates a record has exactly the record keys and an integer
 // seq. The hash does not cover another field, so one was not written by us.
-func checkRecordShape(record map[string]any, count int) (verifyResult, bool) {
+func checkRecordShape(record map[string]any, count int) (Result, bool) {
 	for _, key := range recordKeys {
 		if _, ok := record[key]; !ok {
-			return verifyResult{Count: count, FirstBadSeq: seqOf(record), Reason: "malformed record"}, true
+			return Result{Count: count, FirstBadSeq: seqOf(record), Reason: "malformed record"}, true
 		}
 	}
 	if _, ok := recordSeq(record); !ok || len(record) != len(recordKeys) {
-		return verifyResult{Count: count, FirstBadSeq: seqOf(record), Reason: "malformed record"}, true
+		return Result{Count: count, FirstBadSeq: seqOf(record), Reason: "malformed record"}, true
 	}
-	return verifyResult{}, false
+	return Result{}, false
 }
 
 // recordSeq extracts an integer seq. A float/exponential/boolean seq is not an

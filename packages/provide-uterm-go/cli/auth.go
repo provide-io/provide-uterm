@@ -8,6 +8,7 @@ package cli
 import (
 	"strings"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/audit"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverauth"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/serverconfig"
@@ -24,11 +25,12 @@ import (
 //     identity provider.
 //   - otherwise: the local RBAC provider (covers api_key / header / jwt modes).
 //
-// guard rules on where the webhook is.
+// guard rules on where the webhook is, and trail records who was let in.
 func buildAuthenticator(
 	cfg *serverconfig.UtermServerConfig,
 	apiKeys *serverauth.ApiKeyStore,
 	guard *server.EgressGuard,
+	trail *audit.Trail,
 ) (auth serverauth.Authenticator, devToken string, err error) {
 	if strings.EqualFold(strings.TrimSpace(cfg.Auth.Mode), "dev_token") {
 		if err = serverauth.ValidateDevTokenBind(cfg); err != nil {
@@ -59,6 +61,9 @@ func buildAuthenticator(
 			ForwardCookies:        webhookForwardCookies(cfg),
 			RequireResponseNonce:  cfg.Auth.WebhookIDPRequireResponseNonce,
 			Guard:                 guard.Guard,
+			AuditHook: func(action string, detail map[string]any) {
+				trail.Record(audit.Event{Action: action, Detail: detail})
+			},
 		})
 		if werr != nil {
 			return nil, "", werr
@@ -66,7 +71,11 @@ func buildAuthenticator(
 		return wh, devToken, nil
 	}
 
-	return serverauth.NewLocalIdentityProvider(&cfg.Auth, apiKeys, guard.Guard), devToken, nil
+	local := serverauth.NewLocalIdentityProvider(&cfg.Auth, apiKeys, guard.Guard)
+	local.Audit = func(action, principal string, detail map[string]any) {
+		trail.Record(audit.Event{Action: action, Principal: principal, Detail: detail})
+	}
+	return local, devToken, nil
 }
 
 // webhookForwardHeaders mirrors build_identity_provider's forward-header set:

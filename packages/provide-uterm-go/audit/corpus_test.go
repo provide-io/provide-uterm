@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //
 
-package cli
+package audit
 
 import (
 	"bytes"
@@ -15,18 +15,18 @@ import (
 	"testing"
 )
 
-func verifyLines(t *testing.T, lines []string, head *expectedHead) verifyResult {
+func verifyLines(t *testing.T, lines []string, head *Head) Result {
 	t.Helper()
 	return verifyBytes(t, []byte(strings.Join(lines, "\n")+"\n"), head)
 }
 
-func verifyBytes(t *testing.T, log []byte, head *expectedHead) verifyResult {
+func verifyBytes(t *testing.T, log []byte, head *Head) Result {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "audit.log")
 	if err := os.WriteFile(path, log, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return verifyAuditLog(path, head)
+	return Verify(path, head)
 }
 
 type corpusVerdict struct {
@@ -38,9 +38,9 @@ type corpusVerdict struct {
 	Reason      *string `json:"reason"`
 }
 
-func (v corpusVerdict) check(t *testing.T, name string, result verifyResult) {
+func (v corpusVerdict) check(t *testing.T, name string, result Result) {
 	t.Helper()
-	want := verifyResult{OK: v.OK, Count: v.Count, HeadSeq: v.HeadSeq, HeadHash: v.HeadHash, FirstBadSeq: v.FirstBadSeq}
+	want := Result{OK: v.OK, Count: v.Count, HeadSeq: v.HeadSeq, HeadHash: v.HeadHash, FirstBadSeq: v.FirstBadSeq}
 	if v.Reason != nil {
 		want.Reason = *v.Reason
 	}
@@ -94,10 +94,10 @@ func TestAuditChainCorpus(t *testing.T) {
 			}
 			lines = append(lines, line.String())
 		}
-		var head *expectedHead
+		var head *Head
 		if row.ExpectedHead != nil {
-			head = &expectedHead{}
-			if json.Unmarshal(row.ExpectedHead[0], &head.seq) != nil || json.Unmarshal(row.ExpectedHead[1], &head.hash) != nil {
+			head = &Head{}
+			if json.Unmarshal(row.ExpectedHead[0], &head.Seq) != nil || json.Unmarshal(row.ExpectedHead[1], &head.Hash) != nil {
 				t.Fatalf("%s: head %s", row.Name, row.ExpectedHead)
 			}
 		}
@@ -118,7 +118,7 @@ func TestAuditChainCorpus(t *testing.T) {
 // The hash covers known fields, each once. Anything else in a line is content
 // nobody signed, which a reader of the log would still see.
 func TestAuditChainRefusesWhatTheHashDoesNotCover(t *testing.T) {
-	good, _ := signRecord(t, baseFields(1, genesisHash))
+	good, _ := signRecord(t, baseFields(1, GenesisHash))
 	if res := verifyLines(t, []string{good}, nil); !res.OK {
 		t.Fatalf("the untouched record: %+v", res)
 	}
@@ -141,7 +141,7 @@ func TestAuditChainRefusesWhatTheHashDoesNotCover(t *testing.T) {
 		}
 	}
 	// The same name in different objects is no duplicate.
-	fields := baseFields(1, genesisHash)
+	fields := baseFields(1, GenesisHash)
 	fields["detail"] = map[string]any{"seq": num("1"), "list": []any{map[string]any{"k": num("1")}, map[string]any{"k": nil}}}
 	line, _ := signRecord(t, fields)
 	if res := verifyLines(t, []string{line}, nil); !res.OK {
@@ -151,9 +151,9 @@ func TestAuditChainRefusesWhatTheHashDoesNotCover(t *testing.T) {
 
 // How a line is cut and spelled changes no verdict but the ones it should.
 func TestAuditLogLines(t *testing.T) {
-	good, hash := signRecord(t, baseFields(1, genesisHash))
+	good, hash := signRecord(t, baseFields(1, GenesisHash))
 	next, _ := signRecord(t, baseFields(2, hash))
-	long := baseFields(1, genesisHash)
+	long := baseFields(1, GenesisHash)
 	long["detail"] = map[string]any{"text": strings.Repeat("a", 17<<20)}
 	longLine, _ := signRecord(t, long)
 	for name, row := range map[string]struct {

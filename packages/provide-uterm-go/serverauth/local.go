@@ -33,7 +33,10 @@ var adminSessionScope = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
 type LocalIdentityProvider struct {
 	Auth        *serverconfig.AuthConfig
 	APIKeyStore *ApiKeyStore
-	logger      *slog.Logger
+	// Audit, when set, is told of each caller that was let in, and of each whose
+	// credentials were refused.
+	Audit  func(action, principal string, detail map[string]any)
+	logger *slog.Logger
 	// now is the clock tokens are dated by.
 	now func() time.Time
 	// published are the keys at auth.jwt_jwks_url, nil without one.
@@ -69,6 +72,7 @@ func (p *LocalIdentityProvider) Authenticate(_ context.Context, req *Request) (*
 		if len(trusted) > 0 && !containsStr(trusted, req.SourceIP) {
 			p.logger.Warn("header_auth_rejected_untrusted_source",
 				"source", req.SourceIP, "trusted", sortedCopy(trusted))
+			p.audit("auth.failure", "", map[string]any{"method": "header", "reason": "untrusted_source", "source_ip": req.SourceIP})
 			return AnonymousPrincipal(), nil
 		}
 		return p.PrincipalFromHeaderAuth(req), nil
@@ -84,9 +88,22 @@ func (p *LocalIdentityProvider) Authenticate(_ context.Context, req *Request) (*
 	principal, err := p.PrincipalFromJWTToken(token)
 	if err != nil {
 		p.logger.Warn("jwt_auth_failed", "error", err)
+		p.audit("auth.failure", "", map[string]any{"error": err.Error()})
 		return AnonymousPrincipal(), nil
 	}
+	p.audit("auth.success", principal.SubjectID, nil)
 	return principal, nil
+}
+
+func (p *LocalIdentityProvider) audit(action, principal string, detail map[string]any) {
+	if p.Audit != nil {
+		p.Audit(action, principal, detail)
+	}
+}
+
+// refusedKey audits an API key that is known and still lets nobody in.
+func (p *LocalIdentityProvider) refusedKey(record *ApiKey, reason string) {
+	p.audit("auth.failure", "", map[string]any{"method": "api_key", "key_id": record.KeyID, "reason": reason})
 }
 
 // extractJWTToken resolves JWT material for jwt mode. Order (first wins):
@@ -172,11 +189,13 @@ func (p *LocalIdentityProvider) PrincipalFromAPIKey(req *Request) *Principal {
 	record := p.APIKeyStore.Validate(rawKey)
 	if record == nil {
 		p.logger.Warn("api_key_auth_failed", "key_id", "unknown")
+		p.audit("auth.failure", "", map[string]any{"method": "api_key"})
 		return nil
 	}
 	tenant := CanonicalTenantID(record.TenantID)
 	if tenant == nil {
 		p.logger.Warn("api_key_auth_failed", "key_id", record.KeyID, "reason", "missing_or_invalid_tenant")
+		p.refusedKey(record, "missing_or_invalid_tenant")
 		return nil
 	}
 	var roles, scopes Set
@@ -190,8 +209,10 @@ func (p *LocalIdentityProvider) PrincipalFromAPIKey(req *Request) *Principal {
 	default:
 		p.logger.Warn("api_key_auth_failed", "key_id", record.KeyID,
 			"reason", "unrecognized_or_empty_scope", "scopes", record.Scopes.Sorted())
+		p.refusedKey(record, "unrecognized_or_empty_scope")
 		return nil
 	}
+	p.audit("auth.success", record.KeyID, map[string]any{"method": "api_key"})
 	return &Principal{
 		SubjectID: "apikey:" + record.KeyID,
 		TenantID:  tenant,

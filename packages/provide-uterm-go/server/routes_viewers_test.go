@@ -518,7 +518,7 @@ func TestACutoffTheCapEvictsIsAuditedBySessionAndPrincipal(t *testing.T) {
 			evicted = line
 		}
 	}
-	for _, want := range []string{"principal=owner1", "session_id:mine-0", "revoked_session_id:bb"} {
+	for _, want := range []string{"principal=owner1", "session_id=mine-0", "revoked_session_id:bb"} {
 		if !strings.Contains(evicted, want) {
 			t.Errorf("eviction audit %q lacks %q", evicted, want)
 		}
