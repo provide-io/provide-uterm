@@ -7,12 +7,16 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"reflect"
 	"testing"
 	"time"
 
+	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/hub"
 	"github.com/provide-io/provide-uterm/packages/provide-uterm-go/server"
 )
 
@@ -74,5 +78,78 @@ func TestADeletedSessionTakesItsWebhooksAlong(t *testing.T) {
 	case <-received:
 	case <-time.After(5 * time.Second):
 		t.Error("the webhook of the other session is dead")
+	}
+}
+
+// meddled is a webhook registry during whose registrations something happens.
+type meddled struct {
+	server.WebhookManager
+	during func()
+}
+
+func (m *meddled) Register(id, url string, kinds []string, pattern, secret string, view *hub.EventView) (map[string]any, error) {
+	m.during()
+	return m.WebhookManager.Register(id, url, kinds, pattern, secret, view)
+}
+
+// TestWebhookLifetimeCorpus replays reports_golden.json § webhook_lifetime: a
+// webhook is its session's, and not the next one's that takes the id.
+func TestWebhookLifetimeCorpus(t *testing.T) {
+	raw, err := os.ReadFile("../../provide-uterm-ts/testdata/reports_golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var corpus struct {
+		Rows []struct {
+			Delivered, Meanwhile []string
+			Listed, Registered   int
+			When                 string
+		} `json:"webhook_lifetime"`
+	}
+	if err := json.Unmarshal(raw, &corpus); err != nil || len(corpus.Rows) == 0 {
+		t.Fatalf("%d rows, %v", len(corpus.Rows), err)
+	}
+	session := document{"session_id": "s1", "connector_type": "shell", "auto_start": false}
+	for _, row := range corpus.Rows {
+		hooks := &meddled{during: func() {}}
+		proof{seam: func(deps *server.Deps) {
+			hooks.WebhookManager = deps.Webhooks
+			deps.Webhooks = hooks
+		}, ask: func(s *provenServer) any {
+			happen := func() {
+				for _, step := range row.Meanwhile {
+					answer := s.do(map[string]ask{
+						"delete":     {method: http.MethodDelete, path: sessionsPath + "/s1"},
+						"delete all": {method: http.MethodDelete, path: sessionsPath, body: document{"filter": document{}}},
+						"create":     {path: sessionsPath, body: session},
+					}[step])
+					if answer.status != http.StatusOK {
+						t.Fatalf("%s: %d %s", step, answer.status, answer.body)
+					}
+				}
+			}
+			if row.When == "during" {
+				hooks.during = happen
+			}
+			hook := newEndpoint(t, says{})
+			answer := s.do(ask{path: sessionsPath + "/s1/webhooks", body: document{"url": hook.URL, "event_types": []any{"snapshot"}}})
+			if row.When == "after" {
+				happen()
+			}
+			s.hub.EventBus().Enqueue("s1", document{"type": "snapshot", "data": document{"screen": "the next user's"}})
+			delivered := []string{}
+			limit := aWhile
+			if len(row.Delivered) > 0 {
+				limit = patience
+			}
+			hook.called(limit, func(one received) bool {
+				delivered = append(delivered, one.object["event"].(document)["data"].(document)["screen"].(string))
+				return true
+			})
+			if listed := len(hooks.ListWebhooks("s1")); answer.status != row.Registered || listed != row.Listed || !reflect.DeepEqual(delivered, row.Delivered) {
+				t.Errorf("%s %v: answered %d, %d listed, %v delivered, want %+v", row.When, row.Meanwhile, answer.status, listed, delivered, row)
+			}
+			return nil
+		}}.answer(t, document{"sessions": []any{session}, "webhooks": document{"allow_loopback_destinations": true}})
 	}
 }

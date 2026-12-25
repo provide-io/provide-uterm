@@ -7,6 +7,7 @@ package cli
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -200,7 +201,7 @@ func (s *provenServer) do(a ask) reply {
 	var body []byte
 	if a.body != nil {
 		body, _ = json.Marshal(a.body)
-		method = http.MethodPost
+		method = cmp.Or(method, http.MethodPost)
 	}
 	req, err := http.NewRequest(method, s.url+a.path, bytes.NewReader(body))
 	if err != nil {
