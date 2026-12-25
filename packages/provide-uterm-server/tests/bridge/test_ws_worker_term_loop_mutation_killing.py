@@ -260,7 +260,7 @@ class _FakeHub:
     def admits_worker(self, _provided: str) -> bool:
         return True
 
-    async def register_worker(self, _worker_id: str, _ws: Any) -> bool:
+    async def register_worker(self, _worker_id: str, _ws: Any, *, arrival: int) -> bool:
         return False
 
     async def touch_activity(self, worker_id: str) -> None:

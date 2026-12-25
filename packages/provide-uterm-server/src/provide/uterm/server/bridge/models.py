@@ -137,6 +137,7 @@ class WorkerTermState:
     """
 
     worker_ws: WebSocket | None = None
+    worker_arrival: int = 0  # its place in ``worker_arrivals``, hub/connection.py
     browsers: dict[WebSocket, str] = field(default_factory=dict)  # ws → role
     hijack_owner: WebSocket | None = None  # dashboard WS that holds the lease
     hijack_owner_expires_at: float | None = None
